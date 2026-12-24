@@ -105,13 +105,16 @@ module BartMachine
 
         classes = classes.to_a
         raise ArgumentError, "classes must be two different labels" if classes.size != 2 || classes.uniq.size != 2
+
+        core.set_labels(classes.reverse.map { |v| Model.label(v).encode("UTF-8") }) # an error if the file has others
       end
+      classes ||= core.labels.reverse unless core.labels.empty?
       @core = core
       @classes = classes&.dup&.freeze
     end
 
-    # @return [Array, nil] the labels of the two classes; {#predict} gives the probability of the last. nil for a regression, and for a model that
-    #   was loaded without them.
+    # @return [Array, nil] the labels of the two classes; {#predict} gives the probability of the last. Of a loaded model they are the
+    #   Strings that its file holds, unless it was loaded with classes. nil for a regression, and for a model from a file without labels.
     attr_reader :classes
 
     # @return [Boolean]
@@ -238,7 +241,7 @@ module BartMachine
     # @return [Array] the label of each row: the last of {#classes} where its probability is above prob_rule_class
     def predict_class(x, prob_rule_class: 0.5, num_threads: nil, verbose: false)
       raise ArgumentError, "the model is a regression" unless classification?
-      raise ArgumentError, "the model was loaded without the labels of its classes: give them to bart_machine_load or from_bytes" if classes.nil?
+      raise ArgumentError, "the file of the model has no labels of its classes: give them to bart_machine_load or from_bytes" if classes.nil?
 
       predict(x, num_threads: num_threads, verbose: verbose).map { |p| classes[p > prob_rule_class ? 1 : 0] }
     end
@@ -292,7 +295,7 @@ module BartMachine
         errors = BartMachine.regression_errors(new_y, y_hat)
         return { "y_hat" => y_hat, "e" => new_y.zip(y_hat).map { |v, fitted| v - fitted }, **errors }
       end
-      raise ArgumentError, "the model was loaded without the labels of its classes: give them to bart_machine_load or from_bytes" if classes.nil?
+      raise ArgumentError, "the file of the model has no labels of its classes: give them to bart_machine_load or from_bytes" if classes.nil?
 
       unknown = new_y.uniq - classes
       raise ArgumentError, "new_y has levels the model was not trained on: #{unknown.join(", ")}" unless unknown.empty?
@@ -302,16 +305,16 @@ module BartMachine
       { "y_hat" => p_hat.map { |p| classes[p > prob_rule_class ? 1 : 0] }, "p_hat" => p_hat, **errors }
     end
 
-    # @param version [Integer] of the format: 2 (the default) has compact trees; 1 is the layout of bartMachine 2.2, for programs that read only that.
-    #   Every version of this gem reads both.
-    # @return [String] the model in the engine's format, which its versions for all languages read. It has neither the training data nor the labels of
-    #   the classes.
-    def to_bytes(version: 2) = @core.serialize(Integer(version))
+    # @param version [Integer, nil] of the format. By default that which holds all of the model: 3 for a classification with labels, else 2. 2 has compact trees, and
+    #   1 is the layout of bartMachine 2.2, for programs that read only that; neither holds labels. Every version of this gem reads all of them.
+    # @return [String] the model in the engine's format, which its versions for all languages read. It has the labels of the classes, as text, but not the
+    #   training data.
+    def to_bytes(version: nil) = @core.serialize(Integer(version || 0))
 
-    # Writes {#to_bytes} (of that version) to a file. Note the labels of the classes, which the file does not hold, and give them to {BartMachine.bart_machine_load};
-    # Marshal keeps them.
+    # Writes {#to_bytes} (of that version) to a file, which {BartMachine.bart_machine_load} reads. Labels that are not Strings come back as Strings, 1 as "1"; Marshal
+    # keeps them as they are.
     # @return [void]
-    def bart_machine_save(path, version: 2)
+    def bart_machine_save(path, version: nil)
       File.binwrite(path, to_bytes(version: version))
       nil
     end
@@ -331,7 +334,7 @@ module BartMachine
     # after, the split R-hat, and the in-sample errors with the tests of the residuals or, for classification, the confusion matrix. A loaded model
     # has no in-sample information, as in R.
     # @param labels [Array, nil] for classification, the names of the class whose probability is predicted and of the other (R's levels coded 1 and
-    #   0); by default {#classes} (last, then first), or "1" and "0" if the model was loaded without them
+    #   0); by default {#classes} (last, then first), or "1" and "0" if the model has none
     # @param prob_rule_class [Float] the class is predicted where its probability is above this, for the confusion matrix
     # @return [String]
     def summary(labels: nil, prob_rule_class: 0.5)

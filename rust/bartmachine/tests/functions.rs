@@ -197,12 +197,44 @@ fn classes() {
     assert!(message(model.get_sigsqs()).contains("sigma"));
     assert!(message(model.calc_prediction_intervals(&table, 0.9, None)).contains("classification"));
     assert!(model.convergence().unwrap().rhat > 0.9);
-    // a file does not hold the names
-    let loaded = Model::from_bytes(&model.to_bytes().unwrap()).unwrap();
-    assert!(loaded.classes().is_none());
-    assert!(message(loaded.predict_class(&table, 0.5)).contains("with_classes"));
-    let loaded = loaded.with_classes(["high", "low"]).unwrap();
-    assert_eq!(loaded.predict_class(&table, 0.5).unwrap(), model.predict_class(&table, 0.5).unwrap());
+    // a file has the names; others, or these in the other order, are an error
+    let (saved, predicted) = (model.to_bytes().unwrap(), model.predict_class(&table, 0.5).unwrap());
+    let load = |bytes: &[u8]| Model::from_bytes(bytes);
+    let loaded = load(&saved).unwrap();
+    assert_eq!(loaded.classes(), Some(["high", "low"]));
+    assert!(loaded.predict_class(&table, 0.5).unwrap() == predicted && loaded.to_bytes().unwrap() == saved);
+    assert!(loaded.with_classes(["high", "low"]).unwrap().to_bytes().unwrap() == saved);
+    assert!(message(load(&saved).unwrap().with_classes(["low", "high"])).contains("in the other order"));
+    assert!(message(load(&saved).unwrap().with_classes(["a", "b"])).contains("the classes of the model are \"low\""));
+    assert_eq!(load(&high.to_bytes().unwrap()).unwrap().classes(), Some(["low", "high"]));
+    let odd: Vec<&str> = labels.iter().map(|l| if *l == "low" { "是 🌳" } else { "" }).collect();
+    let odd = options.bart_machine(&table, Response::classes(&odd).unwrap()).unwrap().to_bytes().unwrap();
+    assert_eq!(load(&odd).unwrap().classes(), Some(["", "是 🌳"]));
+    // files of versions 1 and 2 have none
+    for version in [1, 2] {
+        let plain = model.to_bytes_version(version).unwrap();
+        let unnamed = load(&plain).unwrap();
+        assert!(unnamed.classes().is_none());
+        assert!(unnamed.to_bytes_version(version).unwrap() == plain && unnamed.to_bytes().unwrap() == model.to_bytes_version(2).unwrap());
+        assert!(message(unnamed.predict_class(&table, 0.5)).contains("with_classes"));
+        let named = unnamed.with_classes(["high", "low"]).unwrap();
+        assert!(named.predict_class(&table, 0.5).unwrap() == predicted && named.to_bytes().unwrap() == saved);
+    }
+    // damaged names: "low" and "high" end the file
+    let damaged = |names: &[&[u8]]| {
+        let mut bytes = saved[..saved.len() - 31].to_vec();
+        bytes.extend((names.len() as u64).to_le_bytes());
+        for name in names {
+            bytes.extend((name.len() as u64).to_le_bytes());
+            bytes.extend(*name);
+        }
+        Model::from_bytes(&bytes)
+    };
+    assert_eq!(damaged(&[b"b", b"a"]).unwrap().classes(), Some(["a", "b"]));
+    let bad: [&[&[u8]]; 6] = [&[], &[b"a"], &[b"a", b"b", b"c"], &[b"a", b"a"], &[b"a", b"\xff"], &[b"a\0b", b"a"]];
+    for names in bad {
+        assert!(message(damaged(names)).contains("label"), "{names:?}");
+    }
 
     assert!(message(Response::classes(&["a", "a"])).contains("two classes"));
     assert!(message(Response::classes(&["a", "b", "c"])).contains("has 3"));

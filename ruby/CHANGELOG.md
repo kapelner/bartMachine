@@ -110,3 +110,6 @@ The first version, on the engine of bartMachine 2.2.0.
 - The plots of the R package as `BartMachine::Figure`: PNG files, pixels, or a `ChunkyPNG::Image`.
 - The vignette (`guide/vignette.md`), the counterpart of R's, with R's data, settings and seeds and the same numbers, checked by
   `guide/check_vignette.py`.
+- The file of a classification of two classes holds the names of its classes, as text, so a loaded model has them. `bart_machine_load(path, classes:)` and `from_bytes` take names for files without
+  them, such as those of bartMachine 2.2; names that contradict the file, also the same two in the other order, are an error. The version of the file is by default
+  the one that holds all of the model (3 for a classification with names, else 2); versions 1 and 2 have no names.

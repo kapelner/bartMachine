@@ -55,6 +55,14 @@ class TestReference < Minitest::Test
       v1 = ref.path.sub("model.bart", "model_v1.bart")
       model = BartMachine.bart_machine_load(v1)
       check(model, ref, 1)
+      if ref.classification # without labels, as model_v2.bart; the user gives them
+        v2 = ref.path.sub("model.bart", "model_v2.bart")
+        assert_nil model.classes
+        assert_equal [File.binread(v2)] * 2, [model.to_bytes, BartMachine.bart_machine_load(v2).to_bytes]
+        assert_equal ref.bytes, BartMachine.bart_machine_load(v2, classes: [0, 1]).to_bytes
+        assert_equal %w[0 1], BartMachine.bart_machine_load(ref.path).classes
+        model = BartMachine.bart_machine_load(v1, classes: [0.0, 1.0])
+      end
       assert_equal ref.bytes, model.to_bytes
       assert_equal File.binread(v1), model.to_bytes(version: 1)
     end

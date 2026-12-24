@@ -163,10 +163,18 @@ impl Reference {
     /// The files load and predict the numbers of the files
     fn test_loaded(&self) {
         let bytes = fs::read(folder(self.name).join("model.bart")).unwrap();
-        // a file of 2.2 loads and predicts the same, and saves as version 2
-        let old = Model::try_from(bartmachine::bart_machine_load(folder(self.name).join("model_v1.bart")).unwrap()).unwrap();
+        // a file of 2.2 loads and predicts the same, and saves as version 2; of a classification without names, with which it is model.bart, version 3
+        let mut old = Model::try_from(bartmachine::bart_machine_load(folder(self.name).join("model_v1.bart")).unwrap()).unwrap();
         self.check(&old);
-        assert!(old.to_bytes().unwrap() == bytes && old.to_bytes_version(2).unwrap() == bytes);
+        let mut version_2 = bytes.clone();
+        if old.is_classification() {
+            version_2 = fs::read(folder(self.name).join("model_v2.bart")).unwrap();
+            let unnamed = Model::from_bytes(&version_2).unwrap();
+            self.check(&unnamed);
+            assert!(unnamed.classes().is_none() && unnamed.to_bytes().unwrap() == version_2 && old.to_bytes().unwrap() == version_2);
+            old = old.with_classes(["0", "1"]).unwrap();
+        }
+        assert!(old.to_bytes().unwrap() == bytes && old.to_bytes_version(2).unwrap() == version_2);
         assert!(old.to_bytes_version(7).is_err());
         let loaded = Model::try_from(bartmachine::bart_machine_load(folder(self.name).join("model.bart")).unwrap()).unwrap();
         self.check(&loaded);

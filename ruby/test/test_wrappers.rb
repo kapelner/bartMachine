@@ -214,7 +214,7 @@ class TestWrappers < Minitest::Test
   def test_version_one_and_two_of_the_plain_model_file
     %w[regression classification].each do |kind|
       folder = File.join(Reference::FOLDER, kind)
-      v1 = BartMachine.bart_machine_load(File.join(folder, "model_v1.bart"))
+      v1 = BartMachine.bart_machine_load(File.join(folder, "model_v1.bart"), classes: kind == "classification" ? %w[0 1] : nil)
       v2 = BartMachine.bart_machine_load(File.join(folder, "model.bart"))
       assert_equal File.binread(File.join(folder, "model.bart")), v1.to_bytes
       assert_equal File.binread(File.join(folder, "model_v1.bart")), v2.to_bytes(version: 1)
@@ -222,7 +222,7 @@ class TestWrappers < Minitest::Test
         v2.bart_machine_save(f.path, version: 1)
         assert_equal File.binread(File.join(folder, "model_v1.bart")), File.binread(f.path)
       end
-      assert_raises(ArgumentError) { v2.to_bytes(version: 3) }
+      assert_raises(ArgumentError) { v2.to_bytes(version: kind == "classification" ? 4 : 3) }
     end
   end
 end

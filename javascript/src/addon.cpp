@@ -349,6 +349,7 @@ class Model : public Napi::ObjectWrap<Model> {
   static Napi::Function define(Napi::Env env) {
     return DefineClass(env, "Model",
                        {InstanceMethod("free", &Model::free), InstanceMethod("info", &Model::info), InstanceMethod("serialize", &Model::serialize),
+                        InstanceMethod("set_labels", &Model::set_labels),
                         InstanceMethod("sigsqs", &Model::sigsqs), InstanceMethod("inclusion_counts", &Model::inclusion_counts),
                         InstanceMethod("inclusion_shares", &Model::inclusion_shares), InstanceMethod("split_probabilities", &Model::split_probabilities),
                         InstanceMethod("split_concentrations", &Model::split_concentrations), InstanceMethod("new_data_warning", &Model::new_data_warning),
@@ -395,6 +396,7 @@ class Model : public Napi::ObjectWrap<Model> {
     out.Set("classification", m.classification());
     out.Set("num_trees", m.num_trees());
     out.Set("num_samples", m.num_samples());
+    out.Set("labels", array_of(info.Env(), m.labels()));
     out.Set("features", array_of(info.Env(), m.features()));
     const auto columns = Napi::Array::New(info.Env());
     for (const bart::TrainingColumn& c : m.columns()) {
@@ -406,11 +408,20 @@ class Model : public Napi::ObjectWrap<Model> {
     out.Set("columns", columns);
     return out;
   }
-  // (version): 2, compact trees, or 1, the layout of 2.2
+  // ([label of the class whose probability is predicted, the other]), before other threads use the model
+  void set_labels(const Napi::CallbackInfo& info) {
+    model();
+    try {
+      model_->set_labels(texts_of(info[0]));
+    } catch (const std::invalid_argument& e) {
+      throw error_of(info.Env(), e.what(), "INVALID");
+    }
+  }
+  // (version): 0, that which holds all of the model, 2 or 1 (the layout of 2.2) without labels, or 3 with them
   Napi::Value serialize(const Napi::CallbackInfo& info) {
     std::vector<unsigned char> bytes;
     try {
-      bytes = model().serialize(info.Length() > 0 && info[0].IsNumber() ? integer(info[0]) : 2);
+      bytes = model().serialize(info.Length() > 0 && info[0].IsNumber() ? integer(info[0]) : 0);
     } catch (const std::invalid_argument& e) {
       throw error_of(info.Env(), e.what(), "INVALID");
     }

@@ -223,6 +223,7 @@ class Model {
     out.set("classification", m_.classification());
     out.set("num_trees", m_.num_trees());
     out.set("num_samples", m_.num_samples());
+    out.set("labels", array_of(m_.labels()));
     out.set("features", array_of(m_.features()));
     val columns = val::array();
     for (const bart::TrainingColumn& c : m_.columns()) {
@@ -234,7 +235,14 @@ class Model {
     out.set("columns", columns);
     return out;
   }
-  // version: 2, compact trees, or 1, the layout of 2.2; { value } or { error }
+  // [label of the class whose probability is predicted, the other]; { value } or { error }
+  val set_labels(const val& labels) {
+    return guarded([&] {
+      m_.set_labels(emscripten::vecFromJSArray<std::string>(labels));
+      return val::undefined();
+    });
+  }
+  // version: 0, that which holds all of the model, 2 or 1 (the layout of 2.2) without labels, or 3 with them; { value } or { error }
   val serialize(int version) const {
     return guarded([&] { return copy_of(m_.serialize(version), "Uint8Array"); });
   }
@@ -1508,6 +1516,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .smart_ptr<std::shared_ptr<Model>>("ModelPointer")
       .function("info", &Model::info)
       .function("serialize", &Model::serialize)
+      .function("set_labels", &Model::set_labels)
       .function("sigsqs", &Model::sigsqs)
       .function("inclusion_counts", &Model::inclusion_counts)
       .function("inclusion_shares", &Model::inclusion_shares)

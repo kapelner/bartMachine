@@ -294,8 +294,20 @@ func TestLoadedVersionsAndBartMachineLoad(t *testing.T) {
 		v2 := referenceFile(t, name, "model.bart")
 		old := must(loadAs[*Model](filepath.Join("..", "bindings", "reference", name, "model_v1.bart")))(t)
 		checkReference(t, name, old)
-		if !bytes.Equal(must(old.MarshalBinary())(t), v2) || !bytes.Equal(must(old.MarshalBinaryVersion(2))(t), v2) {
-			t.Errorf("%s: version 1 does not save as version 2", name)
+		plain := v2
+		if name == "classification" { // versions 1 and 2 have no names of the classes; with them the model is saved as model.bart, version 3
+			plain = referenceFile(t, name, "model_v2.bart")
+			unnamed := must(UnmarshalAny(plain))(t).(*Model)
+			checkReference(t, name, unnamed)
+			if _, _, known := unnamed.Classes(); known || !bytes.Equal(must(old.MarshalBinary())(t), plain) || !bytes.Equal(must(unnamed.MarshalBinary())(t), plain) {
+				t.Error("a model without names is saved with other bytes")
+			}
+			if err := old.SetClasses("0", "1"); err != nil {
+				t.Error(err)
+			}
+		}
+		if !bytes.Equal(must(old.MarshalBinary())(t), v2) || !bytes.Equal(must(old.MarshalBinaryVersion(2))(t), plain) {
+			t.Errorf("%s: version 1 does not save as the version of the reference", name)
 		}
 		path := filepath.Join(t.TempDir(), "v1.bart")
 		if err := old.SaveVersion(path, 1); err != nil {

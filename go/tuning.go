@@ -422,8 +422,10 @@ func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv 
 		var model *C.bart_model
 		status := C.bart_fit_cv(p.table, p.y, p.options, c, p.numThreads, progress, user, &model, stats)
 		return status, func(s *session, results CVResults, opts *Options, draw bool) error {
-			m := newModel(model, opts.NumThreads)
-			m.verbose, m.hasClasses, m.other, m.target = opts.Verbose, y.classification, y.other, y.target
+			m, err := s.fitted(model, y, opts)
+			if err != nil {
+				return err
+			}
 			if draw {
 				if err := s.illustrate(opts, model); err != nil {
 					m.Close()

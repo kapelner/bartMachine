@@ -562,6 +562,9 @@ export function createApi(core, io) {
       if (classes !== null) {
         if (!this.#info.classification) throw invalid("a regression has no classes");
         if (!Array.isArray(classes) || classes.length !== 2 || classes[0] === classes[1]) throw invalid("classes must be two different labels");
+        guardedCore(() => coreModel.set_labels([String(classes[1]), String(classes[0])])); // an error if the file has others
+      } else if (this.#info.labels.length > 0) {
+        classes = [this.#info.labels[1], this.#info.labels[0]];
       }
       this.classes = classes === null ? null : Object.freeze([...classes]);
       this.columns = Object.freeze(this.#info.columns.map(([name, levels]) => Object.freeze({ name, levels })));
@@ -625,7 +628,7 @@ export function createApi(core, io) {
     }
     async predictClass(x, options = {}) {
       if (!this.classification) throw invalid("the model is a regression");
-      if (this.classes === null) throw invalid("the model was loaded without the labels of its classes: give them to bartMachineLoad() or fromBytes()");
+      if (this.classes === null) throw invalid("the file of the model has no labels of its classes: give them to bartMachineLoad() or fromBytes()");
       const probRuleClass = options.probRuleClass ?? 0.5;
       return Array.from(await this.predict(x, options), (p) => this.classes[p > probRuleClass ? 1 : 0]);
     }
@@ -732,7 +735,7 @@ export function createApi(core, io) {
       return this.#alive();
     }
     toBytes(options = {}) {
-      const version = options.version ?? 2;
+      const version = options.version ?? 0; // 0: that which holds all of the model
       return guardedCore(() => this.#alive().serialize(version));
     }
     async bartMachineSave(path, options = {}) {
@@ -748,7 +751,7 @@ export function createApi(core, io) {
       return `bartmachine.BartMachine: ${kind}, ${this.numTrees} trees, ${this.numSamples} draws, ${this.features.length} features`;
     }
     // R's summary() (and print()) of the model, line for line. labels: for classification, the names of the class whose probability is predicted
-    // and of the other (R's levels coded 1 and 0); by default `classes` (second, then first), or "1" and "0" for a model loaded without them.
+    // and of the other (R's levels coded 1 and 0); by default `classes` (second, then first), or "1" and "0" for a model without them.
     // probRuleClass: the class is predicted where its probability is above it, for the confusion matrix (R's prob_rule_class).
     summary({ labels = null, probRuleClass = 0.5 } = {}) {
       let names = [];

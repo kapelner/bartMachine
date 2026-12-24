@@ -378,7 +378,11 @@ func (m *ExtendedModel) Trees() (*Model, error) {
 		}
 		trees = newModel(model, m.numThreads)
 		if classification {
-			trees.other, trees.target, trees.hasClasses = classes[0], classes[1], true
+			if err := s.giveClasses(trees, classes[0], classes[1]); err != nil {
+				trees.Close()
+				trees = nil
+				return err
+			}
 		}
 		return nil
 	})

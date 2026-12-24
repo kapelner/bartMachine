@@ -108,3 +108,6 @@ Added since the first draft:
 - Argument names follow R's 2.1.0 scheme: `confLevel` (was `coverage`; `WrapperOptions.ConfLevel`), `numDrawsPerRow`, `probRuleClass`
   (`PredictClass`), `Selection.NumReplicates` and `ReplicateInteractions.NumReplicates`, `RmseByNumTrees` with `numTrees` and
   `holdoutShare`.
+- The file of a classification of two classes holds the names of its classes, as text, so a loaded model has them. `Model.SetClasses` takes names for files without
+  them, such as those of bartMachine 2.2; names that contradict the file, also the same two in the other order, are an error. The version of the file is by default
+  the one that holds all of the model (3 for a classification with names, else 2); versions 1 and 2 have no names.

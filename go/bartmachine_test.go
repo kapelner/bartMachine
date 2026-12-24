@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -259,17 +260,69 @@ func TestClasses(t *testing.T) {
 	_, err = m.CalcPredictionIntervals(background, x, 0.9, 0)
 	wantError(t, err, "classification")
 
-	loaded := new(Model)
-	if err := loaded.UnmarshalBinary(must(m.MarshalBinary())(t)); err != nil {
-		t.Fatal(err)
+	// the file has the names; others, or these in the other order, are an error
+	saved := must(m.MarshalBinary())(t)
+	load := func(data []byte) *Model {
+		t.Helper()
+		loaded := new(Model)
+		if err := loaded.UnmarshalBinary(data); err != nil {
+			t.Fatal(err)
+		}
+		return loaded
 	}
-	_, err = loaded.PredictClass(background, x, 0.5)
-	wantError(t, err, "SetClasses")
+	loaded := load(saved)
+	if other, target, known := loaded.Classes(); other != "high" || target != "low" || !known {
+		t.Error(other, target, known)
+	}
+	if !slices.Equal(must(loaded.PredictClass(background, x, 0.5))(t), labels) || !bytes.Equal(must(loaded.MarshalBinary())(t), saved) {
+		t.Error("the loaded model gives other classes")
+	}
 	if err := loaded.SetClasses("high", "low"); err != nil {
 		t.Error(err)
 	}
-	if !slices.Equal(must(loaded.PredictClass(background, x, 0.5))(t), labels) {
-		t.Error("the loaded model gives other classes")
+	wantError(t, loaded.SetClasses("low", "high"), "in the other order")
+	wantError(t, loaded.SetClasses("a", "b"), `the classes of the model are "low"`)
+	if _, target, _ := load(must(high.MarshalBinary())(t)).Classes(); target != "high" {
+		t.Error(target)
+	}
+	odd := make([]string, len(d.labels))
+	for i, l := range d.labels {
+		if l == "low" {
+			odd[i] = "是 🌳"
+		}
+	}
+	if other, target, _ := load(must(must(BartMachine(background, x, Classes(odd), small()))(t).MarshalBinary())(t)).Classes(); other != "" || target != "是 🌳" {
+		t.Errorf("%q %q", other, target)
+	}
+	// files of versions 1 and 2 have no names
+	for version := 1; version <= 2; version++ {
+		plain := must(m.MarshalBinaryVersion(version))(t)
+		unnamed := load(plain)
+		_, err = unnamed.PredictClass(background, x, 0.5)
+		wantError(t, err, "SetClasses")
+		if !bytes.Equal(must(unnamed.MarshalBinaryVersion(version))(t), plain) || !bytes.Equal(must(unnamed.MarshalBinary())(t), must(m.MarshalBinaryVersion(2))(t)) {
+			t.Error("a model without names is saved with other bytes")
+		}
+		if err := unnamed.SetClasses("high", "low"); err != nil {
+			t.Error(err)
+		}
+		if !slices.Equal(must(unnamed.PredictClass(background, x, 0.5))(t), labels) || !bytes.Equal(must(unnamed.MarshalBinary())(t), saved) {
+			t.Error("the named model gives other classes")
+		}
+	}
+	// damaged names: "low" and "high" end the file
+	damaged := func(names ...string) error {
+		data := binary.LittleEndian.AppendUint64(slices.Clone(saved[:len(saved)-31]), uint64(len(names)))
+		for _, name := range names {
+			data = append(binary.LittleEndian.AppendUint64(data, uint64(len(name))), name...)
+		}
+		return new(Model).UnmarshalBinary(data)
+	}
+	if err := damaged("b", "a"); err != nil {
+		t.Error(err)
+	}
+	for _, names := range [][]string{{}, {"a"}, {"a", "b", "c"}, {"a", "a"}, {"a", "\xff"}, {"a\x00b", "a"}} {
+		wantError(t, damaged(names...), "label")
 	}
 	_, err = BartMachine(background, x, Classes([]string{"a", "b", "c"}), nil)
 	wantError(t, err, "has 3")

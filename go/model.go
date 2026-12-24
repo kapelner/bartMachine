@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"unsafe"
 )
@@ -27,8 +28,43 @@ type Model struct {
 
 func newModel(model *C.bart_model, numThreads int) *Model {
 	m := &Model{model: model, numThreads: numThreads}
+	m.readClasses()
 	m.cleanup = runtime.AddCleanup(m, func(model *C.bart_model) { C.bart_free(model) }, model)
 	return m
+}
+
+// readClasses takes the names of the classes from the engine, which has those of a file.
+func (m *Model) readClasses() {
+	if m.hasClasses = C.bart_num_labels(m.model) == 2; m.hasClasses {
+		m.target, m.other = C.GoString(C.bart_label(m.model, 0)), C.GoString(C.bart_label(m.model, 1)) // that coded 1 first
+	}
+}
+
+// giveClasses gives the engine the names of the classes, which it writes into the file: an error if the model has others, or these in the other order.
+func (s *session) giveClasses(m *Model, other, target string) error {
+	for _, name := range []string{other, target} {
+		if strings.ContainsRune(name, 0) {
+			return invalid("the class %q has a zero byte", name)
+		}
+	}
+	if err := s.check(C.bart_set_labels(m.model, s.names([]string{target, other}))); err != nil {
+		return err
+	}
+	m.readClasses()
+	return nil
+}
+
+// fitted is the model of a fit, with the names of the classes of y.
+func (s *session) fitted(model *C.bart_model, y Response, opts *Options) (*Model, error) {
+	m := newModel(model, opts.NumThreads)
+	m.verbose = opts.Verbose
+	if y.classification {
+		if err := s.giveClasses(m, y.other, y.target); err != nil {
+			m.Close()
+			return nil, err
+		}
+	}
+	return m, nil
 }
 
 // BartMachine builds a model of y at the rows of x: for regression if y is made by Values, for classification if by Classes or ClassesOf. When ctx is done, it stops
@@ -48,13 +84,15 @@ func BartMachine(ctx context.Context, x *Table, y Response, opts *Options) (*Mod
 		err := s.withProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer) C.bart_status {
 			return C.bart_fit(p.table, p.y, p.options, p.numThreads, progress, user, &model)
 		})
-		if err == nil {
-			m = newModel(model, opts.NumThreads)
-			m.verbose, m.hasClasses, m.other, m.target = opts.Verbose, y.classification, y.other, y.target
-			if err = s.illustrate(opts, model); err != nil {
-				m.Close()
-				m = nil
-			}
+		if err != nil {
+			return err
+		}
+		if m, err = s.fitted(model, y, opts); err != nil {
+			return err
+		}
+		if err = s.illustrate(opts, model); err != nil {
+			m.Close()
+			m = nil
 		}
 		return err
 	})
@@ -88,9 +126,18 @@ func Replicates(ctx context.Context, x *Table, y Response, opts *Options, numMod
 		if err != nil {
 			return err // the engine gives all the models or none
 		}
-		for _, model := range list {
-			m := newModel(model, opts.NumThreads)
-			m.verbose, m.hasClasses, m.other, m.target = opts.Verbose, y.classification, y.other, y.target
+		for i, model := range list {
+			m, err := s.fitted(model, y, opts)
+			if err != nil {
+				for _, m := range models {
+					m.Close()
+				}
+				for _, model := range list[i+1:] {
+					C.bart_free(model)
+				}
+				models = nil
+				return err
+			}
 			models = append(models, m)
 		}
 		return nil
@@ -155,8 +202,8 @@ func (m *Model) number(f func() C.int32_t) (n int) {
 	return n
 }
 
-// BartMachineSave writes the model to a file that bartMachine's packages for all languages read. The training data are not in it, nor are the names of the two
-// classes of a classification model: keep them, and give them to SetClasses after BartMachineLoad.
+// BartMachineSave writes the model to a file that bartMachine's packages for all languages read. It has the names of the two classes of a
+// classification model; the training data are not in it.
 func (m *Model) BartMachineSave(path string) error {
 	data, err := m.MarshalBinary()
 	if err != nil {
@@ -165,8 +212,9 @@ func (m *Model) BartMachineSave(path string) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// SaveVersion writes version 2 of the model file (what BartMachineSave writes: the compact trees) or 1 (the layout of bartMachine 2.2, for programs that read
-// only that). BartMachineLoad reads both.
+// SaveVersion writes a version of the model file: 1 (the layout of bartMachine 2.2, for programs that read only that) or 2 (the compact trees), which hold no names
+// of classes (give them to SetClasses after BartMachineLoad), 3 (a classification with them), or 0, what BartMachineSave writes: the version that holds all of the
+// model. BartMachineLoad reads all of them.
 func (m *Model) SaveVersion(path string, version int) error {
 	data, err := m.MarshalBinaryVersion(version)
 	if err != nil {
@@ -175,7 +223,7 @@ func (m *Model) SaveVersion(path string, version int) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// MarshalBinary returns what BartMachineSave writes to a file, version 2 of the model file. It makes a Model an encoding.BinaryMarshaler.
+// MarshalBinary returns what BartMachineSave writes to a file: version 2 of the model file, or 3 for a classification. It makes a Model an encoding.BinaryMarshaler.
 func (m *Model) MarshalBinary() (data []byte, err error) {
 	err = m.use(context.Background(), func(s *session) error {
 		data, err = s.bytes(func(buffer *C.uchar, size *C.size_t) C.bart_status { return C.bart_serialize(m.model, buffer, size) })
@@ -233,7 +281,8 @@ func (m *Model) UnmarshalBinary(data []byte) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.model, m.numThreads, m.hasClasses = model, runtime.GOMAXPROCS(0), false
+	m.model, m.numThreads = model, runtime.GOMAXPROCS(0)
+	m.readClasses()
 	m.cleanup = runtime.AddCleanup(m, func(model *C.bart_model) { C.bart_free(model) }, model)
 	return nil
 }
@@ -293,22 +342,25 @@ func (m *Model) TrainingColumns() []TrainingColumn {
 }
 
 // Classes returns the names of the two classes of a classification model; target is the one whose probability is predicted. known is false for
-// regression, and for a model from a file until SetClasses.
+// regression, and for a model from a file without names until SetClasses.
 func (m *Model) Classes() (other, target string, known bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return m.other, m.target, m.hasClasses
 }
 
-// SetClasses names the two classes of a classification model that came from a file.
+// SetClasses names the two classes of a classification model that came from a file without their names (of bartMachine 2.2, or of version 1 or 2). The names of a
+// model that has some must be the same in the same order, else it is an error.
 func (m *Model) SetClasses(other, target string) error {
 	if !m.IsClassification() {
 		return invalid("only an open classification model has classes")
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.other, m.target, m.hasClasses = other, target, true
-	return nil
+	if m.model == nil {
+		return ErrClosed
+	}
+	return run(context.Background(), func(s *session) error { return s.giveClasses(m, other, target) })
 }
 
 // SetNumThreads sets how many threads predictions use: at first those of the Options, or GOMAXPROCS for a model from a file. The results do not
