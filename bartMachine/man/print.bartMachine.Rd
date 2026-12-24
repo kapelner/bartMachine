@@ -4,12 +4,14 @@
 \alias{print.bartMachine}
 \title{Summarizes information about a \code{bartMachine} object.}
 \usage{
-\method{print}{bartMachine}(x, verbose = TRUE, ...)
+\method{print}{bartMachine}(x, verbose = TRUE, new_data = NULL, new_y = NULL, ...)
 }
 \arguments{
 \item{x}{An object of class ``bartMachine''.}
 
 \item{verbose}{If TRUE, prints summary output.}
+
+\item{new_data, new_y}{Optional: test data, for the held-out errors (see \code{\link{summary.bartMachine}}).}
 
 \item{...}{Parameters that are ignored.}
 }

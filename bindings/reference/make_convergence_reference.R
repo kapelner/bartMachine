@@ -12,7 +12,7 @@
 # "x2") and intercepts (y, random_intercepts = "g"); mixed_rows, the model mixed at the rows 5, 1, 60, 22, 37 with rhat_threshold 1.05, geweke_frac1 0.2,
 # geweke_frac2 0.4, geweke_z_threshold 1 and print(max_rows_shown = 1); mixed_uneven, the same model with num_chains = 3, thin = 2, dispersed_starts = TRUE and sample_k = TRUE, at 7
 # rows; and mixed_loaded, ordinal_loaded, of_log_loaded: the .bart files with num_rows = 0. A line of the first is "<model>.<result>" and its numbers, as in a values
-# file, with log_response; the second has print() of each after a line "== <model>".
+# file, with log_response and, as the C interface has them only then, "censored 1" for a censored response and "k_fold_cv 0" for a model that k_fold_cv() refuses; the second has print() of each after a line "== <model>".
 # A values file has one line per result of the C interface, its name and then its numbers (column-major) as %.17g, "nan" for R's NA.
 suppressMessages(library(bartMachine))
 here = local({ a = commandArgs(FALSE); f = sub("^--file=", "", a[grep("^--file=", a)]); if (length(f)) dirname(normalizePath(f)) else "." })
@@ -61,7 +61,8 @@ of_extended = character(0)
 texts = character(0)
 add = function(name, model, max_rows_shown = 10, ...) {
 	d = bart_machine_convergence_diagnostics(model, verbose = FALSE, ...)
-	of_extended <<- c(of_extended, paste0(name, ".", c(lines_of(d), paste("log_response", as.integer(d$f_scale == "log response")))))
+	of_extended <<- c(of_extended, paste0(name, ".", c(lines_of(d), if (d$censored) "censored 1", if (!d$k_fold_cv) "k_fold_cv 0",
+		paste("log_response", as.integer(d$f_scale == "log response")))))
 	texts <<- c(texts, paste("==", name), capture.output(print(d, max_rows_shown = max_rows_shown)))
 }
 build = function(y, ..., num_chains = 2) bartMachine(w[, c("x1", "x2", "g")], y, ..., num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = num_chains, seed = 7, verbose = FALSE)

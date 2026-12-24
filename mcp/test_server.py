@@ -163,6 +163,7 @@ check([q["quantity"] for q in lines[:4]] == ["sigsq", "num_leaves", "f(x_1)", "f
       and all(q["quantity"] == f"f(x_{q['row']})" for q in lines[2:]) and all(q["rhat"] > 0.9 and q["geweke_z_max"] >= 0 for q in lines)
       and all(q["flag"] == (q["rhat"] > d["rhat_threshold"]) and q["geweke_flag"] == (q["geweke_z_max"] > 1.96) for q in lines)
       and d["max_rhat"] >= max(q["rhat"] for q in lines), "convergence_diagnostics checks sigma^2, the leaves and f(x), with Geweke's z")
+check(d["advice"] == "converged" if d["converged"] else "held-out error" in d["advice"] and "refit" not in d["advice"], "convergence_diagnostics advises held-out errors, no longer burn-in")
 err, pd = tool("partial_dependence", model_id=fit["model_id"], predictor="x1")
 pdv = [r["average_prediction"] for r in pd["partial_dependence"]]
 check(not err and pdv[-1] > pdv[0], "partial_dependence rises with x1")
@@ -324,9 +325,13 @@ check(not err and all(q["ci_lower"] < q["prediction"] < q["ci_upper"] for q in p
 err, msg = tool("predict", model_id=lf["model_id"], data=[{k: v for k, v in r.items() if k != "g"} for r in regression[:5]])
 check(err and "g" in msg, "new data without the column of the groups are an error")
 for parts in (dict(linear_covariates=["x2"]), dict(random_intercepts="g"), dict(linear_covariates=["x2"], random_intercepts="g")):
-    err, d = tool("convergence_diagnostics", model_id=tool("fit_model", data=regression, response="y", num_chains=2, **parts, **SMALL)[1]["model_id"])
+    with_parts = tool("fit_model", data=regression, response="y", num_chains=2, **parts, **SMALL)[1]["model_id"]
+    err, d = tool("convergence_diagnostics", model_id=with_parts)
     check(not err and d["num_chains"] == 2 and [q["quantity"] for q in d["diagnostics"]][:3] == ["sigsq", "num_leaves", "f(x_1)"]
           and d["max_rhat"] >= max(q["rhat"] for q in d["diagnostics"]), f"convergence_diagnostics with {' and '.join(parts)}")
+    err, s = tool("summarize_model", model_id=with_parts)
+    check(not err and s["summary"]["rhat_of"] == "f(x)" and max(q["rhat"] for q in d["diagnostics"][2:]) <= s["summary"]["rhat"] <= d["max_rhat"],
+          f"the rhat of summarize_model is of the whole f(x) with {' and '.join(parts)}")
 err, p = tool("fit_model", data=[dict(r, g=i % 12) for i, r in enumerate(regression)], response="y", random_intercepts="g", **SMALL)
 err2, q = tool("predict", model_id=p["model_id"], data=[dict(regression[0], g=11), dict(regression[0], g=99)])
 check(not err and not err2 and len(q["predictions"]) == 2 and (R_SERVER or "99" in q["warnings"][0]),  # R's server writes its warnings to its log

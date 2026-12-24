@@ -829,10 +829,10 @@ class Session:
             t = m.tidy()
             s |= {"summary": {**m.summary_values(), **f.fit_errors}, "inclusion": table_rows(**t)[:20]}
         elif f.kind in ("regression", "classification"):
-            c = m.convergence()
+            values = m.summary_values()
             numbers: dict[str, Any] = {
                 "version": bm.engine_version(), "pred_type": f.kind, "n": s.get("n"), "p": len(m.features), "num_trees": m.num_trees, "num_burn_in": s.get("num_burn_in"),
-                "num_samples": m.num_samples, "num_chains": s.get("num_chains"), "rhat": c.rhat, "rhat_of": "sigsq" if f.kind == "regression" else "num leaves",
+                "num_samples": m.num_samples, "num_chains": s.get("num_chains"), "rhat": values["rhat"], "rhat_of": values["rhat_of"],
             }
             if f.kind == "regression":
                 numbers["sigsq_mean"] = float(np.mean(m.get_sigsqs()))
@@ -988,8 +988,14 @@ class Session:
             row=r["row"] + 1,  # from 1, as in R
             rhat=r["rhat"], ess_bulk=r["ess_bulk"], ess_tail=r["ess_tail"], flag=r["flag"] == 1, geweke_z_max=r["geweke_z_max"], geweke_flag=r["geweke_flag"] == 1)
         good = None if math.isnan(one["converged"]) else one["converged"] == 1
-        answer = {**one, "converged": good, "diagnostics": table[:MAX_DIAGNOSTICS],
-                  "advice": "converged" if good else "not converged: refit with larger num_burn_in and num_samples"}
+        advice = "converged"
+        if good is None:
+            advice = "R-hat not available: each chain needs at least 4 draws after burn-in"
+        elif not good:
+            advice = "not converged, which is common for BART: a longer burn-in can predict better or worse"
+            if "censored" not in r:
+                advice += "; compare settings by their held-out error (cross_validate where it takes the model, or predict at rows left out of the fit), not by R-hat"
+        answer = {**one, "converged": good, "diagnostics": table[:MAX_DIAGNOSTICS], "advice": advice}
         return with_plot(a, with_scale(f, answer), lambda: bm.plots.plot_convergence_diagnostics(f.trees), 1000, 750)
 
     def partial_dependence(self, a: Arguments) -> Any:

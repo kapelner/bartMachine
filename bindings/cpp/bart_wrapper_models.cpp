@@ -1278,7 +1278,17 @@ std::string Multiclass::summary(const std::string& version) const {
     }
     out += "confusion matrix:\n\n" + text_table(rows, names, columns);
   }
-  return out;
+  return out + internal::held_out_hint(true);
+}
+
+Results Multiclass::held_out_errors(const Table& data, const std::int32_t* y, int num_threads) const {
+  wrapper_require(y != nullptr && data.num_rows >= 1, "the held-out error needs data and one response for every row");
+  const std::size_t n = static_cast<std::size_t>(data.num_rows);
+  std::vector<double> prob(n * num_classes());
+  probabilities(data, num_threads, prob.data());
+  const Results e = errors(y, prob.data(), data.num_rows, num_classes());
+  return {number("held_out_n", data.num_rows), number("held_out_misclassification_error", find(e, "misclassified").values.at(0)),
+          number("held_out_brier_score", find(e, "brier").values.at(0))};
 }
 
 std::string WrapperModel::new_data_warning(const Table& covariates) const {

@@ -132,10 +132,7 @@ print(try model.splitProbabilities())
 var fourChains = options
 fourChains.numChains = 4
 let chains = try Bart.bartMachine(train, yTrain, options: fourChains, run: run)
-let c = try chains.convergence()                     // R-hat and effective sample sizes
-if c.rhat > 1.05 {
-    print("not converged: raise numBurnIn and numSamples")
-}
+print(try chains.summary(test: HeldOutData(test, yTest)))    // R's summary(): the largest R-hat of f(x), often above 1.01, and the held-out error, which decides
 print(try chains.bartMachineConvergenceDiagnostics(training: train).text)    // R's text; a MulticlassModel has it too
 print(try chains.glance())                           // size, fit and convergence; summaryValues() has R's summary() list
 for t in try chains.checkAssumptionHomoskedasticity(training: train, numPermutations: 19, seed: 1, run: run).tests {   // constant variance? .figure is the plot

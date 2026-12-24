@@ -93,8 +93,7 @@ p fit.split_probabilities
 
 ```ruby
 fit_chains = BartMachine.bart_machine(x_train, y_train, seed: 1, num_chains: 4)
-c = fit_chains.convergence                                                # R-hat and effective sample sizes
-puts "not converged: raise num_burn_in and num_samples" if c.rhat > 1.05
+puts fit_chains.summary(new_data: x_test, new_y: y_test)                 # R's summary(): the largest R-hat of f(x), often above 1.01, and the held-out error, which decides
 puts fit_chains.bart_machine_convergence_diagnostics(x_train)                          # R's text; a model of three or more classes has it too
 ```
 

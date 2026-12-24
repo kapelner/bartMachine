@@ -18,7 +18,7 @@ const numbers = (name) => column(name).map(Number);
 export const X = { x1: numbers("x1"), x2: numbers("x2"), g: column("g") };
 const Y = numbers("y");
 export const N = Y.length;
-export const OF = { y: Y, treatment: numbers("treatment"), event: numbers("event") };
+export const OF = { y: Y, treatment: numbers("treatment"), event: numbers("event"), time: numbers("time") };
 const LEVELS = ["low", "mid", "high"];
 const LEVEL = Y.map((v) => LEVELS[v <= 0.8 ? 0 : v <= 1.6 ? 1 : 2]);
 const LOG_TIME = readFileSync(join(FOLDER, "censored_response.txt"), "utf8").trim().split(" ").slice(1).map(Number);

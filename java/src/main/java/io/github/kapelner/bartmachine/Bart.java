@@ -814,7 +814,9 @@ public final class Bart {
     /**
      * Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).
      *
-     * <p>The models always have uniform split probabilities, so {@code sparse} in {@code options} is ignored: the sparse prior piles the splits of
+     * <p>As in R, the models have one chain for a regression and one per thread for a classification, whatever {@code numChains} says, at most 250
+     * iterations of burn-in and at least 100 samples; so the result for a classification depends on the number of threads, also with a seed.
+     * The models always have uniform split probabilities, so {@code sparse} in {@code options} is ignored: the sparse prior piles the splits of
      * every model, null ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
      *
      * <p>How much the rules find depends on the data, and not always in the expected direction. In the package's calibration study

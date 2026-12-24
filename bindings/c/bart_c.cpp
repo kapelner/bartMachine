@@ -2394,6 +2394,37 @@ bart_status bart_extended_summary_values(const bart_extended* model, bart_result
   });
 }
 
+bart_status bart_held_out_errors(const bart_model* model, const bart_table* data, const double* y, double prob_rule, int32_t num_threads, bart_results** out) {
+  return guarded([&] {
+    require(out != nullptr, "nowhere to put the results");
+    *out = nullptr;
+    put_results(checked(model, out).held_out_errors(table(data), y, prob_rule, num_threads), out);
+  });
+}
+
+bart_status bart_extended_held_out_errors(const bart_extended* model, const bart_table* data, const double* y, int32_t num_threads, bart_results** out) {
+  return guarded([&] {
+    require(out != nullptr, "nowhere to put the results");
+    *out = nullptr;
+    put_results(checked_extended(model, out).held_out_errors(table(data), y, num_threads), out);
+  });
+}
+
+bart_status bart_multiclass_held_out_errors(const bart_multiclass* model, const bart_table* data, const int32_t* y, int32_t num_threads, bart_results** out) {
+  return guarded([&] {
+    require(out != nullptr, "nowhere to put the results");
+    *out = nullptr;
+    put_results(checked_multiclass(model, out).held_out_errors(table(data), y, num_threads), out);
+  });
+}
+
+bart_status bart_summary_with_held_out(const char* summary, const bart_results* held_out, char* buffer, size_t* size) {
+  return guarded([&] {
+    require(summary != nullptr && held_out != nullptr && size != nullptr, "no summary, no errors, or nowhere to put the size");
+    give_text(bart::summary_with_held_out(summary, held_out->results), buffer, size);
+  });
+}
+
 bart_status bart_multiclass_summary_values(const bart_multiclass* model, bart_results** out) {
   return guarded([&] {
     clear(out);

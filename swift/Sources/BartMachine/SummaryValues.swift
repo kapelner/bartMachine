@@ -7,7 +7,7 @@ public struct SummaryValues: Sendable {
     public let version: String
     /// `regression`, `classification`, `ordinal` or `multiclass`.
     public let predType: String
-    /// What `rhat` is of: `sigsq` or `num leaves`; `nil` for ordinal and multiclass models, which have none.
+    /// What `rhat` is of: `f(x)`, the largest split R-hat at 50 training rows (NaN for a loaded model); `nil` for ordinal and multiclass models, which have none.
     public let rhatOf: String?
     /// The classes of a multiclass model; else empty.
     public let classes: [String]
@@ -15,19 +15,20 @@ public struct SummaryValues: Sendable {
     public let multiclassMethod: String?
     /// The numbers by R's names: `n`, `p`, `num_trees`, `num_burn_in`, `num_samples`, `num_chains`, `thin`, `time_to_build` (seconds), `use_missing_data`,
     /// `rhat`, `k` (if it was sampled: mean and 95% interval); regression: `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`, `rmse`, `PseudoRsq`,
-    /// `normality_p_val`, `zero_mean_p_val`; classification: `confusion_matrix`, `misclassification_error`. NaN is R's NA. What the model does not know, as a
+    /// `normality_p_val`, `zero_mean_p_val`; classification: `confusion_matrix`, `misclassification_error`; with ``HeldOutData`` the held-out errors. NaN is R's NA. What the model does not know, as a
     /// loaded one its fit to the training data, is not there.
     public let values: Results
 
-    init(_ predType: String, classes: [String] = [], method: String? = nil, _ call: (inout OpaquePointer?) -> bart_status) throws {
+    init(_ predType: String, classes: [String] = [], method: String? = nil, errors: Results? = nil,
+         _ call: (inout OpaquePointer?) -> bart_status) throws {
         var results: OpaquePointer?
         try check(call(&results))
         version = Bart.engineVersion
         self.predType = predType
-        rhatOf = ["regression": "sigsq", "classification": "num leaves"][predType]
+        rhatOf = ["regression", "classification"].contains(predType) ? "f(x)" : nil
         self.classes = classes
         multiclassMethod = method
-        values = Results(taking: results!)
+        values = Results(arrays: Results(taking: results!).arrays + (errors?.arrays ?? []))
     }
 
     var glance: Glance {
@@ -55,7 +56,7 @@ public struct Glance: Sendable, Equatable {
     public let numSamples: Int
     /// The number of chains.
     public let numChains: Int
-    /// Split R-hat of sigma^2 or, for classification, of the number of leaves.
+    /// The largest split R-hat of f(x) at 50 training rows; `nil` for a loaded model.
     public let rhat: Double?
     /// Regression: the square root of the posterior mean of sigma^2.
     public let sigma: Double?
@@ -116,10 +117,14 @@ public struct UnitEffect: Sendable, Equatable {
 }
 
 extension BartModel {
-    /// The list that R's `summary()` returns, unrounded: the numbers behind ``summary(classLabels:probRuleClass:)``.
-    /// - Parameter probRuleClass: classification: the probability above which the positive class is predicted
-    public func summaryValues(probRuleClass: Double = 0.5) throws -> SummaryValues {
-        try SummaryValues(isClassification ? "classification" : "regression") { bart_summary_values(model, probRuleClass, &$0) }
+    /// The list that R's `summary()` returns, unrounded: the numbers behind ``summary(classLabels:probRuleClass:test:threads:)``.
+    /// - Parameters:
+    ///   - probRuleClass: classification: the probability above which the positive class is predicted
+    ///   - test: as for `summary`: the list then has the held-out errors too
+    ///   - threads: the most threads of the predictions of these rows; `nil`: one per processor
+    public func summaryValues(probRuleClass: Double = 0.5, test: HeldOutData? = nil, threads: Int? = nil) throws -> SummaryValues {
+        let errors = try test.map { try heldOut($0, try summary(probRuleClass: probRuleClass), classLabels, probRuleClass, threads).values }
+        return try SummaryValues(isClassification ? "classification" : "regression", errors: errors) { bart_summary_values(model, probRuleClass, &$0) }
     }
 
     /// R's `generics::glance()`: the size, fit and convergence of the model in one row.
@@ -135,9 +140,13 @@ extension BartModel {
 }
 
 extension ExtendedModel {
-    /// The list that R's `summary()` returns, unrounded: the numbers behind ``summary()``. An ordinal model has `misclassification_error`, but no `rhat`.
-    public func summaryValues() throws -> SummaryValues {
-        try SummaryValues(kind == .ordinal ? "ordinal" : isClassification ? "classification" : "regression") { bart_extended_summary_values(model, &$0) }
+    /// The list that R's `summary()` returns, unrounded: the numbers behind ``summary(test:threads:)``. An ordinal model has `misclassification_error`, but no `rhat`.
+    /// - Parameters:
+    ///   - test: as for `summary`: the list then has the held-out errors too
+    ///   - threads: the most threads of the predictions of these rows; `nil`: one per processor
+    public func summaryValues(test: HeldOutData? = nil, threads: Int? = nil) throws -> SummaryValues {
+        let errors = try test.map { try heldOut($0, try summary(), threads).values }
+        return try SummaryValues(kind == .ordinal ? "ordinal" : isClassification ? "classification" : "regression", errors: errors) { bart_extended_summary_values(model, &$0) }
     }
 
     /// R's `generics::glance()`: the size, fit and convergence of the model in one row. (`tidy` is that of the ``trees()``.)
@@ -145,11 +154,15 @@ extension ExtendedModel {
 }
 
 extension MulticlassModel {
-    /// The list that R's `summary()` returns, the numbers behind ``summary()``: `n`, `num_trees`, `num_burn_in`, `num_samples`, `time_to_build` and, unless the
+    /// The list that R's `summary()` returns, the numbers behind ``summary(test:threads:)``: `n`, `num_trees`, `num_burn_in`, `num_samples`, `time_to_build` and, unless the
     /// model was loaded, `confusion_matrix` ((K + 1) x (K + 1)).
-    public func summaryValues() throws -> SummaryValues {
+    /// - Parameters:
+    ///   - test: as for `summary`: the list then has the held-out errors too
+    ///   - threads: the most threads of the predictions of these rows; `nil`: one per processor
+    public func summaryValues(test: HeldOutData? = nil, threads: Int? = nil) throws -> SummaryValues {
+        let errors = try test.map { try heldOut($0, try summary(), threads).values }
         let name = [MulticlassOptions.Method.sequential: "sequential", .probitIndependent: "probit_independent", .probit: "probit"][method]
-        return try SummaryValues("multiclass", classes: classLabels, method: name) { bart_multiclass_summary_values(model, &$0) }
+        return try SummaryValues("multiclass", classes: classLabels, method: name, errors: errors) { bart_multiclass_summary_values(model, &$0) }
     }
 }
 

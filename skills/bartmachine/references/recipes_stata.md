@@ -90,10 +90,7 @@ display "p-value for x3: " r(p)
 
 ```stata
 quietly bart_machine y x1 x2 x3 g if train, seed(1) num_chains(4) nolog
-display "R-hat " e(rhat) ", ESS " e(ess_bulk)
-if e(rhat) > 1.05 {
-    display "not converged: raise num_burn_in() and num_samples()"
-}
+bartmachine_summary y if !train                                              // r(rhat), the largest of f(x), is often above 1.01; the held-out error r(held_out_rmse) decides
 bart_machine_convergence                                                     // R's text; also after a model of three or more classes
 bartmachine_summary                                                         // the numbers of the summary: r(rmse), r(PseudoRsq), r(tidy), ...
 ```

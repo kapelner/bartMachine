@@ -340,12 +340,13 @@ fit_results(model::BartExtendedModel) =
     classes_from_one(results((m, _, out) -> ccall(sym(:bart_extended_fit_results), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out), model))
 
 """
-    summary(model::BartExtendedModel)
+    summary(model::BartExtendedModel; new_data = nothing, new_y = nothing)
     summary(model::BartBcfModel)
 
 R's `summary()` of the model, or `print()` of a causal forest, line for line. The REPL shows it.
 """
-Base.summary(model::BartExtendedModel) = kind_text(:bart_extended_summary, model)
+Base.summary(model::BartExtendedModel; new_data = nothing, new_y = nothing) =
+    with_held_out(kind_text(:bart_extended_summary, model), held_out(model, new_data, new_y))
 
 function Base.show(io::IO, ::MIME"text/plain", model::AugmentedModel)
     isopen(model) || return show(io, model)

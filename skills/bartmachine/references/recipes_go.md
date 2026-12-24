@@ -150,9 +150,8 @@ fmt.Println(fit.FeatureNames(), must(fit.GetVarPropsOverChain(bartmachine.CountT
 chains := *opts
 chains.NumChains = 4
 fitChains := must(bartmachine.BartMachine(ctx, train, yTrain, &chains))
-if c := must(fitChains.Convergence()); c.RHat > 1.05 {
-	fmt.Println("not converged: raise NumBurnIn and NumSamples")
-}
+// R's summary(): the largest R-hat of f(x), often above 1.01, and the held-out error, which decides
+fmt.Println(must(fitChains.Summary(bartmachine.HeldOutData{NewData: test, NewY: yTest})))
 fmt.Println(must(fitChains.BartMachineConvergenceDiagnostics(ctx, train, nil))) // R's text; a model of three or more classes has it too
 check(must(fitChains.PlotConvergenceDiagnostics()).Sigsqs != nil) // and MhAcceptance, NumNodes, TreeDepths
 fmt.Printf("%+v\n", *must(fitChains.Glance())) // size, fit and convergence; SummaryValues has R's summary() list

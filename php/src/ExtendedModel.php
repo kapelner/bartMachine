@@ -270,18 +270,38 @@ final class ExtendedModel
             $plot ? Plots::pdPlotMulticlass($values, $averages, $names[$at], $confLevel) : null);
     }
 
-    /** The text R's summary() and print() show for the model, line for line, ending in a newline. */
-    public function summary(): string
+    /**
+     * The text R's summary() and print() show for the model, line for line, ending in a newline.
+     *
+     * @param ?DataTable $newData as for Model::summary(). The errors are on the scale of the response for a model of its logarithm; of an ordinal model they are the
+     *     share misclassified and the multiclass Brier score; a censored model has none
+     * @param ?list<int|float|string|bool> $newY as for Model::summary()
+     */
+    public function summary(?DataTable $newData = null, ?array $newY = null, int $numThreads = 1): string
     {
         $model = $this->handle();
-        return Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_extended_summary($model, $buffer, $size));
+        $text = Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_extended_summary($model, $buffer, $size));
+        return $this->heldOut($newData, $newY, $text, $numThreads)?->text ?? $text;
     }
 
-    /** The list that R's summary() returns, unrounded: the numbers behind summary(). An ordinal model has misclassification_error, but no rhat. */
-    public function summaryValues(): SummaryValues
+    private function heldOut(?DataTable $newData, ?array $newY, string $text, int $numThreads): ?HeldOut
     {
+        $classes = $this->kind === ModelKind::Ordinal ? $this->labels : ($this->isClassification ? [$this->labels[1], $this->labels[0]] : null);
+        return HeldOut::of($newData, $newY, $text, $classes, false, fn (CData $table, CData $y, CData $out): int =>
+            $this->ffi->bart_extended_held_out_errors($this->handle(), $table, $y, Native::threads($numThreads), $out));
+    }
+
+    /**
+     * The list that R's summary() returns, unrounded: the numbers behind summary(). An ordinal model has misclassification_error, but no rhat.
+     *
+     * @param ?DataTable $newData as for summary()
+     * @param ?list<int|float|string|bool> $newY as for summary()
+     */
+    public function summaryValues(?DataTable $newData = null, ?array $newY = null, int $numThreads = 1): SummaryValues
+    {
+        $errors = $newData === null && $newY === null ? null : $this->heldOut($newData, $newY, $this->summary(), $numThreads)->errors;
         $predType = $this->kind === ModelKind::Ordinal ? 'ordinal' : ($this->isClassification ? 'classification' : 'regression');
-        return SummaryValues::of($predType, $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_extended_summary_values($model, $out)));
+        return SummaryValues::of($predType, $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_extended_summary_values($model, $out))->with($errors));
     }
 
     /** R's generics::glance(): the size, fit and convergence of the model in one row. (tidy() is that of the trees().) */

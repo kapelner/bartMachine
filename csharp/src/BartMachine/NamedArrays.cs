@@ -77,6 +77,18 @@ public sealed unsafe class NamedArrays : IReadOnlyDictionary<string, NamedArray>
     {
     }
 
+    /// <summary>These arrays and then the others.</summary>
+    internal NamedArrays With(NamedArrays others)
+    {
+        var all = new NamedArrays();
+        foreach (NamedArray a in Values.Concat(others.Values))
+        {
+            all.arrays[a.Name] = a;
+            all.names.Add(a.Name);
+        }
+        return all;
+    }
+
     /// <summary>The arrays under other names, without those for which name gives null.</summary>
     internal NamedArrays Renamed(Func<string, string?> name)
     {

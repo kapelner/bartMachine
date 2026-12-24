@@ -14,7 +14,7 @@
 #'   first, with the columns \code{term}, \code{inclusion_proportion} (its share of the splits or trees, averaged over the posterior samples)
 #'   and \code{count} (the splits or trees over all samples).
 #'   \code{glance()}: a data frame with one row and the columns \code{pred_type}, \code{nobs} (\code{NA} for a model loaded from a file),
-#'   \code{num_predictors}, \code{num_trees}, \code{num_samples}, \code{num_chains}, \code{rhat} (as in \code{\link{summary.bartMachine}}),
+#'   \code{num_predictors}, \code{num_trees}, \code{num_samples}, \code{num_chains}, \code{rhat} (the largest split R-hat of \eqn{f(x)}, as in \code{\link{summary.bartMachine}}),
 #'   and for regression \code{sigma} (the square root of the posterior mean of \eqn{\sigma^2}), \code{rmse} and \code{r.squared} (the in-sample
 #'   pseudo-\eqn{R^2}), for classification and ordinal models \code{misclassification_error} (in-sample); in-sample values are \code{NA}
 #'   without \code{run_in_sample}. These names are part of the API.

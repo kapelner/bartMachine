@@ -218,6 +218,16 @@ fn study(kind: &'static str) {
     let stopped = options.progress(|_| ControlFlow::Break(())).bart_machine_cv(&data, case.response(), &case.grid());
     assert!(matches!(stopped, Err(Error::Interrupted)));
 
+    // var_selection_by_permute(), whose models have R's chains, not those of the options
+    let selection = Selection { num_replicates: 2, num_permutations: 39, num_trees: 10, ..Default::default() };
+    let s = options.clone().num_chains(5).var_selection_by_permute(&data, case.response(), selection).unwrap();
+    let chosen: Vec<f64> = [&s.local, &s.global_max, &s.global_se].iter().flat_map(|rule| rule.iter().map(|&c| f64::from(u8::from(c)))).collect();
+    expected.same("select.inclusion", &s.inclusion);
+    expected.same("select.chosen", &chosen);
+    expected.same("select.local_cutoffs", &s.local_cutoffs);
+    expected.same("select.global_max_cutoff", &[s.global_max_cutoff]);
+    expected.same("select.global_se_cutoffs", &s.global_se_cutoffs);
+
     // var_selection_by_permute_cv()
     let selection = SelectionCv { folds: Folds::KFolds(3), num_replicates: 2, num_permutations: 39, num_trees: 10, num_trees_final: 10, ..Default::default() };
     let s = options.var_selection_by_permute_cv(&data, case.response(), &selection).unwrap();

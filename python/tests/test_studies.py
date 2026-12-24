@@ -168,6 +168,19 @@ def test_fit_cv_refusals(case):
     assert calls[-1] >= 0.3
 
 
+def test_select_variables_is_rs(case):
+    options = {**case.options, "num_trees": 10}
+    del options["num_threads"]
+    for own in ({}, {"num_chains": 5}):  # R's models have one chain for a regression and one per thread for a classification, whatever the options say
+        s = bartmachine.var_selection_by_permute(case.X, case.y, classification=case.classification, num_replicates=2, num_permutations=39, num_trees=10,
+                                                 num_threads=2, options={**options, **own})
+        case.expected.check("select.inclusion", list(s.inclusion_proportions.values()))
+        case.expected.check("select.chosen", [float(f in rule) for rule in (s.local, s.global_max, s.global_se) for f in s.inclusion_proportions])
+        case.expected.check("select.local_cutoffs", list(s.local_cutoffs.values()))
+        case.expected.check("select.global_max_cutoff", [s.global_max_cutoff])
+        case.expected.check("select.global_se_cutoffs", list(s.global_se_cutoffs.values()))
+
+
 def test_select_variables_cv_is_rs(case):
     options = {**case.options, "num_trees": 10}
     del options["num_threads"]

@@ -2884,6 +2884,49 @@ ERL_NIF_TERM nif_summary_values(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) 
   });
 }
 
+// held_out(Model as of summary_values, Columns, NumRows, Y (doubles; classes from 0), ProbRule, Threads, CallerFlag, UserFlag, Summary) -> {ok, {Items, Text}}: the
+// held-out errors of R's summary() with new_data and new_y, and the text Summary of the model with them
+ERL_NIF_TERM nif_held_out(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    const bart_model* m = model_of(env, argv[0]);
+    const bart_multiclass* k = multiclass_of(env, argv[0]);
+    const bart_extended* e = extended_of(env, argv[0]);
+    Table table;
+    Array<double> y;
+    double prob_rule;
+    int32_t threads;
+    Flags flags;
+    std::string text;
+    if ((m == nullptr && k == nullptr && e == nullptr) || !table.read(env, argv[1], argv[2]) || !y.read(env, argv[3]) || !get_number(env, argv[4], &prob_rule) ||
+        !get_int(env, argv[5], &threads) || !flags.read(env, argv[6], argv[7]) || !get_text(env, argv[8], &text)) {
+      return enif_make_badarg(env);
+    }
+    if (!table.problem.empty()) {
+      return invalid(env, table.problem);
+    }
+    int32_t rows = 0;
+    if (!get_int(env, argv[2], &rows) || static_cast<std::size_t>(rows) != y.size) {
+      return invalid(env, "new_y must have an element per row of the data");
+    }
+    const std::vector<int32_t> classes(y.data, y.data + (k != nullptr ? y.size : 0));
+    Results out;
+    std::string message;
+    const bart_status status = on_thread(env, flags, &message, [&] {
+      return m != nullptr   ? bart_held_out_errors(m, table.table, y.data, prob_rule, threads, &out.r)
+             : k != nullptr ? bart_multiclass_held_out_errors(k, table.table, classes.data(), threads, &out.r)
+                            : bart_extended_held_out_errors(e, table.table, y.data, threads, &out.r);
+    });
+    if (status != BART_OK) {
+      return error_of(env, status, message);
+    }
+    std::string with;
+    if (!read_text([&](char* buffer, std::size_t* size) { return bart_summary_with_held_out(text.c_str(), out.r, buffer, size); }, &with)) {
+      return error_of(env, BART_INVALID, bart_last_error());
+    }
+    return ok(env, enif_make_tuple2(env, value_of(env, results_term(env, out.take())), binary_of(env, with)));
+  });
+}
+
 // summarize_draws(Draws, N, ConfLevel) -> {ok, Doubles}: Draws are N x the number of draws, the result N x 4 (mean, sd, lower, upper)
 ERL_NIF_TERM nif_summarize_draws(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
@@ -3050,6 +3093,7 @@ ErlNifFunc functions[] = {
     {"gpu_status", 0, nif_gpu_status, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"gpu_devices", 0, nif_gpu_devices, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"summary_values", 2, nif_summary_values, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"held_out", 9, nif_held_out, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"summarize_draws", 3, nif_summarize_draws, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"assumption_tests", 0, nif_assumption_tests, 0},
     {"check", 6, nif_check, ERL_NIF_DIRTY_JOB_CPU_BOUND},

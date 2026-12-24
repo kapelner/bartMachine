@@ -295,8 +295,12 @@ public final class MulticlassModel: @unchecked Sendable {
     /// The text R's `summary()` and `print()` show for the model, line for line, ending in a newline: the method, the order of the classes or the
     /// reference class and the mean covariance of the utilities, the size of the training data, how long the build took and the in-sample confusion
     /// matrix. A model that was loaded does not keep its training data, so its text says so, as in R. ``description`` stays one line.
-    public func summary() throws -> String {
-        try textOf { bart_multiclass_summary(model, $0, $1) }
+    /// - Parameters:
+    ///   - test: rows that the model was not fitted to and their classes, for the held-out share misclassified and multiclass Brier score, as R's; `nil`: none
+    ///   - threads: the most threads of the predictions of these rows; `nil`: one per processor
+    public func summary(test: HeldOutData? = nil, threads: Int? = nil) throws -> String {
+        let text = try textOf { bart_multiclass_summary(model, $0, $1) }
+        return try test.map { try heldOut($0, text, threads).text } ?? text
     }
 
     /// R's `bart_machine_convergence_diagnostics()` of a multiclass model and its `print()`: the number of leaves of every forest and the probability of
