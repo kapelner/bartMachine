@@ -474,3 +474,14 @@ fn the_build_of_the_engine() {
     assert_eq!(info.keys().map(String::as_str).collect::<Vec<_>>(), ["compiler", "fast_math", "kernels", "openmp", "version"]);
     assert_eq!(info["version"], engine_version());
 }
+
+#[test]
+fn the_choice_of_a_gpu() {
+    set_bart_machine_gpu("off").unwrap();
+    assert_eq!(bart_machine_gpu_status().unwrap(), "CPU (no GPU was asked for)");
+    set_bart_machine_gpu("auto").unwrap();
+    assert!(!bart_machine_gpu_status().unwrap().is_empty());
+    assert!(bart_machine_gpu_devices().unwrap().iter().all(|gpu| gpu.memory > 0));
+    assert!(set_bart_machine_gpu("cuda").unwrap_err().to_string().contains("gpu must be auto, off"));
+    set_bart_machine_gpu("off").unwrap();
+}

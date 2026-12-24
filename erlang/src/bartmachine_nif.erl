@@ -10,7 +10,7 @@
          model_call/5, permutation_stop_after/2, permutations_warning/2, new_data_warning/3,
          fit_extended/9, extended_serialize/1, extended_deserialize/1, extended_info/1, extended_call/5, default_bcf_options/0,
          fit_bcf/8, bcf_serialize/1, bcf_deserialize/1, bcf_info/1, bcf_call/5,
-         bcf_fit_messages/1, build_info/0, summary_values/2, summarize_draws/3, assumption_tests/0, check/6, tree_illustrations/4]).
+         bcf_fit_messages/1, build_info/0, set_gpu/1, gpu_status/0, gpu_devices/0, summary_values/2, summarize_draws/3, assumption_tests/0, check/6, tree_illustrations/4]).
 -on_load(init/0).
 -nifs([version/0, default_options/0, stop_new/0, stop_set/2, fit/7, serialize/1, deserialize/1, info/1, data/2, predict/7, study/8, plot/1,
        figure/5, shapiro_wilk/1, serialize_version/2, default_wrapper_options/0, fit_wrapper/9, wrapper_serialize/1, wrapper_deserialize/1,
@@ -19,7 +19,7 @@
          model_call/5, permutation_stop_after/2, permutations_warning/2, new_data_warning/3,
          fit_extended/9, extended_serialize/1, extended_deserialize/1, extended_info/1, extended_call/5, default_bcf_options/0,
          fit_bcf/8, bcf_serialize/1, bcf_deserialize/1, bcf_info/1, bcf_call/5,
-         bcf_fit_messages/1, build_info/0, summary_values/2, summarize_draws/3, assumption_tests/0, check/6, tree_illustrations/4]).
+         bcf_fit_messages/1, build_info/0, set_gpu/1, gpu_status/0, gpu_devices/0, summary_values/2, summarize_draws/3, assumption_tests/0, check/6, tree_illustrations/4]).
 
 init() ->
     Dir = case code:priv_dir(bartmachine) of
@@ -79,6 +79,9 @@ bcf_info(_) -> erlang:nif_error(not_loaded).
 bcf_call(_, _, _, _, _) -> erlang:nif_error(not_loaded).
 bcf_fit_messages(_) -> erlang:nif_error(not_loaded).
 build_info() -> erlang:nif_error(not_loaded).
+set_gpu(_) -> erlang:nif_error(not_loaded).
+gpu_status() -> erlang:nif_error(not_loaded).
+gpu_devices() -> erlang:nif_error(not_loaded).
 summary_values(_, _) -> erlang:nif_error(not_loaded).
 summarize_draws(_, _, _) -> erlang:nif_error(not_loaded).
 assumption_tests() -> erlang:nif_error(not_loaded).

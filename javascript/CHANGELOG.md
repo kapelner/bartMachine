@@ -21,6 +21,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `ExtendedModel.checkAssumptionErrorNormality()`: that test also for the regressions with additions to the sampler.
 - `summary()` of every kind of model is the text that R prints, `summaryValues()` the numbers; R's `tidy()` and `glance()`; `tidy({ confLevel })` and
   `augment(x, treatment)` of a `CausalModel` and a `BcfModel`; `bartMachineBuildInfo()`.
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `setBartMachineGpu` chooses it, `bartMachineGpuStatus` says what is used
+  and why, `bartMachineGpuDevices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - `plots.plotYVsYhat` also takes a regression that is an `ExtendedModel`.
 - `verbose: true` of `bartMachineExtended`, `bartMachineOrdinal` and `bartMachineBcf` prints R's lines too.
 - The models whose sampler does more than the trees: `bartMachineExtended` (R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,

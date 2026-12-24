@@ -526,6 +526,26 @@ export function engineVersion(): string;
  */
 export function bartMachineBuildInfo(): { version: string; compiler: string; openmp: boolean; kernels: string; fast_math: boolean };
 /**
+ * Chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the process (R's `set_bart_machine_gpu()`): `"auto"` (the default)
+ * for the best one there is, one of a vendor, or `"off"`, with which a process starts. It needs the GPU library, whose path is the environment variable
+ * `BARTMACHINE_GPU_LIBRARY`; in a browser there is none. The CPU does the work whenever a GPU cannot: `bartMachineGpuStatus()` says why.
+ */
+export function setBartMachineGpu(gpu?: "auto" | "off" | "nvidia" | "amd" | "intel" | "apple"): void;
+/** The GPU that predicted last, or `CPU` and why; before the first prediction, what would be used */
+export function bartMachineGpuStatus(): string;
+export interface GpuDevice {
+  name: string;
+  vendor: "nvidia" | "amd" | "intel" | "apple" | "other";
+  backend: string;
+  precision: "double" | "single";
+  /** Part of the processor, which `"auto"` leaves out */
+  integrated: boolean;
+  /** In bytes */
+  memory: number;
+}
+/** The GPUs that are found, best first; empty without the GPU library */
+export function bartMachineGpuDevices(): GpuDevice[];
+/**
  * Sums or means of the rows (`ofRows`) or the columns of a matrix (an array of numbers is one column), by the engine in plain double arithmetic and
  * index order: R's averages bit for bit. `skipNan`: NaN (and null) left out of the sums and counts; with none left a mean is NaN, a sum 0. The package averages with it.
  * @internal
@@ -1455,6 +1475,9 @@ declare const api: {
   BartMachine: typeof BartMachine;
   engineVersion: typeof engineVersion;
   bartMachineBuildInfo: typeof bartMachineBuildInfo;
+  setBartMachineGpu: typeof setBartMachineGpu;
+  bartMachineGpuStatus: typeof bartMachineGpuStatus;
+  bartMachineGpuDevices: typeof bartMachineGpuDevices;
   defaultOptions: typeof defaultOptions;
   bartMachine: typeof bartMachine;
   bartMachineLoad: typeof bartMachineLoad;

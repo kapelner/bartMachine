@@ -459,5 +459,23 @@ public class ChecksTests
         Assert.Equal(Bart.EngineVersion, info["version"]);
     }
 
+    [Fact]
+    public void TheChoiceOfAGpu()
+    {
+        try
+        {
+            Bart.SetBartMachineGpu("off");
+            Assert.Equal("CPU (no GPU was asked for)", Bart.BartMachineGpuStatus());
+            Bart.SetBartMachineGpu();
+            Assert.NotEmpty(Bart.BartMachineGpuStatus());
+            Assert.All(Bart.BartMachineGpuDevices(), gpu => Assert.True(gpu.Memory > 0));
+            Refused("gpu must be auto, off", () => Bart.SetBartMachineGpu("cuda"));
+        }
+        finally
+        {
+            Bart.SetBartMachineGpu("off");
+        }
+    }
+
     private static void Refused(string part, Action action) => Assert.Contains(part, Assert.ThrowsAny<ArgumentException>(action).Message);
 }

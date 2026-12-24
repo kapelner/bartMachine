@@ -322,4 +322,21 @@ final class ChecksTest extends TestCase
         self::assertSame(['version', 'compiler', 'openmp', 'kernels', 'fast_math'], array_keys($info));
         self::assertSame(Bart::engineVersion(), $info['version']);
     }
+
+    public function testTheChoiceOfAGpu(): void
+    {
+        try {
+            Bart::setBartMachineGpu('off');
+            self::assertSame('CPU (no GPU was asked for)', Bart::bartMachineGpuStatus());
+            Bart::setBartMachineGpu();
+            self::assertNotSame('', Bart::bartMachineGpuStatus());
+            foreach (Bart::bartMachineGpuDevices() as $gpu) {
+                self::assertGreaterThan(0, $gpu['memory']);
+            }
+            $this->expectExceptionMessage('gpu must be auto, off');
+            Bart::setBartMachineGpu('cuda');
+        } finally {
+            Bart::setBartMachineGpu('off');
+        }
+    }
 }

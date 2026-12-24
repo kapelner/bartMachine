@@ -644,3 +644,13 @@ def test_setup(stata):
 
     result = stata.ok("setup")
     assert result.macros["setup_version"] == host.VERSION and result.macros["setup_engine"] == bartmachine.engine_version()
+
+
+def test_the_choice_of_a_gpu(stata):
+    assert stata.ok("set_gpu", names="off").macros["gpu_status"] == "CPU (no GPU was asked for)"
+    assert stata.ok("set_gpu", names="").macros["gpu_status"]
+    assert stata.ok("gpu_status").macros["gpu_status"]
+    assert int(stata.ok("gpu_devices").macros["num_gpus"]) >= 0
+    result = stata.call("set_gpu", names="cuda")
+    assert result.rc != 0 and "gpu must be auto, off" in result.error
+    stata.ok("set_gpu", names="off")

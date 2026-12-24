@@ -28,6 +28,8 @@ Added since the first draft:
   `check_assumption_error_normality/1,2`. The first and the last give R's plot as `figure` unless the option `plot` is `false`.
 - `summary_values/1,2`, the list that R's `summary()` returns (plain, multiclass and extended models); `glance/1` and `tidy/1,2` of R's generics, `tidy/1,2`
   and `augment/2` of a causal model; `bart_machine_build_info/0` (`bart_machine_build_info()`).
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `set_bart_machine_gpu` chooses it, `bart_machine_gpu_status` says what is used
+  and why, `bart_machine_gpu_devices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - With `verbose => true`, `bart_machine_extended/3`, `bart_machine_ordinal/4` and `bart_machine_bcf/4` print R's messages too.
 - Every index is from 1, as Erlang counts (README, "Indexing"): `extract_raw_node_data/3` and `leaves/2` now number trees, nodes, daughters and split
   features from 1 (the root is node 1; depth stays 0 at the root), and the `record_subject` of `fit_results/1` and `predict/5` is from

@@ -284,5 +284,18 @@ export function checksSuite(name, bart) {
       assert.deepEqual(Object.keys(info), ["version", "compiler", "openmp", "kernels", "fast_math"]);
       assert.deepEqual([info.version, info.fast_math], [bart.engineVersion(), false]);
     });
+
+    test("the choice of a GPU", () => {
+      try {
+        bart.setBartMachineGpu("off");
+        assert.equal(bart.bartMachineGpuStatus(), "CPU (no GPU was asked for)");
+        bart.setBartMachineGpu();
+        assert.match(bart.bartMachineGpuStatus(), /./);
+        for (const gpu of bart.bartMachineGpuDevices()) assert.deepEqual(Object.keys(gpu), ["name", "vendor", "backend", "precision", "integrated", "memory"]);
+        assert.throws(() => bart.setBartMachineGpu("cuda"), /gpu must be auto, off/);
+      } finally {
+        bart.setBartMachineGpu("off");
+      }
+    });
   });
 }

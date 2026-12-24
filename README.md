@@ -209,7 +209,8 @@ object (training data and in-sample results included), for R only.
   `use_missing_data = TRUE`.
 * `set_bart_machine_num_cores()` sets how many cores all functions use (the default is 1); set `num_chains` and a `seed` to get the same
   model whatever the number of cores.
-* There is no GPU support; it is planned to return as a CUDA backend.
+* Prediction on a GPU (NVIDIA, AMD, Intel, Apple) is off by default and needs a library that is built separately: see
+  [`gpu/README.md`](gpu/README.md).
 
 
 For AI agents and assistants

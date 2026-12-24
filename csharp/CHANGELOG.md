@@ -21,6 +21,8 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
   the ranked probability score, `CvLoss.Rps`, unless another is given.
 - `SummaryValues`, the list that R's `summary()` returns (plain, multiclass and extended models); `Glance` and `Tidy` of R's generics, `Tidy`
   and `Augment` of a causal model; `Bart.BartMachineBuildInfo` (`bart_machine_build_info()`).
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `Bart.SetBartMachineGpu` chooses it, `Bart.BartMachineGpuStatus` says what is used
+  and why, `Bart.BartMachineGpuDevices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
 - With `verbose` the fits of an `ExtendedModel` and a `BcfModel` print R's messages too.
 - Multiclass models: `MulticlassModel.PdPlot` (`pd_plot()`), `MulticlassModel.InvestigateVarImportance` (`investigate_var_importance()`,
   a `MulticlassImportance`) and `MulticlassModel.CovImportanceTest` (`cov_importance_test()`; `Bart.CovImportanceTest` passes three or more classes on to it),

@@ -802,6 +802,9 @@ PYBIND11_MODULE(_core, m) {
     return of_rows;
   });
   m.def("build_info", &bart::build_info);
+  m.def("set_gpu", &bart::set_gpu);
+  m.def("gpu_status", &bart::gpu_status);
+  m.def("gpu_devices", &bart::gpu_devices_text);
   m.def("fit_messages", [](const py::list& columns, int num_rows, bool classification, const py::dict& given, const std::string& target_level,
                            bool integer_response) {
     const Data data(columns, num_rows);

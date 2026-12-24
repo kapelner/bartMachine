@@ -7,6 +7,7 @@
 
 #include "bart_augment.h"
 #include "bart_diagnostics.h"
+#include "bart_gpu.h"
 #include "bart_heteroskedasticity.h"
 #include "bart_independence.h"
 #include "bart_kernels.h"
@@ -415,14 +416,14 @@ void BartModel::posterior(const Table& data, int num_threads, double* draws) con
 void BartModel::credible_intervals(const Table& data, double conf_level, int num_threads, double* ends) const {
   require(conf_level >= 0 && conf_level <= 1, "conf_level must be between 0 and 1");
   const std::vector<double> x = data_->encode(data);
-  bart::credible_intervals(draws_of_forest(data_->view(), data_->scale_, x.data(), data.num_rows), data.num_rows, data_->spec_.num_samples, conf_level, num_threads, ends);
+  bart::forest_credible_intervals(data_->view(), data_->scale_, x.data(), data.num_rows, conf_level, num_threads, ends);
 }
 
 void BartModel::prediction_intervals(const Table& data, double conf_level, int num_draws_per_row, int num_threads, double* ends) const {
   require(!data_->scale_.classification, "prediction intervals are not possible for classification");
   require(conf_level >= 0 && conf_level <= 1 && num_draws_per_row >= 0, "conf_level must be between 0 and 1 and num_draws_per_row not negative");
   const std::vector<double> x = data_->encode(data);
-  bart::prediction_intervals(draws_of_forest(data_->view(), data_->scale_, x.data(), data.num_rows), data.num_rows, data_->spec_.num_samples, data_->kept_sigsqs_.data(),
+  bart::forest_prediction_intervals(data_->view(), data_->scale_, x.data(), data.num_rows, data_->kept_sigsqs_.data(),
                              conf_level, num_draws_per_row, data_->spec_.has_seed ? data_->spec_.seed : fresh_seed(), num_threads, ends);
 }
 
@@ -1830,6 +1831,19 @@ std::string build_info() {
   const std::string compiler = "unknown";
 #endif
   return "compiler=" + compiler + "\nopenmp=" + openmp + "\nkernels=" + kernels().name + "\nfast_math=" + fast_math + "\n";
+}
+
+void set_gpu(const std::string& choice) { require(!choice.empty() && use_gpu(choice), "gpu must be auto, off, nvidia, amd, intel or apple"); }
+
+std::string gpu_devices_text() {
+  std::string out;
+  for (const GpuDevice& d : gpu_devices()) {
+    std::string name = d.name;
+    std::replace_if(name.begin(), name.end(), [](char c) { return c == '\t' || c == '\n'; }, ' ');
+    out += name + "\t" + d.vendor + "\t" + d.backend + "\t" + (d.has_double ? "double" : "single") + "\t" + (d.integrated ? "true" : "false") + "\t" +
+           std::to_string(static_cast<long long>(d.memory)) + "\n";
+  }
+  return out;
 }
 
 std::string permutations_warning(int num_permutations, double alpha) {

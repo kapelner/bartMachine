@@ -984,6 +984,16 @@ BART_API bart_status bart_bcf_fit_messages(const bart_bcf_options* bcf_options, 
  * of the inner loops in use on this processor) and fast_math (false). The other members of R's list describe the build of the R package. */
 BART_API bart_status bart_build_info(char* buffer, size_t* size);
 
+/* Prediction on a GPU by NVIDIA, AMD, Intel or Apple, off by default (gpu/README.md in the repository says how to build the library that it needs). For the whole
+ * process, and all of its models. Without the library or a GPU, or if it fails, the CPU does the work.
+ * choice: "auto" (the best GPU there is), "off", "nvidia", "amd", "intel" or "apple"; it takes the place of the environment variable BARTMACHINE_GPU. */
+BART_API bart_status bart_set_gpu(const char* choice);
+/* One line of text: the GPU that predicted last, or CPU and why; before the first prediction, what would be used */
+BART_API bart_status bart_gpu_status(char* buffer, size_t* size);
+/* The GPUs that are found, best first, a line each: name, vendor, backend, precision ("double" or "single"), integrated ("true" for a GPU that is part of the
+ * processor, which auto leaves out) and memory (bytes), with tabs between them. Empty without the GPU library. */
+BART_API bart_status bart_gpu_devices(char* buffer, size_t* size);
+
 /* The tests of the three checks: R's names from bart_assumption_test_name() ("breusch_pagan", ...; NULL: no such test), and the structure that a test of
  * independence needs from bart_assumption_test_structure() ("order", "groups", "coordinates"; "" for the others) */
 enum {

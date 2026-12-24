@@ -2,6 +2,7 @@ package bartmachine
 
 // R's checks of the assumptions about the noise, the list that its summary() returns, and tidy(), glance() and augment() (bartMachine 2.3.0)
 
+// #include <stdlib.h>
 // #include "bridge.h"
 import "C"
 
@@ -10,6 +11,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"unsafe"
 )
@@ -623,4 +625,56 @@ func BartMachineBuildInfo() (map[string]string, error) {
 		return err
 	})
 	return info, err
+}
+
+// SetBartMachineGpu chooses whether predictions, posterior draws and credible intervals are computed on a GPU, for all models of the process (R's
+// set_bart_machine_gpu()): "auto" for the best one there is, "nvidia", "amd", "intel", "apple", or "off", with which a process starts. It needs the GPU library, whose
+// path is the environment variable BARTMACHINE_GPU_LIBRARY. The CPU does the work whenever a GPU cannot: BartMachineGpuStatus says why.
+func SetBartMachineGpu(gpu string) error {
+	return run(context.Background(), func(s *session) error {
+		choice := C.CString(gpu)
+		s.cleanups = append(s.cleanups, func() { C.free(unsafe.Pointer(choice)) })
+		return s.check(C.bart_set_gpu(choice))
+	})
+}
+
+// BartMachineGpuStatus returns the GPU that predicted last, or CPU and why; before the first prediction, what would be used (R's bart_machine_gpu_status()).
+func BartMachineGpuStatus() (string, error) {
+	var status string
+	err := run(context.Background(), func(s *session) (err error) {
+		status, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status { return C.bart_gpu_status(buffer, size) })
+		return err
+	})
+	return status, err
+}
+
+// A GpuDevice is a GPU that predictions can use.
+type GpuDevice struct {
+	Name string
+	// Vendor is nvidia, amd, intel, apple or other.
+	Vendor string
+	// Backend is the interface that it is used through, such as cuda.
+	Backend string
+	// Precision is double or single.
+	Precision string
+	// Integrated: it is part of the processor, which "auto" leaves out.
+	Integrated bool
+	// Memory in bytes.
+	Memory int64
+}
+
+// BartMachineGpuDevices returns the GPUs of this computer, best first (R's bart_machine_gpu_devices()); none without the GPU library.
+func BartMachineGpuDevices() ([]GpuDevice, error) {
+	var devices []GpuDevice
+	err := run(context.Background(), func(s *session) error {
+		text, err := s.text(func(buffer *C.char, size *C.size_t) C.bart_status { return C.bart_gpu_devices(buffer, size) })
+		for _, line := range strings.Split(text, "\n") {
+			if v := strings.Split(line, "\t"); len(v) == 6 {
+				memory, _ := strconv.ParseInt(v[5], 10, 64)
+				devices = append(devices, GpuDevice{v[0], v[1], v[2], v[3], v[4] == "true", memory})
+			}
+		}
+		return err
+	})
+	return devices, err
 }

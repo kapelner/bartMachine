@@ -305,6 +305,18 @@ bart_multiclass_partial_dependence_cpp <- function(model, x, column, values, num
     .Call(`_bartMachine_bart_multiclass_partial_dependence_cpp`, model, x, column, values, num_mc, num_cores)
 }
 
+bart_set_gpu_cpp <- function(choice) {
+    invisible(.Call(`_bartMachine_bart_set_gpu_cpp`, choice))
+}
+
+bart_gpu_status_cpp <- function() {
+    .Call(`_bartMachine_bart_gpu_status_cpp`)
+}
+
+bart_gpu_devices_cpp <- function() {
+    .Call(`_bartMachine_bart_gpu_devices_cpp`)
+}
+
 bart_ordinal_errors_cpp <- function(level, prob) {
     .Call(`_bartMachine_bart_ordinal_errors_cpp`, level, prob)
 }

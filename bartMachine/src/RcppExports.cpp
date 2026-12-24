@@ -1161,6 +1161,36 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_set_gpu_cpp
+void bart_set_gpu_cpp(std::string choice);
+RcppExport SEXP _bartMachine_bart_set_gpu_cpp(SEXP choiceSEXP) {
+BEGIN_RCPP
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< std::string >::type choice(choiceSEXP);
+    bart_set_gpu_cpp(choice);
+    return R_NilValue;
+END_RCPP
+}
+// bart_gpu_status_cpp
+std::string bart_gpu_status_cpp();
+RcppExport SEXP _bartMachine_bart_gpu_status_cpp() {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    rcpp_result_gen = Rcpp::wrap(bart_gpu_status_cpp());
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_gpu_devices_cpp
+Rcpp::List bart_gpu_devices_cpp();
+RcppExport SEXP _bartMachine_bart_gpu_devices_cpp() {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    rcpp_result_gen = Rcpp::wrap(bart_gpu_devices_cpp());
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_ordinal_errors_cpp
 Rcpp::NumericVector bart_ordinal_errors_cpp(Rcpp::IntegerVector level, Rcpp::NumericMatrix prob);
 RcppExport SEXP _bartMachine_bart_ordinal_errors_cpp(SEXP levelSEXP, SEXP probSEXP) {
@@ -1405,6 +1435,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_multiclass_cross_validate_cpp", (DL_FUNC) &_bartMachine_bart_multiclass_cross_validate_cpp, 10},
     {"_bartMachine_bart_multiclass_permuted_losses_cpp", (DL_FUNC) &_bartMachine_bart_multiclass_permuted_losses_cpp, 13},
     {"_bartMachine_bart_multiclass_partial_dependence_cpp", (DL_FUNC) &_bartMachine_bart_multiclass_partial_dependence_cpp, 6},
+    {"_bartMachine_bart_set_gpu_cpp", (DL_FUNC) &_bartMachine_bart_set_gpu_cpp, 1},
+    {"_bartMachine_bart_gpu_status_cpp", (DL_FUNC) &_bartMachine_bart_gpu_status_cpp, 0},
+    {"_bartMachine_bart_gpu_devices_cpp", (DL_FUNC) &_bartMachine_bart_gpu_devices_cpp, 0},
     {"_bartMachine_bart_ordinal_errors_cpp", (DL_FUNC) &_bartMachine_bart_ordinal_errors_cpp, 2},
     {"_bartMachine_bart_ordinal_cross_validate_cpp", (DL_FUNC) &_bartMachine_bart_ordinal_cross_validate_cpp, 8},
     {"_bartMachine_bart_ordinal_search_cpp", (DL_FUNC) &_bartMachine_bart_ordinal_search_cpp, 12},
