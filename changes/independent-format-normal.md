@@ -22,3 +22,5 @@
       (scalar, vector, AVX2), in place too, and 2.4 million arrays of 1 to 40 numbers, half of them in place: all with the same bits. Speed, old
       and new, ns a number (standard normal numbers, clamped, g++ -O2): scalar 28.3 and 27.6, vector 16.7 and 17.4, AVX2 10.8 and 10.2; far tail:
       42.2 and 43.1, 18.9 and 19.7, 11.4 and 11.0.
+      Seeded fits of ac4e721, a5c75b0 and the new version are identical: the 9 of `bit_identity_fits.R` and the 26 of a copy of
+      `bit_identity_fits_added.R` with valid recurrent events (the script itself stops there with an error in every version).
