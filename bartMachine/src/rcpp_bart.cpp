@@ -1,6 +1,7 @@
 #include "bart_core.h"
 
 #include "bart_augment.h"
+#include "bart_quantile.h"
 #include "bart_diagnostics.h"
 #include "bart_heteroskedasticity.h"
 #include "bart_independence.h"
@@ -1380,6 +1381,7 @@ std::shared_ptr<const bart::Augmentation> augmentation(const Rcpp::List& l) {
   a->effect_k = optional_double(l, "effect_k", a->effect_k);
   a->weights = optional_doubles(l, "weights");
   a->fixed_sigsq = optional_double(l, "fixed_sigsq", a->fixed_sigsq);
+  a->quantile = optional_double(l, "quantile", a->quantile);
   return a;
 }
 
@@ -1406,6 +1408,9 @@ Rcpp::List augmented_fit_to_r(const bart::AugmentedFit& f) {
   if (f.ordinal_link != 0) {  // only for the cloglog link, so that the lists (and exported files) of other models stay as in 2.3.0
     out["ordinal_link"] = f.ordinal_link;
   }
+  if (!std::isnan(f.quantile)) {  // likewise only for quantile models
+    out["quantile"] = f.quantile;
+  }
   return out;
 }
 
@@ -1420,6 +1425,7 @@ bart::AugmentedFit augmented_fit(const Rcpp::List& forest, const Rcpp::List& a) 
   f.num_groups = Rcpp::as<int>(a["num_groups"]);
   f.num_levels = Rcpp::as<int>(a["num_levels"]);
   f.ordinal_link = a.containsElementNamed("ordinal_link") ? Rcpp::as<int>(a["ordinal_link"]) : 0;  // absent in models of 2.3.0
+  f.quantile = a.containsElementNamed("quantile") ? Rcpp::as<double>(a["quantile"]) : bart::NaN;
   f.heteroskedastic = Rcpp::as<bool>(a["heteroskedastic"]);
   f.variance_base = Rcpp::as<double>(a["variance_base"]);
   f.has_effect_forest = Rcpp::as<bool>(a["has_effect_forest"]);
@@ -1466,6 +1472,17 @@ Rcpp::List bart_build_augmented_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y
     out["second_forest"] = forest_to_r(m.result.second_forest, trees, x.ncol(), false, -0.5, 0.5);
   }
   return out;
+}
+
+// How well y_hat predicts the quantile of y: the mean check loss, Koenker and Machado's pseudo-R^1 and the share of the y at most y_hat
+// [[Rcpp::export]]
+Rcpp::List bart_quantile_errors_cpp(Rcpp::NumericVector y, Rcpp::NumericVector y_hat, double quantile) {
+  if (y.size() != y_hat.size()) {
+    Rcpp::stop("there must be one prediction per response");
+  }
+  const bart::QuantileFitErrors e = bart::quantile_fit_errors(y.begin(), y_hat.begin(), static_cast<int>(y.size()), quantile);
+  return Rcpp::List::create(Rcpp::Named("check_loss") = e.check_loss, Rcpp::Named("PseudoR1") = std::isnan(e.pseudo_r1) ? NA_REAL : e.pseudo_r1,
+                            Rcpp::Named("share_below") = e.share_below);
 }
 
 // The posterior of a model with additions at the rows x (see bart::augmented_posterior); second_forest: NULL or the variance forest; linear: the raw

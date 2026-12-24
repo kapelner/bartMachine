@@ -32,7 +32,8 @@ the burn-in of the first chain only (see Value).}
 \item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
-Returns a vector of posterior \eqn{\sigma^2} draws. Each of the \code{num_chains} Gibbs chains runs \code{num_burn_in}
+Returns a vector of posterior \eqn{\sigma^2} draws (for a quantile model, of the variance of its asymmetric Laplace errors, which is not the noise of the
+response; see the section ``Quantile regression'' in \code{\link{bartMachine}}). Each of the \code{num_chains} Gibbs chains runs \code{num_burn_in}
 iterations and then \eqn{m} = \code{ceiling(num_samples / num_chains)} more, and the model keeps the trees of
 those last \eqn{m} iterations, pooled in chain order with the last chain cut short when \code{num_samples}
 is not a multiple of \code{num_chains}.

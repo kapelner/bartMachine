@@ -17,7 +17,8 @@
 #'   \code{num_predictors}, \code{num_trees}, \code{num_samples}, \code{num_chains}, \code{rhat} (as in \code{\link{summary.bartMachine}}),
 #'   and for regression \code{sigma} (the square root of the posterior mean of \eqn{\sigma^2}), \code{rmse} and \code{r.squared} (the in-sample
 #'   pseudo-\eqn{R^2}), for classification and ordinal models \code{misclassification_error} (in-sample); in-sample values are \code{NA}
-#'   without \code{run_in_sample}. These names are part of the API.
+#'   without \code{run_in_sample}. For a quantile model (\code{quantile} of \code{\link{bartMachine}}) \code{sigma}, \code{rmse} and \code{r.squared} are \code{NA}, and there
+#'   are also \code{quantile}, \code{check_loss} and \code{pseudo.r1} (in-sample). These names are part of the API.
 #'
 #' @seealso \code{\link{summary.bartMachine}}, \code{\link{get_var_props_over_chain}}, \code{\link{tidy.bartMachineCausal}}
 #' @name tidy.bartMachine
@@ -54,6 +55,12 @@ glance.bartMachine = function(x, ...){
 		out$sigma = sqrt(s$sigsq_mean)
 		out$rmse = value(s$rmse)
 		out$r.squared = value(s$PseudoRsq)
+		if (!is.null(s$quantile)){ #sigma would be that of the working errors
+			out$sigma = NA_real_
+			out$quantile = s$quantile
+			out$check_loss = value(s$check_loss)
+			out$pseudo.r1 = value(s$PseudoR1)
+		}
 	} else {
 		out$misclassification_error = value(s$misclassification_error)
 	}

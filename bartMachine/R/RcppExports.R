@@ -225,6 +225,10 @@ bart_build_augmented_cpp <- function(x, y, settings, augment, num_cores, in_samp
     .Call(`_bartMachine_bart_build_augmented_cpp`, x, y, settings, augment, num_cores, in_sample, verbose)
 }
 
+bart_quantile_errors_cpp <- function(y, y_hat, quantile) {
+    .Call(`_bartMachine_bart_quantile_errors_cpp`, y, y_hat, quantile)
+}
+
 bart_augmented_posterior_cpp <- function(forest, second_forest, augmented, x, linear, group, class_draws, num_cores) {
     .Call(`_bartMachine_bart_augmented_posterior_cpp`, forest, second_forest, augmented, x, linear, group, class_draws, num_cores)
 }

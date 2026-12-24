@@ -121,6 +121,9 @@ build_bart_machine_multiclass = function(X, y, method, class_order, reference_cl
 	if (!is.null(args$linear_covariates) || !is.null(args$random_intercepts) || !is.null(args$censored) || !is.null(args$y_upper) || isTRUE(args$heteroskedastic)){
 		stop("Multiclass models do not support linear_covariates, random_intercepts, censoring or heteroskedastic = TRUE.", call. = FALSE)
 	}
+	if (!is.null(args$quantile)){
+		stop("quantile is for regression: y must be numeric.", call. = FALSE)
+	}
 	if (isTRUE(args$print_tree_illustrations)){
 		stop("print_tree_illustrations is not available for multiclass models.", call. = FALSE)
 	}

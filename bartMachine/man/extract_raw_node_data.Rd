@@ -19,7 +19,7 @@ A leaf's \code{y_avg}, the average of the response of the training records in it
 size), models built by versions 2.0 to 2.2, and models imported from exports of such models (\code{\link{bart_machine_export}} keeps
 them). Models loaded with \code{\link{bart_machine_load}} do not have them.
 The posterior variance of a leaf's value (\code{posterior_var}) needs only the number of training records in the leaf, so it is
-given whenever the training data are (not for imported and loaded models).
+given whenever the training data are (not for imported and loaded models, nor for quantile models, whose records have latent weights).
 }
 \description{
 Returns a list object that contains all the information for all trees in a given Gibbs sample. Daughter nodes are nested

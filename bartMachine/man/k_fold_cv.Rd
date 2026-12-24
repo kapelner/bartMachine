@@ -29,6 +29,10 @@ For regression models, a list with the following components is returned:
   \item{rmse}{Aggregate RMSE across the folds.}
   \item{folds}{Vector of indices specifying which fold each observation belonged to.}
 
+With \code{quantile} (see the section ``Quantile regression'' in \code{\link{bartMachine}}), \code{y_hat} is the quantile and the errors are, instead of these three,
+\code{check_loss} (the mean check loss), \code{PseudoR1} (1 minus its ratio to that of the best constant) and \code{share_below} (the share of the
+responses at most their predictions, about \code{quantile} for a good model).
+
 For classification models, a list with the following components is returned:
 
   \item{y_hat}{Class predictions for the observations computed on the fold for which the observation was omitted from the training set.}

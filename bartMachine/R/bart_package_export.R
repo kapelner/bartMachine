@@ -29,7 +29,7 @@ BART_EXPORT_FORMAT_VERSION = 1L
 #' }
 #' The training data themselves (\code{X}, \code{y}) are not written.
 #'
-#' The format has a version number (component \code{format_version}: 1, or 2, which is version 1 with one optional component: \code{additions} for a model with additions to the sampler such as a linear part, or \code{multiclass} for a multiclass model, see \code{\link{bartMachine_multiclass}}); the full schema is in the section
+#' The format has a version number (component \code{format_version}: 1, or 2, which is version 1 with one optional component: \code{additions} for a model with additions to the sampler such as a linear part, or \code{multiclass} for a multiclass model, see \code{\link{bartMachine_multiclass}}; or 3, which is version 2 of a quantile model); the full schema is in the section
 #' ``File format'' below and, with the rules for evaluating the trees, in the file \code{export_format.md} installed
 #' with the package (\code{system.file("export_format.md", package = "bartMachine")}). A reference implementation in
 #' plain R that predicts from the file alone is installed as
@@ -64,7 +64,7 @@ BART_EXPORT_FORMAT_VERSION = 1L
 #' The file is a list with these components (format version 1; indices are 0-based, as in the C++ engine):
 #' \describe{
 #'   \item{\code{format}}{The string \code{"bartMachine_export"}.}
-#'   \item{\code{format_version}}{The integer 1, or 2 for a model with additions to the sampler (component \code{additions}) or a multiclass model (component \code{multiclass}).}
+#'   \item{\code{format_version}}{The integer 1, or 2 for a model with additions to the sampler (component \code{additions}) or a multiclass model (component \code{multiclass}), or 3 for a quantile model (as 2, with \code{additions$description$quantile}).}
 #'   \item{\code{written_by}}{A list: \code{package}, \code{version} (of bartMachine), \code{R_version}, \code{date}.}
 #'   \item{\code{model}}{A list: \code{pred_type} (\code{"regression"} or \code{"classification"}), \code{n} and \code{p}
 #'     (rows and model-matrix columns of the training data), \code{num_trees}, \code{num_samples} (the kept posterior
@@ -220,7 +220,7 @@ export_list = function(bart_machine){
 	)
 
 	in_sample_names = if (bart_machine$pred_type == "regression"){
-		c("y_hat_train", "residuals", "L1_err_train", "L2_err_train", "PseudoRsq", "rmse_train")
+		c("y_hat_train", "residuals", "L1_err_train", "L2_err_train", "PseudoRsq", "rmse_train", "check_loss_train", "PseudoR1", "share_below_train")
 	} else {
 		c("p_hat_train", "y_hat_train", "confusion_matrix", "misclassification_error")
 	}
@@ -272,11 +272,14 @@ export_list = function(bart_machine){
 	if (!is.null(bart_machine$additions)){ #version 2: a model with additions to the sampler (2.3.0), see export_format.md
 		export$format_version = 2L
 		export$additions = list(
-			description = c(bart_machine$additions[intersect(c("ordinal", "ordinal_link", "heteroskedastic", "num_variance_trees", "linear", "group"), names(bart_machine$additions))],
+			description = c(bart_machine$additions[intersect(c("ordinal", "ordinal_link", "heteroskedastic", "num_variance_trees", "linear", "group", "quantile"), names(bart_machine$additions))],
 				list(censored = !is.null(bart_machine$additions$upper) || isTRUE(bart_machine$additions$censored)),
 				if (models_log_response(bart_machine)) list(response_transform = "log")),
 			fit = bart_machine$fit$augmented
 		)
+		if (!is.null(model_quantile(bart_machine))){
+			export$format_version = 3L #see quantile_export_as_version_2
+		}
 		second = bart_machine$fit$second_forest
 		if (!is.null(second)){
 			leaf = second$split_attribute < 0L
@@ -424,9 +427,10 @@ bart_machine_import = function(file){
 	if (!is.list(exported) || !identical(exported$format, "bartMachine_export")){
 		stop("This is not a file written by bart_machine_export().", call. = FALSE)
 	}
+	exported = quantile_export_as_version_2(exported)
 	if (!(as.integer(exported$format_version) %in% c(BART_EXPORT_FORMAT_VERSION, 2L))){
 		stop("The file has version ", exported$format_version, " of the export format, but this version of bartMachine reads versions ",
-			BART_EXPORT_FORMAT_VERSION, " and 2 only.", call. = FALSE)
+			BART_EXPORT_FORMAT_VERSION, ", 2 and 3 only.", call. = FALSE)
 	}
 	#version 2 is version 1 with optional components: "additions" (additions to the sampler) or "multiclass", not both
 	if (identical(as.integer(exported$format_version), 2L)){

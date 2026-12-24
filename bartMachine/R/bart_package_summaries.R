@@ -30,7 +30,8 @@
 #' interval of \eqn{k}, if it was sampled), \code{rhat} and \code{rhat_of} (the split \eqn{\hat{R}}{R-hat} of the summary line and what it
 #' is of). For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
 #' and with in-sample statistics \code{L1_err}, \code{L2_err}, \code{rmse}, \code{PseudoRsq}, \code{normality_p_val} and
-#' \code{zero_mean_p_val}; for classification \code{confusion_matrix} and \code{misclassification_error}. A multiclass model returns
+#' \code{zero_mean_p_val} (for a quantile model instead \code{quantile}, \code{check_loss}, \code{PseudoR1} and \code{share_below}, and \eqn{\sigma^2} is the
+#' variance of its working errors; see \code{\link{bartMachine}}); for classification \code{confusion_matrix} and \code{misclassification_error}. A multiclass model returns
 #' \code{version}, \code{pred_type}, \code{classes}, \code{multiclass_method}, \code{n}, \code{num_trees}, \code{num_burn_in},
 #' \code{num_samples}, \code{time_to_build} and \code{confusion_matrix}. These names are part of the API. \code{print} returns the model.
 #'
@@ -84,7 +85,12 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 	if (object$pred_type == "regression"){
 		result$sig_sq_est = if (is.numeric(object$sig_sq_est)) object$sig_sq_est else NULL
 		result$sigsq_mean = sigsq_est(object)
-		if (isTRUE(object$run_in_sample)){
+		if (!is.null(model_quantile(object))){
+			result$quantile = model_quantile(object)
+			result$check_loss = object$check_loss_train
+			result$PseudoR1 = object$PseudoR1
+			result$share_below = object$share_below_train
+		} else if (isTRUE(object$run_in_sample)){
 			es = object$residuals
 			result$L1_err = object$L1_err_train
 			result$L2_err = object$L2_err_train
@@ -104,6 +110,9 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 		cat(paste("bartMachine v", packageVersion("bartMachine"), paste0(" for ", object$pred_type), "\n\n", sep = ""))
 		if (models_log_response(object)){
 			cat("Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)\n")
+		}
+		if (!is.null(model_quantile(object))){
+			cat("Model of the", model_quantile(object), "quantile of y; sigsq is the variance of its asymmetric Laplace errors\n")
 		}
 		if (object$use_missing_data){
 			cat("Missing data feature ON\n")
@@ -159,7 +168,10 @@ summary.bartMachine = function(object, verbose = TRUE, ...){
 				cat(convergence_line, "\n")
 			}
 			
-			if (isTRUE(object$run_in_sample)){
+			if (isTRUE(object$run_in_sample) && !is.null(model_quantile(object))){
+				cat("\nin-sample statistics:\n check loss =", signif(object$check_loss_train, 4), "\n Pseudo-R1 =", round(object$PseudoR1, 4),
+					"\n share of y at most their fitted value =", round(object$share_below_train, 4), "\n")
+			} else if (isTRUE(object$run_in_sample)){
 				cat("\nin-sample statistics:\n")
 				cat(paste(" L1 =", round(object$L1_err_train, 2), "\n",
 								"L2 =", round(object$L2_err_train, 2), "\n",

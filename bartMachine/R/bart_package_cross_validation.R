@@ -22,6 +22,10 @@
 #'   \item{L2_err}{Aggregate L1 error across the folds.}
 #'   \item{rmse}{Aggregate RMSE across the folds.}
 #'   \item{folds}{Vector of indices specifying which fold each observation belonged to.}
+#'
+#' With \code{quantile} (see the section ``Quantile regression'' in \code{\link{bartMachine}}), \code{y_hat} is the quantile and the errors are, instead of these three,
+#' \code{check_loss} (the mean check loss), \code{PseudoR1} (1 minus its ratio to that of the best constant) and \code{share_below} (the share of the
+#' responses at most their predictions, about \code{quantile} for a good model).
 #' 
 #' For classification models, a list with the following components is returned:
 #' 
@@ -97,6 +101,9 @@ k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE){
 		if (args$response_transform != "none"){
 			return(k_fold_cv_transformed(X, y, folds_vec, args, verbose))
 		}
+	}
+	if (!is.null(args$quantile)){
+		return(k_fold_cv_quantile(X, y, folds_vec, args, verbose))
 	}
 	#one point of a grid: the hyperparameters given, or the defaults of bartMachine
 	cv = cross_validate_grid(X, y, folds_vec, NULL, args, verbose)

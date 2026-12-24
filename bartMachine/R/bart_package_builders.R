@@ -51,6 +51,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		reference_class = NULL,
 		keep_leaf_y_avg = FALSE,
 		response_transform = "none",
+		quantile = NULL,
 		...){
   accept_old_names(list(...))
 
@@ -93,6 +94,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_flag(sparse)
   assert_flag(keep_leaf_y_avg)
   assert_choice(response_transform, RESPONSE_TRANSFORMS)
+  assert_number(quantile, lower = 0, upper = 1, null.ok = TRUE)
   assert_int(factor_orders, lower = 0)
   assert_int(num_warm_start, lower = 0, upper = num_burn_in)
   assert_choice(multiclass_method, MULTICLASS_METHODS)
@@ -127,6 +129,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	if (!inherits(X, "data.frame")){
 		stop(paste("The training data X must be a data frame."), call. = FALSE)	
 	}
+	check_quantile(quantile, y, censored, y_upper, heteroskedastic, response_transform, num_warm_start)
 	y = transform_response(y, response_transform, censored, y_upper) #from here on, the response as it is modelled
 	#an unordered factor with more than two levels: several forests (bart_package_multiclass.R); an ordered one is an ordinal model
 	if (is.factor(y) && !is.ordered(y) && nlevels(y) > 2){
@@ -134,7 +137,8 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			mget(multiclass_passed_arguments(), envir = environment())))
 	}
 	#the additions to the sampler of 2.3.0 (bart_package_sampler_additions.R); the column of the random intercepts is not a predictor of the trees
-	additions = setup_sampler_additions(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees, ordinal_link)
+	additions = setup_sampler_additions(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees, ordinal_link,
+		quantile = quantile)
 	group_values = NULL
 	linear_values = NULL
 	X_given = X
@@ -492,6 +496,10 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			#return a bunch more stuff
 			bart_machine$y_hat_train = y_hat_train
 			bart_machine$residuals = y_remaining - bart_machine$y_hat_train
+		}
+		if (pred_type == "regression" && !is.null(quantile)){ #the check loss instead of squared errors
+			bart_machine = with_quantile_in_sample(bart_machine, y_remaining)
+		} else if (pred_type == "regression"){
 			errors = bart_errors_cpp(y_remaining, y_hat_train, FALSE, prob_rule_class)
 			bart_machine$L1_err_train = errors$L1_err
 			bart_machine$L2_err_train = errors$L2_err
@@ -645,6 +653,9 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   }
   if (search == "grid" && !is.null(search_budget)){
     stop("\"search_budget\" is for search = \"random\", \"halving\" or \"bayesopt\": a grid search tries every point of its grid.", call. = FALSE)
+  }
+  if (!is.null(dots$quantile)){
+    stop("bartMachineCV does not support quantile models: compare settings with k_fold_cv(quantile = ...), which returns the check loss.", call. = FALSE)
   }
   #alpha is cross-validated over alpha_cvs, so it cannot also go to every model through ...
   alpha_resolved = resolve_alpha_cvs(alpha_cvs, alpha_cvs_given = !missing(alpha_cvs), dots = dots)

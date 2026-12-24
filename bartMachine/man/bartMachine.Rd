@@ -56,6 +56,7 @@ bartMachine(
   reference_class = NULL,
   keep_leaf_y_avg = FALSE,
   response_transform = "none",
+  quantile = NULL,
   ...,
   num_iterations_after_burn_in
 )
@@ -111,6 +112,7 @@ build_bart_machine(
   reference_class = NULL,
   keep_leaf_y_avg = FALSE,
   response_transform = "none",
+  quantile = NULL,
   ...
 )
 }
@@ -354,6 +356,10 @@ assumptions, tests, variable importance, partial dependence and the errors of \c
 multiplicative and hurts when the mean is additive on the scale of \code{y}, so compare it with \code{"none"} out of sample. It cannot
 be combined with censoring.}
 
+\item{quantile}{For regression: a probability strictly between 0 and 1 to model that quantile of the response given the predictors instead of its mean, e.g.
+0.5 for the median (quantile BART; see the section ``Quantile regression'' below). Not to be confused with \code{q}, which sets the prior of the
+error variance. Default \code{NULL}: the mean.}
+
 \item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 
 \item{num_iterations_after_burn_in}{The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.}
@@ -451,6 +457,37 @@ In classification with many records and a rare class (1\% or fewer), the level o
 at \code{\link{bart_machine_convergence_diagnostics}}.
 }
 
+\section{Quantile regression}{
+
+With \code{quantile = p} the model is \eqn{y = f(x) + \epsilon} with asymmetric Laplace errors, whose \eqn{p} quantile is 0, so that \eqn{f(x)} is the \eqn{p}
+quantile of \eqn{y} given \eqn{x}: maximizing this likelihood minimizes the check loss of Koenker and Bassett (Kindo et al. 2016). The errors are a scale
+mixture of normals (Kozumi and Kobayashi 2011), so every iteration draws a weight and an offset for each record and the trees are updated as usual.
+\code{\link{predict.bartMachine}} returns the posterior mean of the quantile and \code{\link{calc_credible_intervals}} intervals for it. For an interval that
+contains a new \code{y} with probability 0.9, fit two models, \code{quantile = 0.05} and \code{quantile = 0.95}, and take the predictions of both.
+
+The prior: the sum of the trees has the prior mean \code{quantile(y, p)}, the sample quantile, instead of the middle of the range of \code{y}, and otherwise the
+prior that \code{k} sets. The scale \eqn{s} of the errors, \eqn{E[check loss] = s}, is inverse gamma with the shape \eqn{\nu / 2}{nu / 2}; \code{q} is the prior
+probability that \eqn{s} is below its estimate \eqn{\hat{\sigma} \phi(\Phi^{-1}(p))}, the expected check loss of normal errors with the variance
+\code{sig_sq_est}. So \code{nu}, \code{q}, \code{s_sq_y} and \code{sig_sq_est} mean what they do for \eqn{\sigma^2}{sigma^2} otherwise. What the model
+reports as \eqn{\sigma^2}{sigma^2} (\code{\link{get_sigsqs}}, the checks of convergence) is the variance of these errors,
+\eqn{s^2 (1 - 2p + 2p^2) / (p (1 - p))^2}: a number of the working model, not the noise of \code{y}.
+
+Two cautions. The asymmetric Laplace likelihood is a device to get the quantile, not a model of the noise, so the \bold{credible intervals are not
+automatically calibrated}: they can cover too little or too much, more so for extreme quantiles (Yang, Wang and He 2016). In the
+package's simulation with right-skewed noise (\code{calibration/quantile_bart} in the repository) 95\% intervals covered 0.92 to 0.97 for the quantiles 0.05 to 0.75 but
+only 0.68 to 0.76 for 0.95, the side with few responses. A larger \code{k} than the default lowered the error there (\code{k = 5}: by about a quarter with 500
+records), so compare a few values by the \code{check_loss} of \code{\link{k_fold_cv}}. And models of different quantiles are
+fitted separately, so \bold{their predictions can cross}; where the lower one is above the other, sort them.
+
+Instead of the squared-error statistics the model has \code{check_loss_train}, the mean check loss in the training data; \code{PseudoR1}, 1 minus its ratio to
+that of the sample quantile (Koenker and Machado 1999); and \code{share_below_train}, the share of the responses at most their fitted values, about \code{p}
+for a good fit. \code{\link{k_fold_cv}} and \code{\link{bart_predict_for_test_data}} return the same out of sample. It can be combined with
+\code{linear_covariates}, \code{random_intercepts} (whose predictions are the quantile given the group; 0 stands for the intercept of a new one), missing data
+and the options of the trees, but not with \code{censored}, \code{y_upper}, \code{heteroskedastic}, \code{response_transform}, \code{num_warm_start} or a
+response that is not numeric. \code{\link{calc_prediction_intervals}}, \code{\link{bartMachineCV}}, the checks of the assumptions and the functions that
+refit the model stop with an error.
+}
+
 \section{Quiet mode}{
 
 \code{options(bartMachine.verbose = FALSE)} silences the package's messages for the session: the start-up message (when set
@@ -526,6 +563,17 @@ Trees. Canadian Journal of Statistics, 43(2): 224--239, 2015. \doi{10.1002/cjs.1
 
 J Bleich, A Kapelner, EI George, and ST Jensen. Variable Selection for BART: An Application to
 Gene Regulation. The Annals of Applied Statistics, 8(3): 1750--1781, 2014. \doi{10.1214/14-AOAS755}
+
+H Kozumi and G Kobayashi. Gibbs Sampling Methods for Bayesian Quantile Regression. Journal of Statistical Computation and Simulation, 81(11):
+1565--1578, 2011. \doi{10.1080/00949655.2010.496117}
+
+BP Kindo, H Wang, T Hanson, and EA Pena. Bayesian Quantile Additive Regression Trees. arXiv:1607.02676, 2016.
+
+Y Yang, HJ Wang, and X He. Posterior Inference in Bayesian Quantile Regression with Asymmetric Laplace Likelihood. International Statistical
+Review, 84(3): 327--344, 2016. \doi{10.1111/insr.12114}
+
+R Koenker and JAF Machado. Goodness of Fit and Related Inference Processes for Quantile Regression. Journal of the American Statistical Association,
+94(448): 1296--1310, 1999. \doi{10.1080/01621459.1999.10473882}
 
 J He and PR Hahn. Stochastic Tree Ensembles for Regularized Nonlinear Regression. Journal of the American Statistical
 Association, 118(541): 551--570, 2023. \doi{10.1080/01621459.2021.1942012}
