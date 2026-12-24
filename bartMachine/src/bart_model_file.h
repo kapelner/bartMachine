@@ -50,7 +50,9 @@ enum class ModelKind : std::int64_t {
                                        // 30, 31 and 33 or none of them; all numbers are on the logarithmic scale
   quantile = 37,                       // quantile BART: a regression whose predictions are of the quantile "quantile" of the response, with any of the parts of 30 and 31
                                        // or none of them. The range (y_min, y_max) of its forest is shifted (Settings::centered_quantile)
-  // reserved: 23-29 multiclass, 38-39 additions to the sampler
+  nonparametric_errors = 38,           // a regression whose errors are a Dirichlet-process mixture of normals (bart_dpm.h, store_error_draws), with a
+                                       // linear part (as 30) or without
+  // reserved: 23-29 multiclass, 39 additions to the sampler
 };
 // The kinds this version reads
 bool known_kind(std::int64_t code);

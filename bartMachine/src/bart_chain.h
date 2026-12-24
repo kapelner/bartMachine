@@ -165,6 +165,8 @@ class Chain {
   double sigsq() const { return sigsq_; }
   void fix_sigsq(double sigsq);  // from now on sigma^2 is this, not sampled
   void set_sigsq(double sigsq);  // the same, and it is the value recorded for the current iteration
+  // With a fixed sigma^2: what sigsqs() says for this iteration and the next ones instead of it (the variance of nonparametric errors)
+  void report_sigsq(double sigsq) { sigsqs_[iteration_] = reported_sigsq_ = sigsq; }
   bool kept_now() const { return kept_now_; }  // whether the trees of the iteration that ended last were kept
   // The sum of the trees at every record
   void tree_fits(std::vector<double>& out);
@@ -367,6 +369,7 @@ class Chain {
   std::vector<double> ln_gammas_;       // of ln_gamma_of_leaf, by the number of records; NaN: not needed yet
   bool fixed_sigsq_ = false;
   double fixed_sigsq_value_ = 1;
+  double reported_sigsq_ = NaN;  // NaN: sigsq_
   bool kept_now_ = false;
   double ln_variance_leaf_prior_ = 0;  // shape * log(rate) - log Gamma(shape)
 };

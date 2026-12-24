@@ -21,7 +21,7 @@ bool positive(double v) { return v > 0 && !std::isinf(v); }
 
 bool Augmentation::any() const {
   return num_linear > 0 || num_groups > 0 || !upper.empty() || num_levels > 0 || variance_trees > 0 || !treatment.empty() || !weights.empty() ||
-         !std::isnan(fixed_sigsq) || has_quantile();
+         !std::isnan(fixed_sigsq) || has_quantile() || errors.on;
 }
 
 void Augmentation::check(int n, const Settings& s) const {
@@ -112,12 +112,18 @@ void Augmentation::check(int n, const Settings& s) const {
     if (!(quantile > 0 && quantile < 1)) {
       fail("the quantile must be between 0 and 1");
     }
-    if (s.classification || !upper.empty() || has_second_forest() || !weights.empty() || !std::isnan(fixed_sigsq) || s.num_warm_start > 0) {
-      fail("a quantile needs a regression without censoring, a second forest, fixed weights, a fixed sigma^2 or a warm start");
+    if (s.classification || !upper.empty() || has_second_forest() || !weights.empty() || !std::isnan(fixed_sigsq) || errors.on || s.num_warm_start > 0) {
+      fail("a quantile needs a regression without censoring, a second forest, fixed weights, a fixed sigma^2, nonparametric errors or a warm start");
     }
   }
   if (s.num_warm_start > 0 && (has_second_forest() || !weights.empty())) {
     fail("a warm start cannot be combined with a second forest or weights");
+  }
+  if (errors.on) {
+    errors.check();
+    if (s.classification || num_groups > 0 || !upper.empty() || has_second_forest() || !weights.empty() || !std::isnan(fixed_sigsq) || s.num_warm_start > 0) {
+      fail("nonparametric errors need a regression without random intercepts, censoring, a second forest, weights or a warm start");
+    }
   }
 }
 
@@ -233,6 +239,11 @@ class Additions : public ChainExtension {
       scale_shape_ = s.nu / 2;
       scale_rate_ = 0.5 * s.chisq_quantile * errors_->scale_of_variance(y_->sample_var_y);
     }
+    if (a_->errors.on) {
+      ErrorPrior prior = a_->errors;
+      prior.resolve(y_->y_trans, y_->sample_var_y);
+      mixture_ = std::make_unique<ErrorMixture>(prior, n_);
+    }
     if (hetero_ || bcf_) {
       Settings t = s;
       t.classification = false;
@@ -278,6 +289,11 @@ class Additions : public ChainExtension {
       std::vector<double> w(n_, 1 / base_);
       chain.set_weights(w);
       precision_.assign(n_, 1 / base_);
+    }
+    if (mixture_) {
+      chain.fix_sigsq(1);
+      mixture_->start(chain.rng());
+      use_mixture(chain);
     }
     if (second_) {
       if (bcf_) {
@@ -330,8 +346,15 @@ class Additions : public ChainExtension {
   }
 
   void after_trees(Chain& chain) override {
-    if (second_ || linear_ || errors_) {
+    if (second_ || linear_ || errors_ || mixture_) {
       chain.tree_fits(fit_);
+    }
+    if (mixture_) {
+      for (int i = 0; i < n_; i++) {
+        work_[i] = ystar_[i] - offset_[i] - fit_[i];
+      }
+      mixture_->update(chain.rng(), work_);
+      use_mixture(chain);
     }
     if (bcf_) {
       for (int i = 0; i < n_; i++) {
@@ -377,8 +400,19 @@ class Additions : public ChainExtension {
 
   ForestArrays* second_forest() override { return second_ ? &second_->kept() : nullptr; }
   Chain* second_chain() override { return second_.get(); }
+  const ErrorDraws* error_draws() const override { return mixture_ ? &kept_errors_ : nullptr; }
 
  private:
+  // The trees and the linear part see y* less the mean of the record's cluster, which takes the place of the second forest's effect
+  void use_mixture(Chain& chain) {
+    for (int i = 0; i < n_; i++) {
+      effect_[i] = mixture_->mean_of(i);
+      precision_[i] = 1 / mixture_->variance_of(i);
+    }
+    chain.set_weights(precision_);
+    chain.report_sigsq(mixture_->variance());
+  }
+
   // the working response of the trees: y* less everything else
   void update_working(Chain& chain) {
     for (int i = 0; i < n_; i++) {
@@ -398,6 +432,9 @@ class Additions : public ChainExtension {
     }
     if (ordinal_) {
       kept_.insert(kept_.end(), cuts_.begin() + 1, cuts_.end() - 1);
+    }
+    if (mixture_) {
+      mixture_->record(kept_errors_);
     }
   }
 
@@ -653,6 +690,8 @@ class Additions : public ChainExtension {
   std::unique_ptr<const QuantileErrors> errors_;  // null: not a quantile model
   double scale_shape_ = 0, scale_rate_ = 0;       // the prior of the scale of its errors
   std::unique_ptr<Chain> second_;
+  std::unique_ptr<ErrorMixture> mixture_;
+  ErrorDraws kept_errors_;
 };
 
 }  // namespace
@@ -733,6 +772,7 @@ AugmentedFit AugmentedPlan::fit_of(const ModelResult& result) const {
   out.scale = result.scale;
   out.draws = result.augmentation_draws;
   out.kept_sigsqs = result.kept_sigsqs;
+  out.errors = result.error_draws;
   return out;
 }
 
@@ -782,6 +822,11 @@ AugmentedPosterior augmented_posterior(const ForestView& forest, const ForestVie
       throw std::invalid_argument("a group is out of range");
     }
   }
+  fit.errors.check(samples);
+  if (fit.errors.any() && (fit.scale.classification || fit.heteroskedastic || fit.num_groups > 0 || static_cast<int>(fit.kept_sigsqs.size()) != samples)) {
+    throw std::invalid_argument("nonparametric errors do not go with the other additions of this model");
+  }
+  const std::vector<double> error_means = fit.errors.means();  // empty for normal errors
   AugmentedPosterior out;
   out.n = n;
   out.num_samples = samples;
@@ -830,6 +875,9 @@ AugmentedPosterior augmented_posterior(const ForestView& forest, const ForestVie
           if (group[first + i] >= 0) {
             eta[i] += d[fit.num_linear + group[first + i]];
           }
+        }
+        for (int i = 0; !error_means.empty() && i < rows; i++) {
+          eta[i] += error_means[s];
         }
         if (k > 0) {
           const double* cuts = d + (per - (k - 1));
@@ -966,6 +1014,11 @@ std::vector<double> mixture_intervals(const std::vector<double>& means, const st
   return out;
 }
 
+std::vector<double> response_intervals(const AugmentedFit& fit, const AugmentedPosterior& p, double conf, int num_cores) {
+  return fit.errors.any() ? error_mixture_intervals(fit.errors, p.draws, p.n, fit.scale.y_max - fit.scale.y_min, conf, num_cores)
+                          : mixture_intervals(p.draws, p.noise_variance, p.n, p.num_samples, conf, num_cores);
+}
+
 LinearPartDraws linear_part_draws(const AugmentedFit& fit) {
   const int samples = fit.num_samples, per = fit.draws_per_sample();
   const double range = fit.scale.classification ? 1 : fit.scale.y_max - fit.scale.y_min;
@@ -1091,6 +1144,7 @@ void store_augmented_fit(const AugmentedFit& fit, StoredModel& model) {
   model.numbers["has_effect_forest"] = {fit.has_effect_forest ? 1.0 : 0.0};
   model.numbers["draws"] = fit.draws;
   model.numbers["kept_sigsqs"] = fit.kept_sigsqs;
+  store_error_draws(fit.errors, model.numbers);
 }
 
 AugmentedFit augmented_fit_of(const StoredModel& model, const std::string& role) {
@@ -1124,6 +1178,7 @@ AugmentedFit augmented_fit_of(const StoredModel& model, const std::string& role)
   fit.quantile = model.numbers.count("quantile") == 0 ? NaN : one("quantile");
   fit.draws = all("draws");
   fit.kept_sigsqs = all("kept_sigsqs");
+  fit.errors = error_draws_of(model.numbers, fit.num_samples);
   return fit;
 }
 
@@ -1132,6 +1187,7 @@ ModelKind augmented_kind(const AugmentedFit& fit) {
          : fit.log_response ? ModelKind::log_response
          : fit.has_effect_forest ? ModelKind::bcf
          : fit.num_levels > 0 ? ModelKind::ordinal
+         : fit.errors.any() ? ModelKind::nonparametric_errors
          : fit.heteroskedastic ? ModelKind::heteroskedastic
          : fit.num_groups > 0 ? ModelKind::random_intercepts
          : fit.num_linear > 0 ? ModelKind::linear_part

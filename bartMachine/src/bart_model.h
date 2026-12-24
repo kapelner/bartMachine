@@ -5,6 +5,7 @@
 
 #include "bart_chain.h"
 #include "bart_data.h"
+#include "bart_dpm.h"
 #include "bart_forest.h"
 
 #include <atomic>
@@ -68,6 +69,7 @@ struct ModelResult {
   // with additions to the sampler: their draws in the kept samples (Augmentation::draws_per_sample each), and the kept trees of the second forest
   std::vector<double> augmentation_draws;
   ForestArrays second_forest;
+  ErrorDraws error_draws;  // with nonparametric errors (bart_dpm.h)
   ForestView view(const ModelSpec& spec, int p) const;
 };
 
@@ -128,6 +130,10 @@ struct BuildSeeds {
 };
 // spec with the seed of a build
 ModelSpec seeded(const ModelSpec& spec, std::int32_t seed);
+
+// The largest absolute residual of y on the scale of the transformed response, for the prior of nonparametric errors (ErrorPrior::largest_residual): of the
+// regression on the predictors where the prior of sigma^2 could use one (more records than predictors), else, or if variance_only, of the mean of y
+double largest_residual(const Columns& x, const std::vector<double>& y, bool impute, bool variance_only);
 
 // What the OLS regression of y on the predictors leaves unexplained, for every record; NaN for the records it leaves out (see LeastSquares)
 std::vector<double> ols_residuals(const Columns& x, const std::vector<double>& y, bool impute);

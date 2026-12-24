@@ -202,15 +202,15 @@ written as version 1, with the same bytes as before.
 
 ### Component `additions`: models with additions to the sampler
 
-A model built with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic = TRUE` or an ordered factor
+A model built with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic = TRUE`, `nonparametric_errors = TRUE` or an ordered factor
 with three or more levels (an ordinal model, `model$pred_type == "ordinal"`) is written with `format_version` `2L`; every other
 model is still written as version 1, with the same bytes as before. A version-1 reader refuses version 2, as it would predict such a
 model wrongly. Version 2 has every component of version 1 and one more, `additions`:
 
 | Field | Type | Content |
 |---|---|---|
-| `description` | list | `ordinal`, `heteroskedastic`, `censored` (logical; `censored` since 2.3.0, absent in older files), `num_variance_trees`, `linear$names` (the training columns of the linear part, numeric, also columns of the model matrix), `group$name` and `group$levels` (the column of the random intercepts, which is not a column of the model matrix, and its levels in the order of the codes), and `response_transform` = `"log"` for a model of `log(y)` (absent otherwise; see below) |
-| `fit` | list | The engine's `bart::AugmentedFit` (`src/bart_augment.h`): `num_samples`, `num_linear`, `linear_center`, `linear_scale`, `num_groups`, `num_levels`, `heteroskedastic`, `variance_base`, `has_effect_forest`, `draws`, `kept_sigsqs`, and `ordinal_link` = 1 for an ordinal model with the cloglog link (absent for the probit link) |
+| `description` | list | `ordinal`, `heteroskedastic`, `censored` (logical; `censored` since 2.3.0, absent in older files), `num_variance_trees`, `linear$names` (the training columns of the linear part, numeric, also columns of the model matrix), `group$name` and `group$levels` (the column of the random intercepts, which is not a column of the model matrix, and its levels in the order of the codes), `nonparametric_errors` = `TRUE` for a model with nonparametric errors (absent otherwise; see below), and `response_transform` = `"log"` for a model of `log(y)` (absent otherwise; see below) |
+| `fit` | list | The engine's `bart::AugmentedFit` (`src/bart_augment.h`): `num_samples`, `num_linear`, `linear_center`, `linear_scale`, `num_groups`, `num_levels`, `heteroskedastic`, `variance_base`, `has_effect_forest`, `draws`, `kept_sigsqs`, and `ordinal_link` = 1 for an ordinal model with the cloglog link (absent for the probit link); for a model with nonparametric errors also `errors` (below) |
 | `second_trees` | list or absent | The variance forest: `num_trees`, `tree_start` and `nodes` as in "Trees" |
 
 `fit$draws` holds, for each kept sample in tree order, `draws_per_sample = num_linear + (num_groups > 0 ? num_groups + 1 : 0) + (num_levels > 0 ? num_levels - 1 : 0)` numbers, on the
@@ -226,6 +226,21 @@ regression maps `eta` as in "Response"; an ordinal model gives the class probabi
 is `kept_sigsqs[g]`, or with `heteroskedastic` `variance_base * exp(sum of the variance trees of sample g) * (y_max - y_min)^2`, plus
 `tau^2 (y_max - y_min)^2` for a new group. Censoring changes only how the model was fit (`bart_machine_aft_survival()` reads
 `censored`).
+
+**Nonparametric errors** (`nonparametric_errors = TRUE`, engine `src/bart_dpm.h`): `fit$errors` holds the Dirichlet-process mixture of every kept sample on the scale of the
+trees, the response transformed to [-1/2, 1/2]:
+
+| Field | Content |
+|---|---|
+| `error_base` | `nu`, `lambda`, `kappa` of the base measure and the number `n` of training records |
+| `error_concentration` | `alpha` of every sample |
+| `error_num_clusters` | `K_g`, the number of clusters of every sample |
+| `error_clusters` | for sample 1, 2, ... in turn its `K_g` clusters, each as its size `c_j`, mean `mu_j` and variance `v_j`: `3 sum(K_g)` numbers; the sizes of a sample add up to `n` |
+
+An error of sample `g` is from `N(mu_j, v_j)` with probability `c_j / (n + alpha)`, and with probability `alpha / (n + alpha)` it is `sqrt(lambda (kappa + 1) / kappa)` times
+a t variable with `nu` degrees of freedom. Its mean `m_g = sum_j c_j mu_j / (n + alpha)` belongs to the regression function: add `m_g` to `eta` above for the draw of `E(y | x)`,
+and the error around that draw is the one described here less `m_g`. Prediction intervals are the quantiles of the equal mixture over the samples of the draw plus that error, times
+`y_max - y_min`. `kept_sigsqs` and `samples$sigsq` hold the variance of the errors of each sample. A reader that does not know `errors` must refuse the file.
 
 **A model of `log(y)`** (`response_transform = "log"`, 2.3.0) is written this way too, also if it has none of the additions. Everything in the file is on the scale of `log(y)`. A draw of
 `E(y | x)` is `exp(f + v / 2)`, where `f` is the draw of the regression and `v` its noise variance as above; the ends of a prediction interval are `exp()` of those of `log(y)`.

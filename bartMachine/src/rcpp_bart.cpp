@@ -859,6 +859,12 @@ Rcpp::NumericVector bart_ols_residuals_cpp(Rcpp::NumericMatrix x, Rcpp::NumericV
   return Rcpp::wrap(bart::ols_residuals({x.begin(), x.nrow(), x.ncol()}, to_vector(y), false));
 }
 
+// The largest absolute residual for the prior of nonparametric errors (see bart::largest_residual)
+// [[Rcpp::export]]
+double bart_largest_residual_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, bool impute, bool variance_only) {
+  return bart::largest_residual({x.begin(), x.nrow(), x.ncol()}, to_vector(y), impute, variance_only);
+}
+
 // The settings of the engine from the options as a user gives them. matrix: the result of bart_model_matrix_cpp. interaction_constraints:
 // groups of columns of the data (0-based).
 // [[Rcpp::export]]
@@ -1353,6 +1359,23 @@ double optional_double(const Rcpp::List& s, const char* name, double otherwise) 
   return v.isNULL() ? otherwise : Rcpp::as<double>(v);
 }
 
+// The prior of nonparametric errors from a list with some of its parts
+bart::ErrorPrior error_prior(const Rcpp::List& l) {
+  bart::ErrorPrior e;
+  e.on = true;
+  e.nu = optional_double(l, "nu", e.nu);
+  e.q = optional_double(l, "q", e.q);
+  e.mean_scale = optional_double(l, "mean_scale", e.mean_scale);
+  e.largest_residual = optional_double(l, "largest_residual", e.largest_residual);
+  e.lambda = optional_double(l, "lambda", e.lambda);
+  e.kappa = optional_double(l, "kappa", e.kappa);
+  e.concentration = optional_double(l, "concentration", e.concentration);
+  e.most_clusters = optional_double(l, "most_clusters", e.most_clusters);
+  e.power = optional_double(l, "power", e.power);
+  e.keep_labels = optional_double(l, "keep_labels", 0) != 0;
+  return e;
+}
+
 std::shared_ptr<const bart::Augmentation> augmentation(const Rcpp::List& l) {
   auto a = std::make_shared<bart::Augmentation>();
   const Rcpp::RObject linear = optional_setting(l, "linear_x");
@@ -1383,6 +1406,10 @@ std::shared_ptr<const bart::Augmentation> augmentation(const Rcpp::List& l) {
   a->weights = optional_doubles(l, "weights");
   a->fixed_sigsq = optional_double(l, "fixed_sigsq", a->fixed_sigsq);
   a->quantile = optional_double(l, "quantile", a->quantile);
+  const Rcpp::RObject errors = optional_setting(l, "errors");
+  if (!errors.isNULL()) {
+    a->errors = error_prior(Rcpp::List(errors));
+  }
   return a;
 }
 
@@ -1412,6 +1439,11 @@ Rcpp::List augmented_fit_to_r(const bart::AugmentedFit& f) {
   if (!std::isnan(f.quantile)) {  // likewise only for quantile models
     out["quantile"] = f.quantile;
   }
+  if (f.errors.any()) {  // the same numbers as in the model file, only for nonparametric errors
+    std::map<std::string, std::vector<double>> numbers;
+    bart::store_error_draws(f.errors, numbers);
+    out["errors"] = numbers;
+  }
   return out;
 }
 
@@ -1432,6 +1464,16 @@ bart::AugmentedFit augmented_fit(const Rcpp::List& forest, const Rcpp::List& a) 
   f.has_effect_forest = Rcpp::as<bool>(a["has_effect_forest"]);
   f.draws = Rcpp::as<std::vector<double>>(a["draws"]);
   f.kept_sigsqs = Rcpp::as<std::vector<double>>(a["kept_sigsqs"]);
+  if (a.containsElementNamed("errors")) {
+    const Rcpp::List errors(a["errors"]);
+    std::map<std::string, std::vector<double>> numbers;
+    for (const char* name : {"error_base", "error_concentration", "error_num_clusters", "error_clusters"}) {
+      if (errors.containsElementNamed(name)) {
+        numbers[name] = Rcpp::as<std::vector<double>>(errors[name]);
+      }
+    }
+    f.errors = bart::error_draws_of(numbers, f.num_samples);
+  }
   return f;
 }
 
@@ -1468,6 +1510,9 @@ Rcpp::List bart_build_augmented_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y
   used.settings.classification = m.fit.scale.classification;
   Rcpp::List out = to_r(used, x.ncol(), m.result);
   out["augmented"] = augmented_fit_to_r(m.fit);
+  if (a->errors.keep_labels) {
+    out["error_labels"] = m.fit.errors.labels;
+  }
   if (a->has_second_forest()) {
     const int trees = a->variance_trees > 0 ? a->variance_trees : a->effect_trees;
     out["second_forest"] = forest_to_r(m.result.second_forest, trees, x.ncol(), false, -0.5, 0.5);
@@ -1526,6 +1571,26 @@ Rcpp::NumericMatrix bart_mixture_intervals_cpp(Rcpp::NumericMatrix means, Rcpp::
   const std::vector<double> out = bart::mixture_intervals(std::vector<double>(means.begin(), means.end()),
                                                           std::vector<double>(variances.begin(), variances.end()), means.nrow(), means.ncol(), conf, num_cores);
   return matrix(out, means.nrow(), 2);
+}
+
+// Prediction intervals of a model with nonparametric errors (see bart::error_mixture_intervals): means, the draws of E(y | x), n x num_samples
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_error_intervals_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix means, double conf, int num_cores) {
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  return matrix(bart::error_mixture_intervals(fit.errors, std::vector<double>(means.begin(), means.end()), means.nrow(),
+                                              fit.scale.y_max - fit.scale.y_min, conf, num_cores), means.nrow(), 2);
+}
+
+// The density of nonparametric errors (see bart::error_density) at the points of grid (NULL: chosen from the draws), and their clusters
+// [[Rcpp::export]]
+Rcpp::List bart_error_density_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::RObject grid, double conf, int num_cores) {
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  const bart::ErrorDensity d = bart::error_density(fit.errors, grid.isNULL() ? std::vector<double>() : Rcpp::as<std::vector<double>>(grid),
+                                                   fit.scale.y_max - fit.scale.y_min, conf, num_cores);
+  const int points = static_cast<int>(d.grid.size());
+  return Rcpp::List::create(Rcpp::Named("grid") = d.grid, Rcpp::Named("mean") = d.mean, Rcpp::Named("intervals") = matrix(d.intervals, points, 2),
+                            Rcpp::Named("draws") = matrix(d.draws, points, fit.num_samples), Rcpp::Named("num_clusters") = fit.errors.num_clusters,
+                            Rcpp::Named("concentration") = fit.errors.concentration);
 }
 
 // Models of log(y) (response_transform = "log"), with the engine's log and exp, which give the same bits everywhere: the response they are fitted to,

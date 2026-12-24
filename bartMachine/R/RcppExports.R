@@ -137,6 +137,10 @@ bart_ols_residuals_cpp <- function(x, y) {
     .Call(`_bartMachine_bart_ols_residuals_cpp`, x, y)
 }
 
+bart_largest_residual_cpp <- function(x, y, impute, variance_only) {
+    .Call(`_bartMachine_bart_largest_residual_cpp`, x, y, impute, variance_only)
+}
+
 bart_settings_cpp <- function(options, matrix, classification, sample_var_y, num_cores) {
     .Call(`_bartMachine_bart_settings_cpp`, options, matrix, classification, sample_var_y, num_cores)
 }
@@ -235,6 +239,14 @@ bart_augmented_posterior_cpp <- function(forest, second_forest, augmented, x, li
 
 bart_mixture_intervals_cpp <- function(means, variances, conf, num_cores) {
     .Call(`_bartMachine_bart_mixture_intervals_cpp`, means, variances, conf, num_cores)
+}
+
+bart_error_intervals_cpp <- function(forest, augmented, means, conf, num_cores) {
+    .Call(`_bartMachine_bart_error_intervals_cpp`, forest, augmented, means, conf, num_cores)
+}
+
+bart_error_density_cpp <- function(forest, augmented, grid, conf, num_cores) {
+    .Call(`_bartMachine_bart_error_density_cpp`, forest, augmented, grid, conf, num_cores)
 }
 
 bart_log_response_cpp <- function(y) {

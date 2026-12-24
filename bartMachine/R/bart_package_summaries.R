@@ -104,6 +104,9 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 	if (object$pred_type == "regression"){
 		result$sig_sq_est = if (is.numeric(object$sig_sq_est)) object$sig_sq_est else NULL
 		result$sigsq_mean = sigsq_est(object)
+		if (has_nonparametric_errors(object)){
+			result$num_clusters_mean = engine_mean(as.numeric(object$fit$augmented$errors$error_num_clusters))
+		}
 		if (!is.null(model_quantile(object))){
 			result$quantile = model_quantile(object)
 			result$prior_k = object$k
@@ -116,7 +119,9 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 			result$L2_err = object$L2_err_train
 			result$rmse = object$rmse_train
 			result$PseudoRsq = object$PseudoRsq
-			result$normality_p_val = shapiro.test(normality_sample(es))$p.value
+			if (!has_nonparametric_errors(object)){
+				result$normality_p_val = shapiro.test(normality_sample(es))$p.value
+			}
 			result$zero_mean_p_val = t.test(es)$p.value
 		}
 	} else if (object$pred_type == "classification" && isTRUE(object$run_in_sample)){
@@ -184,7 +189,11 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 			if (is.numeric(object$sig_sq_est)){
 				cat(paste("\nsigsq est for y beforehand:", round(object$sig_sq_est, 3), "\n"))
 			}
-			cat(paste("avg sigsq estimate after burn-in:", round(sigsq_est, 5), "\n"))
+			if (has_nonparametric_errors(object)){
+				cat(paste("nonparametric errors: avg variance after burn-in:", round(sigsq_est, 5), "with avg number of clusters:", round(result$num_clusters_mean, 1), "\n"))
+			} else {
+				cat(paste("avg sigsq estimate after burn-in:", round(sigsq_est, 5), "\n"))
+			}
 			cat(convergence_summary_line(convergence, held_out = !has_censored_response(object)), "\n")
 			
 			if (isTRUE(object$run_in_sample) && !is.null(model_quantile(object))){
@@ -198,7 +207,11 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 						"Pseudo-Rsq =", round(object$PseudoRsq, 4))
 				
 				normal_p_val = result$normality_p_val
-				cat("\np-val for shapiro-wilk test of normality of residuals:", round(normal_p_val, 5), "\n")
+				if (is.null(normal_p_val)){
+					cat("\n")
+				} else {
+					cat("\np-val for shapiro-wilk test of normality of residuals:", round(normal_p_val, 5), "\n")
+				}
 				
 				centered_p_val = result$zero_mean_p_val
 				cat("p-val for zero-mean noise:", round(centered_p_val, 5), "\n")	
@@ -229,7 +242,7 @@ has_censored_response = function(bart_machine){
 ##private: whether k_fold_cv() supports models like this one, as stop_if_sampler_additions(ordinal_ok = TRUE) decides there
 supports_k_fold_cv = function(bart_machine){
 	a = bart_machine$additions
-	identical(bart_machine$pred_type, "ordinal") || is.null(a$linear) && is.null(a$group) && !isTRUE(a$heteroskedastic) && !has_censored_response(bart_machine)
+	identical(bart_machine$pred_type, "ordinal") || is.null(a$linear) && is.null(a$group) && !isTRUE(a$heteroskedastic) && !isTRUE(a$nonparametric_errors) && !has_censored_response(bart_machine)
 }
 
 ##private: the errors of the model at test data, as summary() returns them; NULL without test data
@@ -245,6 +258,7 @@ held_out_errors = function(bart_machine, new_data, new_y){
 	if (has_censored_response(bart_machine)){
 		stop("The held-out error is not available for a model with a censored response: the error at a censored value is not that of the prediction.", call. = FALSE)
 	}
+	stop_if_quantile(bart_machine, "The held-out error of summary()", "bart_predict_for_test_data() gives the check loss at test data.")
 	n = nrow(new_data)
 	if (length(new_y) != n || n == 0){
 		stop("new_y needs one value for every row of new_data, and at least one row.", call. = FALSE)
@@ -290,6 +304,9 @@ held_out_text = function(bart_machine, held_out){
 	if (is.null(held_out)){
 		if (has_censored_response(bart_machine)){
 			return("")
+		}
+		if (!is.null(model_quantile(bart_machine))){
+			return("\nheld-out check loss: bart_predict_for_test_data(), or k_fold_cv()\n")
 		}
 		return(paste0("\nheld-out error: summary(model, new_data = , new_y = )", if (supports_k_fold_cv(bart_machine)) ", or k_fold_cv()", "\n"))
 	}
