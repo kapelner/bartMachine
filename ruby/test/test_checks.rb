@@ -172,7 +172,7 @@ class TestChecks < Minitest::Test
   def test_the_held_out_errors_are_rs
     %w[regression classification].each do |kind|
       ref = REFERENCES[kind]
-      model = BartMachine.bart_machine(ref.x, ref.y, num_threads: 2, **ref.options)
+      model = BartMachine.bart_machine(ref.x, ref.y, classification: ref.classification, num_threads: 2, **ref.options)
       lines = ->(text) { text.lines(chomp: true).reject { |line| line.start_with?("built in") } }
       assert_equal lines.call(File.read(File.join(Reference::FOLDER, kind, "summary_held_out.txt"))), lines.call(same_errors(kind, "errors", model, ref.x, ref.y))
       assert_equal "f(x)", model.summary_values["rhat_of"]

@@ -246,7 +246,7 @@ options([which, which + 1]) = [];  % it is given beside the options of the model
 call = {'Model', options, 'NumThreads', 2, 'Classification', ref.classification};
 s = bartmachine.varSelectionByPermute(ref.X, ref.y, call{:}, 'NumReplicates', 2, 'NumPermutations', 39, 'NumTrees', 10);
 chosen = [ismember(s.Features(:), s.Local(:)), ismember(s.Features(:), s.GlobalMax(:)), ismember(s.Features(:), s.GlobalSe(:))];
-sameAll(kind, 'select', struct('inclusion', s.Inclusion, 'chosen', double(chosen), 'local_cutoffs', s.LocalCutoffs, ...
+sameAll(kind, 'select', struct('inclusion', s.InclusionProportions, 'chosen', double(chosen), 'local_cutoffs', s.LocalCutoffs, ...
                                'global_max_cutoff', s.GlobalMaxCutoff, 'global_se_cutoffs', s.GlobalSeCutoffs));
 s = bartmachine.varSelectionByPermuteCv(ref.X, ref.y, call{:}, 'KFolds', 3, 'NumReplicates', 2, 'NumPermutations', 39, 'NumTrees', 10, 'NumTreesFinal', 10);
 rule = find(strcmp(s.BestMethod, {'local', 'global_max', 'global_se'}));

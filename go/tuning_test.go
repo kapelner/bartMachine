@@ -355,12 +355,12 @@ func testStudy(t *testing.T, kind string) {
 		}
 	}))
 	sameText(t, "fit_all", out, texts[kind+".fit_all"])
-	var chosen Results
+	var chosenCV Results
 	// after the lines of the cross-validation, those of the model that is built with the chosen setting
 	withFit := func(text string) string {
 		return text + "\n" + strings.TrimSuffix(must(FitMessages(x, y, with(func(o *Options) {
-			o.NumTrees = int(chosen.Values("num_trees")[0])
-			if cuts := chosen.Values("num_cuts")[0]; !math.IsNaN(cuts) {
+			o.NumTrees = int(chosenCV.Values("num_trees")[0])
+			if cuts := chosenCV.Values("num_cuts")[0]; !math.IsNaN(cuts) {
 				o.NumCuts = int(cuts)
 			}
 		})))(t), "\n")
@@ -371,7 +371,7 @@ func testStudy(t *testing.T, kind string) {
 			change(cv)
 			fit, err := BartMachineCV(background, x, y, with(func(o *Options) { o.Verbose = verbose }), cv)
 			if err == nil {
-				chosen = fit.CVStats
+				chosenCV = fit.CVStats
 				fit.Model.Close()
 			}
 			return err

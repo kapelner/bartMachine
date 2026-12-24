@@ -399,10 +399,10 @@ p-val for zero-mean noise: 0.98717
 
 Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to build
 the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of $\sigma^2$ is based,
-line 7 the model's estimate of $\sigma^2$, the average of its draws, and line 8 the split $\hat{R}$ of those draws across the four chains: values
-above 1.01 suggest that the chains have not converged to the same distribution (see *Multiple chains* below). Then come in-sample statistics and tests
-of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for caution with what
-relies on the normality of the noise, such as prediction intervals.
+line 7 the model's estimate of $\sigma^2$, the average of its draws, and line 8 the largest split $\hat{R}$ of $f(x)$ at 50 training rows across the
+four chains: values above 1.01 suggest that the chains have not converged to the same distribution (see *Multiple chains* below). Then come in-sample
+statistics and tests of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for
+caution with what relies on the normality of the noise, such as prediction intervals.
 
 Out-of-sample statistics show how much a model overfits. `KFoldCv` gives the out-of-fold predictions of $k$-fold cross-validation; R's `k_fold_cv`
 adds the errors, which `ErrorsOfRegression` computes as R does. The folds are drawn from the seed, as in R. For regression, the models of the folds
@@ -911,8 +911,8 @@ WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_b
 <!-- R: 1286 -->
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
-above 1.01 at the default chain lengths. A longer burn-in and longer chains are the remedy. The plot of the draws of $\sigma^2$ shows their slow
-descent in the first chain:
+above 1.01 at the default chain lengths. A longer burn-in and longer chains lower it, but need not lower the error, so compare settings by their error
+on held-out data. The plot of the draws of $\sigma^2$ shows their slow descent in the first chain:
 
 ```go
 SavePNG("sigsqs_friedman.png", Must(bartMachineFr.PlotConvergenceDiagnostics("sigsqs")).Sigsqs, nil, 800, 600)
@@ -1748,9 +1748,8 @@ bartMachine CV win: k: 2 m: 200
 ```
 <!-- R: 3060 -->
 
-R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
-training data, with the error rates of the rows and of the columns. `ConfusionMatrix` makes the same table of other predictions (the out-of-fold ones
-below):
+R's summary of a classification model gives the largest split $\hat{R}$ of $f(x)$ at 50 training rows and the confusion matrix of the training data,
+with the error rates of the rows and of the columns. `ConfusionMatrix` makes the same table of other predictions (the out-of-fold ones below):
 
 <!-- helper -->
 ```go

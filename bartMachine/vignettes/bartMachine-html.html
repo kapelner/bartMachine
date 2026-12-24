@@ -2022,8 +2022,9 @@ built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
-split R-hat for sigsq: 1.259 (4 chains)  &gt; 1.01: the chains disagree, see
-bart_machine_convergence_diagnostics() 
+split R-hat for f(x), largest of 50 training rows: 1.401 (4 chains)  &gt; 1.01,
+common for BART: see bart_machine_convergence_diagnostics() and the held-out
+error 
 
 in-sample statistics:
  L1 = 7.99 
@@ -2031,7 +2032,9 @@ in-sample statistics:
  rmse = 0.06 
  Pseudo-Rsq = 0.9792
 p-val for shapiro-wilk test of normality of residuals: 0.03686 
-p-val for zero-mean noise: 0.98717 </code></pre>
+p-val for zero-mean noise: 0.98717 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()</code></pre>
 <p><span id="code-default_bart_summary" data-label="code:default_bart_summary"></span></p>
 <p>Since the response was continuous, <strong>bartMachine</strong> for regression
 was employed automatically (line 1). Line 3 prints the dimensions of
@@ -2039,23 +2042,20 @@ the design matrix. Line 4 records the creation time along with other
 model parameters. Line 6 records the MSE for the OLS model (which sets
 the prior on <span class="math inline">\(\sigma^2\)</span>, Section <a href="#subsec-prior_likelihood">2.1</a>) and Line 7
 displays the <strong>bartMachine</strong> model’s estimate of <span class="math inline">\(\sigma^2_e\)</span> (the
-average of the <span class="math inline">\(\sigma^2\)</span> draws that go with the kept trees). Line 8,
-new in version 1.4.5, gives the split <span class="math inline">\(\hat{R}\)</span> of the <span class="math inline">\(\sigma^2\)</span> draws
+average of the <span class="math inline">\(\sigma^2\)</span> draws that go with the kept trees). Line 8 gives the largest split <span class="math inline">\(\hat{R}\)</span> of <span class="math inline">\(f(\mathbfit{x})\)</span> at 50 training rows
 across the four chains (one per core here); values above 1.01 suggest
-that the chains have not converged to the same distribution
-(Section <a href="#subsec-chains">4.4</a>). We are then given in-sample statistics
-on error in lines 11–14. The pseudo-<span class="math inline">\(R^2\)</span> is calculated via
-<span class="math inline">\(1 - SSE/SST\)</span>. Also provided are outputs from tests of the error
+that the chains have not converged to the same distribution, which is
+common for BART (Section <a href="#subsec-chains">4.4</a>). The last line says how to get
+the error at held-out data. We are then given in-sample statistics
+on error in lines 11–14. The pseudo-<span class="math inline">\(R^2\)</span> is calculated via <span class="math inline">\(1 - SSE/SST\)</span>. Also provided are outputs from tests of the error
 distribution being normal (line 15) and mean centered (line 16). Here
 normality is rejected at the 5% level; Section <a href="#subsec-assumption_checking">4.3</a> looks at it
-more closely, for a better model. Just as when interpreting the
-results from a linear model, non-normal residuals would imply that we
+more closely, for a better model. Just as when interpreting the results from a linear model, non-normal residuals would imply that we
 should be circumspect concerning <strong>bartMachine</strong> output that relies on
 this distributional assumption such as the credible and prediction intervals of
 Section <a href="#subsec-credible_and_prediction_intervals">4.5</a>.</p>
 <p>We can also obtain out-of-sample statistics to assess level of
-overfitting by using <span class="math inline">\(k\)</span>-fold cross-validation. Using 10 randomized
-folds we find:</p>
+overfitting by using <span class="math inline">\(k\)</span>-fold cross-validation. Using 10 randomized folds we find:</p>
 <div class="sourceCode" id="cb8" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="fu">k_fold_cv</span>(X, y, <span class="at">k_folds =</span> <span class="dv">10</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span></code></pre></div>
 <pre><code>$L1_err
 [1] 15.78809
@@ -10154,8 +10154,10 @@ prior
     50 of 50 rows with R-hat &gt; 1.01: 480 (1.790), 21 (1.766), ...
     Geweke max|z|: median 5.51, max 17.84;  48 of 50 rows with |z| &gt; 1.96
 ...
-WARNING: R-hat &gt; 1.01: the chains do not agree; consider a longer burn-in
-(num_burn_in) or more iterations.</code></pre>
+WARNING: R-hat &gt; 1.01: the chains do not agree. BART chains mix slowly, and
+a longer burn-in can predict better or worse:
+  compare settings by their held-out error (k_fold_cv() or test data), not
+by R-hat.</code></pre>
 <p>The function computes the rank-normalized split <span class="math inline">\(\hat{R}\)</span> and the bulk
 and tail effective sample sizes (ESS) of <span class="citation" data-cites="Vehtari2021">Vehtari et al. (<a href="#ref-Vehtari2021" role="doc-biblioref">2021</a>)</span> for three
 kinds of quantities: <span class="math inline">\(\sigma^2\)</span> (regression only), the total number of
@@ -10166,11 +10168,10 @@ each quantity, the largest Geweke <span class="citation" data-cites="Geweke1992"
 the chains, a within-chain test that compares the mean of the first
 10% of a chain’s draws with the mean of its last 50% and so works
 even with a single chain. The computations are in base <span class="sans-serif">R</span>. The
-returned object holds the full table of diagnostics and the per-chain
-Geweke <span class="math inline">\(z\)</span>-scores.</p>
+returned object holds the full table of diagnostics and the per-chain Geweke <span class="math inline">\(z\)</span>-scores.</p>
 <p>Here the chains clearly disagree: the default 250 burn-in
 iterations are not enough for chains that start far apart, and the
-diagnostics recommend a longer burn-in or more draws. BART chains mix
+diagnostics recommend comparing settings by their held-out error. BART chains mix
 slowly, so <span class="math inline">\(\hat{R}\)</span> is often above 1.01 at the default chain lengths
 (Section <a href="#subsec-calibration_results">12.3</a> compares this with other BART
 implementations). Chains that all
@@ -10179,7 +10180,7 @@ bias; in the package’s study on the calibration datasets, however,
 chains started from stumps forgot their start within about 25
 iterations, and <code>dispersed_starts = TRUE</code> (used here) neither
 improved accuracy nor made non-convergence more visible. A longer
-burn-in and longer chains are the remedy when <span class="math inline">\(\hat{R}\)</span> is large. The plot of
+burn-in and longer chains lower a large <span class="math inline">\(\hat{R}\)</span>, but need not lower the error. The plot of
 Figure <a href="#fig-convergence_diagnostics_chains">7</a>, made by
 <code>plot_convergence_diagnostics(bart_machine_fr)</code>, shows the slow
 descent of <span class="math inline">\(\sigma^2\)</span> in the first chain.</p>
@@ -15685,8 +15686,7 @@ effective sample sizes.</figcaption>
 <code>thin = k</code>, a chain runs <span class="math inline">\(k\)</span> Gibbs iterations after burn-in for
 every draw it keeps, so the same number of draws covers a longer stretch
 of the chain. The sampling after burn-in takes about <span class="math inline">\(k\)</span> times as long,
-but the memory for the trees and the prediction time do not change. For
-the model above:</p>
+but the memory for the trees and the prediction time do not change. For the model above:</p>
 <div class="sourceCode" id="cb35" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a>bart_machine_thin <span class="ot">&lt;-</span> <span class="fu">bartMachine</span>(X_fr, y_fr, <span class="at">num_chains =</span> <span class="dv">4</span>,</span>
 <span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">dispersed_starts =</span> <span class="cn">TRUE</span>, <span class="at">thin =</span> <span class="dv">20</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span>
 <span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a>diagnostics <span class="ot">&lt;-</span> <span class="fu">bart_machine_convergence_diagnostics</span>(bart_machine_thin,</span>
@@ -20353,8 +20353,9 @@ built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
-split R-hat for sigsq: 1.409 (4 chains)  &gt; 1.01: the chains disagree, see
-bart_machine_convergence_diagnostics() 
+split R-hat for f(x), largest of 50 training rows: 1.524 (4 chains)  &gt; 1.01,
+common for BART: see bart_machine_convergence_diagnostics() and the held-out
+error 
 
 in-sample statistics:
  L1 = 10.9 
@@ -20362,10 +20363,10 @@ in-sample statistics:
  rmse = 0.07 
  Pseudo-Rsq = 0.9811
 p-val for shapiro-wilk test of normality of residuals: 0.22953 
-p-val for zero-mean noise: 0.94426 </code></pre>
-<p>Note that the output reflects the use of the complete data set. There
-are 41 observations now included for which there are missing
-features. Also note that <span class="math inline">\(p\)</span> has now increased from 41 to 50. The nine
+p-val for zero-mean noise: 0.94426 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()</code></pre>
+<p>Note that the output reflects the use of the complete data set. There are 41 observations now included for which there are missing features. Also note that <span class="math inline">\(p\)</span> has now increased from 41 to 50. The nine
 “new” predictors are:</p>
 <pre><code>[1] &quot;engine_location_rear&quot; &quot;engine_type_rotor&quot;    &quot;fuel_system_4bbl&quot;    
 [4] &quot;fuel_system_spfi&quot;     &quot;M_normalized_losses&quot;  &quot;M_bore&quot;              
@@ -23435,7 +23436,8 @@ objects. The current engine is written in <span class="sans-serif">C++</span> an
 them: <code>readRDS</code> opens such a file, but every function that uses the
 model stops with an error that explains what to do. Models of earlier
 versions can be converted without refitting. Export the model in version
-1.4.5, the last one with the <span class="sans-serif">Java</span> engine, and import the file in
+1.4.5, the last one with the <span class="sans-serif">Java</span>
+engine, and import the file in
 the current version:</p>
 <div class="sourceCode" id="cb125" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb125-1"><a href="#cb125-1" aria-hidden="true" tabindex="-1"></a><span class="co"># in an R library with bartMachine 1.4.5 (needs Java)</span></span>
 <span id="cb125-2"><a href="#cb125-2" aria-hidden="true" tabindex="-1"></a>bart_machine <span class="ot">&lt;-</span> <span class="fu">readRDS</span>(<span class="st">&quot;old_model.rds&quot;</span>)</span>
@@ -23536,18 +23538,19 @@ k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
 built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.015 (4 chains)  &gt; 1.01: the chains disagree, see
-bart_machine_convergence_diagnostics()
+split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  &gt; 1.01,
+common for BART: see bart_machine_convergence_diagnostics() and the held-out
+error
 
 confusion matrix:
 
            predicted No predicted Yes model errors
 actual No       209.000        14.000        0.063
 actual Yes       38.000        71.000        0.349
-use errors        0.154         0.165        0.157</code></pre>
-<p>For classification, <span class="math inline">\(\hat{R}\)</span> is computed on the number of leaves,
-since there is no <span class="math inline">\(\sigma^2\)</span>. The <code>cv_stats</code> of the returned model
-list the out-of-fold Brier score of each grid point:</p>
+use errors        0.154         0.165        0.157
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()</code></pre>
+<p>For classification, <span class="math inline">\(\hat{R}\)</span> is computed on the probit scale of <span class="math inline">\(f(\mathbfit{x})\)</span>. The <code>cv_stats</code> of the returned model list the out-of-fold Brier score of each grid point:</p>
 <div class="sourceCode" id="cb133" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb133-1"><a href="#cb133-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(bart_machine_cv<span class="sc">$</span>cv_stats[, <span class="fu">c</span>(<span class="st">&quot;k&quot;</span>, <span class="st">&quot;num_trees&quot;</span>, <span class="st">&quot;oos_error&quot;</span>)], <span class="dv">4</span>)</span></code></pre></div>
 <pre><code>     k num_trees oos_error
 [1,] 2       200    0.1577
@@ -23585,19 +23588,20 @@ k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
 built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.065 (4 chains)  &gt; 1.01: the chains disagree, see
-bart_machine_convergence_diagnostics()
+split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  &gt; 1.01,
+common for BART: see bart_machine_convergence_diagnostics() and the held-out
+error
 
 confusion matrix:
 
            predicted No predicted Yes model errors
 actual No       176.000        47.000        0.211
 actual Yes       12.000        97.000        0.110
-use errors        0.064         0.326        0.178</code></pre>
+use errors        0.064         0.326        0.178
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()</code></pre>
 <p>This lowers the model error to 11.0% for the “Yes” class, but at the
-expense of increasing the error rate for the “No” class. We
-encourage the user to cross-validate this rule based on an appropriate
-objective function for the problem at hand.</p>
+expense of increasing the error rate for the “No” class. We encourage the user to cross-validate this rule based on an appropriate objective function for the problem at hand.</p>
 <p>We can also check out-of-sample statistics:</p>
 <div class="sourceCode" id="cb137" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb137-1"><a href="#cb137-1" aria-hidden="true" tabindex="-1"></a>oos_stats <span class="ot">&lt;-</span> <span class="fu">k_fold_cv</span>(X, y, <span class="at">k_folds =</span> <span class="dv">10</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span>
 <span id="cb137-2"><a href="#cb137-2" aria-hidden="true" tabindex="-1"></a>oos_stats<span class="sc">$</span>confusion_matrix</span></code></pre></div>
@@ -27290,7 +27294,8 @@ intercepts, censored and ordinal responses, heteroskedastic BART and
 Bayesian causal forests) are saved to the file by <span class="sans-serif">R</span>, but the
 other languages cannot fit or use them yet; that is planned
 (Section <a href="#sec-roadmap">14.1</a>), as are several of <span class="sans-serif">R</span>’s extras, such as
-the printed summaries of the models of Section <a href="#sec-wrappers">11</a> and the full
+the printed summaries of the models of
+Section <a href="#sec-wrappers">11</a> and the full
 convergence diagnostics. The packages, their documentation and a guide
 like this vignette for each language are in the folders of the
 <span class="sans-serif">GitHub</span> repository named after each language; the vignettes are
@@ -27307,7 +27312,8 @@ ways that let other packages work with <strong>bartMachine</strong> models:</p>
 <li><p><code>bart_machine_get_posterior(bart_machine, new_data)</code> returns
 the posterior draws of <span class="math inline">\(f(\mathbfit{x})\)</span> (probabilities for classification) as an
 <span class="math inline">\(n \times G\)</span> matrix, <code>get_sigsqs</code> the <span class="math inline">\(\sigma^2\)</span> draws, and
-<code>get_var_counts_over_chain</code> and <code>get_var_props_over_chain</code>
+<code>get_var_counts_over_chain</code> and
+<code>get_var_props_over_chain</code>
 the number (or proportion) of splits on each predictor in each draw;</p></li>
 <li><p><code>extract_raw_node_data(bart_machine, g)</code> returns the trees of
 posterior draw <span class="math inline">\(g\)</span> as nested lists of nodes (split predictor, split

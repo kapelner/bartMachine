@@ -285,7 +285,7 @@ class TestStudies < Minitest::Test
 
   # The tests above go through the names by prefix; here, that there are no others
   def test_everything_is_compared
-    known = /\A(k_fold|k_fold_one_chain|cv|cv_more|random|halving|bayesopt|convergence_\w+)\.|\Aselection\.(error_by_method|best_method|important_vars_cv)\z/
+    known = /\A(k_fold|k_fold_one_chain|select|cv|cv_more|random|halving|bayesopt|convergence_\w+)\.|\Aselection\.(error_by_method|best_method|important_vars_cv)\z/
     single = %w[tree_counts tree_shares split_shares split_probs split_concentrations scaled_weights]
     EXPECTED.each_value { |lines| assert_empty(lines.keys.grep_v(known) - single) }
     assert_empty(TEXTS.keys.grep_v(/\A(regression|classification)\.(fit|fit_all|cv|cv_random|new_data)\z|\Amulticlass\.(cv|fit|convergence_\w+)\z|\Apermutations\./) - ["few_rows.fit"])
