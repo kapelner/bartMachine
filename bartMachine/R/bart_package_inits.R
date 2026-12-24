@@ -277,7 +277,7 @@ engine_sum = function(x, na_rm = FALSE) engine_reduce(x, FALSE, FALSE, na_rm)
 
 ##private function called in summary() 
 sigsq_est = function(bart_machine){
-	check_model(bart_machine)
+	check_model(bart_machine, soft_ok = TRUE)
 	engine_mean(get_sigsqs_after_burn_in(bart_machine)) #the draws that go with the kept trees
 }
 
