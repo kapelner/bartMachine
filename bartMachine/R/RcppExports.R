@@ -377,3 +377,15 @@ bart_ordinal_partial_dependence_cpp <- function(forest, augmented, x, linear, gr
     .Call(`_bartMachine_bart_ordinal_partial_dependence_cpp`, forest, augmented, x, linear, group, column, linear_column, zeroed, values, prop_data, seed, num_cores)
 }
 
+bart_soft_build_cpp <- function(x, y, settings, soft, num_cores, in_sample, verbose) {
+    .Call(`_bartMachine_bart_soft_build_cpp`, x, y, settings, soft, num_cores, in_sample, verbose)
+}
+
+bart_soft_posterior_cpp <- function(forest, x, mean_only, num_cores) {
+    .Call(`_bartMachine_bart_soft_posterior_cpp`, forest, x, mean_only, num_cores)
+}
+
+bart_intervals_of_draws_cpp <- function(draws, sigsqs, coverage, num_samples, seed, num_cores) {
+    .Call(`_bartMachine_bart_intervals_of_draws_cpp`, draws, sigsqs, coverage, num_samples, seed, num_cores)
+}
+

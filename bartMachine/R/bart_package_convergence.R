@@ -461,7 +461,7 @@ convergence_summary_line = function(stats, held_out = TRUE, rhat_threshold = 1.0
 #every thin; without thinning num_burn_in, ..., num_burn_in + m - 1). With kept_only = FALSE, all L post burn-in draws of
 #each chain are returned (an L x num_chains matrix) instead of the m kept ones.
 get_sigsqs_by_chain = function(bart_machine, kept_only = TRUE){
-	check_model(bart_machine)
+	check_model(bart_machine, soft_ok = TRUE)
 	if (is.null(bart_machine$fit$sigsqs)){ #an imported model has the kept draws only, the last chain's perhaps cut short
 		return(kept_draws_to_chains(bart_machine$fit$kept_sigsqs, kept_draws_chain_layout(bart_machine)))
 	}
@@ -489,13 +489,13 @@ get_sigsqs_record = function(bart_machine){
 #private function: the num_iterations_after_burn_in draws of sigma^2 that go with the kept trees, pooled in chain order.
 #Entry g is the draw of the same Gibbs iteration of the same chain as the trees of kept sample g.
 get_sigsqs_after_burn_in = function(bart_machine){
-	check_model(bart_machine)
+	check_model(bart_machine, soft_ok = TRUE)
 	bart_machine$fit$kept_sigsqs
 }
 
 #private function: the total number of leaves of the sum of trees per kept draw, as an iterations x chains matrix
 get_num_leaves_by_chain = function(bart_machine){
-	check_model(bart_machine)
+	check_model(bart_machine, soft_ok = TRUE)
 	if (!is.null(bart_machine$fit$num_leaves)){
 		return(after_burn_in_by_chain(bart_machine, bart_machine$fit$num_leaves))
 	}

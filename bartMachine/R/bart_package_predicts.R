@@ -78,7 +78,7 @@ predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_c
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
 
-	check_model(object, multiclass_ok = TRUE)
+	check_model(object, multiclass_ok = TRUE, soft_ok = TRUE)
 	if (identical(object$pred_type, "multiclass")){
 		return(predict_multiclass(object, new_data, type))
 	}
@@ -141,7 +141,8 @@ posterior_draws = function(bart_machine, processed_data, only_if_cacheable = FAL
 	if (only_if_cacheable && !cacheable && is.null(bart_machine$additions)){
 		return(NULL)
 	}
-	draws = if (is.null(bart_machine$additions)) bart_posterior_cpp(bart_machine$fit$forest, processed_data, as.integer(bart_machine_num_cores())) else
+	draws = if (is_soft(bart_machine)) bart_soft_posterior_cpp(bart_machine$fit$forest, processed_data, FALSE, as.integer(bart_machine_num_cores())) else
+		if (is.null(bart_machine$additions)) bart_posterior_cpp(bart_machine$fit$forest, processed_data, as.integer(bart_machine_num_cores())) else
 		additions_posterior(bart_machine, processed_data)$draws
 	if (from_cache && cacheable){
 		cache$draws = draws
@@ -223,7 +224,7 @@ bart_machine_get_posterior_mean = function(bart_machine, new_data, verbose = get
   assert_data_frame(new_data)
   assert_flag(verbose)
 
-	check_model(bart_machine)
+	check_model(bart_machine, soft_ok = TRUE)
 	new_data = prepare_prediction_data(bart_machine, new_data)
 	list(y_hat = posterior_mean(bart_machine, new_data), X = new_data)
 }
@@ -235,7 +236,9 @@ posterior_mean = function(bart_machine, new_data){
 		return(summarize_response_mean(bart_machine, new_data, function(draws, rows) bart_draws_mean_cpp(draws), c))
 	}
 	draws = if (bart_machine$pred_type != "regression" || !is.null(bart_machine$additions)) posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
-	if (is.null(draws)){
+	if (is_soft(bart_machine)){
+		drop(bart_soft_posterior_cpp(bart_machine$fit$forest, new_data, TRUE, as.integer(bart_machine_num_cores())))
+	} else if (is.null(draws)){
 		bart_posterior_mean_cpp(bart_machine$fit$forest, new_data, as.integer(bart_machine_num_cores()))
 	} else {
 		bart_draws_mean_cpp(draws)
@@ -310,7 +313,7 @@ bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_c
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
 
-	check_model(bart_machine, multiclass_ok = TRUE)
+	check_model(bart_machine, multiclass_ok = TRUE, soft_ok = TRUE)
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(predict_for_test_data_multiclass(bart_machine, new_data, new_y))
 	}
@@ -410,7 +413,7 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = getOptio
   assert_data_frame(new_data)
   assert_flag(verbose)
 
-	check_model(bart_machine, multiclass_ok = TRUE)
+	check_model(bart_machine, multiclass_ok = TRUE, soft_ok = TRUE)
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(multiclass_posterior(bart_machine, new_data, with_draws = TRUE))
 	}
@@ -478,13 +481,13 @@ calc_credible_intervals = function(bart_machine, new_data, conf_level = 0.95, ..
   assert_data_frame(new_data)
   assert_number(conf_level, lower = 0, upper = 1)
 
-	check_model(bart_machine, multiclass_ok = TRUE)
+	check_model(bart_machine, multiclass_ok = TRUE, soft_ok = TRUE)
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(credible_intervals_multiclass(bart_machine, new_data, conf_level))
 	}
 	new_data = prepare_prediction_data(bart_machine, new_data)
 	intervals_of = function(draws, rows) bart_credible_intervals_cpp(draws, bart_machine$fit$forest, rows, as.double(conf_level), as.integer(bart_machine_num_cores()))
-	intervals = if (models_log_response(bart_machine)) summarize_response_mean(bart_machine, new_data, intervals_of, rbind) else
+	intervals = if (is_soft(bart_machine)) soft_intervals(bart_machine, new_data, conf_level) else if (models_log_response(bart_machine)) summarize_response_mean(bart_machine, new_data, intervals_of, rbind) else
 		#NULL if there are too many draws to keep: then the engine evaluates the trees for a few rows at a time
 		intervals_of(posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE), new_data)
 	colnames(intervals) = c("ci_lower", "ci_upper")
@@ -557,7 +560,7 @@ calc_prediction_intervals = function(bart_machine, new_data, conf_level = 0.95, 
   assert_number(conf_level, lower = 0, upper = 1)
   assert_int(num_draws_per_row, lower = 1, null.ok = TRUE)
 
-	check_model(bart_machine)
+	check_model(bart_machine, soft_ok = TRUE)
 	
 	if (bart_machine$pred_type != "regression"){
 		stop("Prediction intervals are for regression models; for a classification model, calc_credible_intervals() gives intervals of the probabilities.", call. = FALSE)
@@ -569,6 +572,11 @@ calc_prediction_intervals = function(bart_machine, new_data, conf_level = 0.95, 
 		intervals = additions_prediction_intervals(bart_machine, new_data, conf_level)
 		colnames(intervals) = c("pi_lower", "pi_upper")
 		return(if (models_log_response(bart_machine)) bart_exp_cpp(intervals) else intervals)
+	}
+	if (is_soft(bart_machine)){
+		intervals = soft_intervals(bart_machine, new_data, conf_level, bart_machine$fit$kept_sigsqs, num_draws_per_row)
+		colnames(intervals) = c("pi_lower", "pi_upper")
+		return(intervals)
 	}
 	draws = posterior_draws(bart_machine, new_data, only_if_cacheable = TRUE)
 	intervals = bart_prediction_intervals_cpp(draws, bart_machine$fit$forest, new_data, bart_machine$fit$kept_sigsqs, as.double(conf_level),

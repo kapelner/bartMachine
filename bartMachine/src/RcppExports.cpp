@@ -1453,6 +1453,53 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_soft_build_cpp
+Rcpp::List bart_soft_build_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List soft, int num_cores, bool in_sample, bool verbose);
+RcppExport SEXP _bartMachine_bart_soft_build_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP softSEXP, SEXP num_coresSEXP, SEXP in_sampleSEXP, SEXP verboseSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type soft(softSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    Rcpp::traits::input_parameter< bool >::type in_sample(in_sampleSEXP);
+    Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_soft_build_cpp(x, y, settings, soft, num_cores, in_sample, verbose));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_soft_posterior_cpp
+Rcpp::NumericMatrix bart_soft_posterior_cpp(Rcpp::List forest, Rcpp::NumericMatrix x, bool mean_only, int num_cores);
+RcppExport SEXP _bartMachine_bart_soft_posterior_cpp(SEXP forestSEXP, SEXP xSEXP, SEXP mean_onlySEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< bool >::type mean_only(mean_onlySEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_soft_posterior_cpp(forest, x, mean_only, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_intervals_of_draws_cpp
+Rcpp::NumericMatrix bart_intervals_of_draws_cpp(Rcpp::NumericMatrix draws, Rcpp::RObject sigsqs, double coverage, int num_samples, Rcpp::RObject seed, int num_cores);
+RcppExport SEXP _bartMachine_bart_intervals_of_draws_cpp(SEXP drawsSEXP, SEXP sigsqsSEXP, SEXP coverageSEXP, SEXP num_samplesSEXP, SEXP seedSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type draws(drawsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type sigsqs(sigsqsSEXP);
+    Rcpp::traits::input_parameter< double >::type coverage(coverageSEXP);
+    Rcpp::traits::input_parameter< int >::type num_samples(num_samplesSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type seed(seedSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_intervals_of_draws_cpp(draws, sigsqs, coverage, num_samples, seed, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_build_info_cpp", (DL_FUNC) &_bartMachine_bart_build_info_cpp, 0},
@@ -1549,6 +1596,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_ordinal_permuted_losses_cpp", (DL_FUNC) &_bartMachine_bart_ordinal_permuted_losses_cpp, 11},
     {"_bartMachine_bart_ordinal_cross_validate_selection_cpp", (DL_FUNC) &_bartMachine_bart_ordinal_cross_validate_selection_cpp, 11},
     {"_bartMachine_bart_ordinal_partial_dependence_cpp", (DL_FUNC) &_bartMachine_bart_ordinal_partial_dependence_cpp, 12},
+    {"_bartMachine_bart_soft_build_cpp", (DL_FUNC) &_bartMachine_bart_soft_build_cpp, 7},
+    {"_bartMachine_bart_soft_posterior_cpp", (DL_FUNC) &_bartMachine_bart_soft_posterior_cpp, 4},
+    {"_bartMachine_bart_intervals_of_draws_cpp", (DL_FUNC) &_bartMachine_bart_intervals_of_draws_cpp, 6},
     {NULL, NULL, 0}
 };
 

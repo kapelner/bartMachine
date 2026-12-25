@@ -641,7 +641,7 @@ get_sigsqs = function(bart_machine, after_burn_in = TRUE, plot_hist = FALSE, con
   assert_flag(plot_sigma)
   assert_flag(verbose)
 
-	check_model(bart_machine)
+	check_model(bart_machine, soft_ok = TRUE)
 	
 	if (bart_machine$pred_type == "classification"){
 		stop("get_sigsqs() is for regression models: a classification model has no sigma^2.", call. = FALSE)

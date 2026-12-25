@@ -52,6 +52,7 @@ All that R's bartMachine exports but what the next section lists:
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
 - `bartMachine (quantile)`: not yet in the other languages. Planned (ROADMAP.md).
 - `k_fold_cv (quantile)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default: whether it is developed further, and then reaches the other languages, depends on its comparison on real data (calibration/soft_splits/).
 - `bartMachine (nonparametric_errors)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bartMachine (multiclass_method logit)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->

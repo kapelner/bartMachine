@@ -80,7 +80,7 @@
 summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = NULL, ...){	
   assert_class(object, "bartMachine")
   assert_flag(verbose)
-	check_model(object, multiclass_ok = TRUE)
+	check_model(object, multiclass_ok = TRUE, soft_ok = TRUE)
 	held_out = held_out_errors(object, new_data, new_y)
 	if (identical(object$pred_type, "multiclass")){
 		return(summary_multiclass(object, verbose, held_out))
@@ -137,6 +137,9 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 		cat(paste("bartMachine v", packageVersion("bartMachine"), paste0(" for ", object$pred_type), "\n\n", sep = ""))
 		if (models_log_response(object)){
 			cat("Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)\n")
+		}
+		if (is_soft(object)){
+			cat(sprintf("Soft splits ON (a prototype): mean bandwidth %.3f of the predictors' unit scale\n", mean(object$fit$forest$bandwidth))) #same bits: printed to 3 digits only
 		}
 		if (!is.null(model_quantile(object))){
 			cat("Model of the", model_quantile(object), "quantile of y", if (!is.null(object$k)) paste0("with k = ", object$k), "\nsigsq is the variance of its asymmetric Laplace errors\n")
