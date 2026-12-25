@@ -2,10 +2,11 @@
 # gpu/package_linux.sh OUTPUT_DIR: packs the GPU library and everything it needs but the GPU's driver into
 # OUTPUT_DIR/bartmachine-gpu-<version>-linux-x86_64.tar.xz, which works wherever it is unpacked.
 #
-#   ACPP_DIR   AdaptiveCpp's installation, built with the cuda, hip and opencl backends. Its prefix must not be a folder that any user can
+#   ACPP_DIR   AdaptiveCpp's installation, by gpu/build_adaptivecpp.sh. Its prefix must not be a folder that any user can
 #              create (such as one in /tmp): AdaptiveCpp also looks for backends there
-#   CUDA_DIR   the CUDA toolkit with the libcudart.so that AdaptiveCpp was built with
-#   LICENSES   a folder with AdaptiveCpp.txt, llvm-spirv.txt and NVIDIA-CUDA-EULA.txt, which no package of the system has
+#   CUDA_DIR   the CUDA toolkit with the libcudart.so that AdaptiveCpp was built with (the same script leaves it)
+#   LICENSES   a folder with AdaptiveCpp.txt, llvm-spirv.txt and NVIDIA-CUDA-EULA.txt, which no package of the system has (from the same script too)
+#   BACKENDS   default "cuda hip ocl": NVIDIA, AMD and Intel. A release has all three
 #   LLVM_DIR   the LLVM that AdaptiveCpp was built with (default /usr/lib/llvm-21)
 #   SYSROOT    a tree of an older Ubuntu or Debian to take LLVM and the system's libraries from (default: this machine). The package needs the
 #              glibc of the system that these files are from
@@ -19,6 +20,8 @@ set -euo pipefail
 out="${1:?usage: gpu/package_linux.sh OUTPUT_DIR}"
 here="$(cd "$(dirname "$0")" && pwd)"
 : "${ACPP_DIR:?}" "${CUDA_DIR:?}" "${LICENSES:?}"
+read -ra backends <<< "${BACKENDS:-cuda hip ocl}"; to=() bitcode=()
+for b in "${backends[@]}"; do case "$b" in cuda) to+=(ptx); bitcode+=(ptx) ;; hip) to+=(amdgpu); bitcode+=(amdgpu-amdhsa) ;; ocl) to+=(spirv); bitcode+=(spirv) ;; esac; done
 root="${SYSROOT:-}"; llvm="${LLVM_DIR:-$root/usr/lib/llvm-21}"; patchelf="${PATCHELF:-patchelf}"
 "$patchelf" --version > /dev/null
 version="$(sed -n 's/^Version: *//p' "$here/../bartMachine/DESCRIPTION")"
@@ -30,9 +33,9 @@ rm -rf "$p" "$p.tar.xz"; mkdir -p "$p/lib/hipSYCL/llvm-to-backend" "$p/lib/hipSY
 # 1. AdaptiveCpp, its compiler and the library. The backends are plugins: AdaptiveCpp skips one whose libraries are missing
 a="$ACPP_DIR/lib"; h="$p/lib/hipSYCL"
 cp -L "$a/libacpp-rt.so" "$a/libacpp-common.so" "$p/lib/"
-for b in omp cuda hip ocl; do cp -L "$a/hipSYCL/librt-backend-$b.so" "$h/"; done
-for b in backend host ptx amdgpu spirv; do cp -L "$a/hipSYCL/llvm-to-backend/libllvm-to-$b.so" "$h/llvm-to-backend/"; done
-for b in host host-fast ptx amdgpu-amdhsa spirv; do cp "$a/hipSYCL/bitcode/libkernel-sscp-$b-full.bc" "$h/bitcode/"; done
+for b in omp "${backends[@]}"; do cp -L "$a/hipSYCL/librt-backend-$b.so" "$h/"; done
+for b in backend host "${to[@]}"; do cp -L "$a/hipSYCL/llvm-to-backend/libllvm-to-$b.so" "$h/llvm-to-backend/"; done
+for b in host host-fast "${bitcode[@]}"; do cp "$a/hipSYCL/bitcode/libkernel-sscp-$b-full.bc" "$h/bitcode/"; done
 cp -L "$a/hipSYCL/ext/llvm-spirv/bin/llvm-spirv" "$h/ext/llvm-spirv/bin/"
 cp -L "$llvm/bin/opt" "$llvm/bin/llc" "$h/ext/llvm/bin/"
 if [ -n "${GPU_LIB:-}" ]; then cp "$GPU_LIB" "$p/libbartmachine_gpu.so"; else ACPP="${ACPP:-$ACPP_DIR/bin/acpp}" "$here/build.sh" "$p"; fi
@@ -95,7 +98,8 @@ cp "$here/../LICENSE" "$p/licenses/bartMachine.txt"
   echo "Libraries of $(. "$root/etc/os-release"; echo "$PRETTY_NAME"), changed only in their names and search paths, and stripped:"
   for n in "${!from[@]}"; do
     case "$n" in
-      libLLVM*) d=libllvm21 ;; libgomp*) d=libgomp1 ;; libnuma*) d=libnuma1 ;; libOpenCL*) d=ocl-icd-libopencl1 ;; libxml2*) d=libxml2 ;; libicu*) d=libicu ;;
+      libgomp* | libnuma*) echo "$n is under the (L)GPL, so its sources would have to be offered: build AdaptiveCpp with gpu/build_adaptivecpp.sh" >&2; exit 1 ;;
+      libLLVM*) d=libllvm21 ;; libOpenCL*) d=ocl-icd-libopencl1 ;; libxml2*) d=libxml2 ;; libicu*) d=libicu ;;
       libz.*) d=zlib1g ;; libzstd*) d=libzstd1 ;; liblzma*) d=liblzma5 ;; libedit*) d=libedit2 ;; libbsd*) d=libbsd0 ;; libmd*) d=libmd0 ;; libtinfo*) d=libtinfo6 ;;
       libffi*) d=libffi ;; *) echo "no license is known for $n" >&2; exit 1 ;;
     esac
@@ -104,7 +108,7 @@ cp "$here/../LICENSE" "$p/licenses/bartMachine.txt"
     k="${n%%.so*}"; k="${k#lib}"; k="${k%%-*}"; cp "$c" "$p/licenses/$k.txt"
     echo "  lib/$(own_name "$n"): licenses/$k.txt"
   done | sort
-  echo "Their sources: https://archive.ubuntu.com/ubuntu/pool/ (libgomp: main/g/gcc-10, libnuma: main/n/numactl) and https://apt.llvm.org"
+  echo "Their sources: https://archive.ubuntu.com/ubuntu/pool/ and https://apt.llvm.org"
 } > "$p/licenses/README.txt"
 for t in GPL-3 GPL-2 LGPL-2.1 LGPL-2 Apache-2.0; do cp -L "$root/usr/share/common-licenses/$t" "$p/licenses/$t.txt"; done
 
@@ -112,8 +116,8 @@ for t in GPL-3 GPL-2 LGPL-2.1 LGPL-2 Apache-2.0; do cp -L "$root/usr/share/commo
 bad=0
 for f in $(elves); do
   for n in $(needed "$f"); do [ -e "$p/lib/$n" ] || [ -e "$h/llvm-to-backend/$n" ] || [[ "$n" =~ $system ]] || { echo "$f needs $n" >&2; bad=1; }; done
-  # LLVM's folder may appear: AdaptiveCpp looks there for opt, llc and ld.lld only if the package had none. The two of /tmp are libedit's own
-  if grep -aoE "/tmp/[A-Za-z0-9_./-]{6,}|/home/[A-Za-z0-9_./-]{4,}|/usr/lib/llvm[A-Za-z0-9_./-]*|$ACPP_DIR[A-Za-z0-9_./-]*" "$f" | sort -u | sed "s|^|${f#"$p"/}: |" | tee /dev/stderr | grep -vE ': (/usr/lib/llvm|/tmp/histedit\.|/tmp/\.history)' | grep -q .; then bad=1; fi
+  # LLVM's folder may appear, and /opt/bartmachine-gpu, where the release is built: AdaptiveCpp looks there only for what the package lacks, and only root can create them. The two of /tmp are libedit's own
+  if grep -aoE "/tmp/[A-Za-z0-9_./-]{6,}|/home/[A-Za-z0-9_./-]{4,}|/usr/lib/llvm[A-Za-z0-9_./-]*|$ACPP_DIR[A-Za-z0-9_./-]*" "$f" | sort -u | sed "s|^|${f#"$p"/}: |" | tee /dev/stderr | grep -vE ': (/usr/lib/llvm|/opt/bartmachine-gpu|/tmp/histedit\.|/tmp/\.history)' | grep -q .; then bad=1; fi
 done
 newest() { for f in $(elves) "$p"/lib/libcudart*; do objdump -T "$f" | grep -oE "$1_[0-9.]+" || true; done | sort -Vu | tail -1; }
 glibc="$(newest GLIBC)"; glibcxx="$(newest GLIBCXX)"

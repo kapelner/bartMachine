@@ -15,11 +15,19 @@
 namespace bart_gpu {
 
 namespace {
-
 using Real = BART_REAL;
 constexpr int GROUP = 64;
+constexpr int SAMPLES_EACH = 25;
+}  // namespace
 
-__global__ void sums_kernel(Trees<Real> f, const int32_t* codes, int num_rows, int32_t* leaves, Real* sums) {
+// Kernels have plain C names, such as bart_gpu_sums_double. On Windows, AdaptiveCpp 26.10 cannot launch one with a C++ name: it registers the kernel without
+// the ? and @ of such names, but looks for it with them (generateKernelName() in its FreeKernelCall.cpp), and then reads through a null pointer.
+#define BART_PASTE(a, b) a##_##b
+#define BART_NAMED(a, b) BART_PASTE(a, b)
+#define BART_KERNEL(name) BART_NAMED(bart_gpu_##name, BART_REAL)
+#define BART_DEFINE_KERNEL(name) extern "C" __global__ void BART_KERNEL(name)
+
+BART_DEFINE_KERNEL(sums)(Trees<Real> f, const int32_t* codes, int num_rows, int32_t* leaves, Real* sums) {
   const int i = threadIdx.x + blockIdx.x * blockDim.x;
   if (i < num_rows) {
     for (int g = 0; g < f.num_samples; g++) {
@@ -29,7 +37,7 @@ __global__ void sums_kernel(Trees<Real> f, const int32_t* codes, int num_rows, i
 }
 
 // scratch: num_rows x num_samples
-__global__ void order_kernel(Trees<Real> f, const int32_t* codes, int num_rows, int at0, int at1, int at2, int at3, int32_t* leaves, Real* scratch, Real* out) {
+BART_DEFINE_KERNEL(order)(Trees<Real> f, const int32_t* codes, int num_rows, int at0, int at1, int at2, int at3, int32_t* leaves, Real* scratch, Real* out) {
   const int i = threadIdx.x + blockIdx.x * blockDim.x;
   if (i < num_rows) {
     Real* mine = scratch + static_cast<int64_t>(i) * f.num_samples;
@@ -42,7 +50,7 @@ __global__ void order_kernel(Trees<Real> f, const int32_t* codes, int num_rows, 
 }
 
 #if BART_HAS_DOUBLE
-__global__ void probabilities_kernel(Trees<double> f, const double* table, const int32_t* codes, int num_rows, int32_t* leaves, double* means) {
+BART_DEFINE_KERNEL(probabilities)(Trees<double> f, const double* table, const int32_t* codes, int num_rows, int32_t* leaves, double* means) {
   const int i = threadIdx.x + blockIdx.x * blockDim.x;
   if (i < num_rows) {
     means[i] = mean_probability(f, table, codes + static_cast<int64_t>(i) * f.num_columns, leaves + i, num_rows);
@@ -50,18 +58,27 @@ __global__ void probabilities_kernel(Trees<double> f, const double* table, const
 }
 
 // A thread does SAMPLES_EACH samples of one row, as rows alone are too few threads for a GPU. totals: num_rows x parts x num_classes
-constexpr int SAMPLES_EACH = 25;
 template <int K>
-__global__ void classes_kernel(Trees<double> f, const double* table, const double* normals, Classes c, const int32_t* codes, int num_rows, int parts, int32_t* leaves,
+BART_DEVICE void classes_thread(int t, Trees<double> f, const double* table, const double* normals, Classes c, const int32_t* codes, int num_rows, int parts, int32_t* leaves,
                                double* totals, double* draws) {
-  const int t = threadIdx.x + blockIdx.x * blockDim.x;
   if (t < num_rows * parts) {
     const int i = t % num_rows, from = t / num_rows * SAMPLES_EACH, to = from + SAMPLES_EACH < f.num_samples ? from + SAMPLES_EACH : f.num_samples;
     class_probabilities<K>(f, table, normals, c, from, to, codes + static_cast<int64_t>(i) * f.num_columns, leaves + t, num_rows * parts, totals + t,
                            draws == nullptr ? nullptr : draws + i, num_rows);
   }
 }
-__global__ void class_means_kernel(const double* totals, int num_rows, int parts, int num_classes, int num_samples, double* means) {
+#define BART_CLASSES_KERNEL(K)                                                                                                                                             \
+  BART_DEFINE_KERNEL(classes_##K)                                                                                                                                          \
+  (Trees<double> f, const double* table, const double* normals, Classes c, const int32_t* codes, int num_rows, int parts, int32_t* leaves, double* totals, double* draws) { \
+    classes_thread<K>(threadIdx.x + blockIdx.x * blockDim.x, f, table, normals, c, codes, num_rows, parts, leaves, totals, draws);                                          \
+  }
+BART_CLASSES_KERNEL(3)
+BART_CLASSES_KERNEL(4)
+BART_CLASSES_KERNEL(5)
+BART_CLASSES_KERNEL(6)
+BART_CLASSES_KERNEL(0)  // any number
+
+BART_DEFINE_KERNEL(class_means)(const double* totals, int num_rows, int parts, int num_classes, int num_samples, double* means) {
   const int j = threadIdx.x + blockIdx.x * blockDim.x;
   if (j < num_rows * num_classes) {
     const int i = j % num_rows, k = j / num_rows;
@@ -74,7 +91,7 @@ __global__ void class_means_kernel(const double* totals, int num_rows, int parts
 }
 
 // sums: of every column of the num_rows x num_columns matrix x, in the order of the rows
-__global__ void column_sums_kernel(const double* x, int num_rows, int num_columns, double* sums) {
+BART_DEFINE_KERNEL(column_sums)(const double* x, int num_rows, int num_columns, double* sums) {
   const int j = threadIdx.x + blockIdx.x * blockDim.x;
   if (j < num_columns) {
     const double* column = x + static_cast<int64_t>(j) * num_rows;
@@ -86,7 +103,7 @@ __global__ void column_sums_kernel(const double* x, int num_rows, int num_column
   }
 }
 
-__global__ void intervals_kernel(Trees<double> f, const double* table, Response r, const double* precisions, double mean_variance, Tails tails, const int32_t* codes, int num_rows,
+BART_DEFINE_KERNEL(intervals)(Trees<double> f, const double* table, Response r, const double* precisions, double mean_variance, Tails tails, const int32_t* codes, int num_rows,
                                  int32_t* leaves, double* draws, double* ends) {
   const int i = threadIdx.x + blockIdx.x * blockDim.x;
   if (i < num_rows) {
@@ -98,7 +115,7 @@ __global__ void intervals_kernel(Trees<double> f, const double* table, Response 
 }
 
 // draws: num_rows x num_samples of the effects; room: 3 times as much
-__global__ void effects_kernel(Trees<double> f, const double* table, Response r, const int32_t* codes_0, const int32_t* codes_1, int num_rows, int at0, int at1, int at2, int at3,
+BART_DEFINE_KERNEL(effects)(Trees<double> f, const double* table, Response r, const int32_t* codes_0, const int32_t* codes_1, int num_rows, int at0, int at1, int at2, int at3,
                                int32_t* leaves, double* room, double* draws, double* out) {
   const int i = threadIdx.x + blockIdx.x * blockDim.x;
   if (i < num_rows) {
@@ -110,7 +127,7 @@ __global__ void effects_kernel(Trees<double> f, const double* table, Response r,
 }
 
 // leaf: num_rows x num_trees, by tree: the number of the leaf of every row in the trees listed
-__global__ void leaves_kernel(Trees<double> f, const int32_t* codes, int num_rows, const int32_t* trees, int num_trees, uint16_t* leaf) {
+BART_DEFINE_KERNEL(leaves)(Trees<double> f, const int32_t* codes, int num_rows, const int32_t* trees, int num_trees, uint16_t* leaf) {
   const int i = threadIdx.x + blockIdx.x * blockDim.x;
   if (i < num_rows) {
     for (int r = 0; r < num_trees; r++) {
@@ -122,7 +139,7 @@ __global__ void leaves_kernel(Trees<double> f, const int32_t* codes, int num_row
 }
 
 // One thread per tree: counts / the rows in the leaf, at first[r] + leaf
-__global__ void leaf_sizes_kernel(const uint16_t* leaf, int num_rows, const int32_t* first, const double* counts, int num_trees, int32_t* sizes, double* weights) {
+BART_DEFINE_KERNEL(leaf_sizes)(const uint16_t* leaf, int num_rows, const int32_t* first, const double* counts, int num_trees, int32_t* sizes, double* weights) {
   const int r = threadIdx.x + blockIdx.x * blockDim.x;
   if (r < num_trees) {
     for (int l = first[r]; l < first[r + 1]; l++) {
@@ -137,7 +154,7 @@ __global__ void leaf_sizes_kernel(const uint16_t* leaf, int num_rows, const int3
   }
 }
 
-__global__ void pairs_kernel(const uint16_t* leaf, int num_rows, const uint16_t* leaf_star, int num_star, int num_trees, const int32_t* first, const double* leaf_weights,
+BART_DEFINE_KERNEL(pairs)(const uint16_t* leaf, int num_rows, const uint16_t* leaf_star, int num_star, int num_trees, const int32_t* first, const double* leaf_weights,
                              double* weights) {
   const int64_t pair = threadIdx.x + static_cast<int64_t>(blockIdx.x) * blockDim.x;
   if (pair < static_cast<int64_t>(num_rows) * num_star) {
@@ -146,6 +163,8 @@ __global__ void pairs_kernel(const uint16_t* leaf, int num_rows, const uint16_t*
   }
 }
 #endif
+
+namespace {
 
 void check(pcudaError_t error, const char* what) {
   if (error != pcudaSuccess) {
@@ -205,14 +224,14 @@ class RealSession : public Session {
 
   void tree_sums(const int32_t* codes, int n, double* sums) override {
     send(codes, n);
-    pcudaLaunchKernelGGL(sums_kernel, groups(n), GROUP, 0, 0, trees_, codes_.get(), n, leaves_.get(), results_.get());
+    pcudaLaunchKernelGGL(BART_KERNEL(sums), groups(n), GROUP, 0, 0, trees_, codes_.get(), n, leaves_.get(), results_.get());
     fetch(results_, static_cast<std::size_t>(n) * trees_.num_samples, sums);
   }
 
   void mean_probabilities(const int32_t* codes, int n, double* means) override {
 #if BART_HAS_DOUBLE
     send(codes, n);
-    pcudaLaunchKernelGGL(probabilities_kernel, groups(n), GROUP, 0, 0, trees_, table_.get(), codes_.get(), n, leaves_.get(), results_.get());
+    pcudaLaunchKernelGGL(BART_KERNEL(probabilities), groups(n), GROUP, 0, 0, trees_, table_.get(), codes_.get(), n, leaves_.get(), results_.get());
     fetch(results_, n, means);
 #else
     (void)codes, (void)n, (void)means;
@@ -223,7 +242,7 @@ class RealSession : public Session {
   void order_statistics(const int32_t* codes, int n, const int32_t* at, double* out) override {
     send(codes, n);
     const DeviceArray<Real> four(static_cast<std::size_t>(n) * 4);
-    pcudaLaunchKernelGGL(order_kernel, groups(n), GROUP, 0, 0, trees_, codes_.get(), n, at[0], at[1], at[2], at[3], leaves_.get(), results_.get(), four.get());
+    pcudaLaunchKernelGGL(BART_KERNEL(order), groups(n), GROUP, 0, 0, trees_, codes_.get(), n, at[0], at[1], at[2], at[3], leaves_.get(), results_.get(), four.get());
     fetch(four, static_cast<std::size_t>(n) * 4, out);
   }
 
@@ -244,18 +263,19 @@ class RealSession : public Session {
     DeviceArray<int32_t> codes_there(rows * num_columns_), leaves(rows * parts * trees_.num_trees);
     const DeviceArray<double> totals(rows * parts * c.num_classes), mean(rows * c.num_classes), kept(keep ? cells : 0);
     codes_there.set(codes, rows * num_columns_);
-    const auto launch = [&](auto kernel) {
-      pcudaLaunchKernelGGL(kernel, groups(n * parts), GROUP, 0, 0, trees_, table_.get(), normals_ == nullptr ? nullptr : normals_->get(), classes, codes_there.get(), n, parts,
-                           leaves.get(), totals.get(), keep ? kept.get() : nullptr);
-    };
+    // Every kernel is launched by its name, never through a pointer to it: on Windows, AdaptiveCpp finds out from such calls which arguments are structures, and
+    // otherwise gives the GPU the address of the processor's copy
+#define BART_LAUNCH_CLASSES(K)                                                                                                                                              \
+  pcudaLaunchKernelGGL(BART_KERNEL(classes_##K), groups(n * parts), GROUP, 0, 0, trees_, table_.get(), normals_ == nullptr ? nullptr : normals_->get(), classes, \
+                       codes_there.get(), n, parts, leaves.get(), totals.get(), keep ? kept.get() : nullptr)
     switch (c.num_classes) {
-      case 3: launch(classes_kernel<3>); break;
-      case 4: launch(classes_kernel<4>); break;
-      case 5: launch(classes_kernel<5>); break;
-      case 6: launch(classes_kernel<6>); break;
-      default: launch(classes_kernel<0>);
+      case 3: BART_LAUNCH_CLASSES(3); break;
+      case 4: BART_LAUNCH_CLASSES(4); break;
+      case 5: BART_LAUNCH_CLASSES(5); break;
+      case 6: BART_LAUNCH_CLASSES(6); break;
+      default: BART_LAUNCH_CLASSES(0);
     }
-    pcudaLaunchKernelGGL(class_means_kernel, groups(n * c.num_classes), GROUP, 0, 0, totals.get(), n, parts, c.num_classes, trees_.num_samples, mean.get());
+    pcudaLaunchKernelGGL(BART_KERNEL(class_means), groups(n * c.num_classes), GROUP, 0, 0, totals.get(), n, parts, c.num_classes, trees_.num_samples, mean.get());
     if (sums != nullptr) {
       add_up(kept, n, trees_.num_samples * c.num_classes, sums);
     }
@@ -283,7 +303,7 @@ class RealSession : public Session {
     DeviceArray<double> precisions_there(G), draws(rows * G), out(rows * 2);
     codes_there.set(codes, rows * num_columns_);
     precisions_there.set(precisions, G);
-    pcudaLaunchKernelGGL(intervals_kernel, groups(n), GROUP, 0, 0, trees_, table_.get(), Response{r.classification, r.y_min, r.y_range}, precisions_there.get(), mean_variance, tails,
+    pcudaLaunchKernelGGL(BART_KERNEL(intervals), groups(n), GROUP, 0, 0, trees_, table_.get(), Response{r.classification, r.y_min, r.y_range}, precisions_there.get(), mean_variance, tails,
                          codes_there.get(), n, leaves.get(), draws.get(), out.get());
     fetch(out, rows * 2, ends);
   }
@@ -294,7 +314,7 @@ class RealSession : public Session {
     const DeviceArray<double> room(3 * cells), effect(cells), out(rows * EFFECT_NUMBERS);
     there_0.set(codes_0, rows * num_columns_);
     there_1.set(codes_1, rows * num_columns_);
-    pcudaLaunchKernelGGL(effects_kernel, groups(n), GROUP, 0, 0, trees_, table_.get(), Response{r.classification, r.y_min, r.y_range}, there_0.get(), there_1.get(), n, at[0], at[1],
+    pcudaLaunchKernelGGL(BART_KERNEL(effects), groups(n), GROUP, 0, 0, trees_, table_.get(), Response{r.classification, r.y_min, r.y_range}, there_0.get(), there_1.get(), n, at[0], at[1],
                          at[2], at[3], leaves.get(), room.get(), effect.get(), out.get());
     fetch(out, rows * EFFECT_NUMBERS, summaries);
     fetch(effect, cells, draws);
@@ -320,10 +340,10 @@ class RealSession : public Session {
       list.set(trees + from, num);
       count.set(counts + from, num);
       first.set(starts.data(), starts.size());
-      pcudaLaunchKernelGGL(leaves_kernel, groups(n), GROUP, 0, 0, trees_, there.get(), n, list.get(), num, leaf.get());
-      pcudaLaunchKernelGGL(leaves_kernel, groups(n_star), GROUP, 0, 0, trees_, there_star.get(), n_star, list.get(), num, leaf_star.get());
-      pcudaLaunchKernelGGL(leaf_sizes_kernel, groups(num), GROUP, 0, 0, leaf.get(), n, first.get(), count.get(), num, sizes.get(), of_leaf.get());
-      pcudaLaunchKernelGGL(pairs_kernel, static_cast<int>((pairs + GROUP - 1) / GROUP), GROUP, 0, 0, leaf.get(), n, leaf_star.get(), n_star, num, first.get(), of_leaf.get(),
+      pcudaLaunchKernelGGL(BART_KERNEL(leaves), groups(n), GROUP, 0, 0, trees_, there.get(), n, list.get(), num, leaf.get());
+      pcudaLaunchKernelGGL(BART_KERNEL(leaves), groups(n_star), GROUP, 0, 0, trees_, there_star.get(), n_star, list.get(), num, leaf_star.get());
+      pcudaLaunchKernelGGL(BART_KERNEL(leaf_sizes), groups(num), GROUP, 0, 0, leaf.get(), n, first.get(), count.get(), num, sizes.get(), of_leaf.get());
+      pcudaLaunchKernelGGL(BART_KERNEL(pairs), static_cast<int>((pairs + GROUP - 1) / GROUP), GROUP, 0, 0, leaf.get(), n, leaf_star.get(), n_star, num, first.get(), of_leaf.get(),
                            weight.get());
       check(pcudaDeviceSynchronize(), "the GPU");  // the arrays of this round are freed now
       check(pcudaGetLastError(), "the GPU");
@@ -337,7 +357,7 @@ class RealSession : public Session {
   // The sums over the rows of a num_rows x num_columns matrix on the device
   void add_up(const DeviceArray<double>& x, int num_rows, int num_columns, double* sums) {
     const DeviceArray<double> out(num_columns);
-    pcudaLaunchKernelGGL(column_sums_kernel, groups(num_columns), GROUP, 0, 0, x.get(), num_rows, num_columns, out.get());
+    pcudaLaunchKernelGGL(BART_KERNEL(column_sums), groups(num_columns), GROUP, 0, 0, x.get(), num_rows, num_columns, out.get());
     fetch(out, num_columns, sums);
   }
 #endif
