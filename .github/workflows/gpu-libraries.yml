@@ -5,7 +5,8 @@
 #
 # What is tested here: every package is unpacked in another folder and loaded by the libbart of native-libraries.yml in an environment without the paths of the
 # build (gpu/check_package.py). GitHub's Macs have a GPU, so there the predictions are compared with the CPU's too. The Linux and Windows
-# machines have none: run cpp_tests' test_gpu "[real]" with these two packages on a machine that has one before a release.
+# machines have none: run cpp_tests' test_gpu "[real]" with these two packages on a machine that has one before a release (for Windows it is the artifact
+# test_gpu-windows-x86_64).
 #
 # AdaptiveCpp is compiled first (gpu/build_adaptivecpp.sh), on Windows with all of LLVM, which takes hours; the result is cached until its scripts change.
 name: gpu-libraries
@@ -171,8 +172,36 @@ jobs:
           cat test.log
           if grep -E '/opt/homebrew|gpu-build' loaded.log; then echo "::error::the package used the libraries above, which a user does not have"; exit 1; fi
 
+  # test_gpu.exe, which needs nothing but Windows: with the Windows package, `test_gpu.exe "[real]"` compares the GPU's predictions with the CPU's on a PC with a GPU
+  test-program:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    name: test program for Windows
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-binutils
+      - name: build it
+        run: |
+          cmake -S cpp_tests -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Wa,-mbig-obj "-DCMAKE_EXE_LINKER_FLAGS=-static" "-DCMAKE_MODULE_LINKER_FLAGS=-static"
+          cmake --build build --target test_gpu
+          if objdump -p build/test_gpu.exe | grep -iE 'DLL Name: (lib|vcomp|msvcp)'; then echo "::error::it needs the DLLs above"; exit 1; fi
+      - name: the tests that need no GPU
+        run: build/test_gpu.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test_gpu-windows-x86_64
+          path: build/test_gpu.exe
+          if-no-files-found: error
+
   draft-release:
-    needs: test
+    needs: [test, test-program]
     if: startsWith(github.ref, 'refs/tags/gpu-v')
     runs-on: ubuntu-latest
     permissions:
