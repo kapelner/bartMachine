@@ -72,7 +72,9 @@ The other languages have the same three functions with names in their own style.
 It needs Windows 10 or later for x64 and NVIDIA's driver 580 or later, not the CUDA toolkit. GPUs by AMD and Intel are not supported on Windows.
 
 The first prediction compiles the kernels for the GPU, which takes some seconds; they are kept in %LOCALAPPDATA%\\acpp (or %ACPP_APPDB_DIR%).
-set ACPP_DEBUG_LEVEL=3 makes AdaptiveCpp say what it loads; 1 silences its warnings.
+set ACPP_DEBUG_LEVEL=3 makes AdaptiveCpp say what it loads; 1 silences its warnings, 0 its errors too.
+When the program ends, AdaptiveCpp may write "Couldn't destroy stream" and "Couldn't destroy event (error code = CUDA:4)": NVIDIA's driver was closed before
+it. That is harmless, and all results were complete before.
 
 What is in it: AdaptiveCpp 26.10.0, LLVM 20, NVIDIA's CUDA runtime and libdevice, and Microsoft's C++ runtime. Their licenses are in licenses\\.
 By using NVIDIA's two files (cudart64_13.dll and hipSYCL\\ext\\bitcode\\ptx\\libdevice.10.bc) you agree to licenses\\NVIDIA-CUDA-EULA.txt. They may be used
