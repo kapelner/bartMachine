@@ -76,7 +76,7 @@ case "$system" in
   Windows)
     [ -d "$work/llvm" ] || git -c advice.detachedHead=false -c core.longpaths=true clone -q --depth 1 --branch "$llvm_windows" https://github.com/llvm/llvm-project "$work/llvm"
     cp "$work/llvm/llvm/LICENSE.TXT" "$work/licenses/LLVM.txt"
-    args+=(-DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link "-DCMAKE_CXX_FLAGS=/DWIN32 /D_WINDOWS /EHsc /D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR"
+    args+=(-DCMAKE_C_COMPILER=clang-cl -DCMAKE_CXX_COMPILER=clang-cl -DCMAKE_LINKER=lld-link "-DCMAKE_CXX_FLAGS=-DWIN32 -D_WINDOWS -EHsc -D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR"   # dashes, as Git Bash takes /D... for a path
       "-DLLVM_TARGETS_TO_BUILD=X86;NVPTX" "-DLLVM_ENABLE_PROJECTS=clang;lld" -DLLVM_EXTERNAL_PROJECTS=AdaptiveCpp
       "-DLLVM_EXTERNAL_ADAPTIVECPP_SOURCE_DIR=$acpp" -DLLVM_ADAPTIVECPP_LINK_INTO_TOOLS=ON -DLLVM_PARALLEL_LINK_JOBS=2 -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF
       -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_DOCS=OFF -DLLVM_TOOL_BUGPOINT_BUILD=OFF -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF
