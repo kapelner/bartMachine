@@ -64,7 +64,7 @@ case "$system" in
       -DWITH_CUDA_BACKEND=ON "-DCUDA_TOOLKIT_ROOT_DIR=$work/cuda" -DWITH_OPENCL_BACKEND=ON -DWITH_LEVEL_ZERO_BACKEND=OFF "-DACPP_SUBPROJECT_PARALLEL_JOBS=$jobs")
     if [ "${NO_PACKAGES:-0}" = 1 ]; then args+=(-DWITH_ROCM_BACKEND=OFF); else
       args+=(-DWITH_ROCM_BACKEND=ON -DROCM_PATH=/opt/rocm -DHIP_PLATFORM=amd -DROCM_DEVICE_LIBS_PATH=/opt/rocm/amdgcn/bitcode
-        "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -Wl,--allow-shlib-undefined" "-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld")   # ROCm's libraries want a later glibc
+        "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -Wl,--allow-shlib-undefined" "-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld" "-DCMAKE_MODULE_LINKER_FLAGS=-fuse-ld=lld")   # ROCm's libraries want a later glibc
     fi
     source="$acpp" ;;
   Darwin)
