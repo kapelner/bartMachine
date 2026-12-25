@@ -152,11 +152,11 @@ CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 
     bartMachine v2.3.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00756 
-    split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.401 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 7.99 
@@ -165,6 +165,8 @@ CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 
      Pseudo-Rsq = 0.9792
     p-val for shapiro-wilk test of normality of residuals: 0.03686 
     p-val for zero-mean noise: 0.98717 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 {pstd}
@@ -186,11 +188,11 @@ varlist shows it again:{p_end}
     bartMachine v2.3.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00756 
-    split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.401 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 7.99 
@@ -199,15 +201,17 @@ varlist shows it again:{p_end}
      Pseudo-Rsq = 0.9792
     p-val for shapiro-wilk test of normality of residuals: 0.03686 
     p-val for zero-mean noise: 0.98717 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 {pstd}
 In R's summary, line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time
 it took to build the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of σ²
-is based, line 7 the model's estimate of σ², the average of its draws, and line 8 the split R̂ of those draws across the four chains: values above
-1.01 suggest that the chains have not converged to the same distribution (see {it:Multiple chains} below). Then come in-sample statistics and tests of
-the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for caution with what
-relies on the normality of the noise, such as prediction intervals.{p_end}
+is based, line 7 the model's estimate of σ², the average of its draws, and line 8 the largest split R̂ of f(x) at 50 training rows across the four
+chains: values above 1.01 suggest that the chains have not converged to the same distribution (see {it:Multiple chains} below). Then come in-sample
+statistics and tests of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for
+caution with what relies on the normality of the noise, such as prediction intervals.{p_end}
 
 {pstd}
 Out-of-sample statistics show how much a model overfits. {helpb k_fold_cv} without a grid gives the out-of-fold predictions of k-fold
@@ -302,11 +306,11 @@ four. Points that differ only in (ν, q) share the models of their folds, whose 
     bartMachine v2.3.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.3 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00696 
-    split R-hat for sigsq: 1.057 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.124 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 7.3 
@@ -315,6 +319,8 @@ four. Points that differ only in (ν, q) share the models of their folds, whose 
      Pseudo-Rsq = 0.9818
     p-val for shapiro-wilk test of normality of residuals: 0.04885 
     p-val for zero-mean noise: 0.98406 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 {pstd}
@@ -541,7 +547,7 @@ for each school (drawn by R and read from the file that R wrote, as the other si
     
     sigsq est for y beforehand: 5.741 
     avg sigsq estimate after burn-in: 5.28094 
-    split R-hat for sigsq: 1.005 (1 chain, halves only) 
+    split R-hat for f(x), largest of 50 training rows: 1.053 (1 chain, halves only)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 530.64 
@@ -550,6 +556,8 @@ for each school (drawn by R and read from the file that R wrote, as the other si
      Pseudo-Rsq = 0.6928
     p-val for shapiro-wilk test of normality of residuals: 0.07357 
     p-val for zero-mean noise: 0.99115 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     Tests of independence of the noise
       groups            groups       statistic =     0.7593   p-value = 0.0050
       bart_groups       groups       statistic =     0.7673   p-value = 0.0250
@@ -583,7 +591,7 @@ which needs the school as a column of the training data. On every fifth student,
     
     sigsq est for y beforehand: 5.595 
     avg sigsq estimate after burn-in: 5.00305 
-    split R-hat for sigsq: 1.024 (1 chain, halves only)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.090 (1 chain, halves only)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 407.66 
@@ -592,6 +600,8 @@ which needs the school as a column of the training data. On every fifth student,
      Pseudo-Rsq = 0.7103
     p-val for shapiro-wilk test of normality of residuals: 0.15589 
     p-val for zero-mean noise: 0.98888 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     
     Bayesian additive regression trees: regression            Number of obs =      240
     Response: score
@@ -607,7 +617,7 @@ which needs the school as a column of the training data. On every fifth student,
     
     sigsq est for y beforehand: 5.595 
     avg sigsq estimate after burn-in: 0.81273 
-    split R-hat for sigsq: 1.002 (1 chain, halves only) 
+    split R-hat for f(x), largest of 50 training rows: 1.074 (1 chain, halves only)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 133.5 
@@ -616,6 +626,8 @@ which needs the school as a column of the training data. On every fifth student,
      Pseudo-Rsq = 0.9665
     p-val for shapiro-wilk test of normality of residuals: 0.9237 
     p-val for zero-mean noise: 0.98868 
+    
+    held-out error: summary(model, new_data = , new_y = )
     Errors of plain_mean for score (60 observations), as R's:
       L1_err = 131.1741   L2_err = 410.5587   rmse = 2.615845   PseudoRsq = 0.5558178
     out-of-sample RMSE, plain:             2.616
@@ -646,7 +658,7 @@ The other two structures are given in the same way. Here the noise of 200 daily 
     
     sigsq est for y beforehand: 1.327 
     avg sigsq estimate after burn-in: 1.06179 
-    split R-hat for sigsq: 1.005 (1 chain, halves only) 
+    split R-hat for f(x), largest of 50 training rows: 1.106 (1 chain, halves only)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 141.4 
@@ -655,6 +667,8 @@ The other two structures are given in the same way. Here the noise of 200 daily 
      Pseudo-Rsq = 0.9365
     p-val for shapiro-wilk test of normality of residuals: 0.55428 
     p-val for zero-mean noise: 0.99146 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     Tests of independence of the noise
       ljung_box         order        statistic =   101.7917   p-value = 0.0000   df = 10
       durbin_watson     order        statistic =     1.0913   p-value = 0.0050
@@ -684,7 +698,7 @@ And the yields of 200 plots of land share a smooth surface over their places, ea
     
     sigsq est for y beforehand: 2.107 
     avg sigsq estimate after burn-in: 1.63565 
-    split R-hat for sigsq: 1.015 (1 chain, halves only)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.079 (1 chain, halves only)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 174.14 
@@ -693,6 +707,8 @@ And the yields of 200 plots of land share a smooth surface over their places, ea
      Pseudo-Rsq = 0.8741
     p-val for shapiro-wilk test of normality of residuals: 0.46393 
     p-val for zero-mean noise: 0.9984 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     Tests of independence of the noise
       morans_i          coordinates  statistic =     0.3904   p-value = 0.0050
       bart_coordinates  coordinates  statistic =     0.5680   p-value = 0.0250
@@ -770,11 +786,11 @@ We illustrate with the Friedman function (equation (6) below) with n = 500 and p
     
     Dispersed starting trees ON
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.11491 
-    split R-hat for sigsq: 1.177 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.790 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 325.92 
@@ -783,6 +799,8 @@ We illustrate with the Friedman function (equation (6) below) with n = 500 and p
      Pseudo-Rsq = 0.9729
     p-val for shapiro-wilk test of normality of residuals: 0.9415 
     p-val for zero-mean noise: 0.99572 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 {pstd}
@@ -794,8 +812,8 @@ fit prints the same text as R. In R's vignette the R̂ of the number of leaves i
 
 {pstd}
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so R̂ is often above
-1.01 at the default chain lengths. A longer burn-in and longer chains are the remedy. The plot of the draws of σ² shows their slow descent in the
-first chain.{p_end}
+1.01 at the default chain lengths. A longer burn-in and longer chains lower it, but need not lower the error, so compare settings by their error on
+held-out data. The plot of the draws of σ² shows their slow descent in the first chain.{p_end}
 
 {pstd}
 Successive draws of a chain are strongly autocorrelated. With {cmd:thin(20)}, a chain runs 20 iterations after its burn-in for every draw it keeps, so
@@ -818,11 +836,11 @@ trees and the prediction time do not change:{p_end}
     Dispersed starting trees ON
     Thinning ON: 1 of every 20 sweeps after burn-in kept
     training data size: n = 500 and p = 10 
-    built in 0.8 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.5 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 0.99215 
-    split R-hat for sigsq: 1.174 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.304 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 302.2 
@@ -831,6 +849,8 @@ trees and the prediction time do not change:{p_end}
      Pseudo-Rsq = 0.9767
     p-val for shapiro-wilk test of normality of residuals: 0.75164 
     p-val for zero-mean noise: 0.99997 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     R-hat 1.17   ESS bulk 16.20   ESS tail 68.51
 
 
@@ -938,11 +958,11 @@ estimation sample, so the model is fitted again on these data (the same seed giv
     bartMachine v2.3.0 for regression
     
     training data size: n = 160 and p = 41 
-    built in 0.3 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00696 
-    split R-hat for sigsq: 1.057 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.124 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 7.3 
@@ -951,6 +971,8 @@ estimation sample, so the model is fitted again on these data (the same seed giv
      Pseudo-Rsq = 0.9818
     p-val for shapiro-wilk test of normality of residuals: 0.04885 
     p-val for zero-mean noise: 0.98406 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     Inclusion proportions: mean and standard deviation over the models
                                    mean          sd
                  symboling       0.0160      0.0070
@@ -1256,11 +1278,11 @@ sends the rows with a missing value to the left or to the right, or splits on wh
     
     Missing data feature ON
     training data size: n = 201 and p = 50 
-    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.016 
     avg sigsq estimate after burn-in: 0.00879 
-    split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.524 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 10.9 
@@ -1269,6 +1291,8 @@ sends the rows with a missing value to the left or to the right, or splits on wh
      Pseudo-Rsq = 0.9811
     p-val for shapiro-wilk test of normality of residuals: 0.22953 
     p-val for zero-mean noise: 0.94426 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 {pstd}
@@ -1303,11 +1327,11 @@ indicators, and suppose that {cmd:curb_weight} and {cmd:symboling} of the 20th a
     
     Missing data feature ON
     training data size: n = 201 and p = 45 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.017 
     avg sigsq estimate after burn-in: 0.00923 
-    split R-hat for sigsq: 1.060 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.347 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 11.2 
@@ -1316,6 +1340,8 @@ indicators, and suppose that {cmd:curb_weight} and {cmd:symboling} of the 20th a
      Pseudo-Rsq = 0.98
     p-val for shapiro-wilk test of normality of residuals: 0.58793 
     p-val for zero-mean noise: 0.96847 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
                      lo            hi
       20.      8.618263       8.89807
 
@@ -1402,7 +1428,7 @@ give the five true covariates ten times the weight of the others and compare the
     
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 2.12834 
-    split R-hat for sigsq: 1.695 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.806 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 417.26 
@@ -1411,6 +1437,8 @@ give the five true covariates ten times the weight of the others and compare the
      Pseudo-Rsq = 0.9532
     p-val for shapiro-wilk test of normality of residuals: 0.0124 
     p-val for zero-mean noise: 0.98461 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     
     Bayesian additive regression trees: regression            Number of obs =      500
     Response: y
@@ -1427,7 +1455,7 @@ give the five true covariates ten times the weight of the others and compare the
     
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 1.05519 
-    split R-hat for sigsq: 1.320 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.985 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 286.99 
@@ -1436,6 +1464,8 @@ give the five true covariates ten times the weight of the others and compare the
      Pseudo-Rsq = 0.9783
     p-val for shapiro-wilk test of normality of residuals: 0.55206 
     p-val for zero-mean noise: 0.9939 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     
     Bayesian additive regression trees: regression            Number of obs =      500
     Response: y
@@ -1448,11 +1478,11 @@ give the five true covariates ten times the weight of the others and compare the
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 100 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 1.04388 
-    split R-hat for sigsq: 1.173 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.902 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 295.59 
@@ -1461,6 +1491,8 @@ give the five true covariates ten times the weight of the others and compare the
      Pseudo-Rsq = 0.9774
     p-val for shapiro-wilk test of normality of residuals: 0.61453 
     p-val for zero-mean noise: 0.9675 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     Errors of yhat_u for y (500 observations), as R's:
       L1_err = 621.8223   L2_err = 1233.375   rmse = 1.570589   PseudoRsq = 0.8946511
     RMSE, uninformed: 1.5705892
@@ -1521,11 +1553,11 @@ below it, adding the counts of (j, k) and (k, j). Summed over the trees and the 
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
-    split R-hat for sigsq: 1.253 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.723 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 326.83 
@@ -1534,6 +1566,8 @@ below it, adding the counts of (j, k) and (k, j). Summed over the trees and the 
      Pseudo-Rsq = 0.9731
     p-val for shapiro-wilk test of normality of residuals: 0.73737 
     p-val for zero-mean noise: 0.9665 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     Interaction counts: mean over the models (r(sd): their standard deviation)
     (the matrix of 10 x 10 means is not shown here; the graph shows the largest)
 
@@ -1568,11 +1602,11 @@ default model on 1,000 test observations:{p_end}
     
     number of specified covariate interactivity constraints = 4.
     training data size: n = 500 and p = 10
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.0696 
-    split R-hat for sigsq: 1.115 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.919 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 327.11 
@@ -1581,6 +1615,8 @@ default model on 1,000 test observations:{p_end}
      Pseudo-Rsq = 0.9724
     p-val for shapiro-wilk test of normality of residuals: 0.50813 
     p-val for zero-mean noise: 0.94309 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     Errors of yhat_d for y (1000 observations), as R's:
       L1_err = 960.7154   L2_err = 1484.468   rmse = 1.218388   PseudoRsq = 0.9399702
     RMSE, default: 1.2183876
@@ -1629,7 +1665,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     
     sigsq est for y beforehand: 0.944 
     avg sigsq estimate after burn-in: 1.21417 
-    split R-hat for sigsq: 1.452 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 2.000 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 184.45 
@@ -1638,6 +1674,8 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
      Pseudo-Rsq = 0.9995
     p-val for shapiro-wilk test of normality of residuals: 0.21174 
     p-val for zero-mean noise: 0.99367 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     
     Bayesian additive regression trees: regression            Number of obs =      300
     Response: y
@@ -1651,11 +1689,11 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     
     Split point grid ON: 100 evenly spaced cuts per predictor
     training data size: n = 300 and p = 3 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 0.944 
     avg sigsq estimate after burn-in: 1.54963 
-    split R-hat for sigsq: 1.061 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.647 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 261.07 
@@ -1664,6 +1702,8 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
      Pseudo-Rsq = 0.999
     p-val for shapiro-wilk test of normality of residuals: 0.48637 
     p-val for zero-mean noise: 0.97965 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     Errors of yhat_h for y (1000 observations), as R's:
       L1_err = 6155.54   L2_err = 1786010   rmse = 42.26121   PseudoRsq = 0.5398572
     RMSE, default: 42.26121
@@ -1716,11 +1756,11 @@ model's seed, and {cmd:predict_bartMachineArr} averages the predictions of the 1
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
-    split R-hat for sigsq: 1.253 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.723 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 326.83 
@@ -1729,6 +1769,8 @@ model's seed, and {cmd:predict_bartMachineArr} averages the predictions of the 1
      Pseudo-Rsq = 0.9731
     p-val for shapiro-wilk test of normality of residuals: 0.73737 
     p-val for zero-mean noise: 0.9665 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     (an array of 10 models, as R's bartMachineArr: arr arr_2 arr_3 arr_4 arr_5 arr_6 arr_7 arr_8 arr_9 arr_10; predict newvar, average(`r(arr)') averages them)
     Errors of yhat_arr for y (1000 observations), as R's:
       L1_err = 940.7044   L2_err = 1410.857   rmse = 1.187795   PseudoRsq = 0.942947
@@ -1771,11 +1813,11 @@ and saves it; the file written here is R's, byte for byte, so it has R's size, a
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
-    split R-hat for sigsq: 1.253 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.723 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 326.83 
@@ -1784,6 +1826,8 @@ and saves it; the file written here is R's, byte for byte, so it has R's size, a
      Pseudo-Rsq = 0.9731
     p-val for shapiro-wilk test of normality of residuals: 0.73737 
     p-val for zero-mean noise: 0.9665 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     model saved in bart_demo.bart, with the classes and the roles of the variables in bart_demo.bart.json
     dropped: demo
     
@@ -1800,9 +1844,11 @@ and saves it; the file written here is R's, byte for byte, so it has R's size, a
     training data size: n = unknown (loaded from a model file) and p = 10 
     built on 4 chains, 50 trees, 1000 post. samples 
     avg sigsq estimate after burn-in: 1.09211 
-    split R-hat for sigsq: 1.253 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x): NA (a loaded model has no training data) 
     
     no in-sample information available (a model file does not keep it)
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
               yhat_demo
        1.      11.79345
        2.          22.8
@@ -1843,11 +1889,11 @@ the seed, so that with {cmd:num_chains()} a seeded model is the same for any num
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
-    split R-hat for sigsq: 1.253 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.723 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 326.83 
@@ -1856,6 +1902,8 @@ the seed, so that with {cmd:num_chains()} a seeded model is the same for any num
      Pseudo-Rsq = 0.9731
     p-val for shapiro-wilk test of normality of residuals: 0.73737 
     p-val for zero-mean noise: 0.9665 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     
     Bayesian additive regression trees: regression            Number of obs =      500
     Response: y
@@ -1868,11 +1916,11 @@ the seed, so that with {cmd:num_chains()} a seeded model is the same for any num
     bartMachine v2.3.0 for regression
     
     training data size: n = 500 and p = 10 
-    built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+    built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
     
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
-    split R-hat for sigsq: 1.253 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+    split R-hat for f(x), largest of 50 training rows: 1.723 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
     
     in-sample statistics:
      L1 = 326.83 
@@ -1881,6 +1929,8 @@ the seed, so that with {cmd:num_chains()} a seeded model is the same for any num
      Pseudo-Rsq = 0.9731
     p-val for shapiro-wilk test of normality of residuals: 0.73737 
     p-val for zero-mean noise: 0.9665 
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
       0
 
 
@@ -1934,9 +1984,9 @@ models of the folds have four chains here:{p_end}
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.3 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
+    built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
     
-    split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     
     confusion matrix:
     
@@ -1944,6 +1994,8 @@ models of the folds have four chains here:{p_end}
     actual No       213.000        10.000        0.045
     actual Yes       39.000        70.000        0.358
     use errors        0.155         0.125        0.148
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     Cross-validation: 2 points of the grid, loss: brier
         1  k(2) num_trees(50)                       0.1579962
         2  k(2) num_trees(200)                      0.1577152  <- smallest
@@ -1960,9 +2012,9 @@ models of the folds have four chains here:{p_end}
     
     k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
-    built in 0.6 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+    built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
-    split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     
     confusion matrix:
     
@@ -1970,14 +2022,16 @@ models of the folds have four chains here:{p_end}
     actual No       209.000        14.000        0.063
     actual Yes       38.000        71.000        0.349
     use errors        0.154         0.165        0.157
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 {pstd}
 With k drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.{p_end}
 
 {pstd}
-R's summary of a classification model gives the split R̂ of the number of leaves (there is no σ²) and the confusion matrix of the training data, with
-the error rates of the rows and of the columns. {cmd:bart_predict_for_test_data} makes the same counts of other predictions (the out-of-fold ones below):{p_end}
+R's summary of a classification model gives the largest split R̂ of f(x) at 50 training rows and the confusion matrix of the training data, with the
+error rates of the rows and of the columns. {cmd:bart_predict_for_test_data} makes the same counts of other predictions (the out-of-fold ones below):{p_end}
 
 {p 8 12 2}{cmd:. estimates restore pima}{p_end}
 {p 8 12 2}{cmd:. bart_machine}{p_end}
@@ -1993,9 +2047,9 @@ the error rates of the rows and of the columns. {cmd:bart_predict_for_test_data}
     
     k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
-    built in 0.6 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+    built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
-    split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     
     confusion matrix:
     
@@ -2003,6 +2057,8 @@ the error rates of the rows and of the columns. {cmd:bart_predict_for_test_data}
     actual No       209.000        14.000        0.063
     actual Yes       38.000        71.000        0.349
     use errors        0.154         0.165        0.157
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 {pstd}
@@ -2026,9 +2082,9 @@ threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
     
-    split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     
     confusion matrix:
     
@@ -2036,6 +2092,8 @@ threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}
     actual No       213.000        10.000        0.045
     actual Yes       39.000        70.000        0.358
     use errors        0.155         0.125        0.148
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
     
     Bayesian additive regression trees: classification        Number of obs =      332
     Probability modelled: diabetes = 1
@@ -2049,9 +2107,9 @@ threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
-    built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+    built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
     
-    split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+    split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
     
     confusion matrix:
     
@@ -2059,6 +2117,8 @@ threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}
     actual No       176.000        47.000        0.211
     actual Yes       12.000        97.000        0.110
     use errors        0.064         0.326        0.178
+    
+    held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 {pstd}

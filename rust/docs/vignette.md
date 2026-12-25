@@ -332,7 +332,7 @@ built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
-split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x), largest of 50 training rows: 1.401 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 
 in-sample statistics:
  L1 = 7.99 
@@ -341,6 +341,8 @@ in-sample statistics:
  Pseudo-Rsq = 0.9792
 p-val for shapiro-wilk test of normality of residuals: 0.03686 
 p-val for zero-mean noise: 0.98717 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 ```
@@ -1157,7 +1159,7 @@ built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
-split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x), largest of 50 training rows: 1.524 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 
 in-sample statistics:
  L1 = 10.9 
@@ -1166,6 +1168,8 @@ in-sample statistics:
  Pseudo-Rsq = 0.9811
 p-val for shapiro-wilk test of normality of residuals: 0.22953 
 p-val for zero-mean noise: 0.94426 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 ```
@@ -1549,9 +1553,9 @@ bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.7 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 
 confusion matrix:
 
@@ -1559,6 +1563,8 @@ confusion matrix:
 actual No       209.000        14.000        0.063
 actual Yes       38.000        71.000        0.349
 use errors        0.154         0.165        0.157
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 ```
@@ -1594,9 +1600,9 @@ bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics()
+split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 
 confusion matrix:
 
@@ -1604,6 +1610,8 @@ confusion matrix:
 actual No       176.000        47.000        0.211
 actual Yes       12.000        97.000        0.110
 use errors        0.064         0.326        0.178
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 
 ```
