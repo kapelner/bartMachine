@@ -81,7 +81,7 @@ case "$system" in
       "-DLLVM_EXTERNAL_ADAPTIVECPP_SOURCE_DIR=$acpp" -DLLVM_ADAPTIVECPP_LINK_INTO_TOOLS=ON -DLLVM_PARALLEL_LINK_JOBS=2 -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF
       -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_DOCS=OFF -DLLVM_TOOL_BUGPOINT_BUILD=OFF -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF
       -DWITH_CUDA_BACKEND=ON "-DCUDA_TOOLKIT_ROOT_DIR=$work/cuda" -DWITH_ROCM_BACKEND=OFF -DWITH_OPENCL_BACKEND=OFF
-      -DhipSYCL_OpenMP_libomp_LIBRARY=kernel32.lib -DOMP_LINK_LINE=-lkernel32 -DSEQUENTIAL_LINK_LINE=-lkernel32)   # in the place of libomp
+      -DhipSYCL_OpenMP_libomp_LIBRARY:STRING=kernel32.lib -DOMP_LINK_LINE=-lkernel32 -DSEQUENTIAL_LINK_LINE=-lkernel32)   # in the place of libomp
     if command -v sccache > /dev/null; then args+=(-DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache); fi
     source="$work/llvm/llvm" ;;
   *) echo "no package is made for $system" >&2; exit 1 ;;
