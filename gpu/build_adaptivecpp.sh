@@ -32,7 +32,7 @@ if [ "$system" = Linux ] && [ "${NO_PACKAGES:-0}" != 1 ]; then
   # ROCm is not made for Ubuntu 20.04. Its files are only compiled and linked against; the user's own are used when the library runs
   rocm=https://repo.radeon.com/rocm/apt/7.2.4
   curl -fsSL "$rocm/dists/jammy/main/binary-amd64/Packages" -o "$work/rocm_packages"
-  for package in hip-runtime-amd hip-dev hsa-rocr hsa-rocr-dev comgr rocm-device-libs rocm-core rocprofiler-register; do
+  for package in hip-runtime-amd hip-dev hsa-rocr hsa-rocr-dev comgr rocm-device-libs rocm-core rocprofiler-register hipcc; do
     read -r file sum <<< "$(awk -v p="$package" '$1 == "Package:" {q = ($2 == p)} q && $1 == "Filename:" {f = $2} q && $1 == "SHA256:" {print f, $2; exit}' "$work/rocm_packages")"
     curl -fsSL "$rocm/$file" -o "$work/rocm.deb"; echo "$sum  $work/rocm.deb" | sha256sum -c -; dpkg-deb -x "$work/rocm.deb" /
   done

@@ -24,10 +24,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: gpu-libraries-${{ github.ref }}
-  cancel-in-progress: false   # a build that is stopped leaves no cache
-
 jobs:
   engine:
     uses: ./.github/workflows/native-libraries.yml
@@ -42,6 +38,10 @@ jobs:
           - {platform: windows-x86_64, runner: windows-2022, minutes: 355}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ matrix.minutes }}
+    # one build of a system at a time, so that the next one finds its cache; a build that is stopped leaves none
+    concurrency:
+      group: gpu-libraries-${{ matrix.platform }}-${{ github.ref }}
+      cancel-in-progress: false
     name: package ${{ matrix.platform }}
     defaults:
       run:
