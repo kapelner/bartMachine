@@ -4,7 +4,7 @@ test_that("the CPU predicts, with the same results, if a GPU is asked for and it
   set.seed(1)
   X = data.frame(x1 = runif(1200), x2 = runif(1200))
   y = 3 * X$x1 + rnorm(1200)
-  model = bartMachine(X[1:200, ], y[1:200], num_trees = 50, num_burn_in = 50, num_iterations_after_burn_in = 500, seed = 1, verbose = FALSE)
+  model = bartMachine(X[1:200, ], y[1:200], num_trees = 50, num_burn_in = 50, num_samples = 500, seed = 1, verbose = FALSE)
   withr::local_envvar(BARTMACHINE_GPU = NA, BARTMACHINE_GPU_LIBRARY = NA)
   predicted = predict(model, X)
   expect_match(bart_machine_gpu_status(), "^CPU \\(no GPU was asked for\\)")

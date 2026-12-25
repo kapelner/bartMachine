@@ -12,6 +12,9 @@ functions and a flag to stop long calls.
 
 Added since the first draft:
 
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `summary_held_out(new_data, new_y, ...)`, whose `HeldOutSummary` has R's text and list: also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - `Options::print_tree_illustrations`, for `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_cv`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
@@ -87,3 +90,6 @@ Added since the first draft:
 - Argument names follow R's 2.1.0 scheme: `conf_level` (was `coverage`, also `WrapperOptions::conf_level`), `num_draws_per_row`,
   `prob_rule_class` (`predict_class`), `num_replicates` (`Selection`, `investigate_var_importance`, `interaction_investigator` and `ReplicateInteractions`),
   `num_trees` and `holdout_share` (`rmse_by_num_trees`).
+- The file of a classification of two classes holds the names of its classes, as text, so a loaded model has them. `Model::with_classes` takes names for files without
+  them, such as those of bartMachine 2.2; names that contradict the file, also the same two in the other order, are an error. The version of the file is by default
+  the one that holds all of the model (3 for a classification with names, else 2); versions 1 and 2 have no names.

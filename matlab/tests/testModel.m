@@ -136,6 +136,11 @@ assert(isequal(model.Columns(1).Levels, letters([4 3 2 1])));
 assert(isempty(model.Columns(2).Levels));
 end
 
+function names = classesIn(bytes, varargin)
+model = bartmachine.fromBytes(bytes, varargin{:});
+names = model.Classes;
+end
+
 function classes()
 [X, y, options] = small();
 labels = repmat({'no'}, 80, 1);
@@ -151,12 +156,34 @@ assert(isequal(other.Classes, {'yes', 'no'}));
 logicals = bartmachine.bartMachine(X, y > mean(y), options{:});
 assert(isequal(logicals.Classes, [false true]) && islogical(logicals.predictClass(X)));
 numbers = bartmachine.bartMachine(X, 9 + (y > mean(y)), options{:}, 'Classification', true);
-assert(isequal(numbers.Classes, [9 10]) && isequal(numbers.toBytes(), model.toBytes()));
-loaded = bartmachine.fromBytes(model.toBytes());
-assert(isempty(loaded.Classes) && isequal(loaded.predict(X), p));
-expectError(@() loaded.predictClass(X), 'without the labels');
-again = bartmachine.fromBytes(model.toBytes(), 'Classes', {'no', 'yes'});
-assert(isequal(again.predictClass(X), predicted));
+assert(isequal(numbers.Classes, [9 10]) && isequal(numbers.toBytes(2), model.toBytes(2)));
+% the file has the labels
+saved = model.toBytes();
+loaded = bartmachine.fromBytes(saved);
+assert(isequal(loaded.Classes, {'no', 'yes'}) && isequal(loaded.predict(X), p) && isequal(loaded.predictClass(X), predicted) && isequal(loaded.toBytes(), saved));
+% labels that contradict it are an error; the same again have their types
+expectError(@() bartmachine.fromBytes(saved, 'Classes', {'yes', 'no'}), 'in the other order');
+expectError(@() bartmachine.fromBytes(saved, 'Classes', {'a', 'b'}), 'the classes of the model are "yes"');
+assert(isequal(classesIn(numbers.toBytes()), {'9', '10'}));
+assert(isequal(classesIn(numbers.toBytes(), 'Classes', [9 10]), [9 10]));
+assert(isequal(classesIn(logicals.toBytes()), {'false', 'true'}));
+% files without labels: versions 1 and 2
+for version = 1:2
+    plain = model.toBytes(version);
+    unnamed = bartmachine.fromBytes(plain);
+    assert(isempty(unnamed.Classes) && isequal(unnamed.predict(X), p) && isequal(unnamed.toBytes(version), plain) && isequal(unnamed.toBytes(), model.toBytes(2)));
+    expectError(@() unnamed.predictClass(X), 'no labels of its classes');
+    again = bartmachine.fromBytes(plain, 'Classes', {'no', 'yes'});
+    assert(isequal(again.predictClass(X), predicted) && isequal(again.toBytes(), saved));
+end
+% damaged labels: '10' and '9' end the file of numbers
+bytes = numbers.toBytes();
+text = @(s) [uint8([numel(s) 0 0 0 0 0 0 0]), uint8(s)];
+damaged = @(labels) classesIn([bytes(1:end - 27), uint8([numel(labels) 0 0 0 0 0 0 0]), cell2mat(cellfun(text, labels, 'UniformOutput', false))]);
+assert(isequal(damaged({'b', 'a'}), {'a', 'b'}));
+for wrong = {{'a'}, {'a', 'b', 'c'}, {'a', 'a'}, {'a', 255}, {[97 0 98], 'a'}}
+    expectError(@() damaged(wrong{1}), 'label');
+end
 expectError(@() bartmachine.bartMachine(X, repmat({'a'}, 80, 1)), 'two classes, and has 1');
 expectError(@() bartmachine.bartMachine(X, labels, 'PositiveClass', 'maybe'), 'PositiveClass');
 expectError(@() bartmachine.fromBytes(fitted().toBytes(), 'Classes', {'a', 'b'}), 'no classes');

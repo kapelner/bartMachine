@@ -133,6 +133,18 @@ class TestStudies < Minitest::Test
       assert_match(/dates/, err)
     end
 
+    define_method("test_variable_selection_of_#{kind}_is_rs") do
+      # 2 threads, as in R there: for classification, the models have a chain per thread, whatever num_chains says
+      s = BartMachine.var_selection_by_permute(ref.x, ref.y, num_replicates: 2, num_permutations: 39, num_trees: 10, num_threads: 2,
+                                               classification: ref.classification, options: { **ref.options, num_chains: 5 })
+      features = s.inclusion_proportions.keys
+      same(kind, "select.inclusion", s.inclusion_proportions.values)
+      same(kind, "select.chosen", [s.local, s.global_max, s.global_se].flat_map { |rule| features.map { |f| rule.include?(f) ? 1 : 0 } })
+      same(kind, "select.local_cutoffs", s.local_cutoffs.values)
+      same(kind, "select.global_max_cutoff", [s.global_max_cutoff])
+      same(kind, "select.global_se_cutoffs", s.global_se_cutoffs.values)
+    end
+
     define_method("test_variable_selection_by_cross_validation_of_#{kind}_is_rs") do
       # 2 threads, as in R there: for classification, the models that select have a chain per thread
       chosen = BartMachine.var_selection_by_permute_cv(ref.x, ref.y, k_folds: 3, num_replicates: 2, num_permutations: 39, num_trees: 10, num_trees_final: 10,
@@ -273,7 +285,7 @@ class TestStudies < Minitest::Test
 
   # The tests above go through the names by prefix; here, that there are no others
   def test_everything_is_compared
-    known = /\A(k_fold|k_fold_one_chain|cv|cv_more|random|halving|bayesopt|convergence_\w+)\.|\Aselection\.(error_by_method|best_method|important_vars_cv)\z/
+    known = /\A(k_fold|k_fold_one_chain|select|cv|cv_more|random|halving|bayesopt|convergence_\w+)\.|\Aselection\.(error_by_method|best_method|important_vars_cv)\z/
     single = %w[tree_counts tree_shares split_shares split_probs split_concentrations scaled_weights]
     EXPECTED.each_value { |lines| assert_empty(lines.keys.grep_v(known) - single) }
     assert_empty(TEXTS.keys.grep_v(/\A(regression|classification)\.(fit|fit_all|cv|cv_random|new_data)\z|\Amulticlass\.(cv|fit|convergence_\w+)\z|\Apermutations\./) - ["few_rows.fit"])

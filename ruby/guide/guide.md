@@ -82,7 +82,7 @@ built in 0.1 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. sam
 
 sigsq est for y beforehand: 6.124 
 avg sigsq estimate after burn-in: 0.99771 
-split R-hat for sigsq: 1.646 (4 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x), largest of 50 training rows: 1.707 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 
 in-sample statistics:
  L1 = 91.47 
@@ -91,6 +91,8 @@ in-sample statistics:
  Pseudo-Rsq = 0.9878
 p-val for shapiro-wilk test of normality of residuals: 0.12688 
 p-val for zero-mean noise: 0.99455 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 ```
 
@@ -220,7 +222,8 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     20 of 20 rows with R-hat > 1.01: 1 (1.707), 116 (1.703), 85 (1.464), 22 (1.428), 95 (1.418), 158 (1.319), 200 (1.245), 137 (1.242), 11 (1.222), 127 (1.188), ...
     Geweke max|z|: median 3.91, max 8.58;  18 of 20 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 20 of 22 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
+  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 ```
 
 ### Plots
@@ -543,8 +546,8 @@ by_trees.figure.save(File.join(IMAGES, "rmse.png"), width: 900, height: 500)
 ## Saving models, and sharing them with other languages
 
 `bart_machine_save` writes a model in the engine's own format, which the packages for all languages read: a model built in Ruby predicts the same numbers in
-Python, JavaScript, MATLAB and the others. The file holds the trees and what is needed to predict, not the training data, and not the labels of
-the classes: give those to `bart_machine_load`. `Marshal` keeps them.
+Python, JavaScript, MATLAB and the others. The file holds the trees, what is needed to predict and the labels of the
+classes, as texts, but not the training data. `Marshal` keeps labels that are not Strings as they are.
 
 ```ruby
 require "tmpdir"
@@ -554,7 +557,7 @@ model.bart_machine_save(path)
 loaded = BartMachine.bart_machine_load(path)
 puts "#{File.size(path)} bytes; same predictions: #{loaded.predict(x_test) == y_hat}"
 
-again = BartMachine.from_bytes(classifier.to_bytes, classes: %w[low high])
+again = BartMachine.from_bytes(classifier.to_bytes)
 p again.classes, Marshal.load(Marshal.dump(classifier)).classes
 ```
 
@@ -567,7 +570,7 @@ p again.classes, Marshal.load(Marshal.dump(classifier)).classes
 A loaded model predicts and gives intervals, split counts and the draws of sigma^2. It has no record of its sampler, so the convergence plots
 need the model that was fitted.
 
-`bart_machine_save` and `to_bytes` write version 2 of the format, with compact trees. `version: 1` writes the layout of bartMachine 2.2, for programs that
+`bart_machine_save` and `to_bytes` write version 2 of the format, with compact trees, or for a classification version 3, with the labels of its classes. `version: 1` writes the layout of bartMachine 2.2, for programs that
 read only that; `bart_machine_load` reads both:
 
 ```ruby

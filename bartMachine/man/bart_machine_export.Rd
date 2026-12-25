@@ -38,7 +38,7 @@ It holds:
 }
 The training data themselves (\code{X}, \code{y}) are not written.
 
-The format has a version number (component \code{format_version}: 1, or 2, which is version 1 with one optional component: \code{additions} for a model with additions to the sampler such as a linear part, or \code{multiclass} for a multiclass model, see \code{\link{bartMachine_multiclass}}); the full schema is in the section
+The format has a version number (component \code{format_version}: 1, or 2, which is version 1 with one optional component: \code{additions} for a model with additions to the sampler such as a linear part, or \code{multiclass} for a multiclass model, see \code{\link{bartMachine_multiclass}}; or 3, which is version 2 of a quantile model); the full schema is in the section
 ``File format'' below and, with the rules for evaluating the trees, in the file \code{export_format.md} installed
 with the package (\code{system.file("export_format.md", package = "bartMachine")}). A reference implementation in
 plain R that predicts from the file alone is installed as
@@ -74,7 +74,7 @@ What cannot, and needs the original model or a refit:
 The file is a list with these components (format version 1; indices are 0-based, as in the C++ engine):
 \describe{
   \item{\code{format}}{The string \code{"bartMachine_export"}.}
-  \item{\code{format_version}}{The integer 1, or 2 for a model with additions to the sampler (component \code{additions}) or a multiclass model (component \code{multiclass}).}
+  \item{\code{format_version}}{The integer 1, or 2 for a model with additions to the sampler (component \code{additions}) or a multiclass model (component \code{multiclass}), or 3 for a quantile model (as 2, with \code{additions$description$quantile}).}
   \item{\code{written_by}}{A list: \code{package}, \code{version} (of bartMachine), \code{R_version}, \code{date}.}
   \item{\code{model}}{A list: \code{pred_type} (\code{"regression"} or \code{"classification"}), \code{n} and \code{p}
     (rows and model-matrix columns of the training data), \code{num_trees}, \code{num_samples} (the kept posterior

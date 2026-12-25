@@ -99,6 +99,9 @@ static int32_t (*tree_layout_json)(const bart_model*, int32_t, char*, size_t*) =
 static int32_t (*tree_illustrations_message)(const bart_model*, char*, size_t*) = bart_tree_illustrations_message;
 static int32_t (*shapiro_wilk)(const double*, int32_t, double*, double*) = bart_shapiro_wilk;
 static int32_t (*save_version)(const bart_model*, const char*, int32_t) = bart_save_version;
+static int32_t (*num_labels_)(const bart_model*) = bart_num_labels;
+static const char* (*label_)(const bart_model*, int32_t) = bart_label;
+static int32_t (*set_labels_)(bart_model*, const char* const*) = bart_set_labels;
 static int32_t (*serialize_version)(const bart_model*, int32_t, unsigned char*, size_t*) = bart_serialize_version;
 static void (*results_free)(bart_results*) = bart_results_free;
 static int32_t (*results_count)(const bart_results*) = bart_results_count;
@@ -281,6 +284,11 @@ static int32_t (*bcf_new_data_warning_)(const bart_bcf*, const bart_table*, char
 static int32_t (*summary_values_)(const bart_model*, double, bart_results**) = bart_summary_values;
 static int32_t (*extended_summary_values_)(const bart_extended*, bart_results**) = bart_extended_summary_values;
 static int32_t (*multiclass_summary_values_)(const bart_multiclass*, bart_results**) = bart_multiclass_summary_values;
+static int32_t (*held_out_errors_)(const bart_model*, const bart_table*, const double*, double, int32_t, bart_results**) = bart_held_out_errors;
+static int32_t (*extended_held_out_errors_)(const bart_extended*, const bart_table*, const double*, int32_t, bart_results**) = bart_extended_held_out_errors;
+static int32_t (*multiclass_held_out_errors_)(const bart_multiclass*, const bart_table*, const int32_t*, int32_t, bart_results**) =
+    bart_multiclass_held_out_errors;
+static int32_t (*summary_with_held_out_)(const char*, const bart_results*, char*, size_t*) = bart_summary_with_held_out;
 static int32_t (*summarize_draws_)(const double*, int32_t, int32_t, double, double*) = bart_summarize_draws;
 static int32_t (*extended_fit_messages_)(const bart_table*, const bart_options*, const bart_extended_options*, int32_t, const char*, int32_t, char*,
                                          size_t*) = bart_extended_fit_messages;

@@ -301,6 +301,39 @@ struct HurdlePrediction {
 HurdlePrediction hurdle_at(const ModelView& zero_model, const ModelView& positive_model, bool log_transform, const std::vector<std::string>& features,
                            const std::vector<DataColumn>& covariates, int n, double coverage, std::int32_t seed, bool keep_draws, int num_threads);
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Count regression with log-linear BART (Murray 2021; bart_log_linear.h): y_i is Poisson, or negative binomial with the variance mean + mean^2 / kappa,
+// with the mean exposure_i mu_0 f(x_i), log f a sum of trees.
+
+struct CountOptions : WrapperOptions {
+  bool negative_binomial = false;
+  std::vector<double> exposure;  // one per row, positive; empty: 1 each
+  double prior_sd = NaN;         // of log f(x); NaN: from the counts and k (CountSpec)
+  double dispersion_a = 5, dispersion_b = 3;  // kappa / (1 + kappa) ~ Beta(a, b)
+};
+
+struct CountFit {
+  std::vector<std::string> features;
+  FittedModel model;                     // its forest gives log f(x)
+  double ln_base_rate = 0;               // log mu_0
+  double prior_sd = NaN;                 // as used
+  std::vector<double> dispersion;        // negative binomial: kappa of every kept sample
+  std::vector<double> dispersion_trace;  // and of every iteration, (num_iterations + 1) x num_chains
+};
+// y: whole numbers, not negative and not all 0. Takes no sample_k = 1, num_warm_start or dispersed_starts
+CountFit fit_count(const std::vector<DataColumn>& covariates, int n, const double* y, const CountOptions& options, int num_threads,
+                   const BetweenSlices& between_slices);
+
+struct CountPrediction {
+  DrawSummary mean;                        // of the expected count exposure mu_0 f(x)
+  std::vector<double> pi_lower, pi_upper;  // the central interval of a new count (whole numbers), from its exact posterior predictive distribution
+  std::vector<double> prob_zero;           // its probability of 0
+  std::vector<double> mean_draws;          // n x G, if asked for
+};
+// dispersion: kappa of every sample (null: Poisson); exposure: one per row (null: 1 each)
+CountPrediction count_at(const ModelView& model, double ln_base_rate, const double* dispersion, const std::vector<std::string>& features,
+                         const std::vector<DataColumn>& covariates, int n, const double* exposure, double coverage, bool keep_draws, int num_threads);
+
 }  // namespace bart
 
 #endif

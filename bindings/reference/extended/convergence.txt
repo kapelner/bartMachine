@@ -20,6 +20,7 @@ mixed.geweke_frac 0.10000000000000001 0.5
 mixed.geweke_z_threshold 1.96
 mixed.dispersed_starts 0
 mixed.classification 0
+mixed.k_fold_cv 0
 mixed.log_response 0
 mixed_rows.quantity 0 2 3 3 3 3 3
 mixed_rows.row nan nan 5 1 60 22 37
@@ -43,6 +44,7 @@ mixed_rows.geweke_frac 0.20000000000000001 0.40000000000000002
 mixed_rows.geweke_z_threshold 1
 mixed_rows.dispersed_starts 0
 mixed_rows.classification 0
+mixed_rows.k_fold_cv 0
 mixed_rows.log_response 0
 mixed_uneven.quantity 0 1 2 3 3 3 3 3 3 3
 mixed_uneven.row nan nan nan 1 14 27 40 54 67 80
@@ -66,6 +68,7 @@ mixed_uneven.geweke_frac 0.10000000000000001 0.5
 mixed_uneven.geweke_z_threshold 1.96
 mixed_uneven.dispersed_starts 1
 mixed_uneven.classification 0
+mixed_uneven.k_fold_cv 0
 mixed_uneven.log_response 0
 linear.quantity 0 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
 linear.row nan nan 1 3 4 6 7 9 11 12 14 16 17 19 20 22 24 25 27 28 30 32 33 35 36 38 40 41 43 45 46 48 49 51 53 54 56 57 59 61 62 64 65 67 69 70 72 74 75 77 78 80
@@ -89,6 +92,7 @@ linear.geweke_frac 0.10000000000000001 0.5
 linear.geweke_z_threshold 1.96
 linear.dispersed_starts 0
 linear.classification 0
+linear.k_fold_cv 0
 linear.log_response 0
 intercepts.quantity 0 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
 intercepts.row nan nan 1 3 4 6 7 9 11 12 14 16 17 19 20 22 24 25 27 28 30 32 33 35 36 38 40 41 43 45 46 48 49 51 53 54 56 57 59 61 62 64 65 67 69 70 72 74 75 77 78 80
@@ -112,6 +116,7 @@ intercepts.geweke_frac 0.10000000000000001 0.5
 intercepts.geweke_z_threshold 1.96
 intercepts.dispersed_starts 0
 intercepts.classification 0
+intercepts.k_fold_cv 0
 intercepts.log_response 0
 mixed_class.quantity 1 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
 mixed_class.row nan nan 1 3 4 6 7 9 11 12 14 16 17 19 20 22 24 25 27 28 30 32 33 35 36 38 40 41 43 45 46 48 49 51 53 54 56 57 59 61 62 64 65 67 69 70 72 74 75 77 78 80
@@ -135,6 +140,7 @@ mixed_class.geweke_frac 0.10000000000000001 0.5
 mixed_class.geweke_z_threshold 1.96
 mixed_class.dispersed_starts 0
 mixed_class.classification 1
+mixed_class.k_fold_cv 0
 mixed_class.log_response 0
 censored.quantity 0 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
 censored.row nan nan 1 3 4 6 7 9 11 12 14 16 17 19 20 22 24 25 27 28 30 32 33 35 36 38 40 41 43 45 46 48 49 51 53 54 56 57 59 61 62 64 65 67 69 70 72 74 75 77 78 80
@@ -158,6 +164,8 @@ censored.geweke_frac 0.10000000000000001 0.5
 censored.geweke_z_threshold 1.96
 censored.dispersed_starts 0
 censored.classification 0
+censored.censored 1
+censored.k_fold_cv 0
 censored.log_response 0
 interval.quantity 0 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
 interval.row nan nan 1 3 4 6 7 9 11 12 14 16 17 19 20 22 24 25 27 28 30 32 33 35 36 38 40 41 43 45 46 48 49 51 53 54 56 57 59 61 62 64 65 67 69 70 72 74 75 77 78 80
@@ -181,6 +189,8 @@ interval.geweke_frac 0.10000000000000001 0.5
 interval.geweke_z_threshold 1.96
 interval.dispersed_starts 0
 interval.classification 0
+interval.censored 1
+interval.k_fold_cv 0
 interval.log_response 0
 ordinal.quantity 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
 ordinal.row nan 1 3 4 6 7 9 11 12 14 16 17 19 20 22 24 25 27 28 30 32 33 35 36 38 40 41 43 45 46 48 49 51 53 54 56 57 59 61 62 64 65 67 69 70 72 74 75 77 78 80
@@ -250,6 +260,7 @@ heteroskedastic.geweke_frac 0.10000000000000001 0.5
 heteroskedastic.geweke_z_threshold 1.96
 heteroskedastic.dispersed_starts 0
 heteroskedastic.classification 0
+heteroskedastic.k_fold_cv 0
 heteroskedastic.log_response 0
 of_log.quantity 0 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
 of_log.row nan nan 1 3 4 6 7 9 11 12 14 16 17 19 20 22 24 25 27 28 30 32 33 35 36 38 40 41 43 45 46 48 49 51 53 54 56 57 59 61 62 64 65 67 69 70 72 74 75 77 78 80
@@ -296,6 +307,7 @@ of_log_mixed.geweke_frac 0.10000000000000001 0.5
 of_log_mixed.geweke_z_threshold 1.96
 of_log_mixed.dispersed_starts 0
 of_log_mixed.classification 0
+of_log_mixed.k_fold_cv 0
 of_log_mixed.log_response 1
 mixed_loaded.quantity 0 2
 mixed_loaded.row nan nan
@@ -319,6 +331,7 @@ mixed_loaded.geweke_frac 0.10000000000000001 0.5
 mixed_loaded.geweke_z_threshold 1.96
 mixed_loaded.dispersed_starts 0
 mixed_loaded.classification 0
+mixed_loaded.k_fold_cv 0
 mixed_loaded.log_response 0
 ordinal_loaded.quantity 2
 ordinal_loaded.row nan

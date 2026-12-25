@@ -159,12 +159,14 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     50 of 50 rows with R-hat > 1.01: 66 (1.413), 13 (1.337), 54 (1.330), 82 (1.330), 94 (1.320), 1 (1.291), 172 (1.280), 98 (1.278), 168 (1.274), 143 (1.271), ...
     Geweke max|z|: median 3.86, max 10.47;  47 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 49 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
+  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 ```
 
-These numbers are poor, and that is worth knowing: with 200 rows and the default burn-in of 250 iterations, the chains of sigma^2 have not
-settled, and the four chains disagree. BART chains mix slowly. A longer burn-in (``BartOptions/numBurnIn``) and keeping only every tenth draw
-(``BartOptions/thin``) help somewhat here, but R-hat is still above 1.05, and the predictions change by about as much as the noise:
+Such numbers are common for BART, whose chains mix slowly: with 200 rows and the default burn-in of 250 iterations, the chains of sigma^2 have not
+settled, and the four chains disagree. That is no reason by itself for a longer burn-in (``BartOptions/numBurnIn``), which can predict better or worse: compare settings
+by their error on held-out data, which `summary(test:)` and `kFoldCv` give. Here a longer burn-in and keeping only every tenth draw (``BartOptions/thin``) bring
+R-hat down somewhat, though it is still above 1.05, and the predictions change by about as much as the noise:
 
 ```swift
 var longer = options
@@ -408,10 +410,10 @@ that of the partial dependence is the `figure` of `pdPlot`.
 ## Saving a model, and sharing it with other languages
 
 `bartMachineSave(to:)` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_load()`, Java, C#,
-PHP, ...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It does not hold the
-names of the classes of a classification model either: keep ``BartModel/classLabels``, and give them when loading. The record of the sampler,
+PHP, ...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It has the
+names of the classes of a classification model (``BartModel/classLabels``). The record of the sampler,
 which `Plots.plotConvergenceDiagnostics` draws, is not in the file. `bartMachineSave(to:version: 1)` and `serialized(version: 1)` write version 1 of
-the file, the layout of bartMachine 2.2, for programs that read only that; every version of the engine reads both.
+the file, the layout of bartMachine 2.2, for programs that read only that; it has no names of classes: give them when loading.
 
 ```swift
 let file = folder.appendingPathComponent("model.bart")
@@ -420,14 +422,13 @@ let loaded = try BartModel(contentsOf: file)
 let size = try FileManager.default.attributesOfItem(atPath: file.path)[.size] as! Int
 print("\(size) bytes; the same predictions: \(try loaded.predict(xNew) == predicted)")
 let bytes = try classifier.serialized()
-let unnamed = try BartModel(serialized: bytes)
-let named = try BartModel(serialized: bytes, classLabels: ClassLabels(negative: "low", positive: "high"))
-print("\(unnamed.classLabels == nil ? "no labels" : "labels") -> \(try named.predictClass(xNew)[0])")
+let named = try BartModel(serialized: bytes)
+print("\(named.classLabels!) -> \(try named.predictClass(xNew)[0])")
 ```
 
 ```text
 1310923 bytes; the same predictions: true
-no labels -> low
+ClassLabels(negative: "low", positive: "high") -> low
 ```
 
 ## The models built on the fits: causal effects, survival, recurrent events, hurdle

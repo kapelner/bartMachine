@@ -241,6 +241,14 @@ final class StudiesTest extends TestCase
             self::assertTrue($shares[0] >= 0 && end($shares) <= 1);
         }
 
+        $plain = Bart::varSelectionByPermute($r->data, $r->response, $r->options, 2, 39, 10, numThreads: 2);
+        $flags = static fn (array $rule): array => array_map(static fn (string $f): float => (float) in_array($f, $rule, true), $plain->featureNames);
+        $this->same('select.inclusion', $plain->inclusion);
+        $this->same('select.chosen', [...$flags($plain->local), ...$flags($plain->globalMax), ...$flags($plain->globalSe)]);
+        $this->same('select.local_cutoffs', $plain->localCutoffs);
+        $this->same('select.global_max_cutoff', [$plain->globalMaxCutoff]);
+        $this->same('select.global_se_cutoffs', $plain->globalSeCutoffs);
+
         $settings = ['numReplicates' => 2, 'numPermutations' => 39, 'numTrees' => 10, 'numTreesFinal' => 10, 'numThreads' => 2];
         $selection = Bart::varSelectionByPermuteCv($r->data, $r->response, $r->options, 3, ...$settings);
         $this->same('selection.error_by_method', self::flat($selection->errorByMethod));

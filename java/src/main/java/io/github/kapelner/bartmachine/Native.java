@@ -115,6 +115,9 @@ final class Native {
     static final MethodHandle SERIALIZE = returnsInt("bart_serialize", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle SERIALIZE_VERSION = returnsInt("bart_serialize_version", ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
     static final MethodHandle DESERIALIZE = returnsInt("bart_deserialize", ADDRESS, JAVA_LONG, ADDRESS);
+    static final MethodHandle NUM_LABELS = returnsInt("bart_num_labels", ADDRESS);
+    static final MethodHandle LABEL = function("bart_label", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
+    static final MethodHandle SET_LABELS = returnsInt("bart_set_labels", ADDRESS, ADDRESS);
     static final MethodHandle IS_CLASSIFICATION = returnsInt("bart_is_classification", ADDRESS);
     static final MethodHandle NUM_SAMPLES = returnsInt("bart_num_samples", ADDRESS);
     static final MethodHandle NUM_TREES = returnsInt("bart_num_trees", ADDRESS);
@@ -360,6 +363,10 @@ final class Native {
     static final MethodHandle SUMMARY_VALUES = returnsInt("bart_summary_values", ADDRESS, JAVA_DOUBLE, ADDRESS);
     static final MethodHandle EXTENDED_SUMMARY_VALUES = returnsInt("bart_extended_summary_values", ADDRESS, ADDRESS);
     static final MethodHandle MULTICLASS_SUMMARY_VALUES = returnsInt("bart_multiclass_summary_values", ADDRESS, ADDRESS);
+    static final MethodHandle HELD_OUT_ERRORS = returnsInt("bart_held_out_errors", ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, ADDRESS);
+    static final MethodHandle EXTENDED_HELD_OUT_ERRORS = returnsInt("bart_extended_held_out_errors", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle MULTICLASS_HELD_OUT_ERRORS = returnsInt("bart_multiclass_held_out_errors", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle SUMMARY_WITH_HELD_OUT = returnsInt("bart_summary_with_held_out", ADDRESS, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle SUMMARIZE_DRAWS = returnsInt("bart_summarize_draws", ADDRESS, JAVA_INT, JAVA_INT, JAVA_DOUBLE, ADDRESS);
     static final MethodHandle EXTENDED_FIT_MESSAGES = returnsInt("bart_extended_fit_messages", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT,
             ADDRESS, ADDRESS);

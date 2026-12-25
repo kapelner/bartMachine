@@ -25,15 +25,19 @@ namespace bart {
 
 enum class ModelKind : std::int64_t {
   regression = 1,       // versions 1 and 2; one forest "model"
-  classification = 2,   // versions 1 and 2; one forest "model"
+  classification = 2,   // one forest "model"; versions 1 and 2 without the labels of its classes, version 3 with them: texts "y_levels", the
+                        // label of the class coded 1, whose probability is predicted, first
   causal = 10,          // forests "outcome" and, if estimated, "propensity"
   survival = 11,        // forest "event_1"
   competing_risks = 12, // forests "event_1", ..., "event_C"
   recurrent = 13,       // forest "intensity"
   hurdle = 14,          // forests "zero" and "positive"
+  count = 15,           // forest "intensity": log f(x) of a Poisson or negative binomial model with the mean exposure exp(ln_base_rate) f(x)
+                        // (bart_log_linear.h); numbers "ln_base_rate" and "dispersion" (kappa of every kept sample, empty: Poisson)
   multiclass_sequential = 20,          // forests "forest_1", ..., "forest_<K-1>": the binary models (bart_multiclass.h)
   multiclass_probit_independent = 21,  // forests "forest_1", ..., "forest_<K>": the utilities
   multiclass_probit = 22,              // forests "forest_1", ..., "forest_<K-1>": the utilities, and their covariance
+  multiclass_logit = 23,               // forests "forest_1", ..., "forest_<K>": the log class weights of the multinomial logistic model
   // the additions to the sampler (bart_augment.h). One forest "model" (the mean forest, as a regression or probit model) and the AugmentedFit
   // as numbers (store_augmented_fit in bart_augment.h); the code names the most specific addition, in this order: ordinal, heteroskedastic,
   // random intercepts, linear part (a model may combine them; all four store the same)
@@ -47,7 +51,11 @@ enum class ModelKind : std::int64_t {
                                        // number "censored" = 1 (any of the kinds 30-34 may have it too)
   log_response = 36,                   // a regression of log(y) that predicts on the scale of y (response_transform = "log"), with any of the parts of
                                        // 30, 31 and 33 or none of them; all numbers are on the logarithmic scale
-  // reserved: 23-29 multiclass, 37-39 additions to the sampler
+  quantile = 37,                       // quantile BART: a regression whose predictions are of the quantile "quantile" of the response, with any of the parts of 30 and 31
+                                       // or none of them. The range (y_min, y_max) of its forest is shifted (Settings::centered_quantile)
+  nonparametric_errors = 38,           // a regression whose errors are a Dirichlet-process mixture of normals (bart_dpm.h, store_error_draws), with a
+                                       // linear part (as 30) or without
+  // reserved: 24-29 multiclass, 39 additions to the sampler
 };
 // The kinds this version reads
 bool known_kind(std::int64_t code);
@@ -90,14 +98,23 @@ struct StoredModel {
   bool has_forest(const std::string& role) const;
 };
 
-// Regression and classification (one forest "model") as version single_forest_version (1 or 2), every other kind as version 3. Throws
-// std::invalid_argument if the model is not consistent (e.g. a regression without exactly one forest, or invalid trees).
-std::vector<std::uint8_t> serialize_model(const StoredModel& model, int single_forest_version = 2);
+// The labels of a classification, as a file must hold them: two, different, in UTF-8 and without null characters (which end a text in C).
+// Throws std::invalid_argument otherwise.
+void check_class_labels(const std::vector<std::string>& labels);
+
+// Regression and classification (one forest "model") as version single_forest_version, every other kind as version 3. single_forest_version 0,
+// the default, is the version that holds all of the model: 3 for a classification with labels (texts "y_levels"), else 2. Versions 1 and 2, on
+// request, leave the labels out; version 3 needs them. Throws std::invalid_argument if the model is not consistent (e.g. a regression without
+// exactly one forest, or invalid trees).
+std::vector<std::uint8_t> serialize_model(const StoredModel& model, int single_forest_version = 0);
 // Reads every version; throws std::invalid_argument for a file that is not a model, damaged, cut short, of a later version or of an
 // unknown kind. Every forest is validated, so a damaged file cannot make the engine read outside its memory.
 StoredModel deserialize_model(const std::uint8_t* bytes, std::size_t size);
 // The version of a file, without reading the rest
 int model_file_version(const std::uint8_t* bytes, std::size_t size);
+// The kind code that a file of version 3 names, which this version may not know, without reading the rest; 0 for versions 1 and 2, which do not
+// name it (a regression or a classification)
+std::int64_t model_file_kind_code(const std::uint8_t* bytes, std::size_t size);
 
 // The single-model interface (one regression or classification model), which bindings/cpp/bart.cpp and the first version of this file use
 struct SavedColumn {
@@ -116,10 +133,11 @@ struct SavedModel {
   std::vector<std::string> features;  // the columns the trees split on
   ForestArrays forest;                // without leaf_y_avg, which the file does not hold
   std::vector<double> sigsqs;         // a draw of sigma^2 per kept sample (regression)
+  std::vector<std::string> labels;    // of the classes, that of the class coded 1 first; empty if they are not known, and for a regression
 };
-// version 2 (the default) or 1
-std::vector<unsigned char> write_model_file(const SavedModel& model, int version = 2);
-// Reads versions 1 and 2; a file of version 3 (another kind of model) is refused with a message that names deserialize_model()
+// version as single_forest_version of serialize_model()
+std::vector<unsigned char> write_model_file(const SavedModel& model, int version = 0);
+// Reads every version; another kind of model than these two is refused with a message that names deserialize_model()
 SavedModel read_model_file(const unsigned char* data, std::size_t size);
 // The trees alone in the compact encoding (versions 2 and 3). The forest must be valid.
 std::vector<unsigned char> encode_forest(const ForestView& forest);

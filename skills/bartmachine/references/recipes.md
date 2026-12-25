@@ -28,7 +28,7 @@ ci <- calc_credible_intervals(fit, X[test, ], conf_level = 0.95)    # for f(x): 
 pi <- calc_prediction_intervals(fit, X[test, ], conf_level = 0.95)  # for a new y: columns pi_lower, pi_upper
 sqrt(mean((yhat - y[test])^2))               # test RMSE
 mean(y[test] >= pi[, "pi_lower"] & y[test] <= pi[, "pi_upper"])   # coverage of the prediction intervals
-s <- summary(fit, verbose = FALSE)            # 2.3.0: the printed numbers as a list (rmse, PseudoRsq, sigsq_mean, rhat, ...)
+s <- summary(fit, verbose = FALSE)            # 2.3.0: the printed numbers as a list (rmse, PseudoRsq, sigsq_mean, rhat of f(x), ...)
 if (packageVersion("bartMachine") >= "2.3.0" && requireNamespace("generics", quietly = TRUE)) {
   print(generics::glance(fit))                # one row: size, fit, R-hat (broom style)
   print(head(generics::tidy(fit)))            # a row per predictor: share of the splits
@@ -96,7 +96,11 @@ diag <- bart_machine_convergence_diagnostics(fit_chains, verbose = FALSE)
 diag$converged                             # TRUE when every R-hat is below diag$rhat_threshold (1.01)
 diag$max_rhat
 head(diag$diagnostics)                     # per quantity: R-hat, effective sample size, Geweke z
-# not converged: raise num_burn_in and num_samples (and look at plot_convergence_diagnostics(fit_chains))
+# R-hat above 1.01 is common for BART and does not mean that a longer burn-in predicts better: compare settings (num_burn_in, num_trees, ...)
+# by their error on held-out data, with k_fold_cv() or
+if (packageVersion("bartMachine") >= "2.3.0") {
+  summary(fit_chains, new_data = X[test, ], new_y = y[test])   # the largest R-hat of f(x), held-out RMSE, coverage of 95% prediction intervals
+}
 ```
 
 ## 8. Partial dependence
@@ -128,8 +132,8 @@ fit_loaded <- bart_machine_load(model_file)     # predicts; has no training data
 stopifnot(identical(predict(fit_loaded, X[test, ]), yhat))
 class_file <- tempfile(fileext = ".bart")
 bart_machine_save(fit_class, class_file)
-fit_class_loaded <- bart_machine_load(class_file, y_levels = levels(y_class))   # a binary model's file has no class labels: give them
-stopifnot(identical(predict(fit_class_loaded, X[test, ], type = "prob"), p_high))
+fit_class_loaded <- bart_machine_load(class_file)   # with the class labels (y_levels = is for files without them, of bartMachine 2.2)
+stopifnot(identical(predict(fit_class_loaded, X[test, ], type = "prob"), p_high), identical(fit_class_loaded$y_levels, levels(y_class)))
 ```
 
 ## 11. Causal effects of a binary treatment (2.3.0)

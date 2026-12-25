@@ -80,7 +80,8 @@ The draws are only as good as the chains that made them. `convergence` compares 
 convergence(model)
 ```
 
-An R-hat above 1.05 says that the chains do not agree yet. A longer burn-in and thinning are the usual remedy:
+This is the R-hat of sigma^2, which moves slowly in BART: values well above 1.01 are common, and are no reason by themselves for a longer burn-in, which can predict better or worse. `summary(model)`
+gives that of f(x), and with `new_data` and `new_y` the error on held-out data, which is what to compare settings by. A longer burn-in and thinning do bring R-hat down:
 
 ```@example guide
 longer = bart_machine(X, y; options..., num_burn_in = 3000, thin = 5)
@@ -298,14 +299,14 @@ predict(loaded, X) == fitted, training_columns(loaded)
 ```
 
 `write(path, model)` and `read(path, BartModel)` do the same. The file is the engine's own format, which the packages for every language read (R: `bart_machine_load()`): a model built in Julia predicts the same
-in Python or Rust. `bytes(model)` and `BartModel(bytes)` do the same in memory. Three things are not in the file:
+in Python or Rust. `bytes(model)` and `BartModel(bytes)` do the same in memory. The file has the names of the two classes
+of a classification model, as texts. Two things are not in it:
 
 - the training data;
-- the names of the two classes of a classification model: after reading, give them with `set_classes!(model, other, target)`;
 - the record of the sampler, which the figures `sigsqs` and `mh_acceptance` of `plot_convergence_diagnostics` need.
 
-`bytes(model)` and `write` give version 2 of the model file (compact trees). For a program that reads only the files of bartMachine 2.2,
-write version 1: `write(path, bytes(model; version = 1))`. Both are read. `bart_machine_load(path)` reads a file of any kind, regression and
+`bytes(model)` and `write` give version 2 of the model file (compact trees), or for a classification version 3, which holds the names of the classes. For a program that reads only the files of bartMachine 2.2,
+write version 1: `write(path, bytes(model; version = 1))`. It has no names of classes: after reading, give them with `set_classes!(model, other, target)`. All are read. `bart_machine_load(path)` reads a file of any kind, regression and
 classification as well as the models of the next section, and `kind_of(path)` says which it holds.
 
 ## Causal effects, survival and hurdle models

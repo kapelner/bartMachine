@@ -160,7 +160,7 @@ final class ChecksTest extends TestCase
         $loaded = Model::fromBytes($model->toBytes());
         $summary = $model->summaryValues();
         self::sameSummary($want, 'summary', $summary);
-        self::assertSame([$name, $name === 'regression' ? 'sigsq' : 'num leaves'], [$summary->predType, $summary->rhatOf]);
+        self::assertSame([$name, 'f(x)'], [$summary->predType, $summary->rhatOf]);
         self::assertGreaterThanOrEqual(0, $summary->values->scalar('time_to_build'));
         self::sameSummary($want, 'summary_loaded', $loaded->summaryValues());
         $g = $model->glance();
@@ -194,7 +194,9 @@ final class ChecksTest extends TestCase
             self::assertSame($model->predictClass($r->data, 0.7), $strict->yHatLabels);
             self::assertEquals(Bart::classificationErrors($r->response->values, $tested->pHat, 0.7), $strict->classificationErrors);
             StudiesTest::refused('new_y has levels the model was not trained on: x', static fn () => $model->bartPredictForTestData($r->data, array_fill(0, $r->data->rows, 'x')));
-            StudiesTest::refused('names of its classes', static fn () => $loaded->bartPredictForTestData($r->data, $r->raw['y']), \LogicException::class);
+            self::assertSame($tested->yHatLabels, $loaded->bartPredictForTestData($r->data, $r->raw['y'])->yHatLabels);
+            $unnamed = Model::fromBytes($model->toBytes(2));
+            StudiesTest::refused('names of its classes', static fn () => $unnamed->bartPredictForTestData($r->data, $r->raw['y']), \LogicException::class);
         }
         StudiesTest::refused('newY has 1 values', static fn () => $model->bartPredictForTestData($r->data, [1]));
         if ($name === 'classification') {
@@ -230,6 +232,52 @@ final class ChecksTest extends TestCase
         StudiesTest::refused('training rows', static fn () => $loaded->augment($z));
         StudiesTest::refused('1 values', static fn () => $fitted->augment([1]));
         StudiesTest::refused('causal', static fn () => Bart::bartMachineLoad("$wrappers/hurdle.bart")->tidy());
+    }
+
+    /** The held-out errors of data given as test data, in the list and in the text. */
+    private static function sameErrors(array $want, string $name, Model|ExtendedModel|MulticlassModel $model, \Kapelner\BartMachine\DataTable $x, array $y): string
+    {
+        $given = ['newData' => $x, 'newY' => array_reverse($y), 'numThreads' => 2];
+        $list = $model->summaryValues(...$given)->values;
+        $names = array_values(array_diff($list->names(), $model->summaryValues()->values->names()));
+        $expected = array_values(array_filter(array_keys($want), static fn (string $key): bool => str_starts_with($key, "$name.")));
+        self::assertCount(3, $expected);
+        self::assertEqualsCanonicalizing($expected, array_map(static fn (string $what): string => "$name.$what", $names));
+        foreach ($names as $what) {
+            NodesTest::same($want, "$name.$what", $list->values($what));
+        }
+        $text = $model->summary(...$given);
+        self::assertStringContainsString('held-out statistics (n = ' . count($y), $text);
+        self::assertStringNotContainsString('held-out error:', $text);
+        self::assertStringContainsString('held-out error:', $model->summary());
+        return $text;
+    }
+
+    #[DataProvider('names')]
+    public function testTheHeldOutErrorsAreRs(string $name): void
+    {
+        $r = new Reference($name);
+        $model = $r->fit(2);
+        $text = self::sameErrors(self::numbers($name), 'errors', $model, $r->data, $name === 'regression' ? $r->response->values : $r->raw['y']);
+        $lines = static fn (string $text): array => array_values(array_filter(explode("\n", $text), static fn (string $line): bool => !str_starts_with($line, 'built in')));
+        self::assertSame($lines((string) file_get_contents(dirname(__DIR__, 2) . "/bindings/reference/$name/summary_held_out.txt")), $lines($text));
+        StudiesTest::refused('both newData and newY', static fn () => $model->summary(newData: $r->data));
+        StudiesTest::refused('newY has 1 values', static fn () => $model->summary(newData: $r->data, newY: [1]));
+    }
+
+    public function testTheHeldOutErrorsOfTheExtendedModelsAreRs(): void
+    {
+        ExtendedTest::setUpBeforeClass();
+        $y = ExtendedTest::numbers('y');
+        foreach (['mixed' => $y, 'mixed_class' => array_map(static fn (float $e): string => (string) (int) $e, ExtendedTest::numbers('event')),
+            'ordinal' => array_map(static fn (float $v): string => $v <= 0.8 ? 'low' : ($v <= 1.6 ? 'mid' : 'high'), $y), 'heteroskedastic' => $y,
+            'of_log' => ExtendedTest::numbers('time')] as $name => $response) {
+            $text = self::sameErrors(self::numbers('extended'), "errors_$name", ExtendedTest::fit($name, 2), ExtendedTest::everyRow(), $response);
+            self::assertSame($name === 'of_log', str_contains($text, 'on the scale of y'));
+        }
+        $censored = ExtendedTest::fit('censored', 2);
+        self::assertStringNotContainsString('held-out error:', $censored->summary());
+        StudiesTest::refused('censored', static fn () => $censored->summary(ExtendedTest::everyRow(), $y));
     }
 
     public function testTheOtherModelsSummariesAreRs(): void
@@ -293,9 +341,11 @@ final class ChecksTest extends TestCase
     {
         MulticlassTest::setUpBeforeClass();
         foreach (['sequential', 'probit_independent', 'probit'] as $method) {
-            $summary = MulticlassTest::fitted($method)->summaryValues();
+            $model = MulticlassTest::fitted($method);
+            $summary = $model->summaryValues();
             self::sameSummary(self::numbers('multiclass'), "summary_$method", $summary);
             self::assertSame(['multiclass', $method, ['hi', 'lo', 'mid']], [$summary->predType, $summary->multiclassMethod, $summary->classes]);
+            self::sameErrors(self::numbers('multiclass'), "errors_$method", $model, ...MulticlassTest::everyRow());
         }
     }
 

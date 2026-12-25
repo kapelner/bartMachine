@@ -4,19 +4,20 @@
 \alias{bart_machine_load}
 \title{Load a Model from the File Every Language Reads}
 \usage{
-bart_machine_load(file, y_levels = c("1", "0"), prob_rule_class = 0.5)
+bart_machine_load(file, y_levels = NULL, prob_rule_class = 0.5)
 }
 \arguments{
 \item{file}{The file to read.}
 
-\item{y_levels}{For classification: the two class labels, the one whose probability the model predicts (coded 1) first. Not used for
-multiclass and ordinal models, nor for classification models with additions to the sampler, whose files carry their labels.}
+\item{y_levels}{For a classification model whose file has no labels: the two class labels, the one whose probability the model
+predicts (coded 1) first. \code{NULL} (the default) takes the labels of the file, or \code{"1"} and \code{"0"} if it has none.
+Not used for regressions.}
 
 \item{prob_rule_class}{For classification: the probability above which a prediction is the first label.}
 }
 \value{
 The model: an object of class ``bartMachine'' (also for multiclass models), ``bartMachineBCF'', ``bartMachineCausal'',
-``bartMachineSurvival'' (and ``bartMachineRecurrent'') or ``bartMachineHurdle''.
+``bartMachineSurvival'' (and ``bartMachineRecurrent''), ``bartMachineHurdle'' or ``bartMachineCount''.
 }
 \description{
 Reads a model file written by \code{\link{bart_machine_save}}, or by \code{bart_save()} in any other language of bartMachine, into a
@@ -26,9 +27,15 @@ model that predicts and summarises without refitting. Files of every earlier ver
 The model is of the class it was saved from. A regression or classification model is an imported one: what needs the training data
 or the burn-in is not available (see \code{\link{bart_machine_import}}).
 
-The file of a classification model holds no class labels, only which class the model predicts the probability of (the class coded
-1 in every language). In R that class is the first level of the response, \code{y_levels[1]}. Give the labels in that order:
-for a model built in R, the levels of its response; for one built in another language, the label it coded 1 first.
+The file of a classification model holds the labels of its two classes, and the loaded model has them: \code{y_levels[1]} is the
+class whose probability is predicted, in every language. The labels are text, whatever the response was (\code{"1"} for the number
+1, \code{"TRUE"} for \code{TRUE} in R). Two kinds of files have none: those of versions 1 and 2 of the format, written by
+bartMachine 2.2 or by \code{bart_save_version()} of another language, and those of models fitted to 0/1 codes through the C or C++
+interface. For these give \code{y_levels}, the label of the class coded 1 first; without it the classes are \code{"1"} and
+\code{"0"}.
+
+Labels given for a file that has its own must be the same in the same order. Any others, also the same two in the other order,
+are an error.
 }
 \examples{
 X = data.frame(x1 = runif(100), x2 = runif(100))
@@ -36,8 +43,8 @@ y = factor(ifelse(X$x1 > 0.5, "high", "low"), levels = c("high", "low"))
 bart_machine = bartMachine(X, y, num_trees = 10, verbose = FALSE)
 file = tempfile(fileext = ".bart")
 bart_machine_save(bart_machine, file)
-loaded = bart_machine_load(file, y_levels = c("high", "low"))
-identical(predict(loaded, X, type = "prob"), predict(bart_machine, X, type = "prob"))
+loaded = bart_machine_load(file)
+identical(predict(loaded, X, type = "class"), predict(bart_machine, X, type = "class"))
 }
 \seealso{
 \code{\link{bart_machine_save}}, \code{\link{bart_machine_import}}

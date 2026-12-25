@@ -137,6 +137,10 @@ bart_ols_residuals_cpp <- function(x, y) {
     .Call(`_bartMachine_bart_ols_residuals_cpp`, x, y)
 }
 
+bart_largest_residual_cpp <- function(x, y, impute, variance_only) {
+    .Call(`_bartMachine_bart_largest_residual_cpp`, x, y, impute, variance_only)
+}
+
 bart_settings_cpp <- function(options, matrix, classification, sample_var_y, num_cores) {
     .Call(`_bartMachine_bart_settings_cpp`, options, matrix, classification, sample_var_y, num_cores)
 }
@@ -213,6 +217,14 @@ bart_hurdle_predict_cpp <- function(zero_model, positive_model, log_transform, f
     .Call(`_bartMachine_bart_hurdle_predict_cpp`, zero_model, positive_model, log_transform, features, columns, n, coverage, seed, keep_draws, num_cores)
 }
 
+bart_count_fit_cpp <- function(columns, n, y, exposure, options, negative_binomial, prior_sd, dispersion_prior, num_cores) {
+    .Call(`_bartMachine_bart_count_fit_cpp`, columns, n, y, exposure, options, negative_binomial, prior_sd, dispersion_prior, num_cores)
+}
+
+bart_count_predict_cpp <- function(model, ln_base_rate, dispersion, features, columns, n, exposure, coverage, keep_draws, num_cores) {
+    .Call(`_bartMachine_bart_count_predict_cpp`, model, ln_base_rate, dispersion, features, columns, n, exposure, coverage, keep_draws, num_cores)
+}
+
 bart_reduce_cpp <- function(x, of_rows, mean, na_rm) {
     .Call(`_bartMachine_bart_reduce_cpp`, x, of_rows, mean, na_rm)
 }
@@ -225,12 +237,24 @@ bart_build_augmented_cpp <- function(x, y, settings, augment, num_cores, in_samp
     .Call(`_bartMachine_bart_build_augmented_cpp`, x, y, settings, augment, num_cores, in_sample, verbose)
 }
 
+bart_quantile_errors_cpp <- function(y, y_hat, quantile) {
+    .Call(`_bartMachine_bart_quantile_errors_cpp`, y, y_hat, quantile)
+}
+
 bart_augmented_posterior_cpp <- function(forest, second_forest, augmented, x, linear, group, class_draws, num_cores) {
     .Call(`_bartMachine_bart_augmented_posterior_cpp`, forest, second_forest, augmented, x, linear, group, class_draws, num_cores)
 }
 
 bart_mixture_intervals_cpp <- function(means, variances, conf, num_cores) {
     .Call(`_bartMachine_bart_mixture_intervals_cpp`, means, variances, conf, num_cores)
+}
+
+bart_error_intervals_cpp <- function(forest, augmented, means, conf, num_cores) {
+    .Call(`_bartMachine_bart_error_intervals_cpp`, forest, augmented, means, conf, num_cores)
+}
+
+bart_error_density_cpp <- function(forest, augmented, grid, conf, num_cores) {
+    .Call(`_bartMachine_bart_error_density_cpp`, forest, augmented, grid, conf, num_cores)
 }
 
 bart_log_response_cpp <- function(y) {

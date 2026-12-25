@@ -249,16 +249,16 @@ bartmachine.plot(byTrees);
 
 %% Saving models, and sharing them with other languages
 % |bartMachineSave| writes a model in the engine's own format, which the packages for all languages read: a model built in MATLAB predicts the same
-% numbers in Python, JavaScript, Ruby and the others. The file holds the trees and what is needed to predict, not the training data, and not
-% the labels of the classes: give those to |bartmachine.bartMachineLoad|. In MATLAB, models can also be stored in MAT-files with the built-in |save|,
-% which keeps the labels.
+% numbers in Python, JavaScript, Ruby and the others. The file holds the trees, what is needed to predict and the labels of the
+% classes, as texts, but not the training data. In MATLAB, models can also be stored in MAT-files with the built-in |save|, which keeps labels that are
+% numbers as they are.
 
 path = [tempname() '.bart'];
 bartMachineSave(model, path);
 loaded = bartmachine.bartMachineLoad(path);
 info = dir(path);
 fprintf('%d bytes; same predictions: %d\n', info.bytes, isequal(predict(loaded, X(test, :)), yHat));
-again = bartmachine.fromBytes(toBytes(classifier), 'Classes', {'low', 'high'});
+again = bartmachine.fromBytes(toBytes(classifier));
 disp(again.Classes)
 delete(path);
 
@@ -267,7 +267,7 @@ delete(path);
 % plots need the model that was fitted. A model is a handle: |delete(model)| gives its memory back.
 
 %%
-% |toBytes(model)| and |bartMachineSave(model, path)| write version 2 of the format, with compact trees; |toBytes(model, 1)| and
+% |toBytes(model)| and |bartMachineSave(model, path)| write version 2 of the format, with compact trees (3 for a classification, with the labels of its classes); |toBytes(model, 1)| and
 % |bartMachineSave(model, path, 'Version', 1)| write the layout of bartMachine 2.2, for programs that read only that. Both load.
 
 v1 = toBytes(model, 1);

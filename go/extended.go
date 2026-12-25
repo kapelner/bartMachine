@@ -378,7 +378,11 @@ func (m *ExtendedModel) Trees() (*Model, error) {
 		}
 		trees = newModel(model, m.numThreads)
 		if classification {
-			trees.other, trees.target, trees.hasClasses = classes[0], classes[1], true
+			if err := s.giveClasses(trees, classes[0], classes[1]); err != nil {
+				trees.Close()
+				trees = nil
+				return err
+			}
 		}
 		return nil
 	})
@@ -558,13 +562,18 @@ func (m *ExtendedModel) FitResults() (Results, error) {
 }
 
 // Summary returns R's summary() (and print()) of the model, line for line.
-func (m *ExtendedModel) Summary() (text string, err error) {
+// With test data, one HeldOutData, it also has the held-out errors.
+func (m *ExtendedModel) Summary(test ...HeldOutData) (text string, err error) {
 	err = m.use(context.Background(), func(s *session) error {
 		text, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status {
 			return C.bart_extended_summary(m.model, buffer, size)
 		})
 		return err
 	})
+	if err != nil {
+		return "", err
+	}
+	_, text, err = m.heldOut(test, text)
 	return text, err
 }
 

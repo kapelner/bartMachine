@@ -71,7 +71,8 @@ option `conf_level` changes the 95%.
 %% #{rhat => 1.080, ess_bulk => 33, ess_tail => 424} (rounded)
 ```
 
-An R-hat above 1.05 says that the four chains do not agree yet. A longer burn-in and thinning are the usual remedy:
+This is the R-hat of sigma^2, which moves slowly in BART: values well above 1.01 are common, and are no reason by themselves for a longer burn-in, which can predict better or worse.
+`bartmachine:summary/1` gives that of f(x), and with `new_data` and `new_y` the error on held-out data, by which to compare settings. A longer burn-in and thinning may bring R-hat down:
 
 ```erlang
 {ok, Longer} = bartmachine:bart_machine(X, Y, Options#{num_burn_in => 3000, thin => 5}),
@@ -241,11 +242,10 @@ ok = bartmachine:bart_machine_save(Model, "model.bart"),
 
 The file is the engine's own format, which the packages for every language read (R: `bart_machine_load()`). `to_binary/1` and `from_binary/1` do
 the same in memory. A model is a reference to memory of the NIF: it cannot be sent to another node or stored with `term_to_binary/1`; send its
-binary. Three things are not in the file: the training data; the names of the two classes of a classification model (give them to `set_classes/3`
-after loading); and the record of the sampler, which the figures `sigsqs` and `mh_acceptance` of `plot_convergence_diagnostics/1` need.
+binary. The file has the names of the two classes of a classification model. Two things are not in it: the training data, and the record of the sampler, which the figures `sigsqs` and `mh_acceptance` of `plot_convergence_diagnostics/1` need.
 
-`bart_machine_save/2` writes version 2 of the model file (compact trees); `bart_machine_save(Model, Path, 1)` and `to_binary(Model, 1)` write version 1, the layout of
-bartMachine 2.2, for programs that read only that. `bart_machine_load/1` reads both, and a model file of any kind, the models of the next two
+`bart_machine_save/2` writes version 2 of the model file (compact trees), or for a classification version 3; `bart_machine_save(Model, Path, 1)` and `to_binary(Model, 1)` write version 1, the layout of
+bartMachine 2.2, for programs that read only that, without names of classes (give them to `set_classes/3` after loading). `bart_machine_load/1` reads all of them, and a model file of any kind, the models of the next two
 sections included, and `kind_of/1` names the kind of a binary.
 
 ## Causal effects, survival and hurdle models

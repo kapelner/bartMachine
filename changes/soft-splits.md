@@ -14,4 +14,5 @@
 - "Soft splits (bartisan-style), research project": tick the last item (the prototype). Add before the others: "Decide whether to go on: the prototype gains 35% to 47% on smooth simulated functions (11% to 23% under strong noise) and nothing on average on 12 real
   data sets. First split two-valued predictors hard, sample k and lengthen the burn-in, then compare on the real data of `calibration/stationary_prior/` with a rule fixed in advance." Replace "with no loss on a step function" by "with a
   loss of 7% on a step function at n = 1,000 that a burn-in of 2,000 removes", and "3-6x slower" by "5-10x slower than ordinary bartMachine (bartisan: 14-38x)".
-- If the option is merged: a row `bartMachine (soft_splits)` in `bindings/parity.csv`, `missing` or `n/a` in every language.
+- The option is merged as an experiment in R only (the row `bartMachine (soft_splits)` of `bindings/parity.csv` is `n/a` in every language). The go rule of the comparison on real data, set by the maintainer on 2026-12-25 before it was run:
+  go on only if the test RMSE is at most 0.98 of the default's, the upper limit of its 95% interval is below 1, and the coverage does not fall.

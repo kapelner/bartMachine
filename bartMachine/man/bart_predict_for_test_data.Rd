@@ -34,6 +34,9 @@ For regression models, a list with the following components is returned:
   \item{L2_err}{L2 error for predictions.}
   \item{rmse}{RMSE for predictions.}
 
+For quantile models (\code{quantile} of \code{\link{bartMachine}}), \code{y_hat} is the quantile and the errors are \code{check_loss} (the mean check loss),
+\code{PseudoR1} (1 minus its ratio to that of the best constant for \code{new_y}) and \code{share_below} (the share of \code{new_y} at most its prediction).
+
 For classification models, a list with the following components is returned:
 
   \item{y_hat}{Class predictions for the test observations.}

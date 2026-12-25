@@ -89,7 +89,7 @@ export function suite(name, bart, { threaded }) {
         for (const probRuleClass of [0.5, 0.7]) {
           const got = await model.bartPredictForTestData(ref.x, ref.y.map(Number), { probRuleClass });
           const errors = bart.classificationErrors(ref.y.map(Number), mean, { probRuleClass });
-          assert.deepEqual(got, { yHat: mean.map((p) => (p > probRuleClass ? 1 : 0)), pHat: Float64Array.from(mean), ...errors });
+          assert.deepEqual(got, { yHat: mean.map((p) => (p > probRuleClass ? "1" : "0")), pHat: Float64Array.from(mean), ...errors });
         }
         await rejects(model.bartPredictForTestData(ref.x, ref.y.map(() => "maybe")), /levels the model was not trained on: maybe\. Drop those rows/);
       });
@@ -97,7 +97,16 @@ export function suite(name, bart, { threaded }) {
         const v1 = readFileSync(ref.path.replace("model.bart", "model_v1.bart"));
         const model = bart.fromBytes(new Uint8Array(v1));
         await check(model, ref, 1);
-        assert.ok(Buffer.from(model.toBytes()).equals(ref.bytes), "it saves as version 2");
+        if (ref.classification) {
+          assert.equal(model.classes, null); // neither has labels
+          const v2 = readFileSync(ref.path.replace("model.bart", "model_v2.bart"));
+          assert.ok(Buffer.from(model.toBytes()).equals(v2) && Buffer.from(bart.fromBytes(new Uint8Array(v2)).toBytes()).equals(v2), "it saves as version 2");
+          for (const old of [v1, v2]) {
+            assert.ok(Buffer.from(bart.fromBytes(new Uint8Array(old), { classes: [0, 1] }).toBytes()).equals(ref.bytes), "with labels as model.bart");
+          }
+        } else {
+          assert.ok(Buffer.from(model.toBytes()).equals(ref.bytes), "it saves as version 2");
+        }
         assert.ok(Buffer.from(model.toBytes({ version: 1 })).equals(v1), "and as version 1");
         await rejects(Promise.resolve().then(() => model.toBytes({ version: 3 })), /version/);
       });
@@ -211,11 +220,34 @@ export function suite(name, bart, { threaded }) {
       assert.deepEqual([...(await bart.bartMachine(X, Y.map((v) => v > middle), SMALL)).classes], [false, true]);
       const numbers = await bart.bartMachine(X, Y.map((v) => (v > middle ? 10 : 9)), { ...SMALL, classification: true });
       assert.deepEqual([...numbers.classes], [9, 10]);
-      assert.ok(Buffer.from(numbers.toBytes()).equals(Buffer.from(classifier.toBytes())));
-      const loaded = bart.fromBytes(classifier.toBytes());
-      assert.equal(loaded.classes, null);
-      await rejects(loaded.predictClass(X), /without the labels/);
-      assert.deepEqual(await bart.fromBytes(classifier.toBytes(), { classes: ["no", "yes"] }).predictClass(X), predicted);
+      assert.ok(Buffer.from(numbers.toBytes({ version: 2 })).equals(Buffer.from(classifier.toBytes({ version: 2 }))));
+      // the file has the labels
+      const saved = classifier.toBytes(), loaded = bart.fromBytes(saved);
+      assert.deepEqual([...loaded.classes], ["no", "yes"]);
+      assert.deepEqual(await loaded.predictClass(X), predicted);
+      assert.ok(Buffer.from(loaded.toBytes()).equals(Buffer.from(saved)));
+      // labels that contradict it; the same again have their types
+      assert.throws(() => bart.fromBytes(saved, { classes: ["yes", "no"] }), /the classes of the model are "yes", whose probability it predicts, and "no".*in the other order/);
+      assert.throws(() => bart.fromBytes(saved, { classes: ["a", "b"] }), /the labels given are "b" and "a"/);
+      assert.deepEqual([...bart.fromBytes(numbers.toBytes()).classes], ["9", "10"]);
+      assert.deepEqual([...bart.fromBytes(numbers.toBytes(), { classes: [9, 10] }).classes], [9, 10]);
+      const other = await bart.bartMachine(X, Y.map((v) => (v > middle ? "\u662f \u{1F333}" : "")), SMALL);
+      assert.deepEqual([...bart.fromBytes(other.toBytes()).classes], ["", "\u662f \u{1F333}"]);
+      // a file without labels
+      const plain = classifier.toBytes({ version: 2 }), unnamed = bart.fromBytes(plain);
+      assert.equal(unnamed.classes, null);
+      assert.ok(Buffer.from(unnamed.toBytes()).equals(Buffer.from(plain)));
+      await rejects(unnamed.predictClass(X), /no labels of its classes/);
+      const named = bart.fromBytes(plain, { classes: ["no", "yes"] });
+      assert.deepEqual(await named.predictClass(X), predicted);
+      assert.ok(Buffer.from(named.toBytes()).equals(Buffer.from(saved)));
+      // damaged labels: "9" and "10" end the file of `numbers`
+      const text = (s) => [s.length, 0, 0, 0, 0, 0, 0, 0, ...s];
+      const head = [...numbers.toBytes()].slice(0, -27);
+      const damaged = (labels) => bart.fromBytes(Uint8Array.from([...head, labels.length, 0, 0, 0, 0, 0, 0, 0, ...labels.flatMap(text)]));
+      assert.deepEqual([...damaged([[98], [97]]).classes], ["a", "b"]);
+      for (const labels of [[], [[97]], [[97], [98], [99]], [[97], [97]], [[97], [255]], [[97, 0, 98], [97]]]) assert.throws(() => damaged(labels), /label/);
+      assert.throws(() => bart.fromBytes(Uint8Array.from([...head, 2, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 97, 0, 0, 1, 0, 0, 0, 0, 0, 97])), /cut short/);
       await rejects(bart.bartMachine(X, Y.map(() => "a")), /two classes, and has 1/);
       await rejects(bart.bartMachine(X, labels, { positiveClass: "maybe" }), /positiveClass/);
       assert.throws(() => bart.fromBytes(model.toBytes(), { classes: ["a", "b"] }), /no classes/);

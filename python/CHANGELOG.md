@@ -5,6 +5,9 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `summary(new_data=, new_y=)` and `summary_values(new_data=, new_y=)`: also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - `print_tree_illustrations=True` of `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_cv`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
@@ -104,3 +107,6 @@ The first version, on the engine of bartMachine 2.2.0.
 - Type hints (`py.typed`).
 - `k_fold_cv` takes a grid as a list of points too, which can pair values as R's `nu_q_cvs` does.
 - The vignette (`docs/vignette.ipynb`), the counterpart of R's, with the same numbers; `docs/check_vignette.py` compares them.
+- The file of a classification of two classes holds the names of its classes, as text, so a loaded model has them. `bart_machine_load(path, classes=)` and `from_bytes` take names for files without
+  them, such as those of bartMachine 2.2; names that contradict the file, also the same two in the other order, are an error. The version of the file is by default
+  the one that holds all of the model (3 for a classification with names, else 2); versions 1 and 2 have no names.

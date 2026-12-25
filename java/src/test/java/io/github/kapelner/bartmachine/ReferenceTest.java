@@ -3,6 +3,7 @@ package io.github.kapelner.bartmachine;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -71,10 +72,11 @@ class ReferenceTest {
             assertArrayEquals(expected, Files.readAllBytes(file));
             byte[] version1 = Files.readAllBytes(r.directory.resolve("model_v1.bart"));
             assertArrayEquals(version1, model.toBytes(1));
-            assertArrayEquals(expected, model.toBytes(2));
+            assertArrayEquals(Files.readAllBytes(r.directory.resolve(model.isClassification() ? "model_v2.bart" : "model.bart")), model.toBytes(2));
+            assertArrayEquals(expected, model.toBytes(0));
             model.bartMachineSave(file, 1);
             assertArrayEquals(version1, Files.readAllBytes(file));
-            assertThrows(IllegalArgumentException.class, () -> model.toBytes(3));
+            assertThrows(IllegalArgumentException.class, () -> model.toBytes(model.isClassification() ? 4 : 3));
         }
     }
 
@@ -110,7 +112,18 @@ class ReferenceTest {
             assertEquals(name.equals("regression") ? ModelKind.REGRESSION : ModelKind.CLASSIFICATION, model.kind());
             check(r, model, 1);
             check(r, model, 4);
-            assertArrayEquals(Files.readAllBytes(r.directory.resolve("model.bart")), model.toBytes());
+            byte[] expected = Files.readAllBytes(r.directory.resolve("model.bart"));
+            if (model.isClassification()) { // without names, as model_v2.bart; with those the user gives it is model.bart
+                assertNull(model.classLabels());
+                assertArrayEquals(Files.readAllBytes(r.directory.resolve("model_v2.bart")), model.toBytes());
+                try (BartModel old = (BartModel) Bart.bartMachineLoad(r.directory.resolve("model_v2.bart"));
+                        BartModel named = old.withClassLabels(new ClassLabels("0", "1"))) {
+                    check(r, old, 1);
+                    assertArrayEquals(expected, named.toBytes());
+                }
+            } else {
+                assertArrayEquals(expected, model.toBytes());
+            }
         }
     }
 

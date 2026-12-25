@@ -37,6 +37,13 @@ kernel for it was 2x slower than the CPU, which goes through the trees once for 
 `auto` takes the first there is of NVIDIA, AMD, Apple and Intel, but not a GPU that is part of an Intel processor: on the one that was measured (UHD 630) the
 processor's cores were faster at every size. `intel` uses it anyway.
 
+## A package for Linux that needs only the GPU's driver
+
+`gpu/package_linux.sh OUTPUT_DIR` packs the library with AdaptiveCpp's runtime, LLVM, NVIDIA's `libcudart` and `libdevice` and the other libraries that they
+use into `bartmachine-gpu-<version>-linux-x86_64.tar.xz` (its head explains the settings). It works wherever it is unpacked, with
+`BARTMACHINE_GPU_LIBRARY` naming the `libbartmachine_gpu.so` in it; its `README.txt` is for users. It needs the glibc of the system whose LLVM and
+libraries went into it, so build it on (or against a tree of) an old one. The script fails when a file refers to the build machine.
+
 ## When the CPU is used
 
 No GPU was asked for; the library cannot be loaded or is of another version; there is no GPU (of that vendor); fewer than 1,000 rows or too few trees

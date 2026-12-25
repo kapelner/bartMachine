@@ -76,11 +76,23 @@ function regressionVersion1Loads(), loadedV1('regression'); end
 function classificationVersion1Loads(), loadedV1('classification'); end
 
 function loadedV1(kind)
-% model_v1.bart, the layout of bartMachine 2.2, predicts the same, saves as version 2 and, asked to, as version 1
+% model_v1.bart, the layout of bartMachine 2.2, predicts the same, saves as version 2 and, asked to, as version 1. That of the classification, as
+% model_v2.bart, has no labels: with those the user gives it saves as model.bart
 ref = reference(kind);
 path = strrep(ref.path, 'model.bart', 'model_v1.bart');
 model = bartmachine.bartMachineLoad(path);
 check(model, ref, 1);
+if ref.classification
+    v2 = strrep(ref.path, 'model.bart', 'model_v2.bart');
+    file = fopen(v2, 'r');
+    without = fread(file, Inf, '*uint8')';
+    fclose(file);
+    assert(isempty(model.Classes) && isequal(model.toBytes(), without) && isequal(toBytes(bartmachine.bartMachineLoad(v2)), without));
+    assert(isequal(toBytes(bartmachine.bartMachineLoad(v2, 'Classes', [0 1])), ref.bytes));
+    labelled = bartmachine.bartMachineLoad(ref.path);
+    assert(isequal(labelled.Classes, {'0', '1'}));
+    model = bartmachine.bartMachineLoad(path, 'Classes', [0 1]);
+end
 assert(isequal(model.toBytes(), ref.bytes));
 file = fopen(path, 'r');
 v1 = fread(file, Inf, '*uint8')';
@@ -93,7 +105,7 @@ written = fread(file, Inf, '*uint8')';
 fclose(file);
 delete(out);
 assert(isequal(written, v1));
-expectError(@() model.toBytes(3), 'version');
+expectError(@() model.toBytes(4), 'version');
 end
 
 function check(model, ref, threads)

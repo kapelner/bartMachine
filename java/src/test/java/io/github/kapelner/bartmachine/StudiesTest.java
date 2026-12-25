@@ -204,6 +204,13 @@ class StudiesTest {
             }
         }
 
+        VariableSelection plain = Bart.varSelectionByPermute(r.data, r.response, r.options, new SelectionOptions(2, 39, 10, 0.05), RUN);
+        expected.same("select.inclusion", plain.inclusion());
+        expected.same("select.chosen", java.util.stream.Stream.of(plain.local(), plain.globalMax(), plain.globalSe())
+                .flatMapToDouble(rule -> plain.featureNames().stream().mapToDouble(f -> rule.contains(f) ? 1 : 0)).toArray());
+        expected.same("select.local_cutoffs", plain.localCutoffs());
+        expected.same("select.global_max_cutoff", new double[] {plain.globalMaxCutoff()});
+        expected.same("select.global_se_cutoffs", plain.globalSeCutoffs());
         VariableSelectionCv selection = Bart.varSelectionByPermuteCv(r.data, r.response, r.options, new SelectionCvOptions(3, null, 2, 39, 10, 0.05, 10, 0.5), RUN);
         expected.same("selection.error_by_method", selection.errorByMethod().toArray());
         expected.same("selection.best_method", new double[] {selection.bestMethod().ordinal()});
@@ -252,8 +259,8 @@ class StudiesTest {
                 assertArrayEquals(model.getVarCountsOverChain(CountType.TREES), loaded.getVarCountsOverChain(CountType.TREES));
             }
         }
-        try (BartModel plain = Bart.bartMachine(r.data, r.response, r.options.toBuilder().sparse(false).build(), RUN)) {
-            assertMessage("sparse", plain::splitProbabilities);
+        try (BartModel uniform = Bart.bartMachine(r.data, r.response, r.options.toBuilder().sparse(false).build(), RUN)) {
+            assertMessage("sparse", uniform::splitProbabilities);
         }
         assertEquals(Set.of(), expected.left);
     }

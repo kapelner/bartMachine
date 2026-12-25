@@ -21,7 +21,7 @@ report what fails, and what works, at
 {synopthdr}
 {synoptline}
 {synopt:{opt name(name)}}the name under which the model is kept in memory; default {cmd:bartmachine}{p_end}
-{synopt:{opt classes(# #)}}the two values of the response of a classification{p_end}
+{synopt:{opt classes(# #)}}the two values of the response of a classification, if the file does not say them{p_end}
 {synopt:{opth depvar(varname)}}the response{p_end}
 {synopt:{opth id(varname)}}of recurrent events: the variable that says whose observation each is{p_end}
 {synopt:{opth event(varname)}}of recurrent events: the event variable; {opt depvar()} is then the time{p_end}
@@ -36,7 +36,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 Loads a model that {helpb bart_machine_save}, or bartMachine in another language, wrote, and makes it the current model, as after {helpb bart_machine}: {cmd:predict} and the other commands work. There is no estimation sample.
 
 {pstd}
-A file from another language has no JSON file beside it. Its predictors and which of them are factors are in the model file; for a classification give the two values of the response with {opt classes()}, that whose probability is predicted last, and for the commands that fit models again name the response with {opt depvar()}. Those commands then use the defaults of the engine unless options are given.
+A file from another language has no JSON file beside it. Its predictors, which of them are factors and the names of the classes are in the model file. If these names are not numbers, or the file has none (those of bartMachine 2.2), give the two values of the response with {opt classes()}, that whose probability is predicted last; the output says which value is which class. Values that contradict the file, also in the other order, are an error. For the commands that fit models again name the response with {opt depvar()}; they then use the defaults of the engine unless options are given.
 
 
 {title:Examples}

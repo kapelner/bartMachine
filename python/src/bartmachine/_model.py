@@ -274,6 +274,9 @@ class BartMachine:
                 raise ValueError("a regression has no classes")
             if len(classes) != 2 or classes[0] == classes[1]:
                 raise ValueError("classes must be two different labels")
+            core.set_labels([_label(classes[1]), _label(classes[0])])  # an error if the file has others
+        elif core.labels:
+            classes = (core.labels[1], core.labels[0])
         self._core = core
         self._classes: tuple[Any, Any] | None = None if classes is None else (classes[0], classes[1])
 
@@ -284,33 +287,48 @@ class BartMachine:
     def __str__(self) -> str:
         return self.summary()
 
-    def summary(self, labels: Sequence[Any] | None = None, prob_rule_class: float = 0.5) -> str:
+    def _held_out(self, new_data: Any, new_y: Any, prob_rule_class: float, num_threads: int | None) -> list[tuple[str, Floats]] | None:
+        if not _both_given(new_data, new_y):
+            return None
+        y = _codes_of_two_classes(new_y, self._classes) if self.classification else _numbers(new_y, "new_y")
+        return self._core.held_out_errors(*self._table(new_data), y, float(prob_rule_class), _threads(num_threads))
+
+    def summary(self, labels: Sequence[Any] | None = None, prob_rule_class: float = 0.5, *, new_data: Any = None, new_y: Any = None,
+                num_threads: int | None = None) -> str:
         """R's ``summary()`` (and ``print()``) of the model, line for line: the settings, the size of the training data, the time it took, sigma^2
-        before and after, the split R-hat, and the in-sample errors with the tests of the residuals or, for classification, the confusion matrix.
+        before and after, the largest split R-hat of f(x) at 50 training rows, and the in-sample errors with the tests of the residuals or, for classification, the confusion matrix.
         ``print(model)`` shows it. A loaded model has no in-sample information, as in R.
 
         :param labels: for classification, the names of the class whose probability is predicted and of the other (R's levels coded 1 and 0); by
-            default :attr:`classes` (second, then first), or "1" and "0" if the model was loaded without them.
-        :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix."""
+            default :attr:`classes` (second, then first), or "1" and "0" if the model has none.
+        :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix.
+        :param new_data: test data, rows that the model was not fitted to (this is not checked), for the held-out errors, as in R: the RMSE and the coverage of
+            the 95% prediction intervals or, for classification, the share misclassified and the Brier score.
+        :param new_y: their responses, as for :meth:`bart_predict_for_test_data`."""
+        held_out = self._held_out(new_data, new_y, prob_rule_class, num_threads)
         if labels is None:
             names = [] if self._classes is None or not self.classification else [_label(self._classes[1]), _label(self._classes[0])]
         else:
             names = [_label(v) for v in labels]
             if len(names) != 2:
                 raise ValueError("labels must be the names of the two classes: that whose probability is predicted, then the other")
-        return self._core.summary(names, float(prob_rule_class))
+        text = self._core.summary(names, float(prob_rule_class))
+        return text if held_out is None else _core.summary_with_held_out(text, held_out)
 
-    def summary_values(self, prob_rule_class: float = 0.5) -> dict[str, Any]:
+    def summary_values(self, prob_rule_class: float = 0.5, *, new_data: Any = None, new_y: Any = None, num_threads: int | None = None) -> dict[str, Any]:
         """The numbers of :meth:`summary`, unrounded, by R's names (the list that R's ``summary()`` returns): ``version``, ``pred_type``, ``rhat_of`` (what
-        ``rhat`` is of: ``"sigsq"`` or ``"num leaves"``), ``n``, ``p`` (the features), ``num_trees``, ``num_burn_in``, ``num_samples``, ``num_chains``, ``num_cores``,
+        ``rhat`` is of: ``"f(x)"``, the largest over 50 training rows; ``rhat`` is NaN for a loaded model), ``n``, ``p`` (the features), ``num_trees``, ``num_burn_in``, ``num_samples``, ``num_chains``, ``num_cores``,
         ``thin``, ``time_to_build`` (seconds), ``use_missing_data``, ``rhat`` and, if it was sampled, ``k`` (posterior mean and 95% interval); regression:
         ``sig_sq_est``, ``sigsq_mean``, ``L1_err``, ``L2_err``, ``rmse``, ``PseudoRsq``, ``normality_p_val``, ``zero_mean_p_val``; classification:
         ``confusion_matrix`` (3 x 3: the actual classes in rows, the class whose probability is predicted first, the shares of errors in the margins) and
         ``misclassification_error``. What a loaded model does not know is NaN or not there, as in R.
 
-        :param prob_rule_class: as for :meth:`summary`."""
-        return summary_values_of(self._core.summary_values(float(prob_rule_class)), _core.engine_version, "classification" if self.classification else "regression",
-                                 "num leaves" if self.classification else "sigsq")
+        With ``new_data`` and ``new_y`` also ``held_out_n`` and ``held_out_rmse``, ``held_out_coverage`` or, for classification,
+        ``held_out_misclassification_error``, ``held_out_brier_score``.
+
+        The parameters are those of :meth:`summary`."""
+        pairs = self._core.summary_values(float(prob_rule_class)) + (self._held_out(new_data, new_y, prob_rule_class, num_threads) or [])
+        return summary_values_of(pairs, _core.engine_version, "classification" if self.classification else "regression", "f(x)")
 
     def tidy(self, type: str = "splits") -> dict[str, list[Any]]:
         """R's ``tidy()``: a row per feature, the most used first, as the columns ``term``, ``inclusion_proportion`` and ``count``, e.g. for
@@ -404,8 +422,8 @@ class BartMachine:
 
     @property
     def classes(self) -> tuple[Any, Any] | None:
-        """The labels of the two classes; :meth:`predict` gives the probability of the second. None for a regression, and for a model that was
-        loaded without them."""
+        """The labels of the two classes; :meth:`predict` gives the probability of the second. Of a loaded model they are the strings that its file
+        holds, unless it was loaded with ``classes``. None for a regression, and for a model from a file without labels (see :func:`from_bytes`)."""
         return self._classes
 
     @property
@@ -611,7 +629,7 @@ class BartMachine:
         if not self.classification:
             raise ValueError("the model is a regression")
         if self._classes is None:
-            raise ValueError("the model was loaded without the labels of its classes: give them to bart_machine_load() or from_bytes()")
+            raise ValueError("the file of the model has no labels of its classes: give them to bart_machine_load() or from_bytes()")
         probabilities = self._core.predict(*self._table(X, verbose), _threads(num_threads))
         labels: NDArray[Any] = np.array(self._classes)[(probabilities > prob_rule_class).astype(int)]
         return labels
@@ -638,31 +656,29 @@ class BartMachine:
         :func:`regression_errors` gives and ``e``, the errors ``new_y - y_hat``. Classification: ``y_hat`` (the labels predicted), ``p_hat`` (the probabilities of ``classes[1]``) and what
         :func:`classification_errors` gives.
 
-        :param new_y: the responses; for classification the labels of :attr:`classes`, or 1 and 0 if the model was loaded without them (1 is the class
+        :param new_y: the responses; for classification the labels of :attr:`classes`, or 1 and 0 if the model has none (1 is the class
             whose probability is predicted).
         :param prob_rule_class: as in :meth:`predict_class`."""
         predicted = self.predict(new_data, num_threads=num_threads, verbose=verbose)
         if not self.classification:
             return {"y_hat": predicted, **regression_errors(new_y, predicted), "e": _numbers(new_y, "new_y") - predicted}
         classes = (0, 1) if self._classes is None else self._classes
-        actual = np.asarray(new_y).ravel().tolist()
-        _known_labels(actual, classes)
-        errors = classification_errors([label == classes[1] or _label(label) == _label(classes[1]) for label in actual], predicted, prob_rule_class)
+        errors = classification_errors(_codes_of_two_classes(new_y, self._classes), predicted, prob_rule_class)
         return {"y_hat": np.array(classes)[(predicted > prob_rule_class).astype(int)], "p_hat": predicted, **errors}
 
     # ---- Files
 
-    def to_bytes(self, version: int = 2) -> bytes:
-        """The model in the engine's format, which its versions for all languages read. It has neither the training data nor the labels of
-        the classes.
+    def to_bytes(self, version: int | None = None) -> bytes:
+        """The model in the engine's format, which its versions for all languages read. It has the labels of the classes, as text, but not the
+        training data.
 
-        :param version: of the format: 2 (the default) has compact trees; 1 is the layout of bartMachine 2.2, for programs that read only
-            that. Every version of this package reads both."""
-        return self._core.serialize(int(version))
+        :param version: of the format. By default that which holds all of the model: 3 for a classification with labels, else 2. 2 has compact trees, and
+            1 is the layout of bartMachine 2.2, for programs that read only that; neither holds labels. Every version of this package reads all of them."""
+        return self._core.serialize(0 if version is None else int(version))
 
-    def bart_machine_save(self, path: str | os.PathLike[str], version: int = 2) -> None:
-        """R's ``bart_machine_save()``: writes :meth:`to_bytes` (of that version) to a file. Note the labels of the classes, which the file does not hold, and give them to
-        :func:`bart_machine_load`; pickle keeps them."""
+    def bart_machine_save(self, path: str | os.PathLike[str], version: int | None = None) -> None:
+        """R's ``bart_machine_save()``: writes :meth:`to_bytes` (of that version) to a file, which :func:`bart_machine_load` reads. Labels that are not strings come
+        back as strings, ``1`` as ``"1"``; pickle keeps them as they are."""
         Path(path).write_bytes(self.to_bytes(version))
 
 
@@ -689,6 +705,20 @@ def _pd_plot(model: Any, X: Any, j: int | str, values: Sequence[float] | Floats,
     return PartialDependence(np.array(at), averages, figure)
 
 
+def _both_given(new_data: Any, new_y: Any) -> bool:
+    if (new_data is None) != (new_y is None):
+        raise ValueError("The held-out error needs both new_data and new_y.")
+    return new_data is not None
+
+
+def _codes_of_two_classes(new_y: Any, given: Sequence[Any] | None) -> Floats:
+    """1.0 where the label is that whose probability is predicted; given: None for a model loaded without its labels, which are then 0 and 1"""
+    classes = (0, 1) if given is None else given
+    actual = np.asarray(new_y).ravel().tolist()
+    _known_labels(actual, classes)
+    return np.array([label == classes[1] or _label(label) == _label(classes[1]) for label in actual], dtype=np.float64)
+
+
 def _known_labels(given: Sequence[Any], classes: Sequence[Any]) -> None:
     unknown = [_label(v) for v in dict.fromkeys(given) if v not in classes and _label(v) not in [_label(c) for c in classes]]
     if unknown:
@@ -703,10 +733,11 @@ def _label(value: Any) -> str:
 
 
 def from_bytes(data: bytes, classes: Sequence[Any] | None = None) -> Any:
-    """A model from the bytes of a model file, of any kind: a :class:`BartMachine` for a regression or classification (version 1 or 2 of the
-    format), a :class:`MulticlassModel` for three or more classes, else the class of its kind (:class:`CausalModel`, :class:`SurvivalModel`,
+    """A model from the bytes of a model file, of any kind: a :class:`BartMachine` for a regression or classification, a :class:`MulticlassModel` for three or more classes, else the class of its kind (:class:`CausalModel`, :class:`SurvivalModel`,
     :class:`RecurrentModel`, :class:`HurdleModel`, :class:`ExtendedModel`, :class:`BcfModel`).
-    classes: the two labels of a classification, the one whose probability is predicted last."""
+    classes: the two labels of a classification whose file has none (of bartMachine 2.2, or saved with ``version`` 1 or 2), the one whose probability is predicted
+    last. For a file with labels they are not needed, and must be the same in the same order, else it is an error; the model then has them with
+    their types, such as numbers."""
     from ._extended import BcfModel, ExtendedModel, is_bcf_kind, is_extended_kind
     from ._multiclass import MulticlassModel, is_multiclass_kind
     from ._wrappers import _wrapper_from_bytes, is_wrapper_kind
@@ -1270,6 +1301,9 @@ def var_selection_by_permute(
     procedures, not of their implementation (run with the models of the R package dbarts they found the same): the global rules guard against any
     false selection, which costs power for weak effects, so the local rule is the one to use when weak effects matter.
     :func:`var_selection_by_permute_cv` chooses the rule by cross-validation.
+
+    As in R, the models have one chain for a regression and one per thread for a classification, whatever ``num_chains`` says, at most 250
+    iterations of burn-in and at least 100 samples; so the result for a classification depends on ``num_threads``, also with a seed.
 
     An ordinal response (an ordered pandas categorical, or any labels with ``levels`` among the options) takes the options of :func:`bart_machine_ordinal` too. The
     selection is among the features of the trees: linear covariates and random intercepts are in every model. As in R the models have one chain per thread then, so the

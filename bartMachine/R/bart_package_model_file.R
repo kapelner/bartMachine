@@ -1,9 +1,10 @@
 ##the model file of the engine (src/bart_model_file.h, inst/model_file_format.md): the same bytes in R and in every language bound to the engine
 
 ##the kind codes of the file
-MODEL_KINDS = c(regression = 1L, classification = 2L, causal = 10L, survival = 11L, competing_risks = 12L, recurrent = 13L, hurdle = 14L,
-	multiclass_sequential = 20L, multiclass_probit_independent = 21L, multiclass_probit = 22L,
-	linear_part = 30L, random_intercepts = 31L, ordinal = 32L, heteroskedastic = 33L, bcf = 34L, censored = 35L, log_response = 36L)
+MODEL_KINDS = c(regression = 1L, classification = 2L, causal = 10L, survival = 11L, competing_risks = 12L, recurrent = 13L, hurdle = 14L, count = 15L,
+	multiclass_sequential = 20L, multiclass_probit_independent = 21L, multiclass_probit = 22L, multiclass_logit = 23L,
+	linear_part = 30L, random_intercepts = 31L, ordinal = 32L, heteroskedastic = 33L, bcf = 34L, censored = 35L, log_response = 36L,
+	quantile = 37L, nonparametric_errors = 38L)
 
 #' Save a Model in the File Every Language Reads
 #'
@@ -13,8 +14,9 @@ MODEL_KINDS = c(regression = 1L, classification = 2L, causal = 10L, survival = 1
 #' For the same data, settings and seed every language writes the same bytes. It takes the models of \code{\link{bartMachine}}
 #' (regression, classification, ordinal and multiclass, also with additions to the sampler such as a linear part or heteroskedastic
 #' noise), of \code{\link{bart_machine_bcf}} and of the models built on the fits: \code{\link{bart_machine_causal}},
-#' \code{\link{bart_machine_survival}}, \code{\link{bart_machine_competing_risks}}, \code{\link{bart_machine_recurrent}} and
-#' \code{\link{bart_machine_hurdle}}.
+#' \code{\link{bart_machine_survival}}, \code{\link{bart_machine_competing_risks}}, \code{\link{bart_machine_recurrent}},
+#' \code{\link{bart_machine_hurdle}} and \code{\link{bart_machine_count}}. Count models and multiclass models of method \code{"logit"} can so far be
+#' read in R only; the other languages refuse their files.
 #'
 #' @details
 #' The file holds what prediction needs: the trees of the kept samples, the \eqn{\sigma^2} draws (regression), the columns of the
@@ -30,9 +32,9 @@ MODEL_KINDS = c(regression = 1L, classification = 2L, causal = 10L, survival = 1
 #' The file holds no training data and no record of the burn-in, so what needs them needs the model itself (see
 #' \code{\link{bart_machine_import}} for the list). A causal model keeps the draws of its ATE, ATT and ATC, but not the individual
 #' effects of the training units, which \code{predict} gives at any covariates; survival, competing-risks, recurrent-events and hurdle
-#' models predict for the rows given to \code{predict} (recurrent events: with their histories). The file of a regression or
-#' classification model holds no class labels: give them to \code{\link{bart_machine_load}}. The files of multiclass and ordinal models,
-#' and of classification models with additions to the sampler, hold their labels.
+#' models predict for the rows given to \code{predict} (recurrent events: with their histories). The file of a
+#' classification model of any kind (since 2.3.0) holds the labels of its classes, as text, the one whose probability is predicted
+#' first, so that a model loaded in any language predicts the same classes.
 #'
 #' Models built with \code{factor_orders}, and models of bartMachine 1.x that replaced missing values with column means, cannot be
 #' written, as the other languages could not use them. A causal model of \code{method = "bcf"} is saved as its Bayesian causal forest,
@@ -40,7 +42,7 @@ MODEL_KINDS = c(regression = 1L, classification = 2L, causal = 10L, survival = 1
 #' \code{\link{bart_machine_import}} keep writing and reading the \code{.rds} export of regression and classification models, for R alone.
 #'
 #' @param object	A model: of class ``bartMachine'' (multiclass models included), ``bartMachineBCF'', ``bartMachineCausal'',
-#'   ``bartMachineSurvival'' (also competing risks and recurrent events) or ``bartMachineHurdle''.
+#'   ``bartMachineSurvival'' (also competing risks and recurrent events), ``bartMachineHurdle'' or ``bartMachineCount''.
 #' @param file		The file to write.
 #'
 #' @return
@@ -63,7 +65,7 @@ MODEL_KINDS = c(regression = 1L, classification = 2L, causal = 10L, survival = 1
 #' @export
 bart_machine_save = function(object, file){
 	assert_string(file)
-	writeBin(bart_model_save_cpp(stored_model(object), 2L), file)
+	writeBin(bart_model_save_cpp(stored_model(object), 0L), file)
 	invisible(object)
 }
 
@@ -77,18 +79,25 @@ bart_machine_save = function(object, file){
 #' The model is of the class it was saved from. A regression or classification model is an imported one: what needs the training data
 #' or the burn-in is not available (see \code{\link{bart_machine_import}}).
 #'
-#' The file of a classification model holds no class labels, only which class the model predicts the probability of (the class coded
-#' 1 in every language). In R that class is the first level of the response, \code{y_levels[1]}. Give the labels in that order:
-#' for a model built in R, the levels of its response; for one built in another language, the label it coded 1 first.
+#' The file of a classification model holds the labels of its two classes, and the loaded model has them: \code{y_levels[1]} is the
+#' class whose probability is predicted, in every language. The labels are text, whatever the response was (\code{"1"} for the number
+#' 1, \code{"TRUE"} for \code{TRUE} in R). Two kinds of files have none: those of versions 1 and 2 of the format, written by
+#' bartMachine 2.2 or by \code{bart_save_version()} of another language, and those of models fitted to 0/1 codes through the C or C++
+#' interface. For these give \code{y_levels}, the label of the class coded 1 first; without it the classes are \code{"1"} and
+#' \code{"0"}.
+#'
+#' Labels given for a file that has its own must be the same in the same order. Any others, also the same two in the other order,
+#' are an error.
 #'
 #' @param file			The file to read.
-#' @param y_levels		For classification: the two class labels, the one whose probability the model predicts (coded 1) first. Not used for
-#'   multiclass and ordinal models, nor for classification models with additions to the sampler, whose files carry their labels.
+#' @param y_levels		For a classification model whose file has no labels: the two class labels, the one whose probability the model
+#'   predicts (coded 1) first. \code{NULL} (the default) takes the labels of the file, or \code{"1"} and \code{"0"} if it has none.
+#'   Not used for regressions.
 #' @param prob_rule_class	For classification: the probability above which a prediction is the first label.
 #'
 #' @return
 #' The model: an object of class ``bartMachine'' (also for multiclass models), ``bartMachineBCF'', ``bartMachineCausal'',
-#' ``bartMachineSurvival'' (and ``bartMachineRecurrent'') or ``bartMachineHurdle''.
+#' ``bartMachineSurvival'' (and ``bartMachineRecurrent''), ``bartMachineHurdle'' or ``bartMachineCount''.
 #'
 #' @seealso
 #' \code{\link{bart_machine_save}}, \code{\link{bart_machine_import}}
@@ -102,12 +111,12 @@ bart_machine_save = function(object, file){
 #' bart_machine = bartMachine(X, y, num_trees = 10, verbose = FALSE)
 #' file = tempfile(fileext = ".bart")
 #' bart_machine_save(bart_machine, file)
-#' loaded = bart_machine_load(file, y_levels = c("high", "low"))
-#' identical(predict(loaded, X, type = "prob"), predict(bart_machine, X, type = "prob"))
+#' loaded = bart_machine_load(file)
+#' identical(predict(loaded, X, type = "class"), predict(bart_machine, X, type = "class"))
 #' @export
-bart_machine_load = function(file, y_levels = c("1", "0"), prob_rule_class = 0.5){
+bart_machine_load = function(file, y_levels = NULL, prob_rule_class = 0.5){
 	assert_string(file)
-	assert_character(y_levels, len = 2, any.missing = FALSE, unique = TRUE)
+	assert_character(y_levels, min.len = 2, any.missing = FALSE, unique = TRUE, null.ok = TRUE)
 	assert_number(prob_rule_class, lower = 0, upper = 1)
 	size = file.size(file)
 	if (is.na(size)){
@@ -115,14 +124,44 @@ bart_machine_load = function(file, y_levels = c("1", "0"), prob_rule_class = 0.5
 	}
 	model = bart_model_load_cpp(readBin(file, "raw", size))
 	kind = names(MODEL_KINDS)[match(model$kind, MODEL_KINDS)]
+	in_file = if (kind == "multiclass_sequential" || kind == "multiclass_probit_independent" || kind == "multiclass_probit") model$texts$class_labels else model$texts$y_levels
+	if (!is.null(y_levels) && length(in_file)){
+		check_labels_of_file(y_levels, in_file)
+	}
 	switch(kind,
-		regression = , classification = loaded_bart_machine(model, y_levels, prob_rule_class),
+		regression = loaded_bart_machine(model, NULL, prob_rule_class),
+		classification = loaded_classification(model, y_levels, prob_rule_class),
 		causal = loaded_causal(model),
 		survival = , competing_risks = , recurrent = loaded_events(model, kind),
 		hurdle = loaded_hurdle(model),
-		multiclass_sequential = , multiclass_probit_independent = , multiclass_probit = loaded_multiclass(model),
-		linear_part = , random_intercepts = , ordinal = , heteroskedastic = , censored = , log_response = loaded_additions(model, prob_rule_class),
+		count = loaded_count(model),
+		multiclass_sequential = , multiclass_probit_independent = , multiclass_probit = , multiclass_logit = loaded_multiclass(model),
+		linear_part = , random_intercepts = , ordinal = , heteroskedastic = , censored = , log_response = , quantile = , nonparametric_errors = loaded_additions(model, prob_rule_class),
 		bcf = loaded_bcf(model))
+}
+
+##private: labels given for a file that has its own must be these, in the same order: others would rename or swap the classes unnoticed
+check_labels_of_file = function(y_levels, in_file){
+	if (identical(enc2utf8(y_levels), in_file)){
+		return(invisible(NULL))
+	}
+	quoted = function(labels) paste0("\"", labels, "\"", collapse = ", ")
+	stop("The classes of the model in the file are ", quoted(in_file), ", and the labels given are ", quoted(y_levels),
+		if (setequal(enc2utf8(y_levels), in_file)) ", in another order",
+		if (length(in_file) == 2) paste0(". The model predicts the probability of ", quoted(in_file[1])), ". Leave out y_levels to use the labels of the file.", call. = FALSE)
+}
+
+##private: a classification of two classes from the file, with its labels, or those given for a file without them (versions 1 and 2), or "1" and "0"
+loaded_classification = function(model, y_levels, prob_rule_class){
+	in_file = model$texts$y_levels
+	labels = if (!is.null(in_file)) in_file else if (!is.null(y_levels)) y_levels else c("1", "0")
+	if (length(labels) != 2){
+		stop("A model of two classes has two labels: give y_levels, the class whose probability is predicted first.", call. = FALSE)
+	}
+	bart_machine = loaded_bart_machine(model, labels, prob_rule_class)
+	#names that nobody gave are not written into a file
+	bart_machine$y_levels_unknown = if (is.null(in_file) && is.null(y_levels)) TRUE
+	bart_machine
 }
 
 ##private: the columns of training data as the file stores them, the levels of factors sorted by their bytes as every language lists them
@@ -169,12 +208,13 @@ stored_model = function(object){
 			num_chains = bart_machine_get_num_chains(object), seed = object$engine_settings$seed)
 		return(list(kind = MODEL_KINDS[[object$pred_type]], use_missing_data = isTRUE(object$use_missing_data),
 			missing_indicators = isTRUE(object$use_missing_data_dummies_as_covars), columns = stored_columns(object$X),
-			forests = list(model = stored_forest(fit, object$training_data_features_with_missing_features))))
+			forests = list(model = stored_forest(fit, object$training_data_features_with_missing_features)),
+			texts = if (!regression && !isTRUE(object$y_levels_unknown)) list(y_levels = as.character(object$y_levels))))
 	}
 	if (inherits(object, "bartMachineBCF")){
 		return(stored_bcf(object))
 	}
-	if (!inherits(object, c("bartMachineCausal", "bartMachineSurvival", "bartMachineHurdle"))){
+	if (!inherits(object, c("bartMachineCausal", "bartMachineSurvival", "bartMachineHurdle", "bartMachineCount"))){
 		stop("bart_machine_save() takes models of bartMachine() and of the models built on the fits (bart_machine_causal(), ...).", call. = FALSE)
 	}
 	common = list(use_missing_data = isTRUE(object$settings$use_missing_data), missing_indicators = isTRUE(object$settings$missing_indicators),
@@ -206,6 +246,12 @@ stored_model = function(object){
 		return(c(common, list(kind = MODEL_KINDS[[kind]], forests = forests,
 			numbers = c(list(times = object$times, conf_level = object$conf_level, num_subjects = counts$subjects, num_records = counts$records),
 				if (kind == "recurrent") list(num_events = counts$events) else list(num_censored = counts$censored, event_counts = counts$events)),
+			texts = list(features = object$features))))
+	}
+	if (inherits(object, "bartMachineCount")){
+		return(c(common, list(kind = MODEL_KINDS[["count"]], forests = list(intensity = stored_forest(object$model, object$features)),
+			numbers = list(ln_base_rate = object$ln_base_rate, dispersion = as.numeric(object$dispersion), prior_sd = object$prior_sd,
+				conf_level = object$conf_level, num_rows = object$num_rows, dispersion_prior = as.numeric(object$dispersion_prior)),
 			texts = list(features = object$features))))
 	}
 	c(common, list(kind = MODEL_KINDS[["hurdle"]],
@@ -318,7 +364,16 @@ loaded_hurdle = function(model){
 		num_rows = as.integer(n$num_rows), num_zeros = as.integer(n$num_zeros), loaded = TRUE), class = "bartMachineHurdle")
 }
 
-##private: a multiclass model as bart_model_save_cpp takes it (kinds 20-22 of model_file_format.md): a forest per binary model or
+loaded_count = function(model){
+	n = model$numbers
+	poisson = length(n$dispersion) == 0
+	structure(list(model = model$forests$intensity$fit, features = model$texts$features, family = if (poisson) "poisson" else "negative_binomial",
+		base_rate = bart_exp_cpp(n$ln_base_rate), ln_base_rate = n$ln_base_rate, prior_sd = n$prior_sd, dispersion = if (poisson) NULL else n$dispersion,
+		dispersion_prior = n$dispersion_prior, X = stored_X(model$columns), conf_level = n$conf_level, settings = loaded_settings(model),
+		num_rows = as.integer(n$num_rows), loaded = TRUE), class = "bartMachineCount")
+}
+
+##private: a multiclass model as bart_model_save_cpp takes it (kinds 20-23 of model_file_format.md): a forest per binary model or
 ##utility (forest_1, ...), the class of each, the class left to the end or the reference class, the class labels and the covariances
 stored_multiclass = function(object){
 	if (isTRUE(object$factor_orders > 0)){

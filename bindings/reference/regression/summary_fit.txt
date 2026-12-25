@@ -5,7 +5,7 @@ built in 0 secs on 1 core, 2 chains, 10 trees, 50 burn-in and 100 post. samples
 
 sigsq est for y beforehand: 3 
 avg sigsq estimate after burn-in: 0.62723 
-split R-hat for sigsq: 1.387 (2 chains)  > 1.01: the chains disagree, see bart_machine_convergence_diagnostics() 
+split R-hat for f(x), largest of 50 training rows: 1.572 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
 
 in-sample statistics:
  L1 = 27.13 
@@ -14,4 +14,6 @@ in-sample statistics:
  Pseudo-Rsq = 0.9808
 p-val for shapiro-wilk test of normality of residuals: 0.52473 
 p-val for zero-mean noise: 0.99869 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 

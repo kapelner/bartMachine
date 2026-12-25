@@ -12,7 +12,8 @@ k_fold_cv(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE)
 \item{y}{Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
 An ordered factor with three or more levels gives an ordinal model, which may have \code{linear_covariates} and \code{random_intercepts} (in \code{\dots}).}
 
-\item{\dots}{Additional arguments to be passed to \code{build_bart_machine}.}
+\item{\dots}{Additional arguments to be passed to \code{build_bart_machine}, with its defaults: \code{k}, the prior's, is 2 by default, and 5 when \code{quantile} is
+given; a \code{k} that you give is always used as it is.}
 
 \item{k_folds}{Number of folds to cross-validate over. This argument is ignored if \code{folds_vec} is non-null.
 Write its name, as that of every argument after \code{y}: \code{k} is the prior's.}
@@ -28,6 +29,10 @@ For regression models, a list with the following components is returned:
   \item{L2_err}{Aggregate L1 error across the folds.}
   \item{rmse}{Aggregate RMSE across the folds.}
   \item{folds}{Vector of indices specifying which fold each observation belonged to.}
+
+With \code{quantile} (see the section ``Quantile regression'' in \code{\link{bartMachine}}), \code{y_hat} is the quantile and the errors are, instead of these three,
+\code{check_loss} (the mean check loss), \code{PseudoR1} (1 minus its ratio to that of the best constant) and \code{share_below} (the share of the
+responses at most their predictions, about \code{quantile} for a good model).
 
 For classification models, a list with the following components is returned:
 

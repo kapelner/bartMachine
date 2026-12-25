@@ -193,7 +193,7 @@ public enum Bart {
         try build(data, response, options, run) { table, y, o, progress, user in
             try check(bart_replicates(table, y, o, count, try run.threadCount(), progress, user, &out))
         }
-        return out.map { BartModel($0!, classLabels: response.classLabels) }
+        return try out.map { try BartModel($0!, classLabels: response.classLabels) }
     }
 
     /// R's `bartMachineArr`: the model of these data and settings and `numModels - 1` more with other trees, to the last bit R's
@@ -408,6 +408,8 @@ public enum Bart {
 
     /// Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).
     ///
+    /// As in R, the models have one chain for a regression and one per thread for a classification, whatever `numChains` says, at most 250
+    /// iterations of burn-in and at least 100 samples; so the result for a classification depends on `numThreads`, also with a seed.
     /// The models always have uniform split probabilities, so `sparse` in `options` is ignored: the sparse prior piles the splits of every model,
     /// null ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
     ///

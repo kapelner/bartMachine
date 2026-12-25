@@ -22,7 +22,7 @@ expect_probability_matrix <- function(p, n, y_levels) {
   expect_equal(unname(rowSums(p)), rep(1, n), tolerance = 1e-12)
 }
 
-for (method in c("sequential", "probit_independent", "probit")) {
+for (method in c("sequential", "probit_independent", "probit", "logit")) {
   test_that(paste("multiclass", method, "gives class-probability matrices of the same shape"), {
     data <- multiclass_data()
     model <- build_multiclass(data, method)
@@ -167,7 +167,7 @@ test_that("an ordered factor stays an ordinal model, and multiclass models refus
 
 test_that("multiclass cov_importance_test, pd_plot and convergence diagnostics work for every method", {
   data <- multiclass_data()
-  for (method in c("sequential", "probit_independent", "probit")) {
+  for (method in c("sequential", "probit_independent", "probit", "logit")) {
     model <- bartMachine(data$X, data$y, multiclass_method = method, num_trees = 10, num_burn_in = 20, num_samples = 40, seed = 7,
       num_chains = 2, verbose = FALSE)
     test <- cov_importance_test(model, covariates = "x1", num_permutations = 3, plot = FALSE, verbose = FALSE)

@@ -962,9 +962,9 @@ check(2809, 'rmse', rmseArr);
 %% Model persistence across sessions and languages
 % A model is written to a file (|bartMachineSave(model, path)|), or turned into bytes (|toBytes|, read back by |bartmachine.fromBytes|), in the engine's
 % own format, which the packages for every language read alike: R reads it with |bart_machine_load()|, and a model built here predicts the same in R,
-% Python or Julia. For the same data, options and seed every language writes the same bytes. The training data are not in the file, nor the labels of
-% the two classes of a classification model (give them to |bartmachine.bartMachineLoad|). In MATLAB a model can also be stored in a MAT-file with the
-% built-in |save|, which keeps the labels of the classes.
+% Python or Julia. For the same data, options and seed every language writes the same bytes. The file has the labels of
+% the two classes of a classification model, but not the training data. In MATLAB a model can also be stored in a MAT-file with the
+% built-in |save|.
 
 bart_machine = bartmachine.bartMachine(X, y, 'Seed', 1, 'NumChains', 4);   % R's bartMachine(X, y, seed = 1), on the Friedman data above
 modelFile = [tempname() '.bart'];
@@ -1356,11 +1356,11 @@ end
 
 %% Future work
 % R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and |ROADMAP.md| in the repository has
-% the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. Version
-% 2.4.0 is to add quantile BART and errors from a Dirichlet-process mixture, then log-linear trees for counts and for many classes and, as a research
-% project, soft splits. Predictions can already use a GPU, with a library that is built separately (|gpu/README.md| in the repository); it is off by
-% default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version 2.5.0. The labels of a
-% model of two classes will also be stored in the model file.
+% the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. R's
+% package already has quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many classes; the other languages
+% are to get them in version 2.4.0. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately
+% (|gpu/README.md| in the repository); it is off by default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs
+% are planned for version 2.5.0.
 
 % BEGIN THEORY appendix (made by doc/make_vignette.py from bindings/vignette/theory.md: do not edit)
 %% Appendix: Sampling to Modify Tree Structure

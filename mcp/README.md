@@ -135,8 +135,8 @@ bartMachine in the image is under the MIT license; R, the R packages and the Lin
 
 - Models live in the server process. `save_model` writes the engine's model file (`format: "bart"`, the default;
   `bartMachine/inst/model_file_format.md`), which R (`bart_machine_load`), Python, Julia and every other language of bartMachine
-  read, and which cannot run code. A binary classification model's file has no class labels: `save_model` returns them, and
-  `load_model` takes them as `class_labels` (in the same session it remembers them). A loaded model predicts and summarizes, but
+  read, and which cannot run code. The file of a classification keeps its class labels; `class_labels` of `load_model` is
+  for files without them (of bartMachine 2.2), and labels that contradict the file are an error. A loaded model predicts and summarizes, but
   has no training data, so tools that refit (importance, selection, tests) need the original model. `format: "rds"` keeps
   everything, for R only; `load_model` reads RDS files only with `allow_rds: true`, since they can contain code: load only files
   you trust. A causal model of `method: "bcf"` is saved as its Bayesian causal forest and loads as a model of kind `bcf`.

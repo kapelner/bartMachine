@@ -37,6 +37,15 @@ std::vector<T> numbers_of(const Napi::Value& v) {
   const auto a = v.As<typename ArrayOf<T>::Type>();
   return std::vector<T>(a.Data(), a.Data() + a.ElementLength());
 }
+// the responses of the rows of new data
+template <class T>
+std::vector<T> responses_of(const Napi::Value& v, int rows) {
+  std::vector<T> y = numbers_of<T>(v);
+  if (static_cast<int>(y.size()) != rows) {
+    throw std::invalid_argument("newY needs one value for every row of newData");
+  }
+  return y;
+}
 
 template <class T>
 Napi::Value array_of(Napi::Env env, const std::vector<T>& x) {
@@ -349,6 +358,7 @@ class Model : public Napi::ObjectWrap<Model> {
   static Napi::Function define(Napi::Env env) {
     return DefineClass(env, "Model",
                        {InstanceMethod("free", &Model::free), InstanceMethod("info", &Model::info), InstanceMethod("serialize", &Model::serialize),
+                        InstanceMethod("set_labels", &Model::set_labels),
                         InstanceMethod("sigsqs", &Model::sigsqs), InstanceMethod("inclusion_counts", &Model::inclusion_counts),
                         InstanceMethod("inclusion_shares", &Model::inclusion_shares), InstanceMethod("split_probabilities", &Model::split_probabilities),
                         InstanceMethod("split_concentrations", &Model::split_concentrations), InstanceMethod("new_data_warning", &Model::new_data_warning),
@@ -357,7 +367,7 @@ class Model : public Napi::ObjectWrap<Model> {
                         InstanceMethod("credible_intervals", &Model::credible_intervals), InstanceMethod("prediction_intervals", &Model::prediction_intervals),
                         InstanceMethod("partial_dependence", &Model::partial_dependence), InstanceMethod("tree_shapes", &Model::tree_shapes),
                         InstanceMethod("record", &Model::record), InstanceMethod("summary", &Model::summary),
-                        InstanceMethod("summary_values", &Model::summary_values), InstanceMethod("check_homoskedasticity", &Model::check_homoskedasticity),
+                        InstanceMethod("summary_values", &Model::summary_values), InstanceMethod("held_out_errors", &Model::held_out_errors), InstanceMethod("check_homoskedasticity", &Model::check_homoskedasticity),
                         InstanceMethod("check_independence", &Model::check_independence), InstanceMethod("check_error_normality", &Model::check_error_normality),
                         InstanceMethod("num_rows", &Model::num_rows), InstanceMethod("convergence_diagnostics", &Model::convergence_diagnostics),
                         InstanceMethod("leaves", &Model::leaves), InstanceMethod("same_leaf", &Model::same_leaf),
@@ -395,6 +405,7 @@ class Model : public Napi::ObjectWrap<Model> {
     out.Set("classification", m.classification());
     out.Set("num_trees", m.num_trees());
     out.Set("num_samples", m.num_samples());
+    out.Set("labels", array_of(info.Env(), m.labels()));
     out.Set("features", array_of(info.Env(), m.features()));
     const auto columns = Napi::Array::New(info.Env());
     for (const bart::TrainingColumn& c : m.columns()) {
@@ -406,11 +417,20 @@ class Model : public Napi::ObjectWrap<Model> {
     out.Set("columns", columns);
     return out;
   }
-  // (version): 2, compact trees, or 1, the layout of 2.2
+  // ([label of the class whose probability is predicted, the other]), before other threads use the model
+  void set_labels(const Napi::CallbackInfo& info) {
+    model();
+    try {
+      model_->set_labels(texts_of(info[0]));
+    } catch (const std::invalid_argument& e) {
+      throw error_of(info.Env(), e.what(), "INVALID");
+    }
+  }
+  // (version): 0, that which holds all of the model, 2 or 1 (the layout of 2.2) without labels, or 3 with them
   Napi::Value serialize(const Napi::CallbackInfo& info) {
     std::vector<unsigned char> bytes;
     try {
-      bytes = model().serialize(info.Length() > 0 && info[0].IsNumber() ? integer(info[0]) : 2);
+      bytes = model().serialize(info.Length() > 0 && info[0].IsNumber() ? integer(info[0]) : 0);
     } catch (const std::invalid_argument& e) {
       throw error_of(info.Env(), e.what(), "INVALID");
     }
@@ -452,6 +472,13 @@ class Model : public Napi::ObjectWrap<Model> {
   // (probRule): the numbers of the list that R's summary() returns
   Napi::Value summary_values(const Napi::CallbackInfo& info) {
     return guarded(info, [&] { return results_of(info.Env(), model().summary_values(number(info[0]))); });
+  }
+  // (table, rows, y, threads, probRule): the held-out errors of R's summary() with new_data and new_y
+  Napi::Value held_out_errors(const Napi::CallbackInfo& info) {
+    return guarded(info, [&] {
+      const std::vector<double> y = responses_of<double>(info[2], integer(info[1]));
+      return results_of(info.Env(), model().held_out_errors(Data(info[0], integer(info[1])).table, y.data(), number(info[4]), integer(info[3])));
+    });
   }
   // (training table, rows, threads, onProgress, { tests, num_folds, num_permutations, num_trees, seed }): R's check_assumption_homoskedasticity()
   Napi::Value check_homoskedasticity(const Napi::CallbackInfo& info) {
@@ -939,7 +966,7 @@ class MulticlassModel : public Napi::ObjectWrap<MulticlassModel> {
     return DefineClass(env, "Multiclass",
                        {InstanceMethod("free", &MulticlassModel::free), InstanceMethod("info", &MulticlassModel::info),
                         InstanceMethod("serialize", &MulticlassModel::serialize), InstanceMethod("summary", &MulticlassModel::summary),
-                        InstanceMethod("summary_values", &MulticlassModel::summary_values),
+                        InstanceMethod("summary_values", &MulticlassModel::summary_values), InstanceMethod("held_out_errors", &MulticlassModel::held_out_errors),
                         InstanceMethod("fit_results", &MulticlassModel::fit_results),
                         InstanceMethod("covariances", &MulticlassModel::covariances), InstanceMethod("probabilities", &MulticlassModel::probabilities),
                         InstanceMethod("credible_intervals", &MulticlassModel::credible_intervals),
@@ -1002,6 +1029,13 @@ class MulticlassModel : public Napi::ObjectWrap<MulticlassModel> {
   // R's summary() text for this engine's version
   Napi::Value summary(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), model().summary(BART_VERSION)); }
   Napi::Value summary_values(const Napi::CallbackInfo& info) { return results_of(info.Env(), model().summary_values()); }
+  // (table, rows, y, threads): as the Model's
+  Napi::Value held_out_errors(const Napi::CallbackInfo& info) {
+    return guarded(info, [&] {
+      const std::vector<std::int32_t> y = responses_of<std::int32_t>(info[2], integer(info[1]));
+      return results_of(info.Env(), model().held_out_errors(Data(info[0], integer(info[1])).table, y.data(), integer(info[3])));
+    });
+  }
   Napi::Value fit_results(const Napi::CallbackInfo& info) { return results_of(info.Env(), model().fit_results()); }
   Napi::Value covariances(const Napi::CallbackInfo& info) { return array_of(info.Env(), model().covariances()); }
   // (table, rows): as the Model's
@@ -1137,7 +1171,7 @@ class Extended : public Napi::ObjectWrap<Extended> {
                         InstanceMethod("aft_survival", &Extended::aft_survival), InstanceMethod("linear_part", &Extended::linear_part),
                         InstanceMethod("convergence_diagnostics", &Extended::convergence_diagnostics),
                         InstanceMethod("cutpoints", &Extended::cutpoints), InstanceMethod("fit_results", &Extended::fit_results),
-                        InstanceMethod("summary", &Extended::summary), InstanceMethod("summary_values", &Extended::summary_values),
+                        InstanceMethod("summary", &Extended::summary), InstanceMethod("summary_values", &Extended::summary_values), InstanceMethod("held_out_errors", &Extended::held_out_errors),
                         InstanceMethod("new_data_warning", &Extended::new_data_warning),
                         InstanceMethod("partial_dependence", &Extended::partial_dependence)});
   }
@@ -1234,6 +1268,13 @@ class Extended : public Napi::ObjectWrap<Extended> {
   Napi::Value fit_results(const Napi::CallbackInfo& info) { return results_of(info.Env(), model().fit_results()); }
   Napi::Value summary(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), model().summary(BART_VERSION)); }
   Napi::Value summary_values(const Napi::CallbackInfo& info) { return results_of(info.Env(), model().summary_values()); }
+  // (table, rows, y, threads): as the Model's
+  Napi::Value held_out_errors(const Napi::CallbackInfo& info) {
+    return guarded(info, [&] {
+      const std::vector<double> y = responses_of<double>(info[2], integer(info[1]));
+      return results_of(info.Env(), model().held_out_errors(Data(info[0], integer(info[1])).table, y.data(), integer(info[3])));
+    });
+  }
   Napi::Value new_data_warning(const Napi::CallbackInfo& info) {
     return guarded(info, [&] { return Napi::String::New(info.Env(), model().new_data_warning(Data(info[0], integer(info[1])).table)); });
   }
@@ -1765,6 +1806,11 @@ Napi::Value convergence_text(const Napi::CallbackInfo& info) {
   });
 }
 
+// summary_with_held_out(text, results): the text of a summary with the results of held_out_errors()
+Napi::Value summary_with_held_out(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] { return Napi::Value(Napi::String::New(info.Env(), bart::summary_with_held_out(info[0].ToString().Utf8Value(), results_from(info[1])))); });
+}
+
 // ols_residuals(table, y): the residuals of the least-squares regression of y on the model matrix (R's linearity_test()), NaN where a value is missing
 Napi::Value ols_residuals(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
@@ -2224,6 +2270,7 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("multiclass_permutation_test", Napi::Function::New(env, multiclass_permutation_test));
   exports.Set("multiclass_errors", Napi::Function::New(env, multiclass_errors));
   exports.Set("convergence_text", Napi::Function::New(env, convergence_text));
+  exports.Set("summary_with_held_out", Napi::Function::New(env, summary_with_held_out));
   exports.Set("extended_fit_messages", Napi::Function::New(env, extended_fit_messages));
   exports.Set("bcf_fit_messages", Napi::Function::New(env, bcf_fit_messages));
   exports.Set("assumption_tests", Napi::Function::New(env, assumption_tests));

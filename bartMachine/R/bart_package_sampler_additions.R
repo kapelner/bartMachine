@@ -5,7 +5,7 @@
 
 ##private: the additions that build_bart_machine was asked for, checked, with what they need of the data. NULL if none.
 setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees,
-		ordinal_link = "probit"){
+		ordinal_link = "probit", quantile = NULL, nonparametric_errors = FALSE, error_prior = NULL, response_transform = "none"){
 	assert_choice(ordinal_link, c("probit", "cloglog"))
 	assert_character(linear_covariates, min.len = 1, unique = TRUE, any.missing = FALSE, null.ok = TRUE)
 	assert_string(random_intercepts, null.ok = TRUE)
@@ -17,12 +17,20 @@ setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, c
 	if (ordinal_link != "probit" && !ordinal){
 		stop("ordinal_link is for ordered factors with three or more levels.", call. = FALSE)
 	}
-	if (is.null(linear_covariates) && is.null(random_intercepts) && is.null(censored) && is.null(y_upper) && !heteroskedastic && !ordinal){
+	error_prior = check_error_prior(nonparametric_errors, error_prior, y, random_intercepts, !is.null(censored) || !is.null(y_upper), heteroskedastic, response_transform, quantile)
+	if (is.null(linear_covariates) && is.null(random_intercepts) && is.null(censored) && is.null(y_upper) && !heteroskedastic && !ordinal && is.null(quantile) && !nonparametric_errors){
 		return(NULL)
 	}
 	out = list(ordinal = ordinal, heteroskedastic = heteroskedastic, num_variance_trees = as.integer(num_variance_trees))
 	if (ordinal_link != "probit"){ #only then, so that models with the probit link are the objects of 2.3.0
 		out$ordinal_link = ordinal_link
+	}
+	if (!is.null(quantile)){ #likewise only for quantile models (bart_package_quantile.R)
+		out$quantile = as.double(quantile)
+	}
+	if (nonparametric_errors){
+		out$nonparametric_errors = TRUE
+		out$error_prior = error_prior
 	}
 	if (!is.null(X) && !inherits(X, "data.frame")){
 		stop("The training data X must be a data frame.", call. = FALSE)
@@ -128,6 +136,12 @@ additions_for_engine = function(additions, processed_data, ordinal_levels){
 	if (isTRUE(additions$heteroskedastic)){
 		out$variance_trees = additions$num_variance_trees
 	}
+	if (!is.null(additions$quantile)){
+		out$quantile = additions$quantile
+	}
+	if (isTRUE(additions$nonparametric_errors)){
+		out$errors = additions$error_prior
+	}
 	out
 }
 
@@ -150,9 +164,12 @@ predict_ordinal = function(bart_machine, new_data, type){
 }
 
 ##private: prediction intervals of a model with additions: the engine's quantiles of the mixture over the kept samples of N(prediction, noise
-##variance of the row)
+##variance of the row), or with nonparametric errors of the prediction plus an error of the sample's distribution
 additions_prediction_intervals = function(bart_machine, processed_data, conf_level){
 	post = additions_posterior(bart_machine, processed_data)
+	if (has_nonparametric_errors(bart_machine)){
+		return(bart_error_intervals_cpp(bart_machine$fit$forest, bart_machine$fit$augmented, post$draws, as.double(conf_level), as.integer(bart_machine_num_cores())))
+	}
 	bart_mixture_intervals_cpp(post$draws, post$noise_variance, as.double(conf_level), as.integer(bart_machine_num_cores()))
 }
 
@@ -161,11 +178,12 @@ stop_if_sampler_additions = function(bart_machine, what, ordinal_ok = FALSE){
 	if (ordinal_ok && identical(bart_machine$pred_type, "ordinal")){
 		return(invisible(bart_machine))
 	}
+	stop_if_quantile(bart_machine, what)
 	if (!is.null(bart_machine$additions)){
 		if (ordinal_ok){
-			stop(what, " does not support models with linear_covariates, random_intercepts, censoring or heteroskedastic = TRUE, unless the response is ordinal.", call. = FALSE)
+			stop(what, " does not support models with linear_covariates, random_intercepts, censoring, heteroskedastic = TRUE or nonparametric_errors = TRUE, unless the response is ordinal.", call. = FALSE)
 		}
-		stop(what, " does not support models with linear_covariates, random_intercepts, censoring, ordinal responses or heteroskedastic = TRUE.", call. = FALSE)
+		stop(what, " does not support models with linear_covariates, random_intercepts, censoring, ordinal responses, heteroskedastic = TRUE or nonparametric_errors = TRUE.", call. = FALSE)
 	}
 }
 
@@ -293,4 +311,105 @@ get_cutpoints = function(bart_machine){
 	cuts = bart_cutpoints_cpp(bart_machine$fit$forest, bart_machine$fit$augmented)
 	colnames(cuts) = paste0("c_", seq_len(ncol(cuts)))
 	cuts
+}
+
+##private: whether the errors of a model are a Dirichlet-process mixture (src/bart_dpm.h)
+has_nonparametric_errors = function(bart_machine){
+	isTRUE(bart_machine$additions$nonparametric_errors)
+}
+
+##the parts of error_prior and the defaults of the engine (bart::ErrorPrior)
+ERROR_PRIOR_NAMES = c("nu", "q", "mean_scale", "max_clusters", "power", "concentration")
+
+##private: the arguments nonparametric_errors and error_prior checked, with what they are combined with: error_prior as the engine takes it
+check_error_prior = function(nonparametric_errors, error_prior, y, random_intercepts, censoring, heteroskedastic, response_transform, quantile = NULL){
+	assert_flag(nonparametric_errors)
+	assert_list(error_prior, null.ok = TRUE)
+	if (!nonparametric_errors){
+		if (length(error_prior) > 0){
+			stop("error_prior is only used with nonparametric_errors = TRUE.", call. = FALSE)
+		}
+		return(NULL)
+	}
+	if (!is.numeric(y)){
+		stop("nonparametric_errors needs a numeric response.", call. = FALSE)
+	}
+	refused = c(if (heteroskedastic) "heteroskedastic = TRUE (the mixture and s(x) would both give the scale of the errors)",
+		if (!is.null(random_intercepts)) "random_intercepts", if (censoring) "censored or y_upper", if (!is.null(quantile)) "quantile (its errors are asymmetric Laplace)",
+		if (response_transform != "none") paste0("response_transform = \"", response_transform, "\" (the errors have t-like tails, so E(y | x) would be infinite)"))
+	if (length(refused) > 0){
+		stop("nonparametric_errors = TRUE does not go with ", paste(refused, collapse = ", nor with "), ".", call. = FALSE)
+	}
+	unknown = if (length(error_prior) > 0 && is.null(names(error_prior))) "(a part without a name)" else setdiff(names(error_prior), ERROR_PRIOR_NAMES)
+	if (length(unknown) > 0 || anyDuplicated(names(error_prior)) > 0){
+		stop("error_prior is a list with some of the parts ", paste(ERROR_PRIOR_NAMES, collapse = ", "), ", each once",
+			if (length(unknown) > 0) paste0("; it has ", paste(unknown, collapse = ", ")), ".", call. = FALSE)
+	}
+	assert_number(error_prior$nu, finite = TRUE, null.ok = TRUE, .var.name = "error_prior$nu")
+	if (!is.null(error_prior$nu) && error_prior$nu <= 2){
+		stop("error_prior$nu must be above 2, as the errors have no variance otherwise.", call. = FALSE)
+	}
+	assert_number(error_prior$q, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps, null.ok = TRUE, .var.name = "error_prior$q")
+	assert_number(error_prior$mean_scale, lower = .Machine$double.eps, finite = TRUE, null.ok = TRUE, .var.name = "error_prior$mean_scale")
+	assert_int(error_prior$max_clusters, lower = 2, null.ok = TRUE, .var.name = "error_prior$max_clusters")
+	assert_number(error_prior$power, lower = 0, finite = TRUE, null.ok = TRUE, .var.name = "error_prior$power")
+	assert_number(error_prior$concentration, lower = .Machine$double.eps, finite = TRUE, null.ok = TRUE, .var.name = "error_prior$concentration")
+	out = lapply(as.list(error_prior), as.double)
+	names(out)[names(out) == "max_clusters"] = "most_clusters" #the engine's name
+	out
+}
+
+#' Posterior of the Distribution of the Errors of a Model with Nonparametric Errors
+#'
+#' @description
+#' For a model built with \code{nonparametric_errors = TRUE} (see \code{\link{build_bart_machine}}), the estimated density of the errors
+#' \eqn{y - E(y | x)} with its pointwise credible intervals, on the scale of the response, and the number of clusters of the Dirichlet-process
+#' mixture in every kept sample.
+#'
+#' In a kept sample the density is that of the error of a new record: the normal densities of the clusters, weighted by their sizes
+#' \eqn{c_j / (n + \alpha)}, and the t density of a new cluster with the weight \eqn{\alpha / (n + \alpha)}, shifted so that the mean of the errors is 0
+#' (their mean is part of \eqn{E(y | x)}, which is what \code{predict} gives). Nothing is truncated or simulated.
+#' @param bart_machine An object of class ``bartMachine'' built with \code{nonparametric_errors = TRUE}.
+#' @param grid The errors at which the density is wanted. \code{NULL} (the default) takes 201 equally spaced points between the 0.001 and the 0.999
+#'   quantile of the predictive distribution of an error.
+#' @param conf_level The level of the credible intervals of the density.
+#'
+#' @return A list with \code{grid}; \code{density}, the posterior mean of the density at the grid, which is the predictive density of an error;
+#'   \code{intervals}, a matrix with the ends \code{ci_lower_bd} and \code{ci_upper_bd} of its credible intervals, a row per point;
+#'   \code{density_posterior_samples}, a matrix with a row per point and a column per kept sample; \code{num_clusters}, the number of clusters of the
+#'   training records in every kept sample; and \code{concentration}, the draws of \eqn{\alpha}.
+#'
+#' @references
+#' E George, P Laud, B Logan, R McCulloch, and R Sparapani. Fully Nonparametric Bayesian Additive Regression Trees. Topics in Identification,
+#' Limited Dependent Variables, Partial Observability, Experimentation, and Flexible Modeling: Part B (Advances in Econometrics, 40B), 89--110,
+#' 2019. \doi{10.1108/S0731-90532019000040B006}
+#'
+#' @seealso \code{\link{build_bart_machine}}, \code{\link{calc_prediction_intervals}}, \code{\link{get_sigsqs}}
+#'
+#' @examples
+#' \dontrun{
+#' set.seed(1)
+#' n = 500
+#' X = data.frame(x1 = runif(n), x2 = runif(n))
+#' y = 4 * X$x1 + rexp(n) #skewed errors
+#' bart_machine = build_bart_machine(X, y, nonparametric_errors = TRUE)
+#' errors = get_error_density(bart_machine)
+#' plot(errors$grid, errors$density, type = "l")
+#' lines(errors$grid, dexp(errors$grid + 1), lty = 2) #the truth: its mean is 1
+#' table(errors$num_clusters)
+#' }
+#' @export
+get_error_density = function(bart_machine, grid = NULL, conf_level = 0.95){
+	assert_class(bart_machine, "bartMachine")
+	check_model(bart_machine)
+	assert_numeric(grid, finite = TRUE, any.missing = FALSE, min.len = 1, null.ok = TRUE)
+	assert_number(conf_level, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps)
+	if (!has_nonparametric_errors(bart_machine)){
+		stop("This model was not built with nonparametric_errors = TRUE.", call. = FALSE)
+	}
+	d = bart_error_density_cpp(bart_machine$fit$forest, bart_machine$fit$augmented, if (is.null(grid)) NULL else as.double(grid), as.double(conf_level),
+		as.integer(bart_machine_num_cores()))
+	colnames(d$intervals) = c("ci_lower_bd", "ci_upper_bd")
+	list(grid = d$grid, density = d$mean, intervals = d$intervals, density_posterior_samples = d$draws, num_clusters = d$num_clusters,
+		concentration = d$concentration)
 }

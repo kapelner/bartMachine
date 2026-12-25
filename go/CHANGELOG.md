@@ -15,6 +15,9 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `Summary(HeldOutData{...})` and `SummaryValues(..., HeldOutData{...})`: also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - `Options.PrintTreeIllustrations`, for `BartMachine`, `BartMachineExtended`, `BartMachineOrdinal`, `BartMachineCV` and `BartMachineExtendedCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
@@ -110,3 +113,6 @@ Added since the first draft:
 - Argument names follow R's 2.1.0 scheme: `confLevel` (was `coverage`; `WrapperOptions.ConfLevel`), `numDrawsPerRow`, `probRuleClass`
   (`PredictClass`), `Selection.NumReplicates` and `ReplicateInteractions.NumReplicates`, `RmseByNumTrees` with `numTrees` and
   `holdoutShare`.
+- The file of a classification of two classes holds the names of its classes, as text, so a loaded model has them. `Model.SetClasses` takes names for files without
+  them, such as those of bartMachine 2.2; names that contradict the file, also the same two in the other order, are an error. The version of the file is by default
+  the one that holds all of the model (3 for a classification with names, else 2); versions 1 and 2 have no names.

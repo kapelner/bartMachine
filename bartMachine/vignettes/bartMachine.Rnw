@@ -639,8 +639,9 @@ built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
-split R-hat for sigsq: 1.259 (4 chains)  > 1.01: the chains disagree, see
-bart_machine_convergence_diagnostics() 
+split R-hat for f(x), largest of 50 training rows: 1.401 (4 chains)  > 1.01,
+common for BART: see bart_machine_convergence_diagnostics() and the held-out
+error 
 
 in-sample statistics:
  L1 = 7.99 
@@ -649,6 +650,8 @@ in-sample statistics:
  Pseudo-Rsq = 0.9792
 p-val for shapiro-wilk test of normality of residuals: 0.03686 
 p-val for zero-mean noise: 0.98717 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -660,24 +663,21 @@ the design matrix. Line 4 records the creation time along with other
 model parameters. Line 6 records the MSE for the OLS model (which sets
 the prior on $\sigsq$, Section~\ref{subsec:prior_likelihood}) and Line 7
 displays the \pkg{bartMachine} model's estimate of $\sigsq_e$ (the
-average of the $\sigsq$ draws that go with the kept trees). Line 8,
-new in version 1.4.5, gives the split $\hat{R}$ of the $\sigsq$ draws
+average of the $\sigsq$ draws that go with the kept trees). Line 8 gives the largest split $\hat{R}$ of $f(\x)$ at 50 training rows
 across the four chains (one per core here); values above 1.01 suggest
-that the chains have not converged to the same distribution
-(Section~\ref{subsec:chains}). We are then given in-sample statistics
-on error in lines 11--14. The pseudo-$R^2$ is calculated via
-$1 - SSE/SST$. Also provided are outputs from tests of the error
+that the chains have not converged to the same distribution, which is
+common for BART (Section~\ref{subsec:chains}). The last line says how to get
+the error at held-out data. We are then given in-sample statistics
+on error in lines 11--14. The pseudo-$R^2$ is calculated via $1 - SSE/SST$. Also provided are outputs from tests of the error
 distribution being normal (line 15) and mean centered (line 16). Here
 normality is rejected at the 5\% level; Section~\ref{subsec:assumption_checking} looks at it
-more closely, for a better model. Just as when interpreting the
-results from a linear model, non-normal residuals would imply that we
+more closely, for a better model. Just as when interpreting the results from a linear model, non-normal residuals would imply that we
 should be circumspect concerning \pkg{bartMachine} output that relies on
 this distributional assumption such as the credible and prediction intervals of
 Section~\ref{subsec:credible_and_prediction_intervals}.
 
 We can also obtain out-of-sample statistics to assess level of
-overfitting by using $k$-fold cross-validation. Using 10 randomized
-folds we find:
+overfitting by using $k$-fold cross-validation. Using 10 randomized folds we find:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
@@ -1306,8 +1306,10 @@ prior
     50 of 50 rows with R-hat > 1.01: 480 (1.790), 21 (1.766), ...
     Geweke max|z|: median 5.51, max 17.84;  48 of 50 rows with |z| > 1.96
 ...
-WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in
-(num_burn_in) or more iterations.
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and
+a longer burn-in can predict better or worse:
+  compare settings by their held-out error (k_fold_cv() or test data), not
+by R-hat.
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1321,12 +1323,11 @@ each quantity, the largest Geweke \citeyearpar{Geweke1992} $|z|$ over
 the chains, a within-chain test that compares the mean of the first
 10\% of a chain's draws with the mean of its last 50\% and so works
 even with a single chain. The computations are in base \proglang{R}. The
-returned object holds the full table of diagnostics and the per-chain
-Geweke $z$-scores.
+returned object holds the full table of diagnostics and the per-chain Geweke $z$-scores.
 
 Here the chains clearly disagree: the default 250 burn-in
 iterations are not enough for chains that start far apart, and the
-diagnostics recommend a longer burn-in or more draws. BART chains mix
+diagnostics recommend comparing settings by their held-out error. BART chains mix
 slowly, so $\hat{R}$ is often above 1.01 at the default chain lengths
 (Section~\ref{subsec:calibration_results} compares this with other BART
 implementations). Chains that all
@@ -1335,7 +1336,7 @@ bias; in the package's study on the calibration datasets, however,
 chains started from stumps forgot their start within about 25
 iterations, and \code{dispersed\_starts = TRUE} (used here) neither
 improved accuracy nor made non-convergence more visible. A longer
-burn-in and longer chains are the remedy when $\hat{R}$ is large. The plot of
+burn-in and longer chains lower a large $\hat{R}$, but need not lower the error. The plot of
 Figure~\ref{fig:convergence_diagnostics_chains}, made by
 \code{plot\_convergence\_diagnostics(bart\_machine\_fr)}, shows the slow
 descent of $\sigsq$ in the first chain.
@@ -1393,8 +1394,7 @@ Successive draws of a chain are strongly autocorrelated. With
 \code{thin = k}, a chain runs $k$ Gibbs iterations after burn-in for
 every draw it keeps, so the same number of draws covers a longer stretch
 of the chain. The sampling after burn-in takes about $k$ times as long,
-but the memory for the trees and the prediction time do not change. For
-the model above:
+but the memory for the trees and the prediction time do not change. For the model above:
 %
 \begin{CodeChunk}
 \begin{CodeInput}
@@ -2005,8 +2005,9 @@ built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
-split R-hat for sigsq: 1.409 (4 chains)  > 1.01: the chains disagree, see
-bart_machine_convergence_diagnostics() 
+split R-hat for f(x), largest of 50 training rows: 1.524 (4 chains)  > 1.01,
+common for BART: see bart_machine_convergence_diagnostics() and the held-out
+error 
 
 in-sample statistics:
  L1 = 10.9 
@@ -2015,14 +2016,13 @@ in-sample statistics:
  Pseudo-Rsq = 0.9811
 p-val for shapiro-wilk test of normality of residuals: 0.22953 
 p-val for zero-mean noise: 0.94426 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 \end{CodeOutput}
 \end{CodeChunk}
 %
-Note that the output reflects the use of the complete data set. There
-are 41 observations now included for which there are missing
-features. Also note that $p$ has now increased from 41 to 50. The nine
+Note that the output reflects the use of the complete data set. There are 41 observations now included for which there are missing features. Also note that $p$ has now increased from 41 to 50. The nine
 \qu{new} predictors are:
-%
 \begin{CodeChunk}
 \begin{CodeOutput}
 [1] "engine_location_rear" "engine_type_rotor"    "fuel_system_4bbl"    
@@ -2933,9 +2933,8 @@ R> identical(predict(loaded, X[1:4, ]), predict(bart_machine, X[1:4, ]))
 \end{CodeOutput}
 \end{CodeChunk}
 %
-The file holds what prediction needs, but no training data and, for a
-classification model with two classes, no class labels (\code{bart\_machine\_load}
-takes them as \code{y\_levels}; a model of three or more classes keeps them); its layout is in
+The file holds what prediction needs and the labels of the classes of a
+classification model, but no training data; its layout is in
 \code{system.file("model\_file\_format.md", package = "bartMachine")}. It also
 holds the models of Section~\ref{sec:wrappers}.
 
@@ -2946,7 +2945,8 @@ objects. The current engine is written in \proglang{C++} and cannot read
 them: \code{readRDS} opens such a file, but every function that uses the
 model stops with an error that explains what to do. Models of earlier
 versions can be converted without refitting. Export the model in version
-1.4.5, the last one with the \proglang{Java} engine, and import the file in
+1.4.5, the last one with the \proglang{Java}
+engine, and import the file in
 the current version:
 %
 \begin{CodeChunk}
@@ -3078,8 +3078,9 @@ k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
 built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.015 (4 chains)  > 1.01: the chains disagree, see
-bart_machine_convergence_diagnostics()
+split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01,
+common for BART: see bart_machine_convergence_diagnostics() and the held-out
+error
 
 confusion matrix:
 
@@ -3087,13 +3088,12 @@ confusion matrix:
 actual No       209.000        14.000        0.063
 actual Yes       38.000        71.000        0.349
 use errors        0.154         0.165        0.157
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 \end{CodeOutput}
 \end{CodeChunk}
 %
-For classification, $\hat{R}$ is computed on the number of leaves,
-since there is no $\sigsq$. The \code{cv\_stats} of the returned model
-list the out-of-fold Brier score of each grid point:
-%
+For classification, $\hat{R}$ is computed on the probit scale of $f(\x)$. The \code{cv\_stats} of the returned model list the out-of-fold Brier score of each grid point:
 \begin{CodeChunk}
 \begin{CodeInput}
 R> round(bart_machine_cv$cv_stats[, c("k", "num_trees", "oos_error")], 4)
@@ -3145,8 +3145,9 @@ k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
 built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
-split R-hat for num leaves: 1.065 (4 chains)  > 1.01: the chains disagree, see
-bart_machine_convergence_diagnostics()
+split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01,
+common for BART: see bart_machine_convergence_diagnostics() and the held-out
+error
 
 confusion matrix:
 
@@ -3154,16 +3155,15 @@ confusion matrix:
 actual No       176.000        47.000        0.211
 actual Yes       12.000        97.000        0.110
 use errors        0.064         0.326        0.178
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 \end{CodeOutput}
 \end{CodeChunk}
 %
 This lowers the model error to 11.0\% for the ``Yes'' class, but at the
-expense of increasing the error rate for the ``No'' class. We
-encourage the user to cross-validate this rule based on an appropriate
-objective function for the problem at hand.
+expense of increasing the error rate for the ``No'' class. We encourage the user to cross-validate this rule based on an appropriate objective function for the problem at hand.
 
 We can also check out-of-sample statistics:
-%
 \begin{CodeChunk}
 \begin{CodeInput}
 R> oos_stats <- k_fold_cv(X, y, k_folds = 10, seed = 1)
@@ -3356,7 +3356,7 @@ The default is nevertheless \code{"probit\_independent"}, which treats all
 classes alike; \code{"sequential"} suits classes with a natural order (such as
 ordered categories) and large problems where time matters, and
 \code{"probit"} a few classes whose alternatives may be correlated. On most of the real data sets the random forests of \pkg{ranger} were better than the default.
-In an earlier, reduced comparison (\code{calibration/multiclass/}) \pkg{BART}'s \code{mbart2} (a multinomial logit) was
+In an earlier, reduced comparison (\code{calibration/multiclass/}) \pkg{BART}'s \code{mbart2} (a logit model of each class against the rest) was
 better on two of six data sets, but far slower. The full study runs monthly on CI
 (Section~\ref{subsubsec:results_classification}).
 
@@ -4561,15 +4561,14 @@ predictions agree bit for bit when the data agree bit for bit:
 otherwise give a different prediction in every language, \proglang{R}
 included.)
 
-Two limits remain. The file of a classification model with two classes does
-not hold the labels of the classes; they are given when the model is loaded
-(\code{y\_levels} in \proglang{R}). And the additions to the sampler of
+One limit remains. The additions to the sampler of
 Sections~\ref{subsec:linear_part}--\ref{subsec:bcf} (a linear part and random
 intercepts, censored and ordinal responses, heteroskedastic BART and
 Bayesian causal forests) are saved to the file by \proglang{R}, but the
 other languages cannot fit or use them yet; that is planned
 (Section~\ref{sec:roadmap}), as are several of \proglang{R}'s extras, such as
-the printed summaries of the models of Section~\ref{sec:wrappers} and the full
+the printed summaries of the models of
+Section~\ref{sec:wrappers} and the full
 convergence diagnostics. The packages, their documentation and a guide
 like this vignette for each language are in the folders of the
 \proglang{GitHub} repository named after each language; the vignettes are
@@ -4587,7 +4586,8 @@ ways that let other packages work with \pkg{bartMachine} models:
 \item \code{bart\_machine\_get\_posterior(bart\_machine, new\_data)} returns
   the posterior draws of $f(\x)$ (probabilities for classification) as an
   $n \times G$ matrix, \code{get\_sigsqs} the $\sigsq$ draws, and
-  \code{get\_var\_counts\_over\_chain} and \code{get\_var\_props\_over\_chain}
+  \code{get\_var\_counts\_over\_chain} and
+\code{get\_var\_props\_over\_chain}
   the number (or proportion) of splits on each predictor in each draw;
 \item \code{extract\_raw\_node\_data(bart\_machine, g)} returns the trees of
   posterior draw $g$ as nested lists of nodes (split predictor, split
@@ -4874,7 +4874,11 @@ risks, recurrent events and responses with many zeros
 and ordinal responses, heteroskedastic BART \citep{Pratola2020} and Bayesian
 causal forests \citep{Hahn2020} (Sections~\ref{subsec:linear_part}
 to~\ref{subsec:bcf}); classification with more than two
-classes \citep{Kindo2013} (Section~\ref{subsec:multiclass}); and the packages
+classes \citep{Kindo2013} (Section~\ref{subsec:multiclass}); quantile BART
+(\code{quantile}); errors from a Dirichlet-process mixture
+(\code{nonparametric\_errors = TRUE}); log-linear trees \citep{Murray2021} for
+counts (\code{bart\_machine\_count()}) and for many classes
+(\code{multiclass\_method = "logit"}); and the packages
 of the other languages (Section~\ref{sec:languages}).
 
 \textbf{Better defaults (2.3.0).} Two options of version 2.2.0 did as well as the old defaults
@@ -4887,14 +4891,10 @@ split value a little \citep{Pratola2016} or draw it in proportion to its likelih
 We have no plans for particle Gibbs samplers \citep{Lakshminarayanan2015}: after a start with trees grown from the root
 \citep{He2019, He2023}, runs 80 times as long lowered the RMSE by no more than 5\%.
 
-\textbf{Other errors and other kinds of trees (2.4.0).} Quantile BART and
-errors from a Dirichlet-process mixture, both small additions now that the
-sampler takes a weight and an offset per record. Then changes to the trees
-themselves: log-linear trees for counts and for many classes
-\citep{Murray2021}, if the two methods for many classes of
-Section~\ref{subsec:multiclass} prove insufficient, and, as a research
-project, soft splits \citep{Linero2018soft}, which suit smooth functions
-better.
+\textbf{Other kinds of trees (2.4.0).} Soft splits \citep{Linero2018soft},
+which suit smooth functions better, are a research project. Quantile BART,
+errors from a Dirichlet-process mixture and log-linear trees, which only
+\proglang{R} has so far, are to reach the packages of the other languages.
 
 \textbf{GPUs of all major vendors (2.3.0 and later).} Prediction passes every
 record down every tree of every posterior draw, which suits a graphics

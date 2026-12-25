@@ -161,10 +161,44 @@ export function checksSuite(name, bart) {
           near(check.residuals, want[`normality_${kind}.residuals`], "residuals");
           await refused(Promise.resolve().then(() => model.trees().checkAssumptionIndependence({ order: X.x1 })), /linear part/);
         } else assert.throws(() => model.checkAssumptionErrorNormality(), /regression/);
-        assert.deepEqual([model.glance().nobs, Number.isNaN(model.glance().rhat)], [N, ["ordinal", "heteroskedastic"].includes(kind)]);
+        assert.deepEqual([model.glance().nobs, Number.isNaN(model.glance().rhat)], [N, kind === "ordinal"]);
         assert.deepEqual(model.tidy(), model.trees().tidy());
       });
     }
+
+    // The held-out errors of data given as test data, in the list and in the text
+    function sameErrors(kind, key, model, x, y) {
+      const test = { newData: x, newY: Array.from(y).reverse() };
+      const list = model.summaryValues(test), errors = Object.fromEntries(Object.entries(list).filter(([name]) => name.startsWith("held_out")));
+      sameList(kind, key, errors);
+      assert.deepEqual(Object.keys(list).filter((name) => !(name in errors)), Object.keys(model.summaryValues()));
+      const text = model.summary(test);
+      assert.ok(text.includes(`held-out statistics (n = ${y.length}`) && !text.includes("held-out error:") && model.summary().includes("held-out error:"));
+      return text;
+    }
+    for (const kind of ["regression", "classification"]) {
+      test(`held-out errors: ${kind}`, async () => {
+        const ref = reference(kind), model = await bart.bartMachine(ref.x, ref.y, { ...ref.options, numThreads: 2 });
+        const lines = (text) => text.split("\n").filter((line) => !line.startsWith("built in"));
+        assert.deepEqual(lines(sameErrors(kind, "errors", model, ref.x, ref.y)), lines(readFileSync(join(REFERENCE, kind, "summary_held_out.txt"), "utf8")));
+        assert.equal(model.summaryValues().rhat_of, "f(x)");
+        assert.throws(() => model.summary({ newData: ref.x }), /both newData and newY/);
+        assert.throws(() => model.summary({ newData: ref.x, newY: Array.from(ref.y).slice(1) }), /one value for every row/);
+      });
+    }
+    for (const kind of ["mixed", "mixed_class", "ordinal", "heteroskedastic", "of_log"]) {
+      test(`held-out errors: ${kind}`, async () => {
+        const y = { mixed_class: OF.event, ordinal: OF.y.map((v) => (v <= 0.8 ? 0 : v <= 1.6 ? 1 : 2)), of_log: OF.time }[kind] ?? OF.y;
+        const model = await models(bart)[kind][1]({ ...OPTIONS, numThreads: 2 });
+        const text = sameErrors("extended", `errors_${kind}`, model, X, kind === "ordinal" ? Array.from(y, (k) => ["low", "mid", "high"][k]) : y);
+        assert.equal(text.includes("on the scale of y"), kind === "of_log");
+      });
+    }
+    test("a censored model has no held-out error", async () => {
+      const model = await models(bart).censored[1]({ ...OPTIONS, numThreads: 2 });
+      assert.ok(!model.summary().includes("held-out error:"));
+      assert.throws(() => model.summary({ newData: X, newY: OF.y }), /censored/);
+    });
 
     test("messages of the extended models with more options", async () => {
       for (const kind of ["interval", "ordinal_cloglog"]) {
@@ -255,7 +289,8 @@ export function checksSuite(name, bart) {
 
     test("summaryValues of the multiclass models", async () => {
       for (const method of METHODS) {
-        const list = (await bart.bartMachineMulticlass(SEVERAL_X, SEVERAL_Y, { ...COMMON, multiclassMethod: method, ...methodOptions(method), numThreads: 2 })).summaryValues();
+        const model = await bart.bartMachineMulticlass(SEVERAL_X, SEVERAL_Y, { ...COMMON, multiclassMethod: method, ...methodOptions(method), numThreads: 2 }), list = model.summaryValues();
+        sameErrors("multiclass", `errors_${method}`, model, SEVERAL_X, SEVERAL_Y);
         sameList("multiclass", `summary_${method}`, list);
         assert.deepEqual([list.multiclass_method, list.classes], [method, ["hi", "lo", "mid"]]);
       }

@@ -172,14 +172,22 @@ versions_test_() ->
         [begin
              {ok, V1} = file:read_file(file([Name, "model_v1.bart"])),
              {ok, V2} = file:read_file(file([Name, "model.bart"])),
-             {ok, Old} = bartmachine:bart_machine_load(file([Name, "model_v1.bart"])),
+             {ok, First} = bartmachine:bart_machine_load(file([Name, "model_v1.bart"])),
+             %% versions 1 and 2 have no names of classes
+             {Old, Without} = case Name of
+                                  "regression" -> {First, V2};
+                                  "classification" ->
+                                      {ok, Named} = bartmachine:set_classes(First, <<"0">>, <<"1">>),
+                                      {ok, Plain} = file:read_file(file([Name, "model_v2.bart"])),
+                                      {Named, Plain}
+                              end,
              D = csv(file([Name, "data.csv"])),
              X = [{x1, [num_or_nan(V) || V <- maps:get(<<"x1">>, D)]}, {x2, [num_or_nan(V) || V <- maps:get(<<"x2">>, D)]},
                   {group, [case G of <<>> -> nil; _ -> G end || G <- maps:get(<<"group">>, D)]}],
              P = csv(file([Name, "predictions.csv"])),
              ?assert(bartmachine:predict(Old, X) =:= {ok, nums(maps:get(<<"mean">>, P))}),
              ?assert(bartmachine:to_binary(Old) =:= {ok, V2}),
-             ?assert(bartmachine:to_binary(Old, 2) =:= {ok, V2}),
+             ?assert(bartmachine:to_binary(Old, 2) =:= {ok, Without}),
              ?assert(bartmachine:to_binary(Old, 1) =:= {ok, V1}),
              ?assertMatch({error, {invalid, _}}, bartmachine:to_binary(Old, 7)),
              {ok, Any} = bartmachine:from_binary(V1),

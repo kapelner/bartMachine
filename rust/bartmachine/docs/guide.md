@@ -104,7 +104,8 @@ let options = Options::new().num_chains(4).seed(1).num_threads(1);
 let c = options.bart_machine(&table, &d.y)?.convergence()?;
 assert_eq!(format!("R-hat {:.3}, effective sample sizes {:.0} and {:.0}", c.rhat, c.ess_bulk, c.ess_tail), "R-hat 1.080, effective sample sizes 33 and 424");
 
-// An R-hat above 1 says that the chains do not agree yet. A longer burn-in and thinning are the usual remedy:
+// This is the R-hat of sigma^2, which is often large in BART, and no reason by itself for a longer burn-in, which can predict better or worse:
+// compare settings by their error on held-out data (`Model::summary_held_out`, `Options::k_fold_cv`). A longer burn-in with thinning:
 let longer = options.clone().num_burn_in(3000).thin(5).bart_machine(&table, &d.y)?;
 let c = longer.convergence()?;
 assert_eq!(format!("R-hat {:.3}, effective sample sizes {:.0} and {:.0}", c.rhat, c.ess_bulk, c.ess_tail), "R-hat 1.199, effective sample sizes 15 and 81");
@@ -391,17 +392,16 @@ assert_eq!(loaded.training_columns()[4].levels, ["east", "north", "south"]);
 ```
 
 The file is the engine's own format, which the packages for every language read (R: `bart_machine_import()`): a model built in Rust predicts the same
-in Python or Julia. Three things are not in the file:
+in Python or Julia. The file has the names of the two classes of a classification model. Two things are not in it:
 
 - the training data;
-- the names of the two classes of a classification model: after loading, give them to [`Model::with_classes`](crate::Model::with_classes);
 - the record of the sampler, which the plots of sigma^2 and of the acceptance by iteration need.
 
 [`Model::to_bytes`](crate::Model::to_bytes) and [`Model::from_bytes`](crate::Model::from_bytes) do the same in memory.
 
-`bart_machine_save` writes version 2 of the model file (compact trees). For a program that reads only the files of bartMachine 2.2, write version 1 with
-[`Model::save_version`](crate::Model::save_version)`(path, 1)`. [`bart_machine_load`](crate::bart_machine_load)
-reads both, and a file of any kind, regression and classification as well as the models of the next section, and says which it is.
+`bart_machine_save` writes version 2 of the model file (compact trees), or for a classification version 3, which holds the names of the classes. For a program that reads only the files of bartMachine 2.2, write version 1 with
+[`Model::save_version`](crate::Model::save_version)`(path, 1)`; it has no names of classes: after loading, give them to [`Model::with_classes`](crate::Model::with_classes).
+[`bart_machine_load`](crate::bart_machine_load) reads all of them, and a file of any kind, regression and classification as well as the models of the next section, and says which it is.
 
 # Models built on the fits: causal effects, survival, hurdles
 

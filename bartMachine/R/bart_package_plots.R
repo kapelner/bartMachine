@@ -41,6 +41,10 @@ check_assumption_error_normality = function(bart_machine, plot = TRUE){
 	if (bart_machine$pred_type != "regression"){
 		stop("check_assumption_error_normality() is for regression models: a classification model has no residuals to check.", call. = FALSE)
 	}
+	stop_if_quantile(bart_machine, "check_assumption_error_normality()", "it does not assume normal errors.")
+	if (has_nonparametric_errors(bart_machine)){
+		stop("check_assumption_error_normality(): a model with nonparametric_errors = TRUE does not assume normal errors. get_error_density() shows their distribution.", call. = FALSE)
+	}
 	es = bart_machine$residuals
 	sample_es = normality_sample(es)
 	shapiro = shapiro.test(sample_es)
@@ -583,7 +587,9 @@ plot_y_vs_yhat = function(bart_machine, new_data = NULL, new_y = NULL, credible_
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
-#' Returns a vector of posterior \eqn{\sigma^2} draws. Each of the \code{num_chains} Gibbs chains runs \code{num_burn_in}
+#' Returns a vector of posterior \eqn{\sigma^2} draws (for a quantile model, of the variance of its asymmetric Laplace errors, which is not the noise of the
+#' response; see the section ``Quantile regression'' in \code{\link{bartMachine}}). For a model with \code{nonparametric_errors = TRUE}, they are the draws of the variance of the
+#' errors, that of the whole mixture. Each of the \code{num_chains} Gibbs chains runs \code{num_burn_in}
 #' iterations and then \eqn{m} = \code{ceiling(num_samples / num_chains)} more, and the model keeps the trees of
 #' those last \eqn{m} iterations, pooled in chain order with the last chain cut short when \code{num_samples}
 #' is not a multiple of \code{num_chains}.

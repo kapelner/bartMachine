@@ -642,6 +642,17 @@ public final class MulticlassModel implements SavedModel {
     }
 
     /**
+     * The text of {@link #summary()} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param test rows that the model was not fitted to, and their responses
+     * @return the text, ending in a newline
+     */
+    public String summary(HeldOutData test) {
+        return use(model -> test.in(summary(), classLabels, true, (table, y, out) ->
+                (int) Native.MULTICLASS_HELD_OUT_ERRORS.invokeExact(model, table, y, threads(RunOptions.defaults().numThreads()), out)));
+    }
+
+    /**
      * The list that R's {@code summary()} returns: {@code n}, {@code num_trees}, {@code num_burn_in}, {@code num_samples}, {@code time_to_build} and,
      * unless the model was loaded, {@code confusion_matrix} ((K + 1) x (K + 1)).
      *
@@ -656,6 +667,17 @@ public final class MulticlassModel implements SavedModel {
             }
         });
         return new SummaryValues(Bart.engineVersion(), "multiclass", null, classLabels, method.name().toLowerCase(java.util.Locale.ROOT), values);
+    }
+
+    /**
+     * The list of {@link #summaryValues()} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param test rows that the model was not fitted to, and their responses
+     * @return the numbers behind {@link #summary(HeldOutData)}
+     */
+    public SummaryValues summaryValues(HeldOutData test) {
+        return summaryValues().with(use(model -> test.values(classLabels, true, (table, y, out) ->
+                (int) Native.MULTICLASS_HELD_OUT_ERRORS.invokeExact(model, table, y, threads(RunOptions.defaults().numThreads()), out))));
     }
 
     /**

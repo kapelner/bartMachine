@@ -171,7 +171,7 @@ public class ChecksTests
         Assert.Equal(Numbers("classification")["summary.confusion_matrix"], classifier.SummaryValues().Values.Vector("confusion_matrix"));
         Refused("new_y has levels the model was not trained on: zebra", () => classifier.BartPredictForTestData(c.Data, y.Select((v, i) => i == 0 ? "zebra" : v).ToArray()));
         Refused("labels", () => classifier.BartPredictForTestData(c.Data, new double[c.Data.Rows]));
-        using BartModel unnamed = BartModel.FromBytes(classifier.ToBytes());
+        using BartModel unnamed = BartModel.FromBytes(classifier.ToBytes(2));
         Assert.Throws<InvalidOperationException>(() => unnamed.BartPredictForTestData(c.Data, y));
         string file = Path.Combine(Reference.Root(), "classification", "model.bart");
         using var named = (BartModel)Bart.BartMachineLoad(file, labels);
@@ -189,7 +189,7 @@ public class ChecksTests
         using BartModel loaded = BartModel.FromBytes(model.ToBytes());
         SummaryValues summary = model.SummaryValues();
         SameSummary(want, "summary", summary);
-        Assert.Equal((name, name == "regression" ? "sigsq" : "num leaves"), (summary.PredType, summary.RhatOf));
+        Assert.Equal((name, "f(x)"), (summary.PredType, summary.RhatOf));
         Assert.True(summary.Values.Scalar("time_to_build") >= 0);
         SameSummary(want, "summary_loaded", loaded.SummaryValues());
         Glance g = model.Glance();
@@ -241,6 +241,64 @@ public class ChecksTests
         Refused("1 values", () => fitted.Augment([1.0]));
         using WrapperModel hurdle = (WrapperModel)Bart.BartMachineLoad(Path.Combine(Reference.Root(), "wrappers", "hurdle.bart"));
         Refused("causal", () => hurdle.Tidy());
+    }
+
+    /// <summary>The held-out errors of data given as test data, in the list and in the text.</summary>
+    internal static void SameErrors(Dictionary<string, double[]> want, string name, SummaryValues without, SummaryValues with, string textWithout, string textWith)
+    {
+        string prefix = name + ".";
+        string[] expected = want.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).Select(k => k[prefix.Length..]).Order().ToArray();
+        Assert.Equal(3, expected.Length);
+        Assert.Equal(expected, with.Values.Keys.Except(without.Values.Keys).Order());
+        Assert.All(expected, what => Assert.Equal(want[prefix + what], with.Values.Vector(what)));
+        Assert.Contains($"held-out statistics (n = {(int)with.Values.Scalar("held_out_n")}", textWith, StringComparison.Ordinal);
+        Assert.DoesNotContain("held-out error:", textWith, StringComparison.Ordinal);
+        Assert.Contains("held-out error:", textWithout, StringComparison.Ordinal);
+    }
+
+    private static T[] Reversed<T>(IEnumerable<T> y) => Enumerable.Reverse(y.ToArray()).ToArray();
+
+    [Theory]
+    [InlineData("regression")]
+    [InlineData("classification")]
+    public void TheHeldOutErrorsAreRs(string name)
+    {
+        var r = new Reference(name);
+        using BartModel model = r.Fit(2);
+        HeldOutData test = name == "regression" ? new(r.Data, Reversed(r.Response.Values))
+            : new(r.Data, Reversed(r.Response.Values.Select(v => v == 1 ? model.Labels!.Positive : model.Labels!.Negative)));
+        SameErrors(Numbers(name), "errors", model.SummaryValues(), model.SummaryValues(test: test, numThreads: 2), model.Summary(), model.Summary(test: test));
+        static string[] Lines(string text) => text.Split('\n').Where(line => !line.StartsWith("built in", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(Lines(File.ReadAllText(Path.Combine(Reference.Root(), name, "summary_held_out.txt"))), Lines(model.Summary(test: test)));
+        Assert.Throws<ArgumentException>(() => new HeldOutData(r.Data, new double[1]));
+    }
+
+    [Theory]
+    [InlineData("mixed")]
+    [InlineData("mixed_class")]
+    [InlineData("ordinal")]
+    [InlineData("heteroskedastic")]
+    [InlineData("of_log")]
+    public void TheHeldOutErrorsOfTheExtendedModelsAreRs(string name)
+    {
+        double[] y = ExtendedTests.Numbers("y");
+        HeldOutData test = name switch
+        {
+            "mixed_class" => new(ExtendedTests.All(), Reversed(ExtendedTests.Numbers("event").Select(e => e == 1 ? "1" : "0"))),
+            "ordinal" => new(ExtendedTests.All(), Reversed(y.Select(v => v <= 0.8 ? "low" : v <= 1.6 ? "mid" : "high"))),
+            _ => new(ExtendedTests.All(), Reversed(name == "of_log" ? ExtendedTests.Numbers("time") : y)),
+        };
+        using ExtendedModel m = ExtendedTests.Fit(name, 2);
+        SameErrors(Numbers("extended"), "errors_" + name, m.SummaryValues(), m.SummaryValues(test), m.Summary(), m.Summary(test));
+        Assert.Equal(name == "of_log", m.Summary(test).Contains("on the scale of y", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ACensoredModelHasNoHeldOutError()
+    {
+        using ExtendedModel m = ExtendedTests.Fit("censored", 2);
+        Assert.DoesNotContain("held-out error:", m.Summary(), StringComparison.Ordinal);
+        Refused("censored", () => m.Summary(new HeldOutData(ExtendedTests.All(), ExtendedTests.Numbers("y"))));
     }
 
     [Theory]
@@ -375,6 +433,8 @@ public class ChecksTests
         SameSummary(Numbers("multiclass"), "summary_" + method, summary);
         Assert.Equal(("multiclass", method), (summary.PredType, summary.MulticlassMethod));
         Assert.Equal(["hi", "lo", "mid"], summary.Classes);
+        var test = new HeldOutData(MulticlassTests.Table(0, MulticlassTests.Rows), Reversed(MulticlassTests.Data["y"]));
+        SameErrors(Numbers("multiclass"), "errors_" + method, summary, model.SummaryValues(test, 2), model.Summary(), model.Summary(test));
     }
 
     /// <summary>The trees drawn to files in the working directory, with the sizes of R's (bindings/reference/illustrations). Here, as this collection runs alone.</summary>

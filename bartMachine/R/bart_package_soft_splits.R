@@ -18,6 +18,9 @@ stop_if_not_for_soft_splits = function(y, args){
 		"random_intercepts" = !is.null(args$random_intercepts),
 		"censored or y_upper" = !is.null(args$censored) || !is.null(args$y_upper),
 		"heteroskedastic = TRUE" = args$heteroskedastic,
+		"quantile" = !is.null(args$quantile),
+		"nonparametric_errors = TRUE" = !isFALSE(args$nonparametric_errors),
+		"error_prior" = !is.null(args$error_prior),
 		"response_transform" = args$response_transform != "none",
 		"keep_leaf_y_avg = TRUE" = args$keep_leaf_y_avg,
 		"print_tree_illustrations = TRUE" = args$print_tree_illustrations)

@@ -1,6 +1,6 @@
 // The tools, on the package bartmachine. Their names, arguments and answers are those of the R server (bartMachine/inst/mcp/bartmachine_mcp.R) and of the
 // Python server (mcp/python/src/bartmachine_mcp/tools.py), whose structure this file follows; tools.json is a copy of the Python server's.
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 import {
   byBytes, columnOf, historiesOf, isFile, isMissing, isText, newPredictors, numbersOf, numRows, predictorsOf, tableOf, text, ToolError, writeCsv,
@@ -246,7 +246,6 @@ export class Session {
   // predicted, and the other. multiclass: the options of a multiclass model besides the settings. confLevel: of a Bayesian causal forest.
   // Models that were loaded have no X, y, settings and errors.
   #models = new Map();
-  #savedLabels = new Map(); // class labels of models saved in this session, by file
   #count = 0;
 
   async call(name, given) {
@@ -768,9 +767,10 @@ export class Session {
       s.summary = { ...Object.fromEntries(Object.entries(m.summaryValues()).filter(([, v]) => !(v instanceof bm.Matrix))), ...f.errors };
       s.inclusion = m.tidy().slice(0, 20);
     } else if (PLAIN.includes(f.kind)) {
+      const { rhat, rhat_of } = m.summaryValues();
       s.summary = defined({
         version: bm.engineVersion(), pred_type: f.kind, n: s.n, p: m.features.length, num_trees: m.numTrees, num_burn_in: s.num_burn_in, num_samples: m.numSamples,
-        num_chains: s.num_chains, rhat: m.convergence().rhat, rhat_of: f.kind === "regression" ? "sigsq" : "num leaves",
+        num_chains: s.num_chains, rhat, rhat_of,
         sigsq_mean: f.kind === "regression" ? mean(m.getSigsqs()) : undefined, ...f.errors,
         normality_p_val: printedNumber(printed, "normality of residuals:"), zero_mean_p_val: printedNumber(printed, "zero-mean noise:"),
       });
@@ -930,9 +930,12 @@ export class Session {
       rhat: r.rhat, ess_bulk: r.ess_bulk, ess_tail: r.ess_tail, flag: Array.from(r.flag, (v) => v === 1),
       geweke_z_max: r.geweke_z_max, geweke_flag: Array.from(r.geweke_flag, (v) => v === 1),
     });
+    const heldOut = "; compare settings by their held-out error (cross_validate where it takes the model, or predict at rows left out of the fit), not by R-hat";
+    const advice = good === null ? "R-hat not available: each chain needs at least 4 draws after burn-in" : good ? "converged"
+      : `not converged, which is common for BART: a longer burn-in can predict better or worse${r.censored ? "" : heldOut}`;
     const answer = {
       converged: good, max_rhat: one("max_rhat"), rhat_threshold: one("rhat_threshold"), num_chains: one("num_chains"), draws_per_chain: one("draws_per_chain"),
-      diagnostics: table.slice(0, MAX_DIAGNOSTICS), advice: good ? "converged" : "not converged: refit with larger num_burn_in and num_samples",
+      diagnostics: table.slice(0, MAX_DIAGNOSTICS), advice,
     };
     return withPlot(a, withScale(f, answer), () => withTrees(f, (trees) => bm.plots.plotConvergenceDiagnostics(trees)), 1000, 750);
   }
@@ -1039,7 +1042,6 @@ export class Session {
     }
     if (f.kind === "classification" && !isExtended(f)) { // the file of a model with additions has its labels
       out.class_labels = f.labels;
-      this.#savedLabels.set(realpathSync(a.path), f.labels);
     }
     return out;
   }
@@ -1061,7 +1063,14 @@ export class Session {
       if (given && (given.length !== 2 || given[0] === given[1])) {
         throw new ToolError("class_labels must be the two labels, the one whose probability the model predicts first");
       }
-      const labels = given ?? this.#savedLabels.get(realpathSync(a.path));
+      if (given) { // for a file without labels; those that contradict the file are an error
+        try {
+          model = bm.fromBytes(bytes, { classes: [given[1], given[0]] });
+        } catch (e) {
+          throw new ToolError(`the model cannot be loaded: ${e.message}`);
+        }
+      }
+      const labels = model.classes && [model.classes[1], model.classes[0]];
       const out = this.#add({ model, kind: "classification", labels: labels ?? ["1", "0"] });
       return labels ? out : { ...out, note: "the file has no class labels, so they are 1 (whose probability is predicted) and 0: give class_labels for others" };
     }

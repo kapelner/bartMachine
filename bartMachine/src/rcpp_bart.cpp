@@ -1,6 +1,7 @@
 #include "bart_core.h"
 
 #include "bart_augment.h"
+#include "bart_quantile.h"
 #include "bart_diagnostics.h"
 #include "bart_gpu.h"
 #include "bart_heteroskedasticity.h"
@@ -859,6 +860,12 @@ Rcpp::NumericVector bart_ols_residuals_cpp(Rcpp::NumericMatrix x, Rcpp::NumericV
   return Rcpp::wrap(bart::ols_residuals({x.begin(), x.nrow(), x.ncol()}, to_vector(y), false));
 }
 
+// The largest absolute residual for the prior of nonparametric errors (see bart::largest_residual)
+// [[Rcpp::export]]
+double bart_largest_residual_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, bool impute, bool variance_only) {
+  return bart::largest_residual({x.begin(), x.nrow(), x.ncol()}, to_vector(y), impute, variance_only);
+}
+
 // The settings of the engine from the options as a user gives them. matrix: the result of bart_model_matrix_cpp. interaction_constraints:
 // groups of columns of the data (0-based).
 // [[Rcpp::export]]
@@ -1319,6 +1326,50 @@ Rcpp::List bart_hurdle_predict_cpp(Rcpp::List zero_model, Rcpp::List positive_mo
   return out;
 }
 
+// Count regression (bart_log_linear.h). exposure: a number per row, or none; prior_sd: NaN for the default
+// [[Rcpp::export]]
+Rcpp::List bart_count_fit_cpp(Rcpp::List columns, int n, Rcpp::NumericVector y, std::vector<double> exposure, Rcpp::List options, bool negative_binomial,
+                              double prior_sd, std::vector<double> dispersion_prior, int num_cores) {
+  if (y.size() != n || dispersion_prior.size() != 2) {
+    Rcpp::stop("y must have a value per row, and the prior of the dispersion two");
+  }
+  bart::CountOptions o = wrapper_options<bart::CountOptions>(
+      options, Rcpp::List::create(Rcpp::Named("s_sq_y") = "var", Rcpp::Named("impute") = true));  // no prior of sigma^2 here
+  o.negative_binomial = negative_binomial;
+  o.exposure = exposure;
+  o.prior_sd = prior_sd;
+  o.dispersion_a = dispersion_prior[0];
+  o.dispersion_b = dispersion_prior[1];
+  const bart::CountFit f = bart::fit_count(data_columns(columns, n), n, y.begin(), o, num_cores, stop_on_interrupt);
+  Rcpp::RObject trace = R_NilValue;
+  if (negative_binomial) {
+    trace = Rcpp::NumericMatrix(f.model.spec.num_iterations() + 1, f.model.spec.num_chains, f.dispersion_trace.begin());
+  }
+  return Rcpp::List::create(Rcpp::Named("features") = to_r(f.features), Rcpp::Named("model") = model_to_r(f.model),
+                            Rcpp::Named("ln_base_rate") = f.ln_base_rate, Rcpp::Named("prior_sd") = f.prior_sd,
+                            Rcpp::Named("dispersion") = f.dispersion, Rcpp::Named("dispersion_trace") = trace);
+}
+
+// dispersion: a number per posterior sample, or none for Poisson; exposure: a number per row, or none
+// [[Rcpp::export]]
+Rcpp::List bart_count_predict_cpp(Rcpp::List model, double ln_base_rate, std::vector<double> dispersion, Rcpp::CharacterVector features, Rcpp::List columns,
+                                  int n, std::vector<double> exposure, double coverage, bool keep_draws, int num_cores) {
+  const RModel m(model);
+  const int G = m.view.forest.num_samples;
+  if ((!dispersion.empty() && static_cast<int>(dispersion.size()) != G) || (!exposure.empty() && static_cast<int>(exposure.size()) != n)) {
+    Rcpp::stop("there must be a dispersion per posterior sample and an exposure per row");
+  }
+  const bart::CountPrediction p =
+      bart::count_at(m.view, ln_base_rate, dispersion.empty() ? nullptr : dispersion.data(), utf8(features), data_columns(columns, n), n,
+                     exposure.empty() ? nullptr : exposure.data(), coverage, keep_draws, num_cores);
+  Rcpp::List out = Rcpp::List::create(Rcpp::Named("mean") = summary_to_r(p.mean), Rcpp::Named("pi_lower") = p.pi_lower,
+                                      Rcpp::Named("pi_upper") = p.pi_upper, Rcpp::Named("prob_zero") = p.prob_zero);
+  if (keep_draws) {
+    out["mean_draws"] = matrix(p.mean_draws, n, G);
+  }
+  return out;
+}
+
 // Sums or means of the rows or columns of a matrix (a vector: one column) in plain double arithmetic, the same bits on every platform (bart_summaries.h)
 // [[Rcpp::export]]
 Rcpp::NumericVector bart_reduce_cpp(Rcpp::NumericMatrix x, bool of_rows, bool mean, bool na_rm) {
@@ -1353,6 +1404,23 @@ double optional_double(const Rcpp::List& s, const char* name, double otherwise) 
   return v.isNULL() ? otherwise : Rcpp::as<double>(v);
 }
 
+// The prior of nonparametric errors from a list with some of its parts
+bart::ErrorPrior error_prior(const Rcpp::List& l) {
+  bart::ErrorPrior e;
+  e.on = true;
+  e.nu = optional_double(l, "nu", e.nu);
+  e.q = optional_double(l, "q", e.q);
+  e.mean_scale = optional_double(l, "mean_scale", e.mean_scale);
+  e.largest_residual = optional_double(l, "largest_residual", e.largest_residual);
+  e.lambda = optional_double(l, "lambda", e.lambda);
+  e.kappa = optional_double(l, "kappa", e.kappa);
+  e.concentration = optional_double(l, "concentration", e.concentration);
+  e.most_clusters = optional_double(l, "most_clusters", e.most_clusters);
+  e.power = optional_double(l, "power", e.power);
+  e.keep_labels = optional_double(l, "keep_labels", 0) != 0;
+  return e;
+}
+
 std::shared_ptr<const bart::Augmentation> augmentation(const Rcpp::List& l) {
   auto a = std::make_shared<bart::Augmentation>();
   const Rcpp::RObject linear = optional_setting(l, "linear_x");
@@ -1382,6 +1450,11 @@ std::shared_ptr<const bart::Augmentation> augmentation(const Rcpp::List& l) {
   a->effect_k = optional_double(l, "effect_k", a->effect_k);
   a->weights = optional_doubles(l, "weights");
   a->fixed_sigsq = optional_double(l, "fixed_sigsq", a->fixed_sigsq);
+  a->quantile = optional_double(l, "quantile", a->quantile);
+  const Rcpp::RObject errors = optional_setting(l, "errors");
+  if (!errors.isNULL()) {
+    a->errors = error_prior(Rcpp::List(errors));
+  }
   return a;
 }
 
@@ -1408,6 +1481,14 @@ Rcpp::List augmented_fit_to_r(const bart::AugmentedFit& f) {
   if (f.ordinal_link != 0) {  // only for the cloglog link, so that the lists (and exported files) of other models stay as in 2.3.0
     out["ordinal_link"] = f.ordinal_link;
   }
+  if (!std::isnan(f.quantile)) {  // likewise only for quantile models
+    out["quantile"] = f.quantile;
+  }
+  if (f.errors.any()) {  // the same numbers as in the model file, only for nonparametric errors
+    std::map<std::string, std::vector<double>> numbers;
+    bart::store_error_draws(f.errors, numbers);
+    out["errors"] = numbers;
+  }
   return out;
 }
 
@@ -1422,11 +1503,22 @@ bart::AugmentedFit augmented_fit(const Rcpp::List& forest, const Rcpp::List& a) 
   f.num_groups = Rcpp::as<int>(a["num_groups"]);
   f.num_levels = Rcpp::as<int>(a["num_levels"]);
   f.ordinal_link = a.containsElementNamed("ordinal_link") ? Rcpp::as<int>(a["ordinal_link"]) : 0;  // absent in models of 2.3.0
+  f.quantile = a.containsElementNamed("quantile") ? Rcpp::as<double>(a["quantile"]) : bart::NaN;
   f.heteroskedastic = Rcpp::as<bool>(a["heteroskedastic"]);
   f.variance_base = Rcpp::as<double>(a["variance_base"]);
   f.has_effect_forest = Rcpp::as<bool>(a["has_effect_forest"]);
   f.draws = Rcpp::as<std::vector<double>>(a["draws"]);
   f.kept_sigsqs = Rcpp::as<std::vector<double>>(a["kept_sigsqs"]);
+  if (a.containsElementNamed("errors")) {
+    const Rcpp::List errors(a["errors"]);
+    std::map<std::string, std::vector<double>> numbers;
+    for (const char* name : {"error_base", "error_concentration", "error_num_clusters", "error_clusters"}) {
+      if (errors.containsElementNamed(name)) {
+        numbers[name] = Rcpp::as<std::vector<double>>(errors[name]);
+      }
+    }
+    f.errors = bart::error_draws_of(numbers, f.num_samples);
+  }
   return f;
 }
 
@@ -1463,11 +1555,25 @@ Rcpp::List bart_build_augmented_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y
   used.settings.classification = m.fit.scale.classification;
   Rcpp::List out = to_r(used, x.ncol(), m.result);
   out["augmented"] = augmented_fit_to_r(m.fit);
+  if (a->errors.keep_labels) {
+    out["error_labels"] = m.fit.errors.labels;
+  }
   if (a->has_second_forest()) {
     const int trees = a->variance_trees > 0 ? a->variance_trees : a->effect_trees;
     out["second_forest"] = forest_to_r(m.result.second_forest, trees, x.ncol(), false, -0.5, 0.5);
   }
   return out;
+}
+
+// How well y_hat predicts the quantile of y: the mean check loss, Koenker and Machado's pseudo-R^1 and the share of the y at most y_hat
+// [[Rcpp::export]]
+Rcpp::List bart_quantile_errors_cpp(Rcpp::NumericVector y, Rcpp::NumericVector y_hat, double quantile) {
+  if (y.size() != y_hat.size()) {
+    Rcpp::stop("there must be one prediction per response");
+  }
+  const bart::QuantileFitErrors e = bart::quantile_fit_errors(y.begin(), y_hat.begin(), static_cast<int>(y.size()), quantile);
+  return Rcpp::List::create(Rcpp::Named("check_loss") = e.check_loss, Rcpp::Named("PseudoR1") = std::isnan(e.pseudo_r1) ? NA_REAL : e.pseudo_r1,
+                            Rcpp::Named("share_below") = e.share_below);
 }
 
 // The posterior of a model with additions at the rows x (see bart::augmented_posterior); second_forest: NULL or the variance forest; linear: the raw
@@ -1510,6 +1616,26 @@ Rcpp::NumericMatrix bart_mixture_intervals_cpp(Rcpp::NumericMatrix means, Rcpp::
   const std::vector<double> out = bart::mixture_intervals(std::vector<double>(means.begin(), means.end()),
                                                           std::vector<double>(variances.begin(), variances.end()), means.nrow(), means.ncol(), conf, num_cores);
   return matrix(out, means.nrow(), 2);
+}
+
+// Prediction intervals of a model with nonparametric errors (see bart::error_mixture_intervals): means, the draws of E(y | x), n x num_samples
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_error_intervals_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix means, double conf, int num_cores) {
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  return matrix(bart::error_mixture_intervals(fit.errors, std::vector<double>(means.begin(), means.end()), means.nrow(),
+                                              fit.scale.y_max - fit.scale.y_min, conf, num_cores), means.nrow(), 2);
+}
+
+// The density of nonparametric errors (see bart::error_density) at the points of grid (NULL: chosen from the draws), and their clusters
+// [[Rcpp::export]]
+Rcpp::List bart_error_density_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::RObject grid, double conf, int num_cores) {
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  const bart::ErrorDensity d = bart::error_density(fit.errors, grid.isNULL() ? std::vector<double>() : Rcpp::as<std::vector<double>>(grid),
+                                                   fit.scale.y_max - fit.scale.y_min, conf, num_cores);
+  const int points = static_cast<int>(d.grid.size());
+  return Rcpp::List::create(Rcpp::Named("grid") = d.grid, Rcpp::Named("mean") = d.mean, Rcpp::Named("intervals") = matrix(d.intervals, points, 2),
+                            Rcpp::Named("draws") = matrix(d.draws, points, fit.num_samples), Rcpp::Named("num_clusters") = fit.errors.num_clusters,
+                            Rcpp::Named("concentration") = fit.errors.concentration);
 }
 
 // Models of log(y) (response_transform = "log"), with the engine's log and exp, which give the same bits everywhere: the response they are fitted to,
@@ -1717,10 +1843,10 @@ Rcpp::List bart_model_load_cpp(Rcpp::RawVector bytes) {
 
 namespace {
 
-const char* const MULTICLASS_METHODS[] = {"sequential", "probit_independent", "probit"};
+const char* const MULTICLASS_METHODS[] = {"sequential", "probit_independent", "probit", "logit"};
 
 bart::MulticlassMethod multiclass_method(const std::string& name) {
-  for (int m = 0; m < 3; m++) {
+  for (int m = 0; m < 4; m++) {
     if (name == MULTICLASS_METHODS[m]) {
       return static_cast<bart::MulticlassMethod>(m);
     }

@@ -9,7 +9,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		num_samples = NULL, 
 		alpha = 0.95,
 		beta = 2,
-		k = 2,
+		k = if (is.null(quantile)) 2 else 5, #as in bartMachine()
 		q = 0.9,
 		nu = 3.0,
 		prob_rule_class = 0.5,
@@ -51,6 +51,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		reference_class = NULL,
 		keep_leaf_y_avg = FALSE,
 		response_transform = "none",
+		quantile = NULL,
+		nonparametric_errors = FALSE,
+		error_prior = NULL,
 		soft_splits = FALSE,
 		...){
   accept_old_names(list(...))
@@ -94,6 +97,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_flag(sparse)
   assert_flag(keep_leaf_y_avg)
   assert_choice(response_transform, RESPONSE_TRANSFORMS)
+  assert_number(quantile, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(soft_splits)
   assert_int(factor_orders, lower = 0)
   assert_int(num_warm_start, lower = 0, upper = num_burn_in)
@@ -132,14 +136,20 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	if (soft_splits){ #a prototype (bart_package_soft_splits.R)
 		stop_if_not_for_soft_splits(y, as.list(environment()))
 	}
+	check_quantile(quantile, y, censored, y_upper, heteroskedastic, response_transform, num_warm_start)
 	y = transform_response(y, response_transform, censored, y_upper) #from here on, the response as it is modelled
 	#an unordered factor with more than two levels: several forests (bart_package_multiclass.R); an ordered one is an ordinal model
 	if (is.factor(y) && !is.ordered(y) && nlevels(y) > 2){
+		check_error_prior(nonparametric_errors, error_prior, y, NULL, FALSE, FALSE, "none") #refused
 		return(build_bart_machine_multiclass(X, y, multiclass_method, class_order, reference_class,
 			mget(multiclass_passed_arguments(), envir = environment())))
 	}
 	#the additions to the sampler of 2.3.0 (bart_package_sampler_additions.R); the column of the random intercepts is not a predictor of the trees
-	additions = setup_sampler_additions(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees, ordinal_link)
+	additions = setup_sampler_additions(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees, ordinal_link,
+		quantile = quantile, nonparametric_errors = nonparametric_errors, error_prior = error_prior, response_transform = response_transform)
+	if (isTRUE(additions$nonparametric_errors) && num_warm_start > 0){
+		stop("nonparametric_errors = TRUE does not go with num_warm_start.", call. = FALSE)
+	}
 	group_values = NULL
 	linear_values = NULL
 	X_given = X
@@ -397,6 +407,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			if (!is.null(linear_values)){
 				attr(training_matrix, "linear") = linear_values
 			}
+			if (isTRUE(additions$nonparametric_errors)){ #the scale of the clusters' means, from the residuals of the regression behind sig_sq_est
+				additions$error_prior$largest_residual = bart_largest_residual_cpp(unname(training_matrix), as.double(y_remaining), impute_for_lm, s_sq_y == "var")
+			}
 			fit = bart_build_augmented_cpp(unname(training_matrix), as.double(y_remaining), engine_settings,
 				additions_for_engine(additions, training_matrix, y), as.integer(num_cores), run_in_sample, verbose)
 		}
@@ -503,6 +516,10 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			#return a bunch more stuff
 			bart_machine$y_hat_train = y_hat_train
 			bart_machine$residuals = y_remaining - bart_machine$y_hat_train
+		}
+		if (pred_type == "regression" && !is.null(quantile)){ #the check loss instead of squared errors
+			bart_machine = with_quantile_in_sample(bart_machine, y_remaining)
+		} else if (pred_type == "regression"){
 			errors = bart_errors_cpp(y_remaining, y_hat_train, FALSE, prob_rule_class)
 			bart_machine$L1_err_train = errors$L1_err
 			bart_machine$L2_err_train = errors$L2_err
@@ -656,6 +673,9 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   }
   if (search == "grid" && !is.null(search_budget)){
     stop("\"search_budget\" is for search = \"random\", \"halving\" or \"bayesopt\": a grid search tries every point of its grid.", call. = FALSE)
+  }
+  if (!is.null(dots$quantile)){
+    stop("bartMachineCV does not support quantile models: compare settings with k_fold_cv(quantile = ...), which returns the check loss.", call. = FALSE)
   }
   #alpha is cross-validated over alpha_cvs, so it cannot also go to every model through ...
   alpha_resolved = resolve_alpha_cvs(alpha_cvs, alpha_cvs_given = !missing(alpha_cvs), dots = dots)

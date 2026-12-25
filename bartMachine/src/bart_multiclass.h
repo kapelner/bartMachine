@@ -15,14 +15,16 @@ namespace bart {
 // language bindings: build_multiclass fits a model, multiclass_probabilities predicts the class probabilities (posterior draws
 // and means), multiclass_errors and multiclass_intervals summarize them. Everything is free of R.
 //
-// Three methods:
+// Four methods:
 // - sequential: K - 1 binary probit BART models (as BART::mbart). With the classes in the order class_order, model k is fit to the
 //   records of classes class_order[k], ..., class_order[K - 1] and gives q_k = P(y = class_order[k] | y is one of these). A draw of the
 //   class probabilities combines draw g of every model: P(class_order[k]) = q_k prod_{j < k} (1 - q_j), P(class_order[K - 1]) =
 //   prod_{j < K - 1} (1 - q_j). The models have independent posteriors, so every such combination is a posterior draw.
 // - probit_independent: multinomial probit with independent utilities, one forest per class (bart_multinomial.h).
 // - probit: multinomial probit with K - 1 correlated utilities relative to the reference class, and their covariance (bart_multinomial.h).
-enum class MulticlassMethod { sequential = 0, probit_independent = 1, probit = 2 };
+// - logit: multinomial logistic (Murray 2021), one forest per class, whose exponential is the weight of the class (bart_log_linear.h). It
+//   takes no sample_k = 1, num_warm_start or dispersed_starts.
+enum class MulticlassMethod { sequential = 0, probit_independent = 1, probit = 2, logit = 3 };
 
 struct MulticlassSpec {
   ModelSpec model;  // the settings of binary classification; every forest has model.settings.num_trees trees
@@ -36,8 +38,8 @@ struct MulticlassSpec {
 
 // A fitted model. Forest f (its kept samples in chain order) belongs to class forest_class[f]: for the sequential method the class its
 // binary model splits off (whose probability it gives on the probit scale, pnorm of the sum of the trees), for the probit methods the
-// class whose utility it is (the sum of the trees itself). last_class: the class of the sequential method that comes last, or the
-// reference class of the probit (-1 for probit_independent).
+// class whose utility it is, and for logit the class whose log weight it is (the sum of the trees itself). last_class: the class of the
+// sequential method that comes last, or the reference class of the probit (-1 for probit_independent and logit).
 struct MulticlassModel {
   MulticlassMethod method = MulticlassMethod::sequential;
   int num_classes = 0, num_samples = 0, num_trees = 0, p = 0;
@@ -108,7 +110,7 @@ std::vector<double> multiclass_permuted_losses(const MulticlassSpec& spec, const
 std::vector<double> multiclass_partial_dependence(const MulticlassView& model, const double* x, int n, int column, const std::vector<double>& values,
                                                   int num_mc, int num_threads);
 
-// The model file (bart_model_file.h, kinds 20-22): a model as serialize_model() writes it, with the class labels in their order, the
+// The model file (bart_model_file.h, kinds 20-23): a model as serialize_model() writes it, with the class labels in their order, the
 // columns of the training data and the features (the columns of the model matrix that all forests split on); and back.
 struct MulticlassFileInfo {
   std::vector<std::string> class_labels;  // K, in the order of the class codes

@@ -595,7 +595,7 @@ bart_status bart_replicates(const bart_table* data, const double* y, const bart_
 }
 
 bart_status bart_serialize(const bart_model* model, unsigned char* buffer, size_t* size) {
-  return bart_serialize_version(model, 2, buffer, size);
+  return bart_serialize_version(model, 0, buffer, size);
 }
 
 bart_status bart_serialize_version(const bart_model* model, int32_t version, unsigned char* buffer, size_t* size) {
@@ -617,7 +617,18 @@ bart_status bart_deserialize(const unsigned char* buffer, size_t size, bart_mode
   });
 }
 
-bart_status bart_save(const bart_model* model, const char* path) { return bart_save_version(model, path, 2); }
+int32_t bart_num_labels(const bart_model* model) { return model == nullptr ? 0 : static_cast<int32_t>(model->model.labels().size()); }
+
+const char* bart_label(const bart_model* model, int32_t i) { return model == nullptr ? nullptr : name_at(model->model.labels(), i); }
+
+bart_status bart_set_labels(bart_model* model, const char* const* labels) {
+  return guarded([&] {
+    require(model != nullptr, "there is no model");
+    model->model.set_labels(labels_of(labels, 2));
+  });
+}
+
+bart_status bart_save(const bart_model* model, const char* path) { return bart_save_version(model, path, 0); }
 
 bart_status bart_save_version(const bart_model* model, const char* path, int32_t version) {
   return guarded([&] {
@@ -1281,6 +1292,8 @@ const char* bart_kind_name(int32_t kind) {
     case BART_KIND_MULTICLASS_SEQUENTIAL: return "multiclass_sequential";
     case BART_KIND_MULTICLASS_PROBIT_INDEPENDENT: return "multiclass_probit_independent";
     case BART_KIND_MULTICLASS_PROBIT: return "multiclass_probit";
+    case 23: return "multiclass_logit";  /* these two have no BART_KIND_ constant yet: this interface refuses their files */
+    case 15: return "count";
     case BART_KIND_LINEAR_PART: return "linear_part";
     case BART_KIND_RANDOM_INTERCEPTS: return "random_intercepts";
     case BART_KIND_ORDINAL: return "ordinal";
@@ -2391,6 +2404,37 @@ bart_status bart_extended_summary_values(const bart_extended* model, bart_result
     clear(out);
     require(model != nullptr && out != nullptr, "there is no model or nowhere to put the results");
     put_results(model->model.summary_values(), out);
+  });
+}
+
+bart_status bart_held_out_errors(const bart_model* model, const bart_table* data, const double* y, double prob_rule, int32_t num_threads, bart_results** out) {
+  return guarded([&] {
+    require(out != nullptr, "nowhere to put the results");
+    *out = nullptr;
+    put_results(checked(model, out).held_out_errors(table(data), y, prob_rule, num_threads), out);
+  });
+}
+
+bart_status bart_extended_held_out_errors(const bart_extended* model, const bart_table* data, const double* y, int32_t num_threads, bart_results** out) {
+  return guarded([&] {
+    require(out != nullptr, "nowhere to put the results");
+    *out = nullptr;
+    put_results(checked_extended(model, out).held_out_errors(table(data), y, num_threads), out);
+  });
+}
+
+bart_status bart_multiclass_held_out_errors(const bart_multiclass* model, const bart_table* data, const int32_t* y, int32_t num_threads, bart_results** out) {
+  return guarded([&] {
+    require(out != nullptr, "nowhere to put the results");
+    *out = nullptr;
+    put_results(checked_multiclass(model, out).held_out_errors(table(data), y, num_threads), out);
+  });
+}
+
+bart_status bart_summary_with_held_out(const char* summary, const bart_results* held_out, char* buffer, size_t* size) {
+  return guarded([&] {
+    require(summary != nullptr && held_out != nullptr && size != nullptr, "no summary, no errors, or nowhere to put the size");
+    give_text(bart::summary_with_held_out(summary, held_out->results), buffer, size);
   });
 }
 

@@ -158,8 +158,7 @@ The tests compare with the reference models in `../bindings/reference`, so they 
 
 - `numThreads` is 1 by default, and a forked process (PHP-FPM with preloading) uses one thread whatever it is; see the guide.
 - A model's memory is the engine's and does not count for `memory_limit`.
-- A file of a model does not hold the names of the classes of a classification model; `serialize()` does. Neither holds the record of the
-  sampler.
+- Neither a file of a model nor `serialize()` holds the record of the sampler.
 
 ## License and citation
 

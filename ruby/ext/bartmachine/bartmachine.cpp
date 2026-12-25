@@ -362,6 +362,9 @@ Model deserialize(VALUE given) {
 
 VALUE serialize(const Model& model, int version) { return packed(model.serialize(version)); }
 VALUE features(const Model& model) { return texts(model.features()); }
+// of the two classes, that whose probability is predicted first; empty if there are none
+VALUE labels(const Model& model) { return texts(model.labels()); }
+void set_labels(Model& model, VALUE given) { model.set_labels(texts(given)); }
 VALUE sigsqs(const Model& model) { return packed(model.sigsqs()); }
 
 VALUE columns_of(const Model& model) {
@@ -1485,6 +1488,32 @@ VALUE extended_fit_messages(VALUE columns, int num_rows, bool classification, VA
 VALUE extended_summary_values(const Extended& m) { return results(m.summary_values()); }
 VALUE multiclass_summary_values(const Multi& m) { return results(m.summary_values()); }
 
+// The held-out errors of R's summary() with new_data and new_y (y: packed "d*", of a multiclass model "l*"), and the text of a summary with them
+template <class T>
+std::vector<T> responses(VALUE y, int num_rows) {
+  std::vector<T> out = unpacked<T>(y);
+  if (static_cast<int>(out.size()) != num_rows) {
+    throw std::invalid_argument("new_y needs one value for every row of new_data");
+  }
+  return out;
+}
+VALUE held_out_errors(const Model& m, VALUE columns, int num_rows, VALUE y, double prob_rule, int num_threads) {
+  const Data data(columns, num_rows);
+  const std::vector<double> given = responses<double>(y, num_rows);
+  return computed([&] { return m.held_out_errors(data.table, given.data(), prob_rule, num_threads); });
+}
+VALUE extended_held_out_errors(const Extended& m, VALUE columns, int num_rows, VALUE y, int num_threads) {
+  const Data data(columns, num_rows);
+  const std::vector<double> given = responses<double>(y, num_rows);
+  return computed([&] { return m.held_out_errors(data.table, given.data(), num_threads); });
+}
+VALUE multiclass_held_out_errors(const Multi& m, VALUE columns, int num_rows, VALUE y, int num_threads) {
+  const Data data(columns, num_rows);
+  const std::vector<std::int32_t> given = responses<std::int32_t>(y, num_rows);
+  return computed([&] { return m.held_out_errors(data.table, given.data(), num_threads); });
+}
+VALUE summary_with_held_out(const std::string& summary, VALUE entries) { return text(bart::summary_with_held_out(summary, results_of(entries))); }
+
 // ---- The assumptions about the noise, and the numbers of R's summary()
 
 VALUE summary_values(const Model& model, double prob_rule) {
@@ -1695,6 +1724,7 @@ void Init_bartmachine() {
                                    Rice::Arg("num_permutations"), Rice::Arg("num_threads"), given("progress"), Rice::Arg("stop_after"));
     core.define_singleton_function("permutation_stop_after", &bart::permutation_stop_after, Rice::Arg("stop_alpha"), Rice::Arg("num_permutations"));
     core.define_singleton_function("convergence_text", &convergence_text, value, given("entries"), Rice::Arg("max_rows_shown"));
+    core.define_singleton_function("summary_with_held_out", &summary_with_held_out, value, Rice::Arg("summary"), given("entries"));
     core.define_singleton_function("ols_residuals", &ols_residuals, value, given("columns"), given("y"));
     core.define_singleton_function("model_matrix", &model_matrix, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("classification"),
                                    given("options"));
@@ -1827,6 +1857,7 @@ void Init_bartmachine() {
         .define_method("fit_results", &extended_fit_results, value)
         .define_method("summary", &extended_summary, value)
         .define_method("summary_values", &extended_summary_values, value)
+        .define_method("held_out_errors", &extended_held_out_errors, value, given("columns"), Rice::Arg("num_rows"), given("y"), Rice::Arg("num_threads"))
         .define_method("new_data_warning", &new_data_warning<Extended>, value, given("columns"), Rice::Arg("num_rows"))
         .define_method("predict", &extended_predict, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("conf_level"), Rice::Arg("keep_draws"),
                        Rice::Arg("num_threads"))
@@ -1866,6 +1897,7 @@ void Init_bartmachine() {
         .define_method("reference_class", &Multi::reference_class)
         .define_method("summary", &multiclass_summary, value)
         .define_method("summary_values", &multiclass_summary_values, value)
+        .define_method("held_out_errors", &multiclass_held_out_errors, value, given("columns"), Rice::Arg("num_rows"), given("y"), Rice::Arg("num_threads"))
         .define_method("fit_results", &multiclass_fit_results, value)
         .define_method("covariances", &multiclass_covariances, value)
         .define_method("new_data_warning", &new_data_warning<Multi>, value, given("columns"), Rice::Arg("num_rows"))
@@ -1888,7 +1920,9 @@ void Init_bartmachine() {
         .define_method("classification?", &Model::classification)
         .define_method("num_samples", &Model::num_samples)
         .define_method("num_trees", &Model::num_trees)
-        .define_method("serialize", &serialize, value, Rice::Arg("version") = 2)
+        .define_method("serialize", &serialize, value, Rice::Arg("version") = 0)
+        .define_method("labels", &labels, value)
+        .define_method("set_labels", &set_labels, given("labels"))
         .define_method("features", &features, value)
         .define_method("columns", &columns_of, value)
         .define_method("sigsqs", &sigsqs, value)
@@ -1901,6 +1935,8 @@ void Init_bartmachine() {
         .define_method("convergence", &convergence, value)
         .define_method("summary", &summary, value, given("labels"), Rice::Arg("prob_rule"))
         .define_method("summary_values", &summary_values, value, Rice::Arg("prob_rule"))
+        .define_method("held_out_errors", &held_out_errors, value, given("columns"), Rice::Arg("num_rows"), given("y"), Rice::Arg("prob_rule"),
+                       Rice::Arg("num_threads"))
         .define_method("check_homoskedasticity", &check_homoskedasticity, value, given("columns"), Rice::Arg("num_rows"), given("tests"), Rice::Arg("num_folds"),
                        Rice::Arg("num_permutations"), Rice::Arg("num_trees"), given("seed"), Rice::Arg("num_threads"), given("progress"))
         .define_method("check_independence", &check_independence, value, given("order"), given("group"), given("coordinates"), Rice::Arg("num_coordinates"),

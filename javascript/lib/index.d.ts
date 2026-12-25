@@ -253,7 +253,8 @@ export interface NodeTable {
 export class BartMachine {
   private constructor();
   readonly classification: boolean;
-  /** The labels of the two classes; `predict` gives the probability of the second. null for a regression, and for a model that was loaded without them. */
+  /** The labels of the two classes; `predict` gives the probability of the second. Of a loaded model they are the
+   * strings that its file holds, unless it was loaded with `classes`. null for a regression, and for a model from a file without labels. */
   readonly classes: readonly [Label, Label] | null;
   readonly numTrees: number;
   /** The number of posterior draws */
@@ -313,11 +314,11 @@ export class BartMachine {
   extractRawNodeData(g?: number, xTrain?: Data | null, options?: CallOptions): Promise<NodeTable>;
   /**
    * R's `summary()` (and `print()`) of the model, line for line: the settings, the size of the training data, the time it took, sigma^2 before and
-   * after, the split R-hat, and the in-sample errors with the tests of the residuals or, for classification, the confusion matrix. A loaded model
+   * after, the largest split R-hat of f(x) at 50 training rows, and the in-sample errors with the tests of the residuals or, for classification, the confusion matrix. A loaded model
    * has no in-sample information, as in R. `labels`: for classification, the names of the class whose probability is predicted and of the other
    * (R's levels coded 1 and 0; by default `classes[1]`, `classes[0]`, or "1" and "0"); `probRuleClass`: the class is predicted where its probability is above it (0.5).
    */
-  summary(options?: { labels?: ArrayLike<Label> | null; probRuleClass?: number }): string;
+  summary(options?: { labels?: ArrayLike<Label> | null; probRuleClass?: number } & HeldOutData): string;
   /** The number of rows of the training data; 0 for a loaded model */
   readonly numRows: number;
   /**
@@ -326,7 +327,7 @@ export class BartMachine {
    * predicted first, the shares of errors in the margins) and `misclassification_error`; `k` (mean and 95% interval) if it was sampled. What a loaded model does not
    * know is NaN or not there, as in R.
    */
-  summaryValues(options?: { probRuleClass?: number }): SummaryValues;
+  summaryValues(options?: { probRuleClass?: number } & HeldOutData): SummaryValues;
   /** R's `tidy()`: a record per feature, the most used first. type "trees" counts the trees that use the feature and not its splits. */
   tidy(options?: { type?: CountType }): { term: string; inclusion_proportion: number; count: number }[];
   /** R's `glance()`, one record about the model; NaN: not known, such as of a loaded model */
@@ -367,7 +368,7 @@ export class BartMachine {
   pdPlot(x: Data, j: string | number, values: ArrayLike<number>, options?: PdPlotOptions): Promise<PartialDependence>;
   /**
    * R's `bart_predict_for_test_data()`: the predictions for data whose response is known, and their errors. newY: the responses; for classification the labels of
-   * `classes`, or 1 and 0 if the model was loaded without them (1 is the class whose probability is predicted). probRuleClass: as in {@link predictClass}.
+   * `classes`, or 1 and 0 if the model has none (1 is the class whose probability is predicted). probRuleClass: as in {@link predictClass}.
    */
   bartPredictForTestData(newData: Data, newY: ArrayLike<Label>, options?: PredictOptions & { probRuleClass?: number }): Promise<TestPredictions>;
   /** The depth of the deepest leaf of every tree: draws x trees */
@@ -380,12 +381,13 @@ export class BartMachine {
    */
   samplerRecord(): { numIterations: number; numChains: number; numBurnIn: number; thin: number; sigsqs: Matrix | null; acceptance: Matrix | null };
   /**
-   * The model in the engine's format, which its versions for all languages read. It has neither the training data nor the labels of the classes. version: 2
-   * (the default) has compact trees; 1 is the layout of bartMachine 2.2, for programs that read only that. Every version of this package reads both.
+   * The model in the engine's format, which its versions for all languages read. It has the labels of the classes, as text, but not the
+   * training data. version: by default that which holds all of the model, 3 for a classification with labels, else 2. 2 has compact trees, and 1 is the layout of
+   * bartMachine 2.2, for programs that read only that; neither holds labels. Every version of this package reads all of them.
    */
-  toBytes(options?: { version?: 1 | 2 }): Uint8Array;
-  /** Writes `toBytes()` (of that version) to a file (Node). Note the labels of the classes, which the file does not hold, and give them to {@link bartMachineLoad}. */
-  bartMachineSave(path: string, options?: { version?: 1 | 2 }): Promise<void>;
+  toBytes(options?: { version?: 1 | 2 | 3 }): Uint8Array;
+  /** Writes `toBytes()` (of that version) to a file (Node). Labels that are not strings come back as strings, 1 as "1". */
+  bartMachineSave(path: string, options?: { version?: 1 | 2 | 3 }): Promise<void>;
   /** Gives the memory of the model back now and not when the garbage collector gets to it. The model cannot be used afterwards. */
   free(): void;
 }
@@ -424,12 +426,26 @@ export interface TestPredictions {
   log_loss?: number;
 }
 
+/** Test data for the held-out errors of `summary()` and `summaryValues()`: rows that the model was not fitted to (this is not checked) and their responses, for classes the
+ * labels. The predictions are made before the function returns. Both or neither; not for a censored model. */
+export interface HeldOutData {
+  newData?: Data | null;
+  newY?: ArrayLike<Label> | null;
+  numThreads?: number;
+}
+
 /** The numbers of R's `summary()` by its names; which there are depends on the model */
 export interface SummaryValues {
   version: string;
   pred_type: "regression" | "classification" | "ordinal" | "multiclass";
-  /** What `rhat` is of */
-  rhat_of?: "sigsq" | "num leaves";
+  /** What `rhat` is of: the largest split R-hat of f(x) at 50 training rows; NaN for a loaded model */
+  rhat_of?: "f(x)";
+  /** With test data (`newData`, `newY`): their rows and, regression, the RMSE and the coverage of the 95% prediction intervals, else the share misclassified and the Brier score */
+  held_out_n?: number;
+  held_out_rmse?: number;
+  held_out_coverage?: number;
+  held_out_misclassification_error?: number;
+  held_out_brier_score?: number;
   n: number;
   /** The number of features */
   p?: number;
@@ -661,9 +677,9 @@ export class MulticlassModel {
    * of the utilities, the size of the training data, the time it took and the in-sample confusion matrix. A loaded model has no in-sample
    * information, as in R.
    */
-  summary(): string;
+  summary(options?: HeldOutData): string;
   /** The numbers of {@link summary} by the names of the list that R's `summary()` returns, also `multiclass_method`, `classes` and `confusion_matrix` */
-  summaryValues(): SummaryValues;
+  summaryValues(options?: HeldOutData): SummaryValues;
   /**
    * R's `bart_machine_convergence_diagnostics()` of the number of leaves of every forest and of the probability of every class at rows of the training
    * data, with the options of {@link BartMachine.bartMachineConvergenceDiagnostics}. A loaded model has no record of its chains, which is an error.
@@ -1210,6 +1226,8 @@ export interface SelectionOptions extends WorkOptions {
 /**
  * Chooses the features that are split on more often than if the response had nothing to do with them (Bleich et al. 2014).
  *
+ * As in R, the models have one chain for a regression and one per thread for a classification, whatever `numChains` says, at most 250
+ * iterations of burn-in and at least 100 samples; so the result for a classification depends on `numThreads`, also with a seed.
  * The models always have uniform split probabilities, so `sparse` in `model` is ignored: the sparse prior piles the splits of every
  * model, null ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
  *
@@ -1350,9 +1368,9 @@ export class ExtendedModel {
   /** What only fitting gives (empty after loading): `in_sample_mean`; ordinal also `class_probs`, `class` (from 0), `misclassification_error` */
   fitResults(): Results;
   /** R's `summary()` (and `print()`) of the model, line for line */
-  summary(): string;
+  summary(options?: HeldOutData): string;
   /** The numbers of {@link summary}, as {@link BartMachine.summaryValues}. An ordinal model has no `rhat`, and its `misclassification_error` is not rounded. */
-  summaryValues(): SummaryValues;
+  summaryValues(options?: HeldOutData): SummaryValues;
   /** R's `tidy()` of the trees, as {@link BartMachine.tidy} */
   tidy(options?: { type?: CountType }): { term: string; inclusion_proportion: number; count: number }[];
   /** The tests of R's `check_assumption_error_normality()` of a regression, as {@link BartMachine.checkAssumptionErrorNormality} */

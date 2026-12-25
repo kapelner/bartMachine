@@ -184,6 +184,9 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial void bart_free(nint model);
     [LibraryImport(Library)] internal static partial int bart_serialize(ModelHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_deserialize(byte* buffer, nuint size, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_num_labels(ModelHandle model);
+    [LibraryImport(Library)] internal static partial byte* bart_label(ModelHandle model, int i);
+    [LibraryImport(Library)] internal static partial int bart_set_labels(ModelHandle model, byte** labels);
     [LibraryImport(Library)] internal static partial int bart_serialize_version(ModelHandle model, int version, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_is_classification(ModelHandle model);
     [LibraryImport(Library)] internal static partial int bart_num_samples(ModelHandle model);
@@ -389,6 +392,10 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_summary_values(ModelHandle model, double probRule, nint* results);
     [LibraryImport(Library)] internal static partial int bart_extended_summary_values(ExtendedHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_multiclass_summary_values(MulticlassHandle model, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_held_out_errors(ModelHandle model, TableHandle data, double* y, double probRule, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_extended_held_out_errors(ExtendedHandle model, TableHandle data, double* y, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_multiclass_held_out_errors(MulticlassHandle model, TableHandle data, int* y, int numThreads, nint* results);
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] internal static partial int bart_summary_with_held_out(string summary, nint heldOut, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_summarize_draws(double* draws, int n, int numDraws, double confLevel, double* result);
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)] internal static partial int bart_extended_fit_messages(TableHandle data, Options* options, ExtendedOptions* extendedOptions, int ordinal, string? targetLevel, int integerResponse, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_bcf_fit_messages(BcfOptions* bcfOptions, byte* buffer, nuint* size);

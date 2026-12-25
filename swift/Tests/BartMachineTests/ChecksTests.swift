@@ -23,6 +23,16 @@ func sameSummary(_ want: [String: [Double]], _ name: String, _ got: SummaryValue
     XCTAssertEqual(got.version, Bart.engineVersion)
 }
 
+/// The held-out errors of data given as test data, in the list and in the text.
+func sameErrors(_ want: [String: [Double]], _ name: String, _ without: SummaryValues, _ with: SummaryValues, _ textWithout: String, _ textWith: String) throws {
+    let names = want.keys.filter { $0.hasPrefix(name + ".") }.map { String($0.dropFirst(name.count + 1)) }
+    XCTAssertEqual(names.count, 3, name)
+    XCTAssertEqual(Set(with.values.names).subtracting(without.values.names), Set(names))
+    for what in names { assertSame(want, "\(name).\(what)", try with.values.vector(what)) }
+    XCTAssertTrue(textWith.contains("held-out statistics (n = ") && !textWith.contains("held-out error:"), textWith)
+    XCTAssertTrue(textWithout.contains("held-out error:"), textWithout)
+}
+
 /// The checks of the assumptions about the noise, the list of summary(), glance(), tidy() and augment() against bindings/reference/checks
 /// (make_checks_reference.R): every number equal, but the p-values of R's own shapiro.test() and t.test().
 final class ChecksTests: XCTestCase {
@@ -127,7 +137,7 @@ final class ChecksTests: XCTestCase {
             let want = try checksNumbers(name), model = try Reference(name).fit(threads: 2), loaded = try BartModel(serialized: try model.serialized())
             let summary = try model.summaryValues()
             try sameSummary(want, "summary", summary)
-            XCTAssertEqual([summary.predType, summary.rhatOf], [name, name == "regression" ? "sigsq" : "num leaves"])
+            XCTAssertEqual([summary.predType, summary.rhatOf], [name, "f(x)"])
             XCTAssertGreaterThanOrEqual(try summary.values.scalar("time_to_build"), 0)
             try sameSummary(want, "summary_loaded", try loaded.summaryValues())
             let g = try model.glance()
@@ -167,12 +177,26 @@ final class ChecksTests: XCTestCase {
                 refused("newY has 1 values") { _ = try model.bartPredictForTestData(r.data, ["1"]) }
                 refused("new_y has levels the model was not trained on: x") { _ = try model.bartPredictForTestData(r.data, classes.map { _ in "x" }) }
                 refused("give the classes") { _ = try model.bartPredictForTestData(r.data, pHat) }
-                refused("names of its classes") { _ = try loaded.bartPredictForTestData(r.data, classes) }
+                XCTAssertEqual(try loaded.bartPredictForTestData(r.data, classes).pHat, pHat)
+                let unnamed = try BartModel(serialized: try model.serialized(version: 2))
+                refused("names of its classes") { _ = try unnamed.bartPredictForTestData(r.data, classes) }
             }
             if name == "classification" {
                 refused("regression") { _ = try model.checkAssumptionErrorNormality() }
                 refused("prob_rule") { _ = try model.summaryValues(probRuleClass: 1) }
             }
+        }
+    }
+
+    func testTheHeldOutErrorsAreRs() throws {
+        for name in ["regression", "classification"] {
+            let r = try Reference(name), model = try r.fit(threads: 2), y = r.raw["y"]!
+            let test = name == "regression" ? HeldOutData(r.data, Reference.numbers(y).reversed()) : HeldOutData(r.data, Array(y.reversed()))
+            let with = try model.summary(test: test, threads: 2)
+            try sameErrors(try checksNumbers(name), "errors", try model.summaryValues(), try model.summaryValues(test: test, threads: 2), try model.summary(), with)
+            func lines(_ text: String) -> [Substring] { text.split(separator: "\n").filter { !$0.hasPrefix("built in") } }
+            XCTAssertEqual(lines(with), lines(try String(contentsOf: Reference.root.appendingPathComponent("\(name)/summary_held_out.txt"), encoding: .utf8)))
+            refused("newY has 1 values") { _ = try model.summary(test: name == "regression" ? HeldOutData(r.data, [1.0]) : HeldOutData(r.data, ["1"])) }
         }
     }
 

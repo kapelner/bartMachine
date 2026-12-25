@@ -162,6 +162,8 @@ def test_the_macros_of_an_ado_file_and_of_the_plugin_agree(path):
     outputs = set(re.findall(r's\.set\("(\w+)"', SOURCE)) | set(re.findall(r'session\(\)\.set\("(\w+)"', SOURCE)) | {"rc", "command"}
     for names in re.findall(r"for \(const char\* \w+ : \{([^}]*)\}\) \{\n +s\.set\(", SOURCE):
         outputs.update(re.findall(r'"(\w+)"', names))
+    for pairs in re.findall(r"pair<const char\*, const char\*> \w+\[\] = \{(\{.*?\})\};", SOURCE, re.S):  # a macro and the name of its result
+        outputs.update(re.findall(r'\{"(\w+)", "\w+"\}', pairs))
     sets = set()
     for words in re.findall(r"^\s*(?:local|tempname)\s+((?:bm_\w+\s*)+)", text, re.M):
         sets.update(word[3:] for word in words.split())

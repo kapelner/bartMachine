@@ -260,13 +260,14 @@ def test_progress_and_stopping():
 def test_version_one_and_two_of_the_plain_model_file(tmp_path):
     for kind in ("regression", "classification"):
         folder = REFERENCE / kind
-        v1, v2 = bartmachine.bart_machine_load(folder / "model_v1.bart"), bartmachine.bart_machine_load(folder / "model.bart")
+        classes = {"classes": (0, 1)} if kind == "classification" else {}  # which version 1 does not hold
+        v1, v2 = bartmachine.bart_machine_load(folder / "model_v1.bart", **classes), bartmachine.bart_machine_load(folder / "model.bart")
         assert v1.to_bytes() == (folder / "model.bart").read_bytes()
         assert v2.to_bytes(version=1) == (folder / "model_v1.bart").read_bytes()
         v2.bart_machine_save(tmp_path / "v1.bart", version=1)
         assert (tmp_path / "v1.bart").read_bytes() == (folder / "model_v1.bart").read_bytes()
         with pytest.raises(ValueError):
-            v2.to_bytes(version=3)
+            v2.to_bytes(version=4 if classes else 3)
 
 
 def test_sparse_is_off_by_default_for_causal_effects_only():

@@ -215,14 +215,47 @@ public class BartModelTests(Models models) : IClassFixture<Models>
         Assert.Throws<ArgumentException>(() => Response.Classes(["a", null!, "b"]));
         Assert.Throws<InvalidOperationException>(() => model.PredictClass(regression.Data));
 
-        // a file does not hold the names, and says so
-        byte[] bytes = classifier.ToBytes();
+        // the file has the names; others, or these in the other order, are an error
+        byte[] saved = classifier.ToBytes();
+        using (BartModel own = BartModel.FromBytes(saved))
+        {
+            Assert.Equal(classifier.Labels, own.Labels);
+            Assert.Equal(classes, own.PredictClass(classification.Data));
+            Assert.Equal(saved, own.ToBytes());
+        }
+        BartModel.FromBytes(saved, new ClassLabels("0", "1")).Dispose();
+        Assert.Contains("in the other order", Assert.Throws<ArgumentException>(() => BartModel.FromBytes(saved, new ClassLabels("1", "0"))).Message);
+        Assert.Contains("the classes of the model are \"1\"", Assert.Throws<ArgumentException>(() => BartModel.FromBytes(saved, new ClassLabels("no", "yes"))).Message);
+        // names of any text, and the first in sorted order as the class whose probability is predicted
+        string tree = "\u662f \ud83c\udf33";
+        Response odd = Response.Classes(y.Select(v => v == 1 ? "" : tree), "");
+        using (BartModel m = Bart.BartMachine(classification.Data, odd, Small with { UseMissingData = true }, 1))
+        using (BartModel own = BartModel.FromBytes(m.ToBytes()))
+        {
+            Assert.Equal(new ClassLabels(tree, ""), own.Labels);
+        }
+        // damaged names: "1" and "0" end the file
+        byte[] WithLabels(params byte[][] labels) =>
+            [.. saved[..^26], .. BitConverter.GetBytes((long)labels.Length), .. labels.SelectMany(l => (byte[])[.. BitConverter.GetBytes((long)l.Length), .. l])];
+        using (BartModel swapped = BartModel.FromBytes(WithLabels([98], [97])))
+        {
+            Assert.Equal(new ClassLabels("a", "b"), swapped.Labels);
+        }
+        foreach (byte[][] labels in (byte[][][])[[], [[97]], [[97], [98], [99]], [[97], [97]], [[97, 0, 98], [97]], [[97], [255]]])
+        {
+            Assert.Contains("label", Assert.Throws<ArgumentException>(() => BartModel.FromBytes(WithLabels(labels))).Message);
+        }
+
+        // a file of version 1 or 2 does not hold the names, and says so
+        byte[] bytes = classifier.ToBytes(2);
         using BartModel loaded = BartModel.FromBytes(bytes);
         Assert.Null(loaded.Labels);
+        Assert.Equal(bytes, loaded.ToBytes());
         Assert.Contains("Load()", Assert.Throws<InvalidOperationException>(() => loaded.PredictClass(classification.Data)).Message);
         Assert.Equal(p, loaded.Predict(classification.Data));
         using BartModel named = BartModel.FromBytes(bytes, classifier.Labels);
         Assert.Equal(classes, named.PredictClass(classification.Data));
+        Assert.Equal(saved, named.ToBytes());
         Assert.Throws<ArgumentException>(() => BartModel.FromBytes(model.ToBytes(), classifier.Labels));
     }
 

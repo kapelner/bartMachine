@@ -524,6 +524,20 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_largest_residual_cpp
+double bart_largest_residual_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, bool impute, bool variance_only);
+RcppExport SEXP _bartMachine_bart_largest_residual_cpp(SEXP xSEXP, SEXP ySEXP, SEXP imputeSEXP, SEXP variance_onlySEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< bool >::type impute(imputeSEXP);
+    Rcpp::traits::input_parameter< bool >::type variance_only(variance_onlySEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_largest_residual_cpp(x, y, impute, variance_only));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_settings_cpp
 Rcpp::List bart_settings_cpp(Rcpp::List options, Rcpp::List matrix, bool classification, double sample_var_y, int num_cores);
 RcppExport SEXP _bartMachine_bart_settings_cpp(SEXP optionsSEXP, SEXP matrixSEXP, SEXP classificationSEXP, SEXP sample_var_ySEXP, SEXP num_coresSEXP) {
@@ -822,6 +836,45 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_count_fit_cpp
+Rcpp::List bart_count_fit_cpp(Rcpp::List columns, int n, Rcpp::NumericVector y, std::vector<double> exposure, Rcpp::List options, bool negative_binomial, double prior_sd, std::vector<double> dispersion_prior, int num_cores);
+RcppExport SEXP _bartMachine_bart_count_fit_cpp(SEXP columnsSEXP, SEXP nSEXP, SEXP ySEXP, SEXP exposureSEXP, SEXP optionsSEXP, SEXP negative_binomialSEXP, SEXP prior_sdSEXP, SEXP dispersion_priorSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type columns(columnsSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type exposure(exposureSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type options(optionsSEXP);
+    Rcpp::traits::input_parameter< bool >::type negative_binomial(negative_binomialSEXP);
+    Rcpp::traits::input_parameter< double >::type prior_sd(prior_sdSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type dispersion_prior(dispersion_priorSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_count_fit_cpp(columns, n, y, exposure, options, negative_binomial, prior_sd, dispersion_prior, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_count_predict_cpp
+Rcpp::List bart_count_predict_cpp(Rcpp::List model, double ln_base_rate, std::vector<double> dispersion, Rcpp::CharacterVector features, Rcpp::List columns, int n, std::vector<double> exposure, double coverage, bool keep_draws, int num_cores);
+RcppExport SEXP _bartMachine_bart_count_predict_cpp(SEXP modelSEXP, SEXP ln_base_rateSEXP, SEXP dispersionSEXP, SEXP featuresSEXP, SEXP columnsSEXP, SEXP nSEXP, SEXP exposureSEXP, SEXP coverageSEXP, SEXP keep_drawsSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type model(modelSEXP);
+    Rcpp::traits::input_parameter< double >::type ln_base_rate(ln_base_rateSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type dispersion(dispersionSEXP);
+    Rcpp::traits::input_parameter< Rcpp::CharacterVector >::type features(featuresSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type columns(columnsSEXP);
+    Rcpp::traits::input_parameter< int >::type n(nSEXP);
+    Rcpp::traits::input_parameter< std::vector<double> >::type exposure(exposureSEXP);
+    Rcpp::traits::input_parameter< double >::type coverage(coverageSEXP);
+    Rcpp::traits::input_parameter< bool >::type keep_draws(keep_drawsSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_count_predict_cpp(model, ln_base_rate, dispersion, features, columns, n, exposure, coverage, keep_draws, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_reduce_cpp
 Rcpp::NumericVector bart_reduce_cpp(Rcpp::NumericMatrix x, bool of_rows, bool mean, bool na_rm);
 RcppExport SEXP _bartMachine_bart_reduce_cpp(SEXP xSEXP, SEXP of_rowsSEXP, SEXP meanSEXP, SEXP na_rmSEXP) {
@@ -866,6 +919,19 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_quantile_errors_cpp
+Rcpp::List bart_quantile_errors_cpp(Rcpp::NumericVector y, Rcpp::NumericVector y_hat, double quantile);
+RcppExport SEXP _bartMachine_bart_quantile_errors_cpp(SEXP ySEXP, SEXP y_hatSEXP, SEXP quantileSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y_hat(y_hatSEXP);
+    Rcpp::traits::input_parameter< double >::type quantile(quantileSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_quantile_errors_cpp(y, y_hat, quantile));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_augmented_posterior_cpp
 Rcpp::List bart_augmented_posterior_cpp(Rcpp::List forest, Rcpp::RObject second_forest, Rcpp::List augmented, Rcpp::NumericMatrix x, Rcpp::NumericMatrix linear, Rcpp::IntegerVector group, bool class_draws, int num_cores);
 RcppExport SEXP _bartMachine_bart_augmented_posterior_cpp(SEXP forestSEXP, SEXP second_forestSEXP, SEXP augmentedSEXP, SEXP xSEXP, SEXP linearSEXP, SEXP groupSEXP, SEXP class_drawsSEXP, SEXP num_coresSEXP) {
@@ -895,6 +961,36 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type conf(confSEXP);
     Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
     rcpp_result_gen = Rcpp::wrap(bart_mixture_intervals_cpp(means, variances, conf, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_error_intervals_cpp
+Rcpp::NumericMatrix bart_error_intervals_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix means, double conf, int num_cores);
+RcppExport SEXP _bartMachine_bart_error_intervals_cpp(SEXP forestSEXP, SEXP augmentedSEXP, SEXP meansSEXP, SEXP confSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type augmented(augmentedSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type means(meansSEXP);
+    Rcpp::traits::input_parameter< double >::type conf(confSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_error_intervals_cpp(forest, augmented, means, conf, num_cores));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_error_density_cpp
+Rcpp::List bart_error_density_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::RObject grid, double conf, int num_cores);
+RcppExport SEXP _bartMachine_bart_error_density_cpp(SEXP forestSEXP, SEXP augmentedSEXP, SEXP gridSEXP, SEXP confSEXP, SEXP num_coresSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::List >::type forest(forestSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type augmented(augmentedSEXP);
+    Rcpp::traits::input_parameter< Rcpp::RObject >::type grid(gridSEXP);
+    Rcpp::traits::input_parameter< double >::type conf(confSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_error_density_cpp(forest, augmented, grid, conf, num_cores));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1440,6 +1536,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_cross_validate_selection_cpp", (DL_FUNC) &_bartMachine_bart_cross_validate_selection_cpp, 13},
     {"_bartMachine_bart_prior_variance_cpp", (DL_FUNC) &_bartMachine_bart_prior_variance_cpp, 4},
     {"_bartMachine_bart_ols_residuals_cpp", (DL_FUNC) &_bartMachine_bart_ols_residuals_cpp, 2},
+    {"_bartMachine_bart_largest_residual_cpp", (DL_FUNC) &_bartMachine_bart_largest_residual_cpp, 4},
     {"_bartMachine_bart_settings_cpp", (DL_FUNC) &_bartMachine_bart_settings_cpp, 5},
     {"_bartMachine_bart_sigsq_prior_quantiles_cpp", (DL_FUNC) &_bartMachine_bart_sigsq_prior_quantiles_cpp, 2},
     {"_bartMachine_bart_convergence_cpp", (DL_FUNC) &_bartMachine_bart_convergence_cpp, 4},
@@ -1459,11 +1556,16 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_recurrent_predict_cpp", (DL_FUNC) &_bartMachine_bart_recurrent_predict_cpp, 10},
     {"_bartMachine_bart_hurdle_fit_cpp", (DL_FUNC) &_bartMachine_bart_hurdle_fit_cpp, 7},
     {"_bartMachine_bart_hurdle_predict_cpp", (DL_FUNC) &_bartMachine_bart_hurdle_predict_cpp, 10},
+    {"_bartMachine_bart_count_fit_cpp", (DL_FUNC) &_bartMachine_bart_count_fit_cpp, 9},
+    {"_bartMachine_bart_count_predict_cpp", (DL_FUNC) &_bartMachine_bart_count_predict_cpp, 10},
     {"_bartMachine_bart_reduce_cpp", (DL_FUNC) &_bartMachine_bart_reduce_cpp, 4},
     {"_bartMachine_bart_summarize_rows_cpp", (DL_FUNC) &_bartMachine_bart_summarize_rows_cpp, 3},
     {"_bartMachine_bart_build_augmented_cpp", (DL_FUNC) &_bartMachine_bart_build_augmented_cpp, 7},
+    {"_bartMachine_bart_quantile_errors_cpp", (DL_FUNC) &_bartMachine_bart_quantile_errors_cpp, 3},
     {"_bartMachine_bart_augmented_posterior_cpp", (DL_FUNC) &_bartMachine_bart_augmented_posterior_cpp, 8},
     {"_bartMachine_bart_mixture_intervals_cpp", (DL_FUNC) &_bartMachine_bart_mixture_intervals_cpp, 4},
+    {"_bartMachine_bart_error_intervals_cpp", (DL_FUNC) &_bartMachine_bart_error_intervals_cpp, 5},
+    {"_bartMachine_bart_error_density_cpp", (DL_FUNC) &_bartMachine_bart_error_density_cpp, 5},
     {"_bartMachine_bart_log_response_cpp", (DL_FUNC) &_bartMachine_bart_log_response_cpp, 1},
     {"_bartMachine_bart_response_means_cpp", (DL_FUNC) &_bartMachine_bart_response_means_cpp, 2},
     {"_bartMachine_bart_exp_cpp", (DL_FUNC) &_bartMachine_bart_exp_cpp, 1},

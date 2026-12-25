@@ -254,6 +254,26 @@ func testStudy(t *testing.T, kind string) {
 		t.Error(fit, err)
 	}
 
+	// var_selection_by_permute(), whose models have R's chains, not those of the options
+	plain := DefaultSelection()
+	plain.NumReplicates, plain.NumPermutations, plain.NumTrees = 2, 39, 10
+	v := must(VarSelectionByPermute(background, x, y, with(func(o *Options) { o.NumChains = 5 }), plain))(t)
+	r.same("select.inclusion", v.Inclusion...)
+	var chosen []float64
+	for _, rule := range [][]string{v.Local, v.GlobalMax, v.GlobalSE} {
+		for _, f := range v.Features {
+			if slices.Contains(rule, f) {
+				chosen = append(chosen, 1)
+			} else {
+				chosen = append(chosen, 0)
+			}
+		}
+	}
+	r.same("select.chosen", chosen...)
+	r.same("select.local_cutoffs", v.LocalCutoffs...)
+	r.same("select.global_max_cutoff", v.GlobalMaxCutoff)
+	r.same("select.global_se_cutoffs", v.GlobalSECutoffs...)
+
 	// var_selection_by_permute_cv()
 	selection := DefaultSelectionCV()
 	selection.Folds.KFolds, selection.NumReplicates, selection.NumPermutations, selection.NumTrees, selection.NumTreesFinal = 3, 2, 39, 10, 10
@@ -335,12 +355,12 @@ func testStudy(t *testing.T, kind string) {
 		}
 	}))
 	sameText(t, "fit_all", out, texts[kind+".fit_all"])
-	var chosen Results
+	var chosenCV Results
 	// after the lines of the cross-validation, those of the model that is built with the chosen setting
 	withFit := func(text string) string {
 		return text + "\n" + strings.TrimSuffix(must(FitMessages(x, y, with(func(o *Options) {
-			o.NumTrees = int(chosen.Values("num_trees")[0])
-			if cuts := chosen.Values("num_cuts")[0]; !math.IsNaN(cuts) {
+			o.NumTrees = int(chosenCV.Values("num_trees")[0])
+			if cuts := chosenCV.Values("num_cuts")[0]; !math.IsNaN(cuts) {
 				o.NumCuts = int(cuts)
 			}
 		})))(t), "\n")
@@ -351,7 +371,7 @@ func testStudy(t *testing.T, kind string) {
 			change(cv)
 			fit, err := BartMachineCV(background, x, y, with(func(o *Options) { o.Verbose = verbose }), cv)
 			if err == nil {
-				chosen = fit.CVStats
+				chosenCV = fit.CVStats
 				fit.Model.Close()
 			}
 			return err

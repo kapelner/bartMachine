@@ -167,7 +167,7 @@ python3 docs/run_guide.py --check
 ## Notes
 
 - A model's memory is outside the Java heap: close models (try-with-resources) instead of leaving them to the garbage collector.
-- A file of a model does not hold the names of the classes of a classification model, nor the record of the sampler; see the guide.
+- A file of a model does not hold the record of the sampler; see the guide.
 - Calls made from a virtual thread pin its carrier thread while the engine runs.
 - With `numChains` 0 (the default: one chain per thread), a model depends on the number of threads. Set `numChains` and `seed` for results
   that are the same everywhere.

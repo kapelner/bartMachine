@@ -87,7 +87,7 @@ public final class BartModel implements SavedModel {
     private BartModel(MemorySegment model, ClassLabels labels) {
         this.handle = new Handle(model);
         this.cleanable = CLEANER.register(this, handle);
-        this.labels = labels;
+        this.labels = labels == null ? labelsOf(model) : setLabels(model, labels);
         this.classification = Native.get(() -> (int) Native.IS_CLASSIFICATION.invokeExact(model)) != 0;
         this.numDraws = Native.get(() -> (int) Native.NUM_SAMPLES.invokeExact(model));
         this.numTrees = Native.get(() -> (int) Native.NUM_TREES.invokeExact(model));
@@ -111,6 +111,26 @@ public final class BartModel implements SavedModel {
             found.add(new TrainingColumn(Native.get(() -> Native.string((MemorySegment) Native.COLUMN_NAME.invokeExact(model, at))), List.copyOf(levels)));
         }
         this.columns = List.copyOf(found);
+    }
+
+    /** The labels that the engine has, of a file; null if there are none. The engine lists that of the class whose probability is predicted first. */
+    private static ClassLabels labelsOf(MemorySegment model) {
+        if (Native.get(() -> (int) Native.NUM_LABELS.invokeExact(model)) == 0) {
+            return null;
+        }
+        return new ClassLabels(Native.get(() -> Native.string((MemorySegment) Native.LABEL.invokeExact(model, 1))),
+                Native.get(() -> Native.string((MemorySegment) Native.LABEL.invokeExact(model, 0))));
+    }
+
+    /** Gives the engine the labels, which it writes into the file; an error if the model has others, or these in the other order. */
+    private static ClassLabels setLabels(MemorySegment model, ClassLabels labels) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment names = arena.allocate(ADDRESS, 2);
+            names.setAtIndex(ADDRESS, 0, arena.allocateFrom(labels.positive()));
+            names.setAtIndex(ADDRESS, 1, arena.allocateFrom(labels.negative()));
+            Native.call(() -> (int) Native.SET_LABELS.invokeExact(model, names));
+        }
+        return labels;
     }
 
     /** {@link Bart#bartMachine}. */
@@ -230,8 +250,8 @@ public final class BartModel implements SavedModel {
     }
 
     /**
-     * Saves the model in a file that the packages for all languages read: version 2 of the model file. It does not hold the training data, nor the
-     * names of the classes of a classification model: keep those yourself and give them to {@link #withClassLabels} after loading.
+     * Saves the model in a file that the packages for all languages read: version 2 of the model file, or for a classification version 3, which has the names
+     * of the classes. It does not hold the training data.
      *
      * @param file the file
      * @throws IOException if the file cannot be written
@@ -242,11 +262,12 @@ public final class BartModel implements SavedModel {
     }
 
     /**
-     * Saves the model in a given version of the model file: 2 (the default, compact trees) or 1 (the layout of bartMachine 2.2, for programs that
-     * read only that). Every version of the engine reads both.
+     * Saves the model in a given version of the model file: 2 (compact trees) or 1 (the layout of bartMachine 2.2, for programs that read only that),
+     * which hold no names of classes (give them to {@link #withClassLabels} after loading), or 3 (a classification with them). 0 is the default: the version that
+     * holds all of the model. The engine reads all of them.
      *
      * @param file the file
-     * @param version 1 or 2
+     * @param version 0, 1, 2 or 3
      * @throws IOException if the file cannot be written
      */
     public void bartMachineSave(Path file, int version) throws IOException {
@@ -266,7 +287,7 @@ public final class BartModel implements SavedModel {
     /**
      * The content of the file that {@link #bartMachineSave(Path, int)} writes.
      *
-     * @param version 1 or 2
+     * @param version 0, 1, 2 or 3
      * @return the bytes
      */
     public byte[] toBytes(int version) {
@@ -301,10 +322,12 @@ public final class BartModel implements SavedModel {
     }
 
     /**
-     * A copy of the model that knows the names of its classes, for one that was loaded. This model is not changed and is closed on its own.
+     * A copy of the model that knows the names of its classes, for one from a file without them (of bartMachine 2.2, or of version 1 or 2). This model is not
+     * changed and is closed on its own.
      *
      * @param labels the names; the positive one is the class whose probability the model predicts
      * @return the copy
+     * @throws IllegalArgumentException if the model has other names, or these in the other order
      */
     public BartModel withClassLabels(ClassLabels labels) {
         Objects.requireNonNull(labels);
@@ -324,7 +347,7 @@ public final class BartModel implements SavedModel {
     }
 
     /**
-     * The names of the classes, or null for regression or a model that was loaded.
+     * The names of the classes, or null for regression or a model from a file without them.
      *
      * @return the names
      */
@@ -442,7 +465,7 @@ public final class BartModel implements SavedModel {
             throw new IllegalStateException("a regression model has no classes");
         }
         if (labels == null) {
-            throw new IllegalStateException("a model that was loaded does not know the names of its classes: see withClassLabels()");
+            throw new IllegalStateException("the file of the model has no names of its classes: see withClassLabels()");
         }
     }
 
@@ -761,7 +784,7 @@ public final class BartModel implements SavedModel {
 
     /**
      * The text R's {@code summary()} and {@code print()} show for the model, line for line: the settings, the size of the training data, how long
-     * the build took, sigma^2 or the convergence of the chains and, for a model of {@link Bart#bartMachineClasses}, how well it fits its training data (for
+     * the build took, sigma^2, the largest split R-hat of f(x) at 50 training rows and, for a model of {@link Bart#bartMachineClasses}, how well it fits its training data (for
      * classification the confusion matrix at probability 0.5). A model that was loaded does not keep its training data, so its text says so, as in R.
      * {@link #toString()} stays one line.
      *
@@ -792,6 +815,42 @@ public final class BartModel implements SavedModel {
                 return new String(buffer.asSlice(0, size.get(JAVA_LONG, 0) - 1).toArray(JAVA_BYTE), StandardCharsets.UTF_8);
             }
         });
+    }
+
+    /**
+     * The text of {@link #summary()} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param test rows that the model was not fitted to, and their responses
+     * @return the text, ending in a newline
+     */
+    public String summary(HeldOutData test) {
+        return summary(labels, 0.5, test, RunOptions.defaults());
+    }
+
+    /**
+     * The text of {@link #summary(ClassLabels, double)} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param labels the names of the classes, or null: those the model knows; ignored for regression
+     * @param probRuleClass the positive class is predicted where its probability is above this, such as 0.5
+     * @param test rows that the model was not fitted to, and their responses
+     * @param run the number of threads
+     * @return the text, ending in a newline
+     */
+    public String summary(ClassLabels labels, double probRuleClass, HeldOutData test, RunOptions run) {
+        ClassLabels names = labels != null ? labels : this.labels;
+        return use(model -> test.in(summary(names, probRuleClass), classesFromNegative(names), false, (table, y, out) ->
+                (int) Native.HELD_OUT_ERRORS.invokeExact(model, table, y, probRuleClass, run.numThreads(), out)));
+    }
+
+    /** The classes with codes 0 and 1; null for a regression. */
+    private List<String> classesFromNegative(ClassLabels names) {
+        if (!classification) {
+            return null;
+        }
+        if (names == null) {
+            requireLabels();
+        }
+        return List.of(names.negative(), names.positive());
     }
 
     /**
@@ -1084,6 +1143,29 @@ public final class BartModel implements SavedModel {
     public SummaryValues summaryValues(double probRuleClass) {
         return SummaryValues.of(classification ? "classification" : "regression",
                 results((model, out) -> (int) Native.SUMMARY_VALUES.invokeExact(model, probRuleClass, out)));
+    }
+
+    /**
+     * The list of {@link #summaryValues()} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param test rows that the model was not fitted to, and their responses
+     * @return the numbers behind {@link #summary(HeldOutData)}
+     */
+    public SummaryValues summaryValues(HeldOutData test) {
+        return summaryValues(0.5, test, RunOptions.defaults());
+    }
+
+    /**
+     * The list of {@link #summaryValues(double)} with the held-out errors, as R's {@code summary(new_data = , new_y = )}.
+     *
+     * @param probRuleClass classification: the probability above which the positive class is predicted
+     * @param test rows that the model was not fitted to, and their responses
+     * @param run the number of threads
+     * @return the numbers behind {@link #summary(ClassLabels, double, HeldOutData, RunOptions)}
+     */
+    public SummaryValues summaryValues(double probRuleClass, HeldOutData test, RunOptions run) {
+        return summaryValues(probRuleClass).with(use(model -> test.values(classesFromNegative(labels), false, (table, y, out) ->
+                (int) Native.HELD_OUT_ERRORS.invokeExact(model, table, y, probRuleClass, run.numThreads(), out))));
     }
 
     /**

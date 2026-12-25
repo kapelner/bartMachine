@@ -691,8 +691,8 @@ final class Bart
      * MulticlassModel for three or more classes, an ExtendedModel for those with more than trees, a BcfModel for causal forests.
      *
      * @param string $file a file that a package of bartMachine (any language, or R's bart_machine_save()) wrote
-     * @param ?array{string, string} $classLabels the names of the classes of a classification Model, which its file does not hold: the other class and the one
-     *     whose probability is predicted
+     * @param ?array{string, string} $classLabels the names of the classes, for the file of a classification Model without them (of bartMachine 2.2, or of
+     *     version 1 or 2): the other class and the one whose probability is predicted. If the file has names, these must be the same in the same order
      */
     public static function bartMachineLoad(string $file, ?array $classLabels = null): Model|WrapperModel|MulticlassModel|ExtendedModel|BcfModel
     {
@@ -982,6 +982,8 @@ final class Bart
     /**
      * Selects features by comparing how often the trees split on them with how often they do when the response is permuted (Bleich et al. 2014).
      *
+     * As in R, the models have one chain for a regression and one per thread for a classification, whatever $numChains says, at most 250
+     * iterations of burn-in and at least 100 samples; so the result for a classification depends on $numThreads, also with a seed.
      * The models always have uniform split probabilities, so $sparse in $options is ignored: the sparse prior piles the splits of every model, null
      * ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
      *

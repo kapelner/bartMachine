@@ -16,7 +16,8 @@ pub struct Interval {
 /// How well the chains have converged, judged by the draws of sigma^2 or, for classification, of the number of leaves
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Convergence {
-    /// Split R-hat, which is near 1 when the chains agree. More than about 1.05 asks for a longer burn-in.
+    /// Split R-hat, which is near 1 when the chains agree. That of sigma^2 is often large, and no reason by itself for a longer burn-in, which can predict better or worse;
+    /// [`Model::summary`] has that of f(x).
     pub rhat: f64,
     /// The number of independent draws that would tell as much about the center of the distribution
     pub ess_bulk: f64,
@@ -96,7 +97,8 @@ pub struct Model {
     verbose: bool,
 }
 
-// SAFETY: bart.h: "A model may be used by several threads at once as long as none frees it", and only Drop, which owns the model, frees it.
+// SAFETY: bart.h: "A model may be used by several threads at once as long as none frees it or sets its labels", and only Drop, which owns the model,
+// frees it, and only give_classes, which has it alone (&mut self), sets its labels.
 unsafe impl Send for Model {}
 unsafe impl Sync for Model {}
 
@@ -109,9 +111,29 @@ impl Drop for Model {
 impl Model {
     pub(crate) fn from_raw(pointer: *mut ffi::bart_model, classes: Option<[String; 2]>, num_threads: usize) -> Result<Self> {
         match NonNull::new(pointer) {
-            Some(pointer) => Ok(Model { pointer, classes, num_threads, verbose: false }),
+            Some(pointer) => {
+                let mut model = Model { pointer, classes: None, num_threads, verbose: false };
+                match classes {
+                    Some([other, target]) => model.give_classes([&other, &target])?,
+                    None => model.read_classes(),
+                }
+                Ok(model)
+            }
             None => Err(Error::Failed("the engine gave no model".into())),
         }
+    }
+    /// Takes the names of the classes from the engine, which has those of a file and lists the one coded 1 first
+    fn read_classes(&mut self) {
+        let label = |i| text(unsafe { ffi::bart_label(self.raw(), i) });
+        self.classes = (unsafe { ffi::bart_num_labels(self.raw()) } == 2).then(|| [label(1), label(0)]);
+    }
+    /// Gives the engine the names of the classes, which it writes into the file: an error if the model has others, or these in the other order
+    fn give_classes(&mut self, [other, target]: [&str; 2]) -> Result<()> {
+        let (target, other) = (c_text(target)?, c_text(other)?);
+        let names = [target.as_ptr(), other.as_ptr()];
+        check(unsafe { ffi::bart_set_labels(self.pointer.as_ptr(), names.as_ptr()) })?;
+        self.read_classes();
+        Ok(())
     }
     pub(crate) fn raw(&self) -> *const ffi::bart_model {
         self.pointer.as_ptr()
@@ -119,18 +141,19 @@ impl Model {
 
     // ---- saving
 
-    /// Writes the model to a file that bartMachine's packages for all languages read. The training data are not in it, **nor are the names of the two
-    /// classes** of a classification model: keep them and give them to [`with_classes`](Model::with_classes) after loading.
+    /// Writes the model to a file that bartMachine's packages for all languages read. It has the names of the two classes of a
+    /// classification model; the training data are not in it.
     /// [`bart_machine_load`](crate::bart_machine_load) reads it.
     pub fn bart_machine_save(&self, path: impl AsRef<Path>) -> Result<()> {
         Ok(std::fs::write(path, self.to_bytes()?)?)
     }
-    /// Writes version `version` of the model file: 2 (what [`bart_machine_save`](Model::bart_machine_save) writes, the compact trees) or 1 (the layout of bartMachine
-    /// 2.2, for programs that read only that). [`bart_machine_load`](crate::bart_machine_load) reads both.
+    /// Writes version `version` of the model file: 1 (the layout of bartMachine 2.2, for programs that read only that) or 2 (the compact trees), which hold no names of
+    /// classes (give them to [`with_classes`](Model::with_classes) after loading), 3 (a classification with them), or 0, what
+    /// [`bart_machine_save`](Model::bart_machine_save) writes: the version that holds all of the model. [`bart_machine_load`](crate::bart_machine_load) reads all of them.
     pub fn save_version(&self, path: impl AsRef<Path>, version: u32) -> Result<()> {
         Ok(std::fs::write(path, self.to_bytes_version(version)?)?)
     }
-    /// What [`bart_machine_save`](Model::bart_machine_save) writes to a file (version 2 of the model file)
+    /// What [`bart_machine_save`](Model::bart_machine_save) writes to a file: version 2 of the model file, or 3 for a classification
     pub fn to_bytes(&self) -> Result<Vec<u8>> {
         bytes_of(|buffer, size| unsafe { ffi::bart_serialize(self.raw(), buffer, size) })
     }
@@ -152,16 +175,17 @@ impl Model {
     pub fn is_classification(&self) -> bool {
         unsafe { ffi::bart_is_classification(self.raw()) != 0 }
     }
-    /// The two classes. The second is the one whose probability is predicted. `None` for regression and for a loaded model.
+    /// The two classes. The second is the one whose probability is predicted. `None` for regression and for a model from a file without them.
     pub fn classes(&self) -> Option<[&str; 2]> {
         self.classes.as_ref().map(|[other, target]| [other.as_str(), target.as_str()])
     }
-    /// Names the two classes of a classification model that was loaded. The second is the one whose probability is predicted.
+    /// Names the two classes of a classification model from a file without them (of bartMachine 2.2, or of version 1 or 2). The second is the one whose probability is
+    /// predicted. The names of a model that has some must be the same in the same order, else it is an error.
     pub fn with_classes(mut self, classes: [&str; 2]) -> Result<Self> {
         if !self.is_classification() {
             return invalid("a regression model has no classes");
         }
-        self.classes = Some(classes.map(String::from));
+        self.give_classes(classes)?;
         Ok(self)
     }
     /// R's `summary()` (and `print()`) of the model: the text of R's `summary.bartMachine`, line for line. A model of a classification names its
@@ -267,13 +291,13 @@ impl Model {
         self.at_rows(data, 1, |t, threads, out| unsafe { ffi::bart_predict(self.raw(), t, threads, out) })
     }
 
-    fn named_classes(&self) -> Result<[&str; 2]> {
+    pub(crate) fn named_classes(&self) -> Result<[&str; 2]> {
         if !self.is_classification() {
             return invalid("a regression model has no classes");
         }
         match self.classes() {
             Some(classes) => Ok(classes),
-            None => invalid("the classes of a loaded model have no names: give them with with_classes()"),
+            None => invalid("the file of the model has no names of its classes: give them with with_classes()"),
         }
     }
 

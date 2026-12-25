@@ -368,8 +368,8 @@ by_trees.figure.save(File.join(IMAGES, "rmse.png"), width: 900, height: 500)
 ## Saving models, and sharing them with other languages
 
 `bart_machine_save` writes a model in the engine's own format, which the packages for all languages read: a model built in Ruby predicts the same numbers in
-Python, JavaScript, MATLAB and the others. The file holds the trees and what is needed to predict, not the training data, and not the labels of
-the classes: give those to `bart_machine_load`. `Marshal` keeps them.
+Python, JavaScript, MATLAB and the others. The file holds the trees, what is needed to predict and the labels of the
+classes, as texts, but not the training data. `Marshal` keeps labels that are not Strings as they are.
 
 ```ruby
 require "tmpdir"
@@ -379,14 +379,14 @@ model.bart_machine_save(path)
 loaded = BartMachine.bart_machine_load(path)
 puts "#{File.size(path)} bytes; same predictions: #{loaded.predict(x_test) == y_hat}"
 
-again = BartMachine.from_bytes(classifier.to_bytes, classes: %w[low high])
+again = BartMachine.from_bytes(classifier.to_bytes)
 p again.classes, Marshal.load(Marshal.dump(classifier)).classes
 ```
 
 A loaded model predicts and gives intervals, split counts and the draws of sigma^2. It has no record of its sampler, so the convergence plots
 need the model that was fitted.
 
-`bart_machine_save` and `to_bytes` write version 2 of the format, with compact trees. `version: 1` writes the layout of bartMachine 2.2, for programs that
+`bart_machine_save` and `to_bytes` write version 2 of the format, with compact trees, or for a classification version 3, with the labels of its classes. `version: 1` writes the layout of bartMachine 2.2, for programs that
 read only that; `bart_machine_load` reads both:
 
 ```ruby

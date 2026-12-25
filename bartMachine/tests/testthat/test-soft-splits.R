@@ -74,6 +74,9 @@ test_that("what soft splits do not support stops with an error that says so", {
   fails(d$y, censored = d$y > 2)
   fails(d$y, heteroskedastic = TRUE)
   fails(d$y - min(d$y) + 1, response_transform = "log")
+  fails(d$y, quantile = 0.5)
+  fails(d$y, nonparametric_errors = TRUE)
+  fails(d$y, error_prior = list(nu = 5))
   fails(d$y, keep_leaf_y_avg = TRUE)
   fails(d$y, print_tree_illustrations = TRUE)
   expect_error(k_fold_cv(d$X, d$y, k_folds = 3, soft_splits = TRUE, verbose = FALSE), "does not support cross-validation")
@@ -98,9 +101,18 @@ test_that("every other function that takes a model stops for a soft one", {
     function() check_assumption_error_normality(m), function() check_assumption_homoskedasticity(m), function() check_assumption_independence(m),
     function() extract_raw_node_data(m), function() get_projection_weights(m), function() node_prediction_training_data_indices(m), function() rmse_by_num_trees(m, num_trees = 5, num_replicates = 1),
     function() bart_machine_get_sd_posterior(m, d$X), function() get_linear_part(m), function() get_cutpoints(m), function() bart_machine_upgrade(m),
-    function() generics::tidy(m), function() generics::glance(m))
+    function() get_error_density(m), function() generics::tidy(m), function() generics::glance(m))
   for (call in calls) {
     said <- tryCatch({ suppressWarnings(utils::capture.output(call())); "no error" }, error = conditionMessage)
     expect_true(grepl(message, said, fixed = TRUE), label = paste(deparse(body(call)), collapse = " "), info = said)
   }
+})
+
+test_that("summary() of a soft model gives the held-out errors of its predictions", {
+  d <- soft_data(60)
+  m <- soft_fit(d)
+  expect_output(s <- summary(m, new_data = d$X[1:20, ], new_y = d$y[1:20]))
+  expect_equal(s$held_out_rmse, sqrt(mean((predict(m, d$X[1:20, ]) - d$y[1:20])^2)))
+  ends <- calc_prediction_intervals(m, d$X[1:20, ])
+  expect_equal(s$held_out_coverage, mean(d$y[1:20] >= ends[, 1] & d$y[1:20] <= ends[, 2]))
 })

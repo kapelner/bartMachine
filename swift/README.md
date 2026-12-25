@@ -158,7 +158,7 @@ leaf, is NaN. The printed text of the convergence diagnostics is R's, so it numb
 - `BartModel` is a class whose memory is freed with it; it can be used by several threads and tasks at once (`Sendable`).
 - Functions throw `BartError` with the engine's message. A cancelled `Bart.bartMachineAsync` throws `CancellationError`.
 - A synchronous call is stopped by a `StopFlag` (which another thread raises) or by its progress function returning `false`.
-- A file of a model does not hold the names of the classes of a classification model, nor the record of the sampler; see the guide.
+- A file of a model does not hold the record of the sampler; see the guide.
 - `BartImage.cgImage` exists on Apple platforms only (`#if canImport(CoreGraphics)`).
 
 ## License and citation

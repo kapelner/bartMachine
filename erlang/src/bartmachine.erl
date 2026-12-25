@@ -85,6 +85,7 @@ Models are freed by the garbage collector.
 -define(CV_OPTIONS, [num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search, search_budget, cv_chain_share,
                      share_models]).
 -define(CALL, [progress, stop, verbose]).
+-define(HELD_OUT, [new_data, new_y, stop]).
 
 %% ---------------------------------------------------------------------------------------------------------------------------------------
 
@@ -243,11 +244,20 @@ fit_two(X, Y, Opts) ->
         verbose(Opts) andalso message(fit_messages(Problem, Y, Opts)),
         case bartmachine_nif:fit(Columns, N, YBin, Options, progress(Opts), caller_flag(), user_flag(Opts)) of
             {ok, Ref} ->
+                give_classes(Ref, Classes),
                 Draw andalso illustrate(Ref, Opts),
                 {ok, {bartmachine_model, Ref, Classes, maps:get(num_threads, Options)}};
             Error -> Error
         end
     end).
+
+%% The engine writes the names of the classes into the file, that of the class coded 1 first. An error if the model has others, or these in the other order.
+give_classes(_, undefined) -> ok;
+give_classes(Ref, {Other, Target}) ->
+    case bartmachine_nif:set_labels(Ref, [text(Target), text(Other)]) of
+        ok -> ok;
+        Error -> throw_error(Error)
+    end.
 
 %% print_tree_illustrations => true: the trees of a model that was just built, to files in Erlang's working directory
 illustrate(Ref, Opts) ->
@@ -284,7 +294,9 @@ replicates(X, Y, NumModels, Opts) ->
         {Columns, N, _} = Table,
         {YBin, _, Classes} = Response,
         case bartmachine_nif:replicates(Columns, N, YBin, Options, NumModels, progress(Opts), caller_flag(), user_flag(Opts)) of
-            {ok, Refs} -> {ok, [{bartmachine_model, Ref, Classes, maps:get(num_threads, Options)} || Ref <- Refs]};
+            {ok, Refs} ->
+                [give_classes(Ref, Classes) || Ref <- Refs],
+                {ok, [{bartmachine_model, Ref, Classes, maps:get(num_threads, Options)} || Ref <- Refs]};
             Error -> Error
         end
     end).
@@ -464,7 +476,7 @@ predict_class({bartmachine_model, _, Classes, _} = Model, X, Opts) ->
         {ok, {Bin, _}} = at_rows(Model, mean, X, Opts, [prob_rule_class]),
         ProbRule = number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5)),
         case Classes of
-            undefined -> invalid("the model has no names of classes; give those of a classification model from a file to set_classes/3");
+            undefined -> invalid("the file of the model has no names of its classes: give them to set_classes/3");
             {Other, Target} -> {ok, [case P > ProbRule of true -> Target; false -> Other end || P <- floats(Bin)]}
         end
     end);
@@ -501,7 +513,7 @@ bart_predict_for_test_data({bartmachine_model, _, Classes, _} = Model, NewData, 
         ProbRule = number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5)),
         {ok, #{classification := Classification}} = info(Model),
         Classification andalso Classes =:= undefined
-            andalso invalid("the model has no names of classes; give those of a classification model from a file to set_classes/3"),
+            andalso invalid("the file of the model has no names of its classes: give them to set_classes/3"),
         Classification andalso known_classes(NewY, [text(C) || C <- tuple_to_list(Classes)]),
         {ok, Mean} = predict(Model, NewData, case Classification of true -> maps:remove(prob_rule_class, Opts); false -> Opts end),
         is_list(NewY) andalso length(Mean) =:= length(NewY) orelse invalid("new_y must have an element per row of the data"),
@@ -657,12 +669,16 @@ statistics.
 
 A model built on the fits gives the text of R's `print()` of it (`summary_values/1` gives the numbers), and a multiclass model that of R's
 `summary()`: the method, the order of the classes or the reference class and the mean covariance of the utilities, the size of the training data, the
-build and the in-sample confusion matrix. These take no options.
+build and the in-sample confusion matrix. These take no options but those of the test data.
+
+With `new_data`, rows that the model was not fitted to (this is not checked), and `new_y`, their responses as for `bart_predict_for_test_data/3`, the text has the held-out
+errors, as R's `summary(new_data = , new_y = )`: the RMSE and the coverage of the 95% prediction intervals, on the scale of the response also for a model of its logarithm;
+for classes and levels the share misclassified and the Brier score. Not for a censored response, causal forests and the models built on the fits. `stop` ends the predictions.
 """.
 -spec summary(model() | wrapper() | multiclass() | extended() | bcf(), options()) -> result(binary()).
-summary({bartmachine_model, Ref, Classes, _}, Opts) when is_map(Opts) ->
+summary({bartmachine_model, Ref, Classes, _} = Model, Opts) when is_map(Opts) ->
     guarded(fun() ->
-        check_keys(Opts, [classes, prob_rule_class]),
+        check_keys(Opts, [classes, prob_rule_class | ?HELD_OUT]),
         Text = fun(V) when is_binary(V) -> V;
                   (V) when is_atom(V) -> atom_to_binary(V);
                   (V) when is_integer(V) -> integer_to_binary(V);
@@ -675,17 +691,69 @@ summary({bartmachine_model, Ref, Classes, _}, Opts) when is_map(Opts) ->
                                _ -> invalid("classes must be {Other, Target} or undefined")
                            end,
         ProbRule = number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5)),
-        bartmachine_nif:summary(Ref, Label1, Label0, float(ProbRule))
+        with_held_out(Model, Opts, bartmachine_nif:summary(Ref, Label1, Label0, float(ProbRule)))
     end);
 summary({bartmachine_wrapper, Ref, Threads}, Opts) when is_map(Opts) ->
     guarded(fun() -> check_keys(Opts, []), bartmachine_nif:wrapper_call(Ref, summary_text, Threads, caller_flag(), undefined) end);
-summary({bartmachine_multiclass, Ref, Threads}, Opts) when is_map(Opts) ->
-    guarded(fun() -> check_keys(Opts, []), bartmachine_nif:multiclass_call(Ref, summary, Threads, caller_flag(), undefined) end);
-summary({bartmachine_extended, Ref, Threads}, Opts) when is_map(Opts) ->
-    guarded(fun() -> check_keys(Opts, []), bartmachine_nif:extended_call(Ref, summary, Threads, caller_flag(), undefined) end);
+summary({bartmachine_multiclass, Ref, Threads} = Model, Opts) when is_map(Opts) ->
+    guarded(fun() ->
+        check_keys(Opts, ?HELD_OUT),
+        with_held_out(Model, Opts, bartmachine_nif:multiclass_call(Ref, summary, Threads, caller_flag(), undefined))
+    end);
+summary({bartmachine_extended, Ref, Threads} = Model, Opts) when is_map(Opts) ->
+    guarded(fun() ->
+        check_keys(Opts, ?HELD_OUT),
+        with_held_out(Model, Opts, bartmachine_nif:extended_call(Ref, summary, Threads, caller_flag(), undefined))
+    end);
 summary({bartmachine_bcf, Ref, Threads}, Opts) when is_map(Opts) ->
     guarded(fun() -> check_keys(Opts, []), bartmachine_nif:bcf_call(Ref, summary_text, Threads, caller_flag(), undefined) end);
 summary(_, _) -> {error, {invalid, <<"this is not a model">>}}.
+
+with_held_out(Model, Opts, {ok, Text}) ->
+    case held_out(Model, Opts, Text) of
+        undefined -> {ok, Text};
+        {_, With} -> {ok, With}
+    end;
+with_held_out(_, _, Error) -> Error.
+
+%% the held-out errors as the engine's items, and the text of the summary with them; undefined without test data
+held_out(Model, Opts, Text) ->
+    case {maps:get(new_data, Opts, undefined), maps:get(new_y, Opts, undefined)} of
+        {undefined, undefined} -> undefined;
+        {NewData, NewY} when NewData =:= undefined; NewY =:= undefined -> invalid("The held-out error needs both new_data and new_y.");
+        {NewData, NewY} ->
+            is_list(NewY) orelse invalid("new_y must have an element per row of the data"),
+            {Ref, Threads, Classes} = held_out_model(Model),
+            Y = case Classes of
+                    undefined -> NewY;
+                    _ -> known_classes(NewY, Classes), [index_of(text(V), Classes) || V <- NewY]
+                end,
+            {Columns, N, _} = case Model of
+                                  {bartmachine_model, _, _, _} -> table_for(Model, NewData);
+                                  {bartmachine_multiclass, _, _} ->
+                                      {ok, #{columns := Training}} = multiclass_info(Model),
+                                      table_for_columns(Training, NewData);
+                                  _ -> table(NewData)
+                              end,
+            ProbRule = number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5)),
+            case bartmachine_nif:held_out(Ref, Columns, N, doubles(new_y, Y), ProbRule, Threads, caller_flag(), user_flag(Opts), Text) of
+                {ok, Errors} -> Errors;
+                Error -> throw_error(Error)
+            end
+    end.
+
+%% with the classes in the order of their codes; undefined: a regression
+held_out_model({bartmachine_model, Ref, Classes, Threads} = Model) ->
+    {ok, #{classification := Classification}} = info(Model),
+    Classification andalso Classes =:= undefined
+        andalso invalid("the model has no names of classes; give those of a classification model from a file to set_classes/3"),
+    {Ref, Threads, case Classification of true -> [text(C) || C <- tuple_to_list(Classes)]; false -> undefined end};
+held_out_model({bartmachine_multiclass, Ref, Threads} = Model) ->
+    {ok, #{classes := Classes}} = multiclass_info(Model),
+    {Ref, Threads, Classes};
+held_out_model({bartmachine_extended, Ref, Threads} = Model) ->
+    {ok, #{labels := Labels, classification := Classification}} = extended_info(Model),
+    {Ref, Threads, case {Classification, Labels} of {true, _} -> lists:reverse(Labels); {_, []} -> undefined; _ -> Labels end}.
 
 -doc "Prints R's `summary()` of the model (`summary/1`), as R's `print()` does.".
 -spec print(model() | wrapper() | multiclass() | extended() | bcf()) -> ok | {error, term()}.
@@ -714,20 +782,33 @@ maybe_info(Model, Key) ->
     end.
 
 -doc """
-The two classes of a classification model, `{Other, Target}`; the model predicts the probability of `Target`. `undefined` for regression, and for a
-model from a file, which does not hold the names, until `set_classes/3`.
+The two classes of a classification model, `{Other, Target}`; the model predicts the probability of `Target`. Those of a
+model from a file are the binaries that it holds. `undefined` for regression, and for a model from a file without names until `set_classes/3`.
 """.
 -spec classes(model()) -> undefined | {term(), term()}.
 classes({bartmachine_model, _, Classes, _}) -> Classes.
 
--doc "Names the two classes of a classification model that came from a file. The model predicts the probability of `Target`.".
+-doc """
+Names the two classes of a classification model that came from a file without their names (of bartMachine 2.2, or of version 1 or 2). The model predicts the
+probability of `Target`. The names of a model that has some must be the same in the same order, else it is an error; the result then has them as they are
+given, such as atoms.
+""".
 -spec set_classes(model(), term(), term()) -> result(model()).
 set_classes({bartmachine_model, Ref, _, Threads} = Model, Other, Target) ->
-    case info(Model) of
-        {ok, #{classification := true}} -> {ok, {bartmachine_model, Ref, {Other, Target}, Threads}};
-        {ok, _} -> {error, {invalid, <<"a regression model has no classes">>}};
-        Error -> Error
-    end.
+    guarded(fun() ->
+        case info(Model) of
+            {ok, #{classification := false}} -> invalid("a regression model has no classes");
+            {ok, #{labels := []}} ->  % other processes may use this model, so the names are for a copy
+                {ok, Bin} = bartmachine_nif:serialize(Ref),
+                {ok, Copy} = bartmachine_nif:deserialize(Bin),
+                give_classes(Copy, {Other, Target}),
+                {ok, {bartmachine_model, Copy, {Other, Target}, Threads}};
+            {ok, _} ->
+                give_classes(Ref, {Other, Target}),
+                {ok, {bartmachine_model, Ref, {Other, Target}, Threads}};
+            Error -> Error
+        end
+    end).
 
 -doc "Sets how many threads predictions use: at first those of the options, or all for a model from a file. The results do not depend on it.".
 -spec set_num_threads(model(), pos_integer()) -> model().
@@ -796,7 +877,7 @@ interaction_counts(Model) ->
 
 -doc """
 Whether the chains have converged, judged by the draws of sigma^2 or, for classification, of the number of leaves: `#{rhat, ess_bulk, ess_tail}`. The
-split R-hat is near 1 when the chains agree; more than about 1.05 asks for a longer burn-in.
+split R-hat is near 1 when the chains agree. That of sigma^2 is often large, and no reason by itself for a longer burn-in, which can predict better or worse; `summary/1` has that of f(x).
 """.
 -spec convergence(model()) -> result(#{rhat := number_or_missing(), ess_bulk := number_or_missing(), ess_tail := number_or_missing()}).
 convergence(Model) ->
@@ -830,8 +911,8 @@ in_model(_, _, _) -> {error, {invalid, <<"this is not a model">>}}.
 %% ---- files ----------------------------------------------------------------------------------------------------------------------------
 
 -doc """
-The model as the bytes of a file that bartMachine's packages for all languages read. The training data are not in it, nor are the names of the two
-classes of a classification model: keep them, and give them to `set_classes/3` after reading.
+The model as the bytes of a file that bartMachine's packages for all languages read. It has the names of the two classes of a
+classification model, as texts (`true` comes back as `<<"true">>`), but not the training data.
 """.
 -spec to_binary(model() | wrapper() | multiclass() | extended() | bcf()) -> result(binary()).
 to_binary({bartmachine_model, Ref, _, _}) -> guarded(fun() -> bartmachine_nif:serialize(Ref) end);
@@ -842,15 +923,16 @@ to_binary({bartmachine_bcf, Ref, _}) -> guarded(fun() -> bartmachine_nif:bcf_ser
 to_binary(_) -> {error, {invalid, <<"this is not a model">>}}.
 
 -doc """
-The bytes of version `Version` of the model file: 2 (what `to_binary/1` gives, the compact trees) or 1 (the layout of bartMachine 2.2, for
-programs that read only that). `from_binary/1` reads both. For regression and classification models.
+The bytes of version `Version` of the model file: 1 (the layout of bartMachine 2.2, for programs that read only that) or 2 (the compact trees), which hold no
+names of classes (give them to `set_classes/3` after reading), 3 (a classification with them), or 0, what `to_binary/1` gives: the version that holds all of the
+model. `from_binary/1` reads all of them. For regression and classification models.
 """.
--spec to_binary(model(), 1 | 2) -> result(binary()).
+-spec to_binary(model(), 0 | 1 | 2 | 3) -> result(binary()).
 to_binary({bartmachine_model, Ref, _, _}, Version) -> guarded(fun() -> bartmachine_nif:serialize_version(Ref, int(version, Version)) end);
 to_binary(_, _) -> {error, {invalid, <<"this is not a regression or classification model">>}}.
 
 -doc "Writes version `Version` of the model file; see `to_binary/2`.".
--spec bart_machine_save(model(), file:name_all(), 1 | 2) -> ok | {error, reason() | file:posix()}.
+-spec bart_machine_save(model(), file:name_all(), 0 | 1 | 2 | 3) -> ok | {error, reason() | file:posix()}.
 bart_machine_save(Model, Path, Version) ->
     case to_binary(Model, Version) of
         {ok, Bin} -> file:write_file(Path, Bin);
@@ -1016,7 +1098,7 @@ bart_machine_cv(X, Y, Opts) ->
                 Threads = maps:get(num_threads, Options),
                 Model = case is_log(Opts) of
                             true -> fun(Ref) -> {bartmachine_extended, Ref, Threads} end;
-                            false -> fun(Ref) -> {bartmachine_model, Ref, Classes, Threads} end
+                            false -> fun(Ref) -> give_classes(Ref, Classes), {bartmachine_model, Ref, Classes, Threads} end
                         end,
                 case cv_result(study({fit_cv, Cv}, Problem, Opts), Model, Opts, Messages) of
                     {ok, #{model := Built}} = Fit ->
@@ -1362,6 +1444,8 @@ Finds the features that the trees use more often than in models of permuted resp
 so, as in R. The other options of the models are options too; those that share their name with one here, as the `alpha` of the prior of the trees, go into the
 map `options`.
 
+As in R, the models have one chain for a regression and one per thread for a classification, whatever `num_chains` says, at most 250
+iterations of burn-in and at least 100 samples; so the result for a classification depends on `num_threads`, also with a seed.
 The models always have uniform split probabilities, so a `sparse` among the options is ignored: the sparse prior piles the splits of every model, null
 ones included, onto a few features, which raises the cutoffs until hardly anything is selected.
 
@@ -2099,7 +2183,7 @@ kind(Model) ->
 kind_of(Bin) when is_binary(Bin) -> guarded(fun() -> bartmachine_nif:kind_of(Bin) end);
 kind_of(_) -> {error, {invalid, <<"the bytes of a model must be a binary">>}}.
 
--doc "A model of any kind from the bytes of a file (`to_binary/1`), as `kind_of/1` tells it. The names of the two classes of a classification: `set_classes/3`.".
+-doc "A model of any kind from the bytes of a file (`to_binary/1`), as `kind_of/1` tells it.".
 -spec from_binary(binary()) -> result(model() | wrapper() | multiclass() | extended() | bcf()).
 from_binary(Bin) ->
     Made = fun(Tag, Deserialize) ->
@@ -2114,7 +2198,11 @@ from_binary(Bin) ->
         {ok, Kind} when Kind =:= regression; Kind =:= classification ->
             guarded(fun() ->
                 {ok, Ref} = bartmachine_nif:deserialize(Bin),
-                {ok, {bartmachine_model, Ref, undefined, default_threads()}}
+                Classes = case bartmachine_nif:info(Ref) of
+                              #{labels := [Target, Other]} -> {Other, Target};
+                              _ -> undefined
+                          end,
+                {ok, {bartmachine_model, Ref, Classes, default_threads()}}
             end);
         {ok, Kind} when Kind =:= multiclass_sequential; Kind =:= multiclass_probit_independent; Kind =:= multiclass_probit ->
             Made(bartmachine_multiclass, fun bartmachine_nif:multiclass_deserialize/1);
@@ -2908,10 +2996,12 @@ summary_values(Model) -> summary_values(Model, #{}).
 -doc """
 The list that R's `summary()` returns, unrounded: the numbers behind `summary/1`, by R's names. Always `version` (of the engine), `pred_type` (`regression`,
 `classification`, `ordinal` or `multiclass`), `n`, `num_trees`, `num_burn_in`, `num_samples` and `time_to_build` (seconds), and but for a multiclass model `p`,
-`num_chains`, `num_cores`, `thin` and `use_missing_data`; `rhat` and `rhat_of` (`sigsq` or `num_leaves`) for a regression or classification; `k` (posterior mean and
+`num_chains`, `num_cores`, `thin` and `use_missing_data`; `rhat` and `rhat_of` (`'f(x)'`: the largest split R-hat at 50 training rows; `nan` for a model from a file) for a regression or classification; `k` (posterior mean and
 95% interval) if it was sampled. Regression: `sig_sq_est`, `sigsq_mean`, `'L1_err'`, `'L2_err'`, `rmse`, `'PseudoRsq'`, `normality_p_val`, `zero_mean_p_val`;
 classification and multiclass: `confusion_matrix`; classification and ordinal: `misclassification_error`; multiclass: `classes` and `multiclass_method`. `nan` is R's
 `NA`. What a model does not know, as one from a file its fit to the training data, is not there. Option of a classification: `prob_rule_class` (0.5).
+
+With the options `new_data` and `new_y`, as for `summary/2`, also `held_out_n` and `held_out_rmse`, `held_out_coverage` or `held_out_misclassification_error`, `held_out_brier_score`.
 
 Of a model built on the fits: what R's `print()` and `$estimates` show of a model built on the fits, which the file holds besides the forests: for causal effects `estimates` (3
 rows ATE, ATT, ATC by mean, sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts. Results are maps from R's names to
@@ -2925,7 +3015,7 @@ summary_values({bartmachine_wrapper, _, _} = W, Opts) -> guarded(fun() -> check_
 summary_values({bartmachine_bcf, _, _} = M, Opts) -> guarded(fun() -> check_keys(Opts, []), bcf_values(M) end);
 summary_values(Model, Opts) ->
     guarded(fun() ->
-        check_keys(Opts, [prob_rule_class]),
+        check_keys(Opts, [prob_rule_class | ?HELD_OUT]),
         {Ref, More} = case Model of
                           {bartmachine_model, R, _, _} ->
                               {ok, #{classification := Is}} = info(Model),
@@ -2939,17 +3029,24 @@ summary_values(Model, Opts) ->
                           _ -> invalid("this is not a model of bart_machine/3, bart_machine_multiclass/3, bart_machine_extended/3 or bart_machine_ordinal/4")
                       end,
         case bartmachine_nif:summary_values(Ref, number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5))) of
-            {ok, Items} -> {ok, maps:merge(More#{version => engine_version()}, maps:map(fun summary_value/2, results_of(Items)))};
+            {ok, Items} ->
+                Errors = case is_map_key(new_data, Opts) orelse is_map_key(new_y, Opts) of
+                             true ->
+                                 {ok, Text} = summary(Model),
+                                 case held_out(Model, Opts, Text) of undefined -> []; {E, _} -> E end;
+                             false -> []
+                         end,
+                {ok, maps:merge(More#{version => engine_version()}, maps:map(fun summary_value/2, results_of(Items ++ Errors)))};
             Error -> Error
         end
     end).
 
-pred_type(true) -> #{pred_type => classification, rhat_of => num_leaves};
-pred_type(false) -> #{pred_type => regression, rhat_of => sigsq}.
+pred_type(true) -> #{pred_type => classification, rhat_of => 'f(x)'};
+pred_type(false) -> #{pred_type => regression, rhat_of => 'f(x)'}.
 
 summary_value(use_missing_data, [V]) -> V /= 0;
 summary_value(Name, [V]) when is_number(V), (Name =:= n orelse Name =:= p orelse Name =:= num_trees orelse Name =:= num_burn_in orelse Name =:= num_samples orelse
-                                             Name =:= num_chains orelse Name =:= num_cores orelse Name =:= thin) -> round(V);
+                                             Name =:= num_chains orelse Name =:= num_cores orelse Name =:= thin orelse Name =:= held_out_n) -> round(V);
 summary_value(_, [V]) when not is_list(V) -> V;
 summary_value(_, Values) -> Values.
 

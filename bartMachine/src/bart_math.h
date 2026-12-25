@@ -18,6 +18,11 @@ double normal_quantile_exact(double p);
 
 // log Gamma(x) for x > 0
 double log_gamma(double x);
+// The first and second derivatives of log_gamma, for x > 0
+double digamma(double x);
+double trigamma(double x);
+// The regularized incomplete beta function I_x(a, b) for a, b > 0 and 0 <= x <= 1
+double beta_cdf(double x, double a, double b);
 
 // The p quantile of the chi-squared distribution with nu degrees of freedom, also for small nu
 double chisq_quantile(double p, double nu);

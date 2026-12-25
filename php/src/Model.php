@@ -13,12 +13,11 @@ use FFI\CData;
  * Its memory is outside PHP's (it does not count for memory_limit) and is freed when the object is destroyed, or by close(). Predictions are on
  * the scale of the response or, for classification, the probability of the positive class.
  *
- * serialize() and unserialize() work, and keep the names of the classes. bartMachineSave() writes the file that the packages for all languages read, which
- * does not hold these names.
+ * serialize() and unserialize() work. bartMachineSave() writes the file that the packages for all languages read. Both keep the names of the classes.
  */
 final class Model
 {
-    private const NO_LABELS = 'the file of a model does not hold the names of its classes: give them to Bart::bartMachineLoad()';
+    private const NO_LABELS = 'the file of the model has no names of its classes: give them to Bart::bartMachineLoad()';
 
     private ?CData $model;
     /** Kept so that the library outlives the model at the end of the script */
@@ -31,15 +30,31 @@ final class Model
     public readonly array $featureNames;
     /** @var list<TrainingColumn> the columns of the data that the model was built with, which new data need too */
     public readonly array $trainingColumns;
+    /** @var ?array{string, string} the names of the classes: the other one, and the one whose probability is predicted; null for regression, and for a model
+     * from a file without them */
+    public readonly ?array $classLabels;
 
     /**
      * @param ?array{string, string} $classLabels
      */
-    private function __construct(CData $model, public readonly ?array $classLabels)
+    private function __construct(CData $model, ?array $classLabels)
     {
         $this->ffi = $ffi = Library::ffi();
         $this->model = $model;
         $this->isClassification = $ffi->bart_is_classification($model) !== 0;
+        if ($classLabels !== null) { // for the engine, which writes them into the file; an error if the file has others, or these in the other order
+            [$names, $texts] = DataTable::texts([$classLabels[1], $classLabels[0]]);
+            try {
+                Native::check($ffi->bart_set_labels($model, $names));
+            } catch (\Throwable $e) {
+                $this->close();
+                throw $e;
+            }
+            unset($texts);
+        } elseif ($ffi->bart_num_labels($model) === 2) {
+            $classLabels = [$ffi->bart_label($model, 1), $ffi->bart_label($model, 0)];
+        }
+        $this->classLabels = $classLabels;
         $this->numDraws = $ffi->bart_num_samples($model);
         $this->numTrees = $ffi->bart_num_trees($model);
         $features = [];
@@ -56,10 +71,6 @@ final class Model
             $columns[] = new TrainingColumn($ffi->bart_column_name($model, $j), $levels);
         }
         $this->trainingColumns = $columns;
-        if ($classLabels !== null && !$this->isClassification) {
-            $this->close();
-            throw new \InvalidArgumentException('a regression model has no classes');
-        }
     }
 
     /**
@@ -94,11 +105,11 @@ final class Model
     }
 
     /**
-     * Saves the model in a file that the packages for all languages read. It does not hold the training data, nor the names of the classes of a
-     * classification model: keep $classLabels yourself and give them to Bart::bartMachineLoad().
+     * Saves the model in a file that the packages for all languages read. It has the names of the classes of a classification model, but not
+     * the training data.
      *
-     * @param ?int $version of the model file: null for the engine's (2, compact trees), or 1 (the layout of bartMachine 2.2, for programs that read
-     *     only that). Every version of the engine reads both.
+     * @param ?int $version of the model file: null for that which holds all of the model (3 for a classification with names, else 2), 2 (compact trees) or
+     *     1 (the layout of bartMachine 2.2, for programs that read only that), which hold no names of classes, or 3. The engine reads all of them.
      */
     public function bartMachineSave(string $file, ?int $version = null): void
     {
@@ -384,32 +395,53 @@ final class Model
 
     /**
      * The text R's summary() and print() show for the model, line for line: the settings, the size of the training data, how long the build took,
-     * sigma^2 or the convergence of the chains and, for a model built in this script, how well it fits its training data (for classification the confusion
+     * sigma^2, the largest split R-hat of f(x) at 50 training rows and, for a model built in this script, how well it fits its training data (for classification the confusion
      * matrix). A model that was loaded does not keep its training data, so its text says so, as in R. (string) $model stays one line.
      *
      * @param ?array{string, string} $classLabels the names of the classes, the other one first, as for Bart::bartMachineLoad(); null: those the model knows, else
      *     "0" and "1". Ignored for regression.
      * @param float $probRuleClass the probability above which the confusion matrix predicts the positive class (R's prob_rule_class)
+     * @param ?DataTable $newData rows that the model was not fitted to (this is not checked), for the held-out errors as R's summary(new_data = , new_y = ): the RMSE
+     *     and the coverage of the 95% prediction intervals or, for classification, the share misclassified and the Brier score; null: none
+     * @param ?list<int|float|string|bool> $newY their responses
+     * @param int $numThreads the threads of the predictions of these rows
      * @return string the text, ending in a newline
      */
-    public function summary(?array $classLabels = null, float $probRuleClass = 0.5): string
+    public function summary(?array $classLabels = null, float $probRuleClass = 0.5, ?DataTable $newData = null, ?array $newY = null, int $numThreads = 1): string
     {
         $names = $this->isClassification ? ($classLabels ?? $this->classLabels) : null;
         $one = $names === null ? null : (string) $names[1];
         $zero = $names === null ? null : (string) $names[0];
         $model = $this->handle();
-        return Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_summary($model, $one, $zero, $probRuleClass, $buffer, $size));
+        $text = Native::textOf(fn (?CData $buffer, CData $size): int => $this->ffi->bart_summary($model, $one, $zero, $probRuleClass, $buffer, $size));
+        return $this->heldOut($newData, $newY, $text, $names, $probRuleClass, $numThreads)?->text ?? $text;
+    }
+
+    /** @param ?array{string, string} $names */
+    private function heldOut(?DataTable $newData, ?array $newY, string $text, ?array $names, float $probRuleClass, int $numThreads): ?HeldOut
+    {
+        if ($this->isClassification && $names === null && $newData !== null) {
+            throw new \LogicException(self::NO_LABELS);
+        }
+        $classes = $this->isClassification && $names !== null ? array_map(strval(...), array_values($names)) : null;
+        return HeldOut::of($newData, $newY, $text, $classes, false, fn (CData $table, CData $y, CData $out): int =>
+            $this->ffi->bart_held_out_errors($this->handle(), $table, $y, $probRuleClass, Native::threads($numThreads), $out));
     }
 
     /**
      * The list that R's summary() returns, unrounded: the numbers behind summary().
      *
      * @param float $probRuleClass as for summary()
+     * @param ?DataTable $newData as for summary(): the list then has held_out_n and held_out_rmse, held_out_coverage or held_out_misclassification_error,
+     *     held_out_brier_score
+     * @param ?list<int|float|string|bool> $newY as for summary()
      */
-    public function summaryValues(float $probRuleClass = 0.5): SummaryValues
+    public function summaryValues(float $probRuleClass = 0.5, ?DataTable $newData = null, ?array $newY = null, int $numThreads = 1): SummaryValues
     {
-        return SummaryValues::of($this->isClassification ? 'classification' : 'regression',
-            $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_summary_values($model, $probRuleClass, $out)));
+        $values = $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_summary_values($model, $probRuleClass, $out));
+        $errors = $newData === null && $newY === null ? null
+            : $this->heldOut($newData, $newY, $this->summary(null, $probRuleClass), $this->classLabels, $probRuleClass, $numThreads)->errors;
+        return SummaryValues::of($this->isClassification ? 'classification' : 'regression', $values->with($errors));
     }
 
     /** R's generics::glance(): the size, fit and convergence of the model in one row. */

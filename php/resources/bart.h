@@ -2,7 +2,7 @@
  *
  * Every function that can fail returns a bart_status; bart_last_error() then says why. Matrices are column-major: element (i, j) of
  * a matrix with n rows is at i + n * j. Arrays given as "out" are the caller's and must be large enough. A NaN is a missing value.
- * A model may be used by several threads at once as long as none frees it. A process that was forked after the library was loaded uses one
+ * A model may be used by several threads at once as long as none frees it or sets its labels. A process that was forked after the library was loaded uses one
  * thread for each call, whatever num_threads says. */
 #ifndef BART_H
 #define BART_H
@@ -136,8 +136,9 @@ BART_API bart_status bart_replicates(const bart_table* data, const double* y, co
                                      int32_t num_threads, bart_progress progress, void* user, bart_model** out);
 
 /* A model in a model file (bartMachine/inst/model_file_format.md), which every later version of the engine reads, as does R's
- * bart_machine_load(). The training data are not kept. bart_save() writes version 2 (compact trees); bart_save_version() writes version 2
- * or 1 (the layout of 2.2, for readers of 2.2). bart_load() reads both. */
+ * bart_machine_load(). The training data are not kept. bart_save() writes the version that holds all of the model: 3 for a classification with
+ * labels (bart_set_labels()), else 2 (compact trees). bart_save_version() writes the version given (0: as bart_save()): 1 (the layout of 2.2, for
+ * readers of 2.2) and 2 leave the labels out, and 3 needs them. bart_load() reads all of them. */
 BART_API bart_status bart_save(const bart_model* model, const char* path); /* path: as for fopen() */
 BART_API bart_status bart_save_version(const bart_model* model, const char* path, int32_t version);
 BART_API bart_status bart_load(const char* path, bart_model** out);
@@ -145,6 +146,16 @@ BART_API bart_status bart_load(const char* path, bart_model** out);
 BART_API bart_status bart_serialize(const bart_model* model, unsigned char* buffer, size_t* size);
 BART_API bart_status bart_serialize_version(const bart_model* model, int32_t version, unsigned char* buffer, size_t* size);
 BART_API bart_status bart_deserialize(const unsigned char* buffer, size_t size, bart_model** out);
+
+/* The labels of the two classes of a classification: bart_num_labels() is 2, or 0 if they are not known (after bart_fit(), whose response is of 0 and 1,
+ * or from a file without them) and for a regression; bart_label() gives that of the class coded 1, whose probability is predicted, for i = 0 and the other
+ * for i = 1 (NULL if there is none), as bart_extended_label() does. The text is the model's, in UTF-8. */
+BART_API int32_t bart_num_labels(const bart_model* model);
+BART_API const char* bart_label(const bart_model* model, int32_t i);
+/* Gives a classification its labels, labels[0] that of the class coded 1 and labels[1] the other: two different texts in UTF-8. bart_save() then writes them
+ * into the file. Call it before other threads use the model. A model that has labels keeps them: the same ones again are fine, others, or the
+ * same two in the other order, are an error, so that a wrong order cannot swap the classes of a file unnoticed. */
+BART_API bart_status bart_set_labels(bart_model* model, const char* const* labels);
 
 BART_API int32_t bart_is_classification(const bart_model* model);
 BART_API int32_t bart_num_samples(const bart_model* model); /* posterior draws */
@@ -205,7 +216,7 @@ BART_API bart_status bart_interaction_counts(const bart_model* model, int32_t* o
 /* out: split R-hat, bulk and tail effective sample size of sigma^2 (for classification of the number of leaves) */
 BART_API bart_status bart_convergence(const bart_model* model, double out[3]);
 /* R's summary() (and print()): the text summary.bartMachine prints, line for line. label_1, label_0: NULL, or the names of a classification
- * model's levels coded 1 and 0 (R's y_levels; NULL: "1" and "0"). prob_rule: R's prob_rule_class, for the confusion matrix (0.5 in R). A model of
+ * model's levels coded 1 and 0 (R's y_levels; NULL: those of bart_label() or, without them, "1" and "0"). prob_rule: R's prob_rule_class, for the confusion matrix (0.5 in R). A model of
  * bart_fit() keeps what R prints about its training data and build; a loaded one, as in R, does not. buffer, size: as bart_figure_json(). */
 BART_API bart_status bart_summary(const bart_model* model, const char* label_1, const char* label_0, double prob_rule, char* buffer, size_t* size);
 /* The number of rows of the training data of a model of bart_fit(); 0 for a loaded model */
@@ -252,7 +263,9 @@ BART_API bart_status bart_rmse_by_num_trees(const bart_table* data, const double
 
 /* Variable selection by permutation of the response (Bleich et al. 2014). inclusion: num_features, the average share of the splits; chosen:
  * num_features x 3, 1 for the features chosen by the local, the global max and the global SE rule. The features are those of a model
- * of this data. Nothing can be chosen if 1 / (num_permutations + 1) > alpha: alpha = 0.05 needs at least 19 permutations. */
+ * of this data. Nothing can be chosen if 1 / (num_permutations + 1) > alpha: alpha = 0.05 needs at least 19 permutations. The models have R's settings,
+ * whatever options says: at most 250 iterations of burn-in, at least 100 samples, no sparse prior, and one chain for a regression but one per thread for a
+ * classification, whose result therefore depends on num_threads even with a seed. */
 BART_API bart_status bart_select_variables(const bart_table* data, const double* y, const bart_options* options, int32_t num_replicates,
                                            int32_t num_permutations, int32_t num_trees, double alpha, int32_t num_threads,
                                            bart_progress progress, void* user, double* inclusion, int32_t* chosen);
@@ -554,7 +567,9 @@ BART_API bart_status bart_multiclass_summary(const bart_multiclass* model, char*
  * of leaves, 3 f(x)), row (from 1; NaN but for f(x)), rhat, ess_bulk, ess_tail, flag (1: rhat > rhat_threshold), geweke_z_max (the largest
  * |z| over the chains), geweke_flag (1: geweke_z_max > geweke_z_threshold), geweke_z (Q x num_chains; NaN for a chain not used); and
  * max_rhat, converged (1, 0; NaN when no R-hat could be computed), num_chains, draws_per_chain, thin, draws_per_chain_f, chains_f (the
- * chains used for f(x), from 1), rows, rhat_threshold, geweke_frac (2 numbers), geweke_z_threshold, dispersed_starts, classification.
+ * chains used for f(x), from 1), rows, rhat_threshold, geweke_frac (2 numbers), geweke_z_threshold, dispersed_starts, classification; and, only
+ * for a model with a censored response, censored (1), and for a model that R's k_fold_cv() refuses (a linear part, random intercepts, a censored
+ * response or heteroskedastic noise, but for an ordinal model), k_fold_cv (0).
  * A statistic is NaN (R's NA) when a chain has fewer than 4 draws or a quantity does not vary. */
 BART_API bart_status bart_convergence_diagnostics(const bart_model* model, const bart_table* training, int32_t num_rows, const int32_t* rows,
                                                   double rhat_threshold, double geweke_frac1, double geweke_frac2, double geweke_z_threshold,
@@ -956,8 +971,10 @@ BART_API bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart
 /* ---- The list of R's summary(), and the assumptions about the noise (added in 2.3.0) ------------------------------------------------------ */
 
 /* The numbers of the list that R's summary() returns, unrounded, under its names; what summary() leaves out is not there. Always: n, p (the features), num_trees,
- * num_burn_in, num_samples, num_chains, num_cores, thin, time_to_build (seconds), use_missing_data (1 or 0) and rhat (that of the line of the summary: of
- * sigma^2, or of the number of leaves for classification; NaN: too few draws); k (3 numbers: posterior mean and 95% interval) if it was sampled. Regression:
+ * num_burn_in, num_samples, num_chains, num_cores, thin, time_to_build (seconds), use_missing_data (1 or 0) and rhat (that of the line of the summary, R's
+ * rhat_of = "f(x)": the largest split R-hat of f(x) at the 50 training rows that bart_convergence_diagnostics() checks with num_rows 50, for which a fitted
+ * model keeps these rows; of a bart_extended the whole f(x), as bart_extended_convergence_diagnostics() has it; NaN: too few draws or a loaded model); k (3 numbers:
+ * posterior mean and 95% interval) if it was sampled. Regression:
  * sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val. Classification: confusion_matrix (3 x 3: actual classes in
  * rows, predicted in columns, the class coded 1 first, the shares of errors in the margins), misclassification_error (both rounded to 3 decimals as in R).
  * Of a loaded model n, num_burn_in, num_cores and time_to_build are NaN, and k, sig_sq_est and what is in sample are not there. prob_rule: 0.5 in R.
@@ -971,6 +988,19 @@ BART_API bart_status bart_extended_summary_values(const bart_extended* model, ba
 /* Multiclass: n, num_trees, num_burn_in, num_samples, time_to_build (NaN for a loaded model: n, num_burn_in, time_to_build) and, in sample,
  * confusion_matrix ((K + 1) x (K + 1)) */
 BART_API bart_status bart_multiclass_summary_values(const bart_multiclass* model, bart_results** out);
+/* The held-out errors of R's summary(new_data = , new_y = ): of the predictions at rows that the model was not fitted to (this is not checked). data: every column
+ * of the training data; y: one response per row, none missing: a number, 1 or 0 of a classification, the level from 0 of an ordinal model, the class from 0 of
+ * a multiclass one. The results, each one number: held_out_n (the rows) and, regression, held_out_rmse and held_out_coverage (the share of y within the 95%
+ * prediction interval), both on the scale of y also for a model of log(y); otherwise held_out_misclassification_error and held_out_brier_score (ordinal and
+ * multiclass: the multiclass Brier score), not rounded. A model with a censored response is BART_INVALID. R's list has them after those of bart_summary_values(). */
+BART_API bart_status bart_held_out_errors(const bart_model* model, const bart_table* data, const double* y, double prob_rule, int32_t num_threads,
+                                          bart_results** out);
+BART_API bart_status bart_extended_held_out_errors(const bart_extended* model, const bart_table* data, const double* y, int32_t num_threads, bart_results** out);
+BART_API bart_status bart_multiclass_held_out_errors(const bart_multiclass* model, const bart_table* data, const int32_t* y, int32_t num_threads,
+                                                     bart_results** out);
+/* The text of R's summary(new_data = , new_y = ): summary, the text of bart_summary(), bart_extended_summary() or bart_multiclass_summary(), with held_out, the
+ * errors of the same model, in place of the line that says how to get them. buffer, size: as bart_figure_json() */
+BART_API bart_status bart_summary_with_held_out(const char* summary, const bart_results* held_out, char* buffer, size_t* size);
 /* out: n x 4, the posterior mean, standard deviation, lower and upper end of the central interval of each row of draws (n x num_draws): R's tidy() of a causal
  * model at another conf_level than the model's, with its ate_draws, att_draws and atc_draws as the rows */
 BART_API bart_status bart_summarize_draws(const double* draws, int32_t n, int32_t num_draws, double conf_level, double* out);

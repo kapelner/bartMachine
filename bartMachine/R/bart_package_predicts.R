@@ -24,7 +24,7 @@
 #' data set is kept (if it has at most 10^7 values, 80 MB). Nothing needs to be done to manage it.
 #'
 #' @return
-#' If regression, a numeric vector of \code{y_hat}, the best guess as to the response. If classification and \code{type = ``prob''},
+#' If regression, a numeric vector of \code{y_hat}, the best guess as to the response (with \code{quantile} of \code{\link{bartMachine}}, the posterior mean of that quantile). If classification and \code{type = ``prob''},
 #' a numeric vector of \code{p_hat}, the best guess as to the probability of the response class being  the ''positive'' class. If classification and
 #' \code{type = ''class''}, a character vector of the best guess of the response's class labels.
 #' For a multiclass model (a factor response with more than two levels, see \code{\link{bartMachine_multiclass}}), \code{type = ``prob''} gives an
@@ -264,6 +264,9 @@ posterior_mean = function(bart_machine, new_data){
 #'   \item{L1_err}{L1 error for predictions.}
 #'   \item{L2_err}{L2 error for predictions.}
 #'   \item{rmse}{RMSE for predictions.}
+#'
+#' For quantile models (\code{quantile} of \code{\link{bartMachine}}), \code{y_hat} is the quantile and the errors are \code{check_loss} (the mean check loss),
+#' \code{PseudoR1} (1 minus its ratio to that of the best constant for \code{new_y}) and \code{share_below} (the share of \code{new_y} at most its prediction).
 #' 
 #' For classification models, a list with the following components is returned:
 #' 
@@ -317,6 +320,10 @@ bart_predict_for_test_data = function(bart_machine, new_data, new_y, prob_rule_c
 	
 	if (bart_machine$pred_type == "regression"){ #regression list
 	  ytest_hat = predict(bart_machine, new_data, verbose = verbose)
+		if (!is.null(model_quantile(bart_machine))){
+			errors = bart_quantile_errors_cpp(as.numeric(new_y), ytest_hat, model_quantile(bart_machine))
+			return(c(list(y_hat = ytest_hat), errors, list(e = new_y - ytest_hat)))
+		}
 		errors = bart_errors_cpp(as.numeric(new_y), ytest_hat, FALSE, 0.5)
 		list(y_hat = ytest_hat, L1_err = errors$L1_err, L2_err = errors$L2_err, rmse = errors$rmse, e = new_y - ytest_hat)
 	} else { ##classification list
@@ -429,6 +436,8 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = getOptio
 #' Generates credible intervals for \eqn{\hat{f}(x)} for a specified set of observations.
 #'
 #' @details
+#' For a quantile model (\code{quantile} of \code{\link{bartMachine}}) these are intervals for the quantile of the response, which are not automatically calibrated.
+#'
 #' This interval is the appropriate quantiles  based on the confidence level, \code{conf_level}, of the predictions
 #' for each of the Gibbs samples post-burn in.
 #' @param bart_machine An object of class ``bartMachine''.
@@ -496,7 +505,8 @@ calc_credible_intervals = function(bart_machine, new_data, conf_level = 0.95, ..
 #' for each of the Gibbs samples post-burn in. Prediction intervals also make use of the noise estimate at each Gibbs
 #' sample and hence are wider. Given the \eqn{g}-th of the \eqn{G} Gibbs samples, a new response is \eqn{N(\hat{y}_g, \hat{\sigma}^2_g)}, so its posterior predictive
 #' distribution is the equal mixture of these \eqn{G} normal distributions, and the ends of the interval are the quantiles of this mixture. They
-#' are computed by inverting its distribution function, without random numbers.
+#' are computed by inverting its distribution function, without random numbers. Quantile models have no prediction intervals: fit two of them, for the two
+#' ends (see the section ``Quantile regression'' in \code{\link{bartMachine}}).
 #'
 #' Versions before 2.2.0 simulated instead, which they still do if \code{num_draws_per_row} is given: for each Gibbs sample, we record the \eqn{\hat{y}} estimate of the response and the
 #' \eqn{\hat{\sigma^2}} estimate of the noise variance. We then sample \code{num_draws_per_row} times, each time from the normal distribution of a Gibbs sample
@@ -555,6 +565,7 @@ calc_prediction_intervals = function(bart_machine, new_data, conf_level = 0.95, 
 	if (bart_machine$pred_type != "regression"){
 		stop("Prediction intervals are for regression models; for a classification model, calc_credible_intervals() gives intervals of the probabilities.", call. = FALSE)
 	}
+	stop_if_quantile(bart_machine, "calc_prediction_intervals()", "for an interval that contains a new y with probability 0.9, fit two models, with quantile = 0.05 and quantile = 0.95, and take their predictions.")
   
 	new_data = prepare_prediction_data(bart_machine, new_data)
 	if (!is.null(bart_machine$additions)){ #the noise variance can depend on the row: quantiles of the mixture computed in R

@@ -74,7 +74,13 @@ end
     check_reference(name, loaded)
     @test bytes(loaded) == read(file)
     @test training_columns(loaded) == ["x1" => String[], "x2" => String[], "group" => ["blue", "green", "red"]]
-    name == "classification" && @test class_names(fit_reference(name, 1)) == ("0", "1")
+    if name == "classification"
+        @test class_names(fit_reference(name, 1)) == class_names(loaded) == ("0", "1")
+        plain = joinpath(REFERENCE, name, "model_v2.bart")  # without the names
+        unnamed = read(plain, BartModel)
+        check_reference(name, unnamed)
+        @test class_names(unnamed) === nothing && bytes(unnamed) == read(plain) && bytes(set_classes!(unnamed, "0", "1")) == read(file)
+    end
 end
 
 # R's print() of the reference fit (1 thread) and of the file, with the build time masked
@@ -208,10 +214,35 @@ end
     @test occursin("sigma", message(() -> get_sigsqs(model)))
     @test occursin("classification", message(() -> calc_prediction_intervals(model, X)))
     @test convergence(model).rhat > 0.9
+    # the file has the names, as texts
     loaded = BartModel(bytes(model))
-    @test class_names(loaded) === nothing
-    @test occursin("set_classes!", message(() -> predict_class(loaded, X)))
-    @test predict_class(set_classes!(loaded, "high", "low"), X) == predict_class(model, X)
+    @test class_names(loaded) == ("high", "low") && predict_class(loaded, X) == predict_class(model, X) && bytes(loaded) == bytes(model)
+    @test class_names(BartModel(bytes(high))) == ("low", "high")
+    from_flags = BartModel(bytes(flags))
+    @test class_names(from_flags) == ("false", "true") && class_names(set_classes!(from_flags, false, true)) == (false, true)
+    odd = bart_machine(X, [l == "low" ? "是 🌳" : "" for l in LABELS]; SMALL...)
+    @test class_names(BartModel(bytes(odd))) == ("", "是 🌳")
+    # names that contradict it
+    @test occursin("in the other order", message(() -> set_classes!(loaded, "low", "high")))
+    @test occursin("the classes of the model are \"low\"", message(() -> set_classes!(loaded, "a", "b"))) && class_names(loaded) == ("high", "low")
+    # files without names: versions 1 and 2
+    for version in (1, 2)
+        plain = bytes(model; version)
+        unnamed = BartModel(plain)
+        @test class_names(unnamed) === nothing && bytes(unnamed; version) == plain && bytes(unnamed) == bytes(model; version = 2)
+        @test occursin("set_classes!", message(() -> predict_class(unnamed, X)))
+        @test predict_class(set_classes!(unnamed, "high", "low"), X) == predict_class(model, X) && bytes(unnamed) == bytes(model)
+    end
+    # damaged names: "low" and "high" end the file
+    head = bytes(model)[1:(end - 31)]
+    int64(n) = reinterpret(UInt8, [htol(Int64(n))])
+    damaged(labels...) = BartModel(vcat(head, int64(length(labels)), (vcat(int64(length(l)), l) for l in labels)...))
+    a, b = codeunits("a"), codeunits("b")
+    @test class_names(damaged(b, a)) == ("a", "b")
+    for labels in ((), (a,), (a, b, a), (a, a), (a, [0xff]), ([0x61, 0x00, 0x62], a))
+        @test occursin("label", message(() -> damaged(labels...)))
+    end
+    @test occursin("cut short", message(() -> BartModel(vcat(head, int64(2), int64(1), a, int64(10^6), b))))
     @test bart_machine(X, X.group; SMALL...) isa BartMulticlassModel  # three classes: a multiclass model, as in R
     @test occursin("has 3", message(() -> bart_machine(X, X.group; target = "a", SMALL...)))
     @test occursin("\"z\"", message(() -> bart_machine(X, LABELS; target = "z", SMALL...)))
@@ -337,7 +368,7 @@ end
         @test r.misclassified ≈ count(r.y_hat .!= LABELS[2:2:end]) / 60 && r.counts[1, 1] == count((r.y_hat .== "low") .& (LABELS[2:2:end] .== "low"))
     end
     @test occursin("trained", message(() -> bart_predict_for_test_data(model, even, fill("other", 60))))
-    @test occursin("set_classes!", message(() -> bart_predict_for_test_data(BartModel(bytes(model)), even, LABELS[2:2:end])))
+    @test occursin("set_classes!", message(() -> bart_predict_for_test_data(BartModel(bytes(model; version = 2)), even, LABELS[2:2:end])))
 end
 
 @testset "the names are R's" begin
@@ -556,6 +587,7 @@ include("studies.jl")
 include("extended.jl")
 include("ordinal.jl")
 include("checks.jl")
+include("mlj.jl")
 
 @testset "Ctrl+C" begin
     script = """

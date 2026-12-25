@@ -1,4 +1,4 @@
-# The bartMachine export format, versions 1 and 2
+# The bartMachine export format, versions 1 to 3
 
 `bart_machine_export(bart_machine, file)` (bartMachine 1.4.5 and later) writes a fitted model to a file that
 `bart_machine_import(file)` (bartMachine >= 2.0) reads to predict and summarise without refitting. This is also how models move
@@ -20,7 +20,7 @@ an acceptable trade-off for a format meant to move models from one bartMachine v
 
 ## Versioning
 
-`format_version` is an integer, `1L`, or `2L` for the models of "Version 2" below. A reader must refuse a version it does not know. The version is bumped for any
+`format_version` is an integer, `1L`, or `2L` for the models of "Version 2" below, or `3L` for quantile models ("Version 3"). A reader must refuse a version it does not know. The version is bumped for any
 change that a version-1 reader would misread (a renamed or removed component, a changed meaning or encoding). New
 components that a reader can ignore do not need a bump, so readers must ignore components they do not know.
 
@@ -64,7 +64,7 @@ components that a reader can ignore do not need a bump, so readers must ignore c
 | Field | Type | Content |
 |---|---|---|
 | `y_min`, `y_max` | double | Regression: the minimum and maximum of the training `y`, as the engine holds them (for models built by releases before 1.4.5, which sent the data to Java as text, they can differ from `min(y)` / `max(y)` in the last digits). `NA` for classification |
-| `y_levels` | character or `NULL` | Classification: the two levels of `y`; the model predicts the probability of the first. `NULL` for regression |
+| `y_levels` | character or `NULL` | Classification: the two levels of `y`; the model predicts the probability of the first. `NULL` for regression. The engine's binary model file holds them under the same name and in the same order (`model_file_format.md`, "Classes") |
 | `prob_rule_class` | double | Classification: a probability above it predicts the first level |
 
 Regression trees are fitted to `y_trans = (y - y_min) / (y_max - y_min) - 0.5`; a sum of trees `s` maps back to
@@ -202,15 +202,15 @@ written as version 1, with the same bytes as before.
 
 ### Component `additions`: models with additions to the sampler
 
-A model built with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic = TRUE` or an ordered factor
+A model built with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic = TRUE`, `nonparametric_errors = TRUE` or an ordered factor
 with three or more levels (an ordinal model, `model$pred_type == "ordinal"`) is written with `format_version` `2L`; every other
 model is still written as version 1, with the same bytes as before. A version-1 reader refuses version 2, as it would predict such a
 model wrongly. Version 2 has every component of version 1 and one more, `additions`:
 
 | Field | Type | Content |
 |---|---|---|
-| `description` | list | `ordinal`, `heteroskedastic`, `censored` (logical; `censored` since 2.3.0, absent in older files), `num_variance_trees`, `linear$names` (the training columns of the linear part, numeric, also columns of the model matrix), `group$name` and `group$levels` (the column of the random intercepts, which is not a column of the model matrix, and its levels in the order of the codes), and `response_transform` = `"log"` for a model of `log(y)` (absent otherwise; see below) |
-| `fit` | list | The engine's `bart::AugmentedFit` (`src/bart_augment.h`): `num_samples`, `num_linear`, `linear_center`, `linear_scale`, `num_groups`, `num_levels`, `heteroskedastic`, `variance_base`, `has_effect_forest`, `draws`, `kept_sigsqs`, and `ordinal_link` = 1 for an ordinal model with the cloglog link (absent for the probit link) |
+| `description` | list | `ordinal`, `heteroskedastic`, `censored` (logical; `censored` since 2.3.0, absent in older files), `num_variance_trees`, `linear$names` (the training columns of the linear part, numeric, also columns of the model matrix), `group$name` and `group$levels` (the column of the random intercepts, which is not a column of the model matrix, and its levels in the order of the codes), `nonparametric_errors` = `TRUE` for a model with nonparametric errors (absent otherwise; see below), and `response_transform` = `"log"` for a model of `log(y)` (absent otherwise; see below) |
+| `fit` | list | The engine's `bart::AugmentedFit` (`src/bart_augment.h`): `num_samples`, `num_linear`, `linear_center`, `linear_scale`, `num_groups`, `num_levels`, `heteroskedastic`, `variance_base`, `has_effect_forest`, `draws`, `kept_sigsqs`, and `ordinal_link` = 1 for an ordinal model with the cloglog link (absent for the probit link); for a model with nonparametric errors also `errors` (below) |
 | `second_trees` | list or absent | The variance forest: `num_trees`, `tree_start` and `nodes` as in "Trees" |
 
 `fit$draws` holds, for each kept sample in tree order, `draws_per_sample = num_linear + (num_groups > 0 ? num_groups + 1 : 0) + (num_levels > 0 ? num_levels - 1 : 0)` numbers, on the
@@ -227,6 +227,21 @@ is `kept_sigsqs[g]`, or with `heteroskedastic` `variance_base * exp(sum of the v
 `tau^2 (y_max - y_min)^2` for a new group. Censoring changes only how the model was fit (`bart_machine_aft_survival()` reads
 `censored`).
 
+**Nonparametric errors** (`nonparametric_errors = TRUE`, engine `src/bart_dpm.h`): `fit$errors` holds the Dirichlet-process mixture of every kept sample on the scale of the
+trees, the response transformed to [-1/2, 1/2]:
+
+| Field | Content |
+|---|---|
+| `error_base` | `nu`, `lambda`, `kappa` of the base measure and the number `n` of training records |
+| `error_concentration` | `alpha` of every sample |
+| `error_num_clusters` | `K_g`, the number of clusters of every sample |
+| `error_clusters` | for sample 1, 2, ... in turn its `K_g` clusters, each as its size `c_j`, mean `mu_j` and variance `v_j`: `3 sum(K_g)` numbers; the sizes of a sample add up to `n` |
+
+An error of sample `g` is from `N(mu_j, v_j)` with probability `c_j / (n + alpha)`, and with probability `alpha / (n + alpha)` it is `sqrt(lambda (kappa + 1) / kappa)` times
+a t variable with `nu` degrees of freedom. Its mean `m_g = sum_j c_j mu_j / (n + alpha)` belongs to the regression function: add `m_g` to `eta` above for the draw of `E(y | x)`,
+and the error around that draw is the one described here less `m_g`. Prediction intervals are the quantiles of the equal mixture over the samples of the draw plus that error, times
+`y_max - y_min`. `kept_sigsqs` and `samples$sigsq` hold the variance of the errors of each sample. A reader that does not know `errors` must refuse the file.
+
 **A model of `log(y)`** (`response_transform = "log"`, 2.3.0) is written this way too, also if it has none of the additions. Everything in the file is on the scale of `log(y)`. A draw of
 `E(y | x)` is `exp(f + v / 2)`, where `f` is the draw of the regression and `v` its noise variance as above; the ends of a prediction interval are `exp()` of those of `log(y)`.
 
@@ -241,6 +256,18 @@ The engine implements this as `bart::augmented_posterior` and `bart::treatment_e
 the posterior draws (`bart_export_posterior`), the class probabilities of ordinal models (`bart_export_ordinal_probs`) and the treatment
 effects of Bayesian causal forests (`bart_export_bcf_effects`).
 
+### Version 3: quantile models
+
+A model built with `quantile` is written as version 2 with `additions`, whether or not it has a linear part or random intercepts, but with `format_version` `3L`:
+a reader of version 2 that does not know quantiles would take its predictions for means and its `kept_sigsqs` for the noise of `y`. `additions$description$quantile`
+and `additions$fit$quantile` are both the probability of the quantile, strictly between 0 and 1. A posterior draw is computed as in version 2 and is a draw of
+the **quantile of `y`** given the row. `response$y_min` and `response$y_max` are only the ends of the scale of the trees here: the range of the training `y`,
+shifted by the same number so that a sum of trees of 0 is the sample quantile. `samples$sigsq` is the variance of the asymmetric Laplace errors,
+`s^2 (1 - 2p + 2p^2) / (p (1 - p))^2` for their scale `s`; there are no prediction intervals. `in_sample` has `check_loss_train`, `PseudoR1` and
+`share_below_train` instead of the statistics of squared errors.
+
+`settings$k` is the `k` the model was built with, as for every model; its default is 5 for quantile models and 2 for all others.
+
 ### Component `multiclass`: multiclass models
 
 A model of an unordered factor response with more than two levels (`?bartMachine_multiclass`, engine `src/bart_multiclass.h`) has
@@ -248,10 +275,10 @@ A model of an unordered factor response with more than two levels (`?bartMachine
 
 | Field | Type | Content |
 |---|---|---|
-| `method` | character | `"sequential"`, `"probit_independent"` or `"probit"` |
+| `method` | character | `"sequential"`, `"probit_independent"`, `"probit"` or `"logit"` |
 | `class_labels` | character | the K class labels, in their order (as `response$y_levels`) |
 | `forest_class` | character | the label of the class of each forest, in the order of `forests` |
-| `last_class` | character or absent | sequential: the class left to the end; probit: the reference class (utility 0); absent for probit_independent |
+| `last_class` | character or absent | sequential: the class left to the end; probit: the reference class (utility 0); absent for probit_independent and logit |
 | `class_order` | character or absent | sequential: all K labels in the order of the binary models |
 | `reference_class` | character or absent | probit: the reference class |
 | `probit_num_mc` | integer | the number of normal vectors with which bartMachine simulates the probabilities of the probit |
@@ -276,8 +303,10 @@ every forest: P(forest_class[k]) = q_k prod_{j < k} (1 - q_j), and P(last_class)
   pairs) that are fixed for each posterior sample (drawn from a seed derived from the sample's number), so draws computed elsewhere
   agree with its own to within that simulation error.
 
-The posterior means are the means of these draws. `inst/export/reference_predictor.R` implements all three
-(`bart_export_multiclass_posterior`). The engine's binary model file holds multiclass models as kinds 20-22 (`model_file_format.md`).
+**Multinomial logistic** (`"logit"`, K forests): forest d is the log weight g_d of class `forest_class[d]`, the sum of its trees; P(class k) = exp(g_k) / sum_l exp(g_l).
+
+The posterior means are the means of these draws. `inst/export/reference_predictor.R` implements all four
+(`bart_export_multiclass_posterior`). The engine's binary model file holds multiclass models as kinds 20-23 (`model_file_format.md`).
 
 ## What the file does not hold
 

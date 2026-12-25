@@ -732,6 +732,30 @@ ERL_NIF_TERM nif_deserialize(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   });
 }
 
+// set_labels(Model, [Label1, Label0]) -> ok: the names of the classes, that of the class coded 1 first, before other processes use the model
+ERL_NIF_TERM nif_set_labels(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    void* object;
+    std::vector<std::string> labels;
+    ERL_NIF_TERM list = argv[1], head;
+    if (!enif_get_resource(env, argv[0], MODEL, &object)) {
+      return enif_make_badarg(env);
+    }
+    while (enif_get_list_cell(env, list, &head, &list)) {
+      labels.emplace_back();
+      if (!get_text(env, head, &labels.back())) {
+        return enif_make_badarg(env);
+      }
+    }
+    if (labels.size() != 2) {
+      return enif_make_badarg(env);
+    }
+    const char* const pointers[] = {labels[0].c_str(), labels[1].c_str()};
+    const bart_status status = bart_set_labels(static_cast<Model*>(object)->model, pointers);
+    return status == BART_OK ? atom(env, "ok") : error_of(env, status, bart_last_error());
+  });
+}
+
 // What a model is: a map
 ERL_NIF_TERM nif_info(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
@@ -743,6 +767,11 @@ ERL_NIF_TERM nif_info(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     const auto put = [&](const char* name, ERL_NIF_TERM value) { enif_make_map_put(env, map, atom(env, name), value, &map); };
     const auto text = [&](const char* s) { return binary_of(env, std::string(s == nullptr ? "" : s)); };
     put("classification", atom(env, bart_is_classification(m) != 0 ? "true" : "false"));
+    std::vector<ERL_NIF_TERM> labels;  // of the classes, that of the class coded 1 first; none if they are not known
+    for (int32_t i = 0; i < bart_num_labels(m); i++) {
+      labels.push_back(text(bart_label(m, i)));
+    }
+    put("labels", enif_make_list_from_array(env, labels.data(), static_cast<unsigned>(labels.size())));
     put("num_trees", enif_make_int(env, bart_num_trees(m)));
     put("num_samples", enif_make_int(env, bart_num_samples(m)));
     put("num_iterations", enif_make_int(env, bart_num_iterations(m)));
@@ -2884,6 +2913,49 @@ ERL_NIF_TERM nif_summary_values(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) 
   });
 }
 
+// held_out(Model as of summary_values, Columns, NumRows, Y (doubles; classes from 0), ProbRule, Threads, CallerFlag, UserFlag, Summary) -> {ok, {Items, Text}}: the
+// held-out errors of R's summary() with new_data and new_y, and the text Summary of the model with them
+ERL_NIF_TERM nif_held_out(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    const bart_model* m = model_of(env, argv[0]);
+    const bart_multiclass* k = multiclass_of(env, argv[0]);
+    const bart_extended* e = extended_of(env, argv[0]);
+    Table table;
+    Array<double> y;
+    double prob_rule;
+    int32_t threads;
+    Flags flags;
+    std::string text;
+    if ((m == nullptr && k == nullptr && e == nullptr) || !table.read(env, argv[1], argv[2]) || !y.read(env, argv[3]) || !get_number(env, argv[4], &prob_rule) ||
+        !get_int(env, argv[5], &threads) || !flags.read(env, argv[6], argv[7]) || !get_text(env, argv[8], &text)) {
+      return enif_make_badarg(env);
+    }
+    if (!table.problem.empty()) {
+      return invalid(env, table.problem);
+    }
+    int32_t rows = 0;
+    if (!get_int(env, argv[2], &rows) || static_cast<std::size_t>(rows) != y.size) {
+      return invalid(env, "new_y must have an element per row of the data");
+    }
+    const std::vector<int32_t> classes(y.data, y.data + (k != nullptr ? y.size : 0));
+    Results out;
+    std::string message;
+    const bart_status status = on_thread(env, flags, &message, [&] {
+      return m != nullptr   ? bart_held_out_errors(m, table.table, y.data, prob_rule, threads, &out.r)
+             : k != nullptr ? bart_multiclass_held_out_errors(k, table.table, classes.data(), threads, &out.r)
+                            : bart_extended_held_out_errors(e, table.table, y.data, threads, &out.r);
+    });
+    if (status != BART_OK) {
+      return error_of(env, status, message);
+    }
+    std::string with;
+    if (!read_text([&](char* buffer, std::size_t* size) { return bart_summary_with_held_out(text.c_str(), out.r, buffer, size); }, &with)) {
+      return error_of(env, BART_INVALID, bart_last_error());
+    }
+    return ok(env, enif_make_tuple2(env, value_of(env, results_term(env, out.take())), binary_of(env, with)));
+  });
+}
+
 // summarize_draws(Draws, N, ConfLevel) -> {ok, Doubles}: Draws are N x the number of draws, the result N x 4 (mean, sd, lower, upper)
 ERL_NIF_TERM nif_summarize_draws(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
@@ -3004,6 +3076,7 @@ ErlNifFunc functions[] = {
     {"fit", 7, nif_fit, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"serialize", 1, nif_serialize, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"deserialize", 1, nif_deserialize, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"set_labels", 2, nif_set_labels, 0},
     {"info", 1, nif_info, 0},
     {"data", 2, nif_data, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"predict", 7, nif_predict, ERL_NIF_DIRTY_JOB_CPU_BOUND},
@@ -3050,6 +3123,7 @@ ErlNifFunc functions[] = {
     {"gpu_status", 0, nif_gpu_status, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"gpu_devices", 0, nif_gpu_devices, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"summary_values", 2, nif_summary_values, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"held_out", 9, nif_held_out, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"summarize_draws", 3, nif_summarize_draws, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"assumption_tests", 0, nif_assumption_tests, 0},
     {"check", 6, nif_check, ERL_NIF_DIRTY_JOB_CPU_BOUND},

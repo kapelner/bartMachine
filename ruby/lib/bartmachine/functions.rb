@@ -202,9 +202,11 @@ module BartMachine
     end
 
     # A model from a file that {Model#bart_machine_save} (or that of a model of another kind), this engine in another language or R's bart_machine_save()
-    # wrote, of any kind: a {Model} for a regression or classification (version 1 or 2 of the format), else the class of its kind ({CausalModel},
+    # wrote, of any kind: a {Model} for a regression or classification, else the class of its kind ({CausalModel},
     # {SurvivalModel}, {RecurrentModel}, {HurdleModel}, {MulticlassModel}, {ExtendedModel}, {BcfModel}).
-    # @param classes [Array, nil] the two labels of a classification, the one whose probability is predicted last
+    # @param classes [Array, nil] the two labels of a classification whose file has none (of bartMachine 2.2, or saved with version 1 or 2), the one whose
+    #   probability is predicted last. For a file with labels they are not needed, and must be the same in the same order, else it is an error; the model then
+    #   has them with their types, such as numbers.
     # @return [Model, WrapperModel]
     def bart_machine_load(path, classes: nil) = from_bytes(File.binread(path), classes: classes)
 
@@ -307,6 +309,8 @@ module BartMachine
 
     # Chooses the features that are split on more often than if the response had nothing to do with them (Bleich et al. 2014).
     #
+    # As in R, the models have one chain for a regression and one per thread for a classification, whatever num_chains says, at most 250
+    # iterations of burn-in and at least 100 samples; so the result for a classification depends on num_threads, also with a seed.
     # The models always have uniform split probabilities, so sparse in options is ignored: the sparse prior piles the splits of every model, null ones
     # included, onto a few features, which raises the cutoffs until hardly anything is selected.
     #

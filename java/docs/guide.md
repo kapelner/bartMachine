@@ -156,12 +156,14 @@ bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ES
     50 of 50 rows with R-hat > 1.01: 98 (1.506), 127 (1.358), 172 (1.320), 21 (1.319), 159 (1.311), 38 (1.298), 123 (1.289), 147 (1.284), 74 (1.272), 131 (1.264), ...
     Geweke max|z|: median 3.97, max 9.08;  45 of 50 rows with |z| > 1.96
 Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 47 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
-WARNING: R-hat > 1.01: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
+  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 ```
 
-These numbers are poor, and that is worth knowing: with 200 rows and the default burn-in of 250 iterations, the chains of sigma^2 have not
-settled, and the four chains disagree. BART chains mix slowly. A longer burn-in (`numBurnIn`) and keeping only every tenth draw (`thin`) help
-somewhat here, but R-hat is still above 1.05, and the predictions change by about as much as the noise:
+Such numbers are common for BART, whose chains mix slowly: with 200 rows and the default burn-in of 250 iterations, the chains of sigma^2 have not
+settled, and the four chains disagree. That is no reason by itself for a longer burn-in (`numBurnIn`), which can predict better or worse: compare settings by their error
+on held-out data, which `summary(HeldOutData)` and `kFoldCv` give. Here a longer burn-in and keeping only every tenth draw (`thin`) bring R-hat down
+somewhat, though it is still above 1.05, and the predictions change by about as much as the noise:
 
 ```java
 BartOptions longer = options.toBuilder().numBurnIn(2000).thin(10).build();
@@ -427,10 +429,10 @@ plots of the sampler (`plotConvergenceDiagnostics`: `sigsqs`, `mhAcceptance`, `n
 ## Saving a model, and sharing it with other languages
 
 `bartMachineSave` writes a file that the packages of bartMachine for every language read (Python, R through `bart_machine_import()`, C#, PHP, Swift,
-...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It does not hold the names
-of the classes of a classification model either: keep them, and give them to `withClassLabels` after loading. The record of the sampler,
+...), and that gives the same predictions there, to the last bit. The file holds the trees, not the training data. It has the names
+of the classes of a classification model. The record of the sampler,
 of which `Plots.plotConvergenceDiagnostics` draws sigma^2 and the acceptance, is not in the file. `bartMachineSave(file, 1)` and `toBytes(1)` write version 1 of the file, the
-layout of bartMachine 2.2, for programs that read only that; every version of the engine reads both.
+layout of bartMachine 2.2, for programs that read only that; it has no names of classes: give them to `withClassLabels` after loading.
 
 ```java
 Path file = folder.resolve("model.bart");
@@ -439,14 +441,14 @@ try (BartModel loaded = (BartModel) Bart.bartMachineLoad(file)) {
     System.out.println(Files.size(file) + " bytes; the same predictions: " + Arrays.equals(loaded.predict(xNew), predicted));
 }
 byte[] bytes = classifier.toBytes();
-try (BartModel loaded = BartModel.fromBytes(bytes); BartModel named = loaded.withClassLabels(new ClassLabels("low", "high"))) {
-    System.out.println(loaded.classLabels() + " -> " + named.predictClass(xNew, 0.5)[0]);
+try (BartModel loaded = BartModel.fromBytes(bytes)) {
+    System.out.println(loaded.classLabels() + " -> " + loaded.predictClass(xNew, 0.5)[0]);
 }
 ```
 
 ```text
 1297165 bytes; the same predictions: true
-null -> low
+ClassLabels[negative=low, positive=high] -> low
 ```
 
 ## The models built on the fits: causal effects, survival, recurrent events, hurdle

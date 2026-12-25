@@ -160,7 +160,7 @@ broom(Kind) ->
     Model = bartmachine_tests:fit_reference(Kind, 2),
     Loaded = again(Model),
     {ok, #{pred_type := Type, rhat_of := Of, time_to_build := Time}} = Values = bartmachine:summary_values(Model),
-    ?assertEqual({list_to_atom(Kind), case Kind of "regression" -> sigsq; _ -> num_leaves end, true}, {Type, Of, Time >= 0}),
+    ?assertEqual({list_to_atom(Kind), 'f(x)', true}, {Type, Of, Time >= 0}),
     summary(<<"summary">>, Want, Values),
     summary(<<"summary_loaded">>, Want, bartmachine:summary_values(Loaded)),
     {ok, Glance} = bartmachine:glance(Model),
@@ -193,7 +193,10 @@ broom(Kind) ->
             {ok, #{y_hat := Strict}} = bartmachine:bart_predict_for_test_data(Model, X, Y, #{prob_rule_class => 0.7}),
             ?assertEqual({ok, Strict}, bartmachine:predict_class(Model, X, #{prob_rule_class => 0.7})),
             has(bartmachine:bart_predict_for_test_data(Model, X, [zebra | tl(Y)]), "new_y has levels the model was not trained on: zebra"),
-            has(bartmachine:bart_predict_for_test_data(Loaded, X, Y), "set_classes")
+            ?assertEqual(bartmachine:bart_predict_for_test_data(Model, X, Y), bartmachine:bart_predict_for_test_data(Loaded, X, Y)),
+            {ok, Without} = bartmachine:to_binary(Model, 2),
+            {ok, Unnamed} = bartmachine:from_binary(Without),
+            has(bartmachine:bart_predict_for_test_data(Unnamed, X, Y), "set_classes")
     end,
     case Kind of
         "classification" ->
@@ -201,6 +204,47 @@ broom(Kind) ->
             has(bartmachine:summary_values(Model, #{prob_rule_class => 1}), "prob_rule");
         _ -> ok
     end.
+
+%% the held-out errors of data given as test data, in the list and in the text
+errors(Name, Want, Model, X, Y) ->
+    Given = #{new_data => X, new_y => lists:reverse(Y)},
+    {ok, With} = bartmachine:summary_values(Model, Given),
+    {ok, Without} = bartmachine:summary_values(Model),
+    Errors = maps:without(maps:keys(Without), With),
+    ?assertEqual({Name, 3}, {Name, map_size(Errors)}),
+    [same(<<Name/binary, ".", (atom_to_binary(Key))/binary>>, Want, [V]) || Key := V <- Errors],
+    {ok, Text} = bartmachine:summary(Model, Given),
+    {ok, Before} = bartmachine:summary(Model),
+    ?assertNotEqual(nomatch, string:find(Text, "held-out statistics (n = " ++ integer_to_list(length(Y)))),
+    ?assertEqual(nomatch, string:find(Text, "held-out error:")),
+    ?assertNotEqual(nomatch, string:find(Before, "held-out error:")),
+    Text.
+
+held_out_test_() ->
+    [?T(begin
+            {X, Y} = bartmachine_tests:reference_data(Kind),
+            Model = bartmachine_tests:fit_reference(Kind, 2),
+            Text = errors(<<"errors">>, expected(Kind), Model, X, Y),
+            {ok, File} = file:read_file(filename:join([?REFERENCE, Kind, "summary_held_out.txt"])),
+            Lines = fun(T) -> [L || L <- binary:split(T, <<"\n">>, [global]), binary:match(L, <<"built in">>) =:= nomatch] end,
+            ?assertEqual(Lines(File), Lines(Text)),
+            has(bartmachine:summary(Model, #{new_data => X}), "both new_data and new_y"),
+            has(bartmachine:summary(Model, #{new_data => X, new_y => tl(Y)}), "per row")
+        end) || Kind <- ["regression", "classification"]]
+    ++ [?T(begin
+               #{x := X, y := Y, time := Time, event := Event, level := Level} = bartmachine_extended_tests:data(),
+               Response = case Name of mixed_class -> Event; ordinal -> Level; of_log -> Time; _ -> Y end,
+               Model = bartmachine_extended_tests:fit(Name, bartmachine_extended_tests:options(2)),
+               Text = errors(<<"errors_", (atom_to_binary(Name))/binary>>, expected("extended"), Model, X, Response),
+               ?assertEqual(Name =:= of_log, string:find(Text, "on the scale of y") =/= nomatch)
+           end) || Name <- [mixed, mixed_class, ordinal, heteroskedastic, of_log]]
+    ++ [?T(begin
+               #{x := X, y := Y} = bartmachine_extended_tests:data(),
+               Model = bartmachine_extended_tests:fit(censored, bartmachine_extended_tests:options(2)),
+               {ok, Text} = bartmachine:summary(Model),
+               ?assertEqual(nomatch, string:find(Text, "held-out error:")),
+               has(bartmachine:summary(Model, #{new_data => X, new_y => Y}), "censored")
+           end)].
 
 causal_test_() ->
     ?T(begin
@@ -379,6 +423,7 @@ multiclass_test_() ->
                 {ok, #{pred_type := multiclass, multiclass_method := Method, classes := Classes}} = Values = bartmachine:summary_values(Model),
                 ?assertEqual([<<"hi">>, <<"lo">>, <<"mid">>], Classes),
                 summary(<<"summary_", (atom_to_binary(Method))/binary>>, expected("multiclass"), Values),
+                errors(<<"errors_", (atom_to_binary(Method))/binary>>, expected("multiclass"), Model, X, Y),
                 has(bartmachine:glance(Model), "multiclass")
             end || {Method, Opts} <- [{sequential, #{class_order => [lo, mid, hi]}}, {probit_independent, #{}}, {probit, #{reference_class => lo}}]]
        end).

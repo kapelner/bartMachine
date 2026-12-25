@@ -80,7 +80,7 @@ public final class BartModel: @unchecked Sendable {
 
     /// Whether the model is one for classification.
     public let isClassification: Bool
-    /// The names of the classes, or `nil` for regression or a model that was loaded without them.
+    /// The names of the classes, or `nil` for regression or a model from a file without them.
     public let classLabels: ClassLabels?
     /// The number of posterior draws.
     public let numDraws: Int
@@ -92,10 +92,26 @@ public final class BartModel: @unchecked Sendable {
     /// The columns of the data that the model was built with, which new data need too.
     public let trainingColumns: [TrainingColumn]
 
+    /// The names of the classes: those given, which the engine then writes into the file, or its own, of a file. An error, after which the model is freed, if they
+    /// contradict each other.
+    private static func labels(of model: OpaquePointer, given: ClassLabels?) throws -> ClassLabels? {
+        if let given {
+            do {
+                try withCStrings([given.positive, given.negative]) { try check(bart_set_labels(model, $0)) }
+            } catch {
+                bart_free(model)
+                throw error
+            }
+            return given
+        }
+        guard bart_num_labels(model) == 2 else { return nil }
+        return ClassLabels(negative: String(cString: bart_label(model, 1)), positive: String(cString: bart_label(model, 0)))
+    }
+
     /// Takes over the engine's model.
-    init(_ model: OpaquePointer, classLabels: ClassLabels?) {
+    init(_ model: OpaquePointer, classLabels: ClassLabels?) throws {
+        self.classLabels = try BartModel.labels(of: model, given: classLabels)
         self.model = model
-        self.classLabels = classLabels
         isClassification = bart_is_classification(model) != 0
         numDraws = Int(bart_num_samples(model))
         numTrees = Int(bart_num_trees(model))
@@ -113,7 +129,8 @@ public final class BartModel: @unchecked Sendable {
     /// Reads a model that this or any other package of bartMachine's engine saved.
     /// - Parameters:
     ///   - url: the file
-    ///   - classLabels: the names of the classes of a classification model, which the file does not hold
+    ///   - classLabels: the names of the classes, for the file of a classification model without them (of bartMachine 2.2, or of version 1 or 2). If the file has names,
+    ///     these must be the same in the same order
     public convenience init(contentsOf url: URL, classLabels: ClassLabels? = nil) throws {
         try self.init(serialized: Data(contentsOf: url), classLabels: classLabels)
     }
@@ -121,7 +138,7 @@ public final class BartModel: @unchecked Sendable {
     /// Reads a model from the bytes that ``serialized(version:)`` gives.
     /// - Parameters:
     ///   - data: the content of a file of a model
-    ///   - classLabels: the names of the classes of a classification model, which the bytes do not hold
+    ///   - classLabels: the names of the classes, as for ``init(contentsOf:classLabels:)``
     public convenience init(serialized data: Data, classLabels: ClassLabels? = nil) throws {
         var model: OpaquePointer?
         var none: UInt8 = 0
@@ -129,19 +146,15 @@ public final class BartModel: @unchecked Sendable {
             let first = bytes.bindMemory(to: UInt8.self).baseAddress
             try withUnsafePointer(to: &none) { try check(bart_deserialize(first ?? $0, data.count, &model)) }
         }
-        if classLabels != nil && bart_is_classification(model) == 0 {
-            bart_free(model)
-            throw BartError.invalidArgument("a regression model has no classes")
-        }
-        self.init(model!, classLabels: classLabels)
+        try self.init(model!, classLabels: classLabels)
     }
 
-    /// Saves the model in a file that the packages for all languages read. It does not hold the training data, nor the names of the classes of a
-    /// classification model: keep ``classLabels`` yourself and give them when loading.
+    /// Saves the model in a file that the packages for all languages read. It has the names of the classes of a classification model, but not the
+    /// training data.
     /// - Parameters:
     ///   - url: the file
-    ///   - version: of the model file: `nil` for the engine's (2, compact trees), or 1 (the layout of bartMachine 2.2, for programs that read
-    ///     only that). Every version of the engine reads both.
+    ///   - version: of the model file: `nil` for that which holds all of the model (3 for a classification with names, else 2), 2 (compact trees) or 1 (the
+    ///     layout of bartMachine 2.2, for programs that read only that), which hold no names of classes, or 3. The engine reads all of them.
     public func bartMachineSave(to url: URL, version: Int? = nil) throws {
         try serialized(version: version).write(to: url)
     }
@@ -305,7 +318,7 @@ public final class BartModel: @unchecked Sendable {
     private func labelsOfClassification() throws -> ClassLabels {
         guard isClassification else { throw BartError.invalidArgument("a regression model has no classes") }
         guard let labels = classLabels else {
-            throw BartError.invalidArgument("the file of a model does not hold the names of its classes: give them when loading it")
+            throw BartError.invalidArgument("the file of the model has no names of its classes: give them when loading it")
         }
         return labels
     }
@@ -367,15 +380,17 @@ public final class BartModel: @unchecked Sendable {
     }
 
     /// The text R's `summary()` and `print()` show for the model, line for line: the settings, the size of the training data, how long the build
-    /// took, sigma^2 or the convergence of the chains and, for a model of ``Bart/bartMachine(_:_:options:run:)``, how well it fits its training data (for
+    /// took, sigma^2, the largest split R-hat of f(x) at 50 training rows and, for a model of ``Bart/bartMachine(_:_:options:run:)``, how well it fits its training data (for
     /// classification the confusion matrix). A model that was loaded does not keep its training data, so its text says so, as in R.
     /// ``description`` stays one line.
     ///
     /// - Parameters:
     ///   - classLabels: the names of the classes; nil: ``classLabels``, else "1" and "0". Ignored for regression.
     ///   - probRuleClass: the probability above which the confusion matrix predicts the positive class (R's `prob_rule_class`)
+    ///   - test: rows that the model was not fitted to and their responses, for the held-out errors, as R's `summary(new_data = , new_y = )`; `nil`: none
+    ///   - threads: the most threads of the predictions of these rows; `nil`: one per processor
     /// - Returns: the text, ending in a newline
-    public func summary(classLabels: ClassLabels? = nil, probRuleClass: Double = 0.5) throws -> String {
+    public func summary(classLabels: ClassLabels? = nil, probRuleClass: Double = 0.5, test: HeldOutData? = nil, threads: Int? = nil) throws -> String {
         let names = isClassification ? classLabels ?? self.classLabels : nil
         func call(_ one: UnsafePointer<CChar>?, _ zero: UnsafePointer<CChar>?) throws -> String {
             var size = 0
@@ -384,8 +399,10 @@ public final class BartModel: @unchecked Sendable {
             try check(bart_summary(model, one, zero, probRuleClass, &text, &size))
             return String(cString: text)
         }
-        guard let names else { return try call(nil, nil) }
-        return try names.positive.withCString { one in try names.negative.withCString { zero in try call(one, zero) } }
+        let text = try names.map { names in
+            try names.positive.withCString { one in try names.negative.withCString { zero in try call(one, zero) } }
+        } ?? call(nil, nil)
+        return try test.map { try heldOut($0, text, names, probRuleClass, threads).text } ?? text
     }
 
     /// The number of rows of the training data of a model of ``Bart/bartMachine(_:_:options:run:)``; 0 for a model that was loaded.
@@ -578,7 +595,7 @@ extension Bart {
             throw BartError.invalidArgument("the response has \(classes.count) classes: use Bart.bartMachineMulticlassCV() or Bart.bartMachineClassesCV()")
         }
         let fit = try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) },
-                                     model: { BartModel($0, classLabels: response.classLabels) })
+                                     model: { try BartModel($0, classLabels: response.classLabels) })
         _ = try fit.model.illustrated(run)
         return fit
     }

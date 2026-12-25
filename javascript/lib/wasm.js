@@ -27,7 +27,10 @@ class CoreModel {
   info() {
     return this.#model.info();
   }
-  serialize(version = 2) {
+  set_labels(labels) {
+    unwrap(this.#model.set_labels(labels));
+  }
+  serialize(version = 0) {
     return unwrap(this.#model.serialize(version));
   }
   sigsqs() {
@@ -89,6 +92,9 @@ class CoreModel {
   }
   summary_values(probRule) {
     return unwrap(this.#model.summary_values(probRule));
+  }
+  held_out_errors(...args) {
+    return unwrap(this.#model.held_out_errors(...args));
   }
   check_homoskedasticity(...args) {
     return job(() => this.#model.check_homoskedasticity(...args));
@@ -190,6 +196,9 @@ class CoreMulticlass {
   summary_values() {
     return this.#model.summary_values();
   }
+  held_out_errors(...args) {
+    return unwrap(this.#model.held_out_errors(...args));
+  }
   covariances() {
     return this.#model.covariances();
   }
@@ -257,6 +266,9 @@ class CoreExtended {
   }
   summary_values() {
     return this.#model.summary_values();
+  }
+  held_out_errors(...args) {
+    return unwrap(this.#model.held_out_errors(...args));
   }
   new_data_warning(table, rows) {
     return unwrap(this.#model.new_data_warning(table, rows));
@@ -376,6 +388,7 @@ export function createWasmApi(module, io) {
     deserialize_bcf: (bytes) => new CoreBcf(unwrap(module.deserialize_bcf(bytes))),
     multiclass_errors: (...args) => unwrap(module.multiclass_errors(...args)),
     convergence_text: (results, maxRowsShown) => unwrap(module.convergence_text(results, maxRowsShown)),
+    summary_with_held_out: (summary, heldOut) => unwrap(module.summary_with_held_out(summary, heldOut)),
     extended_fit_messages: (...args) => unwrap(module.extended_fit_messages(...args)),
     bcf_fit_messages: (options, bcf) => unwrap(module.bcf_fit_messages(options, bcf)),
     assumption_tests: () => module.assumption_tests(),

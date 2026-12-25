@@ -1,6 +1,8 @@
 #include "bart_core.h"
 #include "bart_multinomial.h"
 
+#include "bart_log_linear.h"
+
 #include "bart_augment.h"
 #include "bart_chain.h"
 #include "bart_elementary.h"
@@ -586,7 +588,7 @@ bool multinomial_partial_dependence_on_gpu(const std::vector<ForestView>& forest
 }
 
 void multinomial_probabilities(const std::vector<ForestView>& forests, const double* covariances, int num_classes, const double* x, int n,
-                               int num_mc, int num_cores, double* draws, double* mean, const int* column_class) {
+                               int num_mc, int num_cores, double* draws, double* mean, const int* column_class, bool logit) {
   std::vector<int> identity(num_classes);
   std::iota(identity.begin(), identity.end(), 0);
   const int* to = column_class != nullptr ? column_class : identity.data();
@@ -605,7 +607,8 @@ void multinomial_probabilities(const std::vector<ForestView>& forests, const dou
     return;
   }
   const std::vector<double> lz = full ? correlated_normals(covariances, num_samples, d, num_mc) : std::vector<double>();
-  if (gpu_may_help(n) && gpu_class_probabilities(classes_for_gpu(forests, num_classes, to, num_mc, lz), x, n, num_cores, draws, mean)) {
+  // the GPU's kernels are those of the probit models
+  if (!logit && gpu_may_help(n) && gpu_class_probabilities(classes_for_gpu(forests, num_classes, to, num_mc, lz), x, n, num_cores, draws, mean)) {
     return;
   }
   ResponseScale scale;  // the sum of the trees itself
@@ -636,6 +639,8 @@ void multinomial_probabilities(const std::vector<ForestView>& forests, const dou
             for (int k = 0; k <= d; k++) {
               p[k] = static_cast<double>(counts[k]) / num_mc;
             }
+          } else if (logit) {
+            softmax(row.data(), d, p.data());
           } else {
             independent_probabilities(row.data(), d, p.data(), scratch);
           }

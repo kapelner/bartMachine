@@ -234,6 +234,57 @@ int main(void) {
   }
   CHECK(bart_sigsqs(copy, sigsqs) == BART_INVALID);
 
+  /* the labels of the classes: none after a fit of 0/1 codes, whose file has none; then those given, which the file keeps */
+  {
+    const char *const labels[] = {"yes", "no"}, *const swapped[] = {"no", "yes"}, *const same[] = {"a", "a"}, *const one[] = {"a", NULL};
+    const char* const damaged[] = {"\xff", "a"};
+    size_t plain = 0, plain_v2 = 0, labelled = 0, version_2 = 0, version_1 = 0, version_1_plain = 0;
+    unsigned char *plain_bytes, *bytes;
+    bart_model* loaded = NULL;
+    int32_t kind = 0;
+    CHECK(bart_num_labels(copy) == 0 && bart_label(copy, 0) == NULL && bart_num_labels(NULL) == 0 && bart_label(NULL, 0) == NULL);
+    CHECK(bart_serialize(copy, NULL, &plain) == BART_OK && bart_serialize_version(copy, 2, NULL, &plain_v2) == BART_OK && plain == plain_v2);
+    CHECK(bart_serialize_version(copy, 1, NULL, &version_1_plain) == BART_OK && bart_serialize_version(copy, 3, NULL, &plain_v2) == BART_INVALID);
+    plain_bytes = (unsigned char*)malloc(plain);
+    CHECK(bart_serialize(copy, plain_bytes, &plain) == BART_OK && plain_bytes[8] == 2);
+    CHECK(bart_set_labels(copy, NULL) == BART_INVALID && bart_set_labels(NULL, labels) == BART_INVALID && bart_set_labels(copy, one) == BART_INVALID);
+    CHECK(bart_set_labels(copy, same) == BART_INVALID && strstr(bart_last_error(), "same label") != NULL);
+    CHECK(bart_set_labels(copy, damaged) == BART_INVALID && strstr(bart_last_error(), "UTF-8") != NULL && bart_num_labels(copy) == 0);
+    CHECK(bart_set_labels(model, labels) == BART_INVALID && strstr(bart_last_error(), "regression") != NULL && bart_num_labels(model) == 0);
+    CHECK(bart_set_labels(copy, labels) == BART_OK && bart_set_labels(copy, labels) == BART_OK);
+    CHECK(bart_set_labels(copy, swapped) == BART_INVALID && strstr(bart_last_error(), "in the other order") != NULL);
+    CHECK(bart_num_labels(copy) == 2 && strcmp(bart_label(copy, 0), "yes") == 0 && strcmp(bart_label(copy, 1), "no") == 0 && bart_label(copy, 2) == NULL);
+    CHECK(bart_serialize(copy, NULL, &labelled) == BART_OK && labelled > plain);
+    bytes = (unsigned char*)malloc(labelled);
+    CHECK(bart_serialize(copy, bytes, &labelled) == BART_OK && bytes[8] == 3);
+    CHECK(bart_kind_of(bytes, labelled, &kind) == BART_OK && kind == BART_KIND_CLASSIFICATION);
+    CHECK(bart_deserialize(bytes, labelled, &loaded) == BART_OK && bart_num_labels(loaded) == 2 && strcmp(bart_label(loaded, 0), "yes") == 0);
+    CHECK(bart_set_labels(loaded, swapped) == BART_INVALID && bart_set_labels(loaded, labels) == BART_OK);
+    CHECK(bart_predict(copy, table, 1, mean) == BART_OK && bart_predict(loaded, table, 1, mean_again) == BART_OK && memcmp(mean, mean_again, sizeof mean) == 0);
+    bart_free(loaded);
+    CHECK(bart_deserialize(bytes, labelled - 1, &loaded) == BART_INVALID && loaded == NULL);
+    /* versions 2 and 1 leave the labels out: the bytes of the model without them */
+    CHECK(bart_serialize_version(copy, 2, NULL, &version_2) == BART_OK && version_2 == plain);
+    CHECK(bart_serialize_version(copy, 2, bytes, &version_2) == BART_OK && memcmp(bytes, plain_bytes, plain) == 0);
+    CHECK(bart_serialize_version(copy, 1, NULL, &version_1) == BART_OK && version_1 == version_1_plain);
+    CHECK(bart_deserialize(plain_bytes, plain, &loaded) == BART_OK && bart_num_labels(loaded) == 0 && bart_set_labels(loaded, swapped) == BART_OK);
+    bart_free(loaded);
+    CHECK(bart_save(copy, "test_c_interface.bart") == BART_OK && bart_load("test_c_interface.bart", &loaded) == BART_OK && bart_num_labels(loaded) == 2);
+    bart_free(loaded);
+    remove("test_c_interface.bart");
+    /* the summary names them */
+    {
+      size_t size = 0;
+      char* text;
+      CHECK(bart_summary(copy, NULL, NULL, 0.5, NULL, &size) == BART_OK);
+      text = (char*)malloc(size);
+      CHECK(bart_summary(copy, NULL, NULL, 0.5, text, &size) == BART_OK && strstr(text, "actual yes") != NULL && strstr(text, "predicted no") != NULL);
+      free(text);
+    }
+    free(bytes);
+    free(plain_bytes);
+  }
+
   /* the prediction of a row with a missing level does not depend on the levels that the new data list */
   {
     const int32_t missing = -1;

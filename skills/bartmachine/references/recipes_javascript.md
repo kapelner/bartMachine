@@ -91,9 +91,7 @@ console.log(model.getVarPropsOverChain({ type: "trees" }), model.splitProbabilit
 
 ```javascript
 const chains = await bart.bartMachine(xTrain, yTrain, { seed: 1, numChains: 4 });
-const c = chains.convergence();          // R-hat and effective sample sizes
-console.log(c);
-if (c.rhat > 1.05) console.log("not converged: raise numBurnIn and numSamples");
+console.log(chains.summary({ newData: xTest, newY: yTest }));   // R's summary(): the largest R-hat of f(x), often above 1.01, and the held-out error, which decides
 console.log(String(await chains.bartMachineConvergenceDiagnostics(xTrain)));   // R's text; a model of three or more classes has it too
 ```
 

@@ -199,3 +199,42 @@ TEST_CASE("text_format() writes numbers as format()") {
   CHECK(bart::text_number(1234.5678) == "1234.568");
   CHECK(bart::text_number(0.1, 15) == "0.1");
 }
+
+TEST_CASE("the bindings refuse the log-linear models, which only R reads, by name") {
+  // a stump per tree: 1 tree, 2 samples
+  const auto stumps = [] {
+    bart::StoredForest f;
+    f.num_samples = 2;
+    f.y_min = -0.5;
+    f.y_max = 0.5;
+    f.features = {"x1"};
+    f.forest.tree_start = {0, 1, 2};
+    f.forest.split_attribute = {-1, -1};
+    f.forest.value = {0.1, -0.2};
+    f.forest.left_child = {-1, -1};
+    f.forest.missing_right = {0, 0};
+    f.kept_sigsqs = {1, 1};
+    return f;
+  };
+  bart::StoredModel count;
+  count.kind = bart::ModelKind::count;
+  count.columns = {{"x1", false, {}}};
+  count.forests.emplace_back("intensity", stumps());
+  count.numbers["ln_base_rate"] = {0.5};
+  count.numbers["dispersion"] = {};
+  bart::StoredModel logit;
+  logit.kind = bart::ModelKind::multiclass_logit;
+  logit.columns = count.columns;
+  for (int k = 1; k <= 3; k++) {
+    logit.forests.emplace_back("forest_" + std::to_string(k), stumps());
+  }
+  logit.numbers["forest_class"] = {0, 1, 2};
+  logit.numbers["last_class"] = {-1};
+  logit.texts["class_labels"] = {"a", "b", "c"};
+  const std::vector<std::uint8_t> count_file = bart::serialize_model(count), logit_file = bart::serialize_model(logit);
+  CHECK(bart::model_kind_of(count_file.data(), count_file.size()) == 15);
+  CHECK(bart::kind_name(23) == "multiclass_logit");
+  CHECK_THROWS_WITH(bart::WrapperModel::deserialize(count_file.data(), count_file.size()), Catch::Matchers::ContainsSubstring("a count model, which only the R package reads"));
+  CHECK_THROWS_WITH(bart::Multiclass::deserialize(logit_file.data(), logit_file.size()),
+                    Catch::Matchers::ContainsSubstring("a multiclass_logit model, which only the R package reads"));
+}
