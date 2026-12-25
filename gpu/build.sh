@@ -12,7 +12,7 @@ mkdir -p "$out"
 run=("$acpp"); system=(-fPIC); link=()
 case "$(uname -s)" in
   Darwin) name=libbartmachine_gpu.dylib; link=(-Wl,-headerpad_max_install_names) ;;  # room for gpu/package_macos.sh
-  MINGW* | MSYS*) name=bartmachine_gpu.dll; run=(python "$acpp"); link=(-fms-runtime-lib=dll)  # the C++ runtime that AdaptiveCpp's DLLs use
+  MINGW* | MSYS*) name=bartmachine_gpu.dll; run=(python "$acpp"); link=(-fms-runtime-lib=dll -Wl,-nodefaultlib:libcmt)  # the C++ runtime that AdaptiveCpp's DLLs use; clang adds the static one too
     system=(-fms-runtime-lib=dll -D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR) ;;  # the latter: works if the program loaded an older msvcp140.dll
   *) name=libbartmachine_gpu.so ;;
 esac
