@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Should num_cuts_cvs = list(NULL, 100) join bartMachineCV's default grid? (ROADMAP, 2.3.0; changes/num-cuts-cv.md)
+# Should num_cuts_cvs = list(NULL, 100) join bartMachineCV's default grid? (decided against: FINISHED.md, 2.3.0, "The `num_cuts` grid stays out of bartMachineCV's default")
 # The default grids of bartMachineCV (regression: k 2, 3, 5 x (nu, q) (3, 0.9), (3, 0.99), (10, 0.75) x 50 and 200 trees;
 # classification: k 0.5, 1, 2 x 50 and 200 trees; alpha 0.95, beta 2), each point fitted twice: split values among the nodes'
 # distinct values (num_cuts 0, the default) and on a grid of 100 evenly spaced cuts (num_cuts 100). The problems, replicates,

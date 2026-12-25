@@ -61,7 +61,7 @@ from their start at stumps. The default short burn-in stops them early, and that
 - **The default burn-in stays at 250.** A longer one brings the chains to the posterior, which predicts worse here. The same holds for
   the advice "R-hat of sigma^2 too large: lengthen the burn-in". Lengthening is right for MCMC, and it moves the estimate toward the
   posterior, but it can lower accuracy and coverage. The vignette's section on chains says this now, with these numbers.
-- **Proposed, not done** (ROADMAP item in `changes/v2.3.0-defaults.md`): study whether the default prior should change (more
+- **Proposed, not done** (an item of ROADMAP.md, 2.4.0): study whether the default prior should change (more
   trees, or a prior on sigma^2 like nu = 10, q = 0.75), or whether convergence diagnostics should be reported for f(x) and held-out
   error rather than for sigma^2. This needs the calibration study with long chains on all components, not one function.
 

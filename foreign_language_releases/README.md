@@ -58,6 +58,27 @@ Steps that could not be checked are marked where they appear. Nothing has been p
 (no language: all of them; `julia` has nothing to build), and the same names without `R` and `julia` for `tag_release.sh` (`octave` is
 tagged with `matlab`). Each language's file starts from what `ready_releases.sh` leaves.
 
+## What the maintainer sets up once
+
+Nothing here can be done by a workflow. "Environment", "secret" and "variable" are those of kapelner/bartMachine on GitHub (Settings). The steps are in each language's file.
+
+| Language | Accounts and settings at the registry | On GitHub |
+|---|---|---|
+| Python | PyPI and TestPyPI accounts; on each a pending trusted publisher (workflow `release-python.yml`, environment `pypi` resp. `testpypi`) | environments `testpypi` and `pypi` (with a required reviewer) |
+| JavaScript | npm account; the first release by hand, then the trusted publisher (workflow `release-js.yml`, environment `npm`; it must publish within 2 days) | environment `npm`; then the variable `NPM_TRUSTED_PUBLISHING` = `true` |
+| MATLAB, Octave | none; for the optional upload to File Exchange a MathWorks account | none |
+| Julia | the Registrator app; the pull request to Yggdrasil | a deploy key with write access (`DocumenterTools.genkeys`), its private part in the secret `DOCUMENTER_KEY` |
+| Java | Maven Central account, namespace and user token; a GPG key whose public part is on a key server; press Publish on the portal after the run | environment `maven-central` with the secrets `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD`, `MAVEN_GPG_PRIVATE_KEY`, `MAVEN_GPG_PASSPHRASE` |
+| Ruby | RubyGems.org account; a pending trusted publisher (workflow `release-ruby.yml`, environment `rubygems`) | environment `rubygems`; the variable `RUBYGEMS_OWNER_ID` |
+| C# | nuget.org account; a trusted publishing policy (workflow `release-csharp.yml`, environment `nuget`), or the first push by hand | environment `nuget`; the secret `NUGET_USER` |
+| Rust | crates.io account; the first release by hand, then trusted publishing for both crates (workflow `release-rust.yml`, environment `crates-io`) | environment `crates-io` |
+| Go | none | none |
+| PHP | Packagist account; submit the split repository | the empty repository `kapelner/bartmachine-php` with a deploy key with write access, its private part in the secret `PHP_SPLIT_DEPLOY_KEY` |
+| Swift | the Swift Package Index: an issue that adds the package | the empty repository `kapelner/bartMachine-swift` with a deploy key with write access, its private part in the secret `SWIFT_SPLIT_DEPLOY_KEY` |
+| Erlang | Hex account and an API key | environment `hex`; the secret `HEX_API_KEY` |
+| Stata | none for GitHub (SSC takes the package by e-mail) | none |
+| The MCP servers | see `mcp_releases/`: a pending trusted publisher on PyPI, and npm after a first release by hand | environments `pypi` and `npm`; the variable `NPM_MCP_TRUSTED_PUBLISHING` = `true` |
+
 ## Rules for every language
 
 - **Versions.** Every package's major.minor is that of `bartMachine/DESCRIPTION`, the engine's: the packages of 2.3.x hold the engine of 2.3,
@@ -86,12 +107,12 @@ tagged with `matlab`). Each language's file starts from what `ready_releases.sh`
   Yggdrasil for Julia, plugins for Stata), they are built in CI on Linux, macOS and Windows, never on a developer's machine. Where it does not (crates.io, Go modules,
   Hex, Composer, the Swift Package Index, MATLAB File Exchange), the package compiles the engine on the user's machine, which needs a C++17
   compiler; its README says so.
-- **CI and the work done once.** The workflows that every release below needs are written in `.github/workflows/` but have not run on GitHub
-  yet: `languages.yml` (tests of every language, the comparison with the reference models, the Rust and Erlang dry runs),
+- **CI and the work done once.** The workflows that every release below needs are in `.github/workflows/`. The tests pass on GitHub, and the release workflows
+  have run there as rehearsals (everything but publishing; FINISHED.md, 2.3.0, "Releasing the other languages: the work done once"): `languages.yml` (tests of every language, the comparison with the reference models, the Rust and Erlang dry runs),
   `native-libraries.yml` (the five platforms' `libbart`, reused by the release workflows), `release-python.yml`, `release-js.yml`,
   `release-matlab.yml`, `release-java.yml`, `release-ruby.yml`, `release-csharp.yml`, `release-rust.yml`, `release-go.yml`,
-  `split-php-swift.yml`, `release-erlang.yml`, `julia-tagbot.yml` and `julia-docs.yml`. Their first run is part of the first release of each
-  language: expect fixes. The header comment of each release workflow lists what the maintainer sets up once (environments, trusted
+  `split-php-swift.yml`, `release-erlang.yml`, `julia-tagbot.yml` and `julia-docs.yml`. Their publishing steps run for the first time
+  with the first release of each language: expect fixes there. The header comment of each release workflow lists what the maintainer sets up once (environments, trusted
   publishers, secrets).
 - **Accounts.** Use the maintainer's own accounts, with two-factor authentication, and trusted publishing (short-lived tokens from GitHub
   Actions) wherever the registry offers it. A first release is often by hand, because several registries can set up trusted publishing only for

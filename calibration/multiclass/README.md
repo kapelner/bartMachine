@@ -52,4 +52,4 @@ and every |z| < 5.
   agree (|z| <= 1.7). Rerun with other seeds and 2,000,000 prior draws (`exact_check_seed2.txt`):
   ok, mean z^2 1.16, largest |z| 2.24 (E(Sigma[1, 2])); every class probability within |z| 1.6.
 
-Smoke runs of the study (`results/smoke-*.csv`) are summarized in `changes/v2.3.0-multiclass.md`.
+Smoke runs of the study (`results/smoke-*.csv`) are summarized in FINISHED.md, 2.3.0, "Multiclass classification".
