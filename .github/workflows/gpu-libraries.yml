@@ -200,6 +200,41 @@ jobs:
           path: build/test_gpu.exe
           if-no-files-found: error
 
+  # bartMachine for R on Windows, installed there without Rtools, to try the package from R before 2.3.0 is on CRAN (gpu/test_from_R.R). Not a release
+  r-package:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    name: R package for Windows
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - run: install.packages(c("Rcpp", "RcppEigen", "dqrng", "BH", "ggplot2", "checkmate", "matrixStats"))
+        shell: Rscript {0}
+      - name: build it, and install the result as a user does
+        run: |
+          mkdir copy out library
+          sh scripts/copy_package.sh "$PWD/copy"
+          export MAKEFLAGS=-j4 R_LIBS="$PWD/library"
+          (cd out && R CMD INSTALL --build ../copy/bartMachine)
+          rm -rf library/bartMachine
+          Rscript -e 'install.packages(list.files("out", "[.]zip$", full.names = TRUE), lib = "library", repos = NULL)' \
+            -e 'library(bartMachine, lib.loc = "library")' \
+            -e 'model = bartMachine(data.frame(x = 1:50), as.numeric(1:50), num_trees = 20, seed = 1, verbose = FALSE)' \
+            -e 'stopifnot(length(predict(model, data.frame(x = 1:50))) == 50); set_bart_machine_gpu("auto")'
+          cp gpu/test_from_R.R out/
+          Rscript -e 'cat("Built with", R.version.string, "- it needs R", paste(R.version$major, sub("[.].*", "", R.version$minor), sep = "."), "\n")' | tee out/README.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bartMachine-R-windows
+          path: out/
+          if-no-files-found: error
+
   draft-release:
     needs: [test, test-program]
     if: startsWith(github.ref, 'refs/tags/gpu-v')
