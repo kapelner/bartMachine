@@ -116,8 +116,8 @@ for t in GPL-3 GPL-2 LGPL-2.1 LGPL-2 Apache-2.0; do cp -L "$root/usr/share/commo
 bad=0
 for f in $(elves); do
   for n in $(needed "$f"); do [ -e "$p/lib/$n" ] || [ -e "$h/llvm-to-backend/$n" ] || [[ "$n" =~ $system ]] || { echo "$f needs $n" >&2; bad=1; }; done
-  # LLVM's folder may appear: AdaptiveCpp looks there for opt, llc and ld.lld only if the package had none. The two of /tmp are libedit's own
-  if grep -aoE "/tmp/[A-Za-z0-9_./-]{6,}|/home/[A-Za-z0-9_./-]{4,}|/usr/lib/llvm[A-Za-z0-9_./-]*|$ACPP_DIR[A-Za-z0-9_./-]*" "$f" | sort -u | sed "s|^|${f#"$p"/}: |" | tee /dev/stderr | grep -vE ': (/usr/lib/llvm|/tmp/histedit\.|/tmp/\.history)' | grep -q .; then bad=1; fi
+  # LLVM's folder may appear, and /opt/bartmachine-gpu, where the release is built: AdaptiveCpp looks there only for what the package lacks, and only root can create them. The two of /tmp are libedit's own
+  if grep -aoE "/tmp/[A-Za-z0-9_./-]{6,}|/home/[A-Za-z0-9_./-]{4,}|/usr/lib/llvm[A-Za-z0-9_./-]*|$ACPP_DIR[A-Za-z0-9_./-]*" "$f" | sort -u | sed "s|^|${f#"$p"/}: |" | tee /dev/stderr | grep -vE ': (/usr/lib/llvm|/opt/bartmachine-gpu|/tmp/histedit\.|/tmp/\.history)' | grep -q .; then bad=1; fi
 done
 newest() { for f in $(elves) "$p"/lib/libcudart*; do objdump -T "$f" | grep -oE "$1_[0-9.]+" || true; done | sort -Vu | tail -1; }
 glibc="$(newest GLIBC)"; glibcxx="$(newest GLIBCXX)"

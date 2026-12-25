@@ -26,7 +26,7 @@ if [ "$system" = Linux ] && [ "${NO_PACKAGES:-0}" != 1 ]; then
   curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | gpg --dearmor > /etc/apt/trusted.gpg.d/llvm.gpg
   echo "deb https://apt.llvm.org/focal/ llvm-toolchain-focal-21 main" > /etc/apt/sources.list.d/llvm.list
   apt-get update -q
-  apt-get install -yq --no-install-recommends build-essential git python3 python3-pip xz-utils llvm-21-dev clang-21 libclang-21-dev lld-21 ocl-icd-opencl-dev \
+  apt-get install -yq --no-install-recommends build-essential git python3 python3-pip xz-utils llvm-21-dev clang-21 libclang-21-dev libclang-rt-21-dev lld-21 ocl-icd-opencl-dev \
     zlib1g-dev libzstd-dev libxml2-dev libedit-dev libffi-dev
   python3 -m pip install -q --upgrade pip; python3 -m pip install -q 'cmake>=3.24,<4' ninja patchelf
   # ROCm is not made for Ubuntu 20.04. Its files are only compiled and linked against; the user's own are used when the library runs
