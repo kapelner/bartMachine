@@ -19,7 +19,7 @@ kernel for it was 2x slower than the CPU, which goes through the trees once for 
    | Intel | `WITH_OPENCL_BACKEND` (or `WITH_LEVEL_ZERO_BACKEND`) | double, or single on GPUs without it |
    | Apple | `WITH_METAL_BACKEND` (macOS 26, experimental) | single |
 
-2. Build the library: `ACPP=/path/to/acpp gpu/build.sh ~/.local/lib`. One file serves all four: the kernels are compiled for the GPU that is found, on
+2. Build the library: `ACPP=/path/to/acpp gpu/build.sh ~/.local/lib` (on Windows see the head of `build.sh`). One file serves all four: the kernels are compiled for the GPU that is found, on
    first use.
 3. Say where it is, before the program starts: `export BARTMACHINE_GPU_LIBRARY=$HOME/.local/lib/libbartmachine_gpu.so` (`.dylib` on a Mac).
 4. Turn it on. Every language has the same three functions, in its own style (`setBartMachineGpu` in Java, `SetBartMachineGpu` in Go, ...):
@@ -37,12 +37,27 @@ kernel for it was 2x slower than the CPU, which goes through the trees once for 
 `auto` takes the first there is of NVIDIA, AMD, Apple and Intel, but not a GPU that is part of an Intel processor: on the one that was measured (UHD 630) the
 processor's cores were faster at every size. `intel` uses it anyway.
 
-## A package for Linux that needs only the GPU's driver
+## Packages that need only the GPU's driver
 
-`gpu/package_linux.sh OUTPUT_DIR` packs the library with AdaptiveCpp's runtime, LLVM, NVIDIA's `libcudart` and `libdevice` and the other libraries that they
-use into `bartmachine-gpu-<version>-linux-x86_64.tar.xz` (its head explains the settings). It works wherever it is unpacked, with
-`BARTMACHINE_GPU_LIBRARY` naming the `libbartmachine_gpu.so` in it; its `README.txt` is for users. It needs the glibc of the system whose LLVM and
-libraries went into it, so build it on (or against a tree of) an old one. The script fails when a file refers to the build machine.
+`.github/workflows/gpu-libraries.yml` builds one package for each system: the library with AdaptiveCpp's runtime, LLVM and what they use, so that users
+compile nothing. A package works wherever it is unpacked, in all 14 languages, with `BARTMACHINE_GPU_LIBRARY` naming the library in it; its `README.txt`
+is for users.
+
+| Package | GPUs | Needs |
+|---|---|---|
+| `linux-x86_64` | NVIDIA, Intel; AMD's are included, but have never been tested | Ubuntu 20.04, Debian 11, RHEL 9 or later |
+| `macos-aarch64` | Apple | macOS 26 |
+| `windows-x86_64` | NVIDIA | Windows 10 |
+
+- `build_adaptivecpp.sh PREFIX WORK` builds AdaptiveCpp for them (its head says where to run it), `get_cuda.py` fetches the parts of the CUDA toolkit that this
+  needs, and `package_linux.sh`, `package_macos.sh` and `package_windows.sh` make the packages. They fail if a file needs a library that is
+  neither in the package nor in the system.
+- **Without OpenMP.** AdaptiveCpp always has a part for the CPU, which bartMachine never uses. `no_openmp/omp.h` lets it be compiled without an OpenMP library,
+  because two copies of LLVM's in one process, the package's and that of Python's scikit-learn for example, end it.
+- `check_package.py ENGINE PACKAGE` loads an unpacked package as a language does. It finds out whether everything is there, also on a machine without a GPU.
+- **A release**: the tag `gpu-v<version of the engine>` makes a draft of a GitHub release with the three packages. Before publishing it, run
+  `test_gpu "[real]"` (below) with the Linux and the Windows package on machines with such GPUs, as GitHub's have none, and read NVIDIA's license, which the
+  first two contain.
 
 ## When the CPU is used
 

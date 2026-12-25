@@ -13,7 +13,9 @@
 
 #if defined(_WIN32)
 extern "C" {
-__declspec(dllimport) void* __stdcall LoadLibraryA(const char*);
+__declspec(dllimport) void* __stdcall LoadLibraryExA(const char*, void*, unsigned long);
+__declspec(dllimport) unsigned long __stdcall GetFullPathNameA(const char*, unsigned long, char*, char**);
+__declspec(dllimport) unsigned long __stdcall GetLastError(void);
 __declspec(dllimport) void* __stdcall GetProcAddress(void*, const char*);
 }
 #elif !defined(__EMSCRIPTEN__)
@@ -74,10 +76,16 @@ std::string error_of(const bart_gpu_api& api) {
 bart_gpu_get_api_function load_library(std::string& problem) {
   const std::string path = variable("BARTMACHINE_GPU_LIBRARY");
 #if defined(_WIN32)
-  void* library = LoadLibraryA(path.empty() ? "bartmachine_gpu.dll" : path.c_str());
+  // with its path, Windows looks for the DLLs that the library needs in the library's folder first, not in the program's. That takes a full path with backslashes
+  const unsigned long NEXT_TO_LIBRARY = 0x8;  // LOAD_WITH_ALTERED_SEARCH_PATH
+  std::vector<char> full(32768);
+  const unsigned long length = path.empty() ? 0 : GetFullPathNameA(path.c_str(), static_cast<unsigned long>(full.size()), full.data(), nullptr);
+  const bool has_full = length > 0 && length < full.size();
+  void* library = LoadLibraryExA(path.empty() ? "bartmachine_gpu.dll" : has_full ? full.data() : path.c_str(), nullptr, has_full ? NEXT_TO_LIBRARY : 0);
+  const unsigned long why = library == nullptr ? GetLastError() : 0;
   void* function = library == nullptr ? nullptr : GetProcAddress(library, "bart_gpu_get_api");
   if (library == nullptr) {
-    problem = "the GPU library could not be loaded";
+    problem = "the GPU library could not be loaded: Windows error " + std::to_string(why) + (why == 126 ? ", it or a DLL that it needs was not found" : "");
   }
 #elif defined(__EMSCRIPTEN__)
   void* function = nullptr;
