@@ -56,7 +56,7 @@ is for users.
   because two copies of LLVM's in one process, the package's and that of Python's scikit-learn for example, end it.
 - `check_package.py ENGINE PACKAGE` loads an unpacked package as a language does. It finds out whether everything is there, also on a machine without a GPU.
 - `Rscript test_from_R.R PACKAGE` compares the GPU's predictions with the CPU's from R. To try it on Windows before 2.3.0 is on CRAN, the workflow also keeps
-  bartMachine for R on Windows (the artifact `bartMachine-R-windows`), which installs without Rtools.
+  bartMachine for R on Windows (the artifacts `bartMachine-R-release-windows` and `bartMachine-R-devel-windows`), which installs without Rtools.
 - **A release**: the tag `gpu-v<version of the engine>` makes a draft of a GitHub release with the three packages. Before publishing it, run
   `test_gpu "[real]"` (below) with the Linux and the Windows package on machines with such GPUs, as GitHub's have none, and read NVIDIA's license, which the
   first two contain.

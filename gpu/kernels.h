@@ -263,16 +263,17 @@ class RealSession : public Session {
     DeviceArray<int32_t> codes_there(rows * num_columns_), leaves(rows * parts * trees_.num_trees);
     const DeviceArray<double> totals(rows * parts * c.num_classes), mean(rows * c.num_classes), kept(keep ? cells : 0);
     codes_there.set(codes, rows * num_columns_);
-    const auto launch = [&](auto kernel) {
-      pcudaLaunchKernelGGL(kernel, groups(n * parts), GROUP, 0, 0, trees_, table_.get(), normals_ == nullptr ? nullptr : normals_->get(), classes, codes_there.get(), n, parts,
-                           leaves.get(), totals.get(), keep ? kept.get() : nullptr);
-    };
+    // Every kernel is launched by its name, never through a pointer to it: on Windows, AdaptiveCpp finds out from such calls which arguments are structures, and
+    // otherwise gives the GPU the address of the processor's copy
+#define BART_LAUNCH_CLASSES(K)                                                                                                                                              \
+  pcudaLaunchKernelGGL(BART_KERNEL(classes_##K), groups(n * parts), GROUP, 0, 0, trees_, table_.get(), normals_ == nullptr ? nullptr : normals_->get(), classes, \
+                       codes_there.get(), n, parts, leaves.get(), totals.get(), keep ? kept.get() : nullptr)
     switch (c.num_classes) {
-      case 3: launch(BART_KERNEL(classes_3)); break;
-      case 4: launch(BART_KERNEL(classes_4)); break;
-      case 5: launch(BART_KERNEL(classes_5)); break;
-      case 6: launch(BART_KERNEL(classes_6)); break;
-      default: launch(BART_KERNEL(classes_0));
+      case 3: BART_LAUNCH_CLASSES(3); break;
+      case 4: BART_LAUNCH_CLASSES(4); break;
+      case 5: BART_LAUNCH_CLASSES(5); break;
+      case 6: BART_LAUNCH_CLASSES(6); break;
+      default: BART_LAUNCH_CLASSES(0);
     }
     pcudaLaunchKernelGGL(BART_KERNEL(class_means), groups(n * c.num_classes), GROUP, 0, 0, totals.get(), n, parts, c.num_classes, trees_.num_samples, mean.get());
     if (sums != nullptr) {
