@@ -5,8 +5,8 @@
 <!-- smcl: {vieweralsosee "bartmachine" "help bartmachine"}{...} -->
 <!-- smcl: {viewerjumpto "Fitting and checking a regression model" "bartmachine_vignette##regression"}{...} -->
 <!-- smcl: {viewerjumpto "Features for classification" "bartmachine_vignette##classification"}{...} -->
-<span class="err">BETA: this package and this vignette run in StataNow 19.5 MP on Linux, where the vignette's numbers equal R's;</span> <span
-class="err">not yet tried in {{lang}} 14 to 18, on Windows or on macOS.</span> The outputs below are those of the commands of
+<span class="err">BETA: this package and this vignette run in StataNow 19.5 MP on Linux and Windows, where the vignette's numbers equal R's;</span> <span
+class="err">not yet tried in {{lang}} 14 to 18 or on macOS.</span> The outputs below are those of the commands of
 `bartmachine_vignette.do` through the plugin that the ado files call, run with a stand-in for {{lang}} by `stata/tests/vignette_run.py`. The outputs
 of {{lang}}'s own commands (import, generate, summarize, list, count, matrix list) were computed by that script in Python and are shown in a
 plain form, not in {{lang}}'s layout. Please report what fails, and what works, at <https://github.com/kapelner/bartMachine/issues>.

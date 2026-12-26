@@ -44,9 +44,22 @@ Before the commands got these names (2026-12-22), the tests also passed in the e
 `vignette`, not run so) with the ado files told that they run in Stata 14.1, in StataNow 19.5: what they do differently before
 Stata 15 (no colors with opacity) and before Stata 16 (`set matsize` is raised for large results) worked there. That is not a run in Stata 14.
 
-## Running them in Stata for Windows
+## Run in Stata for Windows
 
-Not done yet: the runner's part for Windows is written from Stata's manuals and tested without Stata (`tests/test_run_in_stata.py`). It runs in a
+StataNow/MP 19.5 for Windows (revision of 9 December 2026, single-user 4-core licence), 2026-12-26, with the plugin that `release-stata.yml` built from 67c906a2 (run 51989456676; MinGW-w64,
+GCC 16.2.0, with OpenMP). All 13 tests ran to their ends, and every session of Stata ended with exit code 0. They passed the same way with the plugin of 7af21220, which had no OpenMP.
+
+There was no Python on that Windows, so this was not `run_in_stata.py`: the do-files `tests/stata_*.do` ran in batch mode (`/e do`), each in its own session, after `net install` into scratch
+folders. Each `python:` line was replaced by one that saves the data, `r()`, `e()` and the files that the check reads, and the checks (`tests/stata_helpers.py`) then ran on these in WSL.
+
+- `setup`, `setup_missing`, `help`, `reference`, `wrappers`, `diagnostics`, `commands`, `studies`, `extended`: 329 of 329 checks passed, as in the control, the same procedure in StataNow 19.5 on
+  Linux. A number changed in its last bit was found.
+- `native`, `example`, `recipes`, `vignette`: no line stopped with an error, and the logs are those of Linux but for paths, times, numbers of cores, progress dots and what the setup check says of the
+  computer (the vignette: 1,655 lines). `vignette_run.py --compare-dump`, which compares the vignette's numbers with R's, was not run there.
+
+## `run_in_stata.py` on Windows
+
+The runner itself has not run in Windows yet: its part for Windows is written from Stata's manuals and tested without Stata (`tests/test_run_in_stata.py`). It runs in a
 Python for Windows, not in WSL, because the tests call Python inside Stata, which must be a Windows one with the package `bartmachine`.
 
 1. Install Stata 19 or StataNow 19 (any edition) in its default folder, start it once and enter the licence.
@@ -88,8 +101,8 @@ return code 1), and static checks of the ado files, help files and package files
 
 ## Not tested
 
-- **Other Stata versions and platforms:** Stata 14 to 18 (the oldest claimed is 14.1, the first with version 3.0 of the plugin interface), Windows and
-  macOS. `.github/workflows/release-stata.yml` builds the plugins for Windows and macOS (Apple Silicon and Intel); all tests without Stata passed
+- **Other Stata versions and platforms:** Stata 14 to 18 (the oldest claimed is 14.1, the first with version 3.0 of the plugin interface) and
+  macOS; on Windows, Stata SE and BE. `.github/workflows/release-stata.yml` builds the plugins for Windows and macOS (Apple Silicon and Intel); all tests without Stata passed
   with them there before the commands got their present names, and have not run there since.
 - **Stata 14 before its update of March 2016** changes [j,i] too when a plugin stores [i,j] of a symmetric matrix (`help whatsnew14`).
   `_bartmachine_run.ado` avoids it: it never lets the plugin fill a square matrix. The fix was run in StataNow 19.5 only, which does not have the bug.

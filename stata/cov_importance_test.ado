@@ -1,5 +1,5 @@
 *! version 2.3.0-beta  22dec2026  bartMachine for Stata: permutation test of predictors
-*! BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS. Reports are welcome.
+*! BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define cov_importance_test, rclass
     version 14

@@ -7,7 +7,7 @@
 {viewerjumpto "Examples" "bart_machine##examples"}{...}
 {viewerjumpto "Stored results" "bart_machine##results"}{...}
 {pstd}
-{err:BETA: run in StataNow 19.5 MP on Linux, not yet tried in Stata 14 to 18, on Windows or on macOS.}
+{err:BETA: run in StataNow 19.5 MP on Linux and Windows, not yet tried in Stata 14 to 18 or on macOS.}
 Please report what fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}

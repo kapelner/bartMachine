@@ -6,7 +6,7 @@
 {viewerjumpto "Commands" "bartmachine##postestimation"}{...}
 {viewerjumpto "Examples" "bartmachine##examples"}{...}
 {pstd}
-{err:BETA: run in StataNow 19.5 MP on Linux, where its test suite passes; not yet tried in Stata 14 to 18, on Windows or on macOS.}
+{err:BETA: run in StataNow 19.5 MP on Linux and Windows, where its test suite passes; not yet tried in Stata 14 to 18 or on macOS.}
 Please report what fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}

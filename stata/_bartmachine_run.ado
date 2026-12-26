@@ -1,5 +1,5 @@
 *! version 2.3.0-beta  22dec2026  bartMachine for Stata: loads the plugin and runs its commands
-*! BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS. Reports are welcome.
+*! BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 * A plugin can neither create variables and matrices nor read value labels. So the plugin says what it needs, in local macros of this program, and
 * this program gives it: see plugin/host.hpp. An ado file calls it between "begin" and "finish", with its own local macros:

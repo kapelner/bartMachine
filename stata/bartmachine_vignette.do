@@ -2,8 +2,8 @@
 * https://doi.org/10.18637/jss.v070.i04, brought up to date for version 2.3.0), with the same data, settings and seeds, in Stata.
 * The text that goes with it is the help file: help bartmachine_vignette.
 *
-* BETA: this do-file runs in StataNow 19.5 MP on Linux, where its numbers equal R's (stata/tests/run_in_stata.py); not yet tried in
-* Stata 14 to 18, on Windows or on macOS. The outputs in help bartmachine_vignette are those of these commands through the
+* BETA: this do-file runs in StataNow 19.5 MP on Linux and Windows, where its numbers equal R's (stata/TESTED.md); not yet tried in
+* Stata 14 to 18 or on macOS. The outputs in help bartmachine_vignette are those of these commands through the
 * plugin that the ado files call, run with a stand-in for Stata by stata/tests/vignette_run.py; the outputs of
 * Stata's own commands there (import, generate, summarize, regress, swilk, ttest, tabulate, ...) were computed by that script in Python.
 * If a line fails, please report it, with the message, at https://github.com/kapelner/bartMachine/issues
