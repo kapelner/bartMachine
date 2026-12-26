@@ -27,6 +27,17 @@ add("classification", fit(X, y_class), X)
 add("missing", fit(X_missing, y, use_missing_data = TRUE), X_missing)
 add("constraints", fit(X[, 1:3], y, interaction_constraints = list(c("x1", "x2"), "x3")), X[, 1:3])
 add("chains", fit(X, y, num_chains = 2), X)
+if (packageVersion("bartMachine") >= "2.2.0") { # the sparse prior and the sampled k: the defaults since 2.3.0, the same models where both versions sample k alike
+  X_wide <- data.frame(X[, 1:3], matrix(runif(n * 300), n))
+  y_rare <- factor(ifelse(y > quantile(y, 0.95), "yes", "no"))
+  with_options <- function(X, y, ...) bartMachine(X, y, num_trees = 20, num_burn_in = 50, seed = 7, verbose = FALSE, ...)
+  add("sparse", with_options(X, y, sparse = TRUE), X)
+  add("sparse_wide", with_options(X_wide, y, sparse = TRUE), X_wide)
+  add("sparse_wide_change", with_options(X_wide, y, sparse = TRUE, change_any_node = TRUE, num_warm_start = 5), X_wide)
+  add("sampled_k", with_options(X, y_class, sparse = FALSE, sample_k = TRUE), X)
+  add("sampled_k_rare", with_options(X, y_rare, sparse = TRUE, sample_k = TRUE), X)
+  add("sampled_k_wide", with_options(X_wide, y_class, sparse = TRUE, sample_k = TRUE), X_wide)
+}
 if (exists("bart_machine_causal")) { # 2.3.0: the models built on the fits; sparse is given where a version may have another default
   more <- list(num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7)
   z <- as.integer(X$x1 + rnorm(n, sd = 0.5) > 0.5)
