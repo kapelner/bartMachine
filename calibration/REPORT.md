@@ -1,6 +1,6 @@
 # bartMachine calibration study
 
-Commit `a5c75b059e64f4fc1debae4aeb9f1cd86d248396`, 2026-12-23 23:52 UTC. Cells show mean ± standard error over replicates (simulations) or folds (real data). `rel_rmse_*` is bartMachine's RMSE divided by `lm`'s / `randomForest`'s / `ranger`'s: below 1 means bartMachine is more accurate. Every bartMachine fit uses 200 trees, 250 burn-in and the default `dispersed_starts = FALSE` (each chain starts from stumps). It keeps 1000 draws, and 1500 at the defaults for two classes (since 2.3.0: the package's default with a sampled k).
+Commit `acde898718816ffe7cac3fbc7708c9989e9c12ef`, 2026-12-26 19:22 UTC. Cells show mean ± standard error over replicates (simulations) or folds (real data). `rel_rmse_*` is bartMachine's RMSE divided by `lm`'s / `randomForest`'s / `ranger`'s: below 1 means bartMachine is more accurate. Every bartMachine fit uses 200 trees, 250 burn-in and the default `dispersed_starts = FALSE` (each chain starts from stumps). It keeps 1000 draws, and 1500 at the defaults for two classes (since 2.3.0: the package's default with a sampled k).
 
 ## Simulations: point accuracy (true f known)
 
@@ -30,8 +30,8 @@ Constant-variance Gaussian noise, as BART assumes. Nominal coverage 0.95 for bot
 | component | setting | n | cov_pi_y | cov_ci_f | width_pi | width_ci | cov_ci_f_ranger | width_ci_ranger | reps |
 |---|---|---|---|---|---|---|---|---|---|
 | sim-correlated | regression | 250 | 0.945 ± 0.001 | 0.981 ± 0.001 | 5.327 ± 0.020 | 4.658 ± 0.017 | 0.442 ± 0.009 | 2.017 ± 0.043 | 100 |
-| sim-correlated | regression | 1000 | 0.950 ± 0.001 | 0.987 ± 0.001 | 4.459 ± 0.010 | 2.718 ± 0.008 | 0.443 ± 0.006 | 1.518 ± 0.022 | 100 |
-| sim-friedman | regression | 250 | 0.951 ± 0.002 | 0.985 ± 0.001 | 5.416 ± 0.020 | 4.703 ± 0.019 | 0.448 ± 0.004 | 2.856 ± 0.019 | 100 |
+| sim-correlated | regression | 1000 | 0.950 ± 0.001 | 0.987 ± 0.001 | 4.459 ± 0.010 | 2.718 ± 0.008 | 0.443 ± 0.006 | 1.519 ± 0.022 | 100 |
+| sim-friedman | regression | 250 | 0.951 ± 0.002 | 0.985 ± 0.001 | 5.416 ± 0.020 | 4.703 ± 0.019 | 0.448 ± 0.004 | 2.857 ± 0.020 | 100 |
 | sim-friedman | regression | 1000 | 0.951 ± 0.001 | 0.986 ± 0.001 | 4.459 ± 0.012 | 2.727 ± 0.008 | 0.476 ± 0.005 | 2.334 ± 0.022 | 100 |
 | sim-highdim | regression | 250 | 0.979 ± 0.001 | 0.989 ± 0.001 | 7.254 ± 0.043 | 6.388 ± 0.044 | 0.167 ± 0.003 | 1.900 ± 0.031 | 100 |
 | sim-highdim | regression | 1000 | 0.957 ± 0.001 | 0.992 ± 0.001 | 4.568 ± 0.010 | 2.913 ± 0.008 | 0.217 ± 0.004 | 2.217 ± 0.040 | 100 |
@@ -137,7 +137,7 @@ Brier score ratio bartMachine / ranger over 7 datasets: median 0.914, bartMachin
 | r_concretedata_MNAR_self | 1030 | 0.486 ± 0.023 | 0.930 ± 0.011 | 0.929 ± 0.013 | 0.942 ± 0.006 | 10 |
 | r_cpu | 209 | 0.785 ± 0.135 | 1.197 ± 0.300 | 0.954 ± 0.211 | 0.962 ± 0.014 | 10 |
 | r_friedman_hd | 100 |  | 0.574 ± 0.041 | 0.505 ± 0.041 | 0.990 ± 0.010 | 10 |
-| r_imports85 | 201 | 0.788 ± 0.053 | 0.903 ± 0.049 | 0.895 ± 0.048 | 0.925 ± 0.021 | 10 |
+| r_imports85 | 201 | 0.788 ± 0.053 | 0.897 ± 0.047 | 0.895 ± 0.048 | 0.925 ± 0.021 | 10 |
 | r_ozone | 330 | 0.900 ± 0.020 | 1.012 ± 0.014 | 1.010 ± 0.014 | 0.939 ± 0.012 | 10 |
 | r_ozone_MNAR_self | 330 | 0.893 ± 0.022 | 1.002 ± 0.015 | 1.001 ± 0.012 | 0.930 ± 0.010 | 10 |
 | r_pbc | 418 | 0.954 ± 0.022 | 0.984 ± 0.013 | 0.986 ± 0.012 | 0.948 ± 0.017 | 10 |
@@ -367,7 +367,7 @@ Each fit of the 10-fold cross-validation, in MB: `model_mb` is the model object 
 | c_ionosphere | 351 | 8.738 ± 0.028 | 7.032 ± 0.013 | 8.886 ± 0.017 | 8.006 ± 0.028 | 10 |
 | c_letter_A_vs_rest | 2000 | 8.395 ± 0.024 | 6.463 ± 0.011 | 8.199 ± 0.014 | 7.450 ± 0.024 | 10 |
 | c_letter_E_vs_rest | 2000 | 8.425 ± 0.028 | 6.480 ± 0.015 | 8.223 ± 0.020 | 7.480 ± 0.028 | 10 |
-| c_letter_M_vs_rest | 2000 | 8.337 ± 0.029 | 6.426 ± 0.014 | 8.151 ± 0.018 | 7.392 ± 0.029 | 10 |
+| c_letter_M_vs_rest | 2000 | 8.337 ± 0.029 | 6.426 ± 0.014 | 8.151 ± 0.018 | 7.393 ± 0.029 | 10 |
 | c_letter_Z_vs_rest | 2000 | 8.240 ± 0.027 | 6.412 ± 0.014 | 8.134 ± 0.019 | 7.295 ± 0.027 | 10 |
 | c_pima_tr2 | 300 | 9.690 ± 0.013 | 6.947 ± 0.009 | 8.738 ± 0.011 | 9.096 ± 0.013 | 10 |
 | ctr23_abalone | 3000 | 6.069 ± 0.013 | 4.612 ± 0.009 | 5.684 ± 0.013 | 5.181 ± 0.013 | 10 |
@@ -377,7 +377,7 @@ Each fit of the 10-fold cross-validation, in MB: `model_mb` is the model object 
 | ctr23_california_housing | 3000 | 6.485 ± 0.011 | 5.058 ± 0.008 | 6.214 ± 0.011 | 5.628 ± 0.011 | 10 |
 | ctr23_cars | 804 | 5.545 ± 0.011 | 4.272 ± 0.009 | 5.449 ± 0.013 | 4.905 ± 0.011 | 10 |
 | ctr23_concrete_compressive_strength | 1030 | 5.868 ± 0.009 | 4.770 ± 0.008 | 6.004 ± 0.013 | 5.295 ± 0.009 | 10 |
-| ctr23_cps88wages | 3000 | 5.815 ± 0.011 | 4.214 ± 0.006 | 5.298 ± 0.009 | 4.957 ± 0.011 | 10 |
+| ctr23_cps88wages | 3000 | 5.815 ± 0.011 | 4.214 ± 0.006 | 5.297 ± 0.009 | 4.957 ± 0.011 | 10 |
 | ctr23_cpu_activity | 3000 | 6.201 ± 0.013 | 4.711 ± 0.012 | 5.637 ± 0.017 | 4.808 ± 0.013 | 10 |
 | ctr23_diamonds | 3000 | 7.631 ± 0.020 | 6.048 ± 0.017 | 7.578 ± 0.020 | 6.412 ± 0.020 | 10 |
 | ctr23_energy_efficiency | 768 | 4.913 ± 0.014 | 4.087 ± 0.013 | 5.152 ± 0.015 | 4.378 ± 0.014 | 10 |
@@ -406,7 +406,7 @@ Each fit of the 10-fold cross-validation, in MB: `model_mb` is the model object 
 | ctr23_wave_energy | 3000 | 7.559 ± 0.010 | 5.930 ± 0.009 | 6.492 ± 0.012 | 5.548 ± 0.010 | 10 |
 | ctr23_white_wine | 3000 | 6.576 ± 0.009 | 4.814 ± 0.007 | 5.943 ± 0.009 | 5.596 ± 0.009 | 10 |
 | pmlb_analcatdata_boxing1 | 120 | 9.423 ± 0.019 | 6.585 ± 0.005 | 8.372 ± 0.007 | 8.855 ± 0.019 | 10 |
-| pmlb_analcatdata_boxing2 | 132 | 9.666 ± 0.012 | 6.627 ± 0.005 | 8.383 ± 0.007 | 9.097 ± 0.012 | 10 |
+| pmlb_analcatdata_boxing2 | 132 | 9.666 ± 0.012 | 6.627 ± 0.005 | 8.383 ± 0.007 | 9.098 ± 0.012 | 10 |
 | pmlb_analcatdata_creditscore | 100 | 9.416 ± 0.016 | 6.675 ± 0.010 | 8.449 ± 0.012 | 8.845 ± 0.016 | 10 |
 | pmlb_analcatdata_lawsuit | 264 | 9.237 ± 0.015 | 6.710 ± 0.003 | 8.493 ± 0.007 | 8.656 ± 0.015 | 10 |
 | pmlb_appendicitis | 106 | 9.816 ± 0.002 | 6.932 ± 0.003 | 8.716 ± 0.005 | 9.243 ± 0.002 | 10 |
@@ -414,7 +414,7 @@ Each fit of the 10-fold cross-validation, in MB: `model_mb` is the model object 
 | pmlb_biomed | 209 | 9.243 ± 0.025 | 6.818 ± 0.009 | 8.608 ± 0.011 | 8.654 ± 0.025 | 10 |
 | pmlb_breast_cancer | 286 | 9.761 ± 0.017 | 6.628 ± 0.009 | 8.454 ± 0.012 | 9.158 ± 0.017 | 10 |
 | pmlb_breast_cancer_wisconsin_diagnostic | 569 | 8.723 ± 0.030 | 7.050 ± 0.015 | 8.783 ± 0.019 | 7.911 ± 0.030 | 10 |
-| pmlb_breast_cancer_wisconsin_original | 699 | 9.297 ± 0.014 | 6.658 ± 0.005 | 8.464 ± 0.005 | 8.630 ± 0.014 | 10 |
+| pmlb_breast_cancer_wisconsin_original | 699 | 9.297 ± 0.014 | 6.658 ± 0.005 | 8.464 ± 0.005 | 8.631 ± 0.014 | 10 |
 | pmlb_bupa | 345 | 9.772 ± 0.010 | 6.877 ± 0.006 | 8.585 ± 0.008 | 9.179 ± 0.010 | 10 |
 | pmlb_chess | 3000 | 8.744 ± 0.018 | 6.284 ± 0.013 | 8.012 ± 0.018 | 6.618 ± 0.018 | 10 |
 | pmlb_churn | 3000 | 8.725 ± 0.020 | 6.685 ± 0.017 | 8.283 ± 0.022 | 7.257 ± 0.020 | 10 |
@@ -433,7 +433,7 @@ Each fit of the 10-fold cross-validation, in MB: `model_mb` is the model object 
 | pmlb_heart_disease_cleveland | 303 | 9.618 ± 0.012 | 6.758 ± 0.007 | 8.627 ± 0.009 | 8.995 ± 0.012 | 10 |
 | pmlb_heart_disease_hungarian | 294 | 9.468 ± 0.016 | 6.630 ± 0.012 | 8.481 ± 0.015 | 8.847 ± 0.016 | 10 |
 | pmlb_heart_disease_va_long_beach | 200 | 9.829 ± 0.010 | 6.773 ± 0.008 | 8.639 ± 0.010 | 9.230 ± 0.010 | 10 |
-| pmlb_heart_disease_zurich | 123 | 9.751 ± 0.011 | 6.708 ± 0.009 | 8.569 ± 0.012 | 9.166 ± 0.011 | 10 |
+| pmlb_heart_disease_zurich | 123 | 9.751 ± 0.011 | 6.708 ± 0.009 | 8.569 ± 0.012 | 9.167 ± 0.011 | 10 |
 | pmlb_hepatitis | 155 | 9.594 ± 0.020 | 6.678 ± 0.010 | 8.476 ± 0.014 | 8.988 ± 0.020 | 10 |
 | pmlb_Hill_Valley_with_noise | 1212 | 11.462 ± 0.009 | 8.190 ± 0.005 | 9.224 ± 0.006 | 9.201 ± 0.009 | 10 |
 | pmlb_Hill_Valley_without_noise | 1212 | 11.445 ± 0.011 | 9.357 ± 0.007 | 9.857 ± 0.007 | 9.184 ± 0.011 | 10 |
@@ -441,7 +441,7 @@ Each fit of the 10-fold cross-validation, in MB: `model_mb` is the model object 
 | pmlb_hypothyroid | 3000 | 9.100 ± 0.033 | 6.453 ± 0.013 | 8.148 ± 0.017 | 7.427 ± 0.033 | 10 |
 | pmlb_ionosphere | 351 | 8.624 ± 0.021 | 6.979 ± 0.011 | 8.815 ± 0.015 | 7.895 ± 0.021 | 10 |
 | pmlb_irish | 500 | 8.424 ± 0.024 | 6.438 ± 0.009 | 8.285 ± 0.010 | 7.816 ± 0.024 | 10 |
-| pmlb_kr_vs_kp | 3000 | 8.710 ± 0.013 | 6.267 ± 0.005 | 7.993 ± 0.007 | 6.583 ± 0.013 | 10 |
+| pmlb_kr_vs_kp | 3000 | 8.710 ± 0.013 | 6.267 ± 0.005 | 7.993 ± 0.007 | 6.584 ± 0.013 | 10 |
 | pmlb_mofn_3_7_10 | 1324 | 7.028 ± 0.019 | 5.851 ± 0.017 | 7.437 ± 0.024 | 6.249 ± 0.019 | 10 |
 | pmlb_molecular_biology_promoters | 106 | 9.600 ± 0.009 | 6.735 ± 0.006 | 8.556 ± 0.006 | 8.952 ± 0.009 | 10 |
 | pmlb_monk1 | 556 | 7.046 ± 0.023 | 5.977 ± 0.018 | 7.820 ± 0.028 | 6.425 ± 0.023 | 10 |
@@ -455,7 +455,7 @@ Each fit of the 10-fold cross-validation, in MB: `model_mb` is the model object 
 | pmlb_saheart | 462 | 9.723 ± 0.010 | 7.022 ± 0.009 | 8.787 ± 0.012 | 9.093 ± 0.010 | 10 |
 | pmlb_sonar | 208 | 9.214 ± 0.025 | 7.095 ± 0.011 | 8.924 ± 0.013 | 8.475 ± 0.025 | 10 |
 | pmlb_spambase | 3000 | 10.851 ± 0.016 | 6.917 ± 0.009 | 8.536 ± 0.012 | 7.858 ± 0.016 | 10 |
-| pmlb_spect | 267 | 9.717 ± 0.007 | 6.618 ± 0.005 | 8.285 ± 0.008 | 9.068 ± 0.007 | 10 |
+| pmlb_spect | 267 | 9.717 ± 0.007 | 6.618 ± 0.005 | 8.285 ± 0.008 | 9.069 ± 0.007 | 10 |
 | pmlb_spectf | 349 | 8.522 ± 0.039 | 6.602 ± 0.017 | 8.343 ± 0.020 | 7.740 ± 0.039 | 10 |
 | pmlb_threeOf9 | 512 | 7.548 ± 0.020 | 6.305 ± 0.016 | 8.099 ± 0.022 | 6.910 ± 0.020 | 10 |
 | pmlb_tic_tac_toe | 958 | 6.868 ± 0.012 | 5.876 ± 0.011 | 7.612 ± 0.018 | 6.163 ± 0.012 | 10 |
@@ -579,18 +579,18 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.3 | 4.7 | 0.7 | 11.7 | 4.4 | 2.7 | 4.4 | 10 |
-| sim-correlated | 1000 | 0.5 | 14.3 | 1.1 | 46.5 | 20.1 | 4.8 | 7.6 | 10 |
-| sim-friedman | 250 | 0.3 | 4.1 | 0.5 | 14.2 | 3.2 | 2.3 | 4.8 | 10 |
-| sim-friedman | 1000 | 0.4 | 12.1 | 0.8 | 61.5 | 12.3 | 3.8 | 9.5 | 10 |
-| sim-highdim | 250 | 0.3 | 5.1 | 0.6 | 14.3 | 3.8 | 4.5 | 3.5 | 10 |
-| sim-highdim | 1000 | 0.5 | 13.9 | 1.0 | 44.5 | 13.2 | 6.3 | 4.1 | 10 |
-| sim-linear | 250 | 0.4 | 5.1 | 0.7 | 13.0 | 4.8 | 3.1 | 1.7 | 10 |
-| sim-linear | 1000 | 0.6 | 15.8 | 1.1 | 61.5 | 19.6 | 5.6 | 3.6 | 10 |
-| sim-sparse | 250 | 0.3 | 5.2 | 0.7 | 15.4 | 4.0 | 2.7 | 6.4 | 10 |
-| sim-sparse | 1000 | 0.5 | 16.1 | 1.1 | 70.1 | 16.0 | 4.8 | 10.5 | 10 |
-| sim-step | 250 | 0.3 | 4.0 | 0.5 | 12.1 | 3.2 | 2.2 | 2.6 | 10 |
-| sim-step | 1000 | 0.4 | 12.4 | 0.8 | 47.5 | 12.7 | 3.8 | 4.9 | 10 |
+| sim-correlated | 250 | 0.3 | 3.9 | 0.5 | 12.4 | 3.1 | 2.1 | 5.3 | 10 |
+| sim-correlated | 1000 | 0.4 | 12.2 | 0.8 | 45.5 | 12.3 | 3.6 | 9.4 | 10 |
+| sim-friedman | 250 | 0.3 | 4.8 | 0.7 | 12.8 | 4.5 | 2.8 | 4.7 | 10 |
+| sim-friedman | 1000 | 0.5 | 14.4 | 1.1 | 59.2 | 20.3 | 4.9 | 9.8 | 10 |
+| sim-highdim | 250 | 0.2 | 4.3 | 0.5 | 10.0 | 3.2 | 4.1 | 4.9 | 10 |
+| sim-highdim | 1000 | 0.4 | 11.3 | 0.8 | 46.9 | 13.4 | 5.8 | 5.8 | 10 |
+| sim-linear | 250 | 0.3 | 4.0 | 0.5 | 10.1 | 3.8 | 2.5 | 2.3 | 10 |
+| sim-linear | 1000 | 0.5 | 12.2 | 0.9 | 37.5 | 15.0 | 4.4 | 5.2 | 10 |
+| sim-sparse | 250 | 0.3 | 4.0 | 0.5 | 12.5 | 3.1 | 2.2 | 5.7 | 10 |
+| sim-sparse | 1000 | 0.4 | 12.2 | 0.8 | 49.3 | 12.6 | 3.8 | 9.4 | 10 |
+| sim-step | 250 | 0.2 | 3.6 | 0.5 | 12.9 | 3.0 | 2.2 | 2.0 | 10 |
+| sim-step | 1000 | 0.3 | 10.9 | 0.7 | 52.0 | 13.0 | 3.6 | 3.7 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -598,52 +598,52 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.9 | 4.7 | 2.4 | 11.7 | 4.4 | 2.7 | 16.2 | 10 |
-| sim-correlated | 1000 | 1.6 | 14.3 | 3.9 | 46.5 | 75.2 | 4.8 | 27.7 | 10 |
-| sim-friedman | 250 | 0.8 | 4.1 | 1.8 | 14.2 | 3.2 | 2.3 | 17.6 | 10 |
-| sim-friedman | 1000 | 1.3 | 12.1 | 3.0 | 61.5 | 46.8 | 3.8 | 33.9 | 10 |
-| sim-highdim | 250 | 0.8 | 5.1 | 2.3 | 14.3 | 3.8 | 4.5 | 13.0 | 10 |
-| sim-highdim | 1000 | 1.6 | 13.9 | 3.5 | 44.5 | 50.2 | 6.3 | 13.9 | 10 |
-| sim-linear | 250 | 1.1 | 5.1 | 2.5 | 13.0 | 4.8 | 3.1 | 6.0 | 10 |
-| sim-linear | 1000 | 1.9 | 15.8 | 4.2 | 61.5 | 74.3 | 5.6 | 12.5 | 10 |
-| sim-sparse | 250 | 1.0 | 5.2 | 2.5 | 15.4 | 4.0 | 2.7 | 23.4 | 10 |
-| sim-sparse | 1000 | 1.7 | 16.1 | 4.1 | 70.1 | 61.1 | 4.8 | 37.6 | 10 |
-| sim-step | 250 | 0.8 | 4.0 | 1.8 | 12.1 | 3.2 | 2.2 | 9.0 | 10 |
-| sim-step | 1000 | 1.4 | 12.4 | 3.1 | 47.5 | 48.3 | 3.8 | 17.2 | 10 |
+| sim-correlated | 250 | 0.7 | 3.9 | 1.8 | 12.4 | 3.1 | 2.1 | 19.4 | 10 |
+| sim-correlated | 1000 | 1.2 | 12.2 | 3.0 | 45.5 | 47.0 | 3.6 | 33.3 | 10 |
+| sim-friedman | 250 | 1.0 | 4.8 | 2.4 | 12.8 | 4.5 | 2.8 | 17.1 | 10 |
+| sim-friedman | 1000 | 1.6 | 14.4 | 4.0 | 59.2 | 76.5 | 4.9 | 34.7 | 10 |
+| sim-highdim | 250 | 0.7 | 4.3 | 2.0 | 10.0 | 3.2 | 4.1 | 18.0 | 10 |
+| sim-highdim | 1000 | 1.2 | 11.3 | 2.8 | 46.9 | 50.9 | 5.8 | 20.1 | 10 |
+| sim-linear | 250 | 0.9 | 4.0 | 1.9 | 10.1 | 3.8 | 2.5 | 8.2 | 10 |
+| sim-linear | 1000 | 1.5 | 12.2 | 3.2 | 37.5 | 56.8 | 4.4 | 17.9 | 10 |
+| sim-sparse | 250 | 0.8 | 4.0 | 1.8 | 12.5 | 3.1 | 2.2 | 21.3 | 10 |
+| sim-sparse | 1000 | 1.3 | 12.2 | 3.1 | 49.3 | 47.9 | 3.8 | 34.2 | 10 |
+| sim-step | 250 | 0.7 | 3.6 | 1.7 | 12.9 | 3.0 | 2.2 | 7.1 | 10 |
+| sim-step | 1000 | 1.1 | 10.9 | 2.5 | 52.0 | 49.5 | 3.6 | 12.9 | 10 |
 
 ### Simulations (regression): peak memory per fit (MB)
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 43 | 54 | 110 | 78 | 294 | 68 | 81 | 10 |
-| sim-correlated | 1000 | 41 | 58 | 127 | 79 | 306 | 82 | 75 | 10 |
-| sim-friedman | 250 | 40 | 54 | 112 | 78 | 294 | 69 | 83 | 10 |
-| sim-friedman | 1000 | 45 | 59 | 128 | 79 | 307 | 83 | 78 | 10 |
-| sim-highdim | 250 | 44 | 83 | 116 | 81 | 299 | 99 | 84 | 10 |
-| sim-highdim | 1000 | 63 | 74 | 127 | 79 | 319 | 101 | 121 | 10 |
-| sim-linear | 250 | 54 | 54 | 111 | 78 | 298 | 69 | 88 | 10 |
-| sim-linear | 1000 | 43 | 59 | 128 | 79 | 310 | 82 | 87 | 10 |
-| sim-sparse | 250 | 49 | 54 | 111 | 78 | 294 | 68 | 80 | 10 |
-| sim-sparse | 1000 | 42 | 58 | 127 | 80 | 306 | 82 | 80 | 10 |
-| sim-step | 250 | 44 | 54 | 111 | 78 | 299 | 69 | 84 | 10 |
-| sim-step | 1000 | 47 | 59 | 127 | 78 | 310 | 82 | 88 | 10 |
+| sim-correlated | 250 | 40 | 54 | 110 | 78 | 294 | 68 | 70 | 10 |
+| sim-correlated | 1000 | 40 | 58 | 127 | 79 | 307 | 82 | 79 | 10 |
+| sim-friedman | 250 | 40 | 54 | 112 | 78 | 295 | 69 | 79 | 10 |
+| sim-friedman | 1000 | 41 | 59 | 128 | 79 | 307 | 83 | 75 | 10 |
+| sim-highdim | 250 | 44 | 82 | 116 | 81 | 301 | 99 | 97 | 10 |
+| sim-highdim | 1000 | 57 | 74 | 127 | 82 | 322 | 100 | 121 | 10 |
+| sim-linear | 250 | 52 | 54 | 111 | 78 | 298 | 69 | 77 | 10 |
+| sim-linear | 1000 | 44 | 59 | 128 | 80 | 311 | 82 | 86 | 10 |
+| sim-sparse | 250 | 49 | 54 | 111 | 78 | 295 | 68 | 81 | 10 |
+| sim-sparse | 1000 | 45 | 59 | 127 | 78 | 306 | 81 | 87 | 10 |
+| sim-step | 250 | 44 | 54 | 112 | 78 | 299 | 68 | 87 | 10 |
+| sim-step | 1000 | 43 | 59 | 128 | 78 | 310 | 82 | 77 | 10 |
 
 ### Simulations (regression): of which R's heap (MB)
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
 | sim-correlated | 250 | 20 | 54 | 85 | 78 | 47 | 68 | 25 | 10 |
-| sim-correlated | 1000 | 20 | 58 | 92 | 78 | 62 | 82 | 25 | 10 |
-| sim-friedman | 250 | 20 | 54 | 85 | 78 | 47 | 69 | 24 | 10 |
-| sim-friedman | 1000 | 20 | 59 | 92 | 78 | 62 | 83 | 25 | 10 |
-| sim-highdim | 250 | 31 | 83 | 89 | 81 | 47 | 99 | 41 | 10 |
-| sim-highdim | 1000 | 39 | 74 | 89 | 72 | 62 | 101 | 59 | 10 |
-| sim-linear | 250 | 21 | 54 | 85 | 78 | 47 | 69 | 25 | 10 |
-| sim-linear | 1000 | 21 | 59 | 92 | 78 | 62 | 82 | 26 | 10 |
+| sim-correlated | 1000 | 20 | 58 | 92 | 78 | 63 | 82 | 26 | 10 |
+| sim-friedman | 250 | 21 | 54 | 85 | 78 | 47 | 69 | 25 | 10 |
+| sim-friedman | 1000 | 21 | 59 | 92 | 78 | 63 | 83 | 26 | 10 |
+| sim-highdim | 250 | 31 | 82 | 90 | 81 | 49 | 99 | 42 | 10 |
+| sim-highdim | 1000 | 40 | 74 | 89 | 72 | 68 | 100 | 59 | 10 |
+| sim-linear | 250 | 21 | 54 | 85 | 78 | 47 | 69 | 26 | 10 |
+| sim-linear | 1000 | 21 | 59 | 92 | 78 | 63 | 82 | 26 | 10 |
 | sim-sparse | 250 | 21 | 54 | 85 | 78 | 47 | 68 | 25 | 10 |
-| sim-sparse | 1000 | 20 | 58 | 92 | 78 | 62 | 82 | 25 | 10 |
-| sim-step | 250 | 21 | 54 | 85 | 78 | 47 | 69 | 25 | 10 |
-| sim-step | 1000 | 21 | 59 | 92 | 78 | 62 | 82 | 26 | 10 |
+| sim-sparse | 1000 | 21 | 59 | 92 | 78 | 63 | 81 | 26 | 10 |
+| sim-step | 250 | 21 | 54 | 85 | 78 | 47 | 68 | 25 | 10 |
+| sim-step | 1000 | 21 | 59 | 92 | 78 | 63 | 82 | 26 | 10 |
 
 ### Simulations (regression): saved model size (MB, without stored fitted-value draws)
 
@@ -717,18 +717,18 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 41.342 | 2.720 | 20.180 | 1.244 | 2.712 | 5.134 | 10 |
-| sim-correlated | 1000 | 22.893 | 0.763 | 11.216 | 0.246 | 0.517 | 2.080 | 10 |
-| sim-friedman | 250 | 50.231 | 3.280 | 29.667 | 1.063 | 3.683 | 5.843 | 10 |
-| sim-friedman | 1000 | 26.556 | 0.971 | 14.940 | 0.198 | 0.820 | 2.724 | 10 |
-| sim-highdim | 250 | 67.341 | 2.739 | 34.346 | 1.482 | 3.283 | 3.183 | 10 |
-| sim-highdim | 1000 | 21.466 | 0.687 | 11.448 | 0.253 | 0.672 | 1.665 | 10 |
-| sim-linear | 250 | 310.587 | 18.424 | 189.108 | 9.511 | 15.996 | 29.775 | 10 |
-| sim-linear | 1000 | 66.602 | 2.214 | 37.666 | 0.736 | 1.406 | 5.328 | 10 |
-| sim-sparse | 250 | 74.112 | 4.663 | 45.806 | 2.072 | 5.137 | 8.414 | 10 |
-| sim-sparse | 1000 | 26.432 | 0.830 | 13.632 | 0.220 | 0.789 | 2.728 | 10 |
-| sim-step | 250 | 337.282 | 20.585 | 242.005 | 9.562 | 19.892 | 35.462 | 10 |
-| sim-step | 1000 | 81.061 | 2.686 | 52.437 | 1.116 | 2.068 | 8.050 | 10 |
+| sim-correlated | 250 | 52.998 | 3.254 | 27.751 | 1.180 | 3.873 | 6.537 | 10 |
+| sim-correlated | 1000 | 28.758 | 0.894 | 14.773 | 0.252 | 0.837 | 2.732 | 10 |
+| sim-friedman | 250 | 41.894 | 2.804 | 22.801 | 1.175 | 2.621 | 4.903 | 10 |
+| sim-friedman | 1000 | 21.324 | 0.811 | 10.810 | 0.201 | 0.497 | 2.113 | 10 |
+| sim-highdim | 250 | 87.173 | 3.227 | 40.408 | 2.138 | 3.874 | 3.493 | 10 |
+| sim-highdim | 1000 | 27.465 | 0.847 | 13.917 | 0.250 | 0.663 | 1.816 | 10 |
+| sim-linear | 250 | 373.260 | 23.647 | 248.149 | 12.223 | 20.456 | 36.434 | 10 |
+| sim-linear | 1000 | 82.783 | 2.854 | 48.348 | 1.213 | 1.844 | 6.750 | 10 |
+| sim-sparse | 250 | 95.074 | 6.054 | 63.220 | 2.538 | 6.503 | 10.576 | 10 |
+| sim-sparse | 1000 | 34.139 | 1.091 | 18.039 | 0.320 | 1.004 | 3.450 | 10 |
+| sim-step | 250 | 396.090 | 22.902 | 259.991 | 9.332 | 21.227 | 34.595 | 10 |
+| sim-step | 1000 | 106.074 | 3.070 | 61.726 | 1.027 | 2.021 | 8.517 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -736,18 +736,18 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 14.103 | 2.720 | 5.662 | 1.244 | 2.713 | 5.134 | 10 |
-| sim-correlated | 1000 | 6.911 | 0.763 | 3.083 | 0.246 | 0.138 | 2.081 | 10 |
-| sim-friedman | 250 | 18.040 | 3.281 | 8.329 | 1.063 | 3.684 | 5.843 | 10 |
-| sim-friedman | 1000 | 8.339 | 0.971 | 4.091 | 0.198 | 0.216 | 2.724 | 10 |
-| sim-highdim | 250 | 24.091 | 2.739 | 9.480 | 1.482 | 3.284 | 3.183 | 10 |
-| sim-highdim | 1000 | 6.565 | 0.687 | 3.156 | 0.253 | 0.177 | 1.665 | 10 |
-| sim-linear | 250 | 106.790 | 18.425 | 52.820 | 9.512 | 16.004 | 29.781 | 10 |
-| sim-linear | 1000 | 20.452 | 2.214 | 10.270 | 0.736 | 0.372 | 5.329 | 10 |
-| sim-sparse | 250 | 26.291 | 4.664 | 12.486 | 2.072 | 5.138 | 8.415 | 10 |
-| sim-sparse | 1000 | 8.216 | 0.830 | 3.644 | 0.220 | 0.206 | 2.728 | 10 |
-| sim-step | 250 | 120.915 | 20.586 | 66.304 | 9.564 | 19.897 | 35.465 | 10 |
-| sim-step | 1000 | 25.566 | 2.687 | 14.102 | 1.116 | 0.543 | 8.050 | 10 |
+| sim-correlated | 250 | 18.642 | 3.254 | 7.620 | 1.180 | 3.873 | 6.538 | 10 |
+| sim-correlated | 1000 | 8.901 | 0.895 | 3.998 | 0.252 | 0.220 | 2.733 | 10 |
+| sim-friedman | 250 | 14.281 | 2.805 | 6.284 | 1.175 | 2.622 | 4.904 | 10 |
+| sim-friedman | 1000 | 6.632 | 0.812 | 3.038 | 0.201 | 0.132 | 2.113 | 10 |
+| sim-highdim | 250 | 29.834 | 3.227 | 11.051 | 2.138 | 3.875 | 3.493 | 10 |
+| sim-highdim | 1000 | 8.466 | 0.847 | 3.912 | 0.250 | 0.174 | 1.816 | 10 |
+| sim-linear | 250 | 133.024 | 23.650 | 67.596 | 12.224 | 20.459 | 36.433 | 10 |
+| sim-linear | 1000 | 25.439 | 2.854 | 13.362 | 1.213 | 0.487 | 6.750 | 10 |
+| sim-sparse | 250 | 33.590 | 6.055 | 17.240 | 2.538 | 6.505 | 10.576 | 10 |
+| sim-sparse | 1000 | 10.599 | 1.091 | 4.863 | 0.320 | 0.263 | 3.450 | 10 |
+| sim-step | 250 | 137.388 | 22.906 | 72.011 | 9.334 | 21.234 | 34.598 | 10 |
+| sim-step | 1000 | 32.254 | 3.070 | 17.252 | 1.027 | 0.531 | 8.520 | 10 |
 
 ### Simulations (regression-misspecified): RMSE ratio bartMachine / package (true f)
 
@@ -798,10 +798,10 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 0.3 | 4.8 | 0.7 | 11.9 | 4.5 | 2.7 | 2.8 | 10 |
-| sim-heavytail | 1000 | 0.5 | 14.4 | 1.1 | 49.3 | 19.8 | 4.9 | 5.8 | 10 |
-| sim-hetero | 250 | 0.3 | 4.0 | 0.5 | 10.6 | 3.8 | 2.5 | 3.9 | 10 |
-| sim-hetero | 1000 | 0.4 | 12.3 | 0.9 | 45.4 | 15.0 | 4.4 | 6.8 | 10 |
+| sim-heavytail | 250 | 0.2 | 3.4 | 0.4 | 11.2 | 2.8 | 2.1 | 3.9 | 10 |
+| sim-heavytail | 1000 | 0.3 | 10.3 | 0.7 | 43.0 | 12.1 | 3.4 | 8.0 | 10 |
+| sim-hetero | 250 | 0.2 | 3.3 | 0.4 | 9.3 | 2.7 | 2.0 | 2.4 | 10 |
+| sim-hetero | 1000 | 0.3 | 10.3 | 0.7 | 45.7 | 12.1 | 3.4 | 3.8 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -809,28 +809,28 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 1.0 | 4.8 | 2.4 | 11.9 | 4.5 | 2.7 | 10.4 | 10 |
-| sim-heavytail | 1000 | 1.6 | 14.4 | 4.0 | 49.3 | 74.8 | 4.9 | 21.3 | 10 |
-| sim-hetero | 250 | 0.8 | 4.0 | 1.9 | 10.6 | 3.8 | 2.5 | 14.1 | 10 |
-| sim-hetero | 1000 | 1.4 | 12.3 | 3.2 | 45.4 | 56.9 | 4.4 | 23.2 | 10 |
+| sim-heavytail | 250 | 0.6 | 3.4 | 1.5 | 11.2 | 2.8 | 2.1 | 14.0 | 10 |
+| sim-heavytail | 1000 | 0.9 | 10.3 | 2.4 | 43.0 | 46.0 | 3.4 | 29.2 | 10 |
+| sim-hetero | 250 | 0.6 | 3.3 | 1.5 | 9.3 | 2.7 | 2.0 | 8.8 | 10 |
+| sim-hetero | 1000 | 1.0 | 10.3 | 2.4 | 45.7 | 46.0 | 3.4 | 13.5 | 10 |
 
 ### Simulations (regression-misspecified): peak memory per fit (MB)
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 40 | 54 | 110 | 78 | 292 | 68 | 82 | 10 |
-| sim-heavytail | 1000 | 38 | 59 | 128 | 79 | 306 | 82 | 73 | 10 |
-| sim-hetero | 250 | 43 | 54 | 112 | 78 | 297 | 69 | 71 | 10 |
-| sim-hetero | 1000 | 41 | 59 | 129 | 79 | 311 | 83 | 79 | 10 |
+| sim-heavytail | 250 | 41 | 54 | 111 | 78 | 292 | 68 | 76 | 10 |
+| sim-heavytail | 1000 | 37 | 59 | 128 | 78 | 306 | 82 | 74 | 10 |
+| sim-hetero | 250 | 44 | 54 | 112 | 78 | 297 | 69 | 77 | 10 |
+| sim-hetero | 1000 | 41 | 59 | 129 | 79 | 311 | 83 | 88 | 10 |
 
 ### Simulations (regression-misspecified): of which R's heap (MB)
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 20 | 54 | 85 | 78 | 47 | 68 | 24 | 10 |
-| sim-heavytail | 1000 | 20 | 59 | 92 | 78 | 62 | 82 | 25 | 10 |
-| sim-hetero | 250 | 21 | 54 | 85 | 78 | 47 | 69 | 24 | 10 |
-| sim-hetero | 1000 | 21 | 59 | 92 | 78 | 62 | 83 | 26 | 10 |
+| sim-heavytail | 250 | 20 | 54 | 85 | 78 | 47 | 68 | 25 | 10 |
+| sim-heavytail | 1000 | 20 | 59 | 92 | 78 | 63 | 82 | 26 | 10 |
+| sim-hetero | 250 | 21 | 54 | 85 | 78 | 47 | 69 | 25 | 10 |
+| sim-hetero | 1000 | 21 | 59 | 92 | 78 | 63 | 83 | 26 | 10 |
 
 ### Simulations (regression-misspecified): saved model size (MB, without stored fitted-value draws)
 
@@ -872,10 +872,10 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 40.227 | 2.755 | 21.614 | 1.235 | 2.770 | 4.724 | 10 |
-| sim-heavytail | 1000 | 20.107 | 0.645 | 9.063 | 0.216 | 0.463 | 1.988 | 10 |
-| sim-hetero | 250 | 93.543 | 5.330 | 52.362 | 2.924 | 5.481 | 8.719 | 10 |
-| sim-hetero | 1000 | 30.355 | 1.005 | 14.900 | 0.326 | 0.745 | 2.614 | 10 |
+| sim-heavytail | 250 | 62.890 | 3.865 | 34.116 | 1.368 | 4.386 | 6.117 | 10 |
+| sim-heavytail | 1000 | 34.552 | 0.907 | 15.518 | 0.262 | 0.758 | 2.848 | 10 |
+| sim-hetero | 250 | 123.079 | 6.507 | 65.477 | 3.498 | 7.639 | 10.831 | 10 |
+| sim-hetero | 1000 | 42.889 | 1.193 | 19.717 | 0.335 | 0.931 | 3.437 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -883,10 +883,10 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 13.749 | 2.755 | 6.002 | 1.235 | 2.770 | 4.724 | 10 |
-| sim-heavytail | 1000 | 6.156 | 0.645 | 2.583 | 0.216 | 0.123 | 1.988 | 10 |
-| sim-hetero | 250 | 31.849 | 5.330 | 14.372 | 2.925 | 5.484 | 8.720 | 10 |
-| sim-hetero | 1000 | 9.256 | 1.005 | 4.125 | 0.326 | 0.197 | 2.614 | 10 |
+| sim-heavytail | 250 | 21.892 | 3.865 | 9.240 | 1.368 | 4.389 | 6.117 | 10 |
+| sim-heavytail | 1000 | 10.545 | 0.907 | 4.252 | 0.262 | 0.199 | 2.849 | 10 |
+| sim-hetero | 250 | 42.825 | 6.508 | 18.175 | 3.499 | 7.641 | 10.833 | 10 |
+| sim-hetero | 1000 | 12.831 | 1.193 | 5.517 | 0.335 | 0.244 | 3.437 | 10 |
 
 ### Simulations (classification): Brier score
 
@@ -955,22 +955,22 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.3 | 4.7 | 0.7 | 10.8 | 5.7 | 2.8 | 2.1 | 10 |
-| sim-correlated | 1000 | 0.6 | 14.5 | 1.1 | 46.5 | 26.6 | 5.0 | 5.0 | 10 |
-| sim-friedman | 250 | 0.3 | 4.1 | 0.5 | 13.1 | 4.2 | 2.4 | 2.5 | 10 |
-| sim-friedman | 1000 | 0.4 | 12.4 | 0.9 | 64.3 | 16.0 | 4.0 | 5.7 | 10 |
-| sim-heavytail | 250 | 0.3 | 4.8 | 0.7 | 11.1 | 5.7 | 2.8 | 1.5 | 10 |
-| sim-heavytail | 1000 | 0.6 | 14.7 | 1.1 | 49.2 | 27.2 | 5.1 | 3.4 | 10 |
-| sim-hetero | 250 | 0.3 | 4.0 | 0.5 | 9.8 | 4.7 | 2.5 | 2.5 | 10 |
-| sim-hetero | 1000 | 0.5 | 12.3 | 0.9 | 45.4 | 20.2 | 4.6 | 5.9 | 10 |
-| sim-highdim | 250 | 0.3 | 5.5 | 0.7 | 11.5 | 5.5 | 5.2 | 1.6 | 10 |
-| sim-highdim | 1000 | 0.5 | 14.4 | 1.1 | 56.6 | 21.8 | 7.6 | 3.7 | 10 |
-| sim-linear | 250 | 0.3 | 5.1 | 0.7 | 12.5 | 6.1 | 3.1 | 1.4 | 10 |
-| sim-linear | 1000 | 0.6 | 15.9 | 1.2 | 61.9 | 26.0 | 5.8 | 3.2 | 10 |
-| sim-sparse | 250 | 0.3 | 5.2 | 0.7 | 14.5 | 5.1 | 2.8 | 2.5 | 10 |
-| sim-sparse | 1000 | 0.6 | 16.6 | 1.1 | 69.3 | 21.0 | 5.0 | 5.8 | 10 |
-| sim-step | 250 | 0.2 | 4.0 | 0.5 | 11.7 | 4.2 | 2.2 | 1.9 | 10 |
-| sim-step | 1000 | 0.4 | 12.7 | 0.9 | 48.7 | 16.3 | 3.9 | 4.5 | 10 |
+| sim-correlated | 250 | 0.2 | 3.9 | 0.5 | 11.6 | 4.1 | 2.2 | 2.5 | 10 |
+| sim-correlated | 1000 | 0.4 | 12.4 | 0.9 | 43.5 | 16.1 | 3.8 | 6.0 | 10 |
+| sim-friedman | 250 | 0.3 | 4.8 | 0.7 | 11.8 | 5.7 | 2.8 | 2.4 | 10 |
+| sim-friedman | 1000 | 0.6 | 14.7 | 1.1 | 61.3 | 27.0 | 5.2 | 5.9 | 10 |
+| sim-heavytail | 250 | 0.2 | 3.4 | 0.4 | 10.8 | 3.5 | 2.2 | 2.0 | 10 |
+| sim-heavytail | 1000 | 0.3 | 10.6 | 0.7 | 41.1 | 15.7 | 3.6 | 4.6 | 10 |
+| sim-hetero | 250 | 0.2 | 3.3 | 0.4 | 8.5 | 3.4 | 2.0 | 1.5 | 10 |
+| sim-hetero | 1000 | 0.3 | 10.4 | 0.7 | 44.8 | 15.8 | 3.6 | 3.4 | 10 |
+| sim-highdim | 250 | 0.4 | 6.6 | 0.9 | 14.4 | 6.7 | 5.8 | 2.2 | 10 |
+| sim-highdim | 1000 | 0.6 | 17.0 | 1.4 | 61.4 | 29.2 | 8.5 | 5.4 | 10 |
+| sim-linear | 250 | 0.3 | 4.0 | 0.5 | 9.8 | 4.7 | 2.5 | 2.0 | 10 |
+| sim-linear | 1000 | 0.5 | 12.3 | 0.9 | 39.0 | 20.0 | 4.6 | 4.6 | 10 |
+| sim-sparse | 250 | 0.2 | 4.0 | 0.5 | 12.0 | 4.2 | 2.3 | 2.3 | 10 |
+| sim-sparse | 1000 | 0.4 | 12.6 | 0.9 | 49.4 | 16.5 | 3.9 | 5.3 | 10 |
+| sim-step | 250 | 0.2 | 3.6 | 0.5 | 12.3 | 3.7 | 2.3 | 1.4 | 10 |
+| sim-step | 1000 | 0.3 | 11.0 | 0.8 | 58.4 | 16.9 | 3.8 | 3.4 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -978,62 +978,62 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 1.0 | 4.7 | 2.4 | 10.8 | 5.7 | 2.8 | 7.8 | 10 |
-| sim-correlated | 1000 | 1.9 | 14.5 | 4.1 | 46.4 | 100.7 | 5.0 | 18.4 | 10 |
-| sim-friedman | 250 | 0.8 | 4.1 | 1.9 | 13.1 | 4.2 | 2.4 | 9.4 | 10 |
-| sim-friedman | 1000 | 1.5 | 12.4 | 3.2 | 64.3 | 61.3 | 4.0 | 21.2 | 10 |
-| sim-heavytail | 250 | 1.0 | 4.8 | 2.4 | 11.1 | 5.7 | 2.8 | 5.6 | 10 |
-| sim-heavytail | 1000 | 1.9 | 14.7 | 4.2 | 49.2 | 102.5 | 5.1 | 12.7 | 10 |
-| sim-hetero | 250 | 0.8 | 4.0 | 1.9 | 9.8 | 4.7 | 2.5 | 9.3 | 10 |
-| sim-hetero | 1000 | 1.6 | 12.3 | 3.4 | 45.4 | 77.0 | 4.6 | 22.0 | 10 |
-| sim-highdim | 250 | 0.9 | 5.5 | 2.7 | 11.5 | 5.5 | 5.2 | 5.9 | 10 |
-| sim-highdim | 1000 | 1.7 | 14.4 | 4.2 | 56.6 | 83.3 | 7.6 | 13.8 | 10 |
-| sim-linear | 250 | 1.0 | 5.1 | 2.5 | 12.5 | 6.1 | 3.1 | 5.4 | 10 |
-| sim-linear | 1000 | 2.0 | 15.8 | 4.3 | 61.9 | 99.1 | 5.8 | 12.0 | 10 |
-| sim-sparse | 250 | 1.0 | 5.2 | 2.5 | 14.5 | 5.1 | 2.8 | 9.4 | 10 |
-| sim-sparse | 1000 | 1.9 | 16.6 | 4.3 | 69.3 | 80.8 | 5.0 | 21.2 | 10 |
-| sim-step | 250 | 0.7 | 4.0 | 1.8 | 11.7 | 4.2 | 2.2 | 7.0 | 10 |
-| sim-step | 1000 | 1.5 | 12.7 | 3.2 | 48.7 | 62.3 | 3.9 | 16.8 | 10 |
+| sim-correlated | 250 | 0.7 | 3.9 | 1.8 | 11.6 | 4.1 | 2.2 | 9.4 | 10 |
+| sim-correlated | 1000 | 1.5 | 12.4 | 3.2 | 43.5 | 61.9 | 3.8 | 22.2 | 10 |
+| sim-friedman | 250 | 1.0 | 4.8 | 2.4 | 11.8 | 5.7 | 2.8 | 9.2 | 10 |
+| sim-friedman | 1000 | 1.9 | 14.7 | 4.2 | 61.3 | 102.5 | 5.2 | 21.7 | 10 |
+| sim-heavytail | 250 | 0.6 | 3.4 | 1.6 | 10.8 | 3.5 | 2.2 | 7.5 | 10 |
+| sim-heavytail | 1000 | 1.2 | 10.6 | 2.6 | 41.1 | 60.4 | 3.6 | 17.3 | 10 |
+| sim-hetero | 250 | 0.6 | 3.3 | 1.5 | 8.5 | 3.4 | 2.0 | 5.6 | 10 |
+| sim-hetero | 1000 | 1.2 | 10.4 | 2.6 | 44.8 | 60.7 | 3.6 | 12.7 | 10 |
+| sim-highdim | 250 | 1.1 | 6.6 | 3.4 | 14.4 | 6.7 | 5.8 | 8.2 | 10 |
+| sim-highdim | 1000 | 2.1 | 17.0 | 5.2 | 61.4 | 110.8 | 8.5 | 20.0 | 10 |
+| sim-linear | 250 | 0.8 | 4.0 | 1.9 | 9.8 | 4.7 | 2.5 | 7.5 | 10 |
+| sim-linear | 1000 | 1.6 | 12.3 | 3.4 | 39.0 | 76.3 | 4.6 | 17.3 | 10 |
+| sim-sparse | 250 | 0.7 | 4.0 | 1.8 | 12.0 | 4.2 | 2.3 | 8.6 | 10 |
+| sim-sparse | 1000 | 1.5 | 12.6 | 3.2 | 49.3 | 63.1 | 3.9 | 19.3 | 10 |
+| sim-step | 250 | 0.7 | 3.6 | 1.7 | 12.3 | 3.7 | 2.3 | 5.3 | 10 |
+| sim-step | 1000 | 1.2 | 11.0 | 2.8 | 58.4 | 64.8 | 3.8 | 12.5 | 10 |
 
 ### Simulations (classification): peak memory per fit (MB)
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 38 | 63 | 97 | 66 | 314 | 74 | 62 | 10 |
-| sim-correlated | 1000 | 45 | 70 | 127 | 75 | 327 | 83 | 81 | 10 |
-| sim-friedman | 250 | 37 | 63 | 98 | 66 | 313 | 74 | 61 | 10 |
-| sim-friedman | 1000 | 41 | 72 | 128 | 74 | 326 | 83 | 100 | 10 |
-| sim-heavytail | 250 | 39 | 63 | 99 | 66 | 314 | 74 | 71 | 10 |
-| sim-heavytail | 1000 | 45 | 72 | 128 | 75 | 326 | 83 | 76 | 10 |
-| sim-hetero | 250 | 41 | 63 | 98 | 66 | 313 | 74 | 58 | 10 |
-| sim-hetero | 1000 | 41 | 73 | 128 | 74 | 327 | 83 | 75 | 10 |
-| sim-highdim | 250 | 44 | 79 | 107 | 71 | 319 | 104 | 73 | 10 |
-| sim-highdim | 1000 | 51 | 91 | 126 | 78 | 339 | 103 | 113 | 10 |
-| sim-linear | 250 | 36 | 63 | 98 | 66 | 313 | 74 | 59 | 10 |
-| sim-linear | 1000 | 40 | 72 | 127 | 74 | 326 | 83 | 76 | 10 |
-| sim-sparse | 250 | 40 | 63 | 98 | 66 | 315 | 74 | 65 | 10 |
-| sim-sparse | 1000 | 41 | 72 | 127 | 75 | 326 | 83 | 70 | 10 |
-| sim-step | 250 | 38 | 63 | 98 | 66 | 313 | 74 | 67 | 10 |
-| sim-step | 1000 | 44 | 72 | 127 | 74 | 326 | 83 | 78 | 10 |
+| sim-correlated | 250 | 38 | 63 | 97 | 66 | 314 | 74 | 64 | 10 |
+| sim-correlated | 1000 | 44 | 71 | 127 | 74 | 327 | 83 | 72 | 10 |
+| sim-friedman | 250 | 37 | 63 | 98 | 66 | 314 | 74 | 69 | 10 |
+| sim-friedman | 1000 | 45 | 72 | 128 | 75 | 327 | 83 | 87 | 10 |
+| sim-heavytail | 250 | 42 | 63 | 99 | 66 | 314 | 74 | 69 | 10 |
+| sim-heavytail | 1000 | 39 | 72 | 128 | 74 | 326 | 83 | 72 | 10 |
+| sim-hetero | 250 | 37 | 63 | 98 | 66 | 313 | 74 | 63 | 10 |
+| sim-hetero | 1000 | 40 | 73 | 128 | 75 | 327 | 83 | 84 | 10 |
+| sim-highdim | 250 | 44 | 79 | 107 | 71 | 319 | 104 | 76 | 10 |
+| sim-highdim | 1000 | 61 | 91 | 126 | 78 | 339 | 103 | 104 | 10 |
+| sim-linear | 250 | 36 | 63 | 98 | 66 | 313 | 74 | 62 | 10 |
+| sim-linear | 1000 | 42 | 72 | 128 | 74 | 326 | 83 | 73 | 10 |
+| sim-sparse | 250 | 42 | 63 | 98 | 66 | 315 | 74 | 67 | 10 |
+| sim-sparse | 1000 | 46 | 72 | 127 | 75 | 327 | 83 | 70 | 10 |
+| sim-step | 250 | 38 | 63 | 98 | 66 | 313 | 74 | 65 | 10 |
+| sim-step | 1000 | 45 | 72 | 127 | 74 | 327 | 83 | 66 | 10 |
 
 ### Simulations (classification): of which R's heap (MB)
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
 | sim-correlated | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
-| sim-correlated | 1000 | 34 | 70 | 86 | 67 | 89 | 83 | 26 | 10 |
-| sim-friedman | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 25 | 10 |
-| sim-friedman | 1000 | 34 | 72 | 86 | 67 | 89 | 83 | 26 | 10 |
-| sim-heavytail | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 25 | 10 |
+| sim-correlated | 1000 | 34 | 71 | 86 | 67 | 89 | 83 | 27 | 10 |
+| sim-friedman | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
+| sim-friedman | 1000 | 34 | 72 | 86 | 67 | 89 | 83 | 27 | 10 |
+| sim-heavytail | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
 | sim-heavytail | 1000 | 34 | 72 | 86 | 67 | 89 | 83 | 26 | 10 |
-| sim-hetero | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 25 | 10 |
+| sim-hetero | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
 | sim-hetero | 1000 | 34 | 73 | 86 | 67 | 89 | 83 | 26 | 10 |
 | sim-highdim | 250 | 44 | 79 | 77 | 71 | 67 | 104 | 41 | 10 |
 | sim-highdim | 1000 | 50 | 91 | 86 | 67 | 86 | 103 | 55 | 10 |
 | sim-linear | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
 | sim-linear | 1000 | 34 | 72 | 86 | 67 | 89 | 83 | 26 | 10 |
-| sim-sparse | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 25 | 10 |
-| sim-sparse | 1000 | 34 | 72 | 86 | 67 | 89 | 83 | 26 | 10 |
+| sim-sparse | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
+| sim-sparse | 1000 | 34 | 72 | 86 | 67 | 89 | 83 | 27 | 10 |
 | sim-step | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
 | sim-step | 1000 | 34 | 72 | 86 | 67 | 89 | 83 | 26 | 10 |
 
@@ -1125,22 +1125,22 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 1226.098 | 68.129 | 590.604 | 36.522 | 52.719 | 115.035 | 10 |
-| sim-correlated | 1000 | 339.960 | 10.546 | 185.103 | 4.545 | 5.518 | 28.322 | 10 |
-| sim-friedman | 250 | 1670.829 | 88.705 | 860.085 | 33.827 | 73.255 | 143.801 | 10 |
-| sim-friedman | 1000 | 447.536 | 11.729 | 222.491 | 3.076 | 7.642 | 33.246 | 10 |
-| sim-heavytail | 250 | 1340.203 | 71.542 | 655.457 | 39.474 | 54.716 | 119.697 | 10 |
-| sim-heavytail | 1000 | 317.831 | 9.822 | 172.429 | 3.847 | 4.912 | 26.969 | 10 |
-| sim-hetero | 250 | 1651.381 | 85.825 | 809.395 | 43.580 | 63.464 | 131.894 | 10 |
-| sim-hetero | 1000 | 423.290 | 12.436 | 218.365 | 4.455 | 6.632 | 29.392 | 10 |
-| sim-highdim | 250 | 957.816 | 22.313 | 410.460 | 26.043 | 13.527 | 20.700 | 10 |
-| sim-highdim | 1000 | 154.291 | 2.298 | 72.187 | 1.667 | 1.164 | 4.430 | 10 |
-| sim-linear | 250 | 1255.390 | 64.681 | 605.446 | 33.589 | 51.759 | 105.303 | 10 |
-| sim-linear | 1000 | 351.427 | 9.734 | 172.021 | 3.168 | 5.278 | 26.890 | 10 |
-| sim-sparse | 250 | 1343.105 | 66.282 | 630.966 | 29.573 | 60.708 | 114.680 | 10 |
-| sim-sparse | 1000 | 331.786 | 8.969 | 159.657 | 2.872 | 5.975 | 26.882 | 10 |
-| sim-step | 250 | 1744.104 | 88.765 | 881.094 | 37.960 | 78.676 | 172.757 | 10 |
-| sim-step | 1000 | 444.907 | 13.907 | 241.688 | 4.361 | 8.932 | 41.475 | 10 |
+| sim-correlated | 250 | 1594.516 | 81.286 | 797.120 | 33.946 | 72.732 | 147.836 | 10 |
+| sim-correlated | 1000 | 442.619 | 12.322 | 243.724 | 4.855 | 9.116 | 37.428 | 10 |
+| sim-friedman | 250 | 1341.347 | 75.516 | 620.176 | 37.616 | 53.510 | 119.900 | 10 |
+| sim-friedman | 1000 | 338.705 | 9.849 | 165.570 | 3.157 | 4.542 | 25.513 | 10 |
+| sim-heavytail | 250 | 2162.798 | 101.900 | 1038.157 | 42.464 | 88.254 | 155.942 | 10 |
+| sim-heavytail | 1000 | 535.585 | 13.623 | 282.363 | 4.800 | 8.502 | 38.497 | 10 |
+| sim-hetero | 250 | 2287.225 | 103.114 | 1013.091 | 51.541 | 88.848 | 164.261 | 10 |
+| sim-hetero | 1000 | 594.908 | 14.667 | 285.027 | 4.716 | 8.451 | 37.949 | 10 |
+| sim-highdim | 250 | 765.146 | 18.565 | 323.665 | 20.861 | 11.102 | 18.300 | 10 |
+| sim-highdim | 1000 | 125.415 | 1.949 | 57.722 | 1.514 | 0.868 | 3.976 | 10 |
+| sim-linear | 250 | 1511.665 | 83.243 | 771.615 | 43.049 | 66.449 | 129.179 | 10 |
+| sim-linear | 1000 | 436.422 | 12.494 | 221.267 | 4.992 | 6.867 | 33.867 | 10 |
+| sim-sparse | 250 | 1705.646 | 86.552 | 859.595 | 35.730 | 75.064 | 144.145 | 10 |
+| sim-sparse | 1000 | 425.793 | 11.811 | 213.258 | 4.053 | 7.639 | 34.211 | 10 |
+| sim-step | 250 | 2092.790 | 100.528 | 953.621 | 38.497 | 87.763 | 166.151 | 10 |
+| sim-step | 1000 | 572.815 | 15.969 | 279.443 | 3.771 | 8.578 | 43.330 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -1148,22 +1148,22 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 397.375 | 68.136 | 163.941 | 36.524 | 52.720 | 115.039 | 10 |
-| sim-correlated | 1000 | 100.470 | 10.547 | 50.140 | 4.545 | 1.459 | 28.326 | 10 |
-| sim-friedman | 250 | 560.603 | 88.734 | 238.158 | 33.833 | 73.262 | 143.813 | 10 |
-| sim-friedman | 1000 | 131.162 | 11.731 | 59.974 | 3.076 | 1.997 | 33.250 | 10 |
-| sim-heavytail | 250 | 434.881 | 71.548 | 185.240 | 39.478 | 54.720 | 119.710 | 10 |
-| sim-heavytail | 1000 | 92.024 | 9.822 | 46.994 | 3.847 | 1.304 | 26.974 | 10 |
-| sim-hetero | 250 | 531.370 | 85.831 | 224.424 | 43.585 | 63.473 | 131.898 | 10 |
-| sim-hetero | 1000 | 121.851 | 12.438 | 59.073 | 4.455 | 1.738 | 29.393 | 10 |
-| sim-highdim | 250 | 307.718 | 22.315 | 112.903 | 26.046 | 13.532 | 20.702 | 10 |
-| sim-highdim | 1000 | 44.498 | 2.298 | 19.743 | 1.667 | 0.305 | 4.430 | 10 |
-| sim-linear | 250 | 395.991 | 64.685 | 167.493 | 33.592 | 51.763 | 105.324 | 10 |
-| sim-linear | 1000 | 101.840 | 9.735 | 46.579 | 3.168 | 1.386 | 26.894 | 10 |
-| sim-sparse | 250 | 440.762 | 66.283 | 170.724 | 29.574 | 60.713 | 114.692 | 10 |
-| sim-sparse | 1000 | 96.834 | 8.969 | 42.585 | 2.872 | 1.555 | 26.884 | 10 |
-| sim-step | 250 | 576.633 | 88.774 | 241.454 | 37.963 | 78.683 | 172.765 | 10 |
-| sim-step | 1000 | 131.671 | 13.908 | 64.785 | 4.361 | 2.329 | 41.481 | 10 |
+| sim-correlated | 250 | 532.072 | 81.291 | 219.540 | 33.949 | 72.736 | 147.866 | 10 |
+| sim-correlated | 1000 | 129.789 | 12.322 | 65.466 | 4.855 | 2.375 | 37.433 | 10 |
+| sim-friedman | 250 | 436.725 | 75.525 | 182.312 | 37.619 | 53.514 | 119.914 | 10 |
+| sim-friedman | 1000 | 100.353 | 9.850 | 45.187 | 3.157 | 1.196 | 25.515 | 10 |
+| sim-heavytail | 250 | 681.512 | 101.913 | 284.141 | 42.469 | 88.267 | 155.979 | 10 |
+| sim-heavytail | 1000 | 153.879 | 13.624 | 76.182 | 4.801 | 2.216 | 38.503 | 10 |
+| sim-hetero | 250 | 718.978 | 103.132 | 282.947 | 51.548 | 88.861 | 164.296 | 10 |
+| sim-hetero | 1000 | 167.569 | 14.668 | 77.826 | 4.717 | 2.202 | 37.950 | 10 |
+| sim-highdim | 250 | 248.982 | 18.566 | 89.460 | 20.863 | 11.106 | 18.303 | 10 |
+| sim-highdim | 1000 | 36.529 | 1.949 | 15.839 | 1.514 | 0.229 | 3.976 | 10 |
+| sim-linear | 250 | 496.243 | 83.250 | 214.249 | 43.051 | 66.460 | 129.177 | 10 |
+| sim-linear | 1000 | 127.660 | 12.495 | 60.059 | 4.992 | 1.799 | 33.872 | 10 |
+| sim-sparse | 250 | 564.802 | 86.565 | 235.571 | 35.734 | 75.070 | 144.156 | 10 |
+| sim-sparse | 1000 | 125.530 | 11.812 | 56.744 | 4.053 | 1.991 | 34.213 | 10 |
+| sim-step | 250 | 653.395 | 100.544 | 261.939 | 38.501 | 87.775 | 166.174 | 10 |
+| sim-step | 1000 | 166.040 | 15.971 | 76.047 | 3.772 | 2.237 | 43.335 | 10 |
 
 ### Simulations (classification-imbalanced): Brier score
 
@@ -1232,22 +1232,22 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.3 | 4.7 | 0.7 | 10.8 | 5.6 | 2.8 | 2.0 | 10 |
-| sim-correlated | 1000 | 0.6 | 14.4 | 1.1 | 45.8 | 26.6 | 5.0 | 4.8 | 10 |
-| sim-friedman | 250 | 0.3 | 4.1 | 0.5 | 13.2 | 4.3 | 2.4 | 2.5 | 10 |
-| sim-friedman | 1000 | 0.4 | 12.2 | 0.8 | 61.4 | 16.4 | 4.0 | 5.6 | 10 |
-| sim-heavytail | 250 | 0.3 | 4.8 | 0.7 | 11.2 | 5.8 | 2.8 | 1.5 | 10 |
-| sim-heavytail | 1000 | 0.6 | 14.6 | 1.2 | 50.3 | 26.9 | 5.1 | 3.3 | 10 |
-| sim-hetero | 250 | 0.3 | 3.9 | 0.5 | 9.9 | 4.7 | 2.5 | 2.5 | 10 |
-| sim-hetero | 1000 | 0.4 | 12.3 | 0.9 | 45.0 | 20.2 | 4.6 | 5.8 | 10 |
-| sim-highdim | 250 | 0.3 | 5.5 | 0.7 | 11.8 | 5.5 | 5.2 | 1.5 | 10 |
-| sim-highdim | 1000 | 0.5 | 14.5 | 1.1 | 54.7 | 21.7 | 7.6 | 3.6 | 10 |
-| sim-linear | 250 | 0.3 | 5.0 | 0.7 | 12.6 | 6.1 | 3.1 | 1.4 | 10 |
-| sim-linear | 1000 | 0.6 | 15.7 | 1.2 | 60.9 | 26.0 | 5.8 | 3.2 | 10 |
-| sim-sparse | 250 | 0.3 | 5.2 | 0.7 | 14.5 | 5.1 | 2.8 | 2.5 | 10 |
-| sim-sparse | 1000 | 0.6 | 16.4 | 1.1 | 70.4 | 21.2 | 5.0 | 5.8 | 10 |
-| sim-step | 250 | 0.2 | 4.0 | 0.5 | 11.7 | 4.1 | 2.2 | 1.9 | 10 |
-| sim-step | 1000 | 0.4 | 12.5 | 0.9 | 49.4 | 16.5 | 3.9 | 4.4 | 10 |
+| sim-correlated | 250 | 0.2 | 3.9 | 0.5 | 11.6 | 4.1 | 2.2 | 2.5 | 10 |
+| sim-correlated | 1000 | 0.4 | 12.3 | 0.8 | 44.4 | 16.3 | 3.8 | 5.9 | 10 |
+| sim-friedman | 250 | 0.3 | 4.8 | 0.7 | 11.8 | 5.7 | 2.9 | 2.4 | 10 |
+| sim-friedman | 1000 | 0.6 | 14.6 | 1.1 | 61.1 | 27.2 | 5.2 | 5.8 | 10 |
+| sim-heavytail | 250 | 0.2 | 3.4 | 0.4 | 10.7 | 3.5 | 2.2 | 2.0 | 10 |
+| sim-heavytail | 1000 | 0.3 | 10.4 | 0.7 | 45.0 | 15.9 | 3.6 | 4.5 | 10 |
+| sim-hetero | 250 | 0.2 | 3.2 | 0.4 | 8.0 | 3.4 | 2.1 | 1.5 | 10 |
+| sim-hetero | 1000 | 0.3 | 10.5 | 0.7 | 49.0 | 16.1 | 3.6 | 3.3 | 10 |
+| sim-highdim | 250 | 0.4 | 6.5 | 0.9 | 14.0 | 6.7 | 5.8 | 2.2 | 10 |
+| sim-highdim | 1000 | 0.6 | 17.0 | 1.4 | 61.2 | 29.8 | 8.4 | 5.3 | 10 |
+| sim-linear | 250 | 0.3 | 3.9 | 0.5 | 9.7 | 4.7 | 2.5 | 2.0 | 10 |
+| sim-linear | 1000 | 0.5 | 12.2 | 0.9 | 38.1 | 19.9 | 4.6 | 4.5 | 10 |
+| sim-sparse | 250 | 0.3 | 4.0 | 0.5 | 11.9 | 4.1 | 2.3 | 2.3 | 10 |
+| sim-sparse | 1000 | 0.4 | 12.5 | 0.9 | 47.6 | 16.5 | 3.9 | 5.2 | 10 |
+| sim-step | 250 | 0.2 | 3.5 | 0.5 | 12.3 | 3.7 | 2.3 | 1.4 | 10 |
+| sim-step | 1000 | 0.3 | 10.8 | 0.7 | 58.9 | 16.7 | 3.8 | 3.3 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -1255,43 +1255,43 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 1.0 | 4.7 | 2.4 | 10.8 | 5.6 | 2.8 | 7.7 | 10 |
-| sim-correlated | 1000 | 1.9 | 14.4 | 4.1 | 45.8 | 100.8 | 5.0 | 18.0 | 10 |
-| sim-friedman | 250 | 0.8 | 4.1 | 1.8 | 13.2 | 4.3 | 2.4 | 9.3 | 10 |
-| sim-friedman | 1000 | 1.5 | 12.2 | 3.1 | 61.4 | 62.7 | 4.0 | 20.8 | 10 |
-| sim-heavytail | 250 | 1.0 | 4.8 | 2.4 | 11.2 | 5.8 | 2.8 | 5.5 | 10 |
-| sim-heavytail | 1000 | 1.9 | 14.6 | 4.1 | 50.2 | 101.7 | 5.1 | 12.4 | 10 |
-| sim-hetero | 250 | 0.8 | 3.9 | 1.9 | 9.9 | 4.7 | 2.5 | 9.2 | 10 |
-| sim-hetero | 1000 | 1.6 | 12.3 | 3.4 | 45.0 | 77.2 | 4.6 | 21.5 | 10 |
-| sim-highdim | 250 | 0.9 | 5.5 | 2.7 | 11.8 | 5.5 | 5.2 | 5.8 | 10 |
-| sim-highdim | 1000 | 1.7 | 14.5 | 4.1 | 54.7 | 83.0 | 7.6 | 13.6 | 10 |
-| sim-linear | 250 | 1.0 | 5.0 | 2.5 | 12.6 | 6.1 | 3.1 | 5.3 | 10 |
-| sim-linear | 1000 | 2.0 | 15.7 | 4.3 | 60.9 | 99.2 | 5.8 | 12.0 | 10 |
-| sim-sparse | 250 | 1.0 | 5.2 | 2.5 | 14.5 | 5.1 | 2.8 | 9.3 | 10 |
-| sim-sparse | 1000 | 1.9 | 16.4 | 4.3 | 70.4 | 81.4 | 5.0 | 21.0 | 10 |
-| sim-step | 250 | 0.7 | 4.0 | 1.8 | 11.7 | 4.1 | 2.2 | 7.0 | 10 |
-| sim-step | 1000 | 1.5 | 12.5 | 3.2 | 49.4 | 63.2 | 3.9 | 16.4 | 10 |
+| sim-correlated | 250 | 0.7 | 3.9 | 1.8 | 11.6 | 4.1 | 2.2 | 9.2 | 10 |
+| sim-correlated | 1000 | 1.5 | 12.3 | 3.1 | 44.4 | 62.4 | 3.8 | 21.7 | 10 |
+| sim-friedman | 250 | 1.0 | 4.8 | 2.4 | 11.8 | 5.7 | 2.9 | 9.1 | 10 |
+| sim-friedman | 1000 | 1.9 | 14.6 | 4.1 | 61.1 | 103.1 | 5.2 | 21.3 | 10 |
+| sim-heavytail | 250 | 0.6 | 3.4 | 1.6 | 10.7 | 3.5 | 2.2 | 7.4 | 10 |
+| sim-heavytail | 1000 | 1.1 | 10.4 | 2.5 | 45.0 | 61.2 | 3.6 | 16.9 | 10 |
+| sim-hetero | 250 | 0.6 | 3.2 | 1.5 | 8.0 | 3.4 | 2.1 | 5.6 | 10 |
+| sim-hetero | 1000 | 1.1 | 10.5 | 2.5 | 49.0 | 61.9 | 3.6 | 12.4 | 10 |
+| sim-highdim | 250 | 1.1 | 6.5 | 3.4 | 14.0 | 6.7 | 5.8 | 8.1 | 10 |
+| sim-highdim | 1000 | 2.1 | 17.0 | 5.2 | 61.2 | 112.6 | 8.4 | 19.7 | 10 |
+| sim-linear | 250 | 0.8 | 3.9 | 2.0 | 9.7 | 4.7 | 2.5 | 7.5 | 10 |
+| sim-linear | 1000 | 1.6 | 12.2 | 3.3 | 38.1 | 76.2 | 4.6 | 17.0 | 10 |
+| sim-sparse | 250 | 0.7 | 4.0 | 1.8 | 11.9 | 4.1 | 2.3 | 8.5 | 10 |
+| sim-sparse | 1000 | 1.5 | 12.5 | 3.2 | 47.6 | 63.3 | 3.9 | 19.0 | 10 |
+| sim-step | 250 | 0.7 | 3.5 | 1.7 | 12.3 | 3.7 | 2.3 | 5.3 | 10 |
+| sim-step | 1000 | 1.2 | 10.8 | 2.7 | 58.9 | 64.2 | 3.8 | 12.3 | 10 |
 
 ### Simulations (classification-imbalanced): peak memory per fit (MB)
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | bartMachineCV | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 37 | 63 | 97 | 66 | 314 | 74 | 65 | 10 |
-| sim-correlated | 1000 | 39 | 70 | 126 | 75 | 326 | 83 | 73 | 10 |
-| sim-friedman | 250 | 37 | 63 | 98 | 66 | 314 | 74 | 80 | 10 |
-| sim-friedman | 1000 | 47 | 71 | 127 | 74 | 326 | 83 | 77 | 10 |
-| sim-heavytail | 250 | 38 | 63 | 98 | 66 | 313 | 74 | 60 | 10 |
-| sim-heavytail | 1000 | 45 | 72 | 127 | 75 | 325 | 83 | 67 | 10 |
-| sim-hetero | 250 | 37 | 63 | 98 | 66 | 313 | 74 | 73 | 10 |
-| sim-hetero | 1000 | 41 | 72 | 127 | 74 | 326 | 83 | 71 | 10 |
-| sim-highdim | 250 | 44 | 79 | 107 | 71 | 319 | 104 | 80 | 10 |
-| sim-highdim | 1000 | 52 | 91 | 126 | 77 | 338 | 103 | 112 | 10 |
-| sim-linear | 250 | 38 | 63 | 99 | 66 | 313 | 74 | 65 | 10 |
-| sim-linear | 1000 | 41 | 72 | 127 | 75 | 328 | 83 | 79 | 10 |
-| sim-sparse | 250 | 39 | 63 | 98 | 66 | 312 | 74 | 68 | 10 |
-| sim-sparse | 1000 | 41 | 72 | 127 | 73 | 326 | 83 | 89 | 10 |
-| sim-step | 250 | 38 | 63 | 98 | 66 | 313 | 74 | 67 | 10 |
-| sim-step | 1000 | 40 | 72 | 127 | 75 | 326 | 83 | 73 | 10 |
+| sim-correlated | 250 | 37 | 63 | 97 | 66 | 314 | 74 | 66 | 10 |
+| sim-correlated | 1000 | 43 | 70 | 126 | 74 | 327 | 83 | 71 | 10 |
+| sim-friedman | 250 | 36 | 63 | 98 | 66 | 314 | 74 | 62 | 10 |
+| sim-friedman | 1000 | 43 | 71 | 127 | 75 | 327 | 83 | 75 | 10 |
+| sim-heavytail | 250 | 38 | 63 | 98 | 66 | 313 | 74 | 78 | 10 |
+| sim-heavytail | 1000 | 46 | 72 | 127 | 75 | 326 | 83 | 77 | 10 |
+| sim-hetero | 250 | 37 | 63 | 98 | 66 | 313 | 74 | 62 | 10 |
+| sim-hetero | 1000 | 41 | 72 | 127 | 74 | 327 | 83 | 84 | 10 |
+| sim-highdim | 250 | 44 | 79 | 107 | 71 | 319 | 104 | 82 | 10 |
+| sim-highdim | 1000 | 56 | 93 | 126 | 78 | 338 | 103 | 103 | 10 |
+| sim-linear | 250 | 36 | 63 | 99 | 66 | 313 | 74 | 73 | 10 |
+| sim-linear | 1000 | 43 | 72 | 127 | 75 | 328 | 83 | 75 | 10 |
+| sim-sparse | 250 | 39 | 63 | 98 | 66 | 311 | 74 | 66 | 10 |
+| sim-sparse | 1000 | 47 | 72 | 127 | 74 | 327 | 83 | 72 | 10 |
+| sim-step | 250 | 36 | 63 | 98 | 66 | 313 | 74 | 71 | 10 |
+| sim-step | 1000 | 40 | 72 | 127 | 75 | 327 | 83 | 88 | 10 |
 
 ### Simulations (classification-imbalanced): of which R's heap (MB)
 
@@ -1301,15 +1301,15 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 | sim-correlated | 1000 | 34 | 70 | 86 | 67 | 89 | 83 | 26 | 10 |
 | sim-friedman | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
 | sim-friedman | 1000 | 34 | 71 | 86 | 67 | 89 | 83 | 26 | 10 |
-| sim-heavytail | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 25 | 10 |
+| sim-heavytail | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
 | sim-heavytail | 1000 | 34 | 72 | 86 | 67 | 89 | 83 | 26 | 10 |
-| sim-hetero | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 25 | 10 |
+| sim-hetero | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
 | sim-hetero | 1000 | 34 | 72 | 86 | 67 | 89 | 83 | 26 | 10 |
-| sim-highdim | 250 | 44 | 79 | 77 | 71 | 67 | 104 | 40 | 10 |
-| sim-highdim | 1000 | 50 | 91 | 86 | 67 | 86 | 103 | 55 | 10 |
+| sim-highdim | 250 | 44 | 79 | 77 | 71 | 67 | 104 | 41 | 10 |
+| sim-highdim | 1000 | 50 | 93 | 86 | 67 | 86 | 103 | 55 | 10 |
 | sim-linear | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
 | sim-linear | 1000 | 34 | 72 | 86 | 67 | 89 | 83 | 26 | 10 |
-| sim-sparse | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 25 | 10 |
+| sim-sparse | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
 | sim-sparse | 1000 | 34 | 72 | 86 | 67 | 89 | 83 | 26 | 10 |
 | sim-step | 250 | 34 | 63 | 69 | 66 | 63 | 74 | 26 | 10 |
 | sim-step | 1000 | 34 | 72 | 86 | 67 | 89 | 83 | 26 | 10 |
@@ -1402,22 +1402,22 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 667.173 | 36.638 | 279.377 | 18.818 | 30.201 | 59.446 | 10 |
-| sim-correlated | 1000 | 204.541 | 6.877 | 96.792 | 2.468 | 3.050 | 17.854 | 10 |
-| sim-friedman | 250 | 931.109 | 51.503 | 477.164 | 19.077 | 45.107 | 92.059 | 10 |
-| sim-friedman | 1000 | 296.504 | 8.521 | 158.922 | 2.190 | 6.255 | 26.344 | 10 |
-| sim-heavytail | 250 | 738.813 | 43.039 | 348.127 | 21.566 | 35.332 | 73.420 | 10 |
-| sim-heavytail | 1000 | 229.089 | 7.468 | 118.879 | 2.726 | 3.874 | 21.134 | 10 |
-| sim-hetero | 250 | 951.965 | 52.909 | 458.987 | 25.597 | 43.192 | 87.413 | 10 |
-| sim-hetero | 1000 | 263.354 | 8.646 | 134.969 | 2.842 | 5.211 | 24.846 | 10 |
-| sim-highdim | 250 | 1037.532 | 33.585 | 429.716 | 27.264 | 30.430 | 37.641 | 10 |
-| sim-highdim | 1000 | 165.952 | 3.471 | 89.876 | 1.837 | 1.730 | 5.386 | 10 |
-| sim-linear | 250 | 788.031 | 43.514 | 351.590 | 19.223 | 34.179 | 71.683 | 10 |
-| sim-linear | 1000 | 204.661 | 6.834 | 110.491 | 2.110 | 3.913 | 18.341 | 10 |
-| sim-sparse | 250 | 766.607 | 40.891 | 379.411 | 18.068 | 42.123 | 81.862 | 10 |
-| sim-sparse | 1000 | 239.381 | 7.165 | 124.744 | 1.914 | 5.110 | 23.690 | 10 |
-| sim-step | 250 | 918.277 | 54.550 | 473.971 | 20.667 | 48.421 | 101.469 | 10 |
-| sim-step | 1000 | 292.785 | 8.559 | 154.266 | 2.751 | 6.119 | 27.457 | 10 |
+| sim-correlated | 250 | 908.195 | 43.747 | 391.491 | 17.609 | 41.601 | 76.229 | 10 |
+| sim-correlated | 1000 | 259.801 | 8.055 | 128.618 | 2.558 | 4.973 | 23.559 | 10 |
+| sim-friedman | 250 | 750.004 | 44.149 | 366.223 | 21.410 | 33.657 | 77.487 | 10 |
+| sim-friedman | 1000 | 232.070 | 7.130 | 118.734 | 2.161 | 3.771 | 20.454 | 10 |
+| sim-heavytail | 250 | 1215.547 | 60.665 | 530.637 | 23.470 | 57.546 | 96.091 | 10 |
+| sim-heavytail | 1000 | 392.383 | 10.485 | 202.432 | 3.365 | 6.543 | 30.449 | 10 |
+| sim-hetero | 250 | 1316.013 | 64.679 | 594.196 | 31.544 | 60.503 | 107.401 | 10 |
+| sim-hetero | 1000 | 349.679 | 10.143 | 179.352 | 2.669 | 6.545 | 31.919 | 10 |
+| sim-highdim | 250 | 831.766 | 28.041 | 339.531 | 23.140 | 24.936 | 33.340 | 10 |
+| sim-highdim | 1000 | 131.304 | 2.956 | 70.303 | 1.629 | 1.262 | 4.842 | 10 |
+| sim-linear | 250 | 937.690 | 55.884 | 440.336 | 25.051 | 43.820 | 88.165 | 10 |
+| sim-linear | 1000 | 259.434 | 8.808 | 142.171 | 3.344 | 5.109 | 23.122 | 10 |
+| sim-sparse | 250 | 970.092 | 53.333 | 522.321 | 21.871 | 52.259 | 103.057 | 10 |
+| sim-sparse | 1000 | 310.397 | 9.429 | 167.454 | 2.837 | 6.563 | 30.259 | 10 |
+| sim-step | 250 | 1083.557 | 61.597 | 506.584 | 20.547 | 53.814 | 95.321 | 10 |
+| sim-step | 1000 | 376.593 | 9.925 | 180.923 | 2.358 | 6.024 | 28.487 | 10 |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -1425,22 +1425,22 @@ Near matches: every prior setting that an argument can set is set to bartMachine
 
 | component | n | bartMachine | BART | dbarts | BayesTree | stochtree | flexBART | reps |
 |---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 223.716 | 36.641 | 79.006 | 18.820 | 30.204 | 59.452 | 10 |
-| sim-correlated | 1000 | 59.238 | 6.877 | 26.417 | 2.468 | 0.805 | 17.856 | 10 |
-| sim-friedman | 250 | 313.913 | 51.508 | 133.881 | 19.078 | 45.109 | 92.070 | 10 |
-| sim-friedman | 1000 | 87.949 | 8.522 | 42.764 | 2.191 | 1.633 | 26.348 | 10 |
-| sim-heavytail | 250 | 242.032 | 43.042 | 96.218 | 21.568 | 35.335 | 73.417 | 10 |
-| sim-heavytail | 1000 | 66.651 | 7.469 | 33.476 | 2.726 | 1.024 | 21.136 | 10 |
-| sim-hetero | 250 | 303.040 | 52.915 | 127.559 | 25.601 | 43.196 | 87.418 | 10 |
-| sim-hetero | 1000 | 75.843 | 8.647 | 36.789 | 2.842 | 1.365 | 24.849 | 10 |
-| sim-highdim | 250 | 340.794 | 33.590 | 118.655 | 27.268 | 30.433 | 37.646 | 10 |
-| sim-highdim | 1000 | 47.946 | 3.472 | 24.429 | 1.837 | 0.453 | 5.387 | 10 |
-| sim-linear | 250 | 250.260 | 43.518 | 97.364 | 19.225 | 34.181 | 71.697 | 10 |
-| sim-linear | 1000 | 59.773 | 6.835 | 29.983 | 2.110 | 1.027 | 18.343 | 10 |
-| sim-sparse | 250 | 253.322 | 40.892 | 103.510 | 18.068 | 42.126 | 81.874 | 10 |
-| sim-sparse | 1000 | 70.927 | 7.165 | 33.449 | 1.914 | 1.330 | 23.692 | 10 |
-| sim-step | 250 | 305.743 | 54.549 | 129.820 | 20.669 | 48.426 | 101.480 | 10 |
-| sim-step | 1000 | 86.274 | 8.559 | 41.100 | 2.751 | 1.596 | 27.463 | 10 |
+| sim-correlated | 250 | 300.819 | 43.752 | 105.954 | 17.611 | 41.605 | 76.233 | 10 |
+| sim-correlated | 1000 | 76.631 | 8.055 | 34.375 | 2.558 | 1.296 | 23.560 | 10 |
+| sim-friedman | 250 | 241.584 | 44.153 | 101.258 | 21.412 | 33.658 | 77.505 | 10 |
+| sim-friedman | 1000 | 67.889 | 7.131 | 32.127 | 2.161 | 0.993 | 20.457 | 10 |
+| sim-heavytail | 250 | 387.121 | 60.678 | 148.549 | 23.474 | 57.553 | 96.099 | 10 |
+| sim-heavytail | 1000 | 113.581 | 10.486 | 54.788 | 3.366 | 1.705 | 30.454 | 10 |
+| sim-hetero | 250 | 412.585 | 64.685 | 163.432 | 31.548 | 60.504 | 107.420 | 10 |
+| sim-hetero | 1000 | 104.180 | 10.144 | 48.836 | 2.670 | 1.706 | 31.924 | 10 |
+| sim-highdim | 250 | 276.524 | 28.044 | 94.031 | 23.143 | 24.940 | 33.344 | 10 |
+| sim-highdim | 1000 | 39.500 | 2.957 | 19.528 | 1.629 | 0.334 | 4.843 | 10 |
+| sim-linear | 250 | 311.785 | 55.888 | 123.686 | 25.051 | 43.825 | 88.154 | 10 |
+| sim-linear | 1000 | 75.403 | 8.808 | 38.506 | 3.344 | 1.337 | 23.126 | 10 |
+| sim-sparse | 250 | 324.766 | 53.343 | 143.388 | 21.873 | 52.260 | 103.072 | 10 |
+| sim-sparse | 1000 | 91.286 | 9.430 | 44.761 | 2.837 | 1.710 | 30.264 | 10 |
+| sim-step | 250 | 346.733 | 61.608 | 140.502 | 20.549 | 53.826 | 95.338 | 10 |
+| sim-step | 1000 | 109.040 | 9.926 | 49.330 | 2.358 | 1.571 | 28.490 | 10 |
 
 ### Real data: Repository datasets
 
@@ -1448,12 +1448,12 @@ Regression:
 
 | package | datasets | median RMSE ratio bartMachine / package | bartMachine better (ratio < 1) | median PI coverage | median seconds per fit (bartMachine) |
 |---|---|---|---|---|---|
-| BART | 21 | 0.976 | 19 of 21 | 0.941 | 3.0 (0.3) |
-| dbarts | 21 | 0.986 | 14 of 21 | 0.944 | 0.3 (0.3) |
-| BayesTree | 21 | 0.984 | 15 of 21 | 0.945 | 9.1 (0.3) |
-| stochtree | 21 | 0.982 | 15 of 21 | 0.940 | 5.1 (0.3) |
-| flexBART | 21 | 0.986 | 15 of 21 | 0.940 | 2.3 (0.3) |
-| bartMachineCV | 21 | 0.998 | 12 of 21 | 0.945 | 4.1 (0.3) |
+| BART | 21 | 0.976 | 19 of 21 | 0.941 | 4.4 (0.4) |
+| dbarts | 21 | 0.986 | 14 of 21 | 0.944 | 0.5 (0.4) |
+| BayesTree | 21 | 0.984 | 15 of 21 | 0.945 | 16.8 (0.4) |
+| stochtree | 21 | 0.986 | 15 of 21 | 0.940 | 8.8 (0.4) |
+| flexBART | 21 | 0.986 | 15 of 21 | 0.940 | 3.1 (0.4) |
+| bartMachineCV | 21 | 0.998 | 12 of 21 | 0.945 | 4.5 (0.4) |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -1472,7 +1472,7 @@ Regression:
 | r_concretedata_MNAR_self | 0.976 | 0.980 | 0.977 | 0.981 | 0.981 | 1.008 | 10 |
 | r_cpu | 0.644 | 1.315 | 2.449 | 1.658 | 1.391 | 0.876 | 5 |
 | r_friedman_hd | 1.015 | 1.022 | 1.015 | 1.021 | 0.988 | 1.039 | 10 |
-| r_imports85 | 0.987 | 1.012 | 0.979 | 0.982 | 0.989 | 1.000 | 10 |
+| r_imports85 | 0.987 | 1.012 | 0.979 | 0.987 | 0.989 | 1.000 | 10 |
 | r_ozone | 0.997 | 0.995 | 1.002 | 1.006 | 1.016 | 1.022 | 5 |
 | r_ozone_MNAR_self | 1.002 | 1.004 | 1.004 | 0.999 | 1.001 | 1.003 | 10 |
 | r_pbc | 0.997 | 1.000 | 0.997 | 0.998 | 1.001 | 0.998 | 10 |
@@ -1485,12 +1485,12 @@ Classification:
 
 | package | datasets | median Brier ratio bartMachine / package | bartMachine better (ratio < 1) | median seconds per fit (bartMachine) |
 |---|---|---|---|---|
-| BART | 7 | 0.997 | 5 of 7 | 15.3 (0.6) |
-| dbarts | 7 | 0.989 | 6 of 7 | 1.1 (0.6) |
-| BayesTree | 7 | 1.000 | 4 of 7 | 80.8 (0.6) |
-| stochtree | 7 | 0.974 | 4 of 7 | 27.7 (0.6) |
+| BART | 7 | 0.997 | 5 of 7 | 14.7 (0.6) |
+| dbarts | 7 | 0.989 | 6 of 7 | 1.0 (0.6) |
+| BayesTree | 7 | 1.000 | 4 of 7 | 78.2 (0.6) |
+| stochtree | 7 | 0.974 | 4 of 7 | 27.1 (0.6) |
 | flexBART | 7 | 0.993 | 4 of 7 | 5.2 (0.6) |
-| bartMachineCV | 7 | 1.261 | 0 of 7 | 7.9 (0.6) |
+| bartMachineCV | 7 | 1.261 | 0 of 7 | 8.9 (0.6) |
 
 *BART and BayesTree run their chains one after another on one core, while the others run theirs in parallel, so their wall times are not comparable: compare CPU seconds instead.*
 
@@ -1571,7 +1571,7 @@ Real data:
 | BART | 196 | 1.098 | 1.076 | 1.000 | 30.074 | 42.048 | 3.955 | 3.355 | 0.850 |
 | dbarts | 196 | 1.085 | 1.058 | 1.000 | 37.181 | 60.791 | 3.539 | 2.990 | 0.775 |
 | BayesTree | 196 | 1.080 | 1.060 | 0.950 | 41.062 | 58.939 | 3.663 | 2.987 | 0.800 |
-| stochtree | 196 | 1.107 | 1.102 | 1.000 | 26.935 | 30.287 | 4.073 | 3.500 | 0.850 |
+| stochtree | 196 | 1.110 | 1.102 | 1.000 | 26.319 | 30.835 | 4.236 | 3.459 | 0.850 |
 | flexBART | 196 | 1.112 | 1.091 | 1.000 | 25.703 | 34.761 | 3.725 | 3.392 | 0.850 |
 
 ### bartMachineCV against each package
@@ -1630,69 +1630,69 @@ The same data, seed and replicates, fit twice: at bartMachine's defaults (`spars
 
 | component | n | rmse_f | cov_pi_y | cov_ci_f | width_pi | secs | cpu | mem | ess_per_sec | reps |
 |---|---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.925 / 1.018 | 0.946 / 0.944 | 0.984 / 0.976 | 5.346 / 5.542 | 0.34 / 0.32 | 1.00 / 0.94 | 37 / 43 | 41 / 41 | 10 |
-| sim-correlated | 1000 | 0.504 / 0.556 | 0.945 / 0.949 | 0.989 / 0.988 | 4.411 / 4.535 | 0.49 / 0.48 | 1.64 / 1.61 | 41 / 41 | 23 / 23 | 10 |
-| sim-friedman | 250 | 0.907 / 1.087 | 0.953 / 0.948 | 0.984 / 0.975 | 5.341 / 5.735 | 0.28 / 0.27 | 0.79 / 0.77 | 39 / 40 | 51 / 50 | 10 |
-| sim-friedman | 1000 | 0.541 / 0.594 | 0.946 / 0.947 | 0.981 / 0.981 | 4.414 / 4.614 | 0.40 / 0.41 | 1.27 / 1.30 | 42 / 45 | 30 / 27 | 10 |
-| sim-highdim | 250 | 1.163 / 2.121 | 0.980 / 0.976 | 0.991 / 0.977 | 7.396 / 10.794 | 0.31 / 0.30 | 0.88 / 0.84 | 52 / 44 | 54 / 67 | 10 |
-| sim-highdim | 1000 | 0.508 / 1.338 | 0.959 / 0.972 | 0.992 / 0.958 | 4.565 / 7.385 | 0.46 / 0.48 | 1.49 / 1.57 | 55 / 63 | 25 / 21 | 10 |
-| sim-linear | 250 | 0.214 / 0.242 | 0.949 / 0.944 | 0.998 / 0.997 | 2.129 / 2.140 | 0.39 / 0.37 | 1.12 / 1.09 | 53 / 54 | 249 / 311 | 10 |
-| sim-linear | 1000 | 0.150 / 0.176 | 0.944 / 0.943 | 0.998 / 0.996 | 2.054 / 2.055 | 0.57 / 0.57 | 1.88 / 1.85 | 43 / 43 | 61 / 67 | 10 |
-| sim-sparse | 250 | 0.310 / 0.387 | 0.954 / 0.963 | 0.991 / 0.992 | 2.353 / 2.667 | 0.36 / 0.34 | 1.01 / 0.96 | 46 / 49 | 86 / 74 | 10 |
-| sim-sparse | 1000 | 0.211 / 0.248 | 0.952 / 0.947 | 0.989 / 0.989 | 2.115 / 2.193 | 0.53 / 0.52 | 1.69 / 1.66 | 42 / 42 | 26 / 26 | 10 |
-| sim-step | 250 | 0.671 / 0.724 | 0.942 / 0.936 | 0.973 / 0.974 | 4.564 / 4.606 | 0.30 / 0.29 | 0.84 / 0.81 | 45 / 44 | 286 / 337 | 10 |
-| sim-step | 1000 | 0.393 / 0.427 | 0.955 / 0.957 | 0.985 / 0.986 | 4.213 / 4.253 | 0.45 / 0.44 | 1.43 / 1.40 | 51 / 47 | 69 / 81 | 10 |
+| sim-correlated | 250 | 0.925 / 1.018 | 0.946 / 0.944 | 0.984 / 0.976 | 5.346 / 5.542 | 0.26 / 0.25 | 0.74 / 0.71 | 38 / 40 | 53 / 53 | 10 |
+| sim-correlated | 1000 | 0.504 / 0.556 | 0.945 / 0.949 | 0.989 / 0.988 | 4.411 / 4.535 | 0.39 / 0.39 | 1.27 / 1.25 | 40 / 40 | 28 / 29 | 10 |
+| sim-friedman | 250 | 0.907 / 1.087 | 0.953 / 0.948 | 0.984 / 0.975 | 5.341 / 5.735 | 0.35 / 0.33 | 1.02 / 0.97 | 39 / 40 | 41 / 42 | 10 |
+| sim-friedman | 1000 | 0.541 / 0.594 | 0.946 / 0.947 | 0.981 / 0.981 | 4.414 / 4.614 | 0.52 / 0.51 | 1.67 / 1.64 | 41 / 41 | 23 / 21 | 10 |
+| sim-highdim | 250 | 1.163 / 2.121 | 0.980 / 0.976 | 0.991 / 0.977 | 7.396 / 10.794 | 0.24 / 0.23 | 0.72 / 0.68 | 46 / 44 | 67 / 87 | 10 |
+| sim-highdim | 1000 | 0.508 / 1.338 | 0.959 / 0.972 | 0.992 / 0.958 | 4.565 / 7.385 | 0.35 / 0.38 | 1.15 / 1.22 | 55 / 57 | 33 / 27 | 10 |
+| sim-linear | 250 | 0.214 / 0.242 | 0.949 / 0.944 | 0.998 / 0.997 | 2.129 / 2.140 | 0.33 / 0.31 | 0.91 / 0.87 | 48 / 52 | 292 / 373 | 10 |
+| sim-linear | 1000 | 0.150 / 0.176 | 0.944 / 0.943 | 0.998 / 0.996 | 2.054 / 2.055 | 0.47 / 0.46 | 1.51 / 1.49 | 44 / 44 | 75 / 83 | 10 |
+| sim-sparse | 250 | 0.310 / 0.387 | 0.954 / 0.963 | 0.991 / 0.992 | 2.353 / 2.667 | 0.28 / 0.27 | 0.79 / 0.76 | 43 / 49 | 111 / 95 | 10 |
+| sim-sparse | 1000 | 0.211 / 0.248 | 0.952 / 0.947 | 0.989 / 0.989 | 2.115 / 2.193 | 0.41 / 0.40 | 1.32 / 1.29 | 46 / 45 | 33 / 34 | 10 |
+| sim-step | 250 | 0.671 / 0.724 | 0.942 / 0.936 | 0.973 / 0.974 | 4.564 / 4.606 | 0.25 / 0.25 | 0.73 / 0.71 | 46 / 44 | 340 / 396 | 10 |
+| sim-step | 1000 | 0.393 / 0.427 | 0.955 / 0.957 | 0.985 / 0.986 | 4.213 / 4.253 | 0.34 / 0.34 | 1.13 / 1.11 | 47 / 43 | 90 / 106 | 10 |
 
 ### Simulations (regression-misspecified)
 
 | component | n | rmse_f | cov_pi_y | cov_ci_f | width_pi | secs | cpu | mem | ess_per_sec | reps |
 |---|---|---|---|---|---|---|---|---|---|---|
-| sim-heavytail | 250 | 0.991 / 1.162 | 0.948 / 0.947 | 0.982 / 0.974 | 5.581 / 6.082 | 0.34 / 0.33 | 0.99 / 0.96 | 38 / 40 | 36 / 40 | 10 |
-| sim-heavytail | 1000 | 0.532 / 0.580 | 0.943 / 0.947 | 0.987 / 0.986 | 4.186 / 4.374 | 0.49 / 0.50 | 1.64 / 1.62 | 49 / 38 | 20 / 20 | 10 |
-| sim-hetero | 250 | 1.050 / 1.255 | 0.945 / 0.942 | 0.985 / 0.976 | 6.524 / 7.010 | 0.29 / 0.28 | 0.86 / 0.82 | 42 / 43 | 76 / 94 | 10 |
-| sim-hetero | 1000 | 0.661 / 0.711 | 0.932 / 0.934 | 0.984 / 0.986 | 5.516 / 5.775 | 0.43 / 0.42 | 1.40 / 1.37 | 40 / 41 | 31 / 30 | 10 |
+| sim-heavytail | 250 | 0.991 / 1.162 | 0.948 / 0.947 | 0.982 / 0.974 | 5.581 / 6.082 | 0.22 / 0.21 | 0.64 / 0.61 | 39 / 41 | 55 / 63 | 10 |
+| sim-heavytail | 1000 | 0.532 / 0.580 | 0.943 / 0.947 | 0.987 / 0.986 | 4.186 / 4.374 | 0.30 / 0.29 | 0.98 / 0.95 | 38 / 37 | 34 / 35 | 10 |
+| sim-hetero | 250 | 1.050 / 1.255 | 0.945 / 0.942 | 0.985 / 0.976 | 6.524 / 7.010 | 0.21 / 0.22 | 0.63 / 0.62 | 42 / 44 | 104 / 123 | 10 |
+| sim-hetero | 1000 | 0.661 / 0.711 | 0.932 / 0.934 | 0.984 / 0.986 | 5.516 / 5.775 | 0.31 / 0.30 | 1.02 / 0.99 | 45 / 41 | 43 / 43 | 10 |
 
 ### Simulations (classification)
 
 | component | n | brier | cov_ci_p | width_ci_p | secs | cpu | mem | ess_per_sec | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.155 / 0.155 | 0.991 / 0.991 | 0.515 / 0.521 | 0.50 / 0.32 | 1.55 / 0.99 | 69 / 38 | 848 / 1226 | 10 |
-| sim-correlated | 1000 | 0.147 / 0.148 | 0.989 / 0.993 | 0.358 / 0.392 | 0.83 / 0.57 | 2.87 / 1.93 | 69 / 45 | 345 / 340 | 10 |
-| sim-friedman | 250 | 0.173 / 0.175 | 0.979 / 0.968 | 0.635 / 0.615 | 0.40 / 0.26 | 1.22 / 0.77 | 74 / 37 | 1031 / 1671 | 10 |
-| sim-friedman | 1000 | 0.161 / 0.164 | 0.981 / 0.970 | 0.446 / 0.458 | 0.63 / 0.44 | 2.17 / 1.49 | 68 / 41 | 311 / 448 | 10 |
-| sim-heavytail | 250 | 0.169 / 0.171 | 0.985 / 0.976 | 0.638 / 0.619 | 0.48 / 0.32 | 1.53 / 0.99 | 63 / 39 | 926 / 1340 | 10 |
-| sim-heavytail | 1000 | 0.159 / 0.161 | 0.982 / 0.974 | 0.452 / 0.455 | 0.80 / 0.56 | 2.80 / 1.94 | 64 / 45 | 215 / 318 | 10 |
-| sim-hetero | 250 | 0.170 / 0.170 | 0.973 / 0.975 | 0.628 / 0.608 | 0.38 / 0.26 | 1.25 / 0.81 | 66 / 41 | 1125 / 1651 | 10 |
-| sim-hetero | 1000 | 0.160 / 0.162 | 0.979 / 0.975 | 0.444 / 0.458 | 0.66 / 0.46 | 2.30 / 1.59 | 64 / 41 | 311 / 423 | 10 |
-| sim-highdim | 250 | 0.196 / 0.214 | 0.999 / 0.957 | 0.934 / 0.886 | 0.43 / 0.28 | 1.40 / 0.88 | 77 / 44 | 256 / 958 | 10 |
-| sim-highdim | 1000 | 0.163 / 0.172 | 0.995 / 0.993 | 0.651 / 0.704 | 0.71 / 0.50 | 2.48 / 1.75 | 73 / 51 | 49 / 154 | 10 |
-| sim-linear | 250 | 0.163 / 0.165 | 0.999 / 0.998 | 0.565 / 0.576 | 0.49 / 0.32 | 1.56 / 1.02 | 68 / 36 | 730 / 1255 | 10 |
-| sim-linear | 1000 | 0.150 / 0.152 | 0.996 / 0.997 | 0.366 / 0.423 | 0.84 / 0.58 | 2.90 / 1.99 | 65 / 40 | 307 / 351 | 10 |
-| sim-sparse | 250 | 0.153 / 0.162 | 0.996 / 0.983 | 0.580 / 0.628 | 0.48 / 0.32 | 1.50 / 0.96 | 66 / 40 | 510 / 1343 | 10 |
-| sim-sparse | 1000 | 0.145 / 0.148 | 0.994 / 0.992 | 0.378 / 0.435 | 0.83 / 0.57 | 2.83 / 1.94 | 69 / 41 | 220 / 332 | 10 |
-| sim-step | 250 | 0.171 / 0.174 | 0.978 / 0.965 | 0.611 / 0.607 | 0.38 / 0.25 | 1.19 / 0.75 | 60 / 38 | 1060 / 1744 | 10 |
-| sim-step | 1000 | 0.157 / 0.159 | 0.986 / 0.977 | 0.438 / 0.443 | 0.64 / 0.45 | 2.20 / 1.50 | 66 / 44 | 294 / 445 | 10 |
+| sim-correlated | 250 | 0.155 / 0.155 | 0.991 / 0.991 | 0.515 / 0.521 | 0.38 / 0.25 | 1.19 / 0.74 | 75 / 38 | 1093 / 1595 | 10 |
+| sim-correlated | 1000 | 0.147 / 0.148 | 0.989 / 0.993 | 0.358 / 0.392 | 0.64 / 0.44 | 2.23 / 1.49 | 68 / 44 | 446 / 443 | 10 |
+| sim-friedman | 250 | 0.173 / 0.175 | 0.979 / 0.968 | 0.635 / 0.615 | 0.49 / 0.32 | 1.55 / 0.99 | 69 / 37 | 826 / 1341 | 10 |
+| sim-friedman | 1000 | 0.161 / 0.164 | 0.981 / 0.970 | 0.446 / 0.458 | 0.81 / 0.58 | 2.84 / 1.95 | 73 / 45 | 244 / 339 | 10 |
+| sim-heavytail | 250 | 0.169 / 0.171 | 0.985 / 0.976 | 0.638 / 0.619 | 0.30 / 0.20 | 0.96 / 0.63 | 67 / 42 | 1484 / 2163 | 10 |
+| sim-heavytail | 1000 | 0.159 / 0.161 | 0.982 / 0.974 | 0.452 / 0.455 | 0.47 / 0.33 | 1.64 / 1.17 | 62 / 39 | 364 / 536 | 10 |
+| sim-hetero | 250 | 0.170 / 0.170 | 0.973 / 0.975 | 0.628 / 0.608 | 0.28 / 0.19 | 0.90 / 0.60 | 75 / 37 | 1534 / 2287 | 10 |
+| sim-hetero | 1000 | 0.160 / 0.162 | 0.979 / 0.975 | 0.444 / 0.458 | 0.47 / 0.32 | 1.67 / 1.15 | 69 / 40 | 438 / 595 | 10 |
+| sim-highdim | 250 | 0.196 / 0.214 | 0.999 / 0.957 | 0.934 / 0.886 | 0.55 / 0.36 | 1.74 / 1.09 | 71 / 44 | 200 / 765 | 10 |
+| sim-highdim | 1000 | 0.163 / 0.172 | 0.995 / 0.993 | 0.651 / 0.704 | 0.88 / 0.62 | 3.03 / 2.13 | 84 / 61 | 40 / 125 | 10 |
+| sim-linear | 250 | 0.163 / 0.165 | 0.999 / 0.998 | 0.565 / 0.576 | 0.41 / 0.27 | 1.25 / 0.81 | 59 / 36 | 880 / 1512 | 10 |
+| sim-linear | 1000 | 0.150 / 0.152 | 0.996 / 0.997 | 0.366 / 0.423 | 0.68 / 0.47 | 2.36 / 1.59 | 62 / 42 | 378 / 436 | 10 |
+| sim-sparse | 250 | 0.153 / 0.162 | 0.996 / 0.983 | 0.580 / 0.628 | 0.38 / 0.25 | 1.17 / 0.75 | 66 / 42 | 654 / 1706 | 10 |
+| sim-sparse | 1000 | 0.145 / 0.148 | 0.994 / 0.992 | 0.378 / 0.435 | 0.64 / 0.44 | 2.17 / 1.50 | 70 / 46 | 287 / 426 | 10 |
+| sim-step | 250 | 0.171 / 0.174 | 0.978 / 0.965 | 0.611 / 0.607 | 0.31 / 0.21 | 0.99 / 0.66 | 68 / 38 | 1286 / 2093 | 10 |
+| sim-step | 1000 | 0.157 / 0.159 | 0.986 / 0.977 | 0.438 / 0.443 | 0.50 / 0.35 | 1.75 / 1.19 | 71 / 45 | 375 / 573 | 10 |
 
 ### Simulations (classification-imbalanced)
 
 | component | n | brier | cov_ci_p | width_ci_p | secs | cpu | mem | ess_per_sec | reps |
 |---|---|---|---|---|---|---|---|---|---|
-| sim-correlated | 250 | 0.056 / 0.056 | 0.993 / 0.993 | 0.276 / 0.265 | 0.49 / 0.33 | 1.49 / 1.00 | 74 / 37 | 533 / 667 | 10 |
-| sim-correlated | 1000 | 0.058 / 0.057 | 0.994 / 0.992 | 0.180 / 0.182 | 0.82 / 0.55 | 2.77 / 1.91 | 65 / 39 | 189 / 205 | 10 |
-| sim-friedman | 250 | 0.059 / 0.059 | 0.989 / 0.984 | 0.319 / 0.303 | 0.39 / 0.26 | 1.18 / 0.76 | 68 / 37 | 528 / 931 | 10 |
-| sim-friedman | 1000 | 0.051 / 0.051 | 0.983 / 0.982 | 0.214 / 0.204 | 0.61 / 0.44 | 2.11 / 1.49 | 72 / 47 | 235 / 297 | 10 |
-| sim-heavytail | 250 | 0.057 / 0.057 | 0.994 / 0.988 | 0.316 / 0.304 | 0.47 / 0.33 | 1.49 / 1.00 | 60 / 38 | 497 / 739 | 10 |
-| sim-heavytail | 1000 | 0.056 / 0.057 | 0.985 / 0.983 | 0.215 / 0.206 | 0.80 / 0.56 | 2.75 / 1.91 | 75 / 45 | 199 / 229 | 10 |
-| sim-hetero | 250 | 0.060 / 0.060 | 0.985 / 0.983 | 0.308 / 0.299 | 0.37 / 0.26 | 1.19 / 0.80 | 74 / 37 | 604 / 952 | 10 |
-| sim-hetero | 1000 | 0.057 / 0.057 | 0.972 / 0.975 | 0.198 / 0.192 | 0.64 / 0.45 | 2.22 / 1.56 | 66 / 41 | 226 / 263 | 10 |
-| sim-highdim | 250 | 0.060 / 0.061 | 0.975 / 0.969 | 0.455 / 0.436 | 0.43 / 0.29 | 1.37 / 0.89 | 62 / 44 | 536 / 1038 | 10 |
-| sim-highdim | 1000 | 0.066 / 0.067 | 0.992 / 0.986 | 0.412 / 0.361 | 0.70 / 0.50 | 2.45 / 1.74 | 79 / 52 | 68 / 166 | 10 |
-| sim-linear | 250 | 0.055 / 0.056 | 0.987 / 0.992 | 0.298 / 0.293 | 0.47 / 0.32 | 1.50 / 1.00 | 68 / 38 | 501 / 788 | 10 |
-| sim-linear | 1000 | 0.054 / 0.055 | 0.990 / 0.988 | 0.191 / 0.199 | 0.81 / 0.58 | 2.84 / 1.98 | 62 / 41 | 223 / 205 | 10 |
-| sim-sparse | 250 | 0.060 / 0.062 | 0.987 / 0.979 | 0.290 / 0.291 | 0.48 / 0.32 | 1.47 / 0.96 | 57 / 39 | 462 / 767 | 10 |
-| sim-sparse | 1000 | 0.049 / 0.049 | 0.994 / 0.991 | 0.200 / 0.213 | 0.81 / 0.57 | 2.78 / 1.91 | 69 / 41 | 190 / 239 | 10 |
-| sim-step | 250 | 0.058 / 0.058 | 0.975 / 0.976 | 0.289 / 0.285 | 0.37 / 0.25 | 1.15 / 0.74 | 74 / 38 | 730 / 918 | 10 |
-| sim-step | 1000 | 0.061 / 0.061 | 0.980 / 0.980 | 0.219 / 0.212 | 0.62 / 0.44 | 2.14 / 1.48 | 65 / 40 | 213 / 293 | 10 |
+| sim-correlated | 250 | 0.056 / 0.056 | 0.993 / 0.993 | 0.276 / 0.265 | 0.37 / 0.25 | 1.15 / 0.74 | 71 / 37 | 690 / 908 | 10 |
+| sim-correlated | 1000 | 0.058 / 0.057 | 0.994 / 0.992 | 0.180 / 0.182 | 0.62 / 0.43 | 2.14 / 1.47 | 65 / 43 | 247 / 260 | 10 |
+| sim-friedman | 250 | 0.059 / 0.059 | 0.989 / 0.984 | 0.319 / 0.303 | 0.47 / 0.32 | 1.48 / 0.99 | 63 / 36 | 436 / 750 | 10 |
+| sim-friedman | 1000 | 0.051 / 0.051 | 0.983 / 0.982 | 0.214 / 0.204 | 0.79 / 0.56 | 2.75 / 1.92 | 64 / 43 | 182 / 232 | 10 |
+| sim-heavytail | 250 | 0.057 / 0.057 | 0.994 / 0.988 | 0.316 / 0.304 | 0.29 / 0.20 | 0.91 / 0.63 | 67 / 38 | 812 / 1216 | 10 |
+| sim-heavytail | 1000 | 0.056 / 0.057 | 0.985 / 0.983 | 0.215 / 0.206 | 0.46 / 0.33 | 1.60 / 1.12 | 77 / 46 | 344 / 392 | 10 |
+| sim-hetero | 250 | 0.060 / 0.060 | 0.985 / 0.983 | 0.308 / 0.299 | 0.27 / 0.18 | 0.87 / 0.59 | 75 / 37 | 818 / 1316 | 10 |
+| sim-hetero | 1000 | 0.057 / 0.057 | 0.972 / 0.975 | 0.198 / 0.192 | 0.47 / 0.34 | 1.62 / 1.13 | 64 / 41 | 311 / 350 | 10 |
+| sim-highdim | 250 | 0.060 / 0.061 | 0.975 / 0.969 | 0.455 / 0.436 | 0.54 / 0.37 | 1.72 / 1.09 | 67 / 44 | 421 / 832 | 10 |
+| sim-highdim | 1000 | 0.066 / 0.067 | 0.992 / 0.986 | 0.412 / 0.361 | 0.87 / 0.64 | 3.02 / 2.11 | 71 / 56 | 54 / 131 | 10 |
+| sim-linear | 250 | 0.055 / 0.056 | 0.987 / 0.992 | 0.298 / 0.293 | 0.39 / 0.27 | 1.21 / 0.80 | 74 / 36 | 600 / 938 | 10 |
+| sim-linear | 1000 | 0.054 / 0.055 | 0.990 / 0.988 | 0.191 / 0.199 | 0.66 / 0.46 | 2.27 / 1.57 | 73 / 43 | 273 / 259 | 10 |
+| sim-sparse | 250 | 0.060 / 0.062 | 0.987 / 0.979 | 0.290 / 0.291 | 0.37 / 0.25 | 1.16 / 0.75 | 72 / 39 | 597 / 970 | 10 |
+| sim-sparse | 1000 | 0.049 / 0.049 | 0.994 / 0.991 | 0.200 / 0.213 | 0.62 / 0.44 | 2.14 / 1.48 | 67 / 47 | 247 / 310 | 10 |
+| sim-step | 250 | 0.058 / 0.058 | 0.975 / 0.976 | 0.289 / 0.285 | 0.30 / 0.21 | 0.96 / 0.65 | 67 / 36 | 906 / 1084 | 10 |
+| sim-step | 1000 | 0.061 / 0.061 | 0.980 / 0.980 | 0.219 / 0.212 | 0.49 / 0.34 | 1.72 / 1.17 | 65 / 40 | 273 / 377 | 10 |
 
 Competitor fits: 4732 attempted, 4732 succeeded, **0 timed out** (limit 1200 s per fit), 0 failed otherwise.
 
