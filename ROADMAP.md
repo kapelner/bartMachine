@@ -11,7 +11,7 @@ The engine is in C++ since 2.0.0 and holds all computation since 2.1.0, so that 
 with R a thin wrapper. After that,
 2.2.0 improves what the package already does, without new models. The new models follow, ordered by how much of the engine they touch:
 first those that keep the engine's core assumption (2.3.0: wrappers on the existing fits, additions to the sampler, second forests), then changes
-that break the assumption (2.4.0). Last come a GPU backend and other languages (2.5.0). (The numbers changed on December 17, 2026.
+that break the assumption (2.4.0). The packages for the other languages are first released with 2.4.0 too. Last comes a GPU backend (2.5.0). (The numbers changed on December 17, 2026.
 Local notes in `calibration/investigate_*/` still use the old ones: there 2.2.0 means the wrappers, 2.3.0 the linear part, DART, AFT, ordinal
 responses and the sampling of hyperparameters, 2.4.0 the warm start, the proposals and the burn-in, 2.5.0 the second forests, 3.0.0 the changes that
 break the assumption and categorical splits, 3.1.0 the GPU backend and 4.0.0 the other languages.) Class and file names below are
@@ -32,8 +32,8 @@ work).
 | 2.3.0 | CRAN release (1.4.5 is followed directly by 2.3.0 or later): CI on the pushed branch, notes to the maintainers, CRAN; bartMachineJARs is archived before 2.4.0 starts | Yes | Days, plus two weeks of notice | Low |
 | 2.4.0 | The R package's folder moves from `bartMachine/` to `R/`, before the other work of 2.4.0 | Yes, no engine change | Not estimated | Medium |
 | 2.4.0 | The other languages get what only R has: quantile BART, nonparametric errors and the log-linear models (in R since 2.3.0) | Yes | Not estimated | Not assessed |
+| 2.4.0 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
 | 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, publishing the prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
-| 2.5.0 | First releases of the packages for the 13 other languages (written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
 tessellations, monotone BART, generalized BART, density regression, multivariate responses,
@@ -77,7 +77,7 @@ splits the data into separate leaves that each hold one constant. What is left i
 The release workflows are written and have passed on GitHub, without publishing (FINISHED.md, 2.3.0); what
 each needs from the maintainer (accounts, secrets, environments, the split repositories) is in `foreign_language_releases/README.md`, "What the maintainer sets up once".
 `foreign_language_releases/` says how to release each language's package (one file per language). What it needs done once in the repository, before any first
-release, is here; accounts, tokens and the first uploads stay the maintainer's (2.5.0). Every workflow runs on pushes that touch its folder,
+release, is here; accounts, tokens and the first uploads stay the maintainer's (2.4.0). Every workflow runs on pushes that touch its folder,
 `bindings/` or the engine, and the release workflows publish on their tags only (`<folder>-vX.Y.Z`). On pushes to the
 version branches they run as a rehearsal, without publishing. All pass on 4ab55c4: the native libraries, Python, JavaScript, Java, C#, PHP, Swift,
 Go, MATLAB, Stata, the MCP servers and Julia's manual.
@@ -176,15 +176,53 @@ better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.4
 - [ ] Add cases with only two-valued predictors to `calibration/stationarity/exact_check.R` with `sparse = TRUE`. They pass in a scratch copy (one tree, 6 records), and the
       check has none, though `Chain::sample_failed_picks` uses an approximation there.
 
-## 2.5.0: GPU backend and other languages
+### First releases of the packages for the other languages
 
-Neither adds a model or changes what an R user gets by default. The two are independent and can be done in either order.
+Decided on 2026-12-26: 2.3.0 is a release of the R package only, and the 13 packages are first released with 2.4.0.
 
 **Versions.** Every language's package carries the engine's major.minor version: the packages of 2.3.x hold the engine of 2.3, give the same
 bits for the same seed and share its model file. A change to the engine or to the model file raises the minor version, and every package,
 R's included, is released with it. The patch number is each package's own, so a fix to one language's layer alone is released in that
 language only, without empty releases of the others (and of R on CRAN). The version is written once, in `bartMachine/DESCRIPTION`. The four
 steps before the first release on a registry are done (FINISHED.md, 2.5.0).
+
+The engine holds everything that is not about a language since 2.1.0, and has two interfaces (`bindings/README.md`): C++ (`bindings/cpp/bart.hpp`) and,
+over it, C (`bindings/c/bart.h`), both tested. Every binding is a thin layer, as the R one is: it converts types and adds the language's usual
+interface (fit, predict, posterior draws, intervals, variable inclusion, save and load), and contains no statistics of its own. With the same data,
+settings and seed, every language must give the same trees.
+
+The packages of thirteen languages are written and tested (FINISHED.md, 2.5.0), each in a folder at the root of the repository; how to release
+them is in `foreign_language_releases/`. Each uses the route of this table:
+
+| Language | Route |
+|---|---|
+| Python | C++, with pybind11 (and scikit-learn estimators) |
+| Ruby | C++, with Rice |
+| JavaScript | C++, with node-addon-api for Node and Emscripten for browsers |
+| MATLAB, Octave | C++, in a MEX file of the classic C interface, which Octave runs too (not MATLAB's C++ MEX classes) |
+| Java | C, through the Foreign Function and Memory API (JDK 22 or later) |
+| C# | C, through P/Invoke (`LibraryImport`) |
+| PHP | C, through ext-ffi |
+| Swift | C, which Swift imports through a module map |
+| Rust | C: a `-sys` crate with hand-written declarations, and a safe crate |
+| Go | C, through cgo |
+| Julia | C, through `ccall`, with a JLL package from Yggdrasil |
+| Erlang | C, in a NIF on dirty schedulers; serves Elixir too |
+| Stata | C, in a Stata plugin (Stata 14.1 or later); a beta from GitHub |
+
+- [ ] The first releases with 2.4.0, as `foreign_language_releases/` says: Python first, then by demand. PHP and Swift need split repositories, Julia a
+      Yggdrasil pull request and a manual merge in the General registry (a package in a subfolder), Stata a beta from GitHub.
+- [ ] As each package is published, link its registry page in the vignette: its row of Table `tab:languages` in the introduction of
+      `bartMachine.Rnw` (now registry names only, "None is published yet"), as the introduction links CRAN for R; and the same in the
+      README.
+- [ ] What could not be run here (each package's `TESTED.md` lists it): older versions of the languages (macOS and
+      Windows run in `languages.yml` since run 50873878467), the browser page of the JavaScript package, Ctrl+C in MATLAB and Octave, drawing with Plots.jl in Julia, DocFX,
+      phpDocumentor and ex_doc, PHP under a web server other than PHP's own.
+- [ ] Once BartMachine.jl is in Julia's General registry: its model types in MLJ's model registry (`foreign_language_releases/julia.md`).
+
+## 2.5.0: GPU backend
+
+It adds no model and does not change what an R user gets by default.
 
 ### GPU backend: what is left
 
@@ -212,42 +250,6 @@ of at most 255 cuts. Interaction constraints, missing data and the covariate pri
 - [ ] If a sampler is written: the CPU stays the default, the GPU is an explicit choice (draws for a given seed differ between the two), and it is
       validated in distribution, not draw by draw: the exact-posterior check of `calibration/sbc_leafcount/`, then the calibration study (RMSE, interval
       coverage, R-hat).
-
-### Bindings for the major languages
-
-The engine holds everything that is not about a language since 2.1.0, and has two interfaces (`bindings/README.md`): C++ (`bindings/cpp/bart.hpp`) and,
-over it, C (`bindings/c/bart.h`), both tested. Every binding is a thin layer, as the R one is: it converts types and adds the language's usual
-interface (fit, predict, posterior draws, intervals, variable inclusion, save and load), and contains no statistics of its own. With the same data,
-settings and seed, every language must give the same trees.
-
-The packages of thirteen languages are written and tested (FINISHED.md, 2.5.0), each in a folder at the root of the repository; how to release
-them is in `foreign_language_releases/`. Each uses the route of this table:
-
-| Language | Route |
-|---|---|
-| Python | C++, with pybind11 (and scikit-learn estimators) |
-| Ruby | C++, with Rice |
-| JavaScript | C++, with node-addon-api for Node and Emscripten for browsers |
-| MATLAB, Octave | C++, in a MEX file of the classic C interface, which Octave runs too (not MATLAB's C++ MEX classes) |
-| Java | C, through the Foreign Function and Memory API (JDK 22 or later) |
-| C# | C, through P/Invoke (`LibraryImport`) |
-| PHP | C, through ext-ffi |
-| Swift | C, which Swift imports through a module map |
-| Rust | C: a `-sys` crate with hand-written declarations, and a safe crate |
-| Go | C, through cgo |
-| Julia | C, through `ccall`, with a JLL package from Yggdrasil |
-| Erlang | C, in a NIF on dirty schedulers; serves Elixir too |
-| Stata | C, in a Stata plugin (Stata 14.1 or later); a beta from GitHub |
-
-- [ ] The first releases, as `foreign_language_releases/` says: Python first, then by demand. PHP and Swift need split repositories, Julia a
-      Yggdrasil pull request and a manual merge in the General registry (a package in a subfolder), Stata a beta from GitHub.
-- [ ] As each package is published, link its registry page in the vignette: its row of Table `tab:languages` in the introduction of
-      `bartMachine.Rnw` (now registry names only, "None is published yet"), as the introduction links CRAN for R; and the same in the
-      README.
-- [ ] What could not be run here (each package's `TESTED.md` lists it): older versions of the languages (macOS and
-      Windows run in `languages.yml` since run 50873878467), the browser page of the JavaScript package, Ctrl+C in MATLAB and Octave, drawing with Plots.jl in Julia, DocFX,
-      phpDocumentor and ex_doc, PHP under a web server other than PHP's own.
-- [ ] Once BartMachine.jl is in Julia's General registry: its model types in MLJ's model registry (`foreign_language_releases/julia.md`).
 
 ## Not planned
 

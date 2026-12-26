@@ -208,7 +208,7 @@ packages for the other languages read too. New defaults: `sparse = TRUE`, and `s
   (`heteroskedastic = TRUE`; a model of `log(y)` for a positive, right-skewed response), how to compare the models on the scale of `y`,
   and how to get the conditional mean of `y` from a model of `log(y)`.
 * The help pages of `automobile` and `benchmark_datasets` give the source, the terms (CC BY 4.0) and the changes of every data set.
-* The packages for the other 13 languages (Python, JavaScript, MATLAB, Julia, Java, Ruby, C#, Rust, Go, PHP, Stata, Erlang and Swift) offer what R's bartMachine offers, with R's numbers for the same seed: also the models built on the fits, multiclass and ordinal
+* The packages for the other 13 languages are in the repository and are not released with 2.3.0: their first releases are planned with 2.4.0. They (Python, JavaScript, MATLAB, Julia, Java, Ruby, C#, Rust, Go, PHP, Stata, Erlang and Swift) offer what R's bartMachine offers, with R's numbers for the same seed: also the models built on the fits, multiclass and ordinal
   models, Bayesian causal forests, linear parts, random intercepts, censored responses, heteroskedastic noise, `bartMachineCV()` with its searches, variable selection, the checks of the assumptions
   about the noise, `tidy()`, `glance()`, R's messages and the trees drawn to PNG files (not in a browser). Only R has quantile models, nonparametric errors, count models, `multiclass_method = "logit"` and soft splits.
   Their functions have R's names, in each language's case style (`calc_credible_intervals`, `calcCredibleIntervals`, `CalcCredibleIntervals`), the same in all 13.

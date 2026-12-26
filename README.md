@@ -71,7 +71,7 @@ Languages
 
 Every package has the version of the engine it holds: the packages of 2.3.x hold the engine of 2.3 and read and write the same model files
 (a fix to one language alone raises only that package's last number). Version 2.3.0 is in development. The R package is on CRAN and
-R-universe; the others are not on their registries (PyPI, npm, Maven Central, nuget.org, ...) yet: until they are, each README says how to
+R-universe; the others are to come to their registries (PyPI, npm, Maven Central, nuget.org, ...) with version 2.4.0: until then each README says how to
 build and install it from this repository, and
 [`scripts/install_all_language_packages.sh`](scripts/install_all_language_packages.sh) installs all of them for the current user.
 

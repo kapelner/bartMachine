@@ -10,7 +10,7 @@ where and what was not. What they share is in `bindings/`: the C++ and C interfa
 reproduce bit for bit, the plot renderer, and `vendor.py`, which copies the engine into a package.
 
 The files of this folder, one per language, were written by the agents that built the packages, from the official documentation of each registry, checked on 2026-12-18.
-Steps that could not be checked are marked where they appear. Nothing has been published yet. The R package's release to CRAN is described in
+Steps that could not be checked are marked where they appear. Nothing has been published yet: the first releases are planned with 2.4.0, and 2.3.0 is a release of the R package only. The R package's release to CRAN is described in
 `R.md`.
 
 ## Who does what
@@ -89,7 +89,7 @@ Nothing here can be done by a workflow. "Environment", "secret" and "variable" a
   Stata's version carries the suffix `-beta` (X.Y.Z-beta). Go, PHP and Swift have no version in a file: their tag is their version. Every
   package reports the version of the engine it contains (`bart_version()`).
 - **Tags.** Plain `vX.Y.Z` tags are the R package's, made by hand with the CRAN release; nothing else makes them. Every other release is tagged
-  `<folder>-vX.Y.Z` (`python-v2.3.0`, `javascript-v2.3.1`, `stata-v2.3.0-beta`, ...), X.Y being DESCRIPTION's major.minor, and the tag is
+  `<folder>-vX.Y.Z` (`python-v2.4.0`, `javascript-v2.4.1`, `stata-v2.4.0-beta`, ...), X.Y being DESCRIPTION's major.minor, and the tag is
   what starts the language's release workflow. Exceptions that the tools impose: Go's module in `go/` needs `go/vX.Y.Z`, which
   `release-go.yml` makes on a release branch when the tag `go-vX.Y.Z` is pushed; Julia's TagBot makes `BartMachine-vX.Y.Z` by itself after
   the registry has merged a version; and the split repositories of PHP and Swift (Composer and SwiftPM read a package only from the root of a
