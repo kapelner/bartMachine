@@ -79,7 +79,17 @@ jobs:
       # The vignette (vignettes/bartMachine.Rnw) is pure LaTeX; R CMD build compiles it to PDF.
       # R ships Sweave.sty. The packages below are every TeX Live package the build reads, taken
       # from a pdflatex -recorder run of the vignette and mapped to packages through TeX Live's package database.
+      # tried again after two minutes: its download server is unavailable at times (HTTP 503), which failed the job before R started
       - uses: r-lib/actions/setup-tinytex@v2
+        id: tinytex
+        continue-on-error: true
+      - name: Wait before the second try of TinyTeX
+        if: steps.tinytex.outcome == 'failure'
+        shell: bash
+        run: sleep 120
+      - name: TinyTeX, second try
+        if: steps.tinytex.outcome == 'failure'
+        uses: r-lib/actions/setup-tinytex@v2
 
       # tlmgr installs nothing while a newer tlmgr is out than the one that TinyTeX came with
       - name: Update tlmgr
@@ -202,7 +212,17 @@ jobs:
       # The vignette (vignettes/bartMachine.Rnw) is pure LaTeX; R CMD build compiles it to PDF.
       # R ships Sweave.sty. The packages below are every TeX Live package the build reads, taken
       # from a pdflatex -recorder run of the vignette and mapped to packages through TeX Live's package database.
+      # tried again after two minutes: its download server is unavailable at times (HTTP 503), which failed the job before R started
       - uses: r-lib/actions/setup-tinytex@v2
+        id: tinytex
+        continue-on-error: true
+      - name: Wait before the second try of TinyTeX
+        if: steps.tinytex.outcome == 'failure'
+        shell: bash
+        run: sleep 120
+      - name: TinyTeX, second try
+        if: steps.tinytex.outcome == 'failure'
+        uses: r-lib/actions/setup-tinytex@v2
 
       # tlmgr installs nothing while a newer tlmgr is out than the one that TinyTeX came with
       - name: Update tlmgr
@@ -272,7 +292,17 @@ jobs:
       # The vignette (vignettes/bartMachine.Rnw) is pure LaTeX; R CMD build compiles it to PDF.
       # R ships Sweave.sty. The packages below are every TeX Live package the build reads, taken
       # from a pdflatex -recorder run of the vignette and mapped to packages through TeX Live's package database.
+      # tried again after two minutes: its download server is unavailable at times (HTTP 503), which failed the job before R started
       - uses: r-lib/actions/setup-tinytex@v2
+        id: tinytex
+        continue-on-error: true
+      - name: Wait before the second try of TinyTeX
+        if: steps.tinytex.outcome == 'failure'
+        shell: bash
+        run: sleep 120
+      - name: TinyTeX, second try
+        if: steps.tinytex.outcome == 'failure'
+        uses: r-lib/actions/setup-tinytex@v2
 
       # tlmgr installs nothing while a newer tlmgr is out than the one that TinyTeX came with
       - name: Update tlmgr
