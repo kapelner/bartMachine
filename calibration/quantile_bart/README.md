@@ -3,8 +3,8 @@
 `study.R` (its header has the commands). Every fit: 50 trees, 250 burn-in iterations, 1000 draws, 2 chains, otherwise the defaults. The default `k` of quantile models is 5 (2 for
 all other models) by the user's decision of 2026-12-24, after these runs: the forest_fires table below is of `k = 2`, the default then, and the simulation has both.
 
-**Not run yet: forest_fires with the new default `k = 5`.** `study.R` fits the pair with both values, in the same folds and with the same seeds; the machine had too little
-disk space on 2026-12-24. Nothing here says how `k = 5` does on forest_fires.
+**forest_fires with the new default `k = 5`** was run on 2026-12-26 (3402b03e, 5 partitions): it covers as well as or better than `k = 2` and has the lower interval score
+in all four comparisons (second table below).
 
 ## Does a pair of quantile models repair the coverage on forest_fires?
 
@@ -27,6 +27,18 @@ little too much (0.933). In the partition of the earlier study alone: 0.956 (se 
 as the pair, but with wider intervals that begin far below 0. On `log(1 + y)` the pair is no help: it covers less (0.907) than the normal model there, nearly all of it by
 misses above, and that plain model of the logarithm is as good by the interval score as the best model of `y`. The two predictions crossed in at most 0.6% of the rows.
 One data set with heavy ties at 0 is weak evidence in general.
+
+The pair with `k = 5` against `k = 2`, same folds and seeds (run of 2026-12-26, which repeats the values of `k = 2` above up to rounding):
+
+| response | k | 95%: coverage | width | score | 90%: coverage | width | score |
+|---|---|---|---|---|---|---|---|
+| y | 2 | 0.948 | 90 | 302 | 0.933 | 62 | 183 |
+| | 5 | 0.952 | 88 | 289 | 0.938 | 59 | 178 |
+| log(1 + y) | 2 | 0.907 | 52 | 312 | 0.891 | 43 | 187 |
+| | 5 | 0.945 | 69 | 290 | 0.930 | 48 | 178 |
+
+`k = 5` repairs the coverage on `log(1 + y)` at the 95% level, with wider intervals but a better score. At the 90% level it covers a little too much on both scales. The two
+predictions crossed in at most 0.7% of the rows.
 
 ## Simulation with known quantiles
 

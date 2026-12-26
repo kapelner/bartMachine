@@ -32,8 +32,7 @@ work).
 | 2.3.0 | CRAN release (1.4.5 is followed directly by 2.3.0 or later): CI on the pushed branch, notes to the maintainers, CRAN; bartMachineJARs is archived before 2.4.0 starts | Yes | Days, plus two weeks of notice | Low |
 | 2.4.0 | The R package's folder moves from `bartMachine/` to `R/`, before the other work of 2.4.0 | Yes, no engine change | Not estimated | Medium |
 | 2.4.0 | The other languages get what only R has: quantile BART, nonparametric errors and the log-linear models (in R since 2.3.0) | Yes | Not estimated | Not assessed |
-| 2.4.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
-| 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
+| 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, publishing the prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
 | 2.5.0 | First releases of the packages for the 13 other languages (written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
@@ -57,9 +56,6 @@ outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still ho
         come by e-mail to the maintainer).
       Then merge the branch into `master`, which has commits that this branch lacks (workflows, badges, the presentation of 1.4.5).
 - [ ] The R vignette's new text and prebuilt files are committed (ab89ff4). Open: check that it and its copy under docs/articles are rebuilt from the same outputs.
-- [ ] Merge the entries of `changes/` (more than 70 files) into NEWS.md and FINISHED.md with `scripts/dev/merge_changes.sh`, once the branches still open are in;
-      the "## ROADMAP" lines of the entries of 2026-12-24 are in this file already. `changes/licence-audit.md` replaces the entries of `changes/font-licence.md`, and the "Calibration to do" line of `changes/independence-tests.md` is done. Correct
-      the text on BART::mbart2 in FINISHED.md, 2.3.0 (the table of the multiclass methods), as `changes/log-linear-bart.md` says: it is not Murray's model.
 - [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. They are updated to 2.3.0
       (`metadata/maintainer_notes/`, not in the repository), with patches for bartMan, whose `extractTreeData()` calls the Java object of 1.x, and
       bartXViz, whose `barps()` reads the old names of the interval columns. Then put the date into `bartMachine/cran-comments.md`.
@@ -79,8 +75,7 @@ splits the data into separate leaves that each hold one constant. What is left i
 ### Releasing the other languages: the work done once
 
 The release workflows are written and have passed on GitHub, without publishing (FINISHED.md, 2.3.0); what
-each needs from the maintainer (accounts, secrets, environments, the split repositories) is in `changes/v2.3.0-lang-ci.md`,
-`v2.3.0-lang-release.md` and `v2.3.0-lang-publish.md`.
+each needs from the maintainer (accounts, secrets, environments, the split repositories) is in `foreign_language_releases/README.md`, "What the maintainer sets up once".
 `foreign_language_releases/` says how to release each language's package (one file per language). What it needs done once in the repository, before any first
 release, is here; accounts, tokens and the first uploads stay the maintainer's (2.5.0). Every workflow runs on pushes that touch its folder,
 `bindings/` or the engine, and the release workflows publish on their tags only (`<folder>-vX.Y.Z`). On pushes to the
@@ -88,6 +83,9 @@ version branches they run as a rehearsal, without publishing. All pass on 4ab55c
 Go, MATLAB, Stata, the MCP servers and Julia's manual.
 
 What is left for Julia is in `foreign_language_releases/julia.md`, "To do for the first release".
+
+- [ ] Stata: run `stata/tests/run_in_stata.py` in Stata 19.5 on Windows (the steps are in `stata/TESTED.md`) and fix what it shows. Stata 14 to 18 and macOS stay
+      untested, and the documents say so.
 
 ### The other languages: what R does that they don't yet
 
@@ -141,7 +139,7 @@ Done when no other work is open in worktrees, since it touches every path of the
 
 ### Log-linear multinomial regression (Murray 2021): what is left
 
-`multiclass_method = "logit"` and `bart_machine_count()` are in R since 2.3.0 (`changes/log-linear-bart.md`).
+`multiclass_method = "logit"` and `bart_machine_count()` are in R since 2.3.0 (FINISHED.md, 2.3.0).
 
 - [ ] Run `calibration/study_multiclass.R` at full size with `"logit"`, and decide whether `"probit_independent"` stays the default. A small run gives no verdict: a little
       worse in 7 simulations (log loss +0.004 to +0.009), better on 6 real datasets (-0.005 to -0.045).
@@ -161,33 +159,22 @@ better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.4
 
 ### Quantile BART: what is left
 
-`quantile = p` and `nonparametric_errors = TRUE` are in R's `bartMachine()` since 2.3.0 (`changes/quantile-bart.md`, `changes/dpm-errors.md`).
+`quantile = p` and `nonparametric_errors = TRUE` are in R's `bartMachine()` since 2.3.0 (FINISHED.md, 2.3.0).
 
 - [ ] The credible intervals of extreme quantiles cover too little (0.72 to 0.76 for the 0.95 quantile of right-skewed noise): the correction of Yang, Wang and He
       (2016; `calibration/quantile_bart/README.md`).
-- [ ] Before the CRAN release, run what the change to `k = 5` for quantile models still lacks: `test-quantile.R` and the R suite, `test-cpp`, `sanitize`, `bit-identity 98d11ae tree`, `check`,
-      `test-lang` for Ruby, Rust, Go, PHP, Erlang, Swift and Stata, and `calibration/quantile_bart/study.R forestfires`.
+### The treatment and the sparse prior in `bart_machine_causal()`
 
-### Soft splits (bartisan-style), research project
+- [ ] (Optional, no version planned.) Keep the sparse prior for the covariates but exempt the treatment from it (a fixed share of the splits, or a weight outside the
+      Dirichlet distribution), which could have the accuracy of the sparse prior with many noise covariates without shrinking small average effects. To be compared
+      with both settings by `calibration/causal/small_effects/run_study.R`.
 
-Each internal node routes every row partly left and partly right through a logistic gate with a per-tree bandwidth,
-so a tree's leaves overlap. This is the only item with a measured accuracy gain: in 40 paired replicates on
-Friedman #1 (n = 250 and 1000), bartisan's RMSE against the true f was about 40% lower in every replicate, with no
-loss on a step function and well-calibrated intervals. It was also 3-6x slower.
+### After 2.3.0 is tagged: small follow-ups on soft splits
 
-- [ ] Decide the scope: a second tree type behind an option (for example `soft_splits = TRUE`), sharing only the outer
-      Gibbs loop, the sigma^2 draw and the R front end.
-- [ ] Leaf update: a joint multivariate-normal draw over all of a tree's leaves (an L x L solve per tree per
-      iteration) instead of independent per-leaf draws.
-- [ ] Grow/prune/change moves: whole-tree marginal likelihood, O(n L + L^3), instead of the current per-node sums.
-- [ ] Per-tree bandwidth: prior, plus its own Metropolis-Hastings move.
-- [ ] Prediction: sum over all leaves weighted by gate probabilities. Rewrite `evaluateBatch`.
-- [ ] Rethink what depends on hard partitions: split candidates (`SplitValueRanks`), missing-data routing
-      (`sendMissingDataRight`), and the per-node caches.
-- [ ] Redefine tree-based outputs for soft trees: variable inclusion counts, interaction detection, tree
-      illustrations.
-- [ ] Before committing to a full implementation, prototype on regression only and compare with bartisan in the
-      calibration study (accuracy, coverage, time per fit).
+- [ ] The reason in the row `bartMachine (soft_splits)` of `bindings/parity.csv` still says that the further development depends on the comparison on real data. Say that
+      it is not planned (then `scripts/check_parity.py --write`).
+- [ ] Add cases with only two-valued predictors to `calibration/stationarity/exact_check.R` with `sparse = TRUE`. They pass in a scratch copy (one tree, 6 records), and the
+      check has none, though `Chain::sample_failed_picks` uses an approximation there.
 
 ## 2.5.0: GPU backend and other languages
 
@@ -205,13 +192,10 @@ The GPU backend is in v2.3.0 (merged on 2026-12-24): what it does, the design an
 serves all 14 languages, and models are still fitted on the CPU.
 
 - [ ] Run `test_gpu "[real]"` on an AMD GPU (`scripts/gpu/amd/`). The first kernels compile to AMD's machine code, but no AMD GPU was available to run them.
-- [ ] Run all kernels in single precision on a Mac. Only the first prediction kernel ran there (a GitHub runner; largest difference from the CPU 6.4e-07).
-      AdaptiveCpp still calls its Metal backend experimental.
 - [ ] Time the features on a GPU made for computing. The Quadro T2000 computes in double precision at 1/32 of its speed in single, so such a GPU should gain
       more. Causal effects and projection weights, which gain only 2x on the T2000, depend most on it.
-- [ ] Prebuilt GPU libraries for Linux (NVIDIA, Intel, AMD), macOS (Apple) and Windows (NVIDIA), as CRAN can build neither CUDA nor AdaptiveCpp. Under way on the branch `gpu-prebuilt`: the scripts and
-      `gpu-libraries.yml`, which builds and tests the three on GitHub, are written. Linux's works on the T2000. Open: the workflow's first pass, the Windows package on a machine with an NVIDIA GPU, and
-      publishing them.
+- [ ] Publish the prebuilt GPU libraries (`gpu-libraries.yml`): the three packages pass on GitHub, and those for Linux and Windows on the T2000. Needs the maintainer: NVIDIA's
+      license, the tag `gpu-v2.3.0` and the draft release. Name no download in the documents before that. Not run: a Mac that is not virtual.
 - [ ] Stata's `net install` takes at most 100 files, and the package has 99, so one more command fits only without a help file of its own. Before the next command: a second package
       for the do-files and the vignette (3 files), or for a group of commands. `help bart_machine_gpu_status` and `help bart_machine_gpu_devices` find nothing now: they
       are described in `help set_bart_machine_gpu`.
@@ -272,7 +256,14 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
 - **Smooth leaf functions (ridgeBART-style):** each leaf's constant becomes a small Bayesian linear regression on
   ridge functions. That means rewriting the leaf updates, every likelihood ratio (per-node matrix sufficient
   statistics and determinants), fitted-value storage and prediction. ridgeBART was the least accurate
-  competitor in the calibration runs, so the payoff isn't demonstrated. Revisit only if soft splits prove too costly.
+  competitor in the calibration runs, so the payoff isn't demonstrated. Soft splits were tried instead and are
+  not planned further either (next item).
+- **Soft splits beyond the experimental option** (Linero & Yang 2018; as in bartisan): `soft_splits = TRUE` is in 2.3.0 for regression in R only.
+  Classification, missing data, tree-based outputs, the model file and the other languages are not planned. On smooth simulated functions soft splits
+  are clearly more accurate (RMSE of f about 35% to 46% lower on Friedman #1), but on 48 real data sources a version with a longer burn-in failed the go
+  rule fixed in advance: test RMSE 0.924 of the default's, with coverage lower by 0.007, no clear gain over ordinary trees with the same burn-in (0.970,
+  95% interval 0.931 to 1.010), and fits 20 to 80 times as long. The branch `soft-splits-2` has the study. Revisit if users of the option ask for it, or
+  if fits become much faster.
 - **Voronoi tessellations (AddiVortes-style):** a different weak learner (tessellation centres, birth/death moves,
   nearest-centre assignment). Only the backfitting loop, the sigma^2 draw and the R front end would carry over, and
   the tree-specific features would not. Users who want it can use the AddiVortes package.
@@ -315,7 +306,7 @@ to re-implement them here.
   Linero, Bose & Murray 2026, arXiv:2603.06462): soft trees or latent inputs, so these are new models.
 - **Smooth weak learners:** model trees with linear leaves (MOTR-BART; Prado, Moral & Parnell 2021), Gaussian-process
   leaves (GP-BART; Maia, Murphy & Parnell 2024), targeted smoothing (tsBART; Starling et al. 2020) and oblique splits
-  (Nguyen, Yee & Deshpande 2025). These are the same trade-off as "smooth leaf functions" above and "soft splits" (2.4.0).
+  (Nguyen, Yee & Deshpande 2025). These are the same trade-off as "smooth leaf functions" above and "soft splits" above.
   Oblique splits keep hard partitions but invalidate the precomputed `SplitValueRanks`.
 - **Multivariate, multilabel and copula responses:** skewBART (Um et al. 2023), multilabel BART (Tian, Chipman &
   Loughin 2026, arXiv:2601.08964), BART copula processes (Wenkel, Smith & Klein 2026, arXiv:2601.04913) and

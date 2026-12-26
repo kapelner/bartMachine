@@ -2875,6 +2875,9 @@ Planned for 2.4.0 and merged into 2.3.0 on 2026-12-24 and 2026-12-25. All are of
 - [x] **What the merge decided**: multiclass models of `"logit"` stay on the CPU when a GPU is on, since its kernels are those of the probit models (`multinomial_probabilities()` and
       `multiclass_partial_dependence()` skip the GPU for them; not tested on a GPU). `quantile` and `nonparametric_errors` refuse each other. `summary()` of a quantile model points to the check loss for held-out data.
 
+- [x] **The default `k = 5` of quantile models on forest_fires** (3402b03e, 2026-12-26, `calibration/quantile_bart/README.md`): the pair of quantile models for a 95% interval covers 0.952 on y and
+      0.945 on log(1 + y), against 0.948 and 0.907 with `k = 2`, and has the lower interval score at both levels and on both scales. So the default stays 5 when `quantile` is given.
+
 #### Soft splits (experimental)
 
 - [x] Soft splits: the prototype on regression and its comparison with bartisan (`calibration/soft_splits/`, branch `soft-splits`). `soft_splits = TRUE` has the logistic gate, the joint draw of the leaves, the moves by the marginal
