@@ -2989,6 +2989,19 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
       git-ignored. Each download is the former file byte for byte, checked by its MD5, so earlier results stay comparable. `calibration/run_study.R`, `scripts/speed/run_bench.R`
       and the other scripts that read them call `ensure_datasets()`; the four workflows cache the files. The former copies stay in the git history.
 
+## 2.4.0: new models that change the core assumption
+
+### The posterior predicts worse than an early-stopped chain
+
+- [x] **Study a default prior that does not overfit at stationarity: none passes, the defaults stay** (2026-12-24, merged into v2.3.0, dd43a06;
+      `calibration/stationary_prior/`). Ten priors were screened on simulated data. The best two each for regression and classification were confirmed on
+      simulated data, 48 sources of real regression data and 61 of real classification data, with a burn-in of 250 against 20,000. No regression candidate passes
+      the rule fixed in advance, so the default prior and the burn-in of 250 stay. 200 trees with `alpha = 0.3` comes closest: RMSE of f 0.921 (SE 0.005) of today's
+      default in simulations, but test RMSE 0.993 (SE 0.015, upper limit 1.023 against the allowed 1.02) on real data, at two to three times the time, and
+      with 95% intervals of individual causal effects that cover 0.80 to 0.84. Classification needs no change. Today's default (`sparse = TRUE`) with
+      long chains: RMSE of f 1.073 (SE 0.010) at n = 1,000 and 0.991 (SE 0.010) at n = 250 over six simulated functions, but test RMSE 0.928 (SE 0.027) on
+      real data. What a change of the default would need first is open in ROADMAP.md, 2.4.0.
+
 ## 2.5.0: GPU backend and other languages
 
 ### GPU backend (portable CUDA: NVIDIA, AMD, Intel and Apple)

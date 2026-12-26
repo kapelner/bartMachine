@@ -31,9 +31,7 @@ work).
 |---|---|---|---|---|
 | 2.3.0 | CRAN release (1.4.5 is followed directly by 2.3.0 or later): CI on the pushed branch, notes to the maintainers, CRAN; bartMachineJARs is archived before 2.4.0 starts | Yes | Days, plus two weeks of notice | Low |
 | 2.4.0 | The R package's folder moves from `bartMachine/` to `R/`, before the other work of 2.4.0 | Yes, no engine change | Not estimated | Medium |
-| 2.4.0 | Log-linear multinomial and count regression (Murray 2021), if both multiclass methods of 2.3.0 disappoint | Leaf family changes (log-linear) | 1-2 months | Medium |
-| 2.4.0 | A default prior that does not overfit in long chains | Yes, only defaults | Not estimated | Not assessed |
-| 2.4.0 | Quantile BART and nonparametric errors, on the weights and offsets per record of 2.3.0 | Yes | Not estimated | Not assessed |
+| 2.4.0 | The other languages get what only R has: quantile BART, nonparametric errors and the log-linear models (in R since 2.3.0) | Yes | Not estimated | Not assessed |
 | 2.4.0 | Soft splits (as in bartisan), research project behind an option | No, every row reaches every leaf | 2-4 months | High |
 | 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
 | 2.5.0 | First releases of the packages for the 13 other languages (written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
@@ -41,7 +39,7 @@ work).
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
 tessellations, monotone BART, generalized BART, density regression, multivariate responses,
 changes to the ensemble structure, and the applications better served by their own packages.
-Quantile BART is planned for 2.4.0 ("Quantile BART and nonparametric errors"), nonparametric errors too; varying coefficients are still undecided.
+Varying coefficients are still undecided.
 
 bartMachine already has several literature extensions: missing data handled inside the trees (MIA; Kapelner &
 Bleich 2015), permutation-based variable selection (Bleich et al. 2014), interaction constraints and user-given
@@ -53,15 +51,15 @@ split priors (`cov_prior_vec`).
 outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
 
 - [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). Still open:
-      - Fix the MATLAB tests, the only failure on a3b86a2 (2026-12-24; `languages.yml` run 51528406502 and `release-matlab.yml` run 51528406628):
-        `testPlots.m` has a variable with the name of its own function `drawn`, so MATLAB does not load the file, and nothing from there on ran. Then push, and get
-        these and `R-CMD-check` (last run on 0833557, 2026-12-22; it runs on `master` and by hand only) to pass on the last commit.
+      - Push, and get every workflow to pass on the last commit. `languages.yml` and `release-matlab.yml` passed on 4250a57 (2026-12-24), so the MATLAB tests are fixed.
+        `release-java.yml` failed on 55f4278 only because GitHub lost its network while storing a file, so run it again; `R-CMD-check` ran last on 2026-12-22 (it runs on `master` and by hand only).
       - win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
         come by e-mail to the maintainer).
       Then merge the branch into `master`, which has commits that this branch lacks (workflows, badges, the presentation of 1.4.5).
 - [ ] The R vignette's new text and prebuilt files are committed (ab89ff4). Open: check that it and its copy under docs/articles are rebuilt from the same outputs.
 - [ ] Merge the entries of `changes/` (more than 70 files) into NEWS.md and FINISHED.md with `scripts/dev/merge_changes.sh`, once the branches still open are in;
-      `changes/licence-audit.md` replaces the entries of `changes/font-licence.md`, and the "Calibration to do" line of `changes/independence-tests.md` is done.
+      the "## ROADMAP" lines of the entries of 2026-12-24 are in this file already. `changes/licence-audit.md` replaces the entries of `changes/font-licence.md`, and the "Calibration to do" line of `changes/independence-tests.md` is done. Correct
+      the text on BART::mbart2 in FINISHED.md, 2.3.0 (the table of the multiclass methods), as `changes/log-linear-bart.md` says: it is not Murray's model.
 - [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. They are updated to 2.3.0
       (`metadata/maintainer_notes/`, not in the repository), with patches for bartMan, whose `extractTreeData()` calls the Java object of 1.x, and
       bartXViz, whose `barps()` reads the old names of the interval columns. Then put the date into `bartMachine/cran-comments.md`.
@@ -93,8 +91,19 @@ What is left for Julia is in `foreign_language_releases/julia.md`, "To do for th
 
 ### The other languages: what R does that they don't yet
 
-Nothing: every function of R's has its counterpart, under R's name, in the 13 languages, or a reason why not (`bindings/parity.csv`; FINISHED.md, 2.3.0).
+Every function of R's has its counterpart, under R's name, in the 13 languages, or a reason why not (`bindings/parity.csv`; FINISHED.md, 2.3.0), but for the three
+models that R got last. Every language compiles the engine that has them, and refuses their model files with a message until then.
+
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
+
+- [ ] (2.4.0) Quantile BART in every language: `bartMachine (quantile)` and `k_fold_cv (quantile)`. Needs the option in `bindings/c/bart.h` and `bindings/cpp`, the
+      check loss, no prediction intervals, the default `k = 5` when a quantile is given (R sets it, the engine does not), model files of kind 37, reference
+      models, and the MCP servers.
+- [ ] (2.4.0) Nonparametric errors in every language: `bartMachine (nonparametric_errors)` with `error_prior`, and `get_error_density`. Needs model files of kind 38, the
+      intervals (`response_intervals` in `bart_augment.h`) and the MCP servers.
+- [ ] (2.4.0) The log-linear models in every language: `bart_machine_count`, `predict.bartMachineCount`, `print.bartMachineCount`, `summary.bartMachineCount` and `bartMachine` with
+      `multiclass_method logit`. The engine has them (`fit_count` and `count_at` in `bart_wrappers.h`, `MulticlassMethod::logit`); the C and C++ interfaces, the packages
+      (model files of kinds 15 and 23) and the MCP servers do not.
 
 ### The MCP server without R or a clone of the repository
 
@@ -130,37 +139,34 @@ Done when no other work is open in worktrees, since it touches every path of the
 - [ ] Tell users in NEWS.md and the README that installing from GitHub now needs `subdir = "R"` (e.g. `remotes::install_github("kapelner/bartMachine",
       subdir = "R")`); tell the maintainers of the packages that depend on bartMachine if any of them install it that way.
 
-### Log-linear multinomial and count regression (Murray 2021)
+### Log-linear multinomial regression (Murray 2021): what is left
 
-Only if both multiclass methods of 2.3.0 (sequential binary and multinomial probit) disappoint. At full size (FINISHED.md, 2.3.0, CI run 50508582737) they match or beat BART::mbart everywhere (26 letters: log loss 1.07
-against 1.24, at 1/40 of its time). BART::mbart2, a multinomial logit with Poisson trees (the approach of this item), is about 0.1 worse in log
-loss on the simulations (classes from probit models) but the best on 4 of 6 real datasets, often by much (digit_rec 0.106 against 0.192,
-glass 0.649 against 0.780, iris 0.098 against 0.168, vehicle 0.511 against 0.580; worse on waveform and wine_red), at about 200 times the
-time, on 2 folds each. That favours this item on real data; still to decide, perhaps after a run of mbart2 on all 10 folds.
+`multiclass_method = "logit"` and `bart_machine_count()` are in R since 2.3.0 (`changes/log-linear-bart.md`).
 
-- [ ] Murray's (2021) log-linear multinomial logistic BART. It
-      needs a log-gamma leaf prior with conjugate updates under data augmentation, which changes
-      `calcLeafPosteriorMean` / `Var` and the grow/prune/change likelihood ratios. It still keeps per-leaf
-      sufficient statistics, and the same machinery gives Poisson and negative-binomial count regression.
+- [ ] Run `calibration/study_multiclass.R` at full size with `"logit"`, and decide whether `"probit_independent"` stays the default. A small run gives no verdict: a little
+      worse in 7 simulations (log loss +0.004 to +0.009), better on 6 real datasets (-0.005 to -0.045).
 
 ### The posterior predicts worse than an early-stopped chain
 
-With the default prior, long chains reach a sigma^2 well below the truth and a higher held-out error (n = 200: coverage 0.96 -> 0.92; n = 1,000:
-RMSE +13.5%; BART and dbarts alike; `calibration/sigma_drift/`). The default burn-in of 250 acts as early stopping.
+With long chains (a burn-in of 20,000 instead of 250) today's default predicts worse on smooth simulated functions: the RMSE of f is 17% higher on
+Friedman #1 at n = 1,000, and the coverage of the 95% prediction intervals falls from 0.958 to 0.937 over the well-specified simulations. It does not
+predict worse on real regression data (test RMSE 0.928 of that at burn-in 250, SE 0.027, though coverage falls there too, from 0.952 to 0.938), nor in
+classification (`calibration/stationary_prior/`). The older default lost accuracy on Friedman #1 too (`calibration/sigma_drift/`). The study found no
+better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.4.0).
 
-- [ ] (Under way on the branch `stationary-prior`.) Study a default prior that does not overfit at stationarity: more trees (200 holds at n = 200 but not at 1,000), the sigma^2 prior (nu = 10,
-      q = 0.75 holds coverage at n = 200), or a coarser set of split values. Needs the calibration study with long chains on every component.
-- [ ] (Written on the branch `summary-rhat-f`, not merged.) The R-hat line of `summary()` / `print()` uses f(x) instead of sigma^2, whose large R-hat at default lengths is expected, and held-out
-      error is reported (`bart_machine_convergence_diagnostics()` already reports the R-hat of f(x) at 50 rows).
+- [ ] (No version planned.) Before any change of the default to 200 trees with `alpha = 0.3`, the closest candidate of the study: confirm it on real data
+      that the study did not use, with more data sources; run the components it left out (AFT, heteroskedastic forest, BCF, forest fires with a variance
+      forest, multiclass, ordinal, random intercepts, linear part); and explain why the 95% intervals of individual causal effects cover only 0.80 to 0.84,
+      against 0.93 to 0.95 with today's default. It also takes two to three times as long.
 
-### Quantile BART and nonparametric errors
+### Quantile BART: what is left
 
-The weights and offsets per record of `bart_augment.h` (2.3.0) are what both need, so each is now a small addition. The variance forest
-left forest_fires under-covering (skewness, not variance), which argues for quantile BART first.
+`quantile = p` and `nonparametric_errors = TRUE` are in R's `bartMachine()` since 2.3.0 (`changes/quantile-bart.md`, `changes/dpm-errors.md`).
 
-- [ ] Quantile BART: asymmetric-Laplace errors as a scale mixture of normals (a GIG draw of each record's weight), with an exact check of
-      the latent-weight step.
-- [ ] DPMBART-style errors: a Dirichlet-process mixture giving each record a cluster mean and variance, with an exact check.
+- [ ] The credible intervals of extreme quantiles cover too little (0.72 to 0.76 for the 0.95 quantile of right-skewed noise): the correction of Yang, Wang and He
+      (2016; `calibration/quantile_bart/README.md`).
+- [ ] Before the CRAN release, run what the change to `k = 5` for quantile models still lacks: `test-quantile.R` and the R suite, `test-cpp`, `sanitize`, `bit-identity 98d11ae tree`, `check`,
+      `test-lang` for Ruby, Rust, Go, PHP, Erlang, Swift and Stata, and `calibration/quantile_bart/study.R forestfires`.
 
 ### Soft splits (bartisan-style), research project
 
@@ -203,10 +209,12 @@ serves all 14 languages, and models are still fitted on the CPU.
       AdaptiveCpp still calls its Metal backend experimental.
 - [ ] Time the features on a GPU made for computing. The Quadro T2000 computes in double precision at 1/32 of its speed in single, so such a GPU should gain
       more. Causal effects and projection weights, which gain only 2x on the T2000, depend most on it.
-- [ ] Prebuilt GPU libraries for Linux, Windows and macOS. CRAN can build neither CUDA nor AdaptiveCpp, so the library is built separately
-      (`gpu/build.sh`), which does not work on Windows yet.
-- [ ] The paragraph "GPUs of all major vendors" of the vignette says that there is no GPU support. Before the CRAN release of 2.3.0, with the languages' vignettes.
-- [ ] Stata installs at most 108 files (found with StataNow 19.5), and the package has 108: the next command shares a help file, or the package is split.
+- [ ] Prebuilt GPU libraries for Linux (NVIDIA, Intel, AMD), macOS (Apple) and Windows (NVIDIA), as CRAN can build neither CUDA nor AdaptiveCpp. Under way on the branch `gpu-prebuilt`: the scripts and
+      `gpu-libraries.yml`, which builds and tests the three on GitHub, are written. Linux's works on the T2000. Open: the workflow's first pass, the Windows package on a machine with an NVIDIA GPU, and
+      publishing them.
+- [ ] Stata's `net install` takes at most 100 files, and the package has 99, so one more command fits only without a help file of its own. Before the next command: a second package
+      for the do-files and the vignette (3 files), or for a group of commands. `help bart_machine_gpu_status` and `help bart_machine_gpu_devices` find nothing now: they
+      are described in `help set_bart_machine_gpu`.
 
 #### Training on the GPU: only as a sampler of its own
 
@@ -255,9 +263,7 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
 - [ ] What could not be run here (each package's `TESTED.md` lists it): older versions of the languages (macOS and
       Windows run in `languages.yml` since run 50873878467), the browser page of the JavaScript package, Ctrl+C in MATLAB and Octave, drawing with Plots.jl in Julia, DocFX,
       phpDocumentor and ex_doc, PHP under a web server other than PHP's own.
-- [ ] Class labels in the model file of a binary classification model (multiclass files hold them since 2.3.0); until then every package lets
-      the user set them after loading.
-- [ ] An MLJ interface for Julia: its model types must live in the package itself, not in an extension.
+- [ ] Once BartMachine.jl is in Julia's General registry: its model types in MLJ's model registry (`foreign_language_releases/julia.md`).
 
 ## Not planned
 
@@ -300,8 +306,8 @@ to re-implement them here.
 ### From the methods literature
 - **Generalized (exponential-family) BART** (Linero 2025, JASA; Saha 2023, arXiv:2304.12505): gamma,
   inverse-Gaussian and other non-conjugate responses. Leaves can no longer be integrated out, so every grow/prune
-  ratio needs a Laplace approximation or reversible jump. If the log-linear item lands, Poisson and multinomial are
-  already covered, which are the main uses.
+  ratio needs a Laplace approximation or reversible jump. The main uses, Poisson and multinomial, are covered by the
+  log-linear models of 2.3.0.
 - **Monotone BART** (Chipman, George, McCulloch & Shively 2022): monotone in chosen covariates. Leaf values become
   jointly constrained across neighbouring leaves, and proposals must be checked for feasibility, which breaks the
   independent per-leaf draws. Revisit if users ask for it (dose-response, economics).
