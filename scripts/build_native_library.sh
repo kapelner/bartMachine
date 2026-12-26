@@ -38,7 +38,9 @@ case $platform in
     file=bart.dll
     # -static: libgomp.a, libstdc++.a, libgcc.a and libwinpthread.a go into the DLL. -mbig-obj: Eigen's objects can pass COFF's section limit.
     # Without OpenMP (MSYS2 has libgomp in a package of its own) the build stops, where CMake would go on and make a library with one thread.
-    set -- -G Ninja -DCMAKE_CXX_FLAGS=-Wa,-mbig-obj -DCMAKE_SHARED_LINKER_FLAGS=-static -DCMAKE_REQUIRE_FIND_PACKAGE_OpenMP=ON ;;
+    # CMake would take libgomp.dll.a, which needs libgomp-1.dll whatever -static says, so it is given libgomp.a.
+    set -- -G Ninja -DCMAKE_CXX_FLAGS=-Wa,-mbig-obj -DCMAKE_SHARED_LINKER_FLAGS=-static -DCMAKE_REQUIRE_FIND_PACKAGE_OpenMP=ON \
+      "-DOpenMP_gomp_LIBRARY=$(gcc -print-file-name=libgomp.a)" ;;
   *) echo "unknown platform $platform" >&2; exit 2 ;;
 esac
 
