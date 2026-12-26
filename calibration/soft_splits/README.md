@@ -1,6 +1,6 @@
 # Soft splits: a prototype, compared with bartisan and with ordinary bartMachine (2026-12-25)
 
-The roadmap's 2.4.0 item "Soft splits (bartisan-style), research project" asks for a prototype on regression before anyone commits to 2-4 months of work. This is it.
+The roadmap's 2.3.1 item "Soft splits (bartisan-style), research project" asks for a prototype on regression before anyone commits to 2-4 months of work. This is it.
 
 **Answer: on smooth simulated functions soft splits are worth a lot, on twelve real data sets nothing on average. The full implementation is not justified by this yet.**
 

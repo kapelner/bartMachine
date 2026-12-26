@@ -11,12 +11,13 @@ The engine is in C++ since 2.0.0 and holds all computation since 2.1.0, so that 
 with R a thin wrapper. After that,
 2.2.0 improves what the package already does, without new models. The new models follow, ordered by how much of the engine they touch:
 first those that keep the engine's core assumption (2.3.0: wrappers on the existing fits, additions to the sampler, second forests), then changes
-that break the assumption (2.4.0). The packages for the other languages are first released with 2.4.0 too. Last comes a GPU backend (2.5.0). (The numbers changed on December 17, 2026.
+that break the assumption (2.3.1). The packages for the other languages are first released with 2.3.1 too. Last comes a GPU backend (2.5.0). (The numbers changed on December 17, 2026.
 Local notes in `calibration/investigate_*/` still use the old ones: there 2.2.0 means the wrappers, 2.3.0 the linear part, DART, AFT, ordinal
 responses and the sampling of hyperparameters, 2.4.0 the warm start, the proposals and the burn-in, 2.5.0 the second forests, 3.0.0 the changes that
 break the assumption and categorical splits, 3.1.0 the GPU backend and 4.0.0 the other languages.) Class and file names below are
 still the Java engine's; they mean their C++ counterparts in `bartMachine/src`. Version numbers are a plan, not a promise; an item
-moves if its investigation says so. Checked items (`- [x]`) move out of this file into FINISHED.md.
+moves if its investigation says so. What was planned as 2.4.0 is 2.3.1 since December 27, 2026: the release for CRAN and for the registries of all
+the other languages. Checked items (`- [x]`) move out of this file into FINISHED.md.
 
 Effort and risk are rough estimates from reading the Java engine, not measurements. The main question for each item
 is whether it keeps the engine's core assumption: every tree splits the data into separate leaves, and each leaf holds
@@ -30,10 +31,10 @@ work).
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
 | 2.3.0 | Release on GitHub and R-universe, of the R package only, not on CRAN: the last studies, the tag and the GitHub release, the merge into `master` | Yes | Days | Low |
-| 2.4.0 | CRAN release: the first 2.x version there (2.0.0 to 2.3.0 are not submitted), with notes to the maintainers; bartMachineJARs is archived afterwards | Yes | Days, plus two weeks of notice | Low |
-| 2.4.0 | The R package's folder moves from `bartMachine/` to `R/`, before the other work of 2.4.0 | Yes, no engine change | Not estimated | Medium |
-| 2.4.0 | The other languages get what only R has: quantile BART, nonparametric errors and the log-linear models (in R since 2.3.0) | Yes | Not estimated | Not assessed |
-| 2.4.0 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
+| 2.3.1 | CRAN release: the first 2.x version there (2.0.0 to 2.3.0 are not submitted), with notes to the maintainers; bartMachineJARs is archived afterwards | Yes | Days, plus two weeks of notice | Low |
+| 2.3.1 | The R package's folder moves from `bartMachine/` to `R/`, before the other work of 2.3.1 | Yes, no engine change | Not estimated | Medium |
+| 2.3.1 | The other languages get what only R has: quantile BART, nonparametric errors and the log-linear models (in R since 2.3.0) | Yes | Not estimated | Not assessed |
+| 2.3.1 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
 | 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, publishing the prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
@@ -56,9 +57,9 @@ Decided on 2026-12-26: 2.3.0 is released on GitHub and R-universe, not on CRAN, 
       13 links of the vignette find nothing, and R-universe then offers 2.3.0.
 - [ ] Tell the maintainers of the packages that use bartMachine, above all of bartMan and bartXViz, which need the patches (see the next section): R-universe gives their users 2.3.0 from then on.
 
-## CRAN release of 2.4.0
+## CRAN release of 2.3.1
 
-CRAN has 1.4.4, and gets 2.4.0 as the first 2.x version. Open are the steps that go outside the repository.
+CRAN has 1.4.4, and gets 2.3.1 as the first 2.x version. Open are the steps that go outside the repository.
 
 - [ ] win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
       come by e-mail to the maintainer).
@@ -68,8 +69,9 @@ CRAN has 1.4.4, and gets 2.4.0 as the first 2.x version. Open are the steps that
 - [ ] Repeat the reverse-dependency check on the final release code, outside the sandbox (the last one is of 6717f94, and the R code has changed since), and `R CMD check` of the
       patched bartMan and bartXViz. tidytreatment, the eighth reverse dependency (`Enhances`), has its part in `scripts/revdep/direct_checks.R` now; its results, with those of
       `epred_draws()`, `predicted_draws()` and `residual_draws()`, are not in `cran-comments.md` yet.
-- [ ] Rewrite `bartMachine/cran-comments.md`, which presents 2.3.0, for 2.4.0 and fill in its TODOs (the date of the notes, the remote checks, the repeated reverse-dependency check), then submit.
+- [ ] Rewrite `bartMachine/cran-comments.md`, which presents 2.3.0, for 2.3.1 and fill in its TODOs (the date of the notes, the remote checks, the repeated reverse-dependency check), then submit.
       Decide before whether 1.4.5 goes to CRAN first: users need its `bart_machine_export()` to convert their saved models, for which the README and the vignette send them to the tag `v1.4.5`.
+- [ ] The R vignette still says 2.4.0 ("Other kinds of trees", in `bartMachine.Rnw`): write 2.3.1 with the next build of its PDF and web page, whose checksums cover the source.
 
 ## 2.3.0: new models that keep the core assumption
 
@@ -81,15 +83,12 @@ splits the data into separate leaves that each hold one constant. What is left i
 The release workflows are written and have passed on GitHub, without publishing (FINISHED.md, 2.3.0); what
 each needs from the maintainer (accounts, secrets, environments, the split repositories) is in `foreign_language_releases/README.md`, "What the maintainer sets up once".
 `foreign_language_releases/` says how to release each language's package (one file per language). What it needs done once in the repository, before any first
-release, is here; accounts, tokens and the first uploads stay the maintainer's (2.4.0). Every workflow runs on pushes that touch its folder,
+release, is here; accounts, tokens and the first uploads stay the maintainer's (2.3.1). Every workflow runs on pushes that touch its folder,
 `bindings/` or the engine, and the release workflows publish on their tags only (`<folder>-vX.Y.Z`). On pushes to the
 version branches they run as a rehearsal, without publishing. All pass on 4ab55c4: the native libraries, Python, JavaScript, Java, C#, PHP, Swift,
 Go, MATLAB, Stata, the MCP servers and Julia's manual.
 
 What is left for Julia is in `foreign_language_releases/julia.md`, "To do for the first release".
-
-- [ ] Stata: run `stata/tests/run_in_stata.py` in Stata 19.5 on Windows (the steps are in `stata/TESTED.md`) and fix what it shows. Stata 14 to 18 and macOS stay
-      untested, and the documents say so.
 
 ### The other languages: what R does that they don't yet
 
@@ -98,12 +97,12 @@ models that R got last. Every language compiles the engine that has them, and re
 
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
-- [ ] (2.4.0) Quantile BART in every language: `bartMachine (quantile)` and `k_fold_cv (quantile)`. Needs the option in `bindings/c/bart.h` and `bindings/cpp`, the
+- [ ] (2.3.1) Quantile BART in every language: `bartMachine (quantile)` and `k_fold_cv (quantile)`. Needs the option in `bindings/c/bart.h` and `bindings/cpp`, the
       check loss, no prediction intervals, the default `k = 5` when a quantile is given (R sets it, the engine does not), model files of kind 37, reference
       models, and the MCP servers.
-- [ ] (2.4.0) Nonparametric errors in every language: `bartMachine (nonparametric_errors)` with `error_prior`, and `get_error_density`. Needs model files of kind 38, the
+- [ ] (2.3.1) Nonparametric errors in every language: `bartMachine (nonparametric_errors)` with `error_prior`, and `get_error_density`. Needs model files of kind 38, the
       intervals (`response_intervals` in `bart_augment.h`) and the MCP servers.
-- [ ] (2.4.0) The log-linear models in every language: `bart_machine_count`, `predict.bartMachineCount`, `print.bartMachineCount`, `summary.bartMachineCount` and `bartMachine` with
+- [ ] (2.3.1) The log-linear models in every language: `bart_machine_count`, `predict.bartMachineCount`, `print.bartMachineCount`, `summary.bartMachineCount` and `bartMachine` with
       `multiclass_method logit`. The engine has them (`fit_count` and `count_at` in `bart_wrappers.h`, `MulticlassMethod::logit`); the C and C++ interfaces, the packages
       (model files of kinds 15 and 23) and the MCP servers do not.
 
@@ -113,19 +112,19 @@ The MCP server is in the R package (`bartMachine::mcp_serve()`), and in Python a
 can have a one-line launch with nothing to set up (`uvx ...`, `npx ...`) once these are published (FINISHED.md, 2.3.0, "Agents").
 How to publish them, and what they still lack, is in `mcp_releases/mcp_r.md`, `mcp_python.md` and `mcp_javascript.md`.
 
-### After 2.4.0 is on CRAN: archive bartMachineJARs
+### After 2.3.1 is on CRAN: archive bartMachineJARs
 
 - [ ] Once users have had time to convert their models, ask CRAN to archive bartMachineJARs. Its source is no
       longer in this branch; it stays in the tags `v1.4.4` and `v1.4.5`, for anyone pinned to 1.x.
 
-## 2.4.0: new models that change the core assumption
+## 2.3.1: new models that change the core assumption
 
 Each changes what a leaf holds or how a split routes rows, so each touches the leaf updates, the likelihood ratios,
 the caches and prediction. They wait until the earlier releases are done and a study shows the gain.
 
 ### First: the R package moves to `R/`
 
-After the release of 2.3.0 and before the other work of 2.4.0.
+After the release of 2.3.0 and before the other work of 2.3.1.
 
 Every other language has its package in a lowercase folder at the root of the repository (`python/`, `julia/`, ...); the R package moves from
 `bartMachine/` to `R/`, capitalized as the R community writes it (R takes the package's name from `DESCRIPTION`, so `R CMD build R` still makes
@@ -169,7 +168,7 @@ With long chains (a burn-in of 20,000 instead of 250) today's default predicts w
 Friedman #1 at n = 1,000, and the coverage of the 95% prediction intervals falls from 0.958 to 0.937 over the well-specified simulations. It does not
 predict worse on real regression data (test RMSE 0.928 of that at burn-in 250, SE 0.027, though coverage falls there too, from 0.952 to 0.938), nor in
 classification (`calibration/stationary_prior/`). The older default lost accuracy on Friedman #1 too (`calibration/sigma_drift/`). The study found no
-better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.4.0).
+better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.3.1).
 
 - [ ] (No version planned.) Before any change of the default to 200 trees with `alpha = 0.3`, the closest candidate of the study: confirm it on real data
       that the study did not use, with more data sources; run the components it left out (AFT, heteroskedastic forest, BCF, forest fires with a variance
@@ -197,7 +196,7 @@ better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.4
 
 ### First releases of the packages for the other languages
 
-Decided on 2026-12-26: 2.3.0 is a release of the R package only, and the 13 packages are first released with 2.4.0.
+Decided on 2026-12-26: 2.3.0 is a release of the R package only, and the 13 packages are first released with 2.3.1.
 
 **Versions.** Every language's package carries the engine's major.minor version: the packages of 2.3.x hold the engine of 2.3, give the same
 bits for the same seed and share its model file. A change to the engine or to the model file raises the minor version, and every package,
@@ -229,7 +228,7 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
 | Erlang | C, in a NIF on dirty schedulers; serves Elixir too |
 | Stata | C, in a Stata plugin (Stata 14.1 or later); a beta from GitHub |
 
-- [ ] The first releases with 2.4.0, as `foreign_language_releases/` says: Python first, then by demand. PHP and Swift need split repositories, Julia a
+- [ ] The first releases with 2.3.1, as `foreign_language_releases/` says: Python first, then by demand. PHP and Swift need split repositories, Julia a
       Yggdrasil pull request and a manual merge in the General registry (a package in a subfolder), Stata a beta from GitHub.
 - [ ] As each package is published, link its registry page in the vignette: its row of Table `tab:languages` in the introduction of
       `bartMachine.Rnw` (now registry names only, "None is published yet"), as the introduction links CRAN for R; and the same in the
