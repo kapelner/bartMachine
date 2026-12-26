@@ -174,6 +174,19 @@ void check_columns(const RForest& forest, const Rcpp::NumericMatrix& x) {
   }
 }
 
+// The posterior draws R computed at the rows of x. With them an interval function needs only the settings of the forest, not its trees.
+Rcpp::NumericMatrix draws_at(const Rcpp::RObject& draws, const Rcpp::List& forest, const Rcpp::NumericMatrix& x) {
+  const Rcpp::NumericMatrix d = Rcpp::as<Rcpp::NumericMatrix>(draws);
+  const int p = Rcpp::as<int>(forest["p"]);
+  if (x.ncol() != p) {
+    Rcpp::stop("the data have %d columns but the model was built on %d", x.ncol(), p);
+  }
+  if (d.nrow() != x.nrow() || d.ncol() < 1) {
+    Rcpp::stop("there must be one row of posterior draws per row of the data");
+  }
+  return d;
+}
+
 // prior: s_sq_y ("mse" or "var"), impute and sig_sq_est (NULL unless the user gave it), as build_bart_machine takes them
 bart::PriorVariance prior_variance(const Rcpp::List& prior) {
   bart::PriorVariance out;
@@ -435,16 +448,16 @@ Rcpp::NumericVector bart_draws_mean_cpp(Rcpp::NumericMatrix draws) {
 // [[Rcpp::export]]
 Rcpp::NumericMatrix bart_credible_intervals_cpp(Rcpp::RObject draws, Rcpp::List forest, Rcpp::NumericMatrix x, double coverage,
                                                 int num_cores) {
-  const RForest f(forest);
-  check_columns(f, x);
-  const int n = x.nrow(), num_draws = f.view().num_samples;
-  Rcpp::NumericMatrix intervals(n, 2), d(0, 0);
+  const int n = x.nrow();
+  Rcpp::NumericMatrix intervals(n, 2);
   if (draws.isNULL()) {
+    const RForest f(forest);
+    check_columns(f, x);
     bart::forest_credible_intervals(f.view(), response_scale(forest), x.begin(), n, coverage, num_cores, intervals.begin());
     return intervals;
   }
-  d = Rcpp::as<Rcpp::NumericMatrix>(draws);
-  bart::credible_intervals(bart::draws_in_matrix(d.begin(), n, num_draws), n, num_draws, coverage, num_cores, intervals.begin());
+  const Rcpp::NumericMatrix d = draws_at(draws, forest, x);
+  bart::credible_intervals(bart::draws_in_matrix(d.begin(), n, d.ncol()), n, d.ncol(), coverage, num_cores, intervals.begin());
   return intervals;
 }
 
@@ -452,19 +465,22 @@ Rcpp::NumericMatrix bart_credible_intervals_cpp(Rcpp::RObject draws, Rcpp::List 
 Rcpp::NumericMatrix bart_prediction_intervals_cpp(Rcpp::RObject draws, Rcpp::List forest, Rcpp::NumericMatrix x,
                                                   Rcpp::NumericVector sigsqs, double coverage, int num_samples,
                                                   Rcpp::RObject seed, int num_cores) {
-  const RForest f(forest);
-  check_columns(f, x);
-  const int n = x.nrow(), num_draws = f.view().num_samples;
-  if (sigsqs.size() != num_draws) {
-    Rcpp::stop("there must be one sigma^2 draw per posterior draw");
-  }
-  Rcpp::NumericMatrix intervals(n, 2), d(0, 0);
+  const int n = x.nrow();
+  Rcpp::NumericMatrix intervals(n, 2);
   if (draws.isNULL()) {
+    const RForest f(forest);
+    check_columns(f, x);
+    if (sigsqs.size() != f.view().num_samples) {
+      Rcpp::stop("there must be one sigma^2 draw per posterior draw");
+    }
     bart::forest_prediction_intervals(f.view(), response_scale(forest), x.begin(), n, sigsqs.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores, intervals.begin());
     return intervals;
   }
-  d = Rcpp::as<Rcpp::NumericMatrix>(draws);
-  bart::prediction_intervals(bart::draws_in_matrix(d.begin(), n, num_draws), n, num_draws, sigsqs.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores,
+  const Rcpp::NumericMatrix d = draws_at(draws, forest, x);
+  if (sigsqs.size() != d.ncol()) {
+    Rcpp::stop("there must be one sigma^2 draw per posterior draw");
+  }
+  bart::prediction_intervals(bart::draws_in_matrix(d.begin(), n, d.ncol()), n, d.ncol(), sigsqs.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores,
                              intervals.begin());
   return intervals;
 }
