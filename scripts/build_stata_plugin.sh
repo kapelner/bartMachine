@@ -26,7 +26,8 @@ case $platform in
   linux-x86_64) name=linux64; set -- ;;
   macos-aarch64) name=macarm64; set -- -DBART_OPENMP=OFF -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 ;;
   macos-x86_64) name=macintel64; set -- -DBART_OPENMP=OFF -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 ;;
-  windows-x86_64) name=win64; set -- -G Ninja -DCMAKE_CXX_FLAGS=-Wa,-mbig-obj ;;
+  # without OpenMP the build stops, as in build_native_library.sh
+  windows-x86_64) name=win64; set -- -G Ninja -DCMAKE_CXX_FLAGS=-Wa,-mbig-obj -DCMAKE_REQUIRE_FIND_PACKAGE_OpenMP=ON ;;
   *) echo "Stata has no platform $platform" >&2; exit 2 ;;
 esac
 

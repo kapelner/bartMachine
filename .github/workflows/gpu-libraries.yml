@@ -186,10 +186,10 @@ jobs:
         with:
           msystem: UCRT64
           update: false
-          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-binutils
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libgomp mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-binutils
       - name: build it
         run: |
-          cmake -S cpp_tests -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Wa,-mbig-obj "-DCMAKE_EXE_LINKER_FLAGS=-static" "-DCMAKE_MODULE_LINKER_FLAGS=-static"
+          cmake -S cpp_tests -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Wa,-mbig-obj -DCMAKE_REQUIRE_FIND_PACKAGE_OpenMP=ON "-DCMAKE_EXE_LINKER_FLAGS=-static" "-DCMAKE_MODULE_LINKER_FLAGS=-static"
           cmake --build build --target test_gpu
           if objdump -p build/test_gpu.exe | grep -iE 'DLL Name: (lib|vcomp|msvcp)'; then echo "::error::it needs the DLLs above"; exit 1; fi
       - name: the tests that need no GPU
