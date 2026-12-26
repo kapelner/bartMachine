@@ -54,7 +54,7 @@ Languages
 | Language | Package | Getting started |
 |---|---|---|
 | C / C++ | the engine and its interface, [`bindings/`](bindings/) | [`bindings/README.md`](bindings/README.md) |
-| R | `bartMachine` on [CRAN](https://CRAN.R-project.org/package=bartMachine) and [R-universe](https://kapelner.r-universe.dev/bartMachine) | [below](#r), `vignette("bartMachine")` |
+| R | `bartMachine` on GitHub and [R-universe](https://kapelner.r-universe.dev/bartMachine) (CRAN has [1.4.4](https://CRAN.R-project.org/package=bartMachine)) | [below](#r), `vignette("bartMachine")` |
 | Python | `bartmachine` ([`python/`](python/)), with scikit-learn estimators | [`python/README.md`](python/README.md) |
 | JavaScript | `bartmachine` for Node and the browser (WebAssembly) ([`javascript/`](javascript/)) | [`javascript/README.md`](javascript/README.md) |
 | Java | `io.github.kapelner:bartmachine` ([`java/`](java/)) | [`java/README.md`](java/README.md) |
@@ -70,7 +70,7 @@ Languages
 | Stata | `bartmachine` ([`stata/`](stata/)), a native plugin | [`stata/README.md`](stata/README.md) |
 
 Every package has the version of the engine it holds: the packages of 2.3.x hold the engine of 2.3 and read and write the same model files
-(a fix to one language alone raises only that package's last number). Version 2.3.0 is in development. The R package is on CRAN and
+(a fix to one language alone raises only that package's last number). Version 2.3.0 is released for R only, on GitHub and
 R-universe; the others are to come to their registries (PyPI, npm, Maven Central, nuget.org, ...) with version 2.4.0: until then each README says how to
 build and install it from this repository, and
 [`scripts/install_all_language_packages.sh`](scripts/install_all_language_packages.sh) installs all of them for the current user.
@@ -108,7 +108,7 @@ Recent News
 
 December, 2026
 
-v2.3.0 (in development) - bartMachine is an engine with packages for 15 languages, which share one model file: a model saved in any
+v2.3.0 (on GitHub and R-universe, not on CRAN) - bartMachine is an engine with packages for 15 languages, which share one model file: a model saved in any
 language loads in every other, and the same seed gives the same model everywhere. Saved models are about a third of
 their former size. New models: causal effects and Bayesian causal forests, discrete-time survival, competing risks, recurrent
 events, hurdle models, multiclass classification (three methods), ordinal, heteroskedastic and censored responses, and a linear part
@@ -181,13 +181,14 @@ chains forgot their start within about 25 iterations, and that dispersed starts 
 R
 -
 
-The R package needs R 4.1.0 or later and nothing else: the binaries on CRAN and R-universe work as they are, and to install from source
-you need the compiler that other R packages need (Rtools on Windows, the Xcode command line tools on macOS).
+The R package needs R 4.1.0 or later and nothing else, so no Java. Version 2.3.0 is on GitHub and R-universe; CRAN still has 1.4.4, an older version with the Java
+engine. The binaries on R-universe work as they are, and to install from source, as from GitHub, you need the compiler that other R packages need (Rtools on
+Windows, the Xcode command line tools on macOS).
 
 ```r
-install.packages("bartMachine")                               # CRAN
-install.packages("bartMachine",                               # the latest, from R-universe
+install.packages("bartMachine",                               # the latest version, from R-universe
   repos = c(kapelner = "https://kapelner.r-universe.dev", CRAN = "https://cloud.r-project.org"))
+remotes::install_github("kapelner/bartMachine", ref = "v2.3.0", subdir = "bartMachine")   # this version, from GitHub
 ```
 
 From a clone of this repository: `R CMD INSTALL bartMachine`. By default the same compiler flags are used everywhere, so that results
@@ -201,8 +202,16 @@ object (training data and in-sample results included), for R only.
 #### Moving from 1.x
 
 * Remove `options(java.parameters = ...)`; it has no effect.
-* Models saved by 1.x hold Java objects, which bartMachine >= 2.0 cannot read. In an R library with 1.4.5, write the ones you want to keep
-  with `bart_machine_export(bart_machine, file)`, and read the files here with `bart_machine_import(file)`.
+* Models saved by 1.x hold Java objects, which bartMachine >= 2.0 cannot read. Write the ones you want to keep to a file with 1.4.5, which is on GitHub only, and
+  read the files here with `bart_machine_import(file)`. 1.4.5 needs Java 21 or later; put it in an R library of its own:
+
+  ```r
+  dir.create("bart145"); .libPaths(c("bart145", .libPaths()))
+  remotes::install_github("kapelner/bartMachine", ref = "v1.4.5", subdir = "bartMachine")
+  options(java.parameters = c("-Xmx2g", "--add-modules=jdk.incubator.vector"))   # before the package is loaded
+  library(bartMachine)
+  bart_machine_export(readRDS("old_model.rds"), "portable.rds")
+  ```
 * The same `seed` gives other random draws than in 1.x, so results differ by Monte Carlo error.
 * `calc_credible_intervals()` and `calc_prediction_intervals()` name their columns `ci_lower`, `ci_upper` and `pi_lower`, `pi_upper`
   (without `_bd`).

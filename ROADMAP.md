@@ -29,7 +29,8 @@ work).
 
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
-| 2.3.0 | CRAN release (1.4.5 is followed directly by 2.3.0 or later): CI on the pushed branch, notes to the maintainers, CRAN; bartMachineJARs is archived before 2.4.0 starts | Yes | Days, plus two weeks of notice | Low |
+| 2.3.0 | Release on GitHub and R-universe, of the R package only, not on CRAN: the last studies, the tag and the GitHub release, the merge into `master` | Yes | Days | Low |
+| 2.4.0 | CRAN release: the first 2.x version there (2.0.0 to 2.3.0 are not submitted), with notes to the maintainers; bartMachineJARs is archived afterwards | Yes | Days, plus two weeks of notice | Low |
 | 2.4.0 | The R package's folder moves from `bartMachine/` to `R/`, before the other work of 2.4.0 | Yes, no engine change | Not estimated | Medium |
 | 2.4.0 | The other languages get what only R has: quantile BART, nonparametric errors and the log-linear models (in R since 2.3.0) | Yes | Not estimated | Not assessed |
 | 2.4.0 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
@@ -44,27 +45,31 @@ bartMachine already has several literature extensions: missing data handled insi
 Bleich 2015), permutation-based variable selection (Bleich et al. 2014), interaction constraints and user-given
 split priors (`cov_prior_vec`).
 
-## CRAN release of 2.3.0 or later
+## Release of 2.3.0 on GitHub
 
-2.0.0, 2.1.0 and 2.2.0 do not go to CRAN: CRAN gets 2.3.0 or a later version, straight after 1.4.5. Open are the steps that go
-outside the repository. CRAN has 1.4.4, so the 1.4.5 precondition below still holds.
+Decided on 2026-12-26: 2.3.0 is released on GitHub and R-universe, not on CRAN, and it is a release of the R package only. All checks and tests pass on its code
+(acde8987), `R-CMD-check` on GitHub included. The tag `v1.4.5`, which users need to convert models of 1.x, is on GitHub.
 
-- [ ] Finish the remote checks on the release branch (the history: FINISHED.md, 2.3.0). Still open:
-      - Push, and get every workflow to pass on the last commit. `languages.yml` and `release-matlab.yml` passed on 4250a57 (2026-12-24), so the MATLAB tests are fixed.
-        `release-java.yml` failed on 55f4278 only because GitHub lost its network while storing a file, so run it again; `R-CMD-check` ran last on 2026-12-22 (it runs on `master` and by hand only).
-      - win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
-        come by e-mail to the maintainer).
-      Then merge the branch into `master`, which has commits that this branch lacks (workflows, badges, the presentation of 1.4.5).
+- [ ] Wait for the studies on acde8987 (`calibration-study`, `calibration-extended`, `function-study`) and look at their results.
+- [ ] Push the tag `v2.3.0` and make the GitHub release with the section of NEWS.md.
+- [ ] Merge the branch into `master`, which has commits that this branch lacks (19 conflicts in a trial merge), on a branch of its own that is tested first. It publishes the website, without which
+      13 links of the vignette find nothing, and R-universe then offers 2.3.0.
+- [ ] Tell the maintainers of the packages that use bartMachine, above all of bartMan and bartXViz, which need the patches (see the next section): R-universe gives their users 2.3.0 from then on.
+
+## CRAN release of 2.4.0
+
+CRAN has 1.4.4, and gets 2.4.0 as the first 2.x version. Open are the steps that go outside the repository.
+
+- [ ] win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
+      come by e-mail to the maintainer).
 - [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. They are updated to 2.3.0
       (`metadata/maintainer_notes/`, not in the repository), with patches for bartMan, whose `extractTreeData()` calls the Java object of 1.x, and
       bartXViz, whose `barps()` reads the old names of the interval columns. Then put the date into `bartMachine/cran-comments.md`.
-- [ ] Repeat the reverse-dependency check on the final release code, outside the sandbox (the last one is of 6717f94, and the R code has changed since):
-      with 1.4.5 as the old version of `scripts/revdep/check_packages.sh` (1.4.4 was used), and `R CMD check` of the patched bartMan and bartXViz.
-      tidytreatment, the eighth reverse dependency (`Enhances`), has its part in `scripts/revdep/direct_checks.R` now; its results, with those of `epred_draws()`,
-      `predicted_draws()` and `residual_draws()`, are not in `cran-comments.md` yet.
-- [ ] Fill in the TODOs of `bartMachine/cran-comments.md` (the date of the notes, the remote checks, the repeated reverse-dependency check) and submit to CRAN, only
-      once 1.4.5 is there: users need its `bart_machine_export()` to convert their saved models, and the vignette sends them to the
-      CRAN archive for it.
+- [ ] Repeat the reverse-dependency check on the final release code, outside the sandbox (the last one is of 6717f94, and the R code has changed since), and `R CMD check` of the
+      patched bartMan and bartXViz. tidytreatment, the eighth reverse dependency (`Enhances`), has its part in `scripts/revdep/direct_checks.R` now; its results, with those of
+      `epred_draws()`, `predicted_draws()` and `residual_draws()`, are not in `cran-comments.md` yet.
+- [ ] Rewrite `bartMachine/cran-comments.md`, which presents 2.3.0, for 2.4.0 and fill in its TODOs (the date of the notes, the remote checks, the repeated reverse-dependency check), then submit.
+      Decide before whether 1.4.5 goes to CRAN first: users need its `bart_machine_export()` to convert their saved models, for which the README and the vignette send them to the tag `v1.4.5`.
 
 ## 2.3.0: new models that keep the core assumption
 
@@ -108,10 +113,10 @@ The MCP server is in the R package (`bartMachine::mcp_serve()`), and in Python a
 can have a one-line launch with nothing to set up (`uvx ...`, `npx ...`) once these are published (FINISHED.md, 2.3.0, "Agents").
 How to publish them, and what they still lack, is in `mcp_releases/mcp_r.md`, `mcp_python.md` and `mcp_javascript.md`.
 
-### Before starting 2.4.0: archive bartMachineJARs
+### After 2.4.0 is on CRAN: archive bartMachineJARs
 
-- [ ] Once 2.x is on CRAN and users have had time to convert their models, ask CRAN to archive bartMachineJARs. Its source is no
-      longer in this branch; it stays in the tag `v1.4.4`, for anyone pinned to 1.x.
+- [ ] Once users have had time to convert their models, ask CRAN to archive bartMachineJARs. Its source is no
+      longer in this branch; it stays in the tags `v1.4.4` and `v1.4.5`, for anyone pinned to 1.x.
 
 ## 2.4.0: new models that change the core assumption
 
@@ -120,7 +125,7 @@ the caches and prediction. They wait until the earlier releases are done and a s
 
 ### First: the R package moves to `R/`
 
-After the CRAN release of 2.3.0 and before the other work of 2.4.0.
+After the release of 2.3.0 and before the other work of 2.4.0.
 
 Every other language has its package in a lowercase folder at the root of the repository (`python/`, `julia/`, ...); the R package moves from
 `bartMachine/` to `R/`, capitalized as the R community writes it (R takes the package's name from `DESCRIPTION`, so `R CMD build R` still makes
@@ -135,6 +140,21 @@ Done when no other work is open in worktrees, since it touches every path of the
       and CI on the pushed branch.
 - [ ] Tell users in NEWS.md and the README that installing from GitHub now needs `subdir = "R"` (e.g. `remotes::install_github("kapelner/bartMachine",
       subdir = "R")`); tell the maintainers of the packages that depend on bartMachine if any of them install it that way.
+
+### Predictions: keep the unpacked trees between calls
+
+- [ ] A model keeps its trees compressed since 2.3.0 (1.5 MB instead of 4.2 MB for 1,000 rows, 50 trees and 1,000 draws), and every prediction call unpacks all of them first
+      (`RForest` in `bartMachine/src/rcpp_bart.cpp`, `decode_forest()`). That is a fixed cost per call which grows with trees x draws, not with the rows: with 50 trees and 1,000
+      draws about 10 ms more than 2.2.0 for `predict()` and 22 ms for `calc_credible_intervals()`; one row takes 13 to 15 ms instead of 3 ms, and with 200 trees 61 ms instead of 13 ms.
+      At 20,000 rows it is lost in the noise. (One core, 2026-12-26, fb6f09ec against acde8987.) Keep the unpacked trees in memory between calls, which should remove most of the cost.
+      To settle: when that memory is freed, and that saved models stay as small as now. Check with `bit-identity` and by timing `predict()` for one row.
+
+### R CMD check on R-devel: the note about `forceSymbols`
+
+- [ ] R-devel says "checking native routine registration ... NOTE: Please ensure forceSymbols = TRUE in 'bartMachine.so'" (R-CMD-check run 51983036021 of 2026-12-26, in the
+      jobs "ubuntu-latest (devel)" and "CRAN extra check (nold)"; the other platforms have no note). Likely fix, not tried: one added line, `R_forceSymbols(dll, TRUE)`, in the
+      package's startup function (`set_interrupt_check()`, the `[[Rcpp::init]]` function of `bartMachine/src/rcpp_bart.cpp`, whose `dll` argument has no name yet). It should be
+      safe, since a search of the R code found no `.Call()` by name. Then the R tests, and `R-CMD-check` on R-devel without the note.
 
 ### Log-linear multinomial regression (Murray 2021): what is left
 

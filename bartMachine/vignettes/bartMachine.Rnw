@@ -2969,17 +2969,17 @@ values, the predictions, probabilities and credible intervals after the
 conversion were exactly those of version 1.4.5. There are three limits:
 %
 \begin{itemize}
-\item \textbf{Which models.} The model must have been built with
-\code{serialize = TRUE}. Otherwise its trees were never in the saved file,
-and it has to be rebuilt. Version 1.4.5 also reads the models saved by
-versions 1.3.4 to 1.4.4.
-\item \textbf{What a converted model can do.} It is an imported model
-(Section~\ref{subsec:persistence}): it predicts and gives intervals, but the
-functions that need the training data do not work.
-\item \textbf{What the conversion needs.} Version 1.4.5 and the package
-\pkg{bartMachineJARs}, which holds its \proglang{Java} code, are needed for
-the export only. Where they are no longer offered by CRAN directly, install
-both from the CRAN archive, in a library of their own.
+\item \textbf{Which models.} The model must have been built with \code{serialize = TRUE}. Otherwise its trees were never in the saved file, and it has to be rebuilt. Version 1.4.5 also reads the models saved by versions 1.3.4 to 1.4.4.
+\item \textbf{What a converted model can do.} It is an imported model (Section~\ref{subsec:persistence}): it predicts and gives intervals, but the functions that need the training data do not work.
+\item \textbf{What the conversion needs.} Version 1.4.5 and \proglang{Java} 21 or later, for the export only. This version is on GitHub, not on CRAN. Install it in a library of its own, and set the option for \proglang{Java} before the package is loaded:
+\begin{CodeChunk}
+\begin{CodeInput}
+R> remotes::install_github("kapelner/bartMachine", ref = "v1.4.5",
++    subdir = "bartMachine")
+R> options(java.parameters = c("-Xmx2g", "--add-modules=jdk.incubator.vector"))
+\end{CodeInput}
+\end{CodeChunk}
+%
 \end{itemize}
 
 \subsection{Reproducibility}\label{subsec:reproducibility}
@@ -4891,8 +4891,8 @@ split value a little \citep{Pratola2016} or draw it in proportion to its likelih
 We have no plans for particle Gibbs samplers \citep{Lakshminarayanan2015}: after a start with trees grown from the root
 \citep{He2019, He2023}, runs 80 times as long lowered the RMSE by no more than 5\%.
 
-\textbf{Other kinds of trees (2.4.0).} Soft splits \citep{Linero2018soft},
-which suit smooth functions better, are a research project. Quantile BART,
+\textbf{Other kinds of trees (2.4.0).} Soft splits \citep{Linero2018soft}, which suit
+smooth functions better, stay an experimental option of \proglang{R}. Quantile BART,
 errors from a Dirichlet-process mixture and log-linear trees, which only
 \proglang{R} has so far, are to reach the packages of the other languages.
 
@@ -4937,11 +4937,11 @@ of a binary classification model will also be stored in the model file.
 
 \section*{Replication}
 
-The stable version of \pkg{bartMachine} is on CRAN and the development
-version is located at
-\url{https://github.com/kapelner/bartMachine}; the latest version can
-also be installed from R-universe
-(\url{https://kapelner.r-universe.dev/bartMachine}). The package code is
+Version 2.3.0 of \pkg{bartMachine} is released at
+\url{https://github.com/kapelner/bartMachine} (tag \texttt{v2.3.0}); the latest
+version can also be installed from R-universe
+(\url{https://kapelner.r-universe.dev/bartMachine}). CRAN has an earlier version,
+1.4.4, with the \proglang{Java} engine. The package code is
 under the MIT license (versions before 1.4.3 were released under the
 GPL-3). The results of the original article can be replicated via the
 scripts located in the \texttt{bart\_package\_paper} folder within the
