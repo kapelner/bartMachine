@@ -9,6 +9,7 @@
 # rank-sum test of head > base at level BART_SPEED_ALPHA (default 0.05), so one noisy timing cannot trigger it.
 #   warning  slowdown above BART_SPEED_WARN_PCT percent (default 15): ::warning:: annotation, the run stays green
 #   failure  slowdown above BART_SPEED_FAIL_PCT percent (default 30): ::error:: annotation and exit status 1
+# The settings "as shipped" (see run_bench.R) are the defaults of each version, so they may be different models: their changes are shown and never flagged.
 # Operations whose base median is under BART_SPEED_MIN_SECONDS (default 0.05) are shown but never flagged: at that
 # scale the timer and the runner's noise dominate. The report is Markdown, for $GITHUB_STEP_SUMMARY.
 # The same table is written as CSV next to it (<report>-table.csv).
@@ -33,20 +34,28 @@ for (label in c("base", "head")) {
 	if (!any(timings$label == label)) stop("no ", label, " timings in ", opts$`in`)
 }
 
+if (is.null(timings$settings)) timings$settings <- "old defaults" # files written before the settings were a column
+SHIPPED <- "as shipped"
+in_both <- intersect(timings$settings[timings$label == "base"], timings$settings[timings$label == "head"])
+timings <- timings[timings$settings %in% in_both, ]
+
 # Total of every operation in one (process, rep): one number per pass through the whole benchmark.
-totals <- aggregate(seconds ~ label + round + rep, data = timings, FUN = sum)
+totals <- aggregate(seconds ~ label + round + rep + settings, data = timings, FUN = sum)
 totals$workload <- "all"
 totals$op <- "total"
-keys <- unique(timings[, c("workload", "op")])
-keys <- rbind(keys, data.frame(workload = "all", op = "total"))
+keys <- do.call(rbind, lapply(in_both, function(s) {
+	rbind(unique(timings[timings$settings == s, c("settings", "workload", "op")]), data.frame(settings = s, workload = "all", op = "total"))
+}))
 
-compare_one <- function(d) {
+compare_one <- function(d, judged) {
 	b <- d$seconds[d$label == "base"]
 	h <- d$seconds[d$label == "head"]
 	change <- median(h) / median(b) - 1
 	p <- suppressWarnings(wilcox.test(h, b, alternative = "greater")$p.value)
 	gated <- median(b) >= min_seconds
-	verdict <- if (!gated) {
+	verdict <- if (!judged) {
+		"not judged"
+	} else if (!gated) {
 		"too short to judge"
 	} else if (p < alpha && change * 100 > fail_pct) {
 		"FAIL: slower"
@@ -63,8 +72,9 @@ compare_one <- function(d) {
 
 results <- do.call(rbind, lapply(seq_len(nrow(keys)), function(i) {
 	k <- keys[i, ]
-	d <- if (k$op == "total") totals else timings[timings$workload == k$workload & timings$op == k$op, ]
-	cbind(k, compare_one(d))
+	d <- if (k$op == "total") totals[totals$settings == k$settings, ] else
+		timings[timings$settings == k$settings & timings$workload == k$workload & timings$op == k$op, ]
+	cbind(k, compare_one(d, k$settings != SHIPPED))
 }))
 
 lines <- c(
@@ -77,14 +87,17 @@ lines <- c(
 		"Flagged only when the slowdown is significant (one-sided Wilcoxon rank-sum, p < %s): ",
 		"warning above %s%%, failure above %s%%."), max(results$n_base), format(alpha), format(warn_pct), format(fail_pct)),
 	"",
-	"| workload | operation | base (s) | head (s) | change | p (slower) | verdict |",
-	"|---|---|---:|---:|---:|---:|---|"
+	paste0("\"Old defaults\" and \"new defaults\" are the same settings in both commits. \"As shipped\" are the defaults of each: ",
+		"if these differ, so do the models, and the change is not judged."),
+	"",
+	"| settings | workload | operation | base (s) | head (s) | change | p (slower) | verdict |",
+	"|---|---|---|---:|---:|---:|---:|---|"
 )
 for (i in seq_len(nrow(results))) {
 	r <- results[i, ]
 	verdict <- if (startsWith(r$verdict, "FAIL") || startsWith(r$verdict, "WARN")) paste0("**", r$verdict, "**") else r$verdict
-	lines <- c(lines, sprintf("| %s | %s | %.3f | %.3f | %+.1f%% | %.3f | %s |",
-		r$workload, r$op, r$base_median, r$head_median, r$change_pct, r$p_slower, verdict))
+	lines <- c(lines, sprintf("| %s | %s | %s | %.3f | %.3f | %+.1f%% | %.3f | %s |",
+		r$settings, r$workload, r$op, r$base_median, r$head_median, r$change_pct, r$p_slower, verdict))
 }
 n_fail <- sum(startsWith(results$verdict, "FAIL"))
 n_warn <- sum(startsWith(results$verdict, "WARN"))
@@ -100,9 +113,9 @@ writeLines(lines)
 
 for (i in which(startsWith(results$verdict, "FAIL") | startsWith(results$verdict, "WARN"))) {
 	r <- results[i, ]
-	cat(sprintf("::%s title=Speed regression::%s %s is %.1f%% slower (%.3f s -> %.3f s, p = %.3f)\n",
+	cat(sprintf("::%s title=Speed regression::%s %s (%s) is %.1f%% slower (%.3f s -> %.3f s, p = %.3f)\n",
 		if (startsWith(r$verdict, "FAIL")) "error" else "warning",
-		r$workload, r$op, r$change_pct, r$base_median, r$head_median, r$p_slower))
+		r$workload, r$op, r$settings, r$change_pct, r$base_median, r$head_median, r$p_slower))
 }
 write.csv(results, paste0(sub("\\.md$", "", opts$report), "-table.csv"), row.names = FALSE)
 quit(status = if (n_fail > 0) 1 else 0)

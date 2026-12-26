@@ -16,13 +16,18 @@
 #   reg-large    datasets/r_pole.csv (2500 rows)  regression,     n 2000, p 26
 #   reg-highp    datasets/r_treemodel_high_p.csv  regression,     n 400,  p 1000 (500 rows used)
 #   class        datasets/c_breastcancer.csv      classification, n 546,  p 9
-# Every fit uses bartMachine's defaults (50 trees, 250 burn-in, 1000 kept iterations) with num_cores = 1, a fixed
-# seed and serialize = FALSE. --quick shrinks the data and the chains for a smoke test of the script itself.
+# Every fit has 50 trees, 250 burn-in iterations, num_cores = 1, a fixed seed and serialize = FALSE. Each workload is timed with three groups of settings:
+#   old defaults   sparse = FALSE, sample_k = FALSE, 1000 kept iterations (the defaults up to 2.2.0)
+#   new defaults   sparse = TRUE, sample_k = TRUE for classification only, 1000 kept iterations
+#   as shipped     none of these given: the defaults of the version that is timed, its number of iterations included
+# The first two give both versions the same work, so they show whether the code is slower (compare.R judges them). The third shows what a user who changes
+# nothing waits for; if the defaults differ between the versions, these are different models, and compare.R only reports it.
+# A version without the arguments sparse and sample_k (before 2.2.0) is not timed with the new defaults. --quick shrinks the data and the chains for a smoke test of the script itself.
 #
 # Before timing, every workload runs once with shorter chains (100 burn-in, 300 kept) and 100 prediction rows so the
 # JVM has loaded and JIT-compiled the code paths.
 # Each operation is then timed --reps times (elapsed seconds, after gc()). Rows appended to --out:
-#   label, round, rep, workload, op, seconds, n_train, p
+#   label, round, rep, settings, workload, op, seconds, n_train, p
 
 parse_args <- function(args) {
 	opts <- list(reps = "2", out = "speed-timings.csv", quick = FALSE)
@@ -91,45 +96,52 @@ if (quick) {
 	for (w in names(workloads)) for (s in c("X_test", "X_ci")) workloads[[w]][[s]] <- workloads[[w]][[s]][, names(workloads[[w]]$X), drop = FALSE]
 }
 
-has_seed <- "seed" %in% names(formals(bartMachine))
-fit <- function(w, num_burn_in, num_iterations_after_burn_in) {
-	args <- list(X = w$X, y = w$y, num_burn_in = num_burn_in, num_iterations_after_burn_in = num_iterations_after_burn_in,
-		serialize = FALSE, verbose = FALSE)
-	if (has_seed) args$seed <- 1L
+known <- names(formals(bartMachine))
+has_new <- all(c("sparse", "sample_k") %in% known)
+settings <- c("old defaults", if (has_new) "new defaults", "as shipped")
+# num_iterations_after_burn_in is ignored for "as shipped", unless short is TRUE (the warm-up and --quick)
+fit <- function(w, num_burn_in, num_iterations_after_burn_in, setting, short = quick) {
+	args <- list(X = w$X, y = w$y, num_burn_in = num_burn_in, serialize = FALSE, verbose = FALSE)
+	if (setting != "as shipped" || short) args$num_iterations_after_burn_in <- num_iterations_after_burn_in
+	if (setting != "as shipped" && has_new) {
+		args$sparse <- setting == "new defaults"
+		args$sample_k <- setting == "new defaults" && is.factor(w$y)
+	}
+	if ("seed" %in% known) args$seed <- 1L
 	do.call(bartMachine, args)
 }
 chain <- if (quick) c(burn = 50L, iter = 100L) else c(burn = 250L, iter = 1000L)
 
 ops <- list(
-	fit = function(w, bm) fit(w, chain[["burn"]], chain[["iter"]]),
-	predict = function(w, bm) predict(bm, w$X_test, verbose = FALSE),
-	credible_intervals = function(w, bm) calc_credible_intervals(bm, w$X_ci)
+	fit = function(w, bm, setting) fit(w, chain[["burn"]], chain[["iter"]], setting),
+	predict = function(w, bm, setting) predict(bm, w$X_test, verbose = FALSE),
+	credible_intervals = function(w, bm, setting) calc_credible_intervals(bm, w$X_ci)
 )
 
 # Warm-up: every code path once, shorter chains, untimed.
-for (w in workloads) {
-	bm <- if (quick) fit(w, 20L, 50L) else fit(w, 100L, 300L)
+for (setting in settings) for (w in workloads) {
+	bm <- if (quick) fit(w, 20L, 50L, setting) else fit(w, 100L, 300L, setting, short = TRUE)
 	invisible(predict(bm, head(w$X_test, 100), verbose = FALSE))
 	invisible(calc_credible_intervals(bm, head(w$X_ci, 100)))
 }
 rm(bm)
 
 rows <- list()
-for (name in names(workloads)) {
+for (setting in settings) for (name in names(workloads)) {
 	w <- workloads[[name]]
 	bm <- NULL
 	for (rep in seq_len(reps)) {
 		for (op in names(ops)) {
 			invisible(gc(verbose = FALSE))
 			t0 <- proc.time()[["elapsed"]]
-			result <- ops[[op]](w, bm)
+			result <- ops[[op]](w, bm, setting)
 			secs <- proc.time()[["elapsed"]] - t0
 			if (op == "fit") bm <- result
 			rows[[length(rows) + 1]] <- data.frame(label = opts$label, round = as.integer(opts$round), rep = rep,
-				workload = name, op = op, seconds = secs, n_train = nrow(w$X), p = ncol(w$X))
+				settings = setting, workload = name, op = op, seconds = secs, n_train = nrow(w$X), p = ncol(w$X))
 		}
 	}
 }
 rows <- do.call(rbind, rows)
-print(rows[, c("workload", "op", "rep", "seconds")], row.names = FALSE)
+print(rows[, c("settings", "workload", "op", "rep", "seconds")], row.names = FALSE)
 write.table(rows, opts$out, sep = ",", row.names = FALSE, col.names = !file.exists(opts$out), append = file.exists(opts$out))
