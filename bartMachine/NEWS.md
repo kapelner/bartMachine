@@ -1,7 +1,7 @@
 # bartMachine 2.3.0
 
-In development. New models built on the existing fits, and saved models a fraction of their former size, in a file that every
-language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TRUE` for binary classification, so **every seeded result changes**
+New models (causal effects, survival, counts, multiclass and ordinal responses, quantiles, noise that is not constant or not normal, ...), and saved models a fraction of their former size, in a file that the
+packages for the other languages read too. New defaults: `sparse = TRUE`, and `sample_k = TRUE` for binary classification, so **every seeded result changes**
 (see "Changes in results"). `check_bart_error_assumptions()` and six data sets of
 `benchmark_datasets` are removed (see "Changes that break code").
 
@@ -13,28 +13,26 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
   assumption.
 * `summary()` of a `bartMachine` model returns, invisibly, a list of the numbers it prints (`rmse`, `PseudoRsq`, `sigsq_mean`, `rhat`,
   `confusion_matrix`, ...; see `?summary.bartMachine`) instead of the model, so code that goes on with its value as the model must use the
-  model itself. `print()` still returns the model. The printed text is unchanged.
+  model itself. `print()` still returns the model. The printed text changes only in its line of R-hat and a last line on held-out errors (see "Other").
 * `benchmark_datasets` no longer has `ankara`, `baseball`, `boston`, `compactiv`, `ozone` and `pole`, whose terms conflict with the package's license or are not stated.
   `triazine`, `wine.red` and `wine.white` stay. `Boston` is in the package MASS.
 
-## New functions
+## New functions and options
 
-* `bart_machine_causal()` estimates the effect of a binary treatment (Hill 2011): posterior draws of the ATE, ATT, ATC and every unit's effect, with credible intervals, the estimated propensity score as a covariate (`propensity = TRUE`, the default, or given scores), the overlap rules of Hill and Su (2013), binary responses on the probability scale, and `tidy()` / `augment()` methods for the generics of broom.
+* `bart_machine_causal()` estimates the effect of a binary treatment (Hill 2011): posterior draws of the ATE, ATT, ATC and every unit's effect, with credible intervals, the estimated propensity score as a covariate (`propensity = TRUE`, the default, or given scores), the overlap rules of Hill and Su (2013), binary responses on the probability scale, and `tidy()` / `augment()` methods for the generics of broom. `method = "bcf"` estimates the effects with the Bayesian causal forest of `bart_machine_bcf()` instead, with the same outputs. The default method has `sparse = FALSE`, unlike `bartMachine()`: the sparse prior shrinks small average effects towards 0 (over 1,200 simulated data sets with an average effect of 0.5, the estimate was too small by 0.060 and its 95% intervals covered 92.4%, against 0.010 and 95.1% without it). Where there is no effect, `sparse = TRUE` is more accurate (RMSE 0.11 against 0.18).
 * `bart_machine_survival()` fits survival times in discrete time (Sparapani et al. 2016); `predict()` gives posterior survival curves, median survival times and restricted mean survival times, and `bart_machine_hazard_ratio()` hazard ratios between two sets of covariates at every time.
 * `bart_machine_competing_risks()` gives the cumulative incidence of several competing events (Sparapani et al. 2020), and `bart_machine_recurrent()` the intensity and expected number of recurrent events given each subject's history (Sparapani et al. 2020).
 * `bart_machine_hurdle()` fits responses with many zeros by two models, for whether y is zero and for the size of the positive y (Linero, Sinha and Lipsitz 2020), with combined posterior predictive draws.
-* `bart_machine_save()` writes a model to the engine's file, the one that `bart_save()` writes in Python, Julia, Go, Rust and the other languages, and `bart_machine_load()` reads such a file from any of them: a model built in R predicts there and the other way round, with the same bytes for the same model in every language. It takes regression and classification models and the models of `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. The file holds the trees, the draws of sigma^2 and the columns of the training data, not the training data or the class labels (give them to `bart_machine_load(y_levels =)`). Files of the engine's earlier format still load. `bart_machine_export()` and `bart_machine_import()` keep their `.rds` format.
-
-* The models built on the fits (`bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()`) take `cov_prior_vec`, `interaction_constraints`, `use_missing_data` and `missing_indicators` as `bartMachine()` does, in every model they fit (the propensity model and both parts of the hurdle model included). The columns these models add (`treatment` and `propensity_score`; `time`; `time`, `num_previous`, `time_since`) get prior weight 1 unless the vector gives them weights too, and interact with every covariate unless a group of `interaction_constraints` names them; with `use_missing_data = TRUE`, the covariates, and the new data of `predict()`, may have missing values.
-
+* `bart_machine_count()` fits Poisson and negative binomial regressions of counts with log-linear BART (Murray 2021), with exposures; `predict()` gives the expected counts with credible intervals, exact prediction
+  intervals of new counts and the probability of a zero. In R only so far.
+* `bart_machine_save()` writes a model to the engine's file, the one that `bart_save()` writes in Python, Julia, Go, Rust and the other languages, and `bart_machine_load()` reads such a file from any of them: a model built in R predicts there and the other way round, with the same bytes for the same model in every language. It takes the models of `bartMachine()` (regression, classification with two or more classes, ordinal responses and the additions to the sampler), Bayesian causal forests and the models of `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`. The kinds of model that only R has so far (quantiles, nonparametric errors, counts and `multiclass_method = "logit"`) are read by R only. The file holds the trees, the draws of sigma^2, the columns of the training data and the labels of the classes, not the training data; `bart_machine_load(y_levels =)` gives the labels for a file without them. Files of the engine's earlier format still load.
+* `bart_machine_export()` and `bart_machine_import()` keep their `.rds` format, and take the models with additions to the sampler, multiclass models and Bayesian causal forests too (version 2 of the format, and version 3 for quantile models, which older versions refuse).
+* The models built on the fits (`bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()`) take `cov_prior_vec`, `interaction_constraints`, `use_missing_data` and `missing_indicators` as `bartMachine()` does, in every model they fit (the propensity model and both parts of the hurdle model included). The columns these models add (`treatment` and `propensity_score`; `time`; `time`, `num_previous`, `time_since`) get prior weight 1 unless the vector gives them weights too, and interact with every covariate unless a group of `interaction_constraints` names them; with `use_missing_data = TRUE`, the covariates, and the new data of `predict()`, may have missing values. Their summaries use the cores of `set_bart_machine_num_cores()`, with the same results for any number of cores.
 * `bartMachineCV()` has a new argument `num_cuts_cvs`, a list of choices for `num_cuts` (the split point grid) to
   cross-validate over, e.g. `num_cuts_cvs = list(NULL, 100)`. `NULL` stands for the nodes' distinct values. The
   default `list(NULL)` leaves results unchanged. Each value adds the work of a whole grid (or search), and when
   `num_cuts` is cross-validated, `cv_stats` gets a last column `num_cuts`. A `num_cuts` given through `...` is used
   by every model, as before; giving it together with `num_cuts_cvs` is an error.
-
-* `bart_machine_save()` and `bart_machine_load()` take the models with additions to the sampler (a linear part, random intercepts, ordinal responses, heteroskedastic BART, censored responses) and Bayesian causal forests, with the same predictions after loading; `bart_machine_export()` writes Bayesian causal forests too (version 2 of the export, with `additions`), and the reference predictor of the export format reads version 2 with `additions`.
-* `bart_machine_causal(method = "bcf")` estimates the effects with the Bayesian causal forest of `bart_machine_bcf()`, with the same outputs as the default method (ATE, ATT, ATC and individual effects with intervals, overlap flags, `predict()`, `tidy()`, `augment()`).
 * `bart_machine_aft_survival()` gives posterior survival curves, median survival times and restricted mean survival times of an accelerated failure time model (a fit with `censored` or `y_upper`).
 * `check_assumption_homoskedasticity()` tests whether a regression model's noise has constant variance, with three tests that look for different
   kinds of non-constant variance: Koenker's studentized Breusch-Pagan test (the squared residuals on the predictors), the special form
@@ -48,7 +46,7 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
   weights), each also with a BART permutation test of the residuals on that structure. Each structure is a vector with a value per training
   row or names of columns of the training data. If the group tests reject, `random_intercepts` models the dependence.
 * `tidy()` and `glance()` (generics, broom) for models of `bartMachine()`: a row per predictor with its share of the splits (or trees)
-  and its count, and one row with the model's size, in-sample fit and R-hat.
+  and its count, and one row with the model's size, in-sample fit and largest R-hat of f(x).
 * `mcp_serve()` starts the package's MCP server (Model Context Protocol), so that AI assistants that don't write R can fit and use
   bartMachine models: `Rscript -e "bartMachine::mcp_serve()"` in the assistant's configuration, e.g.
   `claude mcp add bartmachine -- Rscript -e "bartMachine::mcp_serve()"`. Installing bartMachine and jsonlite (now in Suggests) is the
@@ -60,8 +58,12 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * `response_transform = "log"` in `bartMachine()` models `log(y)` for a positive response and predicts on the scale of `y`: `predict()` gives the
   posterior mean of `E(y | x) = exp(f(x) + sigma^2 / 2)`, and the credible and prediction intervals, `bart_machine_get_posterior()` and the errors of
   `k_fold_cv()` are on the scale of `y` too. The checks of the assumptions, tests, variable importance and partial dependence are about `log(y)`. It
-  works with `heteroskedastic = TRUE`, `linear_covariates` and `random_intercepts`, not with censoring. Off by default. `bart_machine_save()` writes such a
-  model as a kind of its own (36), and the packages of the other languages have the option too.
+  works with `heteroskedastic = TRUE`, `linear_covariates` and `random_intercepts`, not with censoring. Off by default.
+* `set_bart_machine_gpu("auto")` (or `"nvidia"`, `"amd"`, `"intel"`, `"apple"`, `"off"`) computes posterior means, posterior draws and credible intervals on a GPU, and on one with double precision also
+  prediction intervals, the probabilities and partial dependence of multiclass probit models, causal effects and projection weights. Off by default. It needs a library that is built separately with
+  AdaptiveCpp (`gpu/README.md` in the repository), whose path is the environment variable `BARTMACHINE_GPU_LIBRARY`. `bart_machine_gpu_status()` says what the last prediction used, and why, and
+  `bart_machine_gpu_devices()` lists the GPUs. The CPU does the work whenever the library or a GPU is missing, for small data, or if the GPU fails; models are always fitted on the CPU. Tested on GPUs by
+  NVIDIA (Linux and Windows), Intel (Linux) and Apple (a virtual Mac); it has never been run on one by AMD.
 
 ## Smaller models
 
@@ -77,40 +79,49 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * Censored responses: `censored` (right censoring, e.g. an accelerated failure time model of log times) and `y_upper` (interval
   censoring); the sampler imputes the censored responses in every iteration.
 * Ordinal responses: an ordered factor with three or more levels gives a cumulative probit model; `predict()` returns class
-  probabilities and `get_cutpoints()` the cutpoints.
-* Ordinal models have `ordinal_link = "cloglog"`, the cumulative complementary log-log model (Alam & Linero 2025), sampled exactly with
+  probabilities and `get_cutpoints()` the cutpoints. `ordinal_link = "cloglog"` gives the cumulative complementary log-log model instead (Alam & Linero 2025), sampled exactly with
   latent exponential times and gamma leaves; its class-probability intervals are calibrated on cloglog data, where those of the default
   probit link under-cover in the highest level.
 * `heteroskedastic = TRUE`: heteroskedastic BART (Pratola et al. 2020) with a variance forest of `num_variance_trees` trees; prediction
   intervals use the noise variance of each row, and `bart_machine_get_sd_posterior()` returns the posterior of s(x).
 * `bart_machine_bcf()` fits Bayesian causal forests (Hahn, Murray & Carvalho 2020) with a second, more strongly shrunk forest for the
   treatment effect; `bcf_effects()` returns the effects at new data.
-* Ordinal models (an ordered factor with three or more levels, with either link) work with more functions. `k_fold_cv()` gives their out-of-fold
-  class probabilities and errors, and `bartMachineCV()` tunes the number of trees, `k`, `alpha` and `num_cuts` on a grid, by the new
-  `loss_function = "RPS"`, the ranked probability score, which is their default; `"Brier"`, `"Log"` and `"misclassification"` can be chosen.
-  `investigate_var_importance()` and `var_selection_by_permute()` work as for binary classification, `cov_importance_test()` compares
-  in-sample ranked probability scores, and `pd_plot()` shows the partial dependence of every level's probability and returns that of the latent mean.
-* Ordinal models: `bartMachineCV()` also searches (`search = "random"`, `"halving"`, `"bayesopt"`), `interaction_investigator()` and `var_selection_by_permute_cv()` (whose rules are compared by the
-  ranked probability score) work, and all functions that build many models, `cov_importance_test()` and `pd_plot()` take models with `linear_covariates` and `random_intercepts` too. The covariate test can
-  be of a linear covariate or of the groups, and `pd_plot()` can be of a linear covariate; importance and selection are among the predictors of the trees.
+* Ordinal models work with most other functions, also with `linear_covariates` and `random_intercepts` (which go with the probit link). `k_fold_cv()` gives their out-of-fold class probabilities and errors, and
+  `bartMachineCV()` tunes them on a grid or by its searches (`search = "random"`, `"halving"`, `"bayesopt"`), by the new `loss_function = "RPS"`, the ranked probability score, which is their
+  default; `"Brier"`, `"Log"` and `"misclassification"` can be chosen. `investigate_var_importance()`, `interaction_investigator()`, `var_selection_by_permute()` and `var_selection_by_permute_cv()` work as for
+  binary classification, among the predictors of the trees. `cov_importance_test()` compares in-sample ranked probability scores, also for a linear covariate or the groups, and `pd_plot()` shows the partial dependence
+  of every level's probability and returns that of the latent mean.
+* `quantile = p` in `bartMachine()` models the `p` quantile of the response given the predictors instead of its mean, e.g. `quantile = 0.5` for the median (quantile BART: asymmetric Laplace errors, sampled as a scale
+  mixture of normals). `predict()` returns the quantile and `calc_credible_intervals()` intervals for it; two models, e.g. of 0.05 and 0.95, give an interval for a new response that needs no normal
+  errors. The in-sample statistics, `bart_predict_for_test_data()` and `k_fold_cv()` give the check loss, Koenker and Machado's pseudo-R^1 and the share of responses below their predictions. It
+  works with `linear_covariates`, `random_intercepts`, missing data and the options of the trees; what needs the mean or normal errors (`censored`, `heteroskedastic`, `nonparametric_errors`,
+  `response_transform`, `calc_prediction_intervals()`, ...) stops with a message. `k` is 5 by default when `quantile` is given (2 for every other model, as before), since `k = 2` fits noise where
+  there are few responses, as near an extreme quantile. The credible intervals are not automatically calibrated, and separately fitted quantiles can cross; see "Quantile regression" in
+  `?bartMachine`. Off by default, and in R only so far.
+* `nonparametric_errors = TRUE` in `bartMachine()`: the errors of a regression are a Dirichlet-process mixture of normals instead of normal (DPMBART, George et al. 2019), so they may be skewed, have several modes or heavy
+  tails. Predictions are E(y | x), prediction intervals the quantiles of the mixture, and `get_error_density()` gives the estimated density of the errors with its credible intervals and the number of
+  clusters in every draw. `error_prior` changes the prior, whose defaults are the paper's. It can be combined with `linear_covariates`; other additions to the sampler are refused. See
+  "Nonparametric errors" in `?bartMachine`. Off by default, and in R only so far.
+* `soft_splits = TRUE` is experimental, a prototype for regression in R only: every split sends each record partly to the left and partly to the right (Linero and Yang 2018), so the fitted function is
+  smooth. Only the prediction functions, `get_sigsqs()`, `print()` and `summary()` work with such a model; everything else stops with an error. The default is `FALSE`, which changes no result.
 
 ## Multiclass classification
 
 * An unordered factor response with more than two levels gives a multiclass model, chosen by the new argument `multiclass_method`
   of `bartMachine()` / `build_bart_machine()`: `"probit_independent"` (the default; multinomial probit with one forest per class and
-  independent utilities), `"sequential"` (K - 1 binary probit models of P(class k | not an earlier class), in the order `class_order`)
-  or `"probit"` (multinomial probit with K - 1 correlated utilities relative to `reference_class` and their covariance). All is
-  computed by the C++ engine (`src/bart_multiclass.h`). See `?bartMachine_multiclass` and the vignette's section "More than Two Classes".
+  independent utilities), `"sequential"` (K - 1 binary probit models of P(class k | not an earlier class), in the order `class_order`),
+  `"probit"` (multinomial probit with K - 1 correlated utilities relative to `reference_class` and their covariance) or `"logit"` (multinomial
+  logistic classification with log-linear BART, Murray 2021: one forest per class and no reference class; in R only so far). See `?bartMachine_multiclass` and the vignette's section "More than Two Classes".
 * `predict()` returns an n x K matrix of class probabilities (`type = "class"` the most probable class), `bart_machine_get_posterior()`
   also an n x num_samples x K array of draws, `calc_credible_intervals()` an n x 2 x K array; `bart_predict_for_test_data()` adds the
   multiclass Brier score and log loss; `summary()` and `investigate_var_importance()` (per forest) work.
-* Multiclass models are saved by `bart_machine_save()` (kinds 20-22 of the model file, with the class labels, the method, the class order
+* Multiclass models are saved by `bart_machine_save()` (with the class labels, the method, the class order
   or reference class) and by `bart_machine_export()` (version 2 of the export format with the component `multiclass`).
 * `bartMachineCV()` tunes multiclass models: a grid of `num_trees_cvs`, `k_cvs` and `alpha_cvs`, scored by the out-of-fold class
   probabilities (`loss_function`: the multiclass Brier score, the log loss or the misclassification error). `cov_importance_test()`
   tests covariates of multiclass models (the in-sample multiclass Brier score against models fit with them permuted), `pd_plot()` shows the
   partial dependence of every class probability (one panel per class), and `bart_machine_convergence_diagnostics()` reports R-hat and ESS of
-  every forest's number of leaves and of every class probability. All computed by the C++ engine.
+  every forest's number of leaves and of every class probability.
 
 ## Changes in results
 
@@ -118,27 +129,21 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
   `sample_k = NULL`, the new default, means TRUE for binary classification and FALSE for regression and for multiclass and ordinal models (where it
   was not studied). In the calibration study the RMSE of f was 0.81 (0.72-0.91) of the old defaults' on simulated regression problems and 0.93
   (0.86-1.01) on real ones, and the Brier score 0.98 on simulated and 0.81 (0.72-0.92) on real classification problems, with prediction intervals
-  as well calibrated. **Every seeded result changes**, also those of the wrappers (`bart_machine_causal()` and the others) and of multiclass
-  models (through `sparse`). `sparse = FALSE, sample_k = FALSE` gives the models of 2.2.0. For classification, `bartMachineCV()` therefore no
+  as well calibrated. **Every seeded result changes**. `sparse = FALSE, sample_k = FALSE` gives the models of 2.2.0. For classification, `bartMachineCV()` therefore no
   longer cross-validates `k` unless `k_cvs` is given.
 * Why sigma^2 falls with a longer burn-in (`calibration/sigma_drift/`): it is the posterior, not a fault of the sampler (a new exact check of
   sigma^2 with several trees passes), and on Friedman data a longer burn-in predicted worse. The vignette's section on chains explains it; the
-  default burn-in stays at 250.
+  default burn-in stays at 250. `summary()` and `bart_machine_convergence_diagnostics()` no longer point to a longer burn-in (see "Other").
 * With `sample_k` (the default for binary classification), the prior of the leaf variance now has the mean that `k` sets, instead of stochtree's
   smaller one. Credible intervals of P(y = 1 | x) with few useful among many predictors cover 0.98 instead of 0.86 (calibration study, p = 300,
-  n = 250), with the same Brier score elsewhere (0.998 of before on simulated, 0.993 on real data). Seeded classification results change again.
+  n = 250, `sparse = TRUE`), with the same Brier score elsewhere (0.998 of before on simulated, 0.993 on real data).
 * Binary classification with `sample_k = TRUE` (the default there): `k` now also moves together with all leaf values, and so does the level of the
   fits, with the latent responses integrated out. The posterior is the same, but its draws are less autocorrelated: 4 to 12 times as many effective draws of
-  `k`, and with about 7% positives 1.6 to 2.4 times as many of f(x). Seeded results change for these models, for binary responses in
-  `bart_machine_causal()` and its propensity scores, and for the survival, competing risks, recurrent event and hurdle models.
+  `k`, and with about 7% positives 1.6 to 2.4 times as many of f(x).
 * `num_samples = NULL`, the new default of `bartMachine()` and `build_bart_machine()`, means 1,500 draws for binary classification with a sampled `k`
   and 1,000, as before, for every other model. With 1,500 draws f(x) has about as many effective draws as 2.2.0's 1,000 with a fixed `k` had; a
   longer burn-in did not have that effect. These models take about a quarter more time and half more memory; `num_samples = 1000` gives the
-  former number. The models built on several fits (causal effects, survival, competing risks, recurrent events, hurdle) keep 1,000 draws. In the
-  other languages the default of this option is 0, which means the same.
-* `predict()` of `bart_machine_survival()` / `bart_machine_competing_risks()`: `average_rmst` is averaged in the engine in a fixed order, so its
-  last digits no longer depend on the platform (it was R's `colMeans()`, which sums in long double).
-
+  former number. The models built on several fits (causal effects, survival, competing risks, recurrent events, hurdle) keep 1,000 draws.
 * Means and sums that the R layer took with R's `mean()`, `colMeans()`, `rowMeans()` and `colSums()` (which add in long double, whose width
   differs between platforms) are now plain double sums in a fixed order in the engine: the averages of `investigate_var_importance()`,
   `pd_plot()`, `rmse_by_num_trees()`, the sigma^2 estimate of `summary()`, the tree-depth and node plots, the sigma^2 histogram, the choice
@@ -160,15 +165,6 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 * With more than 5000 residuals, `summary()` and `check_assumption_error_normality()` give `shapiro.test()` 5000 evenly spaced residuals
   instead of 5000 drawn at random (as `check_bart_error_assumptions()` did). Printing a model no longer moves the random number stream (`.Random.seed`), the p-value is the same every time,
   and the bindings of the other languages print the same one. Only this printed p-value changes; fits and predictions do not.
-* `bart_machine_causal()` now has `sparse = FALSE` by default, for the model of the response and that of the propensity score, so its seeded results
-  change; `sparse = TRUE` gives the former ones. The sparse prior shrank small average effects towards 0: over 1,200 simulated
-  data sets with an average effect of 0.5, the estimate was too small by 0.060, its 95% intervals covered 92.4% and the effect was found in 52% of the
-  data sets, against 0.010, 95.1% and 73% now. Where there is no effect, `sparse = TRUE` is more accurate (RMSE 0.11 against 0.18). Every other model
-  keeps `sparse = TRUE`, and `method = "bcf"` is unchanged.
-* In the other languages the option `sparse` has a third state, as `sample_k` has, which is its default: the default of the model (on, but off for causal
-  effects). It is -1 in C, C++, Python, JavaScript, MATLAB and Ruby, and null, nil, `nothing`, `None` or `undefined` in the others. In Go the
-  field is now a `*bool` (`opts.Sparse = bartmachine.Bool(false)`), in Rust an `Option<bool>` (the setter `.sparse(false)` is as before), and in Java, C#,
-  PHP and Swift the value that is read can be null.
 
 ## Corrections
 
@@ -184,56 +180,50 @@ language of bartMachine reads. New defaults: `sparse = TRUE`, and `sample_k = TR
 
   In simulations with 100 data sets and 19 null draws, linear data were rejected in 5% (n = 100) and 3% (n = 500) of data sets. With noise
   whose sd rises threefold along a predictor, 7% and 8% were rejected. Power against the Friedman function at n = 100 doubled, from 20% to
-  41%. With `lin_mod`, the projection uses `lin_mod`'s model matrix at `X`. The C interface has a new function, `bart_linearity_test()`.
-  The C++ interface has `bart::linearity_test()`. Every language's linearity test now calls them.
+  41%. With `lin_mod`, the projection uses `lin_mod`'s model matrix at `X`.
 * `var_selection_by_permute()` and `var_selection_by_permute_cv()` build their models (on the data and on permuted responses) with
-  uniform split probabilities, whatever the prior of the model they are given. With the sparse prior, the default since 2.3.0, they
+  uniform split probabilities, whatever the prior of the model they are given. With `sparse = TRUE`, the default since 2.3.0, they
   found almost nothing: on Friedman's function with 500 rows, the local rule found 1 or 2 of the 5 useful predictors and the global
   rules none, because the sparse prior piles the splits of every model, permuted ones included, onto a few predictors and so raises the
-  null cutoffs. The engine now builds the selection models with uniform split probabilities (`bart_refits.cpp`), so the variable selection of every
-  language's package is corrected too. Results change only for models fit with `sparse = TRUE`.
-* Reading a damaged model file no longer has undefined behaviour in one case (the difference of two positions of its trees could overflow). The file was refused before, too.
+  null cutoffs. Results change only for models fit with `sparse = TRUE`.
 
 ## Speed
 
-* The summaries (posterior means, standard deviations and intervals) of `bart_machine_causal()`, `bart_machine_survival()`,
-  `bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()`, `bart_machine_aft_survival()` and the effects of
-  `bart_machine_bcf()` use the cores of `set_bart_machine_num_cores()`, in every language. Results are the same bit for bit, for any number of cores.
-* The prediction intervals of models whose error variance differs between rows or that have additions to the sampler (`heteroskedastic`,
-  `random_intercepts`, `linear_covariates`, censoring) take a fraction of the time, with the same results bit for bit.
-* Vectorized `exp`, `log` and normal distribution functions, with the same results bit for bit. Preliminary times on one core: fits with
-  `heteroskedastic = TRUE` and ordinal responses take about half the time or less, as do the class probabilities of multiclass probit models,
-  `get_projection_weights()` and `bart_machine_aft_survival()`; default classification fits take about a quarter less.
+* Binary classification fits and `get_projection_weights()` are faster: `exp`, `log` and the normal distribution functions are vectorized, with the same results bit for bit.
 
 ## Other
 
+* The R-hat that `summary()` and `print()` show is the largest split R-hat of f(x) at 50 evenly spaced training rows, those that `bart_machine_convergence_diagnostics()` checks by
+  default. It was that of sigma^2 or, for classification, of the number of leaves. sigma^2 drifts for 10,000 and more iterations, and the chains then reach a posterior that can predict
+  better or worse, so its R-hat is large and does not say what to do. It is `NA`, and the printed line says why, for a model loaded from a file and with fewer than 4 draws per chain.
+  `plot_convergence_diagnostics()` still shows the R-hat of sigma^2.
+* Where R-hat is above 1.01, which is common for BART, `summary()` and `bart_machine_convergence_diagnostics()` no longer say only that the chains disagree or advise a longer
+  burn-in, but point to the error on held-out data, by which to compare settings.
+* `summary(model, new_data = , new_y = )` and `print()` with these arguments give the errors at test data: the RMSE and the coverage of the 95% prediction intervals for regression, the
+  misclassification error and the Brier score for classification, multiclass and ordinal models. The list that `summary()` returns has them too. Without test data one line says how to get them. Quantile models
+  and models with a censored response have no such errors here; for the former `bart_predict_for_test_data()` gives the check loss.
 * Clearer error messages: about thirty messages of building, cross-validation, prediction and plots now name the argument to change and
   say how (`y has 39 values but X has 40 rows`, `new_y has levels the model was not trained on: z`, `Give both new_data and new_y`, ...).
 * The help of `check_assumption_homoskedasticity()` and `check_assumption_error_normality()` says what to try when a check fails
   (`heteroskedastic = TRUE`; a model of `log(y)` for a positive, right-skewed response), how to compare the models on the scale of `y`,
   and how to get the conditional mean of `y` from a model of `log(y)`.
 * The help pages of `automobile` and `benchmark_datasets` give the source, the terms (CC BY 4.0) and the changes of every data set.
-* The packages for the other 13 languages offer what R's bartMachine offers: also Bayesian causal forests, linear parts, random intercepts, censored and ordinal responses, heteroskedastic
-  noise, `bartMachineCV()` with its searches, variable selection by cross-validation, the checks of the assumptions about the noise, `tidy()`, `glance()` and R's messages.
+* The packages for the other 13 languages (Python, JavaScript, MATLAB, Julia, Java, Ruby, C#, Rust, Go, PHP, Stata, Erlang and Swift) offer what R's bartMachine offers, with R's numbers for the same seed: also the models built on the fits, multiclass and ordinal
+  models, Bayesian causal forests, linear parts, random intercepts, censored responses, heteroskedastic noise, `bartMachineCV()` with its searches, variable selection, the checks of the assumptions
+  about the noise, `tidy()`, `glance()`, R's messages and the trees drawn to PNG files (not in a browser). Only R has quantile models, nonparametric errors, count models, `multiclass_method = "logit"` and soft splits.
   Their functions have R's names, in each language's case style (`calc_credible_intervals`, `calcCredibleIntervals`, `CalcCredibleIntervals`), the same in all 13.
-  `bindings/LANGUAGES.md` has the table, and what only R has, with the reason.
-* The packages for the other 13 languages have these functions for ordinal responses, with R's numbers: `k_fold_cv`, `bart_machine_cv` with its searches, `cov_importance_test`, `pd_plot`, `investigate_var_importance`,
-  `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv`. The default loss is the ranked probability score.
-* The packages for the other 13 languages draw the trees of a model to PNG files too, as `bartMachine(print_tree_illustrations = TRUE)` does: one file per posterior sample, with R's file names,
-  nodes, rules and values. Off by default; a package in a browser (JavaScript) has no files and refuses it. The vignette has a section on it, "Drawing the Trees".
+  `bindings/LANGUAGES.md` has the table, and what only R has, with the reason. The Julia package also has model types for MLJ, `BartRegressor` and `BartClassifier`.
 * `bindings/LANGUAGES.md` says how to install bartMachine in each of its 14 languages, what each can do compared with R, and what each
   calls R's functions and arguments. `llms.txt` lists the 13 packages, every language's README has a section for coding agents, and the
   Agent Skill has tested recipes in all 14 languages.
 * The packages for the other languages carry the full text of every license of the code in them: bartMachine's own, those of Eigen, Boost and the plotting font, and
   those of the runtime libraries in the compiled files. Their license fields name all of these. In Stata: `help bartmachine_licenses`.
-* The MCP server (`mcp_serve()`) fits, tunes, summarizes, tests, saves and loads the models of 2.3.0, and returns plots as images with `plot: true`. It
-  writes the engine's model file by default, which every language of bartMachine reads and which cannot run code; RDS files are written with
+* The MCP server (`mcp_serve()`) fits, tunes, summarizes, tests, saves and loads the models of 2.3.0 but for those that only R has (quantiles, nonparametric errors, counts, `multiclass_method = "logit"` and soft
+  splits), also models of `log(y)`, and returns plots as images with `plot: true`. It writes the engine's model file by default, which every language of bartMachine reads and which cannot run code; RDS files are written with
   `format: "rds"` and read only with `allow_rds: true`. The server also comes in Python and JavaScript (`mcp/python`, `mcp/javascript`), for machines
   without R, and as extensions for Claude Desktop. These two have the same tools, give the same numbers and read each other's and R's model files; only R's
   server reads RDS files. Ordinal models are tuned, cross-validated and tested, their predictors ranked and selected, and their partial dependence shown.
-* On Windows, a program that unloads the library right after a parallel computation, as PHP does at its end, no longer crashes.
-* bartMachine for Stata (`stata/`) does not need the Python package: the engine is in a plugin, which `net install` chooses for the computer. It needs
-  Stata 14.1 or later and nothing else.
+* bartMachine for Stata (`stata/`) has the engine in a plugin, which `net install` chooses for the computer. It needs Stata 14.1 or later and nothing else.
 * The MATLAB toolbox comes in two files: `bartmachine-X.Y.Z-full.mltbx`, with the compiled MEX files for Windows, Linux and macOS inside, so that nothing
   needs compiling, and `bartmachine-X.Y.Z-sources-only.mltbx`, which is compiled with `make`. It takes tables
   and categoricals in releases such as R2023b too, and on Linux `make` links GCC's C++ runtime statically, so that those releases load the MEX file.

@@ -1670,9 +1670,144 @@ the matrix dominates: R's copy, the engine's copy, the sorted distinct values an
       burn-in: 20,000 instead of 250 burn-in iterations give PI coverage 0.922 instead of 0.964 and RMSE +2.5% (20 datasets, n = 200), and RMSE +13.5%
       at n = 1,000. The burn-in default stays at 250.
 
+#### The R-hat of `summary()` and held-out errors
+
+- [x] **The R-hat line of `summary()` / `print()` uses f(x) instead of sigma^2, and held-out error is reported.** One computation (`diagnose_f()` in R, `internal::f_at_rows()` in C++) serves
+      the summary and `bart_machine_convergence_diagnostics()`, so their numbers are identical, also with a linear part or random intercepts (`training_data()` in R; in C++
+      `summary_with_f()` gets the f(x) of the whole `ExtendedModel`). In C++ `fit()` keeps the 50 rows (not in the model file), so all 13 languages give R's
+      number without the training data. New in the C interface: `bart_held_out_errors()`, `bart_extended_held_out_errors()`, `bart_multiclass_held_out_errors()`,
+      `bart_summary_with_held_out()`. The texts name `k_fold_cv()` only for models that it takes, and no held-out error for a censored response (new elements `k_fold_cv` and
+      `censored` of the diagnostics). The MCP servers' `convergence_diagnostics` gives the same advice. The time of `summary()` with 200 trees, 1,000 draws and 4 cores: 0.17 s at
+      n = 10,000 and 0.14 s at n = 100,000 (before 0.002 to 0.003 s; the fits took 3 and 45 to 77 s): it depends on the trees and draws, not on n.
+      Tests: `test-summary-held-out.R`; `bindings/reference/checks/` (lines `errors...`) and `summary_held_out.txt`, compared with `==` by `cpp_tests/test_checks.py` and by every
+      language.
+
+#### The study behind the new defaults, in detail
+
+As written on the day of the change. Later in 2.3.0 the prior of the leaf variance was centred on `k` and the sampler of `k` improved (both below), and
+`bart_machine_causal()` got `sparse = FALSE` ("Causal-effect wrapper"). `$TMPDIR` and `calibration/investigate_*` are local folders.
+
+**What was done**
+
+- `calibration/run_study.R`: two new arguments, `--options "sparse = TRUE"` (more bartMachine arguments for every fit) and
+  `--class-options "sample_k = TRUE"` (for classification fits only). They are additive: unset, the calls and the CSVs are as
+  before.
+- The calibration components were run with `--options "sparse = TRUE" --class-options "sample_k = TRUE"` and compared with the
+  baseline `calibration/investigate_cal22` of the main checkout (2.2.0 engine, 200 trees, 250 burn-in, 1000 draws, 4 chains, 30
+  replicates, comparators lm / randomForest / ranger), pair by pair: same seeds, so the same data, replicates and folds. First the
+  build was shown to reproduce the baseline bit for bit (312 of 312 rows of 2 replicates of sim-friedman identical).
+  **Size used:** 15 replicates per simulation cell (the first 15 of the baseline's 30) and all 10 folds of the real data. The
+  coordinator asked for fewer replicates because the compute slots were short. Components: sim-friedman, -linear, -step, -sparse,
+  -correlated, -hetero, -heavytail, -highdim (both halves), bench-small, -large, -highdim, -missing, -letters (not sbc, not the downloaded
+  collections). Scripts: `calibration/investigate_defaults23/` (git-ignored: `drive.sh`, `compare.R`). Results:
+  `$TMPDIR/def23/` of this session.
+- To separate the two options, sparse alone was run too on sim-highdim-classification, bench-letters, bench-small,
+  sim-friedman and sim-step.
+- Engine (`src/bart_types.h`, `src/bart_options.cpp`): `Options::sparse = true`. `Options::sample_k` is now an `int`: 1 draws k,
+  0 keeps it fixed, and -1 (the default) draws it for classification only. `model_spec()` resolves -1, and `check()` rejects other
+  values. `rcpp_bart.cpp` passes `sparse` and `sample_k` only when given, so a missing one takes the engine's default. The
+  `Settings` path (`bart_build_cpp` with a settings list, used by the exact checks and by refits) is unchanged: `Settings::sparse`
+  and `Settings::sample_k` are still `false` by default.
+- R: `bartMachine()` and `build_bart_machine()` have `sparse = TRUE` and `sample_k = NULL` (NULL: TRUE for classification,
+  FALSE for regression). The model stores the resolved `sample_k`. `bartMachineCV()` treats the default like `sample_k = TRUE` for
+  classification: k is not cross-validated unless `k_cvs` is given. Other builders (`k_fold_cv`, `bartMachineCV`,
+  `bartMachineArr`, the permutation functions and the refits) pass through `...` or use the model's resolved settings. Help
+  (`man/bartMachine.Rd`, `man/bartMachineCV.Rd`) regenerated.
+- Tests: `test-sparse.R` and `test-sample-k.R` test the new defaults (including the CV of classification). Tests that depended
+  on the old defaults were updated: `test-convergence-diagnostics.R` (classification now reports k), `test-coverage-builders.R`
+  (k grid of classification CV: `sample_k = FALSE` gives c(0.5, 1, 2), the default gives 2), `test-cv-alpha.R` (compares with
+  k_fold_cv at the prior whose models are built; the other point is now reweighted, as sparse changes the sigma^2 draws),
+  `test-cv-search.R` (`sample_k = FALSE` so classification searches k; the share_models test uses `sparse = FALSE`, where its
+  reweighting is used), `test-factor-orders.R` and `test-mh-tree-proposals.R` (`sparse = FALSE`: the comparison and the exact
+  posterior have fixed split weights). `cpp_tests/test_preprocess.cpp` checks the new defaults and the -1 / 0 / 1 resolution.
+- Vignette text (examples **not** rerun): the overview of new options, the sample_k paragraph, the cov_prior example (its two fits
+  with fixed weights now say `sparse = FALSE`, so their printed outputs stay valid), the sparse paragraph, the outlook ("Better
+  defaults (2.3.0)"), and the chains section (sigma^2 drift, below). **Every other example output changes and must be rerun.**
+- Skill recipes and the MCP server need no change: neither names `sparse` or `sample_k`, and both pass with the new defaults.
+
+**Evidence (candidate / baseline; 15 replicates or 10 folds per cell; 95% intervals over cells)**
+
+| | cells | candidate / baseline | worst cell |
+|---|---|---|---|
+| RMSE of f, simulated regression | 16 | **0.81 (0.72-0.91)**; all 16 below 1 | 0.93 (sim-step 1000) |
+| RMSE, real regression (rel_rmse_ranger ratio) | 21 | **0.93 (0.86-1.01)**; 13 below 1 | 1.015 (r_boston), 1.010 (r_imports85) |
+| Brier, simulated classification (balanced / imbalanced) | 16 / 16 | 0.984 (0.974-0.993) / 0.995 (0.991-1.000) | 1.005 / 1.003 |
+| Brier, real classification | 7 | **0.81 (0.72-0.92)** | 1.012 (c_breastcancer) |
+| log loss, simulated / real classification | 32 / 7 | 0.986, 0.993 / 0.84 (0.76-0.93) | 1.008 / 1.003 |
+| PI coverage, simulated regression (difference) | 16 | -0.0015 (-0.0039 to +0.0008) | -0.013 (sim-highdim 1000: 0.972 -> 0.960, toward 0.95) |
+| PI coverage, real regression (difference) | 21 | +0.0025 (-0.0024 to +0.0075) | +0.040 (r_friedman_hd 0.95 -> 0.99), +0.029 (r_treemodel_high_p 0.961 -> 0.990) |
+| CI coverage of f, simulated regression | 16 | +0.005 (+0.000 to +0.010) | |
+| CI coverage of P(y = 1 given x), simulated classification | 16 | -0.015 (-0.028 to -0.003) | **-0.096** (sim-highdim, balanced, n = 250: 0.958 -> 0.862, SE 0.031) |
+| R-hat of f (median), simulated regression / classification | | +0.009 / +0.020 (imbalanced +0.053) | |
+| bulk ESS of f (median), simulated classification | | -110 of ~200-450 | |
+
+- **Gate** (PI coverage of the well-specified simulations): passes, every cell "ok" (lowest sim-linear n = 1000, 0.943, p = 0.006 against
+  the Bonferroni alpha 0.00083).
+- Largest gains: sim-highdim RMSE 0.56 and 0.37, r_treemodel_high_p 0.46, r_friedman_hd 0.61, r_pole 0.87, the four
+  letter-recognition tasks Brier 0.66-0.80, ionosphere 0.87.
+- **Which option helps where (classification).** Sparse alone against the baseline, and sample_k on top of sparse: on the letter
+  tasks, sparse gives a Brier score of 0.94-0.98 and sample_k on top a further 0.70-0.82. On ionosphere the figures are 0.98 and 0.89,
+  on breastcancer 1.003 and 1.009. On simulated classification (sim-friedman, sim-step, 8 cells), sparse gives 0.98-1.00 and sample_k on
+  top 1.00-1.01: no gain, and the coverage of the credible intervals of P(y = 1 given x) falls by up to 0.03 (from over-coverage of
+  0.96-0.98). This agrees with 2.2.0 (real 0.83, simulated 1.00). On sim-highdim classification (p = 300),
+  sparse gives 0.94 and sample_k on top 1.05 at n = 250 and 1.00 at n = 1000. At n = 250, sample_k is also what lowers the coverage
+  of the credible intervals of P(y = 1 given x) (sparse alone 0.977; with sample_k 0.862): with a weak signal among 300 predictors
+  it shrinks the trees too much. That is the one cell where the new default is worse. It is in the help and below as a
+  ROADMAP item.
+- **Convergence costs:** sample_k mixes slowly (known from 2.2.0), which raises the reported R-hat (rhat_max now includes k: +0.50) and
+  lowers the ESS of f in classification. Predictions are better nonetheless.
+- **Time** is not reliably measured here. Baseline and candidate ran at different times on a machine shared by up to five agents.
+  Pooled ratios are 1.06 for real regression and 1.34-1.43 for simulations, but sim-correlated, with the same p as sim-friedman,
+  shows 2.8-3.9 against sim-friedman's 1.07, which is load. The 2.2.0 measurement (sparse about 20% more time) stands.
+- Decided against: changing `num_warm_start` (2.2.0: no better on average, twice the time); making sample_k the default for
+  regression (no difference in 2.2.0); making only `sparse` the default for classification. Sample_k brings most of the real-data
+  gain (letters), and its cost is one weak-signal, small-n cell.
+
+**After the merge with the wrappers, the additions to the sampler, the model file and multiclass**
+
+- **Multiclass and ordinal models keep k fixed by default.** `sample_k = -1` means *binary* classification only. Sampling k was studied (calibration
+  study, 2.2.0 study) and checked against the exact posterior for binary models only. The multinomial probit's exact check
+  (`calibration/multiclass/exact_check_multiclass.R`) has k fixed, and nothing was measured for ordinal models. R: `build_bart_machine_multiclass()`
+  and the ordinal path of `build_bart_machine()` turn `sample_k = NULL` into FALSE. Engine: `bart::multiclass_options(Options)` (`bart_options.h`)
+  does the same for callers that build a multiclass spec from `Options` (the bindings). `sparse = TRUE` does apply to every forest of a multiclass
+  model, with split probabilities of its own in each: the chains are the ordinary ones. Documented in `?bartMachine_multiclass`, `?bartMachine`
+  and the vignette.
+- **Wrappers** (`bart_machine_causal()`, `_survival()`, `_recurrent()`, `_hurdle()`): `wrapper_settings()` takes the defaults of `build_bart_machine()`,
+  so `sparse = TRUE` and `sample_k = NULL` reach the engine's `read_options()`. There `sample_k` is not given, so it resolves to the engine default:
+  k is drawn in their binary probit models (the propensity score, the zero part of the hurdle, the person-time models of survival and recurrent
+  events) and fixed in their regression models, as `bartMachine()` would do on the same data. Their seeded tests were updated where they pinned numbers.
+- `scripts/dev/bit_identity_fits.R`: from 2.2.0 on, its fits pass `sparse = FALSE, sample_k = FALSE`, so `bit-identity HEAD tree` compares
+  everything except the deliberate change of defaults. 1.4.5 has neither argument, and for it they are left out.
+
+**The sigma^2 drift**
+
+**Finding:** reproduced exactly, with the same numbers in 2.1.0 and 2.2.0. **Cause:** (b). The posterior of sigma^2 under the default prior is
+far below the true 1 at n = 200 with 50 trees (it settles at 0.56), and chains started from stumps reach it only after 10,000-25,000 iterations.
+The trees do not grow; they rearrange to fit noise. The guess "trees keep growing" is wrong about the size, right about absorbing noise.
+**Evidence:** long chains that agree once settled; an exact check of sigma^2 and of 2 and 3 trees that passes; BART::wbart and dbarts drifting
+the same way; and the gap between packages closes when the candidate split values are matched (table in `calibration/sigma_drift/README.md`).
+**Consequence:** the default 250 burn-in acts as early stopping. Over 20 data sets (n = 200), 20,000 burn-in iterations lower the PI
+coverage from 0.964 to 0.922 (paired SE 0.005) and raise the RMSE 2.5%; at n = 1,000 (10 data sets) the RMSE rises 13.5% (SE 1.3%) and
+the coverage falls from 0.972 to 0.940. With 200 trees or nu = 10, q = 0.75 the drift is harmless at n = 200, but not at n = 1,000.
+**Changed:** nothing in the engine (no bug). New permanent study `calibration/sigma_drift/` and new exact check
+`calibration/stationarity/exact_check_sigsq.R`. Vignette subsec:chains: a paragraph with these numbers, and the advice that a large R-hat
+of sigma^2 at default lengths is expected and held-out error is what to check. **Proposed:** the study of a default prior that does not overfit in long chains (2.4.0). Not proposed: a
+longer default burn-in, or a warning that tells users to lengthen it.
+
+**Checks run after the merge**
+
+- `scripts/dev/run test`, NOT_CRAN=true, the full suite: 3299 passed, 6 failed, all in `test-model-file.R`, whose fits must reproduce the bindings'
+  reference files (written with the old defaults). These fits now take `sparse` / `sample_k` from `options.txt` (FALSE when missing):
+  `test-model-file.R` 66 passed, 0 failed. Everything else passed with the new defaults, the wrappers' and multiclass tests included.
+- `scripts/dev/run checks`: ok. `scripts/check_unity_build_safety.sh`: ok. `test-cpp`: ok. `sanitize address`: ok.
+- `scripts/dev/run bit-identity HEAD tree`: ok, "DIFFERENT: none" (9 results), with `bit_identity_fits.R` passing `sparse = FALSE, sample_k = FALSE`.
+- `skill-recipes`: ok, 10 blocks. `mcp-test`: ok.
+- In the defaults worktree: `calibration/stationarity/exact_check_sigsq.R` passes (one chance failure, passed on a larger repeat; see
+  `calibration/sigma_drift/README.md`). Old-default fits are `identical()` to 2.2.0 when the options are spelled out.
+
 ### Same bits everywhere, and sample_k with a weak signal
 
-Details, numbers and the files: `changes/v2.3.0b-fixes.md`.
+The evidence in detail is at the end of this section.
 
 - [x] **The 1-ulp differences between R and C were R's reading of decimals**, not the engine: the bindings' reference files held Python's shortest
       decimals (0.1336707291825492), which Python and C read as exactly the engine's value and R's `as.numeric` reads 1 ulp off (10 of 100,000 such
@@ -1691,7 +1826,7 @@ Details, numbers and the files: `changes/v2.3.0b-fixes.md`.
       breastcancer Brier 1.027; in a 100-record fit the sparse prior puts 0.56 instead of 0.67 of the split probability on the useful predictors.
       Rejected: sampling k only after the burn-in (lost part of the letter-task gains).
 
-- [x] **The remaining reductions over rows or draws of the R layer moved into the engine or marked** (`changes/v2.3.0d-reduce.md`). New engine function `reduce_matrix()`
+- [x] **The remaining reductions over rows or draws of the R layer moved into the engine or marked**. New engine function `reduce_matrix()`
       (`bart_summaries.h`; R bridge `bart_reduce_cpp`, R helpers `engine_row_means`, `engine_col_means`, `engine_col_sums`, `engine_mean`,
       `engine_sum` in `bart_package_inits.R`), used for: `investigate_var_importance` (`avg_var_props`), `pd_plot` (`bart_avg_predictions_by_quantile`),
       `rmse_by_num_trees` (`rmse_means`), `sigsq_est` (summary), the tree-depth and nodes plots, the sigma^2 histogram (mean line and label) and the
@@ -1707,6 +1842,131 @@ Details, numbers and the files: `changes/v2.3.0b-fixes.md`.
       `check_unity_build_safety.sh` ok, `test-cpp` ok (22 of 22), `sanitize address` ok, R tests (test-engine-reductions, coverage-plots,
       coverage-builders, coverage-selection, convergence-diagnostics, summary-print, sampler-additions, multiclass, coverage-predict-misc)
       1109 passed, `bit-identity HEAD tree` ok (no difference).
+
+#### In detail
+
+**R and C differed in one value of the wrapper references: not the engine, but R's reading of decimals**
+
+Reported by the bindings session: `predict()` of a loaded recurrent model in R against `recurrent_at` through the C library on the same file
+and data differs by 1 ulp at one place (`records$cumulative_upper` of record 133). After the references were regenerated with the new defaults,
+the same thing happens at one of 240 values of competing risks (`curves.incidence_lower`, record 13: R 0.13367072918254921, the reference
+0.13367072918254919).
+
+**The cause is that R reads decimal numbers inexactly. The engine is not at fault, and R and C compute the same bits.** The reference file holds
+`0.1336707291825492`, the shortest decimal that Python's `repr()` writes (`make_wrapper_reference.py`). Python and C read it back as
+`0x1.11c1f5922c139p-3`, which is exactly what R's engine computed. R's `as.numeric()` (R_strtod, used by `read.csv` and `readLines` + `as.numeric`)
+is not correctly rounded and gives `0x1.11c1f5922c138p-3`. On 100,000 random doubles written by `repr()`, R misreads 10 (one in 10,000). That
+explains why it happens about once per file and moves with the data. Written as hex (`%a`, `float.hex()`), R read all 100,000 exactly, and it
+also read all 100,000 17-significant-digit strings (`%.17g`) right.
+
+How this was established:
+- The C library (`bindings/c`, built here three ways: CMake's default `-std=gnu++17 -O3`, with `-march=native`, and with
+  `-march=native -ffp-contract=off`) writes byte-identical `competing_risks_predictions.txt`, identical to the regenerated reference. So nothing
+  depends on the compiler, the dialect or FMA.
+- R built with `-ffp-contract=off` added to its flags still "differs".
+- Contraction cannot be the cause anyway. `bart_core.h`, which every engine source includes first, already turns it off with
+  `#pragma GCC optimize("fp-contract=off")` / `#pragma clang fp contract(off)`. It is a pragma because R CMD check calls `-ffp-contract=off` in
+  Makevars non-portable, so I did **not** add the flag to configure or CMake (tried, then reverted).
+
+What changed here, so that the pragmas cannot get lost:
+- `scripts/check_thread_determinism.py` now requires both pragmas in `bart_core.h`, and refuses `-ffp-contract=fast|on` or `-mfma` in configure,
+  `cpp_tests/CMakeLists.txt` and `bindings/c/CMakeLists.txt` (it only reads the last; nothing to change there). `scripts/test_checks.py` checks
+  that the check fails without either pragma and with `-ffp-contract=fast` in configure.
+- `cpp_tests/test_math.cpp`, "quantiles are not fused multiply-adds": 8,000 type-7 quantiles must equal the interpolation with the product rounded
+  on its own. With the GCC pragma removed and `-std=gnu++17 -march=native`, 147 of 8,000 differ (265 FMA instructions). With it, none do.
+
+**Reductions in the R layer (long double, so other bits on other platforms)**
+
+R's `mean()`, `colMeans()`, `rowMeans()`, `colSums()` and `rowSums()` sum in long double: 80-bit on x86-64 Linux, 128-bit on aarch64 Linux,
+plain double on macOS arm64 and Windows. A reported result computed this way cannot have the same bits everywhere, and the bindings cannot
+reproduce it.
+- **Changed:**
+  - `predict.bartMachineSurvival()` `average_rmst` was `colMeans(e$rmst)`. The engine now computes `EventCurves::average_rmst` (G draws: the
+    plain double sum over the subjects in order, divided by n, in `averages_of_sums()`), and R summarizes those draws with
+    `bart_summarize_rows_cpp()`. It is exported as `average_rmst` in `bart_event_curves_cpp()`. Its last bits can change on x86-64 Linux,
+    since before it was rounded from 80 bits.
+  - `investigate_var_importance()` of a multiclass model: `avg_var_props` was `colMeans()` over the forests. It now uses the engine's mean in
+    forest order (`bart_summarize_rows_cpp(t(by_forest))$mean`).
+- **Audited and left as they are** (in causal, survival, hurdle, wrappers, multiclass, sampler_additions, bcf, predicts, summaries): sums of
+  0/1 values or integer counts, which are exact (`num_treated`, `num_zeros`, event counts, the multiclass confusion matrix margins), and
+  values that are only printed (sigma^2 of the hurdle model, the ATE line of `print.bartMachineBCF`, the k line of `summary()`). Each such line
+  now carries `#same bits: <reason>`.
+- **Found outside those files, and moved into the engine later (the item on the remaining reductions, above):**
+  - `investigate_var_importance()` (`bart_package_plots.R`: `colMeans` / `matrixStats::colSds` of the inclusion proportions);
+  - `pd_plot()` (`rowMeans` and `matrixStats::rowQuantiles` of the partial-dependence draws; matrixStats is compiled with R's flags, so even its
+    interpolation may be fused);
+  - `rmse_by_num_trees()` (`colMeans`);
+  - the in-sample `misclassification_error` (`mean()` of a logical: the sum is exact, but the division in 80 bits then rounded to 53 can
+    round twice);
+  - `summary()`'s sigma^2 estimate.
+- **New check, `scripts/check_r_reductions.py`** (run by `scripts/dev/run checks`; tested in `scripts/test_checks.py`): in those nine files,
+  every call of `mean`, `colMeans`, `rowMeans`, `colSums`, `rowSums`, `sum`, `cumsum`, `prod`, `var`, `sd` or `weighted.mean` outside comments
+  and strings must carry the marker `#same bits: <why>`; otherwise it fails. This is practical because the 2.3.0 R files are thin, with 13
+  such lines in all. It covers every file of `bartMachine/R` since those moves.
+
+**`sample_k` with a weak signal: the prior of the leaf variance for classification is centred on k**
+
+**Problem** (left open by the change of the defaults): with the new defaults, sim-highdim classification (p = 300, 5 useful, balanced, n = 250)
+gave credible intervals of P(y = 1 | x) that covered 0.862 (SE 0.031) instead of 0.958. With sparse alone they covered 0.977. The cause is the
+prior of the leaf variance. Its rate was stochtree's 1/m, with shape 3, which puts its mean at 0.5/m, the variance that k of about 4.2 sets
+(9 / (k^2 m)). With a weak signal the posterior then shrinks the trees too far toward a constant probability.
+
+**Tried** (experimental build outside the tree, 15 replicates / 10 folds, the same seeds as the calibration study; the unchanged run reproduced
+the earlier candidate bit for bit):
+- V2: rate (shape - 1) x 9 / (k^2 m), so that the prior mean is the leaf variance that k sets: 4.5 / m at k = 2. This is the "centred on k = 2"
+  prior that 2.2.0 had found as good.
+- V3: k drawn only after the burn-in.
+- On sim-highdim classification n = 250, both fix the cell (coverage 0.980 and 0.975, Brier ratio to 2.2.0 0.930 and 0.940, against 0.988).
+- On the letter tasks V3 loses part of sample_k's gain (Brier 0.77-0.85 of 2.2.0's, against 0.66-0.80), and V2 keeps it (0.65-0.79).
+- **Chosen: V2.** It is not a new sampler step, only another value of the existing prior's rate, whose conjugate draw passes
+  `exact_check.R`. Its case "sampled k" (shape 3, rate 0.3 = 2 x SIGSQ_MU) is exactly this centring; run again here, it passes (mean z^2 0.55,
+  largest |z| 3.0), as does "a wide prior".
+
+**Implemented**:
+- `Chain::Chain` (`bart_chain.cpp`): for classification with the default rate, `leaf_var_rate = (leaf_var_shape - 1) * sigsq_mu`, where
+  `sigsq_mu` is the leaf variance that k sets. Regression keeps stochtree's Var(y) / (2 m), and it is not the default there anyway.
+- Help of `sample_k` and the vignette's sample_k paragraph.
+- **This changes the default model of binary classification** (sample_k is on by default there). Regression, multiclass and ordinal models
+  are unchanged.
+
+**Paired comparison of the new default** (all classification parts of the calibration study: 8 simulations x 4 cells, bench-small, bench-letters and
+bench-missing's c_pima; 15 replicates / 10 folds; 95% intervals over cells):
+
+| | against 2.2.0 | against the 2.3.0 default so far (stochtree's rate) |
+|---|---|---|
+| Brier, 32 simulated cells | 0.988 (0.981-0.994), worst 1.005 | 0.998 (0.994-1.002), worst 1.008 |
+| Brier, 7 real data sets | 0.807 (0.703-0.926), worst 1.040 (c_breastcancer) | 0.993 (0.974-1.013), worst 1.027 (c_breastcancer) |
+| log loss, real | 0.827 (0.741-0.922) | 0.989 (0.978-0.999) |
+| CI coverage of P(y = 1 given x), simulated (difference) | -0.0016 (-0.0051 to +0.0019) | +0.0080 (+0.0002 to +0.0158) |
+| width of those intervals | 1.004 | 1.041 (1.031-1.051) |
+| lowest cell's coverage | 0.953 (sim-hetero / sim-friedman imbalanced, n = 1000) | it was 0.862 (sim-highdim n = 250) |
+
+- The gate (prediction intervals of regression) is unaffected: the regression half of sim-friedman, rerun with the new build, is bit-identical to
+  the defaults study's (810 of 810 values).
+- Cost: c_breastcancer's Brier is 1.027 of the previous default (SE 0.017); its level is 0.025.
+
+**Also changed**
+
+- `calibration/stationarity/exact_check.R` read `fit$forest$tree_start`, which a forest held as compact bytes (the model-file track) no longer
+  has, so it failed. It now goes through `bart_forest_arrays_cpp()`, as `exact_check_sigsq.R` does.
+- `tests/testthat/test-sparse.R`: the classification case asserted that the two useful predictors of 30 get more than 0.4 of the split
+  probabilities. With the centred prior they get 0.24 for that seed (0.56 on average over 20 seeds, against 0.67 before): less shrinkage lets more
+  splits land on noise in a fit with 100 records and 15 trees. The threshold is now 0.2, still 3.5 times the uniform share. This is a real if
+  small trade-off of the fix, not seen in the calibration study's accuracy.
+
+**Checks**
+
+- `scripts/dev/run checks`: ok (with `check_r_reductions.py` and the extended `check_thread_determinism.py`; `test_checks.py` ok).
+- `scripts/dev/run test`, NOT_CRAN=true: 3304 passed, 1 failed (test-sparse.R, above). After the fix, test-sparse.R: 34 passed, 0 failed.
+- `scripts/dev/run bit-identity HEAD tree`: ok (old-default fits; the leaf-variance prior concerns sample_k only).
+- `exact_check.R`, ONLY="sampled k": ok.
+- `scripts/dev/run test-cpp` and `sanitize address`: all engine tests pass, the new ones included ("quantiles are not fused multiply-adds"; the
+  average RMST in test_wrappers). The sanitizer reports no memory errors. Two tests of the bindings fail, in both runs:
+  - `c_wrappers`: refitting causal and hurdle through the C library no longer gives the bytes of `bindings/reference/wrappers/*.bart`, because their
+    probit models (the propensity score, the zero part) use sample_k by default and its prior changed. The references were regenerated
+    afterwards ("In the bindings", below).
+  - `c_interface`, line 174: `bart_select_variables()` on a regression table, which this change does not touch. It comes from the C defaults that
+    the bindings session has already switched in this tree (`o.sparse = d.sparse`), probably from sparse = TRUE.
 
 ### Mixing of k in binary classification (`sample_k = TRUE`)
 
@@ -1988,6 +2248,13 @@ At the user's decision (relayed by the zip-compression session): off by default,
       `tests/testthat/test-print-every-object.R` prints (and summarises) every kind of object, fitted, loaded and imported, the 2.2.0
       fixtures and the 1.4.5 exports.
 
+Checks of this item:
+
+- `scripts/dev/run checks`: ok. `scripts/check_unity_build_safety.sh`: ok. `test-cpp`: 23 of 23. `sanitize address`: ok, 21 of 21.
+- R (`NOT_CRAN=true`, private library): `test-keep-leaf-y-avg.R` (new), `test-model-file.R`, `test-export.R`, `test-import.R`,
+  `test-downstream-interface.R`, `test-causal.R`, `test-hurdle.R`, `test-model-kinds.R`, `test-coverage-predict-misc.R`: 822 passed, 0 failed.
+- `bit-identity HEAD tree`: no difference.
+
 #### Multiclass versions of the remaining functions
 
 - [x] Multiclass versions of `cov_importance_test`, `pd_plot`, the convergence diagnostics and `bartMachineCV` (a multiclass loss in the
@@ -2051,6 +2318,48 @@ Built from two pieces of work: the engine's model file with the new kinds (this 
       `serialize()` 5.36 -> 1.61 MB; `saveRDS()` (gzip) 2.60 -> 1.34 MB; `bart_machine_save()` 1.29 MB; `bart_machine_export()` 1.47 MB
       (unchanged). In 2.2.0, `leaf_y_avg` was 1.08 MB of `fit$forest`'s 5.04 MB serialized.
 
+- [x] **Class labels in the model file of a binary classification model.** Kind 2 in version 3 of the model file, texts `y_levels` (`bartMachine/inst/model_file_format.md`, "Classes", with the reasons and
+      what older readers do); a classification without labels stays version 2 and a regression too, without a changed byte. All 13 packages give the engine the labels of the response after every
+      fit and take those of a file when loading; labels that contradict the file, also in the other order, are the engine's error everywhere.
+      Evidence:
+      - Engine: labels of any text and length read back to the same bytes; one, three or two equal labels, invalid UTF-8, null characters, a text longer than the file and a file cut short anywhere are
+        refused (`cpp_tests/test_model_file.cpp`, `test_c_interface.c`; 10 seeds in the fuzzing corpus).
+      - `bindings/reference/classification/model.bart` is now with the labels "1" and "0" (26,236 bytes, 87 more); the former file stays as `model_v2.bart`, as `make_reference.py` still writes it
+        without labels, and every package loads it, takes labels for it and writes it again. R's fit gives both files byte for byte, and so does every language's. The regression file did not change.
+      - `bit-identity` identical to 3cd102c. The tests of every package cover the round trip, labels that contradict the file, files of versions 1 and 2, and damaged labels.
+- [x] **`ForestView::validate()` checks the starts of two trees before it takes their difference.** Found by the fuzzing job of `cpp-checks.yml` (run 51360745036 at 12a08c5, the harness
+      `model_file`); a test in `cpp_tests/test_forest.cpp`.
+
+The file is one implementation made of two that were written at the same time. What was merged, and from where:
+
+- Engine: the wrappers session's superset file (its API: `StoredModel`, `serialize_model()`, `deserialize_model()`, `model_file_version()`;
+  the zip session's API kept with the same names: `SavedModel`, `write_model_file()`, `read_model_file()`, `encode_forest()`,
+  `decode_forest()`), with the default written version changed to 2 as decided.
+- R bridge: one pair, `bart_model_save_cpp(model, version)` / `bart_model_load_cpp(bytes)` (any kind; forests may be compact or arrays,
+  read through `RForest`). Removed: the zip session's `bart_model_file_write_cpp` / `bart_model_file_read_cpp`. Kept:
+  `bart_forest_arrays_cpp`, `bart_compact_forest_cpp`, `forest_arrays()`, `forest_num_samples()` and the compact `fit$forest`.
+- R functions: one `bart_machine_save(object, file)` (returns the object invisibly, as the zip session's) and
+  `bart_machine_load(file, y_levels, prob_rule_class)`, covering every kind; the zip session's refusal messages (1.x mean imputation,
+  additions to the sampler, factor_orders), its sorting of factor levels by bytes and its feature map for loading are kept.
+- Tests: the zip session's `test-model-file.R` (2.2.0 fixtures, engine v1 fixtures, sizes, damaged files) plus the wrappers' (v1 on
+  request = references, pinned v2, every wrapper kind, refusals); the size check is now `fit$forest` under half of the 2.2.0 form.
+- Class labels: version 1/2 files have none. R codes class 1 as `y_levels[1]`, the bindings as the class their user names (by default the
+  second sorted label); the spec ("Classes") says how to give the labels so the class coded 1 is the same on both sides. Not changed then; since
+  version 3 the file of a classification model with labels holds them (below).
+
+Checks of the merge:
+
+- `scripts/dev/run checks`: ok. `scripts/check_unity_build_safety.sh`: ok. `test-cpp`: 20 of 20 (`test_model_file`: 81 assertions; corpus
+  26 read back, 159 refused; with `BART_REFERENCE_DIR` set to `bindings/reference`, which the test also finds by itself in this checkout).
+  `sanitize address`: 18 of 18. `scripts/dev/run fuzz 20`: all harnesses ok, `model_file` included (it fuzzes the bindings' C interface).
+- Full R suite (`NOT_CRAN=true`, private library): 3120 passed, 27 failed, 1 error before adapting `test-downstream-interface.R` (all 27
+  failures were its check that leaf values lie near their posterior means, which are NA now); after that, the affected files pass and the
+  one error left is `test-import.R:80` ("files that are not valid exports are refused"): it expects `format_version = 2` to be refused,
+  but the sampler track's export now writes and reads version 2 for models with additions; fixed with the additions to the sampler (`test-import.R`).
+- `bit-identity HEAD tree`: no difference. It compares seeded predictions, draws and sigma^2 (`scripts/dev/bit_identity_fits.R`), not
+  how `fit$forest` stores the trees: HEAD (2.2.0) keeps the arrays and `leaf_y_avg`, the tree keeps the compact bytes without it, and every
+  number that a prediction uses is identical.
+
 #### Prior weights, interaction constraints and missing values in the wrappers
 
 - [x] "Allow `cov_prior_vec`, `interaction_constraints` and missing covariate values in the wrappers, which add columns of their own":
@@ -2088,6 +2397,18 @@ Built from two pieces of work: the engine's model file with the new kinds (this 
       (3 new cases): the groups and weights of the outcome and propensity models, error cases, survival = direct fit of its records,
       missing values in the hurdle (with indicator), causal (the propensity model = a direct fit with the derived seed) and survival
       fits, predictions at missing values.
+
+Checks (on 80fe789 plus the wrappers):
+
+- `scripts/dev/run test-cpp`: 17 of 17 (the `wrappers` executable with the 3 new cases). `scripts/dev/run sanitize address`: ok.
+  `scripts/dev/run checks`: ok (no new exported routine).
+- `scripts/dev/run test test-wrapper-options.R test-causal.R test-survival.R test-hurdle.R` against a private install: passed 207,
+  failed 0. The full R suite was not run (no other R file changed).
+- Bit identity without the new arguments: seeded fits of all five wrappers (causal with estimated, without and with binary response;
+  survival; competing risks; recurrent; hurdle) and their predictions and a hazard ratio, run with this tree and with a copy of the
+  wrappers worktree (`bartMachine-v230-wrappers`, which by then also had the model-file work), compared with `identical()`: all equal,
+  after removing the `num_chains` and `seed` entries that the model-file work added to the model lists (forests, sigma^2 draws,
+  effects, curves and predictions identical).
 
 ### In the bindings (done by the bindings session)
 
@@ -2158,12 +2479,12 @@ Built from two pieces of work: the engine's model file with the new kinds (this 
       | wine_red | 0.937 | 0.926 | 0.935 | 0.936 | 1.015 | 0.822 |
       | vehicle | 0.580 | 0.569 | 0.512 | 0.591 | 0.511 | 0.561 |
 
-      On the simulations, whose classes come from probit models, BART::mbart2 (multinomial logit with Poisson trees, the approach of Murray
-      2021) is about 0.1 worse than all three of bartMachine's methods; on the real data it is the best on 4 of 6 (digit_rec, glass, iris,
+      On the simulations, whose classes come from probit models, BART::mbart2 (K separate binary logit models, class k against the rest, by
+      `gbart(type = "lbart")` per class in BART 2.9.10, whose odds are normalized; not the log-linear model of Murray 2021) is about 0.1 worse than all three of bartMachine's methods; on the real data it is the best on 4 of 6 (digit_rec, glass, iris,
       vehicle), often by much, and worse on waveform and wine_red, at a median 798 s a fit against 4 s for `"probit_independent"` (2 folds
       each: noisy). With 26 classes (letters) mbart2 is not run; there `"probit_independent"` leads bartMachine's methods and BART::mbart
-      (log loss 1.07 against 1.20 and 1.24). The default `"probit_independent"` stays (decided above); the 2.4.0 item on log-linear trees
-      has these numbers.
+      (log loss 1.07 against 1.20 and 1.24). The default `"probit_independent"` stays (decided above). These numbers say nothing about
+      log-linear BART, which is `multiclass_method = "logit"` (below).
 - [x] **R's tests read exact copies of the numeric text fixtures** (2026-12-21). R parses decimal text with R_strtod, which
       accumulates in long double: correctly rounded on x86, but on Apple's ARM processors (long double = double) 53 of the 799 decimal
       fields of the reference data parse one unit in the last place off (a simulation of R_strtod in double), so on macOS
@@ -2336,22 +2657,62 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
         trapezoid rule, all in the engine (`bart::aft_curves`, returning `EventCurves`). Tests: Catch2 against the formulas; R against a
         direct computation from the posterior draws (1e-12), and a censored model read from the model file gives the same curves.
 
+Decided:
+
+- Kinds 30-33 and 35 share one layout (the `AugmentedFit` as numbers), so combinations of parts are held; the code names the most
+  specific part. Censored-only fits got a kind of their own (35) instead of being written as a plain regression: written as kind 1 their
+  `predict()` changed in the last bits (the plain path averages a mean forest, the augmented path the draws), and they lost
+  `bart_machine_aft_survival()`.
+- A causal model of method "bcf" is saved as its Bayesian causal forest (`bart_machine_save(object$bcf, file)`); `bart_machine_save()` says so.
+- Method "bcf" takes a numeric response and needs the propensity score (estimated or given), as `bart_machine_bcf()`.
+
+Checks:
+
+- `scripts/dev/run checks`: ok (three new routines in `check_interrupts.py`). `scripts/check_unity_build_safety.sh`: ok.
+- `test-cpp`: 21 of 23. The new `kinds` suite passes (53 assertions), and so do `model_file`, `augment`, `wrappers`. `c_wrappers` and
+  `c_interface` fail in this worktree, and the reason is not this work: they test the bindings' C interface (`bindings/c`, `bindings/cpp`),
+  whose copy here is older than the main checkout's. The main checkout's files are newer (09:13): they sum `average_rmst` in double instead
+  of long double, give the multiclass models `multiclass_options()`, and turn the sparse prior off in the selection check that the new
+  default broke. Built out of tree from the frozen main checkout (`/tmp/claude-1000/main_cpp_build`), both pass (2 of 2). This worktree
+  does not touch `bindings/`.
+- `sanitize address`: the same two fail as above, with no AddressSanitizer or UBSan report (checked in their output); the other 19 pass.
+- R tests (`NOT_CRAN=true`, private library): `test-model-kinds.R` (new), `test-model-file.R`, `test-export.R`, `test-import.R`,
+  `test-causal.R`, `test-survival.R`, `test-sampler-additions.R`: 475 passed, 0 failed.
+- `bit-identity HEAD tree`: no difference.
+
 #### Calibration fixes of the additions to the sampler
 
-- [x] **The four calibration items** (`changes/v2.3.0b-calfix.md`, `calibration/sampler_additions/README.md`; n = 500, 50 trees, 2 chains,
-      10 replicates, comparators 5, sim-bcf 3, with the 2.3.0 defaults for sim-linear-part, sim-aft, sim-ordinal and sim-bcf):
-    - sim-ordinal has a cumulative cloglog truth too: log loss 1.17 (bartMachine, probit) against 1.18 (stochtree, cloglog), probability RMSE
-      0.073 against 0.080, but interval coverage 0.893 (fixed by the cloglog link, below). On probit data 1.17 against 1.22, 0.064 against 0.096, coverage 0.983.
-    - BART::abart's shift was abart's own: bias +0.007 at 11% censoring, +0.83 to +0.98 at 58-64%, whether centred or not (bartMachine's AFT
-      +0.010 on the same data). A light-censoring setting (14%) agrees (RMSE of f 0.159 against 0.158); heavy censoring (62%) 0.232 against 1.36.
-    - stan4bart without random effects works: the adapter writes the formula into the call (`bquote()`); RMSE of f 0.186 (bartMachine with the
-      linear part) against 0.222 (stan4bart) and 0.238 (without the linear part).
-    - sim-bcf: CATE RMSE 0.280 / 0.676 (bartMachine BCF), 0.272 / 0.657 (S-learner), 0.418 / 0.709 (stochtree::bcf); ATE bias -0.04 / -0.01
-      against -0.11 / -0.10 (stochtree) and -0.14 / -0.16 (bcf::bcf); 0.44 s per fit against 7.5-9.6 s. Comparator threads capped at 1.
+All in `calibration/study_sampler.R`; numbers in `calibration/sampler_additions/README.md` and its CSVs. Local reduced size: n = 500,
+50 trees, 2 chains, 10 replicates (comparators 5; sim-bcf 3), with the merged defaults of 2.3.0 (`sparse = TRUE`, `sample_k` for binary
+classification). Rerun with them: sim-linear-part, sim-aft, sim-ordinal, sim-bcf. Not rerun: sim-grouped, sim-heteroskedastic-forest,
+bench-forestfires-hetero (their numbers are still the pre-merge ones, old defaults). The full size runs in the CI workflow.
+
+- [x] "Calibration: a cloglog simulation for sim-ordinal; check the use of BART::abart in sim-aft ...; and of stan4bart without random
+  effects in sim-linear-part; local numbers for sim-bcf".
+  - sim-ordinal has a second setting, `cumulative-cloglog-4-levels` (min-Gumbel noise; seeds of the probit setting unchanged). On
+    cloglog data, stochtree's own link: log loss 1.17 (se 0.005) for bartMachine's probit against 1.18 (0.006) for stochtree, RMSE of the
+    class probabilities 0.073 against 0.080; but bartMachine's intervals of the class probabilities cover 0.893 (0.009), against 0.983
+    on probit data (fixed by the cloglog link, below). On probit data: log loss 1.17 against 1.22, RMSE 0.064 against 0.096.
+  - BART::abart: the adapter was right; abart itself is biased under heavy censoring here. Probes (one data set, n = 300): bias of
+    `yhat.test` +0.007 at 11% censoring, -0.005 uncensored, +0.83 to +0.98 at 58-64% censoring with the default offset, with
+    `offset = 0` and with log times centred by hand; -0.54 with the event indicator reversed (so 1 = event, as documented, is right);
+    bartMachine's AFT on the same data +0.010. `yhat.test` holds log-time predictions with the offset included. sim-aft now has a
+    second setting, `aft-light-censoring` (14% censored), where abart and bartMachine agree: RMSE of f 0.159 (0.007) and 0.158
+    (0.005); heavy censoring (62%): bartMachine 0.232 (0.012), abart 1.36 (0.18), ignoring the censoring 0.951.
+  - stan4bart without random effects: fixed. It reads the formula from its call (`nobart(mc$formula)` for its initial fit), so a formula
+    passed as a variable made the initial fit call `bart()` ("argument y.train is missing"); the adapter now writes the formula into
+    the call with `bquote()`. sim-linear-part: RMSE of f 0.186 (0.009) bartMachine with the linear part, 0.222 (0.011) stan4bart, 0.238
+    (0.010) without the linear part; sim-linear 0.116 / 0.128 / 0.169. PI coverage 0.944-0.953 for all.
+  - sim-bcf, local numbers: CATE RMSE homogeneous 0.280 (0.035) bartMachine BCF, 0.272 (0.029) S-learner, 0.418 (0.011) stochtree::bcf;
+    heterogeneous 0.676 (0.025), 0.657 (0.046), 0.709 (0.023); ATE covered in 9 of 10 (bartMachine), 3 of 3 (stochtree, bcf); ATE bias
+    -0.04 / -0.01 (bartMachine BCF, homogeneous / heterogeneous), -0.11 / -0.10 (stochtree), -0.14 / -0.16 (bcf::bcf). Seconds per fit
+    0.44 (BCF), 7.5-8.2 (stochtree), 9.3-9.6 (bcf). At this size the BCF does not beat the S-learner.
+  - Also: the comparators' threads are limited (`num_threads = 1`, `n_threads = 1`; an earlier run of sim-bcf used 18 threads), and
+    bcf::bcf writes its tree dumps to a temporary directory instead of the working directory.
 
 #### A cloglog link for ordinal models
 
-- [x] **A cumulative cloglog link for ordinal models** (`ordinal_link = "cloglog"`; `changes/v2.3.0d-cloglog.md`). The item: "Ordinal intervals on cloglog data: the class-probability intervals of the (probit) ordinal model cover 0.893 ...; study a cloglog
+- [x] **A cumulative cloglog link for ordinal models** (`ordinal_link = "cloglog"`). The item: "Ordinal intervals on cloglog data: the class-probability intervals of the (probit) ordinal model cover 0.893 ...; study a cloglog
     link (Alam & Linero 2025) or wider intervals."
     - Why: link misspecification, not a too-narrow posterior. Per level (4 data sets, n = 500, 50 trees; `diag` probe): the probit model on
       cloglog data has small mean bias in every level (|bias| <= 0.007) but covers only 0.805 in the highest level (interval width 0.278),
@@ -2407,7 +2768,8 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
   are now cheap — the per-record weights and the extension's offset are exactly what a scale mixture needs (quantile BART: w_i ~
   GIG, offset theta w_i; DPM: a cluster mean and variance per record) — so they go to the roadmap of 2.4.0 as one item each, with an
   exact check of the latent-weight step; the calibration of the variance forest above (forest_fires still under-covers: skewness, not
-  variance) is the argument for doing quantile BART first.
+  variance) is the argument for doing quantile BART first. (Both were built for 2.3.0 after all: "Quantile BART, nonparametric errors,
+  log-linear models and soft splits", below.)
 
 #### Bayesian causal forests
 
@@ -2421,6 +2783,123 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
   2.8). Calibration: the component sim-bcf (bartMachine BCF, an S-learner, stochtree::bcf, bcf::bcf) ran once at 3 replicates
   before a bug fix and was then starved of compute slots for 80 minutes, so **no local BCF numbers are reported**; it runs in the
   CI matrix.
+
+### Quantile BART, nonparametric errors, log-linear models and soft splits
+
+Planned for 2.4.0 and merged into 2.3.0 on 2026-12-24 and 2026-12-25. All are off by default and in R only.
+
+#### Quantile BART
+
+- [x] "Quantile BART: asymmetric-Laplace errors as a scale mixture of normals (a GIG draw of each record's weight), with an exact check of the latent-weight step."
+      `bartMachine(quantile = p)`; engine `src/bart_quantile.{h,cpp}` and one step in `bart_augment.cpp`: after the trees (and the linear part) the scale s given the
+      residuals with the latent v_i integrated out, InvGamma(nu / 2 + n, b + sum of the check losses), then v_i given s, generalized inverse Gaussian with index 1/2, by
+      a form of Michael, Schucany and Haas's method that neither subtracts nor divides by the residual, so a residual of 0 is no special case. Prior of s: P(s < s_0) = q
+      with s_0 = sd phi(Phi^-1(p)), the expected check loss of normal errors with the prior estimate of sigma^2. The trees are centred at the sample quantile.
+    - The latent step exactly (`cpp_tests/test_quantile.cpp`): 63 combinations of p, s and residual / s (0, 1e-9, ..., -300), 200,000 draws each, against the closed-form
+      distribution function (Kolmogorov-Smirnov) and moments; the mixture gives the asymmetric Laplace distribution, and the Gibbs step leaves the prior of v unchanged.
+    - The whole sampler (`calibration/stationarity/exact_check.R`, 441 trees on 6 records, leaf values in closed form, s and beta on a grid), 16 runs:
+
+      | check | 200,000 draws: total variation, mean z^2, largest abs z | other seeds, 1,000,000 draws |
+      |---|---|---|
+      | quantile 0.5 | 0.0365, 1.50, 4.0 | 0.0131, 0.62, 2.3 |
+      | quantile 0.05 | 0.0294, 0.89, 3.4 | 0.0125, 0.78, 2.9 |
+      | quantile 0.9, change any node | 0.0262, 0.83, 2.9 | 0.0126, 0.97, 2.9 |
+      | quantile 0.2 with a linear part | 0.0247, 0.62, 2.3 | 0.0129, 1.05, 2.5 |
+
+    - forest_fires (`calibration/quantile_bart/README.md`): with k = 2, the default when it was run, on y the pair of quantile models covers 0.948 (95% level) where the variance forest covers 0.899, with the best
+      interval score of the models of y; on log(1 + y) it covers 0.907, less than the plain model's 0.946. In a simulation the credible intervals of the 0.95 quantile
+      of right-skewed noise cover only 0.68 to 0.75 with k = 2 and 0.72 to 0.76 with k = 5; k = 5 had the lower RMSE at every quantile (0.77 against 1.03 for
+      the 0.95 quantile, n = 500).
+    - Decided by the user (2026-12-24): k = 5 is the default when `quantile` is given and `k` is not; an explicit k always wins, and all other models keep 2. The tests of this
+      rule passed with those of the merged tree (below). Still not run: `calibration/quantile_bart/study.R forestfires` with k = 5.
+    - Decided against, with an error: censoring, a variance forest, `response_transform = "log"` (quantiles of y are exp() of those of log(y)), `num_warm_start`, prediction
+      intervals, `bartMachineCV()`.
+
+#### Nonparametric errors
+
+- [x] "DPMBART-style errors: a Dirichlet-process mixture giving each record a cluster mean and variance, with an exact check." Built (branch `dpm-errors`): `src/bart_dpm.{h,cpp}`,
+      y = f(x) + mu_i + sigma_i z, (mu_i, sigma_i^2) ~ G ~ DP(alpha, G_0), G_0 conjugate. The trees see y - mu_i with the weight 1 / sigma_i^2, sigma^2 fixed at 1. Every iteration:
+      a sequentially allocated split-merge step (Dahl 2005), the cluster of every record with the means and variances integrated out (Neal 2000, algorithm 3), these, then alpha
+      on a grid of 100 values. Prior as in the paper: nu = 10, q = 0.95 (lambda), k_s = 10 (kappa from the largest OLS residual), alpha between those of about 1 and n / 10 clusters
+      with the power 0.5 (the closed forms of Rossi's bayesm). f is reported as E(y | x), f plus the mean of the errors in the draw. The predictive distribution of a kept sample is its
+      clusters' normals and, for a new cluster, a t distribution, exactly: intervals are its quantiles, nothing is truncated or simulated. Model file kind 38 (variable-length draws,
+      every count checked), `.rds` export with `fit$errors`, reference predictor. Refused: heteroskedastic, random intercepts, censoring, ordinal and class responses,
+      `response_transform = "log"` (E(y | x) would be infinite: t tails), warm starts, and everything that refits the model.
+      Evidence:
+      - The Dirichlet-process step with f fixed (`cpp_tests/test_dpm.cpp`): the 203 partitions of six records against the closed forms, the means and variances of the records' clusters, alpha
+        and the predictive density, for a fixed and a sampled alpha and two base measures. With 20 runs x 4,000,000 draws at three sets of seeds: total variation 0.0002-0.0006, mean z^2
+        0.70-1.37, largest abs z 3.9 (the file says how to repeat it with other seeds and draws).
+      - The whole sampler (`calibration/stationarity/exact_check_dpm.R`): the joint posterior of the tree (71) and the partition (52) of five records, leaf values and cluster parameters
+        integrated out by quadrature. All 12 comparisons pass, also with other seeds and more draws. 16 runs x 200,000 draws:
+
+        | check | total variation, joint / tree / partition | mean z^2 | largest abs z |
+        |---|---|---|---|
+        | fixed alpha | 0.0138 / 0.0079 / 0.0015 | 1.20 / 1.88 / 0.98 | 2.9 / 3.6 / 3.8 |
+        | sampled alpha | 0.0134 / 0.0076 / 0.0010 | 0.86 / 1.41 / 0.62 | 2.5 / 3.5 / 2.9 |
+        | nu = 3, change any node | 0.0130 / 0.0058 / 0.0014 | 1.22 / 1.46 / 0.95 | 3.0 / 3.0 / 2.8 |
+
+        The 1.88 was 0.64 with 24 runs x 400,000 draws of other seeds and 1.17 with 24 x 1,000,000.
+      - Calibration (`calibration/dpm_errors/`): forest_fires' 95% intervals cover 0.975 (0.009), where the variance forest's cover 0.913 (0.018) and the default's 0.950 (0.009) with a 36% larger
+        width; on simulated skewed and heavy-tailed errors the RMSE of f is 10-16% (n = 250) and 17-39% (n = 1000) lower than the default's; on normal errors nothing is lost. A fit takes
+        about as long as a heteroskedastic one. With an x-dependent spread the heteroskedastic model is much better.
+      - A finding on the way: without the split-merge step the chains stayed at one cluster on 1,000 records with two well-separated modes.
+      - Runs: `checks`, `test-cpp`, `sanitize address`, `test` (4458 expectations, one skipped) and `bit-identity 98d11ae tree` pass; `test-lang` for Python and Julia. The rest (`test-lang` for
+        the other 11 languages, `check`, `sanitize thread`) ran on the merged tree (below). Not run: fuzzing.
+      Decided by the user (2026-12-24): the paper's prior stays the default. With two narrow modes the paper's base measure widens the clusters; `error_prior = list(nu = 3, q = 0.9)` was better there (interval score 3.62 against 3.93), but had a
+      higher RMSE for heavy tails at n = 250 (0.625 against 0.583); `?bartMachine` says when to change it.
+
+#### Log-linear multinomial and count regression (Murray 2021)
+
+- [x] "Murray's (2021) log-linear multinomial logistic BART ... the same machinery gives Poisson and negative-binomial count regression."
+  - The user went ahead without the item's condition (that both multiclass methods of 2.3.0 disappoint); a benchmark is to decide which method leads. The default is unchanged.
+  - Engine: `bart_log_linear.{h,cpp}` on the rate leaves of the cloglog link (`Settings::log_rate_leaves`), whose shape statistic is now a sum of counts (`Chain::set_counts`; without
+    counts the draws are the same bits). Logit: K forests, one phi_i ~ Exp(sum_k f_k(x_i)) per record and iteration. Poisson: no latent variable. Negative binomial: kappa by slice sampling with
+    xi integrated out, then xi_i ~ Gamma(kappa + y_i, kappa + mean_i).
+  - Departures from the paper: the leaf prior is the log-gamma alone, not the even mixture of it with its mirror image; kappa by a slice step, not a random walk; zero inflation is not built. The two
+    priors have the same mean and variance, and at the default 50 trees the prior of log f(x) differs by 0.006 in total variation (`calibration/log_linear/README.md`).
+  - Exact posterior (`calibration/log_linear/exact_check_log_linear.R`, 16 runs x 200,000 draws, seeds 101-116): all 12 checks pass, total variation 0.011-0.029 over 441-5409 trees and 0.002-0.004 for
+    products of trees and three classes. A first small run (12 x 20,000) missed the threshold in 2 of the 12 (Poisson with missing data; negative binomial, change any node); with 10 times the draws both
+    pass, and with 24 x 400,000 (seeds 1001-1024) the second has mean z^2 1.12 and total variation 0.0067, so it was chance in rare trees. Engines made wrong on purpose by 10% in the prior sd or one
+    exposure fail all 5 checks tried, with |z| of 19 to 254 in the posterior means.
+
+  - Benchmark: `"logit"` is in `calibration/study_multiclass.R`, with two new settings whose truth is multinomial logistic (mnl-3, mnl-rare-6). A small local run (README) gives no verdict: a little worse than
+    `"probit_independent"` in the 7 simulations (log loss +0.004 to +0.009), better on the 6 real datasets (-0.005 to -0.045). The full run is still to do.
+  - Recovery of known rates: `calibration/log_linear/README.md`.
+  - `RESULT bit-identity ok v2.3.0 tree`; `test ok` (4531 passed); `test-cpp ok`; `sanitize ok address`; `checks ok`; `skill-recipes ok`; `mcp-test ok`; `test-lang ok` in all 13 languages. `check` ends with 1 WARNING (`-march=native`
+    of this machine's R) and 1 NOTE (URLs behind the sandbox's proxy).
+
+#### Quantile BART, nonparametric errors and the log-linear models merged together
+
+- [x] **Tests of the merged tree** (f8ef90fe, 2026-12-24 and 2026-12-25; before soft splits and the packages of the GPU library were merged): the R suite, `test-cpp`, `sanitize`, `bit-identity` and the
+      tests of the 13 languages pass (MATLAB's in Octave). `check` ends with 1 WARNING (`-march=native` of this machine) and 1 NOTE. Fuzzing was not run.
+- [x] **What the merge decided**: multiclass models of `"logit"` stay on the CPU when a GPU is on, since its kernels are those of the probit models (`multinomial_probabilities()` and
+      `multiclass_partial_dependence()` skip the GPU for them; not tested on a GPU). `quantile` and `nonparametric_errors` refuse each other. `summary()` of a quantile model points to the check loss for held-out data.
+
+#### Soft splits (experimental)
+
+- [x] Soft splits: the prototype on regression and its comparison with bartisan (`calibration/soft_splits/`, branch `soft-splits`). `soft_splits = TRUE` has the logistic gate, the joint draw of the leaves, the moves by the marginal
+      likelihood of the whole tree, a bandwidth per tree and predictions as sums over all leaves; its posterior is checked against an independent calculation. RMSE of f relative to ordinary bartMachine over 12 simulated cells: 0.748 (SE 0.005),
+      0.54 and 0.65 on Friedman #1 with n = 1,000 and 250 (lower in 40 of 40 replicates). RMSE of y on 12 real data sets: 1.007 (0.010), and 0.979 (0.011) for bartisan. Time: 5 to 10 times. Level with bartisan at a third of its time.
+      Merged as an experiment in R only (the row `bartMachine (soft_splits)` of `bindings/parity.csv` is `n/a` in every language). The rule for going on, set by the maintainer on 2026-12-25 before
+      the comparison on real data was run: only if the test RMSE is at most 0.98 of the default's, the upper limit of its 95% interval is below 1, and the coverage does not fall.
+- [x] Soft splits, step two (branch `soft-splits-2`, 584a1038, not merged: `calibration/soft_splits/README.md` and `PROTOCOL_2.md` there): two-valued predictors split hard, k sampled and a burn-in of 4,000, on 48 real regression sources (10 folds) against a go rule
+      fixed before the run. **No-go.** Against the default of 2.3.0 the test RMSE was 0.924 (95% interval 0.876 to 0.975; at most 0.98 and an upper limit below 1 required: met), but the coverage of the 95% prediction intervals fell from 0.952 to 0.945 (by 0.0073,
+      0.0046 to 0.0100; no loss allowed: missed). Ordinary trees with the same burn-in reach 0.953, and against them soft splits show no clear gain: 0.970 (0.931 to 1.010). Hard splits of two-valued predictors do not change the accuracy (1.006, 0.982 to 1.030).
+      A fit took 38 to 79 times as long as a default one with 10 numeric predictors, and 23 to 28 times with factors.
+
+### Speed of the models added since 2.0.0
+
+- [x] **Summaries on all cores, and vectorized `exp`, `log` and normal distribution functions**, with the same results bit for bit. Preliminary times on one core: fits with
+      `heteroskedastic = TRUE` and ordinal responses take about half the time or less, as do the class probabilities of multiclass probit models,
+      `get_projection_weights()` and `bart_machine_aft_survival()`; default classification fits take about a quarter less.
+    - Times, 2026-12-24, both compute slots held, i7-9750H, `3eb4aac` -> `5ca1ee9`, medians of the first of three rounds (three R processes of low
+      priority ran during later rounds, which were slower for both versions). On 6 threads: prediction intervals with a mixture of variances 707 -> 125 ms (5.7x), AFT curves
+      1,728 -> 138 ms (12.6x), recurrent sums 58 -> 13 ms (4.5x), causal effects 184 -> 64 ms (2.9x), competing risks 131 -> 55 ms (2.4x). On one:
+      intervals 3,283 -> 541 ms (6.1x), AFT curves 1,687 -> 482 ms (3.5x); the other three did not change clearly. The bits are the same in every case.
+      The times of the fits, of the class probabilities and of the projection weights on one core were not measured again: they stay preliminary.
+    - Tests, run by the session "V2.3.0 roadmap" on `55fe9e9` (this code plus the rewrite of the normal distribution): engine 30 of 30, address and
+      thread sanitizers 26 of 26 each, R tests 4,208 passed, 0 failed, 1 skipped. Bit-identity between `ac4e721`, `a5c75b0` and `55fe9e9`: 9 default and
+      26 added fits identical (the added ones with a corrected copy of `bit_identity_fits_added.R`).
 
 ### The other languages: what R does that they don't yet
 
@@ -2582,10 +3061,36 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
       compares their answers, now also the R-hat of ordinal models, which it had to leave out before.
 - [x] **The section "Drawing the Trees" in the vignettes of all 13 languages** (d0f75b5), with each language's code and R's renewed outputs (`bindings/vignette/r_outputs.txt`), after
       the section of R's vignette. `vignette_source.py check` passes.
+- [x] **The chains of `var_selection_by_permute()` in the other languages** (asked by the user, 2026-12-24; found by comparing the MCP servers): `bart::select_variables()` built its models with
+      the options as they were, where R's `permutation_settings()` sets chains, burn-in, samples and the prior; the versions for ordinal models and by cross-validation did as R already. All now share
+      `selecting_spec()`. Evidence: `select.*` in `bindings/reference/studies/{regression,classification}.txt`, by R, which `cpp_tests/test_studies.py` compares with `==` through the C
+      interface, also with other chains, burn-in and samples among the options.
+- [x] **The drawing helpers have R's names too** (asked by the user, 2026-12-23): a function that draws a result, or numbers that one has already, is named after the R function whose plot it draws:
+      `Plots.covImportanceTest`, `Plots.investigateVarImportance`, `Plots.interactionInvestigator`, `Plots.varSelectionByPermute`, `Plots.checkAssumptionErrorNormality`,
+      `Plots.checkAssumptionHomoskedasticity` and `Plots.sigsqsHistogram` in Java, C#, PHP and Swift; the same in Rust's `plot::`; `plot_cov_importance_test`, ... in Julia and Erlang;
+      `PlotCheckAssumption...` and `PlotSigsqsHistogram` in Go; and the kinds of Stata's `bartmachine_graph`. Python, JavaScript, Ruby and MATLAB draw by a method of the result.
+- [x] **An MLJ interface for Julia** (`julia/src/mlj.jl`, model types in the package itself): `BartRegressor` and `BartClassifier`, for which
+      the number of classes in the training rows decides between the models of two and of more classes, as in R. The hyperparameters come from
+      `default_options()` and `default_multiclass_options()`; a test fails when an option is added there and is neither a hyperparameter nor left
+      out by name, or when a document string states another default. A regression predicts the mixture of the normal distributions of all draws
+      (Distributions.jl, in an extension, as MLJBase loads it), whose quantiles are `calc_prediction_intervals()`; `predict_mean` is
+      `predict()`, with `==`. The new dependency is MLJModelInterface (1.10 or later). `using BartMachine` in a script takes about 0.7 s instead
+      of 0.05 s, half of it Julia's REPL library, which MLJModelInterface loads and an interactive session has anyway.
+      `julia/test/mlj.jl` (206 tests, with MLJTestInterface's) passes on Julia 1.13.5, and on 1.10.10 with MLJModelInterface 1.10.0; the
+      manual has a page whose examples run. MLJModelRegistryTools finds both types and accepts their traits.
+      Not covered: survival, causal, ordinal and the other kinds, and `response_transform`.
+- [x] **The failures of `languages.yml` and `release-matlab.yml` at 84a3c1d** (runs 51304270462, 51304270416) and of `release-js.yml` on macOS (ab89ff4). None was the engine's:
+      - The tests of the censored model took `log(time)` with their own language, and MATLAB's and Java's (macOS) differ from the C library's in the last bit. The response is now
+        `bindings/reference/extended/censored_response.txt`, which the tests of the 13 languages and `cpp_tests` read; the reference models are unchanged.
+      - Go fuses `a + b * c` on arm64: `float64(b * c)` in two tests and in `MeanSD`.
+      - Java's captured messages end with `\r\n` on Windows, and `md5sum` writes a backslash before the sum of a path with backslashes (Rust's test).
+- [x] **PHP crashed at its end on Windows** (languages.yml, run 51440510331 at a5c75b0: 2 of 2 times, after all 120 tests had passed). `bart_c.cpp` now keeps the library loaded until the program ends
+      (`GetModuleHandleExW` with the pin flag). With it the job passed 3 of 3 times (branch php-windows-exit, run 51460987187), and so did every other language. The likely cause, without a stack trace: the
+      threads of Microsoft's OpenMP still wait in a loop when PHP unloads `bart.dll`, and OpenMP's library with it; since 229a97d the last tests end with a parallel summary.
 
 ### The vignette for 2.3.0
 
-- [x] **The vignette regenerated for v2.3.0** (`changes/v2.3.0-vignette.md`): every example rerun on a v2.3.0 install (the four printed
+- [x] **The vignette regenerated for v2.3.0** (details at the end of this section): every example rerun on a v2.3.0 install (the four printed
       summaries show v2.3.0), every changed output and quoted number updated, the figures regenerated; new text for the defaults, the model
       file (save and load), the section "Interoperability with Other Languages" (from the bindings session) and the cloglog link of ordinal
       models. Fixed on the way: the example runner loaded `data()` into the global environment while the examples ran in their own, so the
@@ -2642,6 +3147,78 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
       agent-friendliness session). Ljung1978, Durbin1950, Moran1950 in the .bib; `web_vignette.lua` leaves \paragraph headings
       unnumbered. `bindings/vignette/r_outputs.txt` rewritten from the final run (106 blocks; the renamed blocks print what the old names
       did). Rebuilt: 78 pages, fresh, no unresolved references.
+
+#### The regeneration in detail
+
+- The tree (everything of 2.3.0 merged) was installed into a private library (`scripts/dev/run install`) and every example of
+  `bartMachine/vignettes/bartMachine.Rnw` was run with `scripts/vignette/run_examples.R` (95 blocks, none errors).
+- **A bug of the runner, fixed** (`scripts/vignette/run_examples.R`). Since examples run in their own environment, `data()` loaded into the
+  global environment, behind the examples' own `automobile <- na.omit(automobile)`. The missing-data section therefore fit the 160 complete
+  rows instead of the 201 rows with missing values, and the variable-selection section, which uses that model, was wrong too. `data()` now
+  loads into the examples' environment. New: `SKIP` (environment variable, a regular expression) leaves out examples, e.g.
+  `SKIP=rmse_by_num_trees` for the hour-long one, whose output the vignette does not show (its figure comes from `make_figures.R`).
+- **Outputs.**
+  - Three full runs (the last one with every block "same" but timing lines and the new chunk); 79 output blocks were replaced in all.
+  - Deliberate shortenings were kept and updated by hand: "...", the omitted builder messages, the `k_fold_cv` list without `y_hat` and the
+    folds, the convergence-diagnostics block, the CV traces, and the bartMan tables.
+  - Lines longer than the page were wrapped as before.
+  - After the user bumped the version to 2.3.0, the tree was reinstalled and every example rerun: the four summaries now print
+    "bartMachine v2.3.0 for regression/classification". Nothing else changed (all other outputs identical to the run with the 2.2.0-numbered
+    install, timing lines aside).
+- **The persistence and export demos** use the Friedman data of the previous sections (n = 500, p = 10), as the text says; the sampler
+  subsections' data are `X_sim` / `y_sim` and no longer leak into them.
+- **Numbers in the prose**, from the new outputs, `scripts/vignette/numbers_in_text.R` and a few extra runs (the multiclass methods, the
+  top-10 covariate test, the out-of-sample RMSE with the ten permuted):
+  - the cross-validated model's in- and out-of-sample errors;
+  - Shapiro-Wilk p = 0.049, now "just rejects";
+  - body style p = 0.52;
+  - RMSE with the ten permuted +38% (0.122 to 0.169); "ten of the most important variables", as the list of the example is no longer exactly
+    the top ten by splits;
+  - the PDP of horsepower, $9,390 to $11,580 (+$2,180);
+  - interval coverage 97.33% / 97.05% (and the figure captions, widths 3.24 / 5.32);
+  - one-chain coverage 91% / 86% against 98% / 97%;
+  - the grid-of-cuts study 23% / 4%;
+  - the thinning R-hats;
+  - `bartMachineArr` against a single model 1.218;
+  - the classification "Yes" error 33.0% and 11.9% with `prob_rule_class = 0.7`;
+  - the classification CV grid: now k = 2 with m = 50, 200, because k is drawn; the grid {0.5, 1, 2} applies with `sample_k = FALSE`;
+  - the hurdle zeros 0.741 / 0.183;
+  - the multiclass methods (probit_independent 0.040 / 0.068 / 0.161, probit 0.040 / 0.058 / 0.131);
+  - the bartMan interaction share 31%;
+  - the `.rds` model 1.3 MB.
+- **Text for 2.3.0.**
+  - The abstract, "Changes since the original publication" (new items "New models (2.3.0)" and "New defaults (2.3.0)"), the description of
+    the defaults (split probabilities learned with `sparse = TRUE`; k drawn for classification), the classification CV paragraph, the
+    discussion, and the replication section: the examples were produced with 2.3.0; the calibration study is that of 2.1.0, with the old
+    defaults, and the comparison of the new defaults used the 2.2.0 engine.
+  - New paragraph "The model file" in the persistence section, with an example of `bart_machine_save` / `bart_machine_load` (1.29 MB,
+    predictions identical after loading).
+- **New section "Interoperability with Other Languages"** (`sec:languages`, drafted by the bindings session) before "Interoperability with Other
+  Packages", with the two edits of the persistence paragraph (a cross-reference instead of the nonexistent `bart_save` / `bart_load`; class
+  labels missing only for two-class files) and a sentence in the introduction. Its R chunk writes `bart_machine$X[1:4, ]` instead of the
+  drafted `X[1:4, ]`. By then `X` holds the data of the wrapper examples, which gave three equal predictions and a warning. Its output (the
+  predictions from `read.csv`) was computed by a script that rebuilds the persistence model; the script reproduces that section's printed
+  predictions exactly. The Python and Ruby parts are as drafted. `run_examples.R` now skips blocks of other languages (first line without `R> `).
+- **LaTeX fixes in text of other sessions**: `\bm{x}` / `\bm{I}` (undefined; the vignette has `\x`) and `\given` (undefined) became `\x`,
+  `\mathbf{I}` and `\mid`. The web filter (`scripts/vignette/web_vignette.lua`) now turns `\boldsymbol{\Sigma}` (from `\bv{\Sigma}` of the
+  multiclass section) into `\mathbf{\Sigma}`, which pkgdown's MathJax shows.
+- **Figures** regenerated with `scripts/vignette/make_figures.R`. The `rmse_by_num_trees` figure now prints its values (for the "3%" of the
+  text), and uses 6 cores instead of 10 (one compute slot; with `num_chains = 4` the result does not depend on it).
+
+- **The PDF is compacted** in `scripts/vignette/build_web_vignette.R` (`tools::compactPDF(gs_quality = "ebook")`, 1,831 KB to 876 KB), which
+  removes R CMD check's warning "gs+qpdf made some significant size reductions"; it was there before this change too.
+
+Checks:
+
+- `.github/scripts/check-vignettes-fresh.sh`: "The prebuilt vignettes match their sources."
+- `pdftotext` of the PDF (71 pages): no "??" (undefined references) and no "ERROR".
+- `scripts/dev/run check` (R CMD check --as-cran with the vignette), final run with v2.3.0 and the compacted PDF: **1 WARNING, 2 NOTEs**, all
+  environmental or outside the vignette (the first run, before the compaction, had 2 WARNINGs):
+  - WARNING "compilation flags": `-march=native`, `-Wno-ignored-attributes`, from this machine's `~/.R/Makevars` (environmental);
+  - WARNING "sizes of PDF files": fixed by the compaction (gone in the final run);
+  - NOTE "CRAN incoming feasibility": URLs unreachable through the sandbox's proxy (403), and "days since last update" (environmental);
+  - NOTE "Rd line widths": `\examples` lines wider than 100 characters in `bartMachine_multiclass.Rd`, `get_cutpoints.Rd` and
+    `get_linear_part.Rd`. These come from roxygen comments in `bartMachine/R/`, which another agent was editing, so they were left to it.
 
 ### One source for the languages' vignettes
 
@@ -2811,6 +3388,9 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
         `test-model-file.R`);
       - `bit-identity HEAD tree`: DIFFERENT: none. The skill (rules 10 and 11, recipes 0 and 1) and the MCP server (`summarize_model`
         returns summary()'s numbers and the shares of the splits) are updated.
+      - Not done, by decision: a `test-fast` tier, since the whole R suite takes 85 s (2026-12-20,
+        NOT_CRAN=true, 3870 tests; the slowest file, test-refits.R, 18 s) and the C++ tests seconds, so a second tier would save under a
+        minute.
 - [x] **Plots returned as images by the MCP servers' tools** (ROADMAP 2.3.0, "The MCP server without R or a clone of the repository"): the argument `plot`
       (default false, the same in the three servers) adds an MCP image block (PNG, 700 to 1600 pixels wide) after the text. R draws with the package's
       ggplot2 plots on `grDevices::png()` (cairo, no display), in a temporary file that is deleted, also after an error; Python and JavaScript use the
@@ -2846,7 +3426,7 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
 
 ### Releasing the other languages: the work done once
 
-- [x] **Stata checks the version of the Python package it finds** (`changes/v2.3.0-lang-ci.md`): before a fit, `bartmachine.ado` reads
+- [x] **Stata checks the version of the Python package it finds**: before a fit, `bartmachine.ado` reads
       `bartmachine.__version__` and stops with r(498) and the pip command (`pip install "bartmachine==0.1.*"`) if its major and minor
       version differ from the ado's own. Tests: `pytest stata/tests/test_static.py` 80 passed; the CI step tests the check against the fake `sfi`.
 - Written and linted (actionlint with shellcheck) before their first runs on GitHub, which are below: `languages.yml` (every language on
@@ -2857,8 +3437,8 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
   `pkgdown.yaml`). Checked locally: the linux-x86_64 library built in manylinux_2_28 (needs glibc 2.14 at most) equals the reference model in
   all 300 numbers; `cargo publish --workspace --dry-run` and `rebar3 hex build` succeed and package the engine; Erlang's inline comparison
   equal in 60 rows; cibuildwheel lists 24 wheels; the sdist (544 engine files) passes `twine check --strict`; `npm pack --dry-run` packs the
-  engine and wasm files; MATLAB R2026b builds the .mltbx. The decisions and what the maintainer must set up are in
-  `changes/v2.3.0-lang-ci.md`, `v2.3.0-lang-release.md` and `v2.3.0-lang-publish.md`.
+  engine and wasm files; MATLAB R2026b builds the .mltbx. The decisions are at the end of this section; what the maintainer must set up is in
+  `foreign_language_releases/README.md`, "What the maintainer sets up once".
 - [x] **One CI workflow that tests every language**, with **one job that compares every language with the reference models**
       (`languages.yml`, its jobs `engine` and `reference`): first full pass on GitHub on commit a83b20b (run 50873878467, 2026-12-22),
       on Linux, macOS and Windows. The runs before it found and fixed: CRLF checkouts on Windows (no `.gitattributes`; now `* text=auto
@@ -2907,7 +3487,8 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
 - [x] **The rehearsals of `release-mcp.yml` and `release-stata.yml`** (run 51095567327, commit af0234c; run 51102346019, commit f30693e): the MCP servers in
       Python and JavaScript are built and tested; Stata's plugin is built and tested on its four platforms, without Stata. Not run: publishing.
 - [x] **MATLAB: the toolbox does not get its own repository** (decided by the maintainer, 2026-12-22): it is published as a GitHub release of
-      kapelner/bartMachine (`release-matlab.yml`), and File Exchange is not linked to it, since it would follow the releases of every language.
+      kapelner/bartMachine (`release-matlab.yml`), and File Exchange is not linked to it, since it would follow the releases of every language. An upload of the
+      `.mltbx` to File Exchange by hand is optional, once its license terms are checked (`foreign_language_releases/matlab.md`).
 - [x] **The Yggdrasil recipe run once locally with BinaryBuilder** (0.6.6; Linux glibc and musl, Windows, macOS arm64): the Linux glibc library
       reproduces the reference numbers. The run found a dead dqrng URL and a misplaced MinGW import library, both
       fixed.
@@ -2946,6 +3527,128 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
 - [x] **CI on the last pushed commit** (4ab55c4, 2026-12-22, before the languages' parity with R was merged): `languages.yml` passes in full, Julia on macOS
       included (run 51190879922), and so do Julia's manual (51190879888), `R-tests` (51190879893), `native-libraries` and every release rehearsal.
       `R CMD check` passes on 0833557 (51180173774). The last complete run of `language-vignettes.yml`, Swift and Stata included, is on e940c76 (51170713873).
+- [x] **Notices for two functions**, compared with their originals on 2026-12-24. `incomplete_beta()` (`bindings/cpp/bart.cpp`, the p-value of the t-test) is an altered version of `incbeta()` of
+      Lewis Van Winkle (zlib License). The logarithm (`portable_log()`, `portable_log1p()` in `bartMachine/src/bart_elementary.h`, `Log` in `bart_kernels_vector.h`) has the reduction, the two parts of ln 2
+      and the final sum of Sun's fdlibm (`e_log.c`, `s_log1p.c`), with another polynomial. Both licenses allow it if their notice stays: it is now in the sources, in `bindings/LICENSES` and,
+      for the logarithm, in `bartMachine/inst/COPYRIGHTS` (the R package has no `incomplete_beta()`). `vendor.py` and `scripts/test_checks.py` fail without them. Only comments changed in the code.
+- [x] **Libraries of others in the packages** (decided by the maintainer, 2026-12-23): `msvcp140.dll` and `vcomp140.dll` stay in the Windows wheels (the Visual Studio license allows to distribute them unmodified
+      with an application whose users agree to terms that protect them; `LICENSES_WHEELS` says so); StataCorp's `stplugin.c` stays (it is not in the repository: the build downloads it
+      from https://www.stata.com/plugins/, whose instructions are to compile it unchanged, and which says that compiled plugins may be distributed); the image of the MCP server has no MIT
+      label any more, and `mcp/README.md` says which licenses it holds.
+- [x] **Julia: what can be tested before the release** (2026-12-23):
+      - `julia-tagbot.yml` compared with TagBot 1.26.3's `example.yml` and README: it had `issues: read`, so TagBot could not have opened the issue in which it
+        reports a release that it could not make; now `issues: write`. `foreign_language_releases/julia.md` says to register a commit that changes no workflow file.
+      - The step of `pkgdown.yaml` that adds the Julia manual, run in a scratch repository: without a `gh-pages` branch and without `julia/` in it, it goes on
+        ("no Julia manual yet"); with it, the manual is copied, the link `stable` included.
+      - The Yggdrasil recipe, run again with BinaryBuilder on 84a3c1d, since the engine had changed: x86-64 Linux (glibc and musl), Windows and macOS arm64 build,
+        each with `bart.h` and both licence files; the glibc library reproduces the 300 reference numbers exactly.
+
+#### The release and test workflows, as written before their first runs
+
+What was decided and checked locally when they were written. "Not run on GitHub" was true then: their first runs, and what these changed (retired runners, MATLAB's builds),
+are above. The check of Stata for the version of the Python package went away with the native plugin.
+
+- [x] **One CI workflow that tests every language** (`.github/workflows/languages.yml`, `actionlint` clean). Its Linux steps were tried
+  locally where cheap: `bindings/vendor.py` from the three directories of headers that the job `engine` makes gives the same copy of the
+  engine as from R's packages (`diff -r`: no difference, 519 files). `julia/dev/build.jl` now also sets the `_RELEASE` output directories,
+  so that Visual Studio's generator puts `bart.dll` into `dev/lib`, where the stand-in of `bartmachine_jll` looks.
+- [x] **One job that compares every language with the reference models**: `sha256sum -c` first, then the comparison in every language
+  job, collected by the job `reference`; any difference in the last bit fails it.
+- [x] **Rust and Erlang packaging checks** (job `packaging`). Locally, on a copy with the engine of the tree (2.3.0): `cargo publish
+  --workspace --dry-run` (cargo 1.93.1) packaged and verified both crates (19 files and the 519 of the engine in `bartmachine-sys`);
+  `rebar3 hex build` (rebar 3.26.0, OTP 27) made `bartmachine-0.1.0.tar`, with the 519 files of `c_src/engine` and no objects, and the docs
+  tarball.
+- [x] **Stata: `bartmachine.ado` checks the version of the Python package it finds.** Before a fit it reads `bartmachine.__version__`
+  (when the package is there; a missing package is still reported by `bartmachine_stata.run` with the pip command) and stops with r(498)
+  and `pip install "bartmachine==0.1.*"` unless its major and minor version are those of the ado file (0.1.0-beta goes with 0.1.x). The
+  check is two `python:` lines; CI runs them against the stand-in for `sfi`. Locally: `pytest stata/tests/test_static.py` 80 passed, and
+  the two lines gave `0.1` and `0.1.0` with the installed package. Never run in Stata.
+- [x] **Python: the wheel workflow** `.github/workflows/release-python.yml`. One job copies the engine (`bindings/vendor.py`, R's RcppEigen, BH
+      and dqrng from Posit's package manager), builds the sdist and checks that `engine/` (with `VERSION`, `LICENSES`, `CMakeLists.txt`) is in it;
+      five jobs (Linux x86_64 and aarch64, macOS arm64 and x86_64, Windows x86_64) build the wheels **from that sdist** with
+      `pypa/cibuildwheel@v4.4.0`, so what users compile is what the wheels were built from; tags `python-vX.Y.Z` (checked against
+      `pyproject.toml`) publish to TestPyPI, then to PyPI after the approval of the `pypi` environment, by trusted publishing; `workflow_dispatch`
+      builds, and publishes to TestPyPI only when asked. **musllinux is built**: no change to `[tool.cibuildwheel]` is needed, numpy has musllinux
+      wheels for both architectures (so the test of each wheel runs), and without them `pip install` on Alpine compiles the engine. Windows ARM64
+      is left out (experimental in cibuildwheel). Checked locally: `actionlint` (with shellcheck) clean; `cibuildwheel 4.4.0
+      --print-build-identifiers` gives 16 Linux wheels (cp311 to cp314, manylinux and musllinux, x86_64 and aarch64), 4 per macOS architecture and
+      4 for Windows x86_64, also when given the sdist; the sdist built from `python/` holds 544 files under `engine/` and passes `twine check
+      --strict`. Not run on GitHub.
+- [x] **JavaScript: the release workflow** `.github/workflows/release-js.yml`: the engine once; the Node prebuilds on five runners (`npm run
+      prebuild`; Linux in `node:22-bullseye` for glibc 2.31; macOS with Homebrew's static libomp, checked with `otool -L`), each tested with `npm
+      test` loading the prebuild; the wasm files (`npm run build:wasm` with Emscripten 3.1.69 from `mymindstorm/setup-emsdk`, tested with
+      `test/wasm.test.js`); the merged `prebuilds/` and the tarball, whose file list is checked (five prebuilds, the wasm files, the engine; no
+      `build/`, `node_modules/` or `.tgz`); the tarball installed with scripts off on all five platforms and checked against the reference model
+      (`scripts/install_all_language_packages_checks/check.cjs`, 60 predictions with `===`); on tags `javascript-vX.Y.Z` (the folder's name, as for
+      every language) publishing by trusted publishing once `NPM_TRUSTED_PUBLISHING` is set, the first release being by hand. Checked locally:
+      `actionlint` clean; `npm pack --dry-run` in `javascript/` (544 files, 519 under `engine/`, the wasm files, 1.6 MB), and the workflow's
+      file-list check run on it fails as it should while `prebuilds/` is missing. Not run on GitHub.
+- [x] **MATLAB: the MEX workflow and the packaging script.** `.github/workflows/release-matlab.yml` builds the MEX file with
+      `matlab-actions/setup-matlab@v3` (R2023b by default, a choice in `workflow_dispatch`) on Linux, Windows, macOS arm64 and macOS Intel, runs
+      `tests/runTests` with it, zips each (`bartmex-<platform>.zip`, to unpack into the toolbox's folder), packages the source-only `.mltbx` and
+      checks that it holds the engine and no binary, and on tags `matlab-vX.Y.Z` (checked against `+bartmachine/version.m`) creates the GitHub
+      release with the `.mltbx` and the zips, not marked latest. `matlab/package_toolbox.m` uses `matlab.addons.toolbox.ToolboxOptions` with the
+      identifier `a2bf801f-7820-44cb-9a64-e4b5ff4afa08` (generated once on 2026-12-18; never to change), lists the files one by one (no MEX, object
+      or library file; not the vignette, which needs the repository), `MinimumMatlabRelease` R2023b (the release the MEX files are built with),
+      every platform but MATLAB Online. Checked locally: `actionlint` clean; Octave 11.1 parses the script and stops at its own message (MATLAB
+      R2023a needed); MATLAB R2026b ran `package_toolbox` (outside the agent sandbox, in a compute slot): a 1.7 MB `.mltbx` with 579 files, 519 of them under `engine/`, no binary file, `make.m` and `doc/GettingStarted.m` inside; its metadata has the identifier, version 0.1.0, release compatibility R2023b to latest, Linux, macOS and Windows but not MATLAB Online, and `doc/GettingStarted.m` as the Getting Started guide. Not run on GitHub.
+- [x] **Julia: TagBot and the documentation workflow.** `.github/workflows/julia-tagbot.yml` (from TagBot's `example.yml`, `subdir: julia`, the
+      key `DOCUMENTER_KEY` so that its tags start the documentation build) and `.github/workflows/julia-docs.yml` (the stand-in
+      `bartmachine_jll` built by `julia/dev/build.jl`, the manual built with the vignette's examples, `deploydocs` into `gh-pages/julia/`: `dev`
+      from master, `stable` and `vX.Y.Z` from the tags `BartMachine-vX.Y.Z`; pull requests build without deploying). `julia/docs/make.jl` now
+      calls `deploydocs(repo = "github.com/kapelner/bartMachine.git", dirname = "julia", devbranch = "master", tag_prefix = "BartMachine-")`,
+      which does nothing outside GitHub Actions. Checked locally: `actionlint` clean; `make.jl` parses (Julia 1.13.5). Not run on GitHub; the
+      manual is served at <site>/julia/ through `pkgdown.yaml`'s "Add the Julia manual" step.
+- [x] **One reusable workflow for the five native libraries** (written, not run on GitHub): `.github/workflows/native-libraries.yml`
+  (`workflow_call` and `workflow_dispatch`; input `libraries`, false for the engine's sources only). Job `engine` runs `bindings/vendor.py` once
+  (R's RcppEigen, BH, dqrng from P3M) and uploads `bart-engine`; job `library` builds one artifact `libbart-<platform>` per platform holding
+  `<platform>/<library>`, so `pattern: libbart-*` + `merge-multiple` gives the layout of `java/native/`. The build is
+  `scripts/build_native_library.sh PLATFORM ENGINE OUT`, the same locally and on GitHub; it lists what the library needs and fails on anything
+  else (Linux: also on a glibc symbol newer than 2.28). Each library is then loaded on its runner, outside the build environment, by
+  `scripts/check_native_library.py` (ctypes only), which loads `bindings/reference/regression/model.bart` and compares the 60 posterior means,
+  credible and prediction intervals with `predictions.csv` exactly. `scripts/place_native_libraries.sh FROM java|csharp|php DEST` copies the
+  five into the layout each package requires and fails if one is missing. Decisions, once for all three packages:
+  - **Linux**: built in `quay.io/pypa/manylinux_2_28_{x86_64,aarch64}` (glibc 2.28, GCC toolset), with OpenMP; needs the system's
+    `libgomp.so.1` and `libstdc++.so.6`. `manylinux2014` was not chosen: CentOS 7 is out of support, and 2.28 covers RHEL 8+, Debian 10+,
+    Ubuntu 18.10+.
+  - **macOS: built without OpenMP (one thread)**, for macOS 11+, both architectures on an arm64 runner (`CMAKE_OSX_ARCHITECTURES`; the x86_64
+    one is loaded under Rosetta 2). Reasons: the Java loader extracts exactly one file from the jar (`Native.findLibrary`), and the C# and PHP
+    loaders also load one file, so a `libomp.dylib` beside it would need changes in three loaders and `@loader_path` rewriting; Homebrew's
+    `libomp` is built for the runner's macOS version, not for 11, and linking it statically is what LLVM advises against (two OpenMP runtimes
+    in one process). Results are the same for any thread count (the engine's determinism rule), so only speed is lost, and only for several
+    chains; the Swift package's own build is single-threaded already.
+  - **Windows: MinGW-w64 GCC (MSYS2 UCRT64) with the runtimes linked statically** (`-static`: `libgomp`, `libstdc++`, `libgcc`, `winpthread`),
+    not MSVC with `vcomp140.dll`. Reasons: `vcomp140.dll` is part of the Visual C++ Redistributable, which neither the JDK nor .NET installs, and
+    the Java loader would not extract a second DLL; MSVC has no static OpenMP runtime; MSVC's OpenMP is version 2.0 and the engine has never been
+    compiled with MSVC, while GCC on Windows is what Rtools uses for the R package, so the engine is known to build with it. `bart.dll` exports
+    only `BART_API` functions (`__declspec(dllexport)`), a C interface, so the MinGW build is callable from any language. (The Python wheels,
+    `release-python.yml`, take the other route through delvewheel, which can bundle `vcomp140.dll` into a wheel.) MinGW names the file
+    `libbart.dll`; the script renames it `bart.dll`, the name that `System.mapLibraryName`, the csproj and `Library.php` use.
+  - Evidence (local, this machine): the `linux-x86_64` library built exactly as the workflow does (`docker run quay.io/pypa/manylinux_2_28_x86_64
+    sh scripts/build_native_library.sh linux-x86_64 engine out`, in a compute slot): 2.05 MB, needs `libgomp.so.1 libpthread.so.0 libstdc++.so.6
+    libm.so.6 libgcc_s.so.1 libc.so.6`, newest symbols `GLIBC_2.14` and `GLIBCXX_3.4.21`; `check_native_library.py` on the host: "all 300 numbers
+    equal those of predictions.csv"; with one number of a copy of `predictions.csv` changed by 1 ulp it fails, as it must.
+    `place_native_libraries.sh` on five files gives exactly the paths of `requireFilesExist` in `java/pom.xml`, of `CheckNativeLibraries` in
+    `BartMachine.csproj`, and of `Library::path()` in PHP (`darwin-*` for macOS), and fails when one is missing. `actionlint` (with shellcheck):
+    no findings on the five workflows. Not built here: the other four platforms.
+- [x] **Java and C#: release workflows** (written, not run): `release-java.yml` (tag `java-v*`): calls `native-libraries.yml`, checks that the
+  tag is the POM's version and `CHANGELOG.md` mentions it and that the secrets exist, places the five libraries, `mvn -B -Prelease
+  -Dgpg.signer=bc deploy` under Temurin 25 with `MAVEN_OPTS=--sun-misc-unsafe-memory-access=allow` (tests run against the manylinux library),
+  checks that the jar holds five libraries, uploads the jar and signatures, makes the GitHub release; the deployment waits for Publish on the
+  portal. `release-csharp.yml` (tag `csharp-v*`): same checks, `dotnet test`, `dotnet pack -p:AllPlatforms=true`, checks the five
+  `runtimes/*/native/` files in the `.nupkg`, uploads it, `NuGet/login@v1` (trusted publishing, `id-token: write`, environment `nuget`) and
+  `dotnet nuget push`, GitHub release.
+- [x] **PHP and Swift: split repositories** (written, not run): `split-php-swift.yml`. On pushes to master touching `php/` or `swift/` (and by
+  hand): `git subtree split --prefix=<folder>` pushed to `main` of the split repository (no force). On `php-vX.Y.Z` / `swift-vX.Y.Z`: one
+  commit on top of the split, in a worktree, adds PHP's `lib/` (the five libraries, from `native-libraries.yml`) and `engine/`, or Swift's
+  `Sources/CBartEngine` (the `bart-engine` artifact), removes those lines from the split's `.gitignore`, checks that every file was staged, runs
+  `composer validate --strict` and loads the library through the package (PHP) or `swift package dump-package` and `swift build` (Swift),
+  and pushes only the tag `X.Y.Z` (refused if it exists); `main` follows if it can fast-forward. Each job warns and does nothing if its deploy
+  key secret is absent.
+- [x] **Go: the release branch** (written, not run): `release-go.yml` (tag `go-vX.Y.Z`, or by hand with a version): refuses if `go/vX.Y.Z` or
+  the branch `go-release-vX.Y.Z` exists, or the version is 2 or more (that needs `/v2` in the module path); runs `go/vendor_engine.py` on
+  the branch `go-release-vX.Y.Z`, stages the ignored files with `-f` and checks none is missing, `go vet` and `go test`, commits, tags
+  `go/vX.Y.Z` (annotated), pushes branch and tag, and asks `proxy.golang.org` for the version.
 
 ### Models of log(y) (`response_transform`)
 
@@ -2967,6 +3670,8 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
 
 ### Before the CRAN release
 
+- [x] The folder `bartMachineJARs/` is deleted: 2.x needs no Java, and CRAN has the same version (1.2.4), which bartMachine 1.4.x uses. Its source stays in the tag
+  `v1.4.4`. `revdep-check.yaml`, which compares with the Java release of CRAN, installs it from CRAN. Archiving it on CRAN is still open (ROADMAP.md).
 - [x] **The reverse dependencies against 2.3.0** (commit 6717f94, 2026-12-22): `scripts/revdep/direct_checks.R` with 1.4.4 (CRAN), 1.4.5 and 2.3.0, and
       `scripts/revdep/check_packages.sh` with 1.4.4 and 2.3.0, whose results are the same for all 8 packages. bartMan's `extractTreeData()` and what
       is built on it fail with 2.x. bartXViz's `barps()` gives intervals of 0 with 2.3.0; they are right with 1.4.5 (and 0 with 1.4.4). Everything else that was run
@@ -3006,15 +3711,15 @@ The Octave tests now start with `--norc`, since a `~/.octaverc` can put another 
 
 ### GPU backend (portable CUDA: NVIDIA, AMD, Intel and Apple)
 
-Done in December 2026 and released with 2.3.0, earlier than planned (merged into v2.3.0 on 2026-12-24, 721c94c). A run on an AMD GPU and prebuilt libraries
-are open in ROADMAP.md, 2.5.0.
+Done in December 2026 and released with 2.3.0, earlier than planned (merged into v2.3.0 on 2026-12-24, 721c94c). A run on an AMD GPU and publishing the
+prebuilt libraries are open in ROADMAP.md, 2.5.0.
 
 Tested before the merge, with v2.3.0 merged in: static checks, engine tests 36 of 36, address and thread sanitizers 29 of 29 each, R tests 4,345 passed and 1
 skipped, seeded fits identical to those of 090767e (`bit_identity_fits.R` and `bit_identity_fits_added.R`), `R CMD check --as-cran` without any GPU tool, and
 the packages of the 13 languages (MATLAB's in Octave, Stata's in StataNow 19.5 too).
 
 - [x] **The choice of AdaptiveCpp.** One source in portable CUDA (PCUDA, AdaptiveCpp 26.10.0) is compiled at run time for the GPU that is found, by any of the
-      four vendors. Run on an NVIDIA Quadro T2000 and an Intel UHD 630 with every kernel, and on an Apple GPU (a GitHub runner) with the first prediction kernel;
+      four vendors. Run on an NVIDIA Quadro T2000 and an Intel UHD 630 with every kernel, and on an Apple GPU (a GitHub runner) with the first prediction kernel, since 2026-12-25 with all (below);
       for AMD the first kernels were only compiled. Kokkos, oneAPI and WebGPU were not needed.
 - [x] **The kernels**, translated from the TornadoVM ones of commit 5173f8a and extended: the number type is a macro (double, or float for GPUs without double,
       as Apple's), rows are routed by the integer ranks of their values, so float gives the same leaf as double, the normal cdf is accurate instead of approximate,
@@ -3049,7 +3754,26 @@ the packages of the 13 languages (MATLAB's in Octave, Stata's in StataNow 19.5 t
       chains at once; at n = 1,000,000, 2,320 us against 5,975 and 2,490 us. The limit for going on was a gain of 3x at n = 100,000. The test is
       `gpu/sampler_feasibility.cpp`. A sampler that runs on the GPU as a whole is not ruled out by this (ROADMAP.md).
 - [x] **The faster CPU code first** (2026-12-23, in v2.3.0): summaries on all cores, vectorized `exp`, `log` and normal cdf, a faster `mixture_intervals`, with the
-      same bits. The times and tests are in `changes/cpu-summaries.md`.
+      same bits. The times and tests are under 2.3.0, "Speed of the models added since 2.0.0".
+- [x] **All kernels in single precision on an Apple GPU, and the package for macOS** (2026-12-25, run 51763554516 of `gpu-libraries.yml`): unpacked in another folder on a GitHub Mac
+      (macOS 26, "Apple Paravirtual device", so a virtual machine), `test_gpu "[real]"` passes its 194 assertions, with nothing loaded from Homebrew or the build, and the
+      package loads in a process that already uses LLVM's OpenMP library. 19 MB packed, 103 MB unpacked. Not run on a Mac that is not virtual.
+- [x] **Packages of the GPU library for Linux, macOS and Windows** (2026-12-25; `gpu/README.md`, "Packages that need only the GPU's driver"), built and loaded on clean machines by
+      `gpu-libraries.yml` (run 51785744254, all jobs passed). What was compared with the CPU, on which GPU (`test_gpu "[real]"`; from R `gpu/test_from_R.R`):
+
+      | Package | GPU | Result |
+      |---|---|---|
+      | Linux x86-64, 36 MB | NVIDIA Quadro T2000 (WSL) | 259 assertions, and from R (R-devel) |
+      | | Intel UHD 630 | only the trial package of 2026-12-24, before the changes below: passed |
+      | | AMD | never run |
+      | macOS arm64, 19 MB | Apple, in GitHub's virtual Mac | 194 assertions |
+      | Windows x64, 47 MB | NVIDIA Quadro T2000, Windows 11 | 259 assertions, and from R 4.7.0 (R-devel): largest difference 9.7e-14 |
+
+    - The other languages load the same file through the same engine; from Python, Julia, Node.js and Octave only the Linux trial package was run, from the rest none.
+    - Found on the T2000 under Windows, as GitHub's machines have no NVIDIA GPU, and worked around in `gpu/kernels.h`: AdaptiveCpp 26.10 cannot launch a kernel with a C++ name there
+      (it registers the name without ? and @ and looks for it with them), and takes a structure for a pointer when a kernel is launched through a pointer to it. So kernels have C names
+      and are launched by name. Neither is reported to AdaptiveCpp yet.
+    - Without OpenMP (`gpu/no_openmp/omp.h`), as a second copy of LLVM's libomp ends the process; so the Linux package has no libgomp or libnuma either, whose sources would have to be offered.
 
 ### Bindings for the major languages
 
@@ -3165,7 +3889,7 @@ the packages of the 13 languages (MATLAB's in Octave, Stata's in StataNow 19.5 t
       keeps its in-sample fit (R's `run_in_sample = TRUE`), which changes no draw: every reference file regenerates byte-identical. R's text
       of the reference fits and loaded models is in `bindings/reference/*/summary_*.txt` (`make_summary_reference.R`); the C text equals it
       in all five, the build time left out. With more than 5000 residuals, R and the engine test the same 5000 evenly spaced ones
-      (`changes/v2.3.0-normality-sample.md`).
+      (NEWS.md, 2.3.0, "Changes in results").
       Java, C#, PHP and Swift: `summary()` / `Summary()` (optional class labels, `prob_rule`), the training row count, and a one-line
       `__toString()` for PHP's model, which had none; reference tests compare the whole text with R's files (Java 80, C# 79, PHP 80,
       Swift 47 tests pass), and the vignettes print R's four summary blocks through the package, equal to R's text. Their vignette builds
@@ -3193,6 +3917,35 @@ the packages of the 13 languages (MATLAB's in Octave, Stata's in StataNow 19.5 t
 - [x] **Versions, before the first release on a registry**: `scripts/sync_version.py` copies the version of `bartMachine/DESCRIPTION` into every
       package's manifest, and `--check` (part of `scripts/dev/run checks`) fails if one differs; every package went from 0.1.0 to 2.3.0, where its
       `CHANGELOG.md` starts; Go's module path is `github.com/kapelner/bartMachine/go/v2`; every binding's public API was reviewed (above).
+- [x] **Independent normal distribution function and number formatting** (`bartMachine/src/bart_math.cpp`, `bart_kernels_vector.h`,
+      `bart_elementary.h`; `bindings/cpp/bart_wrapper_models.cpp`): the old versions may have been too close to R's sources (GPL), and the packages
+      are MIT. Both are replaced by implementations written from descriptions and from behaviour. `normal_lower_tail()` and the
+      kernels' `cdf_of()` evaluate the approximations of W. J. Cody (1969, *Mathematics of Computation* 23, 631-637) with a Horner helper for
+      one polynomial at a time; `text_format()` takes the digits from printf's exact decimal rounding and follows `?format`. No result changes.
+      Evidence, against the library built from 68560cc: 40 million numbers through `normal_cdf()`, `normal_cdf_unclamped()` and each kernel
+      (scalar, vector, AVX2) and 8 million through `normal_quantile_exact()`, all with the same bits (all regions, neighbours of every bound,
+      denormals, infinities, NaN); 1.5 million vectors formatted with 1 to 15 digits and 200,000 with 16 to 22, all texts the same. R 4.7.0's
+      `format()` differs from both in 8,873 of the 1.5 million: 8,809 hold a -0, which these write as -0e+00 in scientific notation and R as 0e+00,
+      and in 64 R counts the digits of small numbers (below 1e-9) in long double (9.9999999999999493e-12 with 14 digits: R 1e-11, here
+      9.9999999999999e-12, the correct rounding). In a locale with a decimal comma the texts now keep the point, as R's do. The AVX2 kernel takes 9.7 ns
+      a number instead of 13.4 (standard normal numbers, g++ -O2, i7-9750H), the rest is as fast as before. Tests: `cpp_tests/test_math.cpp` (bit
+      patterns), `cpp_tests/test_bindings.cpp` (texts of `format()`).
+      `cdf_of()` in `bart_kernels_vector.h`, the vector version that came with the faster models of 2.1 to 2.3 (229a97d) and also covers the far
+      tail up to 37, is written anew in the same way: from the operations of `normal_lower_tail()`, without reading the version it replaces. The
+      centre and the middle share a division, and the far tail is computed only where a group of numbers has one above sqrt(32). Evidence, against
+      the library built from a5c75b0: 46 million numbers (all regions, neighbours of 0.67448975, sqrt(32), 37 and 50 and of the multiples of 1/16,
+      denormals, infinities, NaN, random bit patterns) through `normal_cdf()`, `normal_cdf_unclamped()` and, clamped and unclamped, each kernel
+      (scalar, vector, AVX2), in place too, and 2.4 million arrays of 1 to 40 numbers, half of them in place: all with the same bits. Speed, old
+      and new, ns a number (standard normal numbers, clamped, g++ -O2): scalar 28.3 and 27.6, vector 16.7 and 17.4, AVX2 10.8 and 10.2; far tail:
+      42.2 and 43.1, 18.9 and 19.7, 11.4 and 11.0.
+      Seeded fits of ac4e721, a5c75b0 and the new version are identical: the 9 of `bit_identity_fits.R` and the 26 of a copy of
+      `bit_identity_fits_added.R` with valid recurrent events (the script itself stops there with an error in every version).
+- [x] Stata: the package that a release publishes could not be installed. StataNow 19.5 refuses a package of more than 100 files with "package file too
+      long", r(640); the lines `f` count and the plugin of the user's computer, not the plugins of other computers, the `h` line or `d` lines (measured
+      with packages of 95 to 107 files; the 108 noted before counted all lines `f`, `g` and `h`). `stata/bartmachine.pkg` had exactly 100, and
+      `scripts/place_stata_package.sh` adds the licenses' help file, 101, which the tests in Stata did not include. The three helper programs are now one
+      file, `_bartmachine_run.ado` (`_bartmachine_run load` replaces `_bartmachine_load`), so 99 are installed; no command, option or help file
+      changed. `test_static.py` counts what a release installs and `place_stata_package.sh` refuses to build more than 100.
 - [x] **Independent Shapiro-Wilk test and rounding to significant digits** (`bindings/cpp/bart_plot.cpp`, `bindings/cpp/bart_wrapper_models.cpp`):
       `shapiro_wilk()` and `text_signif()` named R's source files (GPL) in their comments, and the packages are MIT. Both are replaced by new
       implementations, written without reading the old ones, R's sources or ports of them. The test follows Royston (1992, *Statistics and

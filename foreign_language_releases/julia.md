@@ -151,7 +151,9 @@ it by hand, for which the workflow has `issues: write`. This is one of the tag e
 `julia/docs/make.jl` builds the Documenter site and deploys it with `deploydocs(dirname = "julia", tag_prefix = "BartMachine-", ...)`;
 `.github/workflows/julia-docs.yml` runs it. It needs the deploy key (`DocumenterTools.genkeys`: the public key as a deploy key with write access,
 the private one as the secret `DOCUMENTER_KEY`). The R package's pkgdown site already uses `gh-pages`, hence the subdirectory `julia`, so the two
-do not overwrite each other. Not run yet.
+do not overwrite each other. GitHub Pages of this repository is built by a workflow and does not serve the branch `gh-pages`: the step "Add the Julia manual" of
+`pkgdown.yaml` takes the folder `julia/` of that branch into the site, at <site>/julia/, and `julia-docs.yml` starts `pkgdown.yaml` after each deployment.
+The deployment has not run yet.
 
 ### Later releases, and withdrawing one
 

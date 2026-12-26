@@ -11,7 +11,7 @@
 # CMake builds in BART_BUILD_DIR (default: OUT/../build-PLATFORM).
 # BART_BUILD_JOBS sets the compile jobs (default 4). On this machine, run it inside scripts/dev/compute_slot.sh.
 #
-# How each platform is built (decided once for Java, C# and PHP; see changes/v2.3.0-lang-release.md):
+# How each platform is built (decided once for Java, C# and PHP; see FINISHED.md, 2.3.0, "The release and test workflows"):
 #   Linux    in a manylinux_2_28 container (glibc 2.28), with OpenMP: libgomp.so.1 and libstdc++.so.6 of the user's system.
 #   macOS    with Apple's clang, without OpenMP (one thread, the same results), for macOS 11 and later, each architecture on a
 #            runner of its own. The library needs nothing but the system's libc++.
