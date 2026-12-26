@@ -2882,6 +2882,10 @@ Planned for 2.4.0 and merged into 2.3.0 on 2026-12-24 and 2026-12-25. All are of
       0.54 and 0.65 on Friedman #1 with n = 1,000 and 250 (lower in 40 of 40 replicates). RMSE of y on 12 real data sets: 1.007 (0.010), and 0.979 (0.011) for bartisan. Time: 5 to 10 times. Level with bartisan at a third of its time.
       Merged as an experiment in R only (the row `bartMachine (soft_splits)` of `bindings/parity.csv` is `n/a` in every language). The rule for going on, set by the maintainer on 2026-12-25 before
       the comparison on real data was run: only if the test RMSE is at most 0.98 of the default's, the upper limit of its 95% interval is below 1, and the coverage does not fall.
+- [x] Soft splits, step two (branch `soft-splits-2`, 584a1038, not merged: `calibration/soft_splits/README.md` and `PROTOCOL_2.md` there): two-valued predictors split hard, k sampled and a burn-in of 4,000, on 48 real regression sources (10 folds) against a go rule
+      fixed before the run. **No-go.** Against the default of 2.3.0 the test RMSE was 0.924 (95% interval 0.876 to 0.975; at most 0.98 and an upper limit below 1 required: met), but the coverage of the 95% prediction intervals fell from 0.952 to 0.945 (by 0.0073,
+      0.0046 to 0.0100; no loss allowed: missed). Ordinary trees with the same burn-in reach 0.953, and against them soft splits show no clear gain: 0.970 (0.931 to 1.010). Hard splits of two-valued predictors do not change the accuracy (1.006, 0.982 to 1.030).
+      A fit took 38 to 79 times as long as a default one with 10 numeric predictors, and 23 to 28 times with factors.
 
 ### Speed of the models added since 2.0.0
 
