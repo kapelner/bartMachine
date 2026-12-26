@@ -3673,6 +3673,10 @@ are above. The check of Stata for the version of the Python package went away wi
 
 ### Before the CRAN release
 
+- [x] **The R vignette and its copy on the website agree** (2026-12-26, v2.3.0 at acde898). The prebuilt PDF and HTML match `bartMachine.Rnw` and the figures
+      (`.github/scripts/check-vignettes-fresh.sh`). The local article (`bartMachine/docs`, git-ignored) was of December 24 and lacked the last changes (the R-hat of f(x) in `summary()`,
+      class labels in the model file, what `BART::mbart2` is). Rebuilt with `build_web_vignette.R`: the same text as the prebuilt HTML, compared word by word, but for the page's
+      header, with the same figures and PDF. The public site is built from the `.Rnw` at every push to `master`. The vignette's R code was not run again for this.
 - [x] The folder `bartMachineJARs/` is deleted: 2.x needs no Java, and CRAN has the same version (1.2.4), which bartMachine 1.4.x uses. Its source stays in the tag
   `v1.4.4`. `revdep-check.yaml`, which compares with the Java release of CRAN, installs it from CRAN. Archiving it on CRAN is still open (ROADMAP.md).
 - [x] **The reverse dependencies against 2.3.0** (commit 6717f94, 2026-12-22): `scripts/revdep/direct_checks.R` with 1.4.4 (CRAN), 1.4.5 and 2.3.0, and
@@ -3775,7 +3779,7 @@ the packages of the 13 languages (MATLAB's in Octave, Stata's in StataNow 19.5 t
     - The other languages load the same file through the same engine; from Python, Julia, Node.js and Octave only the Linux trial package was run, from the rest none.
     - Found on the T2000 under Windows, as GitHub's machines have no NVIDIA GPU, and worked around in `gpu/kernels.h`: AdaptiveCpp 26.10 cannot launch a kernel with a C++ name there
       (it registers the name without ? and @ and looks for it with them), and takes a structure for a pointer when a kernel is launched through a pointer to it. So kernels have C names
-      and are launched by name. Neither is reported to AdaptiveCpp yet.
+      and are launched by name. Reported to AdaptiveCpp on 2026-12-26: the first as https://github.com/AdaptiveCpp/AdaptiveCpp/issues/2410, the second as a comment on issue 2356, which has it for ARM.
     - Without OpenMP (`gpu/no_openmp/omp.h`), as a second copy of LLVM's libomp ends the process; so the Linux package has no libgomp or libnuma either, whose sources would have to be offered.
 
 ### Bindings for the major languages
