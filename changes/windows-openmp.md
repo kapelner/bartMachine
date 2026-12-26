@@ -7,4 +7,4 @@
       Not run: the test program of `gpu-libraries.yml`, changed the same way.
 
 ## ROADMAP
-- New, 2.4.0: a build without OpenMP says "built in ... on 12 cores" though it uses one thread (seen in Stata for Windows; the macOS builds have no OpenMP either).
+- New, 2.3.1: a build without OpenMP says "built in ... on 12 cores" though it uses one thread (seen in Stata for Windows; the macOS builds have no OpenMP either).
