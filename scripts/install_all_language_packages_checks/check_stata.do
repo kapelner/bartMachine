@@ -1,5 +1,5 @@
 * Loads the reference model with the installed bartmachine commands and compares its 60 predictions with predictions.csv exactly.
-* Run: stata-mp -b do check_stata.do <reference folder>   (the folder is the first argument)
+* Run: do check_stata.do <reference folder>   (the folder is the first argument; with stata-mp -b, the log is named after that folder)
 version 14
 args ref
 import delimited using "`ref'/predictions.csv", clear varnames(1) asdouble

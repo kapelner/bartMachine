@@ -6,6 +6,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="BartMachine" Version="0.1.0" />
+    <PackageReference Include="BartMachine" Version="$(BartMachineVersion)" />
   </ItemGroup>
 </Project>
