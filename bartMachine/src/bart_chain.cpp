@@ -585,6 +585,13 @@ static double sum_ln_normal_cdfs(double* x, const double* weight, int n) {
       sum += portable_log(product);
       continue;
     }
+    if (lowest > -7) {
+      kernels().logs(p, p, num);
+      for (int i = 0; i < num; i++) {
+        sum += weight[from + i] * p[i];
+      }
+      continue;
+    }
     for (int i = 0; i < num; i++) {
       double ln_p;
       if (at[i] > -7) {
@@ -663,13 +670,22 @@ void Chain::move_level_and_scale() {
       count[num_bins++] = count[b];
     }
   }
+  // The last value is kept, since a slice step starts where the one before it ended
+  double last_scale = NaN, last_shift = NaN, last_value = NaN;
   const auto approximate_ln_likelihood = [&](double scale, double shift) {
+    if (scale == last_scale && shift == last_shift) {
+      return last_value;
+    }
     double x[2 * BINS];
     for (int b = 0; b < num_bins; b++) {
       x[b] = sign[b] * (scale * mean[b] + shift);
     }
-    return sum_ln_normal_cdfs(x, count, num_bins);
+    last_scale = scale;
+    last_shift = shift;
+    last_value = sum_ln_normal_cdfs(x, count, num_bins);
+    return last_value;
   };
+  const double approximate_at_start = approximate_ln_likelihood(1, 0);
 
   double sum = 0;
   for (const Node* leaf : node_list_) {
@@ -701,7 +717,7 @@ void Chain::move_level_and_scale() {
     }
   }
   const double ln_ratio = ln_probit_likelihood(fit, factor, shift) - ln_probit_likelihood(fit, 1, 0) -
-                          (approximate_ln_likelihood(factor, shift) - approximate_ln_likelihood(1, 0));
+                          (approximate_ln_likelihood(factor, shift) - approximate_at_start);
   if (portable_log(rng_.uniform()) < ln_ratio) {
     const double add = shift / num_trees;
     sigsq_mu_ = variance;
@@ -1512,8 +1528,9 @@ void Chain::split_prior_weights(const std::vector<int>& predictors) {
       largest = std::max(largest, ln_split_probs_[j]);
     }
     for (std::size_t i = 0; i < predictors.size(); i++) {
-      scratch_weights_[i] = portable_exp(ln_split_probs_[predictors[i]] - largest);
+      scratch_weights_[i] = ln_split_probs_[predictors[i]] - largest;
     }
+    kernels().exps(scratch_weights_.data(), scratch_weights_.data(), static_cast<int>(scratch_weights_.size()));
   } else {
     for (std::size_t i = 0; i < predictors.size(); i++) {
       scratch_weights_[i] = split_prior_[predictors[i]];
@@ -1681,17 +1698,40 @@ void Chain::sample_split_probabilities() {
     sample_failed_picks(node);
   }
   double theta = concentrations_[iteration_ - 1];
-  std::vector<double> ln_gammas(num);
-  double largest = -INF;
+  // The draws are those of Rng::ln_gamma, in its order. All the logarithms, and then all the exponentials, are computed at once by the kernels, which give
+  // the same bits as one at a time: with many predictors they are most of the time of a fit
+  const int count = static_cast<int>(num);
+  std::vector<double> ln_gammas(num), ln_uniforms(num), shapes(num);
   for (std::size_t i = 0; i < num; i++) {
     const Picks& picks = picks_[root_predictors_[i]];
-    // a gamma number with a huge shape is this shape, up to a relative error of 1 / sqrt(shape)
-    ln_gammas[i] = picks.ln_many > 30 ? picks.ln_many : rng_.ln_gamma(theta * base_[i] + picks.some + (picks.ln_many > -INF ? portable_exp(picks.ln_many) : 0));
+    if (picks.ln_many > 30) {
+      shapes[i] = INF;
+      ln_gammas[i] = ln_uniforms[i] = 1;
+      continue;
+    }
+    shapes[i] = theta * base_[i] + picks.some + (picks.ln_many > -INF ? portable_exp(picks.ln_many) : 0);
+    ln_gammas[i] = rng_.std_gamma(shapes[i] >= 1 ? shapes[i] : shapes[i] + 1);
+    ln_uniforms[i] = shapes[i] >= 1 ? 1 : rng_.uniform();
+  }
+  kernels().logs(ln_gammas.data(), ln_gammas.data(), count);
+  kernels().logs(ln_uniforms.data(), ln_uniforms.data(), count);
+  double largest = -INF;
+  for (std::size_t i = 0; i < num; i++) {
+    if (shapes[i] == INF) {  // a gamma number with a huge shape is this shape, up to a relative error of 1 / sqrt(shape)
+      ln_gammas[i] = picks_[root_predictors_[i]].ln_many;
+    } else if (!(shapes[i] >= 1)) {
+      ln_gammas[i] += ln_uniforms[i] / shapes[i];
+    }
     largest = std::max(largest, ln_gammas[i]);
   }
+  std::vector<double>& exps = ln_uniforms;
+  for (std::size_t i = 0; i < num; i++) {
+    exps[i] = ln_gammas[i] - largest;
+  }
+  kernels().exps(exps.data(), exps.data(), count);
   double total = 0;
-  for (const double v : ln_gammas) {
-    total += portable_exp(v - largest);
+  for (const double v : exps) {
+    total += v;
   }
   const double ln_total = largest + portable_log(total);
   std::vector<double> probs(x_->p(), 0.0);
@@ -1700,7 +1740,11 @@ void Chain::sample_split_probabilities() {
     const double ln = ln_gammas[i] - ln_total;
     mean_ln += base_[i] * ln;
     ln_split_probs_[root_predictors_[i]] = ln;
-    probs[root_predictors_[i]] = portable_exp(ln);
+    exps[i] = ln;
+  }
+  kernels().exps(exps.data(), exps.data(), count);
+  for (std::size_t i = 0; i < num; i++) {
+    probs[root_predictors_[i]] = exps[i];
   }
   set_split_prior(std::move(probs));
   // theta: its density on the grid
