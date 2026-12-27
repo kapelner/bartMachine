@@ -65,8 +65,8 @@ jobs:
           echo "$GITHUB_REF_TYPE $GITHUB_REF_NAME, BartMachine.csproj $version"
           echo "V=$version" >> "$GITHUB_ENV"
           if [ "$tag" != "$version" ]; then echo "::error::the tag says $tag but BartMachine.csproj says $version"; exit 1; fi
-          engine=$(sed -n 's/^Version: *//p' ../bartMachine/DESCRIPTION)   # the engine's major.minor (scripts/sync_version.py)
-          if [ "${version%.*}" != "${engine%.*}" ]; then echo "::error::BartMachine.csproj has $version, not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"; exit 1; fi
+          engine=$(sed -n 's/^Version: *//p' ../R/DESCRIPTION)   # the engine's major.minor (scripts/sync_version.py)
+          if [ "${version%.*}" != "${engine%.*}" ]; then echo "::error::BartMachine.csproj has $version, not of the engine's major.minor: R/DESCRIPTION has $engine"; exit 1; fi
           grep -qF "$version" CHANGELOG.md || { echo "::error::csharp/CHANGELOG.md does not mention $version"; exit 1; }
       - uses: actions/download-artifact@v8
         with:

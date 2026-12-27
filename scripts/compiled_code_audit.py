@@ -30,7 +30,7 @@ def includes():
 
 def build(work):
     """The benchmark, and GCC's remarks on loops: {(file, line): reason}"""
-    src = ROOT / "bartMachine" / "src"
+    src = ROOT / "R" / "src"
     objects, missed = [], {}
     flags = ["-std=c++17", "-O2", "-g", "-DNDEBUG", "-fopenmp", "-ffp-contract=off", f"-I{src}"] + includes()
     for f in sorted(src.glob("bart_*.cpp")) + [ROOT / "cpp_tests" / "bench.cpp"]:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Puts the vignette of every language's package on the pkgdown site, next to R's.
 
-    python3 scripts/vignette/build_language_pages.py [--sources DIR] [SITE]     (SITE defaults to bartMachine/docs)
+    python3 scripts/vignette/build_language_pages.py [--sources DIR] [SITE]     (SITE defaults to R/docs)
 
 With --sources DIR, every page source and its figures are read from DIR, at their paths in the repository, instead of from the checkout:
 on GitHub, DIR holds the vignettes that .github/workflows/language-vignettes.yml has just run again, so a page is never older than the
@@ -12,7 +12,7 @@ language's own vignette, inside the frame of the site's own page of R's vignette
 first): the same style sheets, menu, table of contents, MathJax and footer, so that every vignette looks alike. The pages
 are generated: never edit them; edit the language's vignette. Figures are copied next to the pages; links to other files of the repository
 point to GitHub. Julia's page is its Documenter manual, which julia-docs.yml deploys and pkgdown.yaml copies into SITE/julia/ on GitHub;
-locally it is left out. The "Languages" menu of the site (bartMachine/_pkgdown.yml) links these pages.
+locally it is left out. The "Languages" menu of the site (R/_pkgdown.yml) links these pages.
 
 Run by pkgdown.yaml after building the site (build_site empties SITE first), and locally at the end of build_web_vignette.R, so that the
 local site never lags behind the vignettes. Needs pandoc (3 or later).
@@ -247,7 +247,7 @@ def main():
         i = args.index("--sources")
         SOURCES = Path(args[i + 1]).resolve()
         del args[i : i + 2]
-    site = Path(args[0]).resolve() if args else ROOT / "bartMachine" / "docs"
+    site = Path(args[0]).resolve() if args else ROOT / "R" / "docs"
     if shutil.which("pandoc") is None:
         sys.exit("pandoc is not installed")
     for folder, name, pages in LANGUAGES:

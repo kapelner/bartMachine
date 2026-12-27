@@ -4,7 +4,7 @@
 # go/vendor_engine.py makes and ordinary branches ignore. From the commit of the tag go-vX.Y.Z (or, by hand, of the branch chosen with a
 # version), this workflow makes the branch go-release-vX.Y.Z (never merged back) with one commit on top that adds those sources, tests it, and
 # tags that commit go/vX.Y.Z (a module in a subfolder needs the folder as the tag's prefix). X.Y must be the major.minor of
-# bartMachine/DESCRIPTION (the module carries the engine's version), and the module path in go/go.mod ends in /vX (Go requires the major
+# R/DESCRIPTION (the module carries the engine's version), and the module path in go/go.mod ends in /vX (Go requires the major
 # version in the path from 2 on). Then it asks the Go module proxy for the version,
 # which also makes pkg.go.dev list it. A tag is for ever (the proxy and the checksum database keep what they saw first): the workflow refuses
 # to run if the tag or the branch exists already.
@@ -23,7 +23,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: the version, X.Y.Z (without v), whose X.Y is the major.minor of bartMachine/DESCRIPTION; the release is made from the branch or tag chosen above
+        description: the version, X.Y.Z (without v), whose X.Y is the major.minor of R/DESCRIPTION; the release is made from the branch or tag chosen above
         required: true
         type: string
 
@@ -49,11 +49,11 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then v=$INPUT_VERSION
           elif [ "$GITHUB_REF_TYPE" = tag ]; then v=${GITHUB_REF_NAME#go-v}
-          else v=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION); fi   # a rehearsal: nothing is pushed
+          else v=$(sed -n 's/^Version: *//p' R/DESCRIPTION); fi   # a rehearsal: nothing is pushed
           echo "$v" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "::error::$v is not a version X.Y.Z"; exit 1; }
-          d=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          d=$(sed -n 's/^Version: *//p' R/DESCRIPTION)
           if [ "$(echo "$v" | cut -d. -f1,2)" != "$(echo "$d" | cut -d. -f1,2)" ]; then
-            echo "::error::$v is not of the engine's major.minor: bartMachine/DESCRIPTION has $d"; exit 1
+            echo "::error::$v is not of the engine's major.minor: R/DESCRIPTION has $d"; exit 1
           fi
           major=${v%%.*}
           module=$(sed -n 's/^module *//p' go/go.mod)

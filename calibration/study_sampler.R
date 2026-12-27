@@ -1,4 +1,4 @@
-# The calibration components of the additions to the sampler and the second forests of 2.3.0 (bartMachine/src/bart_augment.h), sourced by
+# The calibration components of the additions to the sampler and the second forests of 2.3.0 (R/src/bart_augment.h), sourced by
 # run_study.R, whose globals (record, reps, cores, NUM_TREES, BURN_IN, ITER, NUM_CHAINS, CALIBRATION_DIR, datasets_dir, competitor_reps,
 # competitors) they use. Each compares bartMachine with the R packages that fit the same model, where one is installed, against the truth of a
 # simulation; metrics carry the fit's name as a suffix (_bartmachine, _bartmachine_plain, _matched, _rbart_vi, ...).

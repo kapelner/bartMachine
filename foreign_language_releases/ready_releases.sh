@@ -35,7 +35,7 @@
 # the split repositories and the R source copy are made anew. So rerunning it after any change to the code replaces every artifact.
 # Caches go to temp_install/.cache, so the script also runs where the home folder is read-only. Builds hold a compute slot
 # (scripts/dev/compute_slot.sh). The packages are built from the working tree, uncommitted changes included: for a real release, run it
-# on the commit being released with a clean `git status`. Each package's version is its manifest's (major.minor that of bartMachine/DESCRIPTION: scripts/sync_version.py).
+# on the commit being released with a clean `git status`. Each package's version is its manifest's (major.minor that of R/DESCRIPTION: scripts/sync_version.py).
 # The whole script is one block: bash reads it all before running, so editing this file cannot break a run in progress.
 {
 set -u
@@ -98,15 +98,13 @@ native_lib() {
 }
 rm -f "$T/.native_built"
 
-r_() {  # the R package: bartMachine/ now, R/bartMachine after the move planned at the end of 2.3.0
-    local pkg=bartMachine
-    [ -d "$REPO/R/bartMachine" ] && pkg=R/bartMachine
+r_() {  # the R package, in R/
     fresh R
     # the checks of scripts/release_tarball.sh before its build: the version copies, the static checks of the engine, the unity build
     python3 "$REPO/scripts/sync_version.py" --check
     for check in check_core_no_rcpp.py check_cpp_safety.py check_thread_determinism.py check_interrupts.py; do python3 "$REPO/scripts/$check"; done
     "$REPO/scripts/check_unity_build_safety.sh"
-    copy_tree "$pkg" "$T/R/out/src/bartMachine"   # never build in the working tree (AGENTS.md): configure writes into src/
+    copy_tree R "$T/R/out/src/bartMachine"   # never build in the working tree (AGENTS.md): configure writes into src/
     (cd "$T/R/out" && BARTMACHINE_PORTABLE=1 "$SLOT" R CMD build --compact-vignettes=gs+qpdf src/bartMachine)
     local tarball
     tarball=$(ls "$T/R/out"/bartMachine_*.tar.gz)
@@ -352,7 +350,7 @@ julia_() {
     fresh julia
     local recipe=$T/julia/out/build_tarballs.jl hash version
     hash=$(git -C "$REPO" rev-parse HEAD)
-    version=$(sed -n 's/^Version: *//p' "$REPO/bartMachine/DESCRIPTION")
+    version=$(sed -n 's/^Version: *//p' "$REPO/R/DESCRIPTION")
     sed -E "/kapelner\/bartMachine\.git/s/\"[0-9a-f]{40}\"/\"$hash\"/; /^# pull request: put the hash/d; s/ Before the\$//" \
         "$REPO/julia/yggdrasil/build_tarballs.jl" > "$recipe"
     grep -q "bartMachine.git\", \"$hash\"" "$recipe" || { echo "the commit could not be written into the recipe"; return 1; }

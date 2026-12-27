@@ -64,7 +64,7 @@ for name in cpp.files():
         for piece in sequenced_pieces(m.group(0)):
             if len(draw.findall(piece)) >= 2:
                 offset = m.start() + m.group(0).find(piece)
-                problems.append(f"bartMachine/src/{name}:{text.count(chr(10), 0, offset) + 1}: two random draws in one expression, in an order "
+                problems.append(f"R/src/{name}:{text.count(chr(10), 0, offset) + 1}: two random draws in one expression, in an order "
                                 f"C++ leaves to the compiler: {' '.join(piece.split())}")
 
 CONTRACT_ON = r"-ffp-contract=(fast|on)\b|-mfma\b"
@@ -73,9 +73,9 @@ with open(configure, encoding="utf-8") as f:
     text = f.read()
 for number, line in enumerate(text.splitlines(), 1):
     if re.search(r"fast-math|associative-math|-Ofast", line):
-        problems.append(f"bartMachine/configure:{number}: {line.strip()}")
+        problems.append(f"R/configure:{number}: {line.strip()}")
     if re.search(CONTRACT_ON, line):
-        problems.append(f"bartMachine/configure:{number}: turns on fused multiply-adds: {line.strip()}")
+        problems.append(f"R/configure:{number}: turns on fused multiply-adds: {line.strip()}")
 with open(os.path.join(cpp.SRC, "bart_core.h"), encoding="utf-8") as f:
     core = f.read()
 for pragma in (r"#\s*pragma\s+clang\s+fp\s+contract\s*\(\s*off\s*\)", r'#\s*pragma\s+GCC\s+optimize\s*\(\s*"fp-contract=off"\s*\)'):

@@ -17,7 +17,7 @@ in the [MCP registry](https://registry.modelcontextprotocol.io), which all three
 ## Step by step
 
 1. For a later version, raise together: `version` and the image's tag in `mcp/server.json`, and `SERVER_VERSION` in
-   `bartMachine/inst/mcp/bartmachine_mcp.R`. Commit. (The first version is 0.2.0, already set.)
+   `R/inst/mcp/bartmachine_mcp.R`. Commit. (The first version is 0.2.0, already set.)
 2. Test: `scripts/dev/run mcp-test`.
 3. Build, smoke-test and push the image, on the release tag. Without `push=true` the workflow only builds and tests it:
 

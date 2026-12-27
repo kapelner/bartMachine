@@ -1,4 +1,4 @@
-"""Writes docs/vignette.ipynb, the counterpart of R's vignette (bartMachine/vignettes/bartMachine.Rnw), without outputs, from docs/vignette.src.md.
+"""Writes docs/vignette.ipynb, the counterpart of R's vignette (R/vignettes/bartMachine.Rnw), without outputs, from docs/vignette.src.md.
 
     python docs/make_vignette.py           # then docs/check_vignette.py runs it and compares its numbers with R's
 

@@ -1,6 +1,6 @@
 # Change entries waiting to be merged
 
-When several agents work at once, none of them edits ROADMAP.md, FINISHED.md or bartMachine/NEWS.md directly. Each writes one
+When several agents work at once, none of them edits ROADMAP.md, FINISHED.md or R/NEWS.md directly. Each writes one
 file here per change, `changes/<short-topic>.md`, and the integration step (a person, or an agent asked to integrate) merges
 them all at once with `scripts/dev/merge_changes.sh` and deletes them. Concurrent edits to the shared documents then never happen.
 

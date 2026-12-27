@@ -22,10 +22,10 @@ flag_management:
     carryforward: true
   individual_flags:
     - name: r
-      paths: [bartMachine/R/]
+      paths: [R/R/]
       carryforward: true
     - name: cpp
-      paths: [bartMachine/src/]
+      paths: [R/src/]
       carryforward: true
     - name: python
       paths: [python/src/]

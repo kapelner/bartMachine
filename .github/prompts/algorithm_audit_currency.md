@@ -6,7 +6,7 @@ diffs in `code_changes.diff` (the files the context names, since the last review
 verify reference URLs). You cannot edit files, open issues, build anything, or start sub-agents.
 Your `currency_context.json` is one shard (about 25 items) of the window's new functions and
 changed entries; other agents have the rest. Cover every item in your shard yourself. Never try to compile, install, or
-run bartMachine (an R package whose engine, in `bartMachine/src`, is C++). Your only output is the
+run bartMachine (an R package whose engine, in `R/src`, is C++). Your only output is the
 structured JSON the run asks for.
 
 `metadata/algorithms/algorithm_inventory.csv` is the single source of truth for which

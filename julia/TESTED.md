@@ -163,7 +163,7 @@ The test sets (`test/runtests.jl`):
 
 ## Version 2.3.0, 2026-12-19
 
-The version is the engine's major.minor (bartMachine/DESCRIPTION, written by `scripts/sync_version.py`). `Pkg.test()`: 856 checks in 26 test sets passed. `julia --project=docs docs/make.jl` with 4 threads: built, every `r_check` passed.
+The version is the engine's major.minor (R/DESCRIPTION, written by `scripts/sync_version.py`). `Pkg.test()`: 856 checks in 26 test sets passed. `julia --project=docs docs/make.jl` with 4 threads: built, every `r_check` passed.
 
 ## R's summary through `bart_summary`, 2026-12-19
 

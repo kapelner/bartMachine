@@ -4,7 +4,7 @@
 # cpp_tests/ includes this directory and gives its own build of the core.
 cmake_minimum_required(VERSION 3.18)
 # the version is that of the R package, from its DESCRIPTION; CMake runs again when that file changes
-set(BART_DESCRIPTION ${CMAKE_CURRENT_SOURCE_DIR}/../../bartMachine/DESCRIPTION)
+set(BART_DESCRIPTION ${CMAKE_CURRENT_SOURCE_DIR}/../../R/DESCRIPTION)
 file(STRINGS ${BART_DESCRIPTION} BART_VERSION_LINE REGEX "^Version:")
 if(NOT BART_VERSION_LINE MATCHES "^Version: *([0-9]+(\\.[0-9]+)*)")
   message(FATAL_ERROR "no version in ${BART_DESCRIPTION}")
@@ -19,7 +19,7 @@ if(NOT BART_CORE_TARGET)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
   endif()
   include(${CMAKE_CURRENT_SOURCE_DIR}/../../cmake/BartHeaders.cmake)
-  set(BART_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../../bartMachine/src)
+  set(BART_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../../R/src)
   find_package(OpenMP)
   file(GLOB CORE_SOURCES CONFIGURE_DEPENDS ${BART_SRC}/bart_*.cpp)
   add_library(core STATIC ${CORE_SOURCES})
@@ -42,7 +42,7 @@ add_library(bart_cpp STATIC ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.cpp ${CMAKE_
 set_target_properties(bart_cpp PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden)
 # the header needs bart_types.h but neither Eigen nor Boost
 target_include_directories(bart_cpp PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../cpp>
-  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../bartMachine/src>)
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../R/src>)
 target_link_libraries(bart_cpp PRIVATE ${BART_CORE_TARGET})
 
 add_library(bart SHARED bart_c.cpp)
@@ -56,7 +56,7 @@ install(TARGETS bart LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINA
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 # for C++: link bart_cpp and core (and OpenMP)
 install(TARGETS bart_cpp ${BART_CORE_TARGET} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_plot.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_wrapper_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_extended_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_option_names.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_ordinal_call.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../../bartMachine/src/bart_types.h
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_plot.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_wrapper_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_extended_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_option_names.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_ordinal_call.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../../R/src/bart_types.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 # the licenses of bartMachine and of the code of others in the library
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../LICENSES DESTINATION ${CMAKE_INSTALL_DOCDIR})

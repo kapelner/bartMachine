@@ -6,7 +6,7 @@
 #   swift/  ->  kapelner/bartMachine-swift   (Swift Package Index)
 #
 # On a push to master that touches the folder (or by hand): the split goes to the branch main of the repository.
-# On a tag php-vX.Y.Z or swift-vX.Y.Z: X.Y must be the major.minor of bartMachine/DESCRIPTION (the engine's; the job refuses another). One
+# On a tag php-vX.Y.Z or swift-vX.Y.Z: X.Y must be the major.minor of R/DESCRIPTION (the engine's; the job refuses another). One
 # commit on top of the split adds what the main repository ignores, and is tagged X.Y.Z there (only the tag is pushed; main stays the plain
 # split):
 #   PHP:    lib/<os>-<arch>/ with the five libraries of native-libraries.yml (Composer runs no build script), and engine/ (the engine's sources,
@@ -95,12 +95,12 @@ jobs:
       - name: the release commit's base
         if: (env.MODE == 'release' || env.MODE == 'rehearse')
         run: |
-          if [ "$MODE" = rehearse ]; then V=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION); echo "V=$V" >> "$GITHUB_ENV"; fi
+          if [ "$MODE" = rehearse ]; then V=$(sed -n 's/^Version: *//p' R/DESCRIPTION); echo "V=$V" >> "$GITHUB_ENV"; fi
           echo "$V" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "::error::$V is not a version X.Y.Z"; exit 1; }
-          # the packages carry the engine's major.minor (ROADMAP.md, "Versions"): bartMachine/DESCRIPTION's; the patch is the package's own
-          engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          # the packages carry the engine's major.minor (ROADMAP.md, "Versions"): R/DESCRIPTION's; the patch is the package's own
+          engine=$(sed -n 's/^Version: *//p' R/DESCRIPTION)
           [ "${V%.*}" = "${engine%.*}" ] || {
-            echo "::error::$V is not of the engine's major.minor: bartMachine/DESCRIPTION has $engine, so the tag must be $FOLDER-v${engine%.*}.<patch>"
+            echo "::error::$V is not of the engine's major.minor: R/DESCRIPTION has $engine, so the tag must be $FOLDER-v${engine%.*}.<patch>"
             exit 1
           }
           grep -qF "$V" "$FOLDER/CHANGELOG.md" || { echo "::error::$FOLDER/CHANGELOG.md does not mention $V"; exit 1; }

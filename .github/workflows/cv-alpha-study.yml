@@ -64,7 +64,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           extra-packages: >-
             local::., any::randomForest, any::ranger, any::jsonlite, any::foreign
           dependencies: '"hard"'

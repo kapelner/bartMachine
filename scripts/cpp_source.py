@@ -2,7 +2,7 @@
 import os
 import re
 
-SRC = os.environ.get("BARTMACHINE_SRC") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bartMachine", "src")
+SRC = os.environ.get("BARTMACHINE_SRC") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "R", "src")
 GENERATED = re.compile(r"^(RcppExports\.cpp|unity_\d+\.cpp|bartmachine_build_flags\.h)$")
 # the files that may use R; every other one belongs to the R-free core
 R_LAYER = {"rcpp_bart.cpp", "build_info.cpp"}
@@ -40,7 +40,7 @@ def find(rules, names):
         for number, line in enumerate(read(name).split("\n"), 1):
             for regex, message in rules:
                 if re.search(regex, line):
-                    problems.append(f"bartMachine/src/{name}:{number}: {message}: {line.strip()}")
+                    problems.append(f"R/src/{name}:{number}: {message}: {line.strip()}")
     return problems
 
 

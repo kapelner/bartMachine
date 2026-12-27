@@ -7,9 +7,9 @@ on:
   push:
     branches: ['v[0-9]*']
     paths:
-      - 'bartMachine/**'
-      - '!bartMachine/vignettes/**'
-      - '!bartMachine/pkgdown/**'
+      - 'R/**'
+      - '!R/vignettes/**'
+      - '!R/pkgdown/**'
       - '.github/workflows/R-tests.yml'
 
 permissions:
@@ -42,13 +42,13 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           extra-packages: any::rcmdcheck
           needs: check
 
       - uses: r-lib/actions/check-r-package@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           upload-snapshots: true
           args: 'c("--no-manual", "--ignore-vignettes")'
           build_args: 'c("--no-manual", "--no-build-vignettes")'

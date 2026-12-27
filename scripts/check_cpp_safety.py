@@ -29,5 +29,5 @@ for name in names:
             i += 1
         for use in R_USE.finditer(text[call.end():i]):
             line = text.count("\n", 0, call.end() + use.start()) + 1
-            problems.append(f"bartMachine/src/{name}:{line}: uses R in a parallel region: {use.group(0)}")
+            problems.append(f"R/src/{name}:{line}: uses R in a parallel region: {use.group(0)}")
 sys.exit(cpp.report("check_cpp_safety", problems))

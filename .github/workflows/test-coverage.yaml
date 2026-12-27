@@ -29,14 +29,14 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           extra-packages: any::covr, any::xml2, 
           needs: coverage
 
       - name: Test coverage
         run: |
           cov <- covr::package_coverage(
-            path = "bartMachine",
+            path = "R",
             quiet = FALSE,
             clean = FALSE,
             install_path = file.path(normalizePath(Sys.getenv("RUNNER_TEMP"), winslash = "/"), "package")

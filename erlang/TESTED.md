@@ -169,7 +169,7 @@ The tests:
 
 ## Version 2.3.0, 2026-12-19
 
-The version is the engine's major.minor (bartMachine/DESCRIPTION, written by `scripts/sync_version.py`). `rebar3 eunit`: 33 of 34 passed; `dying_caller_test` failed by time only (over 10 s; it has failed so in the last three full runs and passes alone). The vignette test with 4 threads: passed, 0 mismatches with R.
+The version is the engine's major.minor (R/DESCRIPTION, written by `scripts/sync_version.py`). `rebar3 eunit`: 33 of 34 passed; `dying_caller_test` failed by time only (over 10 s; it has failed so in the last three full runs and passes alone). The vignette test with 4 threads: passed, 0 mismatches with R.
 
 ## R's summary through `bart_summary`, 2026-12-19
 

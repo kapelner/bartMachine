@@ -2,7 +2,7 @@
 
 Made on 2026-12-23 by reading the sources at commit `cca0e8e` (v2.3.0 in development). **Nothing was timed for it.** "Measured" is a time recorded in
 FINISHED.md or NEWS.md; everything else, "pays from" above all, is an estimate. Prediction (means, draws, credible intervals) is left out, as the GPU
-backend covers it. Files are in `bartMachine/src`.
+backend covers it. Files are in `R/src`.
 
 n: rows; G: posterior draws; T: trees; p: predictors; K: classes or time points; V: plotted values; n*: new rows.
 

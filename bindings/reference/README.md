@@ -43,8 +43,8 @@ a6307d0c672cb6143f601f4833f6d4d8123cb67ea2e6900ccf566958db9cd3e8  multiclass/pro
 (also in `SHA256SUMS`; `sha256sum -c SHA256SUMS` in this folder checks the committed files) A test of a binding fits both models and compares everything, loads `model.bart` and compares its predictions, and
 checks that saving its own fit gives the bytes of `model.bart`, so a model saved by one language works in every other. It also loads
 `model_v1.bart` and compares its predictions, so files of 2.2 keep working, and (classification) `model_v2.bart`: neither has labels, so the test gives them, or uses the model without. The format is specified in
-`bartMachine/inst/model_file_format.md`; the files are also the bytes R's `bart_machine_save()` writes for the same fits
-(`bartMachine/tests/testthat/fixtures/engine_v2/`).
+`R/inst/model_file_format.md`; the files are also the bytes R's `bart_machine_save()` writes for the same fits
+(`R/tests/testthat/fixtures/engine_v2/`).
 
 `make_reference.py <library>` writes the files. Run it only when the engine's seeded results change on purpose.
 

@@ -3,14 +3,14 @@
 Metropolis-Hastings steps), as Markdown with $...$ math, for the vignettes of the other languages: python3 make_theory.py
 
 Needs pandoc. Equations keep the numbers of R's vignette; references to sections of R's vignette become their titles; citations are rendered
-from its bibliography. Run it again when those parts of bartMachine/vignettes/bartMachine.Rnw change; do not edit theory.md by hand."""
+from its bibliography. Run it again when those parts of R/vignettes/bartMachine.Rnw change; do not edit theory.md by hand."""
 import re
 import subprocess
 import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RNW = HERE.parent.parent / "bartMachine" / "vignettes" / "bartMachine.Rnw"
+RNW = HERE.parent.parent / "R" / "vignettes" / "bartMachine.Rnw"
 BIB = RNW.parent / "v70i04.bib"
 text = RNW.read_text()
 lines = text.split("\n")
@@ -63,7 +63,7 @@ md = re.sub(r"<span[^>]*>(.*?)</span>", r"\1", md)
 md = re.sub(r"\n\nAlbert, J", "\n\n## References\n\nAlbert, J", md, count=1)
 md = re.sub(r"\n{3,}", "\n\n", md)
 md = md.replace("# The **bartMachine** Package\n", "")
-head = ("<!-- Made by bindings/vignette/make_theory.py from bartMachine/vignettes/bartMachine.Rnw: do not edit. Equation numbers are those of R's "
+head = ("<!-- Made by bindings/vignette/make_theory.py from R/vignettes/bartMachine.Rnw: do not edit. Equation numbers are those of R's "
         "vignette; sections named in quotes are sections of the vignette. -->\n\n")
 (HERE / "theory.md").write_text(head + md.strip() + "\n")
 print(f"theory.md: {md.count(chr(10))} lines, {md.count('$$') // 2} displayed equations, {len(eq_number)} numbered in R's vignette")

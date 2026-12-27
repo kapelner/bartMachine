@@ -1,6 +1,6 @@
 # Log-linear BART (Murray 2021): checks of the multinomial logistic, Poisson and negative binomial models
 
-The models: `multiclass_method = "logit"` and `bart_machine_count()`; engine `bartMachine/src/bart_log_linear.{h,cpp}` on the rate leaves of
+The models: `multiclass_method = "logit"` and `bart_machine_count()`; engine `R/src/bart_log_linear.{h,cpp}` on the rate leaves of
 `bart_chain.{h,cpp}`. Reference: Murray, J. S. (2021), JASA 116, 756-769 (arXiv:1701.01503).
 
 | Script | Question |

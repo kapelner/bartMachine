@@ -77,7 +77,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           # no other BART packages: the defaults study runs with --competitors none
           extra-packages: >-
             local::., any::randomForest, any::ranger, any::jsonlite, any::foreign

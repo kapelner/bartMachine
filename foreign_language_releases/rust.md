@@ -37,7 +37,7 @@ same version is on crates.io. Every step below assumes the script ran cleanly on
 4. Tag and push the tag: `foreign_language_releases/tag_release.sh X.Y.Z rust` (`--dry-run` first). The tag `rust-vX.Y.Z` starts
    `.github/workflows/release-rust.yml`, which
    - checks that the tag is `rust-v` + the version of `rust/Cargo.toml`, that `bartmachine` asks for `bartmachine-sys` of that version, that its
-     major.minor is `bartMachine/DESCRIPTION`'s and that `rust/CHANGELOG.md` mentions it;
+     major.minor is `R/DESCRIPTION`'s and that `rust/CHANGELOG.md` mentions it;
    - vendors the engine and runs `cargo package --workspace` (both crates, each built from its packaged sources);
    - unpacks the two `.crate` files into a workspace of their own (`bartmachine-sys` patched in from its `.crate`), adds the reference tests
      of the repository (`tests/reference.rs`, `wrappers.rs`, `multiclass.rs`, which the crate leaves out) and runs them on Linux, macOS and

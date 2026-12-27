@@ -1,7 +1,7 @@
 # The bartMachine model file
 
 The binary file in which every language that uses the engine saves a model and reads it back: R (`bart_machine_save()` /
-`bart_machine_load()`), the C interface and the other bindings. The engine writes and reads it (`bartMachine/src/bart_model_file.h`:
+`bart_machine_load()`), the C interface and the other bindings. The engine writes and reads it (`R/src/bart_model_file.h`:
 `serialize_model()`, `deserialize_model()`), so every language writes the same bytes for the same model, on every platform. (The
 `.rds` export of `bart_machine_export()`, specified in `export_format.md`, is a different file, for R alone.)
 

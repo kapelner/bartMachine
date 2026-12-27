@@ -1,7 +1,7 @@
 # The seeded fits whose results test-fingerprints.R compares with fixtures/fingerprints.rds, bit for bit: regression, classification,
 # missing data, interaction constraints, several chains, thinning, a sampled k and a model of log(y), with the current defaults, on data that
 # are the same bits on every platform. Sourced by the test and by
-# make_fingerprints.R. Regenerate the fixture (Rscript bartMachine/tests/testthat/fixtures/make_fingerprints.R, with the package
+# make_fingerprints.R. Regenerate the fixture (Rscript R/tests/testthat/fixtures/make_fingerprints.R, with the package
 # installed) only together with a NEWS entry under "Changes in results": results for a fixed seed change only for documented reasons.
 fingerprint_results = function(){
 	set.seed(1)

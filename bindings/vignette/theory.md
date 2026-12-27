@@ -1,4 +1,4 @@
-<!-- Made by bindings/vignette/make_theory.py from bartMachine/vignettes/bartMachine.Rnw: do not edit. Equation numbers are those of R's vignette; sections named in quotes are sections of the vignette. -->
+<!-- Made by bindings/vignette/make_theory.py from R/vignettes/bartMachine.Rnw: do not edit. Equation numbers are those of R's vignette; sections named in quotes are sections of the vignette. -->
 
 # Overview of BART
 

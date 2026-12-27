@@ -1,8 +1,8 @@
 # References
 
 This is the master bibliography for the bartMachine project. It lists every academic work cited in the project's
-documentation: the markdown files (mainly `ROADMAP.md` and `bartMachine/NEWS.md`), the package's roxygen comments
-and `man/*.Rd` pages, `inst/CITATION`, and the vignette (`bartMachine/vignettes/bartMachine.Rnw`, the JSS paper).
+documentation: the markdown files (mainly `ROADMAP.md` and `R/NEWS.md`), the package's roxygen comments
+and `man/*.Rd` pages, `inst/CITATION`, and the vignette (`R/vignettes/bartMachine.Rnw`, the JSS paper).
 Other files cite works by author and year and point here for the full entry.
 
 Every entry was checked on 2026-12-16 against Crossref (journal articles and books), the arXiv API (preprints), or
@@ -10,9 +10,9 @@ the publisher's page (PMLR, JMLR, TMLR, R News). Each DOI was confirmed to resol
 the arXiv DOI form `10.48550/arXiv.<id>`. When a paper appeared online before its print issue, the year is the print
 year. Works with no DOI are marked "(no DOI)" and given a stable official URL.
 
-"Cited in" uses these short names: **roadmap** = `ROADMAP.md`; **vignette** = `bartMachine/vignettes/bartMachine.Rnw`;
-**Rd** = roxygen comments in `bartMachine/R/*.R` and the generated `bartMachine/man/*.Rd`; **NEWS** =
-`bartMachine/NEWS.md`; **CITATION** = `bartMachine/inst/CITATION`.
+"Cited in" uses these short names: **roadmap** = `ROADMAP.md`; **vignette** = `R/vignettes/bartMachine.Rnw`;
+**Rd** = roxygen comments in `R/R/*.R` and the generated `R/man/*.Rd`; **NEWS** =
+`R/NEWS.md`; **CITATION** = `R/inst/CITATION`.
 
 ## Literature
 

@@ -1,4 +1,4 @@
-# bartMachine <img src="bartMachine/man/figures/logo.png" align="right" height="139" alt="bartMachine hex logo" />
+# bartMachine <img src="R/man/figures/logo.png" align="right" height="139" alt="bartMachine hex logo" />
 
 [![CRAN downloads per month](https://cranlogs.r-pkg.org/badges/bartMachine)](https://cran.r-project.org/package=bartMachine)
 [![CRAN downloads, total](https://cranlogs.r-pkg.org/badges/grand-total/bartMachine)](https://cran.r-project.org/package=bartMachine)
@@ -38,12 +38,12 @@ Statistics, 2010, 4(1): 266-298](http://projecteuclid.org/DPubS/Repository/1.0/D
 causal effects (including Bayesian causal forests), survival, competing risks and recurrent events, hurdle models, cross-validation,
 variable importance and selection, interaction detection, partial dependence, and convergence diagnostics over several chains.
 
-All of it is computed in one engine written in C++17 ([`bartMachine/src`](bartMachine/src)). Each language package is a thin layer that checks
+All of it is computed in one engine written in C++17 ([`R/src`](R/src)). Each language package is a thin layer that checks
 arguments, converts data and calls that engine. So every language gives the same model and the same numbers:
 
 * **The same seed gives the same bits** in every language, on every platform, for any number of threads.
 * **One model file for all**: a model saved in one language loads in every other (`model.bart`, specified in
-  [`bartMachine/inst/model_file_format.md`](bartMachine/inst/model_file_format.md)). A model fitted in R can be served from Go, Java or JavaScript.
+  [`R/inst/model_file_format.md`](R/inst/model_file_format.md)). A model fitted in R can be served from Go, Java or JavaScript.
 * **The same tests**: every package must reproduce the reference models of [`bindings/reference`](bindings/reference) bit for bit: the
   predictions, the intervals, every posterior draw and the bytes of the saved file.
 
@@ -112,7 +112,7 @@ v2.3.0 (on GitHub and R-universe, not on CRAN) - bartMachine is an engine with p
 language loads in every other, and the same seed gives the same model everywhere. Saved models are about a third of
 their former size. New models: causal effects and Bayesian causal forests, discrete-time survival, competing risks, recurrent
 events, hurdle models, multiclass classification (three methods), ordinal, heteroskedastic and censored responses, and a linear part
-with random intercepts. Details are in [CHANGELOG.md](CHANGELOG.md), [`bartMachine/NEWS.md`](bartMachine/NEWS.md) and each language's
+with random intercepts. Details are in [CHANGELOG.md](CHANGELOG.md), [`R/NEWS.md`](R/NEWS.md) and each language's
 `CHANGELOG.md`.
 
 v2.2.0 - fits take half to four fifths of the time of v2.1.0 with less memory, and `predict()` for regression a third or less. New
@@ -136,7 +136,7 @@ posterior exactly. It adds several chains (`num_chains`, reproducible for any nu
 diagnostics (R-hat, effective sample size, Geweke), a split-point grid (`num_cuts`), better classification tuning in `bartMachineCV()`,
 and `bart_machine_export()` to carry models to bartMachine >= 2.0.
 
-Releases before 1.4.5 are described in [`bartMachine/NEWS.md`](bartMachine/NEWS.md).
+Releases before 1.4.5 are described in [`R/NEWS.md`](R/NEWS.md).
 
 
 The Paper
@@ -191,9 +191,12 @@ install.packages("bartMachine",                               # the latest versi
 remotes::install_github("kapelner/bartMachine", ref = "v2.3.0", subdir = "bartMachine")   # this version, from GitHub
 ```
 
-From a clone of this repository: `R CMD INSTALL bartMachine`. By default the same compiler flags are used everywhere, so that results
-agree between machines; `BARTMACHINE_PORTABLE=0 R CMD INSTALL bartMachine` tunes the build to your processor (the other settings are at
-the top of [`bartMachine/configure`](bartMachine/configure), and `bart_machine_build_info()` shows how the installed package was built).
+In versions after 2.3.0 the R package is in the folder `R/`, so the development version needs another `subdir`:
+`remotes::install_github("kapelner/bartMachine", subdir = "R")`.
+
+From a clone of this repository: `R CMD INSTALL R`. By default the same compiler flags are used everywhere, so that results
+agree between machines; `BARTMACHINE_PORTABLE=0 R CMD INSTALL R` tunes the build to your processor (the other settings are at
+the top of [`R/configure`](R/configure), and `bart_machine_build_info()` shows how the installed package was built).
 The [manual](https://github.com/kapelner/bartMachine/blob/master/bartMachine.pdf?raw=true "BART package manual") describes every function.
 
 R models can be kept two ways: `bart_machine_save()` writes the model file that every language reads, and `saveRDS()` keeps the whole R

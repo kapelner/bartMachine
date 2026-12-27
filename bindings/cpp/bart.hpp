@@ -12,7 +12,7 @@
 #include <vector>
 
 // The engine as an object, for languages that can bind to C++ (pybind11, Rice for Ruby, MATLAB's C++ MEX functions, node-addon-api and Emscripten for JavaScript). bindings/c is a
-// layer over this for those that can only call C. R does not use either: it keeps models as R lists and calls bartMachine/src itself.
+// layer over this for those that can only call C. R does not use either: it keeps models as R lists and calls R/src itself.
 //
 // Errors are exceptions: std::invalid_argument for a wrong argument, Interrupted if the progress function asks to stop. Results go to
 // arrays of the caller, so that a binding can give the memory of its own language's arrays. Matrices are column-major. The functions are
@@ -134,7 +134,7 @@ class BartModel {
   static std::vector<BartModel> replicates(const Table& data, const double* y, const FitOptions& options, int num_models, int num_threads,
                                            const ShareDone& progress = nullptr);
 
-  // A model as the bytes of a model file (bartMachine/inst/model_file_format.md), on any machine. The training data are not kept.
+  // A model as the bytes of a model file (R/inst/model_file_format.md), on any machine. The training data are not kept.
   // version 0, the default, writes the version that holds all of the model: 3 for a classification with labels, else 2 (compact trees). Versions 2
   // and 1 (the layout of 2.2) leave the labels out, and 3 needs them. All are read.
   std::vector<unsigned char> serialize(int version = 0) const;

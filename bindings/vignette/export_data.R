@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Writes the data of R's vignette (bartMachine/vignettes/bartMachine.Rnw) as CSV files, for the vignettes of the other languages, which must
+# Writes the data of R's vignette (R/vignettes/bartMachine.Rnw) as CSV files, for the vignettes of the other languages, which must
 # reproduce its numbers. The simulated data are drawn here with R's random numbers exactly as the vignette draws them (the same seeds, in the same
 # order), since no other language has R's generator. Numbers are written with 17 significant digits, so that every language reads the same doubles.
 #

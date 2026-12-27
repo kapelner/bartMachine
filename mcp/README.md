@@ -134,7 +134,7 @@ bartMachine in the image is under the MIT license; R, the R packages and the Lin
 ## Notes
 
 - Models live in the server process. `save_model` writes the engine's model file (`format: "bart"`, the default;
-  `bartMachine/inst/model_file_format.md`), which R (`bart_machine_load`), Python, Julia and every other language of bartMachine
+  `R/inst/model_file_format.md`), which R (`bart_machine_load`), Python, Julia and every other language of bartMachine
   read, and which cannot run code. The file of a classification keeps its class labels; `class_labels` of `load_model` is
   for files without them (of bartMachine 2.2), and labels that contradict the file are an error. A loaded model predicts and summarizes, but
   has no training data, so tools that refit (importance, selection, tests) need the original model. `format: "rds"` keeps
@@ -144,7 +144,7 @@ bartMachine in the image is under the MIT license; R, the R packages and the Lin
   number and in all three servers, but for `variable_selection` of an ordinal model: as in R's `var_selection_by_permute`, the models it fits have
   one chain per thread, so its result depends on the number. For binary classification that is so in R's server only: the others take `num_chains` chains.
 - For large data, pass `data_csv_path` instead of inline rows, and use `predict` with `output_csv_path`.
-- The server's code is `bartMachine/inst/mcp/bartmachine_mcp.R` (installed with the package). `mcp/bartmachine_mcp.R` only calls
+- The server's code is `R/inst/mcp/bartmachine_mcp.R` (installed with the package). `mcp/bartmachine_mcp.R` only calls
   `bartMachine::mcp_serve()`, for configurations that name that file.
 - The Python and JavaScript servers have no dependency but the engine's package. Their tool definitions are
   `python/src/bartmachine_mcp/tools.json`, of which `javascript/lib/tools.json` is a copy (a test compares them); names and arguments follow R's.

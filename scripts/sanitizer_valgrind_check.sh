@@ -12,7 +12,7 @@ modes=("$@")
 [ ${#modes[@]} -eq 0 ] && modes=(asan valgrind)
 work="$(mktemp -d)"
 echo "working in $work"
-tests="$PWD/bartMachine/tests/testthat"
+tests="$PWD/R/tests/testthat"
 
 # R itself is not instrumented, so the sanitizers' runtime must be loaded before it, also while the package is installed
 # (R loads the library then)

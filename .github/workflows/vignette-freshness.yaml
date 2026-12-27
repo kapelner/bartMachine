@@ -4,14 +4,14 @@ on:
   push:
     branches: [master]
     paths:
-      - 'bartMachine/vignettes/**'
+      - 'R/vignettes/**'
       - 'scripts/vignette/**'
       - '.github/scripts/vignette-manifest.sh'
       - '.github/scripts/check-vignettes-fresh.sh'
       - '.github/workflows/vignette-freshness.yaml'
   pull_request:
     paths:
-      - 'bartMachine/vignettes/**'
+      - 'R/vignettes/**'
       - 'scripts/vignette/**'
       - '.github/scripts/vignette-manifest.sh'
       - '.github/scripts/check-vignettes-fresh.sh'

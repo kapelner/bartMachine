@@ -6,7 +6,7 @@
   right after it is what that part prints. A block whose first line is "// declarations" holds types, which go to the end of the program. The
   program (VignetteRunner/Program.cs, written here) is run from docs/, and saves the figures into docs/vignette-figures/.
 - A block preceded by the line <!-- R: N --> prints numbers of R's vignette: those of the code block that starts at line N of
-  bartMachine/vignettes/bartMachine.Rnw, as bindings/vignette/r_outputs.txt has them. Every number that the block prints must be one of them, printed
+  R/vignettes/bartMachine.Rnw, as bindings/vignette/r_outputs.txt has them. Every number that the block prints must be one of them, printed
   with the same digits, in the same order (R may print more). A block that prints the summary of a model (from its line "bartMachine v")
   must print R's text exactly. How long a build took ("built in 0.1 secs") is left out of every comparison.
 

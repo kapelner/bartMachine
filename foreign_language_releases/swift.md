@@ -25,14 +25,14 @@ CI. Every step below assumes the script ran cleanly on the release commit (versi
 4. Tag and push the release in this repository:
 
    ```sh
-   v=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)   # the engine's version, 2.3.0
+   v=$(sed -n 's/^Version: *//p' R/DESCRIPTION)   # the engine's version, 2.3.0
    patch=0                                                   # this package's own patch number: 0, then 1, 2, ...
    git tag swift-v${v%.*}.$patch && git push origin swift-v${v%.*}.$patch
    ```
 
    `split-php-swift.yml` then splits `swift/`, commits `Sources/CBartEngine` on top of the split (after `swift package dump-package` and `swift
    build` on Linux), and tags that commit `2.3.0` (for `swift-v2.3.0`) in the split repository. It refuses if `swift/CHANGELOG.md` does not mention
-   the version or if the tag exists there already. It also refuses a tag whose major.minor is not that of `bartMachine/DESCRIPTION`: the package
+   the version or if the tag exists there already. It also refuses a tag whose major.minor is not that of `R/DESCRIPTION`: the package
    carries the engine's major.minor, and only the patch is its own. Watch the run.
 5. First release only: add the package to the Swift Package Index with the "Add Package(s)" issue form, opened in the browser yourself (see
    "Adding it to the Swift Package Index"):

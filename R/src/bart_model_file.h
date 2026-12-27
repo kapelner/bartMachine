@@ -14,7 +14,7 @@
 namespace bart {
 
 // The model file: the bytes that every language writes and reads for a model, so that a model saved in one works in all
-// (specification: bartMachine/inst/model_file_format.md). Little-endian whatever the machine, nothing depends on the platform.
+// (specification: R/inst/model_file_format.md). Little-endian whatever the machine, nothing depends on the platform.
 //
 // Versions 1 and 2 hold one BART model (regression or classification): version 1 with the arrays of the trees whole, byte for byte as the
 // bindings of 2.2 wrote it (written on request; it reproduces the bindings' 2.2 reference files); version 2, the default, with the same

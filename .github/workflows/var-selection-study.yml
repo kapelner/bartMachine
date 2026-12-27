@@ -57,7 +57,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           # dbarts: the same selection procedure with dbarts' fits, on the first data sets of each cell
           extra-packages: local::., any::dbarts
           dependencies: '"hard"'

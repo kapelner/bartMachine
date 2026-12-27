@@ -5,7 +5,7 @@ The bindings are thin: they check and convert arguments and call the engine. The
 ## The rule: parity with R
 
 Every function that R's bartMachine exports has a counterpart in every language, or a reason why it has none. The manifest `parity.csv` says which: a row per
-export and per S3 method of `bartMachine/NAMESPACE`, a column per language with its name for the function, and a last column with the reason. What one name would hide has a row of its own, of
+export and per S3 method of `R/NAMESPACE`, a column per language with its name for the function, and a last column with the reason. What one name would hide has a row of its own, of
 kind `option`: a kind of model or a main argument that R's function takes and a language's may not (`pd_plot (multiclass)`). A cell is
 
 - one or more public names of the package, separated by `; `, written as the language writes them (`BartModel::predict`, `num_threads (option)`; `scripts/check_parity.py` lists the forms);
@@ -47,7 +47,7 @@ functions give R's numbers is the work of each package's tests (below).
 
 ## Layout
 
-Each language has a folder at the root of the repository, named after it in lowercase as `bartMachine/` holds the R package: `python/`, `javascript/`, `matlab/`, `julia/`,
+Each language has a folder at the root of the repository, named after it in lowercase as `R/` holds the R package: `python/`, `javascript/`, `matlab/`, `julia/`,
 `java/`, `ruby/`, `csharp/`, `rust/`, `go/`, `php/`, `stata/`, `erlang/`, `swift/`. Each is a complete package as its community
 expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), tests and the manifest of its package manager. Every package starts at version
 0.1.0, has its own version from then on, and reports that of the engine (`bart_version()`). The names of functions: "The rule", above.

@@ -22,7 +22,7 @@ for mode in "${modes[@]}"; do
   dir="$work/build$number"
   mkdir -p "$dir/lib"
   case "$mode" in
-    commit:*) git archive "${mode#commit:}" bartMachine | tar -x -C "$dir" --exclude='bartMachine/vignettes' && sed -i '/^VignetteBuilder/d' "$dir/bartMachine/DESCRIPTION" ;;
+    commit:*) scripts/export_package.sh "${mode#commit:}" "$dir/source" && scripts/copy_package.sh "$dir" "$dir/source/bartMachine" ;;
     source:*) "${mode#source:}/scripts/copy_package.sh" "$dir" ;;
     *) scripts/copy_package.sh "$dir" ;;
   esac

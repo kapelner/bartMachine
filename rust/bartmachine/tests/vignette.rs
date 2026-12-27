@@ -3,7 +3,7 @@
 //! Every block of Rust in the vignette is here, word for word, in the order of the vignette (a test checks that), and each is followed by
 //! `end_block(...)`. What a block prints (`println!` is redefined below to collect it) must be the output shown under it in the vignette, and every
 //! number that it prints must equal, as text, the next of the numbers that the same block of R's vignette printed
-//! (`bindings/vignette/r_outputs.txt`, which has a block per code block of `bartMachine/vignettes/bartMachine.Rnw`, under "##### line N").
+//! (`bindings/vignette/r_outputs.txt`, which has a block per code block of `R/vignettes/bartMachine.Rnw`, under "##### line N").
 //!
 //! The vignette builds a few hundred models, so this test is ignored by default:
 //!

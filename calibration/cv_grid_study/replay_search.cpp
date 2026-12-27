@@ -1,4 +1,4 @@
-// For replay_search.R: the Gaussian process of bartMachine/src/bart_search.h on points that were recorded
+// For replay_search.R: the Gaussian process of R/src/bart_search.h on points that were recorded
 #include "bart_core.h"
 #include "bart_search.h"
 #include <Rcpp.h>

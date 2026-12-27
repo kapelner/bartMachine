@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Does the sampler of the soft trees (bartMachine/src/bart_soft.cpp) have the right stationary distribution? On 8 records the posterior is computed without a
+# Does the sampler of the soft trees (R/src/bart_soft.cpp) have the right stationary distribution? On 8 records the posterior is computed without a
 # Markov chain: trees, bandwidths, split probabilities, sigma^2 and the leaf variance are drawn from their prior by the R code below, which shares nothing with
 # the engine, and weighted by the marginal likelihood of the response, a dense n x n normal density with all leaf values integrated out. Its weighted means are
 # compared with the averages of independent long chains. With one tree this checks grow, prune, change, the bandwidth step and sigma^2; with two and three also

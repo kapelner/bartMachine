@@ -1,6 +1,6 @@
 # Tests of the C++ engine without R
 
-`bartMachine/src` is free of R except for `rcpp_bart.cpp`, `build_info.cpp` and `RcppExports.cpp` (checked by
+`R/src` is free of R except for `rcpp_bart.cpp`, `build_info.cpp` and `RcppExports.cpp` (checked by
 `scripts/check_core_no_rcpp.py`). This directory compiles the rest on its own and tests it with [Catch2](third_party/catch2).
 
 ```sh
@@ -15,7 +15,7 @@ The headers of Eigen, Boost and dqrng come from the installed R packages RcppEig
 | `math`, `rng` | the normal distribution, quantiles, double-double sums; the distribution of every kind of draw, the streams, and that a seed always gives the same numbers |
 | `kernels` | every version of the inner loops that the processor can run against the scalar one, bit for bit, at every length and alignment |
 | `data` | ranks, missing values, the tabulation of split values |
-| `forest` | predictions against the definition in `bartMachine/inst/export_format.md`, the counts, and that damaged trees are refused |
+| `forest` | predictions against the definition in `R/inst/export_format.md`, the counts, and that damaged trees are refused |
 | `chain` | the sampler with 192 combinations of options: after every iteration everything it keeps up to date (`chain_inspector.h`: the records of the nodes, caches, leaf numbers, sums) against a recomputation from scratch; extreme and invalid data |
 | `model` | independence of the number of threads, errors and interrupts, the OLS fit, a forked process |
 | `refits` | everything that builds many models: cross-validation, permutation tests and selection, replicates; that the null models are fitted to the response that they are compared with |

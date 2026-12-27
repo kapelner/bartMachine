@@ -6,7 +6,7 @@
 %% The blocks of Erlang of the vignette are read from it and evaluated in its order with erl_eval, the variables of one block being bound in the
 %% next, as in the shell. What a block prints must be the output shown under it in the vignette (```text), and every number that it prints must equal,
 %% as text, the next of the numbers that the same block of R's vignette printed (bindings/vignette/r_outputs.txt, a block per code block of
-%% bartMachine/vignettes/bartMachine.Rnw, under "##### line N", named by the comment <!-- R: N --> after the block).
+%% R/vignettes/bartMachine.Rnw, under "##### line N", named by the comment <!-- R: N --> after the block).
 %%
 %% The vignette builds a few hundred models, so the test runs only when asked for:
 %%

@@ -21,4 +21,4 @@ NOT_CRAN=true scripts/dev/compute_slot.sh Rscript -e '
   .libPaths(c(lib, .libPaths()))
   library(testthat)
   library(bartMachine)
-  test_dir("bartMachine/tests/testthat", package = "bartMachine", load_package = "installed", reporter = "summary")' "$work/lib"
+  test_dir("R/tests/testthat", package = "bartMachine", load_package = "installed", reporter = "summary")' "$work/lib"

@@ -325,7 +325,7 @@ layout: "package"
 permalink: "bartmachine/"
 description: >-
   Bayesian additive regression trees (BART) for regression and classification, with the C++ engine of the R package bartMachine.
-icon: "https://raw.githubusercontent.com/kapelner/bartMachine/master/bartMachine/man/figures/logo.png"
+icon: "https://raw.githubusercontent.com/kapelner/bartMachine/master/R/man/figures/logo.png"
 links:
 - icon: "far fa-copyright"
   label: "MIT"

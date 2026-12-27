@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # install_private.sh <library> [git ref]: installs bartMachine into <library> (created if needed) from a clean copy, never from
-# the working tree, so that no object files land in bartMachine/src and no one else's installed package changes.
+# the working tree, so that no object files land in R/src and no one else's installed package changes.
 #   without a ref: the working tree as it is now, uncommitted edits included (copied by scripts/copy_package.sh)
-#   with a ref:    that commit, taken with git archive (e.g. a release tag, or HEAD to leave uncommitted edits out)
+#   with a ref:    that commit, taken by scripts/export_package.sh (e.g. a release tag, or HEAD to leave uncommitted edits out)
 # Refuses the default library (only a person or the final integration step updates it: pass --default to mean it) and the
 # libraries of other sessions under ~/R/bartMachine_* unless named exactly. Writes <library>/bartMachine.source: commit, whether
 # the tree had uncommitted edits, date. Runs under compute_slot.sh. Note: copy_package.sh leaves out the vignettes.
@@ -21,13 +21,11 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 if [ -n "$ref" ]; then
   commit="$(git -C "$root" rev-parse --verify "$ref^{commit}")"; dirty=no
-  mkdir "$work/src"
-  git -C "$root" archive "$commit" bartMachine | tar -C "$work/src" -xf -
-  mkdir -p "$work/src/scripts"; cp "$root/scripts/copy_package.sh" "$work/src/scripts/" # old commits have no copy_package.sh
-  mkdir "$work/copy"; "$work/src/scripts/copy_package.sh" "$work/copy"
+  "$root/scripts/export_package.sh" "$commit" "$work/src"
+  mkdir "$work/copy"; "$root/scripts/copy_package.sh" "$work/copy" "$work/src/bartMachine"
 else
   commit="$(git -C "$root" rev-parse HEAD)"
-  dirty="$( [ -z "$(git -C "$root" status --porcelain -- bartMachine)" ] && echo no || echo yes)"
+  dirty="$( [ -z "$(git -C "$root" status --porcelain -- R)" ] && echo no || echo yes)"
   mkdir "$work/copy"; "$root/scripts/copy_package.sh" "$work/copy"
 fi
 echo "install_private: installing $commit (uncommitted edits: $dirty) into $lib"

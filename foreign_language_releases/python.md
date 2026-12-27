@@ -34,7 +34,7 @@ and imports the wheel in a fresh virtual environment. Neither file is uploaded: 
    a version can be uploaded to TestPyPI only once, and the tag's run (next step) uploads there again.
 6. Tag and push, with `foreign_language_releases/tag_release.sh X.Y.Z python` (it checks the clean tree and the versions, shows the tag
    `python-vX.Y.Z`, asks, then pushes it; `--dry-run` first to see). The tag starts `release-python.yml`: it checks the tag against
-   `python/pyproject.toml` and that version's major.minor against `bartMachine/DESCRIPTION`, builds the sdist and the wheels, tests every
+   `python/pyproject.toml` and that version's major.minor against `R/DESCRIPTION`, builds the sdist and the wheels, tests every
    wheel against the reference models (below), publishes to TestPyPI, and then waits for your approval of the `pypi` environment.
 7. While it waits, install from TestPyPI and use it:
 

@@ -12,7 +12,7 @@ show agents actually doing.
   Grep; the commits that touched your problem's files since its last research are in
   `code_changes.diff`. You may
   search and fetch the web. You cannot edit files, open issues, or build anything. Never compile,
-  install or run bartMachine (an R package whose engine, in `bartMachine/src`, is C++).
+  install or run bartMachine (an R package whose engine, in `R/src`, is C++).
 - Your full transcript is saved and audited. Report only searches you actually ran, with the exact
   query text. A reported search that is not in the transcript is treated as fabricated.
 - Do not stop early. You have up to 100 turns. Stopping with turns left and methods unreviewed is

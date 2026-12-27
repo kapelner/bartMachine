@@ -25,14 +25,14 @@ commit (version in `CHANGELOG.md`, clean `git status`).
 4. Tag and push the release in this repository:
 
    ```sh
-   v=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)   # the engine's version, 2.3.0
+   v=$(sed -n 's/^Version: *//p' R/DESCRIPTION)   # the engine's version, 2.3.0
    patch=0                                                   # this package's own patch number: 0, then 1, 2, ...
    git tag php-v${v%.*}.$patch && git push origin php-v${v%.*}.$patch
    ```
 
    `split-php-swift.yml` then builds the five libraries (`native-libraries.yml`), splits `php/`, commits `lib/<os>-<arch>/` and `engine/` on top of
    the split, and tags that commit `2.3.0` (for `php-v2.3.0`) in the split repository. It refuses if `php/CHANGELOG.md` does not mention the
-   version or if the tag exists there already. It also refuses a tag whose major.minor is not that of `bartMachine/DESCRIPTION`: the package
+   version or if the tag exists there already. It also refuses a tag whose major.minor is not that of `R/DESCRIPTION`: the package
    carries the engine's major.minor, and only the patch is its own. Watch the run.
 5. First release only: log in at <https://packagist.org> through GitHub, submit `https://github.com/kapelner/bartmachine-php` at
    <https://packagist.org/packages/submit>, and check that the package's page says "This package is auto-updated" (see "One-time setup on

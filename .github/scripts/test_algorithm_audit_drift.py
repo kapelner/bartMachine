@@ -1,6 +1,6 @@
 """Planted-fixture tests for check 4 (algorithm inventory) of algorithm_audit_drift.py.
 
-Each test builds a tiny fake repo under $TMPDIR (bartMachine/src, bartMachine/R, the audits/
+Each test builds a tiny fake repo under $TMPDIR (R/src, R/R, the audits/
 CSVs and row map), points the script's path globals at it, and checks that the
 planted defect is flagged and a clean fixture is not. Offline: no URL is fetched.
 
@@ -28,7 +28,7 @@ WIKI = "https://en.wikipedia.org/wiki/Iteratively_reweighted_least_squares"
 
 
 def entry(**kw):
-    e = {"file": "bartMachine/src/fit.cpp", "symbol": "fit_irls", "problem": "logistic MLE",
+    e = {"file": "R/src/fit.cpp", "symbol": "fit_irls", "problem": "logistic MLE",
          "algorithm": "IRLS", "details": "", "complexity": "", "audit_row": "A",
          "problem_id": "binary-glm-mle", "method_id": "irls",
          "verdict": "Keep", "refs": WIKI, "watch": "A", "source": "test"}
@@ -41,12 +41,12 @@ class InventoryCheckTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR"))
         root = Path(self.tmp.name)
-        (root / "bartMachine/src").mkdir(parents=True)
-        (root / "bartMachine/R").mkdir(parents=True)
+        (root / "R/src").mkdir(parents=True)
+        (root / "R/R").mkdir(parents=True)
         (root / "metadata/algorithms").mkdir(parents=True)
-        (root / "bartMachine/src/fit.cpp").write_text("double fit_irls() { return 0; }\n")
-        (root / "bartMachine/src/RcppExports.cpp").write_text("// generated\n")
-        (root / "bartMachine/R/zzz.R").write_text(".onLoad <- function(lib, pkg) NULL\n")
+        (root / "R/src/fit.cpp").write_text("double fit_irls() { return 0; }\n")
+        (root / "R/src/RcppExports.cpp").write_text("// generated\n")
+        (root / "R/R/zzz.R").write_text(".onLoad <- function(lib, pkg) NULL\n")
         self.root = root
         self.saved = {k: getattr(drift, k) for k in
                       ("ROOT", "ROW_MAP", "INVENTORY", "REFERENCES", "SRC_DIR", "R_DIR",
@@ -56,8 +56,8 @@ class InventoryCheckTests(unittest.TestCase):
         drift.ROW_MAP = audits / "algorithm_audit_row_map.json"
         drift.INVENTORY = audits / "algorithm_inventory.csv"
         drift.REFERENCES = audits / "algorithm_references.csv"
-        drift.SRC_DIR = root / "bartMachine/src"
-        drift.R_DIR = root / "bartMachine/R"
+        drift.SRC_DIR = root / "R/src"
+        drift.R_DIR = root / "R/R"
         drift.TAXONOMY = audits / "algorithm_taxonomy.json"
         drift.RESEARCH_LOG = audits / "research_log.json"
         drift.TRIAGE = audits / "research_triage.csv"          # never the real repo file
@@ -66,8 +66,8 @@ class InventoryCheckTests(unittest.TestCase):
         self.taxonomy = json.loads(json.dumps(TAXONOMY))
         self.taxonomy["methods"].pop("lbfgs")  # only methods the fixture uses
         self.cfg = {"max_age_days": 180,
-                    "exempt": {"bartMachine/src/RcppExports.cpp": "generated",
-                               "bartMachine/R/zzz.R": "package hooks"},
+                    "exempt": {"R/src/RcppExports.cpp": "generated",
+                               "R/R/zzz.R": "package hooks"},
                     "rows": {"A": {"title": "GLM fits", "reviewed": "2026-10-22"}}}
         self.entries = [entry()]
         self.refs = [WIKI]
@@ -104,23 +104,23 @@ class InventoryCheckTests(unittest.TestCase):
         self.assertIn("_Complete and current._", text)
 
     def test_new_source_file_must_be_inventoried_or_exempt(self):
-        (self.root / "bartMachine/R/new_estimator.R").write_text("f <- function() 1\n")
-        self.assertEqual(self.run_check()["uncovered"], ["bartMachine/R/new_estimator.R"])
+        (self.root / "R/R/new_estimator.R").write_text("f <- function() 1\n")
+        self.assertEqual(self.run_check()["uncovered"], ["R/R/new_estimator.R"])
 
     def test_glob_exempt_covers_files(self):
-        (self.root / "bartMachine/src/unity_01.cpp").write_text("")
-        self.cfg["exempt"]["bartMachine/src/unity_*.cpp"] = "generated unity build"
+        (self.root / "R/src/unity_01.cpp").write_text("")
+        self.cfg["exempt"]["R/src/unity_*.cpp"] = "generated unity build"
         self.assertEqual(self.flags(self.run_check()), set())
 
     def test_stale_and_redundant_exempt_entries(self):
-        self.cfg["exempt"]["bartMachine/src/gone.cpp"] = "deleted"
-        self.cfg["exempt"]["bartMachine/src/fit.cpp"] = "also inventoried"
+        self.cfg["exempt"]["R/src/gone.cpp"] = "deleted"
+        self.cfg["exempt"]["R/src/fit.cpp"] = "also inventoried"
         out = self.run_check()
-        self.assertEqual(out["stale_exempt"], ["bartMachine/src/gone.cpp"])
-        self.assertEqual(out["exempt_inventoried"], ["bartMachine/src/fit.cpp"])
+        self.assertEqual(out["stale_exempt"], ["R/src/gone.cpp"])
+        self.assertEqual(out["exempt_inventoried"], ["R/src/fit.cpp"])
 
     def test_renamed_symbol_and_deleted_file(self):
-        self.entries = [entry(symbol="fit_newton"), entry(file="bartMachine/src/gone.cpp")]
+        self.entries = [entry(symbol="fit_newton"), entry(file="R/src/gone.cpp")]
         out = self.run_check()
         self.assertEqual(len(out["bad_symbol"]), 1)
         self.assertEqual(len(out["bad_file"]), 1)
@@ -141,22 +141,22 @@ class InventoryCheckTests(unittest.TestCase):
         self.assertEqual(out["unwatched_row"], ["B"])
 
     def test_watch_column_drives_kernel_drift_file_lists(self):
-        inv = [entry(watch="A"), entry(file="bartMachine/R/x.R", watch=""),
-               entry(file="bartMachine/src/y.cpp", watch="A B")]
+        inv = [entry(watch="A"), entry(file="R/R/x.R", watch=""),
+               entry(file="R/src/y.cpp", watch="A B")]
         self.assertEqual(drift.row_files(inv),
-                         {"A": ["bartMachine/src/fit.cpp", "bartMachine/src/y.cpp"], "B": ["bartMachine/src/y.cpp"]})
+                         {"A": ["R/src/fit.cpp", "R/src/y.cpp"], "B": ["R/src/y.cpp"]})
 
 
 DIFF = """\
-diff --git a/bartMachine/R/new.R b/bartMachine/R/new.R
-+++ b/bartMachine/R/new.R
+diff --git a/R/R/new.R b/R/R/new.R
++++ b/R/R/new.R
 @@ -0,0 +1,4 @@
 +fit_em = function(y, x) {
 +  helper <- function(z) z
 +	compute_tail = function(self) 1
 +x <- 3
-diff --git a/bartMachine/src/k.cpp b/bartMachine/src/k.cpp
-+++ b/bartMachine/src/k.cpp
+diff --git a/R/src/k.cpp b/R/src/k.cpp
++++ b/R/src/k.cpp
 @@ -10,0 +11,6 @@ double old_kernel(int n)
 +static double brent_root(double lo, double hi,
 +Eigen::VectorXd solve_ldlt(const Eigen::MatrixXd& A) {
@@ -173,12 +173,12 @@ class CurrencyContextTests(unittest.TestCase):
 
     def test_added_definitions_finds_r_and_cpp_functions_only(self):
         self.assertEqual(drift.added_definitions(DIFF), [
-            ("bartMachine/R/new.R", "fit_em"), ("bartMachine/R/new.R", "helper"),
-            ("bartMachine/R/new.R", "compute_tail"),
-            ("bartMachine/src/k.cpp", "brent_root"), ("bartMachine/src/k.cpp", "solve_ldlt")])
+            ("R/R/new.R", "fit_em"), ("R/R/new.R", "helper"),
+            ("R/R/new.R", "compute_tail"),
+            ("R/src/k.cpp", "brent_root"), ("R/src/k.cpp", "solve_ldlt")])
 
     def test_changed_text_includes_hunk_header_function(self):
-        touched = drift.changed_text_by_file(DIFF)["bartMachine/src/k.cpp"]
+        touched = drift.changed_text_by_file(DIFF)["R/src/k.cpp"]
         self.assertIn("old_kernel", touched)      # git's enclosing-function hunk header
         self.assertIn("removed_fn", touched)      # removed lines count as changes
 
@@ -429,15 +429,15 @@ class ResearchApplyTests(InventoryCheckTests):
         return out
 
     def test_new_row_added_with_known_ref_and_inherited_watch(self):
-        (self.root / "bartMachine/src/fit.cpp").write_text(
+        (self.root / "R/src/fit.cpp").write_text(
             "double fit_irls() { return 0; }\ndouble brent_root() { return 1; }\n")
         self.run_check()  # writes the fixture CSVs
         d = self.write_agent_output({"new_symbols": [
-            {"file": "bartMachine/src/fit.cpp", "symbol": "brent_root", "is_algorithm": True, "reason": "",
+            {"file": "R/src/fit.cpp", "symbol": "brent_root", "is_algorithm": True, "reason": "",
              "proposed": {"problem": "root", "algorithm": "Brent", "details": "d",
                           "complexity": "O(log)", "audit_row": "A", "problem_id": "binary-glm-mle",
                           "method_id": "irls", "refs": [WIKI, "https://x.org/y"]}},
-            {"file": "bartMachine/src/fit.cpp", "symbol": "fit_irls", "is_algorithm": True, "reason": "",
+            {"file": "R/src/fit.cpp", "symbol": "fit_irls", "is_algorithm": True, "reason": "",
              "proposed": {"problem": "p", "algorithm": "IRLS", "details": "d", "complexity": "c",
                           "audit_row": "A", "problem_id": "binary-glm-mle", "method_id": "irls",
                           "refs": [WIKI]}}],
@@ -449,11 +449,11 @@ class ResearchApplyTests(InventoryCheckTests):
                          (WIKI, "A", "Not yet audited (added 2026-11-16)", "binary-glm-mle", "irls"))
 
     def test_inventory_shards_are_merged(self):
-        (self.root / "bartMachine/src/fit.cpp").write_text("double fit_irls() {}\ndouble em() {}\ndouble mm() {}\n")
+        (self.root / "R/src/fit.cpp").write_text("double fit_irls() {}\ndouble em() {}\ndouble mm() {}\n")
         self.run_check()
         out = Path(self.tmp.name) / "research"
         out.mkdir()
-        mk = lambda sym: {"new_symbols": [{"file": "bartMachine/src/fit.cpp", "symbol": sym, "is_algorithm": True,
+        mk = lambda sym: {"new_symbols": [{"file": "R/src/fit.cpp", "symbol": sym, "is_algorithm": True,
             "reason": "", "proposed": {"problem": "p", "algorithm": sym, "details": "d", "complexity": "c",
             "audit_row": "A", "problem_id": "binary-glm-mle", "method_id": "irls", "refs": [WIKI]}}],
             "changed_entries": []}
@@ -473,10 +473,10 @@ class ResearchApplyTests(InventoryCheckTests):
         self.assertIn("cheap bootstrap", drift.load_taxonomy()["problems"]["binary-glm-mle"]["search_terms"])
 
     def test_new_row_with_unknown_taxonomy_ids_is_held(self):
-        (self.root / "bartMachine/src/fit.cpp").write_text("double fit_irls() {}\ndouble em() {}\n")
+        (self.root / "R/src/fit.cpp").write_text("double fit_irls() {}\ndouble em() {}\n")
         self.run_check()
         d = self.write_agent_output({"new_symbols": [
-            {"file": "bartMachine/src/fit.cpp", "symbol": "em", "is_algorithm": True, "reason": "",
+            {"file": "R/src/fit.cpp", "symbol": "em", "is_algorithm": True, "reason": "",
              "proposed": {"problem": "p", "algorithm": "EM", "details": "d", "complexity": "c",
                           "audit_row": "A", "problem_id": "no-such-problem", "method_id": "irls",
                           "refs": [WIKI]}}], "changed_entries": []})
@@ -502,16 +502,16 @@ class ResearchApplyTests(InventoryCheckTests):
     def test_unverifiable_refs_or_ambiguous_fixes_are_held_and_verdicts_untouched(self):
         self.entries = [entry(), entry(algorithm="L-BFGS", problem="other")]
         self.run_check()
-        (self.root / "bartMachine/src/fit.cpp").write_text("double fit_irls() {}\ndouble em() {}\n")
+        (self.root / "R/src/fit.cpp").write_text("double fit_irls() {}\ndouble em() {}\n")
         d = self.write_agent_output({"new_symbols": [
-            {"file": "bartMachine/src/fit.cpp", "symbol": "em", "is_algorithm": True, "reason": "",
+            {"file": "R/src/fit.cpp", "symbol": "em", "is_algorithm": True, "reason": "",
              "proposed": {"problem": "p", "algorithm": "EM", "details": "d", "complexity": "c",
                           "audit_row": "A", "problem_id": "binary-glm-mle", "method_id": "irls",
                           "refs": ["https://doi.org/10.1/unknown"]}}],
             "changed_entries": [
-                {"file": "bartMachine/src/fit.cpp", "symbol": "fit_irls", "stale": True,
+                {"file": "R/src/fit.cpp", "symbol": "fit_irls", "stale": True,
                  "issue": "changed", "suggested_details": "new text", "may_affect_verdict": True},
-                {"file": "bartMachine/src/fit.cpp", "symbol": "fit_irls", "algorithm": "L-BFGS",
+                {"file": "R/src/fit.cpp", "symbol": "fit_irls", "algorithm": "L-BFGS",
                  "stale": True, "issue": "changed", "suggested_details": "lbfgs text"}]})
         applied, held, _ = research_apply.apply(d, ["inventory"], "2026-11-16", offline=True)
         self.assertEqual(len(applied), 1)
@@ -801,7 +801,7 @@ class ResearchLogTests(InventoryCheckTests):
         self.taxonomy["problems"]["dense-la"] = {"title": "LA", "description": "",
                                                  "search_terms": ["small matrix"], "collects_methods": ["chol"]}
         self.entries = [entry(), entry(symbol="", method_id="chol"),
-                        entry(symbol="", problem_id="binary-glm-mle", method_id="chol", file="bartMachine/src/fit.cpp")]
+                        entry(symbol="", problem_id="binary-glm-mle", method_id="chol", file="R/src/fit.cpp")]
 
     def test_collecting_problem_gets_shared_methods_and_their_rows(self):
         self.collecting_taxonomy()

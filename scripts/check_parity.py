@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Every function that R's bartMachine exports has a counterpart in each of the 13 language packages, or a reason why not: the rule of
-bindings/CONTRACT.md. bindings/parity.csv is the manifest: a row per export and S3 method of bartMachine/NAMESPACE, and rows of kind `option` for what a
+bindings/CONTRACT.md. bindings/parity.csv is the manifest: a row per export and S3 method of R/NAMESPACE, and rows of kind `option` for what a
 name alone would hide: a kind of model or a main argument that the function takes, as `pd_plot (multiclass)`; a column per language. Checks, from the
 sources alone (no toolchain):
 
@@ -399,7 +399,7 @@ class Package:
 
 def r_exports():
     """{name: kind} of NAMESPACE: "export", or "method" as generic.class"""
-    source = text_of("bartMachine", "NAMESPACE")
+    source = text_of("R", "NAMESPACE")
     out = {n: "export" for n in re.findall(r"^export\((\S+)\)", source, re.M)}
     out.update({f"{generic.split('::')[-1]}.{of}": "method" for generic, of in re.findall(r"^S3method\(([\w:]+),(\w+)\)", source, re.M)})
     return out
@@ -497,7 +497,7 @@ def check_manifest(rows, problems):
                 re.search(r" \(.+\)$", row["r"]) and row["r"].split(" (")[0] in exports):
             problems.append(f"{at}: a row of kind option is a function of R's with the case in parentheses, or options(...)")
         elif row["kind"] != "option" and exports.get(row["r"]) != row["kind"]:
-            problems.append(f"{at}: not an {row['kind']} of bartMachine/NAMESPACE")
+            problems.append(f"{at}: not an {row['kind']} of R/NAMESPACE")
         for language, package in packages.items():
             cell = row[language].strip()
             if cell == "missing":
@@ -519,7 +519,7 @@ def check_manifest(rows, problems):
                         problems.append(f"{at}: the package for {LANGUAGES[language]} has no public {name}")
     for name, kind in exports.items():
         if name not in seen:
-            problems.append(f"{MANIFEST}: no row for {name} ({kind} of bartMachine/NAMESPACE)")
+            problems.append(f"{MANIFEST}: no row for {name} ({kind} of R/NAMESPACE)")
 
 
 # ---- The parts of LANGUAGES.md that the manifest gives ----------------------------------------------------------------------------------

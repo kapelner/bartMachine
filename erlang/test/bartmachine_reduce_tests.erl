@@ -34,7 +34,7 @@ averages_test_() ->
         ?assert(bartmachine:to_binary(Usual) =:= bartmachine:to_binary(Kept))
     end}.
 
-%% The engine's errors (checked against the engine's formulas: sums in index order, divided once; bartMachine/src/bart_diagnostics.cpp)
+%% The engine's errors (checked against the engine's formulas: sums in index order, divided once; R/src/bart_diagnostics.cpp)
 errors_test() ->
     Y = [1.0, 2.0, 4.0, 3.5], P = [1.5, 2.0, 3.0, 3.0],
     {ok, #{l1 := L1, l2 := L2, rmse := Rmse, pseudo_rsq := PseudoRsq}} = bartmachine:regression_errors(Y, P),
@@ -53,7 +53,7 @@ errors_test() ->
     ?assertMatch({error, {invalid, _}}, bartmachine:regression_errors(Y, [1.0])).
 
 %% R's average of the predictions of a bartMachineArr (checked against the engine's formula: the predictions added in the order of the models,
-%% from 0, divided once by their number; bartMachine/src/bart_summaries.cpp)
+%% from 0, divided once by their number; R/src/bart_summaries.cpp)
 average_prediction_test_() ->
     {timeout, 300, fun() ->
         Is = lists:seq(0, 59),

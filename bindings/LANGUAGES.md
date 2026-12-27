@@ -10,7 +10,7 @@ don't yet".
 
 | Language | Package | Install | Docs in the repository |
 |---|---|---|---|
-| R | `bartMachine` | `install.packages("bartMachine")` | `bartMachine/vignettes`, https://kapelner.github.io/bartMachine/ (also `llms.txt`) |
+| R | `bartMachine` | `install.packages("bartMachine")` | `R/vignettes`, https://kapelner.github.io/bartMachine/ (also `llms.txt`) |
 | Python | `bartmachine` | `pip install bartmachine` (once on PyPI; until then build `python/`) | `python/docs/` (Sphinx: guide and vignette notebooks) |
 | Julia | `BartMachine` | `Pkg.add("BartMachine")` (once registered; until then `julia/dev/build.jl` in a checkout) | `julia/docs/` (Documenter) |
 | JavaScript | `bartmachine` | `npm install bartmachine` (once on npm); Node addon and WebAssembly for browsers | `javascript/docs/`, `javascript/examples/browser` |

@@ -1,4 +1,4 @@
-# Tests of the C++ engine without R: bartMachine/src (all but the files that use R) with Catch2, run by CTest, with options for
+# Tests of the C++ engine without R: R/src (all but the files that use R) with Catch2, run by CTest, with options for
 # the sanitizers and libFuzzer. See README.md.
 cmake_minimum_required(VERSION 3.18)
 project(bartmachine_cpp_tests LANGUAGES CXX)
@@ -10,7 +10,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 set(BART_SANITIZE "" CACHE STRING "Sanitizers for every target: empty, \"address,undefined\" or \"thread\"")
 option(BART_FUZZ "Build the libFuzzer harnesses in fuzz/ (clang only, with the address and undefined sanitizers)" OFF)
-set(BART_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../bartMachine/src)
+set(BART_SRC ${CMAKE_CURRENT_SOURCE_DIR}/../R/src)
 
 include(${CMAKE_CURRENT_SOURCE_DIR}/../cmake/BartHeaders.cmake)
 message(STATUS "headers: ${BART_INCLUDE_DIRS}")

@@ -15,7 +15,7 @@ that break the assumption (2.3.1). The packages for the other languages are firs
 Local notes in `calibration/investigate_*/` still use the old ones: there 2.2.0 means the wrappers, 2.3.0 the linear part, DART, AFT, ordinal
 responses and the sampling of hyperparameters, 2.4.0 the warm start, the proposals and the burn-in, 2.5.0 the second forests, 3.0.0 the changes that
 break the assumption and categorical splits, 3.1.0 the GPU backend and 4.0.0 the other languages.) Class and file names below are
-still the Java engine's; they mean their C++ counterparts in `bartMachine/src`. Version numbers are a plan, not a promise; an item
+still the Java engine's; they mean their C++ counterparts in `R/src`. Version numbers are a plan, not a promise; an item
 moves if its investigation says so. What was planned as 2.4.0 is 2.3.1 since December 27, 2026: the release for CRAN and for the registries of all
 the other languages. Checked items (`- [x]`) move out of this file into FINISHED.md.
 
@@ -65,11 +65,11 @@ CRAN has 1.4.4, and gets 2.3.1 as the first 2.x version. Open are the steps that
       come by e-mail to the maintainer).
 - [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. They are updated to 2.3.0
       (`metadata/maintainer_notes/`, not in the repository), with patches for bartMan, whose `extractTreeData()` calls the Java object of 1.x, and
-      bartXViz, whose `barps()` reads the old names of the interval columns. Then put the date into `bartMachine/cran-comments.md`.
+      bartXViz, whose `barps()` reads the old names of the interval columns. Then put the date into `R/cran-comments.md`.
 - [ ] Repeat the reverse-dependency check on the final release code, outside the sandbox (the last one is of 6717f94, and the R code has changed since), and `R CMD check` of the
       patched bartMan and bartXViz. tidytreatment, the eighth reverse dependency (`Enhances`), has its part in `scripts/revdep/direct_checks.R` now; its results, with those of
       `epred_draws()`, `predicted_draws()` and `residual_draws()`, are not in `cran-comments.md` yet.
-- [ ] Rewrite `bartMachine/cran-comments.md`, which presents 2.3.0, for 2.3.1 and fill in its TODOs (the date of the notes, the remote checks, the repeated reverse-dependency check), then submit.
+- [ ] Rewrite `R/cran-comments.md`, which presents 2.3.0, for 2.3.1 and fill in its TODOs (the date of the notes, the remote checks, the repeated reverse-dependency check), then submit.
       Decide before whether 1.4.5 goes to CRAN first: users need its `bart_machine_export()` to convert their saved models, for which the README and the vignette send them to the tag `v1.4.5`.
 
 ## 2.3.0: new models that keep the core assumption
@@ -132,7 +132,7 @@ Done when no other work is open in worktrees, since it touches every path of the
 
 - [ ] One commit that only moves the folder (`git mv bartMachine R`) and changes every reference: the CI workflows, `scripts/` (the toolbox,
       `copy_package.sh`, the hooks, the release and check scripts), `cmake/`, `cpp_tests/`, `bindings/` (`vendor.py`, the CMake files) and the
-      packages of the other languages (`../bartMachine/src`), `calibration/`, `skills/`, `mcp/`, `.claude-plugin/`, AGENTS.md, CONTRIBUTING.md,
+      packages of the other languages (`../R/src`), `calibration/`, `skills/`, `mcp/`, `.claude-plugin/`, AGENTS.md, CONTRIBUTING.md,
       README.md, CITATION.cff, codemeta.json, `.Rbuildignore`, the r-universe and pkgdown settings, and the graft index (`graft build`).
 - [ ] Check it: `scripts/dev/run checks`, `test`, `test-cpp`, `check` (with the vignette), `skill-recipes`, `mcp-test` and every binding's tests pass,
       and CI on the pushed branch.
@@ -142,7 +142,7 @@ Done when no other work is open in worktrees, since it touches every path of the
 ### Predictions: keep the unpacked trees between calls
 
 - [ ] (Low priority.) A model keeps its trees compressed since 2.3.0 (1.5 MB instead of 4.2 MB for 1,000 rows, 50 trees and 1,000 draws), and every prediction call unpacks all of them first
-      (`RForest` in `bartMachine/src/rcpp_bart.cpp`, `decode_forest()`). Since the unpacking was made faster (FINISHED.md, 2.3.0, "Speed against 2.2.0"), `predict()` of one row takes 4.7 ms against
+      (`RForest` in `R/src/rcpp_bart.cpp`, `decode_forest()`). Since the unpacking was made faster (FINISHED.md, 2.3.0, "Speed against 2.2.0"), `predict()` of one row takes 4.7 ms against
       2.5 ms in 2.2.0, and with 200 trees 23 ms against 13 ms. Keeping the unpacked trees in memory between calls could save these 2 ms per 50,000 trees, for about 3 MB per model while they are kept.
       To settle: when that memory is freed, and that saved models stay as small as now. Check with `bit-identity` and by timing `predict()` for one row.
 
@@ -150,7 +150,7 @@ Done when no other work is open in worktrees, since it touches every path of the
 
 - [ ] R-devel says "checking native routine registration ... NOTE: Please ensure forceSymbols = TRUE in 'bartMachine.so'" (R-CMD-check run 51983036021 of 2026-12-26, in the
       jobs "ubuntu-latest (devel)" and "CRAN extra check (nold)"; the other platforms have no note). Likely fix, not tried: one added line, `R_forceSymbols(dll, TRUE)`, in the
-      package's startup function (`set_interrupt_check()`, the `[[Rcpp::init]]` function of `bartMachine/src/rcpp_bart.cpp`, whose `dll` argument has no name yet). It should be
+      package's startup function (`set_interrupt_check()`, the `[[Rcpp::init]]` function of `R/src/rcpp_bart.cpp`, whose `dll` argument has no name yet). It should be
       safe, since a search of the R code found no `.Call()` by name. Then the R tests, and `R-CMD-check` on R-devel without the note.
 
 ### Log-linear multinomial regression (Murray 2021): what is left
@@ -199,7 +199,7 @@ Decided on 2026-12-26: 2.3.0 is a release of the R package only, and the 13 pack
 **Versions.** Every language's package carries the engine's major.minor version: the packages of 2.3.x hold an engine of 2.3. Since
 December 27, 2026 a 2.3.x may add options, models and kinds of model files, as long as what was there before gives the same bits for the same seed and the files of every
 earlier 2.3.x can be read. A change of existing results or of the format of existing files raises the minor version, and every package, R's included, is released with it. The patch number is each package's own, so a fix to one language's layer alone is released in that
-language only, without empty releases of the others (and of R on CRAN). The version is written once, in `bartMachine/DESCRIPTION`. The four
+language only, without empty releases of the others (and of R on CRAN). The version is written once, in `R/DESCRIPTION`. The four
 steps before the first release on a registry are done (FINISHED.md, 2.5.0).
 
 The engine holds everything that is not about a language since 2.1.0, and has two interfaces (`bindings/README.md`): C++ (`bindings/cpp/bart.hpp`) and,

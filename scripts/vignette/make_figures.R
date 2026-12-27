@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Regenerates the figures of the vignette (bartMachine/vignettes/*.png).
+# Regenerates the figures of the vignette (R/vignettes/*.png).
 #
 # The code of each figure is in the vignette itself, in comment lines that start with "%R> " just above the figure.
 # This script extracts those lines and runs them; to change a figure, edit its comment and run this again.
@@ -13,7 +13,7 @@
 
 root <- normalizePath(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])), "..", ".."))
 setwd(root)
-vignette_dir <- file.path(root, "bartMachine", "vignettes")
+vignette_dir <- file.path(root, "R", "vignettes")
 wanted <- commandArgs(trailingOnly = TRUE)
 
 lines <- readLines(file.path(vignette_dir, "bartMachine.Rnw"))

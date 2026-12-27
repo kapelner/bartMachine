@@ -10,10 +10,10 @@ on:
     # master, and the version branches (v2.3.0, ...): also what lets it run before it is on master, where GitHub first lists a workflow
     # that can be started by hand
     branches: [master, 'v[0-9]*']
-    paths: ['bartMachine/src/**', 'bartMachine/configure', 'bartMachine/tests/**', 'cpp_tests/**', 'scripts/**', '.github/workflows/cpp-checks.yaml']
+    paths: ['R/src/**', 'R/configure', 'R/tests/**', 'cpp_tests/**', 'scripts/**', '.github/workflows/cpp-checks.yaml']
   pull_request:
     branches: [master]
-    paths: ['bartMachine/src/**', 'bartMachine/configure', 'bartMachine/tests/**', 'cpp_tests/**', 'scripts/**', '.github/workflows/cpp-checks.yaml']
+    paths: ['R/src/**', 'R/configure', 'R/tests/**', 'cpp_tests/**', 'scripts/**', '.github/workflows/cpp-checks.yaml']
   # Longer fuzzing on Sundays, 04:17 UTC
   schedule:
     - cron: '17 4 * * 0'
@@ -109,7 +109,7 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
       - if: matrix.mode == 'valgrind'
         run: sudo apt-get update && sudo apt-get install -y valgrind
       - run: scripts/sanitizer_valgrind_check.sh ${{ matrix.mode }}

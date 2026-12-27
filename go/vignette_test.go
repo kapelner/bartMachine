@@ -5,7 +5,7 @@
 // Every block of Go of the vignette is in this file, word for word and in the order of the vignette (TestVignette checks that): blocks that
 // declare types and functions at the level of the file, the others in TestVignette, each followed by endBlock(...). What a block prints must be the
 // output shown under it in the vignette, and every number that it prints must equal, as text, the next of the numbers that the same block of R's
-// vignette printed (bindings/vignette/r_outputs.txt, a block per code block of bartMachine/vignettes/bartMachine.Rnw, under "##### line N").
+// vignette printed (bindings/vignette/r_outputs.txt, a block per code block of R/vignettes/bartMachine.Rnw, under "##### line N").
 //
 // The vignette builds a few hundred models, so this file has a build tag of its own:
 //

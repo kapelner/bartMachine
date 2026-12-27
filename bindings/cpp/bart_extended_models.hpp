@@ -11,7 +11,7 @@
 
 // The models of bartMachine 2.3.0 whose sampler does more than the trees, for the bindings: a linear part and random intercepts, censored and ordinal
 // responses, heteroskedastic noise (R's bartMachine() with linear_covariates, random_intercepts, censored / y_upper, an ordered factor, heteroskedastic),
-// and Bayesian causal forests (R's bart_machine_bcf()). The engine computes everything (bartMachine/src/bart_augment.h). Saved as kinds 30 to 36 of
+// and Bayesian causal forests (R's bart_machine_bcf()). The engine computes everything (R/src/bart_augment.h). Saved as kinds 30 to 36 of
 // version 3 of the model file, the same bytes as R's bart_machine_save(). Errors, threads, progress and interrupts as in bart.hpp.
 namespace bart {
 

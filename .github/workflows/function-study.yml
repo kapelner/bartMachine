@@ -74,7 +74,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           # the same-model packages compared (calibration/competitors.R)
           extra-packages: local::., any::dbarts, any::BayesTree, any::BART
           dependencies: '"hard"'

@@ -24,7 +24,7 @@ read -ra backends <<< "${BACKENDS:-cuda hip ocl}"; to=() bitcode=()
 for b in "${backends[@]}"; do case "$b" in cuda) to+=(ptx); bitcode+=(ptx) ;; hip) to+=(amdgpu); bitcode+=(amdgpu-amdhsa) ;; ocl) to+=(spirv); bitcode+=(spirv) ;; esac; done
 root="${SYSROOT:-}"; llvm="${LLVM_DIR:-$root/usr/lib/llvm-21}"; patchelf="${PATCHELF:-patchelf}"
 "$patchelf" --version > /dev/null
-version="$(sed -n 's/^Version: *//p' "$here/../bartMachine/DESCRIPTION")"
+version="$(sed -n 's/^Version: *//p' "$here/../R/DESCRIPTION")"
 name="bartmachine-gpu-$version-linux-x86_64"
 mkdir -p "$out"; out="$(cd "$out" && pwd)"; p="$out/$name"
 rm -rf "$p" "$p.tar.xz"; mkdir -p "$p/lib/hipSYCL/llvm-to-backend" "$p/lib/hipSYCL/bitcode" "$p/lib/hipSYCL/ext/bitcode/ptx" \

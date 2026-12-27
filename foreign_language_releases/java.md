@@ -163,7 +163,7 @@ verify against a key on a key server, and checksums. A failure is shown under "V
 ### Later releases, and a bad one
 
 - Raise the patch of `<version>` in the POM (the major.minor is the engine's: `scripts/sync_version.py` sets it from
-  `bartMachine/DESCRIPTION`), add to `CHANGELOG.md`, run the script, tag, Publish.
+  `R/DESCRIPTION`), add to `CHANGELOG.md`, run the script, tag, Publish.
 - **A published version cannot be changed or deleted**: "No" is Central's answer. Publish a fixed version (`2.3.1`) and say in the changelog
   that the bad one should not be used. ([FAQ](https://central.sonatype.org/faq/can-i-change-a-component/))
 - A deployment that is validated but not yet published can be dropped, in the portal or through the API.

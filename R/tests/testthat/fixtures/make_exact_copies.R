@@ -10,7 +10,7 @@
 #
 # Run from the root of the repository, on a platform whose long double is wider than double (it stops otherwise), after the fixtures
 # are copied again (make_reference_kinds.R runs it at its end):
-#   Rscript bartMachine/tests/testthat/fixtures/make_exact_copies.R
+#   Rscript R/tests/testthat/fixtures/make_exact_copies.R
 if (.Machine$sizeof.longdouble <= 8){
   stop("long double is no wider than double here, so R's parse of decimal text may not be correctly rounded: run this on x86")
 }

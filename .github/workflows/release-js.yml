@@ -58,10 +58,10 @@ jobs:
             echo "::error::the tag $GITHUB_REF_NAME does not match version $version in javascript/package.json"
             exit 1
           fi
-          # every package carries the engine's major.minor, bartMachine/DESCRIPTION's (scripts/sync_version.py)
-          engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          # every package carries the engine's major.minor, R/DESCRIPTION's (scripts/sync_version.py)
+          engine=$(sed -n 's/^Version: *//p' R/DESCRIPTION)
           if [ "${version%.*}" != "${engine%.*}" ]; then
-            echo "::error::javascript/package.json has $version, not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"
+            echo "::error::javascript/package.json has $version, not of the engine's major.minor: R/DESCRIPTION has $engine"
             exit 1
           fi
 

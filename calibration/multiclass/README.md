@@ -1,6 +1,6 @@
 # Multiclass classification (2.3.0)
 
-The checks and the comparison behind `multiclass_method` (`?bartMachine_multiclass`, engine `bartMachine/src/bart_multiclass.h`).
+The checks and the comparison behind `multiclass_method` (`?bartMachine_multiclass`, engine `R/src/bart_multiclass.h`).
 
 ## Files
 

@@ -170,7 +170,7 @@ Using a model after it is closed: not possible in Rust; the `compile_fail` test 
 
 ## Version 2.3.0, 2026-12-19
 
-The version is the engine's major.minor (bartMachine/DESCRIPTION, written by `scripts/sync_version.py`). `cargo test --all-features --no-fail-fast`: 39 tests passed, 1 ignored (the long vignette), 28 documentation tests passed. `cargo test --release --test vignette -- --ignored` with 4 threads: passed (140 s), 0 mismatches with R.
+The version is the engine's major.minor (R/DESCRIPTION, written by `scripts/sync_version.py`). `cargo test --all-features --no-fail-fast`: 39 tests passed, 1 ignored (the long vignette), 28 documentation tests passed. `cargo test --release --test vignette -- --ignored` with 4 threads: passed (140 s), 0 mismatches with R.
 
 ## R's summary through `bart_summary`, 2026-12-19
 

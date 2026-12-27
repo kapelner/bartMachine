@@ -28,7 +28,7 @@ cleanly on the release commit (version in `src/bartmachine.app.src`, a line in `
 
 4. Tag and push the tag: `foreign_language_releases/tag_release.sh X.Y.Z erlang` (`--dry-run` first). The tag `erlang-vX.Y.Z` starts
    `.github/workflows/release-erlang.yml`, which
-   - checks that the tag is `erlang-v` + the `vsn` of `src/bartmachine.app.src`, that its major.minor is `bartMachine/DESCRIPTION`'s and that
+   - checks that the tag is `erlang-v` + the `vsn` of `src/bartmachine.app.src`, that its major.minor is `R/DESCRIPTION`'s and that
      `CHANGELOG.md` mentions it;
    - vendors the engine, runs `rebar3 hex build` and checks the package's files (the engine in, no build products);
    - unpacks what Hex would get into a folder of its own, adds the reference tests of the repository (`bartmachine_tests`,

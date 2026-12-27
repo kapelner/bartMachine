@@ -15,7 +15,7 @@
 *.dmg
 *.gz
 # but not the gzipped expected numbers of the reference models in the R tests (test-reference-kinds.R)
-!bartMachine/tests/testthat/fixtures/**/*.gz
+!R/tests/testthat/fixtures/**/*.gz
 *.iso
 *.rar
 *.tar
@@ -93,18 +93,18 @@ datasets/c_crime.csv
 datasets/c_crime_big.csv
 r_scripts/examples/sample_code.R
 r_scripts/examples/working1.rdata
-bartMachine/install_instructions.txt
+R/install_instructions.txt
 /bin/
-bartMachine/vignettes/bartMachine.tex
-bartMachine/vignettes/bartMachine.Rmd
-bartMachine/pkgdown/assets/bartMachine.pdf
-bartMachine/docs/
-bartMachine/inst/scripts/bartmachine_ggplot_tests.pdf
+R/vignettes/bartMachine.tex
+R/vignettes/bartMachine.Rmd
+R/pkgdown/assets/bartMachine.pdf
+R/docs/
+R/inst/scripts/bartmachine_ggplot_tests.pdf
 .Rlib/
 Rplots.pdf
 inst/benchmarks/results/*
-bartMachine/tests/testthat/*.png
-bartMachine/tests/testthat/_problems/*
+R/tests/testthat/*.png
+R/tests/testthat/_problems/*
 TestSetBehavior.java
 bartMachine_old/
 benchmark_fastutil.R
@@ -119,7 +119,7 @@ run_comparison.sh
 multi_core_prediction_comparison.pdf
 multi_core_classification_comparison.pdf
 results_*_*core.rds
-bartMachine/inst/benchmarks/bart_packages_comparisons_results/*
+R/inst/benchmarks/bart_packages_comparisons_results/*
 R_libs/*
 baseline_build/*
 baseline_port.rds
@@ -158,7 +158,7 @@ calibration/sbc_exact/
 
 # Leftovers from merges and patches #
 #####################################
-bartMachine/NEWS.md.orig
+R/NEWS.md.orig
 
 # sbc_leafcount investigation: raw per-worker output, its backup and the logs (the merged sbc_leafcount.csv is kept) #
 ###################################################################################################################
@@ -169,7 +169,7 @@ calibration/sbc_leafcount/**/log_*.txt
 # testthat writes this after a run with failures #
 ##################################################
 **/testthat-problems.rds
-bartMachine/revdep/
+R/revdep/
 
 # private planning note
 bartMachine_agent_awareness.md

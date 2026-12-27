@@ -66,7 +66,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           # randomForest (a baseline, and r_imports85's data; only a Suggests of bartMachine since 1.4.5), and the other
           # BART packages compared in calibration/competitors.R; public RSPM serves Ubuntu binaries, pak
           # installs any system libraries they need, and the library is cached between runs

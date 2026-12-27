@@ -10,8 +10,8 @@ Four checks, one markdown report:
   3. roadmap              -- every research finding has a decision, and every finding that ROADMAP.md or
                              FINISHED.md cites exists and was not rejected
   4. algorithm inventory  -- metadata/algorithms/algorithm_inventory.csv, the single source of truth for
-                             which algorithms bartMachine implements and where: every bartMachine/src and
-                             bartMachine/R file is inventoried or exempt, every entry's file and symbol still
+                             which algorithms bartMachine implements and where: every R/src and
+                             R/R file is inventoried or exempt, every entry's file and symbol still
                              exist, and every entry cites reference URLs that still resolve
 
 Usage:
@@ -55,9 +55,9 @@ TRIAGE_DECISIONS = {"reject", "defer", "investigate", "adopt"}
 TODO_REF = re.compile(r"^v\d+\.\d+\.\d+$")  # the release whose section of ROADMAP.md has the item, e.g. v2.2.0
 FINDING_CITED = re.compile(r"`([a-z0-9-]+#[A-Za-z0-9-]+\.\d+)`")  # how ROADMAP.md and FINISHED.md cite a finding
 REFERENCES = META / "algorithm_references.csv"
-SRC_DIR = ROOT / "bartMachine" / "src"
-R_DIR = ROOT / "bartMachine" / "R"
-DESCRIPTION = ROOT / "bartMachine" / "DESCRIPTION"
+SRC_DIR = ROOT / "R" / "src"
+R_DIR = ROOT / "R" / "R"
+DESCRIPTION = ROOT / "R" / "DESCRIPTION"
 
 # Comparators the audit's verdicts lean on, whether or not DESCRIPTION lists them.
 EXTRA_COMPARATORS = ["BART", "dbarts", "flexBART", "stochtree", "SoftBart", "BayesTree", "bartCause",
@@ -344,7 +344,7 @@ def row_files(inventory):
 
 
 def source_files():
-    """Every algorithm-bearing source file: git-tracked bartMachine/src/*.cpp|*.h and bartMachine/R/*.R.
+    """Every algorithm-bearing source file: git-tracked R/src/*.cpp|*.h and R/R/*.R.
     Build outputs are untracked,
     so a local build and CI's fresh checkout see the same set."""
     tracked = git("ls-files", "--", str(SRC_DIR.relative_to(ROOT)),
@@ -778,7 +778,7 @@ def currency_context(days, base="auto"):
     inv = load_inventory()
     known = {(e["file"], e["symbol"]) for e in inv}
     exempt = list(json.loads(ROW_MAP.read_text()).get("exempt", {}))
-    paths = ["bartMachine/src", "bartMachine/R"]
+    paths = ["R/src", "R/R"]
     diff = git("log", *rng, "-p", "--unified=0", "--format=", "--", *paths)
     new, seen = [], set()
     for f, sym in added_definitions(diff):

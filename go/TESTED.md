@@ -159,7 +159,7 @@ The tests:
 
 ## Version 2.3.0, 2026-12-19
 
-The version is the engine's major.minor (bartMachine/DESCRIPTION, written by `scripts/sync_version.py`). Module path now `github.com/kapelner/bartMachine/go/v2` (go.mod, imports, docs). `go vet` and `go test -count=1 -v .`: 28 tests (8 subtests) and 14 examples passed. `go test -tags vignette -run Vignette` with 4 threads: passed (139 s), 0 mismatches with R.
+The version is the engine's major.minor (R/DESCRIPTION, written by `scripts/sync_version.py`). Module path now `github.com/kapelner/bartMachine/go/v2` (go.mod, imports, docs). `go vet` and `go test -count=1 -v .`: 28 tests (8 subtests) and 14 examples passed. `go test -tags vignette -run Vignette` with 4 threads: passed (139 s), 0 mismatches with R.
 
 ## R's summary through `bart_summary`, 2026-12-19
 

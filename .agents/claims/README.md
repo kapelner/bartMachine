@@ -11,8 +11,8 @@ session: <the name other sessions can message>
 started: 2026-12-17T14:00Z
 branch: v2.0.0
 owns:
-  - bartMachine/R/
-  - bartMachine/tests/testthat/test-foo.R
+  - R/R/
+  - R/tests/testthat/test-foo.R
 reads only:
   - calibration/
 until: <what "done" means, e.g. "2.1.0 submitted">

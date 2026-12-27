@@ -42,7 +42,7 @@ entry added to `ruby/CHANGELOG.md`, committed, clean `git status`).
    ```
 6. Tag and push the tag: `foreign_language_releases/tag_release.sh X.Y.Z ruby` (`--dry-run` first). The tag `ruby-vX.Y.Z` starts
    `.github/workflows/release-ruby.yml`, which
-   - checks that the tag is `ruby-v` + `BartMachine::VERSION`, that its major.minor is `bartMachine/DESCRIPTION`'s, and that
+   - checks that the tag is `ruby-v` + `BartMachine::VERSION`, that its major.minor is `R/DESCRIPTION`'s, and that
      `ruby/CHANGELOG.md` mentions it;
    - vendors the engine, builds the gem with `gem build --strict` and checks its files (the engine in, no compiled files);
    - installs that gem file on Linux, macOS and Windows (compiling the extension) and runs `test_reference.rb`, `test_wrappers.rb` and

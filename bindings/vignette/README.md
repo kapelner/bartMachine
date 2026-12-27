@@ -1,6 +1,6 @@
 # The vignette in every language
 
-R's vignette (`bartMachine/vignettes/bartMachine.Rnw`, the article of Kapelner and Bleich 2016 brought up to date) has a counterpart in every
+R's vignette (`R/vignettes/bartMachine.Rnw`, the article of Kapelner and Bleich 2016 brought up to date) has a counterpart in every
 other language: the same sections, data, settings and seeds, with that language's code, outputs and figures. The engine gives the same bits in
 every language, so every number in another language's vignette equals the number in R's; each vignette's build checks that.
 

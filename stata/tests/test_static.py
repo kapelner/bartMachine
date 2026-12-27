@@ -8,7 +8,7 @@ import pytest
 import host
 from conftest import STATA
 
-VERSION = re.search(r"^Version:\s*(\S+)", (STATA.parent / "bartMachine" / "DESCRIPTION").read_text(encoding="utf-8"), re.M).group(1) + "-beta"
+VERSION = re.search(r"^Version:\s*(\S+)", (STATA.parent / "R" / "DESCRIPTION").read_text(encoding="utf-8"), re.M).group(1) + "-beta"
 ADOS = sorted(p for p in STATA.glob("*.ado") if not p.name.startswith("_"))  # the commands
 HELPERS = sorted(STATA.glob("_*.ado"))  # _bartmachine_run
 HELPS = sorted(STATA.glob("*.sthlp"))
@@ -111,7 +111,7 @@ def test_the_package_file_lists_every_file():
 
 
 def test_the_version_is_the_same_everywhere():
-    # the engine's version (bartMachine/DESCRIPTION, which scripts/sync_version.py writes everywhere), as a beta
+    # the engine's version (R/DESCRIPTION, which scripts/sync_version.py writes everywhere), as a beta
     assert host.VERSION == VERSION and f'local wanted "{VERSION}"' in (STATA / "_bartmachine_run.ado").read_text(encoding="utf-8")
     for path in ADOS + HELPERS:
         assert path.read_text(encoding="utf-8").startswith(f"*! version {VERSION} "), path.name

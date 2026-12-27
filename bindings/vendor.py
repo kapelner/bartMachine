@@ -22,7 +22,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "bartMachine" / "src"
+SRC = ROOT / "R" / "src"
 FONT_LICENSE = ROOT / "bindings" / "plot" / "LICENSE_DEJAVU"
 LICENSES = ROOT / "bindings" / "LICENSES"
 LICENSES_WHEELS = ROOT / "bindings" / "LICENSES_WHEELS"
@@ -140,7 +140,7 @@ def main():
     if len(args) != 1:
         sys.exit(__doc__)
     dest = Path(args[0]).resolve()
-    version = re.search(r"^Version: *(\S+)", (ROOT / "bartMachine" / "DESCRIPTION").read_text(), re.M).group(1)
+    version = re.search(r"^Version: *(\S+)", (ROOT / "R" / "DESCRIPTION").read_text(), re.M).group(1)
     if dest.exists():
         if any(dest.iterdir()) and not (dest / "VERSION").exists():
             sys.exit(f"{dest} is not empty and was not made by this script")

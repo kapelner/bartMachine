@@ -25,21 +25,21 @@ on:
   push:
     branches: [master]
     paths:
-      - 'bartMachine/R/**'
-      - 'bartMachine/src/**'
-      - 'bartMachine/configure'
-      - 'bartMachine/DESCRIPTION'
-      - 'bartMachine/NAMESPACE'
+      - 'R/R/**'
+      - 'R/src/**'
+      - 'R/configure'
+      - 'R/DESCRIPTION'
+      - 'R/NAMESPACE'
       - 'scripts/speed/**'
       - '.github/workflows/speed-benchmark.yaml'
   pull_request:
     branches: [master]
     paths:
-      - 'bartMachine/R/**'
-      - 'bartMachine/src/**'
-      - 'bartMachine/configure'
-      - 'bartMachine/DESCRIPTION'
-      - 'bartMachine/NAMESPACE'
+      - 'R/R/**'
+      - 'R/src/**'
+      - 'R/configure'
+      - 'R/DESCRIPTION'
+      - 'R/NAMESPACE'
       - 'scripts/speed/**'
       - '.github/workflows/speed-benchmark.yaml'
   workflow_dispatch:
@@ -115,8 +115,8 @@ jobs:
           for c in base head; do
             mkdir -p "$RUNNER_TEMP/src-$c"
           done
-          git archive "$BASE" bartMachine | tar -x -C "$RUNNER_TEMP/src-base"
-          git archive "$HEAD_SHA" bartMachine | tar -x -C "$RUNNER_TEMP/src-head"
+          scripts/export_package.sh "$BASE" "$RUNNER_TEMP/src-base"
+          scripts/export_package.sh "$HEAD_SHA" "$RUNNER_TEMP/src-head"
           if [ -d "$RUNNER_TEMP/src-base/bartMachine/java" ]; then
             echo "::notice::The base commit has the Java engine, so there is nothing comparable to time."
             echo "SKIP=true" >> "$GITHUB_ENV"
@@ -128,7 +128,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           dependencies: '"hard"'
 
       - name: Install the base and head versions side by side

@@ -15,7 +15,7 @@ for (p in c(10, 100, 1000)) {
   x <- matrix(runif(300 * p), 300)
   data[[paste0("friedman_p", p)]] <- list(x = x, y = 10 * sin(pi * x[, 1] * x[, 2]) + 20 * (x[, 3] - 0.5)^2 + 10 * x[, 4] + 5 * x[, 5] + rnorm(300))
 }
-e <- new.env(); load("bartMachine/data/benchmark_datasets.RData", envir = e)
+e <- new.env(); load("R/data/benchmark_datasets.RData", envir = e)
 if (is.null(e$pole)) { source("datasets/benchmark_datasets_removed.R"); list2env(benchmark_datasets_removed(), e) }  # they left the package in 2.3.0
 for (name in setdiff(ls(e), c("compactiv", "pole", "wine.white"))) {
   Xy <- e[[name]]; response <- if ("y" %in% names(Xy)) "y" else names(Xy)[ncol(Xy)]

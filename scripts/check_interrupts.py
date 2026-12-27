@@ -5,7 +5,7 @@ import re
 import sys
 from pathlib import Path
 
-SRC = Path(__file__).resolve().parent.parent / "bartMachine" / "src"
+SRC = Path(__file__).resolve().parent.parent / "R" / "src"
 LOOKS = r"check_for_interrupt|parallel_blocks|run_jobs|run_builds"
 
 LONG = {

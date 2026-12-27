@@ -108,7 +108,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           extra-packages: |
             any::rcmdcheck
             ${{ matrix.config.variant == 'devdeps' && 'github::RcppCore/Rcpp' || '' }}
@@ -119,7 +119,7 @@ jobs:
 
       - uses: r-lib/actions/check-r-package@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           upload-snapshots: true
           args: 'c("--no-manual", "--as-cran")'
           build_args: 'c("--no-manual", "--compact-vignettes=gs+qpdf")'
@@ -145,7 +145,7 @@ jobs:
           use-public-rspm: true
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           extra-packages: local::.
           dependencies: '"hard"'
       - name: Fit with each set of kernels
@@ -226,7 +226,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           extra-packages: |
             any::rcmdcheck
             any::R.rsp
@@ -235,7 +235,7 @@ jobs:
 
       - uses: r-lib/actions/check-r-package@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           args: 'c("--no-manual", "--as-cran")'
           build_args: 'c("--no-manual", "--compact-vignettes=gs+qpdf")'
           error-on: '"warning"'
@@ -291,13 +291,13 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           extra-packages: any::rcmdcheck
           needs: check
 
       - uses: r-lib/actions/check-r-package@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           args: 'c("--no-manual", "--as-cran")'
           build_args: 'c("--no-manual", "--compact-vignettes=gs+qpdf")'
           error-on: '"warning"'
@@ -323,7 +323,7 @@ jobs:
       - name: Put the package at the workspace root
         shell: bash
         run: |
-          cp -a repo/bartMachine/. .
+          cp -a repo/R/. .
           rm -rf repo
           test -f DESCRIPTION
 

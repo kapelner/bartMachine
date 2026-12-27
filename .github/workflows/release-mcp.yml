@@ -21,7 +21,7 @@ on:
     paths:
       - '.github/workflows/release-mcp.yml'
       - 'mcp/**'
-      - 'bartMachine/inst/mcp/**'
+      - 'R/inst/mcp/**'
       - 'javascript/scripts/build_wasm.sh'
       - 'bindings/vendor.py'
   workflow_dispatch:

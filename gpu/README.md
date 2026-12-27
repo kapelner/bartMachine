@@ -75,8 +75,8 @@ trees by integers (the rank of each value among the split values), and only the 
 
 ## How it is made
 
-- `bartMachine/src/bart_gpu.cpp`: chooses the device, prepares the trees and rows, asks for some rows at a time, falls back.
-- `bartMachine/src/bart_gpu_api.h`: the C interface between the engine and the library, with a version number.
+- `R/src/bart_gpu.cpp`: chooses the device, prepares the trees and rows, asks for some rows at a time, falls back.
+- `R/src/bart_gpu_api.h`: the C interface between the engine and the library, with a version number.
 - `library.cpp`: finds the GPUs and exports the interface. `kernels.h`: the kernels in portable CUDA, compiled once with `double` and once with
   `float`. `trees.h`: what a kernel does for one row, in plain C++.
 - Tests: `cpp_tests/test_gpu.cpp` with a library whose GPUs are the CPU (`scripts/dev/run test-cpp`), and on real ones

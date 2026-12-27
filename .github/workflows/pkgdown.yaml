@@ -39,7 +39,7 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           extra-packages: any::pkgdown, local::.
           needs: website
 
@@ -60,19 +60,19 @@ jobs:
       - name: Build site
         run: |
           pkgdown::build_site_github_pages(
-            pkg = "bartMachine",
+            pkg = "R",
             new_process = FALSE,
             install = FALSE
           )
           # The "Source" link of the generated article: point it to the file that is in the repository.
-          page <- "bartMachine/docs/articles/bartMachine.html"
-          html <- sub("HEAD/(bartMachine/)?vignettes/bartMachine\\.Rmd", "HEAD/bartMachine/vignettes/bartMachine.Rnw", readLines(page))
+          page <- "R/docs/articles/bartMachine.html"
+          html <- sub("HEAD/(R/)?vignettes/bartMachine\\.Rmd", "HEAD/R/vignettes/bartMachine.Rnw", readLines(page))
           writeLines(sub("<code>vignettes/bartMachine.Rmd", "<code>vignettes/bartMachine.Rnw", html, fixed = TRUE), page)
         shell: Rscript {0}
 
       # llms.txt and llms-full.txt at the site root, the documentation coding assistants fetch first (https://llmstxt.org)
       - name: Write llms.txt
-        run: Rscript scripts/dev/build_llms_txt.R bartMachine bartMachine/docs
+        run: Rscript scripts/dev/build_llms_txt.R R R/docs
 
       # One page per language (docs/<lang>/index.html and theory.html) from each language's vignette, linked from the
       # "Other languages" menu of _pkgdown.yml. Uses the pandoc of setup-pandoc above; Pillow shrinks large figures.
@@ -94,20 +94,20 @@ jobs:
       - name: Add the other languages' vignettes
         run: |
           python3 -m pip install pillow
-          python3 scripts/vignette/build_language_pages.py --sources fresh bartMachine/docs
+          python3 scripts/vignette/build_language_pages.py --sources fresh R/docs
 
       # Pages is built by this workflow, so the gh-pages branch is not served: the Julia manual that julia-docs.yml's
       # deploydocs pushes into gh-pages/julia/ goes online only by being copied into the site here.
       - name: Add the Julia manual (folder julia/ of the gh-pages branch, written by julia-docs.yml)
         if: github.event_name != 'pull_request'
         run: |
-          git fetch --depth 1 origin gh-pages && git archive FETCH_HEAD julia | tar -x -C bartMachine/docs || echo "no Julia manual yet"
+          git fetch --depth 1 origin gh-pages && git archive FETCH_HEAD julia | tar -x -C R/docs || echo "no Julia manual yet"
 
       - name: Upload GitHub Pages artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v5
         with:
-          path: bartMachine/docs
+          path: R/docs
 
   deploy:
     # !cancelled() and the result of pkgdown: without them a failed language vignette job, two jobs up, would skip the deploy

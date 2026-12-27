@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 
-#Rscript bartMachine/inst/benchmarks/run_benchmark_suite.R  --cores=4  --folds=5  --repeats=3
+#Rscript R/inst/benchmarks/run_benchmark_suite.R  --cores=4  --folds=5  --repeats=3
 
 
 opts <- list(

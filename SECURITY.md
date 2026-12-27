@@ -24,7 +24,7 @@ Fixes ship in the next patch release.
 
 **Please don't open a public issue for a security problem.** Use GitHub's private vulnerability reporting for this
 repository: <https://github.com/kapelner/bartMachine/security/advisories/new>. If that isn't available to you, email the
-maintainer at the address in `bartMachine/DESCRIPTION`, with "bartMachine security" in the subject.
+maintainer at the address in `R/DESCRIPTION`, with "bartMachine security" in the subject.
 
 Please include:
 
@@ -43,7 +43,7 @@ NEWS.
 
 In scope:
 
-- crashes or memory errors in `bartMachine/src/` or `bindings/` reachable through the public API, including from a damaged or
+- crashes or memory errors in `R/src/` or `bindings/` reachable through the public API, including from a damaged or
   crafted model file given to `bart_machine_import()`. The engine is meant to refuse such trees: this is tested and fuzzed
   (`cpp_tests/`);
 - anything that ends the R session from R code that uses the package as documented;

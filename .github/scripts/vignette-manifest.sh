@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 {
-  ls bartMachine/vignettes/bartMachine.Rnw bartMachine/vignettes/*.bib bartMachine/vignettes/*.png
+  ls R/vignettes/bartMachine.Rnw R/vignettes/*.bib R/vignettes/*.png
   ls scripts/vignette/build_web_vignette.R scripts/vignette/web_vignette.lua
-  ls bartMachine/vignettes/bartMachine.pdf bartMachine/vignettes/bartMachine-html.html
+  ls R/vignettes/bartMachine.pdf R/vignettes/bartMachine-html.html
 } | LC_ALL=C sort | xargs sha256sum

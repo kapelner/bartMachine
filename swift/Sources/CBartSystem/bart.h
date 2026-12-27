@@ -135,7 +135,7 @@ BART_API void bart_free(bart_model* model);
 BART_API bart_status bart_replicates(const bart_table* data, const double* y, const bart_options* options, int32_t num_models,
                                      int32_t num_threads, bart_progress progress, void* user, bart_model** out);
 
-/* A model in a model file (bartMachine/inst/model_file_format.md), which every later version of the engine reads, as does R's
+/* A model in a model file (R/inst/model_file_format.md), which every later version of the engine reads, as does R's
  * bart_machine_load(). The training data are not kept. bart_save() writes the version that holds all of the model: 3 for a classification with
  * labels (bart_set_labels()), else 2 (compact trees). bart_save_version() writes the version given (0: as bart_save()): 1 (the layout of 2.2, for
  * readers of 2.2) and 2 leave the labels out, and 3 needs them. bart_load() reads all of them. */
@@ -440,7 +440,7 @@ BART_API int32_t bart_wrapper_num_features(const bart_wrapper* model);
 BART_API const char* bart_wrapper_feature_name(const bart_wrapper* model, int32_t feature);
 BART_API const char* bart_wrapper_event_level(const bart_wrapper* model); /* NULL: none */
 
-/* What the file holds besides the forests, as in the table of kinds of bartMachine/inst/model_file_format.md: causal binary, propensity_mode,
+/* What the file holds besides the forests, as in the table of kinds of R/inst/model_file_format.md: causal binary, propensity_mode,
  * overlap_rule, overlap_cut, exclude_flagged, conf_level, ate_draws, att_draws, atc_draws, estimates (3 x 4: ATE, ATT, ATC by mean, sd, lower,
  * upper), num_averaged, num_flagged, num_units, num_treated; survival and competing risks times, conf_level, num_subjects, num_records,
  * num_censored, event_counts; recurrent times, conf_level, num_subjects, num_records, num_events; hurdle log_transform, conf_level, num_rows,

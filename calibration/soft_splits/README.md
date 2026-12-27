@@ -14,7 +14,7 @@ Ratios are exp(mean log ratio) of paired fits on the same data; in parentheses i
 
 ## The model and the priors, as implemented
 
-`bartMachine(X, y, soft_splits = TRUE)`; the engine is `bartMachine/src/bart_soft.{h,cpp}`. On the transformed response (scaled to [-0.5, 0.5], as always):
+`bartMachine(X, y, soft_splits = TRUE)`; the engine is `R/src/bart_soft.{h,cpp}`. On the transformed response (scaled to [-0.5, 0.5], as always):
 
     y_i = sum over trees m of sum over leaves l of w_ml(x_i) mu_ml + e_i,   e_i ~ N(0, sigma^2)
 

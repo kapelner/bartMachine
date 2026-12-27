@@ -13,7 +13,7 @@ get_script_dir <- function() {
 
 script_dir <- get_script_dir()
 root_dir <- normalizePath(file.path(script_dir, "..", ".."), mustWork = FALSE)
-target_script <- file.path(root_dir, "bartMachine", "inst", "benchmarks", "run_benchmark_suite.R")
+target_script <- file.path(root_dir, "R", "inst", "benchmarks", "run_benchmark_suite.R")
 
 if (!file.exists(target_script)) {
   stop("Cannot find benchmark suite at: ", target_script)

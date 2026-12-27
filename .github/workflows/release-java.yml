@@ -85,8 +85,8 @@ jobs:
           echo "$GITHUB_REF_TYPE $GITHUB_REF_NAME, pom.xml $pom"
           echo "V=$pom" >> "$GITHUB_ENV"
           if [ "$tag" != "$pom" ]; then echo "::error::the tag says $tag but java/pom.xml says $pom"; exit 1; fi
-          engine=$(sed -n 's/^Version: *//p' ../bartMachine/DESCRIPTION)   # the engine's major.minor (scripts/sync_version.py)
-          if [ "${pom%.*}" != "${engine%.*}" ]; then echo "::error::java/pom.xml has $pom, not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"; exit 1; fi
+          engine=$(sed -n 's/^Version: *//p' ../R/DESCRIPTION)   # the engine's major.minor (scripts/sync_version.py)
+          if [ "${pom%.*}" != "${engine%.*}" ]; then echo "::error::java/pom.xml has $pom, not of the engine's major.minor: R/DESCRIPTION has $engine"; exit 1; fi
           grep -qF "$pom" CHANGELOG.md || { echo "::error::java/CHANGELOG.md does not mention $pom"; exit 1; }
       - uses: actions/download-artifact@v8
         with:

@@ -1,4 +1,4 @@
-"""The tools, on the package bartmachine. Their names, arguments and answers are those of the R server (bartMachine/inst/mcp/bartmachine_mcp.R); the
+"""The tools, on the package bartmachine. Their names, arguments and answers are those of the R server (R/inst/mcp/bartmachine_mcp.R); the
 definitions are in tools.json, of which mcp/javascript/lib/ has a copy."""
 from __future__ import annotations
 

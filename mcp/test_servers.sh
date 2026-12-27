@@ -28,7 +28,7 @@ python_() {
     command -v uv > /dev/null || { echo "no uv"; return 77; }
     python="$work/venv/bin/python"
     uv venv -q "$work/venv" --python /usr/bin/python3 || return 1
-    (cd "$root" && git ls-files -co --exclude-standard -- python bindings bartMachine/DESCRIPTION LICENSE 'bartMachine/src/bart_*' | tar -cf - -T -) | tar -C "$work" -xf -
+    (cd "$root" && git ls-files -co --exclude-standard -- python bindings R/DESCRIPTION LICENSE 'R/src/bart_*' | tar -cf - -T -) | tar -C "$work" -xf -
     python3 "$work/bindings/vendor.py" "$work/python/engine" | tail -1 || return 1
     uv pip install -q --python "$python" "$work/python" "numpy>=1.26" pytest || return 1
   fi

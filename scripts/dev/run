@@ -18,7 +18,7 @@ usage: scripts/dev/run <task> [arguments]
                               and that the version in DESCRIPTION is copied everywhere (scripts/sync_version.py)
   build                       compile the package from a copy into a throw-away library, for compiler errors only
   install LIB [REF]           install into the private library LIB (the working tree, or the commit REF)
-  test [FILE...]              the R tests (all, or the named files in bartMachine/tests/testthat); uses the package in
+  test [FILE...]              the R tests (all, or the named files in R/tests/testthat); uses the package in
                               R_LIBS if set, else installs the working tree into a throw-away library first
   test-cpp                    cpp_tests/ with CMake and ctest (no R)
   sanitize [address|thread]   cpp_tests/ under AddressSanitizer + UBSan (default) or ThreadSanitizer, with clang++
@@ -90,7 +90,7 @@ case "$task" in
     NOT_CRAN=true "$slot" Rscript -e '
       files <- commandArgs(TRUE)
       suppressMessages({ library(testthat); library(bartMachine) })
-      dir <- "bartMachine/tests/testthat"
+      dir <- "R/tests/testthat"
       r <- if (length(files)) {
         do.call(rbind, lapply(files, function(f) as.data.frame(test_file(file.path(dir, basename(f)), package = "bartMachine",
           load_package = "installed", reporter = "summary"))))
@@ -121,7 +121,8 @@ case "$task" in
   check)
     work="$(mktemp -d)"
     # unlike copy_package.sh this keeps the vignettes, so that the check covers them: every file git knows or would add
-    (cd "$root" && git ls-files -co --exclude-standard -- bartMachine | grep -v -E '\.(o|so)$|/docs/' | tar -cf - -T -) | tar -C "$work" -xf -
+    mkdir "$work/bartMachine"
+    (cd "$root/R" && git ls-files -co --exclude-standard | grep -v -E '\.(o|so)$|^docs/' | tar -cf - -T -) | tar -C "$work/bartMachine" -xf -
     cd "$work" || exit 1
     "$slot" R CMD build bartMachine > build.log 2>&1 || { tail -30 build.log; result "check fail (build) $work"; exit 1; }
     tarball="$(ls bartMachine_*.tar.gz)"
@@ -169,7 +170,7 @@ case "$task" in
 
   llms-txt)
     out="${1:?OUTDIR}"
-    if Rscript "$dev/build_llms_txt.R" "$root/bartMachine" "$out"; then result "llms-txt ok $out"; else result "llms-txt fail"; exit 1; fi ;;
+    if Rscript "$dev/build_llms_txt.R" "$root/R" "$out"; then result "llms-txt ok $out"; else result "llms-txt fail"; exit 1; fi ;;
 
   skill-recipes)
     ensure_lib || { result "skill-recipes fail (installation)"; exit 1; }

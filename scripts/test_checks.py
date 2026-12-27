@@ -32,7 +32,7 @@ def run(check, src):
                           capture_output=True, text=True)
 
 
-source = os.path.join(HERE, "..", "bartMachine", "src")
+source = os.path.join(HERE, "..", "R", "src")
 for check, cases in VIOLATIONS.items():
     result = run(check, source)
     if result.returncode:
@@ -125,7 +125,7 @@ for name, wanted in (("java/pom.xml", "<directory>../bindings</directory><target
         failures += 1
         print(f"{name} no longer ships LICENSES (looked for {wanted})")
 # check_r_reductions.py: a mean in R's result path is found, the same line with the marker is not
-r_source = os.path.join(HERE, "..", "bartMachine", "R")
+r_source = os.path.join(HERE, "..", "R", "R")
 for line, should_fail in (("out$average = colMeans(draws)", True), ("out$average = colMeans(draws) #same bits: printed only", False),
                           ("# colMeans(draws) in a comment", False)):
     with tempfile.TemporaryDirectory() as tmp:
@@ -140,7 +140,7 @@ for line, should_fail in (("out$average = colMeans(draws)", True), ("out$average
             print(f"check_r_reductions.py is wrong about: {line}")
 # check_parity.py: the manifest of the languages' names for R's functions. The root of the copy links to the sources; what a case changes is a file of its own.
 root = os.path.abspath(os.environ.get("BARTMACHINE_ROOT", os.path.join(HERE, "..")))
-MANIFEST, GUIDE, NAMESPACE = "bindings/parity.csv", "bindings/LANGUAGES.md", "bartMachine/NAMESPACE"
+MANIFEST, GUIDE, NAMESPACE = "bindings/parity.csv", "bindings/LANGUAGES.md", "R/NAMESPACE"
 
 
 def original(path):
@@ -152,7 +152,7 @@ def parity(changed, *arguments):
     """The check of the sources with some files changed ({path: text}); with --write first, whose result is then checked"""
     with tempfile.TemporaryDirectory() as tmp:
         for name in os.listdir(root):
-            if name not in ("bindings", "bartMachine", "ROADMAP.md", "javascript", "changes") and not name.startswith("."):
+            if name not in ("bindings", "R", "ROADMAP.md", "javascript", "changes") and not name.startswith("."):
                 os.symlink(os.path.join(root, name), os.path.join(tmp, name))
         shutil.copytree(os.path.join(root, "javascript", "lib"), os.path.join(tmp, "javascript", "lib"))
         shutil.copytree(os.path.join(root, "changes"), os.path.join(tmp, "changes"))
@@ -252,9 +252,9 @@ if result.returncode:
     failures += 1
     print(f"check_parity.py complains about missing cells with their item:\n{result.stdout}{result.stderr}")
 # the notices of the code that two functions of our own follow stay in the sources
-for name, sign in (("bartMachine/src/bart_elementary.h", "Developed at SunSoft, a Sun Microsystems, Inc. business."),
+for name, sign in (("R/src/bart_elementary.h", "Developed at SunSoft, a Sun Microsystems, Inc. business."),
                    ("bindings/cpp/bart.cpp", "This notice may not be removed or altered from any source distribution."),
-                   ("bartMachine/inst/COPYRIGHTS", "Developed at SunSoft, a Sun Microsystems, Inc. business.")):
+                   ("R/inst/COPYRIGHTS", "Developed at SunSoft, a Sun Microsystems, Inc. business.")):
     if sign not in vendor.words((vendor.ROOT / name).read_text(encoding="utf-8")):
         failures += 1
         print(f"{name} lacks the notice \"{sign}\"")

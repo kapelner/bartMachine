@@ -1,8 +1,8 @@
 # Using the engine from other languages
 
-All computation of bartMachine is in `bartMachine/src` (`bart_*.cpp`, C++17 without R): the preparation of data frames, the sampler, predictions and
+All computation of bartMachine is in `R/src` (`bart_*.cpp`, C++17 without R): the preparation of data frames, the sampler, predictions and
 intervals, cross-validation, permutation tests, variable selection, partial dependence and the convergence diagnostics. A language needs
-only a thin layer that checks arguments and converts data, as `bartMachine/R` and `bartMachine/src/rcpp_bart.cpp` are for R.
+only a thin layer that checks arguments and converts data, as `R/R` and `R/src/rcpp_bart.cpp` are for R.
 
 | | For | What it is |
 |---|---|---|
@@ -36,5 +36,5 @@ engine of 2.3, give the same bits for the same seed and share R's model files. A
 its results, and the files of every earlier 2.3.x can be read. A change of existing results or of the format of existing files raises the minor version, and every package
 is released with it. The third number is each package's own: a fix to one
 language's layer alone (Python 2.3.2, say) is released in that language only, and the others stay where they are. The version is written once,
-in `bartMachine/DESCRIPTION`; `scripts/sync_version.py` copies it into every package's manifest and `--check` (pre-push, CI) fails if the
+in `R/DESCRIPTION`; `scripts/sync_version.py` copies it into every package's manifest and `--check` (pre-push, CI) fails if the
 major.minor of one differs. From version 2 on, Go requires the major version in the module path: `github.com/kapelner/bartMachine/go/v2`.

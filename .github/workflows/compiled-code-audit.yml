@@ -53,7 +53,7 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
           prompt: |
-            First read metadata/compiled_code/DECISIONS.md, which says what was tried before, and metadata/compiled_code/REPORT.md. Then read the source (bartMachine/src) of the hot functions that the
+            First read metadata/compiled_code/DECISIONS.md, which says what was tried before, and metadata/compiled_code/REPORT.md. Then read the source (R/src) of the hot functions that the
             report calls new or changed, at the loops it lists. Propose at most 5 source changes that could make a fit or a prediction at least 2% faster with the same results bit for bit, the
             most promising first: the function and line, what is slow and why, the change, and the share of the time it could save by the report's table. Follow the rules of the engine in AGENTS.md.
             Do not repeat anything in DECISIONS.md unless the code has changed since in a way that matters, and say how then. If nothing is worth trying, say so.

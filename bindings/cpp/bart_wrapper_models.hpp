@@ -11,8 +11,8 @@
 
 // The models built on the existing fits (bartMachine 2.3.0; R's bart_machine_causal(), bart_machine_survival(),
 // bart_machine_competing_risks(), bart_machine_recurrent() and bart_machine_hurdle()), for the bindings. The engine computes everything
-// (bartMachine/src/bart_wrappers.h); this layer takes a Table and the options of bart.hpp, keeps the model as the model file stores it
-// (version 3, bartMachine/inst/model_file_format.md, so that a model saved here loads in R and the other way round), and gives results as
+// (R/src/bart_wrappers.h); this layer takes a Table and the options of bart.hpp, keeps the model as the model file stores it
+// (version 3, R/inst/model_file_format.md, so that a model saved here loads in R and the other way round), and gives results as
 // named arrays, so that each language needs one way to read them. Errors, threads, progress and interrupts as in bart.hpp.
 namespace bart {
 
@@ -141,7 +141,7 @@ class WrapperModel {
 // ---------------------------------------------------------------------------------------------------------------------
 // Multiclass classification (K >= 3 classes; R's bartMachine() with a factor response of more than two levels): sequential binary probit
 // models, multinomial probit with independent utilities (R's default), or the multinomial probit with correlated utilities
-// (bartMachine/src/bart_multiclass.h). Saved as kinds 20, 21 and 22 of version 3 of the model file, with the class labels, so that R
+// (R/src/bart_multiclass.h). Saved as kinds 20, 21 and 22 of version 3 of the model file, with the class labels, so that R
 // loads it with its labels.
 constexpr int KIND_MULTICLASS_SEQUENTIAL = 20, KIND_MULTICLASS_PROBIT_INDEPENDENT = 21, KIND_MULTICLASS_PROBIT = 22;
 

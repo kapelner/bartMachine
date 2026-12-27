@@ -12,7 +12,7 @@ set -euo pipefail
 out="${1:?usage: gpu/package_macos.sh OUTPUT_DIR}"
 here="$(cd "$(dirname "$0")" && pwd)"
 : "${ACPP_DIR:?}" "${LICENSES:?}"
-version="$(sed -n 's/^Version: *//p' "$here/../bartMachine/DESCRIPTION")"
+version="$(sed -n 's/^Version: *//p' "$here/../R/DESCRIPTION")"
 name="bartmachine-gpu-$version-macos-aarch64"
 mkdir -p "$out"; out="$(cd "$out" && pwd)"; p="$out/$name"; h="$p/lib/hipSYCL"; a="$ACPP_DIR/lib"
 rm -rf "$p" "$p.tar.xz"; mkdir -p "$h/llvm-to-backend" "$h/bitcode" "$p/licenses"

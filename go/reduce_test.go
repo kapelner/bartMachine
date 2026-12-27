@@ -53,7 +53,7 @@ func TestAveragesAreTheReduction(t *testing.T) {
 }
 
 // The engine's errors (cgo is not allowed in tests, so they are checked against the engine's formulas: sums in index order, divided once;
-// bart_regression_errors and bart_classification_errors in bartMachine/src/bart_diagnostics.cpp)
+// bart_regression_errors and bart_classification_errors in R/src/bart_diagnostics.cpp)
 func TestErrorsAreTheEngines(t *testing.T) {
 	y, p := []float64{1, 2, 4, 3.5}, []float64{1.5, 2, 3, 3}
 	e := must(ErrorsOfRegression(y, p))(t)

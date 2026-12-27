@@ -18,7 +18,7 @@ Steps that could not be checked are marked where they appear. Nothing has been p
 - **`ready_releases.sh` builds and tests on this machine, and publishes nothing.** It is the check before a tag: it copies the engine into each
   package, builds what each registry takes, checks it, and with `--check` runs the packages' tests and the registries' dry runs.
 - **A pushed tag `<lang>-vX.Y.Z` makes CI publish.** Each release workflow in `.github/workflows/` checks the tag against the package's
-  manifest and its major.minor against `bartMachine/DESCRIPTION`, builds the artifact again from the tagged commit, tests that artifact (not
+  manifest and its major.minor against `R/DESCRIPTION`, builds the artifact again from the tagged commit, tests that artifact (not
   only the source tree) against the reference models, and only then publishes it. `tag_release.sh` makes and pushes the tags.
 - **CRAN and SSC are submitted by hand**, from the files `ready_releases.sh` builds: the R tarball through CRAN's web form (`R.md`), the Stata
   zip by e-mail to SSC (`stata.md`). Julia goes through Registrator and Yggdrasil (`julia.md`).
@@ -81,7 +81,7 @@ Nothing here can be done by a workflow. "Environment", "secret" and "variable" a
 
 ## Rules for every language
 
-- **Versions.** Every package's major.minor is that of `bartMachine/DESCRIPTION`, the engine's: the packages of 2.3.x hold an engine of 2.3.
+- **Versions.** Every package's major.minor is that of `R/DESCRIPTION`, the engine's: the packages of 2.3.x hold an engine of 2.3.
   Within 2.3.x, options, models and kinds of model files may be added (the maintainer's decision of 2026-12-27), but what was there before keeps its results,
   bit for bit for a seed, and every file of an earlier 2.3.x can be read. A file with a newer kind of model needs a version that has it; older ones refuse it
   with a message. A change of existing results or of the format of existing files raises the minor number. `scripts/sync_version.py` writes the major.minor into every manifest (a new one

@@ -3,5 +3,5 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 modes=(novec portable)
-git cat-file -e HEAD:bartMachine/src/rcpp_bart.cpp 2>/dev/null && modes+=(commit:HEAD)
+git cat-file -e HEAD:R/src/rcpp_bart.cpp 2>/dev/null && modes+=(commit:HEAD)
 exec scripts/benchmark_build_modes.sh "${modes[@]}"

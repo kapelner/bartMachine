@@ -11,7 +11,7 @@
 # publishes can be re-run.
 #
 # Checks before anything is built: the tag is rust-v<version of rust/Cargo.toml ([workspace.package])>, bartmachine depends on
-# bartmachine-sys of that same version, that version's major.minor is that of bartMachine/DESCRIPTION (scripts/sync_version.py), and
+# bartmachine-sys of that same version, that version's major.minor is that of R/DESCRIPTION (scripts/sync_version.py), and
 # rust/CHANGELOG.md mentions it.
 #
 # Set once by the maintainer (foreign_language_releases/rust.md, "Once"):
@@ -49,12 +49,12 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' rust/Cargo.toml)
           sys=$(sed -n 's/^bartmachine-sys = { version = "\([^"]*\)".*/\1/p' rust/bartmachine/Cargo.toml)
-          engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          engine=$(sed -n 's/^Version: *//p' R/DESCRIPTION)
           echo "tag $GITHUB_REF_NAME, rust/Cargo.toml $version, bartmachine's bartmachine-sys $sys, DESCRIPTION $engine"
           [ -n "$version" ] || { echo "::error::no version in rust/Cargo.toml"; exit 1; }
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "rust-v$version" ]; then echo "::error::the tag $GITHUB_REF_NAME does not match version $version in rust/Cargo.toml"; exit 1; fi
           if [ "$sys" != "$version" ]; then echo "::error::rust/bartmachine/Cargo.toml asks for bartmachine-sys $sys, not $version"; exit 1; fi
-          if [ "${version%.*}" != "${engine%.*}" ]; then echo "::error::$version is not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"; exit 1; fi
+          if [ "${version%.*}" != "${engine%.*}" ]; then echo "::error::$version is not of the engine's major.minor: R/DESCRIPTION has $engine"; exit 1; fi
           grep -qF "$version" rust/CHANGELOG.md || { echo "::error::rust/CHANGELOG.md does not mention $version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

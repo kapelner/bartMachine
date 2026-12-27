@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The version of bartMachine is written in one place, bartMachine/DESCRIPTION.
+"""The version of bartMachine is written in one place, R/DESCRIPTION.
 
   scripts/sync_version.py           copies it to the files that cannot read it themselves
   scripts/sync_version.py --check   changes nothing; exit code 1 if one of them disagrees
@@ -66,7 +66,7 @@ def files(key):
 
 
 def main(check):
-    version = re.search(r"^Version: *(\S+)$", (ROOT / "bartMachine" / "DESCRIPTION").read_text(encoding="utf-8"), re.M).group(1)
+    version = re.search(r"^Version: *(\S+)$", (ROOT / "R" / "DESCRIPTION").read_text(encoding="utf-8"), re.M).group(1)
     major_minor = ".".join(version.split(".")[:2])
     stale, updated = [], []
 
@@ -98,7 +98,7 @@ def main(check):
     visit(ENGINE, lambda old: None if old == version else version)
     visit(COMPAT, lambda old: None if old == major_minor else major_minor)
     if stale and check:
-        sys.exit(f"sync_version: bartMachine/DESCRIPTION has version {version}, but {', '.join(stale)}. Run scripts/sync_version.py")
+        sys.exit(f"sync_version: R/DESCRIPTION has version {version}, but {', '.join(stale)}. Run scripts/sync_version.py")
     print(f"sync_version: {version}" + (f", updated {len(updated)}: {'; '.join(updated)}" if updated else ", all files agree"))
 
 

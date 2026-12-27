@@ -1,7 +1,7 @@
 # Changelog
 
 Changes to this repository by release. Changes to the R package itself are also listed in
-[`bartMachine/NEWS.md`](bartMachine/NEWS.md), which CRAN and the pkgdown site show.
+[`R/NEWS.md`](R/NEWS.md), which CRAN and the pkgdown site show.
 
 ## 2.3.0 (unreleased)
 
@@ -11,8 +11,8 @@ Changes to this repository by release. Changes to the R package itself are also 
   version 1 (the layout of 2.2) are still read, and written on request. Version 3 holds the other kinds of model: causal effects,
   survival, competing risks, recurrent events, hurdle, the three multiclass methods, and models with a linear part, random
   intercepts, ordinal or heteroskedastic responses, censoring, or a Bayesian causal forest. Specification:
-  `bartMachine/inst/model_file_format.md`.
-- One implementation, `bartMachine/src/bart_model_file.{h,cpp}` (R-free), serves the R package and every binding, so all write the
+  `R/inst/model_file_format.md`.
+- One implementation, `R/src/bart_model_file.{h,cpp}` (R-free), serves the R package and every binding, so all write the
   same bytes for the same model. The C interface: `bart_save()` / `bart_serialize()` write version 2,
   `bart_save_version()` / `bart_serialize_version()` version 1 on request, and `bart_wrapper_serialize()` /
   `bart_multiclass_serialize()` version 3. The trees no longer keep the leaves' average
@@ -27,23 +27,23 @@ Changes to this repository by release. Changes to the R package itself are also 
 - `scripts/install_all_language_packages.sh [--rebuild] [LANGUAGE...]` installs the package of each language for the user and
   checks it against the reference predictions; `--rebuild` compiles everything from scratch, and the time each language took to
   compile and to install is printed.
-- R package: see `bartMachine/NEWS.md` (`bart_machine_save()`, `bart_machine_load()`, smaller models, `keep_leaf_y_avg`, print and
+- R package: see `R/NEWS.md` (`bart_machine_save()`, `bart_machine_load()`, smaller models, `keep_leaf_y_avg`, print and
   summary of loaded models).
 
 ## 2.0.0 (unreleased)
 
 - The Java engine (`bartMachine/java`), its JAR build (`build.xml`), the GPU code and the Java documentation are removed;
-  commit 5173f8a is the last one that has them. The engine is now C++, in `bartMachine/src`.
+  commit 5173f8a is the last one that has them. The engine is now C++, in `R/src`.
 - `calibration/java_vs_cpp/` holds the comparison of the two engines, `calibration/stationarity/` an exact test of the
   sampler's stationary distribution for every option that changes its steps.
-- R package: see `bartMachine/NEWS.md`.
+- R package: see `R/NEWS.md`.
 
 ## 1.4.5 (unreleased)
 
 The package version is now 1.4.5, since 1.4.4 is on CRAN; the CRAN-incoming check fails when the repository's
 version equals the released one.
 
-R package (details in `bartMachine/NEWS.md`):
+R package (details in `R/NEWS.md`):
 
 - `bartMachineCV()` gains `loss_function` (`"Brier"`, the new default, `"Log"` or `"misclassification"`, the
   previous behavior) for choosing classification hyperparameters; `k_fold_cv()` also returns the Brier score and

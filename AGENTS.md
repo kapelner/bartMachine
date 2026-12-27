@@ -18,21 +18,21 @@ a change, from setup to pull request, is in [`CONTRIBUTING.md`](CONTRIBUTING.md)
 
 | Path | What it is |
 |---|---|
-| `bartMachine/` | the R package |
-| `bartMachine/R/` | the R layer: checks arguments, calls the engine, shapes results |
-| `bartMachine/src/` | the C++ engine. Everything but `rcpp_bart.cpp`, `build_info.cpp` and `RcppExports.cpp` is free of R |
-| `bartMachine/tests/testthat/` | the R tests |
-| `bartMachine/inst/export_format.md` | the specification of the model file (`bart_machine_export` / `bart_machine_import`) |
+| `R/` | the R package |
+| `R/R/` | the R layer: checks arguments, calls the engine, shapes results |
+| `R/src/` | the C++ engine. Everything but `rcpp_bart.cpp`, `build_info.cpp` and `RcppExports.cpp` is free of R |
+| `R/tests/testthat/` | the R tests |
+| `R/inst/export_format.md` | the specification of the model file (`bart_machine_export` / `bart_machine_import`) |
 | `bindings/` | the C and C++ interfaces (`c/bart.h`, `cpp/bart.hpp`), `CONTRACT.md` (what every binding does), `parity.csv` (R's exports and their names in every language), the shared `reference/` models, `vignette/` (the data and R outputs every language's vignette uses), `plot/` and `vendor.py`; the 13 language packages are in their own root folders (`python/`, `julia/`, ... `swift/`), released per `foreign_language_releases/` |
 | `skills/bartmachine/` | the Agent Skill for agents that *use* bartMachine, with tested recipes (`scripts/dev/run skill-recipes`) |
-| `mcp/` | the MCP server's README, tests (`scripts/dev/run mcp-test`), Dockerfile and registry entry; its code is `bartMachine/inst/mcp/`, started by `bartMachine::mcp_serve()` |
+| `mcp/` | the MCP server's README, tests (`scripts/dev/run mcp-test`), Dockerfile and registry entry; its code is `R/inst/mcp/`, started by `bartMachine::mcp_serve()` |
 | `.claude-plugin/` | the Claude Code plugin and marketplace manifests (the skill plus the MCP server) |
 | `cpp_tests/` | tests of the engine without R (Catch2, CMake), sanitizers, fuzzing, benchmarks: read `cpp_tests/README.md` |
 | `calibration/` | the calibration study (`run_study.R`, `analyze_study.R`) and investigations |
 | `scripts/` | static checks, hooks, release and benchmark scripts; `scripts/dev/` is the toolbox below |
 | `ROADMAP.md` | open work only, by version |
 | `FINISHED.md` | done work, with the evidence; checked roadmap items move here |
-| `bartMachine/NEWS.md` | user-visible changes, one bullet each |
+| `R/NEWS.md` | user-visible changes, one bullet each |
 
 ## The toolbox: `scripts/dev/`
 
@@ -65,7 +65,7 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
   the load yourself. The machine (WSL, 12 cores, 41 GB) has crashed with 7 heavy processes at once.
 - **Never install into the default library or anyone else's.** Use a private library (`scripts/dev/run install LIB`), and pass
   it with `R_LIBS`. Libraries under `~/R/bartMachine_*` belong to other sessions. The default library is updated only by a person.
-- **Never install from the working tree.** `R CMD INSTALL bartMachine` compiles into `bartMachine/src/` (objects, unity
+- **Never install from the working tree.** `R CMD INSTALL R` compiles into `R/src/` (objects, unity
   wrappers, `Makevars`, the build-flags header), where it collides with other agents' builds. The toolbox copies first with
   `scripts/copy_package.sh`. That copy leaves out the vignettes and drops `VignetteBuilder`, so an install or check of it says
   nothing about the vignette: use `scripts/dev/run check` for that.
@@ -77,11 +77,11 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
 
 ## Building
 
-- `bartMachine/configure` reads `BARTMACHINE_*` variables (listed at its top): `PORTABLE` (1: the same flags everywhere, 0:
+- `R/configure` reads `BARTMACHINE_*` variables (listed at its top): `PORTABLE` (1: the same flags everywhere, 0:
   tuned to this machine), `NATIVE_SPEED`, `NATIVE_LTO`, `DISABLE_VECTORIZATION`, `DEBUG_SYMBOLS`, `PGO` (`scripts/build_pgo.sh`)
   and `UNITY` (merged sources). Results do not depend on any of them.
-- Generated files, never edited by hand: `R/RcppExports.R` and `src/RcppExports.cpp` (`Rcpp::compileAttributes("bartMachine")`),
-  `man/*.Rd` (`roxygen2::roxygenise("bartMachine", roclets = "rd")`), and everything `configure` writes into `src/`.
+- Generated files, never edited by hand: `R/R/RcppExports.R` and `R/src/RcppExports.cpp` (`Rcpp::compileAttributes("R")`),
+  `R/man/*.Rd` (`roxygen2::roxygenise("R", roclets = "rd")`), and everything `configure` writes into `R/src/`.
 
 ## Rules of the C++ engine
 
@@ -125,7 +125,7 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
 
 ## Engine changes and the bindings
 
-The 13 language packages compile the engine of `bartMachine/src` (`bindings/README.md`, `bindings/CONTRACT.md`). After a change
+The 13 language packages compile the engine of `R/src` (`bindings/README.md`, `bindings/CONTRACT.md`). After a change
 to the engine, the C or C++ interface or the model file:
 
 - Never edit a vendored copy (`<language>/engine`, `go/internal/engine`, ...): `test-lang` vendors the engine afresh in its copy.
@@ -133,8 +133,8 @@ to the engine, the C or C++ interface or the model file:
   until then).
 - A change to seeded results or to the model file regenerates `bindings/reference/` with its `make_*.py` / `make_*.R` scripts (its
   README says which writes what) and renews `SHA256SUMS`; after `wrappers/` or `multiclass/`, also run
-  `bartMachine/tests/testthat/fixtures/make_reference_kinds.R`, whose copies R's tests read.
-- A change to the engine's version (`bartMachine/DESCRIPTION`) is copied to every manifest by `scripts/sync_version.py`
+  `R/tests/testthat/fixtures/make_reference_kinds.R`, whose copies R's tests read.
+- A change to the engine's version (`R/DESCRIPTION`) is copied to every manifest by `scripts/sync_version.py`
   (`checks` fails until then).
 - Run `scripts/dev/run test-lang all` before handing the change back, and say which languages were skipped.
 

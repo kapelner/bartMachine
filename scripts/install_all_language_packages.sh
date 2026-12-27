@@ -11,7 +11,7 @@
 #              their install (R's every time), so their compile time is part of the install time either way.
 #
 # R: installs bartMachine into your default R library: from a copy of
-# bartMachine/ (scripts/copy_package.sh; R CMD INSTALL in the working tree would write build products into bartMachine/src), and not
+# R/ (scripts/copy_package.sh; R CMD INSTALL in the working tree would write build products into R/src), and not
 # while a run holds the default library's lock. Only a person runs this step (AGENTS.md: agents use private libraries).
 #
 # Compiles hold a compute slot (scripts/dev/compute_slot.sh), as every build on this machine does.
@@ -36,7 +36,7 @@ for a in "$@"; do
 done
 if [ "$REBUILD" = 1 ]; then export CCACHE_DISABLE=1 PIP_NO_CACHE_DIR=1; fi
 RESULTS=()
-# each package's own version, from its manifest (scripts/sync_version.py keeps their major.minor that of bartMachine/DESCRIPTION)
+# each package's own version, from its manifest (scripts/sync_version.py keeps their major.minor that of R/DESCRIPTION)
 V_RUBY=$(sed -n 's/^ *VERSION = "\([^"]*\)".*/\1/p' "$REPO/ruby/lib/bartmachine/version.rb")
 V_JS=$(sed -n 's/^  "version": "\([^"]*\)",/\1/p' "$REPO/javascript/package.json")
 V_JAVA=$(sed -n 's#^  <version>\([^<]*\)</version>#\1#p' "$REPO/java/pom.xml")
@@ -76,7 +76,7 @@ native_lib() {  # native_lib LANGUAGE
     cp "$LIB" "$REPO/csharp/runtimes/linux-x64/native/"; cp "$LIB" "$REPO/php/lib/linux-x86_64/"
 }
 
-r_() {  # R CMD INSTALL of a copy of bartMachine/ into the default library; it compiles and installs in one go (counted as install)
+r_() {  # R CMD INSTALL of a copy of R/ into the default library; it compiles and installs in one go (counted as install)
     local locks="${BARTMACHINE_SLOT_DIR:-/tmp/bartmachine-slots}" lock copy
     mkdir -p "$locks"
     exec {lock}>>"$locks/default-lib.lock"

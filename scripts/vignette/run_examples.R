@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# Runs the examples of the vignette (the CodeInput blocks of bartMachine/vignettes/bartMachine.Rnw) in order, in one session, and
+# Runs the examples of the vignette (the CodeInput blocks of R/vignettes/bartMachine.Rnw) in order, in one session, and
 # writes what they print next to what the vignette shows, for updating it after a change of the sampler or its random numbers.
 #
 #   Rscript scripts/vignette/run_examples.R <output file> [library]
@@ -8,7 +8,7 @@
 a <- commandArgs(trailingOnly = TRUE)
 if (length(a) > 1) .libPaths(c(a[2], .libPaths()))
 root <- normalizePath(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])), "..", ".."))
-lines <- readLines(file.path(root, "bartMachine", "vignettes", "bartMachine.Rnw"))
+lines <- readLines(file.path(root, "R", "vignettes", "bartMachine.Rnw"))
 out <- file(a[1], "w")
 setwd(tempfile("examples") |> (\(d) { dir.create(d); d })())
 grDevices::pdf(NULL)

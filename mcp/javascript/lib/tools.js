@@ -1,4 +1,4 @@
-// The tools, on the package bartmachine. Their names, arguments and answers are those of the R server (bartMachine/inst/mcp/bartmachine_mcp.R) and of the
+// The tools, on the package bartmachine. Their names, arguments and answers are those of the R server (R/inst/mcp/bartmachine_mcp.R) and of the
 // Python server (mcp/python/src/bartmachine_mcp/tools.py), whose structure this file follows; tools.json is a copy of the Python server's.
 import { readFileSync, writeFileSync } from "node:fs";
 

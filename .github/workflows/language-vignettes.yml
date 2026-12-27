@@ -25,7 +25,7 @@ on:
       - .github/workflows/language-vignettes.yml
       - scripts/vignette/**
       - bindings/**
-      - bartMachine/src/**
+      - R/src/**
       - python/**
       - javascript/**
       - matlab/**

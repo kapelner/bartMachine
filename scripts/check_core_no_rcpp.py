@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The core of the engine must not use R or Rcpp: every file of bartMachine/src but rcpp_bart.cpp and build_info.cpp. It is
+"""The core of the engine must not use R or Rcpp: every file of R/src but rcpp_bart.cpp and build_info.cpp. It is
 then compiled without R by cpp_tests/ and can be bound to other languages. Also checks that every .cpp file includes
 bart_core.h first (it defines NDEBUG before Eigen, without which Eigen's asserts could end the R session) and that
 xoshiro.h is the only header of dqrng in use, as the others are under the AGPL."""
@@ -19,5 +19,5 @@ for name in cpp.files():
     if name.endswith(".cpp"):
         first = re.search(r"#\s*include\s*[<\"]([^>\"]+)", cpp.read(name, raw=True))
         if first.group(1) != "bart_core.h":
-            problems.append(f"bartMachine/src/{name}: bart_core.h must be the first include")
+            problems.append(f"R/src/{name}: bart_core.h must be the first include")
 sys.exit(cpp.report("check_core_no_rcpp", problems))

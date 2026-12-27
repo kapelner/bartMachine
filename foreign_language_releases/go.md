@@ -18,11 +18,11 @@ commit of the default branch (version entry added to `go/CHANGELOG.md`, committe
 There is no account and no upload: a release is a branch with one commit that adds the engine's sources, and a tag `go/vX.Y.Z` on that commit.
 `.github/workflows/release-go.yml` makes both.
 
-1. Push a tag `go-vX.Y.Z` on the release commit. X.Y is the major.minor of `bartMachine/DESCRIPTION` (the module carries the engine's version;
+1. Push a tag `go-vX.Y.Z` on the release commit. X.Y is the major.minor of `R/DESCRIPTION` (the module carries the engine's version;
    the patch number is the module's own). This starts `release-go.yml` (or start it from the Actions tab with the version, on the branch or tag
    to release):
    ```sh
-   v=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)     # or a later patch of it, such as 2.3.1
+   v=$(sed -n 's/^Version: *//p' R/DESCRIPTION)     # or a later patch of it, such as 2.3.1
    git tag -a go-v$v -m "Go module $v"
    git push origin go-v$v
    ```
@@ -41,7 +41,7 @@ There is no account and no upload: a release is a branch with one commit that ad
 The same by hand, if the workflow cannot be used (the script's output is the release branch's `go/`):
 
 ```sh
-V=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)      # or a later patch of it
+V=$(sed -n 's/^Version: *//p' R/DESCRIPTION)      # or a later patch of it
 git worktree add ../bartMachine-go-release -b go-release-v$V <the release commit>
 cp -a foreign_language_releases/temp_install/go/out/go/. ../bartMachine-go-release/go/
 cd ../bartMachine-go-release

@@ -1,6 +1,6 @@
 # The models of the Java / C++ comparison: every setting of the sampler at least once, on simulated data and on the
-# repository's real datasets (bartMachine/data/benchmark_datasets.RData, the bench-small datasets of the calibration study).
-comparison_cases <- function(data_file = "bartMachine/data/benchmark_datasets.RData") {
+# repository's real datasets (R/data/benchmark_datasets.RData, the bench-small datasets of the calibration study).
+comparison_cases <- function(data_file = "R/data/benchmark_datasets.RData") {
   cases <- list()
   add <- function(name, X, y, ...) cases[[name]] <<- list(name = name, X = X, y = y, args = list(...))
   friedman <- function(n, p, seed) {

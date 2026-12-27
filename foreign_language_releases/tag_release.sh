@@ -11,7 +11,7 @@
 #   --dry-run  run every check and print the tags and the push, then stop: nothing is created or pushed
 #
 # Checks, all before anything is created: `git status --porcelain` is empty; `python3 scripts/sync_version.py --check` passes; X.Y is the
-# major.minor of bartMachine/DESCRIPTION; every named package's manifest says X.Y.Z (Stata's X.Y.Z-beta; Go, PHP and Swift have no version in
+# major.minor of R/DESCRIPTION; every named package's manifest says X.Y.Z (Stata's X.Y.Z-beta; Go, PHP and Swift have no version in
 # a file: their tag is their version); and none of the tags exists here or on origin.
 #
 # Tags: <language>-vX.Y.Z (go-vX.Y.Z is the trigger of release-go.yml, which makes go/vX.Y.Z itself), stata-vX.Y.Z-beta. Plain vX.Y.Z (R's)
@@ -59,10 +59,10 @@ done
 status=$(git status --porcelain) || fail "git status failed"
 [ -z "$status" ] || { echo "$status" >&2; fail "the working tree is not clean: commit or stash first"; }
 
-# 2. the version copies agree with bartMachine/DESCRIPTION, and X.Y is its major.minor
+# 2. the version copies agree with R/DESCRIPTION, and X.Y is its major.minor
 python3 scripts/sync_version.py --check || fail "scripts/sync_version.py --check failed"
-engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
-[ "${VERSION%.*}" = "${engine%.*}" ] || fail "$VERSION is not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"
+engine=$(sed -n 's/^Version: *//p' R/DESCRIPTION)
+[ "${VERSION%.*}" = "${engine%.*}" ] || fail "$VERSION is not of the engine's major.minor: R/DESCRIPTION has $engine"
 
 # 3. the manifests say X.Y.Z: "file|the line's pattern, its version in group 1|the version wanted"
 manifests() {

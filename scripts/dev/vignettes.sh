@@ -43,7 +43,7 @@ run() { "$slot" --threads 4 "$@"; }   # a compute slot, 4 threads
 # copy FOLDER...: the files git knows (or would add) of these folders, with what every vignette needs, into a new work directory
 copy() {
   local w; w="$(mktemp -d "${TMPDIR:-/tmp}/vignettes-XXXXXX")"
-  (cd "$root" && git ls-files -co --exclude-standard -- "$@" bindings bartMachine/DESCRIPTION LICENSE 'bartMachine/src/bart_*' \
+  (cd "$root" && git ls-files -co --exclude-standard -- "$@" bindings R/DESCRIPTION LICENSE 'R/src/bart_*' \
      scripts/vignette scripts/install_all_language_packages_checks cmake | tar -cf - -T -) | tar -C "$w" -xf -
   # the data that the vignettes download (Pima.te, lung; bindings/vignette/README.md), once, where they look first: the working tree's copy,
   # else curl (which takes the proxy that some languages' own downloads ignore); each vignette checks their SHA-256 itself

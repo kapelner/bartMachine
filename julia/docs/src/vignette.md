@@ -156,7 +156,7 @@ them a thread or two.
 ```@setup vignette
 # The check of this page: every number that a block prints must equal, as text, the next one of the numbers that the same block of R's vignette
 # printed (in order; other numbers of R's output may lie in between). bindings/vignette/r_outputs.txt has R's outputs, a block per code block of the
-# vignette, under "##### line N", where N is the line of bartMachine/vignettes/bartMachine.Rnw.
+# vignette, under "##### line N", where N is the line of R/vignettes/bartMachine.Rnw.
 using BartMachine, Printf
 const ROOT = normpath(joinpath(pkgdir(BartMachine), "..", "bindings", "vignette"))
 const R_OUTPUTS = read(joinpath(ROOT, "r_outputs.txt"), String)

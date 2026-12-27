@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# bartMachine calibration study (tier 2 of 2; tier 1 is bartMachine/tests/testthat/test-calibration.R).
+# bartMachine calibration study (tier 2 of 2; tier 1 is R/tests/testthat/test-calibration.R).
 # Run by .github/workflows/calibration-study.yml monthly and by hand. Never a required check.
 #
 # Usage: Rscript calibration/run_study.R --component <name> [--reps 30] [--out results.csv] [--cores 4]

@@ -2,7 +2,7 @@
 # sdist by cibuildwheel, so that what users compile from the sdist is what the wheels were built from. Publishes by trusted publishing (OIDC,
 # no token): TestPyPI first, then PyPI after the approval that the `pypi` environment asks for.
 #
-#   tag python-vX.Y.Z    build, check the tag against python/pyproject.toml (and its major.minor against bartMachine/DESCRIPTION), test every
+#   tag python-vX.Y.Z    build, check the tag against python/pyproject.toml (and its major.minor against R/DESCRIPTION), test every
 #                        wheel against the reference models, attach the source code of the GCC libraries in the Linux wheels to a GitHub release,
 #                        publish to TestPyPI, then to PyPI
 #   workflow_dispatch    build only; with "testpypi" ticked, also publish to TestPyPI (a version can be uploaded only once there too)
@@ -61,10 +61,10 @@ jobs:
             echo "::error::the tag $GITHUB_REF_NAME does not match version $version in python/pyproject.toml"
             exit 1
           fi
-          # every package carries the engine's major.minor, bartMachine/DESCRIPTION's (scripts/sync_version.py)
-          engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          # every package carries the engine's major.minor, R/DESCRIPTION's (scripts/sync_version.py)
+          engine=$(sed -n 's/^Version: *//p' R/DESCRIPTION)
           if [ "${version%.*}" != "${engine%.*}" ]; then
-            echo "::error::python/pyproject.toml has $version, not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"
+            echo "::error::python/pyproject.toml has $version, not of the engine's major.minor: R/DESCRIPTION has $engine"
             exit 1
           fi
 

@@ -8,7 +8,7 @@
   the ```text block right after it is what that part prints. The program is a small package beside this one, in $BART_VIGNETTE_DIR or a
   temporary directory, run from swift/; it saves the figures into the catalog's Resources.
 - A block preceded by the line <!-- R: N --> prints numbers of R's vignette: those of the code block that starts at line N of
-  bartMachine/vignettes/bartMachine.Rnw, as bindings/vignette/r_outputs.txt has them. Every number that the block prints must be one of them, printed
+  R/vignettes/bartMachine.Rnw, as bindings/vignette/r_outputs.txt has them. Every number that the block prints must be one of them, printed
   with the same digits, in the same order (R may print more). A block that prints the summary of a model (from its line "bartMachine v")
   must print R's text exactly. How long a build took ("built in 0.1 secs") is left out of every comparison.
 

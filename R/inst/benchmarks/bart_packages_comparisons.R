@@ -213,11 +213,11 @@ summary_flat <- do.call(rbind, summary_list)
 
 print(summary_flat)
 
-write.csv(summary_flat, "bartMachine/inst/benchmarks/bart_packages_comparisons_results/summary.csv", row.names = FALSE)
-write.csv(final_df, "bartMachine/inst/benchmarks/bart_packages_comparisons_results/raw_results.csv", row.names = FALSE)
+write.csv(summary_flat, "R/inst/benchmarks/bart_packages_comparisons_results/summary.csv", row.names = FALSE)
+write.csv(final_df, "R/inst/benchmarks/bart_packages_comparisons_results/raw_results.csv", row.names = FALSE)
 
 # Plotting
-pdf("bartMachine/inst/benchmarks/bart_packages_comparisons_results/plots.pdf", width = 10, height = 8)
+pdf("R/inst/benchmarks/bart_packages_comparisons_results/plots.pdf", width = 10, height = 8)
 
 # Time Plot
 p1 <- ggplot(summary_flat, aes(x = model, y = total_time_mean, fill = model)) +
@@ -241,4 +241,4 @@ print(p2)
 
 dev.off()
 
-message("\nBenchmark complete. Results saved in bartMachine/inst/benchmarks/bart_packages_comparisons_results/")
+message("\nBenchmark complete. Results saved in R/inst/benchmarks/bart_packages_comparisons_results/")

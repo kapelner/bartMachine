@@ -19,7 +19,7 @@ on:
       - '.github/workflows/gpu-libraries.yml'
       - 'gpu/**'
       - '!gpu/*.md'
-      - 'bartMachine/src/bart_gpu*'
+      - 'R/src/bart_gpu*'
   workflow_dispatch:
 
 permissions:
@@ -256,7 +256,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          version=$(sed -n 's/^Version: *//p' R/DESCRIPTION)
           [ "$GITHUB_REF_NAME" = "gpu-v$version" ] || { echo "::error::the tag is $GITHUB_REF_NAME, but the engine is $version"; exit 1; }
           {
             echo "Prediction on a GPU for every language of bartMachine $version. Each file needs only the GPU's driver; its README.txt says how to use it."

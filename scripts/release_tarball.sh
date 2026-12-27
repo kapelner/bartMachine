@@ -8,7 +8,7 @@ submit=0
 [ "${1:-}" = "--submit" ] && { submit=1; shift; }
 commit="${1:-HEAD}"
 work="$(mktemp -d)"
-git archive "$commit" bartMachine | tar -x -C "$work"
+scripts/export_package.sh "$commit" "$work"
 python3 scripts/sync_version.py --check
 for check in check_core_no_rcpp.py check_cpp_safety.py check_thread_determinism.py check_interrupts.py; do python3 "scripts/$check"; done
 scripts/check_unity_build_safety.sh

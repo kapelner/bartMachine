@@ -7,7 +7,7 @@
 # file, by trusted publishing (OIDC, no stored key), and make a GitHub release.
 #
 # Checks before anything is built: the tag is ruby-v<VERSION of ruby/lib/bartmachine/version.rb>, that version's major.minor is that of
-# bartMachine/DESCRIPTION (scripts/sync_version.py), and ruby/CHANGELOG.md mentions it.
+# R/DESCRIPTION (scripts/sync_version.py), and ruby/CHANGELOG.md mentions it.
 #
 # Set once by the maintainer (foreign_language_releases/ruby.md, "Accounts and one-time setup"):
 #   - the environment `rubygems` in the repository settings (a required reviewer is advisable: the push cannot be taken back);
@@ -45,11 +45,11 @@ jobs:
         id: version
         run: |
           version=$(sed -n 's/^ *VERSION = "\(.*\)"\.freeze$/\1/p' ruby/lib/bartmachine/version.rb)
-          engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          engine=$(sed -n 's/^Version: *//p' R/DESCRIPTION)
           echo "tag $GITHUB_REF_NAME, version.rb $version, DESCRIPTION $engine"
           [ -n "$version" ] || { echo "::error::no VERSION in ruby/lib/bartmachine/version.rb"; exit 1; }
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "ruby-v$version" ]; then echo "::error::the tag $GITHUB_REF_NAME does not match version $version in ruby/lib/bartmachine/version.rb"; exit 1; fi
-          if [ "${version%.*}" != "${engine%.*}" ]; then echo "::error::$version is not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"; exit 1; fi
+          if [ "${version%.*}" != "${engine%.*}" ]; then echo "::error::$version is not of the engine's major.minor: R/DESCRIPTION has $engine"; exit 1; fi
           grep -qF "$version" ruby/CHANGELOG.md || { echo "::error::ruby/CHANGELOG.md does not mention $version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

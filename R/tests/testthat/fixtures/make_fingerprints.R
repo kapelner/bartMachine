@@ -1,8 +1,8 @@
 # Writes fixtures/fingerprints.rds, the results of the seeded fits of fingerprint_fits.R, from the repository root:
-#   R_LIBS=<library> Rscript bartMachine/tests/testthat/fixtures/make_fingerprints.R
+#   R_LIBS=<library> Rscript R/tests/testthat/fixtures/make_fingerprints.R
 # Only together with a NEWS entry under "Changes in results" (see fingerprint_fits.R).
 suppressMessages(library(bartMachine))
-here = "bartMachine/tests/testthat/fixtures"
+here = "R/tests/testthat/fixtures"
 source(file.path(here, "fingerprint_fits.R"))
 res = fingerprint_results()
 res$version = as.character(packageVersion("bartMachine"))

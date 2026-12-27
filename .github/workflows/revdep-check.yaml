@@ -77,14 +77,14 @@ jobs:
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           extra-packages: |
             any::bartMachineJARs
             github::r-lib/revdepcheck
           needs: check
 
       - name: Run revdepcheck
-        working-directory: bartMachine
+        working-directory: R
         env:
           JAVA_TOOL_OPTIONS: ${{ inputs.java_opts }}
         run: |
@@ -100,7 +100,7 @@ jobs:
 
       - name: Summary
         if: always()
-        working-directory: bartMachine/revdep
+        working-directory: R/revdep
         run: |
           for f in README.md problems.md failures.md; do
             if [ -f "$f" ]; then
@@ -123,10 +123,10 @@ jobs:
         if: always()
         run: |
           mkdir -p revdep-results
-          cp bartMachine/revdep/*.md revdep-results/ 2>/dev/null || true
+          cp R/revdep/*.md revdep-results/ 2>/dev/null || true
           # each package's check logs, old and new, without the libraries revdepcheck installed
-          if [ -d bartMachine/revdep/checks ]; then
-            cd bartMachine/revdep/checks
+          if [ -d R/revdep/checks ]; then
+            cd R/revdep/checks
             find . \( -name 00check.log -o -name 00install.out \) -print0 |
               while IFS= read -r -d '' f; do mkdir -p "../../../revdep-results/checks/$(dirname "$f")"; cp "$f" "../../../revdep-results/checks/$f"; done
           fi
@@ -167,7 +167,7 @@ jobs:
       # packages the direct runs need (ROCR for bartMan's classification diagnostics)
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
-          working-directory: bartMachine
+          working-directory: R
           extra-packages: |
             any::bartMachineJARs
             any::bartMan
@@ -183,7 +183,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/lib_old" "$RUNNER_TEMP/lib_new" revdep-direct
           Rscript -e 'install.packages("bartMachine", lib = Sys.getenv("LIB_OLD"), dependencies = FALSE)'
-          R CMD INSTALL --no-test-load -l "$RUNNER_TEMP/lib_new" bartMachine
+          R CMD INSTALL --no-test-load -l "$RUNNER_TEMP/lib_new" R
           R_LIBS="$RUNNER_TEMP/lib_old" Rscript -e 'cat("old:", format(packageVersion("bartMachine")), "\n")'
           R_LIBS="$RUNNER_TEMP/lib_new" Rscript -e 'cat("new:", format(packageVersion("bartMachine")), "\n")'
         env:

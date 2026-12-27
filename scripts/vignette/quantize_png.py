@@ -5,7 +5,7 @@ The vignette's figures are plots with a few thousand anti-aliasing shades; at 25
 difference of under 1/255 per pixel) and are less than half the size. That keeps the package tarball small, as each
 figure is in it three times: as a file, in the PDF vignette and embedded in the HTML vignette.
 
-    python3 scripts/vignette/quantize_png.py bartMachine/vignettes/*.png
+    python3 scripts/vignette/quantize_png.py R/vignettes/*.png
 
 Needs Pillow. Files that are already palette PNGs are left as they are.
 """

@@ -42,8 +42,8 @@ on:
       - 'erlang/**'
       - 'swift/**'
       - 'bindings/**'
-      - 'bartMachine/src/**'
-      - 'bartMachine/DESCRIPTION'
+      - 'R/src/**'
+      - 'R/DESCRIPTION'
       - 'cpp_tests/**'
       - 'scripts/install_all_language_packages_checks/**'
       - '.github/workflows/languages.yml'
@@ -96,8 +96,8 @@ jobs:
           filters: |
             shared: &shared
               - 'bindings/**'
-              - 'bartMachine/src/**'
-              - 'bartMachine/DESCRIPTION'
+              - 'R/src/**'
+              - 'R/DESCRIPTION'
               - 'scripts/install_all_language_packages_checks/**'
               - '.github/workflows/languages.yml'
             python: [*shared, 'python/**']

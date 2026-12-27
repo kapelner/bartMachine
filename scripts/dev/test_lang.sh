@@ -41,9 +41,9 @@ recipes() {
 # copy LANG...: the files git knows (or would add) of these folders, without build products, into a new work directory
 copy() {
   local w; w="$(mktemp -d "${TMPDIR:-/tmp}/test-lang-XXXXXX")"
-  (cd "$root" && git ls-files -co --exclude-standard -- "$@" bindings bartMachine/DESCRIPTION scripts/install_all_language_packages_checks \
+  (cd "$root" && git ls-files -co --exclude-standard -- "$@" bindings R/DESCRIPTION scripts/install_all_language_packages_checks \
      skills scripts/vignette/vignette_source.py scripts/dev/extract_recipes.py LICENSE \
-     'bartMachine/src/bart_*' | tar -cf - -T -) | tar -C "$w" -xf -
+     'R/src/bart_*' | tar -cf - -T -) | tar -C "$w" -xf -
   echo "$w"
 }
 

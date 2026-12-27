@@ -17,7 +17,7 @@ case "$(uname -s)" in
   *) name=libbartmachine_gpu.so ;;
 esac
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-flags=(--acpp-targets=generic --acpp-pcuda -std=c++17 -O3 -ffp-contract=off "${system[@]}" -fvisibility=hidden -Wall -I . -I ../bartMachine/src)
+flags=(--acpp-targets=generic --acpp-pcuda -std=c++17 -O3 -ffp-contract=off "${system[@]}" -fvisibility=hidden -Wall -I . -I ../R/src)
 jobs=()
 for part in library kernels_double kernels_float; do
   (cd "$here" && exec "${run[@]}" "${flags[@]}" -c "$part.cpp" -o "$work/$part.o") & jobs+=($!)  # relative, as the kernels keep the name of their file

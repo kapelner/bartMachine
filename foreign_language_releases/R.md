@@ -41,7 +41,7 @@ assumes it ran cleanly there: 0 errors, 0 warnings, and every note explained in 
    scripts/dev/run revdep-direct OUT.rds          # compare with scripts/revdep/compare_direct.R
    scripts/revdep/check_packages.sh <their tarballs> <library with 1.4.5> <library with the release>   # or the manual workflow revdep-check
    ```
-5. **`bartMachine/cran-comments.md`**: fill in its TODOs: the remote test environments and their results (step 2, and win-builder
+5. **`R/cran-comments.md`**: fill in its TODOs: the remote test environments and their results (step 2, and win-builder
    and mac-builder from step 3), the reverse-dependency table of this version, and the date the maintainers were told. Keep the paragraph
    saying that bartMachineJARs can be archived after this version.
 6. **Submit** at <https://cran.r-project.org/submit.html>: upload `temp_install/R/out/bartMachine_X.Y.Z.tar.gz`, paste `cran-comments.md` into
@@ -63,7 +63,7 @@ assumes it ran cleanly there: 0 errors, 0 warnings, and every note explained in 
 
 ### The package and the sources of this file
 
-Notes for the maintainer. Package: `bartMachine/` in kapelner/bartMachine, version in `bartMachine/DESCRIPTION` (2.3.0 now; it is the one
+Notes for the maintainer. Package: `R/` in kapelner/bartMachine, version in `R/DESCRIPTION` (2.3.0 now; it is the one
 place the version is written, `scripts/sync_version.py` copies it). This is drawn from the repository's own release tools and
 `CONTRIBUTING.md`. CRAN's rules are summarized from its policies and its submission page, not re-read for this file: read
 <https://cran.r-project.org/web/packages/policies.html> and <https://cran.r-project.org/submit.html> before a submission. Open items of the
@@ -73,7 +73,7 @@ release are in ROADMAP.md, "CRAN release of 2.3.0 or later".
 
 - **1.4.5 first.** CRAN must already have 1.4.5 (the last Java version, released from its own worktree, never from this checkout): users need
   its `bart_machine_export()` to convert their saved models, and the vignette sends them to the CRAN archive for it.
-- **Documents.** `bartMachine/NEWS.md` has the release's heading and every user-visible change. The `changes/` entries are merged
+- **Documents.** `R/NEWS.md` has the release's heading and every user-visible change. The `changes/` entries are merged
   (`scripts/dev/merge_changes.sh`). The vignette is rebuilt and fresh (the workflow `vignette-freshness`), and `scripts/sync_version.py --check`
   passes.
 - **Reverse dependencies.** Two weeks before submitting, send the notes in `metadata/maintainer_notes/` to the maintainers of the seven

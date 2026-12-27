@@ -17,7 +17,7 @@ average effect is then shrunk towards 0.
   chains on any machine. `sparse` applies to both models, that of the response and that of the propensity score.
 - The truth is the average effect of the sample. Intervals are the central 95% intervals of the posterior draws of the ATE; "found" is the share of
   the data sets whose interval excludes 0.
-- Library: commit 84a3c1d317537231da582dbcc8eb0e4b238d3e25 without local edits, 2026-12-23. Its `bartMachine/src` and `bartMachine/R` are those of the branch
+- Library: commit 84a3c1d317537231da582dbcc8eb0e4b238d3e25 without local edits, 2026-12-23. Its `R/src` and `R/R` are those of the branch
   v2.3.0.
 
 ## Results

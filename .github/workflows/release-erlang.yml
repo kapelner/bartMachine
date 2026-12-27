@@ -9,7 +9,7 @@
 # (ex_doc) with it; then it makes a GitHub release.
 #
 # Checks before anything is built: the tag is erlang-v<vsn of erlang/src/bartmachine.app.src>, that version's major.minor is that of
-# bartMachine/DESCRIPTION (scripts/sync_version.py), and erlang/CHANGELOG.md mentions it.
+# R/DESCRIPTION (scripts/sync_version.py), and erlang/CHANGELOG.md mentions it.
 #
 # Set once by the maintainer (foreign_language_releases/erlang.md, "Accounts and keys"):
 #   - an API key with write access to packages: `rebar3 hex user key generate` (or the dashboard of hex.pm, Keys), stored as the repository or
@@ -47,11 +47,11 @@ jobs:
         id: version
         run: |
           version=$(sed -n 's/^ *{vsn, "\(.*\)"},$/\1/p' erlang/src/bartmachine.app.src)
-          engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          engine=$(sed -n 's/^Version: *//p' R/DESCRIPTION)
           echo "tag $GITHUB_REF_NAME, bartmachine.app.src $version, DESCRIPTION $engine"
           [ -n "$version" ] || { echo "::error::no vsn in erlang/src/bartmachine.app.src"; exit 1; }
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "erlang-v$version" ]; then echo "::error::the tag $GITHUB_REF_NAME does not match version $version in erlang/src/bartmachine.app.src"; exit 1; fi
-          if [ "${version%.*}" != "${engine%.*}" ]; then echo "::error::$version is not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"; exit 1; fi
+          if [ "${version%.*}" != "${engine%.*}" ]; then echo "::error::$version is not of the engine's major.minor: R/DESCRIPTION has $engine"; exit 1; fi
           grep -qF "$version" erlang/CHANGELOG.md || { echo "::error::erlang/CHANGELOG.md does not mention $version"; exit 1; }
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

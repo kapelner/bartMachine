@@ -9,8 +9,8 @@ import os
 import re
 import sys
 
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "bartMachine", "R")
-# Every file of bartMachine/R is checked, so a new one is covered without anyone remembering to add it.
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "R", "R")
+# Every file of R/R is checked, so a new one is covered without anyone remembering to add it.
 EXEMPT = {"RcppExports.R"}  # generated: it only calls the engine
 REDUCTION = re.compile(r"\b(mean|colMeans|rowMeans|colSums|rowSums|sum|cumsum|prod|var|sd|weighted\.mean)\s*\(")
 
@@ -55,7 +55,7 @@ for name in sorted(os.listdir(root)):
             if line.lstrip().startswith("#"):
                 continue
             if REDUCTION.search(code_of(line)) and "#same bits:" not in line:
-                problems.append(f"bartMachine/R/{name}:{number}: {line.strip()}")
+                problems.append(f"R/R/{name}:{number}: {line.strip()}")
 for p in problems:
     print(p)
 if problems:

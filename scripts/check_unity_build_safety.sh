@@ -1,5 +1,5 @@
 #!/bin/sh
-# The unity build (bartMachine/configure) compiles several .cpp files as one, which breaks if two of them define the same
+# The unity build (R/configure) compiles several .cpp files as one, which breaks if two of them define the same
 # name in an anonymous namespace. Runs configure in temporary copies with 1 to 5 groups, so that files meet that the current
 # number of groups keeps apart, and checks the syntax of every wrapper.
 set -eu

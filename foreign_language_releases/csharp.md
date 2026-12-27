@@ -147,7 +147,7 @@ repository URLs, tags. An icon (`PackageIcon`, PNG 128x128) is missing: optional
 ### Later releases, and a bad one
 
 - Raise the patch of `<Version>` in `src/BartMachine/BartMachine.csproj` (the major.minor is the engine's: `scripts/sync_version.py`
-  sets it from `bartMachine/DESCRIPTION`), add to `CHANGELOG.md`, run the script, tag. A version number can never be used
+  sets it from `R/DESCRIPTION`), add to `CHANGELOG.md`, run the script, tag. A version number can never be used
   twice.
 - **A version cannot be deleted** by its owner. **Unlist** it (Manage package > Listing > uncheck "List in search results"): it disappears from
   search, and projects that pin it still restore. **Deprecate** it (Manage package > Deprecation) with the reason "has critical bugs" and the
