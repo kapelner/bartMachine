@@ -33,11 +33,18 @@ NOT_FOR_BCF = ("sparse", "use_missing_data", "missing_indicators")
 TRUE_TEXTS = ("TRUE", "true", "1", "yes")
 #: The arguments that cross_validate takes for an ordinal model only
 ORDINAL_PARTS = ("ordinal_link", "linear_covariates", "random_intercepts")
+#: The tools for the mean of y, which refuse a quantile model
+NOT_FOR_QUANTILES = ("variable_importance", "variable_selection", "importance_test", "error_assumptions", "check_assumption_homoskedasticity",
+                     "check_assumption_independence", "partial_dependence")
+#: The errors of a quantile model: the mean check loss, the pseudo R^1 and the share of the responses at most their prediction
+QUANTILE_ERRORS = ("check_loss", "PseudoR1", "share_below")
 #: The arguments of fit_model that make the sampler do more than the trees
 ADDITIONS = ("censored_column", "upper_column", "heteroskedastic", "linear_covariates", "random_intercepts")
 BART_OPTIONS = ("num_trees", "num_burn_in", "num_samples", "num_chains", "seed", "k", "alpha", "beta", "q", "nu", "sparse", "use_missing_data", "missing_indicators")
 #: Of a model of log(y) (response_transform log), whose predictions are on the scale of y and all else about log(y)
 LOG_SCALE = "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y"
+NO_PREDICTION_INTERVALS = ("intervals: a quantile model has no prediction intervals; for an interval that contains a new y with probability 0.9, fit two models, "
+                           "with quantile 0.05 and 0.95, and take their predictions")
 ORDINAL_DEPENDENCE = "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels"
 PD_QUANTILES = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 #: The quantities of the convergence diagnostics by the package's codes, under R's names; 3 is f(x) at a training row
@@ -68,8 +75,13 @@ class Fitted:
 
     @property
     def extended(self) -> bool:
-        """Whether the package has it as an ExtendedModel: one with additions to the sampler, or a model of log(y)"""
+        """Whether the package has it as an ExtendedModel: one with additions to the sampler, or a model of log(y) or of a quantile"""
         return isinstance(self.model, bm.ExtendedModel)
+
+    @property
+    def quantile(self) -> float | None:
+        """The probability of a quantile model"""
+        return self.model.quantile if self.extended else None
 
     @property
     def additions(self) -> bool:
@@ -152,6 +164,25 @@ def wants_log(a: Arguments, column: Any, regression: bool) -> bool:
     if not_positive:
         raise ToolError(f"response_transform log needs a response above 0, but {not_positive} of the {len(column)} values are not; for a response with zeros use fit_hurdle")
     return True
+
+
+def wants_quantile(a: Arguments, regression: bool) -> dict[str, float]:
+    """The option of a quantile model if the call asks for one, after checking that the other arguments and the response allow it"""
+    if "quantile" not in a:
+        return {}
+    if not 0 < a["quantile"] < 1:
+        raise ToolError("quantile must be a number strictly between 0 and 1")
+    if not regression:
+        raise ToolError("quantile: only for a regression")
+    if "censored_column" in a or "upper_column" in a:
+        raise ToolError("quantile does not take censored_column or upper_column")
+    if a.get("heteroskedastic"):
+        raise ToolError("quantile does not take heteroskedastic: each quantile has trees of its own, so it needs no model of the variance")
+    if a.get("response_transform") == "log":
+        raise ToolError("quantile does not take response_transform log: give the logarithm of the response instead, and take exp() of the predictions and the credible intervals")
+    if a.get("tune"):
+        raise ToolError("quantile does not take tune: compare settings with cross_validate, which takes quantile and gives the check loss")
+    return {"quantile": float(a["quantile"])}
 
 
 def noise_advice(f: Fitted) -> str:
@@ -326,6 +357,8 @@ class Session:
 
     def _get_with_data(self, a: Arguments, tool: str, kinds: tuple[str, ...]) -> Fitted:
         fitted = self._get(a, tool, kinds)
+        if fitted.quantile is not None and tool in NOT_FOR_QUANTILES:
+            raise ToolError(f"{tool} does not take quantile models; this one is of the {text(fitted.quantile)} quantile")
         if fitted.X is None:
             raise ToolError(f"{tool} needs the training data, which a loaded model does not have: fit the model again")
         return fitted
@@ -361,8 +394,12 @@ class Session:
             if f.kind == "regression":
                 if f.log:
                     s = with_scale(f, {**s, "response_transform": "log"})
-                s["training_rmse"], s["training_pseudo_r2"] = f.fit_errors.get("rmse"), f.fit_errors.get("PseudoRsq")
-                s["sigma_estimate"] = math.sqrt(float(np.mean(f.trees.get_sigsqs())))
+                if f.quantile is None:
+                    s["training_rmse"], s["training_pseudo_r2"] = f.fit_errors.get("rmse"), f.fit_errors.get("PseudoRsq")
+                    s["sigma_estimate"] = math.sqrt(float(np.mean(f.trees.get_sigsqs())))
+                else:  # no sigma: that of the model is not the noise's
+                    s |= {"quantile": f.quantile, "k": m.summary_values().get("prior_k"), "training_check_loss": f.fit_errors.get("check_loss"),
+                          "training_pseudo_r1": f.fit_errors.get("PseudoR1"), "training_share_below": f.fit_errors.get("share_below")}
                 if f.extended and m.censored:
                     s["censored"] = True
             else:
@@ -444,19 +481,22 @@ class Session:
         multiclass: dict[str, Any] = {name: a[name] for name in ("multiclass_method", "class_order", "reference_class") if name in a}
         parts = self._parts(a, table, X)
         if "ordered_levels" in a:
+            wants_quantile(a, False)
             wants_log(a, column, False)
             self._no_options_of_classes(multiclass, a)
             return self._add(self._fit_ordinal(X, column, parts, settings, a))
         if "ordinal_link" in a:
             raise ToolError("ordinal_link is for an ordinal model: give ordered_levels, the levels of the response from lowest to highest")
-        if parts and a.get("tune"):
+        if parts and a.get("tune") and "quantile" not in a:
             raise ToolError(f"tune does not take models with {', '.join(name for name in ADDITIONS if name in a)}: fit without tune")
         rule = float(a.get("prob_rule_class", 0.5))
         if task == "regression" or (task == "auto" and not self._labelled(a, column)):
             if is_text(column):
                 raise ToolError(f'regression needs a numeric response; "{a["response"]}" is not')
             self._no_options_of_classes(multiclass, a)
-            return self._add(self._fit_plain(X, column, "regression", [], rule, settings, a, parts, wants_log(a, column, True)))
+            quantile = wants_quantile(a, True)
+            return self._add(self._fit_plain(X, column, "regression", [], rule, settings, a, {**parts, **quantile}, wants_log(a, column, True)))
+        wants_quantile(a, False)
         wants_log(a, column, False)
         only_regression = [name for name in ("censored_column", "upper_column", "heteroskedastic") if a.get(name)]
         if only_regression:
@@ -563,7 +603,11 @@ class Session:
             fitted.model = bm.bart_machine_extended(X, fitted.y, **self._response(fitted), **given, **settings, **self.threads)
         else:
             fitted.model = bm.bart_machine(X, fitted.y, **self._response(fitted), **settings, **self.threads)
-        fitted.fit_errors = self._errors(fitted, fitted.modelled, fitted.fitted(self.threads))
+        if fitted.quantile is None:
+            fitted.fit_errors = self._errors(fitted, fitted.modelled, fitted.fitted(self.threads))
+        else:
+            found = fitted.model.fit_results()
+            fitted.fit_errors = {name: float(np.ravel(found[name])[0]) for name in QUANTILE_ERRORS}
         return fitted
 
     def _errors(self, f: Fitted, y: Any, prediction: Any) -> dict[str, Any]:
@@ -713,6 +757,8 @@ class Session:
         if f.kind == "regression":
             columns = {"prediction": r["mean"] if f.extended else m.predict(X, **self.threads)}
             intervals = a.get("intervals", "none")
+            if intervals == "prediction" and f.quantile is not None:
+                raise ToolError(NO_PREDICTION_INTERVALS)
             if intervals != "none" and f.extended:
                 prefix, of = ("ci", "") if intervals == "credible" else ("pi", "prediction_")
                 columns |= {f"{prefix}_lower": r[f"{of}lower"], f"{prefix}_upper": r[f"{of}upper"]}
@@ -721,7 +767,8 @@ class Session:
                 ends = find(X, conf_level=conf_level_of(a), **self.threads)
                 columns |= {f"{prefix}_lower": ends[:, 0], f"{prefix}_upper": ends[:, 1]}
             rows = table_rows(**columns)
-            note = "posterior mean of E(y | x), on the scale of y (the model is one of log(y))" if f.log else "posterior mean of f(x)"
+            note = ("posterior mean of E(y | x), on the scale of y (the model is one of log(y))" if f.log
+                    else "posterior mean of f(x)" if f.quantile is None else f"posterior mean of the {text(f.quantile)} quantile of y given x")
         elif f.kind == "classification":
             p = r["mean"] if f.extended else m.predict(X, **self.threads)
             if a.get("type", "prob") == "prob":
@@ -1043,6 +1090,7 @@ class Session:
         self._check_folds(folds, len(column))
         settings = {"num_trees": 50, **bart_settings(a)}
         if "ordered_levels" in a:
+            wants_quantile(a, False)
             wants_log(a, column, False)
             y, ordinal = self._ordered(column, a, self._parts(a, table, X))
             p = bm.k_fold_cv(X, y, k_folds=folds, **ordinal, **settings, **self.threads)
@@ -1053,6 +1101,7 @@ class Session:
         if only_ordinal:
             raise ToolError(f"{', '.join(only_ordinal)}: cross_validate takes these for an ordinal model only: give ordered_levels, the levels of the response from lowest to highest")
         labelled = self._labelled(a, column)
+        quantile = wants_quantile(a, not labelled)
         given = {"response_transform": "log"} if wants_log(a, column, not labelled) else {}
         if labelled:
             y, classes = self._classification(column)
@@ -1061,7 +1110,9 @@ class Session:
             f = Fitted(None, "classification", self._labels(classes), X=X, y=self._array([text(v) for v in y]), settings=settings)
         else:
             f = Fitted(None, "regression", X=X, y=self._array(column), settings=settings)
-        cv = bm.k_fold_cv(f.X, f.y, k_folds=folds, **self._response(f), **settings, **given, **self.threads)
+        cv = bm.k_fold_cv(f.X, f.y, k_folds=folds, **self._response(f), **settings, **given, **quantile, **self.threads)
+        if quantile:
+            return {"task": f.kind, **{name: float(cv.errors[name][0]) for name in QUANTILE_ERRORS}, **quantile}
         said = {**given, "scale": "y: the errors of predictions of y, which compare with those of a model of y"} if given else {}
         return {"task": f.kind, **self._errors(f, f.y, cv.predictions[:, 0]), **said}
 

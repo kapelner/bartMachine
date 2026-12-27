@@ -15,7 +15,7 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 
 | Tool | What it does |
 |---|---|
-| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part, random intercepts and models of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass and ordinal included |
+| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part, random intercepts and models of a quantile of y (`quantile`, see below) and of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass and ordinal included |
 | `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or a Bayesian causal forest (`method: "bcf"`) |
 | `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event |
 | `fit_recurrent` | Recurrent events: each row's event times (`event_times`, or a `;`-separated column) and end of follow-up |
@@ -32,8 +32,16 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `error_assumptions` | Normality p-value of the residuals and their spread by decile of the fitted values (`check_assumption_error_normality`) |
 | `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves and f(x) at training rows (for models fit with `num_chains` >= 2; f(x) with the linear part and the random intercepts, if the model has them) |
 | `partial_dependence` | The average prediction across quantiles of one predictor, with a band; of an ordinal model the average probability of every level, and the latent mean |
-| `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y; with `ordered_levels` that of an ordinal model, also with a linear part and random intercepts |
+| `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y; with `quantile` the check loss of a quantile model; with `ordered_levels` that of an ordinal model, also with a linear part and random intercepts |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |
+
+### Quantile models
+
+`fit_model` with `quantile`, a probability strictly between 0 and 1, models that quantile of y given the predictors instead of its mean (0.5: the median), alone or
+with `linear_covariates` and `random_intercepts`. `k` is then 5 by default. Its error is the check loss, also that of `cross_validate` with `quantile`, which compares only
+with that of the same quantile. `predict` gives the quantile and its credible intervals; there are no prediction intervals: for an interval that contains a new y with
+probability 0.9, fit two models, with 0.05 and 0.95. The tools about the mean of y or normal noise (`variable_importance`, `variable_selection`, `importance_test`,
+`error_assumptions`, the two `check_assumption_` tools and `partial_dependence`) refuse a quantile model, as R does.
 
 ### Models of log(y)
 

@@ -1,7 +1,7 @@
 [
 {
  "name": "fit_model",
- "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear part, random intercepts and, for a positive right-skewed response, models of log(y) that predict y (response_transform). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival, fit_recurrent and fit_hurdle.",
+ "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear part, random intercepts and, for a positive right-skewed response, models of log(y) that predict y (response_transform), or of a quantile of y instead of its mean (quantile). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival, fit_recurrent and fit_hurdle.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -94,6 +94,10 @@
     ],
     "description": "Regression with a response above 0: log models log(y) and predicts on the scale of y. Try it when y is positive and right-skewed. It wins when effects and noise are multiplicative (they act in percent) and loses when effects are additive, so compare it with none (the default) out of sample on the scale of y: cross_validate with the same argument. Not with censoring or classification."
    },
+   "quantile": {
+    "type": "number",
+    "description": "Regression: a probability strictly between 0 and 1, to model that quantile of y given the predictors instead of its mean (0.5: the median). Its error is the check loss, and it has credible but no prediction intervals: for an interval that contains a new y with probability 0.9, fit two models, with 0.05 and 0.95. Not with censoring, heteroskedastic, response_transform log or tune."
+   },
    "linear_covariates": {
     "type": "array",
     "items": {
@@ -139,7 +143,7 @@
    },
    "k": {
     "type": "number",
-    "description": "Prior shrinkage of the leaf values (default 2)."
+    "description": "Prior shrinkage of the leaf values (default 2, or 5 with quantile)."
    },
    "alpha": {
     "type": "number",
@@ -983,7 +987,7 @@
 },
 {
  "name": "cross_validate",
- "description": "Out-of-sample error by k-fold cross-validation (refits the model k times): RMSE for regression; misclassification, Brier score and log loss for classification (two or more classes), and with ordered_levels also the ranked probability score of an ordinal model.",
+ "description": "Out-of-sample error by k-fold cross-validation (refits the model k times): RMSE for regression; misclassification, Brier score and log loss for classification (two or more classes), with ordered_levels also the ranked probability score of an ordinal model, and with quantile the check loss.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -1012,6 +1016,10 @@
      "log"
     ],
     "description": "Regression: log cross-validates the model of log(y) of fit_model. The errors are those of predictions of y, so they compare with those of none (the default)."
+   },
+   "quantile": {
+    "type": "number",
+    "description": "Regression: cross-validates the quantile model of fit_model, for this probability. The error is the check loss, which compares only with that of the same quantile."
    },
    "ordered_levels": {
     "type": "array",

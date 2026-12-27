@@ -102,9 +102,12 @@ FITS = {
     "log": ("fit_model", dict(data=data("pay"), response="pay", response_transform="log", num_chains=2)),
     "log, heteroskedastic": ("fit_model", dict(data=data("pay"), response="pay", response_transform="log", heteroskedastic=True, num_chains=2)),
     "log, linear part and random intercepts": ("fit_model", dict(data=data("pay", "w"), response="pay", response_transform="log", linear_covariates=["w"], random_intercepts="g", num_chains=2)),
+    "quantile": ("fit_model", dict(data=data("y"), response="y", quantile=0.8, num_chains=2)),
+    "quantile, k of 2": ("fit_model", dict(data=data("y"), response="y", quantile=0.8, k=2, num_chains=1)),
+    "quantile, linear part and random intercepts": ("fit_model", dict(data=data("y", "w"), response="y", quantile=0.3, linear_covariates=["w"], random_intercepts="g", num_chains=2)),
 }
 WITH_PARTS = ("linear part", "random intercepts", "linear part and random intercepts", "log, linear part and random intercepts",
-              "ordinal, linear part and random intercepts")
+              "ordinal, linear part and random intercepts", "quantile, linear part and random intercepts")
 OF_ORDINAL = [("variable_importance", dict(num_replicates=3)), ("importance_test", dict(num_permutations=9)), ("importance_test", dict(predictors=["x1", "g"], num_permutations=9)),
               ("partial_dependence", dict(predictor="x1", conf_level=0.9)), ("partial_dependence", dict(predictor="f_TRUE")), ("summarize_model", {})]
 OF_MIXED_ORDINAL = [*OF_ORDINAL, ("importance_test", dict(predictors=["w"], num_permutations=9)), ("importance_test", dict(predictors=["g"], num_permutations=9)),
@@ -120,6 +123,8 @@ def predictions(server, kind, id):
         return [server.tool("predict", intervals="credible", **new), server.tool("predict", intervals="prediction", conf_level=0.8, **new)]
     if kind.startswith(("classification", "multiclass", "ordinal", "linear part and")):
         return [server.tool("predict", **new), server.tool("predict", type="class", **new)]
+    if kind.startswith("quantile"):  # no prediction intervals
+        return [server.tool("predict", intervals="credible", conf_level=0.9, **new)]
     if kind == "recurrent":
         return [server.tool("predict", end_time="time", event_times=history[:8], **new)]
     out = [server.tool("predict", **new)]
@@ -203,6 +208,8 @@ compare("cross_validate regression", [server.tool("cross_validate", data=data("y
 for name in ("label", "b"):
     compare(f"cross_validate {name}", [server.tool("cross_validate", data=data(name), response=name, num_trees=10) for server in servers])
 compare("log, cross_validate", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log") for server in servers])
+for name, more in (("quantile, cross_validate", {}), ("quantile, cross_validate, median", dict(k_folds=3))):
+    compare(name, [server.tool("cross_validate", data=data("y"), response="y", num_trees=10, quantile=0.5 if more else 0.8, **more) for server in servers])
 compare("log, fit_model with tune", [server.tool("fit_model", data=data("pay"), response="pay", response_transform="log", tune=True, k_folds=3, num_burn_in=50, num_samples=100)
                                      for server in servers])
 compare("fit_model with tune", [server.tool("fit_model", data=data("y"), response="y", tune=True, k_folds=3, num_chains=1, num_burn_in=50, num_samples=100) for server in servers])

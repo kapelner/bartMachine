@@ -429,6 +429,55 @@ for what, says, arguments in (
     check(err and says in msg, f"fit_model with response_transform log refuses {what}")
 err, msg = tool("fit_model", data=skewed, response="pay", response_transform="sqrt")
 check(err and "response_transform must be one of none, log" in msg, "an unknown response_transform is an error that names the ones there are")
+# quantile models: the check loss, a k of 5 unless one is given, no prediction intervals
+err, qm = tool("fit_model", data=regression, response="y", quantile=0.8, num_chains=2, **SMALL)
+err2, q5 = tool("fit_model", data=regression, response="y", quantile=0.8, k=5, num_chains=2, **SMALL)
+err3, q2 = tool("fit_model", data=regression, response="y", quantile=0.8, k=2, num_chains=2, **SMALL)
+check(not err and not err2 and not err3 and qm["kind"] == "regression" and qm["quantile"] == 0.8 and qm["k"] == 5 and q2["k"] == 2 and qm["training_check_loss"] > 0
+      and 0.6 < qm["training_share_below"] < 1 and qm["training_check_loss"] == q5["training_check_loss"] != q2["training_check_loss"]
+      and "training_rmse" not in qm and "sigma_estimate" not in qm, "fit_model with quantile: k is 5 by default, and 2 if 2 is given")
+err, p = tool("predict", model_id=qm["model_id"], data=regression[:5], intervals="credible")
+err2, m = tool("predict", model_id=fit["model_id"], data=regression[:5])
+check(not err and not err2 and all(a["ci_lower"] < a["prediction"] < a["ci_upper"] for a in p["predictions"]) and "0.8 quantile of y" in p["prediction_is"]
+      and p["predictions"][0]["prediction"] != m["predictions"][0]["prediction"], "predict of a quantile model: the quantile and its credible intervals")
+err, msg = tool("predict", model_id=qm["model_id"], data=regression[:5], intervals="prediction")
+check(err and "fit two models, with quantile 0.05 and 0.95" in msg, "a quantile model has no prediction intervals, and the error says how to get an interval")
+err, s = tool("summarize_model", model_id=qm["model_id"])
+check(not err and "Model of the 0.8 quantile of y with k = 5" in s["printed_summary"] and s["summary"]["check_loss"] == qm["training_check_loss"] and "rmse" not in s["summary"],
+      "summarize_model of a quantile model")
+err, a = tool("convergence_diagnostics", model_id=qm["model_id"])
+check(not err and a["max_rhat"] > 0, "convergence_diagnostics of a quantile model")
+for name, arguments in (("variable_importance", {}), ("variable_selection", {}), ("importance_test", {}), ("error_assumptions", {}), ("check_assumption_homoskedasticity", {}),
+                        ("check_assumption_independence", dict(order=list(range(60)))), ("partial_dependence", dict(predictor="x1"))):
+    err, msg = tool(name, model_id=qm["model_id"], **arguments)
+    check(err and msg == f"Error: {name} does not take quantile models; this one is of the 0.8 quantile", f"{name} refuses a quantile model")
+err, ql = tool("fit_model", data=regression, response="y", quantile=0.3, linear_covariates=["x2"], random_intercepts="g", **SMALL)
+check(not err and ql["quantile"] == 0.3 and ql["k"] == 5, "a quantile model with a linear part and random intercepts")
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, "quantile.bart")
+    err, _ = tool("save_model", model_id=q2["model_id"], path=path)
+    err2, back = tool("load_model", path=path)
+    err3, p1 = tool("predict", model_id=q2["model_id"], data=regression[:5], intervals="credible")
+    err4, p2 = tool("predict", model_id=back.get("model_id"), data=regression[:5], intervals="credible")
+    check(not any((err, err2, err3, err4)) and back["quantile"] == 0.8 and back["k"] == 2 and "training_check_loss" not in back and p1 == p2, "a quantile model through the engine's file")
+err, cv = tool("cross_validate", data=regression, response="y", quantile=0.8, k_folds=3, num_trees=10)
+check(not err and cv["quantile"] == 0.8 and cv["check_loss"] > 0 and 0 < cv["share_below"] <= 1 and "PseudoR1" in cv and "rmse" not in cv, "cross_validate with quantile gives the check loss")
+two = [{"x1": r["x1"], "label": r["label"]} for r in rows]
+for name in ("fit_model", "cross_validate"):
+    for what, says, arguments in (("0", "quantile must be a number strictly between 0 and 1", dict(data=regression, response="y", quantile=0)),
+                                  ("1", "quantile must be a number strictly between 0 and 1", dict(data=regression, response="y", quantile=1)),
+                                  ("two classes", "quantile: only for a regression", dict(data=two, response="label", quantile=0.5)),
+                                  ("an ordinal response", "quantile: only for a regression", dict(data=three_kinds, response="kind", ordered_levels=["low", "mid", "high"], quantile=0.5)),
+                                  ("response_transform log", "quantile does not take response_transform log", dict(data=skewed, response="pay", response_transform="log", quantile=0.5))):
+        err, msg = tool(name, **arguments)
+        check(err and says in msg, f"{name} with quantile refuses {what}")
+for what, says, arguments in (("three classes", "quantile: only for a regression", dict(data=three_kinds, response="kind")),
+                              ("a censored response", "quantile does not take censored_column or upper_column", dict(data=aft_rows, response="log_time", censored_column="cens")),
+                              ("heteroskedastic", "quantile does not take heteroskedastic", dict(data=regression, response="y", heteroskedastic=True)),
+                              ("tune", "quantile does not take tune", dict(data=regression, response="y", tune=True)),
+                              ("tune with a linear part", "quantile does not take tune", dict(data=regression, response="y", tune=True, linear_covariates=["x2"]))):
+    err, msg = tool("fit_model", quantile=0.5, **arguments)
+    check(err and says in msg, f"fit_model with quantile refuses {what}")
 for name, key in (("error_assumptions", "note"), ("check_assumption_homoskedasticity", "note")):
     err, a = tool(name, model_id=fit["model_id"])
     check(not err and "response_transform log" in a[key] and "heteroskedastic true" in a[key], f"{name} says what to try when the check fails")
