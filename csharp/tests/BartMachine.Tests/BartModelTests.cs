@@ -48,7 +48,8 @@ public class BartModelTests(Models models) : IClassFixture<Models>
         var o = new BartOptions();
         Assert.Equal(50, o.NumTrees);
         Assert.Equal(0.95, o.Alpha);
-        Assert.Equal(2, o.K);
+        Assert.Null(o.K);
+        Assert.Null(o.Quantile);
         Assert.Null(o.Seed);
         Assert.Null(o.SigSqEst);
         Assert.Null(o.CovPriorVec);
@@ -67,7 +68,7 @@ public class BartModelTests(Models models) : IClassFixture<Models>
             CovPriorVec = [16, 17], InteractionConstraints = [["a"]],
         } with { };
         Assert.Equal([1, 2, 3, 9, 10, 11, 12, 13], [all.NumTrees, all.NumBurnIn, all.NumSamples, all.NumChains, all.Thin, all.NumCuts, all.NumWarmStart, all.FactorOrders]);
-        Assert.Equal([0.4, 5, 6, 0.7, 8], [all.Alpha, all.Beta, all.K, all.Q, all.Nu]);
+        Assert.Equal([0.4, 5, 6, 0.7, 8], [all.Alpha, all.Beta, all.K!.Value, all.Q, all.Nu]);
         Assert.Equal((1, 2, 3), all.MhProbSteps);
         Assert.True(all.DispersedStarts && all.ChangeAnyNode && all.SampleK == true && all.Sparse == false && all.UseMissingData && all.MissingIndicators);
         Assert.Equal(VarianceEstimate.Variance, all.VarianceEstimate);
@@ -275,7 +276,7 @@ public class BartModelTests(Models models) : IClassFixture<Models>
     {
         var grid = new Grid { K = [2, 5], NumTrees = [5, 10] };
         Assert.Equal(4, grid.Count);
-        Assert.Equal((5, 5, 50), (grid.At(2, Small).K, grid.At(2, Small).NumTrees, grid.At(2, Small).NumBurnIn));
+        Assert.Equal((5, 5, 50), (grid.At(2, Small).K!.Value, grid.At(2, Small).NumTrees, grid.At(2, Small).NumBurnIn));
         CrossValidation cv = Bart.KFoldCv(regression.Data, regression.Response, Small, grid, 4, 1);
         Assert.Equal((60, 4), (cv.Predictions.GetLength(0), cv.Predictions.GetLength(1)));
         Assert.Equal(cv.Errors.Min(), cv.Errors[cv.Best]);

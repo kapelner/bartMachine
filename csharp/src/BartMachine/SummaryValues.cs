@@ -8,7 +8,7 @@ namespace BartMachine;
 /// <param name="MulticlassMethod">Multiclass: the method by R's name; else null.</param>
 /// <param name="Values">The numbers by R's names: "n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "thin", "time_to_build" (seconds),
 /// "use_missing_data", "rhat", "k" (if it was sampled: mean and 95% interval); regression: "sig_sq_est", "sigsq_mean", "L1_err", "L2_err", "rmse", "PseudoRsq",
-/// "normality_p_val", "zero_mean_p_val"; classification: "confusion_matrix", "misclassification_error"; with <see cref="HeldOutData"/> the held-out errors. NaN is R's NA. What the model does not know, as a loaded
+/// "normality_p_val", "zero_mean_p_val" (of a quantile instead of these from "L1_err" on "quantile", "prior_k", "check_loss", "PseudoR1", "share_below"); classification: "confusion_matrix", "misclassification_error"; with <see cref="HeldOutData"/> the held-out errors. NaN is R's NA. What the model does not know, as a loaded
 /// one its fit to the training data, is not there.</param>
 public sealed record SummaryValues(string Version, string PredType, string? RhatOf, IReadOnlyList<string> Classes, string? MulticlassMethod, NamedArrays Values)
 {
@@ -20,7 +20,8 @@ public sealed record SummaryValues(string Version, string PredType, string? Rhat
         double? Number(string name) => Values.TryGetValue(name, out NamedArray? a) && !double.IsNaN(a.Values[0]) ? a.Values[0] : null;
         int Count(string name) => (int)Values.Scalar(name);
         return new Glance(PredType, (int?)Number("n"), Count("p"), Count("num_trees"), Count("num_samples"), Count("num_chains"), Number("rhat"),
-            PredType == "regression" && Number("sigsq_mean") is double s ? Math.Sqrt(s) : null, Number("rmse"), Number("PseudoRsq"), Number("misclassification_error"));
+            PredType == "regression" && Number("quantile") == null && Number("sigsq_mean") is double s ? Math.Sqrt(s) : null, Number("rmse"), Number("PseudoRsq"),
+            Number("quantile"), Number("check_loss"), Number("PseudoR1"), Number("misclassification_error"));
     }
 }
 
@@ -36,9 +37,12 @@ public sealed record SummaryValues(string Version, string PredType, string? Rhat
 /// <param name="Sigma">Regression: the square root of the posterior mean of sigma^2.</param>
 /// <param name="Rmse">Regression: the in-sample root mean squared error.</param>
 /// <param name="RSquared">Regression: the in-sample pseudo-R^2 (R's <c>r.squared</c>).</param>
+/// <param name="Quantile">The quantile that the model is of (<see cref="BartOptions.Quantile"/>), for which the three above are null.</param>
+/// <param name="CheckLoss">Of such a model: the in-sample mean check loss.</param>
+/// <param name="PseudoR1">Of such a model: the in-sample pseudo R^1 (R's <c>pseudo.r1</c>).</param>
 /// <param name="MisclassificationError">Classification and ordinal: the in-sample share of errors.</param>
 public sealed record Glance(string PredType, int? Nobs, int NumPredictors, int NumTrees, int NumSamples, int NumChains, double? Rhat, double? Sigma, double? Rmse,
-    double? RSquared, double? MisclassificationError);
+    double? RSquared, double? Quantile, double? CheckLoss, double? PseudoR1, double? MisclassificationError);
 
 /// <summary>How much the trees of a model use a feature, a row of <see cref="BartModel.Tidy"/>.</summary>
 /// <param name="Term">The feature.</param>

@@ -55,6 +55,9 @@ public enum ModelKind
 
     /// <summary><see cref="ExtendedModel"/> of the logarithm of the response (<see cref="ResponseTransform.Log"/>), with any of the parts but censoring, or none.</summary>
     LogResponse = 36,
+
+    /// <summary><see cref="ExtendedModel"/> of a quantile of the response (<see cref="BartOptions.Quantile"/>), with a linear part, random intercepts, both or none.</summary>
+    Quantile = 37,
 }
 
 /// <summary>
