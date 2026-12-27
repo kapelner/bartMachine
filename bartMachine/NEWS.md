@@ -67,7 +67,7 @@ packages for the other languages read too. New defaults: `sparse = TRUE`, and `s
 
 ## Smaller models
 
-* A model keeps its trees in the engine's compact format, and no longer keeps the leaves' average responses. A tree with the same splits as in the sample before, as most trees have, is kept as its leaf values only, and the positions of a split's daughters, which follow from the order of the nodes, are not kept. Every number of the trees is kept exactly, so predictions are bit for bit those of before. For the default model of 1,000 rows and 10 predictors (50 trees, 1,000 draws), `serialize()` gives 1.61 MB instead of 5.36 MB with 2.2.0, `saveRDS()` 1.34 MB instead of 2.60 MB, and `bart_machine_save()` writes 1.29 MB (`bart_machine_export()`: 1.47 MB, as before).
+* A model keeps its trees in the engine's compact format, and no longer keeps the leaves' average responses. A tree with the same splits as in the sample before, as most trees have, is kept as its leaf values only, and the positions of a split's daughters, which follow from the order of the nodes, are not kept. Every number of the trees is kept exactly, so predictions are bit for bit those of before. For the default model of 1,000 rows and 10 predictors (50 trees, 1,000 draws), `serialize()` gives 1.61 MB instead of 5.36 MB with 2.2.0, `saveRDS()` 1.34 MB instead of 2.60 MB, and `bart_machine_save()` writes 1.29 MB (`bart_machine_export()`: 1.47 MB, as before). In return, every call that predicts unpacks the trees first, which takes the same time for any number of rows: for 50 trees and 1,000 draws on one core about 2 to 4 ms more than 2.2.0 for `predict()` and for `calc_credible_intervals()`, and more in proportion to trees and draws. So predict many rows in one call, not one at a time.
 * `extract_raw_node_data()` gives `y_avg = NA`, and so the leaves' `posterior_mean`, which is computed from it (`posterior_var` needs only the leaf's count and is still given): the leaves' averages of the response are no longer kept (1.08 MB of the 5.36 MB above; the compact trees account for the rest of the saving). Models saved by bartMachine 2.0 to 2.2 keep theirs, load and predict as before; code that read the trees from `fit$forest` directly gets them from `bartMachine:::forest_arrays()` now.
 * `bartMachine(keep_leaf_y_avg = TRUE)` keeps the average response of every leaf, as models did up to 2.2.0, so that `extract_raw_node_data()` gives `y_avg` and `posterior_mean` again. It is off by default, which keeps models about half the size; the draws are the same either way. It works in every function that fits forests (`bartMachineCV()`, the models built on the fits, `bart_machine_bcf()`, multiclass and models with additions to the sampler). `bart_machine_export()` keeps the averages and `bart_machine_import()` restores them; `bart_machine_save()` does not write them, so its file has the same bytes in every language.
 
@@ -190,6 +190,9 @@ packages for the other languages read too. New defaults: `sparse = TRUE`, and `s
 ## Speed
 
 * Binary classification fits and `get_projection_weights()` are faster: `exp`, `log` and the normal distribution functions are vectorized, with the same results bit for bit.
+* Fits with `sparse = TRUE` on many predictors and few rows are faster, with the same results bit for bit: 400 rows and 1,000 predictors take about a third less time than with 2.2.0 and the same setting, on one core.
+* With the old settings, fits take about as long as with 2.2.0. The new defaults do more work and so take longer, most of all with many predictors (`sparse = TRUE`) and for binary classification (also `sample_k = TRUE` and 1,500 draws);
+  `sparse = FALSE, sample_k = FALSE, num_samples = 1000` gives the former times.
 
 ## Other
 
@@ -208,7 +211,7 @@ packages for the other languages read too. New defaults: `sparse = TRUE`, and `s
   (`heteroskedastic = TRUE`; a model of `log(y)` for a positive, right-skewed response), how to compare the models on the scale of `y`,
   and how to get the conditional mean of `y` from a model of `log(y)`.
 * The help pages of `automobile` and `benchmark_datasets` give the source, the terms (CC BY 4.0) and the changes of every data set.
-* The packages for the other 13 languages are in the repository and are not released with 2.3.0: their first releases are planned with 2.4.0. They (Python, JavaScript, MATLAB, Julia, Java, Ruby, C#, Rust, Go, PHP, Stata, Erlang and Swift) offer what R's bartMachine offers, with R's numbers for the same seed: also the models built on the fits, multiclass and ordinal
+* The packages for the other 13 languages are in the repository and are not released with 2.3.0: their first releases are planned with 2.3.1. They (Python, JavaScript, MATLAB, Julia, Java, Ruby, C#, Rust, Go, PHP, Stata, Erlang and Swift) offer what R's bartMachine offers, with R's numbers for the same seed: also the models built on the fits, multiclass and ordinal
   models, Bayesian causal forests, linear parts, random intercepts, censored responses, heteroskedastic noise, `bartMachineCV()` with its searches, variable selection, the checks of the assumptions
   about the noise, `tidy()`, `glance()`, R's messages and the trees drawn to PNG files (not in a browser). Only R has quantile models, nonparametric errors, count models, `multiclass_method = "logit"` and soft splits.
   Their functions have R's names, in each language's case style (`calc_credible_intervals`, `calcCredibleIntervals`, `CalcCredibleIntervals`), the same in all 13.

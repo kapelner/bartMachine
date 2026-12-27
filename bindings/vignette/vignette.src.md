@@ -295,7 +295,7 @@ one. The code below is one script that uses
 <dependency>
   <groupId>io.github.kapelner</groupId>
   <artifactId>bartmachine</artifactId>
-  <version>2.3.0</version>
+  <version>2.3.1</version>
 </dependency>
 ```
 <!-- end only -->
@@ -13863,7 +13863,7 @@ R's vignette ends with what is planned for bartMachine; the versions and their o
 has the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here.
 R's package
 already has quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many classes; the other languages are to
-get them in version 2.4.0. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately (`gpu/README.md` in the repository); it is off by default, and models are
+get them in version 2.3.1. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately (`gpu/README.md` in the repository); it is off by default, and models are
 always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version 2.5.0.
 
 <!-- only ruby -->

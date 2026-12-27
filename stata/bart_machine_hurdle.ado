@@ -1,4 +1,4 @@
-*! version 2.3.0-beta  22dec2026  bartMachine for Stata: a two-part (hurdle) model
+*! version 2.3.1-beta  22dec2026  bartMachine for Stata: a two-part (hurdle) model
 *! BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bart_machine_hurdle, eclass

@@ -1,5 +1,5 @@
 % BARTMACHINE Bayesian additive regression trees (BART), for MATLAB and GNU Octave
-% Version 2.3.0 (engine of bartMachine 2.3.0)
+% Version 2.3.1 (engine of bartMachine 2.3.1)
 %
 % Building the MEX file, once
 %   make                          - compiles the engine (a C++17 compiler is needed)

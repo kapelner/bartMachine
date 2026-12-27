@@ -177,7 +177,7 @@ R's summary, exactly), the models built on the fits, what only a plugin has to s
 
 ## Releasing
 
-A release is a tag `stata-v<version>` (this one: `stata-v2.3.0-beta`). It starts `.github/workflows/release-stata.yml`, which builds the plugin for the
+A release is a tag `stata-v<version>` (this one: `stata-v2.3.1-beta`). It starts `.github/workflows/release-stata.yml`, which builds the plugin for the
 four platforms, tests each, and puts the folder that `net install` reads on the branch `stata-net` and on the GitHub release. See
 [foreign_language_releases/stata.md](../foreign_language_releases/stata.md). Before the tag: `scripts/sync_version.py` writes the version, and the date in
 `bartmachine.pkg` and `CHANGELOG.md` are set by hand.

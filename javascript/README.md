@@ -80,7 +80,7 @@ console.log(model.summary()); // R's print(model): its summary, from the engine
 
 ```
 50 trees, 1000 draws, features x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 training data size: n = 200 and p = 10 
 built in 0.1 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 

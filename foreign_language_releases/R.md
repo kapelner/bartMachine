@@ -152,5 +152,5 @@ package's GitHub page and the maintainers of the reverse dependencies. CRAN's ow
   release every one to two months, except for fixes it asks for.
 - A package can be archived on request or by CRAN after an unfixed failure. Its versions stay in the CRAN archive, where users install them with
   `remotes::install_version()`.
-- The other languages follow the engine's major.minor (ROADMAP.md, "Versions"). An R release that changes the engine or the model file raises
-  the minor version, and every language is released with it. A fix to R's own layer alone is a patch release of R only.
+- The other languages follow the engine's major.minor (ROADMAP.md, "Versions"). An R release that changes existing results or the format
+  of existing model files raises the minor version, and every language is released with it. One that only adds options or models may be a patch release (README.md, "Versions"). A fix to R's own layer alone is a patch release of R only.

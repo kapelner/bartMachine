@@ -26,7 +26,7 @@ Console.WriteLine($"engine {Bart.EngineVersion}");
 ```
 
 ```text
-engine 2.3.0
+engine 2.3.1
 ```
 
 ## A regression

@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.0-beta  22dec2026}{...}
+{* *! version 2.3.1-beta  22dec2026}{...}
 {vieweralsosee "bartmachine: the overview" "help bartmachine"}{...}
 {viewerjumpto "Syntax" "bart_machine##syntax"}{...}
 {viewerjumpto "Description" "bart_machine##description"}{...}

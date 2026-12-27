@@ -10,7 +10,7 @@ authors:
   - family-names: Kapelner
     given-names: Adam
     orcid: "https://orcid.org/0000-0001-5985-6792"
-version: 2.3.0
+version: 2.3.1
 license: MIT
 repository-code: "https://github.com/kapelner/bartMachine"
 url: "https://kapelner.github.io/bartMachine/"

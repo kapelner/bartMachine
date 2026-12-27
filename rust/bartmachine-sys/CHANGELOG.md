@@ -1,6 +1,6 @@
 # Changes
 
-## 2.3.0 (unreleased)
+## 2.3.1 (unreleased)
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: a 2.3.x package
 holds the engine of 2.3 and gives the same results for a seed; the patch number is the package's own.

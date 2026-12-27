@@ -1,6 +1,6 @@
 {application, bartmachine, [
     {description, "Bayesian additive regression trees (BART) for regression and classification, with intervals, variable selection and missing values"},
-    {vsn, "2.3.0"},
+    {vsn, "2.3.1"},
     {registered, []},
     {applications, [kernel, stdlib]},
     {env, []},

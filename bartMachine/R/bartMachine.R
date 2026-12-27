@@ -180,6 +180,8 @@
 #'   \code{"probit_independent"}: multinomial probit with independent latent utilities (\eqn{\Sigma = I}), one forest per class.
 #'   \code{"probit"}: multinomial probit with K - 1 correlated utilities relative to \code{reference_class}, and their covariance matrix.
 #'   \code{"logit"}: multinomial logistic regression with log-linear BART (Murray 2021), one forest per class.
+#'   It often gave better class probabilities than the default on real data, but not in simulations, takes longer, and its credible intervals
+#'   are too narrow with many classes: see the section on it in \code{\link{bartMachine_multiclass}}.
 #'   Ignored for other responses (an ordered factor gives an ordinal model; use \code{factor(y, ordered = FALSE)} for a multiclass model of it).
 #'   Default is \code{"probit_independent"}, which does not depend on the order of the levels.
 #' @param class_order For \code{multiclass_method = "sequential"}: the levels of \code{y} in the order in which the binary models

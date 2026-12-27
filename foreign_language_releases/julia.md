@@ -159,8 +159,8 @@ The deployment has not run yet.
 
 - Raise `version` in `Project.toml`, comment `@JuliaRegistrator register subdir=julia` again. Versions must be the next patch, minor or major
   (2.3.0 to 2.3.1, 2.4.0 or 3.0.0; nothing skipped). A breaking release must say "breaking" in its release notes or the automatic merge refuses.
-- Versions follow the engine: 2.3.x holds the engine of bartMachine 2.3 (DESCRIPTION's major.minor); a new engine raises the minor
-  number, and the patch number is the package's own (`scripts/sync_version.py` writes `Project.toml`).
+- Versions follow the engine: 2.3.x holds the engine of bartMachine 2.3 (DESCRIPTION's major.minor); a new engine that only adds may
+  keep the minor number (README.md, "Versions"), and the patch number is the package's own (`scripts/sync_version.py` writes `Project.toml`).
 - A broken version is **yanked** by a pull request to General that adds `yanked = true` under that version in `B/BartMachine/Versions.toml`; Pkg
   then does not choose it, existing manifests still install it. Release a fixed patch version as well. A version can never be registered again
   with other contents.

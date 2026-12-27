@@ -15,6 +15,13 @@ namespace bart {
 // Every helper here has a name of its own in the engine (the unity build merges the sources into a few files).
 namespace {
 
+// For a fixed message, which must not become a std::string unless the check fails: the reader checks every number it reads, and allocating
+// a message each time took most of the time of decode_forest(), which every prediction of a model in R calls
+inline void model_file_require(bool ok, const char* message) {
+  if (!ok) {
+    throw std::invalid_argument(message);
+  }
+}
 void model_file_require(bool ok, const std::string& message) {
   if (!ok) {
     throw std::invalid_argument(message);

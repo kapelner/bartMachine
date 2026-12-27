@@ -117,7 +117,9 @@ js() {  # the tarball holds the engine's sources and the WebAssembly build; npm 
         timed js compile "$SLOT" bash "$REPO/javascript/scripts/build_wasm.sh"
         timed js compile bash -c "cd '$REPO/javascript' && npm pack --silent >/dev/null"
     fi
-    timed js install "$SLOT" npm install -g --prefix ~/.local "$REPO/javascript/bartmachine-$V_JS.tgz"
+    # from source: javascript/prebuilds (git-ignored) is packed too, and an addon of an older engine in it would be used instead of compiling
+    # with the system's Python: Debian's node-gyp needs its gyp module, which the environment of python_ (activated in ~/.bashrc) hides
+    NODE_GYP_FORCE_PYTHON=/usr/bin/python3 npm_config_build_from_source=true timed js install "$SLOT" npm install -g --prefix ~/.local "$REPO/javascript/bartmachine-$V_JS.tgz"
     bashrc_line 'export NODE_PATH="$HOME/.local/lib/node_modules${NODE_PATH:+:$NODE_PATH}"'
     NODE_PATH=~/.local/lib/node_modules node "$CHECKS/check.cjs" "$REF"
 }
@@ -161,9 +163,12 @@ stata_() {  # net install into your ado folder (PLUS), with the plugin built her
     echo "net install bartmachine, from(\"$work/net\") replace" > install.do
     timed stata install "$stata" -b do install.do
     grep -q '^r([0-9]*);' install.log && { cat install.log; return 1; }
-    cp "$CHECKS/check_stata.do" . && "$stata" -b do check_stata.do "$REF"
-    grep -E '^stata equal|^r\([0-9]+\);' check_stata.log
-    ! grep -q '^r([0-9]*);' check_stata.log
+    cp "$CHECKS/check_stata.do" .
+    # through a do-file without arguments: Stata names the log of a batch run after the last word of its command line
+    echo "do check_stata.do \"$REF\"" > run_check.do
+    "$stata" -b do run_check.do
+    grep -E '^stata equal|^r\([0-9]+\);' run_check.log
+    ! grep -q '^r([0-9]*);' run_check.log
 }
 java_() {  # the pom needs JDK 22 or later; the jar carries libbart.so
     export JAVA_HOME
@@ -192,7 +197,7 @@ csharp() {
     }
     timed csharp install install_
     mkdir -p "$WORK/csharp" && cp "$CHECKS/Program.cs" "$CHECKS/Consumer.csproj" "$WORK/csharp/"
-    cd "$WORK/csharp" && dotnet run -- "$REF"
+    cd "$WORK/csharp" && dotnet run --property:BartMachineVersion="$V_CS" -- "$REF"
 }
 php_() {
     native_lib php

@@ -23448,17 +23448,12 @@ the current version:</p>
 values, the predictions, probabilities and credible intervals after the
 conversion were exactly those of version 1.4.5. There are three limits:</p>
 <ul>
-<li><p><strong>Which models.</strong> The model must have been built with
-<code>serialize = TRUE</code>. Otherwise its trees were never in the saved file,
-and it has to be rebuilt. Version 1.4.5 also reads the models saved by
-versions 1.3.4 to 1.4.4.</p></li>
-<li><p><strong>What a converted model can do.</strong> It is an imported model
-(Section <a href="#subsec-persistence">9.1</a>): it predicts and gives intervals, but the
-functions that need the training data do not work.</p></li>
-<li><p><strong>What the conversion needs.</strong> Version 1.4.5 and the package
-<strong>bartMachineJARs</strong>, which holds its <span class="sans-serif">Java</span> code, are needed for
-the export only. Where they are no longer offered by CRAN directly, install
-both from the CRAN archive, in a library of their own.</p></li>
+<li><p><strong>Which models.</strong> The model must have been built with <code>serialize = TRUE</code>. Otherwise its trees were never in the saved file, and it has to be rebuilt. Version 1.4.5 also reads the models saved by versions 1.3.4 to 1.4.4.</p></li>
+<li><p><strong>What a converted model can do.</strong> It is an imported model (Section <a href="#subsec-persistence">9.1</a>): it predicts and gives intervals, but the functions that need the training data do not work.</p></li>
+<li><p><strong>What the conversion needs.</strong> Version 1.4.5 and <span class="sans-serif">Java</span> 21 or later, for the export only. This version is on GitHub, not on CRAN. Install it in a library of its own, and set the option for <span class="sans-serif">Java</span> before the package is loaded:</p>
+<div class="sourceCode" id="cb127" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb127-1"><a href="#cb127-1" aria-hidden="true" tabindex="-1"></a>remotes<span class="sc">::</span><span class="fu">install_github</span>(<span class="st">&quot;kapelner/bartMachine&quot;</span>, <span class="at">ref =</span> <span class="st">&quot;v1.4.5&quot;</span>,</span>
+<span id="cb127-2"><a href="#cb127-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">subdir =</span> <span class="st">&quot;bartMachine&quot;</span>)</span>
+<span id="cb127-3"><a href="#cb127-3" aria-hidden="true" tabindex="-1"></a><span class="fu">options</span>(<span class="at">java.parameters =</span> <span class="fu">c</span>(<span class="st">&quot;-Xmx2g&quot;</span>, <span class="st">&quot;--add-modules=jdk.incubator.vector&quot;</span>))</span></code></pre></div></li>
 </ul>
 </section>
 <section id="subsec-reproducibility" class="level3">
@@ -23481,11 +23476,11 @@ models of <code>cov_importance_test</code>, <code>linearity_test</code>,
 <code>rmse_by_num_trees</code> and <code>bartMachineArr</code>. Calling one of them
 twice therefore gives the same result twice; to see how much a result varies,
 build the model with another <code>seed</code>. For instance, using the Friedman data from above,</p>
-<div class="sourceCode" id="cb127" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb127-1"><a href="#cb127-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set_bart_machine_num_cores</span>(<span class="dv">4</span>)</span>
-<span id="cb127-2"><a href="#cb127-2" aria-hidden="true" tabindex="-1"></a>bm4 <span class="ot">&lt;-</span> <span class="fu">bartMachine</span>(X, y, <span class="at">num_chains =</span> <span class="dv">4</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span>
-<span id="cb127-3"><a href="#cb127-3" aria-hidden="true" tabindex="-1"></a><span class="fu">set_bart_machine_num_cores</span>(<span class="dv">1</span>)</span>
-<span id="cb127-4"><a href="#cb127-4" aria-hidden="true" tabindex="-1"></a>bm1 <span class="ot">&lt;-</span> <span class="fu">bartMachine</span>(X, y, <span class="at">num_chains =</span> <span class="dv">4</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span>
-<span id="cb127-5"><a href="#cb127-5" aria-hidden="true" tabindex="-1"></a><span class="fu">all.equal</span>(<span class="fu">predict</span>(bm4, X), <span class="fu">predict</span>(bm1, X))</span></code></pre></div>
+<div class="sourceCode" id="cb128" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb128-1"><a href="#cb128-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set_bart_machine_num_cores</span>(<span class="dv">4</span>)</span>
+<span id="cb128-2"><a href="#cb128-2" aria-hidden="true" tabindex="-1"></a>bm4 <span class="ot">&lt;-</span> <span class="fu">bartMachine</span>(X, y, <span class="at">num_chains =</span> <span class="dv">4</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span>
+<span id="cb128-3"><a href="#cb128-3" aria-hidden="true" tabindex="-1"></a><span class="fu">set_bart_machine_num_cores</span>(<span class="dv">1</span>)</span>
+<span id="cb128-4"><a href="#cb128-4" aria-hidden="true" tabindex="-1"></a>bm1 <span class="ot">&lt;-</span> <span class="fu">bartMachine</span>(X, y, <span class="at">num_chains =</span> <span class="dv">4</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span>
+<span id="cb128-5"><a href="#cb128-5" aria-hidden="true" tabindex="-1"></a><span class="fu">all.equal</span>(<span class="fu">predict</span>(bm4, X), <span class="fu">predict</span>(bm1, X))</span></code></pre></div>
 <pre><code>[1] TRUE</code></pre>
 <p>The argument <code>seed</code> neither sets nor uses <span class="sans-serif">R</span>’s seed. Without
 it, models get a random seed and differ from run to run, and the folds of
@@ -23524,14 +23519,14 @@ misclassification rate (<code>"misclassification"</code>, the only choice
 before version 1.4.5) can be used instead. The misclassification rate
 ignores how good the predicted probabilities are and, rounded to three
 decimals, often ties across the grid.</p>
-<div class="sourceCode" id="cb129" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb129-1"><a href="#cb129-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set_bart_machine_num_cores</span>(<span class="dv">4</span>)</span>
-<span id="cb129-2"><a href="#cb129-2" aria-hidden="true" tabindex="-1"></a><span class="fu">data</span>(<span class="st">&quot;Pima.te&quot;</span>, <span class="at">package =</span> <span class="st">&quot;MASS&quot;</span>)</span>
-<span id="cb129-3"><a href="#cb129-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(Pima.te[, <span class="sc">-</span><span class="dv">8</span>])</span>
-<span id="cb129-4"><a href="#cb129-4" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> Pima.te[, <span class="dv">8</span>]</span>
-<span id="cb129-5"><a href="#cb129-5" aria-hidden="true" tabindex="-1"></a>bart_machine_cv <span class="ot">&lt;-</span> <span class="fu">bartMachineCV</span>(X, y, <span class="at">seed =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">TRUE</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb130" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb130-1"><a href="#cb130-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set_bart_machine_num_cores</span>(<span class="dv">4</span>)</span>
+<span id="cb130-2"><a href="#cb130-2" aria-hidden="true" tabindex="-1"></a><span class="fu">data</span>(<span class="st">&quot;Pima.te&quot;</span>, <span class="at">package =</span> <span class="st">&quot;MASS&quot;</span>)</span>
+<span id="cb130-3"><a href="#cb130-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(Pima.te[, <span class="sc">-</span><span class="dv">8</span>])</span>
+<span id="cb130-4"><a href="#cb130-4" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> Pima.te[, <span class="dv">8</span>]</span>
+<span id="cb130-5"><a href="#cb130-5" aria-hidden="true" tabindex="-1"></a>bart_machine_cv <span class="ot">&lt;-</span> <span class="fu">bartMachineCV</span>(X, y, <span class="at">seed =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">TRUE</span>)</span></code></pre></div>
 <pre><code>...
   bartMachine CV win: k: 2 m: 200 </code></pre>
-<div class="sourceCode" id="cb131" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb131-1"><a href="#cb131-1" aria-hidden="true" tabindex="-1"></a>bart_machine_cv</span></code></pre></div>
+<div class="sourceCode" id="cb132" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb132-1"><a href="#cb132-1" aria-hidden="true" tabindex="-1"></a>bart_machine_cv</span></code></pre></div>
 <pre><code>bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
@@ -23551,7 +23546,7 @@ use errors        0.154         0.165        0.157
 
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()</code></pre>
 <p>For classification, <span class="math inline">\(\hat{R}\)</span> is computed on the probit scale of <span class="math inline">\(f(\mathbfit{x})\)</span>. The <code>cv_stats</code> of the returned model list the out-of-fold Brier score of each grid point:</p>
-<div class="sourceCode" id="cb133" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb133-1"><a href="#cb133-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(bart_machine_cv<span class="sc">$</span>cv_stats[, <span class="fu">c</span>(<span class="st">&quot;k&quot;</span>, <span class="st">&quot;num_trees&quot;</span>, <span class="st">&quot;oos_error&quot;</span>)], <span class="dv">4</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb134" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb134-1"><a href="#cb134-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(bart_machine_cv<span class="sc">$</span>cv_stats[, <span class="fu">c</span>(<span class="st">&quot;k&quot;</span>, <span class="st">&quot;num_trees&quot;</span>, <span class="st">&quot;oos_error&quot;</span>)], <span class="dv">4</span>)</span></code></pre></div>
 <pre><code>     k num_trees oos_error
 [1,] 2       200    0.1577
 [2,] 2        50    0.1580</code></pre>
@@ -23581,7 +23576,7 @@ times predicts “No” for true “Yes” outcomes and we suffer from a
 34.9% error rate for this outcome. We can try to mitigate this error
 by <em>raising</em> the threshold for predicting “No”, which
 increases the number of “Yes” labels predicted:</p>
-<div class="sourceCode" id="cb135" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb135-1"><a href="#cb135-1" aria-hidden="true" tabindex="-1"></a><span class="fu">bartMachine</span>(X, y, <span class="at">prob_rule_class =</span> <span class="fl">0.7</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb136" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb136-1"><a href="#cb136-1" aria-hidden="true" tabindex="-1"></a><span class="fu">bartMachine</span>(X, y, <span class="at">prob_rule_class =</span> <span class="fl">0.7</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span></code></pre></div>
 <pre><code>bartMachine v2.3.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
@@ -23603,13 +23598,13 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()</code></pr
 <p>This lowers the model error to 11.0% for the “Yes” class, but at the
 expense of increasing the error rate for the “No” class. We encourage the user to cross-validate this rule based on an appropriate objective function for the problem at hand.</p>
 <p>We can also check out-of-sample statistics:</p>
-<div class="sourceCode" id="cb137" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb137-1"><a href="#cb137-1" aria-hidden="true" tabindex="-1"></a>oos_stats <span class="ot">&lt;-</span> <span class="fu">k_fold_cv</span>(X, y, <span class="at">k_folds =</span> <span class="dv">10</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span>
-<span id="cb137-2"><a href="#cb137-2" aria-hidden="true" tabindex="-1"></a>oos_stats<span class="sc">$</span>confusion_matrix</span></code></pre></div>
+<div class="sourceCode" id="cb138" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb138-1"><a href="#cb138-1" aria-hidden="true" tabindex="-1"></a>oos_stats <span class="ot">&lt;-</span> <span class="fu">k_fold_cv</span>(X, y, <span class="at">k_folds =</span> <span class="dv">10</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span>
+<span id="cb138-2"><a href="#cb138-2" aria-hidden="true" tabindex="-1"></a>oos_stats<span class="sc">$</span>confusion_matrix</span></code></pre></div>
 <pre><code>           predicted No predicted Yes model errors
 actual No       197.000        26.000        0.117
 actual Yes       49.000        60.000        0.450
 use errors        0.199         0.302        0.226</code></pre>
-<div class="sourceCode" id="cb139" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb139-1"><a href="#cb139-1" aria-hidden="true" tabindex="-1"></a>oos_stats[<span class="fu">c</span>(<span class="st">&quot;brier_score&quot;</span>, <span class="st">&quot;log_loss&quot;</span>)]</span></code></pre></div>
+<div class="sourceCode" id="cb140" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb140-1"><a href="#cb140-1" aria-hidden="true" tabindex="-1"></a>oos_stats[<span class="fu">c</span>(<span class="st">&quot;brier_score&quot;</span>, <span class="st">&quot;log_loss&quot;</span>)]</span></code></pre></div>
 <pre><code>$brier_score
 [1] 0.148596
 
@@ -23621,9 +23616,9 @@ and the misclassification error.
 Note that it is possible to predict both class labels and
 probability estimates (of the target level “No”) for given
 observations:</p>
-<div class="sourceCode" id="cb141" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb141-1"><a href="#cb141-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">predict</span>(bart_machine_cv, X[<span class="dv">1</span> <span class="sc">:</span> <span class="dv">2</span>, ], <span class="at">type =</span> <span class="st">&quot;prob&quot;</span>), <span class="dv">3</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb142" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb142-1"><a href="#cb142-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">predict</span>(bart_machine_cv, X[<span class="dv">1</span> <span class="sc">:</span> <span class="dv">2</span>, ], <span class="at">type =</span> <span class="st">&quot;prob&quot;</span>), <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>[1] 0.363 0.902</code></pre>
-<div class="sourceCode" id="cb143" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb143-1"><a href="#cb143-1" aria-hidden="true" tabindex="-1"></a><span class="fu">predict</span>(bart_machine_cv, X[<span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>, ], <span class="at">type =</span> <span class="st">&quot;class&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb144" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb144-1"><a href="#cb144-1" aria-hidden="true" tabindex="-1"></a><span class="fu">predict</span>(bart_machine_cv, X[<span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>, ], <span class="at">type =</span> <span class="st">&quot;class&quot;</span>)</span></code></pre></div>
 <pre><code>[1] Yes No 
 Levels: No Yes</code></pre>
 <p>When using the covariate tests of
@@ -23638,7 +23633,7 @@ for the predictor <code>age</code>: its effect on the prediction of
 <code>Diabetes</code>, controlling for the other predictors, is not significant
 at the 5% level (<span class="math inline">\(p = 8/101 \approx 0.079\)</span>): 7 of the 100 null samples, built without the
 information in <code>age</code>, classify at least as well as the model. The code is:</p>
-<div class="sourceCode" id="cb145" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb145-1"><a href="#cb145-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cov_importance_test</span>(bart_machine_cv, <span class="at">covariates =</span> <span class="st">&quot;age&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb146" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb146-1"><a href="#cb146-1" aria-hidden="true" tabindex="-1"></a><span class="fu">cov_importance_test</span>(bart_machine_cv, <span class="at">covariates =</span> <span class="st">&quot;age&quot;</span>)</span></code></pre></div>
 <figure id="fig-covariate_test_age">
 <img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAABBoAAALuCAMAAAA30YVYAAADAFBMVEX///////7///3///z/
 //v///r///n///j///b///T+///9///8///9//v7///6///5///7//n3///2///0///+/v7+
@@ -23975,7 +23970,7 @@ QgghhBBCCCGEEEIIIYQQQgghhBBCiFX+P1NN0cNPQ6/uAAAAAElFTkSuQmCC" style="display: bl
 Section <a href="#subsec-partial_dependence">5.3</a> are now scaled as probit of
 the probability estimate. Figure <a href="#fig-glucose_partial_dependence">17</a> is
 generated via</p>
-<div class="sourceCode" id="cb146" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb146-1"><a href="#cb146-1" aria-hidden="true" tabindex="-1"></a><span class="fu">pd_plot</span>(bart_machine_cv, <span class="at">j =</span> <span class="st">&quot;glu&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb147" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb147-1"><a href="#cb147-1" aria-hidden="true" tabindex="-1"></a><span class="fu">pd_plot</span>(bart_machine_cv, <span class="at">j =</span> <span class="st">&quot;glu&quot;</span>)</span></code></pre></div>
 <p>illustrates that as glucose increases, the probability of contracting
 <code>Diabetes</code> increases roughly linearly on a probit scale. (Since
 the target level is “No”, the probit plotted is that of not having
@@ -24382,7 +24377,7 @@ prediction intervals of
 Section <a href="#subsec-credible_and_prediction_intervals">4.5</a> do not exist
 for classification since <span class="math inline">\(\mathbfcal{E}\)</span> noise is not part of the probit
 model.</p>
-<div class="sourceCode" id="cb147" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb147-1"><a href="#cb147-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">calc_credible_intervals</span>(bart_machine_cv, X[<span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>, ]), <span class="dv">3</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb148" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb148-1"><a href="#cb148-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">calc_credible_intervals</span>(bart_machine_cv, X[<span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>, ]), <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>     ci_lower ci_upper
 [1,]    0.106    0.697
 [2,]    0.698    0.990</code></pre>
@@ -24416,20 +24411,20 @@ return the same shapes: <code>predict</code> an <span class="math inline">\(n \t
 probabilities, <code>bart_machine_get_posterior</code> also an <span class="math inline">\(n \times\)</span>
 <code>num_samples</code> <span class="math inline">\(\times K\)</span> array of draws, and
 <code>calc_credible_intervals</code> an <span class="math inline">\(n \times 2 \times K\)</span> array.</p>
-<div class="sourceCode" id="cb149" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb149-1"><a href="#cb149-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
-<span id="cb149-2"><a href="#cb149-2" aria-hidden="true" tabindex="-1"></a>train <span class="ot">=</span> <span class="fu">sample</span>(<span class="dv">150</span>, <span class="dv">100</span>)</span>
-<span id="cb149-3"><a href="#cb149-3" aria-hidden="true" tabindex="-1"></a>mc <span class="ot">=</span> <span class="fu">bartMachine</span>(iris[train, <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>], iris<span class="sc">$</span>Species[train],</span>
-<span id="cb149-4"><a href="#cb149-4" aria-hidden="true" tabindex="-1"></a>   <span class="at">multiclass_method =</span> <span class="st">&quot;sequential&quot;</span>, <span class="at">seed =</span> <span class="dv">1</span>, <span class="at">num_chains =</span> <span class="dv">1</span>,</span>
-<span id="cb149-5"><a href="#cb149-5" aria-hidden="true" tabindex="-1"></a>   <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
-<span id="cb149-6"><a href="#cb149-6" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">predict</span>(mc, iris[<span class="sc">-</span>train, <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>][<span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">20</span>, <span class="dv">40</span>), ]), <span class="dv">3</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb150" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb150-1"><a href="#cb150-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
+<span id="cb150-2"><a href="#cb150-2" aria-hidden="true" tabindex="-1"></a>train <span class="ot">=</span> <span class="fu">sample</span>(<span class="dv">150</span>, <span class="dv">100</span>)</span>
+<span id="cb150-3"><a href="#cb150-3" aria-hidden="true" tabindex="-1"></a>mc <span class="ot">=</span> <span class="fu">bartMachine</span>(iris[train, <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>], iris<span class="sc">$</span>Species[train],</span>
+<span id="cb150-4"><a href="#cb150-4" aria-hidden="true" tabindex="-1"></a>   <span class="at">multiclass_method =</span> <span class="st">&quot;sequential&quot;</span>, <span class="at">seed =</span> <span class="dv">1</span>, <span class="at">num_chains =</span> <span class="dv">1</span>,</span>
+<span id="cb150-5"><a href="#cb150-5" aria-hidden="true" tabindex="-1"></a>   <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb150-6"><a href="#cb150-6" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">predict</span>(mc, iris[<span class="sc">-</span>train, <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>][<span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">20</span>, <span class="dv">40</span>), ]), <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>     setosa versicolor virginica
 [1,]  0.967      0.032     0.001
 [2,]  0.024      0.916     0.060
 [3,]  0.007      0.060     0.933</code></pre>
-<div class="sourceCode" id="cb151" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb151-1"><a href="#cb151-1" aria-hidden="true" tabindex="-1"></a>test <span class="ot">=</span> <span class="fu">bart_predict_for_test_data</span>(mc, iris[<span class="sc">-</span>train, <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>],</span>
-<span id="cb151-2"><a href="#cb151-2" aria-hidden="true" tabindex="-1"></a>   iris<span class="sc">$</span>Species[<span class="sc">-</span>train])</span>
-<span id="cb151-3"><a href="#cb151-3" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">unlist</span>(test[<span class="fu">c</span>(<span class="st">&quot;misclassification_error&quot;</span>, <span class="st">&quot;brier_score&quot;</span>,</span>
-<span id="cb151-4"><a href="#cb151-4" aria-hidden="true" tabindex="-1"></a>   <span class="st">&quot;log_loss&quot;</span>)]), <span class="dv">3</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb152" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb152-1"><a href="#cb152-1" aria-hidden="true" tabindex="-1"></a>test <span class="ot">=</span> <span class="fu">bart_predict_for_test_data</span>(mc, iris[<span class="sc">-</span>train, <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>],</span>
+<span id="cb152-2"><a href="#cb152-2" aria-hidden="true" tabindex="-1"></a>   iris<span class="sc">$</span>Species[<span class="sc">-</span>train])</span>
+<span id="cb152-3"><a href="#cb152-3" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">unlist</span>(test[<span class="fu">c</span>(<span class="st">&quot;misclassification_error&quot;</span>, <span class="st">&quot;brier_score&quot;</span>,</span>
+<span id="cb152-4"><a href="#cb152-4" aria-hidden="true" tabindex="-1"></a>   <span class="st">&quot;log_loss&quot;</span>)]), <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>misclassification_error             brier_score                log_loss 
                   0.040                   0.059                   0.142 </code></pre>
 <p>With <code>multiclass_method = "probit_independent"</code> the same split gives
@@ -24460,27 +24455,27 @@ probability, one panel per class; and
 <code>bart_machine_convergence_diagnostics</code> reports <span class="math inline">\(\hat{R}\)</span> and the
 effective sample size of the number of leaves of every forest and of every
 class probability at the rows it checks.</p>
-<div class="sourceCode" id="cb153" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb153-1"><a href="#cb153-1" aria-hidden="true" tabindex="-1"></a>cv <span class="ot">=</span> <span class="fu">bartMachineCV</span>(iris[train, <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>], iris<span class="sc">$</span>Species[train],</span>
-<span id="cb153-2"><a href="#cb153-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_trees_cvs =</span> <span class="fu">c</span>(<span class="dv">20</span>, <span class="dv">50</span>), <span class="at">k_cvs =</span> <span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">2</span>), <span class="at">k_folds =</span> <span class="dv">3</span>, <span class="at">seed =</span> <span class="dv">1</span>,</span>
-<span id="cb153-3"><a href="#cb153-3" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
-<span id="cb153-4"><a href="#cb153-4" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(cv<span class="sc">$</span>cv_stats[, <span class="fu">c</span>(<span class="st">&quot;k&quot;</span>, <span class="st">&quot;num_trees&quot;</span>, <span class="st">&quot;brier_score&quot;</span>, <span class="st">&quot;log_loss&quot;</span>)], <span class="dv">3</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb154" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb154-1"><a href="#cb154-1" aria-hidden="true" tabindex="-1"></a>cv <span class="ot">=</span> <span class="fu">bartMachineCV</span>(iris[train, <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>], iris<span class="sc">$</span>Species[train],</span>
+<span id="cb154-2"><a href="#cb154-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_trees_cvs =</span> <span class="fu">c</span>(<span class="dv">20</span>, <span class="dv">50</span>), <span class="at">k_cvs =</span> <span class="fu">c</span>(<span class="dv">1</span>, <span class="dv">2</span>), <span class="at">k_folds =</span> <span class="dv">3</span>, <span class="at">seed =</span> <span class="dv">1</span>,</span>
+<span id="cb154-3"><a href="#cb154-3" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb154-4"><a href="#cb154-4" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(cv<span class="sc">$</span>cv_stats[, <span class="fu">c</span>(<span class="st">&quot;k&quot;</span>, <span class="st">&quot;num_trees&quot;</span>, <span class="st">&quot;brier_score&quot;</span>, <span class="st">&quot;log_loss&quot;</span>)], <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>     k num_trees brier_score log_loss
 [1,] 1        50       0.093    0.180
 [2,] 2        50       0.099    0.201
 [3,] 1        20       0.111    0.191
 [4,] 2        20       0.113    0.215</code></pre>
-<div class="sourceCode" id="cb155" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb155-1"><a href="#cb155-1" aria-hidden="true" tabindex="-1"></a>mc <span class="ot">=</span> <span class="fu">bartMachine</span>(iris[train, <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>], iris<span class="sc">$</span>Species[train], <span class="at">seed =</span> <span class="dv">1</span>,</span>
-<span id="cb155-2"><a href="#cb155-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
-<span id="cb155-3"><a href="#cb155-3" aria-hidden="true" tabindex="-1"></a>pd <span class="ot">=</span> <span class="fu">pd_plot</span>(mc, <span class="at">j =</span> <span class="st">&quot;Petal.Length&quot;</span>, <span class="at">levs =</span> <span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.5</span>, <span class="fl">0.9</span>),</span>
-<span id="cb155-4"><a href="#cb155-4" aria-hidden="true" tabindex="-1"></a>   <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
-<span id="cb155-5"><a href="#cb155-5" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(pd<span class="sc">$</span>bart_avg_predictions_by_quantile, <span class="dv">3</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb156" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb156-1"><a href="#cb156-1" aria-hidden="true" tabindex="-1"></a>mc <span class="ot">=</span> <span class="fu">bartMachine</span>(iris[train, <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>], iris<span class="sc">$</span>Species[train], <span class="at">seed =</span> <span class="dv">1</span>,</span>
+<span id="cb156-2"><a href="#cb156-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb156-3"><a href="#cb156-3" aria-hidden="true" tabindex="-1"></a>pd <span class="ot">=</span> <span class="fu">pd_plot</span>(mc, <span class="at">j =</span> <span class="st">&quot;Petal.Length&quot;</span>, <span class="at">levs =</span> <span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.5</span>, <span class="fl">0.9</span>),</span>
+<span id="cb156-4"><a href="#cb156-4" aria-hidden="true" tabindex="-1"></a>   <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb156-5"><a href="#cb156-5" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(pd<span class="sc">$</span>bart_avg_predictions_by_quantile, <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>     setosa versicolor virginica
 [1,]  0.378      0.421     0.201
 [2,]  0.323      0.475     0.202
 [3,]  0.276      0.142     0.582</code></pre>
-<div class="sourceCode" id="cb157" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb157-1"><a href="#cb157-1" aria-hidden="true" tabindex="-1"></a>imp <span class="ot">=</span> <span class="fu">cov_importance_test</span>(mc, <span class="at">covariates =</span> <span class="st">&quot;Petal.Width&quot;</span>,</span>
-<span id="cb157-2"><a href="#cb157-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_permutations =</span> <span class="dv">20</span>, <span class="at">plot =</span> <span class="cn">FALSE</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
-<span id="cb157-3"><a href="#cb157-3" aria-hidden="true" tabindex="-1"></a>imp<span class="sc">$</span>pval</span></code></pre></div>
+<div class="sourceCode" id="cb158" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb158-1"><a href="#cb158-1" aria-hidden="true" tabindex="-1"></a>imp <span class="ot">=</span> <span class="fu">cov_importance_test</span>(mc, <span class="at">covariates =</span> <span class="st">&quot;Petal.Width&quot;</span>,</span>
+<span id="cb158-2"><a href="#cb158-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_permutations =</span> <span class="dv">20</span>, <span class="at">plot =</span> <span class="cn">FALSE</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb158-3"><a href="#cb158-3" aria-hidden="true" tabindex="-1"></a>imp<span class="sc">$</span>pval</span></code></pre></div>
 <pre><code>[1] 0.04761905</code></pre>
 <p>All 20 models with <code>Petal.Width</code> permuted fit the training data worse
 than the model (the smallest possible p-value with 20 permutations, 1/21).</p>
@@ -24509,18 +24504,18 @@ log loss barely differs, so it is a poor guide to the link; the error of the pro
 In a smaller, earlier run on cloglog data the cloglog link also had a lower log loss than
 <strong>stochtree</strong>’s cumulative cloglog model. <code>predict</code> returns the class probabilities, and
 <code>get_cutpoints</code> the cutpoints:</p>
-<div class="sourceCode" id="cb159" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb159-1"><a href="#cb159-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">3</span>)</span>
-<span id="cb159-2"><a href="#cb159-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">500</span></span>
-<span id="cb159-3"><a href="#cb159-3" aria-hidden="true" tabindex="-1"></a>X_sim <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
-<span id="cb159-4"><a href="#cb159-4" aria-hidden="true" tabindex="-1"></a>z <span class="ot">&lt;-</span> <span class="dv">3</span> <span class="sc">*</span> X_sim<span class="sc">$</span>x1 <span class="sc">+</span> <span class="fu">rnorm</span>(n)</span>
-<span id="cb159-5"><a href="#cb159-5" aria-hidden="true" tabindex="-1"></a>y_sim <span class="ot">&lt;-</span> <span class="fu">cut</span>(z, <span class="fu">c</span>(<span class="sc">-</span><span class="cn">Inf</span>, <span class="fl">0.5</span>, <span class="fl">1.5</span>, <span class="fl">2.5</span>, <span class="cn">Inf</span>), <span class="at">ordered_result =</span> <span class="cn">TRUE</span>,</span>
-<span id="cb159-6"><a href="#cb159-6" aria-hidden="true" tabindex="-1"></a>   <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">&quot;poor&quot;</span>, <span class="st">&quot;fair&quot;</span>, <span class="st">&quot;good&quot;</span>, <span class="st">&quot;excellent&quot;</span>))</span>
-<span id="cb159-7"><a href="#cb159-7" aria-hidden="true" tabindex="-1"></a>ord <span class="ot">&lt;-</span> <span class="fu">bartMachine</span>(X_sim, y_sim, <span class="at">seed =</span> <span class="dv">3</span>, <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
-<span id="cb159-8"><a href="#cb159-8" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">predict</span>(ord, <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.9</span>), <span class="at">x2 =</span> <span class="fl">0.5</span>)), <span class="dv">3</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb160" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb160-1"><a href="#cb160-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">3</span>)</span>
+<span id="cb160-2"><a href="#cb160-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">500</span></span>
+<span id="cb160-3"><a href="#cb160-3" aria-hidden="true" tabindex="-1"></a>X_sim <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
+<span id="cb160-4"><a href="#cb160-4" aria-hidden="true" tabindex="-1"></a>z <span class="ot">&lt;-</span> <span class="dv">3</span> <span class="sc">*</span> X_sim<span class="sc">$</span>x1 <span class="sc">+</span> <span class="fu">rnorm</span>(n)</span>
+<span id="cb160-5"><a href="#cb160-5" aria-hidden="true" tabindex="-1"></a>y_sim <span class="ot">&lt;-</span> <span class="fu">cut</span>(z, <span class="fu">c</span>(<span class="sc">-</span><span class="cn">Inf</span>, <span class="fl">0.5</span>, <span class="fl">1.5</span>, <span class="fl">2.5</span>, <span class="cn">Inf</span>), <span class="at">ordered_result =</span> <span class="cn">TRUE</span>,</span>
+<span id="cb160-6"><a href="#cb160-6" aria-hidden="true" tabindex="-1"></a>   <span class="at">labels =</span> <span class="fu">c</span>(<span class="st">&quot;poor&quot;</span>, <span class="st">&quot;fair&quot;</span>, <span class="st">&quot;good&quot;</span>, <span class="st">&quot;excellent&quot;</span>))</span>
+<span id="cb160-7"><a href="#cb160-7" aria-hidden="true" tabindex="-1"></a>ord <span class="ot">&lt;-</span> <span class="fu">bartMachine</span>(X_sim, y_sim, <span class="at">seed =</span> <span class="dv">3</span>, <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb160-8"><a href="#cb160-8" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">predict</span>(ord, <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.9</span>), <span class="at">x2 =</span> <span class="fl">0.5</span>)), <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>     poor  fair  good excellent
 [1,] 0.44 0.364 0.166     0.030
 [2,] 0.01 0.082 0.290     0.618</code></pre>
-<div class="sourceCode" id="cb161" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb161-1"><a href="#cb161-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">colMeans</span>(<span class="fu">get_cutpoints</span>(ord)), <span class="dv">2</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb162" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb162-1"><a href="#cb162-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">colMeans</span>(<span class="fu">get_cutpoints</span>(ord)), <span class="dv">2</span>)</span></code></pre></div>
 <pre><code> c_1  c_2  c_3 
 0.00 1.05 2.12 </code></pre>
 </section>
@@ -24558,13 +24553,13 @@ covariate of the response model, which protects against the confounding
 that the regularization of the trees can cause <span class="citation" data-cites="Hahn2020">(<a href="#ref-Hahn2020" role="doc-biblioref">Hahn, Murray, and Carvalho 2020</a>)</span>. A
 binary response is fit by classification, and the effects are then
 differences of probabilities.</p>
-<div class="sourceCode" id="cb163" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb163-1"><a href="#cb163-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
-<span id="cb163-2"><a href="#cb163-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">500</span></span>
-<span id="cb163-3"><a href="#cb163-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">rnorm</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
-<span id="cb163-4"><a href="#cb163-4" aria-hidden="true" tabindex="-1"></a>z <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(n, <span class="dv">1</span>, <span class="fu">pnorm</span>(<span class="fl">0.5</span> <span class="sc">*</span> X<span class="sc">$</span>x1))</span>
-<span id="cb163-5"><a href="#cb163-5" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> X<span class="sc">$</span>x1 <span class="sc">+</span> <span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x2 <span class="sc">+</span> z <span class="sc">*</span> (<span class="dv">1</span> <span class="sc">+</span> X<span class="sc">$</span>x2) <span class="sc">+</span> <span class="fu">rnorm</span>(n)</span>
-<span id="cb163-6"><a href="#cb163-6" aria-hidden="true" tabindex="-1"></a>causal <span class="ot">&lt;-</span> <span class="fu">bart_machine_causal</span>(X, z, y, <span class="at">seed =</span> <span class="dv">1</span>)</span>
-<span id="cb163-7"><a href="#cb163-7" aria-hidden="true" tabindex="-1"></a>causal</span></code></pre></div>
+<div class="sourceCode" id="cb164" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb164-1"><a href="#cb164-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
+<span id="cb164-2"><a href="#cb164-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">500</span></span>
+<span id="cb164-3"><a href="#cb164-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">rnorm</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
+<span id="cb164-4"><a href="#cb164-4" aria-hidden="true" tabindex="-1"></a>z <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(n, <span class="dv">1</span>, <span class="fu">pnorm</span>(<span class="fl">0.5</span> <span class="sc">*</span> X<span class="sc">$</span>x1))</span>
+<span id="cb164-5"><a href="#cb164-5" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> X<span class="sc">$</span>x1 <span class="sc">+</span> <span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x2 <span class="sc">+</span> z <span class="sc">*</span> (<span class="dv">1</span> <span class="sc">+</span> X<span class="sc">$</span>x2) <span class="sc">+</span> <span class="fu">rnorm</span>(n)</span>
+<span id="cb164-6"><a href="#cb164-6" aria-hidden="true" tabindex="-1"></a>causal <span class="ot">&lt;-</span> <span class="fu">bart_machine_causal</span>(X, z, y, <span class="at">seed =</span> <span class="dv">1</span>)</span>
+<span id="cb164-7"><a href="#cb164-7" aria-hidden="true" tabindex="-1"></a>causal</span></code></pre></div>
 <pre><code>bartMachine causal effects of a binary treatment (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
 overlap rule &quot;sd&quot; flags 14 units
@@ -24583,7 +24578,7 @@ prediction. Units are flagged by the rules of <span class="citation" data-cites=
 left out of the averages with <code>exclude_flagged = TRUE</code>. The methods
 <code>tidy</code> and <code>augment</code> of the package <strong>generics</strong> give the
 estimates and the units’ effects as data frames:</p>
-<div class="sourceCode" id="cb165" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb165-1"><a href="#cb165-1" aria-hidden="true" tabindex="-1"></a>generics<span class="sc">::</span><span class="fu">tidy</span>(causal)</span></code></pre></div>
+<div class="sourceCode" id="cb166" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb166-1"><a href="#cb166-1" aria-hidden="true" tabindex="-1"></a>generics<span class="sc">::</span><span class="fu">tidy</span>(causal)</span></code></pre></div>
 <pre><code>  term estimate  std.error conf.low conf.high   n
 1  ATE 1.277571 0.09897919 1.090626  1.479518 500
 2  ATT 1.299431 0.10657320 1.080369  1.516910 263
@@ -24664,7 +24659,7 @@ forest of Section <a href="#subsec-bcf">11.2</a> instead: <span class="math inl
 <span class="math inline">\(f(\mathbfit{x}, 1) = \mu(\mathbfit{x}) + b(\mathbfit{x})\)</span>, whose second forest shrinks the effect
 toward homogeneity. The averages, the overlap flags, <code>predict</code> and
 <code>tidy</code> are as above:</p>
-<div class="sourceCode" id="cb167" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb167-1"><a href="#cb167-1" aria-hidden="true" tabindex="-1"></a><span class="fu">bart_machine_causal</span>(X, z, y, <span class="at">method =</span> <span class="st">&quot;bcf&quot;</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb168" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb168-1"><a href="#cb168-1" aria-hidden="true" tabindex="-1"></a><span class="fu">bart_machine_causal</span>(X, z, y, <span class="at">method =</span> <span class="st">&quot;bcf&quot;</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span></code></pre></div>
 <pre><code>bartMachine causal effects of a binary treatment by a Bayesian causal
 forest (continuous response)
 n = 500 (263 treated), propensity score as covariate: estimated
@@ -24689,19 +24684,19 @@ Section <a href="#subsec-causal">11.1</a>); <code>bart_machine_save</code> and
 <code>bart_machine_export</code> write it to files, as they do the models with
 the other additions of this section. <code>bcf_effects</code> gives the effects at
 new rows:</p>
-<div class="sourceCode" id="cb169" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb169-1"><a href="#cb169-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">5</span>)</span>
-<span id="cb169-2"><a href="#cb169-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">500</span></span>
-<span id="cb169-3"><a href="#cb169-3" aria-hidden="true" tabindex="-1"></a>X_sim <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
-<span id="cb169-4"><a href="#cb169-4" aria-hidden="true" tabindex="-1"></a>pi_x <span class="ot">&lt;-</span> <span class="fu">pnorm</span>(X_sim<span class="sc">$</span>x1 <span class="sc">-</span> <span class="fl">0.5</span>)</span>
-<span id="cb169-5"><a href="#cb169-5" aria-hidden="true" tabindex="-1"></a>z <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(n, <span class="dv">1</span>, pi_x)</span>
-<span id="cb169-6"><a href="#cb169-6" aria-hidden="true" tabindex="-1"></a>y_sim <span class="ot">&lt;-</span> <span class="dv">3</span> <span class="sc">*</span> X_sim<span class="sc">$</span>x1 <span class="sc">+</span> (<span class="dv">1</span> <span class="sc">+</span> <span class="dv">2</span> <span class="sc">*</span> X_sim<span class="sc">$</span>x2) <span class="sc">*</span> z <span class="sc">+</span> <span class="fu">rnorm</span>(n, <span class="dv">0</span>, <span class="fl">0.5</span>)</span>
-<span id="cb169-7"><a href="#cb169-7" aria-hidden="true" tabindex="-1"></a>bcf <span class="ot">&lt;-</span> <span class="fu">bart_machine_bcf</span>(X_sim, z, y_sim, <span class="at">propensity =</span> pi_x, <span class="at">seed =</span> <span class="dv">5</span>,</span>
-<span id="cb169-8"><a href="#cb169-8" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
-<span id="cb169-9"><a href="#cb169-9" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">quantile</span>(bcf<span class="sc">$</span>ate_draws, <span class="fu">c</span>(<span class="fl">0.025</span>, <span class="fl">0.5</span>, <span class="fl">0.975</span>)), <span class="dv">2</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb170" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb170-1"><a href="#cb170-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">5</span>)</span>
+<span id="cb170-2"><a href="#cb170-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">500</span></span>
+<span id="cb170-3"><a href="#cb170-3" aria-hidden="true" tabindex="-1"></a>X_sim <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
+<span id="cb170-4"><a href="#cb170-4" aria-hidden="true" tabindex="-1"></a>pi_x <span class="ot">&lt;-</span> <span class="fu">pnorm</span>(X_sim<span class="sc">$</span>x1 <span class="sc">-</span> <span class="fl">0.5</span>)</span>
+<span id="cb170-5"><a href="#cb170-5" aria-hidden="true" tabindex="-1"></a>z <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(n, <span class="dv">1</span>, pi_x)</span>
+<span id="cb170-6"><a href="#cb170-6" aria-hidden="true" tabindex="-1"></a>y_sim <span class="ot">&lt;-</span> <span class="dv">3</span> <span class="sc">*</span> X_sim<span class="sc">$</span>x1 <span class="sc">+</span> (<span class="dv">1</span> <span class="sc">+</span> <span class="dv">2</span> <span class="sc">*</span> X_sim<span class="sc">$</span>x2) <span class="sc">*</span> z <span class="sc">+</span> <span class="fu">rnorm</span>(n, <span class="dv">0</span>, <span class="fl">0.5</span>)</span>
+<span id="cb170-7"><a href="#cb170-7" aria-hidden="true" tabindex="-1"></a>bcf <span class="ot">&lt;-</span> <span class="fu">bart_machine_bcf</span>(X_sim, z, y_sim, <span class="at">propensity =</span> pi_x, <span class="at">seed =</span> <span class="dv">5</span>,</span>
+<span id="cb170-8"><a href="#cb170-8" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb170-9"><a href="#cb170-9" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">quantile</span>(bcf<span class="sc">$</span>ate_draws, <span class="fu">c</span>(<span class="fl">0.025</span>, <span class="fl">0.5</span>, <span class="fl">0.975</span>)), <span class="dv">2</span>)</span></code></pre></div>
 <pre><code> 2.5%   50% 97.5% 
  1.87  1.96  2.05 </code></pre>
-<div class="sourceCode" id="cb171" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb171-1"><a href="#cb171-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">bcf_effects</span>(bcf, <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fl">0.5</span>, <span class="at">x2 =</span> <span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.9</span>)),</span>
-<span id="cb171-2"><a href="#cb171-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">propensity =</span> <span class="fu">c</span>(<span class="fl">0.5</span>, <span class="fl">0.5</span>))<span class="sc">$</span>cate, <span class="dv">2</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb172" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb172-1"><a href="#cb172-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">bcf_effects</span>(bcf, <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fl">0.5</span>, <span class="at">x2 =</span> <span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.9</span>)),</span>
+<span id="cb172-2"><a href="#cb172-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">propensity =</span> <span class="fu">c</span>(<span class="fl">0.5</span>, <span class="fl">0.5</span>))<span class="sc">$</span>cate, <span class="dv">2</span>)</span></code></pre></div>
 <pre><code>[1] 1.00 2.75</code></pre>
 <p>The true average effect over the rows is about 2, and the true
 effects at the two new rows are 1.2 and 2.8.</p>
@@ -24718,22 +24713,22 @@ more covariate. Probit BART of these records models the discrete hazard
 hazards, and every posterior draw of <span class="math inline">\(f\)</span> gives one of the survival function
 <span class="math inline">\(S(t_j \mid \mathbfit{x}) = \prod_{l \leq j} (1 - h(t_l \mid \mathbfit{x}))\)</span>. We use the
 lung cancer data of the package <strong>survival</strong>:</p>
-<div class="sourceCode" id="cb173" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb173-1"><a href="#cb173-1" aria-hidden="true" tabindex="-1"></a>lung <span class="ot">&lt;-</span> survival<span class="sc">::</span>lung</span>
-<span id="cb173-2"><a href="#cb173-2" aria-hidden="true" tabindex="-1"></a>lung <span class="ot">&lt;-</span> <span class="fu">na.omit</span>(lung[, <span class="fu">c</span>(<span class="st">&quot;time&quot;</span>, <span class="st">&quot;status&quot;</span>, <span class="st">&quot;age&quot;</span>, <span class="st">&quot;sex&quot;</span>, <span class="st">&quot;ph.ecog&quot;</span>)])</span>
-<span id="cb173-3"><a href="#cb173-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> lung[, <span class="fu">c</span>(<span class="st">&quot;age&quot;</span>, <span class="st">&quot;sex&quot;</span>, <span class="st">&quot;ph.ecog&quot;</span>)]</span>
-<span id="cb173-4"><a href="#cb173-4" aria-hidden="true" tabindex="-1"></a>surv <span class="ot">&lt;-</span> <span class="fu">bart_machine_survival</span>(X, lung<span class="sc">$</span>time, lung<span class="sc">$</span>status <span class="sc">==</span> <span class="dv">2</span>,</span>
-<span id="cb173-5"><a href="#cb173-5" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_time_points =</span> <span class="dv">20</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span>
-<span id="cb173-6"><a href="#cb173-6" aria-hidden="true" tabindex="-1"></a>new <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">age =</span> <span class="dv">62</span>, <span class="at">sex =</span> <span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>, <span class="at">ph.ecog =</span> <span class="dv">1</span>)</span>
-<span id="cb173-7"><a href="#cb173-7" aria-hidden="true" tabindex="-1"></a>curves <span class="ot">&lt;-</span> <span class="fu">predict</span>(surv, new, <span class="at">rmst_horizon =</span> <span class="dv">365</span>)</span>
-<span id="cb173-8"><a href="#cb173-8" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(curves<span class="sc">$</span>survival[, <span class="dv">1</span><span class="sc">:</span><span class="dv">6</span>], <span class="dv">3</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb174" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb174-1"><a href="#cb174-1" aria-hidden="true" tabindex="-1"></a>lung <span class="ot">&lt;-</span> survival<span class="sc">::</span>lung</span>
+<span id="cb174-2"><a href="#cb174-2" aria-hidden="true" tabindex="-1"></a>lung <span class="ot">&lt;-</span> <span class="fu">na.omit</span>(lung[, <span class="fu">c</span>(<span class="st">&quot;time&quot;</span>, <span class="st">&quot;status&quot;</span>, <span class="st">&quot;age&quot;</span>, <span class="st">&quot;sex&quot;</span>, <span class="st">&quot;ph.ecog&quot;</span>)])</span>
+<span id="cb174-3"><a href="#cb174-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> lung[, <span class="fu">c</span>(<span class="st">&quot;age&quot;</span>, <span class="st">&quot;sex&quot;</span>, <span class="st">&quot;ph.ecog&quot;</span>)]</span>
+<span id="cb174-4"><a href="#cb174-4" aria-hidden="true" tabindex="-1"></a>surv <span class="ot">&lt;-</span> <span class="fu">bart_machine_survival</span>(X, lung<span class="sc">$</span>time, lung<span class="sc">$</span>status <span class="sc">==</span> <span class="dv">2</span>,</span>
+<span id="cb174-5"><a href="#cb174-5" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_time_points =</span> <span class="dv">20</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span>
+<span id="cb174-6"><a href="#cb174-6" aria-hidden="true" tabindex="-1"></a>new <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">age =</span> <span class="dv">62</span>, <span class="at">sex =</span> <span class="dv">1</span><span class="sc">:</span><span class="dv">2</span>, <span class="at">ph.ecog =</span> <span class="dv">1</span>)</span>
+<span id="cb174-7"><a href="#cb174-7" aria-hidden="true" tabindex="-1"></a>curves <span class="ot">&lt;-</span> <span class="fu">predict</span>(surv, new, <span class="at">rmst_horizon =</span> <span class="dv">365</span>)</span>
+<span id="cb174-8"><a href="#cb174-8" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(curves<span class="sc">$</span>survival[, <span class="dv">1</span><span class="sc">:</span><span class="dv">6</span>], <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>        53    81   107   145   167   181
 [1,] 0.937 0.880 0.824 0.771 0.722 0.677
 [2,] 0.969 0.938 0.907 0.877 0.849 0.822</code></pre>
-<div class="sourceCode" id="cb175" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb175-1"><a href="#cb175-1" aria-hidden="true" tabindex="-1"></a>curves<span class="sc">$</span>median_survival</span></code></pre></div>
+<div class="sourceCode" id="cb176" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb176-1"><a href="#cb176-1" aria-hidden="true" tabindex="-1"></a>curves<span class="sc">$</span>median_survival</span></code></pre></div>
 <pre><code>  estimate lower upper
 1      284   210   363
 2      457   301   624</code></pre>
-<div class="sourceCode" id="cb177" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb177-1"><a href="#cb177-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(curves<span class="sc">$</span>rmst, <span class="dv">1</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb178" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb178-1"><a href="#cb178-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(curves<span class="sc">$</span>rmst, <span class="dv">1</span>)</span></code></pre></div>
 <pre><code>  estimate   sd lower upper
 1    256.0 15.2 224.5 286.2
 2    300.7 15.4 267.9 327.9</code></pre>
@@ -24744,8 +24739,8 @@ their restricted mean survival times over the first year.
 the average hazards of two sets of covariates at every grid time, and of
 the hazards summed over the grid (the row <code>"average"</code>). With every
 patient’s sex set to female and to male:</p>
-<div class="sourceCode" id="cb179" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb179-1"><a href="#cb179-1" aria-hidden="true" tabindex="-1"></a>hr <span class="ot">&lt;-</span> <span class="fu">bart_machine_hazard_ratio</span>(surv, <span class="fu">transform</span>(X, <span class="at">sex =</span> <span class="dv">2</span>), <span class="fu">transform</span>(X, <span class="at">sex =</span> <span class="dv">1</span>))</span>
-<span id="cb179-2"><a href="#cb179-2" aria-hidden="true" tabindex="-1"></a><span class="fu">tail</span>(hr, <span class="dv">1</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb180" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb180-1"><a href="#cb180-1" aria-hidden="true" tabindex="-1"></a>hr <span class="ot">&lt;-</span> <span class="fu">bart_machine_hazard_ratio</span>(surv, <span class="fu">transform</span>(X, <span class="at">sex =</span> <span class="dv">2</span>), <span class="fu">transform</span>(X, <span class="at">sex =</span> <span class="dv">1</span>))</span>
+<span id="cb180-2"><a href="#cb180-2" aria-hidden="true" tabindex="-1"></a><span class="fu">tail</span>(hr, <span class="dv">1</span>)</span></code></pre></div>
 <pre><code>      time  estimate    median     lower     upper
 21 average 0.6695904 0.6610069 0.5015585 0.8777568</code></pre>
 </section>
@@ -24759,17 +24754,17 @@ a product over the models, so their posteriors are independent and their
 draws can be paired. <code>predict</code> adds the cumulative incidence of each
 type of event, an array of rows, times and types. In a simulation where
 the rate of event 1 grows with <span class="math inline">\(x_1\)</span> and that of event 2 with <span class="math inline">\(x_2\)</span>:</p>
-<div class="sourceCode" id="cb181" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb181-1"><a href="#cb181-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">2</span>)</span>
-<span id="cb181-2"><a href="#cb181-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">400</span></span>
-<span id="cb181-3"><a href="#cb181-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
-<span id="cb181-4"><a href="#cb181-4" aria-hidden="true" tabindex="-1"></a>t1 <span class="ot">&lt;-</span> <span class="fu">rexp</span>(n, <span class="fl">0.1</span> <span class="sc">*</span> <span class="fu">exp</span>(<span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x1)); t2 <span class="ot">&lt;-</span> <span class="fu">rexp</span>(n, <span class="fl">0.1</span> <span class="sc">*</span> <span class="fu">exp</span>(<span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x2))</span>
-<span id="cb181-5"><a href="#cb181-5" aria-hidden="true" tabindex="-1"></a>t_censor <span class="ot">&lt;-</span> <span class="fu">runif</span>(n, <span class="dv">0</span>, <span class="dv">15</span>)</span>
-<span id="cb181-6"><a href="#cb181-6" aria-hidden="true" tabindex="-1"></a>time <span class="ot">&lt;-</span> <span class="fu">pmin</span>(t1, t2, t_censor)</span>
-<span id="cb181-7"><a href="#cb181-7" aria-hidden="true" tabindex="-1"></a>cause <span class="ot">&lt;-</span> <span class="fu">ifelse</span>(time <span class="sc">==</span> t_censor, <span class="dv">0</span>, <span class="fu">ifelse</span>(t1 <span class="sc">&lt;</span> t2, <span class="dv">1</span>, <span class="dv">2</span>))</span>
-<span id="cb181-8"><a href="#cb181-8" aria-hidden="true" tabindex="-1"></a>risks <span class="ot">&lt;-</span> <span class="fu">bart_machine_competing_risks</span>(X, time, cause, <span class="at">num_time_points =</span> <span class="dv">15</span>,</span>
-<span id="cb181-9"><a href="#cb181-9" aria-hidden="true" tabindex="-1"></a>   <span class="at">seed =</span> <span class="dv">1</span>)</span>
-<span id="cb181-10"><a href="#cb181-10" aria-hidden="true" tabindex="-1"></a>pred <span class="ot">&lt;-</span> <span class="fu">predict</span>(risks, <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">c</span>(<span class="fl">0.9</span>, <span class="fl">0.1</span>), <span class="at">x2 =</span> <span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.9</span>)))</span>
-<span id="cb181-11"><a href="#cb181-11" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(pred<span class="sc">$</span>incidence[, <span class="fu">c</span>(<span class="dv">5</span>, <span class="dv">10</span>, <span class="dv">15</span>), ], <span class="dv">3</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb182" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb182-1"><a href="#cb182-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">2</span>)</span>
+<span id="cb182-2"><a href="#cb182-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">400</span></span>
+<span id="cb182-3"><a href="#cb182-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
+<span id="cb182-4"><a href="#cb182-4" aria-hidden="true" tabindex="-1"></a>t1 <span class="ot">&lt;-</span> <span class="fu">rexp</span>(n, <span class="fl">0.1</span> <span class="sc">*</span> <span class="fu">exp</span>(<span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x1)); t2 <span class="ot">&lt;-</span> <span class="fu">rexp</span>(n, <span class="fl">0.1</span> <span class="sc">*</span> <span class="fu">exp</span>(<span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x2))</span>
+<span id="cb182-5"><a href="#cb182-5" aria-hidden="true" tabindex="-1"></a>t_censor <span class="ot">&lt;-</span> <span class="fu">runif</span>(n, <span class="dv">0</span>, <span class="dv">15</span>)</span>
+<span id="cb182-6"><a href="#cb182-6" aria-hidden="true" tabindex="-1"></a>time <span class="ot">&lt;-</span> <span class="fu">pmin</span>(t1, t2, t_censor)</span>
+<span id="cb182-7"><a href="#cb182-7" aria-hidden="true" tabindex="-1"></a>cause <span class="ot">&lt;-</span> <span class="fu">ifelse</span>(time <span class="sc">==</span> t_censor, <span class="dv">0</span>, <span class="fu">ifelse</span>(t1 <span class="sc">&lt;</span> t2, <span class="dv">1</span>, <span class="dv">2</span>))</span>
+<span id="cb182-8"><a href="#cb182-8" aria-hidden="true" tabindex="-1"></a>risks <span class="ot">&lt;-</span> <span class="fu">bart_machine_competing_risks</span>(X, time, cause, <span class="at">num_time_points =</span> <span class="dv">15</span>,</span>
+<span id="cb182-9"><a href="#cb182-9" aria-hidden="true" tabindex="-1"></a>   <span class="at">seed =</span> <span class="dv">1</span>)</span>
+<span id="cb182-10"><a href="#cb182-10" aria-hidden="true" tabindex="-1"></a>pred <span class="ot">&lt;-</span> <span class="fu">predict</span>(risks, <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">c</span>(<span class="fl">0.9</span>, <span class="fl">0.1</span>), <span class="at">x2 =</span> <span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.9</span>)))</span>
+<span id="cb182-11"><a href="#cb182-11" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(pred<span class="sc">$</span>incidence[, <span class="fu">c</span>(<span class="dv">5</span>, <span class="dv">10</span>, <span class="dv">15</span>), ], <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>, , event_1
 
       0.6254741  1.6173695 12.7674382
@@ -24788,16 +24783,16 @@ the covariates and the grid time, the number of its earlier events and the
 time since the last one, so the intensity can depend on the history.
 <code>predict</code> gives the intensity at every record and its running sum,
 the expected number of events up to that time given the history:</p>
-<div class="sourceCode" id="cb183" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb183-1"><a href="#cb183-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">3</span>)</span>
-<span id="cb183-2"><a href="#cb183-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">200</span></span>
-<span id="cb183-3"><a href="#cb183-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x =</span> <span class="fu">runif</span>(n))</span>
-<span id="cb183-4"><a href="#cb183-4" aria-hidden="true" tabindex="-1"></a>end_time <span class="ot">&lt;-</span> <span class="fu">sample</span>(<span class="dv">20</span><span class="sc">:</span><span class="dv">60</span>, n, <span class="at">replace =</span> <span class="cn">TRUE</span>)</span>
-<span id="cb183-5"><a href="#cb183-5" aria-hidden="true" tabindex="-1"></a>event_times <span class="ot">&lt;-</span> <span class="fu">lapply</span>(<span class="fu">seq_len</span>(n), <span class="cf">function</span>(i)</span>
-<span id="cb183-6"><a href="#cb183-6" aria-hidden="true" tabindex="-1"></a>   <span class="fu">which</span>(<span class="fu">runif</span>(end_time[i]) <span class="sc">&lt;</span> <span class="fu">pnorm</span>(<span class="sc">-</span><span class="dv">2</span> <span class="sc">+</span> X<span class="sc">$</span>x[i])))</span>
-<span id="cb183-7"><a href="#cb183-7" aria-hidden="true" tabindex="-1"></a>recurrent <span class="ot">&lt;-</span> <span class="fu">bart_machine_recurrent</span>(X, event_times, end_time, <span class="at">seed =</span> <span class="dv">1</span>)</span>
-<span id="cb183-8"><a href="#cb183-8" aria-hidden="true" tabindex="-1"></a>expected <span class="ot">&lt;-</span> <span class="fu">predict</span>(recurrent)<span class="sc">$</span>expected_events</span>
-<span id="cb183-9"><a href="#cb183-9" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">head</span>(<span class="fu">cbind</span>(<span class="at">x =</span> X<span class="sc">$</span>x, end_time, <span class="at">observed =</span> <span class="fu">lengths</span>(event_times),</span>
-<span id="cb183-10"><a href="#cb183-10" aria-hidden="true" tabindex="-1"></a>   expected), <span class="dv">3</span>), <span class="dv">3</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb184" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb184-1"><a href="#cb184-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">3</span>)</span>
+<span id="cb184-2"><a href="#cb184-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">200</span></span>
+<span id="cb184-3"><a href="#cb184-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x =</span> <span class="fu">runif</span>(n))</span>
+<span id="cb184-4"><a href="#cb184-4" aria-hidden="true" tabindex="-1"></a>end_time <span class="ot">&lt;-</span> <span class="fu">sample</span>(<span class="dv">20</span><span class="sc">:</span><span class="dv">60</span>, n, <span class="at">replace =</span> <span class="cn">TRUE</span>)</span>
+<span id="cb184-5"><a href="#cb184-5" aria-hidden="true" tabindex="-1"></a>event_times <span class="ot">&lt;-</span> <span class="fu">lapply</span>(<span class="fu">seq_len</span>(n), <span class="cf">function</span>(i)</span>
+<span id="cb184-6"><a href="#cb184-6" aria-hidden="true" tabindex="-1"></a>   <span class="fu">which</span>(<span class="fu">runif</span>(end_time[i]) <span class="sc">&lt;</span> <span class="fu">pnorm</span>(<span class="sc">-</span><span class="dv">2</span> <span class="sc">+</span> X<span class="sc">$</span>x[i])))</span>
+<span id="cb184-7"><a href="#cb184-7" aria-hidden="true" tabindex="-1"></a>recurrent <span class="ot">&lt;-</span> <span class="fu">bart_machine_recurrent</span>(X, event_times, end_time, <span class="at">seed =</span> <span class="dv">1</span>)</span>
+<span id="cb184-8"><a href="#cb184-8" aria-hidden="true" tabindex="-1"></a>expected <span class="ot">&lt;-</span> <span class="fu">predict</span>(recurrent)<span class="sc">$</span>expected_events</span>
+<span id="cb184-9"><a href="#cb184-9" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">head</span>(<span class="fu">cbind</span>(<span class="at">x =</span> X<span class="sc">$</span>x, end_time, <span class="at">observed =</span> <span class="fu">lengths</span>(event_times),</span>
+<span id="cb184-10"><a href="#cb184-10" aria-hidden="true" tabindex="-1"></a>   expected), <span class="dv">3</span>), <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>      x end_time observed estimate    sd lower upper
 1 0.168       23        1    0.828 0.161 0.499 1.133
 2 0.808       29        2    3.651 0.377 2.955 4.391
@@ -24815,12 +24810,12 @@ Each pair of posterior draws gives a draw of the mean response
 <span class="math inline">\(p(\mathbfit{x}) \text{exp}\left(\mu(\mathbfit{x}) + \sigma^2/ 2\right)\)</span> and one from the posterior predictive
 distribution, which is zero with probability <span class="math inline">\(1 - p(\mathbfit{x})\)</span> and log-normal
 otherwise.</p>
-<div class="sourceCode" id="cb185" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb185-1"><a href="#cb185-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">4</span>)</span>
-<span id="cb185-2"><a href="#cb185-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">500</span></span>
-<span id="cb185-3"><a href="#cb185-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
-<span id="cb185-4"><a href="#cb185-4" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> <span class="fu">ifelse</span>(<span class="fu">runif</span>(n) <span class="sc">&lt;</span> <span class="fu">pnorm</span>(<span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x1 <span class="sc">-</span> <span class="dv">1</span>), <span class="fu">exp</span>(<span class="dv">1</span> <span class="sc">+</span> X<span class="sc">$</span>x2 <span class="sc">+</span> <span class="fu">rnorm</span>(n, <span class="at">sd =</span> <span class="fl">0.5</span>)), <span class="dv">0</span>)</span>
-<span id="cb185-5"><a href="#cb185-5" aria-hidden="true" tabindex="-1"></a>hurdle <span class="ot">&lt;-</span> <span class="fu">bart_machine_hurdle</span>(X, y, <span class="at">seed =</span> <span class="dv">1</span>)</span>
-<span id="cb185-6"><a href="#cb185-6" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">predict</span>(hurdle, <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.9</span>), <span class="at">x2 =</span> <span class="fl">0.5</span>))<span class="sc">$</span>summary, <span class="dv">3</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb186" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb186-1"><a href="#cb186-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">4</span>)</span>
+<span id="cb186-2"><a href="#cb186-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">500</span></span>
+<span id="cb186-3"><a href="#cb186-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
+<span id="cb186-4"><a href="#cb186-4" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> <span class="fu">ifelse</span>(<span class="fu">runif</span>(n) <span class="sc">&lt;</span> <span class="fu">pnorm</span>(<span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x1 <span class="sc">-</span> <span class="dv">1</span>), <span class="fu">exp</span>(<span class="dv">1</span> <span class="sc">+</span> X<span class="sc">$</span>x2 <span class="sc">+</span> <span class="fu">rnorm</span>(n, <span class="at">sd =</span> <span class="fl">0.5</span>)), <span class="dv">0</span>)</span>
+<span id="cb186-5"><a href="#cb186-5" aria-hidden="true" tabindex="-1"></a>hurdle <span class="ot">&lt;-</span> <span class="fu">bart_machine_hurdle</span>(X, y, <span class="at">seed =</span> <span class="dv">1</span>)</span>
+<span id="cb186-6"><a href="#cb186-6" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">predict</span>(hurdle, <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.9</span>), <span class="at">x2 =</span> <span class="fl">0.5</span>))<span class="sc">$</span>summary, <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>  y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
 1 1.379    0.589    2.453        0    9.013     0.745         5.417
 2 3.309    2.354    4.550        0    9.544     0.192         4.102</code></pre>
@@ -24850,21 +24845,21 @@ the propensity model and the person-time records too. Here a quarter of
 <code>x2</code> is missing, and the treatment, in a group of its own, cannot
 interact with the covariates, so the response is additive in it and every
 unit has the same effect:</p>
-<div class="sourceCode" id="cb187" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb187-1"><a href="#cb187-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">5</span>)</span>
-<span id="cb187-2"><a href="#cb187-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">500</span></span>
-<span id="cb187-3"><a href="#cb187-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">rnorm</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
-<span id="cb187-4"><a href="#cb187-4" aria-hidden="true" tabindex="-1"></a>z <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(n, <span class="dv">1</span>, <span class="fu">pnorm</span>(<span class="fl">0.5</span> <span class="sc">*</span> X<span class="sc">$</span>x1))</span>
-<span id="cb187-5"><a href="#cb187-5" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> X<span class="sc">$</span>x1 <span class="sc">+</span> <span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x2 <span class="sc">+</span> <span class="fl">1.5</span> <span class="sc">*</span> z <span class="sc">+</span> <span class="fu">rnorm</span>(n)</span>
-<span id="cb187-6"><a href="#cb187-6" aria-hidden="true" tabindex="-1"></a>X<span class="sc">$</span>x2[<span class="fu">sample</span>(n, n <span class="sc">/</span> <span class="dv">4</span>)] <span class="ot">&lt;-</span> <span class="cn">NA</span></span>
-<span id="cb187-7"><a href="#cb187-7" aria-hidden="true" tabindex="-1"></a>causal <span class="ot">&lt;-</span> <span class="fu">bart_machine_causal</span>(X, z, y, <span class="at">seed =</span> <span class="dv">1</span>, <span class="at">use_missing_data =</span> <span class="cn">TRUE</span>,</span>
-<span id="cb187-8"><a href="#cb187-8" aria-hidden="true" tabindex="-1"></a>   <span class="at">interaction_constraints =</span> <span class="fu">list</span>(<span class="fu">c</span>(<span class="st">&quot;x1&quot;</span>, <span class="st">&quot;x2&quot;</span>, <span class="st">&quot;propensity_score&quot;</span>),</span>
-<span id="cb187-9"><a href="#cb187-9" aria-hidden="true" tabindex="-1"></a>   <span class="st">&quot;treatment&quot;</span>))</span>
-<span id="cb187-10"><a href="#cb187-10" aria-hidden="true" tabindex="-1"></a>causal<span class="sc">$</span>estimates</span></code></pre></div>
+<div class="sourceCode" id="cb188" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb188-1"><a href="#cb188-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">5</span>)</span>
+<span id="cb188-2"><a href="#cb188-2" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">500</span></span>
+<span id="cb188-3"><a href="#cb188-3" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">rnorm</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n))</span>
+<span id="cb188-4"><a href="#cb188-4" aria-hidden="true" tabindex="-1"></a>z <span class="ot">&lt;-</span> <span class="fu">rbinom</span>(n, <span class="dv">1</span>, <span class="fu">pnorm</span>(<span class="fl">0.5</span> <span class="sc">*</span> X<span class="sc">$</span>x1))</span>
+<span id="cb188-5"><a href="#cb188-5" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> X<span class="sc">$</span>x1 <span class="sc">+</span> <span class="dv">2</span> <span class="sc">*</span> X<span class="sc">$</span>x2 <span class="sc">+</span> <span class="fl">1.5</span> <span class="sc">*</span> z <span class="sc">+</span> <span class="fu">rnorm</span>(n)</span>
+<span id="cb188-6"><a href="#cb188-6" aria-hidden="true" tabindex="-1"></a>X<span class="sc">$</span>x2[<span class="fu">sample</span>(n, n <span class="sc">/</span> <span class="dv">4</span>)] <span class="ot">&lt;-</span> <span class="cn">NA</span></span>
+<span id="cb188-7"><a href="#cb188-7" aria-hidden="true" tabindex="-1"></a>causal <span class="ot">&lt;-</span> <span class="fu">bart_machine_causal</span>(X, z, y, <span class="at">seed =</span> <span class="dv">1</span>, <span class="at">use_missing_data =</span> <span class="cn">TRUE</span>,</span>
+<span id="cb188-8"><a href="#cb188-8" aria-hidden="true" tabindex="-1"></a>   <span class="at">interaction_constraints =</span> <span class="fu">list</span>(<span class="fu">c</span>(<span class="st">&quot;x1&quot;</span>, <span class="st">&quot;x2&quot;</span>, <span class="st">&quot;propensity_score&quot;</span>),</span>
+<span id="cb188-9"><a href="#cb188-9" aria-hidden="true" tabindex="-1"></a>   <span class="st">&quot;treatment&quot;</span>))</span>
+<span id="cb188-10"><a href="#cb188-10" aria-hidden="true" tabindex="-1"></a>causal<span class="sc">$</span>estimates</span></code></pre></div>
 <pre><code>  estimand estimate        sd    lower    upper   n
 1      ATE 1.454538 0.1076921 1.247077 1.678727 500
 2      ATT 1.454538 0.1076921 1.247077 1.678727 247
 3      ATC 1.454538 0.1076921 1.247077 1.678727 253</code></pre>
-<div class="sourceCode" id="cb189" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb189-1"><a href="#cb189-1" aria-hidden="true" tabindex="-1"></a><span class="fu">range</span>(causal<span class="sc">$</span>cate<span class="sc">$</span>estimate)</span></code></pre></div>
+<div class="sourceCode" id="cb190" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb190-1"><a href="#cb190-1" aria-hidden="true" tabindex="-1"></a><span class="fu">range</span>(causal<span class="sc">$</span>cate<span class="sc">$</span>estimate)</span></code></pre></div>
 <pre><code>[1] 1.454538 1.454538</code></pre>
 </section>
 </section>
@@ -27268,17 +27263,17 @@ properties against reference files that every package must reproduce
 exactly.</p>
 <p>For instance, the model of Section <a href="#subsec-persistence">9.1</a>, saved in
 <span class="sans-serif">R</span>:</p>
-<div class="sourceCode" id="cb191" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb191-1"><a href="#cb191-1" aria-hidden="true" tabindex="-1"></a><span class="fu">bart_machine_save</span>(bart_machine, <span class="st">&quot;bart_demo.bart&quot;</span>)</span>
-<span id="cb191-2"><a href="#cb191-2" aria-hidden="true" tabindex="-1"></a><span class="fu">write.csv</span>(bart_machine<span class="sc">$</span>X[<span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>, ], <span class="st">&quot;x_new.csv&quot;</span>, <span class="at">row.names =</span> <span class="cn">FALSE</span>)</span>
-<span id="cb191-3"><a href="#cb191-3" aria-hidden="true" tabindex="-1"></a><span class="fu">predict</span>(bart_machine, <span class="fu">read.csv</span>(<span class="st">&quot;x_new.csv&quot;</span>))</span></code></pre></div>
+<div class="sourceCode" id="cb192" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb192-1"><a href="#cb192-1" aria-hidden="true" tabindex="-1"></a><span class="fu">bart_machine_save</span>(bart_machine, <span class="st">&quot;bart_demo.bart&quot;</span>)</span>
+<span id="cb192-2"><a href="#cb192-2" aria-hidden="true" tabindex="-1"></a><span class="fu">write.csv</span>(bart_machine<span class="sc">$</span>X[<span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>, ], <span class="st">&quot;x_new.csv&quot;</span>, <span class="at">row.names =</span> <span class="cn">FALSE</span>)</span>
+<span id="cb192-3"><a href="#cb192-3" aria-hidden="true" tabindex="-1"></a><span class="fu">predict</span>(bart_machine, <span class="fu">read.csv</span>(<span class="st">&quot;x_new.csv&quot;</span>))</span></code></pre></div>
 <pre><code>[1] 11.786411 22.810381 17.655042  4.929971</code></pre>
 <p>is loaded in <span class="sans-serif">Python</span> by</p>
-<div class="sourceCode" id="cb193" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb193-1"><a href="#cb193-1" aria-hidden="true" tabindex="-1"></a><span class="sc">&gt;</span><span class="er">&gt;&gt;</span> import bartmachine, pandas</span>
-<span id="cb193-2"><a href="#cb193-2" aria-hidden="true" tabindex="-1"></a><span class="sc">&gt;</span><span class="er">&gt;&gt;</span> model <span class="ot">=</span> <span class="fu">bartmachine.load</span>(<span class="st">&quot;bart_demo.bart&quot;</span>)</span>
-<span id="cb193-3"><a href="#cb193-3" aria-hidden="true" tabindex="-1"></a><span class="sc">&gt;</span><span class="er">&gt;&gt;</span> <span class="fu">model.predict</span>(<span class="fu">pandas.read_csv</span>(<span class="st">&quot;x_new.csv&quot;</span>))</span></code></pre></div>
+<div class="sourceCode" id="cb194" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb194-1"><a href="#cb194-1" aria-hidden="true" tabindex="-1"></a><span class="sc">&gt;</span><span class="er">&gt;&gt;</span> import bartmachine, pandas</span>
+<span id="cb194-2"><a href="#cb194-2" aria-hidden="true" tabindex="-1"></a><span class="sc">&gt;</span><span class="er">&gt;&gt;</span> model <span class="ot">=</span> <span class="fu">bartmachine.load</span>(<span class="st">&quot;bart_demo.bart&quot;</span>)</span>
+<span id="cb194-3"><a href="#cb194-3" aria-hidden="true" tabindex="-1"></a><span class="sc">&gt;</span><span class="er">&gt;&gt;</span> <span class="fu">model.predict</span>(<span class="fu">pandas.read_csv</span>(<span class="st">&quot;x_new.csv&quot;</span>))</span></code></pre></div>
 <p>which prints the same four numbers, and in <span class="sans-serif">Ruby</span> by</p>
-<div class="sourceCode" id="cb194" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb194-1"><a href="#cb194-1" aria-hidden="true" tabindex="-1"></a>require <span class="st">&quot;bartmachine&quot;</span></span>
-<span id="cb194-2"><a href="#cb194-2" aria-hidden="true" tabindex="-1"></a>model <span class="ot">=</span> <span class="fu">BartMachine.load</span>(<span class="st">&quot;bart_demo.bart&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb195" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb195-1"><a href="#cb195-1" aria-hidden="true" tabindex="-1"></a>require <span class="st">&quot;bartmachine&quot;</span></span>
+<span id="cb195-2"><a href="#cb195-2" aria-hidden="true" tabindex="-1"></a>model <span class="ot">=</span> <span class="fu">BartMachine.load</span>(<span class="st">&quot;bart_demo.bart&quot;</span>)</span></code></pre></div>
 <p>and similarly in the other languages (<code>BartModel.load</code> in
 <span class="sans-serif">Java</span> and <span class="sans-serif">C#</span>, <code>Model::load</code> in <span class="sans-serif">PHP</span>,
 <code>BartModel(contentsOf:)</code> in <span class="sans-serif">Swift</span>). A model fitted in any of
@@ -27338,14 +27333,14 @@ We illustrate both on a small example: <span class="math inline">\(n = 200\)</sp
 first two terms of the Friedman function with four uniform predictors,
 the last of which is noise, and a model with 20 trees and 300
 posterior draws.</p>
-<div class="sourceCode" id="cb195" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb195-1"><a href="#cb195-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(<span class="st">&quot;bartMachine&quot;</span>); <span class="fu">library</span>(<span class="st">&quot;bartMan&quot;</span>); <span class="fu">library</span>(<span class="st">&quot;bartXViz&quot;</span>)</span>
-<span id="cb195-2"><a href="#cb195-2" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
-<span id="cb195-3"><a href="#cb195-3" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">200</span></span>
-<span id="cb195-4"><a href="#cb195-4" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n), <span class="at">x3 =</span> <span class="fu">runif</span>(n),</span>
-<span id="cb195-5"><a href="#cb195-5" aria-hidden="true" tabindex="-1"></a>   <span class="at">x4 =</span> <span class="fu">runif</span>(n))</span>
-<span id="cb195-6"><a href="#cb195-6" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> <span class="dv">10</span> <span class="sc">*</span> <span class="fu">sin</span>(pi <span class="sc">*</span> X<span class="sc">$</span>x1 <span class="sc">*</span> X<span class="sc">$</span>x2) <span class="sc">+</span> <span class="dv">20</span> <span class="sc">*</span> (X<span class="sc">$</span>x3 <span class="sc">-</span> <span class="fl">0.5</span>)<span class="sc">^</span><span class="dv">2</span> <span class="sc">+</span> <span class="fu">rnorm</span>(n)</span>
-<span id="cb195-7"><a href="#cb195-7" aria-hidden="true" tabindex="-1"></a>bm <span class="ot">&lt;-</span> <span class="fu">bartMachine</span>(X, y, <span class="at">num_trees =</span> <span class="dv">20</span>, <span class="at">num_burn_in =</span> <span class="dv">200</span>,</span>
-<span id="cb195-8"><a href="#cb195-8" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_samples =</span> <span class="dv">300</span>, <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb196" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb196-1"><a href="#cb196-1" aria-hidden="true" tabindex="-1"></a><span class="fu">library</span>(<span class="st">&quot;bartMachine&quot;</span>); <span class="fu">library</span>(<span class="st">&quot;bartMan&quot;</span>); <span class="fu">library</span>(<span class="st">&quot;bartXViz&quot;</span>)</span>
+<span id="cb196-2"><a href="#cb196-2" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
+<span id="cb196-3"><a href="#cb196-3" aria-hidden="true" tabindex="-1"></a>n <span class="ot">&lt;-</span> <span class="dv">200</span></span>
+<span id="cb196-4"><a href="#cb196-4" aria-hidden="true" tabindex="-1"></a>X <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="at">x1 =</span> <span class="fu">runif</span>(n), <span class="at">x2 =</span> <span class="fu">runif</span>(n), <span class="at">x3 =</span> <span class="fu">runif</span>(n),</span>
+<span id="cb196-5"><a href="#cb196-5" aria-hidden="true" tabindex="-1"></a>   <span class="at">x4 =</span> <span class="fu">runif</span>(n))</span>
+<span id="cb196-6"><a href="#cb196-6" aria-hidden="true" tabindex="-1"></a>y <span class="ot">&lt;-</span> <span class="dv">10</span> <span class="sc">*</span> <span class="fu">sin</span>(pi <span class="sc">*</span> X<span class="sc">$</span>x1 <span class="sc">*</span> X<span class="sc">$</span>x2) <span class="sc">+</span> <span class="dv">20</span> <span class="sc">*</span> (X<span class="sc">$</span>x3 <span class="sc">-</span> <span class="fl">0.5</span>)<span class="sc">^</span><span class="dv">2</span> <span class="sc">+</span> <span class="fu">rnorm</span>(n)</span>
+<span id="cb196-7"><a href="#cb196-7" aria-hidden="true" tabindex="-1"></a>bm <span class="ot">&lt;-</span> <span class="fu">bartMachine</span>(X, y, <span class="at">num_trees =</span> <span class="dv">20</span>, <span class="at">num_burn_in =</span> <span class="dv">200</span>,</span>
+<span id="cb196-8"><a href="#cb196-8" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_samples =</span> <span class="dv">300</span>, <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">seed =</span> <span class="dv">1</span>)</span></code></pre></div>
 <section id="subsec-bartman" class="level4">
 <h4>13.2.1 Visualizing the Trees with <strong>bartMan</strong></h4>
 <p><strong>bartMan</strong> <span class="citation" data-cites="bartMan">(<a href="#ref-bartMan" role="doc-biblioref">Inglis, Parnell, and Hurley 2024a</a>)</span> implements the visualizations of
@@ -27355,9 +27350,9 @@ Its function <code>extractTreeData</code> reads the trees straight out of the
 <strong>bartMachine</strong> model into a data frame with one row per node, per
 tree, per posterior draw. It also records which training observations
 fall in each node, which makes it slow for large models.</p>
-<div class="sourceCode" id="cb196" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb196-1"><a href="#cb196-1" aria-hidden="true" tabindex="-1"></a>trees <span class="ot">&lt;-</span> <span class="fu">extractTreeData</span>(<span class="at">model =</span> bm, <span class="at">data =</span> X)</span>
-<span id="cb196-2"><a href="#cb196-2" aria-hidden="true" tabindex="-1"></a><span class="fu">head</span>(trees<span class="sc">$</span>structure[, <span class="fu">c</span>(<span class="st">&quot;var&quot;</span>, <span class="st">&quot;splitValue&quot;</span>, <span class="st">&quot;terminal&quot;</span>, <span class="st">&quot;leafValue&quot;</span>,</span>
-<span id="cb196-3"><a href="#cb196-3" aria-hidden="true" tabindex="-1"></a>   <span class="st">&quot;iteration&quot;</span>, <span class="st">&quot;treeNum&quot;</span>)])</span></code></pre></div>
+<div class="sourceCode" id="cb197" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb197-1"><a href="#cb197-1" aria-hidden="true" tabindex="-1"></a>trees <span class="ot">&lt;-</span> <span class="fu">extractTreeData</span>(<span class="at">model =</span> bm, <span class="at">data =</span> X)</span>
+<span id="cb197-2"><a href="#cb197-2" aria-hidden="true" tabindex="-1"></a><span class="fu">head</span>(trees<span class="sc">$</span>structure[, <span class="fu">c</span>(<span class="st">&quot;var&quot;</span>, <span class="st">&quot;splitValue&quot;</span>, <span class="st">&quot;terminal&quot;</span>, <span class="st">&quot;leafValue&quot;</span>,</span>
+<span id="cb197-3"><a href="#cb197-3" aria-hidden="true" tabindex="-1"></a>   <span class="st">&quot;iteration&quot;</span>, <span class="st">&quot;treeNum&quot;</span>)])</span></code></pre></div>
 <pre><code># A tibble: 6 x 6
   var   splitValue terminal leafValue iteration treeNum
   &lt;chr&gt;      &lt;dbl&gt; &lt;lgl&gt;        &lt;dbl&gt;     &lt;dbl&gt;   &lt;dbl&gt;
@@ -27372,15 +27367,15 @@ splits on it, is computed for every posterior draw by <code>vimpBart</code>
 (one row per draw); its split counts are the same as those of
 <code>get_var_counts_over_chain</code>. <code>viviBart</code> summarizes the
 importances and the pairwise interactions over the draws:</p>
-<div class="sourceCode" id="cb198" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb198-1"><a href="#cb198-1" aria-hidden="true" tabindex="-1"></a><span class="fu">vimpBart</span>(trees, <span class="at">type =</span> <span class="st">&quot;prop&quot;</span>)</span>
-<span id="cb198-2"><a href="#cb198-2" aria-hidden="true" tabindex="-1"></a>vivi <span class="ot">&lt;-</span> <span class="fu">viviBart</span>(trees, <span class="at">out =</span> <span class="st">&quot;vivi&quot;</span>)</span>
-<span id="cb198-3"><a href="#cb198-3" aria-hidden="true" tabindex="-1"></a>vivi<span class="sc">$</span>Vimp[, <span class="fu">c</span>(<span class="st">&quot;variable&quot;</span>, <span class="st">&quot;propMean&quot;</span>, <span class="st">&quot;lowerQ&quot;</span>, <span class="st">&quot;median&quot;</span>, <span class="st">&quot;upperQ&quot;</span>)]</span></code></pre></div>
+<div class="sourceCode" id="cb199" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb199-1"><a href="#cb199-1" aria-hidden="true" tabindex="-1"></a><span class="fu">vimpBart</span>(trees, <span class="at">type =</span> <span class="st">&quot;prop&quot;</span>)</span>
+<span id="cb199-2"><a href="#cb199-2" aria-hidden="true" tabindex="-1"></a>vivi <span class="ot">&lt;-</span> <span class="fu">viviBart</span>(trees, <span class="at">out =</span> <span class="st">&quot;vivi&quot;</span>)</span>
+<span id="cb199-3"><a href="#cb199-3" aria-hidden="true" tabindex="-1"></a>vivi<span class="sc">$</span>Vimp[, <span class="fu">c</span>(<span class="st">&quot;variable&quot;</span>, <span class="st">&quot;propMean&quot;</span>, <span class="st">&quot;lowerQ&quot;</span>, <span class="st">&quot;median&quot;</span>, <span class="st">&quot;upperQ&quot;</span>)]</span></code></pre></div>
 <pre><code>   variable   propMean    lowerQ    median     upperQ
 x1       x1 0.37863574 0.3435268 0.3823529 0.41666667
 x2       x2 0.36629772 0.3235294 0.3611111 0.40540541
 x3       x3 0.23386632 0.2000000 0.2285714 0.25714286
 x4       x4 0.02120021 0.0000000 0.0000000 0.02857143</code></pre>
-<div class="sourceCode" id="cb200" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb200-1"><a href="#cb200-1" aria-hidden="true" tabindex="-1"></a>vivi<span class="sc">$</span>Vint[, <span class="fu">c</span>(<span class="st">&quot;var&quot;</span>, <span class="st">&quot;propMean&quot;</span>, <span class="st">&quot;lowerQ&quot;</span>, <span class="st">&quot;median&quot;</span>, <span class="st">&quot;upperQ&quot;</span>)]</span></code></pre></div>
+<div class="sourceCode" id="cb201" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb201-1"><a href="#cb201-1" aria-hidden="true" tabindex="-1"></a>vivi<span class="sc">$</span>Vint[, <span class="fu">c</span>(<span class="st">&quot;var&quot;</span>, <span class="st">&quot;propMean&quot;</span>, <span class="st">&quot;lowerQ&quot;</span>, <span class="st">&quot;median&quot;</span>, <span class="st">&quot;upperQ&quot;</span>)]</span></code></pre></div>
 <pre><code># A tibble: 10 x 5
    var   propMean lowerQ median upperQ
    &lt;chr&gt;    &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt;  &lt;dbl&gt;
@@ -27398,9 +27393,9 @@ x4       x4 0.02120021 0.0000000 0.0000000 0.02857143</code></pre>
 <code>x1</code> and <code>x2</code>, accounts for 31% of the interacting splits,
 with a posterior interval (25% to 75% quantiles over the draws) far
 from the others. The figures are made by:</p>
-<div class="sourceCode" id="cb202" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb202-1"><a href="#cb202-1" aria-hidden="true" tabindex="-1"></a><span class="fu">plotTrees</span>(trees, <span class="at">iter =</span> <span class="dv">300</span>)</span>
-<span id="cb202-2"><a href="#cb202-2" aria-hidden="true" tabindex="-1"></a><span class="fu">vimpPlot</span>(trees, <span class="at">plotType =</span> <span class="st">&quot;point&quot;</span>)</span>
-<span id="cb202-3"><a href="#cb202-3" aria-hidden="true" tabindex="-1"></a><span class="fu">viviBartPlot</span>(<span class="fu">viviBartMatrix</span>(trees, <span class="at">type =</span> <span class="st">&quot;vsup&quot;</span>, <span class="at">metric =</span> <span class="st">&quot;propMean&quot;</span>))</span></code></pre></div>
+<div class="sourceCode" id="cb203" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb203-1"><a href="#cb203-1" aria-hidden="true" tabindex="-1"></a><span class="fu">plotTrees</span>(trees, <span class="at">iter =</span> <span class="dv">300</span>)</span>
+<span id="cb203-2"><a href="#cb203-2" aria-hidden="true" tabindex="-1"></a><span class="fu">vimpPlot</span>(trees, <span class="at">plotType =</span> <span class="st">&quot;point&quot;</span>)</span>
+<span id="cb203-3"><a href="#cb203-3" aria-hidden="true" tabindex="-1"></a><span class="fu">viviBartPlot</span>(<span class="fu">viviBartMatrix</span>(trees, <span class="at">type =</span> <span class="st">&quot;vsup&quot;</span>, <span class="at">metric =</span> <span class="st">&quot;propMean&quot;</span>))</span></code></pre></div>
 <p>Figure <a href="#fig-bartman_trees">18</a> shows the 20 trees of the last
 posterior draw as icicle plots, each node colored by its split
 predictor. Figure <a href="#fig-bartman_vimp">19a</a> shows the importances with
@@ -28214,11 +28209,11 @@ to each prediction comes with posterior uncertainty. Its function
 function. For a <strong>bartMachine</strong> model this function must return the
 posterior <em>draws</em>, an <span class="math inline">\(n \times G\)</span> matrix, and not the posterior
 mean returned by <code>predict</code>:</p>
-<div class="sourceCode" id="cb203" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb203-1"><a href="#cb203-1" aria-hidden="true" tabindex="-1"></a>pfun <span class="ot">&lt;-</span> <span class="cf">function</span>(object, newdata)</span>
-<span id="cb203-2"><a href="#cb203-2" aria-hidden="true" tabindex="-1"></a>   <span class="fu">bart_machine_get_posterior</span>(object, newdata)<span class="sc">$</span>y_hat_posterior_samples</span>
-<span id="cb203-3"><a href="#cb203-3" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
-<span id="cb203-4"><a href="#cb203-4" aria-hidden="true" tabindex="-1"></a>shap <span class="ot">&lt;-</span> <span class="fu">Explain</span>(bm, <span class="at">X =</span> X, <span class="at">pred_wrapper =</span> pfun)</span>
-<span id="cb203-5"><a href="#cb203-5" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(shap, <span class="at">average =</span> <span class="st">&quot;obs&quot;</span>)</span></code></pre></div>
+<div class="sourceCode" id="cb204" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb204-1"><a href="#cb204-1" aria-hidden="true" tabindex="-1"></a>pfun <span class="ot">&lt;-</span> <span class="cf">function</span>(object, newdata)</span>
+<span id="cb204-2"><a href="#cb204-2" aria-hidden="true" tabindex="-1"></a>   <span class="fu">bart_machine_get_posterior</span>(object, newdata)<span class="sc">$</span>y_hat_posterior_samples</span>
+<span id="cb204-3"><a href="#cb204-3" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">1</span>)</span>
+<span id="cb204-4"><a href="#cb204-4" aria-hidden="true" tabindex="-1"></a>shap <span class="ot">&lt;-</span> <span class="fu">Explain</span>(bm, <span class="at">X =</span> X, <span class="at">pred_wrapper =</span> pfun)</span>
+<span id="cb204-5"><a href="#cb204-5" aria-hidden="true" tabindex="-1"></a><span class="fu">plot</span>(shap, <span class="at">average =</span> <span class="st">&quot;obs&quot;</span>)</span></code></pre></div>
 <p>(<code>Explain</code> has an argument <code>nsim</code>, the number of
 Monte Carlo repetitions, which must stay at its default of 1 for BART
 models.) Figure <a href="#fig-bartxviz">20</a> shows the mean absolute Shapley
@@ -28427,7 +28422,7 @@ assistant calls the functions of a program. <code>mcp_serve()</code> starts
 such a server on standard input and output; the assistant starts it
 itself, as the program <code>Rscript</code> with the arguments <code>-e</code> and
 <code>bartMachine::mcp_serve()</code>, for example in Claude Code by</p>
-<div class="sourceCode" id="cb204" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb204-1"><a href="#cb204-1" aria-hidden="true" tabindex="-1"></a>claude mcp add bartmachine <span class="sc">--</span> Rscript <span class="sc">-</span>e <span class="st">&quot;bartMachine::mcp_serve()&quot;</span></span></code></pre></div>
+<div class="sourceCode" id="cb205" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb205-1"><a href="#cb205-1" aria-hidden="true" tabindex="-1"></a>claude mcp add bartmachine <span class="sc">--</span> Rscript <span class="sc">-</span>e <span class="st">&quot;bartMachine::mcp_serve()&quot;</span></span></code></pre></div>
 <p>Installing <strong>bartMachine</strong> and <strong>jsonlite</strong> is the whole setup. The
 server offers the models of Sections <a href="#sec-regression_features">4</a>
 to <a href="#sec-wrappers">11</a>, predictions with intervals, summaries, variable
@@ -28485,8 +28480,8 @@ and <a href="#tab-packages_classification">12</a>), with prediction intervals a
 split value a little <span class="citation" data-cites="Pratola2016">(<a href="#ref-Pratola2016" role="doc-biblioref">Pratola 2016</a>)</span> or draw it in proportion to its likelihood. They mixed better per iteration but not per second.
 We have no plans for particle Gibbs samplers <span class="citation" data-cites="Lakshminarayanan2015">(<a href="#ref-Lakshminarayanan2015" role="doc-biblioref">Lakshminarayanan, Roy, and Teh 2015</a>)</span>: after a start with trees grown from the root
 <span class="citation" data-cites="He2019 He2023">(<a href="#ref-He2019" role="doc-biblioref">He, Yalov, and Hahn 2019</a>; <a href="#ref-He2023" role="doc-biblioref">He and Hahn 2023</a>)</span>, runs 80 times as long lowered the RMSE by no more than 5%.</p>
-<p><strong>Other kinds of trees (2.4.0).</strong> Soft splits <span class="citation" data-cites="Linero2018soft">(<a href="#ref-Linero2018soft" role="doc-biblioref">Linero and Yang 2018</a>)</span>,
-which suit smooth functions better, are a research project. Quantile BART,
+<p><strong>Other kinds of trees (2.3.1).</strong> Soft splits <span class="citation" data-cites="Linero2018soft">(<a href="#ref-Linero2018soft" role="doc-biblioref">Linero and Yang 2018</a>)</span>, which suit
+smooth functions better, stay an experimental option of <span class="sans-serif">R</span>. Quantile BART,
 errors from a Dirichlet-process mixture and log-linear trees, which only
 <span class="sans-serif">R</span> has so far, are to reach the packages of the other languages.</p>
 <p><strong>GPUs of all major vendors (2.3.0 and later).</strong> Prediction passes every
@@ -28529,11 +28524,11 @@ of a binary classification model will also be stored in the model file.</p>
 </section>
 <section id="replication" class="level2 unnumbered">
 <h2 class="unnumbered">Replication</h2>
-<p>The stable version of <strong>bartMachine</strong> is on CRAN and the development
-version is located at
-<a href="https://github.com/kapelner/bartMachine" class="uri">https://github.com/kapelner/bartMachine</a>; the latest version can
-also be installed from R-universe
-(<a href="https://kapelner.r-universe.dev/bartMachine" class="uri">https://kapelner.r-universe.dev/bartMachine</a>). The package code is
+<p>Version 2.3.0 of <strong>bartMachine</strong> is released at
+<a href="https://github.com/kapelner/bartMachine" class="uri">https://github.com/kapelner/bartMachine</a> (tag <code>v2.3.0</code>); the latest
+version can also be installed from R-universe
+(<a href="https://kapelner.r-universe.dev/bartMachine" class="uri">https://kapelner.r-universe.dev/bartMachine</a>). CRAN has an earlier version,
+1.4.4, with the <span class="sans-serif">Java</span> engine. The package code is
 under the MIT license (versions before 1.4.3 were released under the
 GPL-3). The results of the original article can be replicated via the
 scripts located in the <code>bart_package_paper</code> folder within the
