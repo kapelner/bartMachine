@@ -41,6 +41,9 @@ Rob_BayesTree.Rcheck/*
 log
 log.lck
 log*
+# but the tests and reference models of the log-linear models
+!log_linear*
+!logit.*
 log*.lck
 *.log.lck
 log~
