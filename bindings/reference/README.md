@@ -123,6 +123,13 @@ and loaded (with 2 threads; the build time masked). `censored_response.txt` hold
 `extended/convergence.txt` and `extended/convergence_messages.txt`, written by `make_convergence_reference.R`, hold R's `bart_machine_convergence_diagnostics()` of these models and its
 `print()`, for `bart_extended_convergence_diagnostics()`: f(x) is that of the whole model, with the linear part and the random intercepts. The header of the script lists the cases.
 
+## Quantile models (`quantile/`)
+
+Written by `make_quantile_reference.R`, whose header lists the models and results, in the format of `extended/`: `upper` (`quantile = 0.8` without a `k`, which is 5 then), `upper_k2` (the same
+with `k = 2`) and `mixed` (`quantile = 0.3` with a linear covariate and random intercepts), each as model file (`<name>.bart`, kind 37) and numbers (`<name>.txt`); `cv.txt`, `k_fold_cv()` with
+the settings of the first two; and `messages.txt`, what R prints of them fitted and loaded (the build time masked) and of their convergence diagnostics. Every number is compared with `==`.
+`cpp_tests/test_quantile.py` does it through the C interface.
+
 ## The trees drawn to files (`illustrations/`)
 
 `layouts.txt`, written by `make_illustrations_reference.R` (its header has the format and the models): what R's `bartMachine(print_tree_illustrations = TRUE)` draws, a line

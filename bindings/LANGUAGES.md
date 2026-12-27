@@ -50,8 +50,6 @@ All that R's bartMachine exports but what the next section lists:
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
-- `bartMachine (quantile)`: not yet in the other languages. Planned (ROADMAP.md).
-- `k_fold_cv (quantile)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default: whether it is developed further, and then reaches the other languages, depends on its comparison on real data (calibration/soft_splits/).
 - `bartMachine (nonparametric_errors)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bartMachine (multiclass_method logit)`: not yet in the other languages. Planned (ROADMAP.md).
@@ -200,6 +198,8 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `interaction_investigator (ordinal)` | `interaction_investigator` | `interaction_investigator` | `interaction_investigator` | `Options::interaction_investigator_ordinal` | `interaction_investigator` |
 | `var_selection_by_permute (ordinal)` | `var_selection_by_permute` | `var_selection_by_permute` | `var_selection_by_permute` | `Options::var_selection_by_permute_ordinal` | `var_selection_by_permute` |
 | `var_selection_by_permute_cv (ordinal)` | `var_selection_by_permute_cv` | `var_selection_by_permute_cv` | `var_selection_by_permute_cv` | `Options::var_selection_by_permute_cv_ordinal` | `var_selection_by_permute_cv` |
+| `bartMachine (quantile)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `quantile` (option) | `quantile` (option) | `quantile` (option) |
+| `k_fold_cv (quantile)` | `k_fold_cv` | `k_fold_cv` | `quantile` (option) | `quantile` (option) | `quantile` (option) |
 | `bartMachine (response_transform)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
 | `bartMachineCV (response_transform)` | `bart_machine_cv` | `bart_machine_cv` | `response_transform` (option) | `Options::bart_machine_extended_cv` | `response_transform` (option) |
 | `k_fold_cv (response_transform)` | `k_fold_cv` | `k_fold_cv` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
@@ -305,6 +305,8 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `interaction_investigator (ordinal)` | `interactionInvestigator` | `bartmachine.interactionInvestigator` | `Bart.interactionInvestigator` | `Bart::interactionInvestigator` | `Bart.interactionInvestigator` |
 | `var_selection_by_permute (ordinal)` | `varSelectionByPermute` | `bartmachine.varSelectionByPermute` | `Bart.varSelectionByPermute` | `Bart::varSelectionByPermute` | `Bart.varSelectionByPermute` |
 | `var_selection_by_permute_cv (ordinal)` | `varSelectionByPermuteCv` | `bartmachine.varSelectionByPermuteCv` | `Bart.varSelectionByPermuteCv` | `Bart::varSelectionByPermuteCv` | `Bart.varSelectionByPermuteCv` |
+| `bartMachine (quantile)` | `quantile` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `quantile` (option) | `quantile` (option) | `quantile` (option) |
+| `k_fold_cv (quantile)` | `quantile` (option) | `bartmachine.kFoldCv` | `quantile` (option) | `quantile` (option) | `quantile` (option) |
 | `bartMachine (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
 | `bartMachineCV (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachineCV` | `Bart.bartMachineExtendedCV` | `Bart::bartMachineExtendedCV` | `Bart.bartMachineExtendedCV` |
 | `k_fold_cv (response_transform)` | `responseTransform` (option) | `bartmachine.kFoldCv` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
@@ -410,6 +412,8 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `interaction_investigator (ordinal)` | `Bart.InteractionInvestigator` | `InteractionInvestigatorOrdinal` | `interaction_investigator (ordinal)` |
 | `var_selection_by_permute (ordinal)` | `Bart.VarSelectionByPermute` | `VarSelectionByPermuteOrdinal` | `var_selection_by_permute (ordinal)` |
 | `var_selection_by_permute_cv (ordinal)` | `Bart.VarSelectionByPermuteCv` | `VarSelectionByPermuteCvOrdinal` | `var_selection_by_permute_cv (ordinal)` |
+| `bartMachine (quantile)` | `Quantile` (option) | `Quantile` (option) | `bart_machine, quantile` |
+| `k_fold_cv (quantile)` | `Quantile` (option) | `Quantile` (option) | `k_fold_cv, quantile` |
 | `bartMachine (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `bart_machine, response_transform` |
 | `bartMachineCV (response_transform)` | `Bart.BartMachineExtendedCV` | `BartMachineExtendedCV` | `bart_machine_cv, response_transform` |
 | `k_fold_cv (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `k_fold_cv, response_transform` |
