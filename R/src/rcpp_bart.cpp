@@ -359,9 +359,12 @@ std::vector<bart::DataColumn> data_columns(const Rcpp::List& columns, int n) {
 
 }  // namespace
 
-// Ctrl+C stops everything that the engine does: it calls this about every 0.1 seconds, on R's thread and outside of parallel regions
+// Runs when R loads the package. Ctrl+C stops everything that the engine does: it calls the check about every 0.1 seconds, on R's
+// thread and outside of parallel regions. R_forceSymbols: .Call() takes the registered routines only as objects, not by name, as
+// R CMD check asks for
 // [[Rcpp::init]]
-void set_interrupt_check(DllInfo* /* dll */) {
+void set_interrupt_check(DllInfo* dll) {
+  R_forceSymbols(dll, TRUE);
   bart::interrupt_check = [] { Rcpp::checkUserInterrupt(); };
 }
 
