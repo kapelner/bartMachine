@@ -54,6 +54,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {synopt:{opt heteroskedastic}}the standard deviation of the noise depends on the predictors, by a forest of its own (regression){p_end}
 {synopt:{opt num_variance_trees(#)}}the trees of that forest; default 50{p_end}
 {synopt:{opt response_transform(name)}}{cmd:none} (the default), or {cmd:log}: a regression of the logarithm of {depvar}, which must be above 0, that predicts on the scale of {depvar}{p_end}
+{synopt:{opt quantile(#)}}a probability strictly between 0 and 1: a regression of that quantile of {depvar} instead of its mean, such as 0.5 for the median; not to be confused with {opt q()}{p_end}
 {synopt:{opt ordinal}}the values of {depvar}, three or more, are ordered categories{p_end}
 {synopt:{opt ordinal_link(name)}}with {opt ordinal}: {cmd:probit} (the default) or {cmd:cloglog}{p_end}
 
@@ -74,7 +75,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {syntab:Prior}
 {synopt:{opt alpha(#)}}base of the prior probability that a node is split{p_end}
 {synopt:{opt beta(#)}}how fast that probability falls with the depth of the node{p_end}
-{synopt:{opt k(#)}}shrinkage of the leaf values: larger is smoother{p_end}
+{synopt:{opt k(#)}}shrinkage of the leaf values: larger is smoother. The default is 2, and 5 with {opt quantile()}{p_end}
 {synopt:{opt sample_k}}draw the shrinkage along with the trees; {opt k(#)} is the start. By default the engine draws it for classifications only; {opt nosample_k} never{p_end}
 {synopt:{opt q(#)}}quantile of the prior of sigma^2 at which the estimate from the data is put (regression){p_end}
 {synopt:{opt nu(#)}}degrees of freedom of the prior of sigma^2 (regression){p_end}
@@ -174,6 +175,13 @@ the draws, with its intervals and draws on the scale of {depvar}. All else is on
 {helpb check_assumption}. It can be combined with the options above but {opt censored()}, {opt y_upper()} and {opt ordinal}. {helpb bart_machine_cv} takes it too, and
 {helpb k_fold_cv} follows a model that has none of the other options; the other commands that fit models again do not.
 
+{pstd}
+{opt quantile(p)} is R's {cmd:quantile = p}, quantile BART: the errors are asymmetric Laplace, so that {cmd:predict}, its credible intervals and draws are of the {it:p} quantile of {depvar}. It can be
+combined with {opt linear_covariates()} and {opt random_intercepts()}, not with the other options above, {opt response_transform(log)} or {opt num_warm_start()}. There are no prediction intervals: for an
+interval that contains a new response with probability 0.9, fit two models, with {cmd:quantile(0.05)} and {cmd:quantile(0.95)}, and take the predictions of both. {cmd:e(sigsq_mean)} is that
+of the variance of these working errors, not of the noise. {helpb bart_predict_for_test_data} and {helpb k_fold_cv} give the check loss, by which to compare settings; {helpb bart_machine_cv} and the
+other commands that fit models again refuse such a model. The credible intervals are not automatically calibrated, and the predictions of two quantiles can cross.
+
 {phang}
 {opt use_missing_data} and {opt missing_indicators}: see Description. A model that was fitted without {opt use_missing_data} predicts a missing value where
 a predictor is missing.
@@ -248,7 +256,7 @@ of this model.
 
 {p2col 5 24 28 2: Macros}{p_end}
 {synopt:{cmd:e(classes)}}the classes of a multiclass or ordinal model{p_end}
-{synopt:{cmd:e(method)}}the method of a multiclass model; of a model with more than trees its kind: {cmd:log_response}, {cmd:ordinal}, {cmd:heteroskedastic}, {cmd:random_intercepts}, {cmd:linear_part} or {cmd:censored}, the first that applies{p_end}
+{synopt:{cmd:e(method)}}the method of a multiclass model; of a model with more than trees its kind: {cmd:quantile}, {cmd:log_response}, {cmd:ordinal}, {cmd:heteroskedastic}, {cmd:random_intercepts}, {cmd:linear_part} or {cmd:censored}, the first that applies{p_end}
 {synopt:{cmd:e(cmd)}}{cmd:bart_machine}{p_end}
 {synopt:{cmd:e(cmdline)}}command as typed{p_end}
 {synopt:{cmd:e(title)}}title of the model{p_end}

@@ -8,6 +8,7 @@
 
 #include <cmath>
 #include <functional>
+#include <limits>
 #include <memory>
 
 const double NONE = std::nan("");
@@ -154,6 +155,7 @@ struct Fitted {
     return extended != nullptr ? bart_extended_is_classification(extended.get()) != 0 : model != nullptr && bart_is_classification(model.get()) != 0;
   }
   bool of_log() const { return extended != nullptr && bart_extended_is_log_response(extended.get()) != 0; }  // response_transform(log)
+  double quantile() const { return extended == nullptr ? std::numeric_limits<double>::quiet_NaN() : bart_extended_quantile(extended.get()); }  // NaN: not a model of one
   bool use_missing() const { return options["use_missing_data"].truth(); }
   std::vector<std::string> features() const;
 };

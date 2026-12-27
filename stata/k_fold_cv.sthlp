@@ -49,7 +49,8 @@ Fits the model for every combination of the values in the grids, in every fold, 
 Without a grid the model's own options are cross-validated. The models are fitted with the variables and the options of the fit of {helpb bart_machine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_load} there is no estimation sample, and all observations are used.
 
 {pstd}
-After a model with {opt response_transform(log)}, or with this option, the predictions and errors are on the scale of the response.
+After a model with {opt response_transform(log)}, or with this option, the predictions and errors are on the scale of the response. After one with {opt quantile()}, or with this option, the
+predictions are of that quantile and {cmd:r(errors)} has {cmd:check_loss}, which is compared, {cmd:PseudoR1} and {cmd:share_below}.
 
 {pstd}
 With {opt nu_q_cvs()}, the points are every combination of {opt alpha_cvs()}, {opt k_cvs()}, the pairs of {opt nu_q_cvs()} and {opt num_trees_cvs()}, the
@@ -93,7 +94,7 @@ Not run in Stata (see the note at the top).{p_end}
 {synopt:{cmd:r(best_options)}}the options of the best point, as bart_machine takes them{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
 {synopt:{cmd:r(cv)}}points by the hyperparameters and the loss{p_end}
-{synopt:{cmd:r(errors)}}points by R's errors: L1_err, L2_err, rmse and PseudoRsq or, for a classification, misclassification_error (rounded to 3 decimals, as in R), brier_score and log_loss{p_end}
+{synopt:{cmd:r(errors)}}points by R's errors: L1_err, L2_err, rmse and PseudoRsq, with {cmd:quantile()} check_loss, PseudoR1 and share_below or, for a classification, misclassification_error (rounded to 3 decimals, as in R), brier_score and log_loss{p_end}
 {synopt:{cmd:r(confusion)}}for a classification, three rows per point: the actual classes by the predicted, the class of the probability first, with the shares of errors in the margins, as R prints it (not stored if there are more than 800 rows){p_end}
 
 

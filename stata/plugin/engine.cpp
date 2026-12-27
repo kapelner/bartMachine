@@ -75,7 +75,7 @@ EngineOptions::EngineOptions(const Json& given, const std::vector<std::string>& 
       {"num_cuts", &o.num_cuts}, {"dispersed_starts", &o.dispersed_starts}, {"change_any_node", &o.change_any_node}, {"sample_k", &o.sample_k},
       {"sparse", &o.sparse}, {"num_warm_start", &o.num_warm_start}, {"factor_orders", &o.factor_orders}, {"use_missing_data", &o.use_missing_data},
       {"missing_indicators", &o.missing_indicators}, {"keep_leaf_y_avg", &o.keep_leaf_y_avg}, {"seed", &o.seed}};
-  const std::map<std::string, double*> reals = {{"alpha", &o.alpha}, {"beta", &o.beta}, {"k", &o.k}, {"q", &o.q}, {"nu", &o.nu}, {"sig_sq_est", &o.sig_sq_est}};
+  const std::map<std::string, double*> reals = {{"alpha", &o.alpha}, {"beta", &o.beta}, {"k", &o.k}, {"q", &o.q}, {"nu", &o.nu}, {"sig_sq_est", &o.sig_sq_est}, {"quantile", &o.quantile}};
   for (const Json::Member& m : given.members()) {
     const std::string& name = m.first;
     const Json& value = m.second;

@@ -59,6 +59,7 @@ const std::map<std::string, EngineOption> ENGINE_OPTIONS = {
     {"interaction_constraints", {"interaction_constraints", "groups"}},
     {"keep_leaf_y_avg", {"keep_leaf_y_avg", "flag"}},
     {"response_transform", {"response_transform", "word"}},
+    {"quantile", {"quantile", "real"}},
 };
 
 double number_option(const std::string& name, const std::string& text, bool integer = false) {
@@ -442,12 +443,12 @@ Fitted& model_named(const std::string& name, bool any_kind = false) {
 
 Fitted& current(bool any_kind = false) { return model_named(session().get("model"), any_kind); }  // that of e(model_name)
 
-// The current model if it is a regression or classification, also one of the logarithm of the response without a linear part, random intercepts or unequal
-// variances, which cross-validation can fit again
+// The current model if it is a regression or classification, also one of the logarithm or of a quantile of the response without a linear part, random intercepts or
+// unequal variances, which cross-validation can fit again
 Fitted& current_or_log() {
   Fitted& fitted = current(true);
   const bart_extended* const m = fitted.extended.get();
-  return fitted.of_log() && bart_extended_num_linear_covariates(m) == 0 && bart_extended_random_intercepts(m) == nullptr && bart_extended_is_heteroskedastic(m) == 0
+  return (fitted.of_log() || !std::isnan(fitted.quantile())) && bart_extended_num_linear_covariates(m) == 0 && bart_extended_random_intercepts(m) == nullptr && bart_extended_is_heteroskedastic(m) == 0
              ? fitted
              : current();
 }
@@ -992,7 +993,7 @@ bool is_extended(const Options& options) {
   if (options.has("ordinal_link")) {
     throw Fail(198, "option ordinal_link() needs option ordinal");
   }
-  return options.of_log();
+  return options.of_log() || options.engine.has("quantile");
 }
 
 void check_extended(const Options& options, const Texts& indepvars) {
@@ -1426,6 +1427,10 @@ Json refit_options(const Fitted& fitted, const Options& given) {
   }
   if (fitted.of_log()) {  // which the options of a loaded model do not say
     out.set("response_transform", Json("log"));
+  }
+  if (!std::isnan(fitted.quantile())) {  // likewise
+    out.set("quantile", Json(fitted.quantile()));
+    out.set("k", Json(bart_extended_prior_k(fitted.extended.get())));
   }
   for (const Json::Member& m : given.engine.members()) {
     out.set(m.first, m.second);
@@ -1899,6 +1904,10 @@ void predict_extended(const Fitted& fitted) {
   const std::size_t wanted = what == "credible" || what == "prediction" ? 2 : what == "pr" ? size(num_classes) : 1;
   if (newvars.size() != wanted) {
     throw Fail(newvars.size() > wanted ? 103 : 102, format("%s needs %d new variable%s", what.c_str(), static_cast<int>(wanted), wanted != 1 ? "s" : ""));
+  }
+  if (!std::isnan(fitted.quantile()) && (what == "prediction" || what == "sd" || what == "sddraws")) {
+    throw Fail(198, "predict, " + what + " does not support quantile models: for an interval that contains a new response with probability 0.9, fit two models, with quantile(0.05) "
+                    "and quantile(0.95), and take their predictions");
   }
   const Texts names = all_draws ? numbered(newvars[0], size(draws)) : newvars;
   check_new_names(names);
@@ -3723,7 +3732,7 @@ void cv() {
   }
   const int num_levels = of_levels ? bart_extended_num_labels(fitted.extended.get()) : 1;
   const int32_t loss_code = loss_of(options, classification, of_levels);
-  const std::string loss = options.word("loss_function", of_levels ? "rps" : classification ? "brier" : "rmse");
+  const std::string loss = options.word("loss_function", of_levels ? "rps" : classification ? "brier" : refit.has("quantile") ? "check_loss" : "rmse");
   const std::string foldvar = options.word("folds_vec", ""), stub = options.word("generate", "");
   Texts new_names = stub.empty() ? Texts() : numbered(stub, size(num_points, num_levels));
   if (options.has("genfolds")) {
@@ -3759,7 +3768,7 @@ void cv() {
   const Texts row_names = numbered("point", losses.size());
   // R's errors of every point and, for a classification, the matrices that R prints: actual by predicted, with the shares of errors in the margins
   const Texts errors = of_levels        ? Texts{"misclassification_error", "ranked_probability_score", "brier_score", "log_loss"}
-                       : classification ? Texts{"misclassification_error", "brier_score", "log_loss"} : Texts{"L1_err", "L2_err", "rmse", "PseudoRsq"};
+                       : classification ? Texts{"misclassification_error", "brier_score", "log_loss"} : !std::isnan(engine.get()->quantile) ? Texts{"check_loss", "PseudoR1", "share_below"} : Texts{"L1_err", "L2_err", "rmse", "PseudoRsq"};
   Rows by_error;
   for (const std::string& name : errors) {
     by_error.push_back(r[name.c_str()]);
@@ -4141,7 +4150,7 @@ void read_model(const std::string& path, Fitted& fitted) {
     for (int j = 0; status == BART_OK && j < bart_bcf_num_columns(m); j++) {
       column(bart_bcf_column_name(m, j), bart_bcf_column_num_levels(m, j));
     }
-  } else if (status == BART_OK && kind >= BART_KIND_LINEAR_PART && kind <= BART_KIND_LOG_RESPONSE) {
+  } else if (status == BART_OK && kind >= BART_KIND_LINEAR_PART && kind <= BART_KIND_QUANTILE) {
     bart_extended* m = nullptr;
     status = bart_extended_deserialize(bytes, file.size(), &m);
     fitted.extended.reset(m);
@@ -4556,6 +4565,9 @@ void data_figures(const Fitted& fitted, const Options& options, Figures& parts) 
     check(bart_extended_predict(fitted.extended.get(), at.get(), conf_level, 0, threads, &out));
     const Results r(out);
     y_hat = r["mean"];
+    if (which == 2 && !std::isnan(fitted.quantile())) {
+      throw Fail(198, "plot_y_vs_yhat does not support prediction intervals of quantile models: fit two models, one for each end");
+    }
     if (which > 0) {
       ends = r[which == 1 ? "lower" : "prediction_lower"];
       const Numbers upper = r[which == 1 ? "upper" : "prediction_upper"];
@@ -4966,7 +4978,7 @@ void summary_values() {
                                        : bart_summary_values(fitted.model.get(), options.number("prob_rule_class", 0.5), &out));
   const Results r(out);
   const auto value = [&](const char* name) { return !causal && bart_results_index(r.get(), name) >= 0 ? r[name].at(0) : NONE; };
-  for (const char* name : {"n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build", "use_missing_data", "rhat", "sig_sq_est", "sigsq_mean", "L1_err", "L2_err", "rmse", "PseudoRsq", "normality_p_val", "zero_mean_p_val", "misclassification_error"}) {
+  for (const char* name : {"n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build", "use_missing_data", "rhat", "sig_sq_est", "sigsq_mean", "L1_err", "L2_err", "rmse", "PseudoRsq", "normality_p_val", "zero_mean_p_val", "misclassification_error", "quantile", "prior_k", "check_loss", "PseudoR1", "share_below"}) {
     s.set(name, value(name));
   }
   for (const auto& [name, result] : HELD_OUT) {
@@ -4978,7 +4990,7 @@ void summary_values() {
     }
     held_out(fitted, test_response, options.number("prob_rule_class", 0.5), options.threads());
   }
-  s.set("sigma", std::sqrt(value("sigsq_mean")));
+  s.set("sigma", std::isnan(fitted.quantile()) ? std::sqrt(value("sigsq_mean")) : NONE);  // else that of the working errors
   s.set("pred_type", causal ? "causal" : fitted.multiclass != nullptr ? "multiclass" : fitted.ordinal() ? "ordinal" : fitted.classification() ? "classification" : "regression");
   s.set("has_k", 0.0);
   s.set("has_confusion", 0.0);
@@ -5143,11 +5155,23 @@ void errors_of_classes(const Options& options, const Texts& names) {
                                                        static_cast<int>(used.size())));
 }
 
-// The errors of a regression, or of the probabilities prob that y is 1
-void regression_errors(const Numbers& y, const Numbers& prediction, const std::string& title) {
+// The errors of a regression (of a quantile, unless that is NaN), or of the probabilities prob that y is 1
+void regression_errors(const Numbers& y, const Numbers& prediction, const std::string& title, double quantile = NONE) {
   Session& s = session();
   const int n = static_cast<int>(y.size());
   double e[4];
+  for (const char* name : {"L1_err", "L2_err", "rmse", "PseudoRsq", "check_loss", "PseudoR1", "share_below"}) {
+    s.set(name, NONE);
+  }
+  if (!std::isnan(quantile)) {
+    check(bart_quantile_errors(y.data(), prediction.data(), n, quantile, e));
+    s.set("check_loss", e[0]);
+    s.set("PseudoR1", e[1]);
+    s.set("share_below", e[2]);
+    say(title);
+    say(format("  check_loss = %.7g   PseudoR1 = %.7g   share_below = %.7g", e[0], e[1], e[2]));
+    return;
+  }
   check(bart_regression_errors(y.data(), prediction.data(), n, e));
   s.set("L1_err", e[0]);
   s.set("L2_err", e[1]);
@@ -5176,7 +5200,7 @@ void class_errors(const Numbers& y, const Numbers& prob, double rule, const std:
 // these observations; the errors are those of the predictions for depvar
 void predict_for_test_data(const Options& options, const std::string& depvar) {
   Session& s = session();
-  const Fitted& fitted = current_or_classes();
+  const Fitted& fitted = std::isnan(current(true).quantile()) ? current_or_classes() : current(true);
   for (const char* other : {"classification", "positive", "outcomes"}) {
     if (options.has(other)) {
       throw Fail(198, std::string("option ") + other + " is for given predictions: name their variables after " + depvar);
@@ -5233,12 +5257,17 @@ void predict_for_test_data(const Options& options, const std::string& depvar) {
   if (options.has("verbose")) {
     say_text([&](char* buffer, std::size_t* bytes) {
       return of_classes ? bart_multiclass_new_data_warning(fitted.multiclass.get(), at.get(), buffer, bytes)
+             : fitted.extended != nullptr ? bart_extended_new_data_warning(fitted.extended.get(), at.get(), buffer, bytes)
                         : bart_new_data_warning(fitted.model.get(), at.get(), buffer, bytes);
     });
   }
   Rows predictions;
   if (of_classes) {
     predictions = predict_classes(fitted, "pr", at, n, Options(), options.threads()).columns;
+  } else if (fitted.extended != nullptr) {
+    bart_results* out = nullptr;
+    check(bart_extended_predict(fitted.extended.get(), at.get(), 0.95, 0, options.threads(), &out));
+    predictions = {Results(out)["mean"]};
   } else {
     predictions.emplace_back(size(n));
     check(bart_predict(fitted.model.get(), at.get(), options.threads(), predictions[0].data()));
@@ -5262,7 +5291,7 @@ void predict_for_test_data(const Options& options, const std::string& depvar) {
     }
     class_errors(y, at_known[0], rule, "Errors of the probabilities that " + depvar + " == " + shortest(values[1]) + format(" (%d observations), as R's:", static_cast<int>(y.size())));
   } else {
-    regression_errors(y, at_known[0], "Errors of the predictions" + of);
+    regression_errors(y, at_known[0], "Errors of the predictions" + of, fitted.quantile());
   }
   if (!names.empty()) {
     new_variables(names, predictions, data.keep, data.rows);

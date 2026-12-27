@@ -80,6 +80,11 @@ model with a censored response has none.
 {synopt:{cmd:r(L2_err)}}sum of the squared residuals{p_end}
 {synopt:{cmd:r(rmse)}}root mean squared error in sample{p_end}
 {synopt:{cmd:r(PseudoRsq)}}pseudo R-squared in sample{p_end}
+{synopt:{cmd:r(quantile)}}after option {cmd:quantile()}, whose {cmd:r(sigma)} and four results above are missing: the quantile{p_end}
+{synopt:{cmd:r(prior_k)}}after that option: the {cmd:k()} of the model{p_end}
+{synopt:{cmd:r(check_loss)}}after that option: the mean check loss in sample{p_end}
+{synopt:{cmd:r(PseudoR1)}}after that option: 1 - its ratio to that of the sample quantile{p_end}
+{synopt:{cmd:r(share_below)}}after that option: the share of the responses at most their fitted values{p_end}
 {synopt:{cmd:r(normality_p_val)}}p-value of the Shapiro-Wilk test of the residuals{p_end}
 {synopt:{cmd:r(zero_mean_p_val)}}p-value of the t-test of a mean of zero{p_end}
 {synopt:{cmd:r(misclassification_error)}}share misclassified in sample{p_end}
