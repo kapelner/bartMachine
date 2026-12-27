@@ -98,7 +98,7 @@ it first. It remains possible with the build tag `bart_system` (see `go/README.m
 
 - **A tag is for ever**: the proxy and the checksum database keep what they saw first. Never move or delete a pushed tag; a changed tag gives
   users a checksum error. Test the release commit before tagging (the script does, and the workflow again).
-- Versions follow the engine: 2.3.x holds the engine of bartMachine 2.3 and gives its results for a seed; a new engine raises the minor number;
+- Versions follow the engine: 2.3.x holds the engine of bartMachine 2.3 and gives its results for a seed; a new engine that only adds may keep the minor number (README.md, "Versions");
   the patch number is the module's own. The API stays compatible within v2.
 - A bad version is **retracted**, not deleted: add to `go/go.mod`
 

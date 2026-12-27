@@ -81,11 +81,15 @@ Nothing here can be done by a workflow. "Environment", "secret" and "variable" a
 
 ## Rules for every language
 
-- **Versions.** Every package's major.minor is that of `bartMachine/DESCRIPTION`, the engine's: the packages of 2.3.x hold the engine of 2.3,
-  give the same bits for a seed and share its model file. `scripts/sync_version.py` writes the major.minor into every manifest (a new one
+- **Versions.** Every package's major.minor is that of `bartMachine/DESCRIPTION`, the engine's: the packages of 2.3.x hold an engine of 2.3.
+  Within 2.3.x, options, models and kinds of model files may be added (the maintainer's decision of 2026-12-27), but what was there before keeps its results,
+  bit for bit for a seed, and every file of an earlier 2.3.x can be read. A file with a newer kind of model needs a version that has it; older ones refuse it
+  with a message. A change of existing results or of the format of existing files raises the minor number. `scripts/sync_version.py` writes the major.minor into every manifest (a new one
   makes X.Y.0) and `--check` fails on a different one; the release workflows and `tag_release.sh` refuse a tag of another major.minor. The
   patch number is each package's own: a fix to one language's layer alone is released as X.Y.(Z+1) of that language only, and a new R patch
-  release is no reason to release the others. A new engine (a new major.minor of DESCRIPTION) is a new minor release of every package.
+  release is no reason to release the others. A new
+  major.minor of DESCRIPTION is a new minor release of every package. An engine with additions only (a new patch number) reaches a language with that language's next
+  release, whose number need not be the engine's: `CHANGELOG.md` says which engine it holds.
   Stata's version carries the suffix `-beta` (X.Y.Z-beta). Go, PHP and Swift have no version in a file: their tag is their version. Every
   package reports the version of the engine it contains (`bart_version()`).
 - **Tags.** Plain `vX.Y.Z` tags are the R package's, made by hand with the CRAN release; nothing else makes them. Every other release is tagged

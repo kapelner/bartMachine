@@ -51,7 +51,7 @@ split priors (`cov_prior_vec`).
 Decided on 2026-12-26: 2.3.0 is released on GitHub and R-universe, not on CRAN, and it is a release of the R package only. All checks and tests pass on its code
 (acde8987), `R-CMD-check` on GitHub included. The tag `v1.4.5`, which users need to convert models of 1.x, is on GitHub.
 
-- [ ] Wait for the studies on acde8987 (`calibration-study`, `calibration-extended`, `function-study`) and look at their results.
+- [ ] Push the code with the speed fixes, and get `cpp-checks`, `R-tests` (both also on macOS arm64) and `R-CMD-check` to pass on it. The studies on acde8987 passed and hold for it, as its results are the same bits.
 - [ ] Push the tag `v2.3.0` and make the GitHub release with the section of NEWS.md.
 - [ ] Merge the branch into `master`, which has commits that this branch lacks (19 conflicts in a trial merge), on a branch of its own that is tested first. It publishes the website, without which
       13 links of the vignette find nothing, and R-universe then offers 2.3.0.
@@ -71,7 +71,6 @@ CRAN has 1.4.4, and gets 2.3.1 as the first 2.x version. Open are the steps that
       `epred_draws()`, `predicted_draws()` and `residual_draws()`, are not in `cran-comments.md` yet.
 - [ ] Rewrite `bartMachine/cran-comments.md`, which presents 2.3.0, for 2.3.1 and fill in its TODOs (the date of the notes, the remote checks, the repeated reverse-dependency check), then submit.
       Decide before whether 1.4.5 goes to CRAN first: users need its `bart_machine_export()` to convert their saved models, for which the README and the vignette send them to the tag `v1.4.5`.
-- [ ] The R vignette still says 2.4.0 ("Other kinds of trees", in `bartMachine.Rnw`): write 2.3.1 with the next build of its PDF and web page, whose checksums cover the source.
 
 ## 2.3.0: new models that keep the core assumption
 
@@ -142,10 +141,9 @@ Done when no other work is open in worktrees, since it touches every path of the
 
 ### Predictions: keep the unpacked trees between calls
 
-- [ ] A model keeps its trees compressed since 2.3.0 (1.5 MB instead of 4.2 MB for 1,000 rows, 50 trees and 1,000 draws), and every prediction call unpacks all of them first
-      (`RForest` in `bartMachine/src/rcpp_bart.cpp`, `decode_forest()`). That is a fixed cost per call which grows with trees x draws, not with the rows: with 50 trees and 1,000
-      draws about 10 ms more than 2.2.0 for `predict()` and 22 ms for `calc_credible_intervals()`; one row takes 13 to 15 ms instead of 3 ms, and with 200 trees 61 ms instead of 13 ms.
-      At 20,000 rows it is lost in the noise. (One core, 2026-12-26, fb6f09ec against acde8987.) Keep the unpacked trees in memory between calls, which should remove most of the cost.
+- [ ] (Low priority.) A model keeps its trees compressed since 2.3.0 (1.5 MB instead of 4.2 MB for 1,000 rows, 50 trees and 1,000 draws), and every prediction call unpacks all of them first
+      (`RForest` in `bartMachine/src/rcpp_bart.cpp`, `decode_forest()`). Since the unpacking was made faster (FINISHED.md, 2.3.0, "Speed against 2.2.0"), `predict()` of one row takes 4.7 ms against
+      2.5 ms in 2.2.0, and with 200 trees 23 ms against 13 ms. Keeping the unpacked trees in memory between calls could save these 2 ms per 50,000 trees, for about 3 MB per model while they are kept.
       To settle: when that memory is freed, and that saved models stay as small as now. Check with `bit-identity` and by timing `predict()` for one row.
 
 ### R CMD check on R-devel: the note about `forceSymbols`
@@ -198,9 +196,9 @@ better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.3
 
 Decided on 2026-12-26: 2.3.0 is a release of the R package only, and the 13 packages are first released with 2.3.1.
 
-**Versions.** Every language's package carries the engine's major.minor version: the packages of 2.3.x hold the engine of 2.3, give the same
-bits for the same seed and share its model file. A change to the engine or to the model file raises the minor version, and every package,
-R's included, is released with it. The patch number is each package's own, so a fix to one language's layer alone is released in that
+**Versions.** Every language's package carries the engine's major.minor version: the packages of 2.3.x hold an engine of 2.3. Since
+December 27, 2026 a 2.3.x may add options, models and kinds of model files, as long as what was there before gives the same bits for the same seed and the files of every
+earlier 2.3.x can be read. A change of existing results or of the format of existing files raises the minor version, and every package, R's included, is released with it. The patch number is each package's own, so a fix to one language's layer alone is released in that
 language only, without empty releases of the others (and of R on CRAN). The version is written once, in `bartMachine/DESCRIPTION`. The four
 steps before the first release on a registry are done (FINISHED.md, 2.5.0).
 

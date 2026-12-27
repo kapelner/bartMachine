@@ -2784,6 +2784,13 @@ bench-forestfires-hetero (their numbers are still the pre-merge ones, old defaul
   before a bug fix and was then starved of compute slots for 80 minutes, so **no local BCF numbers are reported**; it runs in the
   CI matrix.
 
+### Speed against 2.2.0
+
+- [x] Unpacking the compact trees was slow by accident: `model_file_require()` of `bart_model_file.cpp` took its message as a `std::string`, so the reader allocated and freed one for every byte and number it checked, and the interval functions unpacked the trees a second time only to count the draws. With fixed messages passed as `const char*` and no second unpacking, `predict()` of one row takes 4.7 ms instead of 13.7 (2.2.0: 2.5), `calc_credible_intervals()` 3.6 ms instead of 23.4 (2.2.0: 2.7) (50 trees, 1,000 draws, one core, medians of 3 alternating rounds). User instructions per call of `bart_posterior_mean_cpp()`: 12.9 million in 2.2.0, 110 before, 27 now. `bit-identity 3402b03e tree`: no difference.
+- [x] Why fits are slower than in 2.2.0, and what of it could be avoided. Seeded fits of 2.2.0 and 2.3.0 with equal settings are identical except where `k` is sampled. The new defaults are the cause: on 400 x 1,000 the draw of the split probabilities (`Chain::sample_split_probabilities()`, a gamma number, two logarithms and three exponentials per predictor and iteration) is all of the added work, and for classification the joint move of `k` and the leaf values (`Chain::move_level_and_scale()`, commit a170e8b8). Code run with equal, old settings executes 1 to 5% more instructions, on 405 rows and 17 predictors nearly all in writing the compact trees (`encode_forest()`). The logarithms and exponentials are now computed by the vector kernels, and the slice steps of the move no longer evaluate the likelihood again where the step before ended. `scripts/dev/bit_identity_fits.R` now has fits with the sparse prior and a sampled `k`, which it did not cover.
+- [x] `scripts/speed` timed the defaults of both commits, so 2.3.0 against 2.2.0 (run 51980425111: 48% slower) compared different models, and since it always asked for 1,000 iterations it did not time the 1,500 that a classification keeps by default. Every operation is now timed
+      with the old and with the new defaults given to both commits, which the verdict is about, and with the defaults that each commit ships, which is reported without a verdict.
+
 ### Quantile BART, nonparametric errors, log-linear models and soft splits
 
 Planned for 2.3.1 and merged into 2.3.0 on 2026-12-24 and 2026-12-25. All are off by default and in R only.

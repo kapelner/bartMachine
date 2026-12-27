@@ -69,8 +69,8 @@ Languages
 | Erlang | `bartmachine` ([`erlang/`](erlang/)) | [`erlang/README.md`](erlang/README.md) |
 | Stata | `bartmachine` ([`stata/`](stata/)), a native plugin | [`stata/README.md`](stata/README.md) |
 
-Every package has the version of the engine it holds: the packages of 2.3.x hold the engine of 2.3 and read and write the same model files
-(a fix to one language alone raises only that package's last number). Version 2.3.0 is released for R only, on GitHub and
+Every package has the version of the engine it holds: the packages of 2.3.x hold an engine of 2.3, give the same results for a seed and
+read the model files of every earlier 2.3.x. A later 2.3.x may add features (a fix to one language alone raises only that package's last number). Version 2.3.0 is released for R only, on GitHub and
 R-universe; the others are to come to their registries (PyPI, npm, Maven Central, nuget.org, ...) with version 2.3.1: until then each README says how to
 build and install it from this repository, and
 [`scripts/install_all_language_packages.sh`](scripts/install_all_language_packages.sh) installs all of them for the current user.
