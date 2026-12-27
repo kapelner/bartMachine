@@ -73,7 +73,7 @@ call("notifications/initialized", notify=True)
 tool_definitions = {t["name"]: t for t in call("tools/list")["result"]["tools"]}
 names = set(tool_definitions)
 check({"fit_model", "predict", "variable_importance", "variable_selection", "convergence_diagnostics", "partial_dependence",
-       "cross_validate", "save_model", "load_model", "list_models", "fit_causal", "fit_survival", "fit_recurrent", "fit_hurdle",
+       "cross_validate", "save_model", "load_model", "list_models", "fit_causal", "fit_survival", "fit_recurrent", "fit_hurdle", "fit_count",
        "hazard_ratio", "summarize_model", "importance_test", "error_assumptions", "linearity_test",
        "check_assumption_homoskedasticity", "check_assumption_independence"} <= names, "tools/list has every tool")
 # only R reads RDS files, whatever else the other servers get
@@ -288,13 +288,34 @@ hurdle_rows = [{"x1": r["x1"], "x2": r["x2"], "spend": 0 if random.random() > r[
 err, hd = tool("fit_hurdle", data=hurdle_rows, response="spend", num_trees=10, num_burn_in=50, num_samples=200)
 err2, p = tool("predict", model_id=hd["model_id"], data=hurdle_rows[:3])
 check(not err and hd["kind"] == "hurdle" and not err2 and all(0 <= q["prob_zero"] <= 1 for q in p["predictions"]), "fit_hurdle and predict")
+counting = random.Random(8)  # of its own, so that the data below stay as they were
+count_rows = [{"x1": r["x1"], "x2": r["x2"], "hours": h, "calls": sum(counting.random() < 0.05 for _ in range(int(20 * h * (0.5 + 4 * r["x1"]))))}
+              for r in rows for h in [round(counting.uniform(0.5, 4), 2)]]
+err, ct = tool("fit_count", data=count_rows, response="calls", exposure_column="hours", family="negative_binomial", num_trees=10, num_burn_in=50, num_samples=200)
+err2, p = tool("predict", model_id=ct["model_id"], data=count_rows[:3], exposure_column="hours")
+err3, rate = tool("predict", model_id=ct["model_id"], data=count_rows[:3])
+check(not err and ct["kind"] == "count" and ct["family"] == "negative_binomial" and ct["dispersion_lower"] < ct["dispersion"] < ct["dispersion_upper"]
+      and "hours" not in ct["covariates"], "fit_count")
+check(not err2 and not err3 and all(q["pi_lower"] <= q["y_hat"] <= q["pi_upper"] and 0 <= q["prob_zero"] <= 1 and abs(q["y_hat"] - r["hours"] * one["y_hat"]) < 1e-3 * q["y_hat"]
+                                    for q, one, r in zip(p["predictions"], rate["predictions"], count_rows)) and "exposure of 1" in rate["prediction_is"],
+      "the expected counts are the exposures times the rates")
+err, msg = tool("fit_count", data=[{**r, "calls": r["calls"] + 0.5} for r in count_rows], response="calls")
+check(err and "whole numbers" in msg, "counts must be whole numbers")
+err, msg = tool("fit_count", data=count_rows, response="calls", q=0.9)
+check(err and "error variance" in msg, "a count model has no error variance")
+err, msg = tool("predict", model_id=hd["model_id"], data=count_rows[:3], exposure_column="hours")
+check(R_SERVER or (err and "exposure_column is for count models" in msg), "exposures are for counts")
+err, lo = tool("fit_model", data=[{"x1": r["x1"], "kind": ("low", "mid", "high")[min(2, int(3 * r["x1"]))]} for r in rows], response="kind", multiclass_method="logit",
+               num_trees=10, num_burn_in=50, num_samples=100)
+err2, p = tool("predict", model_id=lo["model_id"], data=rows[:3])
+check(not err and not err2 and lo["multiclass_method"] == "logit" and all(abs(sum(q.values()) - 1) < 1e-3 for q in p["predictions"]), "a multinomial logistic model")
 with tempfile.TemporaryDirectory() as d:
     ok = True
-    for m in (cz, sv, hd):
+    for m in (cz, sv, hd, ct, lo):
         e1, _ = tool("save_model", model_id=m["model_id"], path=os.path.join(d, m["model_id"] + ".bart"))
         e2, back = tool("load_model", path=os.path.join(d, m["model_id"] + ".bart"))
         ok = ok and not e1 and not e2 and back["kind"] == m["kind"]
-    check(ok, "causal, survival and hurdle models through the engine's file")
+    check(ok, "causal, survival, hurdle, count and logit models through the engine's file")
 aft_rows = []
 for r in rows:
     log_t, log_c = 1 + r["x1"] + random.gauss(0, 0.3), random.uniform(0.5, 2.5)

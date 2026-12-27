@@ -1,7 +1,7 @@
 [
 {
  "name": "fit_model",
- "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear part, random intercepts and, for a positive right-skewed response, models of log(y) that predict y (response_transform). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival, fit_recurrent and fit_hurdle.",
+ "description": "Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary (training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model, with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear part, random intercepts and, for a positive right-skewed response, models of log(y) that predict y (response_transform). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival, fit_recurrent, fit_hurdle and fit_count.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -44,9 +44,10 @@
     "enum": [
      "probit_independent",
      "probit",
-     "sequential"
+     "sequential",
+     "logit"
     ],
-    "description": "More than two classes only: multinomial probit with independent utilities (default), with correlated utilities, or sequential binary models."
+    "description": "More than two classes only: multinomial probit with independent utilities (default), with correlated utilities, sequential binary models, or multinomial logistic regression."
    },
    "class_order": {
     "type": "array",
@@ -589,8 +590,113 @@
  }
 },
 {
+ "name": "fit_count",
+ "description": "Fit a model of counts, such as events per person or claims per policy: log-linear BART, Poisson or negative binomial. With exposure_column (hours, population, ...) the expected count of a row is its exposure times its rate. predict gives expected counts with credible intervals, prediction intervals of new counts and P(y = 0 | x).",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "response"
+  ],
+  "properties": {
+   "data": {
+    "description": "The data inline: an array of row objects ([{\"x1\": 1, \"y\": 2}, ...]) or an object of columns ({\"x1\": [...], ...}). Missing values as null.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "predictors": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "Predictor (covariate) columns. Default: every column not otherwise used."
+   },
+   "response": {
+    "type": "string",
+    "description": "The column of counts: whole numbers, not negative and not all 0."
+   },
+   "family": {
+    "type": "string",
+    "enum": [
+     "poisson",
+     "negative_binomial"
+    ],
+    "description": "negative_binomial for counts that vary more than Poisson ones: the variance is mean + mean^2 / kappa, with kappa estimated. Default poisson."
+   },
+   "exposure_column": {
+    "type": "string",
+    "description": "A column of positive exposures, which multiply the expected counts (default: 1 each). It is not used as a predictor."
+   },
+   "prior_sd": {
+    "type": "number",
+    "description": "The prior standard deviation of log(rate) (default: from the counts and k)."
+   },
+   "dispersion_prior": {
+    "type": "array",
+    "items": {
+     "type": "number"
+    },
+    "description": "Negative binomial: a and b of the prior kappa / (1 + kappa) ~ Beta(a, b) (default 5, 3)."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the credible and prediction intervals, default 0.95."
+   },
+   "num_trees": {
+    "type": "integer",
+    "description": "Default 50."
+   },
+   "num_burn_in": {
+    "type": "integer",
+    "description": "Default 250."
+   },
+   "num_samples": {
+    "type": "integer",
+    "description": "Posterior samples kept after burn-in. Default 1000."
+   },
+   "num_chains": {
+    "type": "integer",
+    "description": "Default 1. Use 4 to check convergence with convergence_diagnostics."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1; results are reproducible for a given seed, whatever the number of threads."
+   },
+   "k": {
+    "type": "number",
+    "description": "Prior shrinkage of the leaf values (default 2)."
+   },
+   "alpha": {
+    "type": "number",
+    "description": "Tree prior: base of the probability of a split (default 0.95)."
+   },
+   "beta": {
+    "type": "number",
+    "description": "Tree prior: power of the depth penalty (default 2)."
+   },
+   "sparse": {
+    "type": "boolean",
+    "description": "Linero's sparse Dirichlet prior on the split probabilities (default true)."
+   },
+   "use_missing_data": {
+    "type": "boolean",
+    "description": "Handle missing predictor values in the trees (default false: rows with missing predictors are an error)."
+   },
+   "missing_indicators": {
+    "type": "boolean",
+    "description": "Also add indicators of missingness as predictors (with use_missing_data)."
+   }
+  }
+ }
+},
+{
  "name": "predict",
- "description": "Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or prediction intervals (for a new y), all on the scale of y also for a model of log(y); with times, a censored regression gives survival curves. Classification: probability of the target level, or the class; multiclass and ordinal: one probability per class, or the class. Causal: the effect at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean.",
+ "description": "Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or prediction intervals (for a new y), all on the scale of y also for a model of log(y); with times, a censored regression gives survival curves. Classification: probability of the target level, or the class; multiclass and ordinal: one probability per class, or the class. Causal: the effect at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean. Counts: the expected count with intervals and P(y = 0), for the exposures in exposure_column.",
  "inputSchema": {
   "type": "object",
   "required": [
@@ -665,6 +771,10 @@
    "event_times_column": {
     "type": "string",
     "description": "Recurrent events: instead of event_times, a column of times separated by \";\"."
+   },
+   "exposure_column": {
+    "type": "string",
+    "description": "Counts: the column with the new rows' exposures (default: 1 each, which gives the rates)."
    },
    "output_csv_path": {
     "type": "string",

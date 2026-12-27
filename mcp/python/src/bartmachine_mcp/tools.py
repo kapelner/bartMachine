@@ -390,6 +390,10 @@ class Session:
             s |= {"method": "s_learner", "estimates": table_rows(**m.estimates), "num_flagged": int(one["num_flagged"])}
         elif f.kind == "hurdle":
             s |= {"n": int(one["num_rows"]), "num_zeros": int(one["num_zeros"]), "log_transform": bool(one["log_transform"])}
+        elif f.kind == "count":
+            s |= {"n": int(one["num_rows"]), "family": m.family, "base_rate": one["base_rate"], "prior_sd": one["prior_sd"]}
+            if m.family == "negative_binomial":
+                s |= {"dispersion": one["dispersion_mean"], "dispersion_lower": one["dispersion_lower"], "dispersion_upper": one["dispersion_upper"]}
         else:
             counts: dict[str, Any] = {"subjects": int(one["num_subjects"]), "records": int(one["num_records"])}
             if f.kind == "recurrent":
@@ -684,6 +688,15 @@ class Session:
         given = {"log_transform": a["log_transform"]} if "log_transform" in a else {}
         return self._add(Fitted(bm.bart_machine_hurdle(X, y, conf_level=conf_level_of(a), **given, **bart_settings(a), **self.threads), "hurdle"))
 
+    def fit_count(self, a: Arguments) -> Any:
+        table = self._frame(a)
+        y = numbers_of(table, a["response"], "response")
+        X = predictors_of(table, a.get("predictors"), [a["response"], a.get("exposure_column")])
+        given = {name: a[name] for name in ("family", "prior_sd", "dispersion_prior") if name in a}
+        if "exposure_column" in a:
+            given["exposure"] = numbers_of(table, a["exposure_column"], "exposure_column")
+        return self._add(Fitted(bm.bart_machine_count(X, y, conf_level=conf_level_of(a), **given, **bart_settings(a), **self.threads), "count"))
+
     # ---- Predictions
 
     def predict(self, a: Arguments) -> Any:
@@ -694,7 +707,7 @@ class Session:
         extra: dict[str, Any] = {"warnings": warnings} if warnings else {}
         kinds_of = {"intervals": ("regression",), "type": ("classification", "multiclass", "ordinal"), "propensity_column": ("causal", "bcf"),
                     "rmst_horizon": ("survival", "competing_risks", *(("regression",) if "times" in a else ())),
-                     "end_time": ("recurrent",), "event_times": ("recurrent",), "event_times_column": ("recurrent",)}
+                     "end_time": ("recurrent",), "event_times": ("recurrent",), "event_times_column": ("recurrent",), "exposure_column": ("count",)}
         for name, kinds in kinds_of.items():
             if name in a and f.kind not in kinds and a[name] != "none":
                 raise ToolError(f"{name} is for {' or '.join(kinds)} models; this one is {f.kind}")
@@ -763,6 +776,12 @@ class Session:
             rows = table_rows(y_hat=r["mean"], ci_lower=r["lower"], ci_upper=r["upper"], pi_lower=r["pi_lower"], pi_upper=r["pi_upper"],
                               prob_zero=r["prob_zero"], positive_mean=r["positive_mean"])
             note = "y_hat = E(y | x) with credible (ci_) and prediction (pi_) intervals, prob_zero = P(y = 0 | x), positive_mean = E(y | x, y > 0)"
+        elif f.kind == "count":
+            exposure = numbers_of(table, a["exposure_column"], "exposure_column") if "exposure_column" in a else None
+            r = m.predict(X, exposure=exposure, conf_level=conf_level_of(a), **self.threads)
+            rows = table_rows(y_hat=r["mean"], ci_lower=r["lower"], ci_upper=r["upper"], pi_lower=r["pi_lower"], pi_upper=r["pi_upper"], prob_zero=r["prob_zero"])
+            note = (f"y_hat = expected count{' for an exposure of 1' if exposure is None else ''} with credible (ci_) and prediction (pi_, of a new count) intervals, "
+                    "prob_zero = P(y = 0 | x)")
         else:
             r = m.predict(X, rmst_horizon=a.get("rmst_horizon"), conf_level=conf_level_of(a), **self.threads)
             return self._curves(f, a, X, extra, r, "survival curves: survival[row][time] at the grid times; also median survival (null: the curve stays above 1/2) and RMST per row")
