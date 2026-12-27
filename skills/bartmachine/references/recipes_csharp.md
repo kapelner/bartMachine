@@ -206,6 +206,8 @@ NamedArrays curves = aft.BartMachineAftSurvival(test, [5, 10, 20], logScale: tru
 string[] ordered = x1[..150].Select(v => v < 1.0 / 3 ? "low" : v < 2.0 / 3 ? "mid" : "high").ToArray();
 using ExtendedModel ordinal = Bart.BartMachineOrdinal(train, ordered, ["low", "mid", "high"], options, numThreads: 2);
 Check(ordinal.PredictClass(test).Length == test.Rows && curves.Matrix("survival_mean").GetLength(0) == 3);   // also ordinal.GetCutpoints()
+using ExtendedModel q90 = Bart.BartMachineExtended(train, yTrain, options with { Quantile = 0.9 }, new ExtendedOptions(), numThreads: 2);  // not the mean of y; K is 5 by default here
+Check(q90.BartPredictForTestData(test, yTest).Errors.CheckLoss > 0);    // instead of the RMSE; no prediction intervals
 ```
 
 ## 13. Bayesian causal forests

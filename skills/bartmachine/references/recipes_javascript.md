@@ -184,6 +184,8 @@ assert.equal((await aft.bartMachineAftSurvival(xTest, [5, 10, 20])).survival_mea
 const ordered = await bart.bartMachineOrdinal(xTrain, level.slice(0, 150), ["low", "mid", "high"], { seed: 1, numTrees: 50 });           // from the lowest level
 assert.equal((await ordered.predict(xTest)).class_probs.columns, 3);
 console.log(await ordered.predictClass(xTest.slice(0, 5)), ordered.getCutpoints().columns);
+const q90 = await bart.bartMachine(xTrain, yTrain, { quantile: 0.9, seed: 1, numTrees: 50 });   // the 0.9 quantile of y instead of its mean; k is 5 by default here
+assert((await q90.bartPredictForTestData(xTest, yTest)).check_loss > 0);                       // instead of rmse; no prediction intervals
 ```
 
 ## 13. A Bayesian causal forest

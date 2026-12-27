@@ -195,6 +195,9 @@ assert(isequal(size(curves.survival_mean), [3 numel(test)]))
 ordered = bartmachine.bartMachineOrdinal(Xtr, three(train), 'Levels', {'low', 'mid', 'high'}, 'Seed', 1, 'NumTrees', 50);   % from the lowest to the highest
 r = predict(ordered, Xte);
 assert(all(abs(sum(r.class_probs, 2) - 1) < 1e-9) && size(getCutpoints(ordered), 2) == 2)
+q90 = bartmachine.bartMachine(Xtr, y(train), 'Quantile', 0.9, 'Seed', 1, 'NumTrees', 50);      % the 0.9 quantile of y instead of its mean; K is 5 by default here
+tested = bartPredictForTestData(q90, Xte, y(test));                           % check_loss instead of rmse; no prediction intervals
+assert(tested.check_loss > 0)
 ```
 
 ## 13. A Bayesian causal forest

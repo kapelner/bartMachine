@@ -18,6 +18,9 @@ Every function that R's bartMachine has has R's name, and R's arguments: `bart_m
 
 Added since the first draft:
 
+- Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
+  covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
+  the responses at most their predictions (`check_loss`, `PseudoR1`, `share_below`); there are credible but no prediction intervals.
 - Model types for MLJ, `BartRegressor` and `BartClassifier` (two or more classes), with the options of `bart_machine` as hyperparameters and the same models: predictive
   distributions, `predict_mean`, `predict_mode`, `feature_importances`, saving of machines, and the package's model in `fitted_params(mach).model`. The new dependency is
   MLJModelInterface; the page MLJ of the manual has the examples.

@@ -206,6 +206,8 @@ $aft = Bart::bartMachineExtended($x, array_map(log(...), $time), $options, $cens
 $curves = $aft->bartMachineAftSurvival($test, [5, 10, 20], logScale: true);                 // names as predictSurvival()
 $ordinal = Bart::bartMachineOrdinal($train, $level, ['low', 'mid', 'high'], $options, numThreads: 2);
 $check(count($ordinal->predictClass($test)) === $test->rows && $curves['survival_mean']->rows === 3);   // also $ordinal->getCutpoints()
+$q90 = Bart::bartMachineExtended($train, $yTrain, $options->with(quantile: 0.9), new ExtendedOptions(), numThreads: 2);   // not the mean of y; k is 5 by default here
+$check($q90->bartPredictForTestData($test, $yTest)->errors->checkLoss > 0);        // instead of the RMSE; no prediction intervals
 ```
 
 ## 13. Bayesian causal forests

@@ -221,6 +221,9 @@ ExtendedModel aft = Bart.bartMachineExtended(x, Response.numeric(logTime), optio
 Results curves = aft.bartMachineAftSurvival(test, new double[] {5, 10, 20}, true, Double.NaN, 0.95, false, run);  // names as predictSurvival()
 ExtendedModel ordinal = Bart.bartMachineOrdinal(train, level, List.of("low", "mid", "high"), options, ExtendedOptions.defaults(), run);
 assert ordinal.predictClass(test, run).length == test.rows();                       // also ordinal.getCutpoints() and class_probs of predict()
+BartOptions ofQuantile = BartOptions.builder().seed(1).numChains(2).quantile(0.9).build();     // the 0.9 quantile of y instead of its mean; k is 5 by default here
+ExtendedModel q90 = Bart.bartMachineExtended(train, yTrain, ofQuantile, ExtendedOptions.defaults(), run);
+assert q90.bartPredictForTestData(test, yTest, run).errors().checkLoss() > 0;       // instead of the RMSE; no prediction intervals
 ```
 
 ## 13. Bayesian causal forests

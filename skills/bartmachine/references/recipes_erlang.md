@@ -198,7 +198,10 @@ true = lists:all(fun({A, B}) -> A =< B end, lists:zip(PredictionLower, Lower)),
 3 = length(AftCurves),
 {ok, Ordered} = bartmachine:bart_machine_ordinal(Xtr, lists:sublist(Three, 150), [low, mid, high], #{seed => 1, num_trees => 50}),   % from the lowest level
 {ok, #{class_probs := LevelProbabilities}} = bartmachine:predict(Ordered, Xte, #{}),
-true = lists:all(fun(Row) -> abs(lists:sum(Row) - 1) < 1.0e-9 end, LevelProbabilities).
+true = lists:all(fun(Row) -> abs(lists:sum(Row) - 1) < 1.0e-9 end, LevelProbabilities),
+{ok, Q90} = bartmachine:bart_machine(Xtr, Ytr, #{quantile => 0.9, seed => 1, num_trees => 50}),      % the 0.9 quantile of y instead of its mean; k is 5 by default here
+{ok, #{check_loss := CheckLoss}} = bartmachine:bart_predict_for_test_data(Q90, Xte, Yte),            % instead of rmse; no prediction intervals
+true = CheckLoss > 0.
 ```
 
 ## 13. A Bayesian causal forest

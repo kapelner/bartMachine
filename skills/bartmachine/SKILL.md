@@ -60,6 +60,10 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
     a school, batches, sites) or coordinates, test it: `check_assumption_independence(fit, order = ..., groups = ..., coordinates = ...)` (a vector
     per training row, or column names). If the group tests reject, refit with `random_intercepts = "<group column>"`; for an order or
     coordinates, add the time or the coordinates as predictors.
+14. **Quantiles** (2.3.1): `bartMachine(X, y, quantile = 0.9)` models that quantile of `y` instead of its mean (0.5: the median, robust to outliers), with `k = 5`
+    by default. Its error is the check loss (`bart_predict_for_test_data()`, `k_fold_cv(quantile = )`). It has no prediction intervals: for an
+    interval that contains a new `y` with probability 0.9, fit `quantile = 0.05` and `quantile = 0.95`, and check the
+    coverage on held-out rows: with few rows (some hundreds) it can be well below.
 
 ## Recipes
 
@@ -80,6 +84,7 @@ checks, so they match the current version:
 | Causal effects of a binary treatment | 11 | `bart_machine_causal`, `bart_machine_bcf`, `bcf_effects` |
 | Survival, competing risks, recurrent events | 12 | `bart_machine_survival`, `bart_machine_hazard_ratio`, `bart_machine_competing_risks`, `bart_machine_recurrent` |
 | Many zeros plus positive values | 13 | `bart_machine_hurdle` |
+| A quantile instead of the mean | 14 | `bartMachine(quantile = )`, `bart_predict_for_test_data`, `k_fold_cv` |
 
 ## Other languages
 

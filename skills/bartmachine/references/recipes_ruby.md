@@ -183,6 +183,8 @@ ordinal = BartMachine.bart_machine_ordinal(x_train, level[0...150], %w[low mid h
 p ordinal.predict_class(x_test).tally
 noisy = BartMachine.bart_machine_extended(x_train, y_train, heteroskedastic: true, seed: 1)     # noise whose standard deviation depends on the predictors
 check.call(noisy.bart_machine_get_sd_posterior(x_test).size == 50)               # its draws, a row per row
+q90 = BartMachine.bart_machine(x_train, y_train, quantile: 0.9, seed: 1)          # the 0.9 quantile of y instead of its mean; k is 5 by default here
+check.call(q90.bart_predict_for_test_data(x_test, y_test)["check_loss"] > 0)     # instead of rmse; no prediction intervals
 ```
 
 ## 13. Bayesian causal forests

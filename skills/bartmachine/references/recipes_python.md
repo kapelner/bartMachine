@@ -193,6 +193,9 @@ assert aft.bart_machine_aft_survival(X.iloc[test], [5, 10, 20])["survival_mean"]
 ordered = bartmachine.bart_machine_ordinal(X.iloc[train], y3[train], ["low", "mid", "high"], seed=1, num_trees=50)   # the levels from the lowest
 assert np.allclose(ordered.predict(X.iloc[test])["class_probs"].sum(axis=1), 1) and ordered.get_cutpoints().shape[1] == 2
 print(ordered.predict_class(X.iloc[test[:5]]))                 # bart_machine() does the same with an ordered pandas categorical
+q90 = bartmachine.bart_machine(X.iloc[train], y[train], quantile=0.9, seed=1, num_trees=50)    # the 0.9 quantile of y instead of its mean; k is 5 by default here
+tested = q90.bart_predict_for_test_data(X.iloc[test], y[test])  # y_hat, and check_loss, PseudoR1 and share_below instead of rmse; no prediction intervals
+assert tested["check_loss"] > 0
 ```
 
 ## 13. A Bayesian causal forest

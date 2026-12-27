@@ -177,6 +177,8 @@ noisy = bart_machine_extended(Xtr, y[train]; heteroskedastic = true, seed = 1, n
 @assert size(bart_machine_get_sd_posterior(noisy, Xte), 1) == length(test)   # the draws of the standard deviation of the noise
 ordered = bart_machine_ordinal(Xtr, level[train], ["low", "mid", "high"]; seed = 1, num_trees = 50)   # the levels from the lowest to the highest
 @assert all(isapprox.(sum(class_probabilities(ordered, Xte); dims = 2), 1)) && size(get_cutpoints(ordered), 2) == 2
+q90 = bart_machine(Xtr, y[train]; quantile = 0.9, seed = 1, num_trees = 50)      # the 0.9 quantile of y instead of its mean; k is 5 by default here
+@assert bart_predict_for_test_data(q90, Xte, y[test]).check_loss > 0             # instead of rmse; no prediction intervals
 ```
 
 ## 13. A Bayesian causal forest

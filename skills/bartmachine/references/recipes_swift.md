@@ -229,6 +229,10 @@ let ordinal = try Bart.bartMachineOrdinal(train, level, labels: ["low", "mid", "
 let labels = try ordinal.predictClass(test)              // also ordinal.getCutpoints() and class_probs of predict
 check(labels.count == test.rowCount)
 check(try curves.matrix("survival_mean").rowCount == 3)
+var ofQuantile = options                             // the 0.9 quantile of y instead of its mean; k is 5 by default here
+ofQuantile.quantile = 0.9
+let q90 = try Bart.bartMachineExtended(train, yTrain, options: ofQuantile, extendedOptions: ExtendedOptions(), run: run)
+check(try q90.bartPredictForTestData(test, yTest).errors.checkLoss > 0)       // instead of the RMSE; no prediction intervals
 ```
 
 ## 13. Bayesian causal forests

@@ -201,5 +201,8 @@ bart_machine level3 x1 x2 x3 g if train, ordinal seed(1) num_chains(2) name(ordi
 predict double o1 o2 o3 if !train, pr
 bart_machine y x1 x2 x3 g if train, heteroskedastic seed(1) num_chains(2) name(unequal) nolog
 predict double noise if !train, sd                                          // the standard deviation of the noise at each observation
+bart_machine y x1 x2 x3 g if train, quantile(0.9) seed(1) num_chains(2) name(q90) nolog    // the 0.9 quantile of y instead of its mean; k is 5 by default here
+bart_predict_for_test_data y if !train                                          // the check loss instead of the RMSE; no prediction intervals
+display "test check loss " r(check_loss)
 bartmachine_drop _all
 ```

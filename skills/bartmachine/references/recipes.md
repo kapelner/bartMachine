@@ -185,3 +185,15 @@ hurdle <- bart_machine_hurdle(X[train, ], y_hurdle[train], num_trees = 50, seed 
 hp <- predict(hurdle, X[test, ])
 head(hp$summary)                                          # y_hat, ci_*, pi_*, prob_zero, positive_mean per row
 ```
+
+## 14. A quantile of y instead of its mean (2.3.1)
+
+```r
+q90 <- bartMachine(X[train, ], y[train], quantile = 0.9, seed = 1, num_chains = 2)      # k is 5 by default here, not 2
+upper <- predict(q90, X[test, ])                          # the 0.9 quantile of y at each row
+head(calc_credible_intervals(q90, X[test, ]))             # of the quantile; there are no prediction intervals
+bart_predict_for_test_data(q90, X[test, ], y[test])$check_loss      # the error of a quantile model, also of k_fold_cv(quantile = )
+q10 <- bartMachine(X[train, ], y[train], quantile = 0.1, seed = 1, num_chains = 2)
+mean(predict(q10, X[test, ]) <= y[test] & y[test] <= upper)         # two models give an interval for a new y. It aims at 0.8 but covers less with
+                                                                    # few rows, as here (about 0.6): check it on held-out rows
+```

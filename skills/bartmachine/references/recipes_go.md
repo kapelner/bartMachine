@@ -283,6 +283,10 @@ unequal := bartmachine.DefaultExtendedOptions() // noise whose standard deviatio
 unequal.Heteroskedastic = true
 sd := must(must(bartmachine.BartMachineExtended(ctx, train, yTrain, opts, unequal)).BartMachineGetSdPosterior(ctx, test)) // rows x draws
 check(sd.Rows == 50)
+ofQuantile := *opts // the 0.9 quantile of y instead of its mean; K is 5 by default here
+ofQuantile.Quantile = 0.9
+q90 := must(bartmachine.BartMachineExtended(ctx, train, yTrain, &ofQuantile, nil))
+check(must(q90.BartPredictForTestData(ctx, test, bartmachine.Values(yTest))).CheckLoss > 0) // instead of the RMSE; no prediction intervals
 ```
 
 ## 13. Bayesian causal forests

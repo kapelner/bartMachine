@@ -224,6 +224,8 @@ let ordinal = options.bart_machine_ordinal(&train, &level[..150], &["low", "mid"
 println!("{:?}", ordinal.predict_class(&test, 0.5)?);
 let unequal = options.bart_machine_extended(&train, y_train, &ExtendedOptions::new().heteroskedastic(true))?;    // noise that depends on the predictors
 assert_eq!(unequal.bart_machine_get_sd_posterior(&test)?.num_rows(), 50);                           // the draws of its standard deviation
+let q90 = options.clone().quantile(0.9).bart_machine_extended(&train, y_train, &ExtendedOptions::new())?;    // not the mean of y; k is 5 by default here
+assert!(q90.bart_predict_for_test_data(&test, y_test)?.errors.check_loss > 0.0);                 // instead of the RMSE; no prediction intervals
 ```
 
 ## 13. Bayesian causal forests
