@@ -337,7 +337,7 @@ let cv = try Bart.kFoldCv(x, .numeric(y), options: oneChain, grid: regressionGri
 var cvOptions = cv.points[cv.best]
 cvOptions.numChains = 4
 let bartMachineCv = try Bart.bartMachine(x, .numeric(y), options: cvOptions, run: run)
-print("  bartMachine CV win: k: \(Report.round(cvOptions.k, 2)) nu, q: \(Report.round(cvOptions.nu, 2)), \(Report.round(cvOptions.q, 2)) m: \(cvOptions.numTrees)")
+print("  bartMachine CV win: k: \(Report.round(cvOptions.k!, 2)) nu, q: \(Report.round(cvOptions.nu, 2)), \(Report.round(cvOptions.q, 2)) m: \(cvOptions.numTrees)")
 ```
 
 ```text
@@ -1534,7 +1534,7 @@ let pimaOptions = pimaCv.points[brier.firstIndex(of: brier.min()!)!]
 var pimaPerThread = pimaOptions
 pimaPerThread.numChains = 0
 let bartMachinePima = try Bart.bartMachine(xPima, diabetesResponse, options: pimaPerThread, run: run)
-print("  bartMachine CV win: k: \(Report.round(pimaOptions.k, 2)) m: \(pimaOptions.numTrees)")
+print("  bartMachine CV win: k: \(Report.round(pimaOptions.k!, 2)) m: \(pimaOptions.numTrees)")
 ```
 
 ```text
@@ -1578,7 +1578,7 @@ The out-of-fold Brier score of each grid point, from the lowest:
 ```swift
 print("  k num_trees oos_error")
 for g in brier.indices.sorted(by: { brier[$0] < brier[$1] }) {
-    print("\(Report.round(pimaCv.points[g].k, 1)) \(pimaCv.points[g].numTrees) \(Report.round(brier[g], 4))")
+    print("\(Report.round(pimaCv.points[g].k!, 1)) \(pimaCv.points[g].numTrees) \(Report.round(brier[g], 4))")
 }
 ```
 

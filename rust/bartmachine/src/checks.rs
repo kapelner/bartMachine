@@ -372,7 +372,7 @@ pub struct SummaryValues {
     pub multiclass_method: Option<&'static str>,
     /// The numbers by R's names: `n`, `p`, `num_trees`, `num_burn_in`, `num_samples`, `num_chains`, `thin`, `time_to_build` (seconds), `use_missing_data`,
     /// `rhat`, `k` (if it was sampled: mean and 95% interval); regression: `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`, `rmse`, `PseudoRsq`,
-    /// `normality_p_val`, `zero_mean_p_val`; classification: `confusion_matrix`, `misclassification_error`. NaN is R's `NA`. What the model does not know,
+    /// `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `L1_err` on `quantile`, `prior_k`, `check_loss`, `PseudoR1`, `share_below`); classification: `confusion_matrix`, `misclassification_error`. NaN is R's `NA`. What the model does not know,
     /// as a loaded one its fit to the training data, is not there.
     pub values: Results,
 }
@@ -397,9 +397,12 @@ impl SummaryValues {
             num_samples: count("num_samples"),
             num_chains: count("num_chains"),
             rhat: number("rhat"),
-            sigma: number("sigsq_mean").filter(|_| self.pred_type == "regression").map(f64::sqrt),
+            sigma: number("sigsq_mean").filter(|_| self.pred_type == "regression" && self.values.get("quantile").is_none()).map(f64::sqrt),
             rmse: number("rmse"),
             r_squared: number("PseudoRsq"),
+            quantile: number("quantile"),
+            check_loss: number("check_loss"),
+            pseudo_r1: number("PseudoR1"),
             misclassification_error: number("misclassification_error"),
         }
     }
@@ -425,6 +428,12 @@ pub struct Glance {
     pub rmse: Option<f64>,
     /// Regression: the in-sample pseudo-R^2 (R's `r.squared`)
     pub r_squared: Option<f64>,
+    /// The quantile that the model is of ([`Options::quantile`](crate::Options#structfield.quantile)), for which the three above are `None`
+    pub quantile: Option<f64>,
+    /// Of such a model: the in-sample mean check loss
+    pub check_loss: Option<f64>,
+    /// Of such a model: the in-sample pseudo R^1 (R's `pseudo.r1`)
+    pub pseudo_r1: Option<f64>,
     /// Classification and ordinal: the in-sample share of errors
     pub misclassification_error: Option<f64>,
 }

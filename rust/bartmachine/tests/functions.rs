@@ -47,7 +47,8 @@ fn message<T>(result: Result<T, Error>) -> String {
 #[test]
 fn defaults_come_from_the_engine() {
     let o = Options::new();
-    assert_eq!((o.num_trees, o.k, o.alpha, o.seed, o.sig_sq_est), (50, 2.0, 0.95, None, None));
+    assert_eq!((o.num_trees, o.k, o.alpha, o.seed, o.sig_sq_est), (50, None, 0.95, None, None));
+    assert_eq!((o.quantile, Options::new() == o), (None, true));
     assert!(o.num_threads >= 1);
     assert!(engine_version().split('.').count() >= 3);
 }

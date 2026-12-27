@@ -31,6 +31,7 @@
 //! | three or more classes | [`Options::bart_machine_multiclass`], [`Options::bart_machine_classes`], [`MulticlassModel`] |
 //! | linear parts, random intercepts, censored and ordinal responses, unequal noise | [`Options::bart_machine_extended`], [`Options::bart_machine_ordinal`], [`ExtendedOptions`], [`ExtendedModel`] |
 //! | the logarithm of the response | [`Options::response_transform`], [`ResponseTransform`] |
+//! | a quantile of the response | [`Options::quantile`], [`ExtendedModel::quantile`], [`ExtendedModel::bart_predict_for_test_data`], [`QuantileErrors`] |
 //! | Bayesian causal forests | [`Options::bart_machine_bcf`], [`Options::for_bcf`], [`BcfOptions`], [`BcfModel`] |
 //! | any model file | [`bart_machine_load`], [`from_bytes`], [`Kind`] |
 //! | tuning | [`Options::k_fold_cv`], [`Options::bart_machine_cv`], [`Options::bart_machine_multiclass_cv`], [`Options::bart_machine_extended_cv`], [`CvOptions`], [`Search`] |
@@ -84,8 +85,8 @@ pub use checks::{
 pub use diagnostics::{dummify_data, ols_residuals, permutation_stop_after, ConvergenceDiagnostics, ConvergenceOptions};
 pub use engine::{engine_version, Stop};
 pub use error::{Error, Result};
-pub use errors::{classification_errors, regression_errors, ClassificationErrors, RegressionErrors};
-pub use extended::{BcfModel, BcfOptions, ExtendedModel, ExtendedOptions, OrdinalLink};
+pub use errors::{classification_errors, regression_errors, ClassificationErrors, QuantileErrors, RegressionErrors};
+pub use extended::{BcfModel, BcfOptions, ExtendedModel, ExtendedOptions, OrdinalLink, QuantileTestPredictions};
 pub use held_out::HeldOutSummary;
 pub use matrix::{mean, reduce, Matrix, Over};
 pub use model::{predict_bart_machine_arr, Convergence, CountType, Interval, Model, PartialDependence, TestPredictions, TrainingColumn};

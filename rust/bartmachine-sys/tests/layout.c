@@ -6,6 +6,7 @@
 static const char* (*last_error)(void) = bart_last_error;
 static const char* (*version)(void) = bart_version;
 static int32_t (*regression_errors)(const double*, const double*, int32_t, double*) = bart_regression_errors;
+static int32_t (*quantile_errors)(const double*, const double*, int32_t, double, double*) = bart_quantile_errors;
 static int32_t (*classification_errors)(const double*, const double*, int32_t, double, int32_t*, double*) = bart_classification_errors;
 static int32_t (*reduce)(const double*, int32_t, int32_t, int32_t, int32_t, int32_t, double*) = bart_reduce;
 static bart_table* (*table_new)(int32_t) = bart_table_new;
@@ -241,6 +242,8 @@ static int32_t (*extended_is_classification_)(const bart_extended*) = bart_exten
 static int32_t (*extended_is_censored_)(const bart_extended*) = bart_extended_is_censored;
 static int32_t (*extended_is_heteroskedastic_)(const bart_extended*) = bart_extended_is_heteroskedastic;
 static int32_t (*extended_is_log_response_)(const bart_extended*) = bart_extended_is_log_response;
+static double (*extended_quantile_)(const bart_extended*) = bart_extended_quantile;
+static double (*extended_prior_k_)(const bart_extended*) = bart_extended_prior_k;
 static int32_t (*extended_num_samples_)(const bart_extended*) = bart_extended_num_samples;
 static int32_t (*extended_num_labels_)(const bart_extended*) = bart_extended_num_labels;
 static const char* (*extended_label_)(const bart_extended*, int32_t) = bart_extended_label;
@@ -347,6 +350,7 @@ int main(void) {
   OPTION(interaction_columns);
   OPTION(keep_leaf_y_avg);
   OPTION(response_transform);
+  OPTION(quantile);
   GRID(num_points);
   GRID(k);
   GRID(q);
@@ -421,8 +425,8 @@ int main(void) {
   FIELD(bart_bcf_options, overlap_cut);
   FIELD(bart_bcf_options, exclude_flagged);
   FIELD(bart_bcf_options, conf_level);
-  printf("extended %d %d %d %d %d %d %d %d %d\n", BART_KIND_LINEAR_PART, BART_KIND_RANDOM_INTERCEPTS, BART_KIND_ORDINAL, BART_KIND_HETEROSKEDASTIC,
-         BART_KIND_BCF, BART_KIND_CENSORED, BART_KIND_LOG_RESPONSE, BART_TRANSFORM_NONE, BART_TRANSFORM_LOG);
+  printf("extended %d %d %d %d %d %d %d %d %d %d\n", BART_KIND_LINEAR_PART, BART_KIND_RANDOM_INTERCEPTS, BART_KIND_ORDINAL, BART_KIND_HETEROSKEDASTIC,
+         BART_KIND_BCF, BART_KIND_CENSORED, BART_KIND_LOG_RESPONSE, BART_KIND_QUANTILE, BART_TRANSFORM_NONE, BART_TRANSFORM_LOG);
   printf("tests %d %d %d %d %d %d %d %d %d %d %d %d\n", BART_TEST_BREUSCH_PAGAN, BART_TEST_WHITE, BART_TEST_BART, BART_TEST_LJUNG_BOX,
          BART_TEST_DURBIN_WATSON, BART_TEST_BART_ORDER, BART_TEST_GROUPS, BART_TEST_BART_GROUPS, BART_TEST_MORANS_I, BART_TEST_BART_COORDINATES,
          BART_TEST_SHAPIRO_WILK, BART_TEST_T_TEST_MEAN_ZERO);

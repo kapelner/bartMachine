@@ -325,7 +325,7 @@ Grid grid = Grid.builder().k(2, 3, 5).numTrees(20, 50).build();
 CrossValidation cv = Bart.kFoldCv(x, Response.numeric(yTrain), options, grid, 5, run);
 for (int g = 0; g < grid.size(); g++) {
     BartOptions at = grid.at(g, options);
-    System.out.printf("k = %.0f, %2d trees: RMSE %.3f%s%n", at.k(), at.numTrees(), cv.errors()[g], g == cv.best() ? "  <- best" : "");
+    System.out.printf("k = %.0f, %2d trees: RMSE %.3f%s%n", at.k().getAsDouble(), at.numTrees(), cv.errors()[g], g == cv.best() ? "  <- best" : "");
 }
 try (BartModel best = Bart.bartMachine(x, Response.numeric(yTrain), grid.at(cv.best(), options))) {
     System.out.println(best);

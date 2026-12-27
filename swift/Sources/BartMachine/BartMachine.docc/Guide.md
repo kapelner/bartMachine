@@ -312,7 +312,7 @@ of each. Build the final model with the best settings.
 ```swift
 let cv = try Bart.kFoldCv(x, .numeric(yTrain), options: options, grid: Grid(k: [2, 3, 5], numTrees: [20, 50]), kFolds: 5)
 for (g, at) in cv.points.enumerated() {
-    print("k = \(Int(at.k)), \(at.numTrees) trees: RMSE \(text(cv.errors[g]))\(g == cv.best ? "  <- best" : "")")
+    print("k = \(Int(at.k!)), \(at.numTrees) trees: RMSE \(text(cv.errors[g]))\(g == cv.best ? "  <- best" : "")")
 }
 let best = try Bart.bartMachine(x, .numeric(yTrain), options: cv.points[cv.best])
 print(best)

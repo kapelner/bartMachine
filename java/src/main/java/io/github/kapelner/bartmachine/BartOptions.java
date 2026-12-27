@@ -115,6 +115,11 @@ public final class BartOptions {
         return values.get(JAVA_DOUBLE, at(name));
     }
 
+    private OptionalDouble optional(String name) {
+        double v = number(name);
+        return Double.isNaN(v) ? OptionalDouble.empty() : OptionalDouble.of(v);
+    }
+
     /** The struct for a call about these data. */
     MemorySegment forCall(DataTable data, boolean classification, Arena arena) {
         return forCall(data, classification, List.of(), arena);
@@ -243,12 +248,12 @@ public final class BartOptions {
     }
 
     /**
-     * How strongly the values of the leaves are shrunk; larger is more.
+     * How strongly the values of the leaves are shrunk; larger is more. Without a value it is the engine's default: 5 with a {@link #quantile()}, else 2.
      *
-     * @return positive
+     * @return the value, if one was given
      */
-    public double k() {
-        return number("k");
+    public OptionalDouble k() {
+        return optional("k");
     }
 
     /**
@@ -345,6 +350,15 @@ public final class BartOptions {
     }
 
     /**
+     * The quantile of the response that a regression models instead of its mean.
+     *
+     * @return its probability, if one was given
+     */
+    public OptionalDouble quantile() {
+        return optional("quantile");
+    }
+
+    /**
      * The relative probabilities of the three proposals of the sampler: to grow, prune and change a tree.
      *
      * @return three weights
@@ -368,8 +382,7 @@ public final class BartOptions {
      * @return the estimate, if one was given
      */
     public OptionalDouble sigSqEst() {
-        double v = number("sig_sq_est");
-        return Double.isNaN(v) ? OptionalDouble.empty() : OptionalDouble.of(v);
+        return optional("sig_sq_est");
     }
 
     /**
@@ -523,7 +536,7 @@ public final class BartOptions {
         }
 
         /**
-         * How strongly the values of the leaves are shrunk; larger is more.
+         * How strongly the values of the leaves are shrunk; larger is more. The default is 2, and 5 with a {@link #quantile(double)}.
          *
          * @param k positive
          * @return this builder
@@ -632,6 +645,20 @@ public final class BartOptions {
          */
         public Builder responseTransform(ResponseTransform transform) {
             return set("response_transform", transform.ordinal());
+        }
+
+        /**
+         * A regression of a quantile of the response instead of its mean, such as 0.5 for the median (quantile BART). For {@link Bart#bartMachineExtended}, which then needs
+         * none of its parts, and {@code Bart.kFoldCv}, whose errors are then {@link QuantileErrors}; everything else refuses it. Not to be confused with {@link #q(double)}.
+         *
+         * @param quantile a probability strictly between 0 and 1
+         * @return this builder
+         */
+        public Builder quantile(double quantile) {
+            if (Double.isNaN(quantile)) { // C's "none"
+                throw new IllegalArgumentException("quantile must be strictly between 0 and 1.");
+            }
+            return set("quantile", quantile);
         }
 
         /**

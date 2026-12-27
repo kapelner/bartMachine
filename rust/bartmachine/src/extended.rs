@@ -3,12 +3,13 @@
 
 use crate::engine::{all_threads, c_text, check, int, say, text, warn, with_progress, RawTable};
 use crate::error::{invalid, Error, Result};
+use crate::errors::quantile_errors;
 use crate::model::{bytes_of, some_text, text_of};
 use crate::options::RawOptions;
 use crate::ordinal::RawOrdinal;
 use crate::run::checked;
 use crate::wrappers::results;
-use crate::{Kind, Matrix, Model, Options, OverlapRule, Response, Results, Run, Table, TrainingColumn};
+use crate::{Kind, Matrix, Model, Options, OverlapRule, QuantileErrors, Response, Results, Run, Table, TrainingColumn};
 use bartmachine_sys as ffi;
 use std::ffi::{c_char, CString};
 use std::path::Path;
@@ -180,7 +181,8 @@ impl RawExtendedOptions {
 
 impl Options {
     /// A regression, or a classification of two classes, whose sampler does more than the trees: with at least one of the parts of [`ExtendedOptions`], or
-    /// with [`response_transform`](Options#structfield.response_transform), which combines with all of them but censoring. The
+    /// with [`response_transform`](Options#structfield.response_transform), which combines with all of them but censoring, or with
+    /// [`quantile`](Options#structfield.quantile), which combines with linear covariates and random intercepts. The
     /// weights and interaction constraints of the options are on all columns of the table, and the constraints must not name one that the trees do not
     /// split on. [`verbose`](Options#structfield.verbose) prints what R prints, as for [`bart_machine`](Options::bart_machine).
     ///
@@ -420,7 +422,7 @@ impl std::fmt::Debug for ExtendedModel {
 }
 
 impl ExtendedModel {
-    /// The first that applies of log response, ordinal, heteroskedastic, random intercepts, linear part and censored
+    /// The first that applies of quantile, log response, ordinal, heteroskedastic, random intercepts, linear part and censored
     pub fn kind(&self) -> Kind {
         Kind::from_code(unsafe { ffi::bart_extended_kind(self.raw()) }).unwrap_or(Kind::Regression)
     }
@@ -442,6 +444,12 @@ impl ExtendedModel {
     /// [`fit_results`](ExtendedModel::fit_results) and the summary are on that of its logarithm.
     pub fn is_log_response(&self) -> bool {
         unsafe { ffi::bart_extended_is_log_response(self.raw()) != 0 }
+    }
+    /// The probability of the quantile of the response that the model is of ([`Options::quantile`](Options#structfield.quantile)). The predictions, their draws and the credible
+    /// intervals are then of that quantile, and the sigma^2 of [`trees`](ExtendedModel::trees) is the variance of the working (asymmetric Laplace) errors, not that of
+    /// the noise.
+    pub fn quantile(&self) -> Option<f64> {
+        Some(unsafe { ffi::bart_extended_quantile(self.raw()) }).filter(|v| !v.is_nan())
     }
     /// The number of posterior draws
     pub fn num_samples(&self) -> usize {
@@ -484,13 +492,40 @@ impl ExtendedModel {
     /// The predictions at the rows of `data`, which needs every column of the training data. A group that the training data did not have has the intercept 0,
     /// and the variance of the intercepts as further noise. The results: `mean` (the response, the probability of the second class, or the latent mean of an
     /// ordinal model), `lower`, `upper` (its credible interval); regression: `prediction_lower`, `prediction_upper` (the interval of a new response),
-    /// `sd_mean` (the posterior mean of the standard deviation of the noise); ordinal: `class_probs` (rows x levels), `class` (the number of the most
+    /// `sd_mean` (the posterior mean of the standard deviation of the noise), but not of a [`quantile`](ExtendedModel::quantile): for an interval that contains a new response
+    /// with probability 0.9, build two models, of the quantiles 0.05 and 0.95, and take the predictions of both; ordinal: `class_probs` (rows x levels), `class` (the number of the most
     /// probable level, from 0). With `keep_draws` also `draws` (rows x draws), `sd_draws` (regression) and `class_draws` (ordinal, rows x (draws *
     /// levels), level after level).
     pub fn predict(&self, data: &Table<'_>, conf_level: f64, keep_draws: bool) -> Result<Results> {
         let table = self.new_table(data)?;
         let threads = self.threads()?;
         results(|out| unsafe { ffi::bart_extended_predict(self.raw(), table.as_ptr(), conf_level, keep_draws.into(), threads, out) })
+    }
+
+    /// R's `bart_predict_for_test_data()` of a model of a [`quantile`](ExtendedModel::quantile): the predicted quantiles at the rows of `new_data`, whose responses `new_y` are
+    /// known, and their errors. Those of the other models: [`summary_held_out`](ExtendedModel::summary_held_out).
+    ///
+    /// ```
+    /// use bartmachine::{ExtendedOptions, Options, Table};
+    /// let x: Vec<f64> = (0..80).map(|i| f64::from(i * 7 % 80) / 80.0).collect();
+    /// let y: Vec<f64> = x.iter().enumerate().map(|(i, x)| x + (i % 5) as f64).collect();
+    /// let table = Table::new().numbers("x", &x)?;
+    /// let options = Options::new().quantile(0.9).num_trees(10).num_samples(100).num_chains(1).num_threads(1).seed(1);
+    /// let model = options.bart_machine_extended(&table, &y, &ExtendedOptions::new())?;
+    /// let test = model.bart_predict_for_test_data(&table, &y)?;
+    /// assert!(test.errors.check_loss < 0.5 && test.errors.share_below > 0.7);
+    /// # Ok::<(), bartmachine::Error>(())
+    /// ```
+    pub fn bart_predict_for_test_data(&self, new_data: &Table<'_>, new_y: &[f64]) -> Result<QuantileTestPredictions> {
+        let Some(quantile) = self.quantile() else {
+            return invalid("bart_predict_for_test_data is for quantile models here: summary_held_out has the errors of the others");
+        };
+        if new_y.len() != new_data.num_rows() {
+            return invalid(format!("new_y has {} values and the data have {} rows", new_y.len(), new_data.num_rows()));
+        }
+        let y_hat = self.predict(new_data, 0.95, false)?["mean"].values.clone();
+        let errors = quantile_errors(new_y, &y_hat, quantile)?;
+        Ok(QuantileTestPredictions { e: new_y.iter().zip(&y_hat).map(|(y, p)| y - p).collect(), y_hat, errors })
     }
 
     /// R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise at the rows of `data`, which only a model with
@@ -563,7 +598,7 @@ impl ExtendedModel {
         })
     }
     /// What only fitting gives, at the training rows; empty after loading: `in_sample_mean` and, for an ordinal model, `class_probs`, `class` (from 0) and
-    /// `misclassification_error`
+    /// `misclassification_error`; of a quantile `check_loss`, `PseudoR1` and `share_below`
     pub fn fit_results(&self) -> Result<Results> {
         results(|out| unsafe { ffi::bart_extended_fit_results(self.raw(), out) })
     }
@@ -571,6 +606,16 @@ impl ExtendedModel {
     pub fn summary(&self) -> Result<String> {
         text_of(|buffer, size| unsafe { ffi::bart_extended_summary(self.raw(), buffer, size) })
     }
+}
+
+/// What [`ExtendedModel::bart_predict_for_test_data`] gives: the predictions of a quantile for rows with a known response, and R's errors of them
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuantileTestPredictions {
+    /// The predicted quantiles
+    pub y_hat: Vec<f64>,
+    /// The responses minus them
+    pub e: Vec<f64>,
+    pub errors: QuantileErrors,
 }
 
 // ---- Bayesian causal forests

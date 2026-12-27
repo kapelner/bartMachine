@@ -211,6 +211,18 @@ public final class Bart {
         }
     }
 
+    static QuantileErrors quantileErrors(double[] y, double[] prediction, double quantile) {
+        checkLengths(y, prediction);
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment ys = arena.allocateFrom(JAVA_DOUBLE, y.length == 0 ? new double[1] : y);
+            MemorySegment ps = arena.allocateFrom(JAVA_DOUBLE, prediction.length == 0 ? new double[1] : prediction);
+            MemorySegment out = arena.allocate(JAVA_DOUBLE, 3);
+            int n = y.length;
+            Native.call(() -> (int) Native.QUANTILE_ERRORS.invokeExact(ys, ps, n, quantile, out));
+            return new QuantileErrors(out.getAtIndex(JAVA_DOUBLE, 0), out.getAtIndex(JAVA_DOUBLE, 1), out.getAtIndex(JAVA_DOUBLE, 2));
+        }
+    }
+
     /**
      * The errors of predicted probabilities of a binary response, computed by the engine as R's {@code summary()} (in sample) and
      * {@code k_fold_cv()} (out of fold) compute them.
@@ -493,7 +505,7 @@ public final class Bart {
         return switch (kindOf(bytes)) {
             case REGRESSION, CLASSIFICATION -> BartModel.fromBytes(bytes);
             case MULTICLASS_SEQUENTIAL, MULTICLASS_PROBIT_INDEPENDENT, MULTICLASS_PROBIT -> MulticlassModel.fromBytes(bytes);
-            case LINEAR_PART, RANDOM_INTERCEPTS, ORDINAL, HETEROSKEDASTIC, CENSORED, LOG_RESPONSE -> ExtendedModel.fromBytes(bytes);
+            case LINEAR_PART, RANDOM_INTERCEPTS, ORDINAL, HETEROSKEDASTIC, CENSORED, LOG_RESPONSE, QUANTILE -> ExtendedModel.fromBytes(bytes);
             case BCF -> BcfModel.fromBytes(bytes);
             default -> WrapperModel.fromBytes(bytes);
         };

@@ -47,7 +47,8 @@ final class Native {
             ADDRESS.withName("cov_prior_vec"),
             JAVA_INT.withName("num_interaction_groups"), MemoryLayout.paddingLayout(4),
             ADDRESS.withName("interaction_group_starts"), ADDRESS.withName("interaction_columns"),
-            JAVA_INT.withName("keep_leaf_y_avg"), JAVA_INT.withName("response_transform"));
+            JAVA_INT.withName("keep_leaf_y_avg"), JAVA_INT.withName("response_transform"),
+            JAVA_DOUBLE.withName("quantile"));
 
     /** bart_grid */
     static final MemoryLayout GRID = MemoryLayout.structLayout(
@@ -99,6 +100,7 @@ final class Native {
     static final MethodHandle LAST_ERROR = function("bart_last_error", FunctionDescriptor.of(ADDRESS));
     static final MethodHandle VERSION = function("bart_version", FunctionDescriptor.of(ADDRESS));
     static final MethodHandle REGRESSION_ERRORS = returnsInt("bart_regression_errors", ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle QUANTILE_ERRORS = returnsInt("bart_quantile_errors", ADDRESS, ADDRESS, JAVA_INT, JAVA_DOUBLE, ADDRESS);
     static final MethodHandle CLASSIFICATION_ERRORS =
             returnsInt("bart_classification_errors", ADDRESS, ADDRESS, JAVA_INT, JAVA_DOUBLE, ADDRESS, ADDRESS);
     static final MethodHandle REPLICATES = returnsInt("bart_replicates", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
@@ -322,6 +324,7 @@ final class Native {
     static final MethodHandle EXTENDED_IS_CENSORED = returnsInt("bart_extended_is_censored", ADDRESS);
     static final MethodHandle EXTENDED_IS_HETEROSKEDASTIC = returnsInt("bart_extended_is_heteroskedastic", ADDRESS);
     static final MethodHandle EXTENDED_IS_LOG_RESPONSE = returnsInt("bart_extended_is_log_response", ADDRESS);
+    static final MethodHandle EXTENDED_QUANTILE = function("bart_extended_quantile", FunctionDescriptor.of(JAVA_DOUBLE, ADDRESS));
     static final MethodHandle EXTENDED_NUM_SAMPLES = returnsInt("bart_extended_num_samples", ADDRESS);
     static final MethodHandle EXTENDED_NUM_LABELS = returnsInt("bart_extended_num_labels", ADDRESS);
     static final MethodHandle EXTENDED_LABEL = function("bart_extended_label", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));

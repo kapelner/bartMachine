@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.OptionalDouble;
 
 /**
  * A model whose sampler does more than the trees, as R's {@code bartMachine()} with {@code linear_covariates}, {@code random_intercepts},
@@ -28,6 +29,7 @@ public final class ExtendedModel implements SavedModel {
     private final boolean censored;
     private final boolean heteroskedastic;
     private final boolean logResponse;
+    private final double quantile;
     private final int numDraws;
     private final List<String> labels;
     private final List<String> linearCovariates;
@@ -42,6 +44,7 @@ public final class ExtendedModel implements SavedModel {
         censored = Native.get(() -> (int) Native.EXTENDED_IS_CENSORED.invokeExact(model)) != 0;
         heteroskedastic = Native.get(() -> (int) Native.EXTENDED_IS_HETEROSKEDASTIC.invokeExact(model)) != 0;
         logResponse = Native.get(() -> (int) Native.EXTENDED_IS_LOG_RESPONSE.invokeExact(model)) != 0;
+        quantile = Native.get(() -> (double) Native.EXTENDED_QUANTILE.invokeExact(model));
         numDraws = Native.get(() -> (int) Native.EXTENDED_NUM_SAMPLES.invokeExact(model));
         labels = texts(Native.get(() -> (int) Native.EXTENDED_NUM_LABELS.invokeExact(model)),
                 i -> Native.get(() -> Native.string((MemorySegment) Native.EXTENDED_LABEL.invokeExact(model, i))));
@@ -226,6 +229,17 @@ public final class ExtendedModel implements SavedModel {
     }
 
     /**
+     * The quantile of the response that the model is of ({@link BartOptions#quantile()}). {@code mean}, {@code lower}, {@code upper} and {@code draws} of {@link #predict} are then of
+     * it, and the sigma^2 of {@link #trees()} is the variance of the working (asymmetric Laplace) errors, not that of the noise. There is no prediction interval: for one that
+     * contains a new response with probability 0.9, build two models, of the quantiles 0.05 and 0.95, and take the predictions of both.
+     *
+     * @return its probability; empty for the other models
+     */
+    public OptionalDouble quantile() {
+        return Double.isNaN(quantile) ? OptionalDouble.empty() : OptionalDouble.of(quantile);
+    }
+
+    /**
      * The number of posterior draws.
      *
      * @return the number of draws
@@ -279,7 +293,7 @@ public final class ExtendedModel implements SavedModel {
      * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
      * @return {@code mean} (the response, the probability of the positive class, or the latent mean of an ordinal model), {@code lower} and {@code upper}
      *     (its credible interval); regression: {@code prediction_lower}, {@code prediction_upper} (the interval of a new response) and {@code sd_mean} (the
-     *     standard deviation of the noise); ordinal: {@code class_probs} (rows x labels) and {@code class} (the place of the most probable label in
+     *     standard deviation of the noise), but not of a {@link #quantile()}; ordinal: {@code class_probs} (rows x labels) and {@code class} (the place of the most probable label in
      *     {@link #labels()}, from 0). With {@code keepDraws} also {@code draws} (rows x draws), {@code sd_draws}, {@code class_draws} (rows x (draws *
      *     labels), label after label)
      */
@@ -288,6 +302,39 @@ public final class ExtendedModel implements SavedModel {
         int keep = keepDraws ? 1 : 0;
         return handle.results(data, (model, table, out, arena) ->
                 (int) Native.EXTENDED_PREDICT.invokeExact(model, table, confLevel, keep, run.numThreads(), out));
+    }
+
+    /**
+     * R's {@code bart_predict_for_test_data()} of a model of a {@link #quantile()}: the predictions for data whose response is known, and their errors. Those of the other models
+     * are in {@link #summaryValues(HeldOutData)}.
+     *
+     * @param newData new data
+     * @param newY the responses, one per row
+     * @return the predicted quantiles and their errors
+     */
+    public QuantileTestPredictions bartPredictForTestData(DataTable newData, double[] newY) {
+        return bartPredictForTestData(newData, newY, RunOptions.defaults());
+    }
+
+    /**
+     * {@link #bartPredictForTestData(DataTable, double[])} with a number of threads.
+     *
+     * @param newData new data
+     * @param newY the responses, one per row
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the predicted quantiles and their errors
+     */
+    public QuantileTestPredictions bartPredictForTestData(DataTable newData, double[] newY, RunOptions run) {
+        if (Double.isNaN(quantile)) {
+            throw new IllegalStateException("bartPredictForTestData is for quantile models here: summaryValues with HeldOutData has the errors of the others");
+        }
+        if (newY.length != newData.rows()) {
+            throw new IllegalArgumentException("there are " + newY.length + " responses and " + newData.rows() + " rows");
+        }
+        double[] yHat = predict(newData, 0.95, false, run).get("mean");
+        double[] e = new double[newY.length];
+        Arrays.setAll(e, i -> newY[i] - yHat[i]);
+        return new QuantileTestPredictions(yHat, e, Bart.quantileErrors(newY, yHat, quantile));
     }
 
     /**
