@@ -53,7 +53,7 @@ $classes = Response::classes(array_slice($label, 0, 150), positive: 'high');    
 $classifier = Bart::bartMachine($train, $classes, $options, numThreads: 2);
 $pHigh = $classifier->predict($test);
 $check(min($pHigh) >= 0 && max($pHigh) <= 1 && array_diff($classifier->predictClass($test, probRuleClass: 0.5), ['high', 'low']) === []);
-// three or more classes: a multiclass model, a column of probabilities per class
+// three or more classes: a multiclass model, a column of probabilities per class; its multiclass method logit is multinomial logistic regression
 $level = array_map(static fn (float $v): string => $v < 1 / 3 ? 'low' : ($v < 2 / 3 ? 'mid' : 'high'), array_slice($columns['x1'], 0, 150));
 $multi = Bart::bartMachineMulticlass($train, $level, $options->with(numTrees: 20), numThreads: 2);
 $check(abs(array_sum($multi->predict($test)->row(0)) - 1) < 1e-9);
@@ -218,4 +218,15 @@ $bcf = Bart::bartMachineBcf($x, $z, $yObserved, $muOptions, numThreads: 2);
 echo $bcf->summary();                                                        // R's print()
 $estimates = $bcf->summaryValues()['estimates'];                                       // ATE, ATT, ATC by mean, sd, lower, upper
 $check(count($bcf->bcfEffects($test)['cate_mean']) === $test->rows && $estimates->get(0, 2) < $estimates->get(0, 3));
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```php
+$years = array_map(static fn (): float => 1 + 3 * $uniform(), range(1, 150));                 // the exposure: the time, or the population, of a count
+$claims = array_map(static fn (float $t, float $v, float $w): float => floor($t * exp($v + $w) + $uniform()),
+    $years, array_slice($columns['x1'], 0, 150), array_slice($columns['x2'], 0, 150));
+$counts = Bart::bartMachineCount($train, $claims, $options, new WrapperOptions(family: 'negative_binomial', exposure: $years), numThreads: 2);
+$c = $counts->predictCount($test, exposure: 10.0);                                      // of a new count over 10 years: mean, lower, upper, pi_lower, ...
+$check($c['mean'][0] <= $c['pi_upper'][0]);
 ```

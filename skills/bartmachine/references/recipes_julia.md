@@ -38,7 +38,7 @@ labels = [v > 0.5 ? "high" : "low" for v in X.x1 .+ 0.2 .* randn(rng, n)]
 classifier = bart_machine(Xtr, labels[train]; target = "high", seed = 1)   # predict() gives the probability of the target
 p_high = predict(classifier, Xte)
 @assert all(0 .<= p_high .<= 1) && Set(predict_class(classifier, Xte)) ⊆ Set(["high", "low"])
-level = [v < 1 / 3 ? "low" : v < 2 / 3 ? "mid" : "high" for v in X.x1]       # three classes: a multiclass model
+level = [v < 1 / 3 ? "low" : v < 2 / 3 ? "mid" : "high" for v in X.x1]       # three classes: a multiclass model (:logit: logistic)
 multi = bart_machine(Xtr, level[train]; seed = 1, num_trees = 20)
 @assert all(isapprox.(sum(predict(multi, Xte); dims = 2), 1))
 println(investigate_var_importance(multi).mean)                                          # which features split; plot_investigate_var_importance draws it
@@ -185,4 +185,14 @@ ordered = bart_machine_ordinal(Xtr, level[train], ["low", "mid", "high"]; seed =
 forest = bart_machine_bcf(X, z, y_obs; seed = 1, num_trees = 50, num_effect_trees = 20, num_burn_in = 250)   # R's bart_machine_bcf; defaults: 200 and 50 trees, 500
 println(summary_values(forest).estimates)                       # ATE, ATT, ATC by mean, sd, lower, upper
 @assert length(bcf_effects(forest, Xte).cate_mean) == length(test)
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```julia
+years = [1 + 3 * rand(rng) for _ in X.x1]    # the exposure of each row: the time, or the population, that its count is of
+claims = [floor(t * exp(x + x2) + rand(rng)) for (t, x, x2) in zip(years, X.x1, X.x2)]
+counts = bart_machine_count(Xtr, claims[train]; exposure = years[train], family = :negative_binomial, seed = 1, num_trees = 50)
+cp = predict(counts, Xte; exposure = 10)      # of a new count over 10 years: mean, lower, upper, pi_lower, pi_upper, prob_zero
+@assert all(cp.pi_lower .<= cp.mean .<= cp.pi_upper)
 ```

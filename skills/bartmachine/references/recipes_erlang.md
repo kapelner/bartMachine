@@ -42,7 +42,7 @@ Labels = [case V + 0.2 * rand:normal() > 0.5 of true -> high; false -> low end |
 {ok, P} = bartmachine:predict(Classifier, Xte),
 {ok, Classes} = bartmachine:predict_class(Classifier, Xte, #{prob_rule_class => 0.5}),
 true = lists:all(fun(V) -> V >= 0 andalso V =< 1 end, P) andalso lists:usort(Classes) -- [high, low] =:= [],
-%% more than two classes: a multiclass model
+%% more than two classes: a multiclass model; its multiclass method logit is multinomial logistic regression
 Three = [if V < 1 / 3 -> low; V < 2 / 3 -> mid; true -> high end || V <- X1],
 {ok, Multi} = bartmachine:bart_machine(Xtr, lists:sublist(Three, 150), #{seed => 1, num_trees => 20}),
 {ok, Probabilities} = bartmachine:predict(Multi, Xte),                              % for every row a probability per class
@@ -210,4 +210,14 @@ true = lists:all(fun(Row) -> abs(lists:sum(Row) - 1) < 1.0e-9 end, LevelProbabil
 io:format("ATE ~p~n", [ForestAte]),
 {ok, #{cate_mean := ForestEffects}} = bartmachine:bcf_effects(Forest, Xte, #{}),
 50 = length(ForestEffects).
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```erlang
+Years = [1 + 3 * rand:uniform() || _ <- lists:seq(1, 150)],                           % the exposure: the time, or the population, of a count
+Claims = [math:floor(T * math:exp(A + B) + rand:uniform()) || {T, A, B} <- lists:zip3(Years, lists:sublist(X1, 150), lists:sublist(X2, 150))],
+{ok, Counts} = bartmachine:bart_machine_count(Xtr, Claims, #{seed => 1, num_trees => 50, family => negative_binomial, exposure => Years}),
+{ok, #{mean := Expected, pi_upper := Most}} = bartmachine:predict(Counts, Xte, #{exposure => 10}),   % of a new count over 10 years
+true = lists:all(fun({M, U}) -> M =< U end, lists:zip(Expected, Most)).
 ```

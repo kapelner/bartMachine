@@ -41,7 +41,7 @@ bart_machine high x1 x2 x3 g if train, classification seed(1) num_chains(4) name
 predict double phigh if !train, pr                                          // the probability of e(class1), the larger value; positive(#) for the other
 predict byte highhat if !train, class prob_rule_class(0.5)
 assert inrange(phigh, 0, 1) if !train
-* three or more values: a multiclass model, a probability per class
+* three or more values: a multiclass model, a probability per class; multiclass_method(logit): multinomial logistic regression
 generate byte level3 = 1 + (x1 > 1/3) + (x1 > 2/3)
 bart_machine level3 x1 x2 x3 g if train, classification num_trees(20) seed(1) num_chains(4) name(three) nolog
 predict double p1 p2 p3 if !train, pr
@@ -202,4 +202,14 @@ predict double o1 o2 o3 if !train, pr
 bart_machine y x1 x2 x3 g if train, heteroskedastic seed(1) num_chains(2) name(unequal) nolog
 predict double noise if !train, sd                                          // the standard deviation of the noise at each observation
 bartmachine_drop _all
+```
+
+## 13. Counts: Poisson and negative binomial models
+
+```stata
+generate years = 1 + 3 * runiform()                                  // the exposure: the time, or the population, that a count is of
+generate claims = rpoisson(years * exp(x1 + x2))
+bart_machine_count claims x1 x2 x3 g if train, exposure(years) family(negative_binomial) seed(1) num_chains(2) name(counts) nolog
+predict nlower nupper if !train, prediction exposure(10)                       // the prediction interval of a new count over 10 years
+assert nlower <= nupper if !train
 ```

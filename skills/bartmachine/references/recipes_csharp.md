@@ -48,7 +48,7 @@ using BartModel classifier = Bart.BartMachine(train, classes, options, numThread
 double[] pHigh = classifier.Predict(test);
 string[] predicted = classifier.PredictClass(test, probRuleClass: 0.5);
 Check(pHigh.All(p => p is >= 0 and <= 1) && predicted.All(c => c is "high" or "low"));
-// three or more classes: a multiclass model, a column of probabilities per class
+// three or more classes: a multiclass model, a column of probabilities per class; its multiclass method logit is multinomial logistic regression
 Response levels = Response.Classes(x1[..150].Select(v => v < 1.0 / 3 ? "low" : v < 2.0 / 3 ? "mid" : "high"));
 using MulticlassModel multi = Bart.BartMachineMulticlass(train, levels, options with { NumTrees = 20 }, numThreads: 2);
 double[,] p3 = multi.Predict(test);
@@ -218,4 +218,14 @@ using BcfModel bcf = Bart.BartMachineBcf(x, z, yObserved, muOptions, numThreads:
 Console.Write(bcf.Summary());                                       // R's print()
 double[,] estimates = bcf.SummaryValues().Matrix("estimates");                // ATE, ATT, ATC by mean, sd, lower, upper
 Check(bcf.BcfEffects(test).Vector("cate_mean").Length == test.Rows && estimates[0, 2] < estimates[0, 3]);
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```csharp
+double[] years = Enumerable.Range(0, 150).Select(i => 1 + 3 * rng.NextDouble()).ToArray();   // the exposure: the time, or the population, of a count
+double[] claims = years.Select((t, i) => Math.Floor(t * Math.Exp(x1[i] + x2[i]) + rng.NextDouble())).ToArray();
+using WrapperModel counts = Bart.BartMachineCount(train, claims, options, new WrapperOptions { Family = CountFamily.NegativeBinomial, Exposure = years }, numThreads: 2);
+NamedArrays c = counts.PredictCount(test, exposure: [10]);                     // of a new count over 10 years: mean, lower, upper, pi_lower, ...
+Check(c.Vector("mean").Zip(c.Vector("pi_upper")).All(p => p.First <= p.Second));
 ```

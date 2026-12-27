@@ -42,7 +42,7 @@ labels = labels(1 + (X.x1 + 0.2 * randn(n, 1) > 0.5));
 classifier = bartmachine.bartMachine(Xtr, labels(train), 'PositiveClass', 'high', 'Seed', 1);   % predict gives the probability of this class
 p = predict(classifier, Xte);
 assert(all(p >= 0 & p <= 1) && all(ismember(predictClass(classifier, Xte, 'ProbRuleClass', 0.5), {'high', 'low'})))
-% more than two classes: a multiclass model, rows x classes of probabilities
+% more than two classes: a multiclass model, rows x classes of probabilities; its multiclass method logit is multinomial logistic regression
 three = {'low'; 'mid'; 'high'};
 three = three(min(3, 1 + floor(3 * X.x1)));
 multi = bartmachine.bartMachine(Xtr, three(train), 'Seed', 1, 'NumTrees', 20);
@@ -204,4 +204,14 @@ forest = bartmachine.bartMachineBcf(X, z, observed, 'Seed', 1, 'NumTrees', 50, '
 disp(estimates(forest))                                                       % ATE, ATT, ATC: estimate, sd, lower, upper, n (R's bart_machine_bcf)
 effects = bcfEffects(forest, Xte);
 assert(numel(effects.cate_mean) == numel(test))
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```matlab
+years = 1 + 3 * rand(n, 1);                                    % the exposure of each row: the time, or the population, that its count is of
+claims = floor(years .* exp(X.x1 + X.x2) + rand(n, 1));
+counts = bartmachine.bartMachineCount(Xtr, claims(train), 'Exposure', years(train), 'Family', 'negative_binomial', 'Seed', 1, 'NumTrees', 50);
+c = predict(counts, Xte, 'Exposure', 10);                      % of a new count over 10 years: mean, lower, upper, pi_lower, pi_upper, prob_zero
+assert(all(c.pi_lower <= c.mean & c.mean <= c.pi_upper))
 ```
