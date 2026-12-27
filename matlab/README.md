@@ -44,7 +44,7 @@ The two files are one toolbox to MATLAB, so it never has both. To change from on
 **Octave:** install the Octave package of a release with `pkg`, which compiles the MEX file (a C++17 compiler is needed), then load it:
 
 ```octave
-pkg install "https://github.com/kapelner/bartMachine/releases/download/matlab-v2.3.0/bartmachine-2.3.0.tar.gz"
+pkg install "https://github.com/kapelner/bartMachine/releases/download/matlab-v2.3.1/bartmachine-2.3.1.tar.gz"
 pkg load bartmachine
 ```
 

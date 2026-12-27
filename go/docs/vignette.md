@@ -376,7 +376,7 @@ func Must[T any](v T, err error) T {
 fmt.Println(Must(bartMachine.Summary()))
 ```
 ```text
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 training data size: n = 160 and p = 41 
 built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1316,7 +1316,7 @@ bartMachineMissing := Must(bartmachine.BartMachine(ctx, xAll, bartmachine.Values
 fmt.Println(Must(bartMachineMissing.Summary()))
 ```
 ```text
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
@@ -1785,7 +1785,7 @@ func ConfusionMatrix(p []float64, labels []string, rule float64) string {
 fmt.Println(Must(model.Summary()))
 ```
 ```text
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
@@ -1833,7 +1833,7 @@ other, target, _ := defaultModel.Classes()
 fmt.Println(Must(defaultModel.SummaryWith([]string{other, target}, 0.7)))
 ```
 ```text
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 

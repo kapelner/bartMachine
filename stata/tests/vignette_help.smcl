@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.0-beta  18dec2026}{...}
+{* *! version 2.3.1-beta  18dec2026}{...}
 {* Made by stata/tests/vignette_run.py from stata/tests/vignette.src.md (through vignette_help.smcl) and the outputs of bartmachine_vignette.do: do not edit.}{...}
 {vieweralsosee "bartmachine" "help bartmachine"}{...}
 {viewerjumpto "Fitting and checking a regression model" "bartmachine_vignette##regression"}{...}

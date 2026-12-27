@@ -26,7 +26,7 @@ evaluating in sample data...done
 ##### line 631 (0.1 s)
 bart_machine
 ----- vignette
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 training data size: n = 160 and p = 41 
 built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
@@ -47,7 +47,7 @@ p-val for zero-mean noise: 0.98717
 
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 ----- now
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 training data size: n = 160 and p = 41 
 built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
@@ -574,7 +574,7 @@ evaluating in sample data...done
 ##### line 1996 (0.2 s)
 bart_machine
 ----- vignette
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
@@ -596,7 +596,7 @@ p-val for zero-mean noise: 0.94426
 
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 ----- now
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
@@ -1112,7 +1112,7 @@ evaluating in sample data...done
 ##### line 3071 (0.2 s)
 bart_machine_cv
 ----- vignette
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
@@ -1131,7 +1131,7 @@ use errors        0.154         0.165        0.157
 
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 ----- now
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
@@ -1161,7 +1161,7 @@ round(bart_machine_cv$cv_stats[, c("k", "num_trees", "oos_error")], 4)
 ##### line 3138 (0.3 s)
 bartMachine(X, y, prob_rule_class = 0.7, seed = 1)
 ----- vignette
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
@@ -1183,7 +1183,7 @@ held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 bartMachine initializing with 50 trees...
 Now building bartMachine for classification where "No" is considered the target level...
 evaluating in sample data...done
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 

@@ -20,7 +20,7 @@ Java 22 or later. With Maven:
 <dependency>
   <groupId>io.github.kapelner</groupId>
   <artifactId>bartmachine</artifactId>
-  <version>2.3.0</version>
+  <version>2.3.1</version>
 </dependency>
 ```
 
@@ -33,7 +33,7 @@ System.out.println("engine " + Bart.engineVersion());
 ```
 
 ```text
-engine 2.3.0
+engine 2.3.1
 ```
 
 ## A regression

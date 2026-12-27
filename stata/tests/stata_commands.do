@@ -15,7 +15,7 @@ matrix list e(inclusion)
 log using replay.txt, text replace name(replay)
 bart_machine
 log close replay
-python: text = open("replay.txt").read(); h.check("bartMachine v2.3.0 for regression" in text and "n = 74 and p = 6" in text, "the replay shows R's summary")
+python: text = open("replay.txt").read(); h.check("bartMachine v2.3.1 for regression" in text and "n = 74 and p = 6" in text, "the replay shows R's summary")
 
 * ---- predict: every kind, equal to the Python package's numbers
 predict yhat
@@ -122,7 +122,7 @@ matrix list r(counts)
 log using cls_replay.txt, text replace name(replay)
 bart_machine, prob_rule_class(0.7)
 log close replay
-python: text = open("cls_replay.txt").read(); h.check("bartMachine v2.3.0 for classification" in text and "confusion matrix:" in text and "predicted Foreign" in text, "the classification summary names the classes by their value labels")
+python: text = open("cls_replay.txt").read(); h.check("bartMachine v2.3.1 for classification" in text and "confusion matrix:" in text and "predicted Foreign" in text, "the classification summary names the classes by their value labels")
 k_fold_cv, k_cvs(1 2) k_folds(2)
 assert "`r(loss)'" == "brier"
 matrix list r(confusion)

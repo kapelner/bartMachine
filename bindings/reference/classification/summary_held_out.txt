@@ -1,4 +1,4 @@
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 Missing data feature ON
 k sampled: posterior mean 1.19, 95% interval 0.36 to 2.20

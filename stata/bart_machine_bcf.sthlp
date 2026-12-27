@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.0-beta  22dec2026}{...}
+{* *! version 2.3.1-beta  22dec2026}{...}
 {pstd}
 {err:BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS.} See {help bartmachine}; please
 report what fails, and what works, at

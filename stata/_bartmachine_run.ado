@@ -1,4 +1,4 @@
-*! version 2.3.0-beta  22dec2026  bartMachine for Stata: loads the plugin and runs its commands
+*! version 2.3.1-beta  22dec2026  bartMachine for Stata: loads the plugin and runs its commands
 *! BETA: run in StataNow 19.5 MP on Linux; not yet tried in Stata 14 to 18, on Windows or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 * A plugin can neither create variables and matrices nor read value labels. So the plugin says what it needs, in local macros of this program, and
@@ -104,7 +104,7 @@ end
 
 program define LoadPlugin
     version 14
-    local wanted "2.3.0-beta"
+    local wanted "2.3.1-beta"
     capture plugin call _bartmachine_plugin, version "`wanted'"
     if _rc == 199 {
         * Not loaded, or unloaded by clear all: running this file with the argument plugin defines it. It keeps its models as long as Stata runs.

@@ -1,6 +1,6 @@
 # Changes of bartmachine for Stata
 
-## 2.3.0-beta (unreleased)
+## 2.3.1-beta (unreleased)
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.

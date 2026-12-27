@@ -49,8 +49,8 @@ PROBIT_NUM_MC_DEFAULT = 500L
 #'     a few trees. \code{sample_k = TRUE}, \code{num_warm_start} and \code{dispersed_starts} are not available.}
 #' }
 #'
-#' Which method to use: see the vignette's section on multiclass classification, which summarises the package's comparison
-#' study (\code{calibration/multiclass/} in the package's repository).
+#' Which method to use: see the vignette's section on multiclass classification for the first three, and the section
+#' \dQuote{What to expect from "logit"} below for \code{"logit"}.
 #'
 #' All settings of \code{\link{build_bart_machine}} apply to every forest (\code{num_trees} trees each), \code{sparse = TRUE} (the default) included, with
 #' split probabilities of its own in every forest. The exception is \code{sample_k}: its default (\code{NULL}) draws \code{k} for binary
@@ -77,6 +77,32 @@ PROBIT_NUM_MC_DEFAULT = 500L
 #' }
 #' \code{\link{plot_y_vs_yhat}} stops, as for binary classification. Prediction intervals, variable selection by permutation,
 #' \code{\link{plot_convergence_diagnostics}} and the node functions stop with a message.
+#'
+#' @section What to expect from "logit":
+#' \code{"logit"} is an alternative to the default, not an upgrade of it. The package's calibration study (December 2026;
+#' \code{calibration/study_multiclass.R} in the package's repository) compared it with \code{"probit_independent"}, both at their defaults with 200 trees per class
+#' and 1000 posterior draws: in seven simulations with known class probabilities (500 training rows, 3 to 26 classes, 100 replicates) and by 10-fold
+#' cross-validation on seven real data sets (at most 2000 rows). Log loss: lower is better.
+#' \itemize{
+#'   \item Real data: \code{"logit"} had the lower log loss on five of the seven data sets: letter recognition with 26 classes (1.013 against 1.072), glass (0.781
+#'     against 0.814), vehicle (0.521 against 0.552), handwritten digits (0.192 against 0.214) and iris (0.146 against 0.160). On wine quality there was no clear
+#'     difference, and on waveform it was slightly worse (0.333 against 0.329).
+#'   \item Simulations: \code{"logit"} was slightly but consistently worse in six of the seven, by 0.005 to 0.009 in log loss, also in the two where
+#'     the data came from a multinomial logistic model. With 26 classes there was no clear difference.
+#'   \item The gain is in the probabilities, not in the predicted classes: on no real data set did the accuracy differ clearly
+#'     (by less than 0.01 on each).
+#'   \item Credible intervals of the class probabilities: with 26 classes the 95\% intervals of \code{"logit"} held the true probability only 90\%
+#'     of the time, against 98\% for the default, so do not rely on them with many classes. With 3 to 6 classes they held it 95 to 99\%
+#'     of the time (the default 97 to 99\%), and were 8 to 12\% wider.
+#'   \item Time: about 10 to 15\% more than the default in the simulations, but 1.3 to 1.9 times as much on the real data. In return its chains mixed
+#'     better: with 26 classes the effective sample size of a class probability was about 480 of 1000 draws, against 100.
+#'   \item Other methods: \code{"probit"}, which the study fits with at most 6 classes, had a lower log loss than \code{"logit"} on glass (0.746) and vehicle (0.487), and
+#'     in all the simulations it was fit to. A random forest (\pkg{ranger}) had a lower one than \code{"logit"} on five of the seven real data sets, letter recognition
+#'     (0.836) included.
+#' }
+#' So consider \code{"logit"} when good class probabilities for new data matter most, above all with many classes, and keep the default when you need
+#' credible intervals with many classes, or speed. These are averages over a few data sets, and the folds of one data set share training rows, so small differences mean
+#' little: on your own data, compare the methods by their out-of-sample log loss (\code{\link{bart_predict_for_test_data}}).
 #'
 #' @references
 #' Kindo, B. P., Wang, H. and Pena, E. A. (2016). Multinomial probit Bayesian additive regression trees. Stat 5, 119--131.

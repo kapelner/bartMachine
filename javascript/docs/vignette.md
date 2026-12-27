@@ -189,7 +189,7 @@ summary(bartMachine, 631);
 ```
 
 ```
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 training data size: n = 160 and p = 41 
 built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
@@ -971,7 +971,7 @@ summary(bartMachine, 1996);
 ```
 
 ```
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
@@ -1411,7 +1411,7 @@ summary(bartMachineCv, 3071); // R's print(bart_machine_cv): its confusion matri
 ```
 
 ```
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
@@ -1459,7 +1459,7 @@ summary(bartMachine07, 3138, 0.7);
 ```
 
 ```
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 

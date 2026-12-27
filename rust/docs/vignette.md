@@ -325,7 +325,7 @@ fn r7(x: f64) -> f64 {
 println!("{}", bart_machine.summary()?);
 ```
 ```text
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 training data size: n = 160 and p = 41 
 built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1151,7 +1151,7 @@ let bart_machine_missing = options.clone().use_missing_data(true).missing_indica
 println!("{}", bart_machine_missing.summary()?);
 ```
 ```text
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
@@ -1549,7 +1549,7 @@ with the error rates of the rows and of the columns:
 println!("{}", model.summary()?);
 ```
 ```text
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
@@ -1596,7 +1596,7 @@ let default_model = options.clone().seed(1).num_threads(4).bart_machine(&x, y.cl
 println!("{}", default_model.summary_with(default_model.classes(), 0.7)?);
 ```
 ```text
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 

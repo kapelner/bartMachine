@@ -4,7 +4,7 @@ The versions of this package follow the engine's major.minor: 2.3.x runs the eng
 other package of 2.3, and reads and writes its model file. The patch number is this package's own. `Bart.engineVersion()` gives the engine's full
 version.
 
-## 2.3.0 (unreleased)
+## 2.3.1 (unreleased)
 
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
 

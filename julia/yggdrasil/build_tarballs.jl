@@ -6,7 +6,7 @@
 using BinaryBuilder, Pkg
 
 name = "bartmachine"
-version = v"2.3.0"
+version = v"2.3.1"
 
 sources = [
     GitSource("https://github.com/kapelner/bartMachine.git", "4ab55c48713d932d0f9cc18e8640c1d465d2a8f8"),

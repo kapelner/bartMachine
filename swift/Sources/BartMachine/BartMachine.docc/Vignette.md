@@ -253,7 +253,7 @@ print(try bartMachine.summary(), terminator: "")
 ```
 
 ```text
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 training data size: n = 160 and p = 41 
 built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1086,7 +1086,7 @@ print(try bartMachineMissing.summary(), terminator: "")
 ```
 
 ```text
-bartMachine v2.3.0 for regression
+bartMachine v2.3.1 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
@@ -1553,7 +1553,7 @@ print(try bartMachinePima.summary(), terminator: "")
 ```
 
 ```text
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
@@ -1601,7 +1601,7 @@ print(try bartMachinePimaDefault.summary(probRuleClass: 0.7), terminator: "")
 ```
 
 ```text
-bartMachine v2.3.0 for classification
+bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 

@@ -118,7 +118,7 @@ Event types are codes (1, 2, ...), not indexes.
 dotnet add package BartMachine
 ```
 
-Version 2.3.0 is not on nuget.org yet. Until it is, build it here (below).
+Version 2.3.1 is not on nuget.org yet. Until it is, build it here (below).
 
 ## The native library
 
@@ -143,7 +143,7 @@ The engine uses OpenMP for its threads, so its runtime (`libgomp` on Linux) must
 ```sh
 ./build_native.sh                      # compiles the engine for this machine into runtimes/<rid>/native/ (Python, CMake, a C++17 compiler)
 dotnet test                            # builds for net8.0 and runs the tests on the newest runtime that is installed
-dotnet pack src/BartMachine -c Release # artifacts/BartMachine.2.3.0.nupkg and .snupkg
+dotnet pack src/BartMachine -c Release # artifacts/BartMachine.2.3.1.nupkg and .snupkg
 python3 docs/run_guide.py --check
 ```
 
