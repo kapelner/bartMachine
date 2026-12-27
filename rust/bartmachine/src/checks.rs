@@ -502,6 +502,7 @@ impl MulticlassModel {
         let method = match self.method() {
             MulticlassMethod::Sequential => "sequential",
             MulticlassMethod::Probit => "probit",
+            MulticlassMethod::Logit => "logit",
             _ => "probit_independent",
         };
         Ok(SummaryValues { classes: self.class_labels(), multiclass_method: Some(method), ..SummaryValues::new("multiclass", values) })

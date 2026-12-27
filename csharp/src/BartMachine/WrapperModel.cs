@@ -26,6 +26,9 @@ public enum ModelKind
     /// <summary><see cref="WrapperModel"/>: a hurdle model of a response with many zeros (R's bart_machine_hurdle()).</summary>
     Hurdle = 14,
 
+    /// <summary><see cref="WrapperModel"/>: Poisson or negative binomial regression of counts (R's bart_machine_count()).</summary>
+    Count = 15,
+
     /// <summary><see cref="MulticlassModel"/>: K - 1 sequential binary probit models.</summary>
     MulticlassSequential = 20,
 
@@ -34,6 +37,9 @@ public enum ModelKind
 
     /// <summary><see cref="MulticlassModel"/>: the multinomial probit with correlated utilities.</summary>
     MulticlassProbit = 22,
+
+    /// <summary><see cref="MulticlassModel"/>: multinomial logistic regression (Murray 2021).</summary>
+    MulticlassLogit = 23,
 
     /// <summary><see cref="ExtendedModel"/> with covariates that enter linearly.</summary>
     LinearPart = 30,
@@ -77,8 +83,8 @@ public interface ISavedModel : IDisposable
 }
 
 /// <summary>
-/// A model built on BART fits, as R's bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent() and
-/// bart_machine_hurdle(): one class for the five kinds (<see cref="Kind"/>), whose methods for another kind throw <see cref="ArgumentException"/> with the
+/// A model built on BART fits, as R's bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent(),
+/// bart_machine_hurdle() and bart_machine_count(): one class for the six kinds (<see cref="Kind"/>), whose methods for another kind throw <see cref="ArgumentException"/> with the
 /// engine's message. Several threads can use it at once.
 /// </summary>
 /// <remarks>
@@ -283,6 +289,24 @@ public sealed unsafe class WrapperModel : ISavedModel
         });
     }
 
+    /// <summary><see cref="Bart.BartMachineCount"/>.</summary>
+    internal static WrapperModel FitCount(BartData covariates, IReadOnlyList<double> y, BartOptions? options = null, WrapperOptions? wrapperOptions = null,
+        int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+    {
+        double[] response = y.ToArray();
+        if (wrapperOptions?.Exposure is { } exposure && exposure.Count != response.Length)
+        {
+            throw new ArgumentException($"the exposure has {exposure.Count} values, the response {response.Length}");
+        }
+        return Fit(covariates, response.Length, options, wrapperOptions, progress, cancellationToken, [], (table, o, w, p, user, result) =>
+        {
+            fixed (double* ys = response)
+            {
+                return Native.bart_fit_count(table, ys, o, w, Bart.Threads(numThreads), p, user, result);
+            }
+        });
+    }
+
     /// <summary>Builds a model of any kind on a thread of its own, as the fit functions do.</summary>
     /// <param name="fit">A call of one of the fit functions.</param>
     /// <param name="cancellationToken">Stops the call; give it to the fit function too.</param>
@@ -372,7 +396,8 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <summary>
     /// What the model holds besides its forests: what R's print() and $estimates show. Causal effects: "estimates" (3 x 4: ATE, ATT, ATC by mean, sd, lower,
     /// upper), "ate_draws", "att_draws", "atc_draws", the counts and the settings; survival, competing risks and recurrent events: "times", the counts; hurdle:
-    /// the counts and the settings. Every kind has "conf_level".
+    /// the counts and the settings; counts: "base_rate" (the overall rate), "prior_sd" (as used), "negative_binomial" (0 or 1), "dispersion" (the draws of kappa, none for
+    /// Poisson) and, negative binomial, "dispersion_mean", "dispersion_lower", "dispersion_upper". Every kind has "conf_level".
     /// </summary>
     /// <returns>The results.</returns>
     public NamedArrays SummaryValues() => Take(result => Native.bart_wrapper_summary(model, result));
@@ -388,7 +413,7 @@ public sealed unsafe class WrapperModel : ISavedModel
     /// <summary>
     /// What only fitting gives, at the training rows: causal "cate_draws", "cate_mean", ... and "flagged"; survival and the others the person-time records
     /// ("record_subject", from 0, "record_time", the position in the grid of times, from 0, "record_y", ...). None after loading, and none for a
-    /// hurdle model.
+    /// hurdle model. Negative binomial counts: "dispersion_trace", kappa in every iteration of every chain.
     /// </summary>
     /// <returns>The results.</returns>
     public NamedArrays FitResults() => Take(result => Native.bart_wrapper_fit_results(model, result));
@@ -535,6 +560,36 @@ public sealed unsafe class WrapperModel : ISavedModel
             return Native.bart_wrapper_hurdle(model, table, confLevel ?? ConfLevel, seed == null ? null : &given, keepDraws ? 1 : 0, Bart.Threads(numThreads),
                 result);
         });
+
+    /// <summary>
+    /// Counts: the expected count at new rows ("mean", "sd", "lower", "upper"), the prediction interval of a new count ("pi_lower", "pi_upper": whole numbers, from its
+    /// exact predictive distribution, so it covers at least <paramref name="confLevel"/>), the probability that it is 0 ("prob_zero"), and with
+    /// <paramref name="keepDraws"/> "mean_draws" (rows x draws).
+    /// </summary>
+    /// <param name="covariates">New rows.</param>
+    /// <param name="exposure">A positive number per row, or a list of one for all; null for 1 each: the expected count is then the rate.</param>
+    /// <param name="confLevel">The probability of the intervals; null for <see cref="ConfLevel"/>.</param>
+    /// <param name="keepDraws">Whether to return the draws.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Whether to print to the standard error R's warning about columns and levels that the training data did not have.</param>
+    /// <returns>The results.</returns>
+    public NamedArrays PredictCount(BartData covariates, IReadOnlyList<double>? exposure = null, double? confLevel = null, bool keepDraws = false, int numThreads = 0,
+        CancellationToken cancellationToken = default, bool verbose = false)
+    {
+        double[]? each = exposure?.Count == 1 ? Enumerable.Repeat(exposure[0], covariates.Rows).ToArray() : exposure?.ToArray();
+        if (each != null && each.Length != covariates.Rows)
+        {
+            throw new ArgumentException($"the exposure has {each.Length} values, the data {covariates.Rows} rows");
+        }
+        return Take(covariates, verbose, cancellationToken, (table, result) =>
+        {
+            fixed (double* given = each)
+            {
+                return Native.bart_wrapper_count(model, table, given, confLevel ?? ConfLevel, keepDraws ? 1 : 0, Bart.Threads(numThreads), result);
+            }
+        });
+    }
 
     /// <summary>Frees the model's memory, after the calls that still use it.</summary>
     public void Dispose() => model.Dispose();

@@ -413,7 +413,7 @@ func (m *MulticlassModel) SummaryValues(test ...HeldOutData) (*SummaryValues, er
 	v, err := summaryValues("multiclass", r, err)
 	if err == nil {
 		v.Classes = m.ClassLabels()
-		v.MulticlassMethod = map[MulticlassMethod]string{Sequential: "sequential", ProbitIndependent: "probit_independent", Probit: "probit"}[m.Method()]
+		v.MulticlassMethod = map[MulticlassMethod]string{Sequential: "sequential", ProbitIndependent: "probit_independent", Probit: "probit", Logit: "logit"}[m.Method()]
 	}
 	return v, err
 }

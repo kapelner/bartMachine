@@ -41,7 +41,7 @@ fmt.Println(out.OOSError, out.Best)                                           //
 
 `Options.PrintTreeIllustrations` draws the trees of a new model to PNG files in the working directory, one per posterior sample.
 
-## Causal effects, survival, competing risks, recurrent events, hurdles
+## Causal effects, survival, competing risks, recurrent events, hurdles, counts
 
 The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ...:
 
@@ -58,8 +58,8 @@ err = survival.BartMachineSave("survival.bart")                                 
 model, err := bartmachine.BartMachineLoad("survival.bart")                     // a *Model, a *WrapperModel, ..., by the file's kind
 ```
 
-Also `BartMachineCompetingRisks`, `BartMachineRecurrent` and `BartMachineHurdle`. Three or more classes: `BartMachineClasses(ctx, x, labels, opts)` gives a `*MulticlassModel`
-as R's `bartMachine()` does, and `BartMachineMulticlass` takes `MulticlassOptions` (method `ProbitIndependent` by default, `Probit` or `Sequential`).
+Also `BartMachineCompetingRisks`, `BartMachineRecurrent`, `BartMachineHurdle` and `BartMachineCount` (Poisson and negative binomial counts with exposures). Three or more classes: `BartMachineClasses(ctx, x, labels, opts)` gives a `*MulticlassModel`
+as R's `bartMachine()` does, and `BartMachineMulticlass` takes `MulticlassOptions` (method `ProbitIndependent` by default, `Probit`, `Logit` or `Sequential`).
 What the features do in it: `PdPlot` and `InvestigateVarImportance` of the model and `CovImportanceTestMulticlass`, R's `pd_plot()`, `investigate_var_importance()` and
 `cov_importance_test()`, with the plots `MulticlassPartialDependence.Figure`, `MulticlassImportance.Plot` and `PermutationTest.PlotMulticlass`. `Model.SaveVersion(path, 1)` writes a plain model for readers of bartMachine 2.2.
 

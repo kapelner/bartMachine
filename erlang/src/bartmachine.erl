@@ -42,7 +42,7 @@ Models are freed by the garbage collector.
          acceptance_record/1]).
 -export([to_binary/1, to_binary/2, from_binary/1, bart_machine_save/2, bart_machine_save/3, bart_machine_load/1, kind/1, kind_of/1]).
 -export([default_wrapper_options/0, bart_machine_causal/4, bart_machine_survival/4, bart_machine_competing_risks/4, bart_machine_recurrent/4,
-         bart_machine_hurdle/3, wrapper_info/1, fit_results/1, bart_machine_hazard_ratio/4]).
+         bart_machine_hurdle/3, bart_machine_count/3, wrapper_info/1, fit_results/1, bart_machine_hazard_ratio/4]).
 -export([default_multiclass_options/0, bart_machine_multiclass/3, multiclass_info/1, multiclass_fit_results/1, multiclass_errors/3,
          multiclass_covariances/1]).
 -export([bart_machine_extended/3, bart_machine_ordinal/4, extended_info/1, bart_machine_get_sd_posterior/2, bart_machine_get_sd_posterior/3,
@@ -356,6 +356,9 @@ predicts at new data takes, and those of the kind.
 - **A hurdle model**: `mean`, `sd`, `lower`, `upper` of E(y | x), the predictive interval `pi_lower`, `pi_upper`, `prob_zero`, `positive_mean` and, with the
   option `keep_draws`, `mean_draws` and `predictive_draws`. Options: `conf_level` (0.95), `seed` of the predictive draws (`undefined`: the model's, or
   a fresh one if it has none), `keep_draws` (false), `stop`.
+- **A model of counts**: `mean`, `sd`, `lower`, `upper` of the expected count, the prediction interval `pi_lower`, `pi_upper` of a new count (whole numbers, from its
+  exact predictive distribution, so it covers at least `conf_level`), `prob_zero`, the probability that it is 0, and, with the option `keep_draws`, `mean_draws`.
+  Options: `exposure` (a positive number per row or one for all; `undefined`: 1, so that the expected count is the rate), `conf_level` (that of the fit), `keep_draws` (false), `stop`.
 
 For recurrent events see `predict/5`, for causal forests `bcf_effects/3`.
 """.
@@ -366,6 +369,7 @@ predict({bartmachine_wrapper, _, _} = Model, X, Opts) ->
     case kind(Model) of
         causal -> causal_predict(Model, X, Opts);
         hurdle -> hurdle_predict(Model, X, Opts);
+        count -> count_predict(Model, X, Opts);
         recurrent -> {error, {invalid, <<"a model of recurrent events needs the histories of the rows: use predict/5">>}};
         _ -> survival_predict(Model, X, Opts)
     end;
@@ -393,6 +397,22 @@ hurdle_predict(W, X, Opts) ->
         Keep = case maps:get(keep_draws, Opts, false) of B when is_boolean(B) -> B; _ -> invalid("keep_draws must be true or false") end,
         {hurdle, Columns, N, number(conf_level, maps:get(conf_level, Opts, 0.95)), Seed, Keep}
     end, Opts, [conf_level, seed, keep_draws]).
+
+count_predict(W, X, Opts) ->
+    wrapper_call(W, fun(Training) ->
+        {Columns, N, _} = table_for_columns(Training, X),
+        Exposure = case maps:get(exposure, Opts, undefined) of
+                       undefined -> undefined;
+                       One when is_number(One) -> doubles(exposure, lists:duplicate(N, One));
+                       Each -> rows_of(exposure, Each, N)
+                   end,
+        Keep = case maps:get(keep_draws, Opts, false) of B when is_boolean(B) -> B; _ -> invalid("keep_draws must be true or false") end,
+        ConfLevel = case Opts of
+                        #{conf_level := Given} -> number(conf_level, Given);
+                        _ -> {ok, #{conf_level := [Fitted]}} = summary_values(W), Fitted
+                    end,
+        {count, Columns, N, Exposure, ConfLevel, Keep}
+    end, Opts, [conf_level, exposure, keep_draws]).
 
 wrapper_call({bartmachine_wrapper, Ref, Threads} = W, What, Opts, More) ->
     guarded(fun() ->
@@ -2060,7 +2080,10 @@ adds, which needs `cov_prior_vec`: causal `treatment` and, with a propensity sco
 recurrent `time`, `num_previous`, `time_since`; hurdle none; `interaction_constraints` may name these columns too), `binary` (causal: a 0/1
 response), `propensity` (causal: `true`, a propensity score is estimated and added to the covariates; `false`, none is; or a list of given scores, one per row), `overlap_rule` (`sd` or `chisq`) and
 `overlap_cut` (`undefined`: 1 for `sd`, 0.05 for `chisq`), `exclude_flagged`, `event_level` (`undefined` or a binary), `num_time_points` (survival,
-competing risks, recurrent events: the times of the grid; 0: every distinct time), `log_transform` (hurdle: the positive part on the log scale).
+competing risks, recurrent events: the times of the grid; 0: every distinct time), `log_transform` (hurdle: the positive part on the log scale),
+`family` (counts: `poisson` or, for counts that vary more, `negative_binomial`: the variance is mean + mean^2 / kappa), `exposure` (counts: `undefined`, 1 each, or a positive
+number per row, the time or the population that the counts are of), `prior_sd` (counts: the prior standard deviation of the logarithm of the rate; `undefined`: from the
+counts and `k`), `dispersion_prior` (negative binomial counts: `[A, B]`, kappa / (1 + kappa) ~ Beta(A, B)).
 """.
 -spec default_wrapper_options() -> options().
 default_wrapper_options() -> (maps:remove(propensity_scores, bartmachine_nif:default_wrapper_options()))#{propensity => true}.
@@ -2119,6 +2142,24 @@ bart_machine_recurrent(X, EventTimes, EndTime, Opts) ->
 bart_machine_hurdle(X, Y, Opts) ->
     guarded(fun() -> fit_wrapper(X, Opts, wrapper_settings(Opts), [], fun(N) -> {hurdle, rows_of(y, Y, N)} end) end).
 
+-doc """
+Poisson or negative binomial regression of the counts `Y` with log-linear BART (Murray 2021; R's `bart_machine_count()`): whole numbers, not negative and not all 0. The
+logarithm of the rate is a sum of trees, and the mean of a row is its exposure times its rate. Options: `family`, `exposure`, `prior_sd`, `dispersion_prior` and `conf_level` of
+`default_wrapper_options/0`, and those of `default_options/0` but `sample_k => true`, `num_warm_start`, `dispersed_starts` and those of the error variance (`q`, `nu`, `s_sq_y`,
+`sig_sq_est`), which a count model does not have. See `bart_machine_causal/4`.
+""".
+-spec bart_machine_count(table(), [number()], options()) -> result(wrapper()).
+bart_machine_count(X, Y, Opts) ->
+    guarded(fun() ->
+        fit_wrapper(X, Opts, wrapper_settings(Opts), [], fun(N) ->
+            case Opts of
+                #{exposure := Exposure} when Exposure =/= undefined -> rows_of(exposure, Exposure, N);
+                _ -> ok
+            end,
+            {count, rows_of(y, Y, N)}
+        end)
+    end).
+
 wrapper_settings(Opts) ->
     is_map(Opts) orelse invalid("the options must be a map"),
     check_keys(Opts, maps:keys(default_options()) ++ maps:keys(default_wrapper_options()) ++ ?CALL),
@@ -2129,6 +2170,8 @@ wrapper_settings(Opts) ->
                                Given when is_list(Given) -> {given, Given};
                                _ -> invalid("propensity must be true, false or a list of scores")
                            end,
+    lists:member(maps:get(family, W), [poisson, negative_binomial]) orelse invalid("family must be poisson or negative_binomial"),
+    case maps:get(dispersion_prior, W) of [_, _] -> ok; _ -> invalid("dispersion_prior must be a list of two positive numbers") end,
     W#{propensity => Propensity, propensity_scores => Scores}.
 
 fit_wrapper(X, Opts, W, Added, Responses) ->
@@ -2137,7 +2180,10 @@ fit_wrapper(X, Opts, W, Added, Responses) ->
     WOptions = W#{conf_level => number(conf_level, maps:get(conf_level, W)),
                   added_weights => optional_doubles(added_weights, maps:get(added_weights, W)),
                   propensity_scores => optional_doubles(propensity_scores, maps:get(propensity_scores, W)),
-                  event_level => case maps:get(event_level, W) of undefined -> undefined; L -> text(L) end},
+                  event_level => case maps:get(event_level, W) of undefined -> undefined; L -> text(L) end,
+                  exposure => optional_doubles(exposure, maps:get(exposure, W)),
+                  prior_sd => case maps:get(prior_sd, W) of undefined -> undefined; S -> number(prior_sd, S) end,
+                  dispersion_prior => doubles(dispersion_prior, maps:get(dispersion_prior, W))},
     case bartmachine_nif:fit_wrapper(length(Added), Columns, N, Responses(N), Options, WOptions, progress(Opts), caller_flag(), user_flag(Opts)) of
         {ok, Ref} -> {ok, {bartmachine_wrapper, Ref, maps:get(num_threads, Options)}};
         Error -> Error
@@ -2156,7 +2202,7 @@ histories(EventTimes, EndTime, N) ->
     {int32s(offsets, Offsets), doubles(event_times, lists:append(EventTimes)), rows_of(end_time, EndTime, N)}.
 
 -doc """
-What a model built on the fits is: a map with `kind` (`causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`), `roles` (its forests,
+What a model built on the fits is: a map with `kind` (`causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`, `count`), `roles` (its forests,
 `{Role, NumTrees}`), `num_samples`, `features`, `columns`, `use_missing_data` and `event_level`.
 """.
 -spec wrapper_info(wrapper()) -> result(map()).
@@ -2164,8 +2210,8 @@ wrapper_info({bartmachine_wrapper, Ref, _}) -> guarded(fun() -> {ok, bartmachine
 wrapper_info(_) -> {error, {invalid, <<"this is not a model built on the fits">>}}.
 
 -doc """
-The kind of a model: `regression`, `classification`, `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`, `multiclass_sequential`,
-`multiclass_probit_independent`, `multiclass_probit`, `linear_part`, `random_intercepts`, `ordinal`, `heteroskedastic`, `censored`, `log_response` or `bcf`.
+The kind of a model: `regression`, `classification`, `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`, `count`, `multiclass_sequential`,
+`multiclass_probit_independent`, `multiclass_probit`, `multiclass_logit`, `linear_part`, `random_intercepts`, `ordinal`, `heteroskedastic`, `censored`, `log_response` or `bcf`.
 """.
 -spec kind(model() | wrapper() | multiclass() | extended() | bcf()) -> atom().
 kind({bartmachine_wrapper, _, _} = W) -> {ok, #{kind := Kind}} = wrapper_info(W), Kind;
@@ -2204,7 +2250,7 @@ from_binary(Bin) ->
                           end,
                 {ok, {bartmachine_model, Ref, Classes, default_threads()}}
             end);
-        {ok, Kind} when Kind =:= multiclass_sequential; Kind =:= multiclass_probit_independent; Kind =:= multiclass_probit ->
+        {ok, Kind} when Kind =:= multiclass_sequential; Kind =:= multiclass_probit_independent; Kind =:= multiclass_probit; Kind =:= multiclass_logit ->
             Made(bartmachine_multiclass, fun bartmachine_nif:multiclass_deserialize/1);
         {ok, bcf} -> Made(bartmachine_bcf, fun bartmachine_nif:bcf_deserialize/1);
         {ok, Kind} when Kind =:= linear_part; Kind =:= random_intercepts; Kind =:= ordinal; Kind =:= heteroskedastic; Kind =:= censored;
@@ -2260,7 +2306,8 @@ bart_machine_hazard_ratio(W, X1, X0, Opts) ->
 
 -doc """
 The options of multiclass classification, besides those of `default_options/0`, with the engine's defaults: `multiclass_method` (`probit_independent`, the
-multinomial probit with independent utilities and R's default; `probit`, with correlated utilities; `sequential`, K - 1 binary models),
+multinomial probit with independent utilities and R's default; `probit`, with correlated utilities; `logit`, multinomial logistic
+regression (Murray 2021), without `sample_k => true`, `num_warm_start` and `dispersed_starts`; `sequential`, K - 1 binary models),
 `class_order` (sequential: the classes in the order of the binary models, all or all but the last; `undefined`: their sorted order),
 `reference_class` (probit: the class whose utility is 0; `undefined`: the last), `gamma_variance`, `phi_df`, `phi_scale` (probit: the prior of
 the covariance; `undefined`: the engine's defaults) and `num_mc` (probit: the normal vectors of the simulated probabilities of predictions).

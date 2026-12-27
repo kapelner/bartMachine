@@ -8,7 +8,7 @@ for i = 1:numel(keys)
     if isempty(value), continue, end
     key = names.(keys{i});
     switch key
-        case {'added_weights', 'propensity_scores'}
+        case {'added_weights', 'propensity_scores', 'exposure', 'dispersion_prior'}
             if ~(isnumeric(value) && isreal(value)), error('bartmachine:type', '%s must be numbers', keys{i}); end
             value = double(value(:))';
         case 'event_level'

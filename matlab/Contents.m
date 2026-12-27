@@ -21,6 +21,7 @@
 %   bartmachine.bartMachineCompetingRisks    - competing risks
 %   bartmachine.bartMachineRecurrent         - recurrent events
 %   bartmachine.bartMachineHurdle            - a two-part model of a response with zeros
+%   bartmachine.bartMachineCount             - Poisson and negative binomial regression of counts
 %   bartmachine.WrapperModel                 - their class: predict, bartMachineHazardRatio, estimates, tidy, augment, summary, summaryValues, fitResults, toBytes,
 %                                              bartMachineSave
 %

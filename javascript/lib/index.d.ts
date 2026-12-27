@@ -597,7 +597,7 @@ export function bartMachine(x: Data, y: ArrayLike<Label>, options?: FitOptions &
 /** With more than two classes in y, {@link bartMachine} makes a {@link MulticlassModel}, as {@link bartMachineMulticlass}, and takes its options. */
 export function bartMachine(x: Data, y: ArrayLike<Label>, options?: MulticlassFitOptions): Promise<BartMachine | MulticlassModel>;
 /** A model of any kind: what {@link bartMachineLoad} and {@link fromBytes} give; `instanceof` tells which. */
-export type AnyModel = BartMachine | MulticlassModel | CausalModel | SurvivalModel | RecurrentModel | HurdleModel | ExtendedModel | BcfModel;
+export type AnyModel = BartMachine | MulticlassModel | CausalModel | SurvivalModel | RecurrentModel | HurdleModel | CountModel | ExtendedModel | BcfModel;
 /**
  * A model from a file (in a browser: a URL) that `bartMachineSave`, this engine in another language or R's `bart_machine_save()` wrote, of any kind: a {@link BartMachine}
  * for a regression or classification (version 1 or 2 of the format), else the class of its kind. classes: the two labels of a classification, the one whose
@@ -613,8 +613,8 @@ export function fromBytes(bytes: Uint8Array, options?: { classes?: [Label, Label
 export interface MulticlassFitOptions extends ModelOptions, CallOptions, VerboseOptions {
   classification?: boolean;
   onProgress?: (share: number) => boolean | void;
-  /** "probit_independent" (the default, as R's): a probit BART model per class, normalized; "sequential": binary models one after the other; "probit": the multinomial probit */
-  multiclassMethod?: "sequential" | "probit_independent" | "probit";
+  /** "probit_independent" (the default, as R's): a probit BART model per class, normalized; "sequential": binary models one after the other; "probit": the multinomial probit; "logit": multinomial logistic regression (Murray 2021), without `sampleK: true`, `numWarmStart` and `dispersedStarts` */
+  multiclassMethod?: "sequential" | "probit_independent" | "probit" | "logit";
   /** sequential: the classes in the order of the binary models (all, or all but the last) */
   classOrder?: Label[];
   /** probit: the class whose utility is 0 (by default the last) */
@@ -659,9 +659,9 @@ export class MulticlassModel {
   readonly classes: readonly Label[];
   readonly columns: readonly { readonly name: string; readonly levels: readonly string[] | null }[];
   readonly features: readonly string[];
-  /** "multiclass_sequential", "multiclass_probit_independent" or "multiclass_probit" */
+  /** "multiclass_sequential", "multiclass_probit_independent", "multiclass_probit" or "multiclass_logit" */
   readonly kind: string;
-  readonly method: "sequential" | "probit_independent" | "probit";
+  readonly method: "sequential" | "probit_independent" | "probit" | "logit";
   readonly numClasses: number;
   readonly numSamples: number;
   /** Of every forest */
@@ -720,7 +720,7 @@ export class MulticlassModel {
 export function bartMachineMulticlass(x: Data, y: ArrayLike<Label>, options?: MulticlassFitOptions): Promise<MulticlassModel>;
 
 // ---- The models built on the existing fits (bartMachine 2.3.0): R's bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(),
-// bart_machine_recurrent() and bart_machine_hurdle()
+// bart_machine_recurrent(), bart_machine_hurdle() and bart_machine_count()
 
 /**
  * Results by the engine's names, which are R's where R has them: a Float64Array for a vector, a {@link Matrix} for a matrix (rows, then columns, column-major as
@@ -769,6 +769,18 @@ export interface HurdleFitOptions extends WrapperFitOptions {
   logTransform?: boolean;
 }
 
+/** Of {@link bartMachineCount}, which takes no `sampleK: true`, `numWarmStart`, `dispersedStarts`, `q`, `nu`, `sSqY` or `sigSqEst` */
+export interface CountFitOptions extends WrapperFitOptions {
+  /** "poisson" (the default), or "negative_binomial" for counts that vary more: the variance is mean + mean^2 / kappa. */
+  family?: "poisson" | "negative_binomial";
+  /** A positive number per row, the time or the population that the counts are of; by default 1 each. */
+  exposure?: ArrayLike<number>;
+  /** The prior standard deviation of the logarithm of the rate; by default from the counts and `k`. */
+  priorSd?: number;
+  /** negative_binomial: kappa / (1 + kappa) ~ Beta(a, b); by default [5, 3]. */
+  dispersionPrior?: ArrayLike<number>;
+}
+
 /** Of the predictions of these models */
 export interface WrapperCallOptions extends PredictOptions {
   /** Of the intervals; by default that of the model. */
@@ -780,13 +792,13 @@ export class WrapperModel {
   protected constructor();
   /** A model of this class from its bytes (or a file of R's bart_machine_save()); a model of another kind is refused. */
   static fromBytes(bytes: Uint8Array): WrapperModel;
-  /** "causal", "survival", "competing_risks", "recurrent" or "hurdle" */
+  /** "causal", "survival", "competing_risks", "recurrent", "hurdle" or "count" */
   readonly kind: string;
   /** The columns of the covariates: levels of a factor, null for numbers */
   readonly columns: readonly { readonly name: string; readonly levels: readonly string[] | null }[];
   /** The features of the covariates, which the forests split on besides the columns the model adds */
   readonly features: readonly string[];
-  /** The forests by role: outcome, propensity (causal); event_1, ... (survival, competing risks); intensity (recurrent); zero, positive (hurdle) */
+  /** The forests by role: outcome, propensity (causal); event_1, ... (survival, competing risks); intensity (recurrent, count); zero, positive (hurdle) */
   readonly roles: readonly string[];
   readonly useMissingData: boolean;
   /** The posterior draws of each forest */
@@ -874,6 +886,21 @@ export class HurdleModel extends WrapperModel {
   predict(x: Data, options?: WrapperCallOptions & { seed?: number; keepDraws?: boolean }): Promise<Results>;
 }
 
+/**
+ * Poisson or negative binomial regression of counts with log-linear BART (Murray 2021). summaryValues() has base_rate (the overall rate), prior_sd (as used),
+ * dispersion (the draws of kappa, none for Poisson) and, negative binomial, dispersion_mean, dispersion_lower and dispersion_upper; fitResults() dispersion_trace.
+ */
+export class CountModel extends WrapperModel {
+  static fromBytes(bytes: Uint8Array): CountModel;
+  readonly family: "poisson" | "negative_binomial";
+  /**
+   * mean, sd, lower, upper of the expected count; pi_lower, pi_upper, the prediction interval of a new count, from its exact predictive distribution (whole numbers, so
+   * it covers at least confLevel); prob_zero, the probability that it is 0; with keepDraws also mean_draws (rows x draws). exposure: a positive number per
+   * row or one for all; by default 1, so that the expected count is the rate.
+   */
+  predict(x: Data, options?: WrapperCallOptions & { exposure?: number | ArrayLike<number>; keepDraws?: boolean }): Promise<Results>;
+}
+
 /** Causal effects (R: bart_machine_causal()). treatment: 0 or 1 per row; y: the response (0/1 with `binary`). */
 export function bartMachineCausal(x: Data, treatment: ArrayLike<number>, y: ArrayLike<number>, options?: CausalFitOptions): Promise<CausalModel>;
 /** Survival (R: bart_machine_survival()). time: positive; event: 1 for an event, 0 for censored. */
@@ -884,6 +911,8 @@ export function bartMachineCompetingRisks(x: Data, time: ArrayLike<number>, even
 export function bartMachineRecurrent(x: Data, eventTimes: ArrayLike<number>[], endTime: ArrayLike<number>, options?: EventFitOptions): Promise<RecurrentModel>;
 /** A hurdle model (R: bart_machine_hurdle()). y: not negative, with zeros and at least 5 positive values. */
 export function bartMachineHurdle(x: Data, y: ArrayLike<number>, options?: HurdleFitOptions): Promise<HurdleModel>;
+/** A model of counts (R: bart_machine_count()). y: whole numbers, not negative and not all 0. */
+export function bartMachineCount(x: Data, y: ArrayLike<number>, options?: CountFitOptions): Promise<CountModel>;
 
 export interface Grid {
   k?: number[];
@@ -1515,11 +1544,13 @@ declare const api: {
   SurvivalModel: typeof SurvivalModel;
   RecurrentModel: typeof RecurrentModel;
   HurdleModel: typeof HurdleModel;
+  CountModel: typeof CountModel;
   bartMachineCausal: typeof bartMachineCausal;
   bartMachineSurvival: typeof bartMachineSurvival;
   bartMachineCompetingRisks: typeof bartMachineCompetingRisks;
   bartMachineRecurrent: typeof bartMachineRecurrent;
   bartMachineHurdle: typeof bartMachineHurdle;
+  bartMachineCount: typeof bartMachineCount;
   MulticlassModel: typeof MulticlassModel;
   bartMachineMulticlass: typeof bartMachineMulticlass;
   regressionErrors: typeof regressionErrors;

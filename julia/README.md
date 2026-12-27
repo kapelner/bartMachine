@@ -34,7 +34,7 @@ multi = bart_machine(X, labels)                     # three or more classes: a B
 predict(multi, X_new)                               # the probability of every class
 ```
 
-Also `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` and `bart_machine_multiclass(X, y; multiclass_method = :sequential, ...)`. `bytes(model; version = 1)`
+Also `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle`, `bart_machine_count(X, y; family = :negative_binomial, exposure = years)` and `bart_machine_multiclass(X, y; multiclass_method = :sequential, ...)` (or `:logit`, ...). `bytes(model; version = 1)`
 gives a plain model as bartMachine 2.2 wrote it.
 
 Models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`

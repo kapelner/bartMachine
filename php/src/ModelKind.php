@@ -21,12 +21,16 @@ enum ModelKind: int
     case Recurrent = 13;
     /** WrapperModel: a hurdle model of a response with many zeros (R's bart_machine_hurdle()) */
     case Hurdle = 14;
+    /** WrapperModel: Poisson or negative binomial regression of counts (R's bart_machine_count()) */
+    case Count = 15;
     /** MulticlassModel: K - 1 sequential binary probit models */
     case MulticlassSequential = 20;
     /** MulticlassModel: the multinomial probit with independent utilities (R's default) */
     case MulticlassProbitIndependent = 21;
     /** MulticlassModel: the multinomial probit with correlated utilities */
     case MulticlassProbit = 22;
+    /** MulticlassModel: multinomial logistic regression (Murray 2021) */
+    case MulticlassLogit = 23;
     /** ExtendedModel with covariates that enter linearly */
     case LinearPart = 30;
     /** ExtendedModel with random intercepts of groups */

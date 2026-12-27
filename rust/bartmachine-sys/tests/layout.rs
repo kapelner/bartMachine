@@ -66,7 +66,7 @@ fn structs_and_functions_are_those_of_the_header() {
     fields!(of_rust, bart_grid: num_points k q nu alpha num_trees);
     of_rust.push(format!("bart_wrapper_options {}", size_of::<bart_wrapper_options>()));
     fields!(of_rust, bart_wrapper_options: size conf_level added_weights num_added_weights binary propensity propensity_scores overlap_chisq overlap_cut
-        exclude_flagged event_level num_time_points log_transform);
+        exclude_flagged event_level num_time_points log_transform negative_binomial exposure prior_sd dispersion_prior);
     of_rust.push(format!("bart_multiclass_options {}", size_of::<bart_multiclass_options>()));
     fields!(of_rust, bart_multiclass_options: size method class_order num_class_order reference_class gamma_variance phi_df phi_scale num_mc);
     of_rust.push(format!("bart_cv_options {}", size_of::<bart_cv_options>()));
@@ -91,11 +91,11 @@ fn structs_and_functions_are_those_of_the_header() {
     ));
     of_rust.push(format!(
         "multiclass {BART_KIND_MULTICLASS_SEQUENTIAL} {BART_KIND_MULTICLASS_PROBIT_INDEPENDENT} {BART_KIND_MULTICLASS_PROBIT} {BART_MULTICLASS_SEQUENTIAL} \
-         {BART_MULTICLASS_PROBIT_INDEPENDENT} {BART_MULTICLASS_PROBIT}"
+         {BART_MULTICLASS_PROBIT_INDEPENDENT} {BART_MULTICLASS_PROBIT} {BART_KIND_MULTICLASS_LOGIT} {BART_MULTICLASS_LOGIT}"
     ));
     of_rust.push(format!(
         "kinds {BART_KIND_REGRESSION} {BART_KIND_CLASSIFICATION} {BART_KIND_CAUSAL} {BART_KIND_SURVIVAL} {BART_KIND_COMPETING_RISKS} {BART_KIND_RECURRENT} \
-         {BART_KIND_HURDLE} {BART_PROPENSITY_NONE} {BART_PROPENSITY_ESTIMATED} {BART_PROPENSITY_GIVEN}"
+         {BART_KIND_HURDLE} {BART_PROPENSITY_NONE} {BART_PROPENSITY_ESTIMATED} {BART_PROPENSITY_GIVEN} {BART_KIND_COUNT}"
     ));
     of_rust.push(format!("codes {BART_OK} {BART_INVALID} {BART_FAILED} {BART_INTERRUPTED} {BART_OLS} {BART_VARIANCE}"));
     assert_eq!(of_c.lines().collect::<Vec<_>>(), of_rust);

@@ -1,7 +1,7 @@
 module BartMachine
-  # What the models built on the existing fits have in common (engine 2.3.0): causal effects, survival and competing risks, recurrent events and
-  # hurdle models, R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
-  # `bart_machine_hurdle()`. Made by {BartMachine.bart_machine_causal} and the other `bart_machine_...` functions, {BartMachine.bart_machine_load} or {BartMachine.from_bytes}.
+  # What the models built on the existing fits have in common (engine 2.3.0): causal effects, survival and competing risks, recurrent events,
+  # hurdle models and counts, R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`,
+  # `bart_machine_hurdle()` and `bart_machine_count()`. Made by {BartMachine.bart_machine_causal} and the other `bart_machine_...` functions, {BartMachine.bart_machine_load} or {BartMachine.from_bytes}.
   #
   # The engine computes everything; files are version 3 of the model file, which R's `bart_machine_save()` writes and `bart_machine_load()` reads.
   # Results are Hashes by the engine's names (R's where R has them): a vector is an Array of Floats, a matrix an Array of rows. New data (`x`) are as
@@ -24,7 +24,7 @@ module BartMachine
       def from_bytes(bytes) = new(Core::Wrapper.deserialize(bytes))
     end
 
-    # @return [String] "causal", "survival", "competing_risks", "recurrent" or "hurdle"
+    # @return [String] "causal", "survival", "competing_risks", "recurrent", "hurdle" or "count"
     def kind = Core.kind_name(@core.kind)
 
     # @return [Hash{String => Array<String>, nil}] the columns of the covariates: the levels of a factor, nil for numbers
@@ -37,7 +37,7 @@ module BartMachine
     def use_missing_data? = @core.use_missing_data?
 
     # @return [Array<String>] the forests by role: "outcome", "propensity" (causal); "event_1", ... (survival, competing risks); "intensity"
-    #   (recurrent); "zero", "positive" (hurdle)
+    #   (recurrent, count); "zero", "positive" (hurdle)
     def roles = @core.roles
 
     # @return [Integer] the posterior draws of each forest
@@ -50,7 +50,8 @@ module BartMachine
     def conf_level = summary_values["conf_level"].first
 
     # @return [Hash{String => Array}] what the file holds besides the forests: what R's print() and $estimates show (estimates, the grid of
-    #   times, counts, the settings of the kind)
+    #   times, counts, the settings of the kind). Counts: "base_rate" (the overall rate), "prior_sd" (as used), "dispersion" (the draws of kappa, none for Poisson) and,
+    #   negative binomial, "dispersion_mean", "dispersion_lower" and "dispersion_upper"
     def summary_values = WrapperModel.results(@core.summary)
 
     # @return [String] R's print() of the model (and summary() of a causal one), line for line
@@ -257,8 +258,31 @@ module BartMachine
     end
   end
 
+  # Poisson or negative binomial regression of counts with log-linear BART (Murray 2021; R: bart_machine_count()), made by {BartMachine.bart_machine_count}.
+  # {#fit_results} of a negative binomial model has "dispersion_trace", kappa in every iteration (a row each) of every chain.
+  class CountModel < WrapperModel
+    # The kinds of model of this class
+    KINDS = %w[count].freeze
+    # The families of counts
+    FAMILIES = %w[poisson negative_binomial].freeze
+
+    # @return [String] "poisson" or "negative_binomial"
+    def family = FAMILIES[summary_values["negative_binomial"].first.to_i]
+
+    # @param exposure [Array<Numeric>, Numeric, nil] the exposure of every row, or one number for all; by default 1, so that the expected count is the rate per unit
+    #   of exposure. The model does not keep its data: for the training rows, give their exposures.
+    # @return [Hash{String => Array}] mean, sd, lower, upper of the expected count; pi_lower, pi_upper, the prediction interval of a new count, from its exact
+    #   predictive distribution (whole numbers, so it covers at least conf_level); prob_zero, the probability that it is 0; with keep_draws also mean_draws (a row of draws per row)
+    def predict(x, exposure: nil, conf_level: nil, keep_draws: false, num_threads: nil, verbose: false)
+      data, rows = table(x, verbose)
+      exposure = [exposure] * rows if exposure.is_a?(Numeric)
+      exposure = WrapperModel.vector("exposure", exposure, rows) unless exposure.nil?
+      WrapperModel.results(@core.count(data, rows, exposure, conf_level_or_default(conf_level), keep_draws ? true : false, BartMachine.threads(num_threads)))
+    end
+  end
+
   WRAPPER_CLASSES = { "causal" => CausalModel, "survival" => SurvivalModel, "competing_risks" => SurvivalModel, "recurrent" => RecurrentModel,
-                      "hurdle" => HurdleModel }.freeze
+                      "hurdle" => HurdleModel, "count" => CountModel }.freeze
   private_constant :WRAPPER_CLASSES
 
   class << self
@@ -345,6 +369,29 @@ module BartMachine
       table, rows, given = covariates(x, options)
       wrapper = wrapper_options(log_transform: log_transform, conf_level: conf_level)
       HurdleModel.new(Core::Wrapper.fit_hurdle(table, WrapperModel.vector("y", y, rows), given, wrapper, threads(num_threads), progress))
+    end
+
+    # Regression of counts with log-linear BART (Murray 2021; R: bart_machine_count()): the logarithm of the rate is a sum of trees, and the mean of a row is its exposure
+    # times its rate.
+    #
+    # @param y [Array<Numeric>] the counts: whole numbers, not negative and not all 0
+    # @param family [String, Symbol] "poisson", or "negative_binomial" for counts that vary more: the variance is mean + mean^2 / kappa
+    # @param exposure [Array<Numeric>, nil] a positive number per row, the time or the population that the counts are of; by default 1 each
+    # @param prior_sd [Float, nil] the prior standard deviation of the logarithm of the rate; by default from the counts and k
+    # @param dispersion_prior [Array<Numeric>, nil] negative binomial: two positive numbers a and b, kappa / (1 + kappa) ~ Beta(a, b); by default 5 and 3
+    # @param options those of {bart_machine}, but sample_k: true, num_warm_start, dispersed_starts and those of the error variance (q, nu, s_sq_y, sig_sq_est), which a count model
+    #   does not have
+    # @return [CountModel]
+    def bart_machine_count(x, y, family: "poisson", exposure: nil, prior_sd: nil, dispersion_prior: nil, conf_level: nil, num_threads: nil, progress: nil, **options)
+      raise ArgumentError, "family must be one of #{CountModel::FAMILIES.join(", ")}" unless CountModel::FAMILIES.include?(family.to_s)
+      raise ArgumentError, "dispersion_prior must be two positive numbers" unless dispersion_prior.nil? || dispersion_prior.size == 2
+      raise ArgumentError, "prior_sd must be a positive number" unless prior_sd.nil? || prior_sd.positive?
+
+      table, rows, given = covariates(x, options)
+      a, b = dispersion_prior&.map { |v| Float(v) }
+      wrapper = wrapper_options(negative_binomial: family.to_s == "negative_binomial", exposure: exposure && WrapperModel.vector("exposure", exposure, rows),
+                                prior_sd: prior_sd, dispersion_prior_a: a, dispersion_prior_b: b, conf_level: conf_level)
+      CountModel.new(Core::Wrapper.fit_count(table, WrapperModel.vector("y", y, rows), given, wrapper, threads(num_threads), progress))
     end
 
     # @private

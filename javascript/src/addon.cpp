@@ -761,6 +761,13 @@ O wrapper_options_of(const Napi::Value& v, const Napi::Value& w) {
   if constexpr (std::is_same_v<O, bart::HurdleFitOptions>) {
     take("log_transform", o.log_transform);
   }
+  if constexpr (std::is_same_v<O, bart::CountFitOptions>) {
+    take("negative_binomial", o.negative_binomial);
+    take("exposure", o.exposure);
+    take("prior_sd", o.prior_sd);
+    take("dispersion_prior_a", o.dispersion_prior_a);
+    take("dispersion_prior_b", o.dispersion_prior_b);
+  }
   return o;
 }
 
@@ -780,6 +787,12 @@ Napi::Value default_wrapper_options(const Napi::CallbackInfo& info) {
   out.Set("event_level", c.event_level);
   out.Set("num_time_points", e.num_time_points);
   out.Set("log_transform", h.log_transform);
+  const bart::CountFitOptions n;
+  out.Set("negative_binomial", n.negative_binomial);
+  out.Set("exposure", info.Env().Null());
+  out.Set("prior_sd", n.prior_sd);
+  out.Set("dispersion_prior_a", n.dispersion_prior_a);
+  out.Set("dispersion_prior_b", n.dispersion_prior_b);
   return out;
 }
 
@@ -809,7 +822,7 @@ class Wrapper : public Napi::ObjectWrap<Wrapper> {
                         InstanceMethod("fit_results", &Wrapper::fit_results), InstanceMethod("new_data_warning", &Wrapper::new_data_warning),
                         InstanceMethod("causal_effects", &Wrapper::causal_effects), InstanceMethod("event_curves", &Wrapper::event_curves),
                         InstanceMethod("hazard_ratio", &Wrapper::hazard_ratio), InstanceMethod("recurrent", &Wrapper::recurrent),
-                        InstanceMethod("hurdle", &Wrapper::hurdle)});
+                        InstanceMethod("hurdle", &Wrapper::hurdle), InstanceMethod("count", &Wrapper::count)});
   }
   static Napi::Value make(Napi::Env env, bart::WrapperModel model) {
     const Napi::Object o = env.GetInstanceData<Classes>()->wrapper.New({});
@@ -937,6 +950,23 @@ class Wrapper : public Napi::ObjectWrap<Wrapper> {
     }
     const bool keep = info[5].ToBoolean();
     return job(info, [=](const bart::WrapperModel& m) { return m.hurdle(data->table, conf_level, seed ? &*seed : nullptr, keep, threads); });
+  }
+  // (table, rows, threads, exposure or null, conf_level, keep draws)
+  Napi::Value count(const Napi::CallbackInfo& info) {
+    const auto data = std::make_shared<Data>(info[0], integer(info[1]));
+    const int threads = integer(info[2]);
+    const auto exposure = std::make_shared<std::optional<std::vector<double>>>();
+    if (!info[3].IsNull() && !info[3].IsUndefined()) {
+      *exposure = numbers_of<double>(info[3]);
+    }
+    const double conf_level = number(info[4]);
+    const bool keep = info[5].ToBoolean();
+    return job(info, [=](const bart::WrapperModel& m) {
+      if (*exposure && (*exposure)->size() != static_cast<std::size_t>(data->table.num_rows)) {
+        throw std::invalid_argument("there must be one exposure per row");
+      }
+      return m.count(data->table, *exposure ? (*exposure)->data() : nullptr, conf_level, keep, threads);
+    });
   }
 };
 
@@ -1925,6 +1955,21 @@ Napi::Value fit_hurdle(const Napi::CallbackInfo& info) {
   });
 }
 
+// (table, rows, y, options, wrapper, threads, onProgress)
+Napi::Value fit_count(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const int rows = integer(info[1]);
+    const auto data = std::make_shared<Data>(info[0], rows);
+    const auto y = std::make_shared<std::vector<double>>(numbers_of<double>(info[2]));
+    if (y->size() != static_cast<std::size_t>(rows)) {
+      throw std::invalid_argument("y must have an element per row of the data");
+    }
+    const auto o = std::make_shared<bart::CountFitOptions>(wrapper_options_of<bart::CountFitOptions>(info[3], info[4]));
+    const int threads = integer(info[5]);
+    return fit_wrapper(info, 6, [=](const bart::ShareDone& report) { return bart::WrapperModel::fit_count(data->table, y->data(), *o, threads, report); });
+  });
+}
+
 Napi::Value deserialize_wrapper(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
     const auto bytes = info[0].As<Napi::Uint8Array>();
@@ -2255,6 +2300,7 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("fit_events", Napi::Function::New(env, fit_events));
   exports.Set("fit_recurrent", Napi::Function::New(env, fit_recurrent));
   exports.Set("fit_hurdle", Napi::Function::New(env, fit_hurdle));
+  exports.Set("fit_count", Napi::Function::New(env, fit_count));
   exports.Set("deserialize_wrapper", Napi::Function::New(env, deserialize_wrapper));
   exports.Set("kind_of", Napi::Function::New(env, kind_of));
   exports.Set("fit_multiclass", Napi::Function::New(env, fit_multiclass));

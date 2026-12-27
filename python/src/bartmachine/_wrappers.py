@@ -1,6 +1,6 @@
-"""The models built on the existing fits (engine 2.3.0): causal effects, survival and competing risks, recurrent events, hurdle models. They are R's
-``bart_machine_causal()``, ``bart_machine_survival()``, ``bart_machine_competing_risks()``, ``bart_machine_recurrent()`` and
-``bart_machine_hurdle()``; the engine computes everything, and the files are those of R's ``bart_machine_save()``."""
+"""The models built on the existing fits (engine 2.3.0): causal effects, survival and competing risks, recurrent events, hurdle and count models. They are R's
+``bart_machine_causal()``, ``bart_machine_survival()``, ``bart_machine_competing_risks()``, ``bart_machine_recurrent()``,
+``bart_machine_hurdle()`` and ``bart_machine_count()``; the engine computes everything, and the files are those of R's ``bart_machine_save()``."""
 from __future__ import annotations
 
 import math
@@ -20,7 +20,7 @@ Floats = NDArray[np.float64]
 #: Results of the engine by name, each a NumPy array with its dimensions (a vector, or a matrix: rows, then columns)
 Results = dict[str, Floats]
 
-_KINDS = {"causal": 10, "survival": 11, "competing_risks": 12, "recurrent": 13, "hurdle": 14}
+_KINDS = {"causal": 10, "survival": 11, "competing_risks": 12, "recurrent": 13, "hurdle": 14, "count": 15}
 
 
 def _results(pairs: list[tuple[str, Floats]]) -> Results:
@@ -61,7 +61,7 @@ def _wrapper(**given: Any) -> dict[str, Any]:
     for name, value in given.items():
         assert name in known, name
         if value is not None:
-            out[name] = [float(v) for v in value] if name in ("added_weights", "propensity_scores") else value
+            out[name] = [float(v) for v in value] if name in ("added_weights", "propensity_scores", "exposure", "dispersion_prior") else value
     return out
 
 
@@ -100,7 +100,7 @@ class WrapperModel:
 
     @property
     def kind(self) -> str:
-        """``"causal"``, ``"survival"``, ``"competing_risks"``, ``"recurrent"`` or ``"hurdle"``."""
+        """``"causal"``, ``"survival"``, ``"competing_risks"``, ``"recurrent"``, ``"hurdle"`` or ``"count"``."""
         return _core.kind_name(self._core.kind)
 
     @property
@@ -120,7 +120,7 @@ class WrapperModel:
     @property
     def roles(self) -> list[str]:
         """The forests by role: ``outcome`` and ``propensity`` (causal), ``event_1``, ... (survival, competing risks), ``intensity``
-        (recurrent), ``zero`` and ``positive`` (hurdle)."""
+        (recurrent, count), ``zero`` and ``positive`` (hurdle)."""
         return self._core.roles
 
     @property
@@ -152,7 +152,7 @@ class WrapperModel:
         ``cate_mean``, ``cate_sd``, ``cate_lower``, ``cate_upper``, ``mu_0``, ``mu_1``, ``sd_0``, ``sd_1``, ``sd_factual``,
         ``sd_counterfactual``, ``flagged``, ``propensity`` (if estimated or given). Survival, competing risks and recurrent: the person-time
         records ``record_subject`` (from 0), ``record_time`` (the position in the grid ``times``, from 0), ``record_y`` and, for recurrent events,
-        ``record_num_previous``, ``record_time_since``."""
+        ``record_num_previous``, ``record_time_since``. Negative binomial counts: ``dispersion_trace``, kappa in every iteration ((iterations + 1) x chains)."""
         return _results(self._core.fit_results())
 
     def _table(self, X: Any, verbose: bool = False) -> tuple[Table, int]:
@@ -318,8 +318,43 @@ class HurdleModel(WrapperModel):
         return _results(self._core.hurdle(table, rows, self._conf_level(conf_level), seed, bool(keep_draws), _threads(num_threads)))
 
 
+def _exposures(exposure: Any, num_rows: int) -> Floats | None:
+    """A number per row, or one for all of them"""
+    if exposure is None:
+        return None
+    return _vector("exposure", np.full(num_rows, exposure) if np.ndim(exposure) == 0 else exposure, num_rows)
+
+
+class CountModel(WrapperModel):
+    """Poisson or negative binomial regression of counts with log-linear BART (Murray 2021; R: ``bart_machine_count()``), made by :func:`bart_machine_count`.
+    :meth:`summary_values` has ``base_rate`` (the overall rate), ``prior_sd`` (as used), ``dispersion`` (the draws of kappa; empty for Poisson) and, for the negative
+    binomial, ``dispersion_mean``, ``dispersion_lower`` and ``dispersion_upper``."""
+
+    _kinds = ("count",)
+
+    @property
+    def family(self) -> str:
+        """``"poisson"`` or ``"negative_binomial"``."""
+        return COUNT_FAMILIES[int(self.summary_values()["negative_binomial"][0])]
+
+    def predict(self, X: Any, *, exposure: float | Sequence[float] | Floats | None = None, conf_level: float | None = None, keep_draws: bool = False,
+                num_threads: int | None = None, verbose: bool = False) -> Results:
+        """At the rows of X: ``mean``, ``sd``, ``lower``, ``upper`` of the expected count; ``pi_lower``, ``pi_upper``, the prediction interval of a new count, from
+        its exact posterior predictive distribution (whole numbers, so it covers at least ``conf_level``); ``prob_zero``, the probability that it is 0; with
+        ``keep_draws`` also ``mean_draws`` (rows x draws).
+
+        :param exposure: the exposure of every row, or one number for all; by default 1, so that the expected count is the rate per unit of exposure. The model
+            does not keep its data: for the training rows, give their exposures.
+        :param conf_level: of the intervals; by default that of the model."""
+        table, rows = self._table(X, verbose)
+        return _results(self._core.count(table, rows, _exposures(exposure, rows), self._conf_level(conf_level), bool(keep_draws), _threads(num_threads)))
+
+
+#: The families of :func:`bart_machine_count`
+COUNT_FAMILIES = ("poisson", "negative_binomial")
+
 _CLASSES: dict[str, type[WrapperModel]] = {"causal": CausalModel, "survival": SurvivalModel, "competing_risks": SurvivalModel,
-                                           "recurrent": RecurrentModel, "hurdle": HurdleModel}
+                                           "recurrent": RecurrentModel, "hurdle": HurdleModel, "count": CountModel}
 
 
 def _wrapper_from_bytes(data: bytes) -> WrapperModel:
@@ -497,6 +532,42 @@ def bart_machine_hurdle(
     table, rows, given = _covariates(X, dict(options))
     wrapper = _wrapper(log_transform=log_transform, conf_level=conf_level)
     return HurdleModel(_core.WrapperModel.fit_hurdle(table, rows, _vector("y", y, rows), given, wrapper, _threads(num_threads), progress))
+
+
+def bart_machine_count(
+    X: Any,
+    y: Sequence[float] | NDArray[Any],
+    *,
+    family: str = "poisson",
+    exposure: Sequence[float] | NDArray[Any] | None = None,
+    prior_sd: float | None = None,
+    dispersion_prior: Sequence[float] | None = None,
+    conf_level: float | None = None,
+    num_threads: int | None = None,
+    progress: Progress | None = None,
+    verbose: bool = False,
+    **options: Unpack[Options],
+) -> CountModel:
+    """Regression of counts with log-linear BART (Murray 2021; R: ``bart_machine_count()``): the logarithm of the rate is a sum of trees. The mean of row i is its
+    exposure times the overall rate times f(x_i).
+
+    :param y: the counts: whole numbers, not negative and not all 0.
+    :param family: ``"poisson"``, or ``"negative_binomial"`` for counts that vary more: the variance is mean + mean^2 / kappa.
+    :param exposure: a positive number per row, the time or the population that the counts are of; by default 1 each.
+    :param prior_sd: the prior standard deviation of the logarithm of the rate; by default from the counts and ``k``.
+    :param dispersion_prior: negative binomial: two positive numbers a and b, kappa / (1 + kappa) ~ Beta(a, b) (the engine's default: 5, 3).
+    :param options: those of :func:`bartmachine.bart_machine`, but ``sample_k=True``, ``num_warm_start`` and ``dispersed_starts``, and those of the error variance (``q``,
+        ``nu``, ``s_sq_y``, ``sig_sq_est``), which a count model does not have."""
+    if family not in COUNT_FAMILIES:
+        raise ValueError(f"family must be one of {', '.join(COUNT_FAMILIES)}")
+    if dispersion_prior is not None and len(dispersion_prior) != 2:
+        raise ValueError("dispersion_prior must be two positive numbers")
+    table, rows, given = _covariates(X, dict(options))
+    e = None if exposure is None else _vector("exposure", exposure, rows)
+    if prior_sd is not None and not prior_sd > 0:
+        raise ValueError("prior_sd must be a positive number")
+    wrapper = _wrapper(negative_binomial=family == "negative_binomial", exposure=e, prior_sd=prior_sd, dispersion_prior=dispersion_prior, conf_level=conf_level)
+    return CountModel(_core.WrapperModel.fit_count(table, rows, _vector("y", y, rows), given, wrapper, _threads(num_threads), progress))
 
 
 def is_wrapper_kind(data: bytes) -> bool:

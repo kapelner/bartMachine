@@ -60,7 +60,9 @@ final class Native {
             JAVA_INT.withName("num_added_weights"), JAVA_INT.withName("binary"), JAVA_INT.withName("propensity"), MemoryLayout.paddingLayout(4),
             ADDRESS.withName("propensity_scores"), JAVA_INT.withName("overlap_chisq"), MemoryLayout.paddingLayout(4),
             JAVA_DOUBLE.withName("overlap_cut"), JAVA_INT.withName("exclude_flagged"), MemoryLayout.paddingLayout(4),
-            ADDRESS.withName("event_level"), JAVA_INT.withName("num_time_points"), JAVA_INT.withName("log_transform"));
+            ADDRESS.withName("event_level"), JAVA_INT.withName("num_time_points"), JAVA_INT.withName("log_transform"),
+            JAVA_INT.withName("negative_binomial"), MemoryLayout.paddingLayout(4), ADDRESS.withName("exposure"), JAVA_DOUBLE.withName("prior_sd"),
+            MemoryLayout.sequenceLayout(2, JAVA_DOUBLE).withName("dispersion_prior"));
 
     /** bart_multiclass_options */
     static final MemoryLayout MULTICLASS_OPTIONS = MemoryLayout.structLayout(
@@ -204,6 +206,7 @@ final class Native {
     static final MethodHandle FIT_RECURRENT = returnsInt("bart_fit_recurrent", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT,
             ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle FIT_HURDLE = returnsInt("bart_fit_hurdle", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle FIT_COUNT = returnsInt("bart_fit_count", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle WRAPPER_FREE = function("bart_wrapper_free", FunctionDescriptor.ofVoid(ADDRESS));
     static final MethodHandle WRAPPER_SERIALIZE = returnsInt("bart_wrapper_serialize", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle WRAPPER_DESERIALIZE = returnsInt("bart_wrapper_deserialize", ADDRESS, JAVA_LONG, ADDRESS);
@@ -235,6 +238,8 @@ final class Native {
     static final MethodHandle WRAPPER_RECURRENT = returnsInt("bart_wrapper_recurrent", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE,
             JAVA_INT, ADDRESS);
     static final MethodHandle WRAPPER_HURDLE = returnsInt("bart_wrapper_hurdle", ADDRESS, ADDRESS, JAVA_DOUBLE, ADDRESS, JAVA_INT, JAVA_INT,
+            ADDRESS);
+    static final MethodHandle WRAPPER_COUNT = returnsInt("bart_wrapper_count", ADDRESS, ADDRESS, ADDRESS, JAVA_DOUBLE, JAVA_INT, JAVA_INT,
             ADDRESS);
 
     static final MethodHandle MULTICLASS_OPTIONS_DEFAULT =

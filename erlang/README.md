@@ -27,7 +27,7 @@ x = %{"area" => areas, "city" => cities}
 ```
 
 The models of bartMachine 2.3.0 built on the same forests (`bart_machine_causal/4`, `bart_machine_survival/4`, `bart_machine_competing_risks/4`, `bart_machine_recurrent/4`,
-`bart_machine_hurdle/3`, as R's `bart_machine_causal()`, ...) give their results as maps by R's names, and `bart_machine/3` with three or more classes gives a
+`bart_machine_hurdle/3`, `bart_machine_count/3`, as R's `bart_machine_causal()`, ...) give their results as maps by R's names, and `bart_machine/3` with three or more classes gives a
 multiclass model, as R's `bartMachine()` does (`bart_machine_multiclass/3` for the other methods). `bart_machine_load/1` reads a model file of any kind.
 
 ```erlang

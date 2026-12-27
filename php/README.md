@@ -16,20 +16,22 @@ echo $model->summary();   // R's summary(): the settings, the fit, the convergen
 $model->bartMachineSave('model.bart');
 ```
 
-## Causal effects, survival, competing risks, recurrent events, hurdle models
+## Causal effects, survival, competing risks, recurrent events, hurdle models, counts
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `Results`, arrays by R's names;
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`. Their results are `Results`, arrays by R's names;
 the files they save are read by R and every other package, and `Bart::bartMachineLoad()` reads a file of any kind.
 
 ```php
-use Kapelner\BartMachine\{Bart, Options};
+use Kapelner\BartMachine\{Bart, Options, WrapperOptions};
 
 $causal = Bart::bartMachineCausal($x, $treatment, $y, new Options(numChains: 4, seed: 1), numThreads: 4);
 $estimates = $causal->summaryValues()['estimates'];                     // a Matrix: ATE, ATT, ATC by mean, sd, lower, upper
 $cate = $causal->predictCausal($newData)['cate_mean'];
 $causal->bartMachineSave('causal.bart');
 echo Bart::bartMachineLoad('causal.bart')->kind->label(), "\n";              // causal
+$counts = Bart::bartMachineCount($x, $claims, new Options(seed: 1), new WrapperOptions(family: 'negative_binomial', exposure: $years));
+$upper = $counts->predictCount($newData, exposure: 10.0)['pi_upper'];     // of a new count over 10 years
 ```
 
 A response of three or more classes makes a `MulticlassModel` (`Bart::bartMachine()` or `Bart::bartMachineMulticlass()`), as in R's `bartMachine()`, whose

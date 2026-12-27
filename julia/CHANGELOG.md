@@ -18,6 +18,9 @@ Every function that R's bartMachine has has R's name, and R's arguments: `bart_m
 
 Added since the first draft:
 
+- `bart_machine_count` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `:logit`: multinomial logistic
+  regression. Model files of both, as R's.
 - Model types for MLJ, `BartRegressor` and `BartClassifier` (two or more classes), with the options of `bart_machine` as hyperparameters and the same models: predictive
   distributions, `predict_mean`, `predict_mode`, `feature_importances`, saving of machines, and the package's model in `fitted_params(mach).model`. The new dependency is
   MLJModelInterface; the page MLJ of the manual has the examples.

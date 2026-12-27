@@ -68,7 +68,7 @@ pip install ./python
 | `print_tree_illustrations=True` of the functions that fit | the trees of the new model as PNG files in the working directory, one per posterior sample |
 | `bartmachine.sklearn.BartRegressor`, `BartClassifier` | estimators for scikit-learn |
 | `bart_machine_multiclass`, `MulticlassModel` | three or more classes (`bart_machine` makes one when y has more than two) |
-| `bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` | the models built on the fits (below) |
+| `bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle`, `bart_machine_count` | the models built on the fits (below) |
 | `bart_machine_extended`, `bart_machine_ordinal`, `ExtendedModel` | a linear part, random intercepts, censored and ordinal responses, noise that varies (below; `bart_machine` makes them too) |
 | `bart_machine_bcf`, `BcfModel` | Bayesian causal forests, R's `bart_machine_bcf()` (below) |
 
@@ -99,7 +99,7 @@ Of the next sections, only the models of more than two classes print something w
 ### More than two classes
 
 A response with three or more classes makes a `MulticlassModel`, as R's `bartMachine()` does: `multiclass_method` `"probit_independent"` (the default),
-`"sequential"` (with `class_order`) or `"probit"` (with `reference_class`). `predict` gives rows x classes of probabilities, `bart_machine_get_posterior` and
+`"sequential"` (with `class_order`), `"probit"` (with `reference_class`) or `"logit"` (multinomial logistic regression, Murray 2021). `predict` gives rows x classes of probabilities, `bart_machine_get_posterior` and
 `calc_credible_intervals` their draws and intervals, `predict_class` the most probable class. The file holds the labels of the classes. `investigate_var_importance()`
 is the share of every feature in the splits of each forest, `pd_plot` gives and draws the probability of every class along a
 feature, and `cov_importance_test` takes such a response too (its fits are Brier scores).
@@ -113,10 +113,10 @@ model.pd_plot(X, "x1", [0.1, 0.5, 0.9])                      # a panel per class
 bartmachine.cov_importance_test(X, species, "x1", num_permutations=20, seed=1).p_value
 ```
 
-### Causal effects, survival, recurrent events and hurdle models
+### Causal effects, survival, recurrent events, hurdle models and counts
 
-The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
-`bart_machine_hurdle()`, computed by the same engine: the files they save are those of R's `bart_machine_save()`, in both directions. Each takes
+The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`,
+`bart_machine_hurdle()` and `bart_machine_count()`, computed by the same engine: the files they save are those of R's `bart_machine_save()`, in both directions. Each takes
 the covariates as `bart_machine` does, every option of `bart_machine` and options of its own; results are dicts of NumPy arrays under R's names.
 
 ```python
@@ -130,6 +130,9 @@ survival.bart_machine_hazard_ratio(X_new.assign(dose=1), X_new.assign(dose=0))["
 
 hurdle = bartmachine.bart_machine_hurdle(X, amount, seed=1, num_chains=4)
 hurdle.bart_machine_save("hurdle.bart"); bartmachine.bart_machine_load("hurdle.bart").predict(X_new)["prob_zero"]
+
+counts = bartmachine.bart_machine_count(X, claims, exposure=years, family="negative_binomial", seed=1, num_chains=4)
+counts.predict(X_new, exposure=10)                                         # mean, lower, upper, pi_lower, pi_upper, prob_zero of a new count
 ```
 
 `bart_machine_competing_risks` takes event codes 1, 2, ... (0: censored); `bart_machine_recurrent(X, event_times, end_time)` takes each subject's event times. No

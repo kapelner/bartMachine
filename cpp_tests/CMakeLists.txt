@@ -150,6 +150,9 @@ if(Python3_FOUND AND NOT BART_SANITIZE)  # a sanitized library cannot be loaded 
   # the pictures of the trees (print_tree_illustrations), against bindings/reference/illustrations
   add_test(NAME illustrations COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_illustrations.py $<TARGET_FILE:bart>
            ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # counts and multinomial logistic classification with log-linear BART, against bindings/reference/log_linear
+  add_test(NAME log_linear_in_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_log_linear.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
   # cross-validation, tests, importance, selection and partial dependence of ordinal models, against bindings/reference/ordinal
   add_test(NAME ordinal_in_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_ordinal.py $<TARGET_FILE:bart>
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)

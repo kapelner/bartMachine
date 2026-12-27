@@ -1,7 +1,7 @@
 package bartmachine
 
-// The models built on the existing fits (bartMachine 2.3.0): causal effects, survival, competing risks, recurrent events and hurdle models, as R's
-// bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent() and bart_machine_hurdle().
+// The models built on the existing fits (bartMachine 2.3.0): causal effects, survival, competing risks, recurrent events, hurdle models and counts, as R's
+// bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent(), bart_machine_hurdle() and bart_machine_count().
 
 // #include "bridge.h"
 // #include <stdlib.h>
@@ -29,9 +29,10 @@ const (
 	KindCompetingRisks Kind = C.BART_KIND_COMPETING_RISKS
 	KindRecurrent      Kind = C.BART_KIND_RECURRENT
 	KindHurdle         Kind = C.BART_KIND_HURDLE
+	KindCount          Kind = C.BART_KIND_COUNT
 )
 
-// String returns the engine's name of the kind: "regression", "classification", "causal", "survival", "competing_risks", "recurrent", "hurdle".
+// String returns the engine's name of the kind: "regression", "classification", "causal", "survival", "competing_risks", "recurrent", "hurdle", "count".
 func (k Kind) String() string { return C.GoString(C.bart_kind_name(C.int32_t(k))) }
 
 // KindOf returns the kind of model in the bytes of a model file.
@@ -87,6 +88,16 @@ const (
 	OverlapChisq
 )
 
+// A CountFamily is the distribution of the counts of BartMachineCount (R's family).
+type CountFamily int
+
+const (
+	// Poisson is R's "poisson".
+	Poisson CountFamily = iota
+	// NegativeBinomial, for counts that vary more: the variance is mean + mean^2 / kappa (R's "negative_binomial").
+	NegativeBinomial
+)
+
 // WrapperOptions are the settings of the models built on the fits, besides the Options of their forests. Start from DefaultWrapperOptions,
 // which asks the engine. Where a function takes a *WrapperOptions, nil means the defaults.
 type WrapperOptions struct {
@@ -112,6 +123,14 @@ type WrapperOptions struct {
 	NumTimePoints int
 	// LogTransform (hurdle): the positive part on the log scale.
 	LogTransform bool
+	// Family (counts): Poisson or NegativeBinomial
+	Family CountFamily
+	// Exposure (counts): a positive number per row, the time or the population that its count is of, which multiplies its mean; nil: 1 each
+	Exposure []float64
+	// PriorSD (counts): the prior standard deviation of the logarithm of the rate; NaN: from the counts and Options.K
+	PriorSD float64
+	// DispersionPrior (negative binomial counts): a and b, kappa / (1 + kappa) ~ Beta(a, b)
+	DispersionPrior [2]float64
 }
 
 // DefaultWrapperOptions returns the defaults of the engine.
@@ -121,6 +140,10 @@ func DefaultWrapperOptions() *WrapperOptions {
 	w := &WrapperOptions{
 		ConfLevel: float64(c.conf_level), Binary: c.binary != 0, Propensity: Propensity(c.propensity), OverlapCut: float64(c.overlap_cut),
 		ExcludeFlagged: c.exclude_flagged != 0, NumTimePoints: int(c.num_time_points), LogTransform: c.log_transform != 0,
+		PriorSD: float64(c.prior_sd), DispersionPrior: [2]float64{float64(c.dispersion_prior[0]), float64(c.dispersion_prior[1])},
+	}
+	if c.negative_binomial != 0 {
+		w.Family = NegativeBinomial
 	}
 	if c.overlap_chisq != 0 {
 		w.OverlapRule = OverlapChisq
@@ -155,6 +178,10 @@ func (s *session) wrapperOptions(w *WrapperOptions) (*C.bart_wrapper_options, er
 		return nil, err
 	}
 	c.log_transform = flag(w.LogTransform)
+	c.negative_binomial = flag(w.Family == NegativeBinomial)
+	c.exposure = s.numbers(w.Exposure)
+	c.prior_sd = C.double(w.PriorSD)
+	c.dispersion_prior = [2]C.double{C.double(w.DispersionPrior[0]), C.double(w.DispersionPrior[1])}
 	return c, nil
 }
 
@@ -406,6 +433,27 @@ func BartMachineHurdle(ctx context.Context, x *Table, y []float64, opts *Options
 	})
 }
 
+// BartMachineCount builds a Poisson or negative binomial regression of counts with log-linear BART (Murray 2021; R's bart_machine_count()): the logarithm of the rate is
+// a sum of trees, and the mean of a row is its exposure times its rate. y: whole numbers, not negative and not all 0. Of WrapperOptions it takes Family, Exposure, PriorSD,
+// DispersionPrior and ConfLevel; of Options not SampleK true, NumWarmStart, DispersedStarts and those of the error variance (Q, Nu, VarianceEstimate, SigSqEst), which a
+// count model does not have. [WrapperModel.PredictCount] predicts.
+func BartMachineCount(ctx context.Context, x *Table, y []float64, opts *Options, w *WrapperOptions) (*WrapperModel, error) {
+	if err := sameRows("y", len(y), x); err != nil {
+		return nil, err
+	}
+	if w != nil && w.Exposure != nil {
+		if err := sameRows("Exposure", len(w.Exposure), x); err != nil {
+			return nil, err
+		}
+	}
+	return fitWrapper(ctx, x, KindCount, opts, w, func(t *C.bart_table, o *C.bart_options, c *C.bart_wrapper_options, threads C.int32_t,
+		progress C.bart_progress, user unsafe.Pointer, out **C.bart_wrapper) C.bart_status {
+		var p runtime.Pinner
+		defer p.Unpin()
+		return C.bart_fit_count(t, pinNumbers(&p, y), o, c, threads, progress, user, out)
+	})
+}
+
 func pinNumbers(p *runtime.Pinner, x []float64) *C.double {
 	if len(x) == 0 {
 		return nil
@@ -422,7 +470,7 @@ func pinIntegers(p *runtime.Pinner, x []int32) *C.int32_t {
 	return (*C.int32_t)(unsafe.Pointer(&x[0]))
 }
 
-// A WrapperModel is a model built on the fits: causal effects, survival, competing risks, recurrent events or a hurdle model. The methods of
+// A WrapperModel is a model built on the fits: causal effects, survival, competing risks, recurrent events, a hurdle model or counts. The methods of
 // another kind return an *Error with Invalid set. Several goroutines can use it at once; Close or the garbage collector frees it.
 type WrapperModel struct {
 	mu         sync.RWMutex
@@ -782,6 +830,27 @@ func (m *WrapperModel) PredictHurdle(ctx context.Context, x *Table, confLevel fl
 	})
 }
 
+// PredictCount returns, for a model of counts, the mean, sd, lower, upper of the expected count, the prediction interval pi_lower, pi_upper of a new count (whole numbers,
+// from its exact predictive distribution, so it covers at least confLevel), prob_zero, the probability that it is 0, and, with keepDraws, mean_draws. exposure: a positive
+// number per row, one for all, or nil for 1 each, so that the expected count is the rate. R's default of confLevel is that of the model (SummaryValues, "conf_level").
+func (m *WrapperModel) PredictCount(ctx context.Context, x *Table, exposure []float64, confLevel float64, keepDraws bool) (Results, error) {
+	return m.results(ctx, func(s *session, threads C.int32_t, out **C.bart_results) (C.bart_status, error) {
+		table, err := m.newTable(s, x)
+		if err != nil {
+			return 0, err
+		}
+		each := exposure
+		if len(exposure) == 1 {
+			each = slices.Repeat(exposure, x.NumRows())
+		} else if exposure != nil {
+			if err := sameRows("exposure", len(exposure), x); err != nil {
+				return 0, err
+			}
+		}
+		return C.bart_wrapper_count(m.model, table, s.numbers(each), C.double(confLevel), flag(keepDraws), threads, out), nil
+	})
+}
+
 // AnyModel is what BartMachineLoad returns: a *Model (regression, classification), *MulticlassModel, *ExtendedModel, *BCFModel or *WrapperModel (the other kinds).
 type AnyModel interface {
 	Kind() Kind
@@ -805,7 +874,7 @@ func UnmarshalAny(data []byte) (AnyModel, error) {
 	if err != nil {
 		return nil, err
 	}
-	if kind == KindMulticlassSequential || kind == KindMulticlassProbitIndependent || kind == KindMulticlassProbit {
+	if kind == KindMulticlassSequential || kind == KindMulticlassProbitIndependent || kind == KindMulticlassProbit || kind == KindMulticlassLogit {
 		m := new(MulticlassModel)
 		if err := m.UnmarshalBinary(data); err != nil {
 			return nil, err

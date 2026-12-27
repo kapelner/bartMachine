@@ -440,6 +440,22 @@ public final class Bart {
     }
 
     /**
+     * Poisson or negative binomial regression of counts with log-linear BART (Murray 2021; R's {@code bart_machine_count()}): the logarithm of the rate is
+     * a sum of trees, and the mean of a row is its exposure times its rate.
+     *
+     * @param covariates the covariates
+     * @param y the counts: whole numbers, not negative and not all 0
+     * @param options the settings of the fit, but {@code sampleK(true)}, {@code numWarmStart}, {@code dispersedStarts} and those of the error variance ({@code q},
+     *     {@code nu}, {@code varianceEstimate}, {@code sigSqEst}), which a count model does not have
+     * @param wrapperOptions {@code family}, {@code exposure}, {@code priorSd}, {@code dispersionPrior} and {@code confLevel}
+     * @param run the number of threads and the progress function
+     * @return the model, which predicts by {@link WrapperModel#predictCount(DataTable, double[], double, boolean, int)}
+     */
+    public static WrapperModel bartMachineCount(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.fitCount(covariates, y, options, wrapperOptions, run);
+    }
+
+    /**
      * Builds a Bayesian causal forest, R's {@code bart_machine_bcf()}.
      *
      * @param covariates the covariates, without missing values and without a column named {@code propensity}
@@ -492,7 +508,7 @@ public final class Bart {
     public static SavedModel fromBytes(byte[] bytes) {
         return switch (kindOf(bytes)) {
             case REGRESSION, CLASSIFICATION -> BartModel.fromBytes(bytes);
-            case MULTICLASS_SEQUENTIAL, MULTICLASS_PROBIT_INDEPENDENT, MULTICLASS_PROBIT -> MulticlassModel.fromBytes(bytes);
+            case MULTICLASS_SEQUENTIAL, MULTICLASS_PROBIT_INDEPENDENT, MULTICLASS_PROBIT, MULTICLASS_LOGIT -> MulticlassModel.fromBytes(bytes);
             case LINEAR_PART, RANDOM_INTERCEPTS, ORDINAL, HETEROSKEDASTIC, CENSORED, LOG_RESPONSE -> ExtendedModel.fromBytes(bytes);
             case BCF -> BcfModel.fromBytes(bytes);
             default -> WrapperModel.fromBytes(bytes);

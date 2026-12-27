@@ -311,9 +311,9 @@ classification as well as the models of the next section, and `kind_of(path)` sa
 
 ## Causal effects, survival and hurdle models
 
-The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
-`bart_machine_hurdle()` are built from the same forests: [`bart_machine_causal`](@ref), [`bart_machine_survival`](@ref), [`bart_machine_competing_risks`](@ref),
-[`bart_machine_recurrent`](@ref) and [`bart_machine_hurdle`](@ref). Each takes the covariates as a table, its responses, the options of [`default_options`](@ref)
+The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`,
+`bart_machine_hurdle()` and `bart_machine_count()` are built from the same forests: [`bart_machine_causal`](@ref), [`bart_machine_survival`](@ref), [`bart_machine_competing_risks`](@ref),
+[`bart_machine_recurrent`](@ref), [`bart_machine_hurdle`](@ref) and [`bart_machine_count`](@ref). Each takes the covariates as a table, its responses, the options of [`default_options`](@ref)
 for every forest it builds and those of [`default_wrapper_options`](@ref) for what is its own. Results are `NamedTuple`s of vectors and
 matrices, by R's names.
 
@@ -354,6 +354,17 @@ path = joinpath(mktempdir(), "hurdle.bart")
 bart_machine_save(hurdle, path)
 loaded = bart_machine_load(path)
 kind(loaded), round.(predict(loaded, new).prob_zero; digits = 2)
+```
+
+Counts with log-linear BART (Murray 2021), Poisson or, for counts that vary more, `family = :negative_binomial`: the model of the rate per unit of `exposure`, and
+the prediction interval of a new count over an exposure of 10:
+
+```@example guide
+years = 1 .+ X.x3
+claims = floor.(years .* exp.(2 .* X.x1))
+counts = bart_machine_count(X, claims; exposure = years, seed = 1, num_chains = 2, num_threads = 1)
+p = predict(counts, new; exposure = 10)
+round.(p.mean; digits = 1), p.pi_lower, p.pi_upper
 ```
 
 Competing risks take a cause 1, ..., C per event and 0 for censoring; recurrent events take the event times of every subject and the end of its

@@ -8,11 +8,11 @@ for i = 1:numel(names), own.(names{i}) = []; end
 if numel(labels) < 3
     bartmachine.internal.fail('a multiclass model needs at least 3 classes, and y has %d: use bartmachine.bartMachine for 2', numel(labels));
 end
-methods = {'sequential', 'probit_independent', 'probit'};
+methods = {'sequential', 'probit_independent', 'probit', 'logit'};
 m = struct();
 if ~isempty(call.MulticlassMethod)
     which = find(strcmp(char(call.MulticlassMethod), methods), 1);
-    if isempty(which), bartmachine.internal.fail('MulticlassMethod must be ''sequential'', ''probit_independent'' or ''probit'''); end
+    if isempty(which), bartmachine.internal.fail('MulticlassMethod must be ''sequential'', ''probit_independent'', ''probit'' or ''logit'''); end
     m.method = which - 1;
 end
 if ~isempty(call.ClassOrder), m.class_order = classCode(call.ClassOrder, labels) - 1; end

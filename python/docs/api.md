@@ -49,10 +49,10 @@
    :members:
 ```
 
-## Causal effects, survival, recurrent events and hurdle models
+## Causal effects, survival, recurrent events, hurdle models and counts
 
 The models built on the fits (R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`,
-`bart_machine_recurrent()`, `bart_machine_hurdle()`). Their results are dicts of NumPy arrays by the engine's names; {func}`bartmachine.bart_machine_load` and
+`bart_machine_recurrent()`, `bart_machine_hurdle()`, `bart_machine_count()`). Their results are dicts of NumPy arrays by the engine's names; {func}`bartmachine.bart_machine_load` and
 {func}`bartmachine.from_bytes` return the class of a file's kind.
 
 ```{eval-rst}
@@ -61,6 +61,7 @@ The models built on the fits (R's `bart_machine_causal()`, `bart_machine_surviva
 .. autofunction:: bartmachine.bart_machine_competing_risks
 .. autofunction:: bartmachine.bart_machine_recurrent
 .. autofunction:: bartmachine.bart_machine_hurdle
+.. autofunction:: bartmachine.bart_machine_count
 .. autoclass:: bartmachine.WrapperModel
    :members:
 .. autoclass:: bartmachine.CausalModel
@@ -71,6 +72,8 @@ The models built on the fits (R's `bart_machine_causal()`, `bart_machine_surviva
    :members: times, predict
 .. autoclass:: bartmachine.HurdleModel
    :members: predict
+.. autoclass:: bartmachine.CountModel
+   :members: family, predict
 ```
 
 ## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise

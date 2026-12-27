@@ -8,6 +8,7 @@ import { studiesSuite } from "./studies.js";
 import { extendedSuite } from "./extended.js";
 import { checksSuite } from "./checks.js";
 import { ordinalSuite } from "./ordinal.js";
+import { logLinearSuite } from "./log_linear.js";
 
 suite("node", bart, { threaded: true });
 plotSuite("node", bart, { files: true });
@@ -18,3 +19,4 @@ studiesSuite("node", bart, { threaded: true });
 extendedSuite("node", bart, { threaded: true });
 checksSuite("node", bart);
 ordinalSuite("node", bart);
+logLinearSuite("node", bart);

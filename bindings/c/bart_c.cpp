@@ -199,6 +199,9 @@ bart_wrapper_options wrapper_defaults() {
   o.propensity = BART_PROPENSITY_ESTIMATED;
   o.overlap_cut = bart::NaN;
   o.log_transform = 1;
+  o.prior_sd = bart::NaN;
+  o.dispersion_prior[0] = 5;
+  o.dispersion_prior[1] = 3;
   return o;
 }
 
@@ -289,7 +292,7 @@ bart::MulticlassFitOptions multiclass_given(const bart_options* o, const bart_mu
     require(mo->size >= offsetof(bart_multiclass_options, num_mc) + sizeof(int32_t) && mo->size <= 100000, "the multiclass options were not made by bart_multiclass_options_default()");
     std::memcpy(&m, mo, std::min(mo->size, sizeof m));
   }
-  require(m.method >= 0 && m.method <= 2, "method must be BART_MULTICLASS_SEQUENTIAL, _PROBIT_INDEPENDENT or _PROBIT");
+  require(m.method >= 0 && m.method <= 3, "method must be BART_MULTICLASS_SEQUENTIAL, _PROBIT_INDEPENDENT, _PROBIT or _LOGIT");
   out.method = static_cast<bart::MulticlassType>(m.method);
   require(m.num_class_order >= 0 && (m.num_class_order == 0 || m.class_order != nullptr), "class_order is missing");
   out.class_order.assign(m.class_order, m.class_order + m.num_class_order);
@@ -1225,6 +1228,25 @@ bart_status bart_fit_hurdle(const bart_table* covariates, const double* y, const
   });
 }
 
+bart_status bart_fit_count(const bart_table* covariates, const double* y, const bart_options* o, const bart_wrapper_options* wo, int32_t num_threads,
+                           bart_progress progress, void* user, bart_wrapper** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    const bart::Table& t = table(covariates);
+    const bart_wrapper_options w = wrapper_given(wo);
+    auto options = wrapper_fit_options<bart::CountFitOptions>(o, w, static_cast<int>(t.columns.size()));
+    options.negative_binomial = w.negative_binomial != 0;
+    if (w.exposure != nullptr) {
+      options.exposure.assign(w.exposure, w.exposure + t.num_rows);
+    }
+    options.prior_sd = w.prior_sd;
+    options.dispersion_prior_a = w.dispersion_prior[0];
+    options.dispersion_prior_b = w.dispersion_prior[1];
+    *out = new bart_wrapper{bart::WrapperModel::fit_count(t, y, options, num_threads, share_done(progress, user))};
+  });
+}
+
 void bart_wrapper_free(bart_wrapper* model) { delete model; }
 
 bart_status bart_wrapper_serialize(const bart_wrapper* model, unsigned char* buffer, size_t* size) {
@@ -1292,8 +1314,8 @@ const char* bart_kind_name(int32_t kind) {
     case BART_KIND_MULTICLASS_SEQUENTIAL: return "multiclass_sequential";
     case BART_KIND_MULTICLASS_PROBIT_INDEPENDENT: return "multiclass_probit_independent";
     case BART_KIND_MULTICLASS_PROBIT: return "multiclass_probit";
-    case 23: return "multiclass_logit";  /* these two have no BART_KIND_ constant yet: this interface refuses their files */
-    case 15: return "count";
+    case BART_KIND_MULTICLASS_LOGIT: return "multiclass_logit";
+    case BART_KIND_COUNT: return "count";
     case BART_KIND_LINEAR_PART: return "linear_part";
     case BART_KIND_RANDOM_INTERCEPTS: return "random_intercepts";
     case BART_KIND_ORDINAL: return "ordinal";
@@ -1419,6 +1441,14 @@ bart_status bart_wrapper_hurdle(const bart_wrapper* model, const bart_table* cov
   return guarded([&] {
     clear(out);
     put_results(checked_wrapper(model, out).hurdle(table(covariates), conf_level, seed, keep_draws != 0, num_threads), out);
+  });
+}
+
+bart_status bart_wrapper_count(const bart_wrapper* model, const bart_table* covariates, const double* exposure, double conf_level, int32_t keep_draws,
+                               int32_t num_threads, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    put_results(checked_wrapper(model, out).count(table(covariates), exposure, conf_level, keep_draws != 0, num_threads), out);
   });
 }
 

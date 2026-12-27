@@ -83,10 +83,10 @@ pairs in the manner of MathWorks' functions, such as `'NumTrees', 100`; names ar
 ## More than two classes, and the models built on the fits
 
 A response with three or more classes makes a `bartmachine.MulticlassModel`, as R's `bartMachine` does (`'MulticlassMethod'`: `'probit_independent'`, the
-default, `'sequential'` with `'ClassOrder'`, `'probit'` with `'ReferenceClass'`); `predict` gives rows x classes of probabilities, and the file holds
+default, `'sequential'` with `'ClassOrder'`, `'probit'` with `'ReferenceClass'`, `'logit'`, multinomial logistic regression); `predict` gives rows x classes of probabilities, and the file holds
 the labels. Its `pdPlot` and `investigateVarImportance`, and `bartmachine.covImportanceTest` of such a response, are R's `pd_plot()`,
-`investigate_var_importance()` and `cov_importance_test()` of these models. `bartmachine.bartMachineCausal`, `bartMachineSurvival`, `bartMachineCompetingRisks`, `bartMachineRecurrent` and `bartMachineHurdle` are R's `bart_machine_causal`,
-`bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`, computed by the same engine; they return
+`investigate_var_importance()` and `cov_importance_test()` of these models. `bartmachine.bartMachineCausal`, `bartMachineSurvival`, `bartMachineCompetingRisks`, `bartMachineRecurrent`, `bartMachineHurdle` and `bartMachineCount` are R's `bart_machine_causal`,
+`bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` and `bart_machine_count`, computed by the same engine; they return
 a `bartmachine.WrapperModel`, whose `predict` gives a struct of results under R's names. `bartmachine.bartMachineLoad` returns the class of a file's kind.
 `toBytes(model, 1)` and `bartMachineSave(model, path, 'Version', 1)` write the layout of bartMachine 2.2.
 
@@ -94,6 +94,8 @@ a `bartmachine.WrapperModel`, whose `predict` gives a struct of results under R'
 causal = bartmachine.bartMachineCausal(X, treatment, y, 'Seed', 1, 'NumChains', 4);
 s = summaryValues(causal);        % s.estimates: ATE, ATT, ATC by estimate, sd, lower, upper
 r = predict(causal, Xnew);        % r.cate_mean, r.cate_lower, ...
+counts = bartmachine.bartMachineCount(X, claims, 'Exposure', years, 'Family', 'negative_binomial', 'Seed', 1);
+r = predict(counts, Xnew, 'Exposure', 10);   % r.mean, r.pi_lower, r.pi_upper, r.prob_zero
 survival = bartmachine.bartMachineSurvival(X, time, event, 'NumTimePoints', 20, 'Seed', 1);
 curves = predict(survival, Xnew); % curves.survival_mean (times x rows), curves.rmst_mean, ...
 ```

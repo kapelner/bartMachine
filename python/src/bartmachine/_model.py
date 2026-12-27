@@ -734,7 +734,7 @@ def _label(value: Any) -> str:
 
 def from_bytes(data: bytes, classes: Sequence[Any] | None = None) -> Any:
     """A model from the bytes of a model file, of any kind: a :class:`BartMachine` for a regression or classification, a :class:`MulticlassModel` for three or more classes, else the class of its kind (:class:`CausalModel`, :class:`SurvivalModel`,
-    :class:`RecurrentModel`, :class:`HurdleModel`, :class:`ExtendedModel`, :class:`BcfModel`).
+    :class:`RecurrentModel`, :class:`HurdleModel`, :class:`CountModel`, :class:`ExtendedModel`, :class:`BcfModel`).
     classes: the two labels of a classification whose file has none (of bartMachine 2.2, or saved with ``version`` 1 or 2), the one whose probability is predicted
     last. For a file with labels they are not needed, and must be the same in the same order, else it is an error; the model then has them with
     their types, such as numbers."""

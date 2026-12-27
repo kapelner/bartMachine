@@ -1390,13 +1390,17 @@ ERL_NIF_TERM nif_default_wrapper_options(ErlNifEnv* env, int, const ERL_NIF_TERM
   put("event_level", atom(env, "undefined"));
   put("num_time_points", enif_make_int(env, w.num_time_points));
   put("log_transform", flag(w.log_transform));
+  put("family", atom(env, w.negative_binomial != 0 ? "negative_binomial" : "poisson"));
+  put("exposure", atom(env, "undefined"));
+  put("prior_sd", w.prior_sd == w.prior_sd ? enif_make_double(env, w.prior_sd) : atom(env, "undefined"));
+  put("dispersion_prior", enif_make_list2(env, enif_make_double(env, w.dispersion_prior[0]), enif_make_double(env, w.dispersion_prior[1])));
   return map;
 }
 
 // The options of bart_wrapper_options: a map with every member, as bartmachine:default_wrapper_options/0 gives it, numbers in binaries
 struct WrapperOptions {
   bart_wrapper_options w;
-  Array<double> weights, scores;
+  Array<double> weights, scores, exposure, prior;
   std::string level;
   bool read(ErlNifEnv* env, ERL_NIF_TERM map) {
     bart_wrapper_options_default(&w, sizeof w);
@@ -1455,6 +1459,27 @@ struct WrapperOptions {
       }
       w.event_level = level.c_str();
     }
+    if (!get("family") || !(is_atom(env, value, "poisson") || is_atom(env, value, "negative_binomial"))) {
+      return false;
+    }
+    w.negative_binomial = is_atom(env, value, "negative_binomial");
+    if (!get("exposure")) {
+      return false;
+    }
+    if (!is_atom(env, value, "undefined")) {
+      if (!exposure.read(env, value)) {
+        return false;
+      }
+      w.exposure = exposure.or_null();
+    }
+    if (!get("prior_sd") || !(is_atom(env, value, "undefined") || get_number(env, value, &w.prior_sd))) {
+      return false;
+    }
+    if (!get("dispersion_prior") || !prior.read(env, value) || prior.size != 2) {
+      return false;
+    }
+    w.dispersion_prior[0] = prior.data[0];
+    w.dispersion_prior[1] = prior.data[1];
     return true;
   }
 };
@@ -1477,7 +1502,7 @@ ERL_NIF_TERM new_wrapper(ErlNifEnv* env, bart_wrapper* model) {
 }
 
 // fit_wrapper(Kind, Columns, NumRows, Responses, Options, WrapperOptions, Progress, CallerFlag, UserFlag). Kind and Responses: {causal, Treatment, Y},
-// {events, Time, Event}, {recurrent, Offsets, EventTimes, EndTime} or {hurdle, Y}; the numbers in binaries. Kind is the number of added columns.
+// {events, Time, Event}, {recurrent, Offsets, EventTimes, EndTime}, {hurdle, Y} or {count, Y}; the numbers in binaries. Kind is the number of added columns.
 ERL_NIF_TERM nif_fit_wrapper(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
     int32_t num_added;
@@ -1534,6 +1559,10 @@ ERL_NIF_TERM nif_fit_wrapper(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     } else if (arity == 2 && is_atom(env, parts[0], "hurdle") && a.read(env, parts[1]) && a.size == n) {
       status = on_thread(env, flags, &message, [&] {
         return bart_fit_hurdle(table.table, a.data, o, w, threads, progress.function(), &progress, &model);
+      });
+    } else if (arity == 2 && is_atom(env, parts[0], "count") && a.read(env, parts[1]) && a.size == n && (wrapper.exposure.size == 0 || wrapper.exposure.size == n)) {
+      status = on_thread(env, flags, &message, [&] {
+        return bart_fit_count(table.table, a.data, o, w, threads, progress.function(), &progress, &model);
       });
     } else {
       return enif_make_badarg(env);
@@ -1642,7 +1671,8 @@ ERL_NIF_TERM results_term(ErlNifEnv* env, bart_results* r) {
 
 // wrapper_call(Model, What, Threads, CallerFlag, UserFlag). What: summary_text (-> {ok, Binary}), summary, fit_results, {causal_effects, Columns, NumRows, Scores, ConfLevel},
 // {event_curves, Columns, NumRows, Horizon, ConfLevel}, {hazard_ratio, Columns1, NumRows1, Columns0, NumRows0, Event, ConfLevel},
-// {recurrent, Columns, NumRows, Offsets, EventTimes, EndTime, ConfLevel}, {hurdle, Columns, NumRows, ConfLevel, Seed, KeepDraws}
+// {recurrent, Columns, NumRows, Offsets, EventTimes, EndTime, ConfLevel}, {hurdle, Columns, NumRows, ConfLevel, Seed, KeepDraws},
+// {count, Columns, NumRows, Exposure, ConfLevel, KeepDraws}
 ERL_NIF_TERM nif_wrapper_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
     const bart_wrapper* m = wrapper_of(env, argv[0]);
@@ -1707,6 +1737,10 @@ ERL_NIF_TERM nif_wrapper_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       status = on_thread(env, flags, &message, [&] {
         return bart_wrapper_recurrent(m, table.table, offsets.data, a.or_null(), b.data, conf_level, threads, &out);
       });
+    } else if (arity == 6 && is_atom(env, parts[0], "count") && (is_atom(env, parts[3], "undefined") || (a.read(env, parts[3]) && a.size == n)) &&
+               get_number(env, parts[4], &conf_level) && get_flag(env, parts[5], &keep)) {
+      const bool none = is_atom(env, parts[3], "undefined");
+      status = on_thread(env, flags, &message, [&] { return bart_wrapper_count(m, table.table, none ? nullptr : a.data, conf_level, keep, threads, &out); });
     } else if (arity == 6 && is_atom(env, parts[0], "hurdle") && get_number(env, parts[3], &conf_level) &&
                (is_atom(env, parts[4], "undefined") || get_int(env, parts[4], &seed)) && get_flag(env, parts[5], &keep)) {
       const bool fresh = is_atom(env, parts[4], "undefined");
@@ -1720,7 +1754,7 @@ ERL_NIF_TERM nif_wrapper_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
 
 // ---- multiclass classification (bartMachine 2.3.0)
 
-const char* method_name(int32_t m) { return m == BART_MULTICLASS_SEQUENTIAL ? "sequential" : m == BART_MULTICLASS_PROBIT ? "probit" : "probit_independent"; }
+const char* method_name(int32_t m) { return m == BART_MULTICLASS_SEQUENTIAL ? "sequential" : m == BART_MULTICLASS_PROBIT ? "probit" : m == BART_MULTICLASS_LOGIT ? "logit" : "probit_independent"; }
 
 ERL_NIF_TERM nif_default_multiclass_options(ErlNifEnv* env, int, const ERL_NIF_TERM[]) {
   bart_multiclass_options m;
@@ -1804,8 +1838,10 @@ ERL_NIF_TERM nif_fit_multiclass(ErlNifEnv* env, int, const ERL_NIF_TERM argument
       m.method = BART_MULTICLASS_PROBIT_INDEPENDENT;
     } else if (is_atom(env, value, "probit")) {
       m.method = BART_MULTICLASS_PROBIT;
+    } else if (is_atom(env, value, "logit")) {
+      m.method = BART_MULTICLASS_LOGIT;
     } else {
-      return invalid(env, "method must be probit_independent, probit or sequential");
+      return invalid(env, "method must be probit_independent, probit, logit or sequential");
     }
     static const int32_t none = 0;
     if (!get("class_order")) {

@@ -41,7 +41,7 @@ println!("{:?} {:?}", cv.oos_error, cv.best);                // R's k_fold_cv() 
 
 `Options::print_tree_illustrations(true)` draws the trees of a new model to PNG files in the working directory, one per posterior sample.
 
-## Causal effects, survival, competing risks, recurrent events, hurdles
+## Causal effects, survival, competing risks, recurrent events, hurdles, counts
 
 The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ...:
 
@@ -57,9 +57,9 @@ survival.bart_machine_save("survival.bart")?;                           // versi
 if let AnyModel::Wrapper(model) = bartmachine::bart_machine_load("survival.bart")? { assert_eq!(model.kind().name(), "survival"); }
 ```
 
-Also `bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`. Three or more classes: `options.bart_machine_classes(&table, &labels)` gives an
+Also `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` and `bart_machine_count` (Poisson and negative binomial counts with exposures). Three or more classes: `options.bart_machine_classes(&table, &labels)` gives an
 `AnyModel::Multiclass` as R's `bartMachine()` does, and `bart_machine_multiclass` takes `MulticlassOptions` (the probit with independent utilities by
-default, the correlated probit, or sequential models). What the features do in it: `pd_plot` and `investigate_var_importance` of the model and
+default, the correlated probit, the multinomial logit, or sequential models). What the features do in it: `pd_plot` and `investigate_var_importance` of the model and
 `options.cov_importance_test_multiclass`, R's `pd_plot()`, `investigate_var_importance()` and `cov_importance_test()`, with the plots
 `MulticlassPartialDependence::figure`, `plot::investigate_var_importance_multiclass` and `plot::cov_importance_test_multiclass`. `Model::save_version(path, 1)` writes a plain model for readers of bartMachine 2.2.
 

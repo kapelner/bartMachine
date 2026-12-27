@@ -167,6 +167,9 @@ class CoreWrapper {
   hurdle(...args) {
     return job(() => this.#model.hurdle(...args));
   }
+  count(...args) {
+    return job(() => this.#model.count(...args));
+  }
 }
 
 // A multiclass model
@@ -373,6 +376,7 @@ export function createWasmApi(module, io) {
     fit_events: (...args) => fitted(job(() => module.fit_events(...args))),
     fit_recurrent: (...args) => fitted(job(() => module.fit_recurrent(...args))),
     fit_hurdle: (...args) => fitted(job(() => module.fit_hurdle(...args))),
+    fit_count: (...args) => fitted(job(() => module.fit_count(...args))),
     fit_multiclass(...args) {
       const done = job(() => module.fit_multiclass(...args));
       return { promise: done.promise.then((model) => new CoreMulticlass(model)), stop() {} };

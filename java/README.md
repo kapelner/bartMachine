@@ -21,10 +21,10 @@ try (BartModel model = Bart.bartMachine(x, Response.numeric(y), options)) {
 The functions and their arguments have R's names, with capitals instead of underscores: `Bart.bartMachine` is `bartMachine()`, `model.calcCredibleIntervals`
 is `calc_credible_intervals()`, `Bart.varSelectionByPermute` is `var_selection_by_permute()`.
 
-## Causal effects, survival, competing risks, recurrent events, hurdle models
+## Causal effects, survival, competing risks, recurrent events, hurdle models, counts
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `Results`, arrays by R's names;
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`. Their results are `Results`, arrays by R's names;
 the files they save are read by R and every other package, and `Bart.bartMachineLoad` reads a file of any kind.
 
 ```java
@@ -35,6 +35,9 @@ causal.bartMachineSave(Path.of("causal.bart"));
 if (Bart.bartMachineLoad(Path.of("causal.bart")) instanceof WrapperModel loaded) {
     System.out.println(loaded.kind());                                // CAUSAL
 }
+WrapperModel counts = Bart.bartMachineCount(x, claims, options,
+        WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).exposure(years).build(), RunOptions.defaults());
+double[] upper = counts.predictCount(newData, new double[] {10}, 0.95, false, 4).get("pi_upper");   // of a new count over 10 years
 ```
 
 A response of three or more classes makes a `MulticlassModel` (`Bart.bartMachineClasses` or `Bart.bartMachineMulticlass`), as in R's `bartMachine()`, whose file

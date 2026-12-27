@@ -20,10 +20,10 @@ model.BartMachineSave("model.bart");
 The functions and their arguments have R's names, with capitals instead of underscores: `Bart.BartMachine` is `bartMachine()`, `model.CalcCredibleIntervals`
 is `calc_credible_intervals()`, `Bart.VarSelectionByPermute` is `var_selection_by_permute()`.
 
-## Causal effects, survival, competing risks, recurrent events, hurdle models
+## Causal effects, survival, competing risks, recurrent events, hurdle models, counts
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `NamedArrays`, arrays by R's
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`. Their results are `NamedArrays`, arrays by R's
 names; the files they save are read by R and every other package, and `Bart.BartMachineLoad` reads a file of any kind.
 
 ```csharp
@@ -35,6 +35,8 @@ if (Bart.BartMachineLoad("causal.bart") is WrapperModel loaded)
 {
     Console.WriteLine(loaded.Kind);                                 // Causal
 }
+using WrapperModel counts = Bart.BartMachineCount(x, claims, options, new WrapperOptions { Family = CountFamily.NegativeBinomial, Exposure = years });
+double[] upper = counts.PredictCount(newData, exposure: [10]).Vector("pi_upper");   // of a new count over 10 years
 ```
 
 A response of three or more classes makes a `MulticlassModel` (`Bart.BartMachineClasses` or `Bart.BartMachineMulticlass`), as in R's `bartMachine()`, whose file
