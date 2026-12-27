@@ -98,7 +98,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 Options are written in full and in lowercase: they are read by the package's plugin and cannot be abbreviated.
 An on/off option of the engine can be turned off with {cmd:no} before its name, for example {cmd:nosparse}.{p_end}
 {p 4 6 2}
-An option that is not given has the default of the engine. With engine 2.3.0 these are num_trees(50), num_burn_in(250), num_samples(0) (which stands for 1500 draws for classification with a sampled k and 1000 otherwise), alpha(0.95), beta(2),
+An option that is not given has the default of the engine. With engine 2.3.1 these are num_trees(50), num_burn_in(250), num_samples(0) (which stands for 1500 draws for classification with a sampled k and 1000 otherwise), alpha(0.95), beta(2),
 k(2), q(0.9), nu(3), num_chains(0), thin(1), num_cuts(0), num_warm_start(0), factor_orders(0), mh_prob_steps(2.5 2.5 4) and s_sq_y(mse). The list of the engine
 is that of {cmd:help bartMachine} in R.{p_end}
 
