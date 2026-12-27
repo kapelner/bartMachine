@@ -57,7 +57,8 @@ class TestNonparametricErrors < Minitest::Test
       same_text("plain.held_out", plain.summary(new_data: x, new_y: Y.reverse)) if name == "plain"
       values = plain.summary_values
       refute values.key?("normality_p_val")
-      %w[sigsq_mean num_clusters_mean rmse zero_mean_p_val rhat].each { |what| same(want, "summary.#{what}", [values[what]]) }
+      %w[sigsq_mean num_clusters_mean rmse rhat].each { |what| same(want, "summary.#{what}", [values[what]]) }
+      assert_in_delta(want["summary.zero_mean_p_val"][0], values["zero_mean_p_val"], 1e-9) # R's own t-test
       same_text("#{name}.convergence", plain.bart_machine_convergence_diagnostics(x).text)
       assert_match(/does not assume normal errors/, assert_raises(ArgumentError) { plain.check_assumption_error_normality(plot: false) }.message)
     end

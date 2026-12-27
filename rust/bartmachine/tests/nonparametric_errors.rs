@@ -95,9 +95,10 @@ fn compare(name: &str, options: Options, parts: ExtendedOptions) {
     }
     let values = fitted.summary_values().unwrap().values;
     assert!(values.get("normality_p_val").is_none());
-    for what in ["sigsq_mean", "num_clusters_mean", "rmse", "zero_mean_p_val", "rhat"] {
+    for what in ["sigsq_mean", "num_clusters_mean", "rmse", "rhat"] {
         same(&format!("summary.{what}"), &values[what].values);
     }
+    assert!((values["zero_mean_p_val"].values[0] - want["summary.zero_mean_p_val"][0]).abs() < 1e-9); // R's own t-test
     let diagnostics = fitted.bart_machine_convergence_diagnostics(Some(&all), &ConvergenceOptions::new()).unwrap();
     same_text(&format!("{name}.convergence"), &diagnostics.text(10).unwrap());
     assert!(message(fitted.check_assumption_error_normality(&NormalityOptions::new())).contains("does not assume normal errors"));

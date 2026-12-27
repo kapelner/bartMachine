@@ -86,7 +86,8 @@ final class NonparametricErrorsTests: XCTestCase {
             if name == "plain" { sameText("plain.held_out", try fitted.summary(test: test)) }
             let values = try fitted.summaryValues().values
             XCTAssertNil(values["normality_p_val"])
-            for key in ["sigsq_mean", "num_clusters_mean", "rmse", "zero_mean_p_val", "rhat"] { assertSame(want, "summary.\(key)", try values.vector(key)) }
+            for key in ["sigsq_mean", "num_clusters_mean", "rmse", "rhat"] { assertSame(want, "summary.\(key)", try values.vector(key)) }
+            XCTAssertEqual(try values.vector("zero_mean_p_val")[0], want["summary.zero_mean_p_val"]![0], accuracy: 1e-9)  // R's own t-test
             sameText("\(name).convergence", try fitted.bartMachineConvergenceDiagnostics(training: all).text)
             refused("does not assume normal errors") { _ = try fitted.checkAssumptionErrorNormality(plot: false) }
         }

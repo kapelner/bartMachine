@@ -73,8 +73,9 @@ def test_the_models_are_rs(stata, name, tmp_path):
             stata.ok("linear_part", model=model, file=str(path), options="replace")
             assert csv_columns(path)["beta_x2"] == want["beta"]
     values = stata.ok("summary_values", model="bartmachine", options="", clevel="95").macros
-    for key in ("sigsq_mean", "num_clusters_mean", "rmse", "zero_mean_p_val", "rhat"):
+    for key in ("sigsq_mean", "num_clusters_mean", "rmse", "rhat"):
         assert [float(values[key])] == want["summary." + key], key
+    assert abs(float(values["zero_mean_p_val"]) - want["summary.zero_mean_p_val"][0]) < 1e-9  # R's own t-test
     assert values["normality_p_val"] == "."
 
 

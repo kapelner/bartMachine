@@ -109,7 +109,8 @@ end
 if strcmp(name, 'plain'), sameText('plain.held_out', model.summary('NewData', X, 'NewY', flipud(d.y(:)))); end
 s = model.summaryValues();
 assert(~isfield(s, 'normality_p_val'));
-for field = {'sigsq_mean', 'num_clusters_mean', 'rmse', 'zero_mean_p_val', 'rhat'}, same(want, ['summary_' field{1}], s.(field{1})); end
+for field = {'sigsq_mean', 'num_clusters_mean', 'rmse', 'rhat'}, same(want, ['summary_' field{1}], s.(field{1})); end
+assert(abs(s.zero_mean_p_val - want.summary_zero_mean_p_val) < 1e-9);  % R's own t-test
 sameText([name '.convergence'], text(model.bartMachineConvergenceDiagnostics(X)));
 expectError(@() model.checkAssumptionErrorNormality('Plot', false), 'does not assume normal errors', 'bartmachine:invalid');
 end

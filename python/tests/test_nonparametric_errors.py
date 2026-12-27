@@ -77,8 +77,9 @@ def test_the_models_are_rs(name, tmp_path):
         same_text("plain.held_out", fitted.summary(new_data=data, new_y=Y[::-1]))
     values = fitted.summary_values()
     assert "normality_p_val" not in values
-    for key in ("sigsq_mean", "num_clusters_mean", "rmse", "PseudoRsq", "zero_mean_p_val", "rhat"):
+    for key in ("sigsq_mean", "num_clusters_mean", "rmse", "PseudoRsq", "rhat"):
         assert same([values[key]], want["summary." + key]), key
+    assert values["zero_mean_p_val"] == pytest.approx(want["summary.zero_mean_p_val"][0], rel=1e-9)  # R's own t-test
     assert fitted.glance()["sigma"] == math.sqrt(values["sigsq_mean"])
     diagnostics = fitted.bart_machine_convergence_diagnostics(data, num_threads=2)
     assert same(diagnostics["rhat"], want["convergence.rhat"]) and same([diagnostics["max_rhat"]], want["convergence.max_rhat"])

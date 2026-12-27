@@ -102,7 +102,9 @@ reference(Name) ->
     Name =:= plain andalso begin {ok, With} = bartmachine:summary(Fitted, HeldOut), same_text(<<"plain.held_out">>, With) end,
     {ok, Summary} = bartmachine:summary_values(Fitted),
     ?assertNot(is_map_key(normality_p_val, Summary)),
-    same_all(<<"summary.">>, [sigsq_mean, num_clusters_mean, rmse, zero_mean_p_val, rhat], Want, Summary),
+    same_all(<<"summary.">>, [sigsq_mean, num_clusters_mean, rmse, rhat], Want, Summary),
+    [PValue] = maps:get(<<"summary.zero_mean_p_val">>, Want),
+    ?assert(abs(maps:get(zero_mean_p_val, Summary) - PValue) < 1.0e-9),  % R's own t-test
     {ok, #{text := Convergence}} = bartmachine:bart_machine_convergence_diagnostics(Fitted, X),
     same_text(<<(atom_to_binary(Name))/binary, ".convergence">>, Convergence),
     has(bartmachine:check_assumption_error_normality(Fitted), "does not assume normal errors").

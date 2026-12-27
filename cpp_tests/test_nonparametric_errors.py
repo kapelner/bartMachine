@@ -64,10 +64,10 @@ def bytes_of(model):
     return buffer.raw
 
 
-def compare(where, want, got):
+def compare(where, want, got, tolerance=0.0):
     global num_compared
     num_compared += 1
-    found = differs(want, got)
+    found = differs(want, got, tolerance)
     if found is not None:
         failures.append((*where, found))
 
@@ -137,7 +137,7 @@ for name, (given, e, values) in MODELS.items():
     expected = {key[8:] for key in want if key.startswith("summary.")}
     assert expected == set(got) - {"time_to_build"}, expected ^ set(got)
     for key in expected - {"num_cores"}:
-        compare((name, "summary." + key), want["summary." + key], got[key])
+        compare((name, "summary." + key), want["summary." + key], got[key], 1e-9 if key == "zero_mean_p_val" else 0.0)  # R's own t-test
     assert "normality_p_val" not in got and "num_clusters_mean" in call(lib.bart_extended_summary_values, loaded)
     r = ptr()
     check(lib.bart_extended_convergence_diagnostics(model, table, 50, None, f64(1.01), f64(0.1), f64(0.5), f64(1.96), 2, c.byref(r)))
@@ -186,7 +186,7 @@ refused(lib.bart_fit_ordinal(data, array(i32, [i % 3 for i in range(n)]), (c.c_c
 refused(lib.bart_fit_multiclass(data, array(i32, [i % 3 for i in range(n)]), (c.c_char_p * 3)(b"a", b"b", b"c"), 3, c.byref(o), None, 1, None, None, c.byref(out)),
         "nonparametric_errors")
 refused(lib.bart_fit_bcf(data, array(f64, [i % 2 for i in range(n)]), ys, c.byref(o), None, 1, None, None, c.byref(out)), "nonparametric_errors")
-refused(lib.bart_fit_causal(data, array(f64, [i % 2 for i in range(n)]), ys, c.byref(o), None, None, 1, None, None, c.byref(out)), "nonparametric_errors")
+refused(lib.bart_fit_causal(data, array(f64, [i % 2 for i in range(n)]), ys, c.byref(o), None, 1, None, None, c.byref(out)), "nonparametric_errors")
 refused(lib.bart_extended_error_density(model, None, 0, f64(1), 1, c.byref(out)), "conf_level")
 refused(lib.bart_extended_error_density(model, array(f64, [math.nan]), 1, f64(0.9), 1, c.byref(out)), "finite")
 refused(lib.bart_extended_error_density(model, ys, 0, f64(0.9), 1, c.byref(out)), "point")

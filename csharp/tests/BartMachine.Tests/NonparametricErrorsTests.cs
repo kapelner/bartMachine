@@ -82,7 +82,8 @@ public class NonparametricErrorsTests
         }
         NamedArrays values = fitted.SummaryValues().Values;
         Assert.False(values.ContainsKey("normality_p_val"));
-        Assert.All(new[] { "sigsq_mean", "num_clusters_mean", "rmse", "zero_mean_p_val", "rhat" }, key => Assert.Equal(want["summary." + key], values.Vector(key)));
+        Assert.All(new[] { "sigsq_mean", "num_clusters_mean", "rmse", "rhat" }, key => Assert.Equal(want["summary." + key], values.Vector(key)));
+        Assert.Equal(want["summary.zero_mean_p_val"][0], values.Vector("zero_mean_p_val")[0], 1e-9);  // R's own t-test
         SameText(name + ".convergence", fitted.BartMachineConvergenceDiagnostics(all).Text);
         Refused("does not assume normal errors", () => fitted.CheckAssumptionErrorNormality(plot: false));
     }

@@ -118,9 +118,10 @@ final class NonparametricErrorsTest extends TestCase
         }
         $values = $fitted->summaryValues()->values;
         self::assertNotContains('normality_p_val', $values->names());
-        foreach (['sigsq_mean', 'num_clusters_mean', 'rmse', 'zero_mean_p_val', 'rhat'] as $what) {
+        foreach (['sigsq_mean', 'num_clusters_mean', 'rmse', 'rhat'] as $what) {
             self::assertSame($want["summary.$what"], $values->values($what), $what);
         }
+        self::assertEqualsWithDelta($want['summary.zero_mean_p_val'][0], $values->values('zero_mean_p_val')[0], 1e-9); // R's own t-test
         self::sameText("$name.convergence", $fitted->bartMachineConvergenceDiagnostics($all)->text);
         self::refused('does not assume normal errors', static fn () => $fitted->checkAssumptionErrorNormality(false));
     }

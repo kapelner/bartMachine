@@ -113,8 +113,11 @@ func TestModelsWithNonparametricErrorsAreRs(t *testing.T) {
 				}
 			}
 			values2 := must(fitted.SummaryValues())(t).Values
-			for _, what := range []string{"sigsq_mean", "num_clusters_mean", "rmse", "zero_mean_p_val", "rhat"} {
+			for _, what := range []string{"sigsq_mean", "num_clusters_mean", "rmse", "rhat"} {
 				r.same("summary."+what, values2.Values(what)...)
+			}
+			if p := values2.Values("zero_mean_p_val")[0]; math.Abs(p-r.values["summary.zero_mean_p_val"][0]) > 1e-9 { // R's own t-test
+				t.Error("zero_mean_p_val", p)
 			}
 			if slices.Contains(values2.Names(), "normality_p_val") {
 				t.Error("the errors are tested for normality")

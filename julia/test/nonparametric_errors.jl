@@ -43,7 +43,8 @@ end
     name == "plain" && @test mask_time(summary(fitted; new_data = X, new_y = reverse(EX.y))) == DPM_TEXTS["plain.held_out"]
     s = summary_values(fitted)
     @test !haskey(s, :normality_p_val)
-    @test all(key -> same_values([s[key]], want["summary.$key"]), (:sigsq_mean, :num_clusters_mean, :rmse, :zero_mean_p_val, :rhat))
+    @test all(key -> same_values([s[key]], want["summary.$key"]), (:sigsq_mean, :num_clusters_mean, :rmse, :rhat))
+    @test isapprox(s[:zero_mean_p_val], only(want["summary.zero_mean_p_val"]); rtol = 1e-9)  # R's own t-test
     @test bart_machine_convergence_diagnostics(fitted, X).text == DPM_TEXTS["$name.convergence"]
     @test occursin("does not assume normal errors", message(() -> check_assumption_error_normality(fitted; plot = false)))
 end

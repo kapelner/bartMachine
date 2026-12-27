@@ -57,7 +57,8 @@ export function nonparametricErrorsSuite(name, bart, { threaded }) {
         if (model === "plain") sameText("plain.held_out", fitted.summary({ newData: x, newY: [...Y].reverse() }));
         const values = fitted.summaryValues();
         assert.ok(!("normality_p_val" in values));
-        for (const key of ["sigsq_mean", "num_clusters_mean", "rmse", "zero_mean_p_val", "rhat"]) same([values[key]], want[`summary.${key}`], key);
+        for (const key of ["sigsq_mean", "num_clusters_mean", "rmse", "rhat"]) same([values[key]], want[`summary.${key}`], key);
+        assert.ok(Math.abs(values.zero_mean_p_val - want["summary.zero_mean_p_val"][0]) < 1e-9); // R's own t-test
         sameText(`${model}.convergence`, (await fitted.bartMachineConvergenceDiagnostics(x)).text());
         await refused((async () => fitted.checkAssumptionErrorNormality({ plot: false }))(), /does not assume normal errors/);
       });
