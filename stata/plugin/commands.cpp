@@ -585,7 +585,7 @@ void model_results(const std::string& name, const Fitted& fitted) {
     for (const char* none : {"class0", "class1", "rhat", "sigsq_mean", "ess_bulk", "ess_tail"}) {
       s.set(none, NONE);
     }
-    const char* const methods[] = {"sequential", "probit_independent", "probit"};
+    const char* const methods[] = {"sequential", "probit_independent", "probit", "logit"};
     s.set("num_classes", static_cast<double>(classes.size()));
     s.set("method", methods[bart_multiclass_method(m)]);
     s.set("classes", join(classes));
@@ -912,7 +912,7 @@ void fit_multiclass(const Options& options, bool by_cv, const std::string& name,
   bart_multiclass_options m;
   bart_multiclass_options_default(&m, sizeof m);
   if (options.has("multiclass_method")) {
-    const Texts methods = {"sequential", "probit_independent", "probit"};
+    const Texts methods = {"sequential", "probit_independent", "probit", "logit"};
     const auto found = std::find(methods.begin(), methods.end(), options.mine["multiclass_method"].text());
     if (found == methods.end()) {
       throw Fail(198, "option multiclass_method() must be one of " + join(methods, ", "));
@@ -1671,6 +1671,24 @@ Prediction predict_bcf(const Fitted& fitted, const std::string& what, const Tabl
   return effects(Results(results), what, n);
 }
 
+// exposure() of predict after a model of counts, a variable or one number for all, at the observations that can be predicted; empty: 1 each
+Numbers exposures(const Options& options, const NewData& data) {
+  const std::string given = options.word("exposure", "");
+  if (given.empty()) {
+    return {};
+  }
+  if (is_number(given)) {
+    return Numbers(data.keep.size(), std::strtod(given.c_str(), nullptr));
+  }
+  session().need({given});
+  const Numbers all = response(given, data.rows);
+  Numbers out;
+  for (const int i : data.keep) {
+    out.push_back(all[size(i)]);
+  }
+  return out;
+}
+
 // The numbers of row `at` of a K x n matrix, one per column
 Numbers row_of(const Numbers& matrix, int at, int num_times, int n) {
   Numbers out;
@@ -1709,6 +1727,20 @@ Prediction predict_wrapper(const Fitted& fitted, const std::string& kind, const 
     return what == "mean"       ? Prediction{{r["mean"]}, {"E(y | x)"}}
            : what == "probzero" ? Prediction{{r["prob_zero"]}, {"Pr(y = 0 | x)"}}
                                 : Prediction{{r["positive_mean"]}, {"E(y | x, y > 0)"}};
+  }
+  if (kind == "count") {
+    check(bart_wrapper_count(w, at.get(), scores.empty() ? nullptr : scores.data(), conf_level, what == "draws" ? 1 : 0, threads, &results));  // scores: the exposures
+    const Results r(results);
+    if (what == "draws") {
+      return {columns_of(r["mean_draws"], n, bart_wrapper_num_samples(w)), {}};
+    }
+    if (what == "credible") {
+      return {{r["lower"], r["upper"]}, {"Expected count, lower end", "Expected count, upper end"}};
+    }
+    if (what == "prediction") {
+      return {{r["pi_lower"], r["pi_upper"]}, {"Prediction interval, lower end", "Prediction interval, upper end"}};
+    }
+    return what == "mean" ? Prediction{{r["mean"]}, {"Expected count"}} : Prediction{{r["prob_zero"]}, {"Pr(y = 0 | x)"}};
   }
   check(bart_wrapper_event_curves(w, at.get(), options.number("rmst_horizon", NONE), conf_level, threads, &results));
   const Results r(results);
@@ -1965,7 +1997,8 @@ void predict_other(const Fitted& fitted) {
                                               {"competing_risks", {"rmst", "credible", "median", "survival", "incidence"}},
                                               {"recurrent", {"expected", "credible"}},
                                               {"bcf", {"cate", "credible", "mu0", "mu1", "draws"}},
-                                              {"hurdle", {"mean", "credible", "prediction", "probzero", "positive", "draws", "predictivedraws"}}};
+                                              {"hurdle", {"mean", "credible", "prediction", "probzero", "positive", "draws", "predictivedraws"}},
+                                              {"count", {"mean", "credible", "prediction", "probzero", "draws"}}};
   if (kinds.count(kind) == 0) {
     throw Fail(198, "predict does not take a " + kind + " model");
   }
@@ -1979,6 +2012,9 @@ void predict_other(const Fitted& fitted) {
   }
   if (kind == "hurdle") {
     own["seed"] = "int";
+  }
+  if (kind == "count") {
+    own["exposure"] = "word";
   }
   if (own.count("survival") > 0) {
     own["survival"] = "int";
@@ -2024,7 +2060,7 @@ void predict_other(const Fitted& fitted) {
     return;
   }
   const NewData data = new_data(fitted);
-  const Numbers scores = propensity_scores(options, data, kind);
+  const Numbers scores = kind == "count" ? exposures(options, data) : propensity_scores(options, data, kind);
   Prediction out;
   if (!data.keep.empty()) {
     const Table at(data.x, true);
@@ -2206,6 +2242,13 @@ void wrapper_results(const std::string& name, const Fitted& fitted) {
     s.set("num_treated", summary["num_treated"].at(0));
   } else if (kind == "hurdle") {
     s.add_matrix("m_results", {{summary["num_rows"].at(0), summary["num_zeros"].at(0)}}, {"count"}, {"rows", "zeros"});
+  } else if (kind == "count") {
+    const bool negative_binomial = summary["negative_binomial"].at(0) == 1;
+    const auto of_kappa = [&](const char* name) { return negative_binomial ? summary[name].at(0) : NONE; };
+    s.set("family", negative_binomial ? "negative_binomial" : "poisson");
+    s.add_matrix("m_results", {{summary["num_rows"].at(0), summary["base_rate"].at(0), summary["prior_sd"].at(0), of_kappa("dispersion_mean"), of_kappa("dispersion_lower"),
+                                of_kappa("dispersion_upper")}},
+                 {"count"}, {"rows", "base_rate", "prior_sd", "dispersion", "dispersion_lower", "dispersion_upper"});
   } else {
     const Numbers times = summary["times"];
     Texts columns;
@@ -2246,6 +2289,8 @@ void wrapper_fit(const std::string& kind) {
                      {"generate", "word"}});
   } else if (kind == "hurdle") {
     own["nolog_transform"] = "flag";
+  } else if (kind == "count") {
+    own = with(own, {{"family", "word"}, {"exposure", "word"}, {"prior_sd", "real"}, {"dispersion_prior", "reals"}});
   } else {
     own["num_time_points"] = "int";
   }
@@ -2288,13 +2333,29 @@ void wrapper_fit(const std::string& kind) {
   w.num_time_points = options.integer("num_time_points", w.num_time_points);
   w.log_transform = options.has("nolog_transform") ? 0 : w.log_transform;
   w.propensity = options.has("nopropensity") ? BART_PROPENSITY_NONE : options.has("propensity") ? BART_PROPENSITY_GIVEN : w.propensity;
+  if (options.has("family")) {
+    const std::string family = options.mine["family"].text();
+    if (family != "poisson" && family != "negative_binomial") {
+      throw Fail(198, "family() must be poisson or negative_binomial");
+    }
+    w.negative_binomial = family == "negative_binomial" ? 1 : 0;
+  }
+  w.prior_sd = options.number("prior_sd", w.prior_sd);
+  if (options.has("dispersion_prior")) {
+    const Numbers prior = options.mine["dispersion_prior"].numbers();
+    if (prior.size() != 2) {
+      throw Fail(198, "dispersion_prior() must have two positive numbers");
+    }
+    w.dispersion_prior[0] = prior[0];
+    w.dispersion_prior[1] = prior[1];
+  }
   const int threads = options.threads();
 
   // the columns that the model adds after the covariates, which the interaction constraints may name
   Texts names = indepvars, added;
   if (kind == "causal") {
     added = options.has("nopropensity") ? Texts{"treatment"} : Texts{"treatment", "propensity_score"};
-  } else if (kind != "hurdle") {
+  } else if (kind != "hurdle" && kind != "count") {
     added = {"time"};
   }
   for (const std::string& v : added) {
@@ -2305,7 +2366,11 @@ void wrapper_fit(const std::string& kind) {
   }
 
   const std::string scores_variable = options.word("propensity", "");
-  need_all(indepvars, {depvar, second, scores_variable}, factorvars);
+  const std::string exposure_variable = options.word("exposure", "");
+  if (!exposure_variable.empty() && contains(indepvars, exposure_variable)) {
+    throw Fail(198, exposure_variable + " is also a covariate");
+  }
+  need_all(indepvars, {depvar, second, scores_variable, exposure_variable}, factorvars);
   const std::vector<int> rows = estimation_rows();
   const Predictors x = predictors(indepvars, factorvars, rows);
   refuse_missing(x, options.engine, "covariates", "Give the option use_missing_data, or leave those observations out with if");
@@ -2316,6 +2381,8 @@ void wrapper_fit(const std::string& kind) {
   const Numbers other = second.empty() ? Numbers() : response(second, rows);
   const Numbers scores = scores_variable.empty() ? Numbers() : response(scores_variable, rows);
   w.propensity_scores = scores.empty() ? nullptr : scores.data();
+  const Numbers exposure = exposure_variable.empty() ? Numbers() : response(exposure_variable, rows);
+  w.exposure = exposure.empty() ? nullptr : exposure.data();
 
   // the weights are those of the covariates only, the constraints name the added columns too
   const Numbers weights = options.engine["cov_prior_vec"].numbers();
@@ -2334,6 +2401,7 @@ void wrapper_fit(const std::string& kind) {
     Progress progress(options.log());
     check(kind == "causal"   ? bart_fit_causal(table.get(), other.data(), y.data(), &o, &w, threads, &Progress::report, &progress, &out)
           : kind == "hurdle" ? bart_fit_hurdle(table.get(), y.data(), &o, &w, threads, &Progress::report, &progress, &out)
+          : kind == "count"  ? bart_fit_count(table.get(), y.data(), &o, &w, threads, &Progress::report, &progress, &out)
                              : bart_fit_events(table.get(), y.data(), events.data(), &o, &w, threads, &Progress::report, &progress, &out));
   }
   auto fitted = std::make_shared<Fitted>();
@@ -4120,14 +4188,14 @@ void read_model(const std::string& path, Fitted& fitted) {
       fitted.factorvars.emplace_back(name);
     }
   };
-  if (status == BART_OK && kind >= BART_KIND_MULTICLASS_SEQUENTIAL && kind <= BART_KIND_MULTICLASS_PROBIT) {
+  if (status == BART_OK && kind >= BART_KIND_MULTICLASS_SEQUENTIAL && kind <= BART_KIND_MULTICLASS_LOGIT) {
     bart_multiclass* m = nullptr;
     status = bart_multiclass_deserialize(bytes, file.size(), &m);
     fitted.multiclass.reset(m);
     for (int j = 0; status == BART_OK && j < bart_multiclass_num_columns(m); j++) {
       column(bart_multiclass_column_name(m, j), bart_multiclass_column_num_levels(m, j));
     }
-  } else if (status == BART_OK && kind >= BART_KIND_CAUSAL && kind <= BART_KIND_HURDLE) {
+  } else if (status == BART_OK && kind >= BART_KIND_CAUSAL && kind <= BART_KIND_COUNT) {
     bart_wrapper* w = nullptr;
     status = bart_wrapper_deserialize(bytes, file.size(), &w);
     fitted.wrapper.reset(w);
@@ -4333,6 +4401,19 @@ void draws_of_parts(const Fitted& fitted, const std::string& what, const std::st
     }
   };
   bart_results* out = nullptr;
+  if (what == "dispersion") {
+    if (fitted.kind() != "count") {
+      throw Fail(198, "option dispersion is for the models of bart_machine_count");
+    }
+    check(bart_wrapper_summary(fitted.wrapper.get(), &out));
+    const Results r(out);
+    if (r["negative_binomial"].at(0) != 1) {
+      throw Fail(198, "a Poisson model has no dispersion: option dispersion is for family(negative_binomial)");
+    }
+    take(r, "dispersion", {"dispersion"});
+    write_draws(path, header, columns);
+    return;
+  }
   if (what == "effects") {
     if (fitted.bcf == nullptr && fitted.kind() != "causal") {
       throw Fail(198, "option effects is for the models of bart_machine_causal and bart_machine_bcf");
@@ -4416,13 +4497,13 @@ void var_counts() {
 void draws() {
   Session& s = session();
   const Fitted& fitted = current(true);
-  const Options options = read_options({{"concentrations", "flag"}, {"effects", "flag"}, {"replace", "flag"}}, false);
-  if (options.has("concentrations") == options.has("effects")) {
-    throw Fail(198, "give one of concentrations and effects; get_sigsqs, get_var_counts_over_chain, get_linear_part and get_cutpoints write the other draws");
+  const Options options = read_options({{"concentrations", "flag"}, {"effects", "flag"}, {"dispersion", "flag"}, {"replace", "flag"}}, false);
+  if (options.has("concentrations") + options.has("effects") + options.has("dispersion") != 1) {
+    throw Fail(198, "give one of concentrations, effects and dispersion; get_sigsqs, get_var_counts_over_chain, get_linear_part and get_cutpoints write the other draws");
   }
   const std::string path = draws_path(options);
-  if (options.has("effects")) {
-    draws_of_parts(fitted, "effects", path);
+  if (!options.has("concentrations")) {
+    draws_of_parts(fitted, options.has("effects") ? "effects" : "dispersion", path);
     return;
   }
   // of every iteration, the burn-in included: a column per chain. The first row is the start, iteration 0
@@ -5456,7 +5537,7 @@ const std::map<std::string, std::function<void()>> COMMANDS = {
     {"fit_cv", fit_cv}, {"recurrent", recurrent}, {"records", records}, {"bcf", bcf}, {"curves", curves}, {"hazard_ratio", hazard_ratio}, {"check", check_assumption}, {"summary_values", summary_values}, {"select_cv", select_cv}, {"leaves", leaves}, {"dummify", dummify}, {"rmse", rmse}, {"pd", pd}, {"save", save}, {"use", use}, {"draws", draws}, {"drop", drop}, {"graph", graph}, {"arr", arr}, {"var_props", var_props}, {"var_counts", var_counts}, {"sigsqs", sigsqs},
     {"linear_part", linear_part}, {"cutpoints", cutpoints}, {"aft_survival", aft_survival}, {"plot_convergence", plot_convergence}, {"plot_y_vs_yhat", plot_y_vs_yhat}, {"graph_data", graph_data},
     {"causal", [] { wrapper_fit("causal"); }}, {"survival", [] { wrapper_fit("survival"); }}, {"competing_risks", [] { wrapper_fit("competing_risks"); }},
-    {"hurdle", [] { wrapper_fit("hurdle"); }}, {"errors", errors}, {"summary", summary}, {"setup", setup}, {"set_gpu", set_gpu}, {"gpu_status", gpu_status}, {"gpu_devices", gpu_devices}, {"linearity", linearity}, {"convergence", convergence},
+    {"hurdle", [] { wrapper_fit("hurdle"); }}, {"count", [] { wrapper_fit("count"); }}, {"errors", errors}, {"summary", summary}, {"setup", setup}, {"set_gpu", set_gpu}, {"gpu_status", gpu_status}, {"gpu_devices", gpu_devices}, {"linearity", linearity}, {"convergence", convergence},
     {"nodes", nodes}, {"weights", weights}, {"describe", describe}, {"draw", draw_figure}};
 
 }  // namespace

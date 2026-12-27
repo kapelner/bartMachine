@@ -40,7 +40,7 @@ report what fails, and what works, at
 {synopt:{opt noshare_models}}fit a model per fold for settings that differ in nu and q only, too{p_end}
 {synopt:{opt classification}}{depvar} holds classes, as for {helpb bart_machine}, with its options {opt positive()} and, for three or more classes, {opt multiclass_method()}, {opt class_order()} and {opt reference_class()}{p_end}
 {synopt:{opt positive(#)}}the value of {depvar} whose probability is modelled{p_end}
-{synopt:{opt multiclass_method(name)}}of three or more classes: {cmd:probit_independent}, {cmd:sequential} or {cmd:probit}{p_end}
+{synopt:{opt multiclass_method(name)}}of three or more classes: {cmd:probit_independent}, {cmd:sequential}, {cmd:probit} or {cmd:logit}{p_end}
 {synopt:{opt class_order(numlist)}}the sequential method: the classes in the order of its binary models{p_end}
 {synopt:{opt reference_class(#)}}the probit method: the class whose utility is 0{p_end}
 {synopt:{opt name(name)}}the name under which the model is kept in memory; default {cmd:bartmachine}{p_end}
