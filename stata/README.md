@@ -1,7 +1,7 @@
 # bartmachine for Stata (beta)
 
-**A beta.** It has been run in one Stata so far, StataNow 19.5 MP on Linux, where its test suite passes (the commands, the reference models
-exactly, the help files, the example and the vignette do-file: `stata/tests/run_in_stata.py`); not yet in Stata 14 to 18, on Windows or macOS
+**A beta.** It has been run in one Stata so far, StataNow 19.5 MP on Linux and Windows, where its test suite passes (the commands, the reference models
+exactly, the help files, the example and the vignette do-file: `stata/tests/run_in_stata.py`); not yet in Stata 14 to 18 or on macOS
 ([TESTED.md](TESTED.md) says exactly what was and was not run). It is released as a beta from GitHub only. Please report what fails, and what
 works, at https://github.com/kapelner/bartMachine/issues.
 

@@ -11,5 +11,6 @@
 
 ## ROADMAP
 - Remove the section "The R package's folder moves from `bartMachine/` to `R/`" of 2.3.1 and its row in the table of versions.
-- Outside the repository: r-universe reads the package's folder from the registry `kapelner/kapelner.r-universe.dev` (`packages.json`): if it has `"subdir": "bartMachine"`, change that to `"R"` when the move reaches the branch it builds from.
+- Outside the repository: when the move is on `master`, merge https://github.com/kapelner/kapelner.r-universe.dev/pull/1 right away (`"subdir": "R"` for bartMachine in `packages.json`), not before: R-universe builds from `master` and finds the package by
+  this folder.
 - The maintainers of the packages that use bartMachine: none is known to install it from GitHub; say it in the notes for 2.3.1.

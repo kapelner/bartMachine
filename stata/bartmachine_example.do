@@ -1,7 +1,7 @@
 * bartmachine_example.do: every command of bartMachine for Stata, on the automobile data that come with Stata.
 *
-* BETA: this do-file runs in StataNow 19.5 MP on Linux (stata/tests/run_in_stata.py); not yet tried in Stata 14 to 18,
-* on Windows or on macOS. If a line fails, please report it, with the message, at
+* BETA: this do-file runs in StataNow 19.5 MP on Linux and Windows (stata/TESTED.md); not yet tried in Stata 14 to 18
+* or on macOS. If a line fails, please report it, with the message, at
 * https://github.com/kapelner/bartMachine/issues
 *
 * Needs Stata 14.1 or later.
