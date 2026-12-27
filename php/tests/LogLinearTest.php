@@ -92,7 +92,7 @@ final class LogLinearTest extends TestCase
         $holes = $name === 'poisson_missing';
         $negativeBinomial = $name === 'negative_binomial';
         $exposure = $holes ? null : self::numbers('exposure');
-        $options = $holes ? self::settings(useMissingData: true, missingIndicators: true, k: 3.0, covPriorVec: [1, 2, 1], interactionConstraints: [['x1'], ['x2', 'g']])
+        $options = $holes ? self::settings(useMissingData: true, missingIndicators: true, k: 3.0, covPriorVec: [1, 2, 1, 1, 1, 1], interactionConstraints: [['x1'], ['x2', 'g']])
             : self::settings();
         $own = $negativeBinomial ? new WrapperOptions(family: $name, exposure: $exposure, priorSd: 0.7, dispersionPrior: [4, 2], confLevel: 0.9) : new WrapperOptions(exposure: $exposure);
         $loaded = Bart::bartMachineLoad($file);

@@ -39,7 +39,7 @@ const LOG_LINEAR_SETTINGS = (; num_trees = 10, num_burn_in = 50, num_samples = 1
     cases = (
         "poisson" => (X, poisson, (; exposure)),
         "negative_binomial" => (X, nb, (; family = :negative_binomial, exposure, prior_sd = 0.7, dispersion_prior = (4, 2), conf_level = 0.9)),
-        "poisson_missing" => (missing_X, poisson, (; use_missing_data = true, missing_indicators = true, k = 3, cov_prior_vec = [1, 2, 1],
+        "poisson_missing" => (missing_X, poisson, (; use_missing_data = true, missing_indicators = true, k = 3, cov_prior_vec = [1, 2, 1, 1, 1, 1],
             interaction_constraints = [["x1"], ["x2", "g"]])))
     @testset "$name" for (name, (data, y, given)) in cases
         want, path = log_linear_numbers(name), joinpath(LOG_LINEAR, "$name.bart")

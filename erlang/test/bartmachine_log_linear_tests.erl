@@ -60,7 +60,7 @@ counts(Name) ->
     Own = case Name of
               "poisson" -> #{exposure => Exposure};
               "negative_binomial" -> #{family => negative_binomial, exposure => Exposure, prior_sd => 0.7, dispersion_prior => [4, 2], conf_level => 0.9};
-              "poisson_missing" -> #{use_missing_data => true, missing_indicators => true, k => 3, cov_prior_vec => [1, 2, 1], interaction_constraints => [[x1], [x2, g]]}
+              "poisson_missing" -> #{use_missing_data => true, missing_indicators => true, k => 3, cov_prior_vec => [1, 2, 1, 1, 1, 1], interaction_constraints => [[x1], [x2, g]]}
           end,
     Y = column(D, case Negative of true -> <<"y_nb">>; false -> <<"y_poisson">> end),
     Key = fun(End) -> iolist_to_binary([Name, End]) end,

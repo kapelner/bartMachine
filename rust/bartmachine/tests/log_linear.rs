@@ -92,7 +92,7 @@ fn counts_are_rs() {
         let mut o = settings();
         let mut w = WrapperOptions::new();
         if holes {
-            o = o.use_missing_data(true).missing_indicators(true).k(3.0).cov_prior_vec([1.0, 2.0, 1.0]).interaction_constraints([vec!["x1"], vec!["x2", "g"]]);
+            o = o.use_missing_data(true).missing_indicators(true).k(3.0).cov_prior_vec([1.0, 2.0, 1.0, 1.0, 1.0, 1.0]).interaction_constraints([vec!["x1"], vec!["x2", "g"]]);
         } else {
             w = w.exposure(exposure.clone());
         }

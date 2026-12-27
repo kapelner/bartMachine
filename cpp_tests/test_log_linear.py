@@ -76,7 +76,7 @@ def count_options(**given):
 CASES = {
     "poisson": (X, d["y_poisson"], {}, dict(exposure=exposure)),
     "negative_binomial": (X, d["y_nb"], {}, dict(exposure=exposure, negative_binomial=1, prior_sd=0.7, dispersion_prior=(f64 * 2)(4, 2), conf_level=0.9)),
-    "poisson_missing": (missing, d["y_poisson"], dict(use_missing_data=1, missing_indicators=1, k=3, cov_prior_vec=array(f64, [1, 2, 1]), num_interaction_groups=2,
+    "poisson_missing": (missing, d["y_poisson"], dict(use_missing_data=1, missing_indicators=1, k=3, cov_prior_vec=array(f64, [1, 2, 1, 1, 1, 1]), num_interaction_groups=2,
                                                      interaction_group_starts=array(i32, [0, 1, 3]), interaction_columns=array(i32, [0, 1, 2])), {}),
 }
 for name, (columns, y, options, given) in CASES.items():

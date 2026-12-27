@@ -19,7 +19,7 @@ EXPOSURE, POISSON, NB = (np.array([float(v) for v in DATA[name]]) for name in ("
 CASES = {
     "poisson": (X, POISSON, dict(exposure=EXPOSURE)),
     "negative_binomial": (X, NB, dict(family="negative_binomial", exposure=EXPOSURE, prior_sd=0.7, dispersion_prior=(4, 2), conf_level=0.9)),
-    "poisson_missing": (MISSING, POISSON, dict(use_missing_data=True, missing_indicators=True, k=3, cov_prior_vec=[1, 2, 1], interaction_constraints=[["x1"], ["x2", "g"]])),
+    "poisson_missing": (MISSING, POISSON, dict(use_missing_data=True, missing_indicators=True, k=3, cov_prior_vec=[1, 2, 1, 1, 1, 1], interaction_constraints=[["x1"], ["x2", "g"]])),
 }
 
 
