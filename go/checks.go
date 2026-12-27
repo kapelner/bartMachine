@@ -343,7 +343,8 @@ type SummaryValues struct {
 	Classes          []string
 	MulticlassMethod string
 	// Values are the numbers by R's names: n, p, num_trees, num_burn_in, num_samples, num_chains, thin, time_to_build (seconds), use_missing_data, rhat, k
-	// (if it was sampled: mean and 95% interval); regression: sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val;
+	// (if it was sampled: mean and 95% interval); regression: sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val (of a quantile
+	// instead of these from L1_err on: quantile, prior_k, check_loss, PseudoR1, share_below);
 	// classification: confusion_matrix, misclassification_error. NaN is R's NA. What the model does not know, as one from a file its fit to the training
 	// data, is not there.
 	Values Results
@@ -430,6 +431,8 @@ type Glance struct {
 	Rhat float64
 	// Sigma, RMSE and RSquared are of a regression: the square root of the posterior mean of sigma^2, the in-sample error and the pseudo-R^2.
 	Sigma, RMSE, RSquared float64
+	// Quantile, CheckLoss and PseudoR1 are of a model of a quantile (Options.Quantile), of which the three above are NaN: that quantile and the in-sample errors.
+	Quantile, CheckLoss, PseudoR1 float64
 	// MisclassificationError is the in-sample share of errors of a classification or an ordinal model.
 	MisclassificationError float64
 }
@@ -443,11 +446,11 @@ func (v *SummaryValues) glance() *Glance {
 	}
 	g := &Glance{PredType: v.PredType, NumPredictors: int(number("p")), NumTrees: int(number("num_trees")), NumSamples: int(number("num_samples")),
 		NumChains: int(number("num_chains")), Rhat: number("rhat"), Sigma: math.NaN(), RMSE: number("rmse"), RSquared: number("PseudoRsq"),
-		MisclassificationError: number("misclassification_error")}
+		Quantile: number("quantile"), CheckLoss: number("check_loss"), PseudoR1: number("PseudoR1"), MisclassificationError: number("misclassification_error")}
 	if n := number("n"); !math.IsNaN(n) {
 		g.NObs = int(n)
 	}
-	if v.PredType == "regression" {
+	if v.PredType == "regression" && math.IsNaN(g.Quantile) {
 		g.Sigma = math.Sqrt(number("sigsq_mean"))
 	}
 	return g

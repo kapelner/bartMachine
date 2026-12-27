@@ -65,6 +65,24 @@ func ErrorsOfRegression(y, prediction []float64) (RegressionErrors, error) {
 	return RegressionErrors{L1: out[0], L2: out[1], RMSE: out[2], PseudoRsq: out[3]}, err
 }
 
+// QuantileErrors are the errors of a model of a quantile (Options.Quantile): CheckLoss, the mean check loss of the predictions; PseudoR1, 1 - its ratio to that of the sample
+// quantile of the response (Koenker and Machado 1999); and ShareBelow, the share of the responses at most their predictions, about the quantile for a good model.
+type QuantileErrors struct {
+	CheckLoss, PseudoR1, ShareBelow float64
+}
+
+func errorsOfQuantile(y, prediction []float64, quantile float64) (QuantileErrors, error) {
+	n, err := int32Of("the number of rows", len(y))
+	if err != nil {
+		return QuantileErrors{}, err
+	}
+	out := make([]float64, 3)
+	err = run(context.Background(), func(s *session) error {
+		return s.check(C.bart_quantile_errors(s.numbers(y), s.numbers(prediction), n, C.double(quantile), s.numbers(out)))
+	})
+	return QuantileErrors{CheckLoss: out[0], PseudoR1: out[1], ShareBelow: out[2]}, err
+}
+
 // ClassificationErrors are the errors of predicted probabilities of two classes: Counts[actual][predicted], 0 for the first class (the one whose
 // probability is given), the share Misclassified, the Brier score and the log loss.
 type ClassificationErrors struct {

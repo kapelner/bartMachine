@@ -26,6 +26,8 @@ const (
 	KindCensored         Kind = C.BART_KIND_CENSORED
 	// KindLogResponse is a model of log(y) (Options.ResponseTransform), with any of the parts or none.
 	KindLogResponse Kind = C.BART_KIND_LOG_RESPONSE
+	// KindQuantile is a model of a quantile (Options.Quantile), with a linear part, random intercepts, both or none.
+	KindQuantile Kind = C.BART_KIND_QUANTILE
 )
 
 // An OrdinalLink is the link of an ordinal response.
@@ -125,7 +127,7 @@ func (s *session) sayExtended(table *C.bart_table, options *C.bart_options, c *C
 }
 
 // BartMachineExtended builds a regression, or a classification of two classes, whose sampler does more than the trees: with at least one of the parts of e, or with
-// LogTransform as Options.ResponseTransform, which combines with all of them but censoring. The
+// LogTransform as Options.ResponseTransform, which combines with all of them but censoring, or Options.Quantile, which combines with LinearCovariates and RandomIntercepts. The
 // weights and interaction constraints of opts are on all columns of x, and the constraints must not name one that the trees do not split on. Contexts and
 // Options.Progress work as for BartMachine, and so does Options.Verbose.
 func BartMachineExtended(ctx context.Context, x *Table, y Response, opts *Options, e *ExtendedOptions) (*ExtendedModel, error) {
@@ -303,7 +305,7 @@ func (m *ExtendedModel) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// Kind returns the first that applies of KindLogResponse, KindOrdinal, KindHeteroskedastic, KindRandomIntercepts, KindLinearPart and KindCensored, or 0 if the model is closed.
+// Kind returns the first that applies of KindQuantile, KindLogResponse, KindOrdinal, KindHeteroskedastic, KindRandomIntercepts, KindLinearPart and KindCensored, or 0 if the model is closed.
 func (m *ExtendedModel) Kind() Kind {
 	return Kind(m.number(func() C.int32_t { return C.bart_extended_kind(m.model) }))
 }
@@ -327,6 +329,15 @@ func (m *ExtendedModel) IsHeteroskedastic() bool {
 // then on the scale of y; the standard deviation of the noise, the linear part, Trees, the summary, FitResults and the check of normality are on that of log(y).
 func (m *ExtendedModel) IsLogResponse() bool {
 	return m.number(func() C.int32_t { return C.bart_extended_is_log_response(m.model) }) != 0
+}
+
+// Quantile returns the probability of the quantile of the response that the model is of (Options.Quantile), or NaN. The mean, its credible interval and draws of Predict are
+// then of that quantile, and the sigma^2 of Trees is the variance of the working (asymmetric Laplace) errors, not that of the noise. There is no prediction interval: for an
+// interval that contains a new response with probability 0.9, build two models, with the quantiles 0.05 and 0.95, and take the predictions of both.
+func (m *ExtendedModel) Quantile() float64 {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return float64(C.bart_extended_quantile(m.model)) // NaN for NULL
 }
 
 // NumSamples returns the number of posterior draws.
@@ -450,7 +461,7 @@ func (m *ExtendedModel) results(ctx context.Context, x *Table, f func(s *session
 // Predict returns the predictions at the rows of x, which needs every column of the training data. A group that the training data did not have has the
 // intercept 0, and the variance of the intercepts as further noise. The results: mean (the response, the probability of the second class, or the latent mean
 // of an ordinal model), lower, upper (its credible interval); regression: prediction_lower, prediction_upper (the interval of a new response), sd_mean
-// (the posterior mean of the standard deviation of the noise); ordinal: class_probs (rows x levels), class (the number of the most probable level, from
+// (the posterior mean of the standard deviation of the noise), but not of a Quantile; ordinal: class_probs (rows x levels), class (the number of the most probable level, from
 // 0). With keepDraws also draws (rows x draws), sd_draws (regression) and class_draws (ordinal, rows x (draws * levels), level after level).
 func (m *ExtendedModel) Predict(ctx context.Context, x *Table, confLevel float64, keepDraws bool) (Results, error) {
 	if x == nil {
@@ -459,6 +470,41 @@ func (m *ExtendedModel) Predict(ctx context.Context, x *Table, confLevel float64
 	return m.results(ctx, x, func(_ *session, table *C.bart_table, threads C.int32_t, out **C.bart_results) C.bart_status {
 		return C.bart_extended_predict(m.model, table, C.double(confLevel), flag(keepDraws), threads, out)
 	})
+}
+
+// QuantileTestPredictions are the predictions of a model of a quantile for data whose response is known, and their errors: what ExtendedModel.BartPredictForTestData returns.
+type QuantileTestPredictions struct {
+	// YHat are the predicted quantiles, and E the errors, the response minus them.
+	YHat, E []float64
+	QuantileErrors
+}
+
+// BartPredictForTestData is R's bart_predict_for_test_data() of a model of a Quantile: it predicts at the rows of newData, compares with their response newY, made by Values, and
+// returns both. SummaryValues with HeldOutData has the errors of the other models.
+func (m *ExtendedModel) BartPredictForTestData(ctx context.Context, newData *Table, newY Response) (*QuantileTestPredictions, error) {
+	if newY.err != nil {
+		return nil, newY.err
+	}
+	quantile := m.Quantile()
+	if math.IsNaN(quantile) && m.Kind() != 0 { // 0: the model is closed, which Predict says
+		return nil, invalid("BartPredictForTestData is for quantile models here: SummaryValues with HeldOutData has the errors of the others")
+	}
+	if newY.classification {
+		return nil, invalid("the model is a regression, and newY has classes")
+	}
+	if err := sameRows("newY", len(newY.y), newData); err != nil {
+		return nil, err
+	}
+	r, err := m.Predict(ctx, newData, 0.95, false)
+	if err != nil {
+		return nil, err
+	}
+	out := &QuantileTestPredictions{YHat: r.Values("mean")}
+	for i, v := range out.YHat {
+		out.E = append(out.E, newY.y[i]-v)
+	}
+	out.QuantileErrors, err = errorsOfQuantile(newY.y, out.YHat, quantile)
+	return out, err
 }
 
 // BartMachineGetSdPosterior returns R's bart_machine_get_sd_posterior(): the posterior draws of the standard deviation of the noise at the rows of x, which only
@@ -554,7 +600,7 @@ func (m *ExtendedModel) BartMachineAftSurvival(ctx context.Context, x *Table, ti
 }
 
 // FitResults returns what only fitting gives, at the training rows; it is empty after loading: in_sample_mean and, for an ordinal model, class_probs, class
-// (from 0) and misclassification_error.
+// (from 0) and misclassification_error; of a quantile check_loss, PseudoR1 and share_below.
 func (m *ExtendedModel) FitResults() (Results, error) {
 	return m.results(context.Background(), nil, func(_ *session, _ *C.bart_table, _ C.int32_t, out **C.bart_results) C.bart_status {
 		return C.bart_extended_fit_results(m.model, out)

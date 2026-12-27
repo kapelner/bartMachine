@@ -37,6 +37,8 @@ public enum ModelKind: Int32, Sendable, CaseIterable {
     case censored = 35
     /// ``ExtendedModel`` of the logarithm of the response (``BartOptions/responseTransform``), with any of the other parts but censoring.
     case logResponse = 36
+    /// ``ExtendedModel`` of a quantile of the response (``BartOptions/quantile``), with a linear part, random intercepts, both or none.
+    case quantile = 37
 
     /// The engine's name of the kind, which is R's, such as `competing_risks`.
     public var label: String { String(cString: bart_kind_name(rawValue)) }

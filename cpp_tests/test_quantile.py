@@ -168,9 +168,9 @@ for name, given in (("upper", {}), ("upper_k2", dict(k=2))):
         assert not {"L1_err", "L2_err", "rmse", "PseudoRsq"} & set(got) and got["k"] == [given.get("k", 5)] and got["oos_error"] == got["check_loss"]
         for key in ("y_hat", "check_loss", "PseudoR1", "share_below"):
             same("cv", want, f"{name}.{key}", got[key])
-got = cross_validate(options_default(**SETTINGS, quantile=0.8), c.byref(Grid(2, array(f64, [2, 5]))))
+got = cross_validate(options_default(**SETTINGS, quantile=0.8), c.byref(Grid(2, array(f64, [2, math.nan]))))
 assert got["y_hat"] == want["upper_k2.y_hat"] + want["upper.y_hat"] and got["check_loss"] == want["upper_k2.check_loss"] + want["upper.check_loss"]
-assert got["best"] == [float(got["check_loss"][1] < got["check_loss"][0])]
+assert got["k"] == [2, 5] and got["best"] == [float(got["check_loss"][1] < got["check_loss"][0])]
 
 # k is 2 without a quantile, for every model, and any k that is given stays
 one, two = ptr(), ptr()

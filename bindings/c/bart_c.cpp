@@ -303,7 +303,8 @@ bart::MulticlassFitOptions multiclass_given(const bart_options* o, const bart_mu
   return out;
 }
 
-bart::Grid grid_given(const bart_grid* grid) {
+// k: that of the options, for the points whose k is NaN
+bart::Grid grid_given(const bart_grid* grid, double k) {
   bart::Grid g;
   if (grid != nullptr) {
     g.num_points = grid->num_points;
@@ -314,6 +315,7 @@ bart::Grid grid_given(const bart_grid* grid) {
       }
     };
     copy(grid->k, g.k);
+    std::replace_if(g.k.begin(), g.k.end(), [](double v) { return std::isnan(v); }, k);
     copy(grid->q, g.q);
     copy(grid->nu, g.nu);
     copy(grid->alpha, g.alpha);
@@ -764,10 +766,11 @@ bart_status bart_cross_validate(const bart_table* data, const double* y, const b
   return guarded([&] {
     require(out != nullptr, "there is nowhere to put the result");
     const bart::Table& t = table(data);
-    const bart::Grid g = grid_given(grid);
+    const bart::FitOptions given = options(o, static_cast<int>(t.columns.size()));
+    const bart::Grid g = grid_given(grid, given.k);
     const std::vector<int> folds = folds_given(fold, t.num_rows);
     const std::vector<double> result =
-        bart::cross_validate(t, y, options(o, static_cast<int>(t.columns.size())), g, folds, num_folds, num_threads, share_done(progress, user));
+        bart::cross_validate(t, y, given, g, folds, num_folds, num_threads, share_done(progress, user));
     std::copy(result.begin(), result.end(), out);
   });
 }
@@ -1802,7 +1805,8 @@ bart_status bart_k_fold_cv(const bart_table* data, const double* y, const bart_o
     clear(out);
     require(out != nullptr, "there is nowhere to put the results");
     const bart::Table& t = table(data);
-    put_results(bart::k_fold_cv(t, y, options(o, static_cast<int>(t.columns.size())), grid_given(grid), folds_given(fold, t.num_rows), num_folds,
+    const bart::FitOptions given = options(o, static_cast<int>(t.columns.size()));
+    put_results(bart::k_fold_cv(t, y, given, grid_given(grid, given.k), folds_given(fold, t.num_rows), num_folds,
                                 loss_given(loss), prob_rule, num_threads, share_done(progress, user)), out);
   });
 }
@@ -2126,7 +2130,7 @@ bart_status bart_ordinal_k_fold_cv(const bart_table* data, const int32_t* level,
     clear(out);
     require(out != nullptr, "there is nowhere to put the results");
     const OrdinalGiven g(data, labels, num_labels, o, eo);
-    put_results(bart::ordinal_k_fold_cv(g.data, level, g.options, grid_given(grid), folds_given(fold, g.data.num_rows), num_folds, loss_given(loss), num_threads,
+    put_results(bart::ordinal_k_fold_cv(g.data, level, g.options, grid_given(grid, g.options.k), folds_given(fold, g.data.num_rows), num_folds, loss_given(loss), num_threads,
                                         share_done(progress, user)), out);
   });
 }

@@ -85,7 +85,7 @@ public struct ExtendedOptions: Sendable {
 public final class ExtendedModel: @unchecked Sendable {
     let model: OpaquePointer
 
-    /// Which kind of model it is, the first that applies of log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored.
+    /// Which kind of model it is, the first that applies of quantile, log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored.
     public let kind: ModelKind
     /// Whether the model is one of two classes; `false` for regression and ordinal models.
     public let isClassification: Bool
@@ -97,6 +97,9 @@ public final class ExtendedModel: @unchecked Sendable {
     /// scale of the response; the standard deviation of the noise, the linear part, ``trees()``, the fitted values of ``fitResults()`` and the summary are
     /// on that of its logarithm.
     public let isLogResponse: Bool
+    /// The probability of the quantile of the response that the model is of (``BartOptions/quantile``), or `nil`. The predictions, their draws and the credible intervals are then
+    /// of that quantile, and the sigma^2 of ``trees()`` is the variance of the working (asymmetric Laplace) errors, not that of the noise.
+    public let quantile: Double?
     /// The number of posterior draws.
     public let numDraws: Int
     /// The labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first; none for regression.
@@ -119,6 +122,8 @@ public final class ExtendedModel: @unchecked Sendable {
         isCensored = bart_extended_is_censored(model) != 0
         isHeteroskedastic = bart_extended_is_heteroskedastic(model) != 0
         isLogResponse = bart_extended_is_log_response(model) != 0
+        let of = bart_extended_quantile(model)
+        quantile = of.isNaN ? nil : of
         numDraws = Int(bart_extended_num_samples(model))
         labels = (0..<bart_extended_num_labels(model)).map { String(cString: bart_extended_label(model, $0)) }
         linearCovariates = (0..<bart_extended_num_linear_covariates(model)).map { String(cString: bart_extended_linear_covariate(model, $0)) }
@@ -168,7 +173,8 @@ public final class ExtendedModel: @unchecked Sendable {
 
     /// Predictions at rows of data: `mean` (the response, the probability of the positive class, or the latent mean of an ordinal model), `lower` and `upper`
     /// (its credible interval); regression: `prediction_lower`, `prediction_upper` (the interval of a new response) and `sd_mean` (the standard deviation of
-    /// the noise); ordinal: `class_probs` (rows x labels) and `class` (the place of the most probable label in ``labels``, from 0). With `keepDraws` also
+    /// the noise), but not of a ``quantile``: for an interval that contains a new response with probability 0.9, build two models, of the quantiles 0.05 and 0.95, and take
+    /// the predictions of both; ordinal: `class_probs` (rows x labels) and `class` (the place of the most probable label in ``labels``, from 0). With `keepDraws` also
     /// `draws` (rows x draws), `sd_draws`, `class_draws` (rows x (draws * labels), label after label). A group that the training data did not have has the
     /// intercept 0 and the variance of the intercepts as further noise.
     /// - Parameters:
@@ -182,6 +188,24 @@ public final class ExtendedModel: @unchecked Sendable {
                         verbose: Bool = false) throws -> Results {
         let n = try RunOptions(threads: threads).threadCount()
         return try take(data, stop, verbose) { bart_extended_predict(model, $0, confLevel, keepDraws ? 1 : 0, n, &$1) }
+    }
+
+    /// R's `bart_predict_for_test_data()` of a model of a ``quantile``: the predicted quantiles of rows whose response is known, and their errors. Those of the other models are in
+    /// ``summaryValues(test:threads:)``.
+    /// - Parameters:
+    ///   - newData: new data
+    ///   - newY: the responses, one per row
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
+    public func bartPredictForTestData(_ newData: DataTable, _ newY: [Double], threads: Int? = nil, verbose: Bool = false) throws -> QuantileTestPredictions {
+        guard let quantile else {
+            throw BartError.invalidArgument("bartPredictForTestData is for quantile models here: summaryValues(test:) has the errors of the others")
+        }
+        guard newY.count == newData.rowCount else { throw BartError.invalidArgument("there are \(newY.count) responses and \(newData.rowCount) rows") }
+        let yHat = try predict(newData, threads: threads, verbose: verbose).vector("mean")
+        var out = [Double](repeating: 0, count: 3)
+        try check(bart_quantile_errors(newY + [0], yHat + [0], Int32(newY.count), quantile, &out))
+        return QuantileTestPredictions(yHat: yHat, e: zip(newY, yHat).map { $0 - $1 }, errors: QuantileErrors(checkLoss: out[0], pseudoR1: out[1], shareBelow: out[2]))
     }
 
     /// R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise at every row, a row per row and a column per draw;
@@ -261,7 +285,8 @@ public final class ExtendedModel: @unchecked Sendable {
         }
     }
 
-    /// What only fitting gives (none after loading): `in_sample_mean`; ordinal also `class_probs`, `class` (from 0) and `misclassification_error`.
+    /// What only fitting gives (none after loading): `in_sample_mean`; ordinal also `class_probs`, `class` (from 0) and `misclassification_error`; of a
+    /// quantile `check_loss`, `PseudoR1` and `share_below`.
     public func fitResults() throws -> Results {
         try take { bart_extended_fit_results(model, &$0) }
     }
@@ -293,6 +318,16 @@ extension ExtendedModel: CustomStringConvertible {
     }
 }
 
+/// The result of ``ExtendedModel/bartPredictForTestData(_:_:threads:verbose:)``: the predictions of a quantile for rows with a known response, and R's errors of them.
+public struct QuantileTestPredictions: Sendable {
+    /// The predicted quantiles (R's `y_hat`).
+    public let yHat: [Double]
+    /// The response less its prediction.
+    public let e: [Double]
+    /// The errors.
+    public let errors: QuantileErrors
+}
+
 /// The content of a model file by a call that writes it into a buffer or, without one, its size.
 func bytesOf(_ call: (UnsafeMutablePointer<UInt8>?, UnsafeMutablePointer<Int>) -> bart_status) throws -> Data {
     var size = 0
@@ -315,7 +350,7 @@ func deserialized(_ data: Data, _ call: (UnsafePointer<UInt8>, Int, inout Opaque
 
 extension Bart {
     /// Builds a model of numbers or two classes with at least one of the parts of ``ExtendedOptions``, or with ``BartOptions/responseTransform``, which
-    /// combines with all of them but censoring.
+    /// combines with all of them but censoring, or with ``BartOptions/quantile``, which combines with linear covariates and random intercepts.
     /// - Parameters:
     ///   - data: the predictors, with the linear covariates and the groups among them
     ///   - response: numbers or two classes, one value per row

@@ -234,7 +234,7 @@ BART_API int32_t bart_num_rows(const bart_model* model);
 /* ---- Many models --------------------------------------------------------------------------------------------------------------- */
 
 /* Out-of-fold predictions at every point of a grid. fold: 1, ..., num_folds for every row, or NULL for random folds. Every array of the grid
- * has num_points elements or is NULL, which means the value in options. out: num_rows x num_points. */
+ * has num_points elements or is NULL, which means the value in options, as does a k that is NaN. out: num_rows x num_points. */
 typedef struct {
   int32_t num_points;
   const double *k, *q, *nu, *alpha;

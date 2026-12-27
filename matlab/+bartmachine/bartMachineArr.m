@@ -16,6 +16,8 @@ end
 [columns, numbers, engine, ~, classes] = bartmachine.internal.problem(X, y, varargin, struct());
 if isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log')
     error('bartmachine:value', 'an array of models is not for ResponseTransform: give the logarithm of y');
+elseif isfield(engine, 'quantile')
+    error('bartmachine:value', 'bartMachineArr() does not support quantile models');
 end
 models = {bartmachine.bartMachine(X, y, varargin{:})};
 if numModels > 1

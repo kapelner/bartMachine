@@ -96,7 +96,7 @@ func sum[T int32 | float64](x []T) (s float64) {
 
 func TestDefaults(t *testing.T) {
 	o := DefaultOptions()
-	if o.NumTrees != 50 || o.K != 2 || o.Alpha != 0.95 || o.Seed != nil || !math.IsNaN(o.SigSqEst) || o.NumThreads != runtime.GOMAXPROCS(0) {
+	if o.NumTrees != 50 || !math.IsNaN(o.K) || !math.IsNaN(o.Quantile) || o.Alpha != 0.95 || o.Seed != nil || !math.IsNaN(o.SigSqEst) || o.NumThreads != runtime.GOMAXPROCS(0) {
 		t.Errorf("%+v", o)
 	}
 	if strings.Count(EngineVersion(), ".") < 2 {

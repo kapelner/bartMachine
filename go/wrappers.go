@@ -812,7 +812,7 @@ func UnmarshalAny(data []byte) (AnyModel, error) {
 		}
 		return m, nil
 	}
-	if kind == KindLinearPart || kind == KindRandomIntercepts || kind == KindOrdinal || kind == KindHeteroskedastic || kind == KindCensored || kind == KindLogResponse {
+	if kind == KindLinearPart || kind == KindRandomIntercepts || kind == KindOrdinal || kind == KindHeteroskedastic || kind == KindCensored || kind == KindLogResponse || kind == KindQuantile {
 		m := new(ExtendedModel)
 		if err := m.UnmarshalBinary(data); err != nil {
 			return nil, err

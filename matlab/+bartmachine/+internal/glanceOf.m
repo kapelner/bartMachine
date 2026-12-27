@@ -6,6 +6,12 @@ if strcmp(s.pred_type, 'regression')
     g.sigma = sqrt(valueOf(s, 'sigsq_mean'));
     g.rmse = valueOf(s, 'rmse');
     g.r_squared = valueOf(s, 'PseudoRsq');
+    if isfield(s, 'quantile')   % sigma would be that of the working errors
+        g.sigma = NaN;
+        g.quantile = s.quantile;
+        g.check_loss = valueOf(s, 'check_loss');
+        g.pseudo_r1 = valueOf(s, 'PseudoR1');
+    end
 else
     g.misclassification_error = valueOf(s, 'misclassification_error');
 end

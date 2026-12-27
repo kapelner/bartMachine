@@ -130,10 +130,12 @@ type CrossValidation struct {
 	Points []GridPoint
 	// Folds has the fold of every row, from 0.
 	Folds []int32
-	// RegressionErrors are the errors of every point of a regression, and ClassificationErrors those of a classification; the other is nil.
+	// RegressionErrors are the errors of every point of a regression, QuantileErrors those of a regression of a quantile (Options.Quantile), and ClassificationErrors
+	// those of a classification; the others are nil.
 	RegressionErrors     []RegressionErrors
+	QuantileErrors       []QuantileErrors
 	ClassificationErrors []CVClassificationErrors
-	// OOSError is the error of every point that Best compares: the RMSE, or what the LossFunction says.
+	// OOSError is the error of every point that Best compares: the RMSE, the check loss, or what the LossFunction says.
 	OOSError []float64
 	// Best is the point with the smallest error, the first of ties; -1 if no error is a number.
 	Best int
@@ -225,6 +227,10 @@ func KFoldCvWith(ctx context.Context, x *Table, y Response, opts *Options, grid 
 		out.Best = int(best)
 	}
 	for j := range grid {
+		if loss := r.Values("check_loss"); loss != nil {
+			out.QuantileErrors = append(out.QuantileErrors, QuantileErrors{CheckLoss: loss[j], PseudoR1: r.Values("PseudoR1")[j], ShareBelow: r.Values("share_below")[j]})
+			continue
+		}
 		if !y.classification {
 			out.RegressionErrors = append(out.RegressionErrors, RegressionErrors{
 				L1: r.Values("L1_err")[j], L2: r.Values("L2_err")[j], RMSE: r.Values("rmse")[j], PseudoRsq: r.Values("PseudoRsq")[j]})

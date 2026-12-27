@@ -14,6 +14,16 @@ public struct RegressionErrors: Sendable, Equatable {
     public let pseudoRsq: Double
 }
 
+/// The errors of the predictions of a quantile (``BartOptions/quantile``), as R's `bart_predict_for_test_data()` and `k_fold_cv()` give them.
+public struct QuantileErrors: Sendable, Equatable {
+    /// The mean check loss.
+    public let checkLoss: Double
+    /// One minus its ratio to that of the sample quantile of the response (Koenker and Machado 1999).
+    public let pseudoR1: Double
+    /// The share of the responses at most their predictions, about the quantile for a good model.
+    public let shareBelow: Double
+}
+
 /// The errors of predicted probabilities of a binary response, as R's `summary()` and `k_fold_cv()` show them (computed by the engine, the same
 /// bits as R): see ``Bart/classificationErrors(_:_:probRuleClass:)``.
 public struct ClassificationErrors: Sendable, Equatable {
@@ -70,7 +80,7 @@ public struct Grid: Sendable {
             return parts.flatMap { $0.points(from: options) }
         }
         var out: [BartOptions] = []
-        for k in k ?? [options.k] {
+        for k in k?.map({ Optional($0) }) ?? [options.k] {
             for q in q ?? [options.q] {
                 for nu in nu ?? [options.nu] {
                     for alpha in alpha ?? [options.alpha] {
@@ -282,7 +292,7 @@ public enum Bart {
         switch try kind(of: data) {
         case .regression, .classification: return .bart(try BartModel(serialized: data))
         case .multiclassSequential, .multiclassProbitIndependent, .multiclassProbit: return .multiclass(try MulticlassModel(serialized: data))
-        case .linearPart, .randomIntercepts, .ordinal, .heteroskedastic, .censored, .logResponse: return .extended(try ExtendedModel(serialized: data))
+        case .linearPart, .randomIntercepts, .ordinal, .heteroskedastic, .censored, .logResponse, .quantile: return .extended(try ExtendedModel(serialized: data))
         case .bcf: return .bcf(try BcfModel(serialized: data))
         default: return .wrapper(try WrapperModel(serialized: data))
         }

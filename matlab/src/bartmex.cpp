@@ -219,6 +219,9 @@ Call call_of(const mxArray* given, const bart::FitOptions& base = bart::FitOptio
   if (const mxArray* v = field(given, "response_transform")) {
     set_response_transform(o, text_of(v));
   }
+  if (const mxArray* v = field(given, "quantile")) {
+    set_quantile(o, scalar_of(v), field(given, "k") != nullptr);
+  }
   if (const mxArray* v = field(given, "sig_sq_est")) {
     set_sig_sq_est(o, scalar_of(v));
   }
@@ -249,7 +252,7 @@ mxArray* default_options() {
   bart::FitOptions o;
   std::vector<const char*> names;
   for_each_simple_option(o, [&](const char* name, const auto&) { names.push_back(name); });
-  for (const char* name : {"mh_prob_steps", "keep_leaf_y_avg", "s_sq_y", "response_transform", "sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+  for (const char* name : {"mh_prob_steps", "keep_leaf_y_avg", "s_sq_y", "response_transform", "sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints", "quantile"}) {
     names.push_back(name);
   }
   mxArray* out = mxCreateStructMatrix(1, 1, static_cast<int>(names.size()), names.data());
@@ -885,6 +888,11 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     const std::vector<double> y = numbers_of(in[1]), prediction = numbers_of(in[2]);
     require(y.size() == prediction.size(), "there must be one prediction per value of y");
     out[0] = matrix(bart::regression_error_values(y.data(), prediction.data(), static_cast<int>(y.size())), 1, 4);
+  } else if (command == "quantile_errors") {  // (y, prediction, quantile): [check loss, pseudo R^1, share of y at most the prediction], as R's
+    arguments(3);
+    const std::vector<double> y = numbers_of(in[1]), prediction = numbers_of(in[2]);
+    require(y.size() == prediction.size(), "there must be one prediction per value of y");
+    out[0] = matrix(bart::quantile_error_values(y.data(), prediction.data(), static_cast<int>(y.size()), scalar_of(in[3])), 1, 3);
   } else if (command == "classification_errors") {  // (y, prob, prob rule): [misclassified brier log_loss] and the counts (2 x 2, actual x predicted)
     arguments(3);
     const std::vector<double> y = numbers_of(in[1]), prob = numbers_of(in[2]);
@@ -1711,8 +1719,8 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     arguments(1);
     const bart::ExtendedModel& m = found_in(extended_models(), in[1]);
     const char* names[] = {"kind_name", "classification", "ordinal", "censored", "heteroskedastic", "log_response", "num_samples", "labels", "linear_covariates",
-                           "random_intercepts", "groups"};
-    out[0] = mxCreateStructMatrix(1, 1, 11, names);
+                           "random_intercepts", "groups", "quantile"};
+    out[0] = mxCreateStructMatrix(1, 1, 12, names);
     mxSetField(out[0], 0, "kind_name", text(bart::kind_name(m.kind())));
     mxSetField(out[0], 0, "classification", mxCreateLogicalScalar(m.classification()));
     mxSetField(out[0], 0, "ordinal", mxCreateLogicalScalar(m.ordinal()));
@@ -1724,6 +1732,7 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     mxSetField(out[0], 0, "linear_covariates", texts(m.linear_covariates()));
     mxSetField(out[0], 0, "random_intercepts", text(m.random_intercepts()));
     mxSetField(out[0], 0, "groups", texts(m.groups()));
+    mxSetField(out[0], 0, "quantile", mxCreateDoubleScalar(m.quantile()));
   } else if (command == "xtrees") {  // (model): its trees as a model of their own
     arguments(1);
     out[0] = keep(found_in(extended_models(), in[1]).trees());

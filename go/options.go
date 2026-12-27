@@ -44,7 +44,7 @@ type Options struct {
 	NumSamples int
 	// Alpha and Beta are the prior of the trees: a node at depth d is split with probability Alpha (1 + d)^-Beta.
 	Alpha, Beta float64
-	// K says how strongly the leaves are shrunk towards the middle: more for a larger K.
+	// K says how strongly the leaves are shrunk towards the middle: more for a larger K. NaN, the engine's default: 5 with a Quantile, else 2.
 	K float64
 	// Q is the quantile of the prior of the variance of the errors at which its estimate lies, and Nu its degrees of freedom (regression).
 	Q, Nu float64
@@ -92,6 +92,9 @@ type Options struct {
 	// errors of KFoldCv are on the scale of y. For BartMachineExtended, BartMachineExtendedCV and KFoldCv; everything else refuses it: give it log(y) as the
 	// response.
 	ResponseTransform ResponseTransform
+	// Quantile, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, such as 0.5 for the median (quantile
+	// BART); NaN, the default: none. For BartMachineExtended and KFoldCv, whose errors are then QuantileErrors; everything else refuses it. Not to be confused with Q.
+	Quantile float64
 	// Verbose prints what R prints with verbose = TRUE: the messages of BartMachine, BartMachineMulticlass (FitMessages), BartMachineExtended, BartMachineOrdinal, BartMachineBcf and BartMachineCV to the standard output, and
 	// R's warnings to the standard error: when variables cannot be selected with so few permutations, and, by predictions of the models made with it,
 	// of features of new data that the training data did not have, which are ignored. Off by default. Progress reports what R prints of the
@@ -132,6 +135,7 @@ func optionsOf(c *C.bart_options) *Options {
 		UseMissingData: c.use_missing_data != 0, MissingIndicators: c.missing_indicators != 0,
 		SSqY: VarianceEstimate(c.s_sq_y), SigSqEst: float64(c.sig_sq_est),
 		NumThreads: runtime.GOMAXPROCS(0), KeepLeafYAvg: c.keep_leaf_y_avg != 0, ResponseTransform: ResponseTransform(c.response_transform),
+		Quantile: float64(c.quantile),
 	}
 	for i, p := range c.mh_prob_steps {
 		o.MHProbSteps[i] = float64(p)
@@ -181,6 +185,7 @@ func (s *session) optionsAdding(o *Options, t *Table, classification bool, added
 		}
 	}
 	c.alpha, c.beta, c.k, c.q, c.nu = C.double(o.Alpha), C.double(o.Beta), C.double(o.K), C.double(o.Q), C.double(o.Nu)
+	c.quantile = C.double(o.Quantile)
 	for i, p := range o.MHProbSteps {
 		c.mh_prob_steps[i] = C.double(p)
 	}
