@@ -84,6 +84,7 @@ bart_machine_get_sd_posterior
 class_probabilities
 get_linear_part
 get_cutpoints
+get_error_density
 bart_machine_aft_survival
 tree_model
 linear_covariates
@@ -91,6 +92,7 @@ random_intercepts
 is_censored
 is_heteroskedastic
 is_log_response
+has_nonparametric_errors
 ```
 
 ## Bayesian causal forests

@@ -203,6 +203,8 @@ double[] logTime = time.Select(v => Math.Log(v)).ToArray();                     
 var censoring = new ExtendedOptions { Censored = events.Select(e => e == 0).ToArray() };
 using ExtendedModel aft = Bart.BartMachineExtended(x, logTime, options, censoring, numThreads: 2);
 NamedArrays curves = aft.BartMachineAftSurvival(test, [5, 10, 20], logScale: true); // names as PredictSurvival
+using ExtendedModel free = Bart.BartMachineExtended(train, yTrain, options with { NonparametricErrors = true }, new(), numThreads: 2);
+Check(free.GetErrorDensity().Vector("density").Length == 201);   // of errors of any distribution, the same at every x; the prediction intervals are of it too
 string[] ordered = x1[..150].Select(v => v < 1.0 / 3 ? "low" : v < 2.0 / 3 ? "mid" : "high").ToArray();
 using ExtendedModel ordinal = Bart.BartMachineOrdinal(train, ordered, ["low", "mid", "high"], options, numThreads: 2);
 Check(ordinal.PredictClass(test).Length == test.Rows && curves.Matrix("survival_mean").GetLength(0) == 3);   // also ordinal.GetCutpoints()

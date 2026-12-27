@@ -73,10 +73,10 @@ The models built on the fits (R's `bart_machine_causal()`, `bart_machine_surviva
    :members: predict
 ```
 
-## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise
+## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, nonparametric errors
 
 The models whose sampler does more than the trees (R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
-`heteroskedastic`, or an ordered factor). {func}`bartmachine.bart_machine` makes them too, when it is given one of these options or an ordered pandas categorical.
+`heteroskedastic`, `nonparametric_errors`, or an ordered factor). {func}`bartmachine.bart_machine` makes them too, when it is given one of these options or an ordered pandas categorical.
 
 ```{eval-rst}
 .. autofunction:: bartmachine.bart_machine_extended

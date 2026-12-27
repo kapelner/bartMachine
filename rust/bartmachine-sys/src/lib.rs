@@ -80,6 +80,15 @@ pub struct bart_options {
     /// added in 2.3.0
     pub keep_leaf_y_avg: i32,
     pub response_transform: i32,
+    /// added in 2.3.1; reserved for quantile BART (for the merge with quantile-languages)
+    pub quantile: c_double,
+    pub nonparametric_errors: i32,
+    pub error_prior_nu: c_double,
+    pub error_prior_q: c_double,
+    pub error_prior_mean_scale: c_double,
+    pub error_prior_max_clusters: c_double,
+    pub error_prior_power: c_double,
+    pub error_prior_concentration: c_double,
 }
 
 #[repr(C)]
@@ -113,6 +122,7 @@ pub const BART_KIND_HETEROSKEDASTIC: i32 = 33;
 pub const BART_KIND_BCF: i32 = 34;
 pub const BART_KIND_CENSORED: i32 = 35;
 pub const BART_KIND_LOG_RESPONSE: i32 = 36;
+pub const BART_KIND_NONPARAMETRIC_ERRORS: i32 = 38;
 
 /// the tests of the assumptions about the noise
 pub const BART_TEST_BREUSCH_PAGAN: i32 = 0;
@@ -963,6 +973,7 @@ extern "C" {
     pub fn bart_extended_is_censored(model: *const bart_extended) -> i32;
     pub fn bart_extended_is_heteroskedastic(model: *const bart_extended) -> i32;
     pub fn bart_extended_is_log_response(model: *const bart_extended) -> i32;
+    pub fn bart_extended_has_nonparametric_errors(model: *const bart_extended) -> i32;
     pub fn bart_extended_num_samples(model: *const bart_extended) -> i32;
     pub fn bart_extended_num_labels(model: *const bart_extended) -> i32;
     pub fn bart_extended_label(model: *const bart_extended, i: i32) -> *const c_char;
@@ -994,6 +1005,14 @@ extern "C" {
     ) -> bart_status;
     pub fn bart_extended_linear_part(model: *const bart_extended, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_extended_cutpoints(model: *const bart_extended, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_extended_error_density(
+        model: *const bart_extended,
+        grid: *const c_double,
+        num_points: i32,
+        conf_level: c_double,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
     pub fn bart_extended_aft_survival(
         model: *const bart_extended,
         data: *const bart_table,

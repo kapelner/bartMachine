@@ -119,7 +119,7 @@ R's plot of the residuals (`'Plot', false`: no plot). `summaryValues(model)` has
 
 ## Linear parts, random intercepts, censored and ordinal responses, causal forests
 
-`bartmachine.bartMachineExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, or `heteroskedastic`;
+`bartmachine.bartMachineExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or `nonparametric_errors`;
 `bartmachine.bartMachineOrdinal` that with an ordered factor (`bartmachine.bartMachine` calls it for an ordinal categorical of more than two categories); both return a
 `bartmachine.ExtendedModel`. `bartmachine.bartMachineBcf` is `bart_machine_bcf()` and returns a `bartmachine.BcfModel`.
 `bartMachineConvergenceDiagnostics(model, X)` of an `ExtendedModel` checks the chains as R does, f(x) with the linear part and the intercepts.
@@ -127,6 +127,7 @@ R's plot of the residuals (`'Plot', false`: no plot). `summaryValues(model)` has
 ```matlab
 grouped = bartmachine.bartMachineExtended(X, y, 'LinearCovariates', 'age', 'RandomIntercepts', 'school');
 r = predict(grouped, Xnew);                           % r.mean, intervals, r.sd_mean; getLinearPart(grouped)
+skewed = bartmachine.bartMachine(X, y, 'NonparametricErrors', true);  e = getErrorDensity(skewed);  plot(e.grid, e.density)   % errors that are not normal
 aft = bartmachine.bartMachineExtended(X, log(time), 'Censored', event == 0);  curves = bartMachineAftSurvival(aft, Xnew, [1 2 5]);
 ordered = bartmachine.bartMachineOrdinal(X, grade, 'Levels', {'low', 'mid', 'high'});     % predict gives class_probs
 tuned = bartmachine.bartMachineCV(X, grade, 'Levels', {'low', 'mid', 'high'});  pdPlot(tuned.model, X, 'age', [30 50 70]);

@@ -28,6 +28,29 @@ const (
 	LogTransform ResponseTransform = C.BART_TRANSFORM_LOG
 )
 
+// ErrorPrior is the prior of nonparametric errors (R's error_prior), a Dirichlet-process mixture of normals. NaN, as in DefaultOptions, means that a part is not given: it then has
+// the value of George et al. (2019). Q and Nu of the Options are not used with these errors.
+type ErrorPrior struct {
+	// Nu is the degrees of freedom of the prior of the variance of a cluster (10), above 2, and Q the probability that this variance is below the estimate of sigma^2
+	// from the data (0.95).
+	Nu, Q float64
+	// MeanScale: the scale of the means of the clusters is the largest residual of the linear regression divided by this (10).
+	MeanScale float64
+	// MaxClusters: the prior of the concentration reaches up to the value with which about so many clusters are the most likely number (a tenth of the number of rows,
+	// rounded down, at least 2). A whole number.
+	MaxClusters float64
+	// Power is the power of that prior (0.5).
+	Power float64
+	// Concentration is a fixed concentration (not given: it is sampled).
+	Concentration float64
+}
+
+// DefaultErrorPrior returns a prior of which no part is given.
+func DefaultErrorPrior() ErrorPrior {
+	nan := math.NaN()
+	return ErrorPrior{Nu: nan, Q: nan, MeanScale: nan, MaxClusters: nan, Power: nan, Concentration: nan}
+}
+
 // Options are the settings of a model. Start from DefaultOptions, which asks the engine, and change fields; the zero value is not valid. Where a
 // function takes a *Options, nil means the defaults.
 //
@@ -92,6 +115,12 @@ type Options struct {
 	// errors of KFoldCv are on the scale of y. For BartMachineExtended, BartMachineExtendedCV and KFoldCv; everything else refuses it: give it log(y) as the
 	// response.
 	ResponseTransform ResponseTransform
+	// NonparametricErrors (R's nonparametric_errors): the errors of a regression are not assumed normal. Their distribution, the same at every x, is a Dirichlet-process
+	// mixture of normals, estimated with the trees. For BartMachineExtended, with linear covariates or without; everything else refuses it. See
+	// ExtendedModel.GetErrorDensity.
+	NonparametricErrors bool
+	// ErrorPrior is the prior of nonparametric errors; set the fields that DefaultOptions leaves as NaN.
+	ErrorPrior ErrorPrior
 	// Verbose prints what R prints with verbose = TRUE: the messages of BartMachine, BartMachineMulticlass (FitMessages), BartMachineExtended, BartMachineOrdinal, BartMachineBcf and BartMachineCV to the standard output, and
 	// R's warnings to the standard error: when variables cannot be selected with so few permutations, and, by predictions of the models made with it,
 	// of features of new data that the training data did not have, which are ignored. Off by default. Progress reports what R prints of the
@@ -132,6 +161,7 @@ func optionsOf(c *C.bart_options) *Options {
 		UseMissingData: c.use_missing_data != 0, MissingIndicators: c.missing_indicators != 0,
 		SSqY: VarianceEstimate(c.s_sq_y), SigSqEst: float64(c.sig_sq_est),
 		NumThreads: runtime.GOMAXPROCS(0), KeepLeafYAvg: c.keep_leaf_y_avg != 0, ResponseTransform: ResponseTransform(c.response_transform),
+		NonparametricErrors: c.nonparametric_errors != 0, ErrorPrior: DefaultErrorPrior(),
 	}
 	for i, p := range c.mh_prob_steps {
 		o.MHProbSteps[i] = float64(p)
@@ -193,6 +223,10 @@ func (s *session) optionsAdding(o *Options, t *Table, classification bool, added
 	}
 	c.use_missing_data, c.missing_indicators = flag(o.UseMissingData), flag(o.MissingIndicators)
 	c.keep_leaf_y_avg = flag(o.KeepLeafYAvg)
+	c.nonparametric_errors = flag(o.NonparametricErrors)
+	p := &o.ErrorPrior // NaN: not given, in C too
+	c.error_prior_nu, c.error_prior_q, c.error_prior_mean_scale = C.double(p.Nu), C.double(p.Q), C.double(p.MeanScale)
+	c.error_prior_max_clusters, c.error_prior_power, c.error_prior_concentration = C.double(p.MaxClusters), C.double(p.Power), C.double(p.Concentration)
 	if !math.IsNaN(o.SigSqEst) {
 		c.sig_sq_est = C.double(o.SigSqEst)
 	}

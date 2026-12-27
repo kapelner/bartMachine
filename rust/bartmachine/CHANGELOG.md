@@ -12,6 +12,9 @@ functions and a flag to stop long calls.
 
 Added since the first draft:
 
+- `Options::nonparametric_errors` with `ErrorPrior`, as in R: the errors of a regression are a Dirichlet-process mixture of normals instead of normal, for
+  `bart_machine_extended`. The prediction intervals of the `ExtendedModel` (`has_nonparametric_errors`) are those of the mixture, `get_error_density` gives its density, and
+  its file has a kind of its own (38, `Kind::NonparametricErrors`).
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary_held_out(new_data, new_y, ...)`, whose `HeldOutSummary` has R's text and list: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.

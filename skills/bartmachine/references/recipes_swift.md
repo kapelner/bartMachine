@@ -225,6 +225,10 @@ var censoring = ExtendedOptions()
 censoring.censored = event.map { $0 == 0 }           // right censored: an accelerated failure time model
 let aft = try Bart.bartMachineExtended(x, .numeric(time.map { log($0) }), options: options, extendedOptions: censoring, run: run)
 let curves = try aft.bartMachineAftSurvival(test, times: [5, 10, 20], logScale: true)       // names as predictSurvival
+var free = options
+free.nonparametricErrors = true                      // errors of any distribution, the same at every x
+let mixture = try Bart.bartMachineExtended(train, yTrain, options: free, run: run)
+check(try mixture.getErrorDensity().vector("density").count == 201)     // at "grid"; the prediction intervals are of the same mixture
 let ordinal = try Bart.bartMachineOrdinal(train, level, labels: ["low", "mid", "high"], options: options, run: run)
 let labels = try ordinal.predictClass(test)              // also ordinal.getCutpoints() and class_probs of predict
 check(labels.count == test.rowCount)

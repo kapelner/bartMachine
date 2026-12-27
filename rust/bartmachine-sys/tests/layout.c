@@ -241,6 +241,7 @@ static int32_t (*extended_is_classification_)(const bart_extended*) = bart_exten
 static int32_t (*extended_is_censored_)(const bart_extended*) = bart_extended_is_censored;
 static int32_t (*extended_is_heteroskedastic_)(const bart_extended*) = bart_extended_is_heteroskedastic;
 static int32_t (*extended_is_log_response_)(const bart_extended*) = bart_extended_is_log_response;
+static int32_t (*extended_has_nonparametric_errors_)(const bart_extended*) = bart_extended_has_nonparametric_errors;
 static int32_t (*extended_num_samples_)(const bart_extended*) = bart_extended_num_samples;
 static int32_t (*extended_num_labels_)(const bart_extended*) = bart_extended_num_labels;
 static const char* (*extended_label_)(const bart_extended*, int32_t) = bart_extended_label;
@@ -255,6 +256,7 @@ static int32_t (*extended_convergence_diagnostics)(const bart_extended*, const b
                                                    int32_t, bart_results**) = bart_extended_convergence_diagnostics;
 static int32_t (*extended_linear_part_)(const bart_extended*, bart_results**) = bart_extended_linear_part;
 static int32_t (*extended_cutpoints_)(const bart_extended*, bart_results**) = bart_extended_cutpoints;
+static int32_t (*extended_error_density_)(const bart_extended*, const double*, int32_t, double, int32_t, bart_results**) = bart_extended_error_density;
 static int32_t (*extended_aft_survival_)(const bart_extended*, const bart_table*, const double*, int32_t, int32_t, double, double, int32_t,
                                          int32_t, bart_results**) = bart_extended_aft_survival;
 static int32_t (*extended_fit_results_)(const bart_extended*, bart_results**) = bart_extended_fit_results;
@@ -347,6 +349,14 @@ int main(void) {
   OPTION(interaction_columns);
   OPTION(keep_leaf_y_avg);
   OPTION(response_transform);
+  OPTION(quantile);
+  OPTION(nonparametric_errors);
+  OPTION(error_prior_nu);
+  OPTION(error_prior_q);
+  OPTION(error_prior_mean_scale);
+  OPTION(error_prior_max_clusters);
+  OPTION(error_prior_power);
+  OPTION(error_prior_concentration);
   GRID(num_points);
   GRID(k);
   GRID(q);

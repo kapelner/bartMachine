@@ -283,6 +283,10 @@ unequal := bartmachine.DefaultExtendedOptions() // noise whose standard deviatio
 unequal.Heteroskedastic = true
 sd := must(must(bartmachine.BartMachineExtended(ctx, train, yTrain, opts, unequal)).BartMachineGetSdPosterior(ctx, test)) // rows x draws
 check(sd.Rows == 50)
+free := *opts // errors of any distribution, the same at every x
+free.NonparametricErrors = true
+density := must(must(bartmachine.BartMachineExtended(ctx, train, yTrain, &free, nil)).GetErrorDensity(ctx, nil, 0.95))
+check(len(density.Values("density")) == 201) // at Values("grid"); the prediction intervals are of the same mixture
 ```
 
 ## 13. Bayesian causal forests

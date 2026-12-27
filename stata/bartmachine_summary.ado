@@ -33,6 +33,7 @@ program define bartmachine_summary, rclass
     return scalar rhat = `bm_rhat'
     return scalar sig_sq_est = `bm_sig_sq_est'
     return scalar sigsq_mean = `bm_sigsq_mean'
+    return scalar num_clusters_mean = `bm_num_clusters_mean'
     return scalar sigma = `bm_sigma'
     return scalar L1_err = `bm_L1_err'
     return scalar L2_err = `bm_L2_err'

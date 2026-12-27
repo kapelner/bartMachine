@@ -65,7 +65,7 @@ What the features do in it: `PdPlot` and `InvestigateVarImportance` of the model
 
 ## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
 
-R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`:
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`:
 
 ```go
 parts := bartmachine.DefaultExtendedOptions()
@@ -74,6 +74,11 @@ mixed, err := bartmachine.BartMachineExtended(ctx, x, bartmachine.Values(y), opt
 r, err := mixed.Predict(ctx, newRows, 0.95, false)       // r.Values("mean"), lower, upper, prediction_lower, prediction_upper, sd_mean
 part, err := mixed.GetLinearPart()                          // part.Get("beta"): the draws of the slopes; mixed.Trees() is the model of the trees
 chains, err := mixed.BartMachineConvergenceDiagnostics(ctx, x, nil)   // R's; f(x) has the linear part and the intercepts
+
+skewed := bartmachine.DefaultOptions()
+skewed.NonparametricErrors = true                                      // errors that are not normal; skewed.ErrorPrior.Nu = 3 sets a part of their prior
+free, err := bartmachine.BartMachineExtended(ctx, x, bartmachine.Values(y), skewed, nil)
+errors, err := free.GetErrorDensity(ctx, nil, 0.95)                    // errors.Values("density") at errors.Values("grid")
 
 censored := bartmachine.DefaultExtendedOptions()
 censored.Censored = lost

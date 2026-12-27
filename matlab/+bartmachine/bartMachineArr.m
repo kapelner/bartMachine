@@ -17,6 +17,9 @@ end
 if isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log')
     error('bartmachine:value', 'an array of models is not for ResponseTransform: give the logarithm of y');
 end
+if isfield(engine, 'nonparametric_errors') && engine.nonparametric_errors
+    error('bartmachine:value', 'an array of models is not for NonparametricErrors');
+end
 models = {bartmachine.bartMachine(X, y, varargin{:})};
 if numModels > 1
     ids = bartmachine.internal.bartmex('replicates', columns, numbers, engine, numModels - 1);

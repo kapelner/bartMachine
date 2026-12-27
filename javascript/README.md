@@ -135,6 +135,8 @@ console.log(bart.defaultOptions());
   keepLeafYAvg: false,
   sSqY: 'mse',
   responseTransform: 'none',
+  nonparametricErrors: false,
+  errorPrior: null,
   sigSqEst: null,
   seed: null,
   covPriorVec: null,
@@ -693,6 +695,13 @@ What R does with many ordinal models needs the option `levels`, the labels from 
 `investigateVarImportance`, `interactionInvestigator`, and (in `model`, the options of the models) `varSelectionByPermute` and `varSelectionByPermuteCv` take it, with
 `ordinalLink`, `linearCovariates` and `randomIntercepts`. They compare models by the ranked probability score (`lossFunction: "rps"`), which is aware of the order of
 the levels. `pdPlot(x, j, values)` of an ordinal model gives the partial dependence of every level's probability (`averages`: values x draws x levels) and of the latent mean (`latent`).
+
+## Errors that are not normal
+
+`nonparametricErrors: true` of `bartMachine` or `bartMachineExtended` (R's option) models the errors of a regression by a Dirichlet-process mixture of normals, estimated with the
+trees: they may be skewed, have several modes or heavy tails, but their distribution is the same at every x. The model is an `ExtendedModel` whose predictions are E(y | x) and
+whose prediction intervals are quantiles of the mixture. `await model.getErrorDensity()` gives the estimated density of the errors (`grid`, `density`, `intervals`) and the number
+of clusters in every draw. It goes with `linearCovariates`, but with none of the other parts; `errorPrior` sets the parts of the prior, such as `{ nu: 3, q: 0.9 }`.
 
 ## Bayesian causal forests
 

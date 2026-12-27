@@ -15,7 +15,7 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 
 | Tool | What it does |
 |---|---|
-| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part, random intercepts and models of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass and ordinal included |
+| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, errors that are not normal (`nonparametric_errors`, with `error_prior`), a linear part, random intercepts and models of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass and ordinal included |
 | `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or a Bayesian causal forest (`method: "bcf"`) |
 | `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event |
 | `fit_recurrent` | Recurrent events: each row's event times (`event_times`, or a `;`-separated column) and end of follow-up |
@@ -30,6 +30,7 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `check_assumption_homoskedasticity` | Tests of whether the residuals' variance changes with the predictors or the fit: Breusch-Pagan (Koenker), White's special form and a permutation test with BART |
 | `check_assumption_independence` | Tests of whether the noise is independent along an order (Ljung–Box, Durbin–Watson), within groups (an intraclass-correlation permutation test) or in space (Moran's I), each also with a BART permutation test |
 | `error_assumptions` | Normality p-value of the residuals and their spread by decile of the fitted values (`check_assumption_error_normality`) |
+| `error_density` | The density of the errors of a model fitted with `nonparametric_errors`, with credible intervals, and the number of clusters of the mixture (`get_error_density`) |
 | `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves and f(x) at training rows (for models fit with `num_chains` >= 2; f(x) with the linear part and the random intercepts, if the model has them) |
 | `partial_dependence` | The average prediction across quantiles of one predictor, with a band; of an ordinal model the average probability of every level, and the latent mean |
 | `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y; with `ordered_levels` that of an ordinal model, also with a linear part and random intercepts |

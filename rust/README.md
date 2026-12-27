@@ -65,7 +65,7 @@ default, the correlated probit, or sequential models). What the features do in i
 
 ## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
 
-R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`:
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`:
 
 ```rust
 use bartmachine::{BcfOptions, ConvergenceOptions, CvOptions, ExtendedOptions, Options};
@@ -75,6 +75,8 @@ let mixed = options.bart_machine_extended(&table, &y, &ExtendedOptions::new().li
 let predictions = mixed.predict(&new_rows, 0.95, false)?;    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
 let slopes = &mixed.get_linear_part()?["beta"];                  // their draws; mixed.trees()? is the model of the trees
 println!("{}", mixed.bart_machine_convergence_diagnostics(Some(&table), &ConvergenceOptions::new())?);    // R's text; f(x) has the linear part and the intercepts
+let skewed = options.clone().nonparametric_errors(true).bart_machine_extended(&table, &y, &ExtendedOptions::new())?;    // errors that are not normal: ErrorPrior
+let density = &skewed.get_error_density(None, 0.95)?["density"];    // of the errors; the prediction intervals are of the same mixture
 let aft = options.bart_machine_extended(&table, &log_time, &ExtendedOptions::new().censored(lost))?;
 let curves = aft.bart_machine_aft_survival(&new_rows, &[1.0, 2.0, 5.0], true, None, 0.95, false)?;    // curves["survival_mean"]: times x rows
 let ordinal = options.bart_machine_ordinal(&table, &grade, &["low", "middle", "high"], &ExtendedOptions::new())?;

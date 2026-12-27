@@ -452,7 +452,8 @@ final class Bart
 
     /**
      * Builds a model of numbers or two classes with at least one of the parts of ExtendedOptions, or a model of log(y): the options then have
-     * ResponseTransform::Log, which combines with all parts but censoring.
+     * ResponseTransform::Log, which combines with all parts but censoring. Or a model with nonparametric errors (Options::$nonparametricErrors), which combine
+     * with linear covariates only.
      *
      * @param DataTable $data the predictors, with the linear covariates and the groups among them
      * @param Response|array<int|float> $response as for bartMachine()
@@ -717,7 +718,8 @@ final class Bart
         return match ($kind) {
             ModelKind::Regression, ModelKind::Classification => Model::fromBytes($bytes, $classLabels),
             ModelKind::MulticlassSequential, ModelKind::MulticlassProbitIndependent, ModelKind::MulticlassProbit => MulticlassModel::fromBytes($bytes),
-            ModelKind::LinearPart, ModelKind::RandomIntercepts, ModelKind::Ordinal, ModelKind::Heteroskedastic, ModelKind::Censored, ModelKind::LogResponse =>
+            ModelKind::LinearPart, ModelKind::RandomIntercepts, ModelKind::Ordinal, ModelKind::Heteroskedastic, ModelKind::Censored, ModelKind::LogResponse,
+            ModelKind::NonparametricErrors =>
                 ExtendedModel::fromBytes($bytes),
             ModelKind::Bcf => BcfModel::fromBytes($bytes),
             default => WrapperModel::fromBytes($bytes),

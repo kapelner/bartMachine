@@ -224,6 +224,8 @@ let ordinal = options.bart_machine_ordinal(&train, &level[..150], &["low", "mid"
 println!("{:?}", ordinal.predict_class(&test, 0.5)?);
 let unequal = options.bart_machine_extended(&train, y_train, &ExtendedOptions::new().heteroskedastic(true))?;    // noise that depends on the predictors
 assert_eq!(unequal.bart_machine_get_sd_posterior(&test)?.num_rows(), 50);                           // the draws of its standard deviation
+let free = options.clone().nonparametric_errors(true).bart_machine_extended(&train, y_train, &ExtendedOptions::new())?;    // errors of any distribution
+assert_eq!(free.get_error_density(None, 0.95)?["density"].values.len(), 201);                       // at "grid"; the prediction intervals are of it too
 ```
 
 ## 13. Bayesian causal forests

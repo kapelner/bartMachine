@@ -15,6 +15,9 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- `Options.NonparametricErrors` and `Options.ErrorPrior`, as in R: the errors of a regression are a Dirichlet-process mixture of normals instead of normal, for
+  `BartMachineExtended`. The prediction intervals of the `ExtendedModel` (`HasNonparametricErrors`) are those of the mixture, `GetErrorDensity` gives its density, and its
+  file has a kind of its own (38, `KindNonparametricErrors`).
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `Summary(HeldOutData{...})` and `SummaryValues(..., HeldOutData{...})`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.

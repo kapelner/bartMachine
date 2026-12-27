@@ -107,6 +107,15 @@ void set_options(bart::FitOptions& o, const val& given) {
   if (has("response_transform")) {
     set_response_transform(o, given["response_transform"].as<std::string>());
   }
+  if (has("nonparametric_errors")) {
+    set("nonparametric_errors", o.nonparametric_errors, given["nonparametric_errors"]);
+  }
+  if (has("error_prior")) {  // pairs of a name and a number
+    const val parts = given["error_prior"];
+    for (int i = 0; i < parts["length"].as<int>(); i++) {
+      set_error_prior(o, parts[i][0].as<std::string>(), parts[i][1].as<double>());
+    }
+  }
   if (has("sig_sq_est")) {
     set_sig_sq_est(o, given["sig_sq_est"].as<double>());
   }
@@ -138,6 +147,8 @@ val default_options() {
   out.set("keep_leaf_y_avg", o.keep_leaf_y_avg);  // not in bart_option_names.hpp
   out.set("s_sq_y", std::string("mse"));
   out.set("response_transform", std::string("none"));
+  out.set("nonparametric_errors", o.nonparametric_errors);
+  out.set("error_prior", val::null());
   for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
     out.set(name, val::null());
   }
@@ -911,6 +922,7 @@ class Extended {
     out.set("censored", m_.censored());
     out.set("heteroskedastic", m_.heteroskedastic());
     out.set("log_response", m_.log_response());
+    out.set("nonparametric_errors", m_.nonparametric_errors());
     out.set("num_samples", m_.num_samples());
     out.set("labels", array_of(m_.labels()));
     out.set("linear_covariates", array_of(m_.linear_covariates()));
@@ -942,6 +954,9 @@ class Extended {
   }
   val linear_part() const {
     return guarded([&] { return results_of(m_.linear_part()); });
+  }
+  val error_density(int threads, const val& grid, double conf_level) const {
+    return guarded([&] { return results_of(m_.error_density(numbers_of<double>(grid), conf_level, threads)); });
   }
   val cutpoints() const {
     return guarded([&] { return results_of(m_.cutpoints()); });
@@ -1659,6 +1674,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("partial_dependence", &Extended::partial_dependence)
       .function("linear_part", &Extended::linear_part)
       .function("cutpoints", &Extended::cutpoints)
+      .function("error_density", &Extended::error_density)
       .function("fit_results", &Extended::fit_results)
       .function("summary", &Extended::summary)
       .function("summary_values", &Extended::summary_values)

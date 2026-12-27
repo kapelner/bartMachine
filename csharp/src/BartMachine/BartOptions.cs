@@ -20,6 +20,30 @@ public enum ResponseTransform
     Log = 1,
 }
 
+/// <summary>The prior of nonparametric errors (R's error_prior), for <see cref="BartOptions.ErrorPrior"/>. A part that is null is not given and has the value of George et
+/// al. (2019). The errors are a Dirichlet-process mixture of normals; <see cref="BartOptions.Nu"/> and <see cref="BartOptions.Q"/> are not used with them.</summary>
+public sealed record ErrorPrior
+{
+    /// <summary>The degrees of freedom of the prior of the variance of a cluster (10); above 2.</summary>
+    public double? Nu { get; init; }
+
+    /// <summary>The probability that this variance is below the rough estimate of the error variance (0.95).</summary>
+    public double? Q { get; init; }
+
+    /// <summary>The scale of the means of the clusters is the largest residual of the linear regression divided by this (10).</summary>
+    public double? MeanScale { get; init; }
+
+    /// <summary>The prior of the concentration reaches up to the value with which about so many clusters are the most likely number (a tenth of the number of rows,
+    /// rounded down, at least 2).</summary>
+    public int? MaxClusters { get; init; }
+
+    /// <summary>The power of that prior (0.5).</summary>
+    public double? Power { get; init; }
+
+    /// <summary>A fixed concentration (not given: it is sampled).</summary>
+    public double? Concentration { get; init; }
+}
+
 /// <summary>
 /// The settings of a model. The defaults are the engine's. The names are those of R's bartMachine(), whose help says more about each. The engine checks them
 /// when a model is built.
@@ -146,6 +170,28 @@ public sealed unsafe record BartOptions
     /// y. For <see cref="Bart.BartMachineExtended"/>, <see cref="Bart.BartMachineExtendedCV"/> and <c>Bart.KFoldCv</c>; everything else refuses it: give it log(y) as the
     /// response.</summary>
     public ResponseTransform ResponseTransform { get => (ResponseTransform)o.ResponseTransform; init => o.ResponseTransform = (int)value; }
+
+    /// <summary>R's nonparametric_errors: the errors of a regression are not assumed normal. Their distribution, the same at every x, is a Dirichlet-process mixture of normals,
+    /// estimated with the trees. For <see cref="Bart.BartMachineExtended"/>, with linear covariates or without; everything else refuses it. See
+    /// <see cref="ExtendedModel.GetErrorDensity"/>.</summary>
+    public bool NonparametricErrors { get => o.NonparametricErrors != 0; init => o.NonparametricErrors = value ? 1 : 0; }
+
+    /// <summary>The prior of nonparametric errors, only with <see cref="NonparametricErrors"/>: those of its parts that are given.</summary>
+    public ErrorPrior ErrorPrior
+    {
+        get => new()
+        {
+            Nu = Part(o.ErrorPriorNu), Q = Part(o.ErrorPriorQ), MeanScale = Part(o.ErrorPriorMeanScale), MaxClusters = (int?)Part(o.ErrorPriorMaxClusters),
+            Power = Part(o.ErrorPriorPower), Concentration = Part(o.ErrorPriorConcentration),
+        };
+        init => (o.ErrorPriorNu, o.ErrorPriorQ, o.ErrorPriorMeanScale, o.ErrorPriorMaxClusters, o.ErrorPriorPower, o.ErrorPriorConcentration) =
+            (Given(value.Nu), Given(value.Q), Given(value.MeanScale), Given(value.MaxClusters), Given(value.Power), Given(value.Concentration));
+    }
+
+    private static double? Part(double v) => double.IsNaN(v) ? null : v;
+
+    private static double Given(double? part) =>
+        part is not double v ? double.NaN : double.IsFinite(v) ? v : throw new ArgumentException("the parts of the error prior must be finite numbers");
 
     /// <summary>From what the rough estimate of the error variance is computed. Regression only.</summary>
     public VarianceEstimate VarianceEstimate { get => (VarianceEstimate)o.SSqY; init => o.SSqY = (int)value; }

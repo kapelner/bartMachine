@@ -127,7 +127,7 @@ struct Fitted {
   ModelPointer model;  // one of the five
   MulticlassPointer multiclass;
   WrapperPointer wrapper;
-  ExtendedPointer extended;  // with a linear part, random intercepts, a censored or ordinal response, heteroskedastic noise, or of the logarithm of the response
+  ExtendedPointer extended;  // with a linear part, random intercepts, a censored or ordinal response, heteroskedastic noise, nonparametric errors, or of the logarithm of the response
   BcfPointer bcf;
   ModelPointer extended_trees;  // the trees of extended, as a model of their own
 

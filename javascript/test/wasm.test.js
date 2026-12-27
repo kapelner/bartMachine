@@ -10,6 +10,7 @@ import { diagnosticsSuite } from "./diagnostics.js";
 import { studiesSuite } from "./studies.js";
 import { extendedSuite } from "./extended.js";
 import { checksSuite } from "./checks.js";
+import { nonparametricErrorsSuite } from "./nonparametric_errors.js";
 import { ordinalSuite } from "./ordinal.js";
 
 if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
@@ -23,6 +24,7 @@ if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   extendedSuite("wasm", bart, { threaded: false });
   checksSuite("wasm", bart);
   ordinalSuite("wasm", bart);
+  nonparametricErrorsSuite("wasm", bart, { threaded: false });
 } else {
   test("wasm", { skip: "wasm/ was not built" }, () => {});
 }

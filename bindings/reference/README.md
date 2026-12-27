@@ -123,6 +123,13 @@ and loaded (with 2 threads; the build time masked). `censored_response.txt` hold
 `extended/convergence.txt` and `extended/convergence_messages.txt`, written by `make_convergence_reference.R`, hold R's `bart_machine_convergence_diagnostics()` of these models and its
 `print()`, for `bart_extended_convergence_diagnostics()`: f(x) is that of the whole model, with the linear part and the random intercepts. The header of the script lists the cases.
 
+## Nonparametric errors (`dpm/`)
+
+Written by `make_dpm_reference.R`, whose header lists the models and results, in the format of `nodes/`: four regressions with `nonparametric_errors = TRUE`, each with its model file
+(`<name>.bart`, kind 38), the numbers that R gives of it (`<name>.txt`: predictions, the intervals of the mixture, `get_error_density()`, `summary()`, the held-out errors, the
+convergence diagnostics) and in `messages.txt` what R prints of it fitted and loaded (with 2 threads; the build time masked). A binding that fits the same model saves the same bytes and
+gives the same numbers, with `==`. `cpp_tests/test_nonparametric_errors.py` does it through the C interface and shows the arguments of every model.
+
 ## The trees drawn to files (`illustrations/`)
 
 `layouts.txt`, written by `make_illustrations_reference.R` (its header has the format and the models): what R's `bartMachine(print_tree_illustrations = TRUE)` draws, a line

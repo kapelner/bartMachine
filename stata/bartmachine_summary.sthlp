@@ -75,6 +75,7 @@ model with a censored response has none.
 {synopt:{cmd:r(rhat)}}the largest split R-hat of f(x) at 50 observations of the fit (missing for a model from a file){p_end}
 {synopt:{cmd:r(sig_sq_est)}}the estimate of sigma^2 for the prior{p_end}
 {synopt:{cmd:r(sigsq_mean)}}posterior mean of sigma^2{p_end}
+{synopt:{cmd:r(num_clusters_mean)}}with {cmd:nonparametric_errors}: the average number of clusters of the errors; {cmd:r(sigsq_mean)} is then the mean of their variance{p_end}
 {synopt:{cmd:r(sigma)}}its square root{p_end}
 {synopt:{cmd:r(L1_err)}}sum of the absolute residuals{p_end}
 {synopt:{cmd:r(L2_err)}}sum of the squared residuals{p_end}

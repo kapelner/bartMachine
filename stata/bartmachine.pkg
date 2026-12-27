@@ -49,6 +49,7 @@ f cov_importance_test.ado
 f dummify_data.ado
 f extract_raw_node_data.ado
 f get_cutpoints.ado
+f get_error_density.ado
 f get_linear_part.ado
 f get_projection_weights.ado
 f get_sigsqs.ado

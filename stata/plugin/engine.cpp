@@ -74,7 +74,7 @@ EngineOptions::EngineOptions(const Json& given, const std::vector<std::string>& 
       {"num_trees", &o.num_trees}, {"num_burn_in", &o.num_burn_in}, {"num_samples", &o.num_samples}, {"num_chains", &o.num_chains}, {"thin", &o.thin},
       {"num_cuts", &o.num_cuts}, {"dispersed_starts", &o.dispersed_starts}, {"change_any_node", &o.change_any_node}, {"sample_k", &o.sample_k},
       {"sparse", &o.sparse}, {"num_warm_start", &o.num_warm_start}, {"factor_orders", &o.factor_orders}, {"use_missing_data", &o.use_missing_data},
-      {"missing_indicators", &o.missing_indicators}, {"keep_leaf_y_avg", &o.keep_leaf_y_avg}, {"seed", &o.seed}};
+      {"missing_indicators", &o.missing_indicators}, {"keep_leaf_y_avg", &o.keep_leaf_y_avg}, {"nonparametric_errors", &o.nonparametric_errors}, {"seed", &o.seed}};
   const std::map<std::string, double*> reals = {{"alpha", &o.alpha}, {"beta", &o.beta}, {"k", &o.k}, {"q", &o.q}, {"nu", &o.nu}, {"sig_sq_est", &o.sig_sq_est}};
   for (const Json::Member& m : given.members()) {
     const std::string& name = m.first;
@@ -99,6 +99,16 @@ EngineOptions::EngineOptions(const Json& given, const std::vector<std::string>& 
         throw Fail(198, "bartmachine: response_transform must be \"none\" or \"log\"");
       }
       o.response_transform = value.text() == "log" ? BART_TRANSFORM_LOG : BART_TRANSFORM_NONE;
+    } else if (name == "error_prior") {
+      const std::map<std::string, double*> parts = {{"nu", &o.error_prior_nu}, {"q", &o.error_prior_q}, {"mean_scale", &o.error_prior_mean_scale},
+                                                    {"max_clusters", &o.error_prior_max_clusters}, {"power", &o.error_prior_power},
+                                                    {"concentration", &o.error_prior_concentration}};
+      for (const Json::Member& part : value.members()) {
+        if (parts.count(part.first) == 0) {
+          throw Fail(198, "bartmachine: error_prior has some of the parts nu, q, mean_scale, max_clusters, power, concentration; it has " + part.first);
+        }
+        *parts.at(part.first) = part.second.number();
+      }
     } else if (name == "mh_prob_steps") {
       const std::vector<double> steps = value.numbers();
       if (steps.size() != 3) {

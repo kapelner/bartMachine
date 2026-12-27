@@ -90,6 +90,9 @@ std::string ignored_features_warning(const Table& data, const std::vector<Traini
 // The line of R's summary() that says how to get the held-out error (with_cv: k_fold_cv() is one way), which summary_with_held_out() replaces
 std::string held_out_hint(bool with_cv);
 
+// Refuses the options of nonparametric errors, for all but ExtendedModel::fit()
+void refuse_nonparametric_errors(const FitOptions& options);
+
 // ---- Cross-validation ----
 
 // R's round(x, 3) (the algorithm of R 4.0.0), of the shares of records misclassified

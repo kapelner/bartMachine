@@ -147,6 +147,9 @@ if(Python3_FOUND AND NOT BART_SANITIZE)  # a sanitized library cannot be loaded 
   # linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise and Bayesian causal forests, against bindings/reference/extended
   add_test(NAME extended COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_extended.py $<TARGET_FILE:bart>
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # nonparametric errors, against bindings/reference/dpm
+  add_test(NAME nonparametric_errors COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_nonparametric_errors.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
   # the pictures of the trees (print_tree_illustrations), against bindings/reference/illustrations
   add_test(NAME illustrations COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_illustrations.py $<TARGET_FILE:bart>
            ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)

@@ -219,6 +219,9 @@ for (int i = 0; i < n; i++) {
 }
 ExtendedModel aft = Bart.bartMachineExtended(x, Response.numeric(logTime), options, ExtendedOptions.builder().censored(censored).build(), run);
 Results curves = aft.bartMachineAftSurvival(test, new double[] {5, 10, 20}, true, Double.NaN, 0.95, false, run);  // names as predictSurvival()
+BartOptions free = options.toBuilder().nonparametricErrors(true).build();      // errors of any distribution, the same at every x
+ExtendedModel mixture = Bart.bartMachineExtended(train, yTrain, free, ExtendedOptions.defaults(), run);
+assert mixture.getErrorDensity().get("density").length == 201;                   // at "grid"; the prediction intervals are of the same mixture
 ExtendedModel ordinal = Bart.bartMachineOrdinal(train, level, List.of("low", "mid", "high"), options, ExtendedOptions.defaults(), run);
 assert ordinal.predictClass(test, run).length == test.rows();                       // also ordinal.getCutpoints() and class_probs of predict()
 ```

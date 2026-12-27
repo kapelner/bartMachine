@@ -201,5 +201,7 @@ bart_machine level3 x1 x2 x3 g if train, ordinal seed(1) num_chains(2) name(ordi
 predict double o1 o2 o3 if !train, pr
 bart_machine y x1 x2 x3 g if train, heteroskedastic seed(1) num_chains(2) name(unequal) nolog
 predict double noise if !train, sd                                          // the standard deviation of the noise at each observation
+bart_machine y x1 x2 x3 g if train, nonparametric_errors seed(1) num_chains(2) name(free) nolog      // errors of any distribution, the same for all
+get_error_density using errors, replace                                     // their density; the prediction intervals are of the same mixture
 bartmachine_drop _all
 ```

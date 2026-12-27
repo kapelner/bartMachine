@@ -86,6 +86,14 @@
     "type": "boolean",
     "description": "Regression: the noise variance varies with the predictors (a second forest)."
    },
+   "nonparametric_errors": {
+    "type": "boolean",
+    "description": "Regression: do not assume normal errors. Their distribution, the same for every row, is a mixture of normals estimated with the trees (nonparametric errors, DPMBART), so skewed, multimodal or heavy-tailed errors get prediction intervals of their shape. error_density shows it. Goes with linear_covariates only."
+   },
+   "error_prior": {
+    "type": "object",
+    "description": "With nonparametric_errors: parts of the prior, each optional: nu (default 10), q (0.95), mean_scale (10), max_clusters (a tenth of the rows), power (0.5), concentration (sampled unless it is given)."
+   },
    "response_transform": {
     "type": "string",
     "enum": [
@@ -842,6 +850,33 @@
    "plot": {
     "type": "boolean",
     "description": "Also return the normal QQ plot of the residuals and the residuals against the fitted values as a PNG image, after the numbers (default false)."
+   }
+  }
+ }
+},
+{
+ "name": "error_density",
+ "description": "The estimated density of the errors of a regression fitted with nonparametric_errors (get_error_density): at each error y - E(y | x) the posterior mean of the density with a credible interval, and the number of clusters of the mixture.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "grid": {
+    "type": "array",
+    "items": {
+     "type": "number"
+    },
+    "description": "The errors at which the density is wanted. Default: 21 equally spaced values between the 0.001 and the 0.999 quantile of an error."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the credible and prediction intervals, default 0.95."
    }
   }
  }

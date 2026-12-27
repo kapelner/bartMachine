@@ -204,6 +204,8 @@ echo implode(', ', $mixed->groups), ": $slope; noise {$at['sd_mean'][0]}\n";
 $censoring = new ExtendedOptions(censored: array_map(static fn (int $e): bool => $e === 0, $event));
 $aft = Bart::bartMachineExtended($x, array_map(log(...), $time), $options, $censoring, numThreads: 2);   // an accelerated failure time model
 $curves = $aft->bartMachineAftSurvival($test, [5, 10, 20], logScale: true);                 // names as predictSurvival()
+$free = Bart::bartMachineExtended($train, $yTrain, $options->with(nonparametricErrors: true), new ExtendedOptions(), numThreads: 2);   // errors of any distribution
+$check(count($free->getErrorDensity()['density']) === 201);                        // at ['grid']; the prediction intervals are of the same mixture
 $ordinal = Bart::bartMachineOrdinal($train, $level, ['low', 'mid', 'high'], $options, numThreads: 2);
 $check(count($ordinal->predictClass($test)) === $test->rows && $curves['survival_mean']->rows === 3);   // also $ordinal->getCutpoints()
 ```

@@ -86,6 +86,7 @@ commands say so if it is not of their version.
 {synopt:{helpb plot_y_vs_yhat}}graph of fitted against actual values{p_end}
 {synopt:{helpb bartmachine_graph}}the graphs of sigma^2 and of the results of the commands above{p_end}
 {synopt:{helpb get_sigsqs}}the posterior draws of sigma^2, as a CSV file{p_end}
+{synopt:{helpb get_sigsqs:get_error_density}}the density of the errors of a model with {opt nonparametric_errors}, as a CSV file{p_end}
 {synopt:{helpb get_var_counts_over_chain}}the numbers of splits on each feature in every draw{p_end}
 {synopt:{helpb get_linear_part}}the draws of the linear part and of the random intercepts{p_end}
 {synopt:{helpb get_cutpoints}}the draws of the cutpoints of an ordinal model{p_end}

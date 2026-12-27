@@ -5,6 +5,9 @@
 The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
 engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
 
+- The options `nonparametric_errors` and `error_prior()` of `bart_machine`, as in R: the errors of a regression are a Dirichlet-process mixture of normals instead of normal. The prediction
+  intervals are those of the mixture; `get_error_density using` writes its density (`draws`: by posterior draw), `bartmachine_summary` returns `r(num_clusters_mean)`, and the
+  file has a kind of its own (38).
 - `bartmachine_summary`: `r(rhat)` is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `bartmachine_summary depvar if ...` (`r(held_out_rmse)`, `r(held_out_coverage)`, ...): also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.

@@ -92,6 +92,9 @@ FITS = {
     "censored": ("fit_model", dict(data=data("log_time", "cens"), response="log_time", censored_column="cens", num_chains=2)),
     "censored, intervals": ("fit_model", dict(data=data("y", "upper"), response="y", upper_column="upper", num_chains=1)),
     "heteroskedastic": ("fit_model", dict(data=data("y"), response="y", heteroskedastic=True, num_chains=2)),
+    "nonparametric errors": ("fit_model", dict(data=data("y"), response="y", nonparametric_errors=True, num_chains=2)),
+    "nonparametric errors, linear part": ("fit_model", dict(data=data("y", "w"), response="y", nonparametric_errors=True, error_prior={"nu": 5, "q": 0.9, "mean_scale": 5},
+                                                              linear_covariates=["w"], num_chains=1)),
     "ordinal": ("fit_model", dict(data=data("kind"), response="kind", ordered_levels=["low", "mid", "top"], num_chains=2)),
     "ordinal, cloglog": ("fit_model", dict(data=data("kind"), response="kind", ordered_levels=["top", "mid", "low"], ordinal_link="cloglog", num_chains=1)),
     "ordinal, linear part and random intercepts": ("fit_model", dict(data=data("kind", "w"), response="kind", ordered_levels=["low", "mid", "top"], linear_covariates=["w"],
@@ -103,7 +106,7 @@ FITS = {
     "log, heteroskedastic": ("fit_model", dict(data=data("pay"), response="pay", response_transform="log", heteroskedastic=True, num_chains=2)),
     "log, linear part and random intercepts": ("fit_model", dict(data=data("pay", "w"), response="pay", response_transform="log", linear_covariates=["w"], random_intercepts="g", num_chains=2)),
 }
-WITH_PARTS = ("linear part", "random intercepts", "linear part and random intercepts", "log, linear part and random intercepts",
+WITH_PARTS = ("nonparametric errors, linear part", "linear part", "random intercepts", "linear part and random intercepts", "log, linear part and random intercepts",
               "ordinal, linear part and random intercepts")
 OF_ORDINAL = [("variable_importance", dict(num_replicates=3)), ("importance_test", dict(num_permutations=9)), ("importance_test", dict(predictors=["x1", "g"], num_permutations=9)),
               ("partial_dependence", dict(predictor="x1", conf_level=0.9)), ("partial_dependence", dict(predictor="f_TRUE")), ("summarize_model", {})]
@@ -113,7 +116,7 @@ OF_MIXED_ORDINAL = [*OF_ORDINAL, ("importance_test", dict(predictors=["w"], num_
 
 def predictions(server, kind, id):
     new = dict(model_id=id, data=data("time", "w", n=8))
-    if kind.startswith(("regression", "censored", "heteroskedastic", "linear part", "random intercepts", "log")) and kind != "linear part and random intercepts":
+    if kind.startswith(("regression", "censored", "heteroskedastic", "nonparametric errors", "linear part", "random intercepts", "log")) and kind != "linear part and random intercepts":
         if kind.startswith("censored"):
             return [server.tool("predict", intervals="credible", **new), server.tool("predict", intervals="prediction", conf_level=0.8, **new),
                     server.tool("predict", times=[1, 2, 4, 8], **new), server.tool("predict", times=[0.5, 1, 2], log_scale=False, rmst_horizon=1.5, conf_level=0.8, **new)]
@@ -189,6 +192,8 @@ with tempfile.TemporaryDirectory() as folder:
             "ordinal, linear part and random intercepts": [("convergence_diagnostics", {}), *OF_MIXED_ORDINAL],
             "log, linear part and random intercepts": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
             "heteroskedastic": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
+            "nonparametric errors": [("error_density", {}), ("error_density", dict(grid=[-1, 0, 1], conf_level=0.8)), ("convergence_diagnostics", {}), ("summarize_model", {})],
+            "nonparametric errors, linear part": [("error_density", {}), ("summarize_model", {})],
             "multiclass": [("variable_importance", {}), ("importance_test", dict(num_permutations=9)), ("importance_test", dict(predictors=["x1", "g"], num_permutations=9)), ("summarize_model", {})],
             "multiclass, sequential": [("variable_importance", {}), ("importance_test", dict(predictors=["x1"], num_permutations=9)), ("summarize_model", {})],
             "classification of texts": [("importance_test", dict(num_permutations=9)), ("partial_dependence", dict(predictor="x2")), ("convergence_diagnostics", {}),

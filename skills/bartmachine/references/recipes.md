@@ -38,6 +38,17 @@ if (packageVersion("bartMachine") >= "2.3.0") {
 }
 ```
 
+When the residuals are far from normal but alike everywhere (`check_assumption_error_normality(fit)`: skewed, several modes, heavy tails), estimate their distribution too (2.3.0):
+
+```r
+if (packageVersion("bartMachine") >= "2.3.0") {
+  free <- bartMachine(X[train, ], y[train], nonparametric_errors = TRUE, num_trees = 50, seed = 1, verbose = FALSE)
+  head(calc_prediction_intervals(free, X[test, ]))       # quantiles of the estimated mixture, not of a normal
+  errors <- get_error_density(free)                      # grid, density, intervals, num_clusters
+  mean(errors$num_clusters)
+}
+```
+
 ## 2. Classification
 
 ```r

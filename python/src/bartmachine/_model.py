@@ -54,6 +54,12 @@ class Options(TypedDict, total=False):
     #: ``"none"`` (the default), or ``"log"``: a regression of log(y), y > 0, whose predictions, intervals and errors of :func:`k_fold_cv` are on the scale of y. For
     #: :func:`bart_machine`, :func:`bart_machine_extended`, :func:`bart_machine_cv` and :func:`k_fold_cv`; elsewhere give log(y) as the response
     response_transform: str | None
+    #: the errors of a regression are not assumed normal: their distribution, the same at every x, is a Dirichlet-process mixture of normals, estimated with the trees.
+    #: For :func:`bart_machine` and :func:`bart_machine_extended`, with ``linear_covariates`` or without; see :meth:`ExtendedModel.get_error_density`
+    nonparametric_errors: bool | None
+    #: with nonparametric_errors, any of the parts of its prior: ``nu`` (10; above 2), ``q`` (0.95), ``mean_scale`` (10), ``max_clusters`` (a tenth of the number of
+    #: rows, rounded down, at least 2), ``power`` (0.5) and ``concentration`` (sampled unless it is given). ``nu`` and ``q`` of the model itself are not used
+    error_prior: Mapping[str, float] | None
     seed: int | None  #: of the random numbers; without it every fit differs
     cov_prior_vec: Sequence[float] | None  #: a weight per column of the data: how often it is proposed for a split
     interaction_constraints: Sequence[Sequence[int | str]] | None  #: groups of columns (names or numbers from 0) that may interact
@@ -777,7 +783,8 @@ def bart_machine(
 
     As R's ``bartMachine()``, it also makes the models whose sampler does more than the trees, of class :class:`ExtendedModel`: of an ordered pandas categorical
     with three or more categories (:func:`bart_machine_ordinal`), and with ``linear_covariates``, ``random_intercepts``, ``censored`` or ``y_upper``, or
-    ``heteroskedastic`` (:func:`bart_machine_extended`), whose options it then takes too, and models of log(y) with ``response_transform="log"``.
+    ``heteroskedastic`` (:func:`bart_machine_extended`), whose options it then takes too, and models of log(y) with ``response_transform="log"`` and those with
+    ``nonparametric_errors=True``.
 
     :param X: the predictors: a numeric matrix, whose columns are then called x1, x2, ..., a pandas DataFrame, or a dict of columns. Columns of
         texts and categoricals are factors. NaN, None and pandas's NA are missing values, which need ``use_missing_data=True``.
@@ -806,7 +813,7 @@ def bart_machine(
                 raise TypeError(f"{name} is for regressions, and y is ordinal")
         return bart_machine_ordinal(X, y, num_threads=num_threads, progress=progress, verbose=verbose,
                                     print_tree_illustrations=print_tree_illustrations, **extended, **given)
-    if extended or given.get("response_transform") == "log":
+    if extended or given.get("response_transform") == "log" or given.get("nonparametric_errors"):
         if "ordinal_link" in extended:
             raise TypeError("ordinal_link is for an ordinal response, an ordered pandas categorical: for others use bart_machine_ordinal")
         return bart_machine_extended(X, y, classification=classification, positive_class=positive_class, num_threads=num_threads, progress=progress, verbose=verbose,

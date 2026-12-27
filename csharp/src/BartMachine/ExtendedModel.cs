@@ -96,8 +96,8 @@ public sealed unsafe record ExtendedOptions
 }
 
 /// <summary>
-/// A model whose sampler does more than the trees, as R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, or an
-/// ordered factor of three or more levels as the response: see <see cref="ExtendedOptions"/>. Several threads can use it at once; <see cref="Dispose"/> frees its
+/// A model whose sampler does more than the trees, as R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic,
+/// nonparametric_errors, or an ordered factor of three or more levels as the response: see <see cref="ExtendedOptions"/>. Several threads can use it at once; <see cref="Dispose"/> frees its
 /// memory.
 /// </summary>
 /// <remarks>Results are <see cref="NamedArrays"/>, listed in bindings/c/bart.h at bart_extended_predict() and the functions after it. The model is saved as
@@ -114,6 +114,7 @@ public sealed unsafe class ExtendedModel : ISavedModel
         IsCensored = Native.bart_extended_is_censored(model) != 0;
         IsHeteroskedastic = Native.bart_extended_is_heteroskedastic(model) != 0;
         IsLogResponse = Native.bart_extended_is_log_response(model) != 0;
+        HasNonparametricErrors = Native.bart_extended_has_nonparametric_errors(model) != 0;
         NumDraws = Native.bart_extended_num_samples(model);
         Labels = Enumerable.Range(0, Native.bart_extended_num_labels(model)).Select(i => Native.Text(Native.bart_extended_label(model, i))!).ToArray();
         LinearCovariates = Enumerable.Range(0, Native.bart_extended_num_linear_covariates(model))
@@ -122,7 +123,7 @@ public sealed unsafe class ExtendedModel : ISavedModel
         Groups = Enumerable.Range(0, Native.bart_extended_num_groups(model)).Select(i => Native.Text(Native.bart_extended_group(model, i))!).ToArray();
     }
 
-    /// <summary>Which kind of model it is, the first that applies of a log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored.</summary>
+    /// <summary>Which kind of model it is, the first that applies of a log response, ordinal, with nonparametric errors, heteroskedastic, with random intercepts, with a linear part, censored.</summary>
     public ModelKind Kind { get; }
 
     /// <summary>Whether the model is one of two classes; false for regression and ordinal models.</summary>
@@ -138,6 +139,11 @@ public sealed unsafe class ExtendedModel : ISavedModel
     /// <see cref="Predict"/> are on the scale of y; the standard deviation of the noise, the linear part, <see cref="Trees"/>, <see cref="Summary"/>,
     /// <see cref="FitResults"/> and the check of normality on that of log(y).</summary>
     public bool IsLogResponse { get; }
+
+    /// <summary>Whether the errors are a Dirichlet-process mixture of normals (<see cref="BartOptions.NonparametricErrors"/>). "mean" of <see cref="Predict"/> is then
+    /// E(y | x), in every draw f(x) plus the mean of the errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is
+    /// for normal errors.</summary>
+    public bool HasNonparametricErrors { get; }
 
     /// <summary>The number of posterior draws.</summary>
     public int NumDraws { get; }
@@ -466,6 +472,28 @@ public sealed unsafe class ExtendedModel : ISavedModel
     /// <summary>R's get_cutpoints() of an ordinal model.</summary>
     /// <returns>An element per draw (first index) and cutpoint (second index), one less than labels.</returns>
     public double[,] GetCutpoints() => Take(result => Native.bart_extended_cutpoints(model, result)).Matrix("cutpoints");
+
+    /// <summary>R's get_error_density() of a model with nonparametric errors: the density of the errors y - E(y | x), on the scale of the response.</summary>
+    /// <param name="grid">The errors at which the density is wanted. Null: 201 equally spaced points between the 0.001 and the 0.999 quantile of an error.</param>
+    /// <param name="confLevel">The probability of the credible intervals of the density.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <returns>"grid"; "density" (its posterior mean, the predictive density of an error); "intervals" (points x 2); "density_posterior_samples" (points x draws); and by
+    /// draw "num_clusters", the number of clusters of the training rows, and "concentration".</returns>
+    public NamedArrays GetErrorDensity(IReadOnlyList<double>? grid = null, double confLevel = 0.95, int numThreads = 0)
+    {
+        if (grid is { Count: 0 })
+        {
+            throw new ArgumentException("the grid must have a point");
+        }
+        double[]? points = grid?.ToArray();
+        return Take(result =>
+        {
+            fixed (double* at = points)
+            {
+                return Native.bart_extended_error_density(model, at, points?.Length ?? 0, confLevel, Bart.Threads(numThreads), result);
+            }
+        });
+    }
 
     /// <summary>R's bart_machine_aft_survival(): survival curves of a censored model of a time or of its logarithm (an accelerated failure time model).</summary>
     /// <param name="data">New data.</param>

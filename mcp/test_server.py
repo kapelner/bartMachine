@@ -74,7 +74,7 @@ tool_definitions = {t["name"]: t for t in call("tools/list")["result"]["tools"]}
 names = set(tool_definitions)
 check({"fit_model", "predict", "variable_importance", "variable_selection", "convergence_diagnostics", "partial_dependence",
        "cross_validate", "save_model", "load_model", "list_models", "fit_causal", "fit_survival", "fit_recurrent", "fit_hurdle",
-       "hazard_ratio", "summarize_model", "importance_test", "error_assumptions", "linearity_test",
+       "hazard_ratio", "summarize_model", "importance_test", "error_assumptions", "error_density", "linearity_test",
        "check_assumption_homoskedasticity", "check_assumption_independence"} <= names, "tools/list has every tool")
 # only R reads RDS files, whatever else the other servers get
 R_SERVER = "allow_rds" in tool_definitions["load_model"]["inputSchema"]["properties"]
@@ -319,6 +319,21 @@ check(not err and not err2 and all(q["pi_lower"] < q["prediction"] < q["pi_upper
 err, ea = tool("error_assumptions", model_id=vf["model_id"])
 err2, msg = tool("check_assumption_homoskedasticity", model_id=vf["model_id"])
 check(not err and 0 <= ea["normality_pval"] <= 1 and err2 and "heteroskedastic" in msg, "which checks a model with heteroskedastic noise has")
+err, df = tool("fit_model", data=regression, response="y", nonparametric_errors=True, error_prior={"nu": 5, "max_clusters": 8}, **SMALL)
+err2, p = tool("predict", model_id=df["model_id"], data=regression[:5], intervals="prediction")
+check(not err and not err2 and df["nonparametric_errors"] is True and df["mean_num_clusters"] >= 1 and all(q["pi_lower"] < q["prediction"] < q["pi_upper"] for q in p["predictions"]),
+      "nonparametric errors")
+err, ed = tool("error_density", model_id=df["model_id"])
+err2, at = tool("error_density", model_id=df["model_id"], grid=[-1, 0, 1], conf_level=0.8)
+check(not err and not err2 and len(ed["density"]) == 21 and [q["error"] for q in at["density"]] == [-1, 0, 1] and abs(ed["error_sd"] - df["sigma_estimate"]) < 1e-3 * ed["error_sd"]
+      and all(0 <= q["lower"] <= q["upper"] for q in ed["density"] + at["density"]), "error_density gives the density of the errors")
+err, msg = tool("error_density", model_id=vf["model_id"])
+err2, msg2 = tool("error_assumptions", model_id=df["model_id"])
+check(err and "nonparametric_errors" in msg and err2 and "does not assume normal errors" in msg2, "which checks a model with nonparametric errors has")
+for more, says in ((dict(heteroskedastic=True), "heteroskedastic"), (dict(random_intercepts="g"), "random_intercepts"), (dict(error_prior={"nu": 2}), "above 2"),
+                   (dict(error_prior={"df": 2}), "df"), (dict(nonparametric_errors=False, error_prior={"nu": 5}), "nonparametric_errors"), (dict(tune=True, k_folds=2), "nonparametric_errors")):
+    err, msg = tool("fit_model", **{**dict(data=regression, response="y", nonparametric_errors=True), **{k: v for k, v in SMALL.items() if not (k == "num_trees" and "tune" in more)}, **more})
+    check(err and says in msg, f"nonparametric errors refuse {more}")
 err, lf = tool("fit_model", data=regression, response="y", linear_covariates=["x2"], random_intercepts="g", **SMALL)
 err2, s = tool("summarize_model", model_id=lf["model_id"])
 check(not err and lf["kind"] == "regression" and not err2 and s["summary"]["num_trees"] == 10 and s["inclusion"], "a linear part and random intercepts")

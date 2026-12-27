@@ -1,7 +1,7 @@
 package bartmachine
 
-// The models whose sampler does more than the trees (R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic
-// or an ordered factor), and Bayesian causal forests (R's bart_machine_bcf()), of bartMachine 2.3.0
+// The models whose sampler does more than the trees (R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic,
+// nonparametric_errors or an ordered factor), and Bayesian causal forests (R's bart_machine_bcf()), of bartMachine 2.3.0
 
 // #include "bridge.h"
 // #include <stdlib.h>
@@ -26,6 +26,8 @@ const (
 	KindCensored         Kind = C.BART_KIND_CENSORED
 	// KindLogResponse is a model of log(y) (Options.ResponseTransform), with any of the parts or none.
 	KindLogResponse Kind = C.BART_KIND_LOG_RESPONSE
+	// KindNonparametricErrors is a regression with Options.NonparametricErrors, with linear covariates or without.
+	KindNonparametricErrors Kind = C.BART_KIND_NONPARAMETRIC_ERRORS
 )
 
 // An OrdinalLink is the link of an ordinal response.
@@ -125,7 +127,7 @@ func (s *session) sayExtended(table *C.bart_table, options *C.bart_options, c *C
 }
 
 // BartMachineExtended builds a regression, or a classification of two classes, whose sampler does more than the trees: with at least one of the parts of e, or with
-// LogTransform as Options.ResponseTransform, which combines with all of them but censoring. The
+// LogTransform as Options.ResponseTransform, which combines with all of them but censoring, or with Options.NonparametricErrors, which combines with linear covariates only. The
 // weights and interaction constraints of opts are on all columns of x, and the constraints must not name one that the trees do not split on. Contexts and
 // Options.Progress work as for BartMachine, and so does Options.Verbose.
 func BartMachineExtended(ctx context.Context, x *Table, y Response, opts *Options, e *ExtendedOptions) (*ExtendedModel, error) {
@@ -303,7 +305,7 @@ func (m *ExtendedModel) UnmarshalBinary(data []byte) error {
 	return nil
 }
 
-// Kind returns the first that applies of KindLogResponse, KindOrdinal, KindHeteroskedastic, KindRandomIntercepts, KindLinearPart and KindCensored, or 0 if the model is closed.
+// Kind returns the first that applies of KindLogResponse, KindOrdinal, KindNonparametricErrors, KindHeteroskedastic, KindRandomIntercepts, KindLinearPart and KindCensored, or 0 if the model is closed.
 func (m *ExtendedModel) Kind() Kind {
 	return Kind(m.number(func() C.int32_t { return C.bart_extended_kind(m.model) }))
 }
@@ -327,6 +329,12 @@ func (m *ExtendedModel) IsHeteroskedastic() bool {
 // then on the scale of y; the standard deviation of the noise, the linear part, Trees, the summary, FitResults and the check of normality are on that of log(y).
 func (m *ExtendedModel) IsLogResponse() bool {
 	return m.number(func() C.int32_t { return C.bart_extended_is_log_response(m.model) }) != 0
+}
+
+// HasNonparametricErrors reports whether the errors are a Dirichlet-process mixture of normals (Options.NonparametricErrors). The mean of Predict is then E(y | x), in
+// every draw f(x) plus the mean of the errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is for normal errors.
+func (m *ExtendedModel) HasNonparametricErrors() bool {
+	return m.number(func() C.int32_t { return C.bart_extended_has_nonparametric_errors(m.model) }) != 0
 }
 
 // NumSamples returns the number of posterior draws.
@@ -519,6 +527,23 @@ func (m *ExtendedModel) GetCutpoints() (*Matrix[float64], error) {
 		return nil, err
 	}
 	return r.Get("cutpoints").Matrix(), nil
+}
+
+// GetErrorDensity returns R's get_error_density() of a model with nonparametric errors: the density of the errors y - E(y | x), on the scale of the response, at the points of
+// grid; nil: at 201 equally spaced points between the 0.001 and the 0.999 quantile of an error. The results: grid; density, its posterior mean, which is the predictive
+// density of an error; intervals (points x 2), its credible intervals of level confLevel; density_posterior_samples (points x draws); and by draw num_clusters, the
+// number of clusters of the training rows, and concentration.
+func (m *ExtendedModel) GetErrorDensity(ctx context.Context, grid []float64, confLevel float64) (Results, error) {
+	if grid != nil && len(grid) == 0 {
+		return nil, invalid("the grid must have a point")
+	}
+	return m.results(ctx, nil, func(s *session, _ *C.bart_table, threads C.int32_t, out **C.bart_results) C.bart_status {
+		var at *C.double // NULL: the engine's points
+		if grid != nil {
+			at = s.numbers(grid)
+		}
+		return C.bart_extended_error_density(m.model, at, C.int32_t(len(grid)), C.double(confLevel), threads, out)
+	})
 }
 
 // AFTOptions are those of BartMachineAftSurvival. Start from DefaultAFTOptions; nil means the defaults.

@@ -183,6 +183,8 @@ ordinal = BartMachine.bart_machine_ordinal(x_train, level[0...150], %w[low mid h
 p ordinal.predict_class(x_test).tally
 noisy = BartMachine.bart_machine_extended(x_train, y_train, heteroskedastic: true, seed: 1)     # noise whose standard deviation depends on the predictors
 check.call(noisy.bart_machine_get_sd_posterior(x_test).size == 50)               # its draws, a row per row
+free = BartMachine.bart_machine(x_train, y_train, nonparametric_errors: true, seed: 1)          # errors of any distribution, the same at every x
+check.call(free.get_error_density["density"].size == 201)                        # their density at "grid"; the prediction intervals are of the same mixture
 ```
 
 ## 13. Bayesian causal forests

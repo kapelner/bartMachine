@@ -319,7 +319,7 @@ public static unsafe partial class Bart
         ExtendedModel.FitCv(data, response, options, cvOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
     /// <summary>Builds a model of numbers or two classes with at least one of the parts of <see cref="ExtendedOptions"/>, or with <see cref="ResponseTransform.Log"/> in the
-    /// options, which combines with all of them but censoring.</summary>
+    /// options, which combines with all of them but censoring, or with <see cref="BartOptions.NonparametricErrors"/>, which combines with linear covariates only.</summary>
     /// <param name="data">The predictors, with the linear covariates and the groups among them.</param>
     /// <param name="response">Numbers or two classes, one value per row.</param>
     /// <param name="options">The settings of the trees and the sampler, whose weights and interaction constraints are by the columns of the data; null for the
@@ -504,7 +504,8 @@ public static unsafe partial class Bart
         ModelKind.Regression or ModelKind.Classification => BartModel.FromBytes(bytes),
         ModelKind.MulticlassSequential or ModelKind.MulticlassProbitIndependent or ModelKind.MulticlassProbit => MulticlassModel.FromBytes(bytes),
         ModelKind.Causal or ModelKind.Survival or ModelKind.CompetingRisks or ModelKind.Recurrent or ModelKind.Hurdle => WrapperModel.FromBytes(bytes),
-        ModelKind.LinearPart or ModelKind.RandomIntercepts or ModelKind.Ordinal or ModelKind.Heteroskedastic or ModelKind.Censored or ModelKind.LogResponse =>
+        ModelKind.LinearPart or ModelKind.RandomIntercepts or ModelKind.Ordinal or ModelKind.Heteroskedastic or ModelKind.Censored or ModelKind.LogResponse
+            or ModelKind.NonparametricErrors =>
             ExtendedModel.FromBytes(bytes),
         ModelKind.Bcf => BcfModel.FromBytes(bytes),
         ModelKind other => throw new ArgumentException($"the model is of kind {(int)other} ({KindName(other)}), which this version of the package does not know"),

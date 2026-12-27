@@ -42,6 +42,11 @@ function model = bartMachine(X, y, varargin)
 %     'SigSqEst'            that estimate itself, on the scale of y
 %     'ResponseTransform'   'none' (the default), or 'log': a regression of log(y), y above 0, whose predictions, intervals and errors of kFoldCv are on the
 %                           scale of y. The model is a bartmachine.ExtendedModel. For bartMachine, bartMachineExtended, bartMachineCV and kFoldCv
+%     'NonparametricErrors' true: the errors of a regression are a Dirichlet-process mixture of normals, estimated with the trees, instead of normal. The model is a
+%                           bartmachine.ExtendedModel, whose getErrorDensity gives their density. For bartMachine and bartMachineExtended, with 'LinearCovariates' or
+%                           without
+%     'ErrorPrior'          with 'NonparametricErrors': a struct with any of the parts of their prior: Nu (10; above 2), Q (0.95), MeanScale (10), MaxClusters (a tenth
+%                           of the number of rows, rounded down, at least 2), Power (0.5), Concentration (sampled unless it is given)
 %     'Seed'                of the random numbers; without it every fit differs
 %     'CovPriorVec'         a weight per column of the data: how often it is proposed for a split
 %     'InteractionConstraints'  a cell of groups of columns (names or numbers) that may interact
@@ -67,7 +72,7 @@ elseif bartmachine.internal.isMulticlass(y, varargin)
     return
 end
 [columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, struct('PrintTreeIllustrations', false));
-if isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log')
+if (isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log')) || (isfield(engine, 'nonparametric_errors') && engine.nonparametric_errors)
     model = bartmachine.bartMachineExtended(X, y, varargin{:});
     return
 end

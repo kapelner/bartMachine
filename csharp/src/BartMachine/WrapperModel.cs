@@ -55,6 +55,9 @@ public enum ModelKind
 
     /// <summary><see cref="ExtendedModel"/> of the logarithm of the response (<see cref="ResponseTransform.Log"/>), with any of the parts but censoring, or none.</summary>
     LogResponse = 36,
+
+    /// <summary><see cref="ExtendedModel"/> with nonparametric errors (<see cref="BartOptions.NonparametricErrors"/>), with covariates that enter linearly or without.</summary>
+    NonparametricErrors = 38,
 }
 
 /// <summary>

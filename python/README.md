@@ -163,6 +163,17 @@ models. They compare models by the ranked probability score, `loss_function="rps
 `model.bart_machine_convergence_diagnostics(X)` checks the chains as R does, f(x) with the linear part and the intercepts. `model.trees` is the forest as a `BartMachine`, for what is
 asked about trees (split counts, inclusion proportions).
 
+### Errors that are not normal
+
+`nonparametric_errors=True` models the errors of a regression by a Dirichlet-process mixture of normals, so they may be skewed, have several modes or heavy tails, with
+the same distribution at every x. The prediction intervals are those of the mixture. It goes with `linear_covariates` only; `error_prior` sets R's parts of the prior.
+
+```python
+model = bartmachine.bart_machine(X, y, nonparametric_errors=True, seed=1, num_chains=4)  # error_prior={"nu": 3, "q": 0.9}
+model.predict(X_new)                                                       # mean: E(y | x); prediction_lower, prediction_upper
+errors = model.get_error_density()                                         # grid, density, intervals, num_clusters, ...
+```
+
 ### Bayesian causal forests
 
 `bart_machine_bcf`, as in R: the effect of a binary treatment has a forest of its own. Its defaults are R's of this model (200 and 50 trees, 500

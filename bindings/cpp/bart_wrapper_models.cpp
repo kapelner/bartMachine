@@ -110,6 +110,7 @@ std::vector<TrainingColumn> training_columns(const WrapperTable& t) {
 void wrapper_options(const WrapperFitOptions& o, const WrapperTable& t, int A, WrapperOptions& out) {
   wrapper_require(!o.classification, "the wrappers choose the kind of each of their models: classification must be false");
   wrapper_require(!o.log_response, "response_transform = \"log\" is not possible for this kind of model; a hurdle model has log_transform");
+  internal::refuse_nonparametric_errors(o);
   wrapper_require(o.factor_orders == 0, "the wrappers do not take factor_orders");
   wrapper_require(o.conf_level > 0 && o.conf_level < 1, "conf_level must be between 0 and 1");
   static_cast<Options&>(out) = o;
@@ -896,6 +897,7 @@ std::string kind_name(int kind) {
     case KIND_BCF: return "bcf";
     case KIND_CENSORED: return "censored";
     case KIND_LOG_RESPONSE: return "log_response";
+    case KIND_NONPARAMETRIC_ERRORS: return "nonparametric_errors";
     default: return "unknown";
   }
 }
@@ -952,6 +954,7 @@ MulticlassProblem::MulticlassProblem(const Table& data, const std::int32_t* y, c
     : table(data) {
   wrapper_require(!options.classification, "a multiclass model sets classification itself: it must be false");
   wrapper_require(!options.log_response, "response_transform = \"log\" is for regression: y must be numeric");
+  internal::refuse_nonparametric_errors(options);
   K = static_cast<int>(class_labels.size());
   wrapper_require(K >= 3, "a multiclass model needs at least 3 classes (use classification for 2)");
   wrapper_require(y != nullptr, "there is no response");

@@ -59,6 +59,8 @@ const std::map<std::string, EngineOption> ENGINE_OPTIONS = {
     {"interaction_constraints", {"interaction_constraints", "groups"}},
     {"keep_leaf_y_avg", {"keep_leaf_y_avg", "flag"}},
     {"response_transform", {"response_transform", "word"}},
+    {"nonparametric_errors", {"nonparametric_errors", "flag"}},
+    {"error_prior", {"error_prior", "parts"}},
 };
 
 double number_option(const std::string& name, const std::string& text, bool integer = false) {
@@ -187,6 +189,19 @@ Json convert(const std::string& name, const std::string& kind, const GivenOption
   if (kind == "words") {
     return Json::array_of(parts);
   }
+  if (kind == "parts") {  // error_prior(nu(3) q(0.9)): numbers by name
+    Json out = Json::object();
+    for (const GivenOption& part : split_options(given.value)) {
+      if (!part.has_value) {
+        throw Fail(198, "option " + name + "() takes parts with their values, such as nu(3) q(0.9)");
+      }
+      if (out.has(part.name)) {
+        throw Fail(198, "option " + name + "(): " + part.name + " given twice");
+      }
+      out.set(part.name, Json(number_option(part.name, part.value)));
+    }
+    return out;
+  }
   // groups: interaction_constraints(x1 x2, x3 group), the groups of variables that may interact
   Json groups = Json::array();
   std::istringstream in(given.value + ",");
@@ -224,6 +239,7 @@ struct Options {
   std::string word(const std::string& name, const std::string& otherwise) const { return has(name) ? mine[name].text() : otherwise; }
   bool log() const { return !has("nolog"); }
   bool of_log() const { return engine.has("response_transform") && engine["response_transform"].text() == "log"; }  // the model is one of log(y)
+  bool nonparametric_errors() const { return engine["nonparametric_errors"].truth(); }
 
   // threads(#), else the environment variable BARTMACHINE_THREADS, else all processors
   int threads() const {
@@ -978,7 +994,7 @@ void fit_multiclass(const Options& options, bool by_cv, const std::string& name,
 }
 
 // ---- Models whose sampler does more than the trees: R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, or an
-// ordered factor; and those of the logarithm of the response, its response_transform = "log"
+// ordered factor; those of the logarithm of the response, its response_transform = "log"; and those with nonparametric_errors
 
 bool is_extended(const Options& options) {
   for (const char* part : {"linear_covariates", "random_intercepts", "censored", "y_upper", "heteroskedastic", "ordinal"}) {
@@ -992,7 +1008,7 @@ bool is_extended(const Options& options) {
   if (options.has("ordinal_link")) {
     throw Fail(198, "option ordinal_link() needs option ordinal");
   }
-  return options.of_log();
+  return options.of_log() || options.nonparametric_errors();
 }
 
 void check_extended(const Options& options, const Texts& indepvars) {
@@ -1271,7 +1287,7 @@ void fit_model(bool by_cv) {
   const int threads = options.threads();
   bool extended = is_extended(options);
   if (by_cv && extended && !options.has("ordinal")) {
-    extended = false;  // response_transform(log) alone, which is cross-validated below
+    extended = false;  // response_transform(log) alone, which is cross-validated below, or nonparametric_errors, which the engine refuses there
   }
   if (by_cv && !extended && (options.has("linear_covariates") || options.has("random_intercepts"))) {
     throw Fail(198, "linear_covariates() and random_intercepts() need option ordinal here: the cross-validation of the other models with them is not possible, as in R");
@@ -4387,6 +4403,51 @@ void cutpoints() {
   draws_of_parts(current(true), "cutpoints", draws_path(options));
 }
 
+// get_error_density using filename [, grid(numlist) level(#) draws replace]: R's get_error_density(). A row per point of the grid, or with draws one per posterior draw
+void error_density() {
+  Session& s = session();
+  const Options options = read_options({{"grid", "reals"}, {"level", "real"}, {"draws", "flag"}, {"replace", "flag"}, {"threads", "int"}}, false);
+  const Fitted& fitted = current(true);
+  if (fitted.extended == nullptr) {
+    throw Fail(198, "the model was not fitted with the option nonparametric_errors");
+  }
+  const std::string path = draws_path(options);
+  const Numbers grid = options.mine["grid"].numbers();
+  bart_results* out = nullptr;
+  check(bart_extended_error_density(fitted.extended.get(), grid.empty() ? nullptr : grid.data(), static_cast<int32_t>(grid.size()), options.conf_level(), options.threads(), &out));
+  const Results r(out);
+  const Numbers at = r["grid"], clusters = r["num_clusters"];
+  const int points = static_cast<int>(at.size()), draws = static_cast<int>(clusters.size());
+  if (options.has("draws")) {
+    Rows columns = {clusters, r["concentration"]};
+    const Numbers all = r["density_posterior_samples"];  // points x draws
+    for (int i = 0; i < points; i++) {
+      Numbers column;
+      for (int g = 0; g < draws; g++) {
+        column.push_back(all[size(g, points) + size(i)]);
+      }
+      columns.push_back(column);
+    }
+    Texts header = {"num_clusters", "concentration"};
+    for (const std::string& name : numbered("density", at.size())) {
+      header.push_back(name);
+    }
+    write_draws(path, header, columns);
+  } else {
+    const Numbers density = r["density"], ends = r["intervals"];
+    std::string text = "grid,density,ci_lower_bd,ci_upper_bd\n";
+    for (std::size_t i = 0; i < at.size(); i++) {
+      text += shortest(at[i]) + "," + shortest(density[i]) + "," + shortest(ends[i]) + "," + shortest(ends[at.size() + i]) + "\n";
+    }
+    write_file(path, text);
+    s.set("file_out", path);
+    s.set("num_draws", static_cast<double>(draws));
+    say("the density of the errors at " + std::to_string(points) + " points written to " + path + ": read it with import delimited");
+  }
+  s.set("num_points", static_cast<double>(points));
+  s.set("num_clusters_mean", average_columns(clusters, draws, 1)[0]);
+}
+
 // get_sigsqs using filename [, replace]: R's get_sigsqs()
 void sigsqs() {
   const Options options = read_options({{"replace", "flag"}}, false);
@@ -4966,7 +5027,7 @@ void summary_values() {
                                        : bart_summary_values(fitted.model.get(), options.number("prob_rule_class", 0.5), &out));
   const Results r(out);
   const auto value = [&](const char* name) { return !causal && bart_results_index(r.get(), name) >= 0 ? r[name].at(0) : NONE; };
-  for (const char* name : {"n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build", "use_missing_data", "rhat", "sig_sq_est", "sigsq_mean", "L1_err", "L2_err", "rmse", "PseudoRsq", "normality_p_val", "zero_mean_p_val", "misclassification_error"}) {
+  for (const char* name : {"n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build", "use_missing_data", "rhat", "sig_sq_est", "sigsq_mean", "num_clusters_mean", "L1_err", "L2_err", "rmse", "PseudoRsq", "normality_p_val", "zero_mean_p_val", "misclassification_error"}) {
     s.set(name, value(name));
   }
   for (const auto& [name, result] : HELD_OUT) {
@@ -5454,7 +5515,7 @@ void draw_figure() {
 const std::map<std::string, std::function<void()>> COMMANDS = {
     {"fit", fit}, {"predict", predict}, {"importance", importance}, {"interactions", interactions}, {"select", select}, {"permtest", permtest}, {"cv", cv},
     {"fit_cv", fit_cv}, {"recurrent", recurrent}, {"records", records}, {"bcf", bcf}, {"curves", curves}, {"hazard_ratio", hazard_ratio}, {"check", check_assumption}, {"summary_values", summary_values}, {"select_cv", select_cv}, {"leaves", leaves}, {"dummify", dummify}, {"rmse", rmse}, {"pd", pd}, {"save", save}, {"use", use}, {"draws", draws}, {"drop", drop}, {"graph", graph}, {"arr", arr}, {"var_props", var_props}, {"var_counts", var_counts}, {"sigsqs", sigsqs},
-    {"linear_part", linear_part}, {"cutpoints", cutpoints}, {"aft_survival", aft_survival}, {"plot_convergence", plot_convergence}, {"plot_y_vs_yhat", plot_y_vs_yhat}, {"graph_data", graph_data},
+    {"linear_part", linear_part}, {"cutpoints", cutpoints}, {"error_density", error_density}, {"aft_survival", aft_survival}, {"plot_convergence", plot_convergence}, {"plot_y_vs_yhat", plot_y_vs_yhat}, {"graph_data", graph_data},
     {"causal", [] { wrapper_fit("causal"); }}, {"survival", [] { wrapper_fit("survival"); }}, {"competing_risks", [] { wrapper_fit("competing_risks"); }},
     {"hurdle", [] { wrapper_fit("hurdle"); }}, {"errors", errors}, {"summary", summary}, {"setup", setup}, {"set_gpu", set_gpu}, {"gpu_status", gpu_status}, {"gpu_devices", gpu_devices}, {"linearity", linearity}, {"convergence", convergence},
     {"nodes", nodes}, {"weights", weights}, {"describe", describe}, {"draw", draw_figure}};

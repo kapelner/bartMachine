@@ -47,7 +47,12 @@ final class Native {
             ADDRESS.withName("cov_prior_vec"),
             JAVA_INT.withName("num_interaction_groups"), MemoryLayout.paddingLayout(4),
             ADDRESS.withName("interaction_group_starts"), ADDRESS.withName("interaction_columns"),
-            JAVA_INT.withName("keep_leaf_y_avg"), JAVA_INT.withName("response_transform"));
+            JAVA_INT.withName("keep_leaf_y_avg"), JAVA_INT.withName("response_transform"),
+            // added in 2.3.1; quantile is reserved for quantile BART (for the merge with quantile-languages)
+            JAVA_DOUBLE.withName("quantile"), JAVA_INT.withName("nonparametric_errors"), MemoryLayout.paddingLayout(4),
+            JAVA_DOUBLE.withName("error_prior_nu"), JAVA_DOUBLE.withName("error_prior_q"), JAVA_DOUBLE.withName("error_prior_mean_scale"),
+            JAVA_DOUBLE.withName("error_prior_max_clusters"), JAVA_DOUBLE.withName("error_prior_power"),
+            JAVA_DOUBLE.withName("error_prior_concentration"));
 
     /** bart_grid */
     static final MemoryLayout GRID = MemoryLayout.structLayout(
@@ -322,6 +327,7 @@ final class Native {
     static final MethodHandle EXTENDED_IS_CENSORED = returnsInt("bart_extended_is_censored", ADDRESS);
     static final MethodHandle EXTENDED_IS_HETEROSKEDASTIC = returnsInt("bart_extended_is_heteroskedastic", ADDRESS);
     static final MethodHandle EXTENDED_IS_LOG_RESPONSE = returnsInt("bart_extended_is_log_response", ADDRESS);
+    static final MethodHandle EXTENDED_HAS_NONPARAMETRIC_ERRORS = returnsInt("bart_extended_has_nonparametric_errors", ADDRESS);
     static final MethodHandle EXTENDED_NUM_SAMPLES = returnsInt("bart_extended_num_samples", ADDRESS);
     static final MethodHandle EXTENDED_NUM_LABELS = returnsInt("bart_extended_num_labels", ADDRESS);
     static final MethodHandle EXTENDED_LABEL = function("bart_extended_label", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT));
@@ -336,6 +342,7 @@ final class Native {
             JAVA_DOUBLE, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_DOUBLE, JAVA_INT, ADDRESS);
     static final MethodHandle EXTENDED_LINEAR_PART = returnsInt("bart_extended_linear_part", ADDRESS, ADDRESS);
     static final MethodHandle EXTENDED_CUTPOINTS = returnsInt("bart_extended_cutpoints", ADDRESS, ADDRESS);
+    static final MethodHandle EXTENDED_ERROR_DENSITY = returnsInt("bart_extended_error_density", ADDRESS, ADDRESS, JAVA_INT, JAVA_DOUBLE, JAVA_INT, ADDRESS);
     static final MethodHandle EXTENDED_AFT_SURVIVAL = returnsInt("bart_extended_aft_survival", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, JAVA_INT, JAVA_DOUBLE,
             JAVA_DOUBLE, JAVA_INT, JAVA_INT, ADDRESS);
     static final MethodHandle EXTENDED_FIT_RESULTS = returnsInt("bart_extended_fit_results", ADDRESS, ADDRESS);

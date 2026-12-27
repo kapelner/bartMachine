@@ -1,0 +1,16 @@
+# Nonparametric errors in every language and in the MCP servers
+
+## NEWS: Other
+* Nonparametric errors (`nonparametric_errors = TRUE` with `error_prior`, and `get_error_density()`) are in all 13 language packages and in the C and C++ interfaces, with R's numbers and R's model file; the MCP servers
+  have them as options of `fit_model` and as the tool `error_density`.
+
+## FINISHED: Quantile BART, nonparametric errors, log-linear models and soft splits
+- [x] Nonparametric errors in every language: `bartMachine (nonparametric_errors)` with `error_prior`, and `get_error_density`. C: `nonparametric_errors` and `error_prior_nu`, ..., `error_prior_concentration` (NaN: not given) at the end of
+      `bart_options`, `bart_extended_has_nonparametric_errors()`, `bart_extended_error_density()`, `BART_KIND_NONPARAMETRIC_ERRORS`; C++: `FitOptions::nonparametric_errors` and `error_prior`, `ExtendedModel::error_density()`. Such a model is
+      an `ExtendedModel` in every language. Its intervals are `response_intervals()`; what R refuses is refused with R's messages. Reference: `bindings/reference/dpm/` (four models of `make_dpm_reference.R`), compared with `==`, the files' bytes
+      included, by `cpp_tests/test_nonparametric_errors.py` and a test in each package.
+
+## ROADMAP
+- Tick "Nonparametric errors in every language" under 2.3.1.
+- For the merge of the three branches: `double quantile` in `bart_options` and in the struct mirrors (Julia, Java, C#, Rust) is only a reserved place here, refused by one line of `bindings/c/bart_c.cpp`; take the lines of
+  `quantile-languages`. Stata installs at most 100 files of a package: `get_error_density.ado` (without a help file of its own) makes it 100, so a further command needs a file less.

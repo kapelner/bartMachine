@@ -32,6 +32,14 @@ struct COptions
     interaction_columns::Ptr{Int32}
     keep_leaf_y_avg::Int32   # added in 2.3.0
     response_transform::Int32
+    quantile::Cdouble        # added in 2.3.1; reserved for quantile BART (for the merge with quantile-languages): the engine's default, NaN
+    nonparametric_errors::Int32
+    error_prior_nu::Cdouble  # NaN: not given
+    error_prior_q::Cdouble
+    error_prior_mean_scale::Cdouble
+    error_prior_max_clusters::Cdouble
+    error_prior_power::Cdouble
+    error_prior_concentration::Cdouble
 end
 
 function c_defaults()
@@ -41,6 +49,7 @@ function c_defaults()
 end
 
 const FLAGS = (:dispersed_starts, :change_any_node, :keep_leaf_y_avg, :use_missing_data, :missing_indicators)
+const ERROR_PRIOR = (:nu, :q, :mean_scale, :max_clusters, :power, :concentration)
 const NUMBERS = (:num_trees, :num_burn_in, :num_samples, :alpha, :beta, :k, :q, :nu, :num_chains, :thin, :num_cuts, :num_warm_start, :factor_orders)
 
 """
@@ -75,6 +84,8 @@ The options of a model with their defaults, which are the engine's. Every functi
 | `interaction_constraints` | groups of names of columns that may interact, such as `[["x1"], ["x2", "x3"]]`; empty: all may |
 | `keep_leaf_y_avg` | the kept trees also hold the average response of the training rows in every leaf; it changes no draw, and the model file never holds them |
 | `response_transform` | `:none`, or `:log`: a regression of log(y), y > 0, whose predictions, intervals and errors of [`k_fold_cv`](@ref) are on the scale of y; for [`bart_machine`](@ref), [`bart_machine_extended`](@ref), [`bart_machine_cv`](@ref) and [`k_fold_cv`](@ref), and an error elsewhere |
+| `nonparametric_errors` | the errors of a regression are a Dirichlet-process mixture of normals, estimated with the trees, instead of normal; for [`bart_machine`](@ref) and [`bart_machine_extended`](@ref), with `linear_covariates` or without, and an error elsewhere; see [`get_error_density`](@ref) |
+| `error_prior` | with `nonparametric_errors`, any of the parts of its prior, such as `(nu = 3, q = 0.9)`: `nu` (10, above 2), `q` (0.95), `mean_scale` (10), `max_clusters` (a tenth of the number of rows, rounded down, at least 2), `power` (0.5) and `concentration` (sampled unless it is given); `nothing`: those defaults |
 | `num_threads` | the threads to use; by default all of the machine (`Sys.CPU_THREADS`). They are the engine's own, not Julia's. |
 
 The names are those of the R package bartMachine, whose help says more.
@@ -94,6 +105,8 @@ function options_of(c::COptions)
         sparse = c.sparse < 0 ? nothing : c.sparse != 0,
         s_sq_y = c.s_sq_y == 1 ? :variance : :ols,
         response_transform = c.response_transform == 1 ? :log : :none,
+        nonparametric_errors = c.nonparametric_errors != 0,
+        error_prior = nothing,
         sig_sq_est = isnan(c.sig_sq_est) ? nothing : c.sig_sq_est,
         seed = c.has_seed != 0 ? c.seed : nothing,
         cov_prior_vec = nothing,
@@ -112,6 +125,18 @@ function merged(changes)
 end
 
 int32(name, v) = v isa Integer && typemin(Int32) <= v <= typemax(Int32) ? Int32(v) : throw(ArgumentError("$name must be an integer that fits into 32 bits"))
+
+# The parts of error_prior in the order of C; NaN: not given
+function error_prior_parts(given)
+    given === nothing && return ntuple(_ -> NaN, length(ERROR_PRIOR))
+    given isa Union{NamedTuple, AbstractDict} || throw(ArgumentError("error_prior must be the parts of the prior by name, such as (nu = 3, q = 0.9)"))
+    parts = Dict(Symbol(name) => value for (name, value) in pairs(given))
+    for (name, value) in parts
+        name in ERROR_PRIOR || throw(ArgumentError("error_prior has some of the parts $(join(ERROR_PRIOR, ", ")); it has $name"))
+        value isa Real && isfinite(value) || throw(ArgumentError("error_prior: $name must be a finite number"))
+    end
+    return map(name -> Float64(get(parts, name, NaN)), ERROR_PRIOR)
+end
 
 """
 Calls `f(options, num_threads)` with the options of C for a model of `data`. `added`: the columns that a model built on the fits adds after those
@@ -141,6 +166,7 @@ function with_options(f, o::NamedTuple, data::Data, classification::Bool; added 
             o.sig_sq_est === nothing ? NaN : o.sig_sq_est, o.seed !== nothing, o.seed === nothing ? 0 : int32(:seed, o.seed),
             o.cov_prior_vec === nothing ? C_NULL : pointer(weights), length(starts) - 1,
             length(starts) == 1 ? C_NULL : pointer(starts), length(starts) == 1 ? C_NULL : pointer(members), o.keep_leaf_y_avg, o.response_transform === :log,
+            d.quantile, o.nonparametric_errors, error_prior_parts(o.error_prior)...,
         )
         f(Ref(c), int32(:num_threads, o.num_threads))
     end

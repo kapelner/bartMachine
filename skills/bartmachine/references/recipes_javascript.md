@@ -179,6 +179,8 @@ const ep = await grouped.predict(xTest);                           // mean, lowe
 assert(ep.prediction_lower.every((v, i) => v <= ep.lower[i]));
 const noisy = await bart.bartMachineExtended(xTrain, yTrain, { heteroskedastic: true, seed: 1, numTrees: 50 });
 assert.equal((await noisy.bartMachineGetSdPosterior(xTest)).rows, xTest.length);          // draws of the noise's standard deviation, rows x draws
+const free = await bart.bartMachine(xTrain, yTrain, { nonparametricErrors: true, seed: 1, numTrees: 50 }); // errors of any distribution, the same at every x
+assert.equal((await free.getErrorDensity()).density.length, 201);                        // their density at grid; the prediction intervals are of the same mixture
 const aft = await bart.bartMachineExtended(X, obsTime.map(Math.log), { censored: event.map((e) => e === 0), seed: 1, numTrees: 50 });   // accelerated failure time
 assert.equal((await aft.bartMachineAftSurvival(xTest, [5, 10, 20])).survival_mean.rows, 3);                                                 // times x rows
 const ordered = await bart.bartMachineOrdinal(xTrain, level.slice(0, 150), ["low", "mid", "high"], { seed: 1, numTrees: 50 });           // from the lowest level

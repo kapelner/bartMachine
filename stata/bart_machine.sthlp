@@ -54,6 +54,8 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {synopt:{opt heteroskedastic}}the standard deviation of the noise depends on the predictors, by a forest of its own (regression){p_end}
 {synopt:{opt num_variance_trees(#)}}the trees of that forest; default 50{p_end}
 {synopt:{opt response_transform(name)}}{cmd:none} (the default), or {cmd:log}: a regression of the logarithm of {depvar}, which must be above 0, that predicts on the scale of {depvar}{p_end}
+{synopt:{opt nonparametric_errors}}the errors are a mixture of normals of any shape, estimated with the trees, instead of normal (regression){p_end}
+{synopt:{opt error_prior(parts)}}with {opt nonparametric_errors}: its prior, any of {cmd:nu(#)}, {cmd:q(#)}, {cmd:mean_scale(#)}, {cmd:max_clusters(#)}, {cmd:power(#)}, {cmd:concentration(#)}{p_end}
 {synopt:{opt ordinal}}the values of {depvar}, three or more, are ordered categories{p_end}
 {synopt:{opt ordinal_link(name)}}with {opt ordinal}: {cmd:probit} (the default) or {cmd:cloglog}{p_end}
 
@@ -173,6 +175,13 @@ do not take them.
 the draws, with its intervals and draws on the scale of {depvar}. All else is on the scale of the logarithm: {cmd:e(sigsq_mean)}, {cmd:predict, sd}, the linear part, the summary and
 {helpb check_assumption}. It can be combined with the options above but {opt censored()}, {opt y_upper()} and {opt ordinal}. {helpb bart_machine_cv} takes it too, and
 {helpb k_fold_cv} follows a model that has none of the other options; the other commands that fit models again do not.
+
+{pstd}
+{opt nonparametric_errors} is R's {cmd:nonparametric_errors = TRUE}: the errors are a Dirichlet-process mixture of normals, so they may be skewed, have several modes or heavy tails, with the
+same distribution at every observation. {cmd:predict} gives the mean of {depvar} given the predictors, and its prediction intervals are those of the mixture; {helpb get_sigsqs:get_error_density}
+writes the density of the errors; {cmd:e(sigsq_mean)} is the mean of their variance. It can be combined with {opt linear_covariates()} only. {opt error_prior()} is R's
+{cmd:error_prior}; what is not given is {cmd:nu(10)}, {cmd:q(0.95)}, {cmd:mean_scale(10)}, {cmd:max_clusters()} a tenth of the observations and {cmd:power(0.5)}, and the
+concentration is sampled. The commands that fit models again do not take it.
 
 {phang}
 {opt use_missing_data} and {opt missing_indicators}: see Description. A model that was fitted without {opt use_missing_data} predicts a missing value where

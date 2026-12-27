@@ -37,7 +37,9 @@ public enum ModelKind {
     /** {@link ExtendedModel} of censored responses */
     CENSORED(35),
     /** {@link ExtendedModel} of the logarithm of the response ({@link BartOptions.ResponseTransform#LOG}), with any of the parts but censoring, or none */
-    LOG_RESPONSE(36);
+    LOG_RESPONSE(36),
+    /** {@link ExtendedModel} with nonparametric errors ({@link BartOptions.Builder#nonparametricErrors}), with covariates that enter linearly or without */
+    NONPARAMETRIC_ERRORS(38);
 
     private final int code;
 

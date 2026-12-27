@@ -345,6 +345,31 @@ public final class BartOptions {
     }
 
     /**
+     * Whether the errors of a regression are a Dirichlet-process mixture of normals instead of normal.
+     *
+     * @return no by default
+     */
+    public boolean nonparametricErrors() {
+        return integer("nonparametric_errors") != 0;
+    }
+
+    /**
+     * The prior of nonparametric errors.
+     *
+     * @return the parts that were given
+     */
+    public ErrorPrior errorPrior() {
+        double clusters = number("error_prior_max_clusters");
+        return new ErrorPrior(part("error_prior_nu"), part("error_prior_q"), part("error_prior_mean_scale"), Double.isNaN(clusters) ? null : (int) clusters,
+                part("error_prior_power"), part("error_prior_concentration"));
+    }
+
+    private Double part(String name) {
+        double v = number(name);
+        return Double.isNaN(v) ? null : v;
+    }
+
+    /**
      * The relative probabilities of the three proposals of the sampler: to grow, prune and change a tree.
      *
      * @return three weights
@@ -632,6 +657,40 @@ public final class BartOptions {
          */
         public Builder responseTransform(ResponseTransform transform) {
             return set("response_transform", transform.ordinal());
+        }
+
+        /**
+         * R's {@code nonparametric_errors}: the errors of a regression are not assumed normal. Their distribution, the same at every x, is a Dirichlet-process mixture of
+         * normals, estimated with the trees. For {@link Bart#bartMachineExtended}, with linear covariates or without; everything else refuses it. See
+         * {@link ExtendedModel#getErrorDensity()}.
+         *
+         * @param nonparametricErrors yes or no
+         * @return this builder
+         */
+        public Builder nonparametricErrors(boolean nonparametricErrors) {
+            return set("nonparametric_errors", nonparametricErrors ? 1 : 0);
+        }
+
+        /**
+         * The prior of nonparametric errors (R's {@code error_prior}), only with {@link #nonparametricErrors}.
+         *
+         * @param prior some of its parts
+         * @return this builder
+         */
+        public Builder errorPrior(ErrorPrior prior) {
+            set("error_prior_nu", given(prior.nu()));
+            set("error_prior_q", given(prior.q()));
+            set("error_prior_mean_scale", given(prior.meanScale()));
+            set("error_prior_max_clusters", given(prior.maxClusters() == null ? null : (Double) prior.maxClusters().doubleValue()));
+            set("error_prior_power", given(prior.power()));
+            return set("error_prior_concentration", given(prior.concentration()));
+        }
+
+        private static double given(Double part) {
+            if (part != null && !Double.isFinite(part)) {
+                throw new IllegalArgumentException("the parts of the error prior must be finite numbers");
+            }
+            return part == null ? Double.NaN : part;
         }
 
         /**

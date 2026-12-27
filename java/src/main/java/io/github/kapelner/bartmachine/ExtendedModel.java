@@ -15,7 +15,7 @@ import java.util.List;
 
 /**
  * A model whose sampler does more than the trees, as R's {@code bartMachine()} with {@code linear_covariates}, {@code random_intercepts},
- * {@code censored} or {@code y_upper}, {@code heteroskedastic}, or an ordered factor of three or more levels as the response: see
+ * {@code censored} or {@code y_upper}, {@code heteroskedastic}, {@code nonparametric_errors}, or an ordered factor of three or more levels as the response: see
  * {@link ExtendedOptions}. It can be used by several threads at once; {@link #close()} frees its memory, as for {@link BartModel}.
  *
  * <p>Results are {@link Results}, named arrays that are listed in {@code bindings/c/bart.h} at {@code bart_extended_predict()} and the functions after
@@ -28,6 +28,7 @@ public final class ExtendedModel implements SavedModel {
     private final boolean censored;
     private final boolean heteroskedastic;
     private final boolean logResponse;
+    private final boolean nonparametricErrors;
     private final int numDraws;
     private final List<String> labels;
     private final List<String> linearCovariates;
@@ -42,6 +43,7 @@ public final class ExtendedModel implements SavedModel {
         censored = Native.get(() -> (int) Native.EXTENDED_IS_CENSORED.invokeExact(model)) != 0;
         heteroskedastic = Native.get(() -> (int) Native.EXTENDED_IS_HETEROSKEDASTIC.invokeExact(model)) != 0;
         logResponse = Native.get(() -> (int) Native.EXTENDED_IS_LOG_RESPONSE.invokeExact(model)) != 0;
+        nonparametricErrors = Native.get(() -> (int) Native.EXTENDED_HAS_NONPARAMETRIC_ERRORS.invokeExact(model)) != 0;
         numDraws = Native.get(() -> (int) Native.EXTENDED_NUM_SAMPLES.invokeExact(model));
         labels = texts(Native.get(() -> (int) Native.EXTENDED_NUM_LABELS.invokeExact(model)),
                 i -> Native.get(() -> Native.string((MemorySegment) Native.EXTENDED_LABEL.invokeExact(model, i))));
@@ -178,7 +180,7 @@ public final class ExtendedModel implements SavedModel {
     }
 
     /**
-     * Which kind of model it is, the first that applies of a log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored.
+     * Which kind of model it is, the first that applies of a log response, ordinal, with nonparametric errors, heteroskedastic, with random intercepts, with a linear part, censored.
      *
      * @return the kind
      */
@@ -223,6 +225,17 @@ public final class ExtendedModel implements SavedModel {
      */
     public boolean isLogResponse() {
         return logResponse;
+    }
+
+    /**
+     * Whether the errors are a Dirichlet-process mixture of normals ({@link BartOptions.Builder#nonparametricErrors}). {@code mean} of {@link #predict} is then E(y | x), in
+     * every draw f(x) plus the mean of the errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is for normal
+     * errors.
+     *
+     * @return yes or no
+     */
+    public boolean hasNonparametricErrors() {
+        return nonparametricErrors;
     }
 
     /**
@@ -431,6 +444,36 @@ public final class ExtendedModel implements SavedModel {
      */
     public Matrix getCutpoints() {
         return handle.results((model, out, arena) -> (int) Native.EXTENDED_CUTPOINTS.invokeExact(model, out)).matrix("cutpoints");
+    }
+
+    /**
+     * {@link #getErrorDensity(double[], double, RunOptions)} with R's defaults: 201 equally spaced points between the 0.001 and the 0.999 quantile of an error, and 95%
+     * credible intervals.
+     *
+     * @return the density of the errors
+     */
+    public Results getErrorDensity() {
+        return getErrorDensity(null, 0.95, RunOptions.defaults());
+    }
+
+    /**
+     * R's {@code get_error_density()} of a model with nonparametric errors: the density of the errors y - E(y | x), on the scale of the response.
+     *
+     * @param grid the errors at which the density is wanted, or null for the default
+     * @param confLevel the probability of the credible intervals of the density, such as 0.95
+     * @param run the number of threads
+     * @return {@code grid}; {@code density} (its posterior mean, the predictive density of an error); {@code intervals} (points x 2);
+     *     {@code density_posterior_samples} (points x draws); and by draw {@code num_clusters}, the number of clusters of the training rows, and {@code concentration}
+     */
+    public Results getErrorDensity(double[] grid, double confLevel, RunOptions run) {
+        if (grid != null && grid.length == 0) {
+            throw new IllegalArgumentException("the grid must have a point");
+        }
+        int points = grid == null ? 0 : grid.length;
+        return handle.results((model, out, arena) -> {
+            MemorySegment at = grid == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_DOUBLE, grid);
+            return (int) Native.EXTENDED_ERROR_DENSITY.invokeExact(model, at, points, confLevel, run.numThreads(), out);
+        });
     }
 
     /**
