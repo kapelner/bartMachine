@@ -1,0 +1,10 @@
+bin/
+obj/
+engine/
+artifacts/
+runtimes/
+docs/_site/
+docs/api/
+*.bart
+docs/GuideRunner/Program.cs
+docs/VignetteRunner/Program.cs

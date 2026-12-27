@@ -19,7 +19,12 @@
 # a merge. The run goes red only when prediction-interval coverage is significantly below 95% in the well-specified
 # simulations ("Calibration gate"), or when a fit on a repository dataset or simulation errors, e.g. out of memory
 # ("Calibration fit failed"); see analyze_study.R for the exact rules. The report is on the run's
-# summary page and kept as the calibration-report artifact.
+# summary page and kept as the calibration-report-<stage> artifact.
+#
+# This workflow is the core study: regression and binary classification (the simulations, SBC, the repository datasets,
+# OpenML-CTR23, PMLB and the bartMachineCV shards); its report opens a pull request with calibration/REPORT.md. Multiclass
+# classification and the models of 2.3.0 are a separate workflow, calibration-extended.yml, with its own gate, report and
+# pull request; the two never wait for each other. The steps of both are in calibration-stage.yml.
 on:
   schedule:
     # 1st of each month, 03:07 UTC
@@ -37,149 +42,59 @@ permissions:
   contents: read
 
 jobs:
-  shard:
-    runs-on: ubuntu-latest
-    name: study (${{ matrix.component }})
-    timeout-minutes: 360  # GitHub's maximum for hosted runners
-    strategy:
-      fail-fast: false
-      matrix:
-        component:
-          # simulations: well specified, then misspecified
-          - sim-friedman
-          - sim-linear
-          - sim-step
-          - sim-sparse
-          - sim-correlated
-          # sim-highdim in two halves: one shard would outlast the 6-hour job limit at 200 trees
-          - sim-highdim-regression
-          - sim-highdim-classification
-          - sim-hetero
-          - sim-heavytail
-          - sbc
-          # repository datasets
-          - bench-small
-          - bench-large
-          - bench-highdim
-          - bench-missing
-          - bench-letters
-          # downloaded collections: OpenML-CTR23 and PMLB, 4 shards each
-          - bench-ctr23-1
-          - bench-ctr23-2
-          - bench-ctr23-3
-          - bench-ctr23-4
-          - bench-pmlb-1
-          - bench-pmlb-2
-          - bench-pmlb-3
-          - bench-pmlb-4
-          # bartMachineCV (tuned by cross-validation) on the replicates / folds the other BART packages run on
-          - sim-friedman-cv
-          - sim-linear-cv
-          - sim-step-cv
-          - sim-sparse-cv
-          - sim-correlated-cv
-          - sim-highdim-cv
-          - sim-hetero-cv
-          - sim-heavytail-cv
-          - bench-small-cv
-          - bench-large-cv
-          - bench-highdim-cv
-          - bench-missing-cv
-          - bench-letters-cv
-    env:
-      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-      BART_STUDY_JAVA_XMX: 5g
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - uses: r-lib/actions/setup-r@v2
-        with:
-          use-public-rspm: true
-
-      - name: Configure Java for R
-        run: sudo R CMD javareconf
-
-      - uses: r-lib/actions/setup-r-dependencies@v2
-        with:
-          working-directory: bartMachine
-          # randomForest (a baseline, and r_imports85's data; only a Suggests of bartMachine since 1.4.5), and the other
-          # BART packages compared in calibration/competitors.R; public RSPM serves Ubuntu binaries, pak
-          # installs any system libraries they need, and the library is cached between runs
-          extra-packages: >-
-            local::../bartMachineJARs, local::., any::randomForest, any::ranger, any::jsonlite, any::foreign,
-            any::BART, any::dbarts, any::BayesTree, any::stochtree, any::flexBART
-          dependencies: '"hard"'
-
-      - name: Run ${{ matrix.component }}
-        run: |
-          Rscript calibration/run_study.R \
-            --component "${{ matrix.component }}" \
-            --reps "${{ inputs.reps || '100' }}" \
-            --cores "$(nproc)" \
-            --out "calibration-${{ matrix.component }}.csv"
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: calibration-${{ matrix.component }}
-          path: calibration-${{ matrix.component }}.csv
-
-  analyze:
-    needs: shard
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    # only this job writes: it opens or updates the pull request carrying calibration/REPORT.md
+  core:
+    uses: ./.github/workflows/calibration-stage.yml
+    # the stage's analyze job opens or updates the report pull request
     permissions:
       contents: write
       pull-requests: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: r-lib/actions/setup-r@v2
-
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: calibration-*
-          path: results
-
-      - name: Report and gate
-        id: report
-        run: Rscript calibration/analyze_study.R --in results --report calibration-report.md
-
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: calibration-report
-          path: |
-            calibration-report.md
-            results/
-
-      - name: Copy the report into the repository
-        if: ${{ always() && hashFiles('calibration-report.md') != '' }}
-        run: cp calibration-report.md calibration/REPORT.md
-
-      # One open pull request at a time, on a fixed branch: later runs update it until it is merged, and the next run
-      # after a merge opens a new one. It is updated even when the gate fails (the run itself still goes red). Needs
-      # the repository setting Settings > Actions > General > "Allow GitHub Actions to create and approve pull
-      # requests". Pull requests opened with GITHUB_TOKEN don't trigger other workflows, so no checks run on it.
-      - name: Open or update the report pull request
-        if: ${{ always() && hashFiles('calibration-report.md') != '' }}
-        uses: peter-evans/create-pull-request@v8
-        with:
-          add-paths: calibration/REPORT.md
-          branch: calibration-report
-          delete-branch: true
-          commit-message: "Calibration report for ${{ github.sha }}"
-          title: "Calibration report (${{ steps.report.outcome == 'success' && 'gate passed' || 'gate FAILED or fits failed' }})"
-          body: |
-            Calibration study report from [run ${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) on commit ${{ github.sha }}.
-
-            Gate and fit check: **${{ steps.report.outcome == 'success' && 'passed' || 'failed (see the run log and the report)' }}**.
-
-            The report replaces `calibration/REPORT.md`; the per-shard CSVs are in the run's `calibration-report` artifact.
-            Opened automatically by the calibration-study workflow; merging it only updates that file.
+    with:
+      stage: core
+      branch_prefix: calibration-report-
+      title: regression and binary classification
+      report: calibration/REPORT.md
+      reps: ${{ inputs.reps || '100' }}
+      # simulations: well specified, then misspecified
+      # sim-highdim in two halves: one shard would outlast the 6-hour job limit at 200 trees
+      # repository datasets
+      # downloaded collections: OpenML-CTR23 and PMLB, 4 shards each
+      # bartMachineCV (tuned by cross-validation) on the replicates / folds the other BART packages run on
+      components: >-
+        [
+          "sim-friedman",
+          "sim-linear",
+          "sim-step",
+          "sim-sparse",
+          "sim-correlated",
+          "sim-highdim-regression",
+          "sim-highdim-classification",
+          "sim-hetero",
+          "sim-heavytail",
+          "sbc",
+          "bench-small",
+          "bench-large",
+          "bench-highdim",
+          "bench-missing",
+          "bench-letters",
+          "bench-ctr23-1",
+          "bench-ctr23-2",
+          "bench-ctr23-3",
+          "bench-ctr23-4",
+          "bench-pmlb-1",
+          "bench-pmlb-2",
+          "bench-pmlb-3",
+          "bench-pmlb-4",
+          "sim-friedman-cv",
+          "sim-linear-cv",
+          "sim-step-cv",
+          "sim-sparse-cv",
+          "sim-correlated-cv",
+          "sim-highdim-cv",
+          "sim-hetero-cv",
+          "sim-heavytail-cv",
+          "bench-small-cv",
+          "bench-large-cv",
+          "bench-highdim-cv",
+          "bench-missing-cv",
+          "bench-letters-cv"
+        ]

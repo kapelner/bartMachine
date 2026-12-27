@@ -1,0 +1,137 @@
+# bartmachine
+
+Bayesian additive regression trees (BART) for Rust: regression and classification with a sum of many small trees, whose posterior distribution gives
+predictions with credible and prediction intervals, the importance of variables, variable selection, partial dependence and more. A thin, safe
+layer over the C++ engine of the R package [bartMachine](https://github.com/kapelner/bartMachine); a model with a seed is the same, bit for bit, in
+every language that the engine has a package for.
+
+```toml
+[dependencies]
+bartmachine = "2.3"
+```
+
+The build compiles the engine: it needs a C++17 compiler and nothing else.
+
+```rust
+use bartmachine::{Options, Table};
+
+let table = Table::new().numbers("area", &area)?.factor("city", &city)?;
+let model = Options::new().num_chains(4).seed(1).bart_machine(&table, &price)?;
+println!("{}", model.summary()?);   // R's print() of the model
+
+let mean = model.predict(&new_homes)?;
+let intervals = model.calc_prediction_intervals(&new_homes, 0.95, None)?;
+model.bart_machine_save("homes.bart")?;      // read by R, Python, Julia, ... too
+```
+
+## Tuning, and R's messages
+
+```rust
+use bartmachine::{CvOptions, Folds, Grid, Options, Search};
+
+let options = Options::new().seed(1).verbose(true);          // prints what R prints, and its warnings to the standard error
+let tuned = options.bart_machine_cv(&table, &price, &CvOptions::new().num_trees_cvs([50, 200]).k_cvs([2.0, 3.0, 5.0]))?;    // R's bartMachineCV()
+let mean = tuned.model.predict(&new_homes)?;                 // a model of all rows, like any other
+println!("{:?}", tuned.cv_stats);                            // the settings tried, best first
+let searched = options.bart_machine_cv(&table, &price, &CvOptions::new().search(Search::Halving))?;    // or Random, Bayesopt; see searched.cv_trials
+
+let cv = options.k_fold_cv(&table, &price, &Grid::new().k([2.0, 3.0, 5.0]), &Folds::KFolds(5))?;
+println!("{:?} {:?}", cv.oos_error, cv.best);                // R's k_fold_cv() of every point: predictions, errors, the best
+```
+
+`Options::print_tree_illustrations(true)` draws the trees of a new model to PNG files in the working directory, one per posterior sample.
+
+## Causal effects, survival, competing risks, recurrent events, hurdles
+
+The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ...:
+
+```rust
+use bartmachine::{AnyModel, Options, WrapperOptions};
+
+let options = Options::new().num_chains(2).seed(1);
+let causal = options.bart_machine_causal(&covariates, &treatment, &y, &WrapperOptions::new())?;
+let ate = &causal.summary_values()?["estimates"];          // ATE, ATT, ATC by mean, sd, lower, upper
+let survival = options.bart_machine_survival(&covariates, &time, &event, &WrapperOptions::new().num_time_points(8))?;
+let curves = survival.predict_survival(&new_rows, None, 0.95)?; // curves["survival_mean"], curves["rmst"], ...
+survival.bart_machine_save("survival.bart")?;                           // version 3 of the model file, which R reads too
+if let AnyModel::Wrapper(model) = bartmachine::bart_machine_load("survival.bart")? { assert_eq!(model.kind().name(), "survival"); }
+```
+
+Also `bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`. Three or more classes: `options.bart_machine_classes(&table, &labels)` gives an
+`AnyModel::Multiclass` as R's `bartMachine()` does, and `bart_machine_multiclass` takes `MulticlassOptions` (the probit with independent utilities by
+default, the correlated probit, or sequential models). What the features do in it: `pd_plot` and `investigate_var_importance` of the model and
+`options.cov_importance_test_multiclass`, R's `pd_plot()`, `investigate_var_importance()` and `cov_importance_test()`, with the plots
+`MulticlassPartialDependence::figure`, `plot::investigate_var_importance_multiclass` and `plot::cov_importance_test_multiclass`. `Model::save_version(path, 1)` writes a plain model for readers of bartMachine 2.2.
+
+## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
+
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`:
+
+```rust
+use bartmachine::{BcfOptions, ConvergenceOptions, CvOptions, ExtendedOptions, Options};
+
+let options = Options::new().num_chains(4).seed(1);
+let mixed = options.bart_machine_extended(&table, &y, &ExtendedOptions::new().linear_covariates(["dose"]).random_intercepts("clinic"))?;
+let predictions = mixed.predict(&new_rows, 0.95, false)?;    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
+let slopes = &mixed.get_linear_part()?["beta"];                  // their draws; mixed.trees()? is the model of the trees
+println!("{}", mixed.bart_machine_convergence_diagnostics(Some(&table), &ConvergenceOptions::new())?);    // R's text; f(x) has the linear part and the intercepts
+let aft = options.bart_machine_extended(&table, &log_time, &ExtendedOptions::new().censored(lost))?;
+let curves = aft.bart_machine_aft_survival(&new_rows, &[1.0, 2.0, 5.0], true, None, 0.95, false)?;    // curves["survival_mean"]: times x rows
+let ordinal = options.bart_machine_ordinal(&table, &grade, &["low", "middle", "high"], &ExtendedOptions::new())?;
+let grades = ordinal.predict_class(&new_rows, 0.5)?;
+let shown = ordinal.pd_plot(&table, "dose", &[0.0, 1.0, 2.0], 0.95, true)?;    // the partial dependence of every level's probability, and its figure
+let (levels, none) = (["low", "middle", "high"], ExtendedOptions::new());
+let tuned = options.bart_machine_ordinal_cv(&table, &grade, &levels, &none, &CvOptions::new())?;    // tuned.model
+let test = options.cov_importance_test_ordinal(&table, &grade, &levels, &none, &["dose"], 100, None)?;
+
+let forest = Options::for_bcf().seed(1).bart_machine_bcf(&covariates, &treatment, &y, &BcfOptions::new())?;    // propensity scores estimated by default
+let averages = &forest.summary_values()?["estimates"];       // ATE, ATT, ATC by mean, sd, lower, upper
+let effects = &forest.bcf_effects(&new_rows, None, 0.95)?["cate_mean"];
+```
+
+What R does with many ordinal models has functions with `_ordinal` in their names, which take the labels, the levels and the additions as `bart_machine_ordinal` does:
+`k_fold_cv_ordinal`, `bart_machine_ordinal_cv`, `cov_importance_test_ordinal`, `investigate_var_importance_ordinal`, `interaction_investigator_ordinal`,
+`var_selection_by_permute_ordinal` and `var_selection_by_permute_cv_ordinal`. They compare models by the ranked probability score, which is aware of the order of the levels.
+
+The [guide](https://docs.rs/bartmachine/latest/bartmachine/guide/index.html) goes through the rest; every example in it is a test. The
+[vignette](docs/vignette.md) is the counterpart of R's, with the same numbers; its code is a test too.
+
+Features: `openmp` (default; several threads if the compiler has OpenMP), `ndarray` (tables from arrays), `image` (plots as `image::RgbaImage`).
+
+To cite: Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with Bayesian Additive Regression Trees. *Journal of Statistical Software*,
+70(4). doi:10.18637/jss.v070.i04
+
+MIT license.
+
+## The assumptions about the noise, and a model as numbers
+
+R's `check_assumption_homoskedasticity()`, `check_assumption_independence()` and `check_assumption_error_normality()` test, for a regression that was just fitted,
+whether its noise is as the model assumes; a small p-value speaks against it.
+
+```rust
+let constant = model.check_assumption_homoskedasticity(&x, &HomoskedasticityOptions::new().seed(1))?;  // constant.test("white"); and breusch_pagan, bart
+let independent = model.check_assumption_independence(&IndependenceOptions::new().groups(&clinic))?;   // or order, coordinates
+let normal = model.check_assumption_error_normality(&NormalityOptions::new())?;
+if let Some(qq) = &normal.figure { std::fs::write("qq.png", qq.png(600, 450, 1.0)?)?; }        // as R, the first and the last draw a plot; plot(false): none
+let row = model.glance()?;                                                                     // rmse, r_squared, rhat, ...
+let used = model.tidy(CountType::Splits)?;                                                        // how much the trees use every feature
+```
+
+`summary_values` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy` and `augment`.
+
+## Indexing
+
+Every index the crate takes or returns counts from 0, as Rust does: posterior samples, trees, nodes (0 is the root) and their `left` daughters,
+`split_feature` and other features, the leaves of `Model::leaves`, the fold labels of `Folds::FoldsVec` (0, 1, ..., k - 1), and the rows and chains
+of the convergence diagnostics (`ConvergenceOptions::rows`, and `row`, `rows`, `chains_f` in its results), and `record_time` of the person-time
+records of `WrapperModel::fit_results` and `WrapperModel::recurrent` (the position in the grid `times` of `WrapperModel::summary`). Where R or
+the C interface counts from 1 the crate converts. The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a leaf, is NaN. The
+printed text of the convergence diagnostics is R's, so it numbers rows from 1.
+
+## For AI coding agents
+
+- This package runs the engine of R's bartMachine: for the same data, options and seed it gives R's numbers bit for bit, and its model
+  files are read by every other language of bartMachine. R's documentation and its [`llms.txt`](https://kapelner.github.io/bartMachine/llms.txt)
+  carry over, with this package's names: see [the name map](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#names).
+- What R has that this package doesn't yet: [the list](https://github.com/kapelner/bartMachine/blob/master/bindings/LANGUAGES.md#what-only-r-has-as-of-230). Check it before promising a user a feature.
+- Assistants that don't write code can use bartMachine's [MCP server](https://github.com/kapelner/bartMachine/tree/master/mcp) instead.

@@ -1,0 +1,196 @@
+# Releases the Erlang application bartmachine (erlang/) to Hex, on a tag erlang-vX.Y.Z only (foreign_language_releases/erlang.md).
+#
+# The package holds the engine's sources (copied in by bindings/vendor.py into c_src/engine; git-ignored, in the package through `files` of
+# src/bartmachine.app.src), and the NIF is compiled on the user's machine (c_src/Makefile, a rebar3 hook); there are no binaries. This workflow
+# builds the package with `rebar3 hex build`, unpacks what it would upload into a folder of its own, compiles it there and runs the reference
+# tests of the repository (bartmachine_tests, bartmachine_wrappers_tests, bartmachine_multiclass_tests: the reference models, compared exactly)
+# against it on Linux and macOS (the Makefile has no Windows part). Only then does it publish with `rebar3 hex publish --yes`, which builds
+# the package again from the same tree (the step before it checks that the files are the ones tested) and publishes the documentation
+# (ex_doc) with it; then it makes a GitHub release.
+#
+# Checks before anything is built: the tag is erlang-v<vsn of erlang/src/bartmachine.app.src>, that version's major.minor is that of
+# bartMachine/DESCRIPTION (scripts/sync_version.py), and erlang/CHANGELOG.md mentions it.
+#
+# Set once by the maintainer (foreign_language_releases/erlang.md, "Accounts and keys"):
+#   - an API key with write access to packages: `rebar3 hex user key generate` (or the dashboard of hex.pm, Keys), stored as the repository or
+#     environment secret HEX_API_KEY. Hex lets a key create a package, so the first release can be made here; nothing is needed by hand;
+#   - the environment `hex` in the repository settings (a required reviewer is advisable: after 60 minutes, 24 hours for the very first
+#     release, a version can only be retired, not removed).
+# (Hex also offers "workload identity" (OIDC), but only for packages that exist; this workflow uses the key.)
+name: release-erlang
+
+on:
+  push:
+    tags: ['erlang-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-erlang
+  cancel-in-progress: false
+
+env:
+  OTP_VERSION: '28'
+  REBAR3_VERSION: '3.25'
+
+jobs:
+  package:
+    name: Hex package (with the engine)
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: the tag is the application's version, of the engine's major.minor
+        id: version
+        run: |
+          version=$(sed -n 's/^ *{vsn, "\(.*\)"},$/\1/p' erlang/src/bartmachine.app.src)
+          engine=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          echo "tag $GITHUB_REF_NAME, bartmachine.app.src $version, DESCRIPTION $engine"
+          [ -n "$version" ] || { echo "::error::no vsn in erlang/src/bartmachine.app.src"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "erlang-v$version" ]; then echo "::error::the tag $GITHUB_REF_NAME does not match version $version in erlang/src/bartmachine.app.src"; exit 1; fi
+          if [ "${version%.*}" != "${engine%.*}" ]; then echo "::error::$version is not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"; exit 1; fi
+          grep -qF "$version" erlang/CHANGELOG.md || { echo "::error::erlang/CHANGELOG.md does not mention $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # bindings/vendor.py takes Eigen, Boost and xoshiro.h from the R packages RcppEigen, BH and dqrng (binaries from Posit's package manager)
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install RcppEigen, BH and dqrng
+        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+
+      - name: Copy the engine into erlang/c_src/engine
+        run: python3 bindings/vendor.py erlang/c_src/engine
+
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          rebar3-version: ${{ env.REBAR3_VERSION }}
+
+      - name: rebar3 hex build
+        working-directory: erlang
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          rebar3 hex build
+          tarball=_build/default/lib/bartmachine/hex/bartmachine-$VERSION.tar
+          tar -xOf "$tarball" contents.tar.gz | tar -tzf - > "$RUNNER_TEMP/files.txt"
+          echo "$(wc -l < "$RUNNER_TEMP/files.txt") files, $(grep -c '^c_src/engine/' "$RUNNER_TEMP/files.txt") under c_src/engine/"
+          for f in c_src/engine/VERSION c_src/engine/LICENSES c_src/Makefile rebar.config src/bartmachine.app.src; do
+            grep -qx "$f" "$RUNNER_TEMP/files.txt" || { echo "::error::$f is not in the package"; exit 1; }
+          done
+          if grep -E '^(c_src/obj|priv|_build)/|\.(o|so)$' "$RUNNER_TEMP/files.txt"; then echo "::error::the package holds build products"; exit 1; fi
+          mkdir -p "$GITHUB_WORKSPACE/hex" && cp "$tarball" "$GITHUB_WORKSPACE/hex/"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hex-package
+          path: hex/bartmachine-*.tar
+          if-no-files-found: error
+
+  # the package's contents as Hex would serve them, unpacked into a folder of their own beside a copy of bindings/reference (where the tests look:
+  # ../bindings/reference from the application's folder, and upwards from the test modules); the repository's tests are added to it
+  test:
+    name: test the package ${{ matrix.os }}
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            erlang/test
+            bindings/reference
+      - uses: erlef/setup-beam@v1
+        if: runner.os == 'Linux'
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          rebar3-version: ${{ env.REBAR3_VERSION }}
+      - name: Erlang and rebar3 from Homebrew (erlef/setup-beam has no macOS)
+        if: runner.os == 'macOS'
+        run: brew install erlang rebar3
+      - uses: actions/download-artifact@v8
+        with:
+          name: hex-package
+          path: hex
+      - name: Unpack the package, add the tests
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          w=$RUNNER_TEMP/packaged
+          mkdir -p "$w/bartmachine" "$w/bindings"
+          tar -xOf "hex/bartmachine-$VERSION.tar" contents.tar.gz | tar -xzf - -C "$w/bartmachine"
+          cp -R bindings/reference "$w/bindings/"
+          mkdir -p "$w/bartmachine/test"
+          cp erlang/test/bartmachine_tests.erl erlang/test/bartmachine_wrappers_tests.erl erlang/test/bartmachine_multiclass_tests.erl "$w/bartmachine/test/"
+          ls "$w/bartmachine"
+      - name: rebar3 eunit (compiles the NIF from the package; the reference models, exactly)
+        working-directory: ${{ runner.temp }}/packaged/bartmachine
+        run: rebar3 eunit --module=bartmachine_tests,bartmachine_wrappers_tests,bartmachine_multiclass_tests
+
+  publish:
+    name: publish to Hex
+    needs: [package, test]
+    if: startsWith(github.ref, 'refs/tags/erlang-v')
+    runs-on: ubuntu-latest
+    environment:
+      name: hex
+      url: https://hex.pm/packages/bartmachine/${{ needs.package.outputs.version }}
+    permissions:
+      contents: write   # the GitHub release
+    steps:
+      - uses: actions/checkout@v7
+      - name: the secret HEX_API_KEY is there
+        env:
+          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+        run: |
+          if [ -z "$HEX_API_KEY" ]; then
+            echo "::error title=secret missing::set HEX_API_KEY (see the top of .github/workflows/release-erlang.yml); the tested package is in the artifact hex-package"
+            exit 1
+          fi
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - name: Install RcppEigen, BH and dqrng
+        run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+      - name: Copy the engine into erlang/c_src/engine
+        run: python3 bindings/vendor.py erlang/c_src/engine
+      - uses: erlef/setup-beam@v1
+        with:
+          otp-version: ${{ env.OTP_VERSION }}
+          rebar3-version: ${{ env.REBAR3_VERSION }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: hex-package
+          path: ${{ runner.temp }}/tested
+      # rebar3 hex publish builds the package again: its files must be those of the package that was tested
+      - name: the package to publish is the one tested
+        working-directory: erlang
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          rebar3 hex build
+          d=$RUNNER_TEMP/cmp && mkdir -p "$d/new" "$d/tested"
+          tar -xOf "_build/default/lib/bartmachine/hex/bartmachine-$VERSION.tar" contents.tar.gz | tar -xzf - -C "$d/new"
+          tar -xOf "$RUNNER_TEMP/tested/bartmachine-$VERSION.tar" contents.tar.gz | tar -xzf - -C "$d/tested"
+          diff -r "$d/new" "$d/tested" && echo "the same files as the tested package"
+      - name: rebar3 hex publish (the package and its documentation)
+        working-directory: erlang
+        env:
+          HEX_API_KEY: ${{ secrets.HEX_API_KEY }}
+        run: rebar3 hex publish --repo hexpm --yes
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest=false --title "Erlang $GITHUB_REF_NAME" \
+            --notes "bartmachine $VERSION on Hex (https://hex.pm/packages/bartmachine). See erlang/CHANGELOG.md." \
+            "$RUNNER_TEMP/tested/bartmachine-$VERSION.tar"

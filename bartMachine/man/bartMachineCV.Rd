@@ -9,7 +9,8 @@ bartMachineCV(
   X = NULL,
   y = NULL,
   Xy = NULL,
-  num_tree_cvs = c(50, 200),
+  ...,
+  num_trees_cvs = c(50, 200),
   k_cvs = NULL,
   nu_q_cvs = NULL,
   k_folds = 5,
@@ -21,26 +22,35 @@ bartMachineCV(
   dispersed_starts = FALSE,
   thin = 1L,
   alpha_cvs = c(0.95),
-  ...
+  search = "grid",
+  search_budget = NULL,
+  cv_chain_share = 1,
+  share_models = TRUE,
+  num_cuts_cvs = list(NULL)
 )
 
 build_bart_machine_cv(
   X = NULL,
   y = NULL,
   Xy = NULL,
-  num_tree_cvs = c(50, 200),
+  ...,
+  num_trees_cvs = c(50, 200),
   k_cvs = NULL,
   nu_q_cvs = NULL,
   k_folds = 5,
   folds_vec = NULL,
   use_xoshiro = FALSE,
-  verbose = TRUE,
+  verbose = getOption("bartMachine.verbose", TRUE),
   loss_function = "Brier",
   num_chains = NULL,
   dispersed_starts = FALSE,
   thin = 1L,
   alpha_cvs = c(0.95),
-  ...
+  search = "grid",
+  search_budget = NULL,
+  cv_chain_share = 1,
+  share_models = TRUE,
+  num_cuts_cvs = list(NULL)
 )
 }
 \arguments{
@@ -50,14 +60,18 @@ build_bart_machine_cv(
 
 \item{Xy}{A data frame of predictors and the response. The response column must be named ``y''.}
 
-\item{num_tree_cvs}{Vector of sizes for the sum-of-trees models to cross-validate over.}
+\item{\dots}{Additional arguments to be passed to \code{bartMachine}.}
+
+\item{num_trees_cvs}{Vector of sizes for the sum-of-trees models to cross-validate over.}
 
 \item{k_cvs}{Vector of choices for the hyperparameter \code{k} to cross-validate over. If \code{NULL} (the default), then it is \code{c(2, 3, 5)} for regression and \code{c(0.5, 1, 2)} for classification: for classification, \code{k} smaller than the default 2 often gives a lower Brier score, and larger values rarely help.
 For regression the choice is by the out-of-fold RMSE of the posterior mean, which does not see the intervals:
 a large \code{k} (5) shrinks \eqn{f(x)} towards the mean and puts the rest into \eqn{\sigma}, so when it is
 chosen the credible intervals for \eqn{f(x)} can under-cover (about 0.90 instead of 0.95 in the package's
 simulations) while the prediction intervals for new \eqn{y} stay calibrated. The chosen \code{k} is in the
-returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.}
+returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.
+With \code{sample_k = TRUE} (passed on to \code{\link{bartMachine}}), \code{k} is not cross-validated unless \code{k_cvs} is given. Since version 2.3.0
+that is the default for classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}.}
 
 \item{nu_q_cvs}{Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.}
 
@@ -65,18 +79,19 @@ returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when interval
 
 \item{folds_vec}{An integer vector of indices specifying which fold each observation belongs to.}
 
-\item{use_xoshiro}{if TRUE, use the Xoshiro256PlusPlus random number generator; if FALSE, use the legacy MersenneTwister
-random number generator (default is FALSE). Ignored by bartMachine >= 2.0, with a warning once per R session when set
-to \code{TRUE} (see \code{\link{bartMachine}}).}
+\item{use_xoshiro}{Ignored, with a warning when \code{TRUE} (see \code{\link{bartMachine}}).}
 
-\item{verbose}{Prints information about progress of the algorithm to the screen.}
+\item{verbose}{Prints information about progress of the algorithm to the screen. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 
 \item{loss_function}{Only for classification: the out-of-fold loss minimized to choose the hyperparameters. One of
 \code{"Brier"} (the default; the Brier score, the mean squared error of the predicted probabilities),
 \code{"Log"} (the log loss, the mean negative log-likelihood of the observed classes) or \code{"misclassification"}
 (the misclassification rate at \code{prob_rule_class}, as in versions before 1.4.5). Brier and log loss score the
 predicted probabilities themselves and rarely tie, while the misclassification rate ignores how far the probabilities
-are from the threshold. Regression always uses the out-of-fold RMSE.}
+are from the threshold. Regression always uses the out-of-fold RMSE. For ordinal models (an ordered factor with three or more levels) there
+is also \code{"RPS"}, the ranked probability score (Epstein 1969), which is their default when \code{loss_function} is not given: the sum over the cutpoints of the Brier scores
+of \eqn{P(y \le k)}{P(y <= k)}. It is a proper score that counts a probability more the farther its level is from the one observed, and with two
+levels it is the binary Brier score. \code{"Brier"} and \code{"Log"} are then the multiclass scores, which ignore the order.}
 
 \item{num_chains}{Optional: the number of MCMC chains of every model built (see \code{\link{bartMachine}}). Default is \code{NULL},
 which runs one chain per core.}
@@ -96,12 +111,41 @@ covered \eqn{f(x)} less often, so it is not in the default grid. If \code{alpha_
 \code{alpha} is given through \code{\dots}, that \code{alpha} is used by every model (as before \code{alpha_cvs}
 existed); giving both is an error.}
 
-\item{\dots}{Additional arguments to be passed to \code{bartMachine}.}
+\item{search}{How to look for the best hyperparameters: \code{"grid"} (the default) tries every combination of the values given, the others search
+the ranges of these values: \code{"random"}, \code{"halving"} (successive halving) or \code{"bayesopt"} (Bayesian optimization). See the
+section on searches.}
+
+\item{search_budget}{Only for a search other than \code{"grid"}: its work, in settings whose models are built on all folds with chains of full
+length. Default is \code{NULL}, the number of points of the grid that the values given would make (with the default values 18 for regression and
+6 for classification).}
+
+\item{cv_chain_share}{The length of the chains of the models that are only built to compare hyperparameters, as a share of \code{num_burn_in} and
+\code{num_samples} (above 0, at most 1, the default). The final model always has chains of full length. In the package's study of the default grids
+1/3 changed the held-out error of the model chosen by +0.5\% for regression and -0.3\% for classification, both within a standard error of 0.5 of none,
+in a third of the time.}
+
+\item{share_models}{For regression: whether the pairs of \code{nu} and \code{q} that are compared with the same other hyperparameters share one model per fold. The out-of-fold predictions of the
+others are then averages of its draws with weights, the ratios of the priors of \eqn{\sigma^2}, unless fewer than a quarter of the draws or 100 of them would count; such a pair gets models of its own. The errors
+are approximations, which in the package's study chose settings as good in half the time. \code{FALSE} builds models for every setting, as versions before 2.2.0 did. Default is \code{TRUE}.}
+
+\item{num_cuts_cvs}{A list of choices for \code{num_cuts} (see \code{\link{bartMachine}}) to cross-validate over: \code{NULL} for
+split values among the nodes' distinct values, or a positive integer for a grid of that many evenly spaced cuts per predictor, e.g.
+\code{list(NULL, 100)}. A numeric vector, e.g. \code{c(50, 100)}, is taken as a list without \code{NULL}. Default is \code{list(NULL)},
+so that \code{num_cuts} is not cross-validated. The grid of cuts helps most on predictors with long tails or extreme values, where
+evenly spaced cuts isolate the extreme rows easily, and in the package's calibration study it cost a few percent of RMSE on some
+other data sets. As
+\code{num_cuts} is a setting of the whole model, each value adds the work of a whole grid: the grid (or, with \code{search}, the
+search with its whole \code{search_budget}) is run once per value, on the same folds. A tie in the out-of-fold error goes to the
+earlier value. If \code{num_cuts_cvs} is \code{NULL} or not given and \code{num_cuts} is given through \code{\dots}, that
+\code{num_cuts} is used by every model (as before \code{num_cuts_cvs} existed); giving both is an error.}
 }
 \value{
 Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''
 which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried
-(its last column, \code{alpha}, is the tree prior's \code{alpha} of that set),
+(its column \code{alpha} is the tree prior's \code{alpha} of that set; when \code{num_cuts_cvs} is not the default, a last column
+\code{num_cuts} gives the set's \code{num_cuts}, \code{NA} for the nodes' distinct values; \code{cv_trials} then has it too),
+``cv_trials'' (for a \code{search} other than \code{"grid"} only), a data frame with every trial in the order in which they were made: the hyperparameters, the
+\code{share} of the chain length that was used, the error and the round,
 ``cv_loss_function'' which names that error, and ``folds'' which gives the fold in which each observation fell across the k-folds.
 }
 \description{
@@ -111,6 +155,47 @@ Builds a BART-CV model by cross-validating over a grid of hyperparameter choices
 This function may require significant run-time.
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}} via calling \code{\link{bartMachine}}.
 }
+\section{The default grids}{
+
+For bartMachine >= 2.0 the default grids were compared with over 3,000 others of at most the same size, on 31 simulated and real
+problems (\code{calibration/cv_grid_study} in the package's repository). With them the held-out error (RMSE or Brier score) was on average
+7.2\% (regression) and 4.1\% (classification) above that of the best hyperparameters, which cannot be known in practice; with the
+defaults of \code{\link{bartMachine}}, without cross-validation, it was 8.8\% and 4.5\%. Grids with 2.5 times as many points
+gained at most 0.3 points, and no other grid of the same size did better on problems that were not used to choose it. What limits the
+choice is the noise of the out-of-fold error: for regression, two splits of one data set chose the same point in 17\% of the cases.
+For classification, \code{k} above 2 made the credible intervals for \eqn{f(x)} too narrow; for regression see \code{k_cvs}.
+}
+
+\section{Ordinal models}{
+
+An ordered factor with three or more levels is cross-validated over \code{num_trees_cvs}, \code{k_cvs}, \code{alpha_cvs} and \code{num_cuts_cvs} by the
+out-of-fold class probabilities, on a grid or by a search. The default of \code{k_cvs} is \code{c(0.5, 1, 2)}; with
+\code{ordinal_link = "cloglog"} (given in \code{\dots}), whose prior has no \code{k}, it is not cross-validated. Every model has \code{num_chains} chains (by
+default one per core). With \code{linear_covariates} or \code{random_intercepts} (in \code{\dots}) every fold's model has them too; a group without records
+among a fold's training rows gets the intercept 0 there, as a new group does in \code{predict}.
+}
+
+\section{Searches instead of a grid}{
+
+With \code{search} other than \code{"grid"}, the smallest and the largest value of \code{k_cvs}, \code{num_trees_cvs}, \code{alpha_cvs} and of
+\code{nu} and of \code{q} in \code{nu_q_cvs} are the ends of ranges, and any value between them can be tried (\code{k}, \code{nu}, \code{1 - q} and the number of trees
+evenly on the log scale, \code{alpha} evenly). A hyperparameter with one value is fixed.
+\describe{
+  \item{\code{"random"}}{\code{search_budget} settings drawn at random, but evenly over the ranges (Bergstra and Bengio 2012).}
+  \item{\code{"halving"}}{About three times as many random settings, first with chains of 1/9 of the length; the best third of them with
+    1/3 of the length, and the best third of those with the full length. Each of the three rounds is a third of the work (Jamieson and Talwalkar 2016).}
+  \item{\code{"bayesopt"}}{A third of the settings at random, the others three at a time where a Gaussian process fitted to the
+    errors so far expects the largest improvement (Jones, Schonlau and Welch 1998).}
+}
+All choose the setting with the smallest out-of-fold error among those whose chains had their full length, by the same loss as the grid. With a
+\code{seed} they are reproducible.
+
+Replayed on the study described above, with the same work as the default grid: within the ranges of the default values no search chose better models than the grid,
+as the noise of the out-of-fold error limits the choice. What helps is to search more widely. When \code{alpha} and \code{beta} of the tree prior and more values of \code{k} and the number of trees could vary too, the
+held-out error above that of the best hyperparameters fell from 7.2\% with the default grid to 6.8\% (random), 6.5\% (halving) and 6.3\% (Bayesian) for regression, and from
+4.1\% to 3.8\%, 3.0\% and 3.7\% for classification with a budget of 6. So give \code{alpha_cvs} a range too, e.g. \code{alpha_cvs = c(0.5, 0.95)}, when you use a search.
+}
+
 \examples{
 \dontrun{
 #generate Friedman data
@@ -132,10 +217,20 @@ summary(bart_machine_cv)
 Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 with Bayesian Additive Regression Trees. Journal of Statistical
 Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
+
+James Bergstra, Yoshua Bengio (2012). Random Search for Hyper-Parameter Optimization. Journal of Machine Learning Research, 13, 281-305.
+
+Edward S. Epstein (1969). A Scoring System for Probability Forecasts of Ranked Categories. Journal of Applied Meteorology, 8(6), 985-987.
+
+Donald R. Jones, Matthias Schonlau, William J. Welch (1998). Efficient Global Optimization of Expensive Black-Box Functions. Journal of
+Global Optimization, 13(4), 455-492. \doi{10.1023/A:1008306431147}
+
+Kevin Jamieson, Ameet Talwalkar (2016). Non-stochastic Best Arm Identification and Hyperparameter Optimization. Proceedings of the 19th
+International Conference on Artificial Intelligence and Statistics, PMLR 51, 240-248.
 }
 \seealso{
-\code{\link{bartMachine}}
+\code{\link{bartMachine}}, \code{\link{bartMachine_multiclass}} (cross-validation of multiclass models)
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

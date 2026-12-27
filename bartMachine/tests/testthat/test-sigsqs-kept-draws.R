@@ -6,7 +6,7 @@
 
 sigsq_model <- function(num_chains, N, num_burn_in = 7) {
   with_num_cores(2, cov_reg_model(num_chains = num_chains, num_burn_in = num_burn_in,
-                                  num_iterations_after_burn_in = N, seed = 1))
+                                  num_samples = N, seed = 1))
 }
 
 #the kept draws taken straight from the whole record: chain 1's iterations num_burn_in, ..., num_burn_in + m - 1
@@ -36,7 +36,7 @@ for (cfg in list(c(1, 20), c(2, 20), c(2, 21), c(3, 21), c(3, 22), c(3, 23), c(4
     #the pooled per-chain draws of the convergence diagnostics, the last chain cut short like the trees
     expect_equal(s, as.vector(bartMachine:::get_sigsqs_by_chain(m_fit))[seq_len(N)])
     #the Java getter that the prediction intervals use returns the same draws
-    expect_equal(s, rJava::.jcall(m_fit$java_bart_machine, "[D", "getGibbsSamplesSigsqsAfterBurnIn"))
+    expect_equal(s, m_fit$fit$kept_sigsqs)
     expect_equal(bartMachine:::sigsq_est(m_fit), mean(s))
     out <- capture.output(summary(m_fit))
     expect_true(any(grepl(paste("avg sigsq estimate after burn-in:", round(mean(s), 5)), out, fixed = TRUE)))
@@ -78,6 +78,6 @@ test_that("prediction intervals draw the noise of each kept sample from its own 
     g <- sample.int(length(s), 20000, replace = TRUE)
     quantile(rnorm(length(g), mu[g], sqrt(s[g])), c(.025, .975))
   }))
-  pi_j <- calc_prediction_intervals(m_fit, X_new, num_samples_per_data_point = 20000)
+  pi_j <- calc_prediction_intervals(m_fit, X_new, num_draws_per_row = 20000)
   expect_equal(unname(pi_j), unname(pi_r), tolerance = 0.05)
 })

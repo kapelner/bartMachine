@@ -28,5 +28,5 @@ bart_machine_num_cores()
 \code{\link{set_bart_machine_num_cores}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

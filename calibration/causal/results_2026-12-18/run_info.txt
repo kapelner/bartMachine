@@ -1,0 +1,14 @@
+commit: 80fe789a329a994dec0ef6fdc2f246bbd69115ea
+uncommitted_edits: yes
+started: 2026-12-17T23:25:50Z
+script: calibration/causal/run_study.R
+arguments: 100
+R_LIBS: /tmp/claude-1000/lib_wrappers
+R: R Under development (unstable) (2026-10-13 r90668) 
+bartMachine_from: /tmp/claude-1000/lib_wrappers/bartMachine 
+bartMachine_version: 2.2.0 
+library_commit: 80fe789a329a994dec0ef6fdc2f246bbd69115ea
+library_uncommitted_edits: yes
+library_installed: 2026-12-17T23:10:49Z
+build: build_timestamp=2026-12-18 01:10:12 IST build_host=LAPTOP-J2T9TGGB r_version=R Under development (unstable) (2026-10-13 r90668) -- "Unsuffered Consequences" r_cxx=g++ -std=gnu++20 r_cxxflags=-O3 -march=native -funroll-loops -fno-math-errno -fno-semantic-interposition -fno-plt -Wno-ignored-attributes r_shlib_openmp_cxxflags=-fopenmp portable=1 native_speed=1 native_lto=0 disable_vectorization=0 debug_symbols=0 unity=1 pgo=0 kernels=avx2 pkg_cppflags= pkg_cxxflags=$(SHLIB_OPENMP_CXXFLAGS) -DNDEBUG -DEIGEN_NO_DEBUG pkg_libs=$(SHLIB_OPENMP_CXXFLAGS) $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS) compiler=15.2.0 openmp=TRUE fast_math=FALSE 
+finished: 2026-12-17T23:46:32Z exit 0

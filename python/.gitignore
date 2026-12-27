@@ -1,0 +1,14 @@
+# the copy of the engine, made by ../bindings/vendor.py
+/engine/
+/build/
+/dist/
+/wheelhouse/
+/docs/_build/
+/docs/jupyter_execute/
+.ipynb_checkpoints/
+.pytest_cache/
+.mypy_cache/
+__pycache__/
+*.egg-info/
+*.so
+*.pyd

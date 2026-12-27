@@ -1,0 +1,112 @@
+# Changes
+
+## 2.3.0 (unreleased)
+
+The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: a 2.3.x package
+holds the engine of 2.3 and gives the same results for a seed; the patch number is the package's own.
+
+It has models for regression and classification with every option of the engine, from any table of Tables.jl or a matrix; predictions,
+posterior draws, credible and prediction intervals, partial dependence; what is in a model (sigma^2, split and interaction counts, tree shapes, the
+record of the sampler, convergence); saving and loading in the engine's format; cross-validation, permutation tests, variable selection, replicate
+models; the plots of the R package, as pictures and as recipes for Plots.jl; progress functions, Ctrl+C and a flag to stop long calls.
+
+Also: `k_fold_cv` takes a grid as a vector of its points (named tuples), for settings that go together, such as R's pairs of `nu`
+and `q`; and the page Vignette of the manual, the counterpart of R's vignette, whose numbers are compared with R's while it is built.
+
+Every function that R's bartMachine has has R's name, and R's arguments: `bart_machine`, `bart_machine_cv`, `k_fold_cv`, `calc_credible_intervals`, `pd_plot`, ....
+`fit(BartModel, X, y; ...)` is `bart_machine` as a method of StatsAPI.
+
+Added since the first draft:
+
+- Model types for MLJ, `BartRegressor` and `BartClassifier` (two or more classes), with the options of `bart_machine` as hyperparameters and the same models: predictive
+  distributions, `predict_mean`, `predict_mode`, `feature_importances`, saving of machines, and the package's model in `fitted_params(mach).model`. The new dependency is
+  MLJModelInterface; the page MLJ of the manual has the examples.
+- `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
+  (missing) for a model from a file. `summary(model; new_data, new_y)` and `summary_values(model; new_data, new_y)`: also the errors at test data (RMSE and
+  coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
+- `print_tree_illustrations = true` of `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_cv`: R's option of
+  this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
+  ...), with R's nodes, rules and values.
+- Tuning, tests, importance and selection for ordinal responses, also with linear covariates and random intercepts: the keyword `levels` of `k_fold_cv`, `bart_machine_cv`,
+  `cov_importance_test`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv`, with `ordinal_link`,
+  `linear_covariates` and `random_intercepts`; `pd_plot` of a `BartExtendedModel`. The loss is
+  the ranked probability score, `:rps`, unless another is given.
+- `pd_plot` gives the averages and the figure, `plot_convergence_diagnostics` R's four figures, `bart_predict_for_test_data` the predictions of new data with their
+  errors, `bart_machine_get_sd_posterior` the draws of the standard deviation of the noise of a heteroskedastic model; `bart_machine_save` writes the file of any model.
+
+- The assumptions about the noise: `check_assumption_homoskedasticity(model, X)`, `check_assumption_independence(model; order, groups, coordinates)` and `check_assumption_error_normality(model)`
+  (R's `check_assumption_*()`), of which the first and the last have R's plot as `figure`, unless `plot = false`; the numbers of R's `summary()`, `summary_values`; R's `tidy`, `glance` and, of a causal model, `augment`; `bart_machine_build_info` (R's
+  `bart_machine_build_info()`); `verbose = true` of `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_bcf` prints R's lines.
+- Prediction on a GPU by NVIDIA, AMD, Intel or Apple (R's functions of these names): `set_bart_machine_gpu` chooses it, `bart_machine_gpu_status` says what is used
+  and why, `bart_machine_gpu_devices` lists the GPUs. Off by default; it needs a library that is built separately (`gpu/README.md` in the repository).
+- Models of three or more classes: `pd_plot`, `investigate_var_importance` with `plot_investigate_var_importance`, and `cov_importance_test` (of the Brier score), as in R.
+- `check_assumption_error_normality` also takes the regressions with additions to the sampler, as in R.
+- **Changed:** the defaults of `investigate_var_importance` and `interaction_investigator` (20 trees) and of `rmse_by_num_trees` (30% of the rows held out, 4 replicates, 5 to 200
+  trees) are R's; `rmse_by_num_trees` has `in_sample` for the error on the training data, which was the default. `tidy` and `augment` also take a causal forest.
+- Every index is from 1, as Julia indexes (README, "Indexing"): `extract_raw_node_data` and `leaves` now number trees, nodes, daughters and split
+  features from 1 (the root is node 1; depth stays 0 at the root), and the `record_subject` of `fit_results` and `predict` is
+  from 1. Samples, convergence rows and fold labels were already from 1.
+- The vignette has R's section 6, "Models built on the fits" (causal effects, survival on `lung`, competing risks, recurrent events, hurdle, and
+  prior weights, constraints and missing values), follows R's vignette of the 2.3.0 defaults, and is checked against its outputs.
+- The models built on the existing fits, of the engine of bartMachine 2.3.0: `bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent`
+  and `bart_machine_hurdle` (with `progress`, `stop` and Ctrl+C as for `bart_machine`, every option of `bart_wrapper_options` as keywords, `default_wrapper_options()`);
+  `BartWrapperModel` with `summary_values`, `fit_results`, `bart_machine_hazard_ratio` and `predict`, which goes by the kind of the model and whose results are `NamedTuple`s of vectors and matrices by R's names; `bytes`, `write`, `read` (version 3 of the model file).
+  Interaction groups may name the columns that these models add (`"time"`, `"treatment"`, ...).
+- Multiclass classification: `bart_machine(X, y)` with more than two classes gives a `BartMulticlassModel`, as R's `bartMachine()`;
+  `bart_machine_multiclass(X, y; multiclass_method, class_order, reference_class, ...)` (`default_multiclass_options()`); `predict` (the means of the class probabilities) and `bart_machine_get_posterior` (every draw), `calc_credible_intervals`, `predict_class`, `fit_results`, `classification_errors`, `covariances`, `class_order`, `reference_class`;
+  the file holds the class labels.
+- `bart_machine_load(path)` reads a model file of any kind; `kind_of(path or bytes)` and `kind(model)` name it.
+- `bytes(model; version = 1)`: the layout of bartMachine 2.2. `bytes(model)` and `write` now give version 2 (the compact trees); files of version 1
+  still load.
+- The option `sample_k` is `nothing` by default: the engine's default, which now samples k for classification only. The other defaults are the
+  engine's too (`sparse` is now on by default).
+- The option `sparse` is `nothing` by default, which means the default of the model: the sparse prior is on, but off for
+  `bart_machine_causal`, whose small average effects it shrinks (engine 2.3.0).
+- `predict_bart_machine_arr(models, X)`: the average of the predictions of several models, as R's `predict()` of a `bartMachineArr`, bit for bit (the
+  engine's `bart_average_prediction`); the vignette's "averaging several models" uses it.
+- `replicates(X, y, num_models; ...)` and `bart_machine_arr(X, y, num_models = 10; ...)`: R's `bartMachineArr`, bit for bit (the engine's
+  `bart_replicates`); the vignette's "averaging several models" now gives R's models.
+- `summary(model; classes, prob_rule_class)`: R's `summary()` / `print()` of a model, line for line (the engine's `bart_summary`); the REPL shows
+  it for a model (`show` with `MIME"text/plain"`), while `print` and `show(io, model)` stay one line; `num_rows(model)`. The vignette prints the
+  summaries with it. Also for a `BartWrapperModel` (R's `print()` of causal, survival, competing risks, recurrent and hurdle models) and a
+  `BartMulticlassModel`.
+- Argument names follow R's 2.1.0 scheme: `conf_level` (was `coverage`, in every function and `default_wrapper_options()`),
+  `num_draws_per_row`, `prob_rule_class` (`predict_class`), `num_replicates` (`var_selection_by_permute`, `investigate_var_importance`, `interaction_investigator` and
+  its result), `holdout_share` (`rmse_by_num_trees`, whose numbers of trees are `num_trees`).
+- `bart_machine_convergence_diagnostics(model, X; num_rows, rows, rhat_threshold, geweke_frac1, geweke_frac2, geweke_z_threshold, max_rows_shown)`: R's
+  `bart_machine_convergence_diagnostics()`, numbers equal to R's, as a `ConvergenceDiagnostics` with `results` and `text` (R's `print()`, which the
+  REPL shows) (the engine's `bart_convergence_diagnostics` and `bart_convergence_text`).
+- `linearity_test(X, y; num_permutations, stop_alpha, options...)` (R's `linearity_test()`), the keyword `stop_alpha` of `cov_importance_test` (R's of
+  `cov_importance_test()`; `permuted_fits` then holds the permutations done), `ols_residuals` and `permutation_stop_after` (the engine's
+  `bart_ols_residuals`, `bart_permutation_test_ex` and `bart_permutation_stop_after`).
+- The nodes of the trees, given the training data again: `extract_raw_node_data(model, X; g)` (R's `extract_raw_node_data()`, `g` from 1 as in R), `get_projection_weights` (R's `get_projection_weights()`), `leaves` and `node_prediction_training_data_indices` (R's `node_prediction_training_data_indices()`, an array
+  rows × samples × trees × training rows of `Bool`); and `dummify_data(X; options...)` (R's `dummify_data()`, or with a model's options). The
+  guide shows them, and the vignette now mirrors R's `linearity_test()` and its convergence diagnostics (the printed text and the table of the
+  thinned model) with the API, compared with R's outputs.
+- `k_fold_cv` is now R's `k_fold_cv()` (the engine's `bart_k_fold_cv`): besides `predictions` and `points` it returns the folds, R's errors by
+  point (`L1`, `L2`, `rmse`, `pseudo_rsq`; or `classes`, `confusion_matrix`, `misclassification_error`, `brier_score`, `log_loss`), `oos_error` and
+  `best`, with the keywords `loss_function` (`:brier` by default) and `prob_rule_class`. Changed: without `num_chains` a fold's model of a regression has one chain,
+  as in R, instead of one per thread, so such predictions differ from before; with `num_chains` they are the same.
+- `bart_machine_cv(X, y; ...)`: R's `bartMachineCV()`, with a grid or a search (`search = :random`, `:halving`, `:bayesopt`), for regression, two classes and
+  more; returns `model`, `cv_stats`, `folds` and `cv_trials`. `var_selection_by_permute_cv(X, y; ...)`: R's `var_selection_by_permute_cv()`.
+- `verbose = true` (off by default) prints R's messages (`bart_machine`, `bart_machine_arr`, `bart_machine_cv`) and gives R's warnings: features of new data that the training
+  data did not have (every function that predicts at new data) and too few permutations (`var_selection_by_permute`, `var_selection_by_permute_cv`).
+- `get_var_counts_over_chain` and `get_var_props_over_chain` have `type` (`:splits` or `:trees`); `split_probabilities` and `split_concentrations` of the sparse prior;
+  `get_projection_weights` has `regression_kludge`. Changed: `get_var_props_over_chain` of a model without any split are `NaN`, as in R, not 0.
+- `bart_machine_convergence_diagnostics` also of a `BartMulticlassModel`, with the class of every quantity and R's text.
+- `bart_machine_convergence_diagnostics` also of a `BartExtendedModel`, as R's: f(x) is that of the whole model, with the linear part and the random intercepts.
+- `linearity_test` calls the engine's `bart_linearity_test`, as R's now does: its null draws are sign flips of the least-squares residuals, each
+  divided by sqrt(1 - its leverage), and the residuals of the same regression taken again, not permutations of the residuals, so it keeps its level
+  under heteroskedastic noise. `y` is still the response; seeded p-values differ from before.
+- `bart_machine_extended(X, y; ...)` and `bart_machine_ordinal(X, y, levels; ...)`:
+  the models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
+  `heteroskedastic`, or an ordered factor (probit or cumulative cloglog): a `BartExtendedModel` with `extended_predictions` (also `predict`,
+  `bart_machine_get_posterior`, the intervals, `class_probabilities`, `predict_class`), `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`, `tree_model`, `fit_results`, `summary`.
+- Bayesian causal forests, R's `bart_machine_bcf()`: `bart_machine_bcf(X, treatment, y; ...)` with `default_bcf_options()`: a `BartBcfModel` with `summary_values`,
+  `fit_results`, `bcf_effects`, `summary`. `bart_machine_load` reads these files too (kinds 30 to 36).
+- `response_transform = :log` of `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, as in R: a model of log(y) for a response above 0 that predicts on the
+  scale of y. It is a `BartExtendedModel` (`is_log_response`).
+- `bart_machine_cv` with `verbose = true` also prints what R prints of the model that it builds with the chosen setting.
+- The file of a classification of two classes holds the names of its classes, as text, so a loaded model has them. `set_classes!` takes names for files without
+  them, such as those of bartMachine 2.2; names that contradict the file, also the same two in the other order, are an error. The version of the file is by default
+  the one that holds all of the model (3 for a classification with names, else 2); versions 1 and 2 have no names.

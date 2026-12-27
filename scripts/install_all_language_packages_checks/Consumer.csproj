@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- the lowest version accepted, so any package of the local feed; install_all_language_packages.sh gives the version that it built -->
+    <BartMachineVersion Condition="'$(BartMachineVersion)' == ''">0.1.0</BartMachineVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="BartMachine" Version="$(BartMachineVersion)" />
+  </ItemGroup>
+</Project>

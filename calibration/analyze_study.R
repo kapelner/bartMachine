@@ -28,6 +28,31 @@ if (!length(files)) stop("no CSV files in ", in_dir)
 d <- do.call(rbind, lapply(files, read.csv, stringsAsFactors = FALSE))
 d <- d[!is.na(d$value) | d$metric == "error", ]
 
+# Sampling efficiency, derived per fit from metrics already recorded: the median bulk ESS of f(x) over the test rows
+# divided by the fit's wall seconds (ess_per_sec_<pkg>) and CPU seconds (ess_per_cpu_sec_<pkg>). bartMachine's ESS is
+# ess_bulk_f_test_median, a competitor's ess_bulk_f_test_median_<pkg>; both come from the same implementation
+# (competitors.R's convergence_from_draws), so a package enters only where its draws were diagnosed.
+derive_efficiency <- function(d) {
+  ess <- d[grepl("^ess_bulk_f_test_median", d$metric), ]
+  if (!nrow(ess)) return(d)
+  ess$key <- sub("^ess_bulk_f_test_median_?", "", ess$metric)
+  ess$key[ess$key == ""] <- "bartmachine"
+  out <- list()
+  for (den in c("secs", "cpu")) {
+    t <- d[startsWith(d$metric, paste0(den, "_")), ]
+    if (!nrow(t)) next
+    t$key <- sub(paste0("^", den, "_"), "", t$metric)
+    m <- merge(ess, t, by = c("component", "setting", "n", "rep", "key"), suffixes = c("", ".den"))
+    m <- m[is.finite(m$value) & is.finite(m$value.den) & m$value.den > 0, ]
+    if (!nrow(m)) next
+    name <- if (den == "secs") "ess_per_sec_" else "ess_per_cpu_sec_"
+    out[[den]] <- data.frame(component = m$component, setting = m$setting, n = m$n, rep = m$rep,
+      metric = paste0(name, m$key), value = m$value / m$value.den, stringsAsFactors = FALSE)
+  }
+  if (length(out)) rbind(d, do.call(rbind, out)[, names(d)]) else d
+}
+d <- derive_efficiency(d)
+
 lines <- character()
 emit <- function(...) lines <<- c(lines, paste0(...))
 fmt <- function(x, digits = 3) ifelse(is.na(x), "NA", formatC(as.numeric(x), format = "f", digits = digits))
@@ -74,8 +99,8 @@ emit("")
 emit("Commit `", Sys.getenv("GITHUB_SHA", "local"), "`, ", format(Sys.time(), "%Y-%m-%d %H:%M UTC", tz = "UTC"),
   ". Cells show mean ± standard error over replicates (simulations) or folds (real data). `rel_rmse_*` is",
   " bartMachine's RMSE divided by `lm`'s / `randomForest`'s / `ranger`'s: below 1 means bartMachine is more accurate.",
-  " Every bartMachine fit uses 200 trees, 250 burn-in, 1000 draws and the default `dispersed_starts = FALSE` (each",
-  " chain starts from stumps).")
+  " Every bartMachine fit uses 200 trees, 250 burn-in and the default `dispersed_starts = FALSE` (each chain starts from",
+  " stumps). It keeps 1000 draws, and 1500 at the defaults for two classes (since 2.3.0: the package's default with a sampled k).")
 emit("")
 
 sims <- d[startsWith(d$component, "sim-"), ]
@@ -153,6 +178,10 @@ for (section in real_sections) {
   table_of(sub, c("brier", "brier_const", "brier_ranger", "log_loss", "log_loss_const", "log_loss_ranger", "ece"), by = c("setting", "n"))
 }
 
+# The models built on the fits (2.3.0): their section is written by calibration/study_wrappers.R
+wrappers_file <- file.path(dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))), "study_wrappers.R")
+if (file.exists(wrappers_file)) { source(wrappers_file); report_wrappers(d) }
+
 # Between-chain convergence of bartMachine's own fits (recorded by run_study.R's convergence_metrics())
 conv_metrics <- c("rhat_max", "rhat_sigsq", "rhat_leaves", "rhat_f_median", "share_f_rhat_over_1.01",
   "ess_bulk_sigsq", "ess_bulk_leaves", "ess_bulk_f_median", "geweke_sigsq", "geweke_leaves", "geweke_f_median",
@@ -162,12 +191,12 @@ if (nrow(conv)) {
   emit("## Convergence across chains (reported only, never gated)")
   emit("")
   emit("From `bart_machine_convergence_diagnostics()` on every bartMachine fit: 4 chains, each with 250 burn-in",
-    " iterations and 250 kept draws, started from stumps (the default `dispersed_starts = FALSE`).",
+    " iterations and 250 kept draws (375 for two classes), started from stumps (the default `dispersed_starts = FALSE`).",
     " Rank-normalised split R-hat and bulk effective sample size (ESS) of Vehtari et al. (2021) for sigma^2",
     " (regression), the number of leaves of the sum of trees per sweep, and f(x) at 20 training rows (on the probit",
     " scale for classification). `rhat_max` is the largest R-hat of the fit and `share_f_rhat_over_1.01` the share of",
     " the 20 rows whose R-hat is above the usual 1.01 threshold. BART chains mix slowly, so R-hat values above 1.01",
-    " are common at these chain lengths; the ESS is out of 1000 draws (bulk ESS of at least 400 for 4 chains is the",
+    " are common at these chain lengths; the ESS is out of 1000 draws, 1500 for two classes (bulk ESS of at least 400 for 4 chains is the",
     " usual target). `geweke_*` is the Geweke (1992) within-chain test: the z-score of the mean of the first 10% of a",
     " chain's draws against the mean of its last 50%, as `coda::geweke.diag()`; each value is the largest |z| over the",
     " 4 chains, and `share_f_geweke_over_1.96` the share of rows where it is above 1.96. Even for 4 chains that have",
@@ -227,13 +256,55 @@ if (nrow(mh)) {
   table_of(mh, c(mh_metrics[3], mh_dummies_metrics[3], mh_metrics[4], mh_dummies_metrics[4]), by = c("setting", "n"))
 }
 
+# bartMachine's model sizes on the real data (run_study.R bartmachine_sizes(), competitors.R model_sizes()): per
+# collection, the median and the largest over datasets of each dataset's mean over folds; then per dataset
+size_metrics <- c("model_mb_bartmachine", "model_file_mb_bartmachine", "export_mb_bartmachine", "engine_file_mb_bartmachine")
+sz <- d[d$metric %in% size_metrics & startsWith(d$component, "bench-") & !endsWith(d$component, "-cv"), ]
+if (nrow(sz)) {
+  emit("## bartMachine's model size on real data")
+  emit("")
+  emit("Each fit of the 10-fold cross-validation, in MB: `model_mb` is the model object serialized uncompressed, as R",
+    " holds it (it keeps the training data); `model_file_mb` the file `saveRDS()` writes with its default compression,",
+    " which reads back into a model that predicts exactly as the original; `export_mb` the file of",
+    " `bart_machine_export()`, the portable model without the training data; `engine_file_mb` (2.3.0 on) the file of",
+    " `bart_machine_save()`, the engine's own model file. Per collection: median and largest over",
+    " datasets of each dataset's mean over folds.")
+  emit("")
+  per <- aggregate(value ~ component + setting + n + metric, data = sz[is.finite(sz$value), ], FUN = mean)
+  per$collection <- NA_character_
+  for (section in real_sections) per$collection[section$match(per$component)] <- section$title
+  shown <- size_metrics[size_metrics %in% sz$metric]
+  emit("| collection | datasets | ", paste(paste0(rep(sub("_bartmachine$", "", shown), each = 2),
+    rep(c(" median", " max"), length(shown))), collapse = " | "), " |")
+  emit("|---|---|", strrep("---|", 2 * length(shown)))
+  for (section in real_sections) {
+    x <- per[per$collection %in% section$title, ]
+    if (!nrow(x)) next
+    cells <- unlist(lapply(shown, function(m) { v <- x$value[x$metric == m]
+      if (length(v)) c(fmt(median(v), 1), fmt(max(v), 1)) else c("", "") }))
+    emit("| ", section$title, " | ", length(unique(x$setting)), " | ", paste(cells, collapse = " | "), " |")
+  }
+  emit("")
+  table_of(sz, size_metrics, by = c("setting", "n"))
+}
+
 # ---- other BART packages (competitors.R): reported only, never gated ----
 # Competitor metrics are <metric>_<pkg>; secs_<pkg> marks every package that ran, secs_bartmachine is bartMachine's own
 comp_keys <- setdiff(sub("^secs_", "", unique(d$metric[startsWith(d$metric, "secs_")])), "bartmachine")
-comp_keys <- comp_keys[order(match(comp_keys, c("bart", "dbarts", "bayestree", "stochtree", "flexbart", "bartmachinecv")))]
-comp_label <- c(bart = "BART", dbarts = "dbarts", bayestree = "BayesTree", stochtree = "stochtree", flexbart = "flexBART",
+comp_keys <- comp_keys[order(match(comp_keys, c("bartmachinematched", "bart", "dbarts", "bayestree", "stochtree", "flexbart", "bartmachinecv")))]
+comp_label <- c(bartmachinematched = "bartMachine", bart = "BART", dbarts = "dbarts", bayestree = "BayesTree", stochtree = "stochtree", flexbart = "flexBART",
   bartmachinecv = "bartMachineCV", bartmachine = "bartMachine")
 label_of <- function(k) ifelse(is.na(comp_label[k]), k, comp_label[k])
+# BART and BayesTree run their chains one after another on one core, the others in parallel on several: their wall
+# times are shown, with this note under each table of wall time, and CPU seconds compare everyone fairly
+serial_keys <- c("bart", "bayestree")
+serial_note <- function(keys = comp_keys) {
+  if (!any(keys %in% serial_keys)) return(invisible())
+  emit("*", paste(label_of(intersect(serial_keys, keys)), collapse = " and "), " run their",
+    " chains one after another on one core, while the others run theirs in parallel, so their wall times are not",
+    " comparable: compare CPU seconds instead.*")
+  emit("")
+}
 
 # Wide table: one row per cell (by), one column per package, cells = mean of metric_<pkg> (metric name for bartMachine
 # in bm_metric, NULL to omit it). bartMachine is averaged over the same replicates the competitors ran on.
@@ -258,6 +329,28 @@ comp_table <- function(sub, metric, bm_metric = NULL, by = c("component", "n"), 
   emit("")
 }
 
+# The resource and efficiency tables of one simulation setting (competitors.R meter_start / model_sizes, and
+# derive_efficiency above); a table is left out when no package has that quantity (e.g. reports of older runs)
+resource_metrics_shown <- list(
+  list(m = "cpu", t = "CPU seconds per fit (all threads)", digits = 1),
+  list(m = "mem", t = "peak memory per fit (MB)", digits = 0),
+  list(m = "mem_r", t = "of which R's heap (MB)", digits = 0),
+  list(m = "model_mb", t = "saved model size (MB, without stored fitted-value draws)", digits = 1),
+  list(m = "model_file_mb", t = "saved model file (MB, each package's documented way with its default compression: saveRDS(), gzip; stochtree's JSON file)", digits = 1),
+  list(m = "export_mb", t = "bart_machine_export() file (MB, without the training data)", digits = 1),
+  list(m = "engine_file_mb", t = "bart_machine_save() file (MB, the engine's model file)", digits = 1),
+  list(m = "ess_per_sec", t = "effective samples of f(x) per second", digits = 3),
+  list(m = "ess_per_cpu_sec", t = "effective samples of f(x) per CPU second", digits = 3))
+resource_tables <- function(s, st) {
+  for (r in resource_metrics_shown) {
+    if (!any(s$metric %in% paste0(r$m, "_", c("bartmachine", comp_keys)))) next
+    emit("### Simulations (", st, "): ", r$t)
+    emit("")
+    comp_table(s, r$m, digits = r$digits)
+    if (r$m == "ess_per_sec") serial_note()
+  }
+}
+
 # Per dataset collection: for each package, the median over datasets of bartMachine's metric / the package's
 # (ratio_metric is already that ratio, e.g. rel_rmse_<pkg>; or computed from metric_<pkg> and bm_metric)
 comp_collection <- function(sub, what) {
@@ -270,8 +363,8 @@ comp_collection <- function(sub, what) {
   emit("| package | datasets | median ", what$label, " | bartMachine better (ratio < 1) |",
     if (show_cov) " median PI coverage |", " median seconds per fit (bartMachine) |")
   emit("|---|---|---|---|", if (show_cov) "---|", "---|")
-  bm_secs <- get("secs_bartmachine")
-  for (k in comp_keys) {
+  bm_secs <- get("secs_bartmachinematched")  # bartMachine with the other packages' model (competitors.R)
+  for (k in setdiff(comp_keys, "bartmachinematched")) {
     ratio <- if (!is.null(what$ratio)) get(paste0(what$ratio, "_", k)) else {
       pk <- get(paste0(what$metric, "_", k)); bm <- get(what$bm)[names(pk)]; bm / pk }
     ratio <- ratio[is.finite(ratio)]
@@ -284,6 +377,7 @@ comp_collection <- function(sub, what) {
       " (", fmt(median(bm_secs[names(ratio)], na.rm = TRUE), 1), ") |")
   }
   emit("")
+  serial_note()
 }
 
 # Between-chain convergence of every package (bartMachine included) on the replicates / folds the packages ran on:
@@ -294,9 +388,9 @@ conv_comp_metrics <- c("rhat_sigsq", "rhat_f_test_median", "share_f_test_rhat_ov
 conv_comp_summary <- function(sub) {
   ran <- unique(paste(sub$component, sub$setting, sub$n, sub$rep)[sub$metric %in% paste0("secs_", comp_keys)])
   sub <- sub[paste(sub$component, sub$setting, sub$n, sub$rep) %in% ran & is.finite(sub$value), ]
-  pkgs <- c("bartMachine", comp_keys[vapply(comp_keys, function(k)
-    any(sub$metric %in% paste0(conv_comp_metrics, "_", k)), logical(1))])
-  if (length(pkgs) < 2 && !any(sub$metric %in% conv_comp_metrics)) return(invisible())
+  # bartMachine's row is bartmachinematched (the other packages' model); its defaults are compared only with it, below
+  pkgs <- comp_keys[vapply(comp_keys, function(k) any(sub$metric %in% paste0(conv_comp_metrics, "_", k)), logical(1))]
+  if (length(pkgs) < 2) return(invisible())
   emit("| package | fits | ", paste(conv_comp_metrics, collapse = " | "), " |")
   emit("|", strrep("---|", 2 + length(conv_comp_metrics)))
   for (k in pkgs) {
@@ -314,12 +408,39 @@ if (length(comp_keys)) {
   emit("")
   emit("The other general-purpose BART implementations on CRAN, fit by `calibration/competitors.R` on the same data",
     " (see that file for the settings matched to bartMachine's 200 trees, 250 burn-in and 1000 draws; bartMachine and bartMachineCV start every",
-    " chain from stumps, the default `dispersed_starts = FALSE`), plus bartMachineCV (bartMachine tuned by cross-validation on the training data, from the -cv shards). In the",
+    " chain from stumps, the default `dispersed_starts = FALSE`), plus bartMachineCV (bartMachine tuned by cross-validation on the training data, from the -cv shards).",
+    " Every comparison here is of the same model: bartMachine's column is a fit with `sparse = FALSE, sample_k = FALSE`",
+    " (uniform split probabilities and a fixed k, as every other package here fits), measured exactly as the other packages",
+    " are, and bartMachineCV tunes that same model. bartMachine at its own defaults (`sparse = TRUE`, and `sample_k = TRUE`",
+    " for binary classification) is not compared with other packages; the section after this one compares it with this",
+    " fit. In the",
     " simulations they run on the first replicates only (`--competitor-reps`), and on some real datasets on the first",
-    " folds only; bartMachine's column is averaged over those same replicates or folds. RMSE ratio is bartMachine's RMSE divided by the package's: below 1 means bartMachine",
+    " folds only. RMSE ratio is bartMachine's RMSE divided by the package's: below 1 means bartMachine",
     " is more accurate. Seconds are wall time for one fit plus prediction (and intervals), on the CI runner's cores.",
+    " CPU seconds add up all the fit's threads, so CPU / wall seconds is the number of cores it kept busy.",
+    " Peak memory (MB) is measured on the first replicate of each cell only: that fit is run once more in a fresh R",
+    " process, whose peak resident memory above its size before the fit (package and data loaded) is the fit's own,",
+    " R and compiled allocations alike (in the study's process, memory freed by earlier fits would be reused unseen),",
+    " or R's own exact count of its heap if that is larger; \"of which R's heap\" is that count, from the same run. The saved model size is that of a model which, saved and read back, predicts new",
+    " data exactly as the original (checked for each package), without the posterior draws of the fitted values some",
+    " packages store; BayesTree keeps no model to predict with, so it has none. Effective samples per second divide the",
+    " median bulk ESS of f(x) over the test rows by the fit's seconds: the speed of useful draws, which a sampler that",
+    " is fast but mixes slowly does not get credit for.",
     " An empty cell means the package does not provide that quantity or was not run there.")
   emit("")
+  # the differences of model that no argument closes (competitors.R's NEAR_MATCH_NOTES), for the packages in this report
+  near_notes <- c(  # as competitors.R's NEAR_MATCH_NOTES (this script does not source competitors.R)
+    bart = "BART never accepts a split that leaves a child with fewer than 5 records (fixed in its C++)",
+    bayestree = "BayesTree's tree prior grows a node of fewer than 5 records with probability 0.001 alpha / (1 + depth)^beta",
+    stochtree = "stochtree centres f at the mean of y (bartMachine: the midrange) and, for classification, its probit at qnorm(mean(y)) (bartMachine: 0)")
+  near <- near_notes[intersect(names(near_notes), comp_keys)]
+  if (length(near)) {
+    emit("Near matches: every prior setting that an argument can set is set to bartMachine's (the centre of f, the probit",
+      " offset, the leaf variance, the sigma^2 prior's scale, no minimum leaf size or depth limit). What no argument can",
+      " change remains: ", paste0(near, collapse = "; "), ". Split values are also proposed differently (a grid of 100 cuts",
+      " in BART, dbarts and BayesTree, continuous cuts in flexBART, the node's own values in bartMachine).")
+    emit("")
+  }
   for (st in c("regression", "regression-misspecified")) {
     s <- sims[sims$setting == st, ]
     if (!any(s$metric %in% paste0("secs_", comp_keys))) next
@@ -328,35 +449,39 @@ if (length(comp_keys)) {
     comp_table(s, "rel_rmse")
     emit("### Simulations (", st, "): 95% prediction-interval coverage of new y")
     emit("")
-    comp_table(s, "cov_pi_y", "cov_pi_y")
+    comp_table(s, "cov_pi_y")
     emit("### Simulations (", st, "): 95% credible-interval coverage of f")
     emit("")
-    comp_table(s, "cov_ci_f", "cov_ci_f")
+    comp_table(s, "cov_ci_f")
     emit("### Simulations (", st, "): mean credible-interval width")
     emit("")
-    comp_table(s, "width_ci", "width_ci")
+    comp_table(s, "width_ci")
     emit("### Simulations (", st, "): mean prediction-interval width")
     emit("")
-    comp_table(s, "width_pi", "width_pi")
+    comp_table(s, "width_pi")
     emit("### Simulations (", st, "): seconds per fit")
     emit("")
-    comp_table(s, "secs", "secs_bartmachine", digits = 1)
+    comp_table(s, "secs", digits = 1)
+    serial_note()
+    resource_tables(s, st)
   }
   for (st in c("classification", "classification-imbalanced")) {
     s <- sims[sims$setting == st, ]
     if (!any(s$metric %in% paste0("secs_", comp_keys))) next
     emit("### Simulations (", st, "): Brier score")
     emit("")
-    comp_table(s, "brier", "brier", digits = 4)
+    comp_table(s, "brier", digits = 4)
     emit("### Simulations (", st, "): 95% credible-interval coverage of P(y = 1 | x)")
     emit("")
-    comp_table(s, "cov_ci_p", "cov_ci_p")
+    comp_table(s, "cov_ci_p")
     emit("### Simulations (", st, "): mean credible-interval width of P(y = 1 | x)")
     emit("")
-    comp_table(s, "width_ci_p", "width_ci_p")
+    comp_table(s, "width_ci_p")
     emit("### Simulations (", st, "): seconds per fit")
     emit("")
-    comp_table(s, "secs", "secs_bartmachine", digits = 1)
+    comp_table(s, "secs", digits = 1)
+    serial_note()
+    resource_tables(s, st)
   }
   for (section in real_sections) {
     sub <- d[section$match(d$component) & !startsWith(d$metric, "error"), ]
@@ -374,8 +499,13 @@ if (length(comp_keys)) {
     if (any(cls$metric %in% paste0("brier_", comp_keys))) {
       emit("Classification:")
       emit("")
-      comp_collection(cls, list(label = "Brier ratio bartMachine / package", metric = "brier", bm = "brier"))
-      comp_table(cls, "brier", "brier", by = "setting", digits = 4)
+      comp_collection(cls, list(label = "Brier ratio bartMachine / package", metric = "brier", bm = "brier_bartmachinematched"))
+      comp_table(cls, "brier", by = "setting", digits = 4)
+    }
+    if (any(sub$metric %in% paste0("model_file_mb_", comp_keys))) {
+      emit("Saved model file (MB, each package's documented way with its default compression; stochtree's JSON file):")
+      emit("")
+      comp_table(sub, "model_file_mb", by = "setting", digits = 1)
     }
   }
   if (any(d$metric %in% c(conv_comp_metrics, outer(conv_comp_metrics, comp_keys, paste, sep = "_")))) {
@@ -414,8 +544,9 @@ if (length(comp_keys)) {
     emit("")
     emit("bartMachineCV's error divided by the other fit's on the same replicate or fold, averaged per cell (simulation",
       " setting and n, or dataset); below 1 means bartMachineCV is more accurate. \"bartMachine\" is the untuned fit",
-      " at the same 200 trees. A tuned model against untuned ones: this asks whether tuning bartMachine beats every",
-      " package at its defaults, not which implementation is better.")
+      " of the same model (`sparse = FALSE, sample_k = FALSE`) at the same 200 trees. A tuned model against untuned ones:",
+      " this asks whether tuning bartMachine's hyperparameters beats every package at its defaults, not which",
+      " implementation is better.")
     emit("")
     for (g in groups) {
       w <- d[g$rows, ]
@@ -424,8 +555,6 @@ if (length(comp_keys)) {
       cv <- by_key(paste0(g$m, "_bartmachinecv"))
       if (!length(cv)) next
       against <- lapply(setNames(others, others), function(k) { v <- by_key(paste0(g$m, "_", k)); ks <- intersect(names(cv), names(v)); cv[ks] / v[ks] })
-      against$bartmachine <- if (g$reg) 1 / by_key("rel_rmse_bartmachinecv") else {
-        v <- by_key("brier"); ks <- intersect(names(cv), names(v)); cv[ks] / v[ks] }
       emit("#### ", g$title)
       emit("")
       emit("| package | cells | median ratio bartMachineCV / package | worst cell | bartMachineCV better (cell ratio < 1) |")
@@ -436,6 +565,49 @@ if (length(comp_keys)) {
         cell <- tapply(r, sub(" [^ ]+$", "", names(r)), mean)
         emit("| ", label_of(k), " | ", length(cell), " | ", fmt(median(cell)), " | ", fmt(max(cell)), " (",
           names(cell)[which.max(cell)], ") | ", sum(cell < 1), " of ", length(cell), " |")
+      }
+      emit("")
+    }
+  }
+  # bartMachine at its defaults against bartMachine with the other packages' model (bartmachinematched), on the same
+  # replicates: the only place the defaults meet another fit
+  if ("bartmachinematched" %in% comp_keys) {
+    emit("## bartMachine's defaults against the other packages' model (reported only, never gated)")
+    emit("")
+    emit("The same data, seed and replicates, fit twice: at bartMachine's defaults (`sparse = TRUE`, and `sample_k = TRUE`",
+      " for binary classification, since 2.3.0) and with `sparse = FALSE, sample_k = FALSE`, the model the other packages",
+      " fit (the bartMachine column above). Each cell is default / matched, the mean over the replicates the other packages",
+      " ran on. Intervals of the default fit are bartMachine's own (`calc_prediction_intervals()`,",
+      " `calc_credible_intervals()`), those of the matched fit the quantiles of its draws as for every other package.",
+      " Memory is the first replicate's only.")
+    emit("")
+    pair_sets <- list(
+      regression = c(rmse_f = "rmse_f", cov_pi_y = "cov_pi_y", cov_ci_f = "cov_ci_f", width_pi = "width_pi"),
+      classification = c(brier = "brier", cov_ci_p = "cov_ci_p", width_ci_p = "width_ci_p"))
+    common <- c(secs = "secs_bartmachine", cpu = "cpu_bartmachine", mem = "mem_bartmachine",
+      ess_per_sec = "ess_per_sec_bartmachine")
+    for (st in c("regression", "regression-misspecified", "classification", "classification-imbalanced")) {
+      s <- sims[sims$setting == st, ]
+      if (!any(s$metric == "secs_bartmachinematched")) next
+      pairs <- c(pair_sets[[if (startsWith(st, "regression")) "regression" else "classification"]], common)
+      matched <- paste0(names(pairs), "_bartmachinematched")
+      keys <- unique(s[s$metric == "secs_bartmachinematched", c("component", "n")])
+      keys <- keys[order(keys$component, keys$n), , drop = FALSE]
+      emit("### Simulations (", st, ")")
+      emit("")
+      emit("| component | n | ", paste(names(pairs), collapse = " | "), " | reps |")
+      emit("|", strrep("---|", length(pairs) + 3))
+      for (i in seq_len(nrow(keys))) {
+        cell <- merge(s, keys[i, , drop = FALSE])
+        reps_m <- unique(cell$rep[cell$metric == "secs_bartmachinematched"])
+        avg <- function(m) { v <- cell$value[cell$metric == m & cell$rep %in% reps_m]; v <- v[is.finite(v)]
+          if (length(v)) mean(v) else NA }
+        dg <- function(m) if (m %in% c("secs", "cpu")) 2 else if (m %in% c("mem", "ess_per_sec")) 0 else 3
+        vals <- vapply(seq_along(pairs), function(j) {
+          a <- avg(pairs[[j]]); b <- avg(matched[j])
+          if (is.na(a) && is.na(b)) "" else paste(fmt(a, dg(names(pairs)[j])), "/", fmt(b, dg(names(pairs)[j])))
+        }, character(1))
+        emit("| ", keys$component[i], " | ", keys$n[i], " | ", paste(vals, collapse = " | "), " | ", length(reps_m), " |")
       }
       emit("")
     }
@@ -482,6 +654,80 @@ if (nrow(errors)) {
       if (is_downloaded(errors$component[i])) " (downloaded collection; reported only)" else " **fails the run**")
   }
   emit("")
+}
+
+# ---- the additions to the sampler and second forests of 2.3.0 (study_sampler.R): every metric by setting and n, mean (se) over the replicates ----
+sampler_components <- c("sim-linear-part", "sim-grouped", "sim-aft", "sim-ordinal", "sim-heteroskedastic-forest", "sim-bcf", "bench-forestfires-hetero")
+sampler_rows <- d[d$component %in% sampler_components & !startsWith(d$metric, "error"), ]
+if (nrow(sampler_rows)) {
+  emit("## Additions to the sampler and second forests (2.3.0)")
+  emit("")
+  emit("Metrics carry the fit as a suffix (bartmachine: with the addition, at bartMachine's defaults; bartmachine_plain: without; ",
+    "matched: bartMachine with the model of the package it is compared with, on the same replicates; others: the R package of that name). ",
+    "Other packages are compared only with `matched`; each is set to bartMachine's priors where an argument allows. Near matches: ",
+    "BART's abart never splits a node into a child with fewer than 5 records; stochtree centres at the mean of y (bartMachine: the ",
+    "midrange); dbarts' rbart_vi rescales its leaf prior to the range of y minus the intercepts during burn-in. Not run, as no argument ",
+    "gives them bartMachine's model: stan4bart (its sigma and group-variance priors), stochtree's ordinal model (its leaf and cutpoint ",
+    "priors) and bcf::bcf (its treatment coding). `seconds` and `cpu` (CPU seconds, all threads) are of each fit; `mem` is its peak MB in a fresh R process, first ",
+    "replicate only. Coverage is of 95% intervals against the simulation's truth.")
+  for (comp in intersect(sampler_components, unique(sampler_rows$component))) {
+    sub <- sampler_rows[sampler_rows$component == comp, ]
+    emit("")
+    emit("### ", comp)
+    emit("")
+    emit("| setting | n | metric | mean | se | reps |")
+    emit("|---|---|---|---|---|---|")
+    keys <- unique(sub[, c("setting", "n", "metric")])
+    keys <- keys[order(keys$setting, keys$n, keys$metric), ]
+    for (i in seq_len(nrow(keys))) {
+      v <- merge(sub, keys[i, ])$value
+      v <- v[is.finite(v)]
+      emit("| ", keys$setting[i], " | ", keys$n[i], " | ", keys$metric[i], " | ", fmt(mean(v)), " | ",
+        fmt(if (length(v) > 1) sd(v) / sqrt(length(v)) else NA), " | ", length(v), " |")
+    }
+  }
+  emit("")
+}
+
+# Multiclass classification (calibration/study_multiclass.R): one table per metric, a column per method
+multiclass <- d[d$component %in% c("sim-multiclass", "bench-multiclass", "bench-multiclass-letters") & is.finite(d$value), ]
+if (nrow(multiclass)) {
+  emit("## Multiclass classification (reported only, never gated)")
+  emit("")
+  emit("bartMachine's methods at their defaults: `sequential` (seq), `probit_independent` (mnpi), `probit` (mnp) and `logit`, with",
+    " ranger's probability forest as a reference that is not BART. Simulations have known class probabilities (`mae_p_*`,",
+    " `cov_ci_p_*` of the 95% credible intervals); real data are cross-validated. `order_mad_seq` / `ref_mad_mnp`: mean",
+    " absolute change of the probabilities when the class order is reversed / the reference class is the first instead of",
+    " the last.")
+  emit("")
+  metrics_mc <- c("brier", "log_loss", "accuracy", "mae_p", "cov_ci_p", "width_ci_p", "ess_p", "secs", "cpu", "mem")
+  for (what in metrics_mc) {
+    ms <- paste0(what, "_", c("seq", "mnpi", "mnp", "logit", "ranger"))
+    if (!any(ms %in% multiclass$metric)) next
+    emit("### ", what)
+    emit("")
+    table_of(multiclass, ms, by = c("component", "setting"))
+  }
+  if (any(multiclass$metric == "secs_mbart")) {
+    emit("### The same model: bartMachine and BART::mbart")
+    emit("")
+    emit("The only comparison with another package here, of the same model: BART::mbart fits sequential binary probit models,",
+      " as bartMachine's `sequential` does, and `seq_matched` is that method with mbart's prior (`sparse = FALSE`, uniform",
+      " split probabilities; k fixed), the same 4 chains of 250 kept draws after 250 burn-in (mbart's run one after another)",
+      " and the same trees, on the same replicates or folds (the first ones only). `cpu`: CPU seconds of the fit, all threads",
+      " (mbart runs its chains one after another on one core, so compare these rather than `secs`); `mem`: peak MB of the fit in a",
+      " fresh R process, first replicate or fold only. bartMachine's defaults (`sparse = TRUE`) are",
+      " not compared with mbart. BART::mbart2 (K separate one-against-the-rest logit models) is run only if asked for; mpbart is not run.")
+    emit("")
+    for (what in metrics_mc) {
+      ms <- paste0(what, "_", c("seq_matched", "mbart", "mbart2"))
+      if (!any(ms %in% multiclass$metric)) next
+      emit("#### ", what)
+      emit("")
+      table_of(multiclass, ms, by = c("component", "setting"))
+    }
+  }
+  table_of(multiclass, c("order_mad_seq", "ref_mad_mnp"), by = c("component", "setting"))
 }
 
 # ---- gate ----

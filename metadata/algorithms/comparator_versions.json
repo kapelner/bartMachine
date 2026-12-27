@@ -1,0 +1,29 @@
+{
+  "snapshot_date": "2026-12-17",
+  "packages": {
+    "BART": "2.9.10",
+    "BH": "1.93.0-1",
+    "BayesTree": "0.3-1.5",
+    "R.rsp": "0.46.0",
+    "Rcpp": "1.1.2",
+    "RcppEigen": "0.5.0.1-1",
+    "RcppZiggurat": "0.1.8",
+    "SoftBart": "1.0.3",
+    "bartCause": "1.0-10",
+    "checkmate": "2.3.4",
+    "coda": "0.19-4.1",
+    "dbarts": "0.9-34",
+    "dqrng": "0.4.1",
+    "flexBART": "2.0.6",
+    "ggplot2": "4.0.5",
+    "lightgbm": "4.7.0",
+    "matrixStats": "1.6.0",
+    "posterior": "1.8.1",
+    "ranger": "0.18.0",
+    "stan4bart": "0.0-13.1",
+    "stochtree": "0.4.5",
+    "testthat": "3.3.2",
+    "withr": "3.0.3",
+    "xgboost": "3.2.1.1"
+  }
+}

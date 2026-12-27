@@ -1,0 +1,115 @@
+{
+  "type": "object",
+  "required": [
+    "new_symbols",
+    "changed_entries"
+  ],
+  "properties": {
+    "new_symbols": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "symbol",
+          "is_algorithm",
+          "reason"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "is_algorithm": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "proposed": {
+            "type": "object",
+            "required": [
+              "problem",
+              "algorithm",
+              "details",
+              "complexity",
+              "audit_row",
+              "refs",
+              "problem_id",
+              "method_id"
+            ],
+            "properties": {
+              "problem": {
+                "type": "string"
+              },
+              "algorithm": {
+                "type": "string"
+              },
+              "details": {
+                "type": "string"
+              },
+              "complexity": {
+                "type": "string"
+              },
+              "audit_row": {
+                "type": "string"
+              },
+              "refs": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "problem_id": {
+                "type": "string",
+                "description": "a problem id from metadata/algorithms/algorithm_taxonomy.json"
+              },
+              "method_id": {
+                "type": "string",
+                "description": "a method id from metadata/algorithms/algorithm_taxonomy.json"
+              }
+            }
+          }
+        }
+      }
+    },
+    "changed_entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "file",
+          "symbol",
+          "stale"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "symbol": {
+            "type": "string"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "issue": {
+            "type": "string"
+          },
+          "suggested_details": {
+            "type": "string"
+          },
+          "may_affect_verdict": {
+            "type": "boolean"
+          },
+          "algorithm": {
+            "type": "string",
+            "description": "the `algorithm` value of the inventory row; required when file+symbol has several rows"
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,6 +1,5 @@
 #!/usr/bin/env Rscript
 
-options(java.parameters = c("-Xmx20g", "--add-modules=jdk.incubator.vector", "-XX:+UseZGC"))
 suppressPackageStartupMessages({
   library(bartMachine)
 })
@@ -34,15 +33,15 @@ n <- 500
 p <- 8
 X <- data.frame(matrix(runif(n * p), ncol = p))
 y <- 3 * X[, 1] + 2 * X[, 2] + rnorm(n, sd = 0.2)
-num_replicates_for_avg = 4
-num_trees_bottleneck = 10
+num_replicates = 4
+num_trees_small = 10
 
 bart_machine <- bartMachine(
   X,
   y,
   num_trees = 100,
   num_burn_in = 1000,
-  num_iterations_after_burn_in = 1000,
+  num_samples = 1000,
   flush_indices_to_save_RAM = FALSE,
   verbose = FALSE
 )
@@ -51,7 +50,8 @@ plot_file <- file.path("bartMachine", "inst", "scripts", "bartmachine_ggplot_tes
 grDevices::pdf(plot_file, width = 8, height = 6)
 on.exit(grDevices::dev.off(), add = TRUE)
 
-run_test("check_bart_error_assumptions", plot_fn("check_bart_error_assumptions")(bart_machine))
+run_test("check_assumption_error_normality", plot_fn("check_assumption_error_normality")(bart_machine))
+run_test("check_assumption_homoskedasticity", plot_fn("check_assumption_homoskedasticity")(bart_machine, tests = "white"))
 run_test("plot_y_vs_yhat_default", plot_fn("plot_y_vs_yhat")(bart_machine))
 run_test("plot_y_vs_yhat_credible", plot_fn("plot_y_vs_yhat")(bart_machine, credible_intervals = TRUE))
 run_test("get_sigsqs_plot", plot_fn("get_sigsqs")(bart_machine, plot_hist = TRUE))
@@ -60,8 +60,8 @@ run_test(
   plot_fn("investigate_var_importance")(
     bart_machine,
     plot = TRUE,
-    num_replicates_for_avg = num_replicates_for_avg,
-    num_trees_bottleneck = num_trees_bottleneck,
+    num_replicates = num_replicates,
+    num_trees = num_trees_small,
     num_var_plot = p
   )
 )
@@ -71,8 +71,8 @@ run_test(
   plot_fn("interaction_investigator")(
     bart_machine,
     plot = TRUE,
-    num_replicates_for_avg = num_replicates_for_avg,
-    num_trees_bottleneck = num_trees_bottleneck,
+    num_replicates = num_replicates,
+    num_trees = num_trees_small,
     num_var_plot = p
   )
 )
@@ -83,10 +83,10 @@ run_test(
   "rmse_by_num_trees",
   plot_fn("rmse_by_num_trees")(
     bart_machine,
-    tree_list = c(10, 50),
+    num_trees = c(10, 50),
     in_sample = TRUE,
     plot = TRUE,
-    num_replicates = num_replicates_for_avg
+    num_replicates = num_replicates
   )
 )
 

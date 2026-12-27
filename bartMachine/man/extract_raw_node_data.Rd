@@ -13,6 +13,13 @@ extract_raw_node_data(bart_machine, g = 1)
 }
 \value{
 Returns a list object that contains all the information for all trees in a given Gibbs sample.
+A leaf's \code{y_avg}, the average of the response of the training records in it, and the posterior mean of its value
+(\code{posterior_mean}), which is computed from it, are \code{NA} unless the model keeps these averages: models built with
+\code{keep_leaf_y_avg = TRUE} (see \code{\link{bartMachine}}; off by default since version 2.3.0, which makes models about half the
+size), models built by versions 2.0 to 2.2, and models imported from exports of such models (\code{\link{bart_machine_export}} keeps
+them). Models loaded with \code{\link{bart_machine_load}} do not have them.
+The posterior variance of a leaf's value (\code{posterior_var}) needs only the number of training records in the leaf, so it is
+given whenever the training data are (not for imported and loaded models, nor for quantile models, whose records have latent weights).
 }
 \description{
 Returns a list object that contains all the information for all trees in a given Gibbs sample. Daughter nodes are nested
@@ -20,7 +27,6 @@ in the list structure recursively.
 }
 \examples{
 \dontrun{
-options(java.parameters = c("-Xmx20g", "--add-modules=jdk.incubator.vector", "-XX:+UseZGC"))
 pacman::p_load(bartMachine)
 
 seed = 1984
@@ -31,11 +37,10 @@ sigma = 0.1
 y = x + rnorm(n, 0, sigma)
 
 num_trees = 200
-num_iterations_after_burn_in = 1000
+num_samples = 1000
 bart_mod = bartMachine(data.frame(x = x), y,
-	flush_indices_to_save_RAM = FALSE,
-	num_trees = num_trees,
-	num_iterations_after_burn_in = num_iterations_after_burn_in,
+		num_trees = num_trees,
+	num_samples = num_samples,
 	seed = seed)
 
 raw_node_data = extract_raw_node_data(bart_mod)

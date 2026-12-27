@@ -1,6 +1,5 @@
 ## Between-chain convergence diagnostics: rank-normalised split R-hat and bulk / tail effective sample size
-## (Vehtari, Gelman, Simpson, Carpenter and Buerkner, 2021). Implemented in base R, following the paper and the
-## reference implementation of the posterior package, so that bartMachine needs no new dependency.
+## (Vehtari, Gelman, Simpson, Carpenter and Buerkner, 2021) and Geweke's z-scores. Computed in C++ (src/bart_diagnostics.h).
 
 #' Convergence Diagnostics Across MCMC Chains (R-hat and Effective Sample Size)
 #'
@@ -34,6 +33,7 @@
 #' The quantities:
 #' \describe{
 #'   \item{\code{sigsq}}{The draws of \eqn{\sigma^2} (regression only).}
+#'   \item{\code{k}}{The draws of \code{k}, if the model was built with \code{sample_k = TRUE}.}
 #'   \item{\code{num_leaves}}{The total number of leaves over the \code{num_trees} trees at each Gibbs sweep, a
 #'     summary of the size of the sum of trees.}
 #'   \item{\code{f(x_i)}}{The posterior draws of \eqn{f(x_i)} at \code{num_rows} training rows \eqn{i}. For
@@ -43,9 +43,9 @@
 #'     are the same on either scale since they only depend on ranks.)}
 #' }
 #'
-#' Chain lengths: each chain runs \code{num_iterations_after_burn_in / num_chains} iterations after burn-in, rounded
-#' up. When \code{num_iterations_after_burn_in} is not a multiple of the number of chains, the model keeps only the
-#' first \code{num_iterations_after_burn_in} of the pooled draws, so the trees kept from the last chain are cut short.
+#' Chain lengths: each chain runs \code{num_samples / num_chains} iterations after burn-in, rounded
+#' up. When \code{num_samples} is not a multiple of the number of chains, the model keeps only the
+#' first \code{num_samples} of the pooled draws, so the trees kept from the last chain are cut short.
 #' \eqn{\sigma^2} and the number of leaves are available for every kept iteration of every chain, so they are compared over
 #' the full, equal-length chains. For \eqn{f(x_i)}, which are computed from the kept trees, all chains are cut to the
 #' length of the last chain if it has at least half the draws of the others; otherwise the last chain is left out.
@@ -63,6 +63,14 @@
 #' \eqn{\sigma^2} stayed between 1.06 and 1.15 even with 1000 burn-in iterations and 5000 draws per chain, and dbarts
 #' gave similar values. More burn-in and more draws per chain (or more noise in the data) bring it down, as does thinning
 #' (\code{thin} in \code{\link{bartMachine}}), which lets each chain run more sweeps for the same number of kept draws.
+#' That can make the predictions better or worse. \eqn{\sigma^2} drifts down for 10,000 and more iterations, and the posterior that the chains
+#' then reach fits the data more closely, noise included. In the package's study of regression with the defaults (calibration/stationary_prior/ in
+#' its repository), 20,000 burn-in iterations instead of 250 raised the RMSE of \eqn{f} by 3\% over simulated functions (by 17\% on the Friedman
+#' function with \eqn{n = 1000}) and lowered the test RMSE by 7\% on average over 48 real data sets, but by 0.5\% in the median: a minority
+#' with little noise gained much. The coverage of 95\% prediction intervals fell from 0.96 to 0.94 and from 0.95 to 0.94.
+#' So a large \eqn{\hat{R}}{R-hat}, of \eqn{\sigma^2} above all, is no reason by itself to lengthen the burn-in. Look at the
+#' \eqn{\hat{R}}{R-hat} of \eqn{f(x)}, and compare settings by their error on held-out data (\code{\link{k_fold_cv}}, or \code{new_data} and
+#' \code{new_y} of \code{\link{summary.bartMachine}}).
 #'
 #' Caveat: by default (\code{dispersed_starts = FALSE} in \code{\link{bartMachine}}) every chain starts from the same
 #' state, \code{num_trees} stumps with leaves at zero (only \eqn{\sigma^2} starts from a draw from its prior). Chains
@@ -71,8 +79,7 @@
 #' calibration datasets (calibration/investigate_dispersed_starts/), chains started from stumps forgot their start
 #' within about 25 iterations, \eqn{\hat{R}}{R-hat} flagged every regression fit at the default chain lengths with
 #' either start, and \code{dispersed_starts = TRUE} did not make non-convergence more visible: it raised
-#' \eqn{\hat{R}}{R-hat} in about half the fits and lowered it in the rest. Longer burn-in and longer chains are the
-#' better remedy.
+#' \eqn{\hat{R}}{R-hat} in about half the fits and lowered it in the rest.
 #' Also, \eqn{\hat{R}}{R-hat} can only compare chains: with one chain (\code{num_chains = 1}, or one core and no
 #' \code{num_chains}), only the two halves of that chain are compared.
 #'
@@ -126,6 +133,9 @@
 #'   \item{geweke_frac, geweke_z_threshold}{\code{c(geweke_frac1, geweke_frac2)} and the Geweke threshold.}
 #'   \item{rhat_threshold, dispersed_starts, pred_type, f_scale}{The threshold, whether the chains started from
 #'     trees drawn from the prior, ``regression'' or ``classification'' and the scale of \eqn{f(x_i)}.}
+#'   \item{censored}{Whether the response is censored: such a model has no held-out error to compare settings by.}
+#'   \item{k_fold_cv}{Whether \code{\link{k_fold_cv}} supports such a model. It does not with \code{linear_covariates},
+#'     \code{random_intercepts}, \code{heteroskedastic = TRUE} or a censored response, unless the response is ordinal.}
 #' It is printed by its \code{print} method.
 #'
 #' @references
@@ -138,7 +148,8 @@
 #' 169-193.
 #'
 #' @seealso
-#' \code{\link{plot_convergence_diagnostics}}, \code{\link{bartMachine}} (\code{num_chains}, \code{dispersed_starts}, \code{thin})
+#' \code{\link{plot_convergence_diagnostics}}, \code{\link{bartMachine}} (\code{num_chains}, \code{dispersed_starts}, \code{thin}),
+#' \code{\link{bartMachine_multiclass}}
 #'
 #' @author
 #' Adam Kapelner
@@ -176,57 +187,68 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 	assert_number(geweke_z_threshold, lower = 0, finite = TRUE)
 	assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine, multiclass_ok = TRUE)
+	multiclass = identical(bart_machine$pred_type, "multiclass")
+	if (multiclass && is.null(bart_machine$fit$num_leaves)){
+		stop("This multiclass model has no record of its chains (it was loaded from a file): refit it to check convergence.", call. = FALSE)
+	}
 
 	num_chains = bart_machine_get_num_chains(bart_machine)
-	stats = list()
-	labels = character(0)
-	row_ids = integer(0)
-	geweke_rows = list() #one vector of per-chain Geweke z-scores per quantity, NA for chains not used
-	geweke_row = function(chains, chain_ids = seq_len(num_chains)){
-		z = rep(NA_real_, num_chains)
-		z[chain_ids] = geweke_z_chains(chains, geweke_frac1, geweke_frac2)
-		z
-	}
+	#the diagnostics of some quantities, given as iterations x chains matrices, whose chains are the chain_ids of the model
+	diagnose = function(draws, chain_ids) diagnose_draws(draws, chain_ids, num_chains, geweke_frac1, geweke_frac2)
+
+	f_layout = kept_draws_chain_layout(bart_machine)
+	#an imported model's chains are cut as those of f(x) are
+	chain_ids = if (isTRUE(bart_machine$imported)) f_layout$chains else seq_len(num_chains)
 
 	#sigma^2 and the number of leaves: every chain's full share of the kept post burn-in iterations (with thinning, the
 	#kept sweeps only, as for f(x_i) below)
-	if (bart_machine$pred_type == "regression"){
-		sigsq_chains = get_sigsqs_by_chain(bart_machine)
-		stats[[length(stats) + 1]] = convergence_stats(sigsq_chains)
-		geweke_rows[[length(geweke_rows) + 1]] = geweke_row(sigsq_chains)
-		labels = c(labels, "sigsq")
-		row_ids = c(row_ids, NA_integer_)
-	}
-	leaves_chains = get_num_leaves_by_chain(bart_machine)
-	stats[[length(stats) + 1]] = convergence_stats(leaves_chains)
-	geweke_rows[[length(geweke_rows) + 1]] = geweke_row(leaves_chains)
-	labels = c(labels, "num_leaves")
-	row_ids = c(row_ids, NA_integer_)
-	draws_per_chain = nrow(leaves_chains)
-
-	#f(x_i) at a sample of training rows: computed from the kept trees
 	if (is.null(rows)){
-		rows = if (num_rows == 0) integer(0) else unique(round(seq(1, bart_machine$n, length.out = min(num_rows, bart_machine$n))))
+		rows = convergence_rows(bart_machine, num_rows)
 	}
 	rows = as.integer(rows)
-	f_layout = kept_draws_chain_layout(bart_machine)
-	if (length(rows) > 0){
-		f_draws = bart_machine_get_posterior(bart_machine, bart_machine$X[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
-		if (bart_machine$pred_type == "classification"){
-			f_draws = qnorm(pmin(pmax(f_draws, 1e-15), 1 - 1e-15))
+	if (multiclass){ #the leaves of every forest, and the probability of every class at the rows (bart_package_multiclass.R)
+		if (length(rows) > 0){
+			need_training_data(bart_machine, "The check of the class probabilities at training rows (use num_rows = 0 to leave it out)")
 		}
-		for (k in seq_along(rows)){
-			f_chains = kept_draws_to_chains(f_draws[k, ], f_layout)
-			stats[[length(stats) + 1]] = convergence_stats(f_chains)
-			geweke_rows[[length(geweke_rows) + 1]] = geweke_row(f_chains, f_layout$chains)
+		mq = convergence_quantities_multiclass(bart_machine, rows)
+		found = diagnose(mq$leaves, chain_ids)
+		labels = names(mq$leaves)
+		row_ids = rep(NA_integer_, length(labels))
+		if (length(mq$probs) > 0){
+			of_f = diagnose(mq$probs, f_layout$chains)
+			found = list(stats = rbind(found$stats, of_f$stats), geweke_z = rbind(found$geweke_z, of_f$geweke_z))
+			labels = c(labels, names(mq$probs))
+			row_ids = c(row_ids, mq$prob_rows)
 		}
+		draws_per_chain = nrow(mq$leaves[[1]])
+		rows_done = TRUE
+	} else {
+		rows_done = FALSE
+	}
+	leaves_chains = if (multiclass) NULL else get_num_leaves_by_chain(bart_machine)
+	if (!multiclass) draws_per_chain = nrow(leaves_chains)
+	quantities = if (multiclass) NULL else c(if (bart_machine$pred_type == "regression") list(sigsq = get_sigsqs_by_chain(bart_machine)),
+			if (!is.null(bart_machine$fit$ks)) list(k = after_burn_in_by_chain(bart_machine, bart_machine$fit$ks)), list(num_leaves = leaves_chains))
+	if (!multiclass){
+		labels = names(quantities)
+		row_ids = rep(NA_integer_, length(quantities))
+		found = diagnose(quantities, chain_ids)
+	}
+
+	#f(x_i) at a sample of training rows: computed from the kept trees
+	if (length(rows) > 0 && !rows_done){
+		need_training_data(bart_machine, "The check of f(x) at training rows (use num_rows = 0 to leave it out)")
+		of_f = diagnose_f(bart_machine, rows, f_layout, geweke_frac1, geweke_frac2)
+		found = list(stats = rbind(found$stats, of_f$stats), geweke_z = rbind(found$geweke_z, of_f$geweke_z))
 		labels = c(labels, paste0("f(x_", rows, ")"))
 		row_ids = c(row_ids, rows)
 	}
 
-	stats = do.call(rbind, stats)
-	geweke_z = matrix(unlist(geweke_rows), ncol = num_chains, byrow = TRUE, dimnames = list(labels, paste0("chain_", seq_len(num_chains))))
+	stats = found$stats
+	colnames(stats) = c("rhat", "ess_bulk", "ess_tail")
+	geweke_z = found$geweke_z
+	dimnames(geweke_z) = list(labels, paste0("chain_", seq_len(num_chains)))
 	geweke_z_max = apply(abs(geweke_z), 1, function(z) if (all(is.na(z))) NA_real_ else max(z, na.rm = TRUE))
 	diagnostics = data.frame(
 		quantity = labels,
@@ -258,7 +280,9 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 		dispersed_starts = isTRUE(bart_machine$dispersed_starts),
 		thin = bart_machine_get_thin(bart_machine),
 		pred_type = bart_machine$pred_type,
-		f_scale = if (bart_machine$pred_type == "classification") "latent (probit)" else "response"
+		censored = has_censored_response(bart_machine),
+		k_fold_cv = supports_k_fold_cv(bart_machine),
+		f_scale = if (multiclass) "class probabilities" else if (bart_machine$pred_type == "classification") "latent (probit)" else if (models_log_response(bart_machine)) "log response" else "response"
 	), class = "bartMachine_convergence")
 	if (verbose){
 		print(result)
@@ -303,14 +327,14 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 			paste0(ifelse(isTRUE(r$flag), sprintf("  <-- R-hat > %s", thr), ""),
 				ifelse(has_geweke && isTRUE(r$geweke_flag), sprintf("  <-- Geweke |z| > %s", gthr), ""))))
 	}
-	for (q in c("sigsq", "num_leaves")){
+	for (q in c("sigsq", "k", "num_leaves", grep("^num_leaves\\[", d$quantity, value = TRUE))){ #a multiclass model: the leaves of each forest
 		if (q %in% d$quantity){
 			fmt_row(q, d[d$quantity == q, ])
 		}
 	}
 	f = d[!is.na(d$row), , drop = FALSE]
 	if (nrow(f) > 0){
-		cat(sprintf("  f(x) at %d training rows (%s scale; %d chain%s of %d draws):\n", nrow(f), x$f_scale, length(x$chains_f),
+		cat(sprintf(if (identical(x$pred_type, "multiclass")) "  probabilities at %d (row, class) pairs (%s; %d chain%s of %d draws):\n" else "  f(x) at %d training rows (%s scale; %d chain%s of %d draws):\n", nrow(f), x$f_scale, length(x$chains_f),
 			ifelse(length(x$chains_f) == 1, "", "s"), x$draws_per_chain_f))
 		if (all(is.na(f$rhat))){
 			cat("    not available (too few draws per chain)\n")
@@ -318,7 +342,7 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 			cat(sprintf("    R-hat: median %s, max %s;  ESS bulk: min %s;  ESS tail: min %s\n",
 				fmt_num(median(f$rhat, na.rm = TRUE), 3), fmt_num(max(f$rhat, na.rm = TRUE), 3),
 				fmt_num(min(f$ess_bulk, na.rm = TRUE), 0), fmt_num(min(f$ess_tail, na.rm = TRUE), 0)))
-			num_flagged = sum(f$flag)
+			num_flagged = sum(f$flag) #same bits: a count of logicals
 			cat(sprintf("    %d of %d rows with R-hat > %s", num_flagged, nrow(f), thr))
 			if (num_flagged > 0){
 				flagged = f[f$flag, , drop = FALSE]
@@ -333,13 +357,13 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 			if (has_geweke && any(!is.na(f$geweke_z_max))){
 				cat(sprintf("    Geweke max|z|: median %s, max %s;  %d of %d rows with |z| > %s\n",
 					fmt_num(median(f$geweke_z_max, na.rm = TRUE), 2), fmt_num(max(f$geweke_z_max, na.rm = TRUE), 2),
-					sum(f$geweke_flag), nrow(f), gthr))
+					sum(f$geweke_flag), nrow(f), gthr)) #same bits: a count of logicals, printed
 			}
 		}
 	}
 	if (has_geweke){
 		cat(sprintf("Geweke z (within each chain, mean of the first %s vs the last %s of the draws): %d of %d quantities with max|z| > %s",
-			paste0(100 * x$geweke_frac[1], "%"), paste0(100 * x$geweke_frac[2], "%"), sum(d$geweke_flag), nrow(d), gthr))
+			paste0(100 * x$geweke_frac[1], "%"), paste0(100 * x$geweke_frac[2], "%"), sum(d$geweke_flag), nrow(d), gthr)) #same bits: a count of logicals, printed
 		cat(" (with many chains and quantities some flags occur by chance).\n")
 	}
 	if (is.na(x$max_rhat)){
@@ -351,7 +375,10 @@ print.bartMachine_convergence = function(x, max_rows_shown = 10, ...){
 		}
 		cat("\n")
 	} else {
-		cat(sprintf("WARNING: R-hat > %s: the chains do not agree; consider a longer burn-in (num_burn_in) or more iterations.\n", thr))
+		cat(sprintf("WARNING: R-hat > %s: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse%s\n", thr,
+			#neither summary() nor k_fold_cv() gives the held-out error of a model with a censored response
+			if (isTRUE(x$censored)) "." else
+				paste0(":\n  compare settings by their held-out error (", if (!isFALSE(x$k_fold_cv)) "k_fold_cv() or ", "test data), not by R-hat.")))
 	}
 	invisible(x)
 }
@@ -361,72 +388,120 @@ fmt_num = function(v, digits){
 	ifelse(is.na(v), "NA", formatC(v, format = "f", digits = digits))
 }
 
-#private function: the one-line verdict in summary.bartMachine, from the cheap quantities only (sigma^2 for
-#regression, the number of leaves for classification), so summary stays fast. NULL if it cannot be computed.
-convergence_summary_line = function(bart_machine, rhat_threshold = 1.01){
+##private: the diagnostics of some quantities, given as iterations x chains matrices, whose chains are the chain_ids of the num_chains of the model
+diagnose_draws = function(draws, chain_ids, num_chains, geweke_frac1 = 0.1, geweke_frac2 = 0.5, probit = FALSE){
+	d = bart_convergence_cpp(lapply(draws, function(x) x + 0), geweke_frac1, geweke_frac2, probit)
+	z = matrix(NA_real_, length(draws), num_chains)
+	z[, chain_ids] = t(d[-(1 : 3), , drop = FALSE])
+	list(stats = t(d[1 : 3, , drop = FALSE]), geweke_z = z)
+}
+
+##private: num_rows evenly spaced rows of the training data
+convergence_rows = function(bart_machine, num_rows){
+	if (num_rows == 0) integer(0) else as.integer(unique(round(seq(1, bart_machine$n, length.out = min(num_rows, bart_machine$n)))))
+}
+
+##private: the diagnostics of f(x) at rows of the training data, for bart_machine_convergence_diagnostics() and summary()
+diagnose_f = function(bart_machine, rows, layout = kept_draws_chain_layout(bart_machine), geweke_frac1 = 0.1, geweke_frac2 = 0.5){
+	f_draws = bart_machine_get_posterior(on_modelled_scale(bart_machine), training_data(bart_machine)[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
+	#for classification on the probit scale, taken by the engine (bart_diagnostics.h: probit_scale), as in every language
+	diagnose_draws(lapply(seq_along(rows), function(k) kept_draws_to_chains(f_draws[k, ], layout)), layout$chains,
+		bart_machine_get_num_chains(bart_machine), geweke_frac1, geweke_frac2, probit = bart_machine$pred_type == "classification")
+}
+
+##private: why f(x) cannot be computed at the training rows; NULL if it can
+no_f_at_training_rows = function(bart_machine){
+	if (isTRUE(bart_machine$imported)){
+		return("a loaded model has no training data")
+	}
+	NULL
+}
+
+##private: what summary() reports of the chains: the largest split R-hat of f(x) at the training rows that bart_machine_convergence_diagnostics() checks by
+##default (rhat; NA with a reason if there is none), the number of these rows and that of the chains compared
+convergence_summary_stats = function(bart_machine){
+	unavailable = function(reason) list(name = "f(x)", rhat = NA_real_, reason = reason)
+	reason = no_f_at_training_rows(bart_machine)
+	if (!is.null(reason)){
+		return(unavailable(reason))
+	}
+	#the data and draws kept for the next prediction (prepare_prediction_data()) stay those of the user's last one
+	cache = .bartMachine_pred_cache
+	kept = as.list(cache, all.names = TRUE)
+	on.exit({
+		clear_prediction_cache()
+		list2env(kept, cache)
+	})
 	tryCatch({
-		if (bart_machine$pred_type == "regression"){
-			name = "sigsq"
-			chains = get_sigsqs_by_chain(bart_machine)
-		} else {
-			name = "num leaves"
-			chains = get_num_leaves_by_chain(bart_machine)
+		rows = convergence_rows(bart_machine, 50)
+		layout = kept_draws_chain_layout(bart_machine)
+		rhat = diagnose_f(bart_machine, rows, layout)$stats[, 1]
+		if (all(is.na(rhat))){
+			return(unavailable("too few draws per chain"))
 		}
-		rhat = convergence_stats(chains)[["rhat"]]
-		num_chains = ncol(chains)
-		if (is.na(rhat)){
-			return(paste0("split R-hat for ", name, ": NA (too few draws per chain)"))
-		}
-		paste0("split R-hat for ", name, ": ", formatC(rhat, format = "f", digits = 3),
-			" (", num_chains, ifelse(num_chains == 1, " chain, halves only", " chains"), ")",
-			ifelse(rhat > rhat_threshold, paste0("  > ", rhat_threshold, ": the chains disagree, see bart_machine_convergence_diagnostics()"), ""))
-	}, error = function(e) NULL)
+		list(name = "f(x)", rhat = max(rhat, na.rm = TRUE), num_rows = length(rows), num_chains = length(layout$chains))
+	}, error = function(e) unavailable(conditionMessage(e)))
+}
+
+##private: the line of it in summary(). held_out: whether summary() can give the held-out error of the model, which the line then points to
+convergence_summary_line = function(stats, held_out = TRUE, rhat_threshold = 1.01){
+	if (is.na(stats$rhat)){
+		return(paste0("split R-hat for ", stats$name, ": NA (", stats$reason, ")"))
+	}
+	paste0("split R-hat for ", stats$name, ", largest of ", stats$num_rows, " training rows: ", formatC(stats$rhat, format = "f", digits = 3),
+		" (", stats$num_chains, ifelse(stats$num_chains == 1, " chain, halves only", " chains"), ")",
+		ifelse(stats$rhat > rhat_threshold, paste0("  > ", rhat_threshold, ", common for BART: see bart_machine_convergence_diagnostics()",
+			if (held_out) " and the held-out error"), ""))
 }
 
 #private function: the draws of sigma^2 after burn-in as an iterations x chains matrix, aligned with the kept trees.
-#Each chain records iterations 0 (its start), 1, ..., num_burn_in + L, where m = ceiling(num_iterations_after_burn_in /
-#num_chains) is its number of kept draws, thin its thinning and L = thin * m, and the model keeps the trees of iterations
-#num_burn_in + thin - 1, num_burn_in + 2 thin - 1, ..., num_burn_in + L - 1 (the last of every thin; without thinning
-#num_burn_in, ..., num_burn_in + m - 1; see ConstructBurnedChainForTreesAndOtherInformation). getGibbsSamplesSigsqs
-#returns the first chain's whole record followed by the L post burn-in iterations num_burn_in, ..., num_burn_in + L - 1
-#of every other chain, so its length is 1 + num_burn_in + num_chains * L. With kept_only = FALSE, all L post burn-in
-#draws of each chain are returned (an L x num_chains matrix) instead of the m kept ones.
+#fit$sigsqs has a column per chain with iterations 0 (its start), 1, ..., num_burn_in + L, where m =
+#ceiling(num_iterations_after_burn_in / num_chains) is its number of kept draws, thin its thinning and L = thin * m. The
+#model keeps the trees of iterations num_burn_in + thin - 1, num_burn_in + 2 thin - 1, ..., num_burn_in + L - 1 (the last of
+#every thin; without thinning num_burn_in, ..., num_burn_in + m - 1). With kept_only = FALSE, all L post burn-in draws of
+#each chain are returned (an L x num_chains matrix) instead of the m kept ones.
 get_sigsqs_by_chain = function(bart_machine, kept_only = TRUE){
-	sigsqs = .jcall(bart_machine$java_bart_machine, "[D", "getGibbsSamplesSigsqs")
-	num_chains = bart_machine_get_num_chains(bart_machine)
-	num_burn_in = bart_machine$num_burn_in
+	check_model(bart_machine, soft_ok = TRUE)
+	if (is.null(bart_machine$fit$sigsqs)){ #an imported model has the kept draws only, the last chain's perhaps cut short
+		return(kept_draws_to_chains(bart_machine$fit$kept_sigsqs, kept_draws_chain_layout(bart_machine)))
+	}
+	after_burn_in_by_chain(bart_machine, bart_machine$fit$sigsqs, kept_only)
+}
+
+#private function: the rows of a record with a row per iteration (0, 1, ...) and a column per chain that belong to the kept
+#draws, or with kept_only = FALSE to all post burn-in iterations (see get_sigsqs_by_chain)
+after_burn_in_by_chain = function(bart_machine, record, kept_only = TRUE){
 	thin = bart_machine_get_thin(bart_machine)
-	m = ceiling(bart_machine$num_iterations_after_burn_in / num_chains)
-	L = thin * m
-	if (length(sigsqs) != 1 + num_burn_in + num_chains * L){
-		stop("unexpected number of sigma^2 draws: ", length(sigsqs), " (expected ", 1 + num_burn_in + num_chains * L, ")")
-	}
-	first = sigsqs[num_burn_in + seq_len(L)] #1-based, so entry g + 1 is iteration g (entry 1 is the initial value): iterations num_burn_in, ..., num_burn_in + L - 1
-	others = sigsqs[-seq_len(1 + num_burn_in + L)]
-	all_post_burn_in = matrix(c(first, others), nrow = L, ncol = num_chains)
-	if (!kept_only || thin == 1){
-		return(all_post_burn_in)
-	}
-	all_post_burn_in[seq(thin, L, by = thin), , drop = FALSE] #the last of every thin iterations
+	L = thin * ceiling(bart_machine$num_iterations_after_burn_in / bart_machine_get_num_chains(bart_machine))
+	iterations = if (kept_only) seq(thin, L, by = thin) else seq_len(L)
+	record[bart_machine$num_burn_in + iterations, , drop = FALSE] #row i is iteration i - 1
 }
 
-#private function: the num_iterations_after_burn_in draws of sigma^2 that go with the kept trees, pooled in chain order
-#(the first chain's kept draws, then the second's, ...), the last chain cut short as the kept trees are
-#(ConstructBurnedChainForTreesAndOtherInformation). Entry g is the draw of the same Gibbs iteration of the same chain as
-#the trees of kept sample g; the Java getter getGibbsSamplesSigsqsAfterBurnIn returns the same vector.
+#private function: the whole record of sigma^2 as one vector: the first chain's iterations 0, ..., num_burn_in + L, then the
+#post burn-in iterations num_burn_in, ..., num_burn_in + L - 1 of every other chain
+get_sigsqs_record = function(bart_machine){
+	if (is.null(bart_machine$fit$sigsqs)){
+		stop("An imported model has no record of the burn-in: use after_burn_in = TRUE.", call. = FALSE)
+	}
+	c(bart_machine$fit$sigsqs[, 1], get_sigsqs_by_chain(bart_machine, kept_only = FALSE)[, -1])
+}
+
+#private function: the num_iterations_after_burn_in draws of sigma^2 that go with the kept trees, pooled in chain order.
+#Entry g is the draw of the same Gibbs iteration of the same chain as the trees of kept sample g.
 get_sigsqs_after_burn_in = function(bart_machine){
-	as.vector(get_sigsqs_by_chain(bart_machine))[seq_len(bart_machine$num_iterations_after_burn_in)]
+	check_model(bart_machine, soft_ok = TRUE)
+	bart_machine$fit$kept_sigsqs
 }
 
-#private function: the total number of leaves of the sum of trees per post burn-in iteration, as an iterations x chains matrix
+#private function: the total number of leaves of the sum of trees per kept draw, as an iterations x chains matrix
 get_num_leaves_by_chain = function(bart_machine){
-	num_chains = bart_machine_get_num_chains(bart_machine)
-	per_chain = lapply(1 : num_chains, function(c){
-		num_nodes = .jcall(bart_machine$java_bart_machine, "[[I", "getNumNodesAndLeavesForTreesInGibbsSampAfterBurnIn", as.integer(c), simplify = TRUE)
-		num_nodes = matrix(num_nodes, ncol = bart_machine$num_trees) #a binary tree with k nodes has (k + 1) / 2 leaves
-		(rowSums(num_nodes) + bart_machine$num_trees) / 2
-	})
-	do.call(cbind, per_chain)
+	check_model(bart_machine, soft_ok = TRUE)
+	if (!is.null(bart_machine$fit$num_leaves)){
+		return(after_burn_in_by_chain(bart_machine, bart_machine$fit$num_leaves))
+	}
+	num_nodes = rowSums(get_tree_num_nodes_and_leaves(bart_machine)) #same bits: sums of numbers of nodes, exact. An imported model has the kept trees only
+	num_leaves = (num_nodes + bart_machine$num_trees) / 2 #a binary tree with k nodes has (k + 1) / 2 leaves
+	kept_draws_to_chains(num_leaves, kept_draws_chain_layout(bart_machine))
 }
 
 #private function: which chains and how many draws per chain are used for quantities computed from the kept draws
@@ -458,196 +533,6 @@ kept_draws_to_chains = function(draws, layout){
 
 #private function: R-hat, bulk ESS and tail ESS of an iterations x chains matrix of draws
 convergence_stats = function(draws){
-	draws = as.matrix(draws)
-	c(rhat = rhat_rank(draws), ess_bulk = ess_bulk(draws), ess_tail = ess_tail(draws))
+	setNames(bart_convergence_cpp(list(as.matrix(draws) + 0), 0.1, 0.5)[1 : 3, 1], c("rhat", "ess_bulk", "ess_tail"))
 }
 
-#private function: the Geweke (1992) z-score of each chain (column) of an iterations x chains matrix: the mean of the
-#first frac1 of the draws minus the mean of the last frac2, divided by the standard error from the spectral densities at
-#frequency zero of the two segments. The segments and the spectral density estimate (an AR model chosen by AIC) follow
-#coda::geweke.diag and coda::spectrum0.ar, so the numbers agree with coda. NA when a chain has fewer than 4 draws, does
-#not vary, or both segments have zero spectral density.
-geweke_z_chains = function(draws, frac1 = 0.1, frac2 = 0.5){
-	draws = as.matrix(draws)
-	vapply(seq_len(ncol(draws)), function(j) geweke_z(draws[, j], frac1, frac2), numeric(1))
-}
-
-#private function: the Geweke z-score of one chain (see geweke_z_chains)
-geweke_z = function(x, frac1 = 0.1, frac2 = 0.5){
-	n = length(x)
-	if (n < 4 || convergence_stats_undefined(x)){
-		return(NA_real_)
-	}
-	#the segments as in coda::geweke.diag for a chain whose iterations are numbered 1, ..., n
-	first = x[1 : ceiling(1 + frac1 * (n - 1))]
-	last = x[floor(n - frac2 * (n - 1)) : n]
-	var_first = spectrum0_ar(first) / length(first)
-	var_last = spectrum0_ar(last) / length(last)
-	if (is.na(var_first) || is.na(var_last) || var_first + var_last <= 0){
-		return(NA_real_)
-	}
-	(mean(first) - mean(last)) / sqrt(var_first + var_last)
-}
-
-#private function: the spectral density at frequency zero of one series from an AR model whose order is chosen by AIC,
-#as in coda::spectrum0.ar; zero if the series is exactly linear in time (the residuals of a linear trend do not vary)
-spectrum0_ar = function(x){
-	if (length(x) < 2){
-		return(NA_real_)
-	}
-	z = seq_along(x)
-	resid = lm.fit(cbind(1, z), x)$residuals
-	if (sd(resid) <= 1.5e-8){ #coda's test, isTRUE(all.equal(sd(resid), 0)), with all.equal's default tolerance
-		return(0)
-	}
-	tryCatch({
-		ar_out = ar(x, aic = TRUE)
-		ar_out$var.pred / (1 - sum(ar_out$ar))^2
-	}, error = function(e) NA_real_)
-}
-
-#private function: TRUE if the diagnostics cannot be computed (missing or infinite values, or constant draws)
-convergence_stats_undefined = function(x){
-	anyNA(x) || any(is.infinite(x)) || abs(max(x) - min(x)) < .Machine$double.eps
-}
-
-#private function: split each chain (column) into halves, dropping the middle draw of a chain with an odd length
-split_chains = function(x){
-	x = as.matrix(x)
-	niter = nrow(x)
-	if (niter == 1){
-		return(x)
-	}
-	half = niter / 2
-	cbind(x[1 : floor(half), , drop = FALSE], x[ceiling(half + 1) : niter, , drop = FALSE])
-}
-
-#private function: rank-normalisation, qnorm((r - 3/8) / (S - 2 * 3/8 + 1)) of the fractional ranks r of all S draws pooled
-z_scale = function(x){
-	r = rank(as.vector(x), ties.method = "average")
-	z = qnorm((r - 3 / 8) / (length(r) - 2 * 3 / 8 + 1))
-	array(z, dim = dim(x))
-}
-
-#private function: folding about the median
-fold_draws = function(x){
-	abs(x - median(x))
-}
-
-#private function: the basic (non-split) potential scale reduction factor of an iterations x chains matrix
-rhat_basic = function(x){
-	x = as.matrix(x)
-	if (convergence_stats_undefined(x)){
-		return(NA_real_)
-	}
-	niter = nrow(x)
-	chain_mean = colMeans(x)
-	chain_var = apply(x, 2, var)
-	var_between = niter * var(chain_mean)
-	var_within = mean(chain_var)
-	sqrt((var_between / var_within + niter - 1) / niter)
-}
-
-#private function: rank-normalised split R-hat, the larger of the bulk and the tail (folded) R-hat
-rhat_rank = function(x){
-	x = as.matrix(x)
-	if (nrow(x) < 4 || convergence_stats_undefined(x)){
-		return(NA_real_)
-	}
-	rhat_bulk = rhat_basic(z_scale(split_chains(x)))
-	rhat_tail = rhat_basic(z_scale(split_chains(fold_draws(x))))
-	max(rhat_bulk, rhat_tail)
-}
-
-#private function: autocovariances of one chain at all lags via the FFT (biased estimator, divided by N)
-autocovariance = function(x){
-	N = length(x)
-	varx = var(x)
-	if (varx == 0){
-		return(rep(0, N))
-	}
-	M = nextn(N)
-	yc = c(x - mean(x), rep.int(0, 2 * M - N))
-	ac = Re(fft(abs(fft(yc))^2, inverse = TRUE)[1 : N])
-	ac / ac[1] * varx * (N - 1) / N
-}
-
-#private function: the effective sample size of an iterations x chains matrix (already split and, for the bulk ESS,
-#rank-normalised), with Geyer's initial positive and initial monotone sequences on the combined autocorrelations
-ess_basic = function(x){
-	x = as.matrix(x)
-	nchains = ncol(x)
-	niter = nrow(x)
-	if (niter < 3 || convergence_stats_undefined(x)){
-		return(NA_real_)
-	}
-	acov = apply(x, 2, autocovariance)
-	acov = matrix(acov, nrow = niter)
-	acov_means = rowMeans(acov)
-	mean_var = acov_means[1] * niter / (niter - 1)
-	var_plus = mean_var * (niter - 1) / niter
-	if (nchains > 1){
-		var_plus = var_plus + var(colMeans(x))
-	}
-	rho_hat_t = rep.int(0, niter)
-	t = 0
-	rho_hat_even = 1
-	rho_hat_t[t + 1] = rho_hat_even
-	rho_hat_odd = 1 - (mean_var - acov_means[t + 2]) / var_plus
-	rho_hat_t[t + 2] = rho_hat_odd
-	#initial positive sequence: sum autocorrelations in pairs while each pair's sum is positive
-	while (t < niter - 5 && !is.nan(rho_hat_even + rho_hat_odd) && (rho_hat_even + rho_hat_odd > 0)){
-		t = t + 2
-		rho_hat_even = 1 - (mean_var - acov_means[t + 1]) / var_plus
-		rho_hat_odd = 1 - (mean_var - acov_means[t + 2]) / var_plus
-		if ((rho_hat_even + rho_hat_odd) >= 0){
-			rho_hat_t[t + 1] = rho_hat_even
-			rho_hat_t[t + 2] = rho_hat_odd
-		}
-	}
-	max_t = t
-	#use the last even autocorrelation if it is positive (Geyer's truncation)
-	if (rho_hat_even > 0){
-		rho_hat_t[max_t + 1] = rho_hat_even
-	}
-	#initial monotone sequence: the pair sums must not increase
-	t = 0
-	while (t <= max_t - 4){
-		t = t + 2
-		if (rho_hat_t[t + 1] + rho_hat_t[t + 2] > rho_hat_t[t - 1] + rho_hat_t[t]){
-			rho_hat_t[t + 1] = (rho_hat_t[t - 1] + rho_hat_t[t]) / 2
-			rho_hat_t[t + 2] = rho_hat_t[t + 1]
-		}
-	}
-	ess = nchains * niter
-	tau_hat = -1 + 2 * sum(rho_hat_t[1 : max_t]) + rho_hat_t[max_t + 1]
-	#cap the ESS at S log10(S) to avoid unstable estimates for antithetic chains
-	tau_hat = max(tau_hat, 1 / log10(ess))
-	ess / tau_hat
-}
-
-#private function: bulk ESS, the ESS of the rank-normalised split chains
-ess_bulk = function(x){
-	x = as.matrix(x)
-	if (nrow(x) < 4 || convergence_stats_undefined(x)){
-		return(NA_real_)
-	}
-	ess_basic(z_scale(split_chains(x)))
-}
-
-#private function: tail ESS, the smaller of the ESS of the indicators of the 5% and 95% quantiles
-ess_tail = function(x){
-	x = as.matrix(x)
-	if (nrow(x) < 4 || convergence_stats_undefined(x)){
-		return(NA_real_)
-	}
-	ess_q = function(prob){
-		#the upper tail counts the draws at or above its quantile, as posterior (>= 1.8.0) does. It differs from
-		#x <= q (the ESS of an indicator is the same as of 1 minus it) only for draws equal to q, which happens when the
-		#quantile falls exactly on a draw, e.g. 501 draws at 0.95
-		q = quantile(x, prob)
-		I = if (prob > 0.5) x >= q else x <= q
-		ess_basic(split_chains(I * 1))
-	}
-	min(ess_q(0.05), ess_q(0.95))
-}

@@ -57,6 +57,9 @@ An object of class ``bartMachine_convergence'', a list with
   \item{geweke_frac, geweke_z_threshold}{\code{c(geweke_frac1, geweke_frac2)} and the Geweke threshold.}
   \item{rhat_threshold, dispersed_starts, pred_type, f_scale}{The threshold, whether the chains started from
     trees drawn from the prior, ``regression'' or ``classification'' and the scale of \eqn{f(x_i)}.}
+  \item{censored}{Whether the response is censored: such a model has no held-out error to compare settings by.}
+  \item{k_fold_cv}{Whether \code{\link{k_fold_cv}} supports such a model. It does not with \code{linear_covariates},
+    \code{random_intercepts}, \code{heteroskedastic = TRUE} or a censored response, unless the response is ordinal.}
 It is printed by its \code{print} method.
 }
 \description{
@@ -89,6 +92,7 @@ bulk and tail ESS of at least 100 per chain (400 for 4 chains) is the usual targ
 The quantities:
 \describe{
   \item{\code{sigsq}}{The draws of \eqn{\sigma^2} (regression only).}
+  \item{\code{k}}{The draws of \code{k}, if the model was built with \code{sample_k = TRUE}.}
   \item{\code{num_leaves}}{The total number of leaves over the \code{num_trees} trees at each Gibbs sweep, a
     summary of the size of the sum of trees.}
   \item{\code{f(x_i)}}{The posterior draws of \eqn{f(x_i)} at \code{num_rows} training rows \eqn{i}. For
@@ -98,9 +102,9 @@ The quantities:
     are the same on either scale since they only depend on ranks.)}
 }
 
-Chain lengths: each chain runs \code{num_iterations_after_burn_in / num_chains} iterations after burn-in, rounded
-up. When \code{num_iterations_after_burn_in} is not a multiple of the number of chains, the model keeps only the
-first \code{num_iterations_after_burn_in} of the pooled draws, so the trees kept from the last chain are cut short.
+Chain lengths: each chain runs \code{num_samples / num_chains} iterations after burn-in, rounded
+up. When \code{num_samples} is not a multiple of the number of chains, the model keeps only the
+first \code{num_samples} of the pooled draws, so the trees kept from the last chain are cut short.
 \eqn{\sigma^2} and the number of leaves are available for every kept iteration of every chain, so they are compared over
 the full, equal-length chains. For \eqn{f(x_i)}, which are computed from the kept trees, all chains are cut to the
 length of the last chain if it has at least half the draws of the others; otherwise the last chain is left out.
@@ -118,6 +122,14 @@ lengths: on the Friedman function (\eqn{n = 300}, noise standard deviation 1, 4 
 \eqn{\sigma^2} stayed between 1.06 and 1.15 even with 1000 burn-in iterations and 5000 draws per chain, and dbarts
 gave similar values. More burn-in and more draws per chain (or more noise in the data) bring it down, as does thinning
 (\code{thin} in \code{\link{bartMachine}}), which lets each chain run more sweeps for the same number of kept draws.
+That can make the predictions better or worse. \eqn{\sigma^2} drifts down for 10,000 and more iterations, and the posterior that the chains
+then reach fits the data more closely, noise included. In the package's study of regression with the defaults (calibration/stationary_prior/ in
+its repository), 20,000 burn-in iterations instead of 250 raised the RMSE of \eqn{f} by 3\% over simulated functions (by 17\% on the Friedman
+function with \eqn{n = 1000}) and lowered the test RMSE by 7\% on average over 48 real data sets, but by 0.5\% in the median: a minority
+with little noise gained much. The coverage of 95\% prediction intervals fell from 0.96 to 0.94 and from 0.95 to 0.94.
+So a large \eqn{\hat{R}}{R-hat}, of \eqn{\sigma^2} above all, is no reason by itself to lengthen the burn-in. Look at the
+\eqn{\hat{R}}{R-hat} of \eqn{f(x)}, and compare settings by their error on held-out data (\code{\link{k_fold_cv}}, or \code{new_data} and
+\code{new_y} of \code{\link{summary.bartMachine}}).
 
 Caveat: by default (\code{dispersed_starts = FALSE} in \code{\link{bartMachine}}) every chain starts from the same
 state, \code{num_trees} stumps with leaves at zero (only \eqn{\sigma^2} starts from a draw from its prior). Chains
@@ -126,8 +138,7 @@ that start at the same place can agree with each other and still all be biased b
 calibration datasets (calibration/investigate_dispersed_starts/), chains started from stumps forgot their start
 within about 25 iterations, \eqn{\hat{R}}{R-hat} flagged every regression fit at the default chain lengths with
 either start, and \code{dispersed_starts = TRUE} did not make non-convergence more visible: it raised
-\eqn{\hat{R}}{R-hat} in about half the fits and lowered it in the rest. Longer burn-in and longer chains are the
-better remedy.
+\eqn{\hat{R}}{R-hat} in about half the fits and lowered it in the rest.
 Also, \eqn{\hat{R}}{R-hat} can only compare chains: with one chain (\code{num_chains = 1}, or one core and no
 \code{num_chains}), only the two halves of that chain are compared.
 
@@ -173,7 +184,8 @@ J. M. Bernardo, J. O. Berger, A. P. Dawid and A. F. M. Smith (eds.), Bayesian St
 169-193.
 }
 \seealso{
-\code{\link{plot_convergence_diagnostics}}, \code{\link{bartMachine}} (\code{num_chains}, \code{dispersed_starts}, \code{thin})
+\code{\link{plot_convergence_diagnostics}}, \code{\link{bartMachine}} (\code{num_chains}, \code{dispersed_starts}, \code{thin}),
+\code{\link{bartMachine_multiclass}}
 }
 \author{
 Adam Kapelner

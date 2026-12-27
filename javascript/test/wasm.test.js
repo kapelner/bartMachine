@@ -1,0 +1,28 @@
+// The WebAssembly build, which is made for browsers, run here in Node. It is skipped if wasm/ was not built (npm run build:wasm).
+import { existsSync } from "node:fs";
+import { test } from "node:test";
+
+import { plotSuite } from "./plots.js";
+import { suite } from "./suite.js";
+import { wrapperSuite } from "./wrappers.js";
+import { multiclassSuite } from "./multiclass.js";
+import { diagnosticsSuite } from "./diagnostics.js";
+import { studiesSuite } from "./studies.js";
+import { extendedSuite } from "./extended.js";
+import { checksSuite } from "./checks.js";
+import { ordinalSuite } from "./ordinal.js";
+
+if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
+  const bart = await import("../lib/browser.js");
+  suite("wasm", bart, { threaded: false });
+  plotSuite("wasm", bart, { files: false });
+  wrapperSuite("wasm", bart, { threaded: false });
+  multiclassSuite("wasm", bart, { threaded: false });
+  diagnosticsSuite("wasm", bart, { threaded: false });
+  studiesSuite("wasm", bart, { threaded: false });
+  extendedSuite("wasm", bart, { threaded: false });
+  checksSuite("wasm", bart);
+  ordinalSuite("wasm", bart);
+} else {
+  test("wasm", { skip: "wasm/ was not built" }, () => {});
+}

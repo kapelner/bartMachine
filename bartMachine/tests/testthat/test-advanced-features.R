@@ -19,22 +19,22 @@ test_that("bartMachine handles missing data", {
     y,
     num_trees = BART_TESTS$small_model_num_trees,
     num_burn_in = BART_TESTS$small_model_burn_in,
-    num_iterations_after_burn_in = BART_TESTS$small_model_iter,
+    num_samples = BART_TESTS$small_model_iter,
     use_missing_data = TRUE,
     verbose = BART_TESTS$verbose
   )
   expect_s3_class(model_missing, "bartMachine")
   expect_true(model_missing$use_missing_data)
   
-  # Test with use_missing_data_dummies_as_covars = TRUE
+  # Test with missing_indicators = TRUE
   model_dummies <- bartMachine(
     X, 
     y,
     num_trees = BART_TESTS$small_model_num_trees,
     num_burn_in = BART_TESTS$small_model_burn_in,
-    num_iterations_after_burn_in = BART_TESTS$small_model_iter,
+    num_samples = BART_TESTS$small_model_iter,
     use_missing_data = TRUE,
-    use_missing_data_dummies_as_covars = TRUE,
+    missing_indicators = TRUE,
     verbose = BART_TESTS$verbose
   )
   expect_s3_class(model_dummies, "bartMachine")
@@ -75,7 +75,7 @@ test_that("serialization works (save and load)", {
     y, 
     num_trees = BART_TESTS$small_model_num_trees,
     num_burn_in = BART_TESTS$small_model_burn_in,
-    num_iterations_after_burn_in = BART_TESTS$small_model_iter,
+    num_samples = BART_TESTS$small_model_iter,
     serialize = TRUE,
     verbose = BART_TESTS$verbose
   )
@@ -107,7 +107,7 @@ test_that("interaction constraints work", {
     interaction_constraints = list(c(1, 2, 3), c(4, 5))
     
     #build BART regression model
-    bart_machine = bartMachine(X, y, num_trees = 20, num_burn_in = 100, num_iterations_after_burn_in = 100, interaction_constraints = interaction_constraints, verbose = FALSE)
+    bart_machine = bartMachine(X, y, num_trees = 20, num_burn_in = 100, num_samples = 100, interaction_constraints = interaction_constraints, verbose = FALSE)
     expect_s3_class(bart_machine, "bartMachine")
     
     #check invalid constraints throw error

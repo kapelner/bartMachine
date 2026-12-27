@@ -17,7 +17,7 @@ cov_fit <- function(X, y, ...) {
     X = X, y = y,
     num_trees = 5,
     num_burn_in = 5,
-    num_iterations_after_burn_in = 10,
+    num_samples = 10,
     verbose = FALSE
   )
   args[names(list(...))] <- list(...)

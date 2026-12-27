@@ -1,0 +1,277 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>io.github.kapelner</groupId>
+  <artifactId>bartmachine</artifactId>
+  <version>2.3.0</version>
+  <packaging>jar</packaging>
+
+  <name>bartMachine</name>
+  <description>Bayesian Additive Regression Trees (BART) for regression and classification, by the C++ engine of bartMachine</description>
+  <url>https://github.com/kapelner/bartMachine</url>
+  <inceptionYear>2026</inceptionYear>
+  <licenses>
+    <license>
+      <name>MIT License</name>
+      <url>https://opensource.org/license/mit</url>
+      <distribution>repo</distribution>
+      <comments>bartMachine. The licenses below are of the code of others in the native libraries, whose texts are in META-INF/LICENSES: all of them apply, each to its part</comments>
+    </license>
+    <license>
+      <name>Mozilla Public License 2.0</name>
+      <url>https://www.mozilla.org/MPL/2.0/</url>
+      <distribution>repo</distribution>
+      <comments>Eigen, in the native libraries</comments>
+    </license>
+    <license>
+      <name>BSD 3-Clause License</name>
+      <url>https://opensource.org/license/bsd-3-clause</url>
+      <distribution>repo</distribution>
+      <comments>Parts of Eigen, and winpthreads in the library for Windows</comments>
+    </license>
+    <license>
+      <name>Apache License 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+      <distribution>repo</distribution>
+      <comments>A part of Eigen</comments>
+    </license>
+    <license>
+      <name>Boost Software License 1.0</name>
+      <url>https://www.boost.org/LICENSE_1_0.txt</url>
+      <distribution>repo</distribution>
+      <comments>Boost, in the native libraries</comments>
+    </license>
+    <license>
+      <name>CC0 1.0 Universal</name>
+      <url>https://creativecommons.org/publicdomain/zero/1.0/</url>
+      <distribution>repo</distribution>
+      <comments>xoshiro.h, in the native libraries</comments>
+    </license>
+    <license>
+      <name>Bitstream Vera Font License</name>
+      <url>https://dejavu-fonts.github.io/License.html</url>
+      <distribution>repo</distribution>
+      <comments>DejaVu Sans, the font of the plots</comments>
+    </license>
+    <license>
+      <name>GNU General Public License v3.0 or later with GCC Runtime Library Exception 3.1</name>
+      <url>https://www.gnu.org/licenses/gcc-exception-3.1.html</url>
+      <distribution>repo</distribution>
+      <comments>Parts of the runtime libraries of GCC, compiled into the native libraries; the exception allows any terms for the result</comments>
+    </license>
+    <license>
+      <name>Licenses of the MinGW-w64 runtime</name>
+      <url>https://github.com/mingw-w64/mingw-w64/blob/master/COPYING.MinGW-w64-runtime/COPYING.MinGW-w64-runtime.txt</url>
+      <distribution>repo</distribution>
+      <comments>The MinGW-w64 runtime, in the library for Windows</comments>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <id>kapelner</id>
+      <name>Adam Kapelner</name>
+      <url>https://github.com/kapelner</url>
+    </developer>
+  </developers>
+  <scm>
+    <connection>scm:git:https://github.com/kapelner/bartMachine.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/kapelner/bartMachine.git</developerConnection>
+    <url>https://github.com/kapelner/bartMachine/tree/master/java</url>
+  </scm>
+  <issueManagement>
+    <system>GitHub</system>
+    <url>https://github.com/kapelner/bartMachine/issues</url>
+  </issueManagement>
+
+  <properties>
+    <maven.compiler.release>22</maven.compiler.release>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <project.build.outputTimestamp>2026-12-18T00:00:00Z</project.build.outputTimestamp>
+    <junit.version>5.14.5</junit.version>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
+      <version>${junit.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <resources>
+      <!-- native/<os>-<arch>/<library>, made by build_native.sh on each platform; see the README -->
+      <resource>
+        <directory>native</directory>
+        <targetPath>io/github/kapelner/bartmachine/native</targetPath>
+      </resource>
+      <resource>
+        <directory>.</directory>
+        <targetPath>META-INF</targetPath>
+        <includes>
+          <include>LICENSE</include>
+          <include>THIRD_PARTY</include>
+        </includes>
+      </resource>
+      <!-- the licenses of the code in the native library -->
+      <resource><directory>../bindings</directory><targetPath>META-INF</targetPath><includes><include>LICENSES</include></includes></resource>
+    </resources>
+    <plugins>
+      <plugin>
+        <artifactId>maven-resources-plugin</artifactId>
+        <version>3.5.0</version>
+      </plugin>
+      <plugin>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.16.0</version>
+        <configuration>
+          <compilerArgs>
+            <arg>-Xlint:all,-restricted</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+      <plugin>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <version>3.7.0</version>
+        <configuration>
+          <argLine>--enable-native-access=io.github.kapelner.bartmachine</argLine>
+        </configuration>
+      </plugin>
+      <plugin>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.5.1</version>
+      </plugin>
+      <plugin>
+        <artifactId>maven-source-plugin</artifactId>
+        <version>3.4.0</version>
+        <executions>
+          <execution>
+            <id>sources</id>
+            <goals>
+              <goal>jar-no-fork</goal>
+            </goals>
+            <configuration>
+              <excludeResources>true</excludeResources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <artifactId>maven-javadoc-plugin</artifactId>
+        <version>3.12.0</version>
+        <configuration>
+          <doclint>all</doclint>
+          <failOnWarnings>true</failOnWarnings>
+        </configuration>
+        <executions>
+          <execution>
+            <id>javadoc</id>
+            <goals>
+              <goal>jar</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+
+  <profiles>
+    <!-- mvn -Prelease deploy: signs everything and uploads it to Maven Central, where it waits for a click on "Publish" -->
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <artifactId>maven-enforcer-plugin</artifactId>
+            <version>3.7.0</version>
+            <executions>
+              <execution>
+                <id>native-libraries</id>
+                <goals>
+                  <goal>enforce</goal>
+                </goals>
+                <configuration>
+                  <rules>
+                    <requireFilesExist>
+                      <message>a release needs the native libraries of all platforms; see the README</message>
+                      <files>
+                        <file>native/linux-x86_64/libbart.so</file>
+                        <file>native/linux-aarch64/libbart.so</file>
+                        <file>native/macos-aarch64/libbart.dylib</file>
+                        <file>native/macos-x86_64/libbart.dylib</file>
+                        <file>native/windows-x86_64/bart.dll</file>
+                      </files>
+                    </requireFilesExist>
+                  </rules>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.8</version>
+            <executions>
+              <execution>
+                <id>sign</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.12.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <autoPublish>false</autoPublish>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+    <!-- mvn -Pcoverage test: the tests with JaCoCo's agent; target/site/jacoco/jacoco.xml is the report that CI uploads to Codecov -->
+    <profile>
+      <id>coverage</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.jacoco</groupId>
+            <artifactId>jacoco-maven-plugin</artifactId>
+            <version>0.8.16</version>
+            <executions>
+              <execution>
+                <id>prepare-agent</id>
+                <goals>
+                  <goal>prepare-agent</goal>
+                </goals>
+                <configuration>
+                  <propertyName>jacocoArgLine</propertyName>
+                </configuration>
+              </execution>
+              <execution>
+                <id>report</id>
+                <phase>test</phase>
+                <goals>
+                  <goal>report</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <artifactId>maven-surefire-plugin</artifactId>
+            <configuration>
+              <argLine>@{jacocoArgLine} --enable-native-access=io.github.kapelner.bartmachine</argLine>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
+</project>

@@ -7,9 +7,11 @@
 cov_importance_test(
   bart_machine,
   covariates = NULL,
-  num_permutation_samples = 100,
+  num_permutations = 100,
   plot = TRUE,
-  verbose = TRUE
+  verbose = getOption("bartMachine.verbose", TRUE),
+  ...,
+  stop_alpha = NULL
 )
 }
 \arguments{
@@ -19,22 +21,29 @@ cov_importance_test(
 indicates an omnibus test for all covariates having an effect on the response. If the name of a covariate is a factor,
 the entire factor will be permuted. We do not recommend entering the names of factor covariate dummies.}
 
-\item{num_permutation_samples}{The number of times to permute the covariates of interest and create a corresponding new BART model (see details).}
+\item{num_permutations}{The number of times to permute the covariates of interest and create a corresponding new BART model (see details).}
 
 \item{plot}{If \code{TRUE}, this produces a histogram of the Pseudo-Rsq's / total misclassification error rates from
 the \code{num_permutations} BART models created with the \code{covariates} permuted. The plot also illustrates
 the observed Pseudo-Rsq's / total misclassification error rate from the original training data and indicates
 the test's p-value.}
 
-\item{verbose}{If TRUE, prints progress and summary messages.}
+\item{verbose}{If TRUE, prints progress and summary messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
+
+\item{stop_alpha}{Optional early stopping: a significance level such as 0.05. The test then ends as soon as so many permuted models fit at least as
+well as the model that it cannot reject at this level any more, which saves most of the time when there is no effect. The decision at this level is always that
+of the full test. Default is \code{NULL}, no early stopping.}
 }
 \value{
 \item{permutation_samples_of_error}{A vector which records the error metric of the BART models with the covariates permuted (see details).}
 \item{observed_error_estimate}{For regression, this is the Pseudo-Rsq on the original
 training data set. For classification, this is the observed total misclassification error
-on the original training data set.}
+on the original training data set. For ordinal models, it is the ranked probability score on the original training data set.}
 \item{pval}{The approximate p-value for this test (see details).
 }
+\item{statistic}{Only for multiclass and ordinal models: the name of the error metric.}
 }
 \description{
 This function tests the null hypothesis \eqn{H_0}: These covariates of interest
@@ -44,17 +53,27 @@ model.
 \details{
 To test the importance of a covariate or a set of covariates of interest on the response, this function generates
 \code{num_permutations} BART models with the covariate(s) of interest permuted (differently each time).
+The rows of several covariates are permuted together, as a unit, which preserves the relations between them, such as collinearity
+(before version 2.1.0 each covariate was permuted by itself).
 On each run, a measure of fit is recorded. For regression, the metric is Pseudo-Rsq; for classification, it is
-total misclassification error.\cr A
-p-value can then be generated as follows. For regression, the p-value is the number of
-permutation-sampled Pseudo-Rsq's greater than the observed Pseudo-Rsq divided by
-\code{num_permutations + 1}. For classification, the p-value is the number of permutation-sampled
-total misclassification errors less than the observed total misclassification error divided by \code{num_permutations + 1}.
+total misclassification error; for ordinal models (an ordered factor with three or more levels), it is the ranked probability score of the
+in-sample class probabilities, the sum over the cutpoints of the Brier scores of \eqn{P(y \le k)}{P(y <= k)}, which is smaller for a better fit.\cr A
+p-value can then be generated as follows. Let \eqn{b} be the number of permutation samples that fit at least as well as the
+model: for regression, those with a Pseudo-Rsq at least as large as the observed Pseudo-Rsq; for classification, those with a
+total misclassification error (for ordinal models a ranked probability score) at most as large as the observed one. The p-value is \code{(b + 1) / (num_permutations + 1)}: the
+model itself counts as one of the samples (Phipson and Smyth 2010). The smallest possible p-value is therefore
+\code{1 / (num_permutations + 1)}, never 0. (Before version 2.1.0 it was \code{b / (num_permutations + 1)}.)
 
-Every model built on permuted data has the \code{interaction_constraints} of \code{bart_machine}. For regression these
-models are built many at a time, each with one Gibbs chain. For classification (and for regression when \code{covariates}
-names a factor, whose models are built in R) they are built one after another, each with one chain per core (see
-\code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}.
+With \code{stop_alpha}, permutations are made one after another until \eqn{h}, \code{stop_alpha * (num_permutations + 1)} rounded down, of them fit at least as well
+as the model, or until there are \code{num_permutations}. If \eqn{m} permutations were made, \eqn{b} of them as good, the p-value is \code{(b + 1) / (m + 1)}
+(the sequential p-value of Besag and Clifford 1991, counting the model itself). It is valid at every level, only less precise when it is large.
+
+The models built on permuted data have all the settings of \code{bart_machine}, also its number of chains and draws and its
+\code{interaction_constraints}.
+
+For an ordinal model, \code{covariates} can also name \code{linear_covariates} and the column of the \code{random_intercepts}. The rows of the latter are permuted as
+those of a covariate, which tests whether the groups matter given the other covariates. Without \code{covariates} the response is permuted against
+everything, the groups included.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -83,7 +102,16 @@ cov_importance_test(bart_machine, covariates = c(1))
 Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 with Bayesian Additive Regression Trees. Journal of Statistical
 Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
+
+Julian Besag, Peter Clifford (1991). Sequential Monte Carlo p-values. Biometrika, 78(2), 301-304. \doi{10.1093/biomet/78.2.301}
+
+Belinda Phipson, Gordon K. Smyth (2010). Permutation P-values Should Never Be Zero: Calculating Exact P-values When
+Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecular Biology, 9(1), Article 39.
+\doi{10.2202/1544-6115.1585}
+}
+\seealso{
+\code{\link{bartMachine_multiclass}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

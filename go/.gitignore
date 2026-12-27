@@ -1,0 +1,3 @@
+# made by vendor_engine.py; only the commits that release tags point to have them
+/internal/engine/
+/zengine*

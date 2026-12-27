@@ -10,11 +10,9 @@
 #   - R-CMD-check-nold:        R-hub's R built without long doubles, like CRAN's noLD check flavor.
 #                              Weekly and on dispatch.
 #
-# EDI's sanitizer, valgrind, rchk, lto and compile-only compiler flavors are deliberately not copied:
-# bartMachine has no src/ directory, so there is no compiled code for them to check, and running a JVM
-# under valgrind or ASAN only produces noise.
+# The sanitizers, valgrind, the tests of the engine without R and the static checks are in cpp-checks.yaml.
 #
-# All jobs run the full testthat suite (NOT_CRAN=true) with a heap that fits GitHub's runners.
+# All jobs run the full testthat suite (NOT_CRAN=true).
 
 on:
   push:
@@ -41,8 +39,6 @@ env:
   R_KEEP_PKG_SOURCE: yes
   # Run the full testthat suite (tests/testthat.R and skip_on_cran() honour this)
   NOT_CRAN: true
-  # GitHub runners have 7-16 GB of RAM; the suite defaults to a 20 GB heap
-  BART_TEST_JAVA_XMX: 3g
   # Log the time of every check step in 00check.log
   _R_CHECK_TIMINGS_: '0'
 
@@ -72,11 +68,6 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
       - uses: r-lib/actions/setup-pandoc@v2
 
       - uses: r-lib/actions/setup-r@v2
@@ -84,10 +75,6 @@ jobs:
           r-version: ${{ matrix.config.r }}
           http-user-agent: ${{ matrix.config.http-user-agent }}
           use-public-rspm: true
-
-      - name: Configure Java for R
-        if: runner.os != 'Windows'
-        run: sudo R CMD javareconf
 
       # The vignette (vignettes/bartMachine.Rnw) is pure LaTeX; R CMD build compiles it to PDF.
       # R ships Sweave.sty. The packages below are every TeX Live package the build reads, taken
@@ -124,8 +111,7 @@ jobs:
           working-directory: bartMachine
           extra-packages: |
             any::rcmdcheck
-            local::../bartMachineJARs
-            ${{ matrix.config.variant == 'devdeps' && 'github::s-u/rJava' || '' }}
+            ${{ matrix.config.variant == 'devdeps' && 'github::RcppCore/Rcpp' || '' }}
             ${{ matrix.config.variant == 'devdeps' && 'github::mllg/checkmate' || '' }}
             ${{ matrix.config.variant == 'devdeps' && 'github::tidyverse/ggplot2' || '' }}
             ${{ matrix.config.variant == 'devdeps' && 'github::HenrikBengtsson/matrixStats@develop' || '' }}
@@ -141,7 +127,55 @@ jobs:
 
   # CRAN also checks that the package works with only Depends/Imports installed. The matrix above always
   # has every Suggests package, so it cannot see an unguarded use of one. testthat is installed anyway so
-  # the tests still run; every other Suggests package (withr) is absent.
+  # the tests still run, and R.rsp because R CMD build needs the vignette builder; every other Suggests package is absent.
+  # Windows: R's checks crashed on the first fit from 2.2.0 to 2.3.0, while the MinGW builds of the other languages passed. This job found the
+  # cause (run 50917586215: scalar and vector ran 20 fits, avx2 crashed): MinGW's GCC does not keep the stack 32-byte aligned on 64-bit Windows for
+  # the AVX registers it spills (GCC bug 54412), so bart_kernels.cpp leaves the AVX2 kernels out of builds by GCC on Windows. The job now keeps
+  # that so: it fits with the kernels that remain, each in a process of its own (bartMachine:::bart_kernels_cpp chooses them), and fails if
+  # "avx2" is available again under Rtools.
+  windows-kernels:
+    name: windows kernels (the inner loops of the Rtools build, without AVX2)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          extra-packages: local::.
+          dependencies: '"hard"'
+      - name: Fit with each set of kernels
+        shell: bash
+        run: |
+          cat > fits.R <<'RCODE'
+          use <- commandArgs(TRUE)[1]
+          suppressMessages(library(bartMachine))
+          cat("available:", bartMachine:::bart_kernels_cpp(""), "\n")
+          bartMachine:::bart_kernels_cpp(use)
+          cat("using:", bartMachine:::bart_kernels_cpp("")[1], "\n")
+          for (i in 1:20) {
+            set.seed(i); n <- 50 + 10 * i
+            X <- data.frame(x1 = runif(n), x2 = runif(n), x3 = runif(n))
+            y <- if (i %% 2 == 0) factor(ifelse(X$x1 > 0.5, "high", "low"), levels = c("high", "low")) else 10 * X$x1 + X$x2 + rnorm(n)
+            m <- bartMachine(X, y, num_trees = 10 + i, verbose = FALSE, seed = i)
+            invisible(predict(m, X))
+          }
+          cat("20 fits ok with", use, "\n")
+          RCODE
+          failed=""
+          for k in scalar vector; do
+            Rscript fits.R "$k" || { echo "kernels $k: exit code $?"; failed="$failed $k"; }
+          done
+          echo "crashed or failed:${failed:- none}"
+          # GCC bug 54412: the AVX2 kernels must stay out of builds by GCC on Windows
+          if Rscript -e 'quit(status = as.integer("avx2" %in% bartMachine:::bart_kernels_cpp("")))'; then echo "avx2: left out, as it must be"; else
+            echo "::error title=GCC bug 54412::the AVX2 kernels are available in the Rtools build again; they crash there (bart_kernels.cpp)"; failed="$failed avx2"; fi
+          [ -z "$failed" ]
+
   R-CMD-check-no-suggests:
     runs-on: ubuntu-latest
     name: ubuntu-latest (release, no Suggests)
@@ -154,19 +188,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
       - uses: r-lib/actions/setup-pandoc@v2
 
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
-
-      - name: Configure Java for R
-        run: sudo R CMD javareconf
 
       # The vignette (vignettes/bartMachine.Rnw) is pure LaTeX; R CMD build compiles it to PDF.
       # R ships Sweave.sty. The packages below are every TeX Live package the build reads, taken
@@ -203,8 +229,8 @@ jobs:
           working-directory: bartMachine
           extra-packages: |
             any::rcmdcheck
+            any::R.rsp
             any::testthat
-            local::../bartMachineJARs
           dependencies: 'NA'
 
       - uses: r-lib/actions/check-r-package@v2
@@ -227,19 +253,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
-
       - uses: r-lib/actions/setup-pandoc@v2
 
       - uses: r-lib/actions/setup-r@v2
         with:
           use-public-rspm: true
-
-      - name: Configure Java for R
-        run: sudo R CMD javareconf
 
       # The vignette (vignettes/bartMachine.Rnw) is pure LaTeX; R CMD build compiles it to PDF.
       # R ships Sweave.sty. The packages below are every TeX Live package the build reads, taken
@@ -274,7 +292,7 @@ jobs:
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           working-directory: bartMachine
-          extra-packages: any::rcmdcheck, local::../bartMachineJARs
+          extra-packages: any::rcmdcheck
           needs: check
 
       - uses: r-lib/actions/check-r-package@v2
@@ -285,7 +303,7 @@ jobs:
           error-on: '"warning"'
 
   # CRAN's noLD flavor: R built without long doubles, where R-level numerics (quantiles, sums, the data
-  # preparation before the Java call) can round differently. R-hub's nold container. Weekly and dispatch.
+  # preparation before the engine) can round differently. R-hub's nold container. Weekly and dispatch.
   R-CMD-check-nold:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -306,19 +324,12 @@ jobs:
         shell: bash
         run: |
           cp -a repo/bartMachine/. .
-          cp -a repo/bartMachineJARs /tmp/bartMachineJARs
           rm -rf repo
           test -f DESCRIPTION
-
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: "21"
 
       - name: Configure this leg
         shell: bash
         run: |
-          R CMD javareconf
           {
             echo '_R_CHECK_FORCE_SUGGESTS_=false'
             echo '_R_CHECK_CRAN_INCOMING_=false'
@@ -336,7 +347,7 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           job-config: ${{ env.JOB_CONFIG }}
-          extra-packages: any::rcmdcheck, any::testthat, local::/tmp/bartMachineJARs
+          extra-packages: any::rcmdcheck, any::testthat
 
       - uses: r-hub/actions/run-check@v1
         with:

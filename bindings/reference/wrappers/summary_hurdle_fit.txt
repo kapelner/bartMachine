@@ -1,0 +1,3 @@
+bartMachine two-part (hurdle) model: n = 80, 40 zeros (50%), positive part on the log scale
+zero part: probit BART on all rows; positive part: BART regression on 40 rows, posterior mean of sigma^2 0.08195
+each with 10 trees and 100 posterior samples

@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try bartMachine in your browser</title>
+<meta name="description" content="Run bartMachine (Bayesian additive regression trees) in your browser with webR: no installation.">
+<link rel="icon" href="favicon.ico">
+<style>
+  :root { --fg: #1d2330; --muted: #5b6475; --line: #d9dee8; --accent: #2f5d9b; --bg: #fbfcfe; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--fg); background: var(--bg); }
+  header, main { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+  header { padding-top: 28px; display: flex; align-items: center; gap: 16px; }
+  header img { height: 64px; }
+  h1 { font-size: 1.6rem; margin: 0; }
+  header p { margin: 2px 0 0; color: var(--muted); }
+  nav { margin-left: auto; }
+  nav a { color: var(--accent); text-decoration: none; margin-left: 16px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 20px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  textarea { width: 100%; height: 440px; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding: 12px;
+             border: 1px solid var(--line); border-radius: 8px; background: #fff; resize: vertical; tab-size: 2; }
+  .bar { display: flex; gap: 10px; align-items: center; margin: 10px 0; flex-wrap: wrap; }
+  button { font: inherit; padding: 7px 16px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: #fff; color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  select { font: inherit; padding: 6px; border-radius: 6px; border: 1px solid var(--line); }
+  #status { color: var(--muted); font-size: .92rem; }
+  #output { border: 1px solid var(--line); border-radius: 8px; background: #fff; min-height: 440px; padding: 12px; overflow: auto; }
+  #output pre { margin: 0 0 8px; white-space: pre-wrap; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  #output pre.err { color: #a12a2a; }
+  #output canvas { max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; }
+  footer { max-width: 1100px; margin: 24px auto 40px; padding: 0 20px; color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.png" alt="bartMachine logo" onerror="this.remove()">
+  <div>
+    <h1>Try bartMachine in your browser</h1>
+    <p>Bayesian additive regression trees, running in R compiled to WebAssembly (webR). Nothing to install, and your data stay on your computer.</p>
+  </div>
+  <nav><a href="index.html">Home</a><a href="reference/index.html">Reference</a><a href="articles/bartMachine.html">Vignette</a></nav>
+</header>
+<main>
+  <div class="bar">
+    <button id="run" disabled>Run</button>
+    <select id="example" aria-label="Example">
+      <option value="regression">Regression with intervals</option>
+      <option value="classification">Classification</option>
+      <option value="missing">Missing data</option>
+      <option value="importance">Variable importance and partial dependence</option>
+    </select>
+    <button id="reset" class="secondary">Reset example</button>
+    <span id="status">Starting R…</span>
+  </div>
+  <div class="grid">
+    <textarea id="code" spellcheck="false" aria-label="R code"></textarea>
+    <div id="output" aria-live="polite"></div>
+  </div>
+</main>
+<footer>
+  The first run downloads R and the package (some tens of MB) and is slower; webR runs on one thread, so keep models small here.
+  For real work, install the package: <code>install.packages("bartMachine")</code>.
+  Powered by <a href="https://docs.r-wasm.org/webr/latest/">webR</a>; the package comes from
+  <a href="https://kapelner.r-universe.dev/bartMachine">R-universe</a>.
+</footer>
+<script type="module">
+const EXAMPLES = {
+  regression: `# Regression: fit, predict, and intervals
+library(bartMachine)
+set.seed(1)
+n <- 200
+X <- data.frame(x1 = runif(n), x2 = runif(n), x3 = runif(n))
+y <- 10 * sin(pi * X$x1 * X$x2) + 5 * X$x3 + rnorm(n)
+
+fit <- bartMachine(X[1:150, ], y[1:150], num_trees = 30, seed = 1, verbose = FALSE)
+fit
+
+yhat <- predict(fit, X[151:200, ])
+pi <- calc_prediction_intervals(fit, X[151:200, ], conf_level = 0.95)
+cat("test RMSE:", sqrt(mean((yhat - y[151:200])^2)), "\\n")
+cat("coverage of the 95% prediction intervals:",
+    mean(y[151:200] >= pi[, "pi_lower"] & y[151:200] <= pi[, "pi_upper"]), "\\n")
+plot_y_vs_yhat(fit, prediction_intervals = TRUE)`,
+  classification: `# Binary classification: y is a factor with two levels
+library(bartMachine)
+set.seed(1)
+n <- 250
+X <- data.frame(age = runif(n, 20, 80), dose = runif(n))
+p <- plogis(-4 + 0.05 * X$age + 2 * X$dose)
+y <- factor(ifelse(runif(n) < p, "event", "none"), levels = c("event", "none"))
+
+fit <- bartMachine(X, y, num_trees = 30, seed = 1, verbose = FALSE)
+fit
+# probability of the first level, "event"
+head(round(predict(fit, X, type = "prob"), 3))
+table(predicted = predict(fit, X, type = "class"), actual = y)`,
+  missing: `# Missing predictor values: no imputation needed
+library(bartMachine)
+set.seed(1)
+n <- 250
+X <- data.frame(x1 = runif(n), x2 = runif(n))
+y <- 4 * X$x1 + 2 * X$x2 + rnorm(n, sd = 0.5)
+X$x1[X$x1 > 0.7 & runif(n) < 0.6] <- NA   # high values go missing more often
+mean(is.na(X$x1))
+
+fit <- bartMachine(X, y, use_missing_data = TRUE, missing_indicators = TRUE,
+                   num_trees = 30, seed = 1, verbose = FALSE)
+fit
+predict(fit, data.frame(x1 = c(NA, 0.2), x2 = c(0.5, 0.5)))`,
+  importance: `# Which predictors matter, and how
+library(bartMachine)
+set.seed(1)
+n <- 200
+X <- data.frame(x1 = runif(n), x2 = runif(n), noise1 = runif(n), noise2 = runif(n))
+y <- 5 * X$x1^2 + 3 * X$x2 + rnorm(n, sd = 0.5)
+
+fit <- bartMachine(X, y, num_trees = 30, seed = 1, verbose = FALSE)
+imp <- investigate_var_importance(fit, num_replicates = 3, verbose = FALSE)
+round(imp$avg_var_props, 3)
+pd <- pd_plot(fit, j = "x1", verbose = FALSE)`
+};
+
+const code = document.getElementById("code");
+const out = document.getElementById("output");
+const status = document.getElementById("status");
+const runButton = document.getElementById("run");
+const example = document.getElementById("example");
+const params = new URLSearchParams(location.search);
+if (params.get("example") in EXAMPLES) example.value = params.get("example");
+code.value = params.get("code") ?? EXAMPLES[example.value];
+example.onchange = () => { code.value = EXAMPLES[example.value]; };
+document.getElementById("reset").onclick = () => { code.value = EXAMPLES[example.value]; };
+
+function show(text, cls) {
+  const pre = document.createElement("pre");
+  if (cls) pre.className = cls;
+  pre.textContent = text;
+  out.appendChild(pre);
+}
+
+let webR;
+try {
+  const { WebR } = await import("https://webr.r-wasm.org/latest/webr.mjs");
+  webR = new WebR();
+  await webR.init();
+  status.textContent = "Installing bartMachine…";
+  await webR.evalRVoid(`webr::install("bartMachine", repos = c("https://kapelner.r-universe.dev", "https://repo.r-wasm.org"), quiet = TRUE)`);
+  const version = await webR.evalRString(`as.character(packageVersion("bartMachine"))`);
+  if (version.split(".")[0] < 2) {
+    status.textContent = "";
+    show(`R-universe still serves bartMachine ${version}, whose engine is Java, which cannot run in a browser. ` +
+         "This page works with version 2.0.0 and later (C++ engine), as soon as R-universe builds it.", "err");
+  } else {
+    await webR.evalRVoid(`suppressMessages(library(bartMachine)); set_bart_machine_num_cores(1, verbose = FALSE)`);
+    status.textContent = `Ready: bartMachine ${version} in webR.`;
+    runButton.disabled = false;
+  }
+} catch (e) {
+  status.textContent = "";
+  show("Could not start R in this browser: " + e.message, "err");
+}
+
+runButton.onclick = async () => {
+  runButton.disabled = true;
+  out.innerHTML = "";
+  status.textContent = "Running…";
+  const shelter = await new webR.Shelter();
+  try {
+    const result = await shelter.captureR(code.value, {
+      withAutoprint: true, captureStreams: true, captureConditions: false,
+      captureGraphics: { width: 640, height: 480 }
+    });
+    let run = [], runType = null;   // consecutive lines of the same stream go into one block
+    const flush = () => { if (run.length) show(run.join("\n"), runType === "stderr" ? "err" : null); run = []; };
+    for (const line of result.output) {
+      if (line.type !== runType) { flush(); runType = line.type; }
+      run.push(line.data);
+    }
+    flush();
+    for (const image of result.images) {
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width; canvas.height = image.height;
+      canvas.getContext("2d").drawImage(image, 0, 0);
+      out.appendChild(canvas);
+    }
+    status.textContent = "Done.";
+  } catch (e) {
+    show(e.message, "err");
+    status.textContent = "Error.";
+  } finally {
+    await shelter.purge();
+    runButton.disabled = false;
+  }
+};
+</script>
+</body>
+</html>

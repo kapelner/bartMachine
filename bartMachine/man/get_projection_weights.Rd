@@ -31,7 +31,6 @@ The intuition is because due to the backfitting there is multiple counting. But 
 }
 \examples{
 \dontrun{
-options(java.parameters = c("-Xmx20g", "--add-modules=jdk.incubator.vector", "-XX:+UseZGC"))
 pacman::p_load(bartMachine, tidyverse)
 
 seed = 1984
@@ -42,11 +41,10 @@ sigma = 0.1
 y = x + rnorm(n, 0, sigma)
 
 num_trees = 200
-num_iterations_after_burn_in = 1000
+num_samples = 1000
 bart_mod = bartMachine(data.frame(x = x), y,
-	flush_indices_to_save_RAM = FALSE,
-	num_trees = num_trees,
-	num_iterations_after_burn_in = num_iterations_after_burn_in,
+		num_trees = num_trees,
+	num_samples = num_samples,
 	seed = seed)
 bart_mod
 

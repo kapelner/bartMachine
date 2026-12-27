@@ -1,0 +1,100 @@
+--- a/bartMachine/src/bart_chain.cpp
++++ b/bartMachine/src/bart_chain.cpp
+@@ -167,6 +167,9 @@
+     return !done();
+   }
+   if (s_.classification && next_tree_ == 0) {
++    if (s_.level_moves) {
++      move_level();
++    }
+     sample_latent_responses();
+   }
+   const int until = static_cast<int>(std::min<std::int64_t>(s_.num_trees, next_tree_ + 1 + RECORDS_PER_STEP / n_));
+@@ -351,6 +354,58 @@
+   kept_.tree_start.push_back(static_cast<int>(kept_.split_attribute.size()));
+ }
+ 
++// Adds one number to the sum of the trees at all records (a part of it to every leaf of every tree), with a Metropolis-Hastings step whose target has the
++// latent responses integrated out: the probit likelihood times the prior of the leaf values. They are drawn again right after it. Given the latent responses, which
++// keep their sign, the level could move only a little in an iteration, and the less the more records of one class there are. The proposal is normal, from a Newton step.
++void Chain::move_level() {
++  complete_residuals();
++  node_list_.clear();
++  for (const Tree& tree : trees_) {
++    leaves(tree.root, node_list_);
++  }
++  double leaf_sum = 0;
++  for (const Node* leaf : node_list_) {
++    leaf_sum += leaf->leaf_value;
++  }
++  const double m = s_.num_trees, num_leaves = static_cast<double>(node_list_.size());
++  struct Newton {
++    double ln_density, step, precision;
++  };
++  // the log density with the level moved by g, and the mean (from there) and the precision of the proposal that is made there
++  const auto at = [&](double g) {
++    double ln_density = -(2 * leaf_sum / m * g + num_leaves / (m * m) * g * g) / (2 * sigsq_mu_);
++    double slope = -(leaf_sum / m + num_leaves / (m * m) * g) / sigsq_mu_, curvature = num_leaves / (m * m) / sigsq_mu_;
++    for (int i = 0; i < n_; i++) {
++      const double sign = y_->y[i] == 1 ? 1 : -1, z = sign * (y_trans_[i] - residuals_[i] + g);
++      const double p = normal_cdf(z), ratio = 0.3989422804014327 * portable_exp(-0.5 * z * z) / p;
++      ln_density += portable_log(p);
++      slope += sign * ratio;
++      curvature += std::max(0.0, ratio * (z + ratio));
++    }
++    return Newton{ln_density, slope / curvature, curvature};
++  };
++  const auto ln_proposal = [](double distance, const Newton& from) {
++    return 0.5 * portable_log(from.precision) - 0.5 * from.precision * (distance - from.step) * (distance - from.step);
++  };
++  const Newton here = at(0);
++  const double g = rng_.normal(here.step, 1 / here.precision);
++  const Newton there = at(g);
++  if (!(portable_log(rng_.uniform()) < there.ln_density - here.ln_density + ln_proposal(-g, there) - ln_proposal(g, here))) {
++    return;
++  }
++  for (Node* leaf : node_list_) {
++    leaf->leaf_value += g / m;
++  }
++  for (Tree& tree : trees_) {
++    for (double& v : tree.value) {
++      v += g / m;
++    }
++  }
++  for (double& r : residuals_) {
++    r -= g;
++  }
++}
++
+ void Chain::sample_latent_responses() {
+   complete_residuals();
+   for (int i = 0; i < n_; i++) {
+--- a/bartMachine/src/bart_chain.h
++++ b/bartMachine/src/bart_chain.h
+@@ -33,6 +33,7 @@
+   int num_warm_start = 0;  // this many of the first iterations (of the burn-in) draw every tree from the root down
+   // Sample the variance of the leaf values, whose prior is then inverse gamma with this shape and rate; k only gives the start
+   bool sample_k = false;
++  bool level_moves = false;  // classification: also move the level of the sum of trees as a whole, see Chain::move_level
+   double leaf_var_shape = 3, leaf_var_rate = NaN;  // NaN: the default rate (see Chain::Chain)
+   bool cache_splits = true;   // mem_cache_for_speed
+   std::vector<double> cov_split_prior;                  // empty: uniform over the predictors that can split a node
+@@ -150,6 +151,7 @@
+   void set_sums(Node* node, bool known);
+   void sample_sigsq();
+   void sample_leaf_variance();
++  void move_level();
+   double k_of(double leaf_variance) const;
+ 
+   // Metropolis-Hastings steps; each makes its proposal on the tree and returns the log ratio
+--- a/bartMachine/src/rcpp_bart.cpp
++++ b/bartMachine/src/rcpp_bart.cpp
+@@ -53,6 +53,8 @@
+   b.change_any_node = !change_any_node.isNULL() && Rcpp::as<bool>(change_any_node);
+   const Rcpp::RObject num_warm_start = optional_setting(s, "num_warm_start");
+   b.num_warm_start = num_warm_start.isNULL() ? 0 : Rcpp::as<int>(num_warm_start);
++  const Rcpp::RObject level_moves = optional_setting(s, "level_moves");
++  b.level_moves = !level_moves.isNULL() && Rcpp::as<bool>(level_moves);
+   const Rcpp::RObject sample_k = optional_setting(s, "sample_k");
+   b.sample_k = !sample_k.isNULL() && Rcpp::as<bool>(sample_k);
+   if (b.sample_k) {

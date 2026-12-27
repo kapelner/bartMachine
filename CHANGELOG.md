@@ -3,6 +3,41 @@
 Changes to this repository by release. Changes to the R package itself are also listed in
 [`bartMachine/NEWS.md`](bartMachine/NEWS.md), which CRAN and the pkgdown site show.
 
+## 2.3.0 (unreleased)
+
+- The engine's model file is in version 2 of its format: a tree with the splits of the same tree in the sample before, as most
+  have, is written as its leaf values only, the daughters of the splits (which follow from the breadth-first order) are not
+  written, and integers are varints. No compressor is needed and every double is kept, so a model reads back bit for bit. Files of
+  version 1 (the layout of 2.2) are still read, and written on request. Version 3 holds the other kinds of model: causal effects,
+  survival, competing risks, recurrent events, hurdle, the three multiclass methods, and models with a linear part, random
+  intercepts, ordinal or heteroskedastic responses, censoring, or a Bayesian causal forest. Specification:
+  `bartMachine/inst/model_file_format.md`.
+- One implementation, `bartMachine/src/bart_model_file.{h,cpp}` (R-free), serves the R package and every binding, so all write the
+  same bytes for the same model. The C interface: `bart_save()` / `bart_serialize()` write version 2,
+  `bart_save_version()` / `bart_serialize_version()` version 1 on request, and `bart_wrapper_serialize()` /
+  `bart_multiclass_serialize()` version 3. The trees no longer keep the leaves' average
+  responses (`leaf_y_avg`) unless the fit asks for them (`keep_leaf_y_avg`); the model file never holds them.
+- `bindings/reference/`: `regression/` and `classification/` hold `model.bart` in version 2 and the same model in version 1
+  (`model_v1.bart`); `wrappers/` and `multiclass/` hold the reference models of the other kinds in version 3 (all in `SHA256SUMS`).
+  The test of every binding (Python, Ruby, JavaScript, MATLAB/Octave, Java, C#, PHP, Swift, Julia, Erlang, Rust, Go, Stata) checks
+  that saving its own fit gives the bytes of `model.bart`, that loading `model.bart` gives every number of the reference, and that
+  `model_v1.bart` loads and predicts the same.
+- `cpp_tests/test_model_file.cpp` tests the format; `cpp_tests/fuzz/model_file.cpp`: a file of version 1 is written in version 2,
+  which must read back to the same bytes.
+- `scripts/install_all_language_packages.sh [--rebuild] [LANGUAGE...]` installs the package of each language for the user and
+  checks it against the reference predictions; `--rebuild` compiles everything from scratch, and the time each language took to
+  compile and to install is printed.
+- R package: see `bartMachine/NEWS.md` (`bart_machine_save()`, `bart_machine_load()`, smaller models, `keep_leaf_y_avg`, print and
+  summary of loaded models).
+
+## 2.0.0 (unreleased)
+
+- The Java engine (`bartMachine/java`), its JAR build (`build.xml`), the GPU code and the Java documentation are removed;
+  commit 5173f8a is the last one that has them. The engine is now C++, in `bartMachine/src`.
+- `calibration/java_vs_cpp/` holds the comparison of the two engines, `calibration/stationarity/` an exact test of the
+  sampler's stationary distribution for every option that changes its steps.
+- R package: see `bartMachine/NEWS.md`.
+
 ## 1.4.5 (unreleased)
 
 The package version is now 1.4.5, since 1.4.4 is on CRAN; the CRAN-incoming check fails when the repository's

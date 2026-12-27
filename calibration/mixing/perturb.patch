@@ -1,0 +1,149 @@
+--- a/bartMachine/src/bart_chain.cpp
++++ b/bartMachine/src/bart_chain.cpp
+@@ -537,6 +537,9 @@
+ }
+ 
+ double Chain::propose_change(Node* root) {
++  if (s_.prob_perturb > 0 && s_.num_cuts == 0 && rng_.uniform() < s_.prob_perturb) {
++    return propose_perturb(root);
++  }
+   node_list_.clear();
+   if (s_.change_any_node) {
+     split_nodes(root, node_list_);
+@@ -622,6 +625,73 @@
+   return ln_subtree(node, true) - ln_old + ln_carried_;
+ }
+ 
++std::pair<int, int> Chain::values_around(const Node* node, int j, int limit) const {
++  return x_->with_codes(j, [node, limit](const auto* codes) {
++    using Code = typename std::decay<decltype(codes[0])>::type;
++    const int* records = node->records.data();
++    const int n = node->n;
++    // the code of a missing value is the largest, so it is above, but only if nothing else is
++    const std::int64_t missing = static_cast<Code>(Predictors::MISSING_CODE);
++    std::int64_t below = -1, above = missing;
++    for (int at = 0; at < n; at++) {
++      const std::int64_t r = codes[records[at]];
++      const bool right = r > limit;
++      below = std::max(below, right ? -1 : r);
++      above = std::min(above, right ? r : missing);
++    }
++    return std::make_pair(static_cast<int>(below), above == missing ? -1 : static_cast<int>(above));
++  });
++}
++
++// The perturbation of Pratola (2016) for split values that are values of the data: the split value of a node moves to one near it, and the rules below are carried over. With
++// the stretch of training values that are the same rule (see carry_rule), a point in it is drawn, moved by a symmetric step, and the rule of the stretch it ends
++// in is taken. The way back starts with a point in that one, so the ratio of the proposals is that of the lengths of the stretches.
++double Chain::propose_perturb(Node* root) {
++  node_list_.clear();
++  split_nodes(root, node_list_);
++  Node* node = node_list_[static_cast<int>(std::floor(rng_.uniform() * node_list_.size()))];
++  const int j = node->split_attribute;
++  const bool above_leaves = node->left->is_leaf && node->right->is_leaf;
++  const double scales[] = {0.01, 0.05, 0.2};
++  const int most = 1 + static_cast<int>(scales[static_cast<int>(3 * rng_.uniform())] * x_->num_distinct(j));
++  const int step = 1 + static_cast<int>(rng_.uniform() * most), direction = rng_.uniform() < 0.5 ? -1 : 1;
++  const std::pair<int, int> was = values_around(node, j, node->split_rank);
++  const int u = was.first + static_cast<int>(rng_.uniform() * (was.second - was.first)) + direction * step;
++  if (u >= was.first && u < was.second) {
++    return -INF;  // the same rule: nothing to do
++  }
++  const std::pair<int, int> now = values_around(node, j, u);
++  if (now.first < 0 || now.second < 0) {
++    return -INF;
++  }
++  ln_carried_ = portable_log(static_cast<double>(was.second - was.first)) - portable_log(static_cast<double>(now.second - now.first));
++  const int num_growable_old = above_leaves ? num_growable_daughters(node) : 0;
++  const double ln_old = above_leaves ? 0 : ln_subtree(node, true);
++  step_ = Step::change;
++  proposal_ = node;
++  old_attribute_ = j;
++  old_value_ = node->split_value;
++  old_rank_ = node->split_rank;
++  old_missing_right_ = node->missing_right;
++  old_left_ = node->left;
++  old_right_ = node->right;
++  node->left = node->right = nullptr;
++  node->split_rank = now.first;
++  node->split_value = x_->distinct_value(j, now.first);
++  if (!above_leaves) {
++    return copy_subtree(node, nullptr) ? ln_subtree(node, true) - ln_old + ln_carried_ : -INF;
++  }
++  node->left = new_node(node);
++  node->right = new_node(node);
++  partition(node);
++  const auto ln_leaf = [this](Node* leaf) {
++    const double s = response_sum(leaf), v = sigsq_ + leaf->n * sigsq_mu_;
++    return -0.5 * portable_log(v) + sigsq_mu_ / (2 * sigsq_) * (s * s / v);
++  };
++  return ln_leaf(node->left) + ln_leaf(node->right) - ln_leaf(old_left_) - ln_leaf(old_right_) +
++         (num_growable_daughters(node) - num_growable_old) * ln_one_minus_split_prob(node->depth + 1) + ln_carried_;
++}
++
+ // Gives the node the rule of old, adapted to the node's records. False if that is not possible.
+ //
+ // For the records of old, every split value from its own (a value of one of them) up to just below the next larger one is
+@@ -643,29 +713,10 @@
+   if (!std::binary_search(predictors.begin(), predictors.end(), j)) {
+     return false;
+   }
+-  // the ranks of the largest value <= the limit and of the smallest one above it, among a node's records (-1: none)
+-  const auto around = [this, j](const Node* of, int limit) {
+-    return x_->with_codes(j, [of, limit](const auto* codes) {
+-      using Code = typename std::decay<decltype(codes[0])>::type;
+-      int below = -1, above = -1;
+-      for (int i : of->records) {
+-        if (codes[i] == static_cast<Code>(Predictors::MISSING_CODE)) {
+-          continue;
+-        }
+-        const int r = static_cast<int>(codes[i]);
+-        if (r <= limit) {
+-          below = std::max(below, r);
+-        } else if (above < 0 || r < above) {
+-          above = r;
+-        }
+-      }
+-      return std::make_pair(below, above);
+-    });
+-  };
+-  const std::pair<int, int> was = around(old, old->split_rank);
++  const std::pair<int, int> was = values_around(old, j, old->split_rank);
+   const int g = was.second - was.first;
+   const int u = was.first + static_cast<int>(rng_.uniform() * g);
+-  const std::pair<int, int> now = around(node, u);
++  const std::pair<int, int> now = values_around(node, j, u);
+   if (now.first < 0 || now.second < 0) {
+     return false;
+   }
+--- a/bartMachine/src/bart_chain.h
++++ b/bartMachine/src/bart_chain.h
+@@ -28,6 +28,7 @@
+   double sample_var_y = NaN;  // the estimate of the variance of the transformed response (NaN: its sample variance)
+   double prob_grow = 2.5 / 9;
+   double prob_prune = 2.5 / 9;
++  double prob_perturb = 0;  // the share of the change steps that only move a split value to a near one, see Chain::propose_perturb
+   bool change_any_node = false;  // the change step picks any split node, not only those above two leaves
+   bool dispersed_starts = false;
+   int num_warm_start = 0;  // this many of the first iterations (of the burn-in) draw every tree from the root down
+@@ -157,6 +158,9 @@
+   double propose_prune(Node* root);
+   double propose_change(Node* root);
+   double propose_change_above(Node* node);
++  double propose_perturb(Node* root);
++  // The ranks of the largest value of a node's records that is at most the limit and of the smallest one above it (-1: none)
++  std::pair<int, int> values_around(const Node* node, int j, int limit) const;
+   bool copy_subtree(Node* node, const Node* old);
+   bool carry_rule(const Node* old, Node* node);
+   double ln_subtree(Node* node, bool is_top);
+--- a/bartMachine/src/rcpp_bart.cpp
++++ b/bartMachine/src/rcpp_bart.cpp
+@@ -53,6 +53,8 @@
+   b.change_any_node = !change_any_node.isNULL() && Rcpp::as<bool>(change_any_node);
+   const Rcpp::RObject num_warm_start = optional_setting(s, "num_warm_start");
+   b.num_warm_start = num_warm_start.isNULL() ? 0 : Rcpp::as<int>(num_warm_start);
++  const Rcpp::RObject prob_perturb = optional_setting(s, "prob_perturb");
++  b.prob_perturb = prob_perturb.isNULL() ? 0 : Rcpp::as<double>(prob_perturb);
+   const Rcpp::RObject sample_k = optional_setting(s, "sample_k");
+   b.sample_k = !sample_k.isNULL() && Rcpp::as<bool>(sample_k);
+   if (b.sample_k) {

@@ -1,0 +1,939 @@
+#!/usr/bin/env Rscript
+# bartMachine MCP server: exposes fitting, prediction, intervals, importance, diagnostics, tests and partial dependence, and the
+# causal, survival and hurdle models of 2.3.0, as tools of the Model Context Protocol, so agents that don't write R can use
+# bartMachine. Transport: stdio (one JSON-RPC message per line). Needs R, bartMachine (>= 2.3.0) and jsonlite. Installed with the
+# package (inst/mcp/) and started by bartMachine::mcp_serve(); see mcp/README.md in the repository for the client configuration.
+#
+#   Rscript -e "bartMachine::mcp_serve()"    serve on stdin / stdout (or: Rscript <this file>)
+#   BARTMACHINE_MCP_THREADS=4                threads for the engine (default: 2; mcp_serve(threads = 4) sets it)
+#
+# Models live in this process, under ids that the fit tools return, until the server stops; save_model / load_model keep them, by
+# default in the engine's model file, which R and every other language of bartMachine read. Data come inline (an array of row
+# objects or an object of columns) or from a CSV file. Nothing but protocol messages is ever written to stdout: the package's own
+# output goes to stderr.
+
+options(bartMachine.verbose = FALSE)   # quiet mode (bartMachine >= 2.3.0): no messages from building or predicting
+suppressPackageStartupMessages({
+  library(jsonlite)
+  invisible(utils::capture.output(library(bartMachine)))
+})
+SERVER_VERSION <- "0.2.0"
+if (utils::packageVersion("bartMachine") < "2.3.0") {
+  cat("bartmachine_mcp.R needs bartMachine >= 2.3.0; this is ", as.character(utils::packageVersion("bartMachine")), "\n", sep = "", file = stderr())
+  quit(status = 1)
+}
+threads <- suppressWarnings(as.integer(Sys.getenv("BARTMACHINE_MCP_THREADS", "2")))
+invisible(utils::capture.output(set_bart_machine_num_cores(if (is.na(threads) || threads < 1) 2L else threads)))
+models <- new.env()
+next_id <- 0L
+
+log_err <- function(...) cat(..., "\n", sep = "", file = stderr())
+`%||%` <- function(a, b) if (is.null(a)) b else a
+
+# Runs code with everything it prints sent to stderr; returns its value.
+quietly <- function(expr) {
+  value <- NULL
+  out <- utils::capture.output(value <- withCallingHandlers(expr, warning = function(w) {
+    log_err("warning: ", conditionMessage(w)); invokeRestart("muffleWarning")
+  }))
+  if (length(out)) log_err(paste(out, collapse = "\n"))
+  value
+}
+
+# ---------------------------------------------------------------- data
+as_frame <- function(data, path, what = "data") {
+  if (!is.null(path)) {
+    if (!file.exists(path)) stop(what, "_csv_path: no file at ", path)
+    df <- utils::read.csv(path, stringsAsFactors = FALSE, check.names = FALSE)
+  } else if (!is.null(data)) {
+    df <- jsonlite::fromJSON(jsonlite::toJSON(data, auto_unbox = TRUE, null = "null", na = "null", digits = I(17)))   # 17 significant digits: every double round-trips exactly
+    df <- as.data.frame(df, stringsAsFactors = FALSE, check.names = FALSE)
+  } else stop("give the ", what, ", either inline as \"", what, "\" or as a file in \"", what, "_csv_path\"")
+  if (!nrow(df)) stop("the ", what, " have no rows")
+  for (j in names(df)) if (is.character(df[[j]]) || is.logical(df[[j]])) df[[j]] <- factor(df[[j]])
+  df
+}
+
+column_of <- function(df, name, arg) {
+  if (is.null(name) || !name %in% names(df)) stop(arg, ": no column named \"", name, "\"")
+  df[[name]]
+}
+
+# The predictor columns: those given, or every column but the ones used otherwise.
+predictor_frame <- function(df, predictors, used) {
+  preds <- if (length(predictors)) unlist(predictors) else setdiff(names(df), used)
+  bad <- setdiff(preds, names(df)); if (length(bad)) stop("predictors: no column(s) ", paste(bad, collapse = ", "))
+  if (!length(preds)) stop("predictors: no predictor columns are left")
+  df[, preds, drop = FALSE]
+}
+
+new_model <- function(fit) {
+  next_id <<- next_id + 1L
+  id <- paste0("m", next_id)
+  assign(id, fit, envir = models)
+  model_summary(id, fit)
+}
+
+get_model <- function(id) {
+  if (is.null(id) || !exists(id, envir = models, inherits = FALSE)) {
+    stop("unknown model_id \"", id, "\"; list_models shows the models of this session")
+  }
+  get(id, envir = models)
+}
+
+kind_of <- function(fit) {
+  if (inherits(fit, "bartMachineCausal")) return("causal")
+  if (inherits(fit, "bartMachineBCF")) return("bcf")
+  if (inherits(fit, "bartMachineRecurrent")) return("recurrent")
+  if (inherits(fit, "bartMachineSurvival")) return(fit$type)
+  if (inherits(fit, "bartMachineHurdle")) return("hurdle")
+  fit$pred_type
+}
+
+is_censored <- function(fit) {
+  inherits(fit, "bartMachine") && identical(fit$pred_type, "regression") &&
+    (isTRUE(fit$additions$censored) || !is.null(fit$additions$upper))
+}
+
+need_kind <- function(fit, kinds, tool) {
+  k <- kind_of(fit)
+  if (!k %in% kinds) stop(tool, " works on ", paste(kinds, collapse = " or "), " models; this one is ", k)
+  k
+}
+
+# The columns a model of bartMachine() needs of new data. fit$X has only those of the trees, without the linear part and the groups.
+predictor_names <- function(fit) unique(c(colnames(fit$X), fit$additions$linear$names, fit$additions$group$name))
+
+# The covariates of the other kinds. A Bayesian causal forest keeps its propensity scores in X as a column of its own.
+covariate_names <- function(fit) if (inherits(fit, "bartMachineBCF")) setdiff(names(fit$X), "propensity") else names(fit$X)
+
+predictors_of <- function(fit, df) {
+  names_needed <- predictor_names(fit)
+  missing <- setdiff(names_needed, names(df))
+  if (length(missing)) stop("the data lack the predictor column(s) ", paste(missing, collapse = ", "), " that the model was fit with")
+  df[, names_needed, drop = FALSE]
+}
+
+wrapper_predictors <- function(fit, df) {
+  names_needed <- covariate_names(fit)
+  if (is.null(names_needed)) return(df)
+  missing <- setdiff(names_needed, names(df))
+  if (length(missing)) stop("the data lack the covariate column(s) ", paste(missing, collapse = ", "), " that the model was fit with")
+  df[, names_needed, drop = FALSE]
+}
+
+safe <- function(expr) tryCatch(expr, error = function(e) NULL)
+
+# ---------------------------------------------------------------- plots
+drawn_png <- NULL    # the image of the tool call being answered; handle() sends and clears it
+
+# Whether the call asks for the plot: off unless it does, since an image costs the client far more than the numbers.
+wants_plot <- function(a) {
+  if (is.null(a$plot)) return(FALSE)
+  if (!is.logical(a$plot) || length(a$plot) != 1 || is.na(a$plot)) stop("plot must be true or false")
+  a$plot
+}
+
+# Runs code that draws, on a PNG device without a display, and keeps the image for the answer; returns the code's value. The device is
+# closed and the file deleted whatever happens. Without `wanted`, only runs the code.
+drawing <- function(wanted, expr, width = 800, height = 600) {
+  if (!wanted) return(expr)
+  file <- tempfile("bartmachine_mcp_", fileext = ".png")
+  on.exit(unlink(file))
+  cairo <- isTRUE(unname(capabilities("cairo")))
+  if (!cairo && !isTRUE(unname(capabilities("png")))) {
+    stop("plot: this installation of R cannot write PNG images without a display (capabilities(\"cairo\") is FALSE); call the tool without plot")
+  }
+  open_png <- function(...) grDevices::png(file, width = width, height = height, res = 96, ...)
+  if (cairo && .Platform$OS.type == "unix") open_png(type = "cairo") else open_png()
+  device <- grDevices::dev.cur()
+  close_png <- function() if (device %in% grDevices::dev.list()) grDevices::dev.off(device)
+  on.exit(close_png(), add = TRUE, after = FALSE)
+  value <- expr
+  close_png()
+  if (!file.exists(file) || file.size(file) == 0) stop("plot: no image was drawn; call the tool without plot for the numbers")
+  drawn_png <<- readBin(file, "raw", file.size(file))
+  value
+}
+
+# Two plots of ggplot2 in one image, one above the other.
+print_stacked <- function(top, bottom) {
+  grid::grid.newpage()
+  grid::pushViewport(grid::viewport(layout = grid::grid.layout(2, 1)))
+  print(top, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
+  print(bottom, vp = grid::viewport(layout.pos.row = 2, layout.pos.col = 1))
+  grid::popViewport()
+}
+
+# Room for a name per predictor under the axis.
+width_for <- function(fit) min(1600, max(800, 100 + 20 * fit$p))
+
+# Event histories of recurrent-event data: an array of arrays (one per row), or a column of times separated by ";".
+histories_of <- function(a, df) {
+  if (!is.null(a$event_times)) {
+    h <- lapply(a$event_times, function(t) as.numeric(unlist(t)))
+  } else if (!is.null(a$event_times_column)) {
+    col <- as.character(column_of(df, a$event_times_column, "event_times_column"))
+    h <- lapply(col, function(s) if (is.na(s) || !nzchar(trimws(s))) numeric(0) else as.numeric(strsplit(s, ";", fixed = TRUE)[[1]]))
+  } else stop("give each row's event times: \"event_times\" (an array of arrays, one per row) or \"event_times_column\" (times separated by \";\")")
+  if (length(h) != nrow(df)) stop("event_times has ", length(h), " entries but the data have ", nrow(df), " rows")
+  if (any(vapply(h, anyNA, TRUE))) stop("event_times: every time must be a number")
+  h
+}
+
+model_summary <- function(id, fit) {
+  kind <- kind_of(fit)
+  s <- list(model_id = id, kind = kind)
+  if (inherits(fit, "bartMachine")) {
+    s <- c(s, list(task = fit$pred_type, n = fit$n, num_predictors = length(predictor_names(fit)), predictors = I(predictor_names(fit)),
+                   num_trees = fit$num_trees, num_burn_in = fit$num_burn_in, num_samples = fit$num_iterations_after_burn_in,
+                   num_chains = fit$num_chains))
+    if (fit$pred_type == "regression") {
+      if (is_log(fit)) {
+        s$response_transform <- "log"
+        s <- with_scale(fit, s)
+      }
+      s$training_rmse <- fit$rmse_train
+      s$training_pseudo_r2 <- fit$PseudoRsq
+      s$sigma_estimate <- safe(sqrt(mean(quietly(get_sigsqs(fit, verbose = FALSE)))))
+      if (is_censored(fit)) s$censored <- TRUE
+    } else if (fit$pred_type %in% c("multiclass", "ordinal")) {
+      s$classes <- I(fit$y_levels)
+      if (fit$pred_type == "multiclass") s$multiclass_method <- fit$multiclass_method
+      s$training_misclassification <- fit$misclassification_error
+    } else {
+      s$target_level <- fit$y_levels[1]
+      s$training_misclassification <- fit$misclassification_error
+    }
+  } else if (kind == "causal") {
+    s <- c(s, list(method = fit$method %||% "s_learner", estimates = fit$estimates, num_flagged = fit$num_flagged,
+                   conf_level = fit$conf_level, covariates = I(names(fit$X))))
+  } else if (kind == "bcf") {
+    s <- c(s, list(ate = mean(fit$ate_draws), ate_lower = unname(stats::quantile(fit$ate_draws, 0.025)),
+                   ate_upper = unname(stats::quantile(fit$ate_draws, 0.975)), num_trees = fit$num_trees,
+                   num_effect_trees = fit$num_effect_trees, covariates = I(covariate_names(fit))))
+  } else if (kind %in% c("survival", "competing_risks", "recurrent")) {
+    s <- c(s, list(counts = fit$counts, num_grid_times = length(fit$times), first_time = min(fit$times), last_time = max(fit$times),
+                   num_event_types = length(fit$models), conf_level = fit$conf_level, covariates = I(names(fit$X))))
+  } else if (kind == "hurdle") {
+    s <- c(s, list(n = fit$num_rows, num_zeros = fit$num_zeros, log_transform = fit$log_transform, conf_level = fit$conf_level,
+                   covariates = I(names(fit$X))))
+  }
+  s
+}
+
+# tidy() of a plain model (the share of the splits on each predictor), without needing the generics package.
+generics_tidy <- function(fit) utils::getFromNamespace("tidy.bartMachine", "bartMachine")(fit)
+
+# Models of log(y) (response_transform = "log"): their predictions are on the scale of y, all else is about log(y), and the answers say so.
+is_log <- function(fit) identical(fit$response_transform, "log")
+LOG_SCALE <- "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y"
+with_scale <- function(fit, answer) if (is_log(fit)) c(answer, list(scale = LOG_SCALE)) else answer
+
+ORDINAL_DEPENDENCE <- "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels"
+
+# Whether the call asks for a model of log(y), after checking that the response can have one.
+wants_log <- function(a, y) {
+  transform <- a$response_transform %||% "none"
+  if (!is.character(transform) || length(transform) != 1 || !transform %in% c("none", "log")) stop("response_transform must be one of none, log")
+  if (transform == "none") return(FALSE)
+  if (!is.null(a$censored_column) || !is.null(a$upper_column)) {
+    stop("response_transform log does not take censored_column or upper_column: give the logarithm of the response (and of the upper ends) instead")
+  }
+  if (is.factor(y)) stop("response_transform: only for a regression")
+  not_positive <- sum(y <= 0, na.rm = TRUE)
+  if (not_positive) {
+    stop("response_transform log needs a response above 0, but ", not_positive, " of the ", length(y), " values are not; for a response with zeros use fit_hurdle")
+  }
+  TRUE
+}
+
+# The response of an ordinal model: an ordered factor with the levels given, from the lowest to the highest.
+ordered_response <- function(y, ordered_levels) {
+  lv <- as.character(unlist(ordered_levels))
+  bad <- setdiff(unique(as.character(stats::na.omit(y))), lv)
+  if (length(bad)) stop("ordered_levels: the response has values not listed: ", paste(bad, collapse = ", "))
+  factor(as.character(y), levels = lv, ordered = TRUE)
+}
+
+# What to try when a check of the noise fails.
+noise_advice <- function(fit) {
+  if (is_log(fit)) "fit_model heteroskedastic true, with response_transform log"
+  else "fit_model heteroskedastic true or, for a positive right-skewed response, response_transform log"
+}
+
+# Drops the posterior draws from a result, which are too large for a tool answer.
+without_draws <- function(x) x[!grepl("_draws$", names(x))]
+
+# ---------------------------------------------------------------- tool schemas
+data_props <- list(
+  data = list(description = "The data inline: an array of row objects ([{\"x1\": 1, \"y\": 2}, ...]) or an object of columns ({\"x1\": [...], ...}). Missing values as null.",
+              type = c("array", "object")),
+  data_csv_path = list(type = "string", description = "Instead of data: the path of a CSV file with a header row.")
+)
+model_id_prop <- list(model_id = list(type = "string", description = "An id returned by a fit tool or load_model."))
+predictors_prop <- list(predictors = list(type = "array", items = list(type = "string"),
+                                          description = "Predictor (covariate) columns. Default: every column not otherwise used."))
+plot_prop <- function(what) list(plot = list(type = "boolean", description = paste0("Also return ", what, " as a PNG image, after the numbers (default false).")))
+conf_prop <- list(conf_level = list(type = "number", description = "Level of the credible and prediction intervals, default 0.95."))
+
+# The options of bartMachine that every fit tool takes.
+BART_OPTIONS <- list(
+  num_trees = list(type = "integer", description = "Default 50."),
+  num_burn_in = list(type = "integer", description = "Default 250."),
+  num_samples = list(type = "integer", description = "Posterior samples kept after burn-in. Default 1000, or 1500 for binary classification."),
+  num_chains = list(type = "integer", description = "Default 1. Use 4 to check convergence with convergence_diagnostics."),
+  seed = list(type = "integer", description = "Default 1; results are reproducible for a given seed, whatever the number of threads."),
+  k = list(type = "number", description = "Prior shrinkage of the leaf values (default 2)."),
+  alpha = list(type = "number", description = "Tree prior: base of the probability of a split (default 0.95)."),
+  beta = list(type = "number", description = "Tree prior: power of the depth penalty (default 2)."),
+  q = list(type = "number", description = "Prior of sigma^2: quantile (default 0.9)."),
+  nu = list(type = "number", description = "Prior of sigma^2: degrees of freedom (default 3)."),
+  sparse = list(type = "boolean", description = "Linero's sparse Dirichlet prior on the split probabilities (default true)."),
+  use_missing_data = list(type = "boolean", description = "Handle missing predictor values in the trees (default false: rows with missing predictors are an error)."),
+  missing_indicators = list(type = "boolean", description = "Also add indicators of missingness as predictors (with use_missing_data).")
+)
+CAUSAL_OPTIONS <- BART_OPTIONS # with the defaults of bart_machine_causal(), and of bart_machine_bcf() for method = "bcf"
+CAUSAL_OPTIONS$num_trees$description <- "Default 50; for bcf 200, and 50 more for the effect."
+CAUSAL_OPTIONS$num_burn_in$description <- "Default 250; for bcf 500."
+CAUSAL_OPTIONS$sparse$description <- "Linero's sparse Dirichlet prior on the split probabilities (default false here, as it shrinks small average effects; not for bcf)."
+bart_args <- function(a) {
+  # num_chains defaults to 1, as the schema says: bartMachine's own default is a chain per thread, which would make seeded results
+  # depend on BARTMACHINE_MCP_THREADS
+  args <- list(seed = as.integer(a$seed %||% 1L), num_chains = as.integer(a$num_chains %||% 1L))
+  for (opt in setdiff(names(BART_OPTIONS), c("seed", "num_chains"))) if (!is.null(a[[opt]])) args[[opt]] <- a[[opt]]
+  args
+}
+schema <- function(required, ...) list(type = "object", required = as.list(required), properties = c(...))
+
+# ---------------------------------------------------------------- tools
+TOOLS <- list(
+  fit_model = list(
+    description = paste("Fit a BART model (bartMachine) for regression or classification. Returns a model_id for the other tools and a summary",
+                        "(training fit, sigma). Character or boolean columns become factors; a response with two values gives a classification model,",
+                        "with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored",
+                        "regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear",
+                        "part, random intercepts and, for a positive right-skewed response, models of log(y) that predict y",
+                        "(response_transform). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival,",
+                        "fit_recurrent and fit_hurdle."),
+    inputSchema = schema("response", data_props, predictors_prop, list(
+      response = list(type = "string", description = "Name of the response column."),
+      task = list(type = "string", enum = list("auto", "regression", "classification"), description = "Default auto: classification if the response is text, boolean or has only the values 0/1."),
+      multiclass_method = list(type = "string", enum = list("probit_independent", "probit", "sequential"), description = "More than two classes only: multinomial probit with independent utilities (default), with correlated utilities, or sequential binary models."),
+      class_order = list(type = "array", items = list(type = "string"), description = "Multiclass: the order of the classes (default: sorted)."),
+      reference_class = list(type = "string", description = "Multiclass probit: the reference class."),
+      ordered_levels = list(type = "array", items = list(type = "string"), description = "Makes an ordinal model: the response's levels from lowest to highest (three or more)."),
+      ordinal_link = list(type = "string", enum = list("probit", "cloglog"), description = "Ordinal models: the link (default probit)."),
+      censored_column = list(type = "string", description = "Regression: a column, true (or 1) where the response is right-censored (known only to be at least its value)."),
+      upper_column = list(type = "string", description = "Regression with interval censoring: a column with the upper ends of the intervals (the response holds the lower ends)."),
+      heteroskedastic = list(type = "boolean", description = "Regression: the noise variance varies with the predictors (a second forest)."),
+      response_transform = list(type = "string", enum = list("none", "log"), description = paste(
+        "Regression with a response above 0: log models log(y) and predicts on the scale of y. Try it when y is positive and right-skewed. It wins",
+        "when effects and noise are multiplicative (they act in percent) and loses when effects are additive, so compare it with none (the default)",
+        "out of sample on the scale of y: cross_validate with the same argument. Not with censoring or classification.")),
+      linear_covariates = list(type = "array", items = list(type = "string"), description = "Numeric predictor columns that get a linear part as well."),
+      random_intercepts = list(type = "string", description = "A text predictor column whose groups get random intercepts."),
+      prob_rule_class = list(type = "number", description = "Binary classification: the probability above which predict type class gives the target level (default 0.5)."),
+      tune = list(type = "boolean", description = "Choose k, nu/q and the number of trees by cross-validation (bartMachineCV), also for multiclass and ordinal models; slower. With response_transform log the errors that choose are those of log(y)."),
+      k_folds = list(type = "integer", description = "With tune: the number of folds (default 5).")
+    ), BART_OPTIONS),
+    run = function(a) {
+      df <- as_frame(a$data, a$data_csv_path)
+      y <- column_of(df, a$response, "response")
+      extra <- c(a$censored_column, a$upper_column)
+      X <- predictor_frame(df, a$predictors, c(a$response, extra))
+      task <- a$task %||% "auto"
+      if (!is.null(a$ordered_levels)) {
+        y <- ordered_response(y, a$ordered_levels)
+      } else {
+        if (task == "auto") task <- if (is.factor(y) || (is.numeric(y) && all(stats::na.omit(y) %in% c(0, 1)))) "classification" else "regression"
+        if (task == "classification") {
+          y <- factor(y)
+          if (nlevels(y) < 2) stop("classification needs a response with at least two values; this one has ", nlevels(y))
+        } else if (!is.numeric(y)) stop("regression needs a numeric response; \"", a$response, "\" is not")
+      }
+      if (anyNA(y)) stop("the response has missing values: drop those rows first")
+      args <- c(list(X = X, y = y, verbose = FALSE), bart_args(a))
+      if (wants_log(a, y)) args$response_transform <- "log"
+      if (!is.null(a$censored_column)) {
+        cen <- column_of(df, a$censored_column, "censored_column")
+        args$censored <- if (is.factor(cen)) as.character(cen) %in% c("TRUE", "true", "1", "yes") else as.logical(cen)
+      }
+      if (!is.null(a$upper_column)) args$y_upper <- as.numeric(column_of(df, a$upper_column, "upper_column"))
+      for (opt in c("multiclass_method", "reference_class", "ordinal_link", "heteroskedastic", "random_intercepts", "prob_rule_class")) {
+        if (!is.null(a[[opt]])) args[[opt]] <- a[[opt]]
+      }
+      if (!is.null(a$class_order)) args$class_order <- as.character(unlist(a$class_order))
+      if (!is.null(a$linear_covariates)) args$linear_covariates <- as.character(unlist(a$linear_covariates))
+      if (isTRUE(a$tune)) {
+        if (!is.null(args$num_trees)) { args$num_trees_cvs <- args$num_trees; args$num_trees <- NULL }
+        args$k <- NULL
+        if (!is.null(a$k_folds)) args$k_folds <- as.integer(a$k_folds)
+        fit <- quietly(do.call(bartMachineCV, args))
+      } else fit <- quietly(do.call(bartMachine, args))
+      new_model(fit)
+    }),
+
+  fit_causal = list(
+    description = paste("Estimate the causal effect of a binary treatment (bart_machine_causal): the average effects ATE, ATT and ATC with credible",
+                        "intervals, flags for units without common support, and a model_id whose predict gives the effect at new covariates.",
+                        "method s_learner (default) fits one BART model with the treatment as a covariate; bcf fits a Bayesian causal forest",
+                        "(a separate, more strongly shrunk forest for the effect; numeric response only)."),
+    inputSchema = schema(c("response", "treatment"), data_props, predictors_prop, list(
+      response = list(type = "string", description = "The outcome column: numeric, or with two values for a binary outcome."),
+      treatment = list(type = "string", description = "The treatment column: 0/1, boolean, or two values (the second in sorted order is the treatment)."),
+      method = list(type = "string", enum = list("s_learner", "bcf"), description = "Default s_learner."),
+      propensity = list(type = "boolean", description = "Estimate the propensity score and add it as a covariate (default true)."),
+      event_level = list(type = "string", description = "Binary outcome: the value whose probability the effects are on (default: the second in sorted order, or true)."),
+      exclude_flagged = list(type = "boolean", description = "Leave the units without common support out of the averages (default false).")
+    ), conf_prop, CAUSAL_OPTIONS),
+    run = function(a) {
+      df <- as_frame(a$data, a$data_csv_path)
+      y <- column_of(df, a$response, "response")
+      z <- column_of(df, a$treatment, "treatment")
+      X <- predictor_frame(df, a$predictors, c(a$response, a$treatment))
+      if (anyNA(y) || anyNA(z)) stop("the response and the treatment must have no missing values: drop those rows first")
+      args <- c(list(X = X, treatment = z, y = y, conf_level = a$conf_level %||% 0.95), bart_args(a))
+      for (opt in c("method", "propensity", "event_level", "exclude_flagged")) if (!is.null(a[[opt]])) args[[opt]] <- a[[opt]]
+      new_model(quietly(do.call(bart_machine_causal, args)))
+    }),
+
+  fit_survival = list(
+    description = paste("Fit a discrete-time survival model (bart_machine_survival) or, when the event column has more than one type of event,",
+                        "a competing-risks model (bart_machine_competing_risks). Returns a model_id: predict gives survival curves (or",
+                        "cumulative incidence per cause), median survival and restricted mean survival time per row; hazard_ratio compares",
+                        "two groups of rows."),
+    inputSchema = schema(c("time", "event"), data_props, predictors_prop, list(
+      time = list(type = "string", description = "The column of positive event or censoring times."),
+      event = list(type = "string", description = "The event column: 0 for censored, 1 for an event; or 0 and 1, ..., C for C competing types of event."),
+      num_time_points = list(type = "integer", description = "Use this many quantiles of the times as the grid instead of every distinct time (smaller, faster).")
+    ), conf_prop, BART_OPTIONS),
+    run = function(a) {
+      df <- as_frame(a$data, a$data_csv_path)
+      time <- column_of(df, a$time, "time")
+      event <- column_of(df, a$event, "event")
+      if (is.factor(event)) event <- as.character(event)
+      event <- if (is.logical(event)) as.integer(event) else suppressWarnings(as.integer(as.character(event)))
+      if (anyNA(event) || anyNA(time)) stop("time and event must be numbers without missing values (event: 0 censored, 1..C the type of event)")
+      X <- predictor_frame(df, a$predictors, c(a$time, a$event))
+      args <- c(list(X = X, time = as.numeric(time), event = event, conf_level = a$conf_level %||% 0.95), bart_args(a))
+      if (!is.null(a$num_time_points)) args$num_time_points <- as.integer(a$num_time_points)
+      f <- if (max(event) > 1) bart_machine_competing_risks else bart_machine_survival
+      new_model(quietly(do.call(f, args)))
+    }),
+
+  fit_recurrent = list(
+    description = paste("Fit a model of recurrent events (bart_machine_recurrent): each row is a subject followed up to end_time, with the times",
+                        "of its events. predict gives the expected number of events by each time and the intensity, for new subjects with",
+                        "their own histories."),
+    inputSchema = schema("end_time", data_props, predictors_prop, list(
+      end_time = list(type = "string", description = "The column of each subject's end of follow-up."),
+      event_times = list(type = "array", items = list(type = "array", items = list(type = "number")), description = "Each row's event times, an array per row in the order of the data (empty for none)."),
+      event_times_column = list(type = "string", description = "Instead of event_times: a column with each row's event times separated by \";\" (empty for none)."),
+      num_time_points = list(type = "integer", description = "Use this many quantiles of the times as the grid.")
+    ), conf_prop, BART_OPTIONS),
+    run = function(a) {
+      df <- as_frame(a$data, a$data_csv_path)
+      end_time <- as.numeric(column_of(df, a$end_time, "end_time"))
+      h <- histories_of(a, df)
+      X <- predictor_frame(df, a$predictors, c(a$end_time, a$event_times_column))
+      args <- c(list(X = X, event_times = h, end_time = end_time, conf_level = a$conf_level %||% 0.95), bart_args(a))
+      if (!is.null(a$num_time_points)) args$num_time_points <- as.integer(a$num_time_points)
+      new_model(quietly(do.call(bart_machine_recurrent, args)))
+    }),
+
+  fit_hurdle = list(
+    description = paste("Fit a two-part (hurdle) model for a non-negative response with many zeros, such as spending (bart_machine_hurdle):",
+                        "one model of whether y > 0 and one of the positive values. predict gives E(y | x) with credible and prediction",
+                        "intervals, P(y = 0 | x) and E(y | x, y > 0)."),
+    inputSchema = schema("response", data_props, predictors_prop, list(
+      response = list(type = "string", description = "The non-negative response column, with some zeros and at least 5 positive values."),
+      log_transform = list(type = "boolean", description = "Model the positive part on the log scale (default true), so predictions are positive.")
+    ), conf_prop, BART_OPTIONS),
+    run = function(a) {
+      df <- as_frame(a$data, a$data_csv_path)
+      y <- column_of(df, a$response, "response")
+      if (!is.numeric(y) || anyNA(y)) stop("the response must be numeric without missing values")
+      X <- predictor_frame(df, a$predictors, a$response)
+      args <- c(list(X = X, y = y, conf_level = a$conf_level %||% 0.95), bart_args(a))
+      if (!is.null(a$log_transform)) args$log_transform <- isTRUE(a$log_transform)
+      new_model(quietly(do.call(bart_machine_hurdle, args)))
+    }),
+
+  predict = list(
+    description = paste("Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or",
+                        "prediction intervals (for a new y), all on the scale of y also for a model of log(y); with times, a censored regression gives survival curves. Classification:",
+                        "probability of the target level, or the class; multiclass: one probability per class, or the class. Causal: the effect",
+                        "at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected",
+                        "events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean."),
+    inputSchema = schema("model_id", model_id_prop, data_props, list(
+      intervals = list(type = "string", enum = list("none", "credible", "prediction"), description = "Regression only. Default none."),
+      type = list(type = "string", enum = list("prob", "class"), description = "Classification only. Default prob."),
+      times = list(type = "array", items = list(type = "number"), description = "Censored regression: the times at which to give the survival curve."),
+      log_scale = list(type = "boolean", description = "Censored regression with times: true (default) if the response is the log of the time."),
+      rmst_horizon = list(type = "number", description = "Survival: the end of the restricted mean survival time (default: the last grid time)."),
+      propensity_column = list(type = "string", description = "Causal models given their propensity scores: the column with those of the new rows."),
+      end_time = list(type = "string", description = "Recurrent events: the column of the new rows' end of follow-up."),
+      event_times = list(type = "array", items = list(type = "array", items = list(type = "number")), description = "Recurrent events: the new rows' event times."),
+      event_times_column = list(type = "string", description = "Recurrent events: instead of event_times, a column of times separated by \";\"."),
+      output_csv_path = list(type = "string", description = "Write the main table of predictions to this CSV file instead of returning it (for large data).")
+    ), conf_prop),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      kind <- kind_of(fit)
+      df <- as_frame(a$data, a$data_csv_path)
+      level <- a$conf_level %||% 0.95
+      table <- NULL; extra <- list()
+      if (inherits(fit, "bartMachine")) {
+        X <- predictors_of(fit, df)
+        if (!is.null(a$times)) {
+          if (!is_censored(fit)) stop("times: only a censored regression model (fit_model with censored_column) gives survival curves")
+          res <- quietly(bart_machine_aft_survival(fit, X, times = as.numeric(unlist(a$times)), log_scale = a$log_scale %||% TRUE,
+                                                   conf_level = level, rmst_horizon = a$rmst_horizon))
+          return(c(list(prediction_is = "survival curves of an accelerated failure time model"), without_draws(res)))
+        }
+        if (kind %in% c("multiclass", "ordinal")) {
+          type <- a$type %||% "prob"
+          p <- quietly(predict(fit, X, type = type))
+          table <- if (type == "prob") as.data.frame(p) else data.frame(prediction = p)
+          note <- if (type == "prob") "probability of each class (one column per class)" else "predicted class (the most probable)"
+        } else if (kind == "classification") {
+          type <- a$type %||% "prob"
+          table <- data.frame(prediction = quietly(predict(fit, X, type = type)))
+          note <- if (type == "prob") paste0("probability of \"", fit$y_levels[1], "\"") else "predicted class"
+        } else {
+          table <- data.frame(prediction = quietly(predict(fit, X)))
+          intervals <- a$intervals %||% "none"
+          if (intervals == "credible") table <- cbind(table, quietly(calc_credible_intervals(fit, X, conf_level = level)))
+          if (intervals == "prediction") table <- cbind(table, quietly(calc_prediction_intervals(fit, X, conf_level = level)))
+          note <- if (is_log(fit)) "posterior mean of E(y | x), on the scale of y (the model is one of log(y))" else "posterior mean of f(x)"
+        }
+      } else if (kind == "causal") {
+        X <- wrapper_predictors(fit, df)
+        prop <- if (!is.null(a$propensity_column)) as.numeric(column_of(df, a$propensity_column, "propensity_column")) else NULL
+        res <- quietly(predict(fit, X, new_propensity = prop, conf_level = level))
+        table <- cbind(res$cate, mu_0 = res$mu_0, mu_1 = res$mu_1)
+        note <- "conditional average treatment effect at each row (estimate, sd, interval), and the predicted outcome without (mu_0) and with (mu_1) treatment"
+      } else if (kind == "bcf") {
+        X <- wrapper_predictors(fit, df)
+        prop <- if (!is.null(a$propensity_column)) as.numeric(column_of(df, a$propensity_column, "propensity_column")) else NULL
+        res <- quietly(bcf_effects(fit, new_data = X, propensity = prop, conf_level = level))
+        table <- data.frame(cate = res$cate, lower = res$intervals[, 1], upper = res$intervals[, 2])
+        extra$ate <- mean(res$ate_draws)
+        note <- "treatment effect b(x) at each row with its credible interval; ate is their mean"
+      } else if (kind %in% c("survival", "competing_risks")) {
+        X <- wrapper_predictors(fit, df)
+        res <- quietly(predict(fit, X, conf_level = level, rmst_horizon = a$rmst_horizon))
+        if (!is.null(res$incidence)) {   # rows x times x causes: one matrix per cause
+          for (nm in c("incidence", "incidence_lower", "incidence_upper")) {
+            arr <- res[[nm]]
+            res[[nm]] <- stats::setNames(lapply(seq_len(dim(arr)[3]), function(c) arr[, , c, drop = TRUE]), paste0("cause_", seq_len(dim(arr)[3])))
+          }
+        }
+        return(c(list(prediction_is = "survival curves: survival[row][time] at the grid times; also median survival and RMST per row"),
+                 without_draws(res)))
+      } else if (kind == "recurrent") {
+        X <- wrapper_predictors(fit, df)
+        if (is.null(a$end_time)) stop("end_time: recurrent-event predictions need the column of the new rows' end of follow-up")
+        end_time <- as.numeric(column_of(df, a$end_time, "end_time"))
+        res <- quietly(predict(fit, X, event_times = histories_of(a, df), end_time = end_time, conf_level = level))
+        table <- res$expected_events
+        extra$records <- res$records
+        note <- "expected number of events of each row by its end time; records holds the intensity and cumulative events at each grid time"
+      } else if (kind == "hurdle") {
+        X <- wrapper_predictors(fit, df)
+        table <- quietly(predict(fit, X, conf_level = level))$summary
+        note <- "y_hat = E(y | x) with credible (ci_) and prediction (pi_) intervals, prob_zero = P(y = 0 | x), positive_mean = E(y | x, y > 0)"
+      } else stop("predict does not know models of kind ", kind)
+      if (!is.null(a$output_csv_path)) {
+        utils::write.csv(table, a$output_csv_path, row.names = FALSE)
+        return(c(list(rows = nrow(table), columns = names(table), written_to = a$output_csv_path, prediction_is = note), extra["ate"]))
+      }
+      c(list(prediction_is = note, predictions = table), extra)
+    }),
+
+  hazard_ratio = list(
+    description = "Hazard ratio of two groups of rows under a survival or competing-risks model (bart_machine_hazard_ratio): at each grid time and on average, with credible intervals.",
+    inputSchema = schema(c("model_id"), model_id_prop, list(
+      data_1 = list(type = c("array", "object"), description = "Rows of the first group (numerator), inline."),
+      data_1_csv_path = list(type = "string", description = "Instead of data_1: a CSV file."),
+      data_0 = list(type = c("array", "object"), description = "Rows of the second group (denominator), inline."),
+      data_0_csv_path = list(type = "string", description = "Instead of data_0: a CSV file."),
+      event = list(type = "integer", description = "Competing risks: the type of event whose hazards are compared (default 1).")
+    ), conf_prop),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, c("survival", "competing_risks"), "hazard_ratio")
+      d1 <- wrapper_predictors(fit, as_frame(a$data_1, a$data_1_csv_path, "data_1"))
+      d0 <- wrapper_predictors(fit, as_frame(a$data_0, a$data_0_csv_path, "data_0"))
+      hr <- quietly(bart_machine_hazard_ratio(fit, d1, d0, event = as.integer(a$event %||% 1L), conf_level = a$conf_level %||% fit$conf_level))
+      hr$time <- trimws(hr$time)
+      list(hazard_ratio = hr, note = "one row per grid time and a last row \"average\"; estimate is the posterior mean of the ratio")
+    }),
+
+  summarize_model = list(
+    description = "Everything about a model in one answer: its kind, settings, training fit (or causal estimates, event counts, ...), for a plain model summary()'s numbers by name and the share of the splits on each predictor, and R's printed summary as text.",
+    inputSchema = schema("model_id", model_id_prop, plot_prop("the plot of the fitted against the actual training values (regression only)")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      if (wants_plot(a)) {
+        if (kind_of(fit) != "regression") stop("plot: the plot of the fitted against the actual values is for regression models; this one is ", kind_of(fit))
+        drawing(TRUE, quietly(plot_y_vs_yhat(fit)), 700, 700)
+      }
+      s <- model_summary(a$model_id, fit)
+      text <- utils::capture.output(numbers <- if (inherits(fit, "bartMachine")) summary(fit) else print(fit))
+      if (inherits(fit, "bartMachine")) {
+        s$summary <- numbers                                        # the numbers summary() prints, by name (bartMachine >= 2.3.0)
+        s$inclusion <- safe(utils::head(generics_tidy(fit), 20))
+      }
+      c(s, list(printed_summary = paste(text, collapse = "\n")))
+    }),
+
+  variable_importance = list(
+    description = "How often each predictor is used in the trees (inclusion proportions, averaged over several short refits), highest first.",
+    inputSchema = schema("model_id", model_id_prop, list(num_replicates = list(type = "integer", description = "Default 5.")),
+                         plot_prop("a bar chart of the inclusion proportions")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, c("regression", "classification", "multiclass", "ordinal"), "variable_importance")
+      wanted <- wants_plot(a)                                       # these functions draw what they plot only when verbose
+      imp <- drawing(wanted, quietly(investigate_var_importance(fit, num_replicates = a$num_replicates %||% 5L, plot = wanted, verbose = wanted)),
+                     width_for(fit))
+      o <- order(-imp$avg_var_props)
+      out <- data.frame(predictor = names(imp$avg_var_props)[o], inclusion_proportion = unname(imp$avg_var_props[o]))
+      if (!is.null(imp$sd_var_props)) out$sd <- unname(imp$sd_var_props[o])   # multiclass models have no sd over replicates
+      with_scale(fit, list(importance = out))
+    }),
+
+  variable_selection = list(
+    description = "Select the important predictors by permutation (var_selection_by_permute): predictors used more often than under permuted responses. Slower: it refits the model many times.",
+    inputSchema = schema("model_id", model_id_prop, list(
+      num_permutations = list(type = "integer", description = "Default 50."),
+      num_replicates = list(type = "integer", description = "Default 5.")),
+      plot_prop("the plots of the inclusion proportions with the cutoffs of the three rules")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, c("regression", "classification", "ordinal"), "variable_selection")
+      wanted <- wants_plot(a)
+      sel <- drawing(wanted, quietly(var_selection_by_permute(fit, num_permutations = a$num_permutations %||% 50L, num_replicates = a$num_replicates %||% 5L,
+                                                              plot = wanted, verbose = wanted)), width_for(fit), 800)
+      with_scale(fit, list(selected_local = I(sel$important_vars_local_names), selected_global_max = I(sel$important_vars_global_max_names),
+                           selected_global_se = I(sel$important_vars_global_se_names),
+                           note = "local is the most inclusive rule, global_max the most conservative"))
+    }),
+
+  importance_test = list(
+    description = paste("Permutation test of whether predictors matter (cov_importance_test): refits the model with the given predictors permuted",
+                        "and compares the fit. With no predictors, the omnibus test of all of them. Slower: it refits num_permutations times."),
+    inputSchema = schema("model_id", model_id_prop, list(
+      predictors = list(type = "array", items = list(type = "string"), description = "The predictors to test together (default: all, the omnibus test)."),
+      num_permutations = list(type = "integer", description = "Default 100.")),
+      plot_prop("the histogram of the errors under permutation, with the observed error")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, c("regression", "classification", "multiclass", "ordinal"), "importance_test")
+      covs <- if (length(a$predictors)) as.character(unlist(a$predictors)) else NULL
+      wanted <- wants_plot(a)
+      t <- drawing(wanted, quietly(cov_importance_test(fit, covariates = covs, num_permutations = as.integer(a$num_permutations %||% 100L),
+                                                       plot = wanted, verbose = wanted)))
+      with_scale(fit, list(
+        pval = t$pval, observed_error_estimate = t$observed_error_estimate,
+        permuted_error = as.list(stats::quantile(t$permutation_samples_of_error, c(0, 0.05, 0.5, 0.95, 1))),
+        tested = if (is.null(covs)) "all predictors (omnibus)" else I(covs),
+        note = paste0("the error is ", switch(kind_of(fit), ordinal = "the ranked probability score", multiclass = "the multiclass Brier score",
+                                              "the pseudo-R^2 for regression and the misclassification error for classification"),
+                      "; a small pval means the predictors matter")))
+    }),
+
+  linearity_test = list(
+    description = "Permutation test of whether a linear model is enough (linearity_test): fits BART to the residuals of a linear regression of the response on the predictors; a small pval means there is structure the linear model misses.",
+    inputSchema = schema("response", data_props, predictors_prop, list(
+      response = list(type = "string", description = "The numeric response column."),
+      num_permutations = list(type = "integer", description = "Default 100."),
+      seed = list(type = "integer", description = "Default 1.")),
+      plot_prop("the histogram of the pseudo-R^2 under permutation, with the observed one")),
+    run = function(a) {
+      df <- as_frame(a$data, a$data_csv_path)
+      y <- column_of(df, a$response, "response")
+      if (!is.numeric(y) || anyNA(y)) stop("linearity_test needs a numeric response without missing values")
+      X <- predictor_frame(df, a$predictors, a$response)
+      wanted <- wants_plot(a)
+      t <- drawing(wanted, quietly(linearity_test(X = X, y = y, num_permutations = as.integer(a$num_permutations %||% 100L), plot = wanted,
+                                                  verbose = wanted, seed = as.integer(a$seed %||% 1L), num_chains = 1L)))   # as bart_args()
+      list(pval = t$pval, observed_error_estimate = t$observed_error_estimate,
+           note = "a small pval means BART finds structure in the linear model's residuals, i.e. the relationship is not linear")
+    }),
+
+  error_assumptions = list(
+    description = "Check the regression model's error assumptions (check_assumption_error_normality): the Shapiro-Wilk p-value for normal residuals, and the residuals' spread by decile of the fitted values for heteroskedasticity (check_assumption_homoskedasticity tests it).",
+    inputSchema = schema("model_id", model_id_prop, plot_prop("the normal QQ plot of the residuals and the residuals against the fitted values")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, "regression", "error_assumptions")
+      normality <- quietly(check_assumption_error_normality(fit, plot = FALSE))   # refuses models without their training data
+      if (wants_plot(a)) {
+        residual_plot <- utils::getFromNamespace("residual_plot", "bartMachine")(fit$y, fit$y_hat, "yhats")
+        drawing(TRUE, quietly(print_stacked(attr(normality, "plot"), residual_plot)), 700, 900)
+      }
+      es <- fit$residuals
+      normal_p <- normality$p_value[normality$test == "shapiro_wilk"]
+      bins <- cut(fit$y_hat, unique(stats::quantile(fit$y_hat, seq(0, 1, 0.1))), include.lowest = TRUE)
+      spread <- data.frame(fitted_decile = levels(bins), mean_fitted = as.numeric(tapply(fit$y_hat, bins, mean)),
+                           residual_sd = as.numeric(tapply(es, bins, stats::sd)), n = as.integer(table(bins)))
+      with_scale(fit, list(
+        normality_pval = normal_p, residual_sd = stats::sd(es), residual_sd_by_fitted = spread,
+        note = paste0("a small normality_pval suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity: try ",
+                      noise_advice(fit))))
+    }),
+
+  check_assumption_homoskedasticity = list(
+    description = paste("Test whether a regression model's noise has constant variance (check_assumption_homoskedasticity): Koenker's Breusch-Pagan",
+                        "test (variance linear in the predictors), White's special test (variance that follows the mean) and a BART",
+                        "permutation test (variance that depends on the predictors in any way, also on one that is not in the mean).",
+                        "A small p_value suggests refitting with fit_model heteroskedastic true or, for a positive right-skewed",
+                        "response, response_transform log."),
+    inputSchema = schema("model_id", model_id_prop, list(
+      tests = list(type = "array", items = list(type = "string", enum = list("breusch_pagan", "white", "bart")), description = "Default: all three."),
+      num_permutations = list(type = "integer", description = "For the bart test. Default 50; its smallest p-value is 1 / (num_permutations + 1)."),
+      seed = list(type = "integer", description = "Default 1.")),
+      plot_prop("the plot of the residuals against the fitted values")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, "regression", "check_assumption_homoskedasticity")
+      wanted <- wants_plot(a)
+      tests <- if (length(a$tests)) as.character(unlist(a$tests)) else c("breusch_pagan", "white", "bart")
+      t <- drawing(wanted, quietly(check_assumption_homoskedasticity(fit, tests = tests, num_permutations = as.integer(a$num_permutations %||% 50L),
+                                                                     seed = as.integer(a$seed %||% 1L), plot = wanted)))
+      attr(t, "residuals") <- NULL
+      with_scale(fit, list(
+        tests = t,
+        note = paste0("statistic: n R^2 (df degrees of freedom) for breusch_pagan and white, the pseudo-R^2 of the BART model of the squared residuals for bart; ",
+                      "after a small p_value try ", noise_advice(fit))))
+    }),
+
+  check_assumption_independence = list(
+    description = paste("Test whether a regression model's noise is independent across rows (check_assumption_independence), along a structure that only",
+                        "the caller knows: an order (time; Ljung-Box, Durbin-Watson), groups (rows sharing something unmeasured, such as a",
+                        "person, school, batch or site; an intraclass-correlation permutation test) or coordinates (Moran's I), each also",
+                        "with a BART permutation test. If groups reject, refit with fit_model random_intercepts; for an order or",
+                        "coordinates, add the time or the coordinates as predictors."),
+    inputSchema = schema("model_id", model_id_prop, list(
+      order = list(type = c("string", "array"), description = "A column of the training data, or a number per training row (in training order)."),
+      groups = list(type = c("string", "array"), description = "A column of the training data, or a label per training row."),
+      coordinates = list(type = "array", description = "Names of numeric columns of the training data, or a [x, y, ...] per training row."),
+      max_lag = list(type = "integer", description = "Ljung-Box: the largest lag (default min(10, n / 5))."),
+      k_neighbors = list(type = "integer", description = "Moran's I: neighbours of each row (default 8)."),
+      seed = list(type = "integer", description = "Default 1."))),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, "regression", "check_assumption_independence")
+      one <- function(v) if (is.null(v)) NULL else if (is.character(v) && length(v) == 1) v else unlist(v)
+      coords <- a$coordinates
+      if (!is.null(coords)) {
+        coords <- if (all(vapply(coords, function(c) is.character(c) && length(c) == 1, TRUE))) as.character(unlist(coords))
+                  else do.call(rbind, lapply(coords, function(r) as.numeric(unlist(r))))
+      }
+      t <- quietly(check_assumption_independence(fit, order = one(a$order), groups = one(a$groups), coordinates = coords,
+                                     max_lag = if (is.null(a$max_lag)) NULL else as.integer(a$max_lag),
+                                     k_neighbors = as.integer(a$k_neighbors %||% 8L), seed = as.integer(a$seed %||% 1L), plot = FALSE))
+      attr(t, "residuals") <- attr(t, "plot") <- NULL
+      with_scale(fit, list(tests = t, note = "a small p_value: the noise is not independent along that structure"))
+    }),
+
+  convergence_diagnostics = list(
+    description = "Convergence of the MCMC: R-hat across chains and effective sample sizes. Needs a model fit with num_chains >= 2.",
+    inputSchema = schema("model_id", model_id_prop, plot_prop("the plots of the sampler by iteration (sigma^2 for regression, acceptance rates, number of nodes and depth of the trees)")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, c("regression", "classification", "ordinal"), "convergence_diagnostics")
+      if (is.null(fit$num_chains) || fit$num_chains < 2) stop("this model has one chain: refit with num_chains = 4 to check convergence")
+      if (wants_plot(a)) drawing(TRUE, quietly(plot_convergence_diagnostics(fit)), 1000, 750)
+      d <- quietly(bart_machine_convergence_diagnostics(fit, verbose = FALSE))
+      with_scale(fit, list(
+        converged = d$converged, max_rhat = d$max_rhat, rhat_threshold = d$rhat_threshold, num_chains = d$num_chains,
+        draws_per_chain = d$draws_per_chain, diagnostics = utils::head(d$diagnostics, 20),
+        advice = if (is.na(d$converged)) "R-hat not available: each chain needs at least 4 draws after burn-in" else if (d$converged) "converged"
+                 else paste0("not converged, which is common for BART: a longer burn-in can predict better or worse",
+                             if (!d$censored) "; compare settings by their held-out error (cross_validate where it takes the model, or predict at rows left out of the fit), not by R-hat")))
+    }),
+
+  partial_dependence = list(
+    description = paste("Partial dependence of the prediction on one predictor: the average prediction at quantiles of that predictor, with a credible band.",
+                        "For classification it is on the probit scale, for a model of log(y) (response_transform log) on that of log(y).",
+                        "For an ordinal model it is the average probability of every level, and in latent the average latent mean."),
+    inputSchema = schema(c("model_id", "predictor"), model_id_prop, list(predictor = list(type = "string")), conf_prop,
+                         plot_prop("the partial dependence plot")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, c("regression", "classification", "ordinal"), "partial_dependence")
+      grDevices::pdf(NULL); on.exit(grDevices::dev.off())
+      wanted <- wants_plot(a)
+      pd <- drawing(wanted, quietly(pd_plot(fit, j = a$predictor, conf_level = a$conf_level %||% 0.95, verbose = wanted)))
+      if (is.null(pd)) stop("\"", a$predictor, "\" has the same value at all the quantiles: there is no dependence to show")
+      if (kind_of(fit) == "ordinal") {
+        num_values <- length(pd$x_j_quants)
+        return(list(
+          predictor = a$predictor,
+          partial_dependence = data.frame(level = rep(fit$y_levels, each = num_values), value = rep(unname(pd$x_j_quants), length(fit$y_levels)),
+                                          average_prediction = as.vector(pd$bart_avg_predictions_by_quantile),
+                                          lower = as.vector(pd$bart_avg_predictions_lower), upper = as.vector(pd$bart_avg_predictions_upper)),
+          latent = data.frame(value = unname(pd$x_j_quants), average_prediction = pd$bart_avg_latent_by_quantile, lower = pd$bart_avg_latent_lower,
+                              upper = pd$bart_avg_latent_upper),
+          note = ORDINAL_DEPENDENCE))
+      }
+      out <- list(predictor = a$predictor, partial_dependence = data.frame(value = pd$x_j_quants, average_prediction = pd$bart_avg_predictions_by_quantile,
+                  lower = pd$bart_avg_predictions_lower, upper = pd$bart_avg_predictions_upper))
+      if (is_log(fit)) out$note <- "the average prediction of log(y): a difference of d between two values multiplies y by exp(d)"
+      with_scale(fit, out)
+    }),
+
+  cross_validate = list(
+    description = "Out-of-sample error by k-fold cross-validation (refits the model k times): RMSE for regression, misclassification for classification, and with ordered_levels the ranked probability score of an ordinal model.",
+    inputSchema = schema("response", data_props, list(
+      response = list(type = "string"), k_folds = list(type = "integer", description = "Default 5."),
+      response_transform = list(type = "string", enum = list("none", "log"), description = paste(
+        "Regression: log cross-validates the model of log(y) of fit_model. The errors are those of predictions of y, so they compare with those of",
+        "none (the default).")),
+      ordered_levels = list(type = "array", items = list(type = "string"), description = "Cross-validates an ordinal model: the response's levels from lowest to highest (three or more)."),
+      ordinal_link = list(type = "string", enum = list("probit", "cloglog"), description = "Ordinal models: the link (default probit)."),
+      linear_covariates = list(type = "array", items = list(type = "string"), description = "Ordinal models: numeric predictor columns that get a linear part as well."),
+      random_intercepts = list(type = "string", description = "Ordinal models: a text predictor column whose groups get random intercepts."),
+      num_trees = list(type = "integer", description = "Default 50."), seed = list(type = "integer", description = "Default 1."))),
+    run = function(a) {
+      df <- as_frame(a$data, a$data_csv_path)
+      y <- column_of(df, a$response, "response")
+      if (anyNA(y)) stop("the response has missing values: drop those rows first")
+      parts <- list()                                                               # of an ordinal model
+      for (opt in c("ordinal_link", "linear_covariates", "random_intercepts")) if (!is.null(a[[opt]])) parts[[opt]] <- as.character(unlist(a[[opt]]))
+      if (!is.null(a$ordered_levels)) {
+        y <- ordered_response(y, a$ordered_levels)
+        if (nlevels(y) < 3) stop("ordered_levels must be three or more different levels; a response of two is a classification without it")
+      } else if (length(parts)) {
+        stop(paste(names(parts), collapse = ", "), ": cross_validate takes these for an ordinal model only: give ordered_levels, the levels of the response from lowest to highest")
+      } else if (is.numeric(y) && all(stats::na.omit(y) %in% c(0, 1))) y <- factor(y)      # as fit_model: 0/1 is classification
+      if (is.factor(y) && !is.ordered(y)) {
+        y <- droplevels(y)
+        if (nlevels(y) > 2) stop("cross_validate supports regression and two classes; for more classes, fit_model with tune true cross-validates the multiclass model")
+      }
+      of_log <- wants_log(a, y)
+      args <- c(list(df[, setdiff(names(df), a$response), drop = FALSE], y, k_folds = a$k_folds %||% 5L, num_trees = a$num_trees %||% 50L,
+                     seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE), parts, if (of_log) list(response_transform = "log"))
+      cv <- quietly(do.call(k_fold_cv, args))
+      cv$y_hat <- NULL; cv$folds <- NULL; cv$phat <- NULL
+      if (of_log) cv <- c(cv, list(response_transform = "log", scale = "y: the errors of predictions of y, which compare with those of a model of y"))
+      cv
+    }),
+
+  save_model = list(
+    description = paste("Save a model to a file, to load it later with load_model. The default format, bart, is the engine's model file, which",
+                        "bartMachine reads in R, Python, Julia and every other language, and which cannot run code. It keeps the",
+                        "class labels of a classification. rds (R only) keeps everything, training data included."),
+    inputSchema = schema(c("model_id", "path"), model_id_prop, list(
+      path = list(type = "string"),
+      format = list(type = "string", enum = list("bart", "rds"), description = "Default bart."))),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      format <- a$format %||% "bart"
+      if (format == "rds") { saveRDS(fit, a$path); return(list(saved = a$path, format = "rds")) }
+      out <- list(saved = a$path, format = "bart")
+      object <- fit
+      if (kind_of(fit) == "causal" && identical(fit$method, "bcf")) {
+        object <- fit$bcf
+        out$note <- "a causal model of method bcf is saved as its Bayesian causal forest: it loads as a model of kind bcf"
+      }
+      quietly(bart_machine_save(object, a$path))
+      if (kind_of(fit) == "classification" && is.null(fit$additions)) {
+        out$class_labels <- I(fit$y_levels)
+      }
+      out
+    }),
+
+  load_model = list(
+    description = paste("Load a model saved by save_model, by bart_machine_save in R or by bart_save in any other language of bartMachine.",
+                        "A loaded model predicts and summarizes but has no training data. The file has the class labels;",
+                        "class_labels is only for files of bartMachine 2.2, which have none. rds files (allow_rds) can run code: load only",
+                        "files you trust."),
+    inputSchema = schema("path", list(
+      path = list(type = "string"),
+      class_labels = list(type = "array", items = list(type = "string"), description = "Binary classification, for a file without labels: the two labels, the one whose probability the model predicts first. Labels that contradict the file are an error."),
+      allow_rds = list(type = "boolean", description = "Also accept an R RDS file (default false)."))),
+    run = function(a) {
+      if (!file.exists(a$path)) stop("path: no file at ", a$path)
+      magic <- readBin(a$path, "raw", 8)
+      if (identical(magic, charToRaw("BARTMOD\n"))) {
+        labels <- if (!is.null(a$class_labels)) as.character(unlist(a$class_labels))
+        fit <- quietly(bart_machine_load(a$path, y_levels = labels))
+        if (isTRUE(fit$y_levels_unknown)) {
+          return(c(new_model(fit), list(note = "the file has no class labels, so they are 1 (whose probability is predicted) and 0: give class_labels for others")))
+        }
+      } else {
+        if (!isTRUE(a$allow_rds)) stop("the file is not a bartMachine model file; if it is an RDS file you trust, call again with allow_rds true")
+        fit <- readRDS(a$path)
+        if (!inherits(fit, c("bartMachine", "bartMachineCausal", "bartMachineBCF", "bartMachineSurvival", "bartMachineHurdle"))) {
+          stop("the file does not contain a bartMachine model")
+        }
+      }
+      new_model(fit)
+    }),
+
+  list_models = list(
+    description = "The models of this session, with their summaries.",
+    inputSchema = list(type = "object", properties = setNames(list(), character())),
+    run = function(a) lapply(sort(ls(models)), function(id) model_summary(id, get(id, envir = models))))
+)
+
+# ---------------------------------------------------------------- protocol
+to_json <- function(x) jsonlite::toJSON(x, auto_unbox = TRUE, null = "null", na = "null", digits = I(8), dataframe = "rows")
+send <- function(msg) { cat(to_json(msg), "\n", sep = ""); flush(stdout()) }
+reply <- function(id, result) send(list(jsonrpc = "2.0", id = id, result = result))
+fail <- function(id, code, message) send(list(jsonrpc = "2.0", id = id, error = list(code = code, message = message)))
+
+tool_list <- function() {
+  unname(lapply(names(TOOLS), function(n) list(name = n, description = TOOLS[[n]]$description, inputSchema = TOOLS[[n]]$inputSchema)))
+}
+
+handle <- function(msg) {
+  id <- msg$id
+  method <- msg$method
+  if (is.null(method)) return(invisible())                      # a response to us: ignore
+  if (is.null(id) && startsWith(method, "notifications/")) return(invisible())
+  switch(method,
+    initialize = reply(id, list(
+      protocolVersion = if (is.null(msg$params$protocolVersion)) "2025-06-18" else msg$params$protocolVersion,
+      capabilities = list(tools = setNames(list(), character())),
+      serverInfo = list(name = "bartmachine", version = SERVER_VERSION),
+      instructions = paste("Fit BART models (bartMachine, R) and predict with uncertainty. Start with fit_model (or fit_causal, fit_survival,",
+                           "fit_recurrent, fit_hurdle), then use its model_id with predict, summarize_model, variable_importance,",
+                           "partial_dependence or convergence_diagnostics. save_model writes a file every language of bartMachine reads. bartMachine",
+                           as.character(utils::packageVersion("bartMachine"))))),
+    ping = reply(id, setNames(list(), character())),
+    `tools/list` = reply(id, list(tools = tool_list())),
+    `tools/call` = {
+      name <- msg$params$name
+      if (is.null(name) || is.null(TOOLS[[name]])) return(fail(id, -32602, paste0("unknown tool: ", name)))
+      args <- msg$params$arguments; if (is.null(args)) args <- list()
+      drawn_png <<- NULL
+      result <- tryCatch(list(ok = TRUE, value = TOOLS[[name]]$run(args)),
+                         error = function(e) list(ok = FALSE, value = conditionMessage(e)))
+      text <- if (result$ok) as.character(to_json(result$value)) else paste("Error:", result$value)
+      content <- list(list(type = "text", text = text))
+      if (result$ok && !is.null(drawn_png)) {
+        content[[2]] <- list(type = "image", data = gsub("[\r\n]", "", jsonlite::base64_enc(drawn_png)), mimeType = "image/png")
+      }
+      reply(id, list(content = content, isError = !result$ok))
+    },
+    if (!is.null(id)) fail(id, -32601, paste0("method not found: ", method)))
+}
+
+input <- file("stdin", open = "r")
+repeat {
+  line <- readLines(input, n = 1, warn = FALSE)
+  if (!length(line)) break
+  if (!nzchar(trimws(line))) next
+  msg <- tryCatch(jsonlite::fromJSON(line, simplifyVector = FALSE), error = function(e) NULL)
+  if (is.null(msg)) { fail(NULL, -32700, "parse error"); next }
+  tryCatch(handle(msg), error = function(e) {
+    log_err("internal error: ", conditionMessage(e))
+    if (!is.null(msg$id)) fail(msg$id, -32603, conditionMessage(e))
+  })
+}

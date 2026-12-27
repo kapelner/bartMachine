@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bartmachine in the browser</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 60rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  button { font: inherit; padding: 0.3rem 0.9rem; margin-right: 0.5rem; }
+  progress { width: 16rem; vertical-align: middle; }
+  canvas { max-width: 100%; height: auto; border: 1px solid #ddd; margin-top: 1rem; }
+  pre { background: #f5f5f5; padding: 0.75rem; overflow-x: auto; }
+  label { margin-right: 1rem; }
+  input { font: inherit; width: 5rem; }
+</style>
+</head>
+<body>
+<h1>bartmachine in the browser</h1>
+<p>
+  This page fits Bayesian additive regression trees to Friedman's data with the WebAssembly build of the engine. The fit runs in a Web Worker, so the
+  page stays alive; <em>Stop</em> ends the worker, which is how a fit is stopped from outside. The model then comes back as bytes, which the page
+  could offer as a download: the packages for R, Python and the other languages read the same file.
+</p>
+<p>
+  <label>Rows <input id="rows" type="number" value="300" min="50" max="5000"></label>
+  <label>Trees <input id="trees" type="number" value="50" min="1" max="200"></label>
+  <label>Draws <input id="samples" type="number" value="1000" min="100" max="5000"></label>
+</p>
+<p>
+  <button id="fit">Fit</button><button id="stop" disabled>Stop</button>
+  <progress id="progress" value="0" max="1"></progress> <span id="status">Loading the engine...</span>
+</p>
+<pre id="result"></pre>
+<canvas id="plot" width="900" height="600" hidden></canvas>
+<p><a id="download" hidden>Download the model (model.bart)</a></p>
+<script type="module" src="main.js"></script>
+</body>
+</html>

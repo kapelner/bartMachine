@@ -1,0 +1,25 @@
+# Line endings: every text file is stored and checked out with LF, on Windows too. Many files are compared byte for byte or parsed
+# line by line: the reference models, the printed summaries, R's vignette outputs, every language's committed vignette and guide,
+# the fixtures, and the .sh / .do / .ado scripts. Without this, git on Windows checked text files out with CRLF (core.autocrlf), and
+# every comparison failed there (languages.yml, its first runs on 2026-12-19 and 2026-12-20). No file in the index had CRLF when this
+# was added, so nothing was renormalized.
+* text=auto eol=lf
+
+# never treated as text (no line-ending conversion, no textual diff)
+*.bart binary
+*.rds binary
+*.RData binary
+*.xz binary
+*.gz binary
+*.zip binary
+*.png binary
+*.ico binary
+*.pdf binary
+*.jar binary
+*.dta binary
+# the fuzz corpus: raw inputs without an extension, some of which look like text
+cpp_tests/fuzz/corpus/** binary
+
+# compared byte for byte: checked out exactly as committed whatever the rules above say
+bindings/reference/** -text
+bindings/vignette/** -text

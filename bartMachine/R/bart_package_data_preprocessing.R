@@ -12,7 +12,7 @@
 #' Returns a data frame with factors converted to dummy indicator variables.
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' BART handles dummification internally. This function is provided as a utility function.
@@ -37,133 +37,53 @@ dummify_data = function(data){
 }
 
 ##private function that handles all pre-processing (dummification, missing data, etc.)
-pre_process_training_data = function(data, use_missing_data_dummies_as_covars = FALSE, imputations = NULL){
+pre_process_training_data = function(data, use_missing_data_dummies_as_covars = FALSE, factor_orders = 0L){
+	data_to_model_matrix(data, use_missing_data_dummies_as_covars, factor_orders = factor_orders)
+}
 
-	#first convert characters to factors
-	character_vars = names(which(sapply(data, class) == "character"))
-	for (character_var in character_vars){
-		data[, character_var] = as.factor(data[, character_var])
+##private: the numeric matrix of a data frame, built in C++: the numeric columns, then the dummies of the factors (and character
+##columns), then those of the missing values if asked for. With features (the columns the trees split on) it has these columns;
+##ignored then names the columns of the data that are not among them. data_column is the number (0-based) of the column of the data
+##behind each column of the matrix.
+data_to_model_matrix = function(data, missing_dummies, features = NULL, factor_orders = 0L){
+	if (any(vapply(data, function(column) length(dim(column)) == 2, NA))){ #a matrix as a column of the data frame
+		data = do.call(data.frame, c(as.list(data), list(check.names = FALSE)))
 	}
-	
-	factors = names(which(sapply(data, is.factor)))
-	
-	factor_lengths = c()
-	if (length(factors) > 0) {
-		# Pre-allocate a list for dummified matrices to avoid repeated cbind
-		dummied_list = lapply(factors, function(fac) {
-			levs = levels(data[, fac])
-			dummied = matrix(0, nrow = nrow(data), ncol = length(levs))
-			for (i in seq_along(levs)) {
-				dummied[, i] = as.numeric(data[, fac] == levs[i])
-			}
-			colnames(dummied) = paste(fac, levs, sep = "_")
-			dummied
-		})
-		
-		# Record lengths
-		factor_lengths = vapply(dummied_list, ncol, integer(1))
-		
-		# Combine all dummied matrices and non-factor columns
-		non_factors = setdiff(names(data), factors)
-		data = do.call(cbind, c(list(data[, non_factors, drop = FALSE]), dummied_list))
-	}
-
-	if (use_missing_data_dummies_as_covars){		
-		#now take care of missing data - add each column as a missingness dummy
-		predictor_columns_with_missingness = as.numeric(which(colSums(is.na(data)) > 0))
-		
-		#only do something if there are predictors with missingness
-		if (length(predictor_columns_with_missingness) > 0){
-			M = is.na(data[, predictor_columns_with_missingness, drop = FALSE]) + 0
-			colnames(M) = paste("M_", colnames(data)[predictor_columns_with_missingness], sep = "")
-			
-			#now we may want to add imputations before the missingness dummies
-			if (!is.null(imputations)){
-				data = cbind(data, imputations)
-			}
-			#append the missing dummy columns to data as if they're real attributes themselves
-			data = cbind(data, M)			
+	columns = lapply(seq_along(data), function(j){
+		column = data[[j]]
+		if (is.character(column)){
+			column = as.factor(column)
 		}
-	} else if (!is.null(imputations)){ #now we may want to add imputations
-		data = cbind(data, imputations) 
-	}
-	#make sure to cast it as a data matrix and return it along with the factor_lengths
-	list(data = data.matrix(data), factor_lengths = factor_lengths)
+		list(name = names(data)[j], values = unclass(column), levels = if (is.factor(column)) levels(column) else NULL)
+	})
+	m = bart_model_matrix_cpp(columns, nrow(data), missing_dummies, features, as.integer(factor_orders))
+	dimnames(m$data) = list(if (.row_names_info(data) > 0) row.names(data) else NULL, m$names)
+	m
 }
 
-is.missing = function(x){
-	is.na(x) || is.nan(x)
-}
 
 pre_process_new_data = function(new_data, bart_machine){
 	new_data = as.data.frame(new_data)
-	if (bart_machine$replace_missing_data_with_x_j_bar){
-		new_data = imputeMatrixByXbarjContinuousOrModalForBinary(new_data, bart_machine$X)
-	}
-	n = nrow(new_data)
-	
-	imputations = NULL #global namespace?
-	if (bart_machine$impute_missingness_with_rf_impute){
-		#we ahve to impute with missForest since we don't have y's for the test data we want to predict
-		imputations = missForest::missForest(rbind(new_data, bart_machine$X), verbose = bart_machine$verbose)$ximp
-		imputations = imputations[1 : nrow(new_data), , drop = FALSE]
-		colnames(imputations) = paste(colnames(imputations), "_imp", sep = "")
-		#the training data has imputed copies only of the columns that had missing values there
-		imputations = imputations[, colnames(imputations) %in% bart_machine$training_data_features_with_missing_features, drop = FALSE]
-	}
-	
-	#ensure factor levels include training levels to match dummies without binding all rows
-	training_factors = names(which(sapply(bart_machine$X, is.factor)))
-	if (length(training_factors) > 0){
-		for (predictor in training_factors){
-			if (!predictor %in% names(new_data)){
-				next
-			}
-			training_levels = levels(bart_machine$X[, predictor])
-			new_levels = levels(factor(new_data[, predictor]))
-			combined_levels = union(training_levels, new_levels)
-			new_data[, predictor] = factor(new_data[, predictor], levels = combined_levels)
+	#only models imported from 1.x can have been built with missing values replaced by the column's mean or modal level
+	for (column in intersect(names(bart_machine$x_j_bar), names(new_data))){
+		missing = is.na(new_data[[column]])
+		if (any(missing)){
+			new_data[missing, column] = bart_machine$x_j_bar[[column]]
 		}
 	}
-	
-	new_data = pre_process_training_data(new_data, bart_machine$use_missing_data_dummies_as_covars, imputations)$data
-		
-	if (bart_machine$use_missing_data){
-		training_data_features = bart_machine$training_data_features_with_missing_features
-	} else {
-		training_data_features = bart_machine$training_data_features
+	#a predictor that was a factor in the training data is one here, whatever its type, with every level of the training data
+	#(then those not seen in training, whose dummies are ignored with a warning below): a missing value is then missing in the
+	#dummy of every level, as in training. Until 2.3.0 the levels were only those of the new rows, so a missing value was
+	#missing in some dummies and 0 in the others, and a row's prediction depended on which other rows came with it.
+	for (predictor in intersect(names(which(vapply(bart_machine$X, is.factor, NA))), names(new_data))){
+		training_levels = levels(bart_machine$X[[predictor]])
+		values = as.character(new_data[[predictor]])
+		new_data[[predictor]] = factor(values, levels = c(training_levels, setdiff(unique(values[!is.na(values)]), training_levels)))
 	}
-	
-	#The new data features has to be a superset of the training data features, so pare it down even more
-	new_data_features_before = colnames(new_data)
-	missing_features = setdiff(training_data_features, new_data_features_before)
-	if (length(missing_features) > 0){
-		missing_matrix = matrix(0, nrow = n, ncol = length(missing_features))
-		colnames(missing_matrix) = missing_features
-		new_data = cbind(new_data, missing_matrix)
+	features = if (bart_machine$use_missing_data) bart_machine$training_data_features_with_missing_features else bart_machine$training_data_features
+	m = data_to_model_matrix(new_data, bart_machine$use_missing_data_dummies_as_covars, features)
+	if (length(m$ignored) > 0){
+		warning("The following features were found in records for prediction which were not found in the original training data:\n    ", paste(m$ignored, collapse = ", "), "\n  These features will be ignored during prediction.")
 	}
-	
-	new_data = new_data[1 : n, training_data_features, drop = FALSE]
-	
-	differences = setdiff(new_data_features_before, training_data_features)
-	
-	if (length(differences) > 0){
-		warning("The following features were found in records for prediction which were not found in the original training data:\n    ", paste(differences, collapse = ", "), "\n  These features will be ignored during prediction.")
-	}
-	
-	new_data_features = colnames(new_data)
-	
-	if (!all(new_data_features == training_data_features)){
-		# Re-order and fill missing columns in one go
-		final_new_data = matrix(0, nrow = n, ncol = length(training_data_features))
-		colnames(final_new_data) = training_data_features
-		
-		common_features = intersect(training_data_features, new_data_features)
-		final_new_data[, common_features] = new_data[, common_features]
-		new_data = final_new_data
-	}
-	#coerce to a numeric matrix
-	new_data = data.matrix(new_data)
-	mode(new_data) = "numeric"
-	new_data
+	m$data
 }

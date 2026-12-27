@@ -1,0 +1,2483 @@
+# The vignette: bartMachine in C#
+<!-- Generated from bindings/vignette/vignette.src.md by scripts/vignette/vignette_source.py: edit the source, not this file. -->
+
+This is the counterpart in C# of the vignette of the R package bartMachine, *bartMachine: Machine Learning with Bayesian Additive Regression Trees*
+(Kapelner and Bleich 2016, Journal of Statistical Software 70(4), [doi:10.18637/jss.v070.i04](https://doi.org/10.18637/jss.v070.i04), brought up to
+date with version 2.3.0). Please cite that article. It has the same sections, data, settings and seeds, with the code, outputs and figures of the
+package `BartMachine`.
+
+Every block of code below is run by the script `docs/run_vignette.py`, which has the blocks word for word (as one program with top-level statements,
+in the order of this page), with the versions in [TESTED.md](../TESTED.md). The output under a block is what it printed, and the script compares every
+number with the same number printed by R's vignette (`bindings/vignette/r_outputs.txt` in the repository), to the digits that R prints: the engine is
+the same, so the numbers are the same.
+
+Where the package has no counterpart of an R function, this page says so; where a few lines of C# make one, they are shown. Left out, as they concern
+R alone: the changes since the original publication, backwards compatibility with the Java versions of bartMachine, and the interoperability with
+other R packages and with AI assistants. The calibration study of R's vignette, which compares bartMachine with other R packages, is in the
+repository's `calibration-report.md` (see *Calibration and other packages*).
+
+# Introduction
+
+Ensemble-of-trees methods have become popular choices for forecasting in both regression and classification problems. Bayesian additive regression
+trees (BART; Chipman, George and McCulloch 2010) depart from random forests (Breiman 2001) and stochastic gradient boosting (Friedman 2002) in that
+they rely on an underlying Bayesian probability model rather than a pure algorithm. bartMachine was written for R; its engine is in C++, and this
+package calls the same engine from C# through P/Invoke. Models are built, and everything computed from them, by the same code as in R: a model with a
+seed and a number of chains is the same, bit for bit, in every language. Beside the model itself bartMachine offers credible and prediction intervals,
+plots for checking convergence, variable importance with permutation tests and interaction detection, variable selection (Bleich et al. 2014),
+informed priors on the predictors, and missing values handled inside the trees (Kapelner and Bleich 2015).
+
+**Installing.** .NET 8 or later:
+
+```sh
+dotnet add package BartMachine
+```
+
+The package holds the engine for Linux, macOS and Windows. The [guide](guide.md) is a shorter introduction; this vignette is the long one. The code
+below is a program with top-level statements (it uses `System.Globalization` and `BartMachine`).
+
+<!-- theory part 1 -->
+
+# Overview of BART
+
+BART is a Bayesian approach to nonparametric function estimation using regression trees. Regression trees rely on recursive binary partitioning of predictor space into a set of hyperrectangles in order to approximate some unknown function $f$. The predictor space has dimension equal to the number of variables, which we denote $p$. Tree-based regression models have an ability to flexibly fit interactions and nonlinearities. Models composed of sums of regression trees have an even greater ability than single trees to capture interactions and non-linearities as well as additive effects in $f$.
+
+BART can be considered a sum-of-trees ensemble, with a novel estimation approach relying on a fully Bayesian probability model. Specifically, the BART model can be expressed as:
+
+$$\begin{aligned}
+\boldsymbol{Y}= f(\boldsymbol{X}) + \boldsymbol{\mathcal{E}}\approx \mathcal{T}_{1}^{\mathcal{M}}(\boldsymbol{X}) + \mathcal{T}_{2}^{\mathcal{M}}(\boldsymbol{X}) + \ldots + \mathcal{T}_{m}^{\mathcal{M}}(\boldsymbol{X}) + \boldsymbol{\mathcal{E}}, \quad\quad \boldsymbol{\mathcal{E}}\sim \mathcal{N}_{n}\left(\boldsymbol{0},\,\sigma^2\boldsymbol{I}_n\right),
+\end{aligned}\tag{3}$$
+
+where $\boldsymbol{Y}$ is the $n \times 1$ vector of responses, $\boldsymbol{X}$ is the $n \times p$ design matrix (the predictors column-joined) and $\boldsymbol{\mathcal{E}}$ is the $n \times 1$ vector of noise. Here we have $m$ distinct regression trees, each composed of a tree structure, denoted by $\mathcal{T}_{}$, and the parameters at the terminal nodes (also called leaves), denoted by $\mathcal{M}$. The two together, denoted as $\mathcal{T}_{}^{\mathcal{M}}$ represents an entire tree with both its structure and set of leaf parameters.
+
+The structure of a given tree $\mathcal{T}_{t}$ includes information on how any observation recurses down the tree. For each nonterminal (internal) node of the tree, there is a "splitting rule" taking the form $\boldsymbol{x}_j < c$, which consists of the "splitting variable" $\boldsymbol{x}_j$ and the "splitting value" $c$. An observation moves to the left child node if the condition set by the splitting rule is satisfied (and it moves to the right child node otherwise). The process continues until a terminal node is reached. Then, the observation receives the leaf value of the terminal node. We denote the set of the tree's leaf parameters as $\mathcal{M}_t = \{\mu_{t,1}, \mu_{t,2}, \ldots, \mu_{t_{b_t}}\}$ where $b_t$ is the number of terminal nodes for a given tree. The observation's predicted value is then the sum of the $m$ leaf values arrived at by recursing down all $m$ trees.
+
+BART can be distinguished from other ensemble-of-trees models due to its underlying probability model. As a Bayesian model, BART consists of a set of priors for the structure and the leaf parameters and a likelihood for data in the terminal nodes. The aim of the priors is to provide regularization, preventing any single regression tree from dominating the total fit.
+
+We provide an overview of the BART priors and likelihood and then discuss how draws from the posterior distribution are made. A more complete exposition can be found in Chipman, George, and McCulloch (2010).
+
+## Priors and Likelihood
+
+The prior for the BART model has three components: (1) the tree structure itself, (2) the leaf parameters given the tree structure, and (3) the error variance $\sigma^2$ which is independent of the tree structure and leaf parameters
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{1}^{\mathcal{M}},\ldots,\mathcal{T}_{m}^{\mathcal{M}}, \sigma^2\right) &=& \left[\prod_{t}\mathbb{P}\left(\mathcal{T}_{t}^{\mathcal{M}}\right)\right]\mathbb{P}\left(\sigma^2\right) 
+   = \left[\prod_{t}\mathbb{P}\left(\mathcal{M}_t~|~\mathcal{T}_{t}\right)\mathbb{P}\left(\mathcal{T}_{t}\right)\right]\mathbb{P}\left(\sigma^2\right)  \\
+&=& \left[\prod_{t}\prod_{\ell}\mathbb{P}\left( \mu_{t,\ell}~|~\mathcal{T}_{t}\right)\mathbb{P}\left(\mathcal{T}_{t}\right)\right]\mathbb{P}\left(\sigma^2\right),
+\end{aligned}$$
+
+where the last equality follows from an additional assumption of conditional independence of the leaf parameters given the tree's structure.
+
+We first describe $\mathbb{P}\left(\mathcal{T}_{t}\right)$, the component of the prior which affects the locations of nodes within the tree. Node depth is defined as distance from the root. Thus, the root itself has depth 0, its first child node has depth 1, etc. Nodes at depth $d$ are nonterminal with prior probability $\alpha(1+d)^{-\beta}$ where $\alpha \in (0,1)$ and $\beta \in [0, \infty]$. This component of the tree structure prior has the ability to enforce shallow tree structures, thereby limiting complexity of any single tree and resulting in more model regularization. Default values for these hyperparameters of $\alpha = 0.95$ and $\beta = 2$ are recommended by Chipman, George, and McCulloch (2010).
+
+For nonterminal nodes, splitting rules occur in two parts. First, the predictor is randomly selected to serve as the splitting variable. In the original formulation, each available predictor is equally likely to be chosen from a discrete uniform distribution with probability that each variable is selected with probability $1/p$. This is relaxed in our implementation to allow for a generalized Bernoulli distribution where the user specifies $p_1, p_2, \ldots, p_p$ (such that $\sum_{j=1}^p p_j = 1$), where each denotes the probability of the $j$th variable being selected a priori. See Section *Informed Prior Information on Covariates* on the covariate prior feature for further details; since version 2.3.0 these probabilities are by default themselves drawn from the sparse Dirichlet prior of Linero (2018), with these values as its mean. Additionally, note that "structural zeroes," variables that do not have any valid split values, are assigned probability zero in the implementation (see Appendix *Grow Proposal* for details). Once the splitting variable is chosen, the splitting value is chosen from the multiset (the non-unique set) of available values at the node via the discrete uniform distribution.
+
+We now describe the prior component $\mathbb{P}\left(\mathcal{M}_t~|~\mathcal{T}_{t}\right)$ which controls the leaf parameters. Given a tree with a set of terminal nodes, each terminal node (or leaf) has a continuous parameter (the leaf parameter) representing the "best guess" of the response in this partition of predictor space. This parameter is the fitted value assigned to any observation that lands in that node. The prior on each of the leaf parameters is given as: $\mu_\ell ~{\buildrel \text{iid} \over \sim}~\mathcal{N}\left(\mu_\mu / m,\,\sigma^2_\mu\right)$. The expectation, $\mu_\mu$, is picked to be the range center, $(y_{\text{min}} + y_{\text{max}}) / 2$. The range center can be affected by outliers. If this is a concern, the user can log-transform or windsorize the response before model construction.
+
+The variance hyperparameter $\sigma^2_\mu$ is empirically chosen so that the range center plus or minus $k = 2$ variances cover 95% of the provided response values in the training set (where $k=2$ corresponding to 95% coverage is only by default and can be customized). Thus, since there are $m$ trees, we then choose $\sigma_\mu$ such that $m \mu_\mu - k\sqrt{m} \sigma_\mu = y_{\text{min}}$ and $m \mu_\mu + k\sqrt{m} \sigma_\mu = y_{\text{max}}$. The aim of this prior is to provide model regularization by shrinking the leaf parameters towards the center of the distribution of the response. The larger the value of $k$, the smaller the value of $\sigma^2_\mu$, resulting in more model regularization.
+
+The final prior is on the error variance and is chosen to be $\sigma^2\sim \text{InvGamma}\left(\nu / 2,\,\nu\lambda / 2\right)$. $\lambda$ is determined from the data so that there is a $q = 90\%$ a priori chance (by default) that the BART model will improve upon the RMSE from an ordinary least squares regression. Therefore, the majority of the prior probability mass lies below the RMSE from least squares regression. Additionally, this prior limits the probability mass placed on small values of $\sigma^2$ to prevent overfitting. Thus, the higher the value of $q$, the larger the values of the sampled $\sigma^2$'s, resulting in more model regularization.
+
+Note that the adjustable hyperparameters are $\alpha$, $\beta$, $k$, $\nu$ and $q$. Additionally, $m$, the number of trees, must be chosen. Default values generally provide good performance, but optimal tuning can be achieved automatically via cross-validation, a feature implemented and described in Section *Model Building*.
+
+Along with a set of priors, BART specifies the likelihood of responses in the terminal nodes. They are assumed a priori normal with the mean being the "best guess" in the leaf at the moment (i.e., in the current MCMC iteration) and variance being the best guess of the variance at the moment, $y_\ell \sim \mathcal{N}\left(\mu_\ell,\,\sigma^2\right)$.
+
+## Posterior Distribution and Prediction
+
+A Metropolis-within-Gibbs sampler (Geman and Geman 1984; Hastings 1970) is employed to generate draws from the posterior distribution of $\mathbb{P}(\mathcal{T}_{1}^{\mathcal{M}}, \ldots, \mathcal{T}_{m}^{\mathcal{M}}, \sigma^2~|~\boldsymbol{y})$. A key feature of this sampler for BART is to employ a form of "Bayesian backfitting" (Hastie and Tibshirani 2000) where the $j$th tree is fit iteratively, holding all other $m-1$ trees constant by exposing only the residual response that remains unfitted:
+
+$$\begin{aligned}
+\boldsymbol{R}_{-j} := \boldsymbol{y}- \sum_{t \neq j} \mathcal{T}_{t}^{\mathcal{M}}(\boldsymbol{X}).
+\end{aligned}\tag{4}$$
+
+The sampler,
+
+$$\begin{aligned}
+1: && \mathcal{T}_{1} ~|~ \boldsymbol{R}_{-1}, \sigma^2\\ \nonumber
+2: && \mathcal{M}_1 ~|~ \mathcal{T}_{1}, \boldsymbol{R}_{-1}, \sigma^2\\ \nonumber
+3: && \mathcal{T}_{2} ~|~ \boldsymbol{R}_{-2}, \sigma^2\\ \nonumber
+4: && \mathcal{M}_2 ~|~ \mathcal{T}_{2}, \boldsymbol{R}_{-2}, \sigma^2\\  \nonumber
+\vdots &&  \\\nonumber
+2m -1: && \mathcal{T}_{m} ~|~ \boldsymbol{R}_{-m}, \sigma^2\\\nonumber
+2m: && \mathcal{M}_m ~|~ \mathcal{T}_{m}, \boldsymbol{R}_{-m}, \sigma^2\\ \nonumber
+2m + 1: && ~\,\sigma^2~|~ \mathcal{T}_{1}, \mathcal{M}_1, \ldots, \mathcal{T}_{m}, \mathcal{M}_m, \boldsymbol{\mathcal{E}}, \nonumber
+\end{aligned}\tag{5}$$
+
+proceeds by first proposing a change to the first tree's structure $\mathcal{T}_{}$ which is accepted or rejected via a Metropolis-Hastings step. Note that sampling from the posterior of the tree structure does not depend on the leaf parameters, as they can be analytically integrated out of the computation (see Appendix  *Grow Proposal*). Given the tree structure, samples from the posterior of the $b$ leaf parameters $\mathcal{M}_1 := \left\{\mu_1, \ldots, \mu_b\right\}$ are then drawn. This procedure progresses iteratively for each tree, using the updated set of partial residuals $\boldsymbol{R}_{-j}$. Finally, conditional on the updated set of tree structures and leaf parameters, a draw from the posterior of $\sigma^2$ is made based on the full model residuals $\boldsymbol{\mathcal{E}}:= \boldsymbol{y}- \sum_{t = 1}^m \mathcal{T}_{t}^{\mathcal{M}}(\boldsymbol{X})$.
+
+Within a given terminal node, since both the prior and likelihood are normally distributed, the posterior of each of the leaf parameters in $\mathcal{M}$ is conjugate normal with its mean being a weighted combination of the likelihood and prior parameters (lines $2,~4, \ldots, 2m$ in Equation set (5)). Due to the normal-inverse-gamma conjugacy, the posterior of $\sigma^2$ is inverse gamma as well (line $2m+1$ in Equation set (5)). The complete expressions for these posteriors can be found in Gelman et al. (2004).
+
+Lines $1,~3,\ldots,~2m-1$ in Equation set (5) rely on Metropolis-Hastings draws from the posterior of the tree distributions. These involve introducing small perturbations to the tree structure: growing a terminal node by adding two child nodes, pruning two child nodes (rendering their parent node terminal), or changing a split rule. We denote the three possible tree alterations as: GROW, PRUNE, and CHANGE.[^1] The mathematics associated with the Metropolis-Hastings step are tedious. Appendix *Sampling to Modify Tree Structure* contains the explicit calculations. Once again, over many MCMC iterations, trees evolve to capture the fit left currently unexplained.
+
+Pratola et al. (2013) argue that a CHANGE step is unnecessary for sufficient mixing of the Gibbs sampler. While we too observed this to be true for estimates of the posterior means, we found that omitting CHANGE can negatively impact the variable inclusion proportions (the feature introduced in Section *Variable Importance*). As a result, we implement a modified CHANGE step where we only propose new splits for nodes that are singly internal. These are nodes where both children nodes are terminal nodes (details are given in Appendix *Change Proposal*). After a singly internal node is selected we (1) select a new split attribute from the set of available predictors and (2) select a new split value from the multiset of available values (these two uniform splitting rules were explained in detail previously). We emphasize that the CHANGE step does not alter the tree structure.
+
+All $2m+1$ steps represent a *single* Gibbs iteration. We have observed that generally no more than 1,000 iterations are needed as "burn-in" (the default package setting is 250). See Section *Assumption Checking* for the use of convergence diagnostics. An additional 1,000 iterations are usually sufficient to serve as draws from the posterior for $f(\boldsymbol{x})$. A single predicted value $\hat{f}(\boldsymbol{x})$ can be obtained by taking the average of the posterior values and a quantile estimate can be obtained by computing the appropriate quantile of the posterior values. Additional features of the posterior distribution will be discussed in Section *sec:regression_features*.
+
+## BART for Classification
+
+BART can easily be modified to handle classification problems for categorical response variables. In Chipman, George, and McCulloch (2010), only binary outcomes were explored but recent work has extended BART to the multiclass problem (Kindo, Wang, and Peña 2016). Since version 2.3.0 our implementation handles more than two classes as well (Section *More than Two Classes*); this section describes the binary case.
+
+For the binary classification problem (coded with outcomes "0" and "1"), we assume a probit model,
+
+$$\begin{aligned}
+\mathbb{P}\left(Y = 1~|~\boldsymbol{X}\right) = \Phi\left(\mathcal{T}_{1}^{\mathcal{M}}(\boldsymbol{X}) + \mathcal{T}_{2}^{\mathcal{M}}(\boldsymbol{X}) + \ldots + \mathcal{T}_{m}^{\mathcal{M}}(\boldsymbol{X})\right),
+\end{aligned}$$
+
+where $\Phi$ denotes the cumulative density function of the standard normal distribution. In this formulation, the sum-of-trees model serves as an estimate of the conditional probit at $\boldsymbol{x}$ which can be easily transformed into a conditional probability estimate of $Y=1$.
+
+In the classification setting, the prior on $\sigma^2$ is not needed as the model assumes $\sigma^2=1$. The prior on the tree structure remains the same as in the regression setting and a few minor modifications are required for the prior on the leaf parameters.
+
+Sampling from the posterior distribution is again obtained via Gibbs sampling in combination with a Metropolis-Hastings step outlined in Section *Posterior Distribution and Prediction*. Following the data augmentation approach of Albert and Chib (1993), an additional vector of latent variables $\boldsymbol{Z}$ is introduced into the Gibbs sampler. Then, a new step is created in the Gibbs sampler where draws of $\boldsymbol{Z}\,|\,\boldsymbol{y}$ are obtained by conditioning on the sum-of-trees model:
+
+$$\begin{aligned}
+Z_i~|~y_i=1 &\sim& \text{max}\left\{N\left(\sum_t \mathcal{T}_{t}^{\mathcal{M}}\left(\boldsymbol{X}\right),1\right), \,0\right\} ~~\text{and}~~\\
+Z_i~|~y_i = 0  &\sim& \text{min}\left\{N\left(\sum_t \mathcal{T}_{t}^{\mathcal{M}}\left(\boldsymbol{X}\right),1\right), \,0\right\}.
+\end{aligned}$$
+
+Next, $\boldsymbol{Z}$ is used as the response vector instead of $\boldsymbol{y}$ in all steps of Equation (5).
+
+Upon obtaining a sufficient number of samples from the posterior, inferences can be made using the posterior distribution of conditional probabilities and classification can be undertaken by applying a threshold to the averages (or another summary) of these posterior probabilities. The relevant classification features of **bartMachine** are discussed in Section *sec:classification_features*.
+
+<!-- end theory part 1 -->
+
+# How bartMachine works
+
+## Speed improvements and parallelization
+
+The engine is parallelized with OpenMP. A model is built by independent Gibbs chains, one per thread at a time; predictions, intervals and the
+functions that build many models (cross-validation, permutation tests, variable selection, replicates) divide their work among the threads too. Two
+settings decide this:
+
+- `NumChains` of `BartOptions`, the number of chains. Each runs its own burn-in of `NumBurnIn` iterations and then draws `NumSamples / NumChains`
+  (rounded up) posterior samples, which are pooled. With 0, the default, there is a chain per thread, as in R, where there is a chain per core unless
+  `num_chains` is set.
+- `numThreads`, the number of threads of the engine, an argument of every call (with 0, the default, the number of processors). It does not change any
+  result: with a `Seed` and `NumChains`, a model is the same for every number of threads and on every machine.
+
+R's `mem_cache_for_speed` is not an option of the engine, which no longer needs it. A machine that runs several programs with bartMachine at once
+should give each of them a thread or two. The in-sample statistics that R's `bartMachine()` computes while it builds the model are computed here by
+predicting the training data, which gives the same numbers.
+
+## Missing data in bartMachine
+
+R's vignette describes here how the engine incorporates missing values into the trees, by Missing Incorporated in Attributes (Twala, Jones and Hand
+2008): a splitting rule also sends the missing values of its predictor to the left or to the right, or splits on whether the value is missing, and
+indicators of missingness can be added as predictors. *Incorporating missing data* below shows it.
+
+## Variable selection by permutation
+
+R's vignette also describes here the selection of variables by permutation (Bleich et al. 2014), which compares the inclusion proportions of the
+predictors with their null distribution from models of permuted responses. *Selecting variables* below shows it, with its three rules.
+
+# Fitting and checking a regression model
+
+We illustrate the package with real and simulated data, first for regression.
+
+## Computing parameters
+
+R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
+`NumChains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
+thread on four threads (`threads` below), which is the same model, as R's summary mentions the chains only when they were set.
+
+Every long call checks about ten times a second whether it should stop: cancelling its `CancellationToken` ends it with an
+`OperationCanceledException`, and an `IProgress<double>` reports how far it is. The trees of a model are kept by the engine in native memory and freed
+by `Dispose()` (or `using`), or else by the finalizer.
+
+
+The first block sets the number of threads (`threads`, from `BARTMACHINE_THREADS`, else 4) and the folders of the data and of the figures:
+
+```csharp
+int threads = int.Parse(Environment.GetEnvironmentVariable("BARTMACHINE_THREADS") ?? "4");
+string data = Path.Combine("..", "..", "bindings", "vignette", "data");   // in the repository
+string figures = Directory.CreateDirectory("vignette-figures").FullName;
+Console.WriteLine($"bartMachine engine {Bart.EngineVersion}");
+```
+
+```text
+bartMachine engine 2.3.0
+```
+
+The data of R's vignette are in the repository as CSV files (`bindings/vignette/data`, written by `export_data.R` with 17 significant digits, so that
+every language reads the same numbers); those that R simulates were drawn there with R's random numbers, which no other language has. `Frame` reads
+them. A column whose values are all numbers is numeric, with NaN for an empty field; the others are factors, with null for an empty field, which is
+missing. `Table` makes a `BartData` of the package, whose factors have as levels the values that occur.
+
+C# wants the types of a program after its statements, so `Frame` and `Report` (R's numbers printed as R prints them, and the errors, confusion matrix
+and quantiles that R computes) follow here, and the program that runs this vignette puts them at its end:
+
+<!-- helper -->
+```csharp
+// declarations
+/// <summary>Columns read from a CSV file: a column is numeric if all its values are numbers, else a factor; an empty field is a missing value.</summary>
+record Frame(List<string> Names, List<string?[]> Values)
+{
+    public static Frame Read(string file)
+    {
+        string[] lines = File.ReadAllLines(file);
+        var names = lines[0].Split(',').Select(s => s.Replace("\"", "")).ToList();
+        var values = names.Select(_ => new string?[lines.Length - 1]).ToList();
+        for (int i = 1; i < lines.Length; i++)
+        {
+            string[] fields = lines[i].Split(',');
+            for (int j = 0; j < fields.Length; j++)
+            {
+                values[j][i - 1] = fields[j].Length == 0 ? null : fields[j].Replace("\"", "");
+            }
+        }
+        return new Frame(names, values);
+    }
+    public int Rows => Values[0].Length;
+    bool IsNumeric(int j) => Values[j].All(v => v == null || double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out _));
+    public double[] Numbers(string name) =>
+        Values[Names.IndexOf(name)].Select(v => v == null ? double.NaN : double.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+    public string?[] Texts(string name) => Values[Names.IndexOf(name)];
+    public Frame Without(params string[] drop)
+    {
+        var keep = Enumerable.Range(0, Names.Count).Where(j => !drop.Contains(Names[j])).ToList();
+        return new Frame(keep.Select(j => Names[j]).ToList(), keep.Select(j => Values[j]).ToList());
+    }
+    /// <summary>The rows given, counted from 0</summary>
+    public Frame SelectRows(params int[] rows) => new(Names, Values.Select(v => rows.Select(i => v[i]).ToArray()).ToList());
+    public Frame SelectRows(Range range) => SelectRows(Enumerable.Range(0, Rows).ToArray()[range]);
+    /// <summary>R's na.omit()</summary>
+    public Frame CompleteRows() => SelectRows(Enumerable.Range(0, Rows).Where(i => Values.All(v => v[i] != null)).ToArray());
+    /// <summary>The same rows with these columns missing</summary>
+    public Frame WithMissing(params string[] columns) =>
+        new(Names, Values.Select((v, j) => columns.Contains(Names[j]) ? new string?[Rows] : v).ToList());
+    /// <summary>The table for the engine; the levels of a factor are those that occur, as after R's na.omit() and droplevels()</summary>
+    public BartData Table()
+    {
+        var table = new BartData();
+        for (int j = 0; j < Names.Count; j++)
+        {
+            if (IsNumeric(j))
+            {
+                table.Add(Names[j], Numbers(Names[j]));
+            }
+            else
+            {
+                table.Add(Names[j], Values[j]);
+            }
+        }
+        return table;
+    }
+}
+
+/// <summary>R's numbers, printed as R prints them.</summary>
+static class Report
+{
+    public static string Round(double x, int digits) => x.ToString(digits == 0 ? "0" : "0." + new string('#', digits), CultureInfo.InvariantCulture);
+    public static string Signif(double x, int digits) => x.ToString("G" + digits, CultureInfo.InvariantCulture);
+    public static double[] Column(double[,] m, int j) => Enumerable.Range(0, m.GetLength(0)).Select(i => m[i, j]).ToArray();
+    public static double[] Residuals(BartModel model, BartData x, double[] y)
+    {
+        double[] yHat = model.Predict(x);
+        return y.Select((v, i) => v - yHat[i]).ToArray();
+    }
+    /// <summary>L1, L2, RMSE and pseudo-R^2 of predictions, computed by the engine as R computes them</summary>
+    public static double[] Errors(double[] y, double[] yHat)
+    {
+        RegressionErrors e = Bart.RegressionErrors(y, yHat);
+        return [e.L1, e.L2, e.Rmse, e.PseudoRsq];
+    }
+    /// <summary>R's confusion matrix: rows the actual classes, columns the predicted ones, with the shares of errors. The counts come from the engine, as
+    /// R's: levels[0] is the class whose probability is given, predicted where it is above probRuleClass.</summary>
+    public static void Confusion(string?[] actual, double[] probability, double probRuleClass, string[] levels)
+    {
+        ClassificationErrors errors = Bart.ClassificationErrors(actual.Select(v => v == levels[0] ? 1.0 : 0.0).ToArray(), probability, probRuleClass);
+        int[,] n = errors.Counts;
+        Console.WriteLine($"{"",-10} {"predicted " + levels[0],12} {"predicted " + levels[1],13} {"model errors",12}");
+        for (int i = 0; i < 2; i++)
+        {
+            Console.WriteLine($"{"actual " + levels[i],-10} {n[i, 0],12:F3} {n[i, 1],13:F3} {(double)n[i, 1 - i] / (n[i, 0] + n[i, 1]),12:F3}");
+        }
+        Console.WriteLine($"{"use errors",-10} {(double)n[1, 0] / (n[0, 0] + n[1, 0]),12:F3} {(double)n[0, 1] / (n[0, 1] + n[1, 1]),13:F3} " +
+            $"{errors.Misclassified,12:F3}");
+    }
+    /// <summary>R's quantile(), type 7, without repeated values</summary>
+    public static double[] Quantiles(double[] v, double[] probabilities)
+    {
+        double[] s = v.Where(d => !double.IsNaN(d)).Order().ToArray();
+        return probabilities.Select(p =>
+        {
+            double h = (s.Length - 1) * p;
+            int lo = (int)Math.Floor(h);
+            return lo + 1 < s.Length ? s[lo] + (h - lo) * (s[lo + 1] - s[lo]) : s[lo];
+        }).Distinct().ToArray();
+    }
+}
+```
+
+The class `ClassLabels` and the order of the levels in `Report.Confusion` are explained in the section on classification.
+
+The following sections use a dataset of $n = 201$ automobiles from the UCI Machine Learning Repository (Bache and Lichman 2013), first explored by
+Kibler, Aha and Albert (1989), which is included in the R package: the goal is to predict each automobile's log price from 24 features (of the
+original 25, 15 continuous and 10 nominal, the car company was dropped as it has too many categories, two nominal features were made numbers, and the
+price was logged to reduce its right skew). We first leave out the 41 rows with missing values, as R's `na.omit()` does, and separate the predictors
+from the response:
+
+```csharp
+Frame automobile = Frame.Read(Path.Combine(data, "automobile.csv")).CompleteRows();
+double[] y = automobile.Numbers("log_price");
+Frame xFrame = automobile.Without("log_price");
+BartData x = xFrame.Table();
+Console.WriteLine($"{x.Rows} rows, {x.Names.Count} columns");
+```
+
+```text
+160 rows, 24 columns
+```
+
+After leaving out rows, a factor may lose levels: R drops them as well, so that the model has 41 features, as in R.
+
+## Model building
+
+The default hyperparameters follow Chipman, George and McCulloch (2010): $m = 50$ trees, $\alpha = 0.95$, $\beta = 2$, $k = 2$, $q = 0.9$, $\nu = 3$,
+and GROW / PRUNE / CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 1,000 posterior samples. The covariates are equally
+important *a priori*. These defaults are those of `new BartOptions()`. A default model:
+
+```csharp
+BartModel bartMachine = Bart.BartMachine(x, y, new BartOptions { Seed = 1 }, threads);
+Console.WriteLine(bartMachine);
+```
+
+```text
+BartModel[regression, 50 trees, 1000 draws, 41 features]
+```
+
+The model is for regression because the response `y` is a `double[]`. `Summary()` gives R's summary of a model (what R prints for `bart_machine`),
+line for line; `ToString()` gives the one line above:
+
+<!-- R: 631 -->
+```csharp
+Console.Write(bartMachine.Summary());
+```
+
+```text
+bartMachine v2.3.0 for regression
+
+training data size: n = 160 and p = 41 
+built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 0.014 
+avg sigsq estimate after burn-in: 0.00756 
+split R-hat for f(x), largest of 50 training rows: 1.401 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+
+in-sample statistics:
+ L1 = 7.99 
+ L2 = 0.64 
+ rmse = 0.06 
+ Pseudo-Rsq = 0.9792
+p-val for shapiro-wilk test of normality of residuals: 0.03686 
+p-val for zero-mean noise: 0.98717 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
+
+```
+
+Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to build
+the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of $\sigma^2$ is based,
+line 7 the model's estimate of $\sigma^2$, the average of its draws, and line 8 the largest split $\hat{R}$ of $f(x)$ at 50 training rows across the
+four chains: values above 1.01 suggest that the chains have not converged to the same distribution (see *Multiple chains* below). Then come in-sample
+statistics and tests of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for
+caution with what relies on the normality of the noise, such as prediction intervals.
+
+Out-of-sample statistics show how much a model overfits. `Bart.KFoldCv` gives the out-of-fold predictions of $k$-fold cross-validation; R's
+`k_fold_cv` adds the errors, which `Report.Errors` computes as R does. The folds are drawn from the seed, as in R. For regression, the models of the
+folds have one chain each, as in R:
+
+<!-- R: 683 -->
+```csharp
+CrossValidation tenFold = Bart.KFoldCv(x, y, new BartOptions { NumChains = 1, Seed = 1 }, new Grid { K = [2] }, 10, threads);
+double[] oos = Report.Errors(y, Report.Column(tenFold.Predictions, 0));
+Console.WriteLine($"L1_err {Report.Signif(oos[0], 7)}\nL2_err {Report.Signif(oos[1], 7)}\nrmse {Report.Signif(oos[2], 7)}\nPseudoRsq {Report.Signif(oos[3], 7)}");
+```
+
+```text
+L1_err 15.78809
+L2_err 2.656846
+rmse 0.1288615
+PseudoRsq 0.9141678
+```
+
+The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller). The
+out-of-fold predictions are in `tenFold.Predictions`. Folds can also be given, a fold number per row, to keep related rows together or to compare
+models on the same folds.
+
+How does the number of trees $m$ change the out-of-sample error? R's vignette answers with `rmse_by_num_trees` over 12 numbers of trees from 5 to
+5,000 and 200 random splits of the data, which takes about an hour on ten cores. The package has the same function, `Bart.RmseByNumTrees`; this page
+runs it with the defaults of R's `rmse_by_num_trees()` instead (up to 200 trees, 4 replicates, 30% held out), so its figure is not that of R's
+vignette:
+
+```csharp
+int[] numTrees = [5, 10, 20, 30, 40, 50, 100, 150, 200];
+double[,] rmses = Bart.RmseByNumTrees(x, y, new BartOptions { NumChains = 4, Seed = 1 }, numTrees, 4, false, 0.3, threads);
+using (Figure figure = Plots.RmseByNumTrees(numTrees, rmses))
+{
+    figure.SavePng(Path.Combine(figures, "rmse_by_num_trees.png"), 700, 500);
+}
+```
+
+![Out-of-sample RMSE by the number of trees](vignette-figures/rmse_by_num_trees.png)
+
+In R's figure the error falls quickly up to about $m = 50$ and only slowly after that: with 5,000 trees the RMSE is about 3% lower than with 50, at
+roughly a hundred times the computing time. That is why 50 is the default.
+
+Other hyperparameters may help too. R's `bartMachineCV` builds the model with the lowest out-of-sample RMSE of a grid, by 5-fold cross-validation: by
+default $m \in \{50, 200\}$, $k \in \{2, 3, 5\}$ and $(\nu, q) \in \{(3, 0.90), (3, 0.99), (10, 0.75)\}$. `Bart.KFoldCv` takes the points of a `Grid`,
+which holds every combination of the values it is given, so the pairs of $(\nu, q)$ are three grids made one by `Grid.Concat`; the rest is a few
+lines. The models of the folds have one chain, the final model four. Points that differ only in $(\nu, q)$ share the models of their folds, whose
+draws are reweighted by the ratio of the priors of $\sigma^2$, as in R:
+
+<!-- R: 769 -->
+```csharp
+Grid regressionGrid = Grid.Concat(
+    new Grid { K = [2, 3, 5], Nu = [3], Q = [0.9], NumTrees = [50, 200] },
+    new Grid { K = [2, 3, 5], Nu = [3], Q = [0.99], NumTrees = [50, 200] },
+    new Grid { K = [2, 3, 5], Nu = [10], Q = [0.75], NumTrees = [50, 200] });
+CrossValidation cv = Bart.KFoldCv(x, y, new BartOptions { NumChains = 1, Seed = 1 }, regressionGrid, 5, threads);
+BartOptions cvOptions = regressionGrid.At(cv.Best, new BartOptions { NumChains = 4, Seed = 1 });
+BartModel bartMachineCv = Bart.BartMachine(x, y, cvOptions, threads);
+Console.WriteLine($"  bartMachine CV win: k: {cvOptions.K} nu, q: {cvOptions.Nu}, {cvOptions.Q} m: {cvOptions.NumTrees}");
+```
+
+```text
+  bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
+```
+
+`cv.Errors` holds the out-of-fold RMSE of every point of the grid.
+
+The winning model has more trees. Its in-sample statistics are better than those of the default model, and so is its out-of-sample error, assessed
+with the same folds (which favors it slightly, as its hyperparameters were chosen on the same data). In sample:
+
+```csharp
+double[] inSample = Report.Errors(y, bartMachineCv.Predict(x));
+Console.WriteLine($"in sample: L1 {Report.Round(inSample[0], 2)}, L2 {Report.Round(inSample[1], 2)}, pseudo-R^2 {Report.Round(inSample[3], 3)}");
+```
+
+```text
+in sample: L1 7.3, L2 0.56, pseudo-R^2 0.982
+```
+
+Out of sample, by 10-fold cross-validation with its settings:
+
+<!-- R: 793 -->
+```csharp
+CrossValidation tenFoldCv = Bart.KFoldCv(x, y, cvOptions with { NumChains = 1 }, new Grid { K = [2] }, 10, threads);
+double[] outOfSample = Report.Errors(y, Report.Column(tenFoldCv.Predictions, 0));
+Console.WriteLine($"L1_err {Report.Signif(outOfSample[0], 7)}\nL2_err {Report.Signif(outOfSample[1], 7)}\nrmse {Report.Signif(outOfSample[2], 7)}\n" +
+    $"PseudoRsq {Report.Signif(outOfSample[3], 7)}");
+```
+
+```text
+L1_err 15.1241
+L2_err 2.38429
+rmse 0.122073
+PseudoRsq 0.922973
+```
+
+The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
+which favors smaller trees, doubles the grid to 36 points; the lowest out-of-sample RMSE at each value of $\alpha$ shows that the default wins:
+
+<!-- R: 808 -->
+```csharp
+Grid alphaGrid = Grid.Concat(
+    new Grid { K = [2, 3, 5], Nu = [3], Q = [0.9], Alpha = [0.5, 0.95], NumTrees = [50, 200] },
+    new Grid { K = [2, 3, 5], Nu = [3], Q = [0.99], Alpha = [0.5, 0.95], NumTrees = [50, 200] },
+    new Grid { K = [2, 3, 5], Nu = [10], Q = [0.75], Alpha = [0.5, 0.95], NumTrees = [50, 200] });
+CrossValidation alphaCv = Bart.KFoldCv(x, y, new BartOptions { NumChains = 1, Seed = 1 }, alphaGrid, 5, threads);
+var lowest = Enumerable.Range(0, alphaGrid.Count).GroupBy(g => alphaGrid.At(g, new BartOptions()).Alpha, g => alphaCv.Errors[g])
+    .OrderBy(group => group.Key).ToDictionary(group => group.Key, group => group.Min());
+Console.WriteLine(string.Join("      ", lowest.Keys));
+Console.WriteLine(string.Join(" ", lowest.Values.Select(e => Report.Signif(e, 7))));
+```
+
+```text
+0.5      0.95
+0.136275 0.1283312
+```
+
+R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
+`sample_k = TRUE` draws $k$ along with the trees, so that one model averages over it. The package has the option `SampleK`, and `Bart.BartMachineCV`
+has the searches.
+
+Predictions are made with `Predict`. For the first seven automobiles:
+
+<!-- R: 860 -->
+```csharp
+double[] firstSeven = bartMachineCv.Predict(xFrame.SelectRows(0..7).Table());
+Console.WriteLine(string.Join(" ", firstSeven.Select(v => Report.Round(v, 6))));
+```
+
+```text
+9.487417 9.773217 9.801512 10.050428 9.673369 9.693852 9.90826
+```
+
+New data are matched to the training columns by name, and their factors by the names of the levels.
+
+## Assumption checking
+
+BART assumes that the noise has mean zero, is normal, has the same variance everywhere and is independent from row to row, and its results need a
+Gibbs sampler that has converged. The package has a check for each assumption about the noise, with R's names: `CheckAssumptionErrorNormality`,
+`CheckAssumptionHomoskedasticity` and `CheckAssumptionIndependence`. For the sampler see *Convergence of the sampler* below. This section takes the
+three in turn on the model of the automobile data. (Whether a linear model would have been enough is a question about the linear model, not an
+assumption of BART: see *Is a linear model enough?*, in *Tests*.)
+
+### Mean-zero and normal noise
+
+`CheckAssumptionErrorNormality` tests the residuals in two ways: the Shapiro-Wilk test of normality, and the $t$-test of a mean of zero, which is the
+one in the model's summary. Its result has the tests and, as `figure`, the normal QQ-plot of the residuals, which the engine draws. Here it is saved
+as a PNG file beside this page (in `docs/vignette-figures`). The helper before the check prints the tests, with the digits that R prints; `NA` is a
+test without degrees of freedom.
+
+<!-- helper -->
+```csharp
+// declarations
+/// <summary>The tests of a check, their numbers printed as R prints them.</summary>
+static class Tests
+{
+    /// <summary>The same decimals for all, as many as one of them needs for 7 significant digits, or powers of ten if that takes more than 10
+    /// decimals</summary>
+    static string[] Column(IEnumerable<double> values)
+    {
+        int decimals = values.Where(v => v != 0 && !double.IsNaN(v)).Select(v =>
+        {
+            string text = v.ToString("F" + Math.Max(0, 6 - (int)Math.Floor(Math.Log10(Math.Abs(v)))), CultureInfo.InvariantCulture);
+            return text.Contains('.') ? text.TrimEnd('0').Length - text.IndexOf('.') - 1 : 0;
+        }).DefaultIfEmpty(0).Max();
+        string format = decimals > 10 ? "0.000000e+00" : "F" + decimals;
+        return values.Select(v => double.IsNaN(v) ? "NA" : v.ToString(format, CultureInfo.InvariantCulture)).ToArray();
+    }
+    public static void Print(AssumptionChecks checks)
+    {
+        string[] statistic = Column(checks.Tests.Select(t => t.Statistic)), df = Column(checks.Tests.Select(t => t.Df));
+        string[] pValue = Column(checks.Tests.Select(t => t.PValue));
+        Console.WriteLine($"{"test",16} {"statistic",13} {"df",3} {"p_value",12} {"n",4}");
+        for (int i = 0; i < checks.Tests.Count; i++)
+        {
+            Console.WriteLine($"{checks.Tests[i].Test,16} {statistic[i],13} {df[i],3} {pValue[i],12} {checks.Tests[i].N,4}");
+        }
+    }
+}
+```
+
+<!-- R: 891 -->
+```csharp
+AssumptionChecks normality = bartMachineCv.CheckAssumptionErrorNormality();
+Tests.Print(normality);
+normality.Figure!.SavePng(Path.Combine(figures, "residuals_qq.png"), 600, 450);
+```
+
+```text
+            test     statistic  df      p_value    n
+    shapiro_wilk    0.98316047  NA   0.04885482  160
+t_test_mean_zero   -0.02000836  NA   0.98406179  160
+```
+
+![Normal QQ-plot of the residuals](vignette-figures/residuals_qq.png)
+
+The mean of the residuals is not significantly different from zero, and the Shapiro-Wilk test just rejects normality at the 5% level; the QQ-plot
+shows a mild departure, mostly in the lower tail. Its dashed line passes through the quartiles, as that of R's `qqline` does.
+
+### Constant variance
+
+`CheckAssumptionHomoskedasticity` takes the training data, which a model does not keep, and tests in three ways whether the noise has the same
+variance everywhere. Its figure shows the residuals against the fitted values:
+
+<!-- R: 951 -->
+```csharp
+AssumptionChecks variance = bartMachineCv.CheckAssumptionHomoskedasticity(x, new HomoskedasticityOptions { Seed = 1 }, threads);
+Tests.Print(variance);
+variance.Figure!.SavePng(Path.Combine(figures, "residuals_vs_fitted.png"), 600, 450);
+```
+
+```text
+            test     statistic  df      p_value    n
+   breusch_pagan    45.5803200  33   0.07127775  160
+           white     1.1537656   2   0.56164641  160
+            bart     0.2003305  NA   0.49019608  160
+```
+
+![Residuals against the fitted values](vignette-figures/residuals_vs_fitted.png)
+
+`df` is the number of linearly independent predictors after the factors are made dummies for the first test, and 2 for the second. The spread of the
+residuals should not change with the fitted values, and here it does not visibly. A plot shows a fan plainly, but not every kind of non-constant
+variance. The three tests each look for a different kind:
+
+- `breusch_pagan`, Koenker's (1981) studentized form of the Breusch-Pagan test: $nR^2$ of the least-squares regression of the squared residuals on the
+  predictors, which has a $\chi^2$ distribution with as many degrees of freedom as linearly independent predictors under constant variance. It sees
+  variance that changes linearly with the predictors, and is robust to non-normal noise.
+- `white`, the special form of White's (1980) test: the same with the fitted values and their squares in place of the predictors. It sees variance
+  that follows the mean, as a fan does.
+- `bart`, a permutation test: a BART model of the squared residuals on the predictors is compared, by its pseudo-$R^2$, with the same model fitted to
+  permuted squared residuals, as the test of all covariates does (see *Does a variable matter?*). It sees variance that depends on the predictors in
+  any way, also on a predictor that is not in the mean, at the cost of `NumPermutations` short fits.
+
+On the automobile data none of them finds evidence against constant variance at the 5% level, in agreement with the plot.
+
+The tests use the model's in-sample residuals. Residuals of models of the other folds, `Residuals = "out_of_fold"`, seem the better choice, as those
+in the sample are shrunk toward zero, but a study of the error rates (`calibration/heteroskedasticity/` in the repository) showed the opposite: under
+constant variance the in-sample residuals keep the tests at their level, while the out-of-fold ones reject too often with few records. The models of
+the folds predict worse at the edges of the data, so that the variance of their residuals changes with the predictors even when the noise's does not.
+The same study, run in R on the same engine, measured how often each test finds four kinds of non-constant variance: Breusch-Pagan and White find
+variance that changes linearly or with the mean, and only the BART test finds a variance that depends on a predictor that is not in the mean.
+
+| Standard deviation of the noise | Rows | Breusch-Pagan | White | BART |
+|---|---|---|---|---|
+| constant (should be about 5%), in-sample residuals | 200 | 5.5% | 5.0% | 4.0% |
+| | 500 | 3.0% | 4.0% | 2.5% |
+| constant, out-of-fold residuals | 200 | 9.5% | 8.0% | 12.5% |
+| | 500 | 5.0% | 6.0% | 5.5% |
+| a fan, `0.05 + 2.5 * x1^2` | 200 | 100% | 99% | 90% |
+| | 500 | 100% | 100% | 100% |
+| linear in `x1`, `0.5 + x1` | 200 | 97% | 87% | 47% |
+| | 500 | 100% | 100% | 61% |
+| U-shaped in `x1`, `0.2 + 2 * abs(x1 - 0.5)` | 200 | 10% | 74% | 59% |
+| | 500 | 8% | 98% | 89% |
+| U-shaped in `x3`, which is not in the mean, `0.2 + 2 * abs(x3 - 0.5)` | 200 | 10% | 4% | 69% |
+| | 500 | 7% | 4% | 89% |
+
+These are the shares of rejections at the 5% level. The mean of these data is $5x_1 + 3x_2$ with $x_1, x_2, x_3$ uniform, the models have the default
+settings and one chain, and the BART test has 39 permutations. There were 200 data sets for each $n$ under constant variance, and 100 for each design
+and $n$ otherwise; the other designs have in-sample residuals.
+
+Choosing `Heteroskedastic = true` because a test rejects uses the data twice, once to choose and once to fit, and a test can miss a moderate
+heteroskedasticity when $n$ is small. Since the heteroskedastic model contains the model with one $\sigma^2$, fitting it whenever prediction intervals
+matter is a simpler rule, at the cost of its longer run time; the tests and the residual plot then serve to see why the two models' intervals differ.
+
+### Independence of the rows
+
+BART assumes that the noise of different rows is independent. That cannot be tested in general: it needs the structure along which rows could depend
+on each other, which only the user knows. `CheckAssumptionIndependence` takes three kinds, each with a value per training row:
+
+- `Order`, a time or a sequence number: the Ljung-Box test of the autocorrelation of the residuals in that order (Ljung and Box 1978) and the
+  Durbin-Watson statistic (Durbin and Watson 1950);
+- `Groups`, rows that share something unmeasured: repeated measures of a person, the students of a school, a batch, a site, a family. The statistic is
+  the intraclass correlation of the residuals, whether residuals of one group are more alike than residuals of different groups. The groups are given
+  as text and sorted as text, so pad numbers with zeros ("01", "02", ..., "10"): R sorts numeric labels as numbers, and in another order the test with
+  a BART model can give other numbers;
+- `Coordinates`, rows near each other in space: Moran's I on the nearest neighbours of each row (Moran 1950).
+
+For each structure it also fits a BART model of the residuals on it (the time, the group, the coordinates) and compares it with the same model fitted
+to permuted residuals, which finds dependence of any shape: a drift in time, groups that differ, a smooth surface in space. The tests other than
+Ljung-Box are permutation tests, exact under independence, since the residuals are then exchangeable along any structure. In a study
+(`calibration/independence/` in the repository) all seven kept their level on independent noise, and found strong dependence of each kind in 94 to
+100% of the data sets. Weaker dependence is often missed, that within groups even with 500 records, so a test that does not reject does not rule it
+out.
+
+R's function also draws a plot for each structure: the autocorrelations by lag, the mean residual of each group with a 95% interval, or each residual
+against those of its neighbours. The package draws nothing here: `CheckAssumptionIndependence` gives the tests and the residuals.
+
+The automobile data have no order, but cars of the same body style could share something that the predictors miss:
+
+<!-- R: 1084 -->
+```csharp
+var byBodyStyle = new IndependenceOptions { Groups = automobile.Texts("body_style")!, Seed = 1 };
+Tests.Print(bartMachineCv.CheckAssumptionIndependence(byBodyStyle, threads));
+```
+
+```text
+            test     statistic  df      p_value    n
+          groups  -0.000748279  NA        0.390  160
+     bart_groups   0.019265876  NA        0.575  160
+```
+
+There is no evidence of it. A group need not be a predictor: the next data are the scores of 300 students of 30 schools, simulated with a deviation
+for each school (drawn by R and read from the file that R wrote, as the other simulated data of this section). The schools are given only to the test:
+
+<!-- R: 1098 -->
+```csharp
+Frame schools = Frame.Read(Path.Combine(data, "independence_groups.csv"));
+var studentOptions = new BartOptions { NumChains = 1, Seed = 7 };
+BartModel students = Bart.BartMachine(schools.Without("school", "score").Table(), schools.Numbers("score"), studentOptions, threads);
+Tests.Print(students.CheckAssumptionIndependence(new IndependenceOptions { Groups = schools.Texts("school")!, Seed = 7 }, threads));
+```
+
+```text
+            test     statistic  df      p_value    n
+          groups     0.7593042  NA        0.005  300
+     bart_groups     0.7672892  NA        0.025  300
+```
+
+Both tests reject, each with the smallest $p$ value its permutations allow. The remedy is a random intercept for each school (`RandomIntercepts`),
+which needs the school as a column of the training data. On every fifth student, held out, it predicts much better:
+
+<!-- R: 1120 -->
+```csharp
+Frame training = schools.SelectRows(Enumerable.Range(0, schools.Rows).Where(i => i % 5 != 4).ToArray());
+Frame newStudents = schools.SelectRows(Enumerable.Range(0, schools.Rows).Where(i => i % 5 == 4).ToArray());
+double[] trainingScores = training.Numbers("score"), newScores = newStudents.Numbers("score");
+BartModel plainS = Bart.BartMachine(training.Without("school", "score").Table(), trainingScores, studentOptions, threads);
+var perSchool = new ExtendedOptions { RandomIntercepts = "school" };
+ExtendedModel interceptS = Bart.BartMachineExtended(training.Without("score").Table(), trainingScores, studentOptions, perSchool, threads);
+double[] plainMean = plainS.Predict(newStudents.Without("school", "score").Table());
+double[] interceptMean = interceptS.Predict(newStudents.Without("score").Table()).Vector("mean");
+Console.WriteLine($"out-of-sample RMSE: plain {Bart.RegressionErrors(newScores, plainMean).Rmse:F3}, " +
+    $"random intercepts {Bart.RegressionErrors(newScores, interceptMean).Rmse:F3}");
+```
+
+```text
+out-of-sample RMSE: plain 2.616, random intercepts 1.234
+```
+
+The other two structures are given in the same way. Here the noise of 200 daily readings of ozone is autocorrelated:
+
+<!-- R: 1141 -->
+```csharp
+Frame readings = Frame.Read(Path.Combine(data, "independence_order.csv"));
+var seedEight = new BartOptions { NumChains = 1, Seed = 8 };
+BartModel dayModel = Bart.BartMachine(readings.Without("ozone").Table(), readings.Numbers("ozone"), seedEight, threads);
+double[] dayNumbers = Enumerable.Range(1, readings.Rows).Select(day => (double)day).ToArray();
+Tests.Print(dayModel.CheckAssumptionIndependence(new IndependenceOptions { Order = dayNumbers, Seed = 8 }, threads));
+```
+
+```text
+            test     statistic  df      p_value    n
+       ljung_box   101.7917255  10 2.385169e-17  200
+   durbin_watson     1.0913357  NA 5.000000e-03  200
+      bart_order     0.4101098  NA 2.500000e-02  200
+```
+
+And the yields of 200 plots of land share a smooth surface over their places, east and north, that the predictors do not know:
+
+<!-- R: 1156 -->
+```csharp
+Frame landPlots = Frame.Read(Path.Combine(data, "independence_coordinates.csv"));
+BartModel land = Bart.BartMachine(landPlots.Without("east", "north", "yield").Table(), landPlots.Numbers("yield"), seedEight, threads);
+double[] east = landPlots.Numbers("east"), north = landPlots.Numbers("north");
+var place = new double[landPlots.Rows, 2];
+for (int i = 0; i < landPlots.Rows; i++)
+{
+    (place[i, 0], place[i, 1]) = (east[i], north[i]);
+}
+Tests.Print(land.CheckAssumptionIndependence(new IndependenceOptions { Coordinates = place, Seed = 8 }, threads));
+```
+
+```text
+            test     statistic  df      p_value    n
+        morans_i     0.3904200  NA        0.005  200
+bart_coordinates     0.5680455  NA        0.025  200
+```
+
+Every test rejects. In R's plots the autocorrelations leave their 95% band at the first lags and fade, the intervals of most schools miss zero, and
+the residuals rise with those of their neighbours. For an order or coordinates, adding the time or the coordinates as predictors lets the model follow
+a drift or a surface; bartMachine has no model of autocorrelated noise.
+
+
+## Convergence of the sampler
+
+BART also needs its Gibbs sampler to converge. R's `plot_convergence_diagnostics` draws four plots; the package has each of them: the draws of
+$\sigma^2$ by iteration (the burn-in of the first chain, then the kept draws of each chain, with their average and a 95% band), the share of accepted
+Metropolis-Hastings proposals in each iteration (a color per chain), and the average number of nodes and the average depth of the trees in each kept
+draw:
+
+```csharp
+ConvergencePlots plots = Plots.PlotConvergenceDiagnostics(bartMachineCv);
+plots.Sigsqs!.SavePng(Path.Combine(figures, "convergence_sigsqs.png"), 600, 420);
+plots.MhAcceptance!.SavePng(Path.Combine(figures, "convergence_acceptance.png"), 600, 420);
+plots.NumNodes!.SavePng(Path.Combine(figures, "convergence_num_nodes.png"), 600, 420);
+plots.TreeDepths!.SavePng(Path.Combine(figures, "convergence_depths.png"), 600, 420);
+```
+
+![sigma^2 by iteration](vignette-figures/convergence_sigsqs.png) ![Acceptance](vignette-figures/convergence_acceptance.png) ![Number of
+nodes](vignette-figures/convergence_num_nodes.png) ![Tree depth](vignette-figures/convergence_depths.png)
+
+Each plot seems to show a stationary process, so the model seems to be burned in. Numerical diagnostics that compare several chains follow.
+
+### Multiple chains
+
+`NumChains` sets the number of chains. Each has its own burn-in of `NumBurnIn` iterations and draws `NumSamples / NumChains` (rounded up) samples,
+which are pooled. With `DispersedStarts`, each chain starts from trees drawn from the tree prior instead of from stumps, so that the chains start in
+different places. When the training set is large, several chains with fewer draws each are better than one long chain: Tan et al. (2024) show that the
+number of iterations the BART sampler needs to reach the region of high posterior probability grows with $n$, and that splitting a fixed budget of
+draws among several chains lowers the RMSE and improves the coverage of credible intervals.
+
+We illustrate with the Friedman function (equation (8) below) with $n = 500$ and $p = 10$ predictors, five of which are noise. `Convergence()` gives
+the rank-normalized split $\hat{R}$ and the bulk and tail effective sample sizes (Vehtari et al. 2021) of the draws of $\sigma^2$:
+
+<!-- R: 1286 -->
+```csharp
+Frame friedman = Frame.Read(Path.Combine(data, "friedman_chains.csv"));
+BartData xFr = friedman.Without("y").Table();
+double[] yFr = friedman.Numbers("y");
+BartModel bartMachineFr = Bart.BartMachine(xFr, yFr, new BartOptions { NumChains = 4, DispersedStarts = true, Seed = 1 }, threads);
+Convergence fr = bartMachineFr.Convergence();
+Console.WriteLine($"{bartMachineFr.NumChains} chains of {bartMachineFr.NumDraws / bartMachineFr.NumChains} post burn-in draws each, " +
+    "started from trees drawn from the prior");
+Console.WriteLine($"  sigsq       R-hat {fr.Rhat:F3}  ESS bulk {Math.Round(fr.EssBulk)}  ESS tail {Math.Round(fr.EssTail)}");
+```
+
+```text
+4 chains of 250 post burn-in draws each, started from trees drawn from the prior
+  sigsq       R-hat 1.177  ESS bulk 16  ESS tail 42
+```
+
+`BartMachineConvergenceDiagnostics()`, R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the sum of trees in
+each iteration and for the posterior draws of $f(\mathbf{x})$ at 50 evenly spaced training rows (from the training data, which a model does not keep),
+and for each quantity the largest Geweke $|z|$ over the chains, a within-chain test that compares the mean of the first 10% of a chain's draws with
+the mean of its last 50%, and so works even with a single chain. Its text is R's `print()` of them:
+
+<!-- R: 1286 -->
+```csharp
+Console.Write(bartMachineFr.BartMachineConvergenceDiagnostics(xFr, numThreads: threads));
+```
+
+```text
+bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
+4 chains of 250 post burn-in draws each, started from trees drawn from the prior
+  sigsq        R-hat   1.177  ESS bulk      16  ESS tail      42  Geweke max|z| 10.60  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  num_leaves   R-hat   1.288  ESS bulk      11  ESS tail      50  Geweke max|z|  5.59  <-- R-hat > 1.01  <-- Geweke |z| > 1.96
+  f(x) at 50 training rows (response scale; 4 chains of 250 draws):
+    R-hat: median 1.314, max 1.790;  ESS bulk: min 6;  ESS tail: min 14
+    50 of 50 rows with R-hat > 1.01: 480 (1.790), 21 (1.766), 235 (1.723), 327 (1.720), 32 (1.574), 469 (1.544), 276 (1.521), 72 (1.511), 11 (1.497), 82 (1.480), ...
+    Geweke max|z|: median 5.51, max 17.84;  48 of 50 rows with |z| > 1.96
+Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws): 50 of 52 quantities with max|z| > 1.96 (with many chains and quantities some flags occur by chance).
+WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
+  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
+```
+
+Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
+above 1.01 at the default chain lengths. A longer burn-in and longer chains lower it, but need not lower the error, so compare settings by their error
+on held-out data. The plot of the draws of $\sigma^2$ shows their slow descent in the first chain:
+
+```csharp
+Plots.PlotConvergenceDiagnostics(bartMachineFr, "sigsqs").Sigsqs!.SavePng(Path.Combine(figures, "convergence_chains_sigsqs.png"), 800, 450);
+```
+
+![sigma^2 of the four chains](vignette-figures/convergence_chains_sigsqs.png)
+
+Successive draws of a chain are strongly autocorrelated. With `Thin = 20`, a chain runs 20 iterations after its burn-in for every draw it keeps, so
+that the same number of draws covers a longer stretch of the chain. The sampling after burn-in takes about 20 times as long, but the memory for the
+trees and the prediction time do not change:
+
+<!-- R: 1400 -->
+```csharp
+BartModel bartMachineThin = Bart.BartMachine(xFr, yFr, new BartOptions { NumChains = 4, DispersedStarts = true, Thin = 20, Seed = 1 }, threads);
+Convergence thin = bartMachineThin.Convergence();
+Console.WriteLine($"sigsq: rhat {Report.Round(thin.Rhat, 2)} ess_bulk {Report.Round(thin.EssBulk, 2)} ess_tail {Report.Round(thin.EssTail, 2)}");
+```
+
+```text
+sigsq: rhat 1.17 ess_bulk 16.2 ess_tail 68.51
+```
+
+The first two rows of its `BartMachineConvergenceDiagnostics()`, as R's vignette shows them:
+
+<!-- R: 1400 -->
+```csharp
+NamedArrays diagnostics = bartMachineThin.BartMachineConvergenceDiagnostics(xFr, numThreads: threads).Values;
+double[] rhat = diagnostics.Vector("rhat"), essBulk = diagnostics.Vector("ess_bulk"), essTail = diagnostics.Vector("ess_tail");
+Console.WriteLine("  rhat ess_bulk ess_tail");
+for (int i = 0; i < 2; i++)
+{
+    Console.WriteLine($"{i + 1} {Report.Round(rhat[i], 2)} {Report.Round(essBulk[i], 2)} {Report.Round(essTail[i], 2)}");
+}
+```
+
+```text
+  rhat ess_bulk ess_tail
+1 1.17 16.2 68.51
+2 1.05 63.85 596.95
+```
+
+The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the number of leaves fell from 1.29 to 1.05 and that of $\sigma^2$ stayed at about
+1.17 (1.18 without thinning), and the effective sample sizes rose (from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so
+thinning does not replace a longer burn-in. With `NumWarmStart = 5`, the first 5 burn-in iterations instead draw every tree from the root down,
+scoring the split values of all predictors (He and Hahn 2023), which can be a much faster way to a good start.
+
+## Credible intervals and prediction intervals
+
+If we believe the priors and the model, the posterior draws give the approximate posterior distribution of $f(\mathbf{x})$, and their quantiles are
+*credible intervals* for the conditional expectation of $y$. *Prediction intervals* for a new response add the noise: given a posterior sample, a new
+response is normal around its prediction with that sample's $\sigma^2$, so the posterior predictive distribution is a mixture of as many normal
+distributions as there are samples, and the interval has its quantiles as ends. For the 100th automobile:
+
+<!-- R: 1450 -->
+```csharp
+BartData row100 = xFrame.SelectRows(99).Table();
+Intervals credible = bartMachineCv.CalcCredibleIntervals(row100, 0.95);
+Console.WriteLine($"ci_lower ci_upper\n{Report.Round(credible.Lower[0], 2)} {Report.Round(credible.Upper[0], 2)}");
+```
+
+```text
+ci_lower ci_upper
+8.75 8.99
+```
+
+<!-- R: 1458 -->
+```csharp
+Intervals prediction = bartMachineCv.CalcPredictionIntervals(row100, 0.95);
+Console.WriteLine($"pi_lower pi_upper\n{Report.Round(prediction.Lower[0], 2)} {Report.Round(prediction.Upper[0], 2)}");
+```
+
+```text
+pi_lower pi_upper
+8.66 9.07
+```
+
+The prediction interval is wider, as it has the noise too. `BartMachineGetPosterior()` returns the draws themselves, a row per row of the data and a
+column per draw, from which any posterior summary can be computed.
+
+How often do the intervals contain their target? When $f$ is known this can be checked: a credible interval should be compared with the true
+$f(\mathbf{x})$, a prediction interval with responses that were not used to build the model. We use the model of the Friedman function from above and
+10,000 new observations (drawn by R with `set.seed(13)`):
+
+<!-- R: 1496 -->
+```csharp
+Frame test = Frame.Read(Path.Combine(data, "friedman_intervals_test.csv"));
+BartData xTest = test.Without("y", "f").Table();
+double[] fTest = test.Numbers("f"), yTest = test.Numbers("y");
+Intervals ci = bartMachineFr.CalcCredibleIntervals(xTest, 0.95);
+Console.WriteLine((double)Enumerable.Range(0, fTest.Length).Count(i => ci.Lower[i] <= fTest[i] && fTest[i] <= ci.Upper[i]) / fTest.Length);
+```
+
+```text
+0.9733
+```
+
+<!-- R: 1503 -->
+```csharp
+Intervals pred = bartMachineFr.CalcPredictionIntervals(xTest, 0.95);
+Console.WriteLine((double)Enumerable.Range(0, yTest.Length).Count(i => pred.Lower[i] <= yTest[i] && yTest[i] <= pred.Upper[i]) / yTest.Length);
+```
+
+```text
+0.9705
+```
+
+The 95% credible intervals contain the true $f(\mathbf{x})$ for 97.33% of the new observations, and the 95% prediction intervals contain the new
+response for 97.05%. The plots show the first 500 of them, against the true $f(\mathbf{x})$ and against $y$; a blue dot is a value inside its
+interval, a red cross one outside:
+
+```csharp
+BartData xShown = test.Without("y", "f").SelectRows(0..500).Table();
+double[] fShown = fTest[..500], yShown = yTest[..500], yHatShown = bartMachineFr.Predict(xShown);
+Plots.PlotYVsYhat(fShown, yHatShown, bartMachineFr.CalcCredibleIntervals(xShown, 0.95), IntervalKind.Credible, 0.95, inSample: false)
+    .SavePng(Path.Combine(figures, "y_vs_yhat_credible.png"), 600, 500);
+Plots.PlotYVsYhat(yShown, yHatShown, bartMachineFr.CalcPredictionIntervals(xShown, 0.95), IntervalKind.Prediction, 0.95, inSample: false)
+    .SavePng(Path.Combine(figures, "y_vs_yhat_prediction.png"), 600, 500);
+```
+
+![Credible intervals against the true f(x)](vignette-figures/y_vs_yhat_credible.png) ![Prediction intervals against
+y](vignette-figures/y_vs_yhat_prediction.png)
+
+**Use several chains for intervals.** With a single chain and the default of 50 trees, credible intervals are too narrow: over 40 simulated data sets
+of the Friedman function, 95% credible intervals from one chain contained the true $f(\mathbf{x})$ only 89% of the time for $n = 250$ and 85% for
+$n = 1{,}000$; with four chains and the same number of draws, 97% for both. In R a model has one chain per core unless `num_chains` is set; in this
+package one per thread. Set `NumChains = 4` or more whenever intervals matter; the chains do not need several threads, although they run faster on
+them.
+
+# Understanding a model
+
+This section explores the model of the automobile data built above: which predictors it uses, tests of hypotheses about them, and how its predictions
+depend on them.
+
+## Variable importance
+
+Which variables are most important? The *inclusion proportion* of a predictor is the share of the splitting rules, among all those of the posterior
+draws of the trees, that split on it. It varies from model to model, so R's `investigate_var_importance` averages it over 20 models (here the model
+itself and 19 new ones with its settings, those of the cross-validated model). `Bart.InvestigateVarImportance` builds the new ones, and
+`Plots.InvestigateVarImportance` draws the averages with 95% confidence intervals:
+
+```csharp
+VariableImportance replicates = Bart.InvestigateVarImportance(x, y, cvOptions, 19, cvOptions.NumTrees, CountType.Splits, threads);
+double[] own = bartMachineCv.GetVarPropsOverChain();
+var shares = new double[20, own.Length];
+for (int j = 0; j < own.Length; j++)
+{
+    shares[0, j] = own[j];
+    for (int r = 0; r < 19; r++)
+    {
+        shares[r + 1, j] = replicates.Inclusion[r, j];
+    }
+}
+var importance = new VariableImportance(replicates.FeatureNames, shares);
+Plots.InvestigateVarImportance(importance).SavePng(Path.Combine(figures, "variable_importance.png"), 1000, 500);
+```
+
+![Inclusion proportions](vignette-figures/variable_importance.png)
+
+The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
+predictor, the trees that use it in at least one splitting rule (`CountType.Trees`), a predictor that a tree splits on many times (to fit a nonlinear
+effect, say) counts once. R's vignette averages five models, the first of them the model itself; this package counts trees only in new models (a
+model's own counts are by splits), so the average below is over five new models and differs from R's (horsepower 0.089, curb_weight 0.089, width
+0.074, city_mpg 0.067, length 0.061):
+
+```csharp
+VariableImportance byTrees = Bart.InvestigateVarImportance(x, y, cvOptions, 5, cvOptions.NumTrees, CountType.Trees, threads);
+double[] meanByTrees = byTrees.Mean();
+Console.WriteLine(string.Join("  ", Enumerable.Range(0, meanByTrees.Length).OrderByDescending(j => meanByTrees[j]).Take(5)
+    .Select(j => $"{byTrees.FeatureNames[j]} {Report.Round(meanByTrees[j], 3)}")));
+```
+
+```text
+curb_weight 0.085  horsepower 0.063  width 0.062  city_mpg 0.053  highway_mpg 0.045
+```
+
+`GetVarCountsOverChain()` gives the number of splits on each feature in each posterior draw, and `GetVarPropsOverChain()` their shares.
+
+## Tests
+
+R tests hypotheses about the relationship between the predictors and the response by permutation, conditional on the BART model: whether one variable,
+a set of variables or any variable matters (`cov_importance_test`), and whether a linear model would have captured the relationship
+(`linearity_test`). (The checks of BART's own assumptions are in *Assumption checking*.)
+
+### Does a variable matter?
+
+Does $x_j$ affect the response, controlling for the other variables? We record the pseudo-$R^2$ of the model, then permute the column of $x_j$, which
+destroys any relationship between $x_j$ and $y$, build a model of the permuted data and record its "null" pseudo-$R^2$, and repeat. The $p$ value is
+the share of the models, the null ones and the model itself, whose pseudo-$R^2$ is at least as large: if $b$ of $B$ null samples are,
+$p = (b + 1) / (B + 1)$, which is never zero (Phipson and Smyth 2010). This test is conditional on the BART model and its priors being true. To test a
+set of covariates, the rows of their columns are permuted together, which keeps the relations between them; to test all covariates, the response is
+permuted instead. The models of the null samples have the settings of the model, including its number of chains.
+
+`Bart.CovImportanceTest` takes the names of the columns to permute, none for the test of all covariates:
+
+<!-- R: 1740 -->
+```csharp
+string[][] covariateSets = [["width"], ["body_style"], ["width", "curb_weight", "city_mpg", "length", "horsepower", "body_style", "engine_size",
+    "highway_mpg", "peak_rpm", "wheel_base"], []];
+string[] titles = ["width", "body_style", "top_10", "omnibus"];
+for (int t = 0; t < covariateSets.Length; t++)
+{
+    PermutationTestResult covTest = Bart.CovImportanceTest(x, y, cvOptions, covariateSets[t], 100, threads);
+    Console.WriteLine($"{titles[t]}: p = {Report.Signif(covTest.PValue, 7)}");
+    Plots.CovImportanceTest(covTest, false, x.Rows, $"bartMachine test for importance of {titles[t]}")
+        .SavePng(Path.Combine(figures, $"cov_test_{titles[t]}.png"), 600, 450);
+}
+```
+
+```text
+width: p = 0.980198
+body_style: p = 0.5247525
+top_10: p = 0.02970297
+omnibus: p = 0.00990099
+```
+
+`body_style` is a factor: its indicators are permuted together. Neither `width` ($p = 0.98$) nor `body_style` ($p = 0.52$) has a significant effect at
+the 5% level, and the ten most split-on variables together have an effect ($p = 0.03$), but not a strong one, although they clearly matter. Permuting
+`width` leaves its information in the other predictors: this is an easy prediction problem with many collinear predictors, and the model recovers it
+from `length`, `curb_weight`, `wheel_base` and the other size-related predictors. The other reason is the test statistic, the *in-sample*
+pseudo-$R^2$: a model with 200 trees fits its training data closely whatever its predictors are, and a permuted column, unrelated to the other
+predictors, can even give the trees more ways to fit the training data. A large $p$ value is therefore no proof that a variable is useless. The test
+of all covariates is extremely significant ($p < 0.01$), as it should be. The plots show the null samples and, as a blue line, the model:
+
+![width](vignette-figures/cov_test_width.png) ![body_style](vignette-figures/cov_test_body_style.png) ![The 10 most split-on
+variables](vignette-figures/cov_test_top_10.png) ![All covariates](vignette-figures/cov_test_omnibus.png)
+
+R's `cov_importance_test` can stop early (`stop_alpha`), as soon as the test cannot reject any more (the sequential $p$ value of Besag and Clifford
+1991); without an effect this saves most of the time. So can `Bart.CovImportanceTest` with `stopAlpha`. The tests above build all the null models, as
+R's vignette does.
+
+### Is a linear model enough?
+
+The package can also check an assumption of the *linear* model: that the response is a linear function of the predictors. `Bart.LinearityTest`, R's
+`linearity_test`, fits a linear model, builds a model of its residuals and runs the test of all covariates of *Does a variable matter?* on that model:
+if the residuals can be predicted from the predictors, the relationship is not linear.
+
+<!-- R: 1816 -->
+```csharp
+PermutationTestResult linearity = Bart.LinearityTest(x, y, new BartOptions { NumChains = 4, Seed = 1 }, 100, double.NaN, threads);
+Console.WriteLine($"p_val = {Report.Signif(linearity.PValue, 7)}");
+```
+
+```text
+p_val = 0.00990099
+```
+
+None of the 100 models built on permuted residuals predicted them as well as the model built on the actual residuals, which gives the smallest $p$
+value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the automobile features and the log
+price.
+
+## Partial dependence
+
+How does $x_j$ affect the response on average, after controlling for the other predictors? Friedman's (2001) partial dependence function
+
+$$f_j(x_j) = \mathbb{E}_{\mathbf{x}_{-j}}\left[f(x_j, \mathbf{x}_{-j})\right]$$
+
+is estimated by $\hat{f}_j(x_j) = \frac{1}{n} \sum_{i=1}^n \hat{f}(x_j, \mathbf{x}_{-j,i})$, the average prediction over the training data with $x_j$
+set to a value. As BART has a posterior distribution, each draw gives such an average, and their quantiles are credible bands. R's `pd_plot` evaluates
+it at the 5th, 10th, 20th, ..., 90th and 95th percentiles of the predictor, which `Report.Quantiles` computes as R's `quantile` does:
+
+```csharp
+double[] levels = [0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95];
+foreach (string feature in new[] { "horsepower", "stroke" })
+{
+    double[] at = Report.Quantiles(xFrame.Numbers(feature), levels);
+    PartialDependence pd = bartMachineCv.PdPlot(x, feature, at, numThreads: threads);
+    pd.Figure!.SavePng(Path.Combine(figures, $"pd_{feature}.png"), 600, 450);
+    double[] pdCurve = Bart.RowMeans(pd.Averages);
+    double First(int v) => pdCurve[v];
+    Console.WriteLine($"{feature} from {Report.Round(at[0], 2)} to {Report.Round(at[^1], 2)}: price from ${Math.Exp(First(0)):N0} to " +
+        $"${Math.Exp(First(at.Length - 1)):N0}");
+}
+```
+
+```text
+horsepower from 61.9 to 160: price from $9,394 to $11,577
+stroke from 2.64 to 3.58: price from $10,799 to $10,217
+```
+
+![Partial dependence on horsepower](vignette-figures/pd_horsepower.png) ![Partial dependence on stroke](vignette-figures/pd_stroke.png)
+
+Over most of the range of `horsepower`, the price is predicted to increase by about \$2,180 (from \$9,390 to \$11,580, the exponentials of the partial
+dependence at the 5th and 95th percentiles), holding all else constant. `stroke` seemed relatively unimportant, and its partial dependence is small,
+yet nonlinear.
+
+The averages of every draw are in `pd` (a row per value and a column per draw), for plots of your own.
+
+## Drawing the trees
+
+The sections above summarize a model over all its trees. The trees themselves can be drawn: with `printTreeIllustrations`, a fit draws, after the
+model is built, the trees of every posterior sample side by side into a PNG file in the working directory: `BART_sample_00001.png`,
+`BART_sample_00002.png`, and so on, in the place of files of these names. A default model would write 1,000 pictures of 50 trees, and a picture grows
+wider with every leaf (up to 30,000 pixels), so this is meant for few trees and few samples. Here is a model of the automobile data with three trees
+and four posterior samples:
+
+```csharp
+Bart.BartMachine(x, y, new BartOptions { NumTrees = 3, NumSamples = 4, NumChains = 1, Seed = 10 }, threads, printTreeIllustrations: true).Dispose();
+string[] pictures = Directory.GetFiles(".", "BART_sample_*.png").Select(file => Path.GetFileName(file)).Order(StringComparer.Ordinal).ToArray();
+Console.WriteLine(string.Join(" ", pictures));
+File.Move(pictures[0], Path.Combine(figures, "tree_illustrations.png"), true);
+Array.ForEach(pictures[1..], File.Delete);
+```
+
+```text
+BART_sample_00001.png BART_sample_00002.png BART_sample_00003.png BART_sample_00004.png
+```
+
+![The trees of the first posterior sample](vignette-figures/tree_illustrations.png)
+
+A record starts at the top of each tree. At a split (black) it goes to the left if it satisfies the rule and to the right otherwise, until it reaches
+a leaf (blue). A nominal predictor is split through the indicators of its levels, so `wheel_drive_fwd <= 0` sends the cars without front-wheel drive
+to the left. For regression, the value of a leaf is on the scale of the response (here the logarithm of the price), as if its tree were the whole
+model, rounded to three significant digits. The prediction of the sample is the sum of the three values that a record reaches less twice ($m - 1$
+times) the middle of the range of $y$, around which every tree is centered. For classification the values are those of the trees on the probit scale.
+For a model that handles missing values, the picture does not show the side to which a split sends them; `ExtractRawNodeData` returns it, with
+everything else about the nodes.
+
+The option works for regression, for two classes, for ordinal responses and for the extensions of the model (a linear part, random intercepts,
+censoring, heteroskedastic noise), whose picture has the trees of $f$ only, and for the model that the cross-validated fit finally builds. Models of
+more than two classes and those built on the fits (causal effects, survival, recurrent events, hurdles) refuse it.
+
+# Missing data and variable selection
+
+This section fits models to data with missing values and selects the predictors that matter (the methods are in *Missing data in bartMachine* and
+*Variable selection by permutation* above).
+
+## Incorporating missing data
+
+bartMachine handles missing values natively ("Missing Incorporated in Attributes", Twala et al. 2008; Kapelner and Bleich 2015): a splitting rule
+sends the rows with a missing value to the left or to the right, or splits on whether the value is missing. With `MissingIndicators`, indicators of
+the missing values are added to the predictors. A model of all 201 automobiles:
+
+```csharp
+Frame automobileAll = Frame.Read(Path.Combine(data, "automobile.csv"));
+double[] yAll = automobileAll.Numbers("log_price");
+Frame xAllFrame = automobileAll.Without("log_price");
+BartData xAll = xAllFrame.Table();
+BartModel bartMachineMissing = Bart.BartMachine(xAll, yAll, new BartOptions { Seed = 1, UseMissingData = true, MissingIndicators = true },
+    threads);
+```
+
+<!-- R: 1996 -->
+```csharp
+Console.Write(bartMachineMissing.Summary());
+```
+
+```text
+bartMachine v2.3.0 for regression
+
+Missing data feature ON
+training data size: n = 201 and p = 50 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+
+sigsq est for y beforehand: 0.016 
+avg sigsq estimate after burn-in: 0.00879 
+split R-hat for f(x), largest of 50 training rows: 1.524 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+
+in-sample statistics:
+ L1 = 10.9 
+ L2 = 0.95 
+ rmse = 0.07 
+ Pseudo-Rsq = 0.9811
+p-val for shapiro-wilk test of normality of residuals: 0.22953 
+p-val for zero-mean noise: 0.94426 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
+
+```
+
+The model has the 41 rows with missing values, and $p$ rose from 41 to 50. (For the least-squares estimate of $\sigma^2$ in the summary, a missing
+value is replaced by the mean of its column.) The nine new predictors are a level of `engine_location`, a level of `engine_type` and two levels of
+`fuel_system`, which only the rows with missing values have, and the indicators of the five predictors with missing values:
+
+```csharp
+Console.WriteLine(string.Join(", ", bartMachineMissing.FeatureNames.Except(bartMachine.FeatureNames)));
+```
+
+```text
+engine_location_rear, engine_type_rotor, fuel_system_4bbl, fuel_system_spfi, M_normalized_losses, M_bore, M_stroke, M_horsepower, M_peak_rpm
+```
+
+Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
+indicators, and suppose that `curb_weight` and `symboling` of the 20th automobile were unknown:
+
+<!-- R: 2061 -->
+```csharp
+BartModel bartMachineMissing2 = Bart.BartMachine(xAll, yAll, new BartOptions { NumChains = 4, Seed = 1, UseMissingData = true }, threads);
+Frame xStar = xAllFrame.SelectRows(19);
+Intervals before = bartMachineMissing2.CalcCredibleIntervals(xStar.Table(), 0.95);
+Console.WriteLine($"ci_lower ci_upper\n{Report.Round(before.Lower[0], 2)} {Report.Round(before.Upper[0], 2)}");
+```
+
+```text
+ci_lower ci_upper
+8.62 8.9
+```
+
+<!-- R: 2069 -->
+```csharp
+Intervals after = bartMachineMissing2.CalcCredibleIntervals(xStar.WithMissing("curb_weight", "symboling").Table(), 0.95);
+Console.WriteLine($"ci_lower ci_upper\n{Report.Round(after.Lower[0], 2)} {Report.Round(after.Upper[0], 2)}");
+```
+
+```text
+ci_lower ci_upper
+8.61 9.31
+```
+
+To impute missing values instead, do so before fitting.
+
+## Selecting variables
+
+Variable selection by permutation (Bleich et al. 2014) compares the inclusion proportions of the predictors, averaged over 10 models, with those of
+100 models of permuted responses, all with 20 trees so that the predictors compete. Three rules select a predictor: the *local* one if its proportion
+exceeds the $1 - \alpha$ quantile of its own null distribution, the *global max* one if it exceeds that of the maximum over the predictors of the null
+proportions, and the *global SE* one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
+predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
+prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
+predictors, which raises the cutoffs until hardly anything is selected. The models on permuted responses have one chain, as in R:
+
+```csharp
+VariableSelection vs = Bart.VarSelectionByPermute(xAll, yAll, new BartOptions { NumChains = 1, Seed = 1, UseMissingData = true }, 10, 100, 20, 0.05, threads);
+Plots.VarSelectionByPermute(vs).SavePng(Path.Combine(figures, "variable_selection.png"), 1000, 800);
+IEnumerable<string> ByInclusion(IEnumerable<string> features) => features.OrderByDescending(f => vs.Inclusion[vs.FeatureNames.ToList().IndexOf(f)]);
+Console.WriteLine($"local:      {string.Join(", ", ByInclusion(vs.Local))}");
+Console.WriteLine($"global max: {string.Join(", ", ByInclusion(vs.GlobalMax))}");
+Console.WriteLine($"global SE:  {string.Join(", ", ByInclusion(vs.GlobalSe))}");
+```
+
+```text
+local:      horsepower, curb_weight, city_mpg, wheel_base, width, body_style_convertible, engine_type_ohc, engine_type_l
+global max: horsepower, curb_weight
+global SE:  horsepower, body_style_convertible
+```
+
+The names are sorted by inclusion proportion, as R lists them. The figure shows the proportions and the cutoffs of the three rules:
+
+![Variable selection](vignette-figures/variable_selection.png)
+
+In the top panel, a predictor is selected by the local rule (a solid dot) if its inclusion proportion exceeds the green line, a threshold from its own
+permutation distribution, and not (an open dot) otherwise. In the bottom panel, the red line is the cutoff of the global max rule and the blue lines
+those of the global SE rule: a solid dot passes the first, an asterisk only the second, and an open dot neither.
+
+How much the rules find depends on the data, and not always in the expected direction. In the calibration study of R's package
+(`calibration/inference/var_selection_study.R`, 50 data sets per setting), the local rule found all five useful predictors of Friedman's function with
+250 and with 500 records, but the global max rule found 95% of them with 250 records and 89% with 500: with more records the weakest useful predictor
+fell below the global cutoff more often. With small linear effects the global rules found 30-40% of the useful predictors and in classification
+40-65%, where the local rule found 60-90%. The error rates kept to $\alpha$ in every setting. This is a property of the rules, not of their
+implementation (the same procedure run with the models of the R package dbarts found the same): the global rules guard against any false selection,
+which costs power for weak effects, so the local rule is the one to use when weak effects matter.
+
+Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
+cross-validation, and here it chooses the local rule. The package has it as `Bart.VarSelectionByPermuteCv`, with R's results; it repeats the selection
+in every fold, so this page does not run it.
+
+# Priors and interactions
+
+This section shapes the prior of the model: weights on the predictors, which of them interact and which may interact, and a grid of split values.
+
+## Informed prior information on covariates
+
+Prior information about the predictors can be given as weights, which the engine normalizes into probabilities: covariates believed to matter are then
+proposed more often for splitting rules. We demonstrate with the Friedman (1991) function,
+
+$$y = 10 \sin(\pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \qquad \varepsilon \sim \mathcal{N}_n(\mathbf{0}, \sigma^2 \mathbf{I}), \tag{8}$$
+
+with 5 predictors that matter and 95 that do not, and $\sigma = 1$: 500 observations for training and 500 for testing (drawn by R with
+`set.seed(11)`). We give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
+
+<!-- R: 2255 -->
+```csharp
+Frame informedTrain = Frame.Read(Path.Combine(data, "friedman_informed_train.csv"));
+Frame informedTest = Frame.Read(Path.Combine(data, "friedman_informed_test.csv"));
+BartData xInf = informedTrain.Without("y").Table(), xInfTest = informedTest.Without("y").Table();
+double[] yInf = informedTrain.Numbers("y"), yInfTest = informedTest.Numbers("y");
+double[] prior = Enumerable.Range(0, 100).Select(j => j < 5 ? 10.0 : 1.0).ToArray();
+BartModel bartMachineDefault = Bart.BartMachine(xInf, yInf, new BartOptions { NumChains = 4, Sparse = false, Seed = 1 }, threads);
+BartModel bartMachineInformed = Bart.BartMachine(xInf, yInf, new BartOptions { NumChains = 4, CovPriorVec = prior, Sparse = false, Seed = 1 }, threads);
+Console.WriteLine(Report.Signif(Report.Errors(yInfTest, bartMachineDefault.Predict(xInfTest))[2], 7));
+```
+
+```text
+1.570589
+```
+
+<!-- R: 2264 -->
+```csharp
+Console.WriteLine(Report.Signif(Report.Errors(yInfTest, bartMachineInformed.Predict(xInfTest))[2], 7));
+```
+
+```text
+1.247462
+```
+
+Both models turn off the sparse prior, which is on by default since bartMachine 2.3.0, so that the weights are the only prior information. A correctly
+informed prior improves the predictions substantially. Which predictors matter is often unknown; with `Sparse` the weights are parameters with the
+sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on; weights given as above are then their
+prior means:
+
+<!-- R: 2282 -->
+```csharp
+BartModel bartMachineSparse = Bart.BartMachine(xInf, yInf, new BartOptions { NumChains = 4, Seed = 1, Sparse = true }, threads);
+Console.WriteLine(Report.Signif(Report.Errors(yInfTest, bartMachineSparse.Predict(xInfTest))[2], 7));
+```
+
+```text
+1.230399
+```
+
+In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
+and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; the package does not return them. By default the weights of the
+indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a numeric column. With `FactorOrders = 30`,
+every factor with more than two levels is represented by 30 numeric predictors instead, each with the levels in a random order, so that a split
+separates two random sets of levels, as in flexBART (Deshpande 2025).
+
+## Interaction effect detection
+
+Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on $x_j$ we count the rules on
+$x_k$ below it, adding the counts of $(j, k)$ and $(k, j)$. Summed over the trees and the posterior draws, and averaged over 25 models, they show
+which interactions the model uses. On the Friedman function with 10 covariates (500 observations, drawn by R with `set.seed(12)`).
+
+As in R, the 25 models are the model itself and 24 new ones, whose averages and standard deviations are combined with the model's own counts:
+
+```csharp
+Frame interTrain = Frame.Read(Path.Combine(data, "friedman_interactions_train.csv"));
+BartData xIt = interTrain.Without("y").Table();
+double[] yIt = interTrain.Numbers("y");
+var itOptions = new BartOptions { NumChains = 4, Seed = 1 };
+BartModel bartMachineIt = Bart.BartMachine(xIt, yIt, itOptions, threads);
+Interactions others = Bart.InteractionInvestigator(xIt, yIt, itOptions, 24, itOptions.NumTrees, threads);
+int[,] ownCounts = bartMachineIt.InteractionCounts();
+int p = ownCounts.GetLength(0);
+double[,] mean = new double[p, p], sd = new double[p, p];
+for (int i = 0; i < p; i++)
+{
+    for (int j = 0; j < p; j++)
+    {
+        double m = others.Mean[i, j], s = others.Sd[i, j];
+        double sum = 24 * m + ownCounts[i, j], squares = 23 * s * s + 24 * m * m + (double)ownCounts[i, j] * ownCounts[i, j];
+        mean[i, j] = sum / 25;   // NaN below the diagonal, as m
+        sd[i, j] = Math.Sqrt((squares - sum * sum / 25) / 24);
+    }
+}
+var interactions = new Interactions(others.FeatureNames, mean, sd, 25);
+Plots.InteractionInvestigator(interactions, 10).SavePng(Path.Combine(figures, "interactions.png"), 1000, 500);
+```
+
+![The ten most important interactions](vignette-figures/interactions.png)
+
+The interaction between $x_1$ and $x_2$ is by far the most important one: the model finds the single true interaction, $\sin(\pi x_1 x_2)$. Which of
+these interactions are *significant* is not addressed here.
+
+## Interaction constraints
+
+`InteractionConstraints` restricts which predictors may interact: a list of groups of columns, by name (a factor stands for all its indicators). Below
+splits on predictors of the groups, a node may only split on a predictor that shares one group with all of them; predictors in no group are
+unconstrained. A group of one predictor makes its effect additive. In the Friedman function only $x_1$ and $x_2$ interact, so we allow that
+interaction alone, and compare with the default model on 1,000 test observations:
+
+<!-- R: 2404 -->
+```csharp
+Frame interTest = Frame.Read(Path.Combine(data, "friedman_interactions_test.csv"));
+BartData xItTest = interTest.Without("y").Table();
+double[] yItTest = interTest.Numbers("y");
+BartModel bartMachineConstrained = Bart.BartMachine(xIt, yIt, itOptions with { InteractionConstraints = [["X1", "X2"], ["X3"], ["X4"], ["X5"]] }, threads);
+Console.WriteLine(Report.Signif(Report.Errors(yItTest, bartMachineIt.Predict(xItTest))[2], 7));
+```
+
+```text
+1.218388
+```
+
+<!-- R: 2415 -->
+```csharp
+Console.WriteLine(Report.Signif(Report.Errors(yItTest, bartMachineConstrained.Predict(xItTest))[2], 7));
+```
+
+```text
+1.181743
+```
+
+The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
+prior does.
+
+## Split values from a grid
+
+By default the value of a splitting rule is drawn from the distinct values of the predictor in the node. With `NumCuts` it is drawn from a grid of
+that many evenly spaced cuts over the range of the predictor, which can help when predictors are heavy-tailed. Three log-normal predictors, two with a
+linear effect (drawn by R with `set.seed(2)`):
+
+<!-- R: 2441 -->
+```csharp
+Frame heavyTrain = Frame.Read(Path.Combine(data, "heavy_tailed_train.csv")), heavyTest = Frame.Read(Path.Combine(data, "heavy_tailed_test.csv"));
+BartData xHeavy = heavyTrain.Without("y").Table(), xHeavyTest = heavyTest.Without("y").Table();
+double[] yHeavy = heavyTrain.Numbers("y"), yHeavyTest = heavyTest.Numbers("y");
+BartModel bartMachineHeavy = Bart.BartMachine(xHeavy, yHeavy, new BartOptions { NumChains = 4, Seed = 2 }, threads);
+BartModel bartMachineGrid = Bart.BartMachine(xHeavy, yHeavy, new BartOptions { NumChains = 4, Seed = 2, NumCuts = 100 }, threads);
+Console.WriteLine(Report.Signif(Report.Errors(yHeavyTest, bartMachineHeavy.Predict(xHeavyTest))[2], 7));
+```
+
+```text
+42.26121
+```
+
+<!-- R: 2457 -->
+```csharp
+Console.WriteLine(Report.Signif(Report.Errors(yHeavyTest, bartMachineGrid.Predict(xHeavyTest))[2], 7));
+```
+
+```text
+36.35189
+```
+
+Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
+3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
+
+# Extensions of the model
+
+Version 2.3.0 of R's package extends the regression model in ways that keep its trees: a linear part and random intercepts, censored responses and
+noise whose variance depends on the predictors (the subsections "A Linear Part and Random Intercepts", "Censored Responses" and "Heteroskedastic BART"
+of R's vignette). The package has them too: `Bart.BartMachineExtended` gives models with these additions, with R's numbers. Their examples are in R's
+vignette; here several models are averaged, as in R's last subsection.
+
+## Averaging several models
+
+The Gibbs sampler can spend a long time near one mode of the posterior, so models of the same data differ somewhat; averaging the predictions of
+several models averages over such modes. R's `bartMachineArr` builds 9 more models with the settings of a model, whose seeds it derives from the
+model's seed, and `predict_bartMachineArr` averages the predictions of the 10. `Bart.Replicates` builds R's 9 models with the options of the model,
+and `Bart.PredictBartMachineArr` averages the predictions as R does:
+
+<!-- R: 2809 -->
+```csharp
+List<BartModel> bartMachineArr = [bartMachineIt, .. Bart.Replicates(xIt, yIt, itOptions, 9, threads)];
+double[] yHatArr = Bart.PredictBartMachineArr(bartMachineArr, xItTest, threads);
+Console.WriteLine(Report.Signif(Report.Errors(yItTest, yHatArr)[2], 7));
+```
+
+```text
+1.187795
+```
+
+The RMSE is lower than the 1.218 of the single model, at ten times the cost.
+
+# Saving and reproducing
+
+This section saves a model and reads it back, also in another language, and gets the same results again.
+
+## Model persistence across sessions and languages
+
+A model is written to a file (`BartMachineSave`) in the engine's own format, which the packages for every language read alike: R reads it with
+`bart_machine_load()`, and a model built here predicts the same in R, Python or Julia. The training data are not in the file, nor the names of the two
+classes of a classification model (give them with `(BartModel)Bart.BartMachineLoad(file, labels)`).
+
+As in R's example, the model of the interaction data above (R's `bartMachine(X, y, seed = 1)`) is saved, loaded again and asked for the first four
+rows:
+
+<!-- R: 2847 -->
+```csharp
+string saved = Path.GetTempFileName();
+bartMachineIt.BartMachineSave(saved);
+using (BartModel loaded = (BartModel)Bart.BartMachineLoad(saved))
+{
+    double[] firstFour = loaded.Predict(interTrain.Without("y").SelectRows(0..4).Table());
+    Console.WriteLine(string.Join(" ", firstFour.Select(v => Report.Round(v, 6))));
+}
+File.Delete(saved);
+```
+
+```text
+11.793451 22.800002 17.371068 4.943553
+```
+
+The file is the engine's model file, which R's `bart_machine_save` writes too, with the same bytes for the same model. Its size in megabytes, and
+whether the loaded model predicts the same:
+
+<!-- R: 2924 -->
+```csharp
+string demo = Path.GetTempFileName();
+bartMachineIt.BartMachineSave(demo);
+Console.WriteLine(new FileInfo(demo).Length / 1e6);
+using (BartModel loadedDemo = (BartModel)Bart.BartMachineLoad(demo))
+{
+    BartData firstFourRows = interTrain.Without("y").SelectRows(0..4).Table();
+    Console.WriteLine(loadedDemo.Predict(firstFourRows).SequenceEqual(bartMachineIt.Predict(firstFourRows)));
+}
+File.Delete(demo);
+```
+
+```text
+1.29143
+True
+```
+
+The functions that need the training data, such as `Bart.KFoldCv` and `Bart.CovImportanceTest`, take it as an argument, so they work with a model that
+was loaded, given the data. A loaded model predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the
+record of its sampler (the burn-in and the acceptance of the proposals).
+
+## Reproducibility
+
+The `Seed` makes a model reproducible. Each chain has its own stream of the xoshiro256++ random number generator (Blackman and Vigna 2021), started
+from the seed, so that with `NumChains` a seeded model is the same for any number of threads, and on every platform:
+
+```csharp
+BartModel bm4 = Bart.BartMachine(xIt, yIt, itOptions, numThreads: 4);
+BartModel bm1 = Bart.BartMachine(xIt, yIt, itOptions, numThreads: 1);
+Console.WriteLine(bm4.Predict(xIt).SequenceEqual(bm1.Predict(xIt)));
+```
+
+```text
+True
+```
+
+The seed also decides every random step of the functions that use it: the folds of `Bart.KFoldCv`, the permutations of `Bart.CovImportanceTest` and
+`Bart.VarSelectionByPermute`, and the models of `Bart.InvestigateVarImportance` and `Bart.InteractionInvestigator`. Calling one of them twice gives
+the same result; to see how much a result varies, use another seed. Without a seed, models differ from run to run.
+
+# Features for classification
+
+The data are 332 Pima women, of whom 109 were diagnosed with diabetes, the response; there are seven continuous predictors, body metrics such as blood
+pressure and glucose concentration, and no missing values. They are `Pima.te` of the R package MASS, which is under the GPL, so they are not in the
+repository: they are downloaded from the Rdatasets collection the first time, and checked to be the data of R's vignette:
+
+<!-- helper -->
+```csharp
+string pimaFile = Path.Combine(data, "downloaded", "Pima.te.csv");
+const string url = "https://vincentarelbundock.github.io/Rdatasets/csv/MASS/Pima.te.csv";
+const string expected = "b00bf6540cce6b6bc44ea65a149da3142b2039b37980dbcdf18d3750fc9db032";
+if (!File.Exists(pimaFile))
+{
+    Directory.CreateDirectory(Path.GetDirectoryName(pimaFile)!);
+    using var http = new HttpClient();
+    File.WriteAllBytes(pimaFile, await http.GetByteArrayAsync(url));
+}
+string sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(pimaFile))).ToLowerInvariant();
+if (sha256 != expected)
+{
+    throw new InvalidDataException($"{url} has the SHA-256 {sha256}, not {expected}: the numbers below are R's only for those data");
+}
+Frame pima = Frame.Read(pimaFile).Without("rownames");
+```
+
+```csharp
+BartData xPima = pima.Without("type").Table();
+string?[] diabetes = pima.Texts("type");
+Console.WriteLine($"{xPima}, {diabetes.Count(v => v == "Yes")} with diabetes");
+```
+
+```text
+BartData[332 rows, columns npreg, glu, bp, skin, bmi, ped, age], 109 with diabetes
+```
+
+The response is a `Response.Classes`: two labels, of which one is the class whose probability the model predicts. This package takes the second label
+in sorted order unless it is told otherwise, so we tell it "No".
+
+A model for classification has the same settings except $q$ and $\nu$, as there is no $\sigma^2$. A response of two classes makes a classification
+model; it predicts the probability of the target class, which is "No" here, as in R, where it is the first level of the factor. For classification,
+R's `bartMachineCV` chooses the hyperparameters by the out-of-fold Brier score (the mean squared difference between the predicted probability and the
+0/1 outcome), over $m \in \{50, 200\}$. Since bartMachine 2.3.0 a model for classification draws $k$ (`SampleK`); its draws are more autocorrelated,
+so such a model keeps 1,500 posterior samples by default instead of 1,000, about as many effective draws as 1,000 with a fixed $k$. As $k$ is sampled,
+R tries only $k = 2$, the start of every chain; the models of the folds have four chains here:
+
+<!-- R: 3060 -->
+```csharp
+Response diabetesResponse = Response.Classes(diabetes.Select(v => v!), positive: "No");
+var classificationGrid = new Grid { K = [2], NumTrees = [50, 200] };
+CrossValidation pimaCv = Bart.KFoldCv(xPima, diabetesResponse, new BartOptions { NumChains = 4, Seed = 1 }, classificationGrid, 5, threads);
+double[] isNo = diabetes.Select(v => v == "No" ? 1.0 : 0.0).ToArray();
+double[] brier = Enumerable.Range(0, classificationGrid.Count)
+    .Select(g => Bart.ClassificationErrors(isNo, Report.Column(pimaCv.Predictions, g)).Brier).ToArray();
+int best = Array.IndexOf(brier, brier.Min());
+BartOptions pimaOptions = classificationGrid.At(best, new BartOptions { Seed = 1 });
+BartModel bartMachinePima = Bart.BartMachine(xPima, diabetesResponse, pimaOptions, threads);
+Console.WriteLine($"  bartMachine CV win: k: {pimaOptions.K} m: {pimaOptions.NumTrees}");
+```
+
+```text
+  bartMachine CV win: k: 2 m: 200
+```
+
+(`CrossValidation.Errors` is the error that chooses the best point: for classification the Brier score by default, as in R, or what R's
+`loss_function` names. Here the Brier score and the log loss are computed from the out-of-fold probabilities.)
+
+R's summary of a classification model gives the largest split $\hat{R}$ of $f(x)$ at 50 training rows and the confusion matrix of the training data,
+with the error rates of the rows and of the columns. `Report.Confusion` makes the same table of other predictions (the out-of-fold ones below):
+
+<!-- R: 3071 -->
+```csharp
+Console.Write(bartMachinePima.Summary());
+```
+
+```text
+bartMachine v2.3.0 for classification
+
+k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
+training data size: n = 332 and p = 7 
+built in 0.5 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+
+split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
+
+confusion matrix:
+
+           predicted No predicted Yes model errors
+actual No       209.000        14.000        0.063
+actual Yes       38.000        71.000        0.349
+use errors        0.154         0.165        0.157
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
+
+```
+
+The out-of-fold Brier score of each grid point, from the lowest:
+
+<!-- R: 3098 -->
+```csharp
+Console.WriteLine("  k num_trees oos_error");
+foreach (int g in Enumerable.Range(0, brier.Length).OrderBy(g => brier[g]))
+{
+    BartOptions point = classificationGrid.At(g, new BartOptions());
+    Console.WriteLine($"{point.K:F1} {point.NumTrees} {Report.Round(brier[g], 4)}");
+}
+```
+
+```text
+  k num_trees oos_error
+2.0 200 0.1577
+2.0 50 0.158
+```
+
+With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
+
+The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
+predicts more "Yes". As R's vignette, we do so with a model of the default settings (`bartMachine(X, y, prob_rule_class = 0.7, seed = 1)`); the
+threshold does not change the model, only its labels. The threshold (R's `prob_rule_class`) is the argument `probRuleClass` of `PredictClass` (and of
+`Summary`), not a setting of the model:
+
+<!-- R: 3138 -->
+```csharp
+BartModel bartMachinePimaDefault = Bart.BartMachine(xPima, diabetesResponse, new BartOptions { Seed = 1 }, threads);
+Console.Write(bartMachinePimaDefault.Summary(probRuleClass: 0.7));
+```
+
+```text
+bartMachine v2.3.0 for classification
+
+k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
+training data size: n = 332 and p = 7 
+built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+
+split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
+
+confusion matrix:
+
+           predicted No predicted Yes model errors
+actual No       176.000        47.000        0.211
+actual Yes       12.000        97.000        0.110
+use errors        0.064         0.326        0.178
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
+
+```
+
+This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
+problem. Out-of-sample statistics, from 10-fold cross-validation:
+
+<!-- R: 3168 -->
+```csharp
+CrossValidation pimaTenFold = Bart.KFoldCv(xPima, diabetesResponse, new BartOptions { NumChains = 4, Seed = 1 }, new Grid { K = [2] }, 10, threads);
+double[] oosProbabilities = Report.Column(pimaTenFold.Predictions, 0);
+Report.Confusion(diabetes, oosProbabilities, 0.5, ["No", "Yes"]);
+```
+
+```text
+           predicted No predicted Yes model errors
+actual No       197.000        26.000        0.117
+actual Yes       49.000        60.000        0.450
+use errors        0.199         0.302        0.226
+```
+
+<!-- R: 3178 -->
+```csharp
+ClassificationErrors oosErrors = Bart.ClassificationErrors(isNo, oosProbabilities);
+Console.WriteLine($"brier_score {Report.Signif(oosErrors.Brier, 7)}\nlog_loss {Report.Signif(oosErrors.LogLoss, 7)}");
+```
+
+```text
+brier_score 0.148596
+log_loss 0.4595751
+```
+
+Probabilities of "No" and class labels:
+
+<!-- R: 3199 -->
+```csharp
+BartData firstTwo = pima.Without("type").SelectRows(0, 1).Table();
+Console.WriteLine(string.Join(" ", bartMachinePima.Predict(firstTwo).Select(v => Report.Round(v, 3))));
+```
+
+```text
+0.363 0.902
+```
+
+```csharp
+Console.WriteLine(string.Join(" ", bartMachinePima.PredictClass(firstTwo, 0.5)));
+```
+
+```text
+Yes No
+```
+
+In the permutation tests of *Does a variable matter?*, the share of misclassified rows takes the place of the pseudo-$R^2$, and the $p$ value is the
+share of samples, again counting the model itself, with a *lower or equal* error. For `age`:
+
+<!-- R: 3228 -->
+```csharp
+PermutationTestResult ageTest = Bart.CovImportanceTest(xPima, diabetesResponse, pimaOptions, ["age"], 100, threads);
+Console.WriteLine($"p = {Report.Signif(ageTest.PValue, 7)}");
+Plots.CovImportanceTest(ageTest, true, xPima.Rows, "bartMachine test for importance of age").SavePng(Path.Combine(figures, "cov_test_age.png"), 600, 450);
+```
+
+```text
+p = 0.07920792
+```
+
+![Test of age](vignette-figures/cov_test_age.png)
+
+Its effect, controlling for the other predictors, is not significant at the 5% level ($p = 8/101 \approx 0.079$): 7 of the 100 null samples, built
+without the information in `age`, classify at least as well as the model. Partial dependence is on the probit scale of the probability of "No", which
+falls with glucose roughly linearly:
+
+```csharp
+double[] gluAt = Report.Quantiles(pima.Numbers("glu"), levels);
+bartMachinePima.PdPlot(xPima, "glu", gluAt).Figure!.SavePng(Path.Combine(figures, "pd_glu.png"), 600, 450);
+```
+
+![Partial dependence on glucose](vignette-figures/pd_glu.png)
+
+Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:
+
+<!-- R: 3276 -->
+```csharp
+Intervals pimaIntervals = bartMachinePima.CalcCredibleIntervals(firstTwo, 0.95);
+Console.WriteLine("ci_lower ci_upper");
+for (int i = 0; i < 2; i++)
+{
+    Console.WriteLine($"{Report.Round(pimaIntervals.Lower[i], 3)} {Report.Round(pimaIntervals.Upper[i], 3)}");
+}
+```
+
+```text
+ci_lower ci_upper
+0.106 0.697
+0.698 0.99
+```
+
+`BartMachineGetPosterior()` returns the draws of the probabilities.
+
+## More than two classes
+
+R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the package has multiclass
+classification (`MulticlassModel`), but this example is left out.
+
+## Ordinal responses
+
+R's vignette then models an ordered response of three or more levels, by a cumulative probit model (or a complementary log-log one) whose cutpoints
+are drawn with the trees. The package fits it by `Bart.BartMachineOrdinal`; for the example see R's vignette.
+
+# Models built on the fits
+
+bartMachine 2.3.0 builds several models from the same forests: causal effects of a binary treatment, survival times, competing risks, recurrent events
+and responses with many zeros. Each takes the covariates as a `BartData`, its responses, the `BartOptions` of every forest it builds and a
+`WrapperOptions` of its own (left out for the defaults), and gives a `WrapperModel` (`Bart.BartMachineCausal`, `BartMachineSurvival`,
+`BartMachineCompetingRisks`, `BartMachineRecurrent` and `BartMachineHurdle`), whose results are `NamedArrays`: arrays named as in R.
+
+## Causal effects
+
+The effects are estimated as Hill (2011) proposed: the response surface $f(\mathbf{x}, z)$ is a BART model with the treatment as one more covariate,
+every unit is predicted under treatment and under control, and the differences $f(\mathbf{x}_i, 1) - f(\mathbf{x}_i, 0)$ of the posterior draws are
+draws of the individual effects. Their averages over all units, the treated and the controls are draws of the average effect (ATE), the average effect
+on the treated (ATT) and on the controls (ATC); they are averages over the units in the data, the conditional average effects of R's bartCause. The
+estimated propensity score as a covariate protects against the confounding that the regularization of the trees can cause (Hahn, Murray and Carvalho
+2020). A binary response is fit by classification (`WrapperOptions.Binary`), and the effects are then differences of probabilities.
+
+A binary treatment $z$ whose effect grows with $x_2$, and a confounder $x_1$ that drives both the treatment and the response (500 rows drawn by R with
+`set.seed(1)`, in `data/causal.csv`). The model builds a forest for the outcome, with the treatment and an estimated propensity score as covariates,
+and one for the propensity score; the effects are differences of the outcome's posterior draws with the treatment set to 1 and to 0. Rows whose
+propensity score is far from those of the other group are flagged (the rule "sd"):
+
+<!-- R: 3501 -->
+```csharp
+Frame causalData = Frame.Read(Path.Combine(data, "causal.csv"));
+var wrapperFits = new BartOptions { NumChains = 4, Seed = 1 };
+WrapperModel causal = Bart.BartMachineCausal(causalData.Without("z", "y").Table(), causalData.Numbers("z"), causalData.Numbers("y"), wrapperFits,
+    numThreads: threads);
+NamedArrays causalSummary = causal.SummaryValues();
+double[,] estimates = causalSummary.Matrix("estimates"); // ATE, ATT, ATC by mean, sd, lower, upper
+int units = (int)causalSummary.Scalar("num_units"), treated = (int)causalSummary.Scalar("num_treated");
+int[] unitCounts = [units, treated, units - treated];
+string[] estimands = ["ATE", "ATT", "ATC"];
+Console.WriteLine("causal effects of a binary treatment (continuous response)");
+Console.WriteLine($"n = {units} ({treated} treated), propensity score as covariate: estimated");
+Console.WriteLine($"overlap rule \"sd\" flags {(int)causalSummary.Scalar("num_flagged")} units\n");
+Console.WriteLine(" estimand estimate      sd lower_95 upper_95   n");
+for (int i = 0; i < 3; i++)
+{
+    Console.WriteLine($"{estimands[i],9} {Report.Round(estimates[i, 0], 3),8} {Report.Round(estimates[i, 1], 5),7} {Report.Round(estimates[i, 2], 3),8} "
+        + $"{Report.Round(estimates[i, 3], 3),8} {unitCounts[i],3}");
+}
+```
+
+```text
+causal effects of a binary treatment (continuous response)
+n = 500 (263 treated), propensity score as covariate: estimated
+overlap rule "sd" flags 14 units
+
+ estimand estimate      sd lower_95 upper_95   n
+      ATE    1.278 0.09898    1.091     1.48 500
+      ATT    1.299 0.10657     1.08    1.517 263
+      ATC    1.253 0.10702    1.048    1.464 237
+```
+
+The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the
+same table:
+
+<!-- R: 3534 -->
+```csharp
+Console.WriteLine("term  estimate  std.error  conf.low conf.high   n");
+for (int i = 0; i < 3; i++)
+{
+    Console.WriteLine($"{estimands[i],-4} {Report.Signif(estimates[i, 0], 7),9} {Report.Round(estimates[i, 1], 8),10} {Report.Signif(estimates[i, 2], 7),9} "
+        + $"{Report.Signif(estimates[i, 3], 7),9} {unitCounts[i],3}");
+}
+```
+
+```text
+term  estimate  std.error  conf.low conf.high   n
+ATE   1.277571 0.09897919  1.090626  1.479518 500
+ATT   1.299431  0.1065732  1.080369   1.51691 263
+ATC   1.253312 0.10701538  1.048388   1.46429 237
+```
+
+`PredictCausal` gives the individual effects at new rows, and `FitResults()` those at the training rows (`cate_mean`, `cate_lower`, ...).
+
+Where treated and control units do not overlap, a unit's counterfactual prediction is an extrapolation and its posterior is much wider than that of
+its factual prediction. Units are flagged by the rules of Hill and Su (2013), as in bartCause (`WrapperOptions.OverlapRule`: `Sd` or `Chisq`), and are
+left out of the averages with `ExcludeFlagged = true`.
+
+The sparse prior (see *Informed prior information on covariates*), the default of the other models, is off here (`Sparse = false`), in the model of
+the response and in that of the treatment. It learns which predictors to split on, the treatment is one of them, and when its effect is small the
+prior can give it too little weight. The table shows the trade-off: without the sparse prior a small effect is hardly shrunk, its intervals cover at
+their stated rate and it is found more often; with it the estimates are more accurate when there is no effect, and slightly so when the effect is
+large, so set `Sparse = true` if you expect one of the two. When treatment was more likely for units with a higher expected response, the default
+overestimated absent and small effects somewhat, mostly with 20 covariates. Binary responses were not studied.
+
+| Average effect | Sparse prior | Bias | RMSE | Coverage | Found |
+|---|---|---|---|---|---|
+| 0 | off (default) | 0.025 (0.005) | 0.176 | 96.4% | 3.6% |
+| | on | 0.016 (0.003) | 0.112 | 99.2% | 0.8% |
+| 0.5 | off (default) | -0.010 (0.005) | 0.185 | 95.1% | 72.7% |
+| | on | -0.060 (0.006) | 0.211 | 92.4% | 51.6% |
+| 1.5 | off (default) | -0.019 (0.006) | 0.190 | 95.3% | 100.0% |
+| | on | -0.014 (0.005) | 0.177 | 95.9% | 99.8% |
+
+Bias (its standard error in parentheses) and RMSE are those of the average effect, the coverage is that of its 95% interval, and an effect is found if
+that interval excludes 0 (for no effect, that is an error). Each row is an average over 12 settings of 100 simulated data sets, run in R on the same
+engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (`calibration/causal/small_effects/` in the
+repository).
+
+## Bayesian causal forests
+
+R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
+part and another for the effect of the treatment, in one Gibbs sampler (R's `bart_machine_bcf`, and `bart_machine_causal(method = "bcf")`). The
+package fits it by `Bart.BartMachineBcf`, with R's draws; for the example see R's vignette.
+
+## Survival times
+
+Survival times are fit in discrete time (Sparapani et al. 2016). The distinct times, or a given number of quantiles of them, form a grid
+$t_1 < \dots < t_K$. Every subject becomes a record for each grid time up to its own, with the response 1 at its time if it had the event then and 0
+otherwise, and the grid time as one more covariate. Probit BART of these records models the discrete hazard
+$h(t_j \mid \mathbf{x}) = \Phi(f(t_j, \mathbf{x}))$ without assuming proportional hazards, and every posterior draw of $f$ gives one of the survival
+function $S(t_j \mid \mathbf{x}) = \prod_{l \leq j} (1 - h(t_l \mid \mathbf{x}))$.
+
+The survival times of 227 patients with advanced lung cancer, `lung` of the R package survival, which is under the LGPL, so it is downloaded like
+`Pima.te`; as in R, the rows with a missing value in the five columns used are left out, and the event is `status == 2`. The model is a discrete-time
+probit model on a grid of 20 times, with the time as a covariate:
+
+<!-- helper -->
+```csharp
+string lungFile = Path.Combine(data, "downloaded", "lung.csv");
+const string lungUrl = "https://vincentarelbundock.github.io/Rdatasets/csv/survival/cancer.csv";
+const string lungExpected = "4045e3fee76936bb8bd9312243d7b81b36ed224a12800fcef12e8a361883cfb6";
+if (!File.Exists(lungFile))
+{
+    Directory.CreateDirectory(Path.GetDirectoryName(lungFile)!);
+    using var http = new HttpClient();
+    File.WriteAllBytes(lungFile, await http.GetByteArrayAsync(lungUrl));
+}
+string lungSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(lungFile))).ToLowerInvariant();
+if (lungSha256 != lungExpected)
+{
+    throw new InvalidDataException($"{lungUrl} has the SHA-256 {lungSha256}, not {lungExpected}: the numbers below are R's only for those data");
+}
+Frame lungAll = Frame.Read(lungFile);
+string[] lungColumns = ["time", "status", "age", "sex", "ph.ecog"];
+Frame lung = new Frame(lungColumns.ToList(), lungColumns.Select(lungAll.Texts).ToList()).CompleteRows(); // R's na.omit() of these columns
+```
+
+<!-- R: 3651 -->
+```csharp
+BartData lungX = lung.Without("time", "status").Table();
+int[] died = lung.Numbers("status").Select(s => s == 2 ? 1 : 0).ToArray();
+WrapperModel surv = Bart.BartMachineSurvival(lungX, lung.Numbers("time"), died, wrapperFits, new WrapperOptions { NumTimePoints = 20 }, threads);
+var newPatients = new BartData { { "age", new double[] { 62, 62 } }, { "sex", new double[] { 1, 2 } }, { "ph.ecog", new double[] { 1, 1 } } };
+NamedArrays curves = surv.PredictSurvival(newPatients, rmstHorizon: 365, numThreads: threads);
+double[] grid = curves.Vector("times");
+double[,] survival = curves.Matrix("survival_mean"); // times x rows
+Console.WriteLine("     " + string.Concat(Enumerable.Range(0, 6).Select(j => $"{Report.Round(grid[j], 0),6}")));
+for (int i = 0; i < 2; i++)
+{
+    Console.WriteLine($"[{i + 1},] " + string.Concat(Enumerable.Range(0, 6).Select(j => $"{Report.Round(survival[j, i], 3),6}")));
+}
+```
+
+```text
+         53    81   107   145   167   181
+[1,]  0.937  0.88 0.824 0.771 0.722 0.677
+[2,]  0.969 0.938 0.907 0.877 0.849 0.822
+```
+
+The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
+grid:
+
+<!-- R: 3666 -->
+```csharp
+Console.WriteLine("estimate lower upper");
+for (int i = 0; i < 2; i++)
+{
+    Console.WriteLine($"{Report.Round(curves.Vector("median_estimate")[i], 0),8} {Report.Round(curves.Vector("median_lower")[i], 0),5} "
+        + $"{Report.Round(curves.Vector("median_upper")[i], 0),5}");
+}
+```
+
+```text
+estimate lower upper
+     284   210   363
+     457   301   624
+```
+
+The restricted mean survival time up to 365 days, the expected days alive in the first year:
+
+<!-- R: 3674 -->
+```csharp
+Console.WriteLine("estimate   sd lower upper");
+for (int i = 0; i < 2; i++)
+{
+    Console.WriteLine($"{Report.Round(curves.Vector("rmst_mean")[i], 1),8} {Report.Round(curves.Vector("rmst_sd")[i], 1),4} "
+        + $"{Report.Round(curves.Vector("rmst_lower")[i], 1),5} {Report.Round(curves.Vector("rmst_upper")[i], 1),5}");
+}
+```
+
+```text
+estimate   sd lower upper
+     256 15.2 224.5 286.2
+   300.7 15.4 267.9 327.9
+```
+
+The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
+and over the whole grid (the last row):
+
+<!-- R: 3693 -->
+```csharp
+Frame women = lung.WithMissing("sex"), men = lung.WithMissing("sex");
+Array.Fill(women.Texts("sex"), "2");
+Array.Fill(men.Texts("sex"), "1");
+NamedArrays hr = surv.BartMachineHazardRatio(women.Without("time", "status").Table(), men.Without("time", "status").Table(), numThreads: threads);
+Console.WriteLine("   time estimate   median     lower     upper");
+Console.WriteLine($"average {Report.Signif(hr.Vector("mean")[^1], 7)} {Report.Signif(hr.Vector("median")[^1], 7)} "
+    + $"{Report.Signif(hr.Vector("lower")[^1], 7)} {Report.Signif(hr.Vector("upper")[^1], 7)}");
+```
+
+```text
+   time estimate   median     lower     upper
+average 0.6695904 0.6610069 0.5015585 0.8777568
+```
+
+Women die at about two thirds of the rate of men.
+
+## Competing risks and recurrent events
+
+Two models for events beyond a single survival time: events of several types, the first of which ends the time at risk, and events that can happen
+again.
+
+### Competing risks
+
+The model of competing risks is that of Sparapani et al. (2020). Its likelihood is a product over the forests of the causes, so their posteriors are
+independent and their draws can be paired.
+
+With causes 1, ..., C of the event (and 0 for censoring), a forest per cause $c$ gives the probability of an event of cause $c$ at each time for the
+subjects at risk who had none of the events of causes $1, \ldots, c - 1$ there (as R's `bart_machine_competing_risks`); the cumulative incidence of
+each cause follows. 400 subjects with two causes whose hazards grow with $x_1$ and $x_2$ (drawn by R with `set.seed(2)`):
+
+<!-- R: 3715 -->
+```csharp
+Frame risksData = Frame.Read(Path.Combine(data, "competing_risks.csv"));
+WrapperModel risks = Bart.BartMachineCompetingRisks(risksData.Without("time", "cause").Table(), risksData.Numbers("time"),
+    risksData.Numbers("cause").Select(c => (int)c).ToArray(), wrapperFits, new WrapperOptions { NumTimePoints = 15 }, threads);
+var twoRows = new BartData { { "x1", new[] { 0.9, 0.1 } }, { "x2", new[] { 0.1, 0.9 } } };
+NamedArrays riskCurves = risks.PredictSurvival(twoRows, numThreads: threads);
+double[] riskTimes = riskCurves.Vector("times");
+double[,] incidence = riskCurves.Matrix("incidence_mean"); // times x (rows, then events)
+int[] riskAt = [4, 9, 14];
+for (int c = 0; c < 2; c++)
+{
+    Console.WriteLine($", , event_{c + 1}\n");
+    Console.WriteLine("     " + string.Concat(riskAt.Select(j => " " + riskTimes[j].ToString("0.0000000", CultureInfo.InvariantCulture).PadLeft(10))));
+    for (int i = 0; i < 2; i++)
+    {
+        Console.WriteLine($"[{i + 1},] " + string.Concat(riskAt.Select(j => $" {Report.Round(incidence[j, i + 2 * c], 3),10}")));
+    }
+    Console.WriteLine();
+}
+```
+
+```text
+, , event_1
+
+       0.6254741  1.6173695 12.7674382
+[1,]       0.332      0.633      0.814
+[2,]        0.12      0.223      0.291
+
+, , event_2
+
+       0.6254741  1.6173695 12.7674382
+[1,]       0.062      0.112      0.169
+[2,]       0.267      0.531        0.7
+
+```
+
+### Recurrent events
+
+Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
+of follow-up and carry, besides the covariates and the grid time, the number of its earlier events and the time since the last one, so the intensity
+can depend on the history. Its running sum over the records of a subject is the expected number of events up to that time given the history.
+
+200 subjects followed for 20 to 60 days, with events whose daily probability grows with $x$ (drawn by R with `set.seed(3)`; the days of the events are
+in `data/recurrent_events.csv`). The model is a probit model of the intensity on the person-days, with the time, the number of earlier events and the
+time since the last as covariates; the expected numbers of events per subject follow:
+
+<!-- R: 3752 -->
+```csharp
+Frame subjects = Frame.Read(Path.Combine(data, "recurrent.csv")), events = Frame.Read(Path.Combine(data, "recurrent_events.csv"));
+double[] endTime = subjects.Numbers("end_time");
+var history = Enumerable.Range(0, subjects.Rows).Select(_ => new List<double>()).ToArray();
+double[] eventSubject = events.Numbers("subject"), eventTime = events.Numbers("time");
+for (int k = 0; k < eventSubject.Length; k++)
+{
+    history[(int)eventSubject[k] - 1].Add(eventTime[k]);
+}
+BartData subjectX = subjects.Without("end_time").Table();
+WrapperModel recurrent = Bart.BartMachineRecurrent(subjectX, history, endTime, wrapperFits, numThreads: threads);
+NamedArrays expectedEvents = recurrent.PredictRecurrent(subjectX, history, endTime, numThreads: threads);
+double[] xs = subjects.Numbers("x");
+Console.WriteLine("      x end_time observed estimate    sd lower upper");
+for (int i = 0; i < 3; i++)
+{
+    Console.WriteLine($"{i + 1} {Report.Round(xs[i], 3),5} {endTime[i],8} {history[i].Count,8} {Report.Round(expectedEvents.Vector("expected_mean")[i], 3),8} "
+        + $"{Report.Round(expectedEvents.Vector("expected_sd")[i], 3),5} {Report.Round(expectedEvents.Vector("expected_lower")[i], 3),5} "
+        + $"{Report.Round(expectedEvents.Vector("expected_upper")[i], 3),5}");
+}
+```
+
+```text
+      x end_time observed estimate    sd lower upper
+1 0.168       23        1    0.828 0.161 0.499 1.133
+2 0.808       29        2    3.651 0.377 2.955 4.391
+3 0.385       42        1    2.121 0.393 1.281 2.857
+```
+
+## Responses with many zeros
+
+A response that is zero for many rows and positive otherwise, such as an amount spent or an area burnt, fits a single BART model badly: its noise is
+neither normal nor of constant variance. A hurdle model fits two forests, as in the two-part models of Linero et al. (2020): probit BART of whether
+$y > 0$, with probability $p(\mathbf{x})$, and BART regression of $\log y$ (the log scale is the default) on the rows with $y > 0$, with mean
+$\mu(\mathbf{x})$ and error variance $\sigma^2$. Each pair of posterior draws gives a draw of the mean response
+$p(\mathbf{x}) \exp(\mu(\mathbf{x}) + \sigma^2 / 2)$ and one from the posterior predictive distribution, which is zero with probability
+$1 - p(\mathbf{x})$ and log-normal otherwise.
+
+500 rows whose response is 0 with a probability that falls with $x_1$ (drawn by R with `set.seed(4)`):
+
+<!-- R: 3786 -->
+```csharp
+Frame hurdleData = Frame.Read(Path.Combine(data, "hurdle.csv"));
+WrapperModel hurdle = Bart.BartMachineHurdle(hurdleData.Without("y").Table(), hurdleData.Numbers("y"), wrapperFits, numThreads: threads);
+var hurdleNew = new BartData { { "x1", new[] { 0.1, 0.9 } }, { "x2", new[] { 0.5, 0.5 } } };
+NamedArrays h = hurdle.PredictHurdle(hurdleNew, 0.95, numThreads: threads);
+string[] hurdleColumns = ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"];
+Console.WriteLine("  y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean");
+for (int i = 0; i < 2; i++)
+{
+    Console.WriteLine($"{i + 1} " + string.Join(" ", hurdleColumns.Select(c => $"{Report.Round(h.Vector(c)[i], 3),8}")));
+}
+```
+
+```text
+  y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean
+1    1.379    0.589    2.453        0    9.013    0.745    5.417
+2    3.309    2.354     4.55        0    9.544    0.192    4.102
+```
+
+`y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
+rows. The probability of a zero falls from 0.745 to 0.192 between the two rows.
+
+## Prior weights, constraints and missing values
+
+The models add columns after the covariates: `treatment` and `propensity_score`, `time`, or `time`, `num_previous` and `time_since`. A prior vector
+with a weight per column of the covariates gives the added columns weight 1; `WrapperOptions.AddedWeights` sets theirs too. An added column that no
+group of `InteractionConstraints` names joins every group, so it interacts with every covariate: by default the treatment effect can vary with the
+covariates and the hazard with time. A group may also name an added column, which then belongs to the groups that name it only. Missing values in the
+covariates are handled by the trees as in plain models (Kapelner and Bleich 2015), in the propensity model and the person-time records too.
+
+The options of the forests apply to every forest of a model: missing values in the covariates, prior weights and interaction constraints, which may
+name the columns that the model adds (here `propensity_score` and `treatment`, by name). 500 rows with a constant effect of 1.5, of which a quarter
+miss $x_2$ (drawn by R with `set.seed(5)`); with the treatment in a group of its own, the effect cannot depend on the covariates:
+
+<!-- R: 3829 -->
+```csharp
+Frame optionsData = Frame.Read(Path.Combine(data, "wrapper_options.csv"));
+WrapperModel constrained = Bart.BartMachineCausal(optionsData.Without("z", "y").Table(), optionsData.Numbers("z"), optionsData.Numbers("y"),
+    wrapperFits with { UseMissingData = true, InteractionConstraints = [["x1", "x2", "propensity_score"], ["treatment"]] }, numThreads: threads);
+NamedArrays constrainedSummary = constrained.SummaryValues();
+double[,] constrainedEstimates = constrainedSummary.Matrix("estimates");
+int all = (int)constrainedSummary.Scalar("num_units"), treatedToo = (int)constrainedSummary.Scalar("num_treated");
+int[] constrainedCounts = [all, treatedToo, all - treatedToo];
+Console.WriteLine("  estimand estimate        sd    lower    upper   n");
+for (int i = 0; i < 3; i++)
+{
+    Console.WriteLine($"{i + 1} {estimands[i],8} {Report.Signif(constrainedEstimates[i, 0], 7),8} {Report.Signif(constrainedEstimates[i, 1], 7),9} "
+        + $"{Report.Signif(constrainedEstimates[i, 2], 7),8} {Report.Signif(constrainedEstimates[i, 3], 7),8} {constrainedCounts[i],3}");
+}
+```
+
+```text
+  estimand estimate        sd    lower    upper   n
+1      ATE 1.454538 0.1076921 1.247077 1.678727 500
+2      ATT 1.454538 0.1076921 1.247077 1.678727 247
+3      ATC 1.454538 0.1076921 1.247077 1.678727 253
+```
+
+The individual effects are all the same:
+
+<!-- R: 3847 -->
+```csharp
+double[] cate = constrained.FitResults().Vector("cate_mean");
+Console.WriteLine($"{Report.Signif(cate.Min(), 7)} {Report.Signif(cate.Max(), 7)}");
+```
+
+```text
+1.454538 1.454538
+```
+
+# Calibration and other packages
+
+R's vignette introduces here the other BART packages of R and summarizes a study that checks the accuracy and the calibration of the intervals of
+bartMachine and of those packages. The study, which needs R and those packages, is in the repository's `calibration-report.md`.
+
+# Interoperability
+
+## Other languages
+
+R's vignette moves the model of *Model persistence across sessions and languages* between languages, through a file of four rows that R writes; that
+example is not repeated here. Its other subsections, on other R packages and on AI assistants, concern R alone.
+
+# Discussion
+
+The package brings the engine of the R package to C#, with the same models, the same numbers and the same files. What R adds on top of the engine is
+mostly a few lines of C#, as this page shows. Every function of R's package has a counterpart in the package, under R's name in the style of C#;
+`bindings/LANGUAGES.md` in the repository lists them, and the few things that only R has, such as drawing every tree to a file and the plots of
+`check_assumption_independence`.
+
+## Future work
+
+R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
+the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. R's
+package already has quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many classes; the other languages
+are to get them in version 2.3.1. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately
+(`gpu/README.md` in the repository); it is off by default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs
+are planned for version 2.5.0.
+
+<!-- theory part 2 -->
+
+# Sampling to Modify Tree Structure
+
+This section provides details on the implementation of Equation (5) (steps 1, 3, ..., $2m-1$), the Metropolis-Hastings step for sampling new trees. Recall from Section *Posterior Distribution and Prediction* that trees can be altered via growing new child nodes from an existing terminal node, pruning two terminal nodes such that their parent becomes terminal, or changing the splitting rule in a node.
+
+Below is the Metropolis ratio (Gelman et al. 2004, 291) where the parameter sampled is the tree and the data are the responses unexplained by other trees denoted by $\boldsymbol{R}$. We denote the new, proposal tree with an asterisk and the original tree without the asterisk.
+
+$$\begin{aligned}
+r = \frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)} \frac{\mathbb{P}\left(\mathcal{T}_{*}~|~\boldsymbol{R}, \sigma^2\right)}{\mathbb{P}\left(\mathcal{T}_{}~|~\boldsymbol{R}, \sigma^2\right)}.
+\end{aligned}\tag{9}$$
+
+We accept a draw from the posterior distribution of trees if a draw from a standard uniform distribution is less than the value of $r$. Immediately we note that it is difficult (if not impossible) to calculate the posterior probabilities for the trees themselves. Instead, we employ Bayes' rule,
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{}~|~\boldsymbol{R}, \sigma^2\right) = \frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right) \mathbb{P}\left(\mathcal{T}_{}~|~\sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\sigma^2\right)},
+\end{aligned}$$
+
+and plug the result into Equation (9) to obtain:
+
+$$\begin{aligned}
+r &=& \underbrace{\frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)}}_{\text{transition ratio}} ~~~\times~~~ \underbrace{\frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right)}}_{\text{likelihood ratio}} ~~~\times \underbrace{\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)}}_{\text{tree structure ratio}}.
+\end{aligned}$$
+
+Note that the probability of the tree structure is independent of $\sigma^2$.
+
+The goal of this section is to explicitly calculate $r$ for all possible tree proposals --- GROW, PRUNE and CHANGE. For each proposal, the calculations are organized into separate sections detailing each of the three ratios --- transition, likelihood and tree structure. Note that our actual implementation uses the following expressions in log form for numerical accuracy.
+
+## Grow Proposal
+
+### Transition Ratio
+
+Transitioning from the original tree to a new tree involves growing two child nodes from a current terminal node:
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right) &=& \mathbb{P}\left(\text{GROW}\right) \mathbb{P}\left(\text{selecting $\eta$ to grow from}\right) \times \\ \nonumber
+&& \mathbb{P}\left(\text{selecting the $j$th attribute to split on}\right) \times \\ \nonumber
+&& \mathbb{P}\left(\text{selecting the $i$th value to split on}\right) \\ \nonumber
+&=& \mathbb{P}\left(\text{GROW}\right) \frac{1}{|\mathcal{G}(\mathcal{T}_{})|} \frac{1}{p_{\text{adj}}(\eta)} \frac{1}{n_{j\cdot\text{adj}}(\eta)}.
+\end{aligned}\tag{10}$$
+
+A terminal node is *growable* if it has at least two observations and some predictor has two or more distinct values among them; we write $g(\eta) = 1$ if $\eta$ is growable and $g(\eta) = 0$ otherwise, and $\mathcal{G}(\mathcal{T}_{})$ for the set of growable terminal nodes of $\mathcal{T}_{}$. We choose one of the $|\mathcal{G}(\mathcal{T}_{})|$ growable terminal nodes uniformly, which we denote the $\eta$th node, and then we pick an attribute and split point. $p_{\text{adj}}(\eta)$ denotes the number of predictors left available to split on. This can be less than $p$ if certain predictors do not have two or more unique values once the data reaches the $\eta$th node. For example, this regularly occurs if a dummy variable was split on in some node higher up in the lineage. $n_{j\cdot\text{adj}}(\eta)$ denotes the number of *unique* values left in the $p$th attribute after adjusting for parents' splits.
+
+Transitioning from the new tree back to the original tree involves pruning that node:
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right) = \mathbb{P}\left(\text{PRUNE}\right) \mathbb{P}\left(\text{selecting $\eta$ to prune from}\right) =  \mathbb{P}\left(\text{PRUNE}\right)\frac{1}{w_2^*},
+\end{aligned}$$
+
+where $w_2^*$ denotes the number of second generation internal nodes (nodes with two terminal child nodes) in the new tree. Thus, the full transition ratio is:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)} = \frac{\mathbb{P}\left(\text{PRUNE}\right)}{\mathbb{P}\left(\text{GROW}\right)} \frac{|\mathcal{G}(\mathcal{T}_{})| ~ p_{\text{adj}}(\eta)~ n_{j\cdot\text{adj}}(\eta)}{w_2^*}.
+\end{aligned}$$
+
+Here $\mathbb{P}\left(\text{GROW}\right)$ is the probability of proposing a GROW step at $\mathcal{T}_{}$: a tree that is a single root node always proposes GROW, so $\mathbb{P}\left(\text{GROW}\right) = 1$ there, and otherwise it is the first element of `mhprobsteps`; $\mathbb{P}\left(\text{PRUNE}\right)$ is the second element. Note that when no terminal node is growable, the step is automatically rejected.
+
+### Likelihood Ratio
+
+To calculate the likelihood, the tree structure determines which responses fall into which of the $b$ terminal nodes. Thus,
+
+$$\begin{aligned}
+\mathbb{P}\left(R_1, \ldots, R_n~|~\mathcal{T}_{}, \sigma^2\right) = \prod_{\ell=1}^{b} \mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right),
+\end{aligned}$$
+
+where each term on the right hand side is the probability of responses in one of the $b$ terminal nodes, which are independent by assumption. The $R_\ell$'s denote the data in the $\ell$th terminal node and where $n_\ell$ denotes how many observations are in each terminal node and $n = \sum_{\ell=1}^b n_\ell$.
+
+We now find an analytic expression for the node likelihood term. Remember, if the mean in each terminal node, which we denote $\mu_\ell$, was known, then we would have $R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}\,|\, \mu_\ell \sigma^2~~{\buildrel \text{iid} \over \sim}~$ $\mathcal{N}\left(\mu_\ell,\,\sigma^2\right)$. BART requires $\mu_\ell$ to be integrated out, allowing the Gibbs sampler in Equation (5) to avoid dealing with jumping between continuous spaces of varying dimensions (Chipman, George, and McCulloch 2010, 275). Recall that one of the BART model assumptions is a prior on the average value of $\mu \sim \mathcal{N}\left(0,\,\sigma^2_\mu\right)$ and thus,
+
+$$\begin{aligned}
+\mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right) = \int_\mathbb{R}\mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\mu_\ell, \sigma^2\right) \mathbb{P}\left(\mu_\ell; \sigma^2_\mu\right) d\mu_\ell,
+\end{aligned}$$
+
+which can be shown via completion of the square or convolution to be
+
+$$\begin{aligned}
+\mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right) &=& \frac{1}{\left(2\pi\sigma^2\right)^{n_\ell / 2}} \sqrt{ \frac{\sigma^2}{\sigma^2+ n_\ell \sigma^2_\mu}}  \times \\ 
+&& \text{exp}\left(-\frac{1}{2\sigma^2} \left(\sum_{i=1}^{n_\ell} \left(R_{\ell_i} - \bar{R}_\ell\right)^2 - \frac{\bar{R}_\ell^2 n_\ell^2}{n_\ell + \frac{\sigma^2}{\sigma^2_\mu}}+ n_\ell \bar{R}_\ell^2\right)\right), \nonumber
+\end{aligned}\tag{11}$$
+
+where $\bar{R}_\ell$ denotes the mean response in the node and $R_{\ell_i}$ denotes the observations $i=1\ldots n_\ell$ in the node.
+
+Since the likelihoods are solely determined by the terminal nodes, the proposal tree differs from the original tree by only the selected node to be grown, denoted by $\ell$, which becomes two children after the GROW step denoted by $\ell_L$ and $\ell_R$. Hence, the likelihood ratio becomes:
+
+$$\begin{aligned}
+&& \frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right)} = \frac{\mathbb{P}\left(R_{\ell_{L,1}}, \ldots, R_{\ell_{L, n_{\ell,L}}}~|~\sigma^2\right) \mathbb{P}\left(R_{\ell_{R,1}}, \ldots, R_{R,\ell_{n_{\ell,R}}}~|~\sigma^2\right)}{\mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right)}.
+\end{aligned}\tag{12}$$
+
+Plugging Equation (11) into Equation (12) three times yields the ratio for the GROW step:
+
+$$\begin{aligned}
+ \sqrt{\frac{\sigma^2\left(\sigma^2+ n_\ell \sigma^2_\mu\right)}{\left(\sigma^2+ n_{\ell_L} \sigma^2_\mu\right)\left(\sigma^2+ n_{\ell_R} \sigma^2_\mu\right)}}~~\text{exp}\left(\frac{\sigma^2_\mu}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{\ell_L}} R_{\ell_L, i}\right)^2}{\sigma^2+ n_{\ell_L}\sigma^2_\mu} + \frac{\left(\sum_{i=1}^{n_{\ell_R}} R_{\ell_R, i}\right)^2}{\sigma^2+ n_{\ell_R}\sigma^2_\mu} - \frac{\left(\sum_{i=1}^{n_{\ell}} R_{\ell, i}\right)^2}{\sigma^2+ n_\ell \sigma^2_\mu}\right)\right),
+\end{aligned}$$
+
+where $n_{\ell_L}$ and $n_{\ell_R}$ denote the number of data points in the newly grown left and right child nodes.
+
+### Tree Structure Ratio
+
+In Section *Priors and Likelihood* we discussed the prior on the tree structure (where the splits occur) as well as the tree rules. For the entire tree,
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{}\right) &=& \prod_{\eta \in H_{\text{terminals}}} \left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta\right)\right)^{g(\eta)}  \prod_{\eta \in H_{\text{internals}}} \mathbb{P}_{\text{SPLIT}}\left(\eta\right) \prod_{\eta \in H_{\text{internals}}} \mathbb{P}_{\text{RULE}}\left(\eta\right),
+\end{aligned}$$
+
+where $H_{\text{terminals}}$ denotes the set of terminal nodes and $H_{\text{internals}}$ denotes the internal nodes. A terminal node that is not growable cannot split, so it splits with probability zero and contributes the factor 1 (Chipman, George, and McCulloch 2010). This $\mathbb{P}\left(\mathcal{T}_{}\right)$ is the distribution of the trees grown by splitting each node with probability $\mathbb{P}_{\text{SPLIT}}\left(\eta\right)$ if it can be split.
+
+Recall that the probability of splitting on a given node $\eta$ is $\mathbb{P}_{\text{SPLIT}}\left(\eta\right) = \alpha / \left(1 + d_\eta\right)^{\beta}$. The probability is controlled by two hyperparameters, $\alpha$ and $\beta$, and $d_\eta$ is the depth (number of parent generations) of node $\eta$. When assigning a rule, recall that BART picks from all available attributes and then from all available unique split points. Using the notation from the transition ratio section, $\mathbb{P}_{\text{RULE}}\left(\eta\right) = 1 / p_{\text{adj}}(\eta)\times 1 / n_{j\cdot\text{adj}}(\eta)$.
+
+Once again, the original tree features a node $\eta$ that was selected to be grown. The proposal tree differs with two child nodes denoted $\eta_L$ and $\eta_R$. We can now form the ratio:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)} &=& \frac{\left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta_L\right)\right)^{g(\eta_L)} \left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta_R\right)\right)^{g(\eta_R)} \mathbb{P}_{\text{SPLIT}}\left(\eta\right) \mathbb{P}_{\text{RULE}}\left(\eta\right)}{\left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta\right)\right)}\\
+&=& \frac{\left(1 - \dfrac{\alpha}{\left(2 + d_{\eta}\right)^{\beta}}\right)^{g(\eta_L) + g(\eta_R)} \dfrac{\alpha}{\left(1 + d_{\eta}\right)^{\beta}} \dfrac{1}{p_{\text{adj}}(\eta)}\dfrac{1}{n_{j\cdot\text{adj}}(\eta)}}{1 -\frac{\alpha}{\left(1 + d_{\eta}\right)^{\beta}}},
+\end{aligned}$$
+
+using that the grown node $\eta$ is growable and that the depth of the grown nodes is the depth of the parent node incremented by one ($d_{\eta_L} = d_{\eta_R} = d_{\eta} + 1$). When both child nodes are growable, some algebra gives the closed form
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)} &=& \alpha \frac{\left(1 - \frac{\alpha}{\left(2 + d_\eta\right)^{\beta}}\right)^2}{\left(\left(1+d_\eta\right)^{\beta} - \alpha\right) p_{\text{adj}}(\eta)n_{j\cdot\text{adj}}(\eta)}.
+\end{aligned}$$
+
+Versions before 1.4.5 used $b$, the number of all terminal nodes, in the transition ratio (and $b - 1$ in the prune step below), omitted $\mathbb{P}\left(\text{PRUNE}\right) / \mathbb{P}\left(\text{GROW}\right)$ (which matters at a single root node and when the two probabilities differ), and gave every terminal node the factor $1 - \mathbb{P}_{\text{SPLIT}}\left(\eta\right)$, also one that cannot be split, using the closed form above for every grow step. That sampler targeted a slightly different distribution over trees; the difference matters most when trees have terminal nodes that cannot be split, e.g., with one observation.
+
+## Prune Proposal
+
+A prune proposal is the "opposite" of a grow proposal. Prune selects a singly internal node (a node whose children are both terminal) and removes both of its children. Thus, each ratio will be approximately the inverse of the ratios found in the previous section concerning the grow proposal. Note also that prune steps are not considered in trees that consist of a single root node.
+
+### Transition Ratio
+
+We begin with transitioning from the original tree to the proposal tree:
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right) = \mathbb{P}\left(\text{PRUNE}\right) \mathbb{P}\left(\text{selecting $\eta$ to prune from}\right) =  \mathbb{P}\left(\text{PRUNE}\right)\frac{1}{w_2},
+\end{aligned}$$
+
+where $w_2$ denotes the number of singly internal parent nodes which have two terminal children (thus no grandchildren). To transition in the opposite direction, we are obligated to grow from node $\eta$. This is similar to Equation (10) with the growable terminal nodes of the pruned tree: those of the original tree less the child nodes of $\eta$ that are growable, plus $\eta$ itself, which is growable since it has a valid split rule, i.e., $|\mathcal{G}(\mathcal{T}_{*})| = |\mathcal{G}(\mathcal{T}_{})| - g(\eta_L) - g(\eta_R) + 1$:
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right) &=&  \mathbb{P}\left(\text{GROW}\right) \frac{1}{|\mathcal{G}(\mathcal{T}_{*})|} \frac{1}{p_{\text{adj}}(\eta^*)} \frac{1}{n_{j^*\cdot\text{adj}}(\eta^*)},
+\end{aligned}$$
+
+where $\mathbb{P}\left(\text{GROW}\right) = 1$ if the pruned tree $\mathcal{T}_{*}$ is a single root node. Thus, the transition ratio is:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)} = \frac{\mathbb{P}\left(\text{GROW}\right)}{\mathbb{P}\left(\text{PRUNE}\right)} \frac{w_2 }{|\mathcal{G}(\mathcal{T}_{*})| p_{\text{adj}}(\eta^*)n_{j^*\cdot\text{adj}}(\eta^*)}.
+\end{aligned}$$
+
+### Likelihood Ratio
+
+This is simply the inverse of the likelihood ratio for the grow proposal:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right)} &=&  \sqrt{\frac{\left(\sigma^2+ n_{\ell_L} \sigma^2_\mu\right)\left(\sigma^2+ n_{\ell_R} \sigma^2_\mu\right)}{\sigma^2\left(\sigma^2+ n_\ell \sigma^2_\mu\right)}} \times \\
+&& \text{exp}\left(\frac{\sigma^2_\mu}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{\ell_{~}}} R_{\ell, i}\right)^2}{\sigma^2+ n_\ell \sigma^2_\mu} - \frac{\left(\sum_{i=1}^{n_{\ell_L}} R_{\ell_L, i}\right)^2}{\sigma^2+ n_{\ell_L}\sigma^2_\mu} - \frac{\left(\sum_{i=1}^{n_{\ell_R}} R_{\ell_R, i}\right)^2}{\sigma^2+ n_{\ell_R}\sigma^2_\mu}\right)\right). \\
+\end{aligned}$$
+
+### Tree Structure Ratio
+
+This is also simply the inverse of the tree structure ratio for the grow proposal, with $\eta_L$ and $\eta_R$ the child nodes that are pruned:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)}  &=& \frac{1 -\frac{\alpha}{\left(1 + d_{\eta}\right)^{\beta}}}{\left(1 - \dfrac{\alpha}{\left(2 + d_{\eta}\right)^{\beta}}\right)^{g(\eta_L) + g(\eta_R)} \dfrac{\alpha}{\left(1 + d_{\eta}\right)^{\beta}}} p_{\text{adj}}(\eta^*)n_{j^*\cdot\text{adj}}(\eta^*),
+\end{aligned}$$
+
+which is $\left(\left(1+d_\eta\right)^{\beta} - \alpha\right) p_{\text{adj}}(\eta^*)n_{j^*\cdot\text{adj}}(\eta^*)/ \alpha\left(1 - \alpha / \left(2 + d_\eta\right)^{\beta}\right)^2$ when both child nodes are growable.
+
+## Change Proposal
+
+A change proposal involves picking an internal node and changing its rule by picking both a new available predictor to split on and a new valid split value among values of the selected predictor. Although this could be implemented for use in any internal node in the tree, for simplicity we limit our implementation to singly internal nodes: those that have two terminal child nodes. (In **bartMachine** $\geq 2.0$, `changeanynode = TRUE` lifts this limit; see the end of this section.)
+
+### Transition Ratio
+
+The transition to a proposal tree is below:
+
+$$\begin{aligned}
+\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right) &=& \mathbb{P}\left(\text{CHANGE}\right) \mathbb{P}\left(\text{selecting node $\eta$ to change}\right) \times \\
+&& \mathbb{P}\left(\text{selecting the new attribute to split on}\right) \times \\
+&& \mathbb{P}\left(\text{selecting the new value to split on}\right).
+\end{aligned}$$
+
+When calculating the ratio, the first three terms are shared in both numerator and denominator. The probability of selecting the new value to split on will differ as different split features have different numbers of unique values available. Thus we are left with
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)} = \frac{n_{j^*\cdot\text{adj}}(\eta^*)}{n_{j\cdot\text{adj}}(\eta)},
+\end{aligned}$$
+
+where $n_{j^*\cdot\text{adj}}(\eta^*)$ is the number of split values available under the proposal tree's splitting rule and $n_{j\cdot\text{adj}}(\eta)$ is the number of split values available under the original tree's splitting rule.
+
+### Likelihood Ratio
+
+The proposal tree differs from the original tree only in the two child nodes of the selected change node. These two terminal nodes have the unexplained responses apportioned differently. Denote $R_{1\cdot}$ as the residuals of the first child node and $R_{2\cdot}$ as the unexplained responses in the second child node. Thus we begin with:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right)} &=& \frac{\mathbb{P}\left(R_{1^*,1}, \ldots, R_{1^*, n_{1^*}}~|~\sigma^2\right)\mathbb{P}\left(R_{2^*,1}, \ldots, R_{2^*, n_{2^*}}~|~\sigma^2\right)}{\mathbb{P}\left(R_{1,1}, \ldots, R_{1, n_{1}}~|~\sigma^2\right)\mathbb{P}\left(R_{2,1}, \ldots, R_{2, n_{2}}~|~\sigma^2\right)},
+\end{aligned}$$
+
+where the responses denoted with an asterisk are the responses in the proposal tree's child nodes.
+
+Substituting Equation (11) four times and using some algebra, the following expression is obtained for the ratio:
+
+$$\begin{aligned}
+&& \sqrt{\frac{\left(\frac{\sigma^2}{\sigma^2_\mu} + n_1\right) \left(\frac{\sigma^2}{\sigma^2_\mu} + n_2\right)}{\left(\frac{\sigma^2}{\sigma^2_\mu} + n_1^*\right) \left(\frac{\sigma^2}{\sigma^2_\mu} + n_2^*\right)}} \times \\
+&&  \text{exp}\left(\frac{1}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{1^*}} R_{1^*, i}\right)^2}{n_{1^*}+ \frac{\sigma^2}{\sigma^2_\mu}} + \frac{\left(\sum_{i=1}^{n_{2^*}} R_{2^*, i}\right)^2}{n_{2^*}+ \frac{\sigma^2}{\sigma^2_\mu}} - \frac{\left(\sum_{i=1}^{n_{1}} R_{1, i}\right)^2}{n_{1}+ \frac{\sigma^2}{\sigma^2_\mu}} - \frac{\left(\sum_{i=1}^{n_{2}} R_{2, i}\right)^2}{n_{2}+ \frac{\sigma^2}{\sigma^2_\mu}}\right)\right),
+\end{aligned}$$
+
+which simplifies to
+
+$$\begin{aligned}
+\text{exp}\left(\frac{1}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{1^*}} R_{1^*, i}\right)^2 - \left(\sum_{i=1}^{n_{1^*}} R_{1, i}\right)^2}{n_{1}+ \frac{\sigma^2}{\sigma^2_\mu}} + \frac{\left(\sum_{i=1}^{n_{1^*}} R_{2^*, i}\right)^2 - \left(\sum_{i=1}^{n_{1^*}} R_{2, i}\right)^2}{n_{2}+ \frac{\sigma^2}{\sigma^2_\mu}}\right)\right),
+\end{aligned}$$
+
+if the number of responses in the children do not change in the proposal ($n_1 = n_1^*$ and $n_2 = n_2^*$).
+
+### Tree Structure Ratio
+
+The proposal tree has the same structure as the original tree. Thus we only need to take into account the changed node's children:
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)} = \frac{\left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta_{1^*}\right)\right)^{g(\eta_{1^*})} \left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta_{2^*}\right)\right)^{g(\eta_{2^*})} \mathbb{P}_{\text{SPLIT}}\left(\eta_*\right) \mathbb{P}_{\text{RULE}}\left(\eta_*\right)}{\left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta_1\right)\right)^{g(\eta_1)} \left(1 - \mathbb{P}_{\text{SPLIT}}\left(\eta_2\right)\right)^{g(\eta_2)} \mathbb{P}_{\text{SPLIT}}\left(\eta\right) \mathbb{P}_{\text{RULE}}\left(\eta\right)}.
+\end{aligned}$$
+
+The probability of splits remains the same because the child nodes are at the same depths ($d_\eta + 1$). The probability of selecting the new value to split on will differ as different split features have different numbers of unique values available, and the new rule can change whether a child node is growable. We are left with
+
+$$\begin{aligned}
+\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)} = \frac{n_{j\cdot\text{adj}}(\eta)}{n_{j^*\cdot\text{adj}}(\eta^*)} \left(1 - \frac{\alpha}{\left(2 + d_\eta\right)^{\beta}}\right)^{g(\eta_{1^*}) + g(\eta_{2^*}) - g(\eta_1) - g(\eta_2)}.
+\end{aligned}$$
+
+The first factor is the inverse of the transition ratio. Hence, for the change step, the Metropolis-Hastings ratio $r$ is the likelihood ratio times the second factor, which is 1 unless the change makes a child node growable or not growable (versions before 1.4.5 used the likelihood ratio alone).
+
+### Changing Any Internal Node
+
+With `changeanynode = TRUE` the node is picked among all internal nodes. Its new rule sends other observations to the two sides, so the split values that are available to the nodes below it change as well, and their rules must be carried over to their new observations. For the observations that a node had, every split value from its own up to just below the next larger value gives the same rule. We draw a value $u$ uniformly among the $g$ training values of the predictor in that stretch, and give the node the largest value of its new observations that is at most $u$. The reverse proposal with the same $u$ restores the old rule, because $u$ also lies in the corresponding stretch of the new one, which has $g^*$ training values. Each node carried over thus contributes the factor $g / g^*$ to the transition ratio. If one of them cannot be given a rule, the proposal is rejected. The likelihood and tree structure ratios are products over the whole subtree. On eight data sets this proposal made no difference with ten to 100 predictors; with 1,000 predictors and more change proposals (`mhprobsteps = c(0.15, 0.15, 0.7)`) it lowered the RMSE by about 4%. It takes up to a third more time.
+
+## References
+
+Albert, J H, and S Chib. 1993. "Bayesian Analysis of Binary and Polychotomous Response Data." *Journal of the American Statistical Association* 88 (422): 669--79. <https://doi.org/10.1080/01621459.1993.10476321>.
+
+Chipman, H A, E I George, and R E McCulloch. 2010. "BART: Bayesian Additive Regressive Trees." *The Annals of Applied Statistics* 4 (1): 266--98. <https://doi.org/10.1214/09-aoas285>.
+
+Gelman, A, J B Carlin, H S Stern, and D B Rubin. 2004. *Bayesian Data Analysis*. 2nd ed. Chapman & Hall / CRC.
+
+Geman, S, and D Geman. 1984. "Stochastic Relaxation, Gibbs Distributions, and the Bayesian Restoration of Images." *IEEE Transaction on Pattern Analysis and Machine Intelligence* 6: 721--41. <https://doi.org/10.1109/tpami.1984.4767596>.
+
+Hastie, T, and R Tibshirani. 2000. "Bayesian Backfitting." *Statistical Science* 15 (3): 196--213. <https://doi.org/10.1214/ss/1009212815>.
+
+Hastings, W K. 1970. "Monte Carlo Sampling Methods Using Markov Chains and Their Applications." *Biometrika* 57 (1): 97--109. <https://doi.org/10.2307/2334940>.
+
+Kindo, B P, H Wang, and E A Peña. 2016. "Multinomial Probit Bayesian Additive Regression Trees." *Stat* 5 (1): 119--31. <https://doi.org/10.1002/sta4.110>.
+
+Linero, A R. 2018. "Bayesian Regression Trees for High-Dimensional Prediction and Variable Selection." *Journal of the American Statistical Association* 113 (522): 626--36. <https://doi.org/10.1080/01621459.2016.1264957>.
+
+Pratola, M T, H A Chipman, D Higdon, R E McCulloch, and W Rust. 2013. "Parallel Bayesian Additive Regression Trees." University of Chicago.
+
+[^1]: In the original formulation, Chipman, George, and McCulloch (2010) include an additional alteration called SWAP. Due to the complexity of the bookkeeping associated with this alteration, we do not implement it.
+
+<!-- end theory part 2 -->

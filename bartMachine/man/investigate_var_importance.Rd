@@ -8,11 +8,12 @@ investigate_var_importance(
   bart_machine,
   type = "splits",
   plot = TRUE,
-  num_replicates_for_avg = 5,
-  num_trees_bottleneck = 20,
+  num_replicates = 5,
+  num_trees = 20,
   num_var_plot = Inf,
   bottom_margin = 10,
-  verbose = TRUE
+  verbose = TRUE,
+  ...
 )
 }
 \arguments{
@@ -22,9 +23,9 @@ investigate_var_importance(
 
 \item{plot}{If TRUE, a plot of the variable inclusion proportions is generated.}
 
-\item{num_replicates_for_avg}{The number of replicates of BART to be used to generate variable inclusion proportions. Averaging across multiple BART models improves stability of the estimates. See Bleich et al. (2014) for more details.}
+\item{num_replicates}{The number of replicates of BART to be used to generate variable inclusion proportions. Averaging across multiple BART models improves stability of the estimates. See Bleich et al. (2014) for more details.}
 
-\item{num_trees_bottleneck}{Number of trees to be used in the sum-of-trees for computing the variable inclusion proportions. A small number of trees should be used to force the variables to compete for entry into the model. Chipman et al. (2010) recommend 20. See this reference for more details.}
+\item{num_trees}{Number of trees to be used in the sum-of-trees for computing the variable inclusion proportions. A small number of trees should be used to force the variables to compete for entry into the model. Chipman et al. (2010) recommend 20. See this reference for more details.}
 
 \item{num_var_plot}{Number of variables to be shown on the plot. If ``Inf'', all variables are plotted.}
 
@@ -32,17 +33,23 @@ investigate_var_importance(
 Higher values allow for more space if the covariate names are long. Note that making this parameter too large will prevent plotting and the plot function in R will throw an error.}
 
 \item{verbose}{If TRUE, prints progress messages and plots to the active device.}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
 Invisibly, returns a list with the following components:
-\item{avg_var_props}{The average variable inclusion proportions for each variable\cr (across \code{num_replicates_for_avg})}
-\item{sd_var_props}{The standard deviation of the variable inclusion proportions for each variable (across \code{num_replicates_for_avg})}
+\item{avg_var_props}{The average variable inclusion proportions for each variable\cr (across \code{num_replicates})}
+\item{sd_var_props}{The standard deviation of the variable inclusion proportions for each variable (across \code{num_replicates})}
+\item{split_probs}{If \code{bart_machine} was built with \code{sparse = TRUE}: the posterior means of the split probabilities of each variable in this model, in the same order}
 }
 \description{
 Explore the variable inclusion proportions for a BART model to learn about the relative influence of the different covariates. This function includes an option to generate a plot of the variable inclusion proportions.
 }
 \details{
 In the plot, the red bars correspond to the standard error of the variable inclusion proportion estimates.
+
+Ordinal models (an ordered factor with three or more levels) have one forest, so their proportions mean what they do for regression and binary classification.
+They are about the trees: \code{linear_covariates} and the column of \code{random_intercepts} are not predictors of the trees and have no proportion.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -75,8 +82,8 @@ HA Chipman, EI George, and RE McCulloch. BART: Bayesian Additive Regression Tree
 The Annals of Applied Statistics, 4(1): 266--298, 2010. \doi{10.1214/09-AOAS285}
 }
 \seealso{
-\code{\link{interaction_investigator}}
+\code{\link{interaction_investigator}}, \code{\link{bartMachine_multiclass}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

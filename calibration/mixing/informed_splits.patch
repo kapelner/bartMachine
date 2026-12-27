@@ -1,0 +1,240 @@
+--- a/bartMachine/src/bart_chain.cpp
++++ b/bartMachine/src/bart_chain.cpp
+@@ -458,10 +458,18 @@
+   proposal_ = node;
+   old_missing_right_ = node->missing_right;
+   node->split_attribute = draw_split_predictor(node);
+-  const bool has_split_value = draw_split_value(node);
+-  node->missing_right = !(rng_.uniform() < 0.5);
+-  if (!has_split_value) {
+-    return -INF;
++  double ln_mean = NaN;
++  if (s_.informed_splits) {
++    node->missing_right = !(rng_.uniform() < 0.5);
++    if (!draw_informed_split_value(node, ln_mean)) {
++      return -INF;
++    }
++  } else {
++    const bool has_split_value = draw_split_value(node);
++    node->missing_right = !(rng_.uniform() < 0.5);
++    if (!has_split_value) {
++      return -INF;
++    }
+   }
+   node->is_leaf = false;
+   node->left = new_node(node);
+@@ -473,7 +481,8 @@
+   // the probability of the split rule is the same in the proposal as in the prior of the tree, so it cancels: neither the predictors nor the split values
+   // are counted here
+   const double ln_transition = ln_prune_over_grow + (ln_count(b) - ln_count(num_nodes_above_two_leaves(root)));
+-  return ln_transition + ln_likelihood_ratio_grow(node) + ln_structure_ratio_grow(node, num_growable_daughters(node));
++  // with an informed split value, its ratio L is in the proposal as L / (the sum of all L), and its prior is 1 / (their number): the mean of L is left
++  return ln_transition + (s_.informed_splits ? ln_mean : ln_likelihood_ratio_grow(node)) + ln_structure_ratio_grow(node, num_growable_daughters(node));
+ }
+ 
+ double Chain::propose_prune(Node* root) {
+@@ -490,7 +499,7 @@
+   const int num_daughters = num_growable_daughters(node);
+   const int b_star = static_cast<int>(node_list_.size()) - num_daughters + 1;
+   const double ln_transition = ln_grow_over_prune + (ln_count(w) - ln_count(b_star));  // without the split rule, see propose_grow
+-  return ln_transition - ln_likelihood_ratio_grow(node) - ln_structure_ratio_grow(node, num_daughters);
++  return ln_transition - (s_.informed_splits ? score_split_values(node) : ln_likelihood_ratio_grow(node)) - ln_structure_ratio_grow(node, num_daughters);
+ }
+ 
+ double Chain::propose_change(Node* root) {
+@@ -518,6 +527,17 @@
+   old_right_ = node->right;
+   node->left = new_node(node);
+   node->right = new_node(node);
++  if (s_.informed_splits) {
++    const double ln_mean_old = score_split_values(node);
++    double ln_mean;
++    node->split_attribute = draw_split_predictor(node);
++    node->missing_right = !(rng_.uniform() < 0.5);
++    if (!draw_informed_split_value(node, ln_mean)) {
++      return -INF;
++    }
++    partition(node);
++    return ln_mean - ln_mean_old + (num_growable_daughters(node) - num_growable_old) * ln_one_minus_split_prob(node->depth + 1);
++  }
+   node->split_attribute = draw_split_predictor(node);
+   const bool has_split_value = draw_split_value(node);
+   node->missing_right = !(rng_.uniform() < 0.5);
+@@ -1215,6 +1235,132 @@
+   return true;
+ }
+ 
++double Chain::score_split_values(Node* node) {
++  const int j = node->split_attribute;
++  const double* r = residuals_.data();
++  const int distinct = x_->num_distinct(j);
++  double missing_sum = 0;
++  int missing = 0;
++  scratch_ranks_.clear();  // (rank, sum) of the ranks that occur, ascending, with their counts
++  scored_ranks_.clear();
++  const bool by_table = node->n * 4LL > distinct;
++  if (by_table) {
++    rank_sums_.assign(distinct, 0.0);
++    rank_counts_.assign(distinct, 0);
++  }
++  x_->with_codes(j, [&](const auto* codes) {
++    using Code = typename std::decay<decltype(codes[0])>::type;
++    for (int i : node->records) {
++      if (codes[i] == static_cast<Code>(Predictors::MISSING_CODE)) {
++        missing_sum += r[i];
++        missing++;
++      } else if (by_table) {
++        rank_sums_[codes[i]] += r[i];
++        rank_counts_[codes[i]]++;
++      } else {
++        scratch_ranks_.push_back({static_cast<int>(codes[i]), r[i]});
++      }
++    }
++  });
++  if (by_table) {
++    for (int rank = 0; rank < distinct; rank++) {
++      if (rank_counts_[rank] > 0) {
++        scratch_ranks_.push_back({rank, rank_sums_[rank]});
++        scored_ranks_.push_back(rank_counts_[rank]);
++      }
++    }
++  } else {
++    std::sort(scratch_ranks_.begin(), scratch_ranks_.end());
++    std::size_t k = 0;
++    for (std::size_t i = 0; i < scratch_ranks_.size(); i++) {
++      if (k > 0 && scratch_ranks_[k - 1].first == scratch_ranks_[i].first) {
++        scratch_ranks_[k - 1].second += scratch_ranks_[i].second;
++        scored_ranks_[k - 1]++;
++      } else {
++        scratch_ranks_[k++] = scratch_ranks_[i];
++        scored_ranks_.push_back(1);
++      }
++    }
++    scratch_ranks_.resize(k);
++  }
++  const int num = static_cast<int>(scratch_ranks_.size());
++  double total = missing_sum;
++  for (const auto& value : scratch_ranks_) {
++    total += value.second;
++  }
++  const int n = node->n;
++  const double v = sigsq_ + n * sigsq_mu_, factor = sigsq_mu_ / (2 * sigsq_), without = total * total / v;
++  const auto score = [&](double s_l, int n_l) {
++    const double s_r = total - s_l, v_l = sigsq_ + n_l * sigsq_mu_, v_r = sigsq_ + (n - n_l) * sigsq_mu_;
++    return 0.5 * portable_log((sigsq_ / v_l) * (v / v_r)) + factor * (s_l * s_l / v_l + s_r * s_r / v_r - without);
++  };
++  double s_l = node->missing_right ? 0 : missing_sum;
++  int n_l = node->missing_right ? 0 : missing;
++  scores_.clear();
++  scored_cuts_.clear();
++  GridRange range{1, 0};
++  if (s_.num_cuts > 0) {
++    range = grid_range(node);
++  }
++  std::vector<int>& ranks = rank_counts_;  // of the split values, from here on
++  std::vector<int> counts = scored_ranks_;
++  ranks.clear();
++  if (range.empty()) {
++    for (int k = 0; k + 1 < num; k++) {
++      s_l += scratch_ranks_[k].second;
++      n_l += counts[k];
++      ranks.push_back(scratch_ranks_[k].first);
++      scores_.push_back(score(s_l, n_l));
++    }
++  } else {
++    int k = 0;
++    for (int cut = range.first; cut <= range.last; cut++) {
++      const double value = grid_cut(j, cut);
++      for (; k < num && x_->distinct_value(j, scratch_ranks_[k].first) <= value; k++) {
++        s_l += scratch_ranks_[k].second;
++        n_l += counts[k];
++      }
++      scored_cuts_.push_back(cut);
++      scores_.push_back(score(s_l, n_l));
++    }
++  }
++  scored_ranks_ = ranks;
++  node->num_split_values = static_cast<int>(scores_.size());
++  node->num_split_values_of = j;
++  if (scores_.empty()) {
++    return NaN;
++  }
++  const double largest = *std::max_element(scores_.begin(), scores_.end());
++  double sum = 0;
++  for (double& s : scores_) {
++    s = portable_exp(s - largest);
++    sum += s;
++  }
++  return largest + portable_log(sum / static_cast<double>(scores_.size()));
++}
++
++bool Chain::draw_informed_split_value(Node* node, double& ln_mean) {
++  ln_mean = score_split_values(node);
++  const double u = rng_.uniform();
++  if (scores_.empty()) {
++    return false;
++  }
++  double rest = u * std::accumulate(scores_.begin(), scores_.end(), 0.0);
++  std::size_t k = 0;
++  while (k + 1 < scores_.size() && rest >= scores_[k]) {
++    rest -= scores_[k++];
++  }
++  const int j = node->split_attribute;
++  if (scored_cuts_.empty()) {
++    node->split_rank = scored_ranks_[k];
++    node->split_value = x_->distinct_value(j, node->split_rank);
++  } else {
++    node->split_value = grid_cut(j, scored_cuts_[k]);
++    node->split_rank = x_->last_rank_at_most(j, node->split_value);
++  }
++  return true;
++}
++
+ int Chain::num_split_values(Node* node) {
+   const int j = node->split_attribute;
+   if (node->num_split_values_of == j) {
+--- a/bartMachine/src/bart_chain.h
++++ b/bartMachine/src/bart_chain.h
+@@ -29,6 +29,7 @@
+   double prob_grow = 2.5 / 9;
+   double prob_prune = 2.5 / 9;
+   bool change_any_node = false;  // the change step picks any split node, not only those above two leaves
++  bool informed_splits = false;  // draw split values in proportion to their integrated likelihood instead of uniformly
+   bool dispersed_starts = false;
+   bool cache_splits = true;   // mem_cache_for_speed
+   std::vector<double> cov_split_prior;                  // empty: uniform over the predictors that can split a node
+@@ -191,6 +192,11 @@
+   int draw_split_predictor(Node* node);
+   int draw_from(const std::vector<int>& predictors);
+   bool draw_split_value(Node* node);  // sets the node's split value and rank; false if there is none
++  // Scores every split value of the node's predictor, given where missing values go: its likelihood ratio, with the leaf values integrated out, against no
++  // split. Returns the logarithm of the mean over them, NaN if there is none
++  double score_split_values(Node* node);
++  // Draws a split value in proportion to these ratios
++  bool draw_informed_split_value(Node* node, double& ln_mean);
+   int num_split_values(Node* node);
+   bool is_possible_rule(Node* node);  // could the node's split rule be drawn for its records?
+   GridRange grid_range(const Node* node) const;
+@@ -216,6 +222,11 @@
+   bool every_pair_can_split_;        // any two records can be split, so every leaf with two records can be grown
+ 
+   int iteration_ = -1;
++  std::vector<double> rank_sums_;  // of the residuals, by rank (or by position in scratch_ranks_)
++  std::vector<int> rank_counts_, scored_ranks_;
++  std::vector<std::pair<int, double>> scratch_ranks_;
++  std::vector<double> scores_;  // of scored_ranks_; for a grid also the numbers of the cuts:
++  std::vector<int> scored_cuts_;
+   int next_tree_ = 0;  // where the iteration goes on; 0: with the next iteration
+   double sigsq_ = 1;
+   std::vector<double> y_trans_;       // the response, or the latent variables for classification
+--- a/bartMachine/src/rcpp_bart.cpp
++++ b/bartMachine/src/rcpp_bart.cpp
+@@ -51,6 +51,8 @@
+   b.prob_prune = Rcpp::as<double>(s["prob_prune"]);
+   const Rcpp::RObject change_any_node = optional_setting(s, "change_any_node");
+   b.change_any_node = !change_any_node.isNULL() && Rcpp::as<bool>(change_any_node);
++  const Rcpp::RObject informed_splits = optional_setting(s, "informed_splits");
++  b.informed_splits = !informed_splits.isNULL() && Rcpp::as<bool>(informed_splits);
+   b.dispersed_starts = Rcpp::as<bool>(s["dispersed_starts"]);
+   b.cache_splits = Rcpp::as<bool>(s["mem_cache_for_speed"]);
+   const Rcpp::RObject prior = optional_setting(s, "cov_split_prior");

@@ -6,24 +6,25 @@
 \usage{
 var_selection_by_permute(
   bart_machine,
-  num_reps_for_avg = 10,
-  num_permute_samples = 100,
-  num_trees_for_permute = 20,
+  num_replicates = 10,
+  num_permutations = 100,
+  num_trees = 20,
   alpha = 0.05,
   plot = TRUE,
   num_var_plot = Inf,
   bottom_margin = 10,
-  verbose = TRUE
+  verbose = getOption("bartMachine.verbose", TRUE),
+  ...
 )
 }
 \arguments{
 \item{bart_machine}{An object of class ``bartMachine''.}
 
-\item{num_reps_for_avg}{Number of replicates to over over to for the BART model's variable inclusion proportions.}
+\item{num_replicates}{Number of replicates to over over to for the BART model's variable inclusion proportions.}
 
-\item{num_permute_samples}{Number of permutations of the response to be made to generate the ``null'' permutation distribution.}
+\item{num_permutations}{Number of permutations of the response to be made to generate the ``null'' permutation distribution. At least \code{1 / alpha - 1} are needed to select anything.}
 
-\item{num_trees_for_permute}{Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.}
+\item{num_trees}{Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.}
 
 \item{alpha}{Cut-off level for the thresholds.}
 
@@ -34,7 +35,9 @@ var_selection_by_permute(
 \item{bottom_margin}{A display parameter that adjusts the bottom margin of the graph if labels are clipped. The scale of this parameter is the same as set with \code{par(mar = c(....))} in R.
 Higher values allow for more space if the crossed covariate names are long. Note that making this parameter too large will prevent plotting and the plot function in R will throw an error.}
 
-\item{verbose}{If TRUE, prints progress messages.}
+\item{verbose}{If TRUE, prints progress messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
 Invisibly, returns a list with the following components:
@@ -56,11 +59,45 @@ See Bleich et al. (2014) for a complete description of the procedures outlined a
 
 Every model built to estimate the ``true'' and ``null'' variable inclusion proportions has the \code{interaction_constraints}
 of \code{bart_machine}. For regression these models are built many at a time, each with one Gibbs chain. For
-classification they are built one after another, each with one chain per core (see
-\code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}.
+classification and ordinal models each has one chain per core (see
+\code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}. They always have uniform split probabilities
+(\code{sparse = FALSE}), whatever the prior of \code{bart_machine}: the sparse prior piles the splits of every model, null ones included, onto a few
+variables, which raises the cutoffs until hardly anything is selected (before version 2.3.0 the models inherited it).
+
+An ordinal model may have \code{linear_covariates} and \code{random_intercepts}. The selection is then among the predictors of the trees only: the other parts
+are in every model built, and the null models' responses are permuted against them too.
+
+A variable is selected if its inclusion proportion on the data is above a cutoff from the \eqn{B} = \code{num_permutations} null models.
+The Local cutoff is the \eqn{k}-th largest null proportion of the variable itself and the Global Max cutoff the \eqn{k}-th largest of the
+null models' maxima over all variables, where \eqn{k} is \eqn{\alpha (B + 1)} rounded down. For the Global SE procedure the cutoffs are
+the mean plus \eqn{C} standard deviations of each variable's null proportions (a standard deviation below the average one of all variables counts as that average,
+as some variables are almost never split on). \eqn{C} is the \eqn{k}-th largest of the null models' maxima of the standardized proportions, where
+each null model is standardized by all others and the data, as the data are by the null models. With the defaults, \eqn{k = 5}: at most 4 of the 100 null values can be as large as that of a selected
+variable. This counts the observed value among the null ones, as a valid permutation test must (Phipson and Smyth 2010): if it is as likely
+as any of them to be the largest, the second largest and so on, the Local procedure selects a useless variable with probability at
+most \code{alpha}, and the Global Max and the Global SE procedure select any with probability at most \code{alpha}. (The proportions on the data are averages over \code{num_replicates} models and vary less than those of a single
+null model, which makes all three procedures more careful.)
+
+Bleich et al. (2014) use the \eqn{1 - \alpha} quantile of the null values without counting the observed one, as did this function before version
+2.1.0, and standardize the null models by their own mean and standard deviation, as did this function before version 2.2.0. Selections can therefore be smaller than by the article's definition. With \code{num_permutations} below \code{1 / alpha - 1} (19 for
+\code{alpha = 0.05}) no variable can be selected; there is a warning, and the plots show the
+cutoffs at their upper edge.
+
+How much the procedures find depends on the data, and not always in the expected direction. In the package's calibration study
+(\code{calibration/inference/var_selection_study.R}, 50 data sets per setting), the Local procedure found all five useful variables of
+Friedman's function with 250 and with 500 records, but the Global Max procedure found 95\% of them with 250 records and 89\% with 500: with
+more records the weakest useful variable fell below the global cutoff more often. With small linear effects the global procedures found
+30--40\% of the useful variables and in classification 40--65\%, where the Local procedure found 60--90\%. The error rates kept to
+\code{alpha} in every setting. This is a property of the procedures, not of their implementation (the same procedure run with the models of
+the package dbarts found the same): the global procedures guard against any false selection, which costs power for weak effects, so the
+Local procedure is the one to use when weak effects matter.
+
+Models built with \code{sparse = TRUE} (see \code{\link{bartMachine}}) offer another way: the share of the posterior samples in which some tree splits on a variable,
+\code{colMeans(get_var_counts_over_chain(bart_machine) > 0)}, averaged over about 10 models. In the package's simulations with a signal, the variables with a share above 0.5 were as good a selection or better, but without a
+signal that rule nearly always selected something, while the rules of this function keep to \code{alpha}.
 }
 \note{
-Although the reference only explores regression settings, this procedure is applicable to both regression and classification problems.
+Although the reference only explores regression settings, this procedure is applicable to regression, classification and ordinal problems.
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
 }
 \examples{
@@ -88,10 +125,14 @@ Gene Regulation. The Annals of Applied Statistics, 8(3): 1750--1781, 2014. \doi{
 Adam Kapelner, Justin Bleich (2016). bartMachine: Machine Learning
 with Bayesian Additive Regression Trees. Journal of Statistical
 Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
+
+Belinda Phipson, Gordon K. Smyth (2010). Permutation P-values Should Never Be Zero: Calculating Exact P-values When
+Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecular Biology, 9(1), Article 39.
+\doi{10.2202/1544-6115.1585}
 }
 \seealso{
 \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

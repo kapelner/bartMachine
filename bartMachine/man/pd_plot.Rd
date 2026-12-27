@@ -8,10 +8,10 @@ pd_plot(
   bart_machine,
   j,
   levs = c(0.05, seq(from = 0.1, to = 0.9, by = 0.1), 0.95),
-  lower_ci = 0.025,
-  upper_ci = 0.975,
+  conf_level = 0.95,
   prop_data = 1,
-  verbose = TRUE
+  verbose = TRUE,
+  ...
 )
 }
 \arguments{
@@ -21,14 +21,14 @@ pd_plot(
 
 \item{levs}{Quantiles at which the partial dependence function should be evaluated. Linear extrapolation is performed between these points.}
 
-\item{lower_ci}{Lower limit for credible interval}
-
-\item{upper_ci}{Upper limit for credible interval}
+\item{conf_level}{The posterior probability of the credible bands (the average over the records at each quantile lies in them).}
 
 \item{prop_data}{The proportion of the training data to use. Default is 1. Use a lower proportion for speedier pd_plots. The closer to 1, the more resolution
 the PD plot will have; the closer to 0, the lower but faster.}
 
 \item{verbose}{If TRUE, prints progress messages and plots to the active device.}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
 Invisibly, returns a list with the following components:
@@ -39,13 +39,20 @@ Invisibly, returns a list with the following components:
   \item{bart_avg_predictions_lower}{Lower bound of the desired confidence of the credible interval of \eqn{\hat{f}(x)}}
   \item{bart_avg_predictions_upper}{Upper bound of the desired confidence of the credible interval of \eqn{\hat{f}(x)}}
   \item{prop_data}{The proportion of the training data to use as specified when this function was executed}
+  \item{bart_avg_latent_by_quantile, bart_avg_latent_lower, bart_avg_latent_upper}{Only for ordinal models: the posterior means and credible bounds of the latent mean at \code{x_j_quants}}
 %% ...
 }
 \description{
-Creates a partial dependence plot for a BART model for regression or classification.
+Creates a partial dependence plot for a BART model for regression, classification or an ordinal response.
 }
 \details{
 For regression models, the units on the y-axis are the same as the units of the response. For classification models, the units on the y-axis are probits.
+
+For an ordinal model (an ordered factor with three or more levels), the plot shows the probability of every level, one panel per level, as for multiclass models. The components
+\code{bart_avg_predictions_*} then have a column per level (and \code{bart_avg_predictions_by_quantile_by_gibbs} is an array: quantiles x draws x levels). The partial dependence of the latent
+mean, whose larger values mean higher levels and whose scale is that of the cutpoints (see \code{\link{get_cutpoints}}), is returned
+too, but not plotted. \code{j} can also be the name of one of the model's \code{linear_covariates}. The averages are over the training records with their own
+linear covariates and random intercepts.
 }
 \note{
 This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
@@ -90,6 +97,9 @@ Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
 HA Chipman, EI George, and RE McCulloch. BART: Bayesian Additive Regression Trees.
 The Annals of Applied Statistics, 4(1): 266--298, 2010. \doi{10.1214/09-AOAS285}
 }
+\seealso{
+\code{\link{bartMachine_multiclass}}
+}
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

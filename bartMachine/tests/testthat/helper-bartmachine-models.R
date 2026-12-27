@@ -1,26 +1,6 @@
-
-if (is.null(getOption("java.parameters"))) {
-  options(java.parameters = c(
-    paste0("-Xmx", Sys.getenv("BART_TEST_JAVA_XMX", "20g")),
-    "--add-modules=jdk.incubator.vector",
-    "-XX:+UseZGC",
-    # extra JVM flags, e.g. the JaCoCo agent in test-coverage.yaml
-    strsplit(Sys.getenv("BART_TEST_JAVA_OPTS"), " +")[[1]]
-  ))
-}
 options(warn = 2)
 
 library(bartMachine)
-
-# the imputation arguments deprecated for bartMachine >= 2.0 warn once per session when set to TRUE; under options(warn = 2) that
-# warning would fail whichever test sets one first, so mark it as shown. test-settings-ignored-from-2-0-0.R tests it.
-mark_imputation_deprecations_warned <- function() {
-  globals <- bartMachine:::bartMachine_globals
-  warned <- get0("WARNED_IGNORED_FROM_2_0_0", envir = globals, inherits = FALSE, ifnotfound = character(0))
-  assign("WARNED_IGNORED_FROM_2_0_0",
-         union(warned, c("replace_missing_data_with_x_j_bar", "impute_missingness_with_rf_impute")), envir = globals)
-}
-mark_imputation_deprecations_warned()
 
 if (!exists("BART_TESTS")) {
   BART_TESTS <- list(
@@ -54,12 +34,12 @@ if (!exists("BART_TESTS")) {
     reg_feature_index_2 = 2,
     class_feature_index = 1,
     first_dim_index = 1,
-    num_permute_samples = 5,
+    num_permutations = 5,
     linearity_num_trees = 10,
     linearity_num_burn_in = 5,
     linearity_num_iter = 10,
-    num_replicates_for_avg = 1,
-    num_trees_bottleneck = 5,
+    num_replicates = 1,
+    num_trees = 5,
     num_var_plot = 3,
     min_plot_count = 1,
     pd_plot_prop_data = 0.2,
@@ -129,7 +109,7 @@ build_regression_model <- function() {
     y,
     num_trees = get_test_env_int("MODEL_NUM_TREES", BART_TESTS$model_num_trees),
     num_burn_in = get_test_env_int("MODEL_BURN_IN", BART_TESTS$model_burn_in),
-    num_iterations_after_burn_in = get_test_env_int("MODEL_ITER", BART_TESTS$model_iter),
+    num_samples = get_test_env_int("MODEL_ITER", BART_TESTS$model_iter),
     flush_indices_to_save_RAM = FALSE,
     verbose = BART_TESTS$verbose
   )
@@ -153,19 +133,8 @@ build_classification_model <- function() {
     y,
     num_trees = get_test_env_int("MODEL_NUM_TREES", BART_TESTS$model_num_trees),
     num_burn_in = get_test_env_int("MODEL_BURN_IN", BART_TESTS$model_burn_in),
-    num_iterations_after_burn_in = get_test_env_int("MODEL_ITER", BART_TESTS$model_iter),
+    num_samples = get_test_env_int("MODEL_ITER", BART_TESTS$model_iter),
     flush_indices_to_save_RAM = FALSE,
     verbose = BART_TESTS$verbose
   )
-}
-
-# When the JaCoCo agent is attached (test-coverage.yaml), make it write its coverage data before R exits.
-# JaCoCo normally writes from a JVM shutdown hook, but R ends the process without shutting the embedded JVM
-# down, so that hook never runs and the data file stays empty.
-if (grepl("jacocoagent", Sys.getenv("BART_TEST_JAVA_OPTS"), fixed = TRUE) && !exists(".bart_jacoco_dump_registered")) {
-  .bart_jacoco_dump_registered <- TRUE
-  reg.finalizer(environment(), function(e) {
-    agent <- rJava::.jcall("org/jacoco/agent/rt/RT", "Lorg/jacoco/agent/rt/IAgent;", "getAgent")
-    rJava::.jcall(agent, "V", "dump", FALSE)
-  }, onexit = TRUE)
 }

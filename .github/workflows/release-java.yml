@@ -1,0 +1,137 @@
+# Releases the Java package (java/) to Maven Central, on a tag java-vX.Y.Z only (foreign_language_releases/java.md).
+#
+# The jar carries the five native libraries of native-libraries.yml; the profile `release` of java/pom.xml refuses to build without all five.
+# `mvn -Prelease deploy` builds, tests (on Linux x86-64, with the library just built), signs and uploads the bundle; autoPublish is false in
+# the POM, so the deployment then waits, validated, at https://central.sonatype.com/publishing/deployments until the maintainer presses
+# Publish (or Drop). Nothing is public before that.
+#
+# Secrets (repository or environment `maven-central`), set once by the maintainer:
+#   MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD   a user token of https://central.sonatype.com/usertoken
+#   MAVEN_GPG_PRIVATE_KEY                            the armored secret key (gpg --armor --export-secret-keys KEYID), whose public key is
+#                                                    on keyserver.ubuntu.com
+#   MAVEN_GPG_PASSPHRASE                             its passphrase
+name: release-java
+
+on:
+  push:
+    tags: ['java-v*']
+    # a rehearsal: everything but publishing. workflow_dispatch works only once this file is on master, so pushes start it on the version branches
+    branches: ['v[0-9]*', 'release-rehearsal*']
+    paths:
+      - '.github/workflows/release-java.yml'
+      - 'java/pom.xml'
+      - '.github/workflows/native-libraries.yml'
+      - 'scripts/build_native_library.sh'
+      - 'scripts/check_native_library.py'
+      - 'scripts/place_native_libraries.sh'
+      - 'bindings/vendor.py'
+      - 'bindings/c/**'
+  workflow_dispatch:   # a rehearsal too
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-java
+  cancel-in-progress: false
+
+jobs:
+  native:
+    uses: ./.github/workflows/native-libraries.yml
+
+  release:
+    needs: native
+    runs-on: ubuntu-24.04
+    environment: ${{ github.event_name == 'push' && github.ref_type == 'tag' && 'maven-central' || '' }}
+    permissions:
+      contents: write   # the GitHub release
+    env:
+      # Maven's own Guava calls sun.misc.Unsafe, which JDK 24 and later refuse without this
+      MAVEN_OPTS: --sun-misc-unsafe-memory-access=allow
+    steps:
+      - uses: actions/checkout@v7
+      - name: the secrets are there
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: |
+          missing=""
+          [ -n "$USERNAME" ] || missing="$missing MAVEN_CENTRAL_USERNAME"
+          [ -n "$PASSWORD" ] || missing="$missing MAVEN_CENTRAL_PASSWORD"
+          [ -n "$KEY" ] || missing="$missing MAVEN_GPG_PRIVATE_KEY"
+          [ -n "$PASSPHRASE" ] || missing="$missing MAVEN_GPG_PASSPHRASE"
+          if [ -n "$missing" ]; then
+            echo "::error title=secrets missing::set$missing (see the top of .github/workflows/release-java.yml)"
+            exit 1
+          fi
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'   # the POM needs 22 or later (the foreign function API)
+          cache: maven
+          # writes ~/.m2/settings.xml with the server `central` that publishingServerId names, reading these two variables
+          server-id: central
+          server-username: MAVEN_CENTRAL_USERNAME
+          server-password: MAVEN_CENTRAL_PASSWORD
+      - name: the tag is the POM's version, of the engine's major.minor
+        working-directory: java
+        run: |
+          pom=$(mvn -B -q help:evaluate -Dexpression=project.version -DforceStdout)
+          tag=$pom   # a rehearsal has no tag
+          if [ "$GITHUB_REF_TYPE" = tag ]; then tag=${GITHUB_REF_NAME#java-v}; fi
+          echo "$GITHUB_REF_TYPE $GITHUB_REF_NAME, pom.xml $pom"
+          echo "V=$pom" >> "$GITHUB_ENV"
+          if [ "$tag" != "$pom" ]; then echo "::error::the tag says $tag but java/pom.xml says $pom"; exit 1; fi
+          engine=$(sed -n 's/^Version: *//p' ../bartMachine/DESCRIPTION)   # the engine's major.minor (scripts/sync_version.py)
+          if [ "${pom%.*}" != "${engine%.*}" ]; then echo "::error::java/pom.xml has $pom, not of the engine's major.minor: bartMachine/DESCRIPTION has $engine"; exit 1; fi
+          grep -qF "$pom" CHANGELOG.md || { echo "::error::java/CHANGELOG.md does not mention $pom"; exit 1; }
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: libbart-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/native
+      - run: scripts/place_native_libraries.sh "$RUNNER_TEMP/native" java java/native
+      - name: mvn -Prelease verify (a rehearsal, neither signed nor uploaded)
+        if: ${{ !(github.event_name == 'push' && github.ref_type == 'tag') }}
+        working-directory: java
+        run: mvn -B -Prelease -Dgpg.skip verify
+      - name: mvn -Prelease deploy (signed; waits on the portal for Publish)
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        working-directory: java
+        env:
+          MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          # maven-gpg-plugin's BouncyCastle signer reads the key and passphrase from these: no gpg agent, no keyring on the runner
+          MAVEN_GPG_KEY: ${{ secrets.MAVEN_GPG_PRIVATE_KEY }}
+          MAVEN_GPG_PASSPHRASE: ${{ secrets.MAVEN_GPG_PASSPHRASE }}
+        run: mvn -B -Prelease -Dgpg.signer=bc deploy
+      - name: the jar holds the five libraries
+        working-directory: java
+        run: |
+          jar=target/bartmachine-$V.jar
+          unzip -l "$jar" | grep 'bartmachine/native/'
+          test "$(unzip -l "$jar" | grep -cE 'bartmachine/native/[^/]+/(libbart\.so|libbart\.dylib|bart\.dll)$')" = 5
+      # the jar just deployed, as a user gets it (its own Linux x86-64 library, no Maven), against the reference model's predictions (==).
+      # The deployment is not public until Publish on the portal: if this fails, press Drop there instead.
+      - name: the deployed jar reproduces the reference model
+        run: |
+          java --enable-native-access=ALL-UNNAMED -cp "java/target/bartmachine-$V.jar" \
+            scripts/install_all_language_packages_checks/Consumer.java bindings/reference/regression
+      - uses: actions/upload-artifact@v7
+        with:
+          name: java-release
+          path: |
+            java/target/*.jar
+            java/target/*.asc
+          if-no-files-found: error
+      - name: GitHub release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Java $GITHUB_REF_NAME" \
+            --notes "io.github.kapelner:bartmachine:${GITHUB_REF_NAME#java-v} on Maven Central (published by hand on the portal). See java/CHANGELOG.md." \
+            java/target/*.jar

@@ -79,7 +79,7 @@ jobs:
         with:
           working-directory: bartMachine
           extra-packages: |
-            local::../bartMachineJARs
+            any::bartMachineJARs
             github::r-lib/revdepcheck
           needs: check
 
@@ -169,7 +169,7 @@ jobs:
         with:
           working-directory: bartMachine
           extra-packages: |
-            local::../bartMachineJARs
+            any::bartMachineJARs
             any::bartMan
             any::bartXViz
             any::condvis2

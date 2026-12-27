@@ -2,22 +2,26 @@
 
 # ---- error assumptions ---------------------------------------------------------------------------------
 
-test_that("check_bart_error_assumptions can plot residuals against the observed response", {
+test_that("check_assumption_homoskedasticity plots residuals against the fitted or the observed response", {
   m <- cov_reg_model()
-  plots <- check_bart_error_assumptions(m, hetero_plot = "ys", verbose = FALSE)
-  expect_s3_class(plots$hetero_plot, "ggplot")
-  expect_equal(plots$hetero_plot$labels$x, "Actual Values")
-  expect_equal(check_bart_error_assumptions(m, verbose = FALSE)$hetero_plot$labels$x, "Fitted Values")
-
+  t_ys <- check_assumption_homoskedasticity(m, tests = "white", hetero_plot = "ys", plot = FALSE)
+  expect_s3_class(attr(t_ys, "plot"), "ggplot")
+  expect_equal(attr(t_ys, "plot")$labels$x, "Actual Values")
+  expect_equal(attr(check_assumption_homoskedasticity(m, tests = "white", plot = FALSE), "plot")$labels$x, "Fitted Values")
   with_plot_device({
-    printed <- check_bart_error_assumptions(m, verbose = TRUE)
+    printed <- check_assumption_error_normality(m, plot = TRUE)
   })
-  expect_s3_class(printed$qq_plot, "ggplot")
+  expect_s3_class(attr(printed, "plot"), "ggplot")
+  expect_identical(printed$test, c("shapiro_wilk", "t_test_mean_zero"))
+  expect_equal(printed$p_value[2], t.test(m$residuals)$p.value)
+  # a call at the prompt shows the tests, not only the plot
+  expect_visible(check_assumption_error_normality(m, plot = FALSE))
+  expect_output(print(check_assumption_error_normality(m, plot = FALSE)), "shapiro_wilk")
 })
 
-test_that("check_bart_error_assumptions refuses classification and bad plot types", {
-  expect_error(check_bart_error_assumptions(cov_class_model(), verbose = FALSE), "no convergence diagnostics")
-  expect_error(check_bart_error_assumptions(cov_reg_model(), hetero_plot = "nope", verbose = FALSE))
+test_that("the assumption checks refuse classification and bad plot types", {
+  expect_error(check_assumption_error_normality(cov_class_model(), plot = FALSE), "no residuals to check")
+  expect_error(check_assumption_homoskedasticity(cov_reg_model(), hetero_plot = "nope", plot = FALSE))
 })
 
 test_that("large residual sets are subsampled for the Shapiro-Wilk test and the summary", {
@@ -25,10 +29,11 @@ test_that("large residual sets are subsampled for the Shapiro-Wilk test and the 
   n <- 5100
   X <- data.frame(x1 = runif(n), x2 = runif(n))
   y <- X$x1 + rnorm(n, sd = 0.1)
-  m <- cov_fit(X, y, num_trees = 3, num_burn_in = 2, num_iterations_after_burn_in = 3)
+  m <- cov_fit(X, y, num_trees = 3, num_burn_in = 2, num_samples = 3)
   expect_gt(length(m$residuals), 5000)
-  plots <- check_bart_error_assumptions(m, verbose = FALSE)
-  expect_match(plots$qq_plot$labels$title, "shapiro-wilk")
+  normality <- check_assumption_error_normality(m, plot = FALSE)
+  expect_match(attr(normality, "plot")$labels$title, "shapiro-wilk")
+  expect_identical(normality$n[1], 5000L)
   out <- capture.output(summary(m))
   expect_true(any(grepl("shapiro-wilk", out)))
 })
@@ -39,10 +44,10 @@ test_that("plot_y_vs_yhat validates its arguments", {
   m <- cov_reg_model()
   d <- cov_data()
   expect_error(plot_y_vs_yhat(m, credible_intervals = TRUE, prediction_intervals = TRUE, verbose = FALSE),
-               "Cannot plot both")
-  expect_error(plot_y_vs_yhat(cov_class_model(), verbose = FALSE), "classification")
-  expect_error(plot_y_vs_yhat(m, Xtest = d$X, verbose = FALSE), "Must pass both X and y")
-  expect_error(plot_y_vs_yhat(m, ytest = d$y, verbose = FALSE), "Must pass both X and y")
+               "not both")
+  expect_error(plot_y_vs_yhat(cov_class_model(), verbose = FALSE), "for regression models")
+  expect_error(plot_y_vs_yhat(m, new_data = d$X, verbose = FALSE), "Give both new_data and new_y")
+  expect_error(plot_y_vs_yhat(m, new_y = d$y, verbose = FALSE), "Give both new_data and new_y")
 
   m_no_train <- cov_reg_model(run_in_sample = FALSE)
   expect_error(plot_y_vs_yhat(m_no_train, verbose = FALSE), "run_in_sample")
@@ -73,16 +78,16 @@ test_that("plot_y_vs_yhat works on held-out data and labels it out-of-sample", {
   m <- cov_fit(d$X[1:40, ], d$y[1:40])
   Xtest <- d$X[41:60, ]
   ytest <- d$y[41:60]
-  plain <- plot_y_vs_yhat(m, Xtest = Xtest, ytest = ytest, verbose = FALSE)
+  plain <- plot_y_vs_yhat(m, new_data = Xtest, new_y = ytest, verbose = FALSE)
   expect_s3_class(plain, "ggplot")
-  pi_plot <- plot_y_vs_yhat(m, Xtest = Xtest, ytest = ytest, prediction_intervals = TRUE, verbose = FALSE)
+  pi_plot <- plot_y_vs_yhat(m, new_data = Xtest, new_y = ytest, prediction_intervals = TRUE, verbose = FALSE)
   expect_match(pi_plot$labels$title, "Out-of-Sample")
-  ci_plot <- plot_y_vs_yhat(m, Xtest = Xtest, ytest = ytest, credible_intervals = TRUE, verbose = FALSE)
+  ci_plot <- plot_y_vs_yhat(m, new_data = Xtest, new_y = ytest, credible_intervals = TRUE, verbose = FALSE)
   expect_match(ci_plot$labels$title, "Out-of-Sample")
 
   # models built without in-sample fits can still plot test data
   m_no_train <- cov_fit(d$X[1:40, ], d$y[1:40], run_in_sample = FALSE)
-  expect_s3_class(plot_y_vs_yhat(m_no_train, Xtest = Xtest, ytest = ytest, verbose = FALSE), "ggplot")
+  expect_s3_class(plot_y_vs_yhat(m_no_train, new_data = Xtest, new_y = ytest, verbose = FALSE), "ggplot")
 })
 
 # ---- get_sigsqs ------------------------------------------------------------------------------------------------
@@ -110,15 +115,15 @@ test_that("get_sigsqs covers burn-in, sigma and histogram options", {
 
 test_that("sigma^2 diagnostics are not defined for classification", {
   mc <- cov_class_model()
-  expect_error(get_sigsqs(mc, verbose = FALSE), "no sigsq's for classification")
-  expect_error(bartMachine:::plot_sigsqs_convergence_diagnostics(mc), "no convergence diagnostics")
+  expect_error(get_sigsqs(mc, verbose = FALSE), "get_sigsqs\\(\\) is for regression")
+  expect_error(bartMachine:::plot_sigsqs_convergence_diagnostics(mc), "no sigma\\^2 draws")
 })
 
 # ---- convergence diagnostics -------------------------------------------------------------------------------
 
 test_that("plot_convergence_diagnostics returns every requested plot on a multi-core model", {
   with_num_cores(2, {
-    m <- cov_reg_model(num_iterations_after_burn_in = 12)
+    m <- cov_reg_model(num_samples = 12)
   })
   expect_equal(m$num_cores, 2)
 
@@ -180,8 +185,8 @@ test_that("shapiro_wilk_p_val swallows failures", {
 test_that("investigate_var_importance supports 'trees', replicates and printing", {
   m <- cov_reg_model()
   out <- capture.output(
-    res <- investigate_var_importance(m, type = "trees", num_replicates_for_avg = 3,
-                                      num_trees_bottleneck = 5, plot = TRUE, verbose = FALSE)
+    res <- investigate_var_importance(m, type = "trees", num_replicates = 3,
+                                      num_trees = 5, plot = TRUE, verbose = FALSE)
   )
   # three replicates give a standard deviation, so the plot carries error bars
   expect_true(all(is.finite(res$sd_var_props)))
@@ -189,14 +194,14 @@ test_that("investigate_var_importance supports 'trees', replicates and printing"
 
   with_plot_device({
     out <- capture.output(
-      verbose_res <- investigate_var_importance(m, num_replicates_for_avg = 2, num_trees_bottleneck = 3,
+      verbose_res <- investigate_var_importance(m, num_replicates = 2, num_trees = 3,
                                                 plot = TRUE, verbose = TRUE)
     )
   })
   expect_match(paste(out, collapse = ""), "\\.\\.")
   expect_length(verbose_res$avg_var_props, m$p)
 
-  single <- investigate_var_importance(m, num_replicates_for_avg = 1, num_trees_bottleneck = 5,
+  single <- investigate_var_importance(m, num_replicates = 1, num_trees = 5,
                                        plot = TRUE, verbose = FALSE)
   expect_false(any(vapply(single$plot$layers, function(l) inherits(l$geom, "GeomErrorbar"), logical(1))))
   expect_error(investigate_var_importance(m, type = "bogus", verbose = FALSE))
@@ -204,21 +209,21 @@ test_that("investigate_var_importance supports 'trees', replicates and printing"
 
 test_that("interaction_investigator covers cut_bottom, missing-data models and printing", {
   m <- cov_reg_model()
-  res <- interaction_investigator(m, num_replicates_for_avg = 2, num_trees_bottleneck = 5, num_var_plot = Inf,
+  res <- interaction_investigator(m, num_replicates = 2, num_trees = 5, num_var_plot = Inf,
                                   cut_bottom = 0.5, plot = TRUE, verbose = FALSE)
   expect_s3_class(res$plot, "ggplot")
   expect_equal(nrow(res$interaction_counts_avg_and_sd_long), m$p * (m$p - 1) / 2 + m$p)
 
   with_plot_device({
     out <- capture.output(
-      verbose_res <- interaction_investigator(m, num_replicates_for_avg = 2, num_trees_bottleneck = 3,
+      verbose_res <- interaction_investigator(m, num_replicates = 2, num_trees = 3,
                                               num_var_plot = 3, plot = TRUE, verbose = TRUE)
     )
   })
   expect_match(paste(out, collapse = ""), "\\.")
   expect_s3_class(verbose_res$plot, "ggplot")
 
-  no_plot <- interaction_investigator(m, num_replicates_for_avg = 1, num_trees_bottleneck = 5, plot = FALSE,
+  no_plot <- interaction_investigator(m, num_replicates = 1, num_trees = 5, plot = FALSE,
                                       verbose = FALSE)
   expect_null(no_plot$plot)
 
@@ -226,7 +231,7 @@ test_that("interaction_investigator covers cut_bottom, missing-data models and p
   X <- d$X
   X[1:4, 1] <- NA
   m_missing <- cov_fit(X, d$y, use_missing_data = TRUE)
-  res_missing <- interaction_investigator(m_missing, num_replicates_for_avg = 1, num_trees_bottleneck = 5,
+  res_missing <- interaction_investigator(m_missing, num_replicates = 1, num_trees = 5,
                                           plot = FALSE, verbose = FALSE)
   expect_equal(rownames(res_missing$interaction_counts_avg), m_missing$training_data_features_with_missing_features)
 })
@@ -241,7 +246,7 @@ test_that("pd_plot validates j", {
   expect_error(pd_plot(m, j = TRUE, verbose = FALSE), "column number or column name")
 })
 
-test_that("pd_plot accepts integer and character j and prints progress", {
+test_that("pd_plot accepts integer and character j", {
   m <- cov_reg_model()
   by_int <- pd_plot(m, j = 1L, prop_data = 0.5, verbose = FALSE)
   by_name <- pd_plot(m, j = "X1", prop_data = 0.5, verbose = FALSE)
@@ -251,7 +256,6 @@ test_that("pd_plot accepts integer and character j and prints progress", {
   with_plot_device({
     out <- capture.output(pd <- pd_plot(m, j = 2, prop_data = 0.5, verbose = TRUE))
   })
-  expect_match(paste(out, collapse = ""), "\\.")
   expect_s3_class(pd$plot, "ggplot")
 })
 
@@ -280,12 +284,12 @@ test_that("pd_plot declines to plot degenerate covariates", {
 # ---- rmse by number of trees ---------------------------------------------------------------------------------
 
 test_that("rmse_by_num_trees refuses classification", {
-  expect_error(rmse_by_num_trees(cov_class_model(), tree_list = 5, verbose = FALSE), "does not work for classification")
+  expect_error(rmse_by_num_trees(cov_class_model(), num_trees = 5, verbose = FALSE), "rmse_by_num_trees\\(\\) is for regression")
 })
 
 test_that("rmse_by_num_trees evaluates a holdout set and draws error bars with replicates", {
   m <- cov_reg_model()
-  rmses <- rmse_by_num_trees(m, tree_list = c(3, 5), in_sample = FALSE, holdout_pctg = 0.3,
+  rmses <- rmse_by_num_trees(m, num_trees = c(3, 5), in_sample = FALSE, holdout_share = 0.3,
                              num_replicates = 2, plot = TRUE, verbose = FALSE)
   expect_length(rmses, 2)
   expect_true(all(is.finite(rmses)))
@@ -295,13 +299,13 @@ test_that("rmse_by_num_trees evaluates a holdout set and draws error bars with r
 
   with_plot_device({
     out <- capture.output(
-      verbose_rmses <- rmse_by_num_trees(m, tree_list = 3, in_sample = FALSE, num_replicates = 1,
+      verbose_rmses <- rmse_by_num_trees(m, num_trees = 3, in_sample = FALSE, num_replicates = 1,
                                          plot = TRUE, verbose = TRUE)
     )
   })
-  expect_match(paste(out, collapse = ""), "num_trees = \\.\\.3")
+  expect_match(paste(out, collapse = ""), "num_trees = 3")
   expect_false(any(vapply(attr(verbose_rmses, "plot")$layers, function(l) inherits(l$geom, "GeomErrorbar"), logical(1))))
 
-  no_plot <- rmse_by_num_trees(m, tree_list = 3, num_replicates = 1, plot = FALSE, verbose = FALSE)
+  no_plot <- rmse_by_num_trees(m, num_trees = 3, num_replicates = 1, plot = FALSE, verbose = FALSE)
   expect_null(attr(no_plot, "plot"))
 })

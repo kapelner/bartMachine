@@ -1,0 +1,268 @@
+# The prebuilt GPU library for Linux (NVIDIA, AMD, Intel), macOS (Apple) and Windows (NVIDIA): one download each, which needs only the GPU's driver and serves
+# all 14 languages (gpu/README.md). On a tag gpu-v<version of the engine> the three go into a draft of a GitHub release, which a person looks at and publishes.
+# On a push to a branch, or by hand from the Actions tab, they are built and tested the same and are only artifacts of the run:
+#   bartmachine-gpu-linux-x86_64, bartmachine-gpu-macos-aarch64, bartmachine-gpu-windows-x86_64
+#
+# What is tested here: every package is unpacked in another folder and loaded by the libbart of native-libraries.yml in an environment without the paths of the
+# build (gpu/check_package.py). GitHub's Macs have a GPU, so there the predictions are compared with the CPU's too. The Linux and Windows
+# machines have none: run cpp_tests' test_gpu "[real]" with these two packages on a machine that has one before a release (for Windows it is the artifact
+# test_gpu-windows-x86_64).
+#
+# AdaptiveCpp is compiled first (gpu/build_adaptivecpp.sh), on Windows with all of LLVM, which takes hours; the result is cached until its scripts change.
+name: gpu-libraries
+
+on:
+  push:
+    tags: ['gpu-v*']
+    branches: ['v[0-9]*', 'gpu-prebuilt*']
+    paths:
+      - '.github/workflows/gpu-libraries.yml'
+      - 'gpu/**'
+      - '!gpu/*.md'
+      - 'bartMachine/src/bart_gpu*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    uses: ./.github/workflows/native-libraries.yml
+
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: linux-x86_64, runner: ubuntu-24.04, minutes: 180}
+          - {platform: macos-aarch64, runner: macos-26, minutes: 120}
+          - {platform: windows-x86_64, runner: windows-2022, minutes: 355}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.minutes }}
+    # one build of a system at a time, so that the next one finds its cache; a build that is stopped leaves none
+    concurrency:
+      group: gpu-libraries-${{ matrix.platform }}-${{ github.ref }}
+      cancel-in-progress: false
+    name: package ${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: AdaptiveCpp of an earlier run
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            gpu-build/adaptivecpp
+            gpu-build/work/licenses
+            gpu-build/work/cuda
+          key: gpu-${{ matrix.platform }}-${{ hashFiles('gpu/build_adaptivecpp.sh', 'gpu/get_cuda.py', 'gpu/no_openmp/omp.h') }}
+
+      # the container also has the libraries that the package takes from Ubuntu 20.04, so it installs them with a cached AdaptiveCpp too
+      - name: build and pack (container of Ubuntu 20.04)
+        if: matrix.platform == 'linux-x86_64'
+        run: |
+          mkdir -p gpu-build/adaptivecpp gpu-build/work
+          docker run --rm -v "$PWD:/io" -v "$PWD/gpu-build/adaptivecpp:/opt/bartmachine-gpu" -w /io ubuntu:20.04 bash -c '
+            set -e
+            gpu/build_adaptivecpp.sh /opt/bartmachine-gpu gpu-build/work
+            ACPP_DIR=/opt/bartmachine-gpu CUDA_DIR=/io/gpu-build/work/cuda LICENSES=/io/gpu-build/work/licenses gpu/package_linux.sh gpu-build/out'
+          sudo chown -R "$(id -u):$(id -g)" gpu-build
+
+      - name: programs for the build
+        if: matrix.platform == 'macos-aarch64'
+        run: brew install llvm@20 lld@20 boost ninja libomp
+      - uses: TheMrMilchmann/setup-msvc-dev@v4
+        if: matrix.platform == 'windows-x86_64'
+        with:
+          arch: x64
+      - uses: hendrikmuhs/ccache-action@v1.2.21
+        if: matrix.platform == 'windows-x86_64' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          variant: sccache
+          key: gpu-libraries-windows
+          max-size: 3G
+      - name: build AdaptiveCpp
+        if: matrix.platform != 'linux-x86_64'
+        run: |
+          [ "$RUNNER_OS" != Windows ] || export PATH="/c/Program Files/LLVM/bin:$PATH"
+          gpu/build_adaptivecpp.sh "$PWD/gpu-build/adaptivecpp" gpu-build/work
+      - name: pack
+        if: matrix.platform != 'linux-x86_64'
+        run: |
+          case "$RUNNER_OS" in macOS) system=macos ;; Windows) system=windows ;; esac
+          ACPP_DIR="$PWD/gpu-build/adaptivecpp" CUDA_DIR="$PWD/gpu-build/work/cuda" LICENSES="$PWD/gpu-build/work/licenses" "gpu/package_$system.sh" gpu-build/out
+
+      - uses: actions/cache/save@v6
+        if: always() && steps.cache.outputs.cache-hit != 'true' && hashFiles('gpu-build/adaptivecpp/built') != ''
+        with:
+          path: |
+            gpu-build/adaptivecpp
+            gpu-build/work/licenses
+            gpu-build/work/cuda
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bartmachine-gpu-${{ matrix.platform }}
+          path: |
+            gpu-build/out/*.tar.xz
+            gpu-build/out/*.zip
+            gpu-build/out/*.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  test:
+    needs: [engine, package]
+    if: ${{ !cancelled() && needs.engine.result == 'success' }}   # the packages that were built, if another one failed
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: linux-x86_64, runner: ubuntu-24.04}
+          - {platform: linux-x86_64, runner: ubuntu-22.04}
+          - {platform: macos-aarch64, runner: macos-26}
+          - {platform: windows-x86_64, runner: windows-2022}
+          - {platform: windows-x86_64, runner: windows-2025}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    name: test on ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v8
+        with:
+          name: bartmachine-gpu-${{ matrix.platform }}
+          path: download
+      - uses: actions/download-artifact@v8
+        with:
+          name: libbart-${{ matrix.platform }}
+          path: engine
+      - name: unpack it
+        run: |
+          mkdir unpacked
+          cd download
+          if [ "$RUNNER_OS" = macOS ]; then shasum -a 256 -c ./*.sha256; else sha256sum -c ./*.sha256; fi
+          case "$RUNNER_OS" in Windows) 7z x -bso0 -o../unpacked ./*.zip ;; *) tar -C ../unpacked -xJf ./*.tar.xz ;; esac
+      - name: load it as a language does
+        env:
+          ACPP_DEBUG_LEVEL: 2
+        run: |
+          options=()
+          if [ "$RUNNER_OS" = macOS ]; then   # a program that has LLVM's OpenMP library already, as Python with scikit-learn has
+            brew install libomp
+            options=(--expect apple --with "$(brew --prefix libomp)/lib/libomp.dylib")
+          fi
+          python gpu/check_package.py engine/${{ matrix.platform }}/* unpacked/* ${options[@]+"${options[@]}"}
+      - name: compare the GPU's predictions with the CPU's
+        if: matrix.platform == 'macos-aarch64'
+        run: |
+          cmake -S cpp_tests -B build/cpp -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/cpp --target test_gpu -j "$(sysctl -n hw.ncpu)"
+          library=$(ls "$PWD"/unpacked/*/libbartmachine_gpu.dylib)
+          env -i HOME="$RUNNER_TEMP" PATH=/usr/bin:/bin BARTMACHINE_GPU_LIBRARY="$library" DYLD_PRINT_LIBRARIES=1 build/cpp/test_gpu "[real]" -s > test.log 2> loaded.log || { cat test.log; tail -50 loaded.log; exit 1; }
+          cat test.log
+          if grep -E '/opt/homebrew|gpu-build' loaded.log; then echo "::error::the package used the libraries above, which a user does not have"; exit 1; fi
+
+  # test_gpu.exe, which needs nothing but Windows: with the Windows package, `test_gpu.exe "[real]"` compares the GPU's predictions with the CPU's on a PC with a GPU
+  test-program:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    name: test program for Windows
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: false
+          install: mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-binutils
+      - name: build it
+        run: |
+          cmake -S cpp_tests -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS=-Wa,-mbig-obj "-DCMAKE_EXE_LINKER_FLAGS=-static" "-DCMAKE_MODULE_LINKER_FLAGS=-static"
+          cmake --build build --target test_gpu
+          if objdump -p build/test_gpu.exe | grep -iE 'DLL Name: (lib|vcomp|msvcp)'; then echo "::error::it needs the DLLs above"; exit 1; fi
+      - name: the tests that need no GPU
+        run: build/test_gpu.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test_gpu-windows-x86_64
+          path: build/test_gpu.exe
+          if-no-files-found: error
+
+  # bartMachine for R on Windows, installed there without Rtools, to try the package from R before 2.3.0 is on CRAN (gpu/test_from_R.R). Not a release
+  r-package:
+    strategy:
+      fail-fast: false
+      matrix:
+        r: [release, devel]   # a package that was built by one of them installs only there
+    runs-on: windows-2022
+    timeout-minutes: 60
+    name: R package for Windows (R ${{ matrix.r }})
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.r }}
+          use-public-rspm: true
+      - run: install.packages(c("Rcpp", "RcppEigen", "dqrng", "BH", "ggplot2", "checkmate", "matrixStats"))
+        shell: Rscript {0}
+      - name: build it, and install the result as a user does
+        run: |
+          mkdir copy out library
+          sh scripts/copy_package.sh "$PWD/copy"
+          export MAKEFLAGS=-j4 R_LIBS="$PWD/library"
+          (cd out && R CMD INSTALL --build ../copy/bartMachine)
+          rm -rf library/bartMachine
+          Rscript -e 'install.packages(list.files("out", "[.]zip$", full.names = TRUE), lib = "library", repos = NULL)' \
+            -e 'library(bartMachine, lib.loc = "library")' \
+            -e 'model = bartMachine(data.frame(x = 1:50), as.numeric(1:50), num_trees = 20, seed = 1, verbose = FALSE)' \
+            -e 'stopifnot(length(predict(model, data.frame(x = 1:50))) == 50); set_bart_machine_gpu("auto")'
+          cp gpu/test_from_R.R out/
+          Rscript -e 'cat("Built with", R.version.string, "- it needs R", paste(R.version$major, sub("[.].*", "", R.version$minor), sep = "."), "\n")' | tee out/README.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bartMachine-R-${{ matrix.r }}-windows
+          path: out/
+          if-no-files-found: error
+
+  draft-release:
+    needs: [test, test-program]
+    if: startsWith(github.ref, 'refs/tags/gpu-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: bartmachine-gpu-*
+          merge-multiple: true
+          path: out
+      - name: draft of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n 's/^Version: *//p' bartMachine/DESCRIPTION)
+          [ "$GITHUB_REF_NAME" = "gpu-v$version" ] || { echo "::error::the tag is $GITHUB_REF_NAME, but the engine is $version"; exit 1; }
+          {
+            echo "Prediction on a GPU for every language of bartMachine $version. Each file needs only the GPU's driver; its README.txt says how to use it."
+            echo
+            echo "- Linux x86-64: GPUs by NVIDIA and Intel; AMD's are included but have never been tested"
+            echo "- macOS 26 on Apple's processors"
+            echo "- Windows x64: GPUs by NVIDIA"
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" --draft --latest=false --title "GPU library $version" --notes-file notes.md out/*

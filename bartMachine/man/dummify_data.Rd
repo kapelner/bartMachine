@@ -35,5 +35,5 @@ print(X_dummified)
 }
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

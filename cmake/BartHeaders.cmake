@@ -1,0 +1,26 @@
+# Headers: Eigen, Boost.Random and dqrng's xoshiro.h. Those of the R packages are used if R has them (the versions the package
+# is built with); -DBART_INCLUDE_DIRS=<a;b;c> gives others. Without either they are downloaded.
+set(BART_INCLUDE_DIRS "" CACHE STRING "Directories with Eigen/, boost/ and xoshiro.h")
+if(NOT BART_INCLUDE_DIRS)
+  find_program(RSCRIPT Rscript)
+  if(RSCRIPT)
+    execute_process(COMMAND ${RSCRIPT} -e "cat(vapply(c('RcppEigen', 'BH', 'dqrng'), function(p) system.file('include', package = p), ''), sep = ';')"
+      OUTPUT_VARIABLE R_INCLUDES ERROR_QUIET)
+  endif()
+  if(R_INCLUDES AND NOT R_INCLUDES MATCHES "(^;|;;|;$)")
+    set(BART_INCLUDE_DIRS ${R_INCLUDES})
+  else()
+    include(FetchContent)
+    foreach(package "RcppEigen_0.3.4.0.2" "BH_1.87.0-1" "dqrng_0.4.1")
+      string(REGEX REPLACE "_.*" "" name ${package})
+      FetchContent_Declare(${name} URL https://cran.r-project.org/src/contrib/${package}.tar.gz
+        https://cran.r-project.org/src/contrib/Archive/${name}/${package}.tar.gz)
+      FetchContent_GetProperties(${name})
+      if(NOT ${name}_POPULATED)
+        FetchContent_Populate(${name})
+      endif()
+      string(TOLOWER ${name} lower)
+      list(APPEND BART_INCLUDE_DIRS ${${lower}_SOURCE_DIR}/inst/include)
+    endforeach()
+  endif()
+endif()

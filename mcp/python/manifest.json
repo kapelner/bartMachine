@@ -1,0 +1,28 @@
+{
+  "manifest_version": "0.4",
+  "name": "bartmachine",
+  "display_name": "bartMachine",
+  "version": "0.2.0",
+  "description": "Bayesian additive regression trees: predictions with intervals, causal effects, survival and hurdle models",
+  "long_description": "Fits BART models to your data and answers with uncertainty: regression and classification with credible and prediction intervals, causal effects of a treatment, survival and competing risks, recurrent events, zero-inflated responses, variable importance and selection, cross-validation. Everything runs on your computer.",
+  "author": { "name": "Adam Kapelner", "url": "https://github.com/kapelner/bartMachine" },
+  "repository": { "type": "git", "url": "https://github.com/kapelner/bartMachine" },
+  "homepage": "https://kapelner.github.io/bartMachine/",
+  "documentation": "https://github.com/kapelner/bartMachine/tree/master/mcp",
+  "support": "https://github.com/kapelner/bartMachine/issues",
+  "license": "MIT",
+  "keywords": ["statistics", "machine learning", "Bayesian", "BART", "causal inference", "survival analysis"],
+  "server": {
+    "type": "uv",
+    "entry_point": "src/bartmachine_mcp/__main__.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": ["run", "--directory", "${__dirname}", "src/bartmachine_mcp/__main__.py"],
+      "env": { "BARTMACHINE_MCP_THREADS": "${user_config.threads}" }
+    }
+  },
+  "user_config": {
+    "threads": { "type": "number", "title": "Threads", "description": "Processor threads for fitting models", "default": 2, "min": 1, "required": false }
+  },
+  "compatibility": { "platforms": ["darwin", "win32", "linux"], "runtimes": { "python": ">=3.11" } }
+}

@@ -1,0 +1,30 @@
+# The languages' parity with R (bindings/CONTRACT.md, "The rule: parity with R"): scripts/check_parity.py reads R's NAMESPACE, the manifest
+# bindings/parity.csv and the packages' sources. It fails when R exports a function that the manifest lacks, when a package does not have a function by the
+# name that the manifest gives, when a function that is missing in a language has no open item in the roadmap, and when the tables of
+# bindings/LANGUAGES.md are not what the manifest gives.
+#
+# It takes seconds and needs no toolchain, so it runs on every push, without a filter by paths: it reads all 13 language folders, R's NAMESPACE, the
+# roadmap and changes/. (cpp-checks.yaml, whose sanitizers run for hours, starts only when the engine, R's tests or scripts/ change.)
+name: parity
+
+on:
+  push:
+    branches: [master, 'v[0-9]*']
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 scripts/check_parity.py

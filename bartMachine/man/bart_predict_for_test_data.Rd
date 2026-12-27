@@ -6,22 +6,25 @@
 \usage{
 bart_predict_for_test_data(
   bart_machine,
-  Xtest,
-  ytest,
+  new_data,
+  new_y,
   prob_rule_class = NULL,
-  verbose = TRUE
+  verbose = getOption("bartMachine.verbose", TRUE),
+  ...
 )
 }
 \arguments{
 \item{bart_machine}{An object of class ``bartMachine''.}
 
-\item{Xtest}{Data frame for test data containing rows at which predictions are to be made. Colnames should match that of the training data.}
+\item{new_data}{Data frame for test data containing rows at which predictions are to be made. Colnames should match that of the training data.}
 
-\item{ytest}{Actual outcomes for test data.}
+\item{new_y}{Actual outcomes for test data.}
 
 \item{prob_rule_class}{Threshold for classification.}
 
-\item{verbose}{If TRUE, prints prediction-related messages.}
+\item{verbose}{If TRUE, prints prediction-related messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 }
 \value{
 For regression models, a list with the following components is returned:
@@ -30,6 +33,9 @@ For regression models, a list with the following components is returned:
   \item{L1_err}{L1 error for predictions.}
   \item{L2_err}{L2 error for predictions.}
   \item{rmse}{RMSE for predictions.}
+
+For quantile models (\code{quantile} of \code{\link{bartMachine}}), \code{y_hat} is the quantile and the errors are \code{check_loss} (the mean check loss),
+\code{PseudoR1} (1 minus its ratio to that of the best constant for \code{new_y}) and \code{share_below} (the share of \code{new_y} at most its prediction).
 
 For classification models, a list with the following components is returned:
 
@@ -69,5 +75,5 @@ print(oos_perf$rmse)
 \code{\link{predict}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

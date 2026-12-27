@@ -3,7 +3,8 @@
 # Run by .github/workflows/calibration-study.yml monthly and by hand. Never a required check.
 #
 # Usage: Rscript calibration/run_study.R --component <name> [--reps 30] [--out results.csv] [--cores 4]
-#          [--competitor-reps 10] [--competitors all|none|BART,dbarts,...]
+#          [--competitor-reps 10] [--competitors all|none|BART,dbarts,...] [--options "sparse = TRUE"]
+#          [--class-options "sample_k = TRUE"]
 #   <name> may carry a suffix: <sim>-regression / <sim>-classification runs half a simulation, <component>-cv only
 #   bartMachineCV (see below).
 #
@@ -54,6 +55,8 @@
 #                  cov_pi_y_missing_handling, or for classification rel_brier_missing_handling and
 #                  rel_log_loss_missing_handling; the same with the suffix _dummies for a second variant that also
 #                  adds the missingness dummies (use_missing_data_dummies_as_covars = TRUE)
+#   sim-multiclass, bench-multiclass, bench-multiclass-letters: multiclass classification, see study_multiclass.R
+#   sim-multiclass-<setting>, bench-multiclass-<dataset>: one setting or dataset per CI shard (study_multiclass.R)
 #   bench-letters  c_letterrecognition as one-vs-rest tasks for 4 letters (about 4% positives each), 2000 rows each
 #   bench-ctr23-1..4  OpenML-CTR23, the curated suite of 35 regression tasks (OpenML study 353), downloaded at run
 #                  time, split over 4 shards, each dataset capped at 3000 rows
@@ -62,19 +65,24 @@
 #   Regression metrics: rel_rmse_lm / rel_rmse_rf / rel_rmse_ranger, cov_pi_y. Classification: as above.
 #   A dataset whose fit fails (e.g. out of memory) records metric "error" instead of stopping the shard.
 #
+# Models built on the fits (2.3.0): sim-causal, sim-survival, sim-competing-risks, sim-recurrent, sim-hurdle and
+#   bench-hurdle, with their own competitors (bartCause, grf, BART's surv.bart / crisk.bart / pbart); see study_wrappers.R.
+#
 # Other BART packages fitting the same model (calibration/competitors.R): BART, dbarts, BayesTree, stochtree and
 #   flexBART, whichever are installed, are fit on the same data in the simulations (first
 #   --competitor-reps replicates of each n) and in the repository bench-* components (the first 5 folds of bench-small
 #   and bench-letters, 3 of bench-large, all of bench-highdim and bench-missing; see competitors.R), recording
 #   rmse_f_<pkg> / rmse_<pkg>, rel_rmse_<pkg> (bartMachine's RMSE / the package's), cov_ci_f_<pkg>, width_ci_<pkg>, cov_pi_y_<pkg>,
-#   width_pi_<pkg>, cov_ci_p_<pkg>, width_ci_p_<pkg>, brier_<pkg>, log_loss_<pkg>, ece_<pkg> and secs_<pkg> (bartMachine's own time: secs_bartmachine).
+#   width_pi_<pkg>, cov_ci_p_<pkg>, width_ci_p_<pkg>, brier_<pkg>, log_loss_<pkg>, ece_<pkg>, secs_<pkg> and mem_<pkg>, the
+#   fit's peak memory in MB, mem_r_<pkg> its part in R's heap, cpu_<pkg>, model_mb_<pkg>, model_file_mb_<pkg>, export_mb_<pkg>, engine_file_mb_<pkg> (see competitors.R; bartMachine's own:
+#   secs_bartmachine, mem_bartmachine, cpu_bartmachine, mem_r_bartmachine, model_mb_bartmachine, model_file_mb_bartmachine,
+#   export_mb_bartmachine, engine_file_mb_bartmachine).
 #   A package that fails records error_<pkg> and the shard carries on. --competitors none turns them off; a comma list
 #   picks some. Reported only, never gated. Not run in sbc or the downloaded collections (cost).
 #   <component>-cv shards (any component above that has competitors) fit bartMachineCV instead, tuned by 5-fold
 #   cross-validation on the training data, on the same replicates / folds and data, and record only its _bartmachinecv
 #   metrics. In bench-missing it gets, like every other method, the mean-imputed design.
 
-options(java.parameters = c(paste0("-Xmx", Sys.getenv("BART_STUDY_JAVA_XMX", "5g")), "--add-modules=jdk.incubator.vector"))
 suppressPackageStartupMessages({
   library(bartMachine)
   library(randomForest)
@@ -111,7 +119,7 @@ set_bart_machine_num_cores(cores, verbose = FALSE)
 # (an extra "config" column, absent otherwise so the calibration study's CSVs are unchanged).
 NUM_TREES <- as.numeric(Sys.getenv("BART_STUDY_NUM_TREES", "200"))  # 200: the default of BART, dbarts, BayesTree and stochtree (bartMachine's own default is 50)
 BURN_IN <- as.numeric(Sys.getenv("BART_STUDY_BURN_IN", "250"))
-ITER <- 1000  # total kept draws, shared among the chains
+ITER <- 1000  # total kept draws, shared among the chains (bartMachine at its defaults: competitors.R's DEFAULT_DRAWS, 1500 for two classes)
 DISPERSED_STARTS <- as.logical(Sys.getenv("BART_STUDY_DISPERSED_STARTS", "FALSE"))  # FALSE (the package default): chains start from stumps; TRUE: from prior-drawn trees
 NUM_CHAINS <- as.integer(Sys.getenv("BART_STUDY_NUM_CHAINS", "4"))  # chains per bartMachine fit, whatever --cores is, so that the R-hat values mean the same everywhere
 THIN <- as.integer(Sys.getenv("BART_STUDY_THIN", "1"))  # MCMC thinning: each chain runs THIN sweeps per kept draw after burn-in (the ITER kept draws are unchanged); 1 = none
@@ -121,7 +129,11 @@ CONV_ROWS <- 20L  # training rows at which the between-chain diagnostics check f
 FOLDS <- as.integer(Sys.getenv("BART_STUDY_FOLDS", "10"))  # lower it only for smoke tests
 
 script_file <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])
-source(file.path(dirname(normalizePath(script_file)), "competitors.R"))
+CALIBRATION_DIR <- dirname(normalizePath(script_file))  # also where competitors.R's mem_probe() finds mem_probe.R
+source(file.path(CALIBRATION_DIR, "competitors.R"))
+source(file.path(CALIBRATION_DIR, "study_wrappers.R"))  # sim-causal, sim-survival, sim-competing-risks, sim-recurrent, sim-hurdle, bench-hurdle
+source(file.path(CALIBRATION_DIR, "study_sampler.R"))  # the components of the additions to the sampler of 2.3.0
+source(file.path(CALIBRATION_DIR, "study_multiclass.R"))  # sim-multiclass, bench-multiclass, bench-multiclass-letters
 competitors <- if (competitor_arg == "none") character() else if (competitor_arg == "all") COMPETITORS else
   strsplit(competitor_arg, ",")[[1]]
 competitors_here <- competitors_for(component, competitors)
@@ -129,14 +141,33 @@ competitor_folds <- competitor_folds_for(component)
 if (cv_shard) {
   if (!component %in% COMPETITOR_COMPONENTS)
     stop("no -cv shard for ", component, ": the other BART packages don't run there")
-  competitors_here <- "bartMachineCV"
+  competitors_here <- c("bartMachineMatched", "bartMachineCV")  # bartMachineMatched for the ratios only (record() keeps _bartmachinecv)
   reps <- min(reps, competitor_reps)
 }
 elapsed <- function() proc.time()[["elapsed"]]
 
+# bartMachine's model sizes (competitors.R model_sizes()) as metrics model_mb_bartmachine, model_file_mb_bartmachine,
+# export_mb_bartmachine and (2.3.0 on) engine_file_mb_bartmachine
+bartmachine_sizes <- function(m) {
+  v <- model_sizes("bartMachine", m)
+  as.list(setNames(v, paste0(names(v), "_bartmachine")))
+}
+
+# --options / --class-options: more bartMachine arguments, as comma-separated name = value pairs read as R, for every
+# fit / for classification fits only (y a factor), e.g. --options "sparse = TRUE" --class-options "sample_k = TRUE".
+# Unset (the default), no argument is added. Used to compare candidate defaults on the study's seeded data.
+parse_options <- function(s) if (!nzchar(s)) list() else eval(parse(text = paste0("list(", s, ")")), baseenv())
+EXTRA_OPTIONS <- parse_options(arg("options", ""))
+CLASS_OPTIONS <- parse_options(arg("class-options", ""))
+
 fit_bart <- function(X, y, seed, ...) {
-  bartMachine(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_iterations_after_burn_in = ITER,
-    dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN, seed = seed, verbose = FALSE, ...)
+  extra <- c(EXTRA_OPTIONS, if (is.factor(y)) CLASS_OPTIONS)
+  if (!length(extra))
+    return(bartMachine(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = DEFAULT_DRAWS,
+      dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN, seed = seed, verbose = FALSE, ...))
+  do.call(bartMachine, c(list(X, y, num_trees = NUM_TREES, num_burn_in = BURN_IN, num_samples = DEFAULT_DRAWS,
+    dispersed_starts = DISPERSED_STARTS, num_chains = NUM_CHAINS, thin = THIN, seed = seed, verbose = FALSE),
+    extra, list(...)))
 }
 
 # Between-chain convergence of one bartMachine fit (reported only, never gated): rank-normalised split R-hat and bulk
@@ -288,10 +319,12 @@ run_simulation <- function(dgp) {
     # sampling and their intervals are computed outside the timer)
     run_comp <- r <= competitor_reps && length(competitors_here)
     if (sim_part != "classification") {
+      meter0_bm <- meter_start()  # CPU seconds of the fit, as for the competitors (competitors.R)
       t_bm <- elapsed()
       m <- fit_bart(X, y, seed)
       invisible(bart_machine_get_posterior(m, X_test))
       secs_bm <- elapsed() - t_bm
+      met_bm <- meter_stop(meter0_bm)
       pred <- predict(m, X_test)
       ci <- calc_credible_intervals(m, X_test)
       pi <- calc_prediction_intervals(m, X_test)
@@ -307,16 +340,21 @@ run_simulation <- function(dgp) {
         cov_ci_f = mean(f_test >= ci[, 1] & f_test <= ci[, 2]), cov_pi_y = mean(covered),
         width_ci = mean(ci[, 2] - ci[, 1]), width_pi = mean(pi[, 2] - pi[, 1]),
         cov_ci_f_ranger = mean(f_test >= ranger_int[, 1] & f_test <= ranger_int[, 2], na.rm = TRUE),
-        width_ci_ranger = mean(ranger_int[, 2] - ranger_int[, 1], na.rm = TRUE), secs_bartmachine = secs_bm)
-      metrics <- c(metrics, convergence_metrics(m), bartMachine_test_convergence(m, X_test))
+        width_ci_ranger = mean(ranger_int[, 2] - ranger_int[, 1], na.rm = TRUE), secs_bartmachine = secs_bm,
+        cpu_bartmachine = met_bm$cpu)
+      metrics <- c(metrics, bartmachine_sizes(m), convergence_metrics(m), bartMachine_test_convergence(m, X_test))
       if (is.function(dgp$sd)) {
         # coverage where the true noise is low / middling / high; a single sigma over-covers the first, under-covers the last
         tercile <- cut(sd_test, quantile(sd_test, c(0, 1/3, 2/3, 1)), include.lowest = TRUE, labels = c("low", "mid", "high"))
         for (lvl in levels(tercile)) metrics[[paste0("cov_pi_y_", lvl)]] <- mean(covered[tercile == lvl])
       }
       record(regression_setting, n, r, metrics)
+      # peak memory (competitors.R's mem_probe, a fresh process per fit): first replicate only, every package alike
+      probe <- run_comp && r == 1
+      if (probe) record(regression_setting, n, r,
+        probe_metrics(mem_probe("bartMachine", X, y, X_test, seed, "regression", cores), "bartmachine"))
       if (run_comp) record(regression_setting, n, r, competitor_regression(X, y, X_test, y_test, seed, cores, rmse(pred),
-        truth = f_test, packages = competitors_here))
+        truth = f_test, packages = competitors_here, probe = probe))
       rm(m)
     }
     if (sim_part == "regression") { gc(verbose = FALSE); next }
@@ -331,18 +369,24 @@ run_simulation <- function(dgp) {
       p_true <- plogis(2 * z(f) + b); p_true_test <- plogis(2 * z(f_test) + b)
       yc <- factor(rbinom(n, 1, p_true), levels = 0:1); yc_test <- rbinom(n_test, 1, p_true_test)
       if (length(unique(yc)) < 2) next  # a training sample with one class cannot be fit
+      meter0_bm <- meter_start()  # CPU seconds of the fit, as for the competitors (competitors.R)
       t_bm <- elapsed()
       mc <- fit_bart(X, yc, seed)
       p_bm <- prob_of_one(mc, X_test)
       secs_bm <- elapsed() - t_bm
+      met_bm <- meter_stop(meter0_bm)
       ci_p <- ci_of_prob_of_one(mc, X_test)
       record(setting, n, r, list(cov_ci_p = mean(p_true_test >= ci_p[, 1] & p_true_test <= ci_p[, 2]),
         width_ci_p = mean(ci_p[, 2] - ci_p[, 1])))
       record(setting, n, r, c(classification_metrics(p_bm, yc_test, mean(yc == "1"), p_true_test,
-        ranger_prob_of_one(X, yc, X_test, seed)), secs_bartmachine = secs_bm, convergence_metrics(mc),
+        ranger_prob_of_one(X, yc, X_test, seed)), secs_bartmachine = secs_bm, cpu_bartmachine = met_bm$cpu,
+        bartmachine_sizes(mc), convergence_metrics(mc),
         bartMachine_test_convergence(mc, X_test)))
+      probe <- run_comp && r == 1
+      if (probe) record(setting, n, r, probe_metrics(mem_probe("bartMachine", X, yc, X_test, seed, "classification", cores),
+        "bartmachine"))
       if (run_comp) record(setting, n, r, competitor_classification(X, as.integer(yc == "1"), X_test, yc_test, seed, cores,
-        packages = competitors_here, p_true = p_true_test))
+        packages = competitors_here, p_true = p_true_test, probe = probe))
       rm(mc)
     }
     gc(verbose = FALSE)
@@ -392,7 +436,9 @@ run_sbc <- function() {
 }
 
 # ---- real benchmark datasets ------------------------------------------------------------------------------
+source(file.path(datasets_dir, "download_data.R"))  # ensure_datasets(): some data sets are downloaded when they are needed
 read_regression <- function(name) {
+  ensure_datasets(name, datasets_dir)
   d <- read.csv(file.path(datasets_dir, paste0(name, ".csv")), check.names = TRUE)
   d <- d[complete.cases(d), ]
   # levels from the whole dataset, so a rare level missing from a training fold doesn't break lm / randomForest
@@ -436,10 +482,12 @@ cv_regression <- function(name, X, y, use_missing_data = FALSE) {
     # (none of them handles missing values); bartMachine's own missing-data handling is measured separately below
     X_bm_tr <- if (use_missing_data) base$train else X[tr, , drop = FALSE]
     X_bm_te <- if (use_missing_data) base$new else X[!tr, , drop = FALSE]
+    meter0_bm <- meter_start()  # CPU seconds of the fit, as for the competitors (competitors.R)
     t_bm <- elapsed()  # fit plus one set of test-set posterior draws, as the competitors are timed
     m <- fit_bart(X_bm_tr, y[tr], 700000L + k)
     invisible(bart_machine_get_posterior(m, X_bm_te))
     secs_bm <- elapsed() - t_bm
+    met_bm <- meter_stop(meter0_bm)
     pred <- predict(m, X_bm_te); pi <- calc_prediction_intervals(m, X_bm_te)
     lm_pred <- lm_predict(base$train, y[tr], base$new)
     rf_pred <- predict(randomForest(base$train, y[tr]), base$new)
@@ -447,8 +495,8 @@ cv_regression <- function(name, X, y, use_missing_data = FALSE) {
     rmse <- function(a) sqrt(mean((a - y[!tr])^2))
     metrics <- list(rel_rmse_lm = rmse(pred) / rmse(lm_pred), rel_rmse_rf = rmse(pred) / rmse(rf_pred),
       rel_rmse_ranger = rmse(pred) / rmse(ranger_pred), cov_pi_y = mean(y[!tr] >= pi[, 1] & y[!tr] <= pi[, 2]),
-      secs_bartmachine = secs_bm)
-    metrics <- c(metrics, convergence_metrics(m), bartMachine_test_convergence(m, X_bm_te))
+      secs_bartmachine = secs_bm, cpu_bartmachine = met_bm$cpu)
+    metrics <- c(metrics, bartmachine_sizes(m), convergence_metrics(m), bartMachine_test_convergence(m, X_bm_te))
     if (use_missing_data) {
       # the value of bartMachine's missing-data handling: the same model fit on the raw data with use_missing_data
       # = TRUE, against its fit on the imputed data (below 1 = the handling helps)
@@ -486,12 +534,16 @@ cv_classification <- function(name, X, y, use_missing_data = FALSE) {
     base <- if (use_missing_data) impute_means(X_mm[tr, , drop = FALSE], X_mm[!tr, , drop = FALSE])
       else list(train = X[tr, , drop = FALSE], new = X[!tr, , drop = FALSE])
     y01_te <- as.integer(y[!tr] == "1")
+    meter0_bm <- meter_start()  # CPU seconds of the fit, as for the competitors (competitors.R)
     t_bm <- elapsed()
     m <- fit_bart(base$train, y[tr], 800000L + k)
     p_bm <- prob_of_one(m, base$new)
     secs_bm <- elapsed() - t_bm
+    met_bm <- meter_stop(meter0_bm)
     metrics <- c(classification_metrics(p_bm, y01_te, mean(y[tr] == "1"),
       p_ranger = ranger_prob_of_one(base$train, y[tr], base$new, 800000L + k)), secs_bartmachine = secs_bm,
+      cpu_bartmachine = met_bm$cpu,
+        bartmachine_sizes(m),
       convergence_metrics(m), bartMachine_test_convergence(m, base$new))
     if (use_missing_data) {
       # bartMachine with use_missing_data = TRUE on the raw data against its fit on the imputed data (below 1 = the
@@ -756,9 +808,15 @@ switch(component,
   "bench-highdim" = bench_regression(c("r_friedman_hd", "r_treemodel_high_p")),
   "bench-missing" = bench_missing(),
   "bench-letters" = bench_letters(),
-  if (startsWith(component, "bench-ctr23-")) bench_ctr23()
+  "sim-multiclass" = run_sim_multiclass(),
+  "bench-multiclass" = run_bench_multiclass(),
+  "bench-multiclass-letters" = run_bench_multiclass_letters(),
+  if (run_multiclass_shard(component)) invisible(NULL)
+  else if (startsWith(component, "bench-ctr23-")) bench_ctr23()
   else if (startsWith(component, "bench-pmlb-")) bench_pmlb()
-  else if (component %in% names(dgps)) run_simulation(dgps[[component]]) else stop("unknown --component: ", component)
+  else if (component %in% SAMPLER_COMPONENTS) run_sampler_component(component)
+  else if (component %in% names(dgps)) run_simulation(dgps[[component]])
+  else if (component %in% names(WRAPPER_COMPONENTS)) WRAPPER_COMPONENTS[[component]]() else stop("unknown --component: ", component)
 )
 results <- do.call(rbind, rows)
 write.csv(results, out, row.names = FALSE)

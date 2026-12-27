@@ -23,6 +23,8 @@ local counts, appendix = {0, 0, 0}, false
 local function number_heading(h)
   if h.classes:includes("unnumbered") then return end
   local level = h.level
+  -- \paragraph (level 4 here) is not numbered in the PDF either (LaTeX's secnumdepth is 3)
+  if level > 3 then return end
   if level == 1 and not appendix and (numbers[h.identifier] or ""):match("^%u$") then
     appendix, counts = true, {0, 0, 0}
   end
@@ -45,6 +47,7 @@ end
 local function bold(text)
   text = text:gsub("\\boldsymbol{\\mathcal{(%u)}}", "\\mathbfcal{%1}")
   text = text:gsub("\\boldsymbol{(%a)}", "\\mathbfit{%1}"):gsub("\\boldsymbol{(%d)}", "\\mathbf{%1}")
+  text = text:gsub("\\boldsymbol{\\(%u%a+)}", "\\mathbf{\\%1}")  -- an upper-case Greek letter, e.g. \Sigma
   if text:find("\\boldsymbol", 1, true) then error("\\boldsymbol that the web page cannot show: " .. text) end
   return text
 end
@@ -56,6 +59,10 @@ local function number_equation(m)
   local text = m.text:gsub("%s*\\label{[^}]+}", "")
   return pandoc.Span({pandoc.Math("DisplayMath", text .. "\\tag{" .. numbers[label] .. "}")}, pandoc.Attr(label))
 end
+
+-- Parts of figures drawn 5.4 inches wide, as the figures of the assumption checks shown at half the text width: at that width their text has the
+-- same size. (The other parts fill the column: they are drawn 7 inches wide, with smaller text.)
+local half_width = {["fig:independence_order"] = true, ["fig:independence_groups"] = true, ["fig:independence_coordinates"] = true}
 
 local function number_figure(f)
   local number = numbers[f.identifier]
@@ -70,7 +77,12 @@ local function number_figure(f)
     -- A width given as a share of the text width is kept; one in inches fills the column.
     local share = (i.attributes.width or ""):match("^[%d.]+%%$")
     i.attributes.width, i.attributes.height = nil, nil
-    i.attributes.style = share and ("width: " .. share) or "max-width: 100%"
+    if half_width[f.identifier] then share = "50%" end
+    -- The figure around the parts walks their images again: keep what their own figure set.
+    if not share and (i.attributes.style or ""):find("; width: 50%", 1, true) then return i end
+    -- Figures narrower than the column are centered.
+    i.attributes.style = "display: block; margin-left: auto; margin-right: auto; " ..
+      (share and ("width: " .. share) or "max-width: 100%")
     return i
   end})
 end
@@ -110,7 +122,15 @@ function Pandoc(doc)
     l.attributes["reference"], l.attributes["reference-type"] = nil, nil
     return l
   end})
-  doc.blocks:insert(pandoc.Header(1, "References", pandoc.Attr("references", {"unnumbered"})))
-  doc.blocks:insert(pandoc.Div({}, pandoc.Attr("refs")))
+  -- The references go before the appendix, as in the PDF.
+  local at = #doc.blocks + 1
+  for i, b in ipairs(doc.blocks) do
+    local found = false -- pandoc may keep the appendix in a Div
+    pandoc.Blocks({b}):walk({Header = function(h) found = found or h.identifier:match("^app%-") ~= nil end})
+    if found then at = i break end
+  end
+  if at > #doc.blocks then error("no appendix to put the references before") end
+  doc.blocks:insert(at, pandoc.Header(1, "References", pandoc.Attr("references", {"unnumbered"})))
+  doc.blocks:insert(at + 1, pandoc.Div({}, pandoc.Attr("refs")))
   return doc
 end

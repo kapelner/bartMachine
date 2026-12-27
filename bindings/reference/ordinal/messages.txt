@@ -1,0 +1,25 @@
+== plain.cv
+  bartMachine CV try: k: 1 m: 5 
+  bartMachine CV try: k: 1 m: 10 
+  bartMachine CV try: k: 2 m: 5 
+  bartMachine CV try: k: 2 m: 10 
+  bartMachine CV win: k: 2 m: 10 
+== plain.cv_random
+  bartMachine CV searches (random) with the work of 3 settings for each of the 2 values of num_cuts
+  bartMachine CV win: k: 1.76 m: 5 alpha: 0.684 num_cuts: none 
+== mixed.cv
+  bartMachine CV try: k: 1 m: 5 
+  bartMachine CV try: k: 1 m: 10 
+  bartMachine CV try: k: 2 m: 5 
+  bartMachine CV try: k: 2 m: 10 
+  bartMachine CV win: k: 2 m: 5 
+== mixed.cv_random
+  bartMachine CV searches (random) with the work of 3 settings for each of the 2 values of num_cuts
+  bartMachine CV win: k: 1.55 m: 8 alpha: 0.536 num_cuts: 20 
+== cloglog.cv
+  bartMachine CV try: k: 2 m: 5 
+  bartMachine CV try: k: 2 m: 10 
+  bartMachine CV win: k: 2 m: 10 
+== cloglog.cv_random
+  bartMachine CV searches (random) with the work of 3 settings for each of the 2 values of num_cuts
+  bartMachine CV win: k: 2 m: 6 alpha: 0.837 num_cuts: none 

@@ -1,313 +1,244 @@
 # bartMachine <img src="bartMachine/man/figures/logo.png" align="right" height="139" alt="bartMachine hex logo" />
 
-[![CRAN status](https://www.r-pkg.org/badges/version/bartMachine)](https://CRAN.R-project.org/package=bartMachine)
 [![CRAN downloads per month](https://cranlogs.r-pkg.org/badges/bartMachine)](https://cran.r-project.org/package=bartMachine)
 [![CRAN downloads, total](https://cranlogs.r-pkg.org/badges/grand-total/bartMachine)](https://cran.r-project.org/package=bartMachine)
-[![R-universe version](https://kapelner.r-universe.dev/bartMachine/badges/version)](https://kapelner.r-universe.dev/bartMachine)
-[![R-universe checks](https://kapelner.r-universe.dev/bartMachine/badges/checks)](https://kapelner.r-universe.dev/bartMachine)
+[![languages](https://github.com/kapelner/bartMachine/actions/workflows/languages.yml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/languages.yml)
+[![cpp-checks](https://github.com/kapelner/bartMachine/actions/workflows/cpp-checks.yaml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/cpp-checks.yaml)
 [![R-CMD-check](https://github.com/kapelner/bartMachine/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/R-CMD-check.yaml)
+[![C++ codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=cpp&label=C%2B%2B%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/cpp)
 [![R codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=r&label=R%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/r)
-<!-- [![Java codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=java&label=Java%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/java) -->
+[![Python codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=python&label=Python%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/python)
+[![JavaScript codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=javascript&label=JavaScript%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/javascript)
+[![Java codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=java&label=Java%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/java)
+[![C# codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=csharp&label=C%23%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/csharp)
+[![Julia codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=julia&label=Julia%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/julia)
+[![Rust codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=rust&label=Rust%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/rust)
+[![Go codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=go&label=Go%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/go)
+[![Ruby codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=ruby&label=Ruby%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/ruby)
+[![PHP codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=php&label=PHP%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/php)
+[![Swift codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=swift&label=Swift%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/swift)
+[![Erlang codecov](https://img.shields.io/codecov/c/github/kapelner/bartMachine/master?flag=erlang&label=Erlang%20codecov)](https://app.codecov.io/gh/kapelner/bartMachine/flags/erlang)
 [![Calibration study](https://github.com/kapelner/bartMachine/actions/workflows/calibration-study.yml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/calibration-study.yml)
-[![GitHub Actions pkgdown](https://github.com/kapelner/bartMachine/actions/workflows/pkgdown.yaml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/pkgdown.yaml)\
+[![Calibration study, extended](https://github.com/kapelner/bartMachine/actions/workflows/calibration-extended.yml/badge.svg)](https://github.com/kapelner/bartMachine/actions/workflows/calibration-extended.yml)\
 ![Platforms](https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20windows-lightgrey)
 [![Last commit](https://img.shields.io/github/last-commit/kapelner/bartMachine)](https://github.com/kapelner/bartMachine/commits/master)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![DOI](https://img.shields.io/badge/DOI-10.18637%2Fjss.v070.i04-blue)](https://doi.org/10.18637/jss.v070.i04)
+[![Try it in your browser](https://img.shields.io/badge/try%20it-in%20your%20browser-2f5d9b)](https://kapelner.github.io/bartMachine/try.html)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/kapelner/bartMachine)
 
-An R-Java Bayesian Additive Regression Trees implementation (BART)
-Software for Supervised Statistical Learning
+Bayesian Additive Regression Trees (BART): one C++ engine, with packages for 15 languages
 
 Copyright (C) 2026
-Adam Kapelner  
-Department of Mathematics, Queens College, City University of New York 
-& 
-Justin Bleich
-Department of Statistics, The Wharton School of the University of Pennsylvania
+Adam Kapelner
+Department of Mathematics, Queens College, City University of New York
 
-This is a Java implementation of the algorithm found in Chipman, George, & McCulloch 
-[BART: Bayesian Additive Regressive Trees. The Annals of Applied Statistics. 
-2010 4(1): 266-298](http://projecteuclid.org/DPubS/Repository/1.0/Disseminate?view=body&id=pdfview_1&handle=euclid.aoas/1273584455 "PDF download of the BART paper") as well as many other features.
+bartMachine implements the algorithm of Chipman, George & McCulloch, [BART: Bayesian Additive Regression Trees. The Annals of Applied
+Statistics, 2010, 4(1): 266-298](http://projecteuclid.org/DPubS/Repository/1.0/Disseminate?view=body&id=pdfview_1&handle=euclid.aoas/1273584455 "PDF download of the BART paper"), and much more: classification with two or more classes, ordinal and censored responses, missing data,
+causal effects (including Bayesian causal forests), survival, competing risks and recurrent events, hurdle models, cross-validation,
+variable importance and selection, interaction detection, partial dependence, and convergence diagnostics over several chains.
+
+All of it is computed in one engine written in C++17 ([`bartMachine/src`](bartMachine/src)). Each language package is a thin layer that checks
+arguments, converts data and calls that engine. So every language gives the same model and the same numbers:
+
+* **The same seed gives the same bits** in every language, on every platform, for any number of threads.
+* **One model file for all**: a model saved in one language loads in every other (`model.bart`, specified in
+  [`bartMachine/inst/model_file_format.md`](bartMachine/inst/model_file_format.md)). A model fitted in R can be served from Go, Java or JavaScript.
+* **The same tests**: every package must reproduce the reference models of [`bindings/reference`](bindings/reference) bit for bit: the
+  predictions, the intervals, every posterior draw and the bytes of the saved file.
+
+
+Languages
+---------
+
+| Language | Package | Getting started |
+|---|---|---|
+| C / C++ | the engine and its interface, [`bindings/`](bindings/) | [`bindings/README.md`](bindings/README.md) |
+| R | `bartMachine` on GitHub and [R-universe](https://kapelner.r-universe.dev/bartMachine) (CRAN has [1.4.4](https://CRAN.R-project.org/package=bartMachine)) | [below](#r), `vignette("bartMachine")` |
+| Python | `bartmachine` ([`python/`](python/)), with scikit-learn estimators | [`python/README.md`](python/README.md) |
+| JavaScript | `bartmachine` for Node and the browser (WebAssembly) ([`javascript/`](javascript/)) | [`javascript/README.md`](javascript/README.md) |
+| Java | `io.github.kapelner:bartmachine` ([`java/`](java/)) | [`java/README.md`](java/README.md) |
+| C# | `BartMachine` ([`csharp/`](csharp/)) | [`csharp/README.md`](csharp/README.md) |
+| Julia | `BartMachine.jl` ([`julia/`](julia/)), with model types for MLJ | [`julia/README.md`](julia/README.md) |
+| MATLAB / Octave | `bartmachine` ([`matlab/`](matlab/)) | [`matlab/README.md`](matlab/README.md) |
+| Rust | `bartmachine` ([`rust/`](rust/)) | [`rust/README.md`](rust/README.md) |
+| Go | `github.com/kapelner/bartMachine/go/v2` ([`go/`](go/)) | [`go/README.md`](go/README.md) |
+| Ruby | `bartmachine` ([`ruby/`](ruby/)) | [`ruby/README.md`](ruby/README.md) |
+| PHP | `kapelner/bartmachine` ([`php/`](php/)) | [`php/README.md`](php/README.md) |
+| Swift | `BartMachine` ([`swift/`](swift/)) | [`swift/README.md`](swift/README.md) |
+| Erlang | `bartmachine` ([`erlang/`](erlang/)) | [`erlang/README.md`](erlang/README.md) |
+| Stata | `bartmachine` ([`stata/`](stata/)), a native plugin | [`stata/README.md`](stata/README.md) |
+
+Every package has the version of the engine it holds: the packages of 2.3.x hold an engine of 2.3, give the same results for a seed and
+read the model files of every earlier 2.3.x. A later 2.3.x may add features (a fix to one language alone raises only that package's last number). Version 2.3.0 is released for R only, on GitHub and
+R-universe; the others are to come to their registries (PyPI, npm, Maven Central, nuget.org, ...) with version 2.3.1: until then each README says how to
+build and install it from this repository, and
+[`scripts/install_all_language_packages.sh`](scripts/install_all_language_packages.sh) installs all of them for the current user.
+
+The same model in four languages:
+
+```python
+import bartmachine                                            # Python
+model = bartmachine.bart_machine(X, y, seed=1, num_chains=4)
+model.calc_prediction_intervals(X_new, conf_level=0.9)
+model.bart_machine_save("model.bart")
+```
+
+```r
+library(bartMachine)                                          # R
+model = bart_machine_load("model.bart")                       # the model saved by Python
+calc_prediction_intervals(model, X_new, conf_level = 0.9)
+```
+
+```julia
+using BartMachine                                             # Julia
+model = bart_machine(X, y; seed = 1, num_chains = 4)          # the same seed: the same model, bit for bit
+calc_prediction_intervals(model, X_new; conf_level = 0.9)
+```
+
+```go
+loaded, err := bartmachine.BartMachineLoad("model.bart")      // Go
+model := loaded.(*bartmachine.Model)
+intervals, err := model.CalcPredictionIntervals(ctx, newData, 0.9, 0)
+```
+
 
 Recent News
----------
+-----------
 
 December, 2026
 
-v1.4.5 - the last release with the Java engine before the C++ port in bartMachine >= 2.0. The MCMC sampler's grow, prune and change steps are corrected so it targets the BART posterior exactly. New features include several chains with `num_chains` (reproducible for any number of cores), `dispersed_starts`, `thin`, and convergence diagnostics with `bart_machine_convergence_diagnostics()` (R-hat, effective sample size, Geweke). The release also adds an optional split-point grid (`num_cuts`), better classification tuning in `bartMachineCV()` (Brier loss and a `k` grid of 0.5, 1, 2), and `bart_machine_export()` to carry models to bartMachine >= 2.0. Models saved by 1.3.4 and later load again. Prediction, cross-validation and wide-data fits are faster, and many bugs are fixed, notably in cross-validation, the permutation tests and the σ² draws. See [NEWS](bartMachine/NEWS.md) for details.
+v2.3.0 (on GitHub and R-universe, not on CRAN) - bartMachine is an engine with packages for 15 languages, which share one model file: a model saved in any
+language loads in every other, and the same seed gives the same model everywhere. Saved models are about a third of
+their former size. New models: causal effects and Bayesian causal forests, discrete-time survival, competing risks, recurrent
+events, hurdle models, multiclass classification (three methods), ordinal, heteroskedastic and censored responses, and a linear part
+with random intercepts. Details are in [CHANGELOG.md](CHANGELOG.md), [`bartMachine/NEWS.md`](bartMachine/NEWS.md) and each language's
+`CHANGELOG.md`.
 
-v1.4.4 released - bug fixes (`calc_prediction_intervals()` works on a model loaded into a fresh R session), performance improvements (regression fits are about 1.5-2x faster and allocate about 85-90% less RAM) and more tests (98% coverage of the R code and much of the Java backend).
+v2.2.0 - fits take half to four fifths of the time of v2.1.0 with less memory, and `predict()` for regression a third or less. New
+options, all off by default: `sparse = TRUE` learns which of many predictors matter, `sample_k = TRUE` samples the leaf prior's `k`
+instead of cross-validating it, `num_warm_start` starts the chains from good trees, `factor_orders` splits factors into sets of levels,
+and `bartMachineCV()` can search at random, by successive halving or by Bayesian optimization. Prediction intervals are exact, and the
+Global SE rule of variable selection keeps its error rate.
 
-September, 2026
+v2.1.0 - all computation is now in C++, so cross-validation, variable importance, variable selection and the permutation tests use all
+cores, predictions and intervals are faster, and Ctrl+C stops every long call. Arguments have shorter, consistent names (`num_samples`,
+`conf_level`, `num_permutations`, ...); the old ones work with a warning until 4.0.0. **Several errors are corrected: results of
+`linearity_test()`, the omnibus `cov_importance_test()` for regression and `interaction_investigator()` from earlier versions should be
+recomputed.**
 
-v1.4.3 released - modernized package metadata, installation documentation, automated checks, and pkgdown deployment; reconciled third-party Java licensing notices.
+v2.0.0 - the Java engine is replaced by a C++ engine, so **bartMachine no longer needs Java, rJava or `java.parameters`**. The model is
+the same: before its random number generator was changed, the new engine reproduced the trees of the Java engine one by one on 32
+models. Interaction constraints now apply along the whole path of a tree. See [Moving from 1.x](#moving-from-1x) below.
 
-May, 2026
+v1.4.5 - the last release with the Java engine. The MCMC sampler's grow, prune and change steps are corrected so it targets the BART
+posterior exactly. It adds several chains (`num_chains`, reproducible for any number of cores), `dispersed_starts`, `thin`, convergence
+diagnostics (R-hat, effective sample size, Geweke), a split-point grid (`num_cuts`), better classification tuning in `bartMachineCV()`,
+and `bart_machine_export()` to carry models to bartMachine >= 2.0.
 
-v1.4.2 released - major speedups using GPU via TornadoVM (see relevant sections below). Additional speedups from multiple R -> Java migrations.
-v1.3.5-1.4.1.1 released - major speedups using Java 21+ advancements and "Vector API code" (see benchmark section below), switched from legacy trove package to modern (and maintained) [fastutil](https://github.com/vigna/fastutil) package, verbose flag behavior cleaned up, ggplot2 implementation, argument checks, documentation cleanup tests, testing, multiple benchmarks. The package is faster than the `BART` package but slower than the `dbarts` package for both training and prediction. Note: v1.4.1 has a bug where classification doesn't work. Please upgrade to v1.4.1.1.
+Releases before 1.4.5 are described in [`bartMachine/NEWS.md`](bartMachine/NEWS.md).
 
 
 The Paper
 ---------
 
-For a vignette describing the BART model and bartMachine's features, see our [JSS paper](https://www.jstatsoft.org/article/view/v070i04). An updated version for 1.4.5, with every example rerun and new sections on multiple chains and convergence diagnostics, reproducibility, exporting models and using models with [bartMan](https://CRAN.R-project.org/package=bartMan) and [bartXViz](https://CRAN.R-project.org/package=bartXViz), ships with the package: `vignette("bartMachine")`.
+For a description of the BART model and bartMachine's features, see our [JSS paper](https://www.jstatsoft.org/article/view/v070i04). An
+updated version, with every example rerun and new sections on multiple chains and convergence diagnostics, reproducibility, exporting
+models and using models with [bartMan](https://CRAN.R-project.org/package=bartMan) and [bartXViz](https://CRAN.R-project.org/package=bartXViz),
+ships with the R package (`vignette("bartMachine")`), and [`bindings/vignette`](bindings/vignette) has its counterpart in every other
+language, with the same numbers.
 
 
-The Manual
-----------
+Using the sampler well
+----------------------
 
-See the [manual](https://github.com/kapelner/bartMachine/blob/master/bartMachine.pdf?raw=true "BART package manual") for detailed information about the 
-package's functions and parameters.
+These hold in every language; the arguments are named as in R (Python `num_chains`, Java `numChains`, MATLAB `'NumChains'`, ...).
 
- 
-Setup Instructions
-------------------
+#### Several chains for large n
 
-To install the bartMachine package in R, you first need to install Java and rJava and configure your computer, then you 
-can install the package from CRAN or compile from source.
-
-**bartMachine >= 2.0 will not need Java.** 1.4.5 is the last release with the Java engine; bartMachine >= 2.0 replaces it
-with a C++ engine, so it needs neither Java, rJava nor `options(java.parameters = ...)` (a `java.parameters` option that
-is set is ignored silently; memory is managed by R). Every 1.x release, this one included, still needs Java, rJava and
-`java.parameters` set before the package is loaded, as described below. Also ignored by bartMachine >= 2.0: the `use_xoshiro`
-argument and the `bartMachine.use_gpu` option (bartMachine >= 2.0 has one random number generator and no GPU support); 1.4.5 warns
-once per R session when either is set to a value other than its default. Models saved with `serialize = TRUE` by 1.x
-cannot be read by bartMachine >= 2.0: write the models you want to keep with `bart_machine_export(bart_machine, file)` in 1.4.5,
-which saves them in a portable format that bartMachine >= 2.0 is planned to import.
-
-### Install Java JDK (not the JRE)
-
-`bartMachine` requires `rJava` which requires the JDK; you cannot just have a JRE! Download the latest [Java JDK](https://jdk.java.net/) and install it properly. (Java >=21 is required for version >=1.4; Java >=8 is required for version <1.4). Specifically v21 is required for GPU optimizations. 
-
-### Install rJava
-
-Use `install.packages("rJava")` within R. If you experience errors, make sure your `JAVA_HOME` system variable is set to the root of your java installation (on a windows machine that would look something like `C:\Program Files\Java\jdk-13.0.2`). Also try running `R CMD javareconf` from the command line. On ubuntu, you should run `sudo apt-get install r-cran-rjava` to install from the command prompt. If you still have errors, you are not alone! rJava is tough to install and idiosyncratic across different platforms. Google your error message! The majority of issues have been resolved on Q&A forums.
-
-### Set the Java options before loading bartMachine
-
-In every R session, set the Java heap and the Vector API module *before* `library(bartMachine)`, for example
-
-```r
-options(java.parameters = c("-Xmx8g", "--add-modules=jdk.incubator.vector"))
-library(bartMachine)
-```
-
-Without the module you get `java.lang.NoClassDefFoundError: jdk/incubator/vector/Vector`; with too small a heap,
-out-of-memory errors. Use at least `-Xmx8g`, and more for large data. The GPU path needs more flags (see below).
-
-### Install bartMachine via CRAN
-
-```r
-install.packages("bartMachine")
-```
-
-This route will *not* give you the GPU optimizations (see below).
-
-### Install the latest bartMachine via R-universe
-
-```r
-install.packages(
-  "bartMachine",
-  repos = c(
-    kapelner = "https://kapelner.r-universe.dev",
-    CRAN = "https://cloud.r-project.org"
-  )
-)
-```
-
-### Install bartMachine via compilation from source (CPU only)
-
-For compiling with GPU optimizations, see next section.
-
-1. Make sure you have [git](http://git-scm.com/downloads "Download git for all operating systems") 
-properly installed.
-
-2. Run `git clone https://github.com/kapelner/bartMachine.git` from your command line and navigate into the cloned project directory via `cd bartMachine`.
-
-3. Make sure you have the latest [Java JDK](https://www.oracle.com/java/technologies/downloads/) installed properly. Then make sure the bin directory is an element in the PATH variable. We also recommend making a system variable `JAVA_HOME` pointing to the directory.
-
-3. Make sure you have [apache ant](http://ant.apache.org/bindownload.cgi "Download apache ant for all operating systems") installed properly. 
-Make sure you add the bin directory for ant to your system PATH variable (on a windows machine it would be something like `C:\Program Files (x86)\apache-ant-1.10.15\bin`). We also recommend making a system variable `ANT_HOME` pointing to the directory (save \bin).
-
-4. Compile the JAVA source code into a JAR using `ant`. You should see a compilation record and then `BUILD SUCCESSFUL` and a total time.
-
-5. Now you can install the package into R using `R CMD INSTALL bartMachine`. On Windows systems, this may fail because it expects multiple architectures. This can be corrected by running `R CMD INSTALL --no-multiarch bartMachine` (I haven't seen this issue in years though). This may also fail if you don't have the required packages installed (e.g. run `install.packages("bartMachineJARs")`, `install.packages("checkmate")`, etc). Upon successful installation, the last line of the output should read `DONE (bartMachine)`. In R, you can now run `library(bartMachine)` and start using the package normally.
-
-
-### Install bartMachine via compilation from source (GPU + CPU)
-
-GPU acceleration is available via [TornadoVM](https://tornadovm.readthedocs.io/), which dispatches prediction kernels to CUDA, metal, etc. devices. The build auto-detects TornadoVM — no special flags are needed when TornadoVM is properly installed. But installing TornadoVM sometimes is vexing. Read below carefully.
-
-1. Follow steps 1–3 of the CPU-only instructions above (git clone, Java JDK v21, Apache Ant). At the time of this writing, TornadoVM unfortunately only works with Java JDK version 21, so you must download that version.
-
-2. Install [TornadoVM](https://tornadovm.readthedocs.io/en/latest/installation.html). The TornadoVM installer sets the `TORNADO_SDK` environment variable; make sure it is set in the shell where you will run `ant`.
-
-3. Compile with `ant clean`. The build will automatically find `$TORNADO_SDK/share/java/tornado/tornado-api*.jar` and compile `GpuForestPredictor.java` in a second pass. You will see a line like `TornadoVM detected at: ...` in the build output. For non-standard installs where `TORNADO_SDK` is not set, you can override manually: `ant -Dtornadovm.jar=/path/to/tornado-api.jar clean`.
-
-4. Install into R using `R CMD INSTALL bartMachine`. **IMPORTANT: You must run this command after building with `ant` to ensure the updated `bart_java.jar` is moved into your R library.**
-
-5. In a new R session, set the Java options before loading the package. TornadoVM needs many options, which depend on its version and backend; its installation lists them in the file `$TORNADO_SDK/tornado-argfile`, and this code reads them from there:
-
-   ```r
-   # 1. The options TornadoVM needs, without those that R cannot pass on or that set the memory,
-   #    written as --option=value
-   argfile <- file.path(Sys.getenv("TORNADO_SDK"), "tornado-argfile")
-   flags <- trimws(readLines(argfile))
-   flags <- flags[grepl("^-", flags) & !grepl("^-server|UseParallelGC|UseZGC|^-Xm", flags)]
-   flags <- sub("^(--[a-z-]+) ", "\\1=", flags)
-
-   # 2. The agent that puts bartMachine's jar and its dependencies on the system class path
-   bart_jar <- system.file("java", "bart_java.jar", package = "bartMachine")
-   deps <- system.file("java", c("fastutil-core-8.5.18.jar", "commons-math-2.1.jar"), package = "bartMachineJARs")
-   agent <- paste0("-javaagent:", bart_jar, "=", paste(deps, collapse = .Platform$path.sep))
-
-   # 3. Set the options and load the package
-   options(java.parameters = c("-Xmx8g", "--add-modules=jdk.incubator.vector", flags, agent))
-   library(bartMachine)
-   ```
-
-   `TORNADO_SDK` must also be set in the environment that R runs in (check `Sys.getenv("TORNADO_SDK")`). The `-javaagent` option is needed because TornadoVM's kernel compiler looks for class files on the system class path, while rJava loads `bart_java.jar` through a child class loader.
-
-   The backend is chosen when TornadoVM is installed: PTX for NVIDIA GPUs, SPIR-V for Intel GPUs, OpenCL for AMD, Intel and others (and Macs), or Metal for Apple Silicon (experimental). The options in `tornado-argfile` match it.
-
-   **Check that the GPU is found.** If anything is missing, bartMachine uses the CPU without an error or a message:
-   ```r
-   rJava::.jfield("bartMachine.GpuPredictorBridge", "Z", "GPU_AVAILABLE")  # should be TRUE
-   ```
-   If it is `FALSE`, the usual causes are that bartMachine was compiled without TornadoVM (step 3), that the options were set after Java had started (any package that uses rJava starts it), or a missing GPU driver. `$TORNADO_SDK/bin/tornado --devices` lists the devices TornadoVM itself finds.
-
-6. GPU acceleration is enabled by default. The option is read when a model is built, so set it before building:
-   ```r
-   options(bartMachine.use_gpu = TRUE)   # default — use GPU when available
-   options(bartMachine.use_gpu = FALSE)  # force CPU path
-   ```
-   At runtime the GPU path activates only when a real CUDA/OpenCL device is found; it falls back to CPU transparently if no GPU is available or if `GpuForestPredictor` cannot be loaded.
-
-The following operations, for both regression and classification, dispatch directly to the GPU when the number of test records is ≥ 1,000:
-
-- **Posterior mean prediction** (`predict`)
-- **Posterior samples** (`bart_machine_get_posterior`)
-- **Credible intervals** (`calc_credible_intervals`)
-
-The following regression operations are Java-parallelized (CPU thread pool) and additionally use the GPU for their internal prediction calls when the dataset is large enough:
-
-- **Variable importance permutations** (`var_selection_by_permute`)
-- **Covariate importance tests** (`cov_importance_test`)
-- **k-fold cross-validation** (`k_fold_cv`)
-
-Prediction batches with fewer than 1,000 records, and `calc_prediction_intervals` for any number of records, always use the CPU path.
-
-
-#### Limiting CPU core usage
-
-(At least under GNU/Linux) even if you set `set_bart_machine_num_cores(1)`, CPU usage per process can be much larger than 100% (reaching at times 200% or 300%). This can lead to CPU overloading, especially if you run multiple bartMachines in parallel (for example, if you use the [SuperLearner](https://cran.r-project.org/web/packages/SuperLearner/) package and use parallelization). This seems to be a consequence of the garbage collector. One way to avoid this problem is to issue `Sys.setenv(JAVA_TOOL_OPTIONS = "-XX:ParallelGCThreads=1")` *before* invoking `library(bartMachine)`. (If you use a cluster, for example a SNOW cluster, you will want to do this in the slaves too, for example `clusterEvalQ(the_name_of_your_cluster, {Sys.setenv(JAVA_TOOL_OPTIONS = "-XX:ParallelGCThreads=1")})`).
-
-#### Number of chains for large n
-
-When the training set is large, prefer several MCMC chains with fewer draws each to one long chain. Tan, Ronen, Saarinen & Yu ([2024](https://doi.org/10.48550/arXiv.2406.19958)) show that the number of iterations the BART sampler needs to reach the region of high posterior probability grows with n, and in their simulations splitting a fixed budget of posterior draws among 2 to 10 chains (each with its own burn-in) lowered the RMSE and improved credible-interval coverage, more so as n grew. In bartMachine, set `num_chains` in `bartMachine()` and keep `num_iterations_after_burn_in`, which is the total number of draws over all chains, e.g. `bartMachine(X, y, num_chains = 8, seed = 1)`. Every chain repeats the `num_burn_in` burn-in iterations, so chains beyond the number of cores add build time. With a `seed` and `num_chains` the model is the same for any number of cores, and `dispersed_starts = TRUE` starts the chains from different trees. By default there is one chain per core, as before.
+When the training set is large, prefer several MCMC chains with fewer draws each to one long chain. Tan, Ronen, Saarinen & Yu
+([2024](https://doi.org/10.48550/arXiv.2406.19958)) show that the number of iterations the BART sampler needs to reach the region of high
+posterior probability grows with n, and in their simulations splitting a fixed budget of posterior draws among 2 to 10 chains (each with
+its own burn-in) lowered the RMSE and improved credible-interval coverage, more so as n grew. Set `num_chains` and keep `num_samples`,
+which is the total number of draws over all chains. Every chain repeats the `num_burn_in` burn-in iterations, so chains beyond the number
+of cores add build time. With a `seed` and `num_chains` the model is the same for any number of cores or threads.
 
 #### Checking convergence across chains (R-hat)
 
-`bart_machine_convergence_diagnostics()` compares the chains of a model by the rank-normalised split R-hat and the bulk and tail effective sample sizes (ESS) of Vehtari, Gelman, Simpson, Carpenter & Bürkner ([2021](https://doi.org/10.1214/20-BA1221)), for sigma^2 (regression), the number of leaves of the sum of trees, and f(x) at a sample of training rows, and it flags R-hat above 1.01. It is written in base R and agrees with the [posterior](https://cran.r-project.org/package=posterior) package. `summary()` shows the R-hat of sigma^2 (the number of leaves for classification) and `plot_convergence_diagnostics()` puts it in the sigma^2 plot. Among the BART packages on CRAN, none of BART, dbarts, BayesTree, stochtree and flexBART computes R-hat or ESS (BART has the within-chain Geweke test, `gewekediag()`). Chains that all start from stumps can agree and still share a bias, so for a stronger check build the model with several chains and dispersed starts:
+The convergence diagnostics compare the chains of a model by the rank-normalised split R-hat and the bulk and tail effective sample
+sizes (ESS) of Vehtari, Gelman, Simpson, Carpenter & Bürkner ([2021](https://doi.org/10.1214/20-BA1221)), for sigma^2 (regression), the
+number of leaves of the sum of trees, and f(x) at a sample of training rows, and flag R-hat above 1.01. They agree with the
+[posterior](https://cran.r-project.org/package=posterior) package. They also report, for each quantity, the largest Geweke (1992) |z| over
+the chains, a within-chain test that works even with one chain and agrees with `coda::geweke.diag()`. Among the BART packages on CRAN,
+none of BART, dbarts, BayesTree, stochtree and flexBART computes R-hat or ESS.
+
+BART chains mix slowly, so R-hat is often above 1.01 at the default chain lengths. More burn-in and more draws per chain bring it down, but can
+predict better or worse: compare settings by their error on held-out data (`k_fold_cv()`, or `summary()` with `new_data` and `new_y`), not by R-hat.
+The chains all start from stumps. The package's study on the calibration datasets (summarised in [FINISHED.md](FINISHED.md)) found that
+chains forgot their start within about 25 iterations, and that dispersed starts did not make non-convergence easier to see.
+
+
+R
+-
+
+The R package needs R 4.1.0 or later and nothing else, so no Java. Version 2.3.0 is on GitHub and R-universe; CRAN still has 1.4.4, an older version with the Java
+engine. The binaries on R-universe work as they are, and to install from source, as from GitHub, you need the compiler that other R packages need (Rtools on
+Windows, the Xcode command line tools on macOS).
 
 ```r
-bart_machine = bartMachine(X, y, num_chains = 4, dispersed_starts = TRUE, seed = 1)
-bart_machine_convergence_diagnostics(bart_machine)
+install.packages("bartMachine",                               # the latest version, from R-universe
+  repos = c(kapelner = "https://kapelner.r-universe.dev", CRAN = "https://cloud.r-project.org"))
+remotes::install_github("kapelner/bartMachine", ref = "v2.3.0", subdir = "bartMachine")   # this version, from GitHub
 ```
 
-BART chains mix slowly, so R-hat is often above 1.01 at the default chain lengths; more burn-in (`num_burn_in`) and more draws per chain bring it down. The same function also reports, for each quantity, the largest Geweke (1992) |z| over the chains (column `geweke_z_max`, flagged above 1.96 in `geweke_flag`), a within-chain test comparing the first 10% of each chain's draws with the last 50% that works even with one chain and agrees with `coda::geweke.diag()`.
+From a clone of this repository: `R CMD INSTALL bartMachine`. By default the same compiler flags are used everywhere, so that results
+agree between machines; `BARTMACHINE_PORTABLE=0 R CMD INSTALL bartMachine` tunes the build to your processor (the other settings are at
+the top of [`bartMachine/configure`](bartMachine/configure), and `bart_machine_build_info()` shows how the installed package was built).
+The [manual](https://github.com/kapelner/bartMachine/blob/master/bartMachine.pdf?raw=true "BART package manual") describes every function.
 
-#### Benchmarks
+R models can be kept two ways: `bart_machine_save()` writes the model file that every language reads, and `saveRDS()` keeps the whole R
+object (training data and in-sample results included), for R only.
 
-v1.4.2 to v1.4.1.1
-------------------
+#### Moving from 1.x
 
-GPU prediction speedups were measured on an NVIDIA Quadro T2000 (1024 CUDA cores, 4 GB GDDR5, PTX backend) against 12 CPU threads (Intel Core i7), using 50 trees, 1000 posterior samples, N_TRAIN = 2000, and N_TEST = 50,000 test records. Speedups grow with dataset size; GPU overhead dominates at N_TEST < 1000 (where the CPU path is used automatically).
+* Remove `options(java.parameters = ...)`; it has no effect.
+* Models saved by 1.x hold Java objects, which bartMachine >= 2.0 cannot read. Write the ones you want to keep to a file with 1.4.5, which is on GitHub only, and
+  read the files here with `bart_machine_import(file)`. 1.4.5 needs Java 21 or later; put it in an R library of its own:
 
-| Operation | CPU (12-core) | GPU (Quadro T2000) | **Speedup** | Max \|CPU−GPU\| |
-| :--- | :--- | :--- | :--- | :--- |
-| **Regression: `predict()`** | 6.341 s | 0.417 s | **15.21x** | 7.5e-14 |
-| **Regression: `bart_machine_get_posterior()`** | 12.724 s | 5.769 s | **2.21x** | < 1e-15 |
-| **Regression: `calc_credible_intervals()`** | 8.057 s | 1.982 s | **4.07x** | < 1e-15 |
-| **Classification: `predict(type="prob")`** | 9.805 s | 0.492 s | **19.93x** | 5.5e-8 |
-| **Classification: `bart_machine_get_posterior()`** | 15.814 s | 6.605 s | **2.39x** | 1.1e-7 |
-| **Classification: `calc_credible_intervals()`** | 10.146 s | 2.096 s | **4.84x** | 1.1e-7 |
+  ```r
+  dir.create("bart145"); .libPaths(c("bart145", .libPaths()))
+  remotes::install_github("kapelner/bartMachine", ref = "v1.4.5", subdir = "bartMachine")
+  options(java.parameters = c("-Xmx2g", "--add-modules=jdk.incubator.vector"))   # before the package is loaded
+  library(bartMachine)
+  bart_machine_export(readRDS("old_model.rds"), "portable.rds")
+  ```
+* The same `seed` gives other random draws than in 1.x, so results differ by Monte Carlo error.
+* `calc_credible_intervals()` and `calc_prediction_intervals()` name their columns `ci_lower`, `ci_upper` and `pi_lower`, `pi_upper`
+  (without `_bd`).
+* `replace_missing_data_with_x_j_bar`, `impute_missingness_with_rf_impute` and `num_rand_samps_in_library` were removed. Use
+  `use_missing_data = TRUE`.
+* `set_bart_machine_num_cores()` sets how many cores all functions use (the default is 1); set `num_chains` and a `seed` to get the same
+  model whatever the number of cores.
+* Prediction on a GPU (NVIDIA, AMD, Intel, Apple) is off by default and needs a library that is built separately: see
+  [`gpu/README.md`](gpu/README.md).
 
-Note: `get_posterior` functions return large matrices (N_TEST × N_SAMP), so PCIe memory transfer limits GPU gains. Posterior-mean and credible-interval functions — which return only N_TEST outputs — scale best onto the GPU. The classification numerical differences (~1e-7) reflect GPU vs JVM precision for the `exp()` function used in the probit transform; differences are scientifically negligible.
 
-We also migrated several computationally intensive tasks from R loops to a high-performance Java backend using virtual threads. The following table summarizes the speedups achieved on a 4-core system (CPU-only):
+For AI agents and assistants
+----------------------------
 
-| Operation | Baseline (R) | Current (Java) | **Speedup** | Correctness |
-| :--- | :--- | :--- | :--- | :--- |
-| **Variable Selection** | 6.568s | 0.701s | **9.37x** | Match: TRUE |
-| **Covariate Importance** | 4.364s | 0.662s | **6.59x** | Match: TRUE |
-| **K-Fold CV (RMSE)** | 1.802s | 1.439s | **1.25x** | Diff: 0.14 |
+* **Docs for language models**: [llms.txt](https://kapelner.github.io/bartMachine/llms.txt) and every help page as plain text in
+  [llms-full.txt](https://kapelner.github.io/bartMachine/llms-full.txt).
+* **Agent Skill**: [`skills/bartmachine/SKILL.md`](skills/bartmachine/SKILL.md), with [tested recipes](skills/bartmachine/references/recipes.md)
+  for the common tasks.
+* **MCP server**: comes with the package; `Rscript -e "bartMachine::mcp_serve()"` lets agents fit models and predict with intervals
+  without writing code ([`mcp/`](mcp/) has the client setup).
+* **Claude Code plugin** (the skill and the MCP server): `/plugin marketplace add kapelner/bartMachine`, then
+  `/plugin install bartmachine@bartmachine`.
+* **Working on this repository**: read [`AGENTS.md`](AGENTS.md) and [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
-Note: Numerical differences in CV results are expected due to initialization variances in the independent multi-threaded BART builds now handled by the JVM.*
-
-The R→Java migration speedups apply on top of the GPU speedups for `var_selection_by_permute`, `cov_importance_test`, and `k_fold_cv`, since their internal prediction calls also dispatch to the GPU when N_TEST ≥ 1000. These results are unshown.
-
-v1.4.1.1 to v1.3.5
-------------------
-
-You can see how we did these benchmarks in `run_comparisons.sh`. We compared regression and classification for 1 core and 12 cores for (a) predictions (to ensure they are roughly the same to the previous version) and (b) speed. Here are the results.
-
-```
---- Single-Core Regression ---
-Maximum Absolute Difference in Predictions (Last Iter): 3.10832
-Average MSE (Old): 2.0015080457
-Average MSE (New): 2.0337961078
-MSE Difference Mean: 3.2288e-02 (p-val: 4.4706e-01)
-Winner (MSE): No Significant Difference
-Average Train Time (Old): 8.057 s, (New): 4.369 s
-Average Predict Time (Old): 14.013 s, (New): 2.558 s
-Training Speedup: 45.77%
-Predict Speedup: 81.74%
-Training Time p-value:   3.6343e-08
-Prediction Time p-value: 1.2483e-10
-
---- Multi-Core Regression (12 Cores) ---
-Maximum Absolute Difference in Predictions (Last Iter): 1.24406
-Average MSE (Old): 1.7044720879
-Average MSE (New): 1.6851107882
-MSE Difference Mean: -1.9361e-02 (p-val: 7.0423e-02)
-Winner (MSE): No Significant Difference
-Average Train Time (Old): 8.864 s, (New): 2.605 s
-Average Predict Time (Old): 1.644 s, (New): 0.307 s
-Training Speedup: 70.61%
-Predict Speedup: 81.32%
-Training Time p-value:   3.5447e-24
-Prediction Time p-value: 1.7334e-12
-
---- Single-Core Classification ---
-Maximum Absolute Difference in Predictions (Last Iter): 0.0561842
-Average Misclassification Error (Old): 0.1693235294
-Average Misclassification Error (New): 0.1694411765
-Misclassification Error Difference Mean: 1.1765e-04 (p-val: 8.5238e-01)
-Winner (Misclassification Error): No Significant Difference
-Average Train Time (Old): 10.508 s, (New): 5.903 s
-Average Predict Time (Old): 13.741 s, (New): 2.703 s
-Training Speedup: 43.82%
-Predict Speedup: 80.33%
-Training Time p-value:   1.0643e-10
-Prediction Time p-value: 3.8494e-09
-
---- Multi-Core Classification (12 Cores) ---
-Maximum Absolute Difference in Predictions (Last Iter): 0.0584479
-Average Misclassification Error (Old): 0.1687058824
-Average Misclassification Error (New): 0.1687941176
-Misclassification Error Difference Mean: 8.8235e-05 (p-val: 7.6356e-01)
-Winner (Misclassification Error): No Significant Difference
-Average Train Time (Old): 11.213 s, (New): 4.098 s
-Average Predict Time (Old): 1.941 s, (New): 0.318 s
-Training Speedup: 63.45%
-Predict Speedup: 83.63%
-Training Time p-value:   4.0458e-23
-Prediction Time p-value: 4.4088e-15
-```
 
 Acknowledgements
-------------------
+----------------
 
-We thank Ed George, Abba Krieger, Shene Jensen and Richard Berk for helpful discussions. We thank Matt Olson for pointing out an important memory issue. We thank [JProfiler](http://www.ej-technologies.com/products/jprofiler/overview.html) for profiling the code which allowed us to create a lean implementation. We thank claude, codex and gemini for helping code v1.4+.
+We thank Ed George, Abba Krieger, Shene Jensen and Richard Berk for helpful discussions. We thank Matt Olson for pointing out an
+important memory issue. We thank claude, codex and gemini for helping code v1.4+.

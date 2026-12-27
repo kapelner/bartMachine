@@ -1,0 +1,295 @@
+# Monthly audit of the algorithms in metadata/algorithms/ (ported from the EDI package). It never builds the package. Both
+# jobs keep metadata/algorithms/REPORT.md current by pull requests; nothing is pushed to master and no issue is opened.
+#  - drift:    mechanical checks (comparator versions, files changed since their last review, findings without a decision,
+#              and that algorithm_inventory.csv and algorithm_references.csv are complete and current). One pull request,
+#              branch algorithm-audit/drift, updated in place while it is open.
+#  - research: one Claude agent per problem of algorithm_taxonomy.json searches the web for a faster acceptable algorithm,
+#              and `inventory.N` agents judge new and changed functions against the inventory. Prompts and output schemas are in
+#              .github/prompts/. One pull request per run: the report, the run's findings and the inventory updates.
+# Research needs the repository secret CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`) or ANTHROPIC_API_KEY; without one, every
+# task is reported as not run and the workflow fails.
+# To run it on your own machine: python3 .github/scripts/algorithm_audit_run.py local --work <folder>
+# Procedure: metadata/algorithms/README.md. Scheduled runs use the workflow on master.
+
+name: algorithm-audit-drift
+
+on:
+  schedule:
+    - cron: "7 6 21 * *"   # drift: the 21st
+    # research: after the second Thursday of the month. EDI's run follows the first Thursday, and both use the same quota. Cron cannot say
+    # "second Thursday" (a day of the month and a weekday match either), so it fires every Thursday and the plan job drops the others.
+    - cron: "7 22 * * 4"
+  workflow_dispatch:
+    inputs:
+      research_tasks:
+        description: "Research: 'all', 'changed' (problems that are new, have new code or a deferred finding that is due), 'none', or problem ids, audit rows (A-J) and 'inventory', separated by commas"
+        default: changed
+
+permissions:
+  contents: read
+
+env:
+  AUTHOR_NAME: github-actions[bot]
+  AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+
+jobs:
+  drift:
+    if: ${{ github.event_name != 'schedule' || github.event.schedule == '7 6 21 * *' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0   # reads the history of the watched files
+
+      - name: Test the scripts
+        run: |
+          python3 .github/scripts/test_algorithm_audit_drift.py
+          python3 .github/scripts/test_agent_failure.py
+
+      - name: Check, and write the report
+        id: report
+        run: |
+          python3 .github/scripts/algorithm_audit_drift.py --out "$RUNNER_TEMP/drift.md"
+          cat "$RUNNER_TEMP/drift.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "status=$(python3 .github/scripts/algorithm_audit_run.py report --drift "$RUNNER_TEMP/drift.md")" >> "$GITHUB_OUTPUT"
+
+      - name: Open or update the pull request
+        # from a run by hand on another branch, the pull request would contain that branch's commits
+        if: ${{ steps.report.outputs.status == 'CHANGED' && github.ref_name == github.event.repository.default_branch }}
+        env:
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          branch=algorithm-audit/drift
+          git config user.name "$AUTHOR_NAME"
+          git config user.email "$AUTHOR_EMAIL"
+          git switch -c "$branch"
+          git add metadata/algorithms/REPORT.md
+          git commit -m "Algorithm report: drift checks of $(date -u +%Y-%m-%d)"
+          git push --force origin "$branch"
+          { echo "The drift checks changed \`metadata/algorithms/REPORT.md\`. A flag means look again, not wrong."
+            echo
+            echo "Procedure: \`metadata/algorithms/README.md\`."
+            tail -n +4 "$RUNNER_TEMP/drift.md" | head -c 60000; } > "$RUNNER_TEMP/body.md"
+          number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --base "$BASE" --head "$branch" --title "Algorithm report: drift checks" --body-file "$RUNNER_TEMP/body.md"
+          fi
+
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      tasks: ${{ steps.plan.outputs.tasks }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          REQUESTED: ${{ github.event.inputs.research_tasks }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Agents start from the research log on this branch. While the last run's pull request is open its results are not in it, and a
+          # new run would do the same research again.
+          if [ "$REQUESTED" != none ]; then
+            open=$(gh pr list --state open --limit 200 --json number,headRefName \
+              --jq '[.[] | select(.headRefName | startswith("algorithm-audit/research-")) | "#\(.number)"] | join(", ")')
+            if [ -n "$open" ] && [ "$EVENT" = schedule ]; then
+              echo "::warning::no research: merge or close $open first, so that the agents start from its results"
+              echo "tasks=[]" >> "$GITHUB_OUTPUT"
+              exit 0
+            elif [ -n "$open" ]; then
+              echo "::warning::the results in $open are not merged, so this run does not know them"
+            fi
+          fi
+          if [ "$EVENT" = schedule ]; then
+            REQUESTED=none
+            if [ "$SCHEDULE" = "7 22 * * 4" ]; then
+              day=$(date -u -d '12 hours ago' +%-d)   # still that Thursday if GitHub starts the run late
+              if [ "$day" -ge 8 ] && [ "$day" -le 14 ]; then REQUESTED=all; fi
+            fi
+          fi
+          echo "tasks=$(python3 .github/scripts/algorithm_audit_run.py plan --tasks "$REQUESTED")" | tee -a "$GITHUB_OUTPUT"
+
+  research:
+    needs: plan
+    if: ${{ needs.plan.outputs.tasks != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # two research runs would edit the same files, so the same task of two runs does not overlap
+    concurrency:
+      group: algorithm-research-${{ matrix.task }}
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        task: ${{ fromJSON(needs.plan.outputs.tasks) }}
+    env:
+      TASK: ${{ matrix.task }}
+      HAS_KEY: ${{ secrets.ANTHROPIC_API_KEY != '' || secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Prepare the task
+        id: prep
+        run: |
+          mkdir -p research transcript
+          python3 .github/scripts/algorithm_audit_run.py prepare --task "$TASK" --dir . > "$RUNNER_TEMP/how.json"
+          prompt=$(jq -r .prompt "$RUNNER_TEMP/how.json")
+          {
+            echo "what=$(jq -r .what "$RUNNER_TEMP/how.json")"
+            echo "model=$(jq -r .model "$RUNNER_TEMP/how.json")"
+            echo "extra_args=$(jq -r '.extra_args | join(" ")' "$RUNNER_TEMP/how.json")"
+            echo "prompt=$prompt"
+            echo "schema=$(jq -c . ".github/prompts/$prompt.schema.json")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: No key
+        if: ${{ env.HAS_KEY != 'true' }}
+        run: echo "neither the CLAUDE_CODE_OAUTH_TOKEN nor the ANTHROPIC_API_KEY repository secret is set" > "research/$TASK.notrun"
+
+      # The agents read untrusted web pages, so they can only read: see ALLOWED and DENIED in algorithm_audit_run.py.
+      - name: Run the agent
+        id: claude
+        if: ${{ env.HAS_KEY == 'true' }}
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Read .github/prompts/${{ steps.prep.outputs.prompt }}.md and follow it exactly.
+            Your task: ${{ steps.prep.outputs.what }}. Today is the run date of this audit.
+          claude_args: |
+            --tools "Read,Glob,Grep,WebSearch,WebFetch"
+            --allowedTools "Read,Glob,Grep,WebSearch,WebFetch"
+            --disallowedTools "Bash,Agent,Task,Edit,Write,NotebookEdit,Read(//proc/**),Read(//sys/**),Read(//etc/**),Read(~/.config/**),Read(~/.ssh/**),Read(~/.claude/**)"
+            --model ${{ steps.prep.outputs.model }}
+            ${{ steps.prep.outputs.extra_args }}
+            --max-turns 100
+            --json-schema '${{ steps.prep.outputs.schema }}'
+
+      - name: Save the agent's output
+        if: ${{ always() && env.HAS_KEY == 'true' }}
+        env:
+          OUT: ${{ steps.claude.outputs.structured_output }}
+          OUTCOME: ${{ steps.claude.outcome }}
+          TRANSCRIPT: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          if [ -n "$OUT" ]; then
+            printf '%s' "$OUT" > "research/$TASK.json"
+          else
+            python3 .github/scripts/agent_failure.py "$TRANSCRIPT" --outcome "$OUTCOME" > "research/$TASK.notrun"
+          fi
+          if [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ]; then
+            cp "$TRANSCRIPT" "transcript/$TASK.json"
+            python3 .github/scripts/algorithm_audit_search_log.py extract --task "$TASK" \
+              --transcript "$TRANSCRIPT" --out "research/$TASK.searches.json"
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: transcript-${{ matrix.task }}
+          path: transcript/
+          retention-days: 90
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: research-${{ matrix.task }}
+          path: research/
+
+  research-pr:
+    needs: [plan, research]
+    if: ${{ always() && needs.plan.result == 'success' && needs.plan.outputs.tasks != '[]' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASE: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: research-*
+          path: ${{ runner.temp }}/research
+          merge-multiple: true
+
+      - name: Apply the agents' output and write the report
+        id: apply
+        env:
+          TASKS: ${{ needs.plan.outputs.tasks }}
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          mkdir -p "$RUNNER_TEMP/research"
+          python3 .github/scripts/algorithm_audit_drift.py --research-batches --out "$RUNNER_TEMP/batches.json"
+          status=$(python3 .github/scripts/algorithm_audit_research_apply.py --dir "$RUNNER_TEMP/research" \
+            --tasks "$(jq -r 'join(",")' <<< "$TASKS")" --batches "$RUNNER_TEMP/batches.json" \
+            --run-id "$GITHUB_RUN_ID" --pr-body "$RUNNER_TEMP/body.md" --notrun-out "$RUNNER_TEMP/notrun")
+          python3 .github/scripts/algorithm_audit_drift.py --out "$RUNNER_TEMP/drift.md"
+          python3 .github/scripts/algorithm_audit_run.py report --drift "$RUNNER_TEMP/drift.md"
+          cat "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          echo "notrun=$(cat "$RUNNER_TEMP/notrun")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: algorithm-report
+          path: metadata/algorithms/
+
+      - name: Open the pull request
+        if: ${{ steps.apply.outputs.status == 'CHANGES' }}
+        run: |
+          date=$(date -u +%Y-%m-%d)
+          branch="algorithm-audit/research-$date-$GITHUB_RUN_ID"
+          git config user.name "$AUTHOR_NAME"
+          git config user.email "$AUTHOR_EMAIL"
+          git switch -c "$branch"
+          git add metadata/algorithms
+          git commit -m "Algorithm research of $date: report, findings and inventory updates" \
+            -m "By the workflow algorithm-audit-drift, run $GITHUB_RUN_ID."
+          # GITHUB_TOKEN may not push a branch whose workflow files differ from the default branch's, so start from its latest commit
+          git fetch --quiet origin "$BASE"
+          if ! git rebase "origin/$BASE"; then
+            git rebase --abort
+            echo "::error::$BASE changed the same files while the research ran; apply the algorithm-report artifact by hand"
+            exit 1
+          fi
+          for f in metadata/algorithms/*.json; do
+            python3 -m json.tool "$f" > /dev/null || { echo "::error::$f is not valid JSON after the rebase"; exit 1; }
+          done
+          git push origin "$branch"
+          gh pr create --base "$BASE" --head "$branch" --title "Algorithm report: research of $date" --body-file "$RUNNER_TEMP/body.md"
+
+      # last, so that the tasks that did run still reach a pull request
+      - name: Fail if a task did not run
+        if: ${{ always() && steps.apply.outputs.notrun != '' && steps.apply.outputs.notrun != '0' }}
+        env:
+          NOTRUN: ${{ steps.apply.outputs.notrun }}
+        run: |
+          echo "::error::$NOTRUN research tasks did not run; the findings file of the run says why"
+          exit 1

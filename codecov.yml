@@ -1,0 +1,62 @@
+# Codecov: one flag per language, each with its README badge. r and cpp come from test-coverage.yaml (covr), the others from the Linux
+# runner of each job in languages.yml. That workflow tests only the languages a push touches, so every flag is carried forward: a report
+# without a language keeps that language's last numbers. Each flag has its own paths, so the flags do not mix.
+ignore:
+  # the copies of the engine inside the packages (bindings/vendor.py), measured once as the flag cpp
+  - "**/engine/**"
+  - "erlang/c_src/engine/**"
+  - "rust/bartmachine-sys/engine/**"
+  - "go/internal/engine/**"
+  - "go/zengine*"
+  - "swift/Sources/CBartEngine/**"
+  - "javascript/wasm/**"
+  # code that compilers generate
+  - "csharp/src/BartMachine/obj/**"
+
+fixes:
+  # go test -coverprofile names the files by import path
+  - "github.com/kapelner/bartMachine/go/v2/::go/"
+
+flag_management:
+  default_rules:
+    carryforward: true
+  individual_flags:
+    - name: r
+      paths: [bartMachine/R/]
+      carryforward: true
+    - name: cpp
+      paths: [bartMachine/src/]
+      carryforward: true
+    - name: python
+      paths: [python/src/]
+      carryforward: true
+    - name: javascript
+      paths: [javascript/lib/]
+      carryforward: true
+    - name: java
+      paths: [java/src/main/]
+      carryforward: true
+    - name: csharp
+      paths: [csharp/src/]
+      carryforward: true
+    - name: julia
+      paths: [julia/src/, julia/ext/]
+      carryforward: true
+    - name: rust
+      paths: [rust/bartmachine/src/, rust/bartmachine-sys/src/]
+      carryforward: true
+    - name: go
+      paths: [go/]
+      carryforward: true
+    - name: ruby
+      paths: [ruby/lib/]
+      carryforward: true
+    - name: php
+      paths: [php/src/]
+      carryforward: true
+    - name: swift
+      paths: [swift/Sources/BartMachine/]
+      carryforward: true
+    - name: erlang
+      paths: [erlang/src/]
+      carryforward: true

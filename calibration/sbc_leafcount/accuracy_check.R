@@ -9,7 +9,9 @@ options(java.parameters = c("-Xmx1500m", "--add-modules=jdk.incubator.vector", "
 suppressPackageStartupMessages(library(bartMachine, lib.loc = lib))
 set_bart_machine_num_cores(1, verbose = FALSE)
 datasets_dir <- "/home/kapelner/workspace/bartMachine/datasets"
+source(file.path(datasets_dir, "download_data.R"))
 read_regression <- function(name) {   # as in ../run_study.R
+  ensure_datasets(name, datasets_dir)
   d <- read.csv(file.path(datasets_dir, paste0(name, ".csv")), check.names = TRUE)
   d <- d[complete.cases(d), ]
   d[] <- lapply(d, function(col) if (is.character(col)) factor(col) else col)

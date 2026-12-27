@@ -1,0 +1,7 @@
+num_trees=10
+num_burn_in=50
+num_samples=100
+num_chains=2
+sparse=1
+sample_k=-1
+seed=11

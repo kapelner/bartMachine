@@ -1,0 +1,11 @@
+[
+  { "what": "numbers, NA and empty cells", "csv": "x,y\n1,2.5\nNA,-3e2\n,.5\n", "columns": { "x": [1, null, null], "y": [2.5, -300, 0.5] }, "text": [] },
+  { "what": "texts with quotes, commas and line ends", "csv": "a,b\r\n\"x, \"\"y\"\"\",1\r\n\"two\nlines\",2\r\n", "columns": { "a": ["x, \"y\"", "two\nlines"], "b": [1, 2] }, "text": ["a"] },
+  { "what": "NA among texts is missing, an empty cell is not", "csv": "g\na\nNA\n\"\"\n", "columns": { "g": ["a", null, ""] }, "text": ["g"] },
+  { "what": "logicals become TRUE and FALSE", "csv": "f,g\nTRUE,T\nfalse,F\n,NA\n", "columns": { "f": ["TRUE", "FALSE", null], "g": ["TRUE", "FALSE", null] }, "text": ["f", "g"] },
+  { "what": "a column with one text is text", "csv": "x\n1\n2a\n", "columns": { "x": ["1", "2a"] }, "text": ["x"] },
+  { "what": "a byte order mark, no line end at the end, blank lines", "csv": "\ufeffx,y\n1,é\n\n2,b", "columns": { "x": [1, 2], "y": ["é", "b"] }, "text": ["y"] },
+  { "what": "a row of the wrong length", "csv": "x,y\n1,2\n3\n", "error": "data row 2" },
+  { "what": "two columns of one name", "csv": "x,x\n1,2\n", "error": "same name" },
+  { "what": "a header only", "csv": "x,y\n", "error": "no rows" }
+]

@@ -1,0 +1,60 @@
+The step that was tried after sample_leaf_variance (engine of 2.2.0 before the release; exact by exact_check.R)
+
+// Draws the standard deviation of the leaf values again, now given the values in units of it, so that they all move with it. Given the values themselves it
+// can hardly move, as there are many; the two steps together mix much better than either (the interweaving of Yu & Meng 2011). With the sum of the trees f,
+// the factor exp(u) of the standard deviation has the log density - 2 shape u - rate exp(-2u) / variance - |y - exp(u) f|^2 / (2 sigma^2).
+void Chain::rescale_leaf_values() {
+  complete_residuals();
+  double* __restrict fit = scratch_y_left_.data();
+  for (int i = 0; i < n_; i++) {
+    fit[i] = y_trans_[i] - residuals_[i];
+  }
+  const double fit_squares = kernels().dot(fit, fit, n_), products = kernels().dot(fit, y_trans_.data(), n_);
+  const double prior = s_.leaf_var_rate / sigsq_mu_;
+  const auto ln_density = [&](double u) {
+    const double factor = portable_exp(u);
+    return -2 * s_.leaf_var_shape * u - prior / (factor * factor) - factor * (0.5 * factor * fit_squares - products) / sigsq_;
+  };
+  // a slice sampling step (Neal 2003), which steps out from the present value u = 0
+  const double WIDTH = 0.1;
+  const double height = ln_density(0) + portable_log(rng_.uniform());
+  double low = -WIDTH * rng_.uniform(), high = low + WIDTH;
+  while (ln_density(low) > height) {
+    low -= WIDTH;
+  }
+  while (ln_density(high) > height) {
+    high += WIDTH;
+  }
+  double u = low + rng_.uniform() * (high - low);
+  while (!(ln_density(u) > height) && high > low) {
+    (u < 0 ? low : high) = u;
+    u = low + rng_.uniform() * (high - low);
+  }
+  const double factor = portable_exp(u);
+  sigsq_mu_ *= factor * factor;
+  for (Node* leaf : node_list_) {
+    leaf->leaf_value *= factor;
+  }
+  for (Tree& tree : trees_) {
+    for (double& v : tree.value) {
+      v *= factor;
+    }
+  }
+  // The rounding errors in the residuals are multiplied too. Over many iterations these factors make a random walk on the log scale, which would
+  // blow the errors up, so before that can happen the residuals are computed from the trees
+  ln_error_growth_ = std::max(0.0, ln_error_growth_ + u);
+  if (ln_error_growth_ > 7) {
+    ln_error_growth_ = 0;
+    residuals_ = y_trans_;
+    for (const Tree& tree : trees_) {
+      for (int i = 0; i < n_; i++) {
+        residuals_[i] -= tree.value[tree.leaf_of[i]];
+      }
+    }
+    return;
+  }
+  for (int i = 0; i < n_; i++) {
+    residuals_[i] = y_trans_[i] - factor * fit[i];
+  }
+}
+

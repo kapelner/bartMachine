@@ -1,0 +1,6 @@
+// The C interface of bartMachine's engine, from a library that is on the machine: libbart (bart.dll on Windows)
+module CBart [system] {
+    header "bart.h"
+    link "bart"
+    export *
+}

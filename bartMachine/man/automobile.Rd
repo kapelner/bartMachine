@@ -5,8 +5,17 @@
 \alias{automobile}
 \title{Data concerning automobile prices.}
 \source{
-K Bache and M Lichman. UCI machine learning repository, 2013.
-\url{https://archive.ics.uci.edu/dataset/10/automobile}, \doi{10.24432/C5B01C}
+J. Schlimmer (1985). Automobile [Dataset]. UCI Machine Learning Repository.
+\url{https://archive.ics.uci.edu/dataset/10/automobile}, \doi{10.24432/C5B01C}. The donor compiled it from the 1985 Ward's
+Automotive Yearbook and two publications on insurance.
+
+Terms: the page of the data set says (read on 2026-12-23) \dQuote{This dataset is licensed under a Creative Commons Attribution 4.0
+International (CC BY 4.0) license}, \url{https://creativecommons.org/licenses/by/4.0/}. That license, not the package's, applies to this
+copy. It comes without warranties, as the license says.
+
+Changes made to the original: the 4 automobiles without a price were dropped, and so was the predictor \code{make}; the price was
+replaced by its natural logarithm, \code{log_price}; the numbers of doors and of cylinders, words in the original, were made numbers; the two missing
+numbers of doors were set to 4; and the columns were renamed.
 }
 \usage{
 data(automobile)
@@ -14,10 +23,9 @@ data(automobile)
 \description{
 The \code{automobile} data frame has 201 rows and 25 columns and
   concerns automobiles in the 1985 Auto Imports Database. The response
-  variable, \code{price}, is the log selling price of the automobile. There
+  variable, \code{log_price}, is the natural logarithm of the price of the automobile. There
   are 7 categorical predictors and 17 continuous / integer predictors which
   are features of the automobiles. 41 automobiles have missing data in one
-  or more of the feature entries. This dataset is true to the original except
-  with a few of the predictors dropped.
+  or more of the feature entries. The section Source lists what differs from the original.
 }
 \keyword{datasets}

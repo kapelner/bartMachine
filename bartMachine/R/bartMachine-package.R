@@ -1,7 +1,7 @@
 #' bartMachine: Bayesian Additive Regression Trees
 #'
-#' @importFrom rJava .jpackage .jcall .jnew .jevalArray .jarray is.jnull .jcache .jcast .jnull
-#' @import bartMachineJARs
+#' @useDynLib bartMachine, .registration = TRUE
+#' @importFrom Rcpp evalCpp
 #' @import stats
 #' @importFrom utils head packageVersion tail
 #' @importFrom grDevices rgb

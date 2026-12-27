@@ -4,21 +4,27 @@
 \alias{bart_machine_get_posterior}
 \title{Get Full Posterior Distribution}
 \usage{
-bart_machine_get_posterior(bart_machine, new_data, verbose = TRUE)
+bart_machine_get_posterior(
+  bart_machine,
+  new_data,
+  verbose = getOption("bartMachine.verbose", TRUE)
+)
 }
 \arguments{
 \item{bart_machine}{An object of class ``bartMachine''.}
 
 \item{new_data}{A data frame containing observations at which draws from posterior distribution of \eqn{\hat{f}(x)} are to be obtained.}
 
-\item{verbose}{If TRUE, prints preprocessing-related messages.}
+\item{verbose}{If TRUE, prints preprocessing-related messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 }
 \value{
 Returns a list with the following components:
 %%  If it is a LIST, use
   \item{y_hat}{Posterior mean estimates. For regression, the estimates have the same units as the response. For classification, the estimates are probabilities.}
   \item{new_data}{The data frame with rows at which the posterior draws are to be generated. Column names should match that of the training data.}
-  \item{y_hat_posterior_samples}{The full set of posterior samples of size \code{num_iterations_after_burn_in} for each observation. For regression, the estimates have the same units as the response. For classification, the estimates are probabilities.}
+  \item{y_hat_posterior_samples}{The full set of posterior samples of size \code{num_samples} for each observation. For regression, the estimates have the same units as the response. For classification, the estimates are probabilities.}
+For a multiclass model (see \code{\link{bartMachine_multiclass}}), \code{y_hat} is an n x K matrix of the posterior means of the class probabilities
+and \code{y_hat_posterior_samples} an n x \code{num_samples} x K array of their draws; the last dimension is named by the levels.
 %% ...
 }
 \description{
@@ -65,5 +71,5 @@ print(posterior$y_hat)
 \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

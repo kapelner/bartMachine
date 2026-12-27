@@ -15,45 +15,19 @@
 #' n = 50
 #' X = data.frame(x1 = rnorm(n), x2 = runif(n))
 #' y = X$x1 + rnorm(n)
-#' bart_machine = bartMachine(X, y, flush_indices_to_save_RAM = FALSE)
+#' bart_machine = bartMachine(X, y)
 #' idx = node_prediction_training_data_indices(bart_machine)
 #' }
 #' @export
 node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
   assert_class(bart_machine, "bartMachine")
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
   assert_data_frame(new_data, null.ok = TRUE)
 
-	if (bart_machine$flush_indices_to_save_RAM){
-		stop("Node prediction training data indices cannot be computed if \"flush_indices_to_save_RAM\" was used to construct the BART model.")
-	}
-	
-	call_java <- function(arg){
-		res <- .jcall(
-			bart_machine$java_bart_machine,
-			"[[[[Z",
-			"getNodePredictionTrainingIndicies",
-			arg,
-			simplify = TRUE
-		)
-		if (is.null(res)){
-			stop(
-				"Java failed to produce node prediction training data indices. ",
-				"Ensure the model was built with flush_indices_to_save_RAM = FALSE ",
-				"and that the Java object is still valid.",
-				call. = FALSE
-			)
-		}
-		res
-	}
-
-	if (is.null(new_data)){
-		double_vec_null = .jcast(.jnull(), new.class = "[[D", check = FALSE, convert.array = FALSE)
-		call_java(double_vec_null)
-	} else {
-		#java needs the numeric design matrix the model was trained on (dummies, missing-data columns), not the raw data frame
-		call_java(prepare_prediction_data(bart_machine, new_data)$array)
-	}	
+	need_training_data(bart_machine, "node_prediction_training_data_indices()")
+	x_train = training_predictors(bart_machine)
+	x_star = if (is.null(new_data)) x_train else prepare_prediction_data(bart_machine, new_data)
+	bart_same_leaf_cpp(bart_machine$fit$forest, x_train, x_star)
 }
 
 #' Gets Training Sample Projection / Weights
@@ -75,7 +49,6 @@ node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
 #'
 #' @examples
 #' \dontrun{
-#' options(java.parameters = c("-Xmx20g", "--add-modules=jdk.incubator.vector", "-XX:+UseZGC"))
 #' pacman::p_load(bartMachine, tidyverse)
 #' 
 #' seed = 1984
@@ -86,11 +59,10 @@ node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
 #' y = x + rnorm(n, 0, sigma)
 #' 
 #' num_trees = 200
-#' num_iterations_after_burn_in = 1000
+#' num_samples = 1000
 #' bart_mod = bartMachine(data.frame(x = x), y,
-#' 	flush_indices_to_save_RAM = FALSE,
-#' 	num_trees = num_trees,
-#' 	num_iterations_after_burn_in = num_iterations_after_burn_in,
+#' 		num_trees = num_trees,
+#' 	num_samples = num_samples,
 #' 	seed = seed)
 #' bart_mod
 #' 
@@ -125,26 +97,21 @@ node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
 #' @export
 get_projection_weights = function(bart_machine, new_data = NULL, regression_kludge = FALSE){
   assert_class(bart_machine, "bartMachine")
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
   assert_data_frame(new_data, null.ok = TRUE)
   assert_flag(regression_kludge)
 
-	if (bart_machine$flush_indices_to_save_RAM){
-		stop("Node prediction training data indices cannot be computed if \"flush_indices_to_save_RAM\" was used to construct the BART model.")
-	}
+	need_training_data(bart_machine, "get_projection_weights()")
+	stop_if_quantile(bart_machine, "get_projection_weights()", "a quantile is not a weighted average of the responses.")
 	if (regression_kludge){
 		if (is.null(new_data)){
-			new_data = bart_machine$X
+			new_data = training_data(bart_machine)
 		}
-		yhats = predict(bart_machine, new_data)
+		yhats = predict(on_modelled_scale(bart_machine), new_data)
 	}
-	if (is.null(new_data)){
-		double_vec_null = .jcast(.jnull(), new.class = "[[D", check = FALSE, convert.array = FALSE)
-		weights = bart_java_matrix(.jcall(bart_machine$java_bart_machine, "[D", "getProjectionWeightsColumnMajor", double_vec_null), nrow = bart_machine$n)
-	} else {
-		prepared_data = prepare_prediction_data(bart_machine, new_data)
-		weights = bart_java_matrix(.jcall(bart_machine$java_bart_machine, "[D", "getProjectionWeightsColumnMajor", prepared_data$array), nrow = nrow(prepared_data$data))
-	}	
+	x_train = training_predictors(bart_machine)
+	x_star = if (is.null(new_data)) x_train else prepare_prediction_data(bart_machine, new_data)
+	weights = bart_projection_weights_cpp(bart_machine$fit$forest, x_train, x_star, as.integer(bart_machine_num_cores()))
 	if (regression_kludge){
 		yhat_star_projection = as.numeric(weights %*% bart_machine$y)
 		weights * as.numeric(coef(lm(yhats ~ yhat_star_projection))[2]) #scale it back
@@ -153,8 +120,6 @@ get_projection_weights = function(bart_machine, new_data = NULL, regression_klud
 	}
 }
 
-BAD_FLAG_INT = -2147483647
-BAD_FLAG_DOUBLE = -1.7976931348623157e+308
 #' Gets Raw Node data
 #'
 #' @description
@@ -165,10 +130,16 @@ BAD_FLAG_DOUBLE = -1.7976931348623157e+308
 #'
 #' @return
 #' Returns a list object that contains all the information for all trees in a given Gibbs sample.
+#' A leaf's \code{y_avg}, the average of the response of the training records in it, and the posterior mean of its value
+#' (\code{posterior_mean}), which is computed from it, are \code{NA} unless the model keeps these averages: models built with
+#' \code{keep_leaf_y_avg = TRUE} (see \code{\link{bartMachine}}; off by default since version 2.3.0, which makes models about half the
+#' size), models built by versions 2.0 to 2.2, and models imported from exports of such models (\code{\link{bart_machine_export}} keeps
+#' them). Models loaded with \code{\link{bart_machine_load}} do not have them.
+#' The posterior variance of a leaf's value (\code{posterior_var}) needs only the number of training records in the leaf, so it is
+#' given whenever the training data are (not for imported and loaded models, nor for quantile models, whose records have latent weights).
 #'
 #' @examples
 #' \dontrun{
-#' options(java.parameters = c("-Xmx20g", "--add-modules=jdk.incubator.vector", "-XX:+UseZGC"))
 #' pacman::p_load(bartMachine)
 #' 
 #' seed = 1984
@@ -179,11 +150,10 @@ BAD_FLAG_DOUBLE = -1.7976931348623157e+308
 #' y = x + rnorm(n, 0, sigma)
 #' 
 #' num_trees = 200
-#' num_iterations_after_burn_in = 1000
+#' num_samples = 1000
 #' bart_mod = bartMachine(data.frame(x = x), y,
-#' 	flush_indices_to_save_RAM = FALSE,
-#' 	num_trees = num_trees,
-#' 	num_iterations_after_burn_in = num_iterations_after_burn_in,
+#' 		num_trees = num_trees,
+#' 	num_samples = num_samples,
 #' 	seed = seed)
 #' 
 #' raw_node_data = extract_raw_node_data(bart_mod)
@@ -192,88 +162,23 @@ BAD_FLAG_DOUBLE = -1.7976931348623157e+308
 #' @export
 extract_raw_node_data = function(bart_machine, g = 1){
   assert_class(bart_machine, "bartMachine")
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
   assert_int(g, lower = 1)
   
 	if (g < 1 | g > bart_machine$num_iterations_after_burn_in){
 		stop("g is the gibbs sample number i.e. it must be a natural number between 1 and the number of iterations after burn in")
 	}
-	raw_data_java = .jcall(bart_machine$java_bart_machine, "[LbartMachine/bartMachineTreeNode;", "extractRawNodeInformation", as.integer(g - 1), simplify = TRUE)
-	raw_data = list()
-	for (m in 1 : bart_machine$num_trees){
-		raw_data[[m]] = extract_node_data(raw_data_java[[m]])	
-	}
-	raw_data
+	#the training data, for the number of training records in every node (an imported model has none). The engine computes the moments of
+	#the posterior of a leaf value from the prior variance of a leaf value and sigma^2 when those of sample g were drawn (from the record of
+	#sigma^2): a model loaded from the engine's model file has no k, and an imported one no record, which makes them NA
+	s = bart_machine$engine_settings
+	record = if (is.null(model_quantile(bart_machine))) bart_machine$fit$sigsqs else NULL #NA too for a quantile model, whose records have weights that are not kept
+	bart_nodes_cpp(bart_machine$fit$forest, as.integer(g - 1),
+		if (isTRUE(bart_machine$imported)) NULL else training_predictors(bart_machine),
+		bart_machine$pred_type == "classification", record,
+		as.integer(bart_machine$num_iterations_after_burn_in),
+		if (is.null(record)) 1L else as.integer(bart_machine_get_num_chains(bart_machine)),
+		if (is.null(record)) 0L else as.integer(bart_machine$num_burn_in), bart_machine_get_thin(bart_machine),
+		if (is.null(s$k) || is.null(s$num_trees)) NA_real_ else as.numeric(s$k))
 }
 
-extract_node_data = function(node_java){
-	node_data = list()
-	node_data$java_obj = node_java
-	node_data$left_java_obj = node_java$left
-	node_data$right_java_obj = node_java$right
-	node_data$depth = node_java$depth
-	node_data$isLeaf = node_java$isLeaf
-
-	node_data$sendMissingDataRight = node_java$sendMissingDataRight
-
-	node_data$n_eta = node_java$n_eta
-	node_data$string_id = node_java$stringID()
-	node_data$is_stump = node_java$isStump()
-	node_data$string_location = node_java$stringLocation()
-	
-	if (node_java$splitAttributeM == BAD_FLAG_INT){
-		node_data$splitAttributeM = NA
-	} else {
-		node_data$splitAttributeM = node_java$splitAttributeM
-	}
-	
-	if (node_java$splitValue == BAD_FLAG_DOUBLE){
-		node_data$splitValue = NA
-	} else {
-		node_data$splitValue = node_java$splitValue
-	}
-	
-	if (node_java$y_pred == BAD_FLAG_DOUBLE){
-		node_data$y_pred = NA
-	} else {
-		node_data$y_pred = node_java$y_pred
-	}
-	
-	if (node_java$y_avg == BAD_FLAG_DOUBLE){
-		node_data$y_avg = NA
-	} else {
-		node_data$y_avg = node_java$y_avg
-	}
-	
-	if (node_java$posterior_var == BAD_FLAG_DOUBLE){
-		node_data$posterior_var = NA
-	} else {
-		node_data$posterior_var = node_java$posterior_var
-	}
-	
-	if (node_java$posterior_mean == BAD_FLAG_DOUBLE){
-		node_data$posterior_mean = NA
-	} else {
-		node_data$posterior_mean = node_java$posterior_mean
-	}
-	
-	if (!is.jnull(node_java$parent)){
-		node_data$parent_java_obj = node_java$parent
-	} else {
-		node_data$parent_java_obj = NA	
-	}
-	
-	if (!is.jnull(node_java$left)){
-		node_data$left = extract_node_data(node_java$left)
-	} else {
-		node_data$left = NA
-	}
-	if (!is.jnull(node_java$right)){
-		node_data$right = extract_node_data(node_java$right)
-	} else {
-		node_data$right = NA
-	}
-	node_data
-}
-		
-		

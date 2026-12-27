@@ -1,0 +1,10 @@
+# the copy of the engine, made by ../bindings/vendor.py
+/engine/
+/build/
+/prebuilds/
+/wasm/
+# the API pages of TypeDoc (npm run docs); docs/ itself has the vignette
+/docs/api/
+/node_modules
+*.node
+*.tgz

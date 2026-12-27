@@ -9,18 +9,54 @@
 #'
 #' Every model built to estimate the ``true'' and ``null'' variable inclusion proportions has the \code{interaction_constraints}
 #' of \code{bart_machine}. For regression these models are built many at a time, each with one Gibbs chain. For
-#' classification they are built one after another, each with one chain per core (see
-#' \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}.
+#' classification and ordinal models each has one chain per core (see
+#' \code{\link{set_bart_machine_num_cores}}), whatever \code{num_chains} was for \code{bart_machine}. They always have uniform split probabilities
+#' (\code{sparse = FALSE}), whatever the prior of \code{bart_machine}: the sparse prior piles the splits of every model, null ones included, onto a few
+#' variables, which raises the cutoffs until hardly anything is selected (before version 2.3.0 the models inherited it).
+#'
+#' An ordinal model may have \code{linear_covariates} and \code{random_intercepts}. The selection is then among the predictors of the trees only: the other parts
+#' are in every model built, and the null models' responses are permuted against them too.
+#'
+#' A variable is selected if its inclusion proportion on the data is above a cutoff from the \eqn{B} = \code{num_permutations} null models.
+#' The Local cutoff is the \eqn{k}-th largest null proportion of the variable itself and the Global Max cutoff the \eqn{k}-th largest of the
+#' null models' maxima over all variables, where \eqn{k} is \eqn{\alpha (B + 1)} rounded down. For the Global SE procedure the cutoffs are
+#' the mean plus \eqn{C} standard deviations of each variable's null proportions (a standard deviation below the average one of all variables counts as that average,
+#' as some variables are almost never split on). \eqn{C} is the \eqn{k}-th largest of the null models' maxima of the standardized proportions, where
+#' each null model is standardized by all others and the data, as the data are by the null models. With the defaults, \eqn{k = 5}: at most 4 of the 100 null values can be as large as that of a selected
+#' variable. This counts the observed value among the null ones, as a valid permutation test must (Phipson and Smyth 2010): if it is as likely
+#' as any of them to be the largest, the second largest and so on, the Local procedure selects a useless variable with probability at
+#' most \code{alpha}, and the Global Max and the Global SE procedure select any with probability at most \code{alpha}. (The proportions on the data are averages over \code{num_replicates} models and vary less than those of a single
+#' null model, which makes all three procedures more careful.)
+#'
+#' Bleich et al. (2014) use the \eqn{1 - \alpha} quantile of the null values without counting the observed one, as did this function before version
+#' 2.1.0, and standardize the null models by their own mean and standard deviation, as did this function before version 2.2.0. Selections can therefore be smaller than by the article's definition. With \code{num_permutations} below \code{1 / alpha - 1} (19 for
+#' \code{alpha = 0.05}) no variable can be selected; there is a warning, and the plots show the
+#' cutoffs at their upper edge.
+#'
+#' How much the procedures find depends on the data, and not always in the expected direction. In the package's calibration study
+#' (\code{calibration/inference/var_selection_study.R}, 50 data sets per setting), the Local procedure found all five useful variables of
+#' Friedman's function with 250 and with 500 records, but the Global Max procedure found 95\% of them with 250 records and 89\% with 500: with
+#' more records the weakest useful variable fell below the global cutoff more often. With small linear effects the global procedures found
+#' 30--40\% of the useful variables and in classification 40--65\%, where the Local procedure found 60--90\%. The error rates kept to
+#' \code{alpha} in every setting. This is a property of the procedures, not of their implementation (the same procedure run with the models of
+#' the package dbarts found the same): the global procedures guard against any false selection, which costs power for weak effects, so the
+#' Local procedure is the one to use when weak effects matter.
+#'
+#' Models built with \code{sparse = TRUE} (see \code{\link{bartMachine}}) offer another way: the share of the posterior samples in which some tree splits on a variable,
+#' \code{colMeans(get_var_counts_over_chain(bart_machine) > 0)}, averaged over about 10 models. In the package's simulations with a signal, the variables with a share above 0.5 were as good a selection or better, but without a
+#' signal that rule nearly always selected something, while the rules of this function keep to \code{alpha}.
+#'
 #' @param bart_machine An object of class ``bartMachine''.
-#' @param num_reps_for_avg Number of replicates to over over to for the BART model's variable inclusion proportions.
-#' @param num_permute_samples Number of permutations of the response to be made to generate the ``null'' permutation distribution.
-#' @param num_trees_for_permute Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.
+#' @param num_replicates Number of replicates to over over to for the BART model's variable inclusion proportions.
+#' @param num_permutations Number of permutations of the response to be made to generate the ``null'' permutation distribution. At least \code{1 / alpha - 1} are needed to select anything.
+#' @param num_trees Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.
 #' @param alpha Cut-off level for the thresholds.
 #' @param plot If TRUE, a plot showing which variables are selected by each of the procedures is generated.
 #' @param num_var_plot Number of variables (in order of decreasing variable inclusion proportion) to be plotted.
 #' @param bottom_margin A display parameter that adjusts the bottom margin of the graph if labels are clipped. The scale of this parameter is the same as set with \code{par(mar = c(....))} in R.
 #'   Higher values allow for more space if the crossed covariate names are long. Note that making this parameter too large will prevent plotting and the plot function in R will throw an error.
-#' @param verbose If TRUE, prints progress messages.
+#' @param verbose If TRUE, prints progress messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
+#' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
 #' Invisibly, returns a list with the following components:
@@ -42,14 +78,18 @@
 #' with Bayesian Additive Regression Trees. Journal of Statistical
 #' Software, 70(4), 1-40. \doi{10.18637/jss.v070.i04}
 #'
+#' Belinda Phipson, Gordon K. Smyth (2010). Permutation P-values Should Never Be Zero: Calculating Exact P-values When
+#' Permutations Are Randomly Drawn. Statistical Applications in Genetics and Molecular Biology, 9(1), Article 39.
+#' \doi{10.2202/1544-6115.1585}
+#'
 #' @seealso
 #' \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
-#' Although the reference only explores regression settings, this procedure is applicable to both regression and classification problems.
+#' Although the reference only explores regression settings, this procedure is applicable to regression, classification and ordinal problems.
 #' This function is parallelized by the number of cores set in \code{\link{set_bart_machine_num_cores}}.
 #'
 #' @examples
@@ -70,67 +110,44 @@
 #' print(var_sel$important_vars_global_max_names)
 #' }
 #' @export
-var_selection_by_permute = function(bart_machine, num_reps_for_avg = 10, num_permute_samples = 100, num_trees_for_permute = 20, alpha = 0.05, plot = TRUE, num_var_plot = Inf, bottom_margin = 10, verbose = TRUE){	
+var_selection_by_permute = function(bart_machine, num_replicates = 10, num_permutations = 100, num_trees = 20, alpha = 0.05, plot = TRUE, num_var_plot = Inf, bottom_margin = 10, verbose = getOption("bartMachine.verbose", TRUE), ...){
+  accept_old_names(list(...))	
   assert_class(bart_machine, "bartMachine")
-  assert_int(num_reps_for_avg, lower = 1)
-  assert_int(num_permute_samples, lower = 1)
-  assert_int(num_trees_for_permute, lower = 1)
+  assert_int(num_replicates, lower = 1)
+  assert_int(num_permutations, lower = 1)
+  assert_int(num_trees, lower = 1)
   assert_number(alpha, lower = 0, upper = 1)
   assert_flag(plot)
   assert_number(num_var_plot, lower = 1)
   assert_number(bottom_margin, lower = 0)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
+	stop_if_sampler_additions(bart_machine, "var_selection_by_permute", ordinal_ok = TRUE)
+	need_training_data(bart_machine, "var_selection_by_permute()")
+	warn_if_too_few_permutations(num_permutations, alpha)
 
-	permute_mat = matrix(NA, nrow = num_permute_samples, ncol = bart_machine$p) ##set up permute mat
-	colnames(permute_mat) = bart_machine$training_data_features_with_missing_features
-
-	if (bart_machine$pred_type == "regression") {
-		# Java path: builds all numRepsForAvg + numPermuteSamples models in parallel
-		raw_mat = bart_java_call(.jcall(bart_machine$java_bart_machine, "[[D", "runVarImportancePermutations",
-				as.integer(num_reps_for_avg), as.integer(num_permute_samples),
-				as.integer(num_trees_for_permute), "splits", permutation_builds_estimate_mse(bart_machine),
-				isTRUE(bart_machine$impute_missingness_with_x_j_bar_for_lm), simplify = TRUE), "running the variable selection permutations")
-		# raw_mat is (num_permute_samples+1) x p; row 1 = avg props, rows 2..end = permutations
-		var_true_props_avg = raw_mat[1, ]
-		names(var_true_props_avg) = bart_machine$training_data_features_with_missing_features
-		permute_mat = raw_mat[2:(num_permute_samples + 1), , drop = FALSE]
-		colnames(permute_mat) = bart_machine$training_data_features_with_missing_features
-	} else {
-		if (verbose){ cat("avg") }
-		var_true_props_avg = get_averaged_true_var_props(bart_machine, num_reps_for_avg, num_trees_for_permute, verbose = verbose) ##get props from actual data
-		if (verbose){ cat("null") }
-		for (b in 1 : num_permute_samples){
-			permute_mat[b, ] = get_null_permute_var_importances(bart_machine, num_trees_for_permute, verbose = verbose) ##build null permutation distribution
-		}
-		if (verbose){ cat("\n") }
+	features = bart_machine$training_data_features_with_missing_features
+	#the engine builds all num_replicates + num_permutations models
+	props = if (bart_machine$pred_type == "ordinal") permuted_inclusion_ordinal(bart_machine, permutation_settings(bart_machine, num_trees),
+			num_replicates, num_permutations, verbose) else bart_permuted_inclusion_cpp(training_predictors(bart_machine), engine_response(bart_machine),
+			permutation_settings(bart_machine, num_trees), prior_variance_settings(bart_machine),
+			as.integer(num_replicates), as.integer(num_permutations), as.integer(bart_machine_num_cores()), verbose)
+	if (verbose){
+		cat("\n")
 	}
+	#row 1 holds the average proportions on the data, the others those on permuted responses
+	selection = bart_select_variables_cpp(props, alpha)
+	high_to_low = order(props[1, ], decreasing = TRUE)
+	var_true_props_avg = setNames(props[1, high_to_low], features[high_to_low])
+	permute_mat = props[-1, high_to_low, drop = FALSE]
+	colnames(permute_mat) = names(var_true_props_avg)
+	pointwise_cutoffs = selection$local_cutoff[high_to_low]
+	max_cut = selection$global_max_cutoff
+	perm_mean = selection$permuted_mean[high_to_low]
+	perm_se = pmax(selection$permuted_se[high_to_low], selection$se_floor)
+	cover_constant = selection$global_se_constant
 
-	#now sort from high to low
-	var_true_props_avg = sort(var_true_props_avg, decreasing = TRUE) ##sort props
-
-	#sort permute mat
-	permute_mat = permute_mat[, names(var_true_props_avg)]
-	
-    ##use local cutoff
-	pointwise_cutoffs = as.numeric(matrixStats::colQuantiles(permute_mat, probs = 1 - alpha))
-	important_vars_pointwise_names = names(var_true_props_avg[var_true_props_avg > pointwise_cutoffs & var_true_props_avg > 0])
-	important_vars_pointwise_col_nums = match(important_vars_pointwise_names, bart_machine$training_data_features_with_missing_features)
-	
-    ##use global max cutoff
-	row_maxes = matrixStats::rowMaxs(permute_mat)
-	max_cut = quantile(row_maxes, 1 - alpha)
-	important_vars_simul_max_names = names(var_true_props_avg[var_true_props_avg >= max_cut & var_true_props_avg > 0])	
-	important_vars_simul_max_col_nums = match(important_vars_simul_max_names, bart_machine$training_data_features_with_missing_features)
-	
-    #use global se cutoff
-	perm_mean = colMeans(permute_mat)
-	perm_se = matrixStats::colSds(permute_mat)
-	cover_constant = bisectK(tol = .01 , coverage = 1 - alpha, permute_mat = permute_mat, x_left = 1, x_right = 20, countLimit = 100, perm_mean = perm_mean, perm_se = perm_se)
-	important_vars_simul_se_names = names(var_true_props_avg[which(var_true_props_avg >= perm_mean + cover_constant * perm_se & var_true_props_avg > 0)])	
-	important_vars_simul_se_col_nums = match(important_vars_simul_se_names, bart_machine$training_data_features_with_missing_features)
-	
 	if (plot){
 		if (is.infinite(num_var_plot) || num_var_plot > bart_machine$p){
 			num_var_plot = bart_machine$p
@@ -149,15 +166,20 @@ var_selection_by_permute = function(bart_machine, num_reps_for_avg = 10, num_per
 				perm_mean = as.numeric(perm_mean[non_zero_idx]),
 				perm_se = as.numeric(perm_se[non_zero_idx])
 			)
-			plot_df$pointwise_selected = plot_df$prop > plot_df$pointwise_cutoff
-			plot_df$simul_threshold = plot_df$perm_mean + cover_constant * plot_df$perm_se
+			#the engine's selections, numbered by the columns of the plot
+			col_nums = high_to_low[non_zero_idx] - 1
+			plot_df$pointwise_selected = col_nums %in% selection$local
+			#an infinite constant (too few permutations) times a standard error of 0 is not a number
+			plot_df$simul_threshold = if (is.finite(cover_constant)) plot_df$perm_mean + cover_constant * plot_df$perm_se else Inf
 			plot_df$simul_marker = ifelse(
-				plot_df$prop >= max_cut,
+				col_nums %in% selection$global_max,
 				"global_max",
-				ifelse(plot_df$prop > plot_df$simul_threshold, "global_se", "none")
+				ifelse(col_nums %in% selection$global_se, "global_se", "none")
 			)
 
-			y_max = max(c(plot_df$prop, plot_df$pointwise_cutoff, plot_df$simul_threshold, max_cut * 1.1), na.rm = TRUE)
+			#infinite cutoffs are drawn up to the top of the plot
+			y_values = c(plot_df$prop, plot_df$pointwise_cutoff, plot_df$simul_threshold, max_cut * 1.1)
+			y_max = max(y_values[is.finite(y_values)])
 			margin_cfg = ggplot2::margin(t = 5.5, r = 5.5, b = bottom_margin, l = 5.5)
 
 			local_plot = ggplot2::ggplot(plot_df, ggplot2::aes(x = index, y = prop)) +
@@ -212,90 +234,22 @@ var_selection_by_permute = function(bart_machine, num_reps_for_avg = 10, num_per
 	
   #return an invisible list
 	invisible(list(
-		important_vars_local_names = important_vars_pointwise_names,
-		important_vars_global_max_names = important_vars_simul_max_names,
-		important_vars_global_se_names = important_vars_simul_se_names,
-		important_vars_local_col_nums = as.numeric(important_vars_pointwise_col_nums),
-		important_vars_global_max_col_nums = as.numeric(important_vars_simul_max_col_nums),
-		important_vars_global_se_col_nums = as.numeric(important_vars_simul_se_col_nums),		
+		important_vars_local_names = features[selection$local + 1],
+		important_vars_global_max_names = features[selection$global_max + 1],
+		important_vars_global_se_names = features[selection$global_se + 1],
+		important_vars_local_col_nums = selection$local + 1,
+		important_vars_global_max_col_nums = selection$global_max + 1,
+		important_vars_global_se_col_nums = selection$global_se + 1,
 		var_true_props_avg = var_true_props_avg,
 		permute_mat = permute_mat
 	))
-}
-
-##private
-get_averaged_true_var_props = function(bart_machine, num_reps_for_avg, num_trees_for_permute, verbose = TRUE){
-	var_props = rep(0, bart_machine$p)
-	for (i in 1 : num_reps_for_avg){
-		#with the model's interaction constraints and one chain per core (see permutation_refit_num_chains)
-		bart_machine_dup = bart_machine_duplicate(bart_machine, num_trees = num_trees_for_permute, num_chains = permutation_refit_num_chains(bart_machine))
-		var_props = var_props + get_var_props_over_chain(bart_machine_dup)
-		if (verbose){
-			cat(".")
-		}
-	}
-	#average over many runs
-	var_props / num_reps_for_avg
-}
-
-##private
-get_null_permute_var_importances = function(bart_machine, num_trees_for_permute, verbose = TRUE){
-	#permute the responses to disconnect x and y
-	y_permuted = sample(bart_machine$y, replace = FALSE)
-	
-	#build BART on this permuted training data with the same settings (priors, chains, starts, ...) as the
-	#models of the true data in get_averaged_true_var_props, so that only the permutation differs
-	bart_machine_with_permuted_y = bart_machine_duplicate(bart_machine, y = y_permuted,
-			num_trees = as.numeric(num_trees_for_permute), run_in_sample = FALSE, verbose = FALSE,
-			num_chains = permutation_refit_num_chains(bart_machine))
-	#just return the variable proportions	
-	var_props = get_var_props_over_chain(bart_machine_with_permuted_y)
-	if (verbose){
-		cat(".")
-	}
-	var_props
-}
-
-##private - used to compute constant for global se method. simple bisection algo.
-bisectK = function(tol, coverage, permute_mat, x_left, x_right, countLimit, perm_mean, perm_se){
-	count = 0
-	guess = (x_left + x_right) / 2
-	# Pre-center and scale the permutation matrix to speed up the loop
-	# We want to check if all(permute_mat[s,] - perm_mean <= guess * perm_se)
-	# which is equivalent to all((permute_mat[s,] - perm_mean) / perm_se <= guess)
-	# which is equivalent to max((permute_mat[s,] - perm_mean) / perm_se) <= guess
-	
-	# Precompute row-wise maximums of the standardized differences
-	# A column with zero permutation sd (e.g. a constant covariate or one that is never split on) has no spread to
-	# standardize by (0/0 = NaN), so it cannot constrain the simultaneous band and is left out of the maximum.
-	positive_se = which(is.finite(perm_se) & perm_se > 0)
-	if (length(positive_se) == 0){
-		row_max_std_diffs = rep(-Inf, nrow(permute_mat))
-	} else {
-		std_diffs = sweep(sweep(permute_mat[, positive_se, drop = FALSE], 2, perm_mean[positive_se], "-"), 2, perm_se[positive_se], "/")
-		row_max_std_diffs = apply(std_diffs, 1, max)
-	}
-	
-	while ((x_right - x_left) / 2 >= tol & count < countLimit){
-		empirical_coverage = mean(row_max_std_diffs <= guess)
-		if (empirical_coverage == coverage){
-			break
-		} else if (empirical_coverage < coverage){
-			x_left = guess
-		} else {
-			x_right = guess
-		}
-		guess = (x_left + x_right) / 2
-		count = count + 1
-	}
-	guess
 }
 
 ##var selection -- choose best method via CV
 #' Perform Variable Selection Using Cross-validation Procedure
 #'
 #' @description
-#' Performs variable selection by cross-validating over the three threshold-based procedures outlined in Bleich et al. (2014) and selecting the single procedure that returns the lowest cross-validation error. For regression the error is the out-of-fold squared error (i.e. lowest RMSE); for classification it is the number of out-of-fold misclassifications.
+#' Performs variable selection by cross-validating over the three threshold-based procedures outlined in Bleich et al. (2014) and selecting the single procedure that returns the lowest cross-validation error. For regression the error is the out-of-fold squared error (i.e. lowest RMSE); for classification it is the number of out-of-fold misclassifications; for ordinal models it is the ranked probability score of the out-of-fold class probabilities (see \code{loss_function} in \code{\link{bartMachineCV}}), summed over the records.
 #'
 #' @details
 #' See Bleich et al. (2014) for a complete description of the procedures outlined above as well as the corresponding vignette for a brief summary with examples.
@@ -303,15 +257,22 @@ bisectK = function(tol, coverage, permute_mat, x_left, x_right, countLimit, perm
 #' Every model built has the \code{interaction_constraints} of \code{bart_machine} (see \code{\link{var_selection_by_permute}}).
 #' The model of a fold built on the selected variables only keeps the constraints among those variables (a variable not
 #' selected is dropped from its constraint, and a constraint with no selected variable is dropped).
+#'
+#' Where a procedure selects nothing in a fold, the mean of the fold's training responses predicts (classification: the more frequent class; ordinal models: the
+#' shares of the levels). The \code{linear_covariates} and \code{random_intercepts} of an ordinal model are kept in every model, also in that of a procedure that selects nothing.
+#'
+#' The cutoffs are those of \code{\link{var_selection_by_permute}}, so with \code{num_permutations} below \code{1 / alpha - 1} (19 for
+#' \code{alpha = 0.05}) no variable can be selected, and there is a warning.
 #' @param bart_machine An object of class ``bartMachine''.
 #' @param k_folds Number of folds to be used in cross-validation.
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
-#' @param num_reps_for_avg Number of replicates to over over to for the BART model's variable inclusion proportions.
-#' @param num_permute_samples Number of permutations of the response to be made to generate the ``null'' permutation distribution.
-#' @param num_trees_for_permute Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.
+#' @param num_replicates Number of replicates to over over to for the BART model's variable inclusion proportions.
+#' @param num_permutations Number of permutations of the response to be made to generate the ``null'' permutation distribution. At least \code{1 / alpha - 1} are needed to select anything.
+#' @param num_trees Number of trees to use in the variable selection procedure. As with \cr \code{\link{investigate_var_importance}}, a small number of trees should be used to force variables to compete for entry into the model. Note that this number is used to estimate both the ``true'' and ``null'' variable inclusion proportions.
 #' @param alpha Cut-off level for the thresholds.
-#' @param num_trees_pred_cv Number of trees to use for prediction on the hold-out portion of each fold. Once variables have been selected using the training portion of each fold, a new model is built using only those variables with \code{num_trees_pred_cv} trees in the sum-of-trees model. Forecasts for the holdout sample are made using this model. A larger number of trees is recommended to exploit the full forecasting power of BART.
-#' @param verbose If TRUE, prints progress messages.
+#' @param num_trees_final Number of trees to use for prediction on the hold-out portion of each fold. Once variables have been selected using the training portion of each fold, a new model is built using only those variables with \code{num_trees_final} trees in the sum-of-trees model. Forecasts for the holdout sample are made using this model. A larger number of trees is recommended to exploit the full forecasting power of BART.
+#' @param verbose If TRUE, prints progress messages. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
+#' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #'
 #' @return
 #' Returns a list with the following components:
@@ -331,7 +292,7 @@ bisectK = function(tol, coverage, permute_mat, x_left, x_right, countLimit, perm
 #' \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @note
 #' This function can have substantial run-time. Both regression and classification models are supported.
@@ -355,158 +316,66 @@ bisectK = function(tol, coverage, permute_mat, x_left, x_right, countLimit, perm
 #' print(var_sel_cv$important_vars_cv)
 #' }
 #' @export
-var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NULL, num_reps_for_avg = 5, num_permute_samples = 100, num_trees_for_permute = 20, alpha = 0.05, num_trees_pred_cv = 50, verbose = TRUE){
+var_selection_by_permute_cv = function(bart_machine, k_folds = 5, folds_vec = NULL, num_replicates = 5, num_permutations = 100, num_trees = 20, alpha = 0.05, num_trees_final = 50, verbose = getOption("bartMachine.verbose", TRUE), ...){
+  accept_old_names(list(...))
   assert_class(bart_machine, "bartMachine")
   assert_number(k_folds, lower = 2) # Inf ok
   assert_integerish(folds_vec, null.ok = TRUE)
-  assert_int(num_reps_for_avg, lower = 1)
-  assert_int(num_permute_samples, lower = 1)
-  assert_int(num_trees_for_permute, lower = 1)
+  assert_int(num_replicates, lower = 1)
+  assert_int(num_permutations, lower = 1)
+  assert_int(num_trees, lower = 1)
   assert_number(alpha, lower = 0, upper = 1)
-  assert_int(num_trees_pred_cv, lower = 1)
+  assert_int(num_trees_final, lower = 1)
   assert_flag(verbose)
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
+	stop_if_sampler_additions(bart_machine, "var_selection_by_permute_cv", ordinal_ok = TRUE)
+	need_training_data(bart_machine, "var_selection_by_permute_cv()")
+	warn_if_too_few_permutations(num_permutations, alpha)
 	
 	n = bart_machine$n
 	if (k_folds == Inf){ #leave-one-out
 		k_folds = n
 	}
 	if (!is.null(folds_vec) & !inherits(folds_vec, "integer")){
-		stop("folds_vec must be an a vector of integers specifying the indexes of each folds.")  
+		stop("folds_vec must give the fold of each row: a vector of integers, one per row of X.", call. = FALSE)  
 	}
-	
-	#set up k folds
-	if (is.null(folds_vec)){ ##if folds were not pre-set:
-		if (k_folds <= 1 || k_folds > n){
-			stop("The number of folds must be at least 2 and less than or equal to n, use \"Inf\" for leave one out")
-		}
-		
-		temp = rnorm(n)
-		
-		folds_vec = cut(temp, breaks = quantile(temp, seq(0, 1, length.out = k_folds + 1)), 
-				include.lowest= T, labels = FALSE)
-	} else {
-		k_folds = length(unique(folds_vec)) ##otherwise we know the folds, so just get k
-	}
-	
-	#out-of-fold loss: squared error for regression, number of misclassifications for classification (lower is better in both cases)
-	is_classification = bart_machine$pred_type == "classification"
-	L2_err_mat = matrix(NA, nrow = k_folds, ncol = 3)
-	colnames(L2_err_mat) = c("important_vars_local_names", "important_vars_global_max_names", "important_vars_global_se_names")
-	
-	for (k in 1 : k_folds){
-		if (verbose){
-			cat("cv #", k, "\n", sep = "")
-		}
-		#find out the indices of the holdout sample
-		train_idx = which(folds_vec != k)
-		test_idx = setdiff(1 : n, train_idx)
-		
-		#pull out training data
-		training_X_k = bart_machine$model_matrix_training_data[train_idx, -ncol(bart_machine$model_matrix_training_data)] ##toss last col bc its response
-		training_y_k = bart_machine$y[train_idx]		
-		
-		#make a temporary bart machine just so we can run the var selection for all three methods
-		#(training_X_k is a slice of the model matrix, which already holds any missingness dummies as columns)
-		bart_machine_temp = bart_machine_duplicate(bart_machine, X = as.data.frame(training_X_k), y = training_y_k, run_in_sample = FALSE, verbose = FALSE,
-				use_missing_data_dummies_as_covars = FALSE)
-    
-        ##do variable selection
-		bart_variables_select_obj_k = var_selection_by_permute(bart_machine_temp, 
-				num_permute_samples = num_permute_samples, 
-				num_trees_for_permute = num_trees_for_permute,
-        		num_reps_for_avg = num_reps_for_avg,                                                                          
-				alpha = alpha, 
-				plot = FALSE,
-				verbose = verbose)
-		
-		#pull out test data
-		test_X_k = bart_machine$model_matrix_training_data[test_idx, -ncol(bart_machine$model_matrix_training_data)]
-		test_y_k = bart_machine$y[test_idx]
-		
-		if (verbose){
-			cat("method")
-		}
-		for (method in colnames(L2_err_mat)){
-			if (verbose){
-				cat(".")
-			}
-			#pull out the appropriate vars
-			vars_selected_by_method = bart_variables_select_obj_k[[method]]
-  
-			if (length(vars_selected_by_method) == 0){
-				if (is_classification){
-					#we just predict the majority class of the training fold and count the mistakes
-					majority_class = names(which.max(table(training_y_k)))
-					L2_err_mat[k, method] = sum(as.character(test_y_k) != majority_class)
-				} else {
-					#we just predict ybar
-					ybar_est = mean(training_y_k)
-					#and we take L2 error against ybar
-					L2_err_mat[k, method] = sum((test_y_k - ybar_est)^2)
-				}
-			} else {
-				#now build the bart machine based on reduced model
-			  training_X_k_red_by_vars_picked_by_method = data.frame(training_X_k[, vars_selected_by_method])
-			  colnames(training_X_k_red_by_vars_picked_by_method) = vars_selected_by_method #bug fix for single column - maybe drop  = F?
-        
-        ##need to account for cov_prior_vec update
-        
-				bart_machine_temp = bart_machine_duplicate(bart_machine, X = training_X_k_red_by_vars_picked_by_method, y = training_y_k,
-						num_trees = num_trees_pred_cv,
-						run_in_sample = FALSE,
-            			cov_prior_vec = rep(1, times = ncol(training_X_k_red_by_vars_picked_by_method)),   ##do not want old vec -- standard here                                   
-						verbose = FALSE,
-						use_missing_data_dummies_as_covars = FALSE) #the selected columns of the model matrix already include any selected missingness dummies
-				#and calculate oos-L2 and cleanup
-				test_X_k_red_by_vars_picked_by_method = data.frame(test_X_k[, vars_selected_by_method])
-        		colnames(test_X_k_red_by_vars_picked_by_method) = vars_selected_by_method #bug fix for single column
+	folds_vec = check_or_draw_folds(folds_vec, k_folds, n, bart_machine$seed)
+	folds = sort(unique(folds_vec))
 
-        		predict_obj = bart_predict_for_test_data(
-					bart_machine_temp,
-					test_X_k_red_by_vars_picked_by_method,
-					test_y_k,
-					verbose = verbose
-				)
-				#now record it
-				if (is_classification){
-					L2_err_mat[k, method] = sum(as.character(predict_obj$y_hat) != as.character(test_y_k))
-				} else {
-					L2_err_mat[k, method] = predict_obj$L2_err
-				}
-			}
-		}
-		if (verbose){
-			cat("\n")
-		}
+	#In every fold the engine selects variables on the training records with each of the three rules, builds a model of the selected
+	#ones and records its error on the held-out records: the squared error or, for classification, the number of mistakes, for ordinal
+	#models the ranked probability score. If a rule selects nothing, the mean (the more frequent class, the shares of the levels) of the
+	#training records predicts.
+	if (verbose){
+		cat("cross-validation of the selection rules in", length(folds), "folds\n")
 	}
-	
-	#now extract the lowest oos-L2 to find the "best" method for variable selection
-	L2_err_by_method = colSums(L2_err_mat)
-	min_var_selection_method = colnames(L2_err_mat)[which(L2_err_by_method == min(L2_err_by_method))]
-	min_var_selection_method = min_var_selection_method[1]
+	settings_permuted = permutation_settings(bart_machine, num_trees)
+	settings_final = refit_settings(bart_machine, num_trees = num_trees_final)
+	error_by_method = if (bart_machine$pred_type == "ordinal") cross_validate_selection_ordinal(bart_machine, settings_permuted, settings_final,
+			match(folds_vec, folds), length(folds), num_replicates, num_permutations, alpha, verbose) else
+		bart_cross_validate_selection_cpp(training_predictors(bart_machine), engine_response(bart_machine), settings_permuted, settings_final,
+			prior_variance_settings(bart_machine), match(folds_vec, folds), length(folds), as.integer(num_replicates),
+			as.integer(num_permutations), alpha, bart_machine$prob_rule_class, as.integer(bart_machine_num_cores()), verbose)
+	methods = c("important_vars_local_names", "important_vars_global_max_names", "important_vars_global_se_names")
+	best_method = methods[which.min(engine_col_sums(error_by_method))]
 
 	#now (finally) do var selection on the entire data and then return the vars from the best method found via cross-validation
 	if (verbose){
-		cat("final", "\n")
+		cat("\nfinal\n")
 	}
-	bart_variables_select_obj = var_selection_by_permute(bart_machine, 
-			num_permute_samples = num_permute_samples, 
-			num_trees_for_permute = num_trees_for_permute, 
-	    	num_reps_for_avg = num_reps_for_avg,                                                                        
-			alpha = alpha, 
-			plot = FALSE,
-			verbose = verbose)
-	
-    #return vars from best method and method name
-	list(best_method = min_var_selection_method, important_vars_cv = sort(bart_variables_select_obj[[min_var_selection_method]]))
+	#(the user has already been warned about too few permutations)
+	selected = suppressWarnings(var_selection_by_permute(bart_machine, num_permutations = num_permutations, num_trees = num_trees,
+			num_replicates = num_replicates, alpha = alpha, plot = FALSE, verbose = verbose), classes = "bartMachine_too_few_permutations")
+	list(best_method = best_method, important_vars_cv = sort(selected[[best_method]]))
 }
 
-##private: whether the builds on permuted data of the permutation tests of a regression model (run in Java) estimate the
-##prior on the error variance from the MSE of an OLS fit to their data, as build_bart_machine (and thus
-##bart_machine_duplicate) would with this model's settings: if s_sq_y is "mse" and no sig_sq_est was given. Otherwise
-##every build uses the model's own estimate, which a permutation does not change.
-permutation_builds_estimate_mse = function(bart_machine){
-	identical(bart_machine$s_sq_y, "mse") && !isTRUE(bart_machine$sig_sq_est_given)
+#An observed proportion larger than all of the null ones has the p-value 1 / (num_permutations + 1). If that is above alpha, nothing can be selected.
+#The small number is for a whole 1 / alpha that rounding leaves just above it, as in the engine.
+warn_if_too_few_permutations = function(num_permutations, alpha){
+	if (alpha * (num_permutations + 1) + 1e-8 < 1){
+		advice = if (alpha > 0) paste0("use at least ", format(ceiling(1 / alpha - 1e-6) - 1, scientific = FALSE), " permutations") else "use a larger alpha"
+		warning(warningCondition(paste0("no variable can be selected with num_permutations = ", num_permutations, " and alpha = ", alpha, ": ", advice, "."),
+				class = "bartMachine_too_few_permutations", call = NULL))
+	}
 }

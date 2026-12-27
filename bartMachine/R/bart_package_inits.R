@@ -12,7 +12,9 @@ for (i in 1 : 500){
 #' @param num_cores Number of cores to use. With a \code{seed} (see \code{\link{bartMachine}}), model construction is reproducible for
 #'   a given number of cores, but by default the results differ between numbers of cores, as each core runs its own Gibbs chain.
 #'   Set \code{num_chains} in \code{\link{bartMachine}} to get the same results whatever the number of cores.
-#' @param verbose If TRUE, prints the updated core count.
+#'   In the processes of \code{parallel::mclapply} every function uses one core whatever is set here. In workers that start R anew (\code{parallel::makeCluster}, the multisession plan of the package
+#'   future) one core is the default; if you set more there, the workers together use as many as their number times this one.
+#' @param verbose If TRUE, prints the updated core count. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
 #'
 #' @return
 #' None.
@@ -21,7 +23,7 @@ for (i in 1 : 500){
 #' \code{\link{bart_machine_num_cores}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{
@@ -29,7 +31,7 @@ for (i in 1 : 500){
 #' set_bart_machine_num_cores(4)
 #' }
 #' @export
-set_bart_machine_num_cores = function(num_cores, verbose = TRUE){
+set_bart_machine_num_cores = function(num_cores, verbose = getOption("bartMachine.verbose", TRUE)){
   assert_int(num_cores, lower = 1)
   assert_flag(verbose)
 
@@ -37,6 +39,85 @@ set_bart_machine_num_cores = function(num_cores, verbose = TRUE){
 	if (verbose){
 		cat("bartMachine now using", num_cores, "cores.\n")
 	}
+}
+
+#' Predict on a GPU
+#'
+#' @description
+#' Chooses whether predictions, posterior draws and credible intervals are computed on a graphics processor by NVIDIA, AMD, Intel or Apple, for all models of
+#' the session. The CPU does the work whenever that is not possible. Models are always built on the CPU.
+#'
+#' @details
+#' The GPU needs a library that is not part of this package: the folder \code{gpu} of its repository has the sources and instructions. The environment variable
+#' \code{BARTMACHINE_GPU_LIBRARY} is its path. Without it, without such a GPU, for small data or if the GPU fails, the CPU is used, and
+#' \code{\link{bart_machine_gpu_status}} says why. The environment variable \code{BARTMACHINE_GPU} makes the same choice before R starts.
+#'
+#' Results of a GPU with double precision agree with the CPU's to about 1e-15 (posterior draws: bit for bit), those of others to about 1e-6 of the range of
+#' the response.
+#'
+#' @param gpu \code{"auto"} for the best GPU there is (but not one that is part of an Intel processor, which is slower than its cores), \code{"nvidia"},
+#'   \code{"amd"}, \code{"intel"} or \code{"apple"} for the best one of a vendor, or \code{"off"} for the CPU, which is what a session starts with.
+#' @param verbose If TRUE, prints what will be used. The default is \code{getOption("bartMachine.verbose", TRUE)}.
+#'
+#' @return
+#' None.
+#'
+#' @seealso
+#' \code{\link{bart_machine_gpu_status}}, \code{\link{bart_machine_gpu_devices}}
+#'
+#' @examples
+#' set_bart_machine_gpu("off")
+#' \dontrun{
+#' set_bart_machine_gpu("auto")
+#' }
+#' @export
+set_bart_machine_gpu = function(gpu = "auto", verbose = getOption("bartMachine.verbose", TRUE)){
+	assert_choice(gpu, c("auto", "off", "nvidia", "amd", "intel", "apple"))
+	assert_flag(verbose)
+
+	bart_set_gpu_cpp(gpu)
+	if (verbose){
+		cat("bartMachine predicts on: ", bart_gpu_status_cpp(), "\n", sep = "")
+	}
+}
+
+#' The GPU That Predictions Use
+#'
+#' @description
+#' Says which GPU computed the last prediction, or that the CPU did and why; before the first prediction, what would be used.
+#'
+#' @return
+#' A line of text, such as \code{"Quadro T2000 (nvidia, cuda, double precision)"} or \code{"CPU (no GPU was asked for)"}.
+#'
+#' @seealso
+#' \code{\link{set_bart_machine_gpu}}
+#'
+#' @examples
+#' bart_machine_gpu_status()
+#' @export
+bart_machine_gpu_status = function(){
+	bart_gpu_status_cpp()
+}
+
+#' The GPUs of This Computer
+#'
+#' @description
+#' Lists the GPUs that bartMachine can predict on, the best first.
+#'
+#' @return
+#' A data frame with a row per GPU, and none without the GPU library (see \code{\link{set_bart_machine_gpu}}): \code{name}; \code{vendor}
+#' (\code{"nvidia"}, \code{"amd"}, \code{"intel"}, \code{"apple"} or \code{"other"}); \code{backend}, the interface that it is used through;
+#' \code{precision}, \code{"double"} or \code{"single"}; \code{integrated}, whether it is part of the processor, which \code{"auto"} leaves out; and
+#' \code{memory} in bytes.
+#'
+#' @seealso
+#' \code{\link{set_bart_machine_gpu}}
+#'
+#' @examples
+#' bart_machine_gpu_devices()
+#' @export
+bart_machine_gpu_devices = function(){
+	as.data.frame(bart_gpu_devices_cpp(), stringsAsFactors = FALSE)
 }
 
 ##get number of cores in use
@@ -60,7 +141,7 @@ DEFAULT_BART_NUM_CORES = 1
 #' \code{\link{set_bart_machine_num_cores}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{
@@ -84,14 +165,14 @@ bart_machine_num_cores = function(){
 #' @param type If ``splits'', then the number of times each variable is chosen for a splitting rule is computed. If ``trees'', then the number of trees that use each variable in at least one splitting rule is computed.
 #'
 #' @return
-#' Returns a matrix of counts of each predictor across all trees by Gibbs sample. Thus, the dimension is \code{num_iterations_after_burn_in}
-#' by \code{p} (where \code{p} is the number of predictors after dummifying factors and adding missingness dummies if specified by \code{use_missing_data_dummies_as_covars}).
+#' Returns a matrix of counts of each predictor across all trees by Gibbs sample. Thus, the dimension is \code{num_samples}
+#' by \code{p} (where \code{p} is the number of predictors after dummifying factors and adding missingness dummies if specified by \code{missing_indicators}).
 #'
 #' @seealso
 #' \code{\link{get_var_props_over_chain}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{
@@ -115,13 +196,13 @@ get_var_counts_over_chain = function(bart_machine, type = "splits"){
   assert_class(bart_machine, "bartMachine")
   assert_choice(type, c("splits", "trees"))
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
 
 	if (!(type %in% c("trees", "splits"))){
 		stop("type must be \"trees\" or \"splits\"")
 	}
-	C = bart_java_matrix(.jcall(bart_machine$java_bart_machine, "[I", "getCountsForAllAttributeColumnMajor", type), ncol = bart_machine$p)
-	colnames(C) = colnames(bart_machine$model_matrix_training_data)[1 : bart_machine$p]
+	C = bart_count_splits_cpp(bart_machine$fit$forest, type == "trees")
+	colnames(C) = bart_machine$training_data_features_with_missing_features
 	C
 }
 
@@ -140,7 +221,7 @@ get_var_counts_over_chain = function(bart_machine, type = "splits"){
 #' \code{\link{get_var_counts_over_chain}}
 #'
 #' @author
-#' Adam Kapelner and Justin Bleich
+#' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{
@@ -163,20 +244,41 @@ get_var_props_over_chain = function(bart_machine, type = "splits"){
   assert_class(bart_machine, "bartMachine")
   assert_choice(type, c("splits", "trees"))
 
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
+	check_model(bart_machine)
 	
 	if (!(type %in% c("trees", "splits"))){
 		stop("type must be \"trees\" or \"splits\"")
 	}	
-	attribute_props = .jcall(bart_machine$java_bart_machine, "[D", "getAttributeProps", type)
-	names(attribute_props) = colnames(bart_machine$model_matrix_training_data)[1 : bart_machine$p]
+	attribute_props = bart_inclusion_shares_cpp(bart_machine$fit$forest, type == "trees")
+	names(attribute_props) = bart_machine$training_data_features_with_missing_features
 	attribute_props
 }
 
+##private: sums and means by the engine (bart_reduce_cpp, reduce_matrix in src/bart_summaries.h): plain double sums in index order, the same
+##bits on every platform, unlike R's sum, mean, rowMeans, colMeans, rowSums and colSums, which add in long double. The names of the rows or
+##columns are kept, as R's functions keep them.
+engine_reduce = function(x, of_rows, mean, na_rm){
+	names_kept = if (is.null(dim(x))) NULL else if (of_rows) rownames(x) else colnames(x)
+	if (is.null(dim(x))){
+		x = matrix(as.double(x), ncol = 1)
+	} else {
+		x = as.matrix(x)
+		storage.mode(x) = "double"
+	}
+	out = bart_reduce_cpp(x, of_rows, mean, na_rm)
+	names(out) = names_kept
+	out
+}
+engine_row_means = function(x, na_rm = FALSE) engine_reduce(x, TRUE, TRUE, na_rm)
+engine_col_means = function(x, na_rm = FALSE) engine_reduce(x, FALSE, TRUE, na_rm)
+engine_col_sums = function(x, na_rm = FALSE) engine_reduce(x, FALSE, FALSE, na_rm)
+engine_mean = function(x, na_rm = FALSE) engine_reduce(x, FALSE, TRUE, na_rm)
+engine_sum = function(x, na_rm = FALSE) engine_reduce(x, FALSE, FALSE, na_rm)
+
 ##private function called in summary() 
 sigsq_est = function(bart_machine){
-	bart_machine = check_serialization(bart_machine) #ensure the Java object exists (converting a model saved by an older release) and fire an error if not
-	mean(get_sigsqs_after_burn_in(bart_machine)) #the draws that go with the kept trees
+	check_model(bart_machine, soft_ok = TRUE)
+	engine_mean(get_sigsqs_after_burn_in(bart_machine)) #the draws that go with the kept trees
 }
 
 #There's no standard R function for this.
@@ -184,175 +286,113 @@ sample_mode = function(data){
 	as.numeric(names(sort(-table(data)))[1])
 }
 
-#models saved by bartMachine releases before 1.4.4 that were converted this session, by fingerprint of their saved bytes:
-#each entry is list(model = the converted Java model, bytes = size of the saved bytes, last_used = a use counter).
-#The cache spares converting a model again at every call (the R object the user holds keeps its unusable reference),
-#but every entry holds a whole model, so it keeps only the most recently used ones within the limits below; a model
-#evicted from it is simply converted again (with the same result) when it is next used.
-.bartMachine_legacy_models <- new.env(parent = emptyenv())
-.bartMachine_legacy_cache_state <- new.env(parent = emptyenv())
-.bartMachine_legacy_cache_state$max_models = 10 #at most this many converted models
-.bartMachine_legacy_cache_state$max_bytes = 512 * 2^20 #and at most this many saved bytes in all (the most recent model is always kept)
-.bartMachine_legacy_cache_state$clock = 0
-
-legacy_cache_get = function(key){
-	if (!exists(key, envir = .bartMachine_legacy_models, inherits = FALSE)){
-		return(NULL)
-	}
-	entry = get(key, envir = .bartMachine_legacy_models)
-	.bartMachine_legacy_cache_state$clock = .bartMachine_legacy_cache_state$clock + 1
-	entry$last_used = .bartMachine_legacy_cache_state$clock
-	assign(key, entry, envir = .bartMachine_legacy_models)
-	entry$model
+##private: stops if there is no fitted model in the object: one saved by bartMachine 1.x, whose trees were Java objects, or
+##one that was set up without Gibbs sampling
+##private: the forest of a model with its arrays (tree_start, split_attribute, value, left_child, missing_right) besides its
+##settings (num_trees, p, y_min, ...): models built since 2.3.0 keep their trees as the bytes of the model file, those built by
+##2.0 to 2.2 and imported ones as the arrays themselves
+forest_arrays = function(bart_machine){
+	forest = bart_machine$fit$forest
+	if (is.null(forest$bytes)) forest else c(forest[setdiff(names(forest), "bytes")], bart_forest_arrays_cpp(forest))
 }
 
-legacy_cache_put = function(key, model, bytes){
-	.bartMachine_legacy_cache_state$clock = .bartMachine_legacy_cache_state$clock + 1
-	assign(key, list(model = model, bytes = bytes, last_used = .bartMachine_legacy_cache_state$clock), envir = .bartMachine_legacy_models)
-	#evict the least recently used models while over a limit
-	repeat {
-		keys = ls(.bartMachine_legacy_models, all.names = TRUE)
-		if (length(keys) <= 1){
-			break
-		}
-		entries = mget(keys, envir = .bartMachine_legacy_models)
-		total_bytes = sum(vapply(entries, function(e) as.numeric(e$bytes), numeric(1)))
-		if (length(keys) <= .bartMachine_legacy_cache_state$max_models && total_bytes <= .bartMachine_legacy_cache_state$max_bytes){
-			break
-		}
-		oldest = keys[which.min(vapply(entries, function(e) e$last_used, numeric(1)))]
-		rm(list = oldest, envir = .bartMachine_legacy_models)
-	}
-	invisible(NULL)
+##private: the number of kept samples of a forest, whichever way it keeps its trees
+forest_num_samples = function(forest){
+	if (!is.null(forest$num_samples)) forest$num_samples else (length(forest$tree_start) - 1L) %/% forest$num_trees
 }
 
-#Returns bart_machine with a live Java object, so callers must use the result: bart_machine = check_serialization(bart_machine).
-#Stops with an explanation if there is no Java object to use.
-check_serialization = function(bart_machine){
-	if (!is.jnull(bart_machine$java_bart_machine)){
+check_model = function(bart_machine, multiclass_ok = FALSE, soft_ok = FALSE){
+	if (!soft_ok && is_soft(bart_machine)){
+		stop("This function does not support models with soft_splits = TRUE, a prototype: predict(), bart_machine_get_posterior(), calc_credible_intervals(), ",
+			"calc_prediction_intervals(), bart_predict_for_test_data(), get_sigsqs() and summary() do.", call. = FALSE)
+	}
+	if (!multiclass_ok && identical(bart_machine$pred_type, "multiclass")){
+		stop_multiclass(sys.call(-1))
+	}
+	if (!is.null(bart_machine$fit)){
 		return(invisible(bart_machine))
 	}
-	#a model saved with serialize = TRUE is restored on first use: if that fails (e.g. it was saved by a bartMachine
-	#release whose Java classes cannot be read by this one) rJava leaves a null reference; calling it surfaces Java's reason
-	restore_error = tryCatch({.jcall(bart_machine$java_bart_machine, "I", "hashCode"); NULL}, error = function(e) conditionMessage(e))
-	if (is.null(restore_error)){ #restored after all
-		return(invisible(bart_machine))
+	if (!is.null(bart_machine$java_bart_machine)){
+		stop("This model was built by bartMachine 1.x, whose trees are Java objects that bartMachine >= 2.0 cannot read.\n",
+			"  To keep it, write it to a file with bart_machine_export() in an R library that has bartMachine 1.4.5, and read that\n",
+			"  file here with bart_machine_import(). Otherwise rebuild the model.", call. = FALSE)
 	}
-	if (grepl("java\\.io\\.InvalidClassException", restore_error)){
-		#saved by a release before 1.4.4, whose classes had other serialVersionUIDs: read the saved fields leniently
-		legacy = restore_legacy_java_bart_machine(bart_machine)
-		if (!is.null(legacy$java_bart_machine)){
-			bart_machine$java_bart_machine = legacy$java_bart_machine
-			#R-side settings added since 1.3.4 that functions rebuilding the model (e.g. investigate_var_importance) read
-			if (is.null(bart_machine$use_xoshiro)){
-				bart_machine$use_xoshiro = FALSE #releases before 1.4 used the Mersenne Twister only
-			}
-			return(invisible(bart_machine))
-		}
-		if (isTRUE(legacy$refused)){ #the real reason first: the saved model reads fine but is wrong
-			stop("This classification model was built by bartMachine 1.4 or 1.4.1, whose classification models were fit incorrectly\n",
-				"  (fixed in 1.4.1.1), so it cannot be used. Please rebuild it with this version.\n", call. = FALSE)
-		}
-		stop("This bartMachine object was saved with serialize = TRUE by a bartMachine version before 1.4.4, and converting it\n",
-			"  to this version failed: ", legacy$error, "\n  Please rebuild it.\n  Java's reason for not loading it directly: ", restore_error, "\n", call. = FALSE)
-	}
-	if (grepl("java\\.io\\.", restore_error)){
-		stop("This bartMachine object was saved with serialize = TRUE but could not be restored, most likely because it was\n  saved by a bartMachine version whose saved models this version cannot read. Please rebuild it.\n  Java reported: ", restore_error, "\n")
-	}
-	stop("This bartMachine object was loaded from an R image but was not serialized.\n  Please build bartMachine using the option \"serialize = TRUE\" next time.\n")
+	stop("This bartMachine object holds no fitted trees.", call. = FALSE)
 }
 
-#Reads the Java model that rJava keeps (as Java-serialized bytes) inside an R object saved with serialize = TRUE by a
-#bartMachine release before 1.4.4, using LenientDeserializer. Returns list(java_bart_machine =, error =, refused =), where
-#refused is TRUE if the model was read but is known to be wrong (a classification model built by 1.4 or 1.4.1).
-restore_legacy_java_bart_machine = function(bart_machine){
-	java_ref = bart_machine$java_bart_machine
-	saved_bytes = .jcache(java_ref, update = FALSE) #with update = FALSE, rJava returns the cached serialized bytes
-	if (!is.raw(saved_bytes) || length(saved_bytes) == 0){
-		return(list(java_bart_machine = NULL, error = "the R object holds no saved Java model"))
+##private: stops if the model was read by bart_machine_import, which has no training data, for the functions that need it
+need_training_data = function(bart_machine, what){
+	if (isTRUE(bart_machine$imported)){
+		stop(what, " needs the training data, which an imported model does not have (see bart_machine_import): rebuild the model.", call. = FALSE)
 	}
-	java_bytes = .jarray(saved_bytes)
-	key = .jcall("bartMachine/LenientDeserializer", "Ljava/lang/String;", "fingerprint", java_bytes)
-	cached = legacy_cache_get(key)
-	if (!is.null(cached)){
-		return(list(java_bart_machine = cached, error = NULL))
-	}
-	restored = tryCatch(
-		.jcall("bartMachine/LenientDeserializer", "Ljava/lang/Object;", "deserializeLegacyModel", java_bytes),
-		error = function(e) e
-	)
-	if (inherits(restored, "error")){
-		error = sub("^.*java\\.io\\.InvalidClassException: ", "", conditionMessage(restored))
-		#LenientDeserializer.refuseKnownBadReleases
-		return(list(java_bart_machine = NULL, error = error, refused = grepl("built by bartMachine 1.4 or 1.4.1", error, fixed = TRUE)))
-	}
-	restored = .jcast(restored, java_ref@jclass) #the class the model was saved as
-	#the saved fields can be read, but do they still mean the same? The release that built the model also saved its fit
-	#of the training data: the converted model must reproduce it, else it is refused rather than silently wrong
-	saved_fit = if (bart_machine$pred_type == "regression") bart_machine$y_hat_train else bart_machine$p_hat_train
-	if (!is.null(saved_fit)){
-		X_train = bart_machine$model_matrix_training_data[, 1 : bart_machine$p, drop = FALSE]
-		fit_now = tryCatch(.jcall(restored, "[D", "getPosteriorMeanForPrediction", .jarray(X_train, dispatch = TRUE),
-			as.integer(bart_machine_num_cores()), simplify = TRUE), error = function(e) NULL)
-		scale = if (bart_machine$pred_type == "regression") max(1, abs(saved_fit)) else 1
-		if (is.null(fit_now) || length(fit_now) != length(saved_fit) || max(abs(fit_now - saved_fit)) > 1e-6 * scale){
-			return(list(java_bart_machine = NULL, error = paste0("the converted model does not reproduce its saved fit of the training data",
-				if (!is.null(fit_now) && length(fit_now) == length(saved_fit)) paste0(" (largest difference ", signif(max(abs(fit_now - saved_fit)), 3), ")"))))
-		}
-	}
-	legacy_cache_put(key, restored, length(saved_bytes))
-	message("This bartMachine model was saved by a bartMachine version before 1.4.4; it was converted for this session.\n",
-		"  Its predictions are those of the saved model. To load it directly next time, save it again in the current format:\n",
-		"    bart_machine = bart_machine_upgrade(bart_machine); saveRDS(bart_machine, ...)\n",
-		"  or rebuild it with this version.")
-	list(java_bart_machine = restored, error = NULL)
+	invisible(bart_machine)
+}
+
+##private: the predictors the model was trained on, as the engine saw them
+training_predictors = function(bart_machine){
+	unname(bart_machine$model_matrix_training_data[, seq_len(bart_machine$p), drop = FALSE])
 }
 
 #' Upgrade a Saved bartMachine Model to the Current Format
 #'
 #' @description
-#' Returns the model with its Java object saved again in the format of the installed bartMachine, so that, saved with
-#' \code{saveRDS} or \code{save}, it loads directly in later sessions.
-#'
-#' @details
-#' A model built with \code{serialize = TRUE} carries its Java object as saved bytes. Models saved by bartMachine
-#' releases before 1.4.4 cannot be read directly by later releases: they are converted when first used in each session
-#' (with a message), and kept converted for the session in a cache of limited size. \code{bart_machine_upgrade} converts
-#' such a model once and stores the converted Java object in the current format in the returned model; after saving the
-#' returned model, it loads without the conversion, and its predictions are those of the original model. The converted
-#' model must reproduce the fit of the training data that the original release saved; models that cannot be converted
-#' (e.g. classification models built by bartMachine 1.4 or 1.4.1, which those releases fit incorrectly) give an error and
-#' must be rebuilt.
-#'
-#' The function can also be used on a model built in this session with \code{serialize = FALSE}, to make it saveable;
-#' on a model already in the current format it only saves the Java object again. A model built with
-#' \code{serialize = FALSE} and then loaded from disk has no Java object, so it cannot be upgraded and must be rebuilt.
+#' Kept so that scripts written for bartMachine 1.x run. Models built by bartMachine >= 2.0 can always be saved and
+#' loaded, so there is nothing to upgrade and the model is returned as it is. Models saved by 1.x cannot be read: see
+#' \code{\link{bart_machine_import}}.
 #'
 #' @param bart_machine An object of class ``bartMachine''.
 #'
 #' @return
-#' The same model, with its Java object saved in the current format and \code{serialize} set to \code{TRUE}. Use the
-#' returned object: the model passed in is left as it was.
+#' The model.
 #'
 #' @seealso
-#' \code{\link{bartMachine}} (argument \code{serialize})
+#' \code{\link{bart_machine_export}}, \code{\link{bart_machine_import}}
 #'
 #' @author
 #' Adam Kapelner
 #'
 #' @examples
 #' \dontrun{
-#' #a model saved with serialize = TRUE by an older bartMachine release
-#' bart_machine = readRDS("old_model.rds")
-#' bart_machine = bart_machine_upgrade(bart_machine) #converts it (once)
-#' saveRDS(bart_machine, "old_model.rds") #loads directly from now on
+#' X = data.frame(x1 = runif(100), x2 = runif(100))
+#' y = 3 * X$x1 + rnorm(100)
+#' bart_machine = bartMachine(X, y, num_trees = 10, verbose = FALSE)
+#' file = tempfile(fileext = ".rds")
+#' saveRDS(bart_machine, file)
+#' bart_machine = bart_machine_upgrade(readRDS(file))
+#' head(predict(bart_machine, X))
 #' }
 #' @export
 bart_machine_upgrade = function(bart_machine){
 	assert_class(bart_machine, "bartMachine")
-
-	bart_machine = check_serialization(bart_machine) #converts a model saved by an older release, or fires an error if there is no Java object
-	.jcache(bart_machine$java_bart_machine) #saves the Java object again (update = TRUE), in this release's format
-	bart_machine$serialize = TRUE
+	check_model(bart_machine)
 	bart_machine
+}
+
+#' How the Installed Package Was Compiled
+#'
+#' @description
+#' Reports the compiler, the flags and the \code{BARTMACHINE_*} settings that the installed C++ engine was built with. Please
+#' include it in bug reports and benchmarks.
+#'
+#' @details
+#' The settings are environment variables read when the package is installed from source: \code{BARTMACHINE_PORTABLE}
+#' (default 1; 0 builds for this machine only, with \code{-march=native -O3}), \code{BARTMACHINE_NATIVE_SPEED},
+#' \code{BARTMACHINE_NATIVE_LTO}, \code{BARTMACHINE_DEBUG_SYMBOLS} (refinements of the tuned build),
+#' \code{BARTMACHINE_DISABLE_VECTORIZATION}, \code{BARTMACHINE_PGO} and \code{BARTMACHINE_UNITY}. Models are the same for a given
+#' seed in all of these builds. The inner loops are chosen for the processor when the package is loaded (component
+#' \code{kernels}: \code{"avx2"}, \code{"vector"} or \code{"scalar"}), and all versions give the same results too. Builds by GCC on 64-bit
+#' Windows (Rtools) have no \code{"avx2"}: that compiler cannot keep the stack 32-byte aligned there for the AVX registers it spills (GCC bug
+#' 54412), and the AVX2 versions crashed the first fit, so these builds use \code{"vector"}.
+#'
+#' @seealso
+#' \code{\link{bart_machine_gpu_status}} for the GPU that predictions use.
+#'
+#' @return
+#' A named list.
+#'
+#' @examples
+#' bart_machine_build_info()$compiler
+#' @export
+bart_machine_build_info = function(){
+	bart_build_info_cpp()
 }

@@ -1,0 +1,3 @@
+bartMachine recurrent events model: n = 80 subjects, 7331 person-time records, 132 grid times from 0.01 to 4.98
+86 events
+models: 1 probit BART fits with 10 trees and 100 posterior samples

@@ -1,0 +1,93 @@
+regression, real, 50 trees (10 problems)
+  warm      0.982 (0.928-1.039), best 0.77, worst 1.07
+  sample_k  0.962 (0.927-0.998), best 0.87, worst 1.03
+  sparse    0.962 (0.903-1.025), best 0.73, worst 1.03
+  all       0.976 (0.896-1.064), best 0.70, worst 1.22
+regression, real, 200 trees (10 problems)
+  warm      1.014 (0.956-1.075), best 0.90, worst 1.30
+  sample_k  1.000 (0.976-1.024), best 0.93, worst 1.07
+  sparse    0.967 (0.909-1.028), best 0.74, worst 1.04
+  all       1.005 (0.907-1.114), best 0.72, worst 1.41
+regression, simulated, 50 trees (11 problems)
+  warm      1.005 (1.001-1.009), best 1.00, worst 1.02
+  sample_k  0.999 (0.990-1.009), best 0.98, worst 1.03
+  sparse    0.943 (0.876-1.016), best 0.65, worst 1.00
+  all       0.977 (0.961-0.993), best 0.92, worst 1.02
+regression, simulated, 200 trees (11 problems)
+  warm      0.996 (0.986-1.006), best 0.96, worst 1.02
+  sample_k  0.987 (0.976-0.997), best 0.95, worst 1.01
+  sparse    0.930 (0.880-0.984), best 0.71, worst 0.99
+  all       0.908 (0.850-0.969), best 0.66, worst 0.97
+classification, real, 50 trees (6 problems)
+  warm      1.003 (0.983-1.024), best 0.96, worst 1.04
+  sample_k  0.886 (0.830-0.946), best 0.78, worst 0.98
+  sparse    0.985 (0.955-1.016), best 0.94, worst 1.03
+  all       0.879 (0.780-0.990), best 0.72, worst 1.10
+classification, real, 200 trees (6 problems)
+  warm      1.001 (0.985-1.016), best 0.97, worst 1.02
+  sample_k  0.828 (0.735-0.934), best 0.67, worst 1.03
+  sparse    0.957 (0.914-1.002), best 0.88, worst 1.04
+  all       0.813 (0.709-0.931), best 0.65, worst 1.04
+classification, simulated, 50 trees (8 problems)
+  warm      0.998 (0.993-1.002), best 0.98, worst 1.00
+  sample_k  0.999 (0.995-1.003), best 0.99, worst 1.01
+  sparse    0.987 (0.982-0.992), best 0.97, worst 0.99
+  all       0.986 (0.979-0.993), best 0.97, worst 1.00
+classification, simulated, 200 trees (8 problems)
+  warm      1.001 (0.999-1.002), best 1.00, worst 1.00
+  sample_k  1.002 (0.998-1.005), best 1.00, worst 1.01
+  sparse    0.988 (0.984-0.992), best 0.98, worst 1.00
+  all       0.987 (0.981-0.993), best 0.97, worst 1.00
+        arm   m           type cover_f
+1       all  50 classification   0.972
+2   default  50 classification   0.979
+3  sample_k  50 classification   0.972
+4    sparse  50 classification   0.979
+5      warm  50 classification   0.980
+6       all 200 classification   0.964
+7   default 200 classification   0.977
+8  sample_k 200 classification   0.958
+9    sparse 200 classification   0.980
+10     warm 200 classification   0.977
+11      all  50     regression   0.975
+12  default  50     regression   0.976
+13 sample_k  50     regression   0.975
+14   sparse  50     regression   0.979
+15     warm  50     regression   0.974
+16      all 200     regression   0.986
+17  default 200     regression   0.982
+18 sample_k 200     regression   0.981
+19   sparse 200     regression   0.986
+20     warm 200     regression   0.983
+        arm   m    source cover_y width_y
+1       all  50      real   0.933  217.39
+2   default  50      real   0.939  233.39
+3  sample_k  50      real   0.936  229.78
+4    sparse  50      real   0.937  233.58
+5      warm  50      real   0.927  224.56
+6       all 200      real   0.932  223.63
+7   default 200      real   0.939  249.06
+8  sample_k 200      real   0.934  225.96
+9    sparse 200      real   0.941  245.42
+10     warm 200      real   0.938  245.45
+11      all  50 simulated   0.947    4.97
+12  default  50 simulated   0.956    5.39
+13 sample_k  50 simulated   0.955    5.34
+14   sparse  50 simulated   0.951    4.95
+15     warm  50 simulated   0.951    5.24
+16      all 200 simulated   0.946    4.79
+17  default 200 simulated   0.945    5.28
+18 sample_k 200 simulated   0.946    5.24
+19   sparse 200 simulated   0.945    4.90
+20     warm 200 simulated   0.944    5.23
+        arm   m time
+1       all  50 1.05
+2   default  50 0.40
+3  sample_k  50 0.41
+4    sparse  50 0.46
+5      warm  50 1.01
+6       all 200 4.19
+7   default 200 1.96
+8  sample_k 200 1.90
+9    sparse 200 1.97
+10     warm 200 4.14

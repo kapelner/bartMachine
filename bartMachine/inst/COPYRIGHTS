@@ -1,14 +1,42 @@
-Third-party Java dependencies used by bartMachine
-==================================================
+Third-party code used by bartMachine
+====================================
 
-The bartMachine package does not bundle the Java libraries listed below.
-They are distributed by the required companion package bartMachineJARs and
-retain their respective upstream licenses:
+The C++ engine is compiled with the headers of these R packages (LinkingTo); none of their code is copied into bartMachine:
 
-- commons-math-2.1.jar: Apache Commons Math 2.1, Apache License 2.0
-- fastutil-core-8.5.18.jar: fastutil 8.5.18, Apache License 2.0
+- RcppEigen (the Eigen library: MPL-2.0; the package: GPL-2 or later)
+- dqrng: only the header xoshiro.h, the xoshiro256++ generator by David Blackman and Sebastiano Vigna adapted to C++ by
+  Ralf Stubner, which is dedicated to the public domain (CC0 1.0). No other header of the package, whose licence is
+  AGPL-3, may be included (checked by scripts/check_core_no_rcpp.py)
+- BH (Boost: the Boost Software License 1.0)
+- Rcpp (GPL-2 or later)
 
-The authoritative notices, upstream project and source links, and license
-locations are installed with bartMachineJARs. They can be found from R with:
+A compiled bartMachine contains code of these headers. Eigen is used unchanged; its source code, under the Mozilla Public License 2.0
+(https://www.mozilla.org/MPL/2.0/), is in the R package RcppEigen (https://cran.r-project.org/package=RcppEigen) and at
+https://gitlab.com/libeigen/eigen. The full texts of the licenses are in the file bindings/LICENSES of https://github.com/kapelner/bartMachine.
 
-    system.file("COPYRIGHTS", package = "bartMachineJARs")
+Code that follows that of others (src/bart_elementary.h, src/bart_kernels_vector.h):
+
+- the logarithm: its reduction, the two parts of ln 2 and the order of the final sum are those of e_log.c of fdlibm (the correction in log1p: s_log1p.c):
+
+    Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+
+    Developed at SunSoft, a Sun Microsystems, Inc. business.
+    Permission to use, copy, modify, and distribute this
+    software is freely granted, provided that this notice
+    is preserved.
+
+Algorithms written from published sources (src/bart_math.cpp, src/bart_rng.cpp):
+
+- the normal distribution function: W. J. Cody (1969), Rational Chebyshev approximations for the error function
+- the normal quantile: Peter J. Acklam's rational approximation
+- gamma variates: G. Marsaglia and W. W. Tsang (2000), A simple method for generating gamma variables
+- truncated normal variates: C. P. Robert (1995), Simulation of truncated normal variables
+
+Data sets (data/), which the package's license does not cover; their sources, terms and changes are in ?automobile and ?benchmark_datasets:
+
+- automobile: J. Schlimmer (1985), UCI Machine Learning Repository, https://doi.org/10.24432/C5B01C, CC BY 4.0, modified
+- triazine: R. King, UCI Machine Learning Repository, https://doi.org/10.24432/C5TP54, CC BY 4.0, modified
+- wine.red, wine.white: P. Cortez, A. Cerdeira, F. Almeida, T. Matos and J. Reis (2009), UCI Machine Learning Repository,
+  https://doi.org/10.24432/C56S3T, CC BY 4.0, columns renamed, alcohol rounded
+
+CC BY 4.0: https://creativecommons.org/licenses/by/4.0/

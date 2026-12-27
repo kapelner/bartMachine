@@ -1,0 +1,26 @@
+loss over the best recorded point: own models 6.75%, shared models 6.82%; difference 0.07 (standard error 0.26 over 21 problems)
+same point chosen in 32% of the runs; out-of-fold errors differ by 0.36% (median), at most 13.4%
+time: 523 s instead of 994 s (1.90x)
+share of the 18 points that had their own models, by problem (at least 1/3):
+               real-r_ankara        real-r_baseballsalary 
+                        0.33                         0.33 
+                real-r_ozone              real-r_triazine 
+                        0.33                         0.33 
+             real-r_wine_red   sim-hetero-1000-regression 
+                        0.33                         0.33 
+  sim-linear-1000-regression    sim-linear-250-regression 
+                        0.33                         0.33 
+  sim-sparse-1000-regression    sim-sparse-250-regression 
+                        0.33                         0.33 
+    sim-step-1000-regression           real-r_forestfires 
+                        0.33                         0.39 
+   sim-hetero-250-regression      sim-step-250-regression 
+                        0.46                         0.46 
+sim-friedman-1000-regression                real-r_boston 
+                        0.48                         0.50 
+         real-r_concretedata  sim-friedman-250-regression 
+                        0.56                         0.59 
+      real-r_parkinsonstotal   sim-highdim-250-regression 
+                        0.59                         0.61 
+                  real-r_cpu 
+                        1.00 

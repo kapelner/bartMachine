@@ -7,7 +7,7 @@ test_that("summary.bartMachine produces output", {
   model <- bartMachine(X, y, 
                        num_trees = 10, 
                        num_burn_in = 5, 
-                       num_iterations_after_burn_in = 5, 
+                       num_samples = 5, 
                        verbose = FALSE)
   
   # Capture output to ensure it prints something and doesn't crash
@@ -24,7 +24,7 @@ test_that("print.bartMachine produces output", {
   model <- bartMachine(X, y, 
                        num_trees = 10, 
                        num_burn_in = 5, 
-                       num_iterations_after_burn_in = 5, 
+                       num_samples = 5, 
                        verbose = FALSE)
   
   out <- capture.output(print(model))

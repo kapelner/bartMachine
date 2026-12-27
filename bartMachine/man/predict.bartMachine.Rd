@@ -10,7 +10,7 @@
   type = "prob",
   ...,
   prob_rule_class = NULL,
-  verbose = TRUE
+  verbose = getOption("bartMachine.verbose", TRUE)
 )
 }
 \arguments{
@@ -31,12 +31,14 @@ given by their full names (since 1.4.5; other packages' arguments such as \code{
 defaults to what was originally specified in the \code{bart_machine} object.}
 
 \item{verbose}{Prints out prediction-related messages. Currently in use only for probability predictions to let the user know which class
-is being predicted. Default is \code{TRUE}.}
+is being predicted. Default is \code{TRUE}. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 }
 \value{
-If regression, a numeric vector of \code{y_hat}, the best guess as to the response. If classification and \code{type = ``prob''},
+If regression, a numeric vector of \code{y_hat}, the best guess as to the response (with \code{quantile} of \code{\link{bartMachine}}, the posterior mean of that quantile). If classification and \code{type = ``prob''},
 a numeric vector of \code{p_hat}, the best guess as to the probability of the response class being  the ''positive'' class. If classification and
 \code{type = ''class''}, a character vector of the best guess of the response's class labels.
+For a multiclass model (a factor response with more than two levels, see \code{\link{bartMachine_multiclass}}), \code{type = ``prob''} gives an
+n x K matrix of class probabilities, with a column per level, and \code{type = ``class''} the most probable level of each row (\code{prob_rule_class} is not used).
 }
 \description{
 Makes a prediction on new data given a fitted BART model for regression or classification.
@@ -44,9 +46,8 @@ Makes a prediction on new data given a fitted BART model for regression or class
 \details{
 \code{predict}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}} and
 \code{\link{bart_machine_get_posterior}} called with the same model on the same data (equal values) share one evaluation
-of the posterior, so calling several of them is faster; the results are the same as without it. Each model keeps at
-most one such evaluation (at most 10^7 values, 80 MB), which the Java virtual machine frees whenever it needs the
-memory, and which is freed with the model. Nothing needs to be done to manage it.
+of the posterior, so calling several of them is faster; the results are the same as without it. The evaluation for the last
+data set is kept (if it has at most 10^7 values, 80 MB). Nothing needs to be done to manage it.
 }
 \examples{
 #Regression example
@@ -84,5 +85,5 @@ y_hat_class_conservative = predict(bart_machine, X, type = "class", prob_rule_cl
 \code{\link{bart_predict_for_test_data}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

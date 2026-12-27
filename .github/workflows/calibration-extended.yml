@@ -7,8 +7,9 @@
 # The report is on the run's summary page, kept as the calibration-report-extended artifact, and opens a pull request with
 # calibration/REPORT-extended.md.
 on:
-  # by hand only on master: the monthly schedule is in the v2.3.0 copy, and would run against master's 1.4.5 code, which does not
-  # have this study's scripts, until v2.3.0 is merged
+  schedule:
+    # 3rd of each month, 03:07 UTC: two days after calibration-study.yml, so the two do not compete for runners
+    - cron: '7 3 3 * *'
   workflow_dispatch:
     inputs:
       reps:
@@ -67,6 +68,12 @@ jobs:
           "sim-multiclass-rare-6-4of4",
           "sim-multiclass-sparse-26-1of2",
           "sim-multiclass-sparse-26-2of2",
+          "sim-multiclass-mnl-3-1of2",
+          "sim-multiclass-mnl-3-2of2",
+          "sim-multiclass-mnl-rare-6-1of4",
+          "sim-multiclass-mnl-rare-6-2of4",
+          "sim-multiclass-mnl-rare-6-3of4",
+          "sim-multiclass-mnl-rare-6-4of4",
           "bench-multiclass-r_iris",
           "bench-multiclass-r_waveform",
           "bench-multiclass-vehicle",

@@ -1,0 +1,89 @@
+# Calibration of the assumption checks: how often the tests of check_assumption_error_normality(), check_assumption_homoskedasticity() and
+# check_assumption_independence() reject when the assumption holds (their level, 5%), and how often they find each kind of violation
+# (calibration/{normality,heteroskedasticity,independence}/level_and_power.R; the results and their reading are in the README beside each).
+# One job per check; its table is on the run's summary page and kept as the artifact assumption-<check>. A job goes red when a test rejects
+# clearly more often than 5% where the assumption holds. Never a required check: monthly and by hand. No pull request.
+name: assumption-study
+
+on:
+  schedule:
+    # 11th of each month, 03:07 UTC, after the other studies
+    - cron: '7 3 11 * *'
+  # on a version branch, when a study itself changes: workflow_dispatch and the schedule work only once this file is on master
+  push:
+    branches: ['v[0-9]*']
+    paths:
+      - '.github/workflows/assumption-study.yml'
+      - 'calibration/normality/*.R'
+      - 'calibration/heteroskedasticity/*.R'
+      - 'calibration/independence/*.R'
+  workflow_dispatch:
+    inputs:
+      reps_null:
+        description: 'Data sets per n where the assumption holds'
+        default: '200'
+        type: string
+      reps_alt:
+        description: 'Data sets per n and kind of violation'
+        default: '100'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: assumption-study-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    name: assumption (${{ matrix.check }})
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [normality, heteroskedasticity, independence]
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        id: setup-r
+        continue-on-error: true  # the runner's apt mirror sometimes fails once (exit 100): retry below
+        with:
+          use-public-rspm: true
+      - if: steps.setup-r.outcome == 'failure'
+        run: sleep 60
+      - if: steps.setup-r.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: bartMachine
+          extra-packages: local::.
+          dependencies: '"hard"'
+
+      - name: Level and power (${{ matrix.check }})
+        shell: bash  # with pipefail, so that tee does not hide a failure
+        run: |
+          mkdir -p results
+          export RUN_DIR="$PWD/results"
+          library=$(Rscript -e 'cat(dirname(find.package("bartMachine")))')
+          Rscript "calibration/${{ matrix.check }}/level_and_power.R" "$library" \
+            "${{ inputs.reps_null || '200' }}" "${{ inputs.reps_alt || '100' }}" "$(nproc)" 2>&1 | tee "results/${{ matrix.check }}.txt"
+
+      - name: Summary
+        if: always()
+        run: |
+          { echo "## ${{ matrix.check }}"; echo; echo '```'; cat "results/${{ matrix.check }}.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: assumption-${{ matrix.check }}
+          path: results/
+          if-no-files-found: warn

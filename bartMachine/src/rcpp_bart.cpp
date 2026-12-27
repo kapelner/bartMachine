@@ -1,0 +1,2407 @@
+#include "bart_core.h"
+
+#include "bart_augment.h"
+#include "bart_quantile.h"
+#include "bart_diagnostics.h"
+#include "bart_gpu.h"
+#include "bart_heteroskedasticity.h"
+#include "bart_independence.h"
+#include "bart_kernels.h"
+#include "bart_least_squares.h"
+#include "bart_math.h"
+#include "bart_model.h"
+#include "bart_multiclass.h"
+#include "bart_ordinal.h"
+#include "bart_model_file.h"
+#include "bart_options.h"
+#include "bart_parallel.h"
+#include "bart_preprocess.h"
+#include "bart_refits.h"
+#include "bart_rng.h"
+#include "bart_soft.h"
+#include "bart_summaries.h"
+#include "bart_wrappers.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <numeric>
+
+#include <Rcpp.h>
+
+// The thin layer between R and the engine: it converts types and nothing else. No function here calls R inside a parallel
+// region: run_jobs (bart_jobs.cpp) looks for an interrupt and prints between its slices of work.
+
+namespace {
+
+std::vector<double> to_vector(const Rcpp::NumericVector& x) { return std::vector<double>(x.begin(), x.end()); }
+
+std::shared_ptr<const bart::Predictors> predictors(const Rcpp::NumericMatrix& x, int num_cores) {
+  return std::make_shared<const bart::Predictors>(std::vector<double>(x.begin(), x.end()), x.nrow(), x.ncol(), num_cores);
+}
+
+// A setting that may be absent or NULL
+Rcpp::RObject optional_setting(const Rcpp::List& s, const char* name) {
+  return s.containsElementNamed(name) ? Rcpp::RObject(s[name]) : Rcpp::RObject(R_NilValue);
+}
+
+bart::ModelSpec model_spec(const Rcpp::List& s) {
+  bart::ModelSpec spec;
+  bart::Settings& b = spec.settings;
+  b.classification = Rcpp::as<bool>(s["classification"]);
+  b.num_trees = Rcpp::as<int>(s["num_trees"]);
+  b.num_burn_in = Rcpp::as<int>(s["num_burn_in"]);
+  b.thin = Rcpp::as<int>(s["thin"]);
+  b.num_cuts = Rcpp::as<int>(s["num_cuts"]);
+  b.alpha = Rcpp::as<double>(s["alpha"]);
+  b.beta = Rcpp::as<double>(s["beta"]);
+  b.k = Rcpp::as<double>(s["k"]);
+  b.nu = Rcpp::as<double>(s["nu"]);
+  b.chisq_quantile = Rcpp::as<double>(s["chisq_quantile"]);
+  b.sample_var_y = Rcpp::as<double>(s["sample_var_y"]);
+  b.prob_grow = Rcpp::as<double>(s["prob_grow"]);
+  b.prob_prune = Rcpp::as<double>(s["prob_prune"]);
+  const Rcpp::RObject change_any_node = optional_setting(s, "change_any_node");
+  b.change_any_node = !change_any_node.isNULL() && Rcpp::as<bool>(change_any_node);
+  const Rcpp::RObject num_warm_start = optional_setting(s, "num_warm_start");
+  b.num_warm_start = num_warm_start.isNULL() ? 0 : Rcpp::as<int>(num_warm_start);
+  const Rcpp::RObject sparse = optional_setting(s, "sparse");
+  b.sparse = !sparse.isNULL() && Rcpp::as<bool>(sparse);
+  const Rcpp::RObject keep_leaf_y_avg = optional_setting(s, "keep_leaf_y_avg");
+  b.keep_leaf_y_avg = !keep_leaf_y_avg.isNULL() && Rcpp::as<bool>(keep_leaf_y_avg);
+  const Rcpp::RObject sample_k = optional_setting(s, "sample_k");
+  b.sample_k = !sample_k.isNULL() && Rcpp::as<bool>(sample_k);
+  if (b.sample_k) {
+    const Rcpp::RObject shape = optional_setting(s, "leaf_var_shape"), rate = optional_setting(s, "leaf_var_rate");  // for experiments, not set by R
+    b.leaf_var_shape = shape.isNULL() ? b.leaf_var_shape : Rcpp::as<double>(shape);
+    b.leaf_var_rate = rate.isNULL() ? b.leaf_var_rate : Rcpp::as<double>(rate);
+  }
+  const Rcpp::RObject log_variance = optional_setting(s, "log_variance_leaves");  // for checks of the sampler, not set by R
+  if (!log_variance.isNULL() && Rcpp::as<bool>(log_variance)) {
+    b.log_variance_leaves = true;
+    b.variance_leaf_shape = Rcpp::as<double>(s["variance_leaf_shape"]);
+    b.variance_leaf_rate = Rcpp::as<double>(s["variance_leaf_rate"]);
+  }
+  b.dispersed_starts = Rcpp::as<bool>(s["dispersed_starts"]);
+  b.cache_splits = Rcpp::as<bool>(s["mem_cache_for_speed"]);
+  const Rcpp::RObject prior = optional_setting(s, "cov_split_prior");
+  if (!prior.isNULL()) {
+    b.cov_split_prior = Rcpp::as<std::vector<double>>(prior);
+  }
+  const Rcpp::RObject groups = optional_setting(s, "interaction_groups");
+  if (!groups.isNULL()) {
+    b.interaction_groups = Rcpp::as<std::vector<std::vector<int>>>(groups);
+  }
+  spec.num_chains = Rcpp::as<int>(s["num_chains"]);
+  spec.num_samples = Rcpp::as<int>(s["num_samples"]);
+  const Rcpp::RObject seed = optional_setting(s, "seed");
+  if (!seed.isNULL()) {
+    spec.has_seed = true;
+    spec.seed = Rcpp::as<int>(seed);
+  }
+  return spec;
+}
+
+// The forest of a model. Models built since 2.3.0 keep their trees as the bytes of the model file ("bytes", decoded here); those
+// built by 2.0 to 2.2 and imported ones keep the arrays, which are read where R holds them.
+struct RForest {
+  explicit RForest(const Rcpp::List& f) : num_trees(Rcpp::as<int>(f["num_trees"])), p(Rcpp::as<int>(f["p"])) {
+    if (num_trees < 1 || p < 1) {
+      Rcpp::stop("the trees of this model are damaged");
+    }
+    if (f.containsElementNamed("bytes")) {
+      const Rcpp::RawVector bytes = f["bytes"];
+      owned_ = bart::decode_forest(bytes.begin(), static_cast<std::size_t>(bytes.size()), Rcpp::as<int>(f["num_samples"]), num_trees, p);
+      tree_start = owned_.tree_start.data();
+      split_attribute = owned_.split_attribute.data();
+      value = owned_.value.data();
+      left_child = owned_.left_child.data();
+      missing_right = owned_.missing_right.data();
+      length_tree_start = owned_.tree_start.size();
+      num_nodes = owned_.value.size();
+      return;
+    }
+    r_tree_start_ = f["tree_start"];
+    r_split_attribute_ = f["split_attribute"];
+    r_left_child_ = f["left_child"];
+    r_value_ = f["value"];
+    r_missing_right_ = f["missing_right"];
+    const R_xlen_t n = r_split_attribute_.size();
+    if (r_tree_start_.size() < 1 || r_left_child_.size() != n || r_value_.size() != n || r_missing_right_.size() != n) {
+      Rcpp::stop("the trees of this model are damaged");
+    }
+    tree_start = r_tree_start_.begin();
+    split_attribute = r_split_attribute_.begin();
+    value = r_value_.begin();
+    left_child = r_left_child_.begin();
+    missing_right = r_missing_right_.begin();
+    length_tree_start = static_cast<std::size_t>(r_tree_start_.size());
+    num_nodes = static_cast<std::size_t>(n);
+    view().validate(num_nodes, length_tree_start);
+  }
+  RForest(const RForest&) = delete;
+  RForest& operator=(const RForest&) = delete;
+  RForest(RForest&&) = default;  // the buffers of the vectors move with them, so the pointers stay valid
+  bart::ForestView view() const {
+    return {static_cast<int>((length_tree_start - 1) / static_cast<std::size_t>(num_trees)), num_trees, p, tree_start, split_attribute, value,
+            left_child, missing_right};
+  }
+  int num_trees, p;
+  const int* tree_start = nullptr;
+  const int* split_attribute = nullptr;
+  const double* value = nullptr;
+  const int* left_child = nullptr;
+  const unsigned char* missing_right = nullptr;
+  std::size_t length_tree_start = 0, num_nodes = 0;
+
+ private:
+  bart::ForestArrays owned_;
+  Rcpp::IntegerVector r_tree_start_, r_split_attribute_, r_left_child_;
+  Rcpp::NumericVector r_value_;
+  Rcpp::RawVector r_missing_right_;
+};
+
+bart::ResponseScale response_scale(const Rcpp::List& f) {
+  bart::ResponseScale scale;
+  scale.classification = Rcpp::as<bool>(f["classification"]);
+  scale.y_min = Rcpp::as<double>(f["y_min"]);
+  scale.y_max = Rcpp::as<double>(f["y_max"]);
+  return scale;
+}
+
+void check_columns(const RForest& forest, const Rcpp::NumericMatrix& x) {
+  if (x.ncol() != forest.p) {
+    Rcpp::stop("the data have %d columns but the model was built on %d", x.ncol(), forest.p);
+  }
+}
+
+// The posterior draws R computed at the rows of x. With them an interval function needs only the settings of the forest, not its trees.
+Rcpp::NumericMatrix draws_at(const Rcpp::RObject& draws, const Rcpp::List& forest, const Rcpp::NumericMatrix& x) {
+  const Rcpp::NumericMatrix d = Rcpp::as<Rcpp::NumericMatrix>(draws);
+  const int p = Rcpp::as<int>(forest["p"]);
+  if (x.ncol() != p) {
+    Rcpp::stop("the data have %d columns but the model was built on %d", x.ncol(), p);
+  }
+  if (d.nrow() != x.nrow() || d.ncol() < 1) {
+    Rcpp::stop("there must be one row of posterior draws per row of the data");
+  }
+  return d;
+}
+
+// prior: s_sq_y ("mse" or "var"), impute and sig_sq_est (NULL unless the user gave it), as build_bart_machine takes them
+bart::PriorVariance prior_variance(const Rcpp::List& prior) {
+  bart::PriorVariance out;
+  const Rcpp::RObject given = optional_setting(prior, "sig_sq_est");
+  if (!given.isNULL()) {
+    out.from = bart::PriorVariance::From::given;
+    out.given = Rcpp::as<double>(given);
+  } else if (Rcpp::as<std::string>(prior["s_sq_y"]) == "var") {
+    out.from = bart::PriorVariance::From::variance;
+  }
+  out.impute = Rcpp::as<bool>(prior["impute"]);
+  return out;
+}
+
+bart::TrainingData training_data(const Rcpp::NumericMatrix& x, const Rcpp::NumericVector& y, const Rcpp::List& prior, int num_cores) {
+  bart::TrainingData data;
+  data.x = predictors(x, num_cores);
+  data.y = to_vector(y);
+  data.prior_variance = prior_variance(prior);
+  return data;
+}
+
+// Looks for an interrupt and, if verbose, prints a dot for every model that is done, 50 to a line
+bart::Progress dots(bool verbose) {
+  return [verbose, printed = 0](int num_done) mutable {
+    Rcpp::checkUserInterrupt();
+    for (; verbose && printed < num_done; printed++) {
+      Rcpp::Rcout << (printed > 0 && printed % 50 == 0 ? "\n." : ".");
+    }
+  };
+}
+
+std::int32_t seed_or_fresh(const Rcpp::RObject& seed) { return seed.isNULL() ? bart::fresh_seed() : Rcpp::as<int>(seed); }
+
+Rcpp::NumericMatrix matrix(const std::vector<double>& x, int rows, int cols) { return Rcpp::NumericMatrix(rows, cols, x.begin()); }
+
+// Text between R and C++ is UTF-8 whatever the session's encoding
+std::string utf8(SEXP s) { return Rf_translateCharUTF8(s); }
+std::vector<std::string> utf8(const Rcpp::CharacterVector& x) {
+  std::vector<std::string> out;
+  for (R_xlen_t i = 0; i < x.size(); i++) {
+    out.push_back(utf8(STRING_ELT(x, i)));
+  }
+  return out;
+}
+Rcpp::CharacterVector to_r(const std::vector<std::string>& x) {
+  Rcpp::CharacterVector out(x.size());
+  for (std::size_t i = 0; i < x.size(); i++) {
+    SET_STRING_ELT(out, i, Rf_mkCharCE(x[i].c_str(), CE_UTF8));
+  }
+  return out;
+}
+
+// A model as the list "fit" of a bartMachine object
+Rcpp::List to_r(const bart::ModelSpec& spec, int p, const bart::ModelResult& r) {
+  const int num_samples = static_cast<int>((r.forest.tree_start.size() - 1) / static_cast<std::size_t>(spec.settings.num_trees));
+  const std::vector<unsigned char> bytes = bart::encode_forest({num_samples, spec.settings.num_trees, p, r.forest.tree_start.data(),
+                                                                r.forest.split_attribute.data(), r.forest.value.data(), r.forest.left_child.data(),
+                                                                r.forest.missing_right.data()});
+  Rcpp::NumericMatrix sigsqs(spec.num_iterations() + 1, spec.num_chains, r.sigsqs.begin());
+  Rcpp::IntegerMatrix num_leaves(spec.num_iterations() + 1, spec.num_chains, r.num_leaves.begin());
+  Rcpp::RawVector mh_record(r.mh_record.begin(), r.mh_record.end());
+  mh_record.attr("dim") = Rcpp::IntegerVector::create(spec.num_iterations() + 1, spec.settings.num_trees, spec.num_chains);
+  Rcpp::List out = Rcpp::List::create(
+      Rcpp::Named("forest") = Rcpp::List::create(
+          Rcpp::Named("num_trees") = spec.settings.num_trees, Rcpp::Named("p") = p,
+          Rcpp::Named("classification") = spec.settings.classification, Rcpp::Named("y_min") = r.scale.y_min,
+          Rcpp::Named("y_max") = r.scale.y_max, Rcpp::Named("num_samples") = num_samples,
+          Rcpp::Named("bytes") = Rcpp::RawVector(bytes.begin(), bytes.end())),
+      Rcpp::Named("sigsqs") = sigsqs, Rcpp::Named("kept_sigsqs") = r.kept_sigsqs, Rcpp::Named("num_leaves") = num_leaves,
+      Rcpp::Named("mh_record") = mh_record,
+      Rcpp::Named("in_sample_mean") = r.in_sample_mean);
+  if (!r.ks.empty()) {
+    out["ks"] = Rcpp::NumericMatrix(spec.num_iterations() + 1, spec.num_chains, r.ks.begin());
+  }
+  if (!r.forest.leaf_y_avg.empty()) {  // keep_leaf_y_avg
+    Rcpp::List forest = out["forest"];
+    forest["leaf_y_avg"] = r.forest.leaf_y_avg;
+    out["forest"] = forest;
+  }
+  if (!r.split_probs.empty()) {
+    out["split_probs"] = r.split_probs;
+    out["split_concentrations"] = Rcpp::NumericMatrix(spec.num_iterations() + 1, spec.num_chains, r.concentrations.begin());
+  }
+  return out;
+}
+
+// The options as R's functions give them (the names of build_bart_machine), without the prior variance
+bart::Options read_options(const Rcpp::List& options) {
+  bart::Options o;
+  o.num_trees = Rcpp::as<int>(options["num_trees"]);
+  o.num_burn_in = Rcpp::as<int>(options["num_burn_in"]);
+  o.alpha = Rcpp::as<double>(options["alpha"]);
+  o.beta = Rcpp::as<double>(options["beta"]);
+  o.k = Rcpp::as<double>(options["k"]);
+  o.q = Rcpp::as<double>(options["q"]);
+  o.nu = Rcpp::as<double>(options["nu"]);
+  o.step_weights = Rcpp::as<std::vector<double>>(options["mh_prob_steps"]);
+  const auto given = [&](const char* name) { return !optional_setting(options, name).isNULL(); };
+  if (given("num_iterations_after_burn_in")) {  // else the engine's default, which depends on the model
+    o.num_samples = Rcpp::as<int>(options["num_iterations_after_burn_in"]);
+  }
+  if (given("cov_prior_vec")) {
+    o.predictor_weights = Rcpp::as<std::vector<double>>(options["cov_prior_vec"]);
+  }
+  if (given("interaction_constraints")) {
+    o.interaction_constraints = Rcpp::as<std::vector<std::vector<int>>>(options["interaction_constraints"]);
+  }
+  if (given("num_chains")) {
+    o.num_chains = Rcpp::as<int>(options["num_chains"]);
+  }
+  o.thin = Rcpp::as<int>(options["thin"]);
+  if (given("num_cuts")) {
+    o.num_cuts = Rcpp::as<int>(options["num_cuts"]);
+  }
+  o.dispersed_starts = Rcpp::as<bool>(options["dispersed_starts"]);
+  o.change_any_node = Rcpp::as<bool>(options["change_any_node"]);
+  o.num_warm_start = given("num_warm_start") ? Rcpp::as<int>(options["num_warm_start"]) : 0;
+  if (given("keep_leaf_y_avg")) {
+    o.keep_leaf_y_avg = Rcpp::as<bool>(options["keep_leaf_y_avg"]);
+  }
+  if (given("sparse")) {  // else the engine's default
+    o.sparse = Rcpp::as<bool>(options["sparse"]) ? 1 : 0;
+  }
+  if (given("sample_k")) {  // else the engine's default: for binary classification only
+    o.sample_k = Rcpp::as<bool>(options["sample_k"]) ? 1 : 0;
+  }
+  o.cache_splits = Rcpp::as<bool>(options["mem_cache_for_speed"]);
+  if (given("seed")) {
+    o.has_seed = true;
+    o.seed = Rcpp::as<int>(options["seed"]);
+  }
+  return o;
+}
+
+// A data frame as the engine's columns. columns: a list per column with name, values (double, integer or logical; a factor's codes)
+// and levels (NULL unless it is a factor). The values stay R's.
+std::vector<bart::DataColumn> data_columns(const Rcpp::List& columns, int n) {
+  std::vector<bart::DataColumn> data;
+  for (R_xlen_t j = 0; j < columns.size(); j++) {
+    const Rcpp::List column = columns[j];
+    const SEXP values = column["values"];
+    if (Rf_xlength(values) != n) {
+      Rcpp::stop("a column of the data has the wrong length");
+    }
+    bart::DataColumn c;
+    c.name = utf8(STRING_ELT(column["name"], 0));
+    if (TYPEOF(values) == REALSXP) {
+      c.numbers = REAL(values);
+    } else if (TYPEOF(values) == INTSXP || TYPEOF(values) == LGLSXP) {
+      c.integers = TYPEOF(values) == INTSXP ? INTEGER(values) : LOGICAL(values);
+    } else {
+      Rcpp::stop("the column \"" + c.name + "\" is neither numeric nor a factor");
+    }
+    const Rcpp::RObject levels = column["levels"];
+    if (!levels.isNULL()) {
+      const Rcpp::CharacterVector names(levels);
+      c.is_factor = true;
+      c.levels = utf8(names);
+      for (R_xlen_t l = 0; l < names.size(); l++) {
+        if (STRING_ELT(names, l) == NA_STRING) {
+          c.missing_level = static_cast<int>(l) + 1;
+        }
+      }
+    }
+    data.push_back(c);
+  }
+  return data;
+}
+
+}  // namespace
+
+// Ctrl+C stops everything that the engine does: it calls this about every 0.1 seconds, on R's thread and outside of parallel regions
+// [[Rcpp::init]]
+void set_interrupt_check(DllInfo* /* dll */) {
+  bart::interrupt_check = [] { Rcpp::checkUserInterrupt(); };
+}
+
+// [[Rcpp::export]]
+Rcpp::List bart_build_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, int num_cores,
+                          bool in_sample, bool verbose) {
+  const bart::ModelSpec spec = model_spec(settings);
+  std::vector<int> reported(spec.num_chains, 0);
+  const auto between_slices = [&](const std::vector<int>& progress) {
+    Rcpp::checkUserInterrupt();
+    if (!verbose) {
+      return;
+    }
+    for (int c = 0; c < spec.num_chains; c++) {
+      while (progress[c] >= reported[c] + 100) {
+        reported[c] += 100;
+        Rcpp::Rcout << "Iteration " << reported[c] << "/" << spec.num_iterations();
+        if (spec.num_chains > 1) {
+          Rcpp::Rcout << "  chain: " << c + 1;
+        }
+        Rcpp::Rcout << "\n";
+      }
+    }
+  };
+  const bart::ModelResult r = bart::build_model(spec, std::make_shared<const bart::Predictors>(bart::Predictors::without_values(x.begin(), x.nrow(), x.ncol(), num_cores)), to_vector(y), in_sample, num_cores, between_slices);
+
+  return to_r(spec, x.ncol(), r);
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_posterior_cpp(Rcpp::List forest, Rcpp::NumericMatrix x, int num_cores) {
+  const RForest f(forest);
+  check_columns(f, x);
+  Rcpp::NumericMatrix draws(Rcpp::no_init(x.nrow(), f.view().num_samples));
+  bart::predict(f.view(), response_scale(forest), x.begin(), x.nrow(), num_cores, draws.begin(), nullptr);
+  return draws;
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_posterior_mean_cpp(Rcpp::List forest, Rcpp::NumericMatrix x, int num_cores) {
+  const RForest f(forest);
+  check_columns(f, x);
+  Rcpp::NumericVector mean(x.nrow());
+  bart::predict(f.view(), response_scale(forest), x.begin(), x.nrow(), num_cores, nullptr, mean.begin());
+  return mean;
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_average_prediction_cpp(Rcpp::List forests, Rcpp::NumericMatrix x, int num_cores) {
+  std::vector<RForest> held;
+  std::vector<bart::ForestView> views;
+  std::vector<bart::ResponseScale> scales;
+  held.reserve(forests.size());
+  for (R_xlen_t m = 0; m < forests.size(); m++) {
+    const Rcpp::List forest = forests[m];
+    held.emplace_back(forest);
+    check_columns(held.back(), x);
+    views.push_back(held.back().view());
+    scales.push_back(response_scale(forest));
+  }
+  return Rcpp::wrap(bart::average_prediction(views, scales, x.begin(), x.nrow(), num_cores));
+}
+
+// The mean of every row, adding its draws in order (as bart_posterior_mean_cpp does, so that the two agree exactly)
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_draws_mean_cpp(Rcpp::NumericMatrix draws) {
+  Rcpp::NumericVector mean(draws.nrow());
+  for (int g = 0; g < draws.ncol(); g++) {
+    if (g % 64 == 0) {
+      bart::check_for_interrupt();
+    }
+    const double* col = &draws(0, g);
+    for (int i = 0; i < draws.nrow(); i++) {
+      mean[i] += col[i];
+    }
+  }
+  for (double& v : mean) {
+    v /= draws.ncol();
+  }
+  return mean;
+}
+
+// The intervals from a matrix of posterior draws or, if draws is NULL, from the trees at the rows of x without holding the draws
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_credible_intervals_cpp(Rcpp::RObject draws, Rcpp::List forest, Rcpp::NumericMatrix x, double coverage,
+                                                int num_cores) {
+  const int n = x.nrow();
+  Rcpp::NumericMatrix intervals(n, 2);
+  if (draws.isNULL()) {
+    const RForest f(forest);
+    check_columns(f, x);
+    bart::forest_credible_intervals(f.view(), response_scale(forest), x.begin(), n, coverage, num_cores, intervals.begin());
+    return intervals;
+  }
+  const Rcpp::NumericMatrix d = draws_at(draws, forest, x);
+  bart::credible_intervals(bart::draws_in_matrix(d.begin(), n, d.ncol()), n, d.ncol(), coverage, num_cores, intervals.begin());
+  return intervals;
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_prediction_intervals_cpp(Rcpp::RObject draws, Rcpp::List forest, Rcpp::NumericMatrix x,
+                                                  Rcpp::NumericVector sigsqs, double coverage, int num_samples,
+                                                  Rcpp::RObject seed, int num_cores) {
+  const int n = x.nrow();
+  Rcpp::NumericMatrix intervals(n, 2);
+  if (draws.isNULL()) {
+    const RForest f(forest);
+    check_columns(f, x);
+    if (sigsqs.size() != f.view().num_samples) {
+      Rcpp::stop("there must be one sigma^2 draw per posterior draw");
+    }
+    bart::forest_prediction_intervals(f.view(), response_scale(forest), x.begin(), n, sigsqs.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores, intervals.begin());
+    return intervals;
+  }
+  const Rcpp::NumericMatrix d = draws_at(draws, forest, x);
+  if (sigsqs.size() != d.ncol()) {
+    Rcpp::stop("there must be one sigma^2 draw per posterior draw");
+  }
+  bart::prediction_intervals(bart::draws_in_matrix(d.begin(), n, d.ncol()), n, d.ncol(), sigsqs.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores,
+                             intervals.begin());
+  return intervals;
+}
+
+// The average over a random share of the rows, drawn anew for every value. column and zeroed are 0-based.
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_partial_dependence_cpp(Rcpp::List forest, Rcpp::NumericMatrix x, int column, std::vector<int> zeroed,
+                                                std::vector<double> values, double share_of_rows, Rcpp::RObject seed,
+                                                int num_cores) {
+  const RForest f(forest);
+  check_columns(f, x);
+  const int n = x.nrow(), m = static_cast<int>(std::nearbyint(n * share_of_rows));
+  if (column < 0 || column >= f.p || m < 1) {
+    Rcpp::stop("there is no such column, or no rows to average over");
+  }
+  std::vector<double> order(n);
+  std::iota(order.begin(), order.end(), 0.0);
+  bart::Rng rng(bart::derive_seed(seed_or_fresh(seed), 1LL << 41));
+  std::vector<std::vector<int>> rows;
+  for (std::size_t v = 0; v < values.size(); v++) {
+    if (m < n) {
+      rng.shuffle(order);
+    }
+    rows.emplace_back(order.begin(), order.begin() + m);
+  }
+  return matrix(bart::partial_dependence(f.view(), response_scale(forest), x.begin(), n, column, zeroed, values, rows, num_cores),
+                static_cast<int>(values.size()), f.view().num_samples);
+}
+
+// [[Rcpp::export]]
+Rcpp::IntegerMatrix bart_count_splits_cpp(Rcpp::List forest, bool count_trees) {
+  const RForest f(forest);
+  Rcpp::IntegerMatrix counts(f.view().num_samples, f.p);
+  bart::count_splits(f.view(), count_trees, counts.begin());
+  return counts;
+}
+
+// [[Rcpp::export]]
+Rcpp::IntegerMatrix bart_count_interactions_cpp(Rcpp::List forest) {
+  const RForest f(forest);
+  Rcpp::IntegerMatrix counts(f.p, f.p);
+  bart::count_interactions(f.view(), counts.begin());
+  return counts;
+}
+
+// [[Rcpp::export]]
+Rcpp::List bart_tree_shapes_cpp(Rcpp::List forest) {
+  const RForest f(forest);
+  Rcpp::IntegerMatrix depths(f.view().num_samples, f.num_trees), num_nodes(f.view().num_samples, f.num_trees);
+  bart::tree_shapes(f.view(), depths.begin(), num_nodes.begin());
+  return Rcpp::List::create(Rcpp::Named("depths") = depths, Rcpp::Named("num_nodes") = num_nodes);
+}
+
+// The leaf (0-based position counted from the root) that every row of x reaches in the trees of kept sample g (0-based)
+// [[Rcpp::export]]
+Rcpp::IntegerMatrix bart_find_leaves_cpp(Rcpp::List forest, Rcpp::NumericMatrix x, int g) {
+  const RForest f(forest);
+  check_columns(f, x);
+  if (g < 0 || g >= f.view().num_samples) {
+    Rcpp::stop("there is no such sample");
+  }
+  Rcpp::IntegerMatrix leaves(x.nrow(), f.num_trees);
+  for (int m = 0; m < f.num_trees; m++) {
+    bart::check_for_interrupt();
+    bart::find_leaves(f.view(), g * f.num_trees + m, x.begin(), x.nrow(), &leaves(0, m));
+  }
+  return leaves;
+}
+
+// For each row of x_star, kept sample, tree and training record: are the two in the same leaf?
+// [[Rcpp::export]]
+Rcpp::LogicalVector bart_same_leaf_cpp(Rcpp::List forest, Rcpp::NumericMatrix x, Rcpp::NumericMatrix x_star) {
+  const RForest f(forest);
+  check_columns(f, x);
+  check_columns(f, x_star);
+  const bart::ForestView view = f.view();
+  const R_xlen_t n = x.nrow(), n_star = x_star.nrow(), G = view.num_samples, M = view.num_trees;
+  Rcpp::LogicalVector same(Rcpp::no_init(n_star * G * M * n));
+  bart::same_leaf_indicators(view, x.begin(), x.nrow(), x_star.begin(), x_star.nrow(), same.begin());
+  same.attr("dim") = Rcpp::IntegerVector::create(n_star, G, M, n);
+  return same;
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_projection_weights_cpp(Rcpp::List forest, Rcpp::NumericMatrix x, Rcpp::NumericMatrix x_star, int num_cores) {
+  const RForest f(forest);
+  check_columns(f, x);
+  check_columns(f, x_star);
+  return matrix(bart::projection_weights(f.view(), x.begin(), x.nrow(), x_star.begin(), x_star.nrow(), num_cores),
+                x_star.nrow(), x.nrow());
+}
+
+// The share of every predictor among the splits, or the uses by trees, of all samples
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_inclusion_shares_cpp(Rcpp::List forest, bool count_trees) {
+  const RForest f(forest);
+  const int G = f.view().num_samples;
+  std::vector<int> counts(static_cast<std::size_t>(G) * f.p);
+  bart::count_splits(f.view(), count_trees, counts.data());
+  Rcpp::NumericVector share(f.p);
+  for (int j = 0; j < f.p; j++) {
+    for (int g = 0; g < G; g++) {
+      share[j] += counts[static_cast<std::size_t>(j) * G + g];
+    }
+  }
+  const double total = Rcpp::sum(share);
+  for (double& v : share) {
+    v /= total;
+  }
+  return share;
+}
+
+// Which proposals were accepted: in the burn-in of the first chain and, for every chain, in the iterations after it
+// but the last, as matrices of 0 and 1 with a row per iteration and a column per tree
+// [[Rcpp::export]]
+Rcpp::List bart_acceptances_cpp(Rcpp::RawVector mh_record, int num_burn_in) {
+  const Rcpp::IntegerVector dim = mh_record.attr("dim");
+  const int num_rows = dim[0], num_trees = dim[1], num_chains = dim[2];
+  const auto accepted = [&](int chain, int first, int count) {
+    Rcpp::NumericMatrix out(count, num_trees);
+    for (int m = 0; m < num_trees; m++) {
+      bart::check_for_interrupt();
+      const Rbyte* col = mh_record.begin() + static_cast<R_xlen_t>(num_rows) * (m + static_cast<R_xlen_t>(num_trees) * chain);
+      for (int i = 0; i < count; i++) {
+        out(i, m) = col[first + i] % 2;
+      }
+    }
+    return out;
+  };
+  Rcpp::List after(num_chains);
+  for (int c = 0; c < num_chains; c++) {
+    after[c] = accepted(c, num_burn_in, num_rows - 1 - num_burn_in);
+  }
+  return Rcpp::List::create(Rcpp::Named("a_r_before_burn_in") = accepted(0, 1, num_burn_in), Rcpp::Named("a_r_after_burn_in") = after);
+}
+
+// [[Rcpp::export]]
+Rcpp::List bart_interaction_summary_cpp(Rcpp::IntegerVector counts) {
+  const Rcpp::IntegerVector dim = counts.attr("dim");
+  const bart::InteractionSummary s = bart::summarize_interactions(counts.begin(), dim[0], dim[2]);
+  return Rcpp::List::create(Rcpp::Named("mean") = matrix(s.mean, dim[0], dim[0]), Rcpp::Named("sd") = matrix(s.sd, dim[0], dim[0]));
+}
+
+// A data frame as a numeric matrix. columns: a list per column with name, values (double, integer or logical; a factor's codes)
+// and levels (NULL unless it is a factor). features: NULL, or the names of the columns to make.
+// [[Rcpp::export]]
+Rcpp::List bart_model_matrix_cpp(Rcpp::List columns, int n, bool missing_indicators, Rcpp::Nullable<Rcpp::CharacterVector> features,
+                                 int factor_orders) {
+  const std::vector<bart::DataColumn> data = data_columns(columns, n);
+  std::vector<std::string> wanted;
+  if (features.isNotNull()) {
+    wanted = utf8(Rcpp::CharacterVector(features));
+  }
+  const bart::ModelMatrix m = bart::model_matrix(data, n, missing_indicators, features.isNotNull() ? &wanted : nullptr, factor_orders);
+  Rcpp::NumericMatrix x = matrix(m.x, n, static_cast<int>(m.names.size()));
+  for (double& v : x) {
+    if (std::isnan(v)) {
+      v = NA_REAL;
+    }
+  }
+  return Rcpp::List::create(Rcpp::Named("data") = x, Rcpp::Named("names") = to_r(m.names),
+                            Rcpp::Named("factor_lengths") = m.factor_lengths, Rcpp::Named("ignored") = to_r(m.ignored),
+                            Rcpp::Named("data_column") = m.data_column, Rcpp::Named("num_levels") = m.num_levels);
+}
+
+// The nodes of the trees of kept sample g (0-based) as nested lists, one per tree. x: the training data, or NULL. sigsqs: the record of
+// sigma^2 (the fit's sigsqs), or NULL; with the other numbers for the iteration before kept sample g. k: NA if unknown.
+// [[Rcpp::export]]
+Rcpp::List bart_nodes_cpp(Rcpp::List forest, int g, Rcpp::Nullable<Rcpp::NumericMatrix> x, bool classification, Rcpp::Nullable<Rcpp::NumericMatrix> sigsqs,
+                          int num_samples, int num_chains, int num_burn_in, int thin, double k) {
+  const RForest f(forest);
+  // the leaves' average responses: kept by models of 2.0 to 2.2 only (since 2.3.0 a fit does not collect them, to make models smaller)
+  const Rcpp::NumericVector leaf_y_avg = forest.containsElementNamed("leaf_y_avg") ? Rcpp::NumericVector(forest["leaf_y_avg"]) : Rcpp::NumericVector(0);
+  Rcpp::NumericMatrix training(0, 0);
+  if (x.isNotNull()) {
+    training = Rcpp::NumericMatrix(x);
+    check_columns(f, training);
+  }
+  Rcpp::NumericMatrix record(0, 0);
+  if (sigsqs.isNotNull()) {
+    record = Rcpp::NumericMatrix(sigsqs);
+    if (num_chains < 1 || num_samples < 1 || record.ncol() != num_chains ||
+        record.nrow() != num_burn_in + thin * ((num_samples - 1) / num_chains + 1) + 1) {
+      Rcpp::stop("the record of sigma^2 does not fit the model");
+    }
+  }
+  if (g < 0 || g >= f.view().num_samples) {
+    Rcpp::stop("there is no such sample");
+  }
+  const double y_range = Rcpp::as<double>(forest["y_max"]) - Rcpp::as<double>(forest["y_min"]);
+  const double sigsq = bart::sigsq_before_kept_sample(classification, sigsqs.isNotNull() ? record.begin() : nullptr, num_samples, num_chains,
+                                                      num_burn_in, thin, g, y_range);
+  const std::vector<std::vector<bart::NodeDescription>> described =
+      bart::describe_sample(f.view(), g, x.isNotNull() ? training.begin() : nullptr, x.isNotNull() ? training.nrow() : 0,
+                            leaf_y_avg.size() > 0 ? leaf_y_avg.begin() : nullptr, sigsq, bart::leaf_prior_variance(classification, k, f.num_trees));
+  const Rcpp::LogicalVector na(1, NA_LOGICAL);
+  const auto number = [&](double v) { return std::isnan(v) ? Rcpp::RObject(na) : Rcpp::RObject(Rcpp::wrap(v)); };
+  Rcpp::List trees(f.num_trees);
+  for (int m = 0; m < f.num_trees; m++) {
+    const std::vector<bart::NodeDescription>& nodes = described[m];
+    std::vector<Rcpp::List> lists(nodes.size());
+    for (int i = static_cast<int>(nodes.size()) - 1; i >= 0; i--) {
+      const bart::NodeDescription& node = nodes[i];
+      lists[i] = Rcpp::List::create(
+          Rcpp::Named("depth") = node.depth, Rcpp::Named("isLeaf") = node.is_leaf, Rcpp::Named("sendMissingDataRight") = node.missing_right,
+          Rcpp::Named("n_eta") = node.num_records < 0 ? NA_INTEGER : node.num_records,
+          Rcpp::Named("string_id") = "tree" + std::to_string(m + 1) + "_node" + std::to_string(i),
+          Rcpp::Named("is_stump") = node.is_leaf && i == 0, Rcpp::Named("string_location") = node.location,
+          Rcpp::Named("splitAttributeM") = node.is_leaf ? Rcpp::RObject(na) : Rcpp::RObject(Rcpp::wrap(node.split_attribute)),
+          Rcpp::Named("splitValue") = node.is_leaf ? Rcpp::RObject(na) : Rcpp::RObject(Rcpp::wrap(node.value)),
+          Rcpp::Named("y_pred") = node.is_leaf ? Rcpp::RObject(Rcpp::wrap(node.value)) : Rcpp::RObject(na),
+          Rcpp::Named("y_avg") = number(node.y_avg), Rcpp::Named("posterior_var") = number(node.posterior_variance),
+          Rcpp::Named("posterior_mean") = number(node.posterior_mean),
+          Rcpp::Named("left") = node.is_leaf ? Rcpp::RObject(na) : Rcpp::RObject(lists[node.left]),
+          Rcpp::Named("right") = node.is_leaf ? Rcpp::RObject(na) : Rcpp::RObject(lists[node.left + 1]));
+    }
+    trees[m] = lists[0];
+  }
+  return trees;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Models built many times (bart_refits.h). prior: see training_data
+
+// [[Rcpp::export]]
+Rcpp::IntegerVector bart_random_folds_cpp(int n, int num_folds, Rcpp::RObject seed) {
+  return Rcpp::wrap(bart::random_folds(n, num_folds, seed_or_fresh(seed)));
+}
+
+// [[Rcpp::export]]
+Rcpp::List bart_replicates_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, int num_models,
+                               int num_cores, bool verbose) {
+  const bart::ModelSpec spec = model_spec(settings);
+  const std::vector<bart::ModelResult> models =
+      bart::replicates(spec, training_data(x, y, prior, num_cores), num_models, num_cores, dots(verbose));
+  Rcpp::List out(num_models);
+  for (int b = 0; b < num_models; b++) {
+    out[b] = to_r(spec, x.ncol(), models[b]);
+  }
+  return out;
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_replicate_inclusion_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
+                                                 int num_models, bool count_trees, int num_cores, bool verbose) {
+  return matrix(bart::replicate_inclusion(model_spec(settings), training_data(x, y, prior, num_cores), num_models, count_trees, num_cores,
+                                          dots(verbose)), num_models, x.ncol());
+}
+
+// [[Rcpp::export]]
+Rcpp::IntegerVector bart_replicate_interactions_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings,
+                                                    Rcpp::List prior, int num_models, int num_cores, bool verbose) {
+  Rcpp::IntegerVector counts = Rcpp::wrap(
+      bart::replicate_interactions(model_spec(settings), training_data(x, y, prior, num_cores), num_models, num_cores, dots(verbose)));
+  counts.attr("dim") = Rcpp::IntegerVector::create(x.ncol(), x.ncol(), num_models);
+  return counts;
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_rmse_by_num_trees_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
+                                               std::vector<int> num_trees, int num_replicates, bool in_sample, double held_out,
+                                               int num_cores, bool verbose) {
+  return matrix(bart::rmse_by_num_trees(model_spec(settings), training_data(x, y, prior, num_cores), num_trees, num_replicates, in_sample,
+                                        held_out, num_cores, dots(verbose)), num_replicates, static_cast<int>(num_trees.size()));
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_permuted_inclusion_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
+                                                int num_for_average, int num_permuted, int num_cores, bool verbose) {
+  return matrix(bart::permuted_inclusion_proportions(model_spec(settings), training_data(x, y, prior, num_cores), num_for_average, num_permuted,
+                                                     num_cores, dots(verbose)), num_permuted + 1, x.ncol());
+}
+
+// columns (0-based): their rows are permuted together; without any the response is permuted. sign_flip_design (linearity_test): the design whose
+// least-squares residuals y is, for the sign-flip null of permuted_fit (bart_refits.h)
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_permuted_fit_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
+                                          std::vector<int> columns, int num_permuted, double prob_rule, int num_cores,
+                                          bool verbose, double stop_alpha, double limit,
+                                          Rcpp::Nullable<Rcpp::NumericMatrix> sign_flip_design = R_NilValue) {
+  for (int j : columns) {
+    if (j < 0 || j >= x.ncol()) {
+      Rcpp::stop("there is no such predictor to permute");
+    }
+  }
+  std::unique_ptr<Rcpp::NumericMatrix> design_matrix;
+  std::unique_ptr<bart::Columns> design;
+  if (sign_flip_design.isNotNull()) {
+    design_matrix = std::make_unique<Rcpp::NumericMatrix>(sign_flip_design.get());
+    design = std::make_unique<bart::Columns>(design_matrix->begin(), design_matrix->nrow(), design_matrix->ncol());
+  }
+  return Rcpp::wrap(bart::permuted_fit(model_spec(settings), training_data(x, y, prior, num_cores), columns, num_permuted, prob_rule, num_cores,
+                                       dots(verbose), bart::permutation_stop_after(stop_alpha, num_permuted), limit, design.get()));
+}
+
+// The leverages of the least-squares regression on x and an intercept (for the tests of linearity_test's null)
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_ols_leverages_cpp(Rcpp::NumericMatrix x) {
+  return Rcpp::wrap(bart::LeastSquares({x.begin(), x.nrow(), x.ncol()}, false).leverages());
+}
+
+// grid: a matrix with the columns k, nu, the quantile of the prior of sigma^2, alpha and the number of trees
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
+                                            std::vector<int> fold, int num_folds, Rcpp::NumericMatrix grid, bool share_models,
+                                            int num_cores, bool verbose) {
+  std::vector<bart::GridPoint> points;
+  for (int g = 0; g < grid.nrow(); g++) {
+    points.push_back({grid(g, 0), grid(g, 1), grid(g, 2), grid(g, 3), static_cast<int>(grid(g, 4))});
+  }
+  return matrix(bart::cross_validate(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, points, num_cores,
+                                     dots(verbose), share_models ? bart::LEAST_SHARE : 2), x.nrow(), grid.nrow());
+}
+
+namespace {
+
+// from a matrix with the columns k, nu, q, alpha and the number of trees and two rows, the smallest and the largest value
+bart::HyperparameterRanges hyperparameter_ranges(const Rcpp::NumericMatrix& ranges) {
+  using Scale = bart::SearchRange::Scale;
+  const auto range = [&](int j, Scale scale, bool whole) { return bart::SearchRange{ranges(0, j), ranges(1, j), scale, whole}; };
+  return {range(0, Scale::log, false), range(1, Scale::log, false), range(2, Scale::log_complement, false), range(3, Scale::linear, false),
+          range(4, Scale::log, true)};
+}
+
+bart::SearchMethod search_method(const std::string& name) {
+  return name == "random" ? bart::SearchMethod::random : name == "halving" ? bart::SearchMethod::halving : bart::SearchMethod::bayesian;
+}
+
+// a row per trial: k, nu, q, alpha, the number of trees, the share of the chain length, the error and the round
+Rcpp::NumericMatrix trials_to_r(const std::vector<bart::Trial>& trials) {
+  Rcpp::NumericMatrix out(trials.size(), 8);
+  for (std::size_t i = 0; i < trials.size(); i++) {
+    for (int j = 0; j < 5; j++) {
+      out(i, j) = trials[i].point[j];
+    }
+    out(i, 5) = trials[i].share;
+    out(i, 6) = trials[i].error;
+    out(i, 7) = trials[i].round;
+  }
+  return out;
+}
+
+}  // namespace
+
+// ranges: a matrix with the columns k, nu, q, alpha and the number of trees and two rows, the smallest and the largest value. Returns a matrix with
+// a row per trial: those five, the share of the chain length, the error and the round
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_search_hyperparameters_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
+                                                    std::vector<int> fold, int num_folds, Rcpp::NumericMatrix ranges, std::string method,
+                                                    int budget, std::string loss, double prob_rule, int seed, bool share_models, int num_cores,
+                                                    bool verbose) {
+  return trials_to_r(bart::search_hyperparameters(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, hyperparameter_ranges(ranges),
+                                                  search_method(method), budget,
+                                                  loss == "rmse" ? bart::Loss::rmse : loss == "Brier" ? bart::Loss::brier : loss == "Log" ? bart::Loss::log
+                                                                                                                      : bart::Loss::misclassified,
+                                                  prob_rule, seed, num_cores, dots(verbose), share_models ? bart::LEAST_SHARE : 2));
+}
+
+// [[Rcpp::export]]
+Rcpp::List bart_select_variables_cpp(Rcpp::NumericMatrix proportions, double alpha) {
+  const bart::Selection s = bart::select_variables(to_vector(proportions), proportions.ncol(), alpha);
+  return Rcpp::List::create(
+      Rcpp::Named("local_cutoff") = s.local_cutoff, Rcpp::Named("global_max_cutoff") = s.global_max_cutoff,
+      Rcpp::Named("permuted_mean") = s.permuted_mean, Rcpp::Named("permuted_se") = s.permuted_se,
+      Rcpp::Named("global_se_constant") = s.global_se_constant, Rcpp::Named("se_floor") = s.se_floor, Rcpp::Named("local") = s.chosen[0],
+      Rcpp::Named("global_max") = s.chosen[1], Rcpp::Named("global_se") = s.chosen[2]);
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_cross_validate_selection_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings_permuted,
+                                                      Rcpp::List settings_final, Rcpp::List prior, std::vector<int> fold,
+                                                      int num_folds, int num_for_average, int num_permuted, double alpha,
+                                                      double prob_rule, int num_cores, bool verbose) {
+  bart::SelectionCvSettings s;
+  s.permuted = model_spec(settings_permuted);
+  s.final = model_spec(settings_final);
+  s.num_for_average = num_for_average;
+  s.num_permuted = num_permuted;
+  s.alpha = alpha;
+  s.prob_rule = prob_rule;
+  return matrix(bart::cross_validate_selection(s, training_data(x, y, prior, num_cores), fold, num_folds, num_cores, dots(verbose)), num_folds, 3);
+}
+
+// The estimate of sigma^2 behind its prior, on the scale of the transformed response
+// [[Rcpp::export]]
+double bart_prior_variance_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List prior, int num_cores) {
+  return prior_variance(prior).estimate({x.begin(), x.nrow(), x.ncol()}, to_vector(y), num_cores);
+}
+
+// What the regression of y on the predictors leaves unexplained
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_ols_residuals_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y) {
+  return Rcpp::wrap(bart::ols_residuals({x.begin(), x.nrow(), x.ncol()}, to_vector(y), false));
+}
+
+// The largest absolute residual for the prior of nonparametric errors (see bart::largest_residual)
+// [[Rcpp::export]]
+double bart_largest_residual_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, bool impute, bool variance_only) {
+  return bart::largest_residual({x.begin(), x.nrow(), x.ncol()}, to_vector(y), impute, variance_only);
+}
+
+// The settings of the engine from the options as a user gives them. matrix: the result of bart_model_matrix_cpp. interaction_constraints:
+// groups of columns of the data (0-based).
+// [[Rcpp::export]]
+Rcpp::List bart_settings_cpp(Rcpp::List options, Rcpp::List matrix, bool classification, double sample_var_y, int num_cores) {
+  const bart::Options o = read_options(options);
+  bart::ModelMatrix m;
+  m.names = utf8(Rcpp::CharacterVector(Rcpp::as<Rcpp::RObject>(matrix["names"])));
+  m.factor_lengths = Rcpp::as<std::vector<int>>(matrix["factor_lengths"]);
+  m.data_column = Rcpp::as<std::vector<int>>(matrix["data_column"]);
+  m.num_levels = Rcpp::as<std::vector<int>>(matrix["num_levels"]);
+  const bart::ModelSpec spec = bart::model_spec(o, m, classification, num_cores);
+  const bart::Settings& s = spec.settings;
+  const auto or_null = [](const auto& x) { return x.empty() ? Rcpp::RObject(R_NilValue) : Rcpp::RObject(Rcpp::wrap(x)); };
+  Rcpp::List out = Rcpp::List::create(
+      Rcpp::Named("classification") = s.classification, Rcpp::Named("num_trees") = s.num_trees, Rcpp::Named("num_burn_in") = s.num_burn_in,
+      Rcpp::Named("num_samples") = spec.num_samples, Rcpp::Named("num_chains") = spec.num_chains, Rcpp::Named("thin") = s.thin,
+      Rcpp::Named("num_cuts") = s.num_cuts, Rcpp::Named("alpha") = s.alpha, Rcpp::Named("beta") = s.beta, Rcpp::Named("k") = s.k,
+      Rcpp::Named("nu") = s.nu, Rcpp::Named("chisq_quantile") = s.chisq_quantile,
+      Rcpp::Named("sample_var_y") = classification ? NA_REAL : sample_var_y, Rcpp::Named("prob_grow") = s.prob_grow,
+      Rcpp::Named("prob_prune") = s.prob_prune, Rcpp::Named("change_any_node") = s.change_any_node,
+      Rcpp::Named("dispersed_starts") = s.dispersed_starts, Rcpp::Named("mem_cache_for_speed") = s.cache_splits,
+      Rcpp::Named("cov_split_prior") = or_null(s.cov_split_prior), Rcpp::Named("interaction_groups") = or_null(s.interaction_groups));
+  out.push_back(s.sample_k, "sample_k");
+  out.push_back(s.sparse, "sparse");
+  if (s.keep_leaf_y_avg) {  // absent when off, so that the settings of a model are as before
+    out.push_back(true, "keep_leaf_y_avg");
+  }
+  out.push_back(s.num_warm_start, "num_warm_start");
+  out.push_back(spec.has_seed ? Rcpp::RObject(Rcpp::wrap(spec.seed)) : Rcpp::RObject(R_NilValue), "seed");
+  return out;
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_sigsq_prior_quantiles_cpp(std::vector<double> nu, std::vector<double> q) {
+  Rcpp::NumericVector out(nu.size());
+  for (std::size_t i = 0; i < nu.size(); i++) {
+    out[i] = bart::sigsq_prior_quantile(nu[i], q[i]);
+  }
+  return out;
+}
+
+// The convergence of the draws of several quantities, each a matrix of draws x chains: R-hat, the bulk and tail effective sample sizes and
+// Geweke's z-score of every chain, in the rows of a matrix with a column per quantity. probit: the draws are probabilities, taken on the probit
+// scale (bart::probit_scale)
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_convergence_cpp(Rcpp::List draws, double geweke_first, double geweke_last, bool probit = false) {
+  Rcpp::NumericMatrix out;
+  for (R_xlen_t q = 0; q < draws.size(); q++) {
+    const Rcpp::NumericMatrix given = draws[q];
+    Rcpp::NumericMatrix d = probit ? Rcpp::clone(given) : given;
+    if (probit) {
+      for (double& v : d) {
+        v = bart::probit_scale(v);
+      }
+    }
+    if (q == 0) {
+      out = Rcpp::NumericMatrix(3 + d.ncol(), draws.size());
+    }
+    if (d.ncol() + 3 != out.nrow()) {
+      Rcpp::stop("the quantities must have the same chains");
+    }
+    const bart::Convergence c = bart::convergence(d.begin(), d.nrow(), d.ncol());
+    out(0, q) = c.rhat;
+    out(1, q) = c.ess_bulk;
+    out(2, q) = c.ess_tail;
+    for (int chain = 0; chain < d.ncol(); chain++) {
+      out(3 + chain, q) = bart::geweke_z(d.begin() + static_cast<R_xlen_t>(chain) * d.nrow(), d.nrow(), geweke_first, geweke_last);
+    }
+  }
+  for (double& v : out) {
+    v = std::isnan(v) ? NA_REAL : v;
+  }
+  return out;
+}
+
+// The score tests of constant noise variance: Koenker's studentized Breusch-Pagan test on the columns of z (none: not computed) and the
+// special form of White's test on the fitted values; each as (statistic, df, p_value, r_squared, n)
+// [[Rcpp::export]]
+Rcpp::List bart_heteroskedasticity_cpp(Rcpp::NumericMatrix z, Rcpp::NumericVector residuals, Rcpp::NumericVector fitted, int num_threads) {
+  const int n = static_cast<int>(residuals.size());
+  if (fitted.size() != n || (z.ncol() > 0 && z.nrow() != n)) {
+    Rcpp::stop("there must be one residual, one fitted value and one row of the predictors per record");
+  }
+  const std::vector<double> e(residuals.begin(), residuals.end()), yhat(fitted.begin(), fitted.end());
+  auto as_vector = [](const bart::ScoreTest& t) {
+    return Rcpp::NumericVector::create(Rcpp::Named("statistic") = t.statistic, Rcpp::Named("df") = t.df, Rcpp::Named("p_value") = t.p_value,
+                                       Rcpp::Named("r_squared") = t.r_squared, Rcpp::Named("n") = t.n);
+  };
+  Rcpp::List out;
+  try {
+    out["white"] = as_vector(bart::white_special_test(yhat, e));
+    if (z.ncol() > 0) {
+      out["breusch_pagan"] = as_vector(bart::heteroskedasticity_score_test(bart::Columns(z.begin(), n, z.ncol()), e, num_threads));
+    }
+  } catch (const std::exception& ex) {
+    Rcpp::stop(ex.what());
+  }
+  return out;
+}
+
+// The tests of independent noise that the given structure allows, each as (statistic, df, p_value, n): Ljung-Box (max_lag > 0) and
+// Durbin-Watson on residuals_in_order (empty: no order), the group test (group: 0-based, empty: none), Moran's I (coordinates with
+// columns: n x d)
+// [[Rcpp::export]]
+Rcpp::List bart_independence_cpp(Rcpp::NumericVector residuals_in_order, int max_lag, Rcpp::NumericVector residuals,
+                                 Rcpp::IntegerVector group, Rcpp::NumericMatrix coordinates, int k, int num_permutations, int seed) {
+  auto as_vector = [](const bart::IndependenceTest& t) {
+    return Rcpp::NumericVector::create(Rcpp::Named("statistic") = t.statistic, Rcpp::Named("df") = t.df, Rcpp::Named("p_value") = t.p_value,
+                                       Rcpp::Named("n") = t.n);
+  };
+  Rcpp::List out;
+  try {
+    if (residuals_in_order.size() > 0) {
+      const std::vector<double> e(residuals_in_order.begin(), residuals_in_order.end());
+      out["ljung_box"] = as_vector(bart::ljung_box(e, max_lag));
+      out["durbin_watson"] = as_vector(bart::durbin_watson(e, num_permutations, bart::derive_seed(seed, 1)));
+    }
+    const std::vector<double> e(residuals.begin(), residuals.end());
+    if (group.size() > 0) {
+      if (group.size() != residuals.size()) {
+        Rcpp::stop("there must be one group per residual");
+      }
+      out["groups"] = as_vector(bart::group_test(e, std::vector<int>(group.begin(), group.end()), num_permutations, bart::derive_seed(seed, 2)));
+    }
+    if (coordinates.ncol() > 0) {
+      if (coordinates.nrow() != residuals.size()) {
+        Rcpp::stop("there must be one row of coordinates per residual");
+      }
+      out["morans_i"] = as_vector(bart::morans_i(e, coordinates.begin(), coordinates.ncol(), k, num_permutations, bart::derive_seed(seed, 3)));
+    }
+  } catch (const std::invalid_argument& ex) {
+    Rcpp::stop(ex.what());
+  }
+  return out;
+}
+
+// The errors of predictions (for classification probabilities) of y
+// [[Rcpp::export]]
+Rcpp::List bart_errors_cpp(Rcpp::NumericVector y, Rcpp::NumericVector prediction, bool classification, double prob_rule) {
+  if (y.size() != prediction.size()) {
+    Rcpp::stop("there must be one prediction per response");
+  }
+  const int n = static_cast<int>(y.size());
+  if (classification) {
+    const bart::ClassificationErrors e = bart::classification_errors(y.begin(), prediction.begin(), n, prob_rule);
+    return Rcpp::List::create(Rcpp::Named("counts") = Rcpp::IntegerVector::create(e.counts[0][0], e.counts[1][0], e.counts[0][1], e.counts[1][1]),
+                              Rcpp::Named("brier_score") = e.brier, Rcpp::Named("log_loss") = e.log_loss);
+  }
+  const bart::RegressionErrors e = bart::regression_errors(y.begin(), prediction.begin(), n);
+  return Rcpp::List::create(Rcpp::Named("L1_err") = e.l1, Rcpp::Named("L2_err") = e.l2, Rcpp::Named("rmse") = e.rmse,
+                            Rcpp::Named("PseudoRsq") = e.pseudo_rsq);
+}
+
+// The arrays of a forest, whichever way R holds it
+// [[Rcpp::export]]
+Rcpp::List bart_forest_arrays_cpp(Rcpp::List forest) {
+  const RForest f(forest);
+  return Rcpp::List::create(
+      Rcpp::Named("tree_start") = Rcpp::IntegerVector(f.tree_start, f.tree_start + f.length_tree_start),
+      Rcpp::Named("split_attribute") = Rcpp::IntegerVector(f.split_attribute, f.split_attribute + f.num_nodes),
+      Rcpp::Named("value") = Rcpp::NumericVector(f.value, f.value + f.num_nodes),
+      Rcpp::Named("left_child") = Rcpp::IntegerVector(f.left_child, f.left_child + f.num_nodes),
+      Rcpp::Named("missing_right") = Rcpp::RawVector(f.missing_right, f.missing_right + f.num_nodes));
+}
+
+// A forest as models since 2.3.0 keep it: the arrays replaced by the bytes of the model file
+// [[Rcpp::export]]
+Rcpp::List bart_compact_forest_cpp(Rcpp::List forest) {
+  const RForest f(forest);
+  const std::vector<unsigned char> bytes = bart::encode_forest(f.view());
+  Rcpp::List out;
+  const Rcpp::CharacterVector names = forest.names();
+  for (R_xlen_t i = 0; i < forest.size(); i++) {
+    const std::string name = Rcpp::as<std::string>(names[i]);
+    if (name != "tree_start" && name != "split_attribute" && name != "value" && name != "left_child" && name != "missing_right" &&
+        name != "bytes" && name != "num_samples") {
+      out[name] = forest[i];
+    }
+  }
+  out["num_samples"] = f.view().num_samples;
+  out["bytes"] = Rcpp::RawVector(bytes.begin(), bytes.end());
+  return out;
+}
+
+// An identifier for a fit, different in every call on every machine
+// [[Rcpp::export]]
+std::string bart_fresh_id_cpp() {
+  char id[17];
+  std::snprintf(id, sizeof id, "%08x%08x", static_cast<unsigned>(bart::fresh_seed()), static_cast<unsigned>(bart::fresh_seed()));
+  return id;
+}
+
+// The versions of the engine's inner loops that this processor can run, the one in use first; use: switch to that one
+// [[Rcpp::export]]
+std::vector<std::string> bart_kernels_cpp(std::string use) {
+  if (!use.empty() && !bart::use_kernels(use)) {
+    Rcpp::stop("this processor cannot run the kernels \"" + use + "\"");
+  }
+  std::vector<std::string> names = bart::kernel_names();
+  std::stable_partition(names.begin(), names.end(), [](const std::string& name) { return name == bart::kernels().name; });
+  return names;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Models built on the existing fits (bart_wrappers.h): causal effects, survival, competing risks, recurrent events, hurdle. Each
+// takes the covariates as data_columns(), the options as for bart_settings_cpp (with use_missing_data and missing_indicators, and
+// interaction_constraints whose numbers from the number of covariates on name the columns the wrapper adds: see bart_wrappers.h)
+// plus the prior (s_sq_y, impute, sig_sq_est), and returns
+// its models as lists like the "fit" of a bartMachine object.
+
+namespace {
+
+template <class O>
+O wrapper_options(const Rcpp::List& options, const Rcpp::List& prior) {
+  O o;
+  static_cast<bart::Options&>(o) = read_options(options);
+  o.prior_variance = prior_variance(prior);
+  const Rcpp::RObject use_missing_data = optional_setting(options, "use_missing_data"), missing_indicators = optional_setting(options, "missing_indicators");
+  o.use_missing_data = !use_missing_data.isNULL() && Rcpp::as<bool>(use_missing_data);
+  o.missing_indicators = !missing_indicators.isNULL() && Rcpp::as<bool>(missing_indicators);
+  return o;
+}
+
+const auto stop_on_interrupt = [](const std::vector<int>&) { Rcpp::checkUserInterrupt(); };
+
+// as to_r, with what the model file stores besides the trees: the chains and the seed
+Rcpp::List model_to_r(const bart::FittedModel& m) {
+  Rcpp::List out = to_r(m.spec, m.p, m.result);
+  out["num_chains"] = m.spec.num_chains;
+  out["seed"] = m.spec.has_seed ? Rcpp::RObject(Rcpp::wrap(m.spec.seed)) : Rcpp::RObject(R_NilValue);
+  return out;
+}
+
+// A model of a wrapper as R holds it: the list of model_to_r()
+struct RModel {
+  explicit RModel(const Rcpp::List& fit) : forest(Rcpp::as<Rcpp::List>(fit["forest"])), kept_sigsqs(Rcpp::as<Rcpp::NumericVector>(fit["kept_sigsqs"])) {
+    view.forest = forest.view();
+    view.scale = response_scale(Rcpp::as<Rcpp::List>(fit["forest"]));
+    view.kept_sigsqs = kept_sigsqs.size() > 0 ? kept_sigsqs.begin() : nullptr;
+  }
+  RForest forest;
+  Rcpp::NumericVector kept_sigsqs;
+  bart::ModelView view;
+};
+
+Rcpp::List summary_to_r(const bart::DrawSummary& s) {
+  return Rcpp::List::create(Rcpp::Named("mean") = s.mean, Rcpp::Named("sd") = s.sd, Rcpp::Named("lower") = s.lower, Rcpp::Named("upper") = s.upper);
+}
+
+Rcpp::List effects_to_r(const bart::CausalEffects& e, int n) {
+  const int G = n > 0 ? static_cast<int>(e.cate_draws.size() / n) : 0;
+  return Rcpp::List::create(Rcpp::Named("cate_draws") = matrix(e.cate_draws, n, G), Rcpp::Named("cate") = summary_to_r(e.cate),
+                            Rcpp::Named("mu_0") = e.mu_0, Rcpp::Named("mu_1") = e.mu_1, Rcpp::Named("sd_0") = e.sd_0, Rcpp::Named("sd_1") = e.sd_1);
+}
+
+Rcpp::List records_to_r(const bart::PersonTime& p) {
+  Rcpp::List out = Rcpp::List::create(Rcpp::Named("subject") = p.subject, Rcpp::Named("time_position") = p.time, Rcpp::Named("y") = p.y);
+  if (!p.num_previous.empty()) {
+    out["num_previous"] = p.num_previous;
+    out["time_since"] = p.time_since;
+  }
+  return out;
+}
+
+std::vector<bart::ModelView> views_of(const std::vector<RModel>& models) {
+  std::vector<bart::ModelView> out;
+  for (const RModel& m : models) {
+    out.push_back(m.view);
+  }
+  return out;
+}
+
+std::vector<RModel> models_of(const Rcpp::List& fits) {
+  std::vector<RModel> out;
+  for (R_xlen_t c = 0; c < fits.size(); c++) {
+    out.emplace_back(Rcpp::as<Rcpp::List>(fits[c]));
+  }
+  return out;
+}
+
+Rcpp::List curves_to_r(const bart::EventCurves& e, int n, int K, int C) {
+  const int G = n > 0 ? static_cast<int>(e.rmst.size() / n) : 0;
+  Rcpp::List out = Rcpp::List::create(
+      Rcpp::Named("survival_mean") = matrix(e.survival_mean, K, n), Rcpp::Named("survival_lower") = matrix(e.survival_lower, K, n),
+      Rcpp::Named("survival_upper") = matrix(e.survival_upper, K, n), Rcpp::Named("rmst") = matrix(e.rmst, n, G),
+      Rcpp::Named("median") = matrix(e.median, n, G), Rcpp::Named("median_estimate") = e.median_estimate,
+      Rcpp::Named("median_lower") = e.median_lower, Rcpp::Named("median_upper") = e.median_upper,
+      Rcpp::Named("average_survival") = matrix(e.average_survival, K, G),
+      Rcpp::Named("average_incidence") = matrix(e.average_incidence, K, G * C), Rcpp::Named("average_hazard") = matrix(e.average_hazard, K, G * C));
+  out["average_rmst"] = matrix(e.average_rmst, 1, G);
+  if (C > 1) {
+    out["incidence_mean"] = matrix(e.incidence_mean, K, n * C);
+    out["incidence_lower"] = matrix(e.incidence_lower, K, n * C);
+    out["incidence_upper"] = matrix(e.incidence_upper, K, n * C);
+  }
+  return out;
+}
+
+bart::Histories histories(const Rcpp::IntegerVector& offsets, const Rcpp::NumericVector& event_times, const Rcpp::NumericVector& end_time) {
+  if (offsets.size() != end_time.size() + 1 || offsets[0] != 0 || offsets[end_time.size()] != event_times.size()) {
+    Rcpp::stop("offsets must have a number per subject and one more, from 0 to the number of events");
+  }
+  return {offsets.begin(), event_times.begin(), end_time.begin()};
+}
+
+}  // namespace
+
+// causal: binary, estimate_propensity, propensity (NULL or scores), overlap_rule ("sd" or "chisq"), overlap_cut (NA: the default),
+// exclude_flagged, coverage
+// [[Rcpp::export]]
+Rcpp::List bart_causal_fit_cpp(Rcpp::List columns, int n, Rcpp::NumericVector treatment, Rcpp::NumericVector y, Rcpp::List options,
+                               Rcpp::List prior, Rcpp::List causal, int num_cores) {
+  if (treatment.size() != n || y.size() != n) {
+    Rcpp::stop("treatment and y must have a value per unit");
+  }
+  bart::CausalOptions o = wrapper_options<bart::CausalOptions>(options, prior);
+  o.binary = Rcpp::as<bool>(causal["binary"]);
+  o.estimate_propensity = Rcpp::as<bool>(causal["estimate_propensity"]);
+  if (!optional_setting(causal, "propensity").isNULL()) {
+    o.propensity = Rcpp::as<std::vector<double>>(causal["propensity"]);
+  }
+  o.overlap_rule = Rcpp::as<std::string>(causal["overlap_rule"]) == "chisq" ? bart::OverlapRule::chisq : bart::OverlapRule::sd;
+  o.overlap_cut = Rcpp::as<double>(causal["overlap_cut"]);
+  o.exclude_flagged = Rcpp::as<bool>(causal["exclude_flagged"]);
+  o.coverage = Rcpp::as<double>(causal["coverage"]);
+  const bart::CausalFit f = bart::fit_causal(data_columns(columns, n), n, treatment.begin(), y.begin(), o, num_cores, stop_on_interrupt);
+  const int G = f.outcome.spec.num_samples;
+  return Rcpp::List::create(
+      Rcpp::Named("features") = to_r(f.features), Rcpp::Named("outcome") = model_to_r(f.outcome),
+      Rcpp::Named("propensity_model") = f.has_propensity_model ? Rcpp::RObject(model_to_r(f.propensity_model)) : Rcpp::RObject(R_NilValue),
+      Rcpp::Named("propensity") = f.propensity.empty() ? Rcpp::RObject(R_NilValue) : Rcpp::RObject(Rcpp::wrap(f.propensity)),
+      Rcpp::Named("effects") = effects_to_r(f.effects, n), Rcpp::Named("sd_factual") = f.sd_factual,
+      Rcpp::Named("sd_counterfactual") = f.sd_counterfactual, Rcpp::Named("flagged") = Rcpp::LogicalVector(f.flagged.begin(), f.flagged.end()),
+      Rcpp::Named("num_flagged") = f.num_flagged, Rcpp::Named("average_draws") = matrix([&] {
+        std::vector<double> d(f.ate_draws);
+        d.insert(d.end(), f.att_draws.begin(), f.att_draws.end());
+        d.insert(d.end(), f.atc_draws.begin(), f.atc_draws.end());
+        return d;
+      }(), G, 3),
+      Rcpp::Named("estimates") = matrix(f.estimates, 3, 4), Rcpp::Named("num_averaged") = f.num_averaged);
+}
+
+// propensity_model: NULL or the fit's; propensity: NULL or the scores of the rows
+// [[Rcpp::export]]
+Rcpp::List bart_causal_effects_cpp(Rcpp::List outcome, Rcpp::RObject propensity_model, Rcpp::RObject propensity, Rcpp::CharacterVector features,
+                                   Rcpp::List columns, int n, double coverage, int num_cores) {
+  const RModel model(outcome);
+  std::unique_ptr<RModel> scores_model;
+  if (!propensity_model.isNULL()) {
+    scores_model = std::make_unique<RModel>(Rcpp::as<Rcpp::List>(propensity_model));
+  }
+  Rcpp::NumericVector scores;
+  if (!propensity.isNULL()) {
+    scores = Rcpp::as<Rcpp::NumericVector>(propensity);
+    if (scores.size() != n) {
+      Rcpp::stop("there must be a propensity score per row");
+    }
+  }
+  return effects_to_r(bart::causal_effects(model.view, scores_model ? &scores_model->view : nullptr, propensity.isNULL() ? nullptr : scores.begin(),
+                                           utf8(features), data_columns(columns, n), n, coverage, num_cores), n);
+}
+
+// event: 0 censored, 1, ..., C
+// [[Rcpp::export]]
+Rcpp::List bart_events_fit_cpp(Rcpp::List columns, int n, Rcpp::NumericVector time, Rcpp::IntegerVector event, Rcpp::List options, Rcpp::List prior,
+                               int num_time_points, int num_cores) {
+  if (time.size() != n || event.size() != n) {
+    Rcpp::stop("time and event must have a value per subject");
+  }
+  bart::EventOptions o = wrapper_options<bart::EventOptions>(options, prior);
+  o.num_time_points = num_time_points;
+  const bart::EventFit f = bart::fit_events(data_columns(columns, n), n, time.begin(), event.begin(), o, num_cores, stop_on_interrupt);
+  Rcpp::List models(f.models.size());
+  for (std::size_t c = 0; c < f.models.size(); c++) {
+    models[c] = model_to_r(f.models[c]);
+  }
+  return Rcpp::List::create(Rcpp::Named("features") = to_r(f.features), Rcpp::Named("times") = f.times,
+                            Rcpp::Named("records") = records_to_r(f.records), Rcpp::Named("models") = models);
+}
+
+// horizon: NA for the last grid time
+// [[Rcpp::export]]
+Rcpp::List bart_event_curves_cpp(Rcpp::List models, Rcpp::CharacterVector features, Rcpp::NumericVector times, Rcpp::List columns, int n,
+                                 double horizon, double coverage, int num_cores) {
+  const std::vector<RModel> held = models_of(models);
+  const std::vector<double> grid(times.begin(), times.end());
+  return curves_to_r(bart::event_curves_at(views_of(held), utf8(features), grid, data_columns(columns, n), n, std::isnan(horizon) ? bart::NaN : horizon,
+                                           coverage, num_cores),
+                     n, static_cast<int>(grid.size()), static_cast<int>(held.size()));
+}
+
+// [[Rcpp::export]]
+Rcpp::List bart_hazard_ratio_cpp(Rcpp::List models, Rcpp::CharacterVector features, Rcpp::NumericVector times, Rcpp::List columns_1, int n_1,
+                                 Rcpp::List columns_0, int n_0, int event, double coverage, int num_cores) {
+  const std::vector<RModel> held = models_of(models);
+  const bart::HazardRatio h = bart::hazard_ratio(views_of(held), utf8(features), std::vector<double>(times.begin(), times.end()),
+                                                 data_columns(columns_1, n_1), n_1, data_columns(columns_0, n_0), n_0, event, coverage, num_cores);
+  return Rcpp::List::create(Rcpp::Named("mean") = h.mean, Rcpp::Named("median") = h.median, Rcpp::Named("lower") = h.lower,
+                            Rcpp::Named("upper") = h.upper);
+}
+
+// offsets: n + 1 numbers from 0; subject i's event times are event_times[offsets[i] + 1, ..., offsets[i + 1]] (in R's counting)
+// [[Rcpp::export]]
+Rcpp::List bart_recurrent_fit_cpp(Rcpp::List columns, int n, Rcpp::IntegerVector offsets, Rcpp::NumericVector event_times, Rcpp::NumericVector end_time,
+                                  Rcpp::List options, Rcpp::List prior, int num_time_points, int num_cores) {
+  if (end_time.size() != n) {
+    Rcpp::stop("end_time must have a value per subject");
+  }
+  bart::EventOptions o = wrapper_options<bart::EventOptions>(options, prior);
+  o.num_time_points = num_time_points;
+  const bart::RecurrentFit f = bart::fit_recurrent(data_columns(columns, n), n, histories(offsets, event_times, end_time), o, num_cores, stop_on_interrupt);
+  return Rcpp::List::create(Rcpp::Named("features") = to_r(f.features), Rcpp::Named("times") = f.times,
+                            Rcpp::Named("records") = records_to_r(f.records), Rcpp::Named("models") = Rcpp::List::create(model_to_r(f.model)));
+}
+
+// [[Rcpp::export]]
+Rcpp::List bart_recurrent_predict_cpp(Rcpp::List model, Rcpp::CharacterVector features, Rcpp::NumericVector times, Rcpp::List columns, int n,
+                                      Rcpp::IntegerVector offsets, Rcpp::NumericVector event_times, Rcpp::NumericVector end_time, double coverage,
+                                      int num_cores) {
+  if (end_time.size() != n) {
+    Rcpp::stop("end_time must have a value per subject");
+  }
+  const RModel m(model);
+  const bart::RecurrentPrediction r = bart::recurrent_at(m.view, utf8(features), std::vector<double>(times.begin(), times.end()), data_columns(columns, n), n,
+                                                         histories(offsets, event_times, end_time), coverage, num_cores);
+  return Rcpp::List::create(Rcpp::Named("records") = records_to_r(r.records), Rcpp::Named("intensity") = summary_to_r(r.intensity),
+                            Rcpp::Named("cumulative") = Rcpp::List::create(Rcpp::Named("mean") = r.cumulative.mean, Rcpp::Named("lower") = r.cumulative.lower,
+                                                                           Rcpp::Named("upper") = r.cumulative.upper),
+                            Rcpp::Named("expected_events") = summary_to_r(r.expected_events));
+}
+
+// [[Rcpp::export]]
+Rcpp::List bart_hurdle_fit_cpp(Rcpp::List columns, int n, Rcpp::NumericVector y, Rcpp::List options, Rcpp::List prior, bool log_transform, int num_cores) {
+  if (y.size() != n) {
+    Rcpp::stop("y must have a value per row");
+  }
+  bart::HurdleOptions o = wrapper_options<bart::HurdleOptions>(options, prior);
+  o.log_transform = log_transform;
+  const bart::HurdleFit f = bart::fit_hurdle(data_columns(columns, n), n, y.begin(), o, num_cores, stop_on_interrupt);
+  return Rcpp::List::create(Rcpp::Named("features") = to_r(f.features), Rcpp::Named("zero_model") = model_to_r(f.zero_model),
+                            Rcpp::Named("positive_model") = model_to_r(f.positive_model));
+}
+
+// seed: NULL for a fresh one
+// [[Rcpp::export]]
+Rcpp::List bart_hurdle_predict_cpp(Rcpp::List zero_model, Rcpp::List positive_model, bool log_transform, Rcpp::CharacterVector features, Rcpp::List columns,
+                                   int n, double coverage, Rcpp::RObject seed, bool keep_draws, int num_cores) {
+  const RModel zero(zero_model), positive(positive_model);
+  const bart::HurdlePrediction h = bart::hurdle_at(zero.view, positive.view, log_transform, utf8(features), data_columns(columns, n), n, coverage,
+                                                   seed_or_fresh(seed), keep_draws, num_cores);
+  const int G = zero.view.forest.num_samples;
+  Rcpp::List out = Rcpp::List::create(Rcpp::Named("mean") = summary_to_r(h.mean), Rcpp::Named("pi_lower") = h.pi_lower, Rcpp::Named("pi_upper") = h.pi_upper,
+                                      Rcpp::Named("prob_zero") = h.prob_zero, Rcpp::Named("positive_mean") = h.positive_mean);
+  if (keep_draws) {
+    out["mean_draws"] = matrix(h.draws.mean, n, G);
+    out["predictive_draws"] = matrix(h.draws.predictive, n, G);
+  }
+  return out;
+}
+
+// Count regression (bart_log_linear.h). exposure: a number per row, or none; prior_sd: NaN for the default
+// [[Rcpp::export]]
+Rcpp::List bart_count_fit_cpp(Rcpp::List columns, int n, Rcpp::NumericVector y, std::vector<double> exposure, Rcpp::List options, bool negative_binomial,
+                              double prior_sd, std::vector<double> dispersion_prior, int num_cores) {
+  if (y.size() != n || dispersion_prior.size() != 2) {
+    Rcpp::stop("y must have a value per row, and the prior of the dispersion two");
+  }
+  bart::CountOptions o = wrapper_options<bart::CountOptions>(
+      options, Rcpp::List::create(Rcpp::Named("s_sq_y") = "var", Rcpp::Named("impute") = true));  // no prior of sigma^2 here
+  o.negative_binomial = negative_binomial;
+  o.exposure = exposure;
+  o.prior_sd = prior_sd;
+  o.dispersion_a = dispersion_prior[0];
+  o.dispersion_b = dispersion_prior[1];
+  const bart::CountFit f = bart::fit_count(data_columns(columns, n), n, y.begin(), o, num_cores, stop_on_interrupt);
+  Rcpp::RObject trace = R_NilValue;
+  if (negative_binomial) {
+    trace = Rcpp::NumericMatrix(f.model.spec.num_iterations() + 1, f.model.spec.num_chains, f.dispersion_trace.begin());
+  }
+  return Rcpp::List::create(Rcpp::Named("features") = to_r(f.features), Rcpp::Named("model") = model_to_r(f.model),
+                            Rcpp::Named("ln_base_rate") = f.ln_base_rate, Rcpp::Named("prior_sd") = f.prior_sd,
+                            Rcpp::Named("dispersion") = f.dispersion, Rcpp::Named("dispersion_trace") = trace);
+}
+
+// dispersion: a number per posterior sample, or none for Poisson; exposure: a number per row, or none
+// [[Rcpp::export]]
+Rcpp::List bart_count_predict_cpp(Rcpp::List model, double ln_base_rate, std::vector<double> dispersion, Rcpp::CharacterVector features, Rcpp::List columns,
+                                  int n, std::vector<double> exposure, double coverage, bool keep_draws, int num_cores) {
+  const RModel m(model);
+  const int G = m.view.forest.num_samples;
+  if ((!dispersion.empty() && static_cast<int>(dispersion.size()) != G) || (!exposure.empty() && static_cast<int>(exposure.size()) != n)) {
+    Rcpp::stop("there must be a dispersion per posterior sample and an exposure per row");
+  }
+  const bart::CountPrediction p =
+      bart::count_at(m.view, ln_base_rate, dispersion.empty() ? nullptr : dispersion.data(), utf8(features), data_columns(columns, n), n,
+                     exposure.empty() ? nullptr : exposure.data(), coverage, keep_draws, num_cores);
+  Rcpp::List out = Rcpp::List::create(Rcpp::Named("mean") = summary_to_r(p.mean), Rcpp::Named("pi_lower") = p.pi_lower,
+                                      Rcpp::Named("pi_upper") = p.pi_upper, Rcpp::Named("prob_zero") = p.prob_zero);
+  if (keep_draws) {
+    out["mean_draws"] = matrix(p.mean_draws, n, G);
+  }
+  return out;
+}
+
+// Sums or means of the rows or columns of a matrix (a vector: one column) in plain double arithmetic, the same bits on every platform (bart_summaries.h)
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_reduce_cpp(Rcpp::NumericMatrix x, bool of_rows, bool mean, bool na_rm) {
+  const std::vector<double> out = bart::reduce_matrix(x.begin(), x.nrow(), x.ncol(), of_rows, mean, na_rm);
+  return Rcpp::NumericVector(out.begin(), out.end());
+}
+
+// The posterior mean, standard deviation and central interval of each row of a matrix of draws
+// [[Rcpp::export]]
+Rcpp::List bart_summarize_rows_cpp(Rcpp::NumericMatrix draws, double coverage, int num_cores) {
+  if (!(coverage > 0 && coverage < 1)) {
+    Rcpp::stop("the coverage must be in (0, 1)");
+  }
+  return summary_to_r(bart::summarize_rows(std::vector<double>(draws.begin(), draws.end()), draws.nrow(), draws.ncol(), coverage, num_cores));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The additions to the sampler of 2.3.0 (bart_augment.h): a model as bart_build_cpp builds it, with the parts that augmentation lists
+
+namespace {
+
+std::vector<int> optional_ints(const Rcpp::List& s, const char* name) {
+  const Rcpp::RObject v = optional_setting(s, name);
+  return v.isNULL() ? std::vector<int>() : Rcpp::as<std::vector<int>>(v);
+}
+std::vector<double> optional_doubles(const Rcpp::List& s, const char* name) {
+  const Rcpp::RObject v = optional_setting(s, name);
+  return v.isNULL() ? std::vector<double>() : Rcpp::as<std::vector<double>>(v);
+}
+double optional_double(const Rcpp::List& s, const char* name, double otherwise) {
+  const Rcpp::RObject v = optional_setting(s, name);
+  return v.isNULL() ? otherwise : Rcpp::as<double>(v);
+}
+
+// The prior of nonparametric errors from a list with some of its parts
+bart::ErrorPrior error_prior(const Rcpp::List& l) {
+  bart::ErrorPrior e;
+  e.on = true;
+  e.nu = optional_double(l, "nu", e.nu);
+  e.q = optional_double(l, "q", e.q);
+  e.mean_scale = optional_double(l, "mean_scale", e.mean_scale);
+  e.largest_residual = optional_double(l, "largest_residual", e.largest_residual);
+  e.lambda = optional_double(l, "lambda", e.lambda);
+  e.kappa = optional_double(l, "kappa", e.kappa);
+  e.concentration = optional_double(l, "concentration", e.concentration);
+  e.most_clusters = optional_double(l, "most_clusters", e.most_clusters);
+  e.power = optional_double(l, "power", e.power);
+  e.keep_labels = optional_double(l, "keep_labels", 0) != 0;
+  return e;
+}
+
+std::shared_ptr<const bart::Augmentation> augmentation(const Rcpp::List& l) {
+  auto a = std::make_shared<bart::Augmentation>();
+  const Rcpp::RObject linear = optional_setting(l, "linear_x");
+  if (!linear.isNULL()) {
+    const Rcpp::NumericMatrix m(linear);
+    a->num_linear = m.ncol();
+    a->linear_x.assign(m.begin(), m.end());
+  }
+  a->linear_prior_var = optional_double(l, "linear_prior_var", a->linear_prior_var);
+  a->group = optional_ints(l, "group");
+  a->num_groups = static_cast<int>(optional_double(l, "num_groups", 0));
+  a->group_var_shape = optional_double(l, "group_var_shape", a->group_var_shape);
+  a->group_var_rate = optional_double(l, "group_var_rate", a->group_var_rate);
+  a->upper = optional_doubles(l, "upper");
+  a->level = optional_ints(l, "level");
+  a->num_levels = static_cast<int>(optional_double(l, "num_levels", 0));
+  a->ordinal_link = static_cast<int>(optional_double(l, "ordinal_link", 0));
+  a->cloglog_prior_sd = optional_double(l, "cloglog_prior_sd", a->cloglog_prior_sd);
+  a->cut_prior_var = optional_double(l, "cut_prior_var", a->cut_prior_var);
+  a->variance_trees = static_cast<int>(optional_double(l, "variance_trees", 0));
+  a->variance_prior_sd = optional_double(l, "variance_prior_sd", a->variance_prior_sd);
+  a->variance_base = optional_double(l, "variance_base", a->variance_base);
+  a->treatment = optional_doubles(l, "treatment");
+  a->effect_trees = static_cast<int>(optional_double(l, "effect_trees", a->effect_trees));
+  a->effect_alpha = optional_double(l, "effect_alpha", a->effect_alpha);
+  a->effect_beta = optional_double(l, "effect_beta", a->effect_beta);
+  a->effect_k = optional_double(l, "effect_k", a->effect_k);
+  a->weights = optional_doubles(l, "weights");
+  a->fixed_sigsq = optional_double(l, "fixed_sigsq", a->fixed_sigsq);
+  a->quantile = optional_double(l, "quantile", a->quantile);
+  const Rcpp::RObject errors = optional_setting(l, "errors");
+  if (!errors.isNULL()) {
+    a->errors = error_prior(Rcpp::List(errors));
+  }
+  return a;
+}
+
+Rcpp::List forest_to_r(const bart::ForestArrays& f, int num_trees, int p, bool classification, double y_min, double y_max) {
+  Rcpp::List out = Rcpp::List::create(Rcpp::Named("num_trees") = num_trees, Rcpp::Named("p") = p, Rcpp::Named("classification") = classification,
+                                      Rcpp::Named("y_min") = y_min, Rcpp::Named("y_max") = y_max, Rcpp::Named("tree_start") = f.tree_start,
+                                      Rcpp::Named("split_attribute") = f.split_attribute, Rcpp::Named("value") = f.value,
+                                      Rcpp::Named("left_child") = f.left_child,
+                                      Rcpp::Named("missing_right") = Rcpp::RawVector(f.missing_right.begin(), f.missing_right.end()));
+  if (!f.leaf_y_avg.empty()) {  // keep_leaf_y_avg
+    out["leaf_y_avg"] = f.leaf_y_avg;
+  }
+  return out;
+}
+
+
+Rcpp::List augmented_fit_to_r(const bart::AugmentedFit& f) {
+  Rcpp::List out = Rcpp::List::create(Rcpp::Named("num_samples") = f.num_samples, Rcpp::Named("num_linear") = f.num_linear,
+                            Rcpp::Named("linear_center") = f.linear_center, Rcpp::Named("linear_scale") = f.linear_scale,
+                            Rcpp::Named("num_groups") = f.num_groups, Rcpp::Named("num_levels") = f.num_levels,
+                            Rcpp::Named("heteroskedastic") = f.heteroskedastic, Rcpp::Named("variance_base") = f.variance_base,
+                            Rcpp::Named("has_effect_forest") = f.has_effect_forest, Rcpp::Named("draws") = f.draws,
+                            Rcpp::Named("kept_sigsqs") = f.kept_sigsqs);
+  if (f.ordinal_link != 0) {  // only for the cloglog link, so that the lists (and exported files) of other models stay as in 2.3.0
+    out["ordinal_link"] = f.ordinal_link;
+  }
+  if (!std::isnan(f.quantile)) {  // likewise only for quantile models
+    out["quantile"] = f.quantile;
+  }
+  if (f.errors.any()) {  // the same numbers as in the model file, only for nonparametric errors
+    std::map<std::string, std::vector<double>> numbers;
+    bart::store_error_draws(f.errors, numbers);
+    out["errors"] = numbers;
+  }
+  return out;
+}
+
+// the AugmentedFit of a model: its forest's scale and the list augmented_fit_to_r made
+bart::AugmentedFit augmented_fit(const Rcpp::List& forest, const Rcpp::List& a) {
+  bart::AugmentedFit f;
+  f.scale = response_scale(forest);
+  f.num_samples = Rcpp::as<int>(a["num_samples"]);
+  f.num_linear = Rcpp::as<int>(a["num_linear"]);
+  f.linear_center = Rcpp::as<std::vector<double>>(a["linear_center"]);
+  f.linear_scale = Rcpp::as<std::vector<double>>(a["linear_scale"]);
+  f.num_groups = Rcpp::as<int>(a["num_groups"]);
+  f.num_levels = Rcpp::as<int>(a["num_levels"]);
+  f.ordinal_link = a.containsElementNamed("ordinal_link") ? Rcpp::as<int>(a["ordinal_link"]) : 0;  // absent in models of 2.3.0
+  f.quantile = a.containsElementNamed("quantile") ? Rcpp::as<double>(a["quantile"]) : bart::NaN;
+  f.heteroskedastic = Rcpp::as<bool>(a["heteroskedastic"]);
+  f.variance_base = Rcpp::as<double>(a["variance_base"]);
+  f.has_effect_forest = Rcpp::as<bool>(a["has_effect_forest"]);
+  f.draws = Rcpp::as<std::vector<double>>(a["draws"]);
+  f.kept_sigsqs = Rcpp::as<std::vector<double>>(a["kept_sigsqs"]);
+  if (a.containsElementNamed("errors")) {
+    const Rcpp::List errors(a["errors"]);
+    std::map<std::string, std::vector<double>> numbers;
+    for (const char* name : {"error_base", "error_concentration", "error_num_clusters", "error_clusters"}) {
+      if (errors.containsElementNamed(name)) {
+        numbers[name] = Rcpp::as<std::vector<double>>(errors[name]);
+      }
+    }
+    f.errors = bart::error_draws_of(numbers, f.num_samples);
+  }
+  return f;
+}
+
+}  // namespace
+
+// augmentation: a list with the parts of bart::Augmentation (see bart_augment.h), on the scales given there (the linear covariates raw). The result is
+// that of bart_build_cpp with "augmented" (bart::AugmentedFit) and, for a second forest, second_forest, whose predictions are the sums of its trees
+// [[Rcpp::export]]
+Rcpp::List bart_build_augmented_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List augment, int num_cores,
+                                    bool in_sample, bool verbose) {
+  bart::ModelSpec spec = model_spec(settings);
+  std::vector<int> reported(spec.num_chains, 0);
+  const auto between_slices = [&](const std::vector<int>& progress) {
+    Rcpp::checkUserInterrupt();
+    if (!verbose) {
+      return;
+    }
+    for (int c = 0; c < spec.num_chains; c++) {
+      while (progress[c] >= reported[c] + 100) {
+        reported[c] += 100;
+        Rcpp::Rcout << "Iteration " << reported[c] << "/" << spec.num_iterations();
+        if (spec.num_chains > 1) {
+          Rcpp::Rcout << "  chain: " << c + 1;
+        }
+        Rcpp::Rcout << "\n";
+      }
+    }
+  };
+  const std::shared_ptr<const bart::Augmentation> a = augmentation(augment);
+  const bart::AugmentedModel m = bart::build_augmented_model(
+      spec, *a, std::make_shared<const bart::Predictors>(bart::Predictors::without_values(x.begin(), x.nrow(), x.ncol(), num_cores)), to_vector(y),
+      in_sample ? x.begin() : nullptr, num_cores, between_slices);
+  bart::ModelSpec used = spec;
+  used.settings.classification = m.fit.scale.classification;
+  Rcpp::List out = to_r(used, x.ncol(), m.result);
+  out["augmented"] = augmented_fit_to_r(m.fit);
+  if (a->errors.keep_labels) {
+    out["error_labels"] = m.fit.errors.labels;
+  }
+  if (a->has_second_forest()) {
+    const int trees = a->variance_trees > 0 ? a->variance_trees : a->effect_trees;
+    out["second_forest"] = forest_to_r(m.result.second_forest, trees, x.ncol(), false, -0.5, 0.5);
+  }
+  return out;
+}
+
+// How well y_hat predicts the quantile of y: the mean check loss, Koenker and Machado's pseudo-R^1 and the share of the y at most y_hat
+// [[Rcpp::export]]
+Rcpp::List bart_quantile_errors_cpp(Rcpp::NumericVector y, Rcpp::NumericVector y_hat, double quantile) {
+  if (y.size() != y_hat.size()) {
+    Rcpp::stop("there must be one prediction per response");
+  }
+  const bart::QuantileFitErrors e = bart::quantile_fit_errors(y.begin(), y_hat.begin(), static_cast<int>(y.size()), quantile);
+  return Rcpp::List::create(Rcpp::Named("check_loss") = e.check_loss, Rcpp::Named("PseudoR1") = std::isnan(e.pseudo_r1) ? NA_REAL : e.pseudo_r1,
+                            Rcpp::Named("share_below") = e.share_below);
+}
+
+// The posterior of a model with additions at the rows x (see bart::augmented_posterior); second_forest: NULL or the variance forest; linear: the raw
+// linear covariates (n x num_linear); group: codes, -1 for a group not in the training data
+// [[Rcpp::export]]
+Rcpp::List bart_augmented_posterior_cpp(Rcpp::List forest, Rcpp::RObject second_forest, Rcpp::List augmented, Rcpp::NumericMatrix x,
+                                        Rcpp::NumericMatrix linear, Rcpp::IntegerVector group, bool class_draws, int num_cores) {
+  const RForest f(forest);
+  check_columns(f, x);
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  std::unique_ptr<RForest> second;
+  if (!second_forest.isNULL()) {
+    second = std::make_unique<RForest>(Rcpp::List(second_forest));
+  }
+  const bart::ForestView second_view = second ? second->view() : bart::ForestView{};
+  if (linear.nrow() != x.nrow() || linear.ncol() != fit.num_linear || (fit.num_groups > 0 && group.size() != x.nrow())) {
+    Rcpp::stop("the linear covariates or the groups do not fit the rows");
+  }
+  const bart::AugmentedPosterior p = bart::augmented_posterior(f.view(), second ? &second_view : nullptr, fit, x.begin(), x.nrow(), linear.begin(),
+                                                               fit.num_groups > 0 ? group.begin() : nullptr, class_draws, num_cores);
+  Rcpp::List out = Rcpp::List::create(Rcpp::Named("draws") = matrix(p.draws, p.n, p.num_samples), Rcpp::Named("mean") = p.mean);
+  if (!p.noise_variance.empty()) {
+    out["noise_variance"] = matrix(p.noise_variance, p.n, p.num_samples);
+    out["noise_sd_mean"] = p.noise_sd_mean;
+  }
+  if (!p.class_probs.empty()) {
+    out["class_probs"] = matrix(p.class_probs, p.n, fit.num_levels);
+  }
+  if (!p.class_draws.empty()) {
+    Rcpp::NumericVector a(p.class_draws.begin(), p.class_draws.end());
+    a.attr("dim") = Rcpp::IntegerVector::create(p.n, p.num_samples, fit.num_levels);
+    out["class_draws"] = a;
+  }
+  return out;
+}
+
+// Central intervals of mixtures of normals, a row each (see bart::mixture_intervals)
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_mixture_intervals_cpp(Rcpp::NumericMatrix means, Rcpp::NumericMatrix variances, double conf, int num_cores) {
+  const std::vector<double> out = bart::mixture_intervals(std::vector<double>(means.begin(), means.end()),
+                                                          std::vector<double>(variances.begin(), variances.end()), means.nrow(), means.ncol(), conf, num_cores);
+  return matrix(out, means.nrow(), 2);
+}
+
+// Prediction intervals of a model with nonparametric errors (see bart::error_mixture_intervals): means, the draws of E(y | x), n x num_samples
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_error_intervals_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix means, double conf, int num_cores) {
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  return matrix(bart::error_mixture_intervals(fit.errors, std::vector<double>(means.begin(), means.end()), means.nrow(),
+                                              fit.scale.y_max - fit.scale.y_min, conf, num_cores), means.nrow(), 2);
+}
+
+// The density of nonparametric errors (see bart::error_density) at the points of grid (NULL: chosen from the draws), and their clusters
+// [[Rcpp::export]]
+Rcpp::List bart_error_density_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::RObject grid, double conf, int num_cores) {
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  const bart::ErrorDensity d = bart::error_density(fit.errors, grid.isNULL() ? std::vector<double>() : Rcpp::as<std::vector<double>>(grid),
+                                                   fit.scale.y_max - fit.scale.y_min, conf, num_cores);
+  const int points = static_cast<int>(d.grid.size());
+  return Rcpp::List::create(Rcpp::Named("grid") = d.grid, Rcpp::Named("mean") = d.mean, Rcpp::Named("intervals") = matrix(d.intervals, points, 2),
+                            Rcpp::Named("draws") = matrix(d.draws, points, fit.num_samples), Rcpp::Named("num_clusters") = fit.errors.num_clusters,
+                            Rcpp::Named("concentration") = fit.errors.concentration);
+}
+
+// Models of log(y) (response_transform = "log"), with the engine's log and exp, which give the same bits everywhere: the response they are fitted to,
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_log_response_cpp(Rcpp::NumericVector y) {
+  return Rcpp::wrap(bart::log_of_response(y.begin(), static_cast<int>(y.size())));
+}
+
+// the draws of E(y | x) from those of f(x), a row per record; variances: of every draw (as many as f has), or one per column
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_response_means_cpp(Rcpp::NumericMatrix f, Rcpp::NumericVector variances) {
+  const bool one_per_sample = variances.size() != f.size();
+  if (one_per_sample && variances.size() != f.ncol()) {
+    Rcpp::stop("there must be a variance for every draw or for every sample");
+  }
+  Rcpp::NumericMatrix out = Rcpp::clone(f);
+  for (int s = 0; s < f.ncol(); s++) {
+    if (s % 64 == 0) {
+      bart::check_for_interrupt();
+    }
+    bart::to_response_means(out.begin() + static_cast<R_xlen_t>(s) * f.nrow(), f.nrow(), 1, variances.begin() + static_cast<R_xlen_t>(s) * (one_per_sample ? 1 : f.nrow()),
+                            one_per_sample);
+  }
+  return out;
+}
+
+// and exp() of an interval's ends or of the response (with its dimensions)
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_exp_cpp(Rcpp::NumericVector x) {
+  Rcpp::NumericVector out = Rcpp::clone(x);
+  bart::exp_in_place(out.begin(), static_cast<std::size_t>(out.size()));
+  return out;
+}
+
+// The draws of the linear part and the random intercepts on the scale of the response (see bart::linear_part_draws)
+// [[Rcpp::export]]
+Rcpp::List bart_linear_part_cpp(Rcpp::List forest, Rcpp::List augmented) {
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  const bart::LinearPartDraws d = bart::linear_part_draws(fit);
+  return Rcpp::List::create(Rcpp::Named("beta") = matrix(d.beta, fit.num_samples, fit.num_linear),
+                            Rcpp::Named("random_intercepts") = matrix(d.intercepts, fit.num_samples, fit.num_groups), Rcpp::Named("tau_sq") = d.tau_sq);
+}
+
+// The cutpoints of an ordinal model, a row per kept sample
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_cutpoints_cpp(Rcpp::List forest, Rcpp::List augmented) {
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  return matrix(bart::cutpoint_draws(fit), fit.num_samples, fit.num_levels - 1);
+}
+
+// The treatment effects of a Bayesian causal forest at the rows x (see bart::treatment_effects); forest: the model's forest, for the scale
+// [[Rcpp::export]]
+Rcpp::List bart_treatment_effects_cpp(Rcpp::List forest, Rcpp::List effect_forest, Rcpp::NumericMatrix x, double conf, int num_cores) {
+  const RForest f(effect_forest);
+  check_columns(f, x);
+  const bart::EffectPosterior e = bart::treatment_effects(f.view(), response_scale(forest), x.begin(), x.nrow(), conf, num_cores);
+  const int samples = f.view().num_samples;
+  return Rcpp::List::create(Rcpp::Named("cate_draws") = matrix(e.draws, x.nrow(), samples), Rcpp::Named("cate") = e.mean,
+                            Rcpp::Named("ate_draws") = e.ate, Rcpp::Named("intervals") = matrix(e.intervals, x.nrow(), 2));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The model file (bart_model_file.h): the bytes every language writes and reads. model: kind (the code), use_missing_data,
+// missing_indicators, columns (a list of name, is_factor, levels), forests (a named list of: fit, a list with forest (compact or arrays)
+// and kept_sigsqs as in model_to_r; features; num_chains; seed or NULL), numbers and texts (named lists of numeric and character
+// vectors). version: of a regression or classification model, 2 (compact trees) or 1 (the arrays, as the bindings of 2.2 wrote them).
+
+namespace {
+
+Rcpp::List named_list_or_empty(const Rcpp::List& model, const char* name) {
+  const Rcpp::RObject x = optional_setting(model, name);
+  return x.isNULL() ? Rcpp::List() : Rcpp::as<Rcpp::List>(x);
+}
+
+std::vector<std::string> entry_names(const Rcpp::List& x) {
+  if (x.size() == 0) {
+    return {};
+  }
+  const Rcpp::RObject names = x.names();
+  if (names.isNULL()) {
+    Rcpp::stop("the entries of the model must be named");
+  }
+  return utf8(Rcpp::CharacterVector(names));
+}
+
+bart::StoredForest stored_forest_of(const Rcpp::List& entry) {
+  const Rcpp::List fit = entry["fit"];
+  const Rcpp::List forest = fit["forest"];
+  const RForest trees(forest);
+  bart::StoredForest f;
+  f.classification = Rcpp::as<bool>(forest["classification"]);
+  f.num_trees = trees.num_trees;
+  f.num_samples = trees.view().num_samples;
+  f.forest.tree_start.assign(trees.tree_start, trees.tree_start + trees.length_tree_start);
+  f.forest.split_attribute.assign(trees.split_attribute, trees.split_attribute + trees.num_nodes);
+  f.forest.value.assign(trees.value, trees.value + trees.num_nodes);
+  f.forest.left_child.assign(trees.left_child, trees.left_child + trees.num_nodes);
+  f.forest.missing_right.assign(trees.missing_right, trees.missing_right + trees.num_nodes);
+  f.y_min = Rcpp::as<double>(forest["y_min"]);
+  f.y_max = Rcpp::as<double>(forest["y_max"]);
+  if (!f.classification) {
+    f.kept_sigsqs = Rcpp::as<std::vector<double>>(fit["kept_sigsqs"]);
+  }
+  f.features = utf8(Rcpp::CharacterVector(Rcpp::as<Rcpp::RObject>(entry["features"])));
+  if (static_cast<int>(f.features.size()) != trees.p) {
+    Rcpp::stop("the model has %d features but its trees split on %d", static_cast<int>(f.features.size()), trees.p);
+  }
+  f.num_chains = Rcpp::as<int>(entry["num_chains"]);
+  const Rcpp::RObject seed = optional_setting(entry, "seed");
+  f.has_seed = !seed.isNULL();
+  f.seed = f.has_seed ? Rcpp::as<int>(seed) : 0;
+  return f;
+}
+
+// A stored forest as a fit keeps it: the trees compact, as to_r() keeps those of a new fit
+Rcpp::List stored_forest_to_r(const bart::StoredForest& f) {
+  const std::vector<unsigned char> bytes = bart::encode_forest(f.view());
+  const Rcpp::List forest = Rcpp::List::create(
+      Rcpp::Named("num_trees") = f.num_trees, Rcpp::Named("p") = static_cast<int>(f.features.size()), Rcpp::Named("classification") = f.classification,
+      Rcpp::Named("y_min") = f.y_min, Rcpp::Named("y_max") = f.y_max, Rcpp::Named("num_samples") = f.num_samples,
+      Rcpp::Named("bytes") = Rcpp::RawVector(bytes.begin(), bytes.end()));
+  // regression: the stored draws; classification: ones, as a fit has them
+  const std::vector<double> sigsqs = f.classification ? std::vector<double>(f.num_samples, 1.0) : f.kept_sigsqs;
+  const Rcpp::RObject seed = f.has_seed ? Rcpp::RObject(Rcpp::wrap(f.seed)) : Rcpp::RObject(R_NilValue);
+  return Rcpp::List::create(
+      Rcpp::Named("fit") = Rcpp::List::create(Rcpp::Named("forest") = forest, Rcpp::Named("kept_sigsqs") = sigsqs, Rcpp::Named("num_chains") = f.num_chains,
+                                              Rcpp::Named("seed") = seed),
+      Rcpp::Named("features") = to_r(f.features), Rcpp::Named("num_samples") = f.num_samples, Rcpp::Named("num_chains") = f.num_chains,
+      Rcpp::Named("seed") = seed);
+}
+
+}  // namespace
+
+// [[Rcpp::export]]
+Rcpp::RawVector bart_model_save_cpp(Rcpp::List model, int version) {
+  bart::StoredModel m;
+  m.kind = static_cast<bart::ModelKind>(Rcpp::as<int>(model["kind"]));
+  m.use_missing_data = Rcpp::as<bool>(model["use_missing_data"]);
+  m.missing_indicators = Rcpp::as<bool>(model["missing_indicators"]);
+  const Rcpp::List columns = model["columns"];
+  for (R_xlen_t j = 0; j < columns.size(); j++) {
+    const Rcpp::List c = columns[j];
+    bart::StoredColumn column;
+    column.name = utf8(STRING_ELT(c["name"], 0));
+    column.is_factor = Rcpp::as<bool>(c["is_factor"]);
+    const Rcpp::RObject levels = optional_setting(c, "levels");
+    if (!levels.isNULL()) {
+      column.levels = utf8(Rcpp::CharacterVector(levels));
+    }
+    m.columns.push_back(std::move(column));
+  }
+  const Rcpp::List forests = model["forests"];
+  const std::vector<std::string> roles = entry_names(forests);
+  for (R_xlen_t k = 0; k < forests.size(); k++) {
+    m.forests.emplace_back(roles[k], stored_forest_of(Rcpp::as<Rcpp::List>(forests[k])));
+  }
+  const Rcpp::List numbers = named_list_or_empty(model, "numbers"), texts = named_list_or_empty(model, "texts");
+  const std::vector<std::string> number_names = entry_names(numbers), text_names = entry_names(texts);
+  for (R_xlen_t k = 0; k < numbers.size(); k++) {
+    m.numbers[number_names[k]] = Rcpp::as<std::vector<double>>(numbers[k]);
+  }
+  for (R_xlen_t k = 0; k < texts.size(); k++) {
+    m.texts[text_names[k]] = utf8(Rcpp::CharacterVector(Rcpp::as<Rcpp::RObject>(texts[k])));
+  }
+  const std::vector<std::uint8_t> bytes = bart::serialize_model(m, version);
+  return Rcpp::RawVector(bytes.begin(), bytes.end());
+}
+
+// [[Rcpp::export]]
+Rcpp::List bart_model_load_cpp(Rcpp::RawVector bytes) {
+  const bart::StoredModel m = bart::deserialize_model(bytes.begin(), static_cast<std::size_t>(bytes.size()));
+  Rcpp::List columns(m.columns.size());
+  for (std::size_t j = 0; j < m.columns.size(); j++) {
+    const bart::StoredColumn& c = m.columns[j];
+    columns[j] = Rcpp::List::create(Rcpp::Named("name") = to_r({c.name}), Rcpp::Named("is_factor") = c.is_factor,
+                                    Rcpp::Named("levels") = c.is_factor ? Rcpp::RObject(to_r(c.levels)) : Rcpp::RObject(R_NilValue));
+  }
+  Rcpp::List forests(m.forests.size()), numbers(m.numbers.size()), texts(m.texts.size());
+  std::vector<std::string> roles, number_names, text_names;
+  for (std::size_t k = 0; k < m.forests.size(); k++) {
+    forests[k] = stored_forest_to_r(m.forests[k].second);
+    roles.push_back(m.forests[k].first);
+  }
+  forests.names() = to_r(roles);
+  std::size_t k = 0;
+  for (const auto& entry : m.numbers) {
+    numbers[k++] = entry.second;
+    number_names.push_back(entry.first);
+  }
+  numbers.names() = to_r(number_names);
+  k = 0;
+  for (const auto& entry : m.texts) {
+    texts[k++] = to_r(entry.second);
+    text_names.push_back(entry.first);
+  }
+  texts.names() = to_r(text_names);
+  return Rcpp::List::create(Rcpp::Named("version") = bart::model_file_version(bytes.begin(), static_cast<std::size_t>(bytes.size())),
+                            Rcpp::Named("kind") = static_cast<int>(m.kind), Rcpp::Named("use_missing_data") = m.use_missing_data,
+                            Rcpp::Named("missing_indicators") = m.missing_indicators, Rcpp::Named("columns") = columns,
+                            Rcpp::Named("forests") = forests, Rcpp::Named("numbers") = numbers, Rcpp::Named("texts") = texts);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Multiclass classification (bart_multiclass.h)
+
+namespace {
+
+const char* const MULTICLASS_METHODS[] = {"sequential", "probit_independent", "probit", "logit"};
+
+bart::MulticlassMethod multiclass_method(const std::string& name) {
+  for (int m = 0; m < 4; m++) {
+    if (name == MULTICLASS_METHODS[m]) {
+      return static_cast<bart::MulticlassMethod>(m);
+    }
+  }
+  Rcpp::stop("unknown multiclass method \"%s\"", name);
+}
+
+// A forest as the list R keeps (see to_r), the trees compact: a binary forest of the sequential method is on the probit scale, a utility's
+// forest gives the sum of its trees itself
+Rcpp::List multiclass_forest_to_r(const bart::ForestArrays& f, int num_samples, int num_trees, int p, bool classification) {
+  const bart::ForestView view{num_samples, num_trees, p, f.tree_start.data(), f.split_attribute.data(), f.value.data(), f.left_child.data(),
+                              f.missing_right.data()};
+  const std::vector<unsigned char> bytes = bart::encode_forest(view);
+  Rcpp::List out = Rcpp::List::create(
+      Rcpp::Named("num_trees") = num_trees, Rcpp::Named("p") = p, Rcpp::Named("classification") = classification,
+      Rcpp::Named("y_min") = classification ? 0.0 : -0.5, Rcpp::Named("y_max") = classification ? 1.0 : 0.5,
+      Rcpp::Named("num_samples") = num_samples, Rcpp::Named("bytes") = Rcpp::RawVector(bytes.begin(), bytes.end()));
+  if (!f.leaf_y_avg.empty()) {  // keep_leaf_y_avg
+    out["leaf_y_avg"] = f.leaf_y_avg;
+  }
+  return out;
+}
+
+// The model held in R: a list with method, num_classes, forests, forest_class and last_class (0-based) and covariances
+struct RMulticlass {
+  explicit RMulticlass(const Rcpp::List& m)
+      : method(multiclass_method(Rcpp::as<std::string>(m["method"]))), num_classes(Rcpp::as<int>(m["num_classes"])),
+        forest_class(Rcpp::as<Rcpp::IntegerVector>(m["forest_class"])), last_class(Rcpp::as<int>(m["last_class"])) {
+    const Rcpp::List forests = m["forests"];
+    for (R_xlen_t k = 0; k < forests.size(); k++) {
+      held.emplace_back(Rcpp::as<Rcpp::List>(forests[k]));
+    }
+    if (forest_class.size() != forests.size()) {
+      Rcpp::stop("the multiclass model is damaged");
+    }
+    const Rcpp::RObject sigma = optional_setting(m, "covariances");
+    if (!sigma.isNULL()) {
+      covariances = Rcpp::as<Rcpp::NumericVector>(sigma);
+    }
+  }
+  bart::MulticlassView view() const {
+    bart::MulticlassView v{method, num_classes, {}, forest_class.begin(), last_class, covariances.size() > 0 ? covariances.begin() : nullptr};
+    for (const RForest& f : held) {
+      v.forests.push_back(f.view());
+    }
+    if (method == bart::MulticlassMethod::probit) {
+      const std::size_t d = held.size();
+      if (v.covariances == nullptr || static_cast<std::size_t>(covariances.size()) != d * d * (v.forests.empty() ? 0 : v.forests[0].num_samples)) {
+        Rcpp::stop("the covariances of the multiclass model do not fit its forests");
+      }
+    }
+    return v;
+  }
+  bart::MulticlassMethod method;
+  int num_classes;
+  std::vector<RForest> held;
+  Rcpp::IntegerVector forest_class;
+  int last_class;
+  Rcpp::NumericVector covariances;
+};
+
+}  // namespace
+
+// y: the classes 0, ..., num_classes - 1. class_order (sequential; empty: 0, ..., K - 1) and reference_class (probit; -1: the last) are 0-based.
+// prior: gamma_variance, phi_df and phi_scale of the prior of Sigma of the probit (each may be absent: the default)
+// [[Rcpp::export]]
+Rcpp::List bart_multiclass_build_cpp(Rcpp::NumericMatrix x, Rcpp::IntegerVector y, Rcpp::List settings, int num_classes, std::string method,
+                                     std::vector<int> class_order, int reference_class, Rcpp::List prior, int num_cores, bool verbose) {
+  bart::MulticlassSpec spec;
+  spec.model = model_spec(settings);
+  spec.num_classes = num_classes;
+  spec.method = multiclass_method(method);
+  spec.class_order = class_order;
+  spec.reference_class = reference_class;
+  const Rcpp::RObject gamma_variance = optional_setting(prior, "gamma_variance"), phi_df = optional_setting(prior, "phi_df"),
+                      phi_scale = optional_setting(prior, "phi_scale");
+  if (!gamma_variance.isNULL()) {
+    spec.gamma_variance = Rcpp::as<double>(gamma_variance);
+  }
+  if (!phi_df.isNULL()) {
+    spec.phi_df = Rcpp::as<double>(phi_df);
+  }
+  if (!phi_scale.isNULL()) {
+    spec.phi_scale = Rcpp::as<double>(phi_scale);
+  }
+  const bart::ModelSpec& m = spec.model;
+  std::vector<int> reported(m.num_chains, 0);
+  const auto between_slices = [&](const std::vector<int>& progress) {
+    Rcpp::checkUserInterrupt();
+    for (int c = 0; verbose && c < static_cast<int>(progress.size()) && c < m.num_chains; c++) {
+      while (progress[c] >= reported[c] + 100) {
+        reported[c] += 100;
+        Rcpp::Rcout << "Iteration " << reported[c] << "/" << m.num_iterations() << (m.num_chains > 1 ? "  chain: " + std::to_string(c + 1) : "") << "\n";
+      }
+    }
+  };
+  const bart::MulticlassModel r =
+      bart::build_multiclass(spec, x.begin(), x.nrow(), x.ncol(), std::vector<int>(y.begin(), y.end()), num_cores, between_slices);
+  Rcpp::List forests(r.forests.size()), num_leaves(r.forests.size());
+  for (std::size_t k = 0; k < r.forests.size(); k++) {
+    forests[k] = multiclass_forest_to_r(r.forests[k], r.num_samples, r.num_trees, r.p, spec.method == bart::MulticlassMethod::sequential);
+    num_leaves[k] = Rcpp::IntegerMatrix(m.num_iterations() + 1, m.num_chains, r.num_leaves[k].begin());
+  }
+  Rcpp::RObject covariances = R_NilValue;
+  if (!r.covariances.empty()) {
+    const int d = static_cast<int>(r.forests.size());
+    Rcpp::NumericVector sigmas(r.covariances.begin(), r.covariances.end());
+    sigmas.attr("dim") = Rcpp::IntegerVector::create(d, d, m.num_samples);
+    covariances = sigmas;
+  }
+  Rcpp::List out = Rcpp::List::create(Rcpp::Named("method") = method, Rcpp::Named("num_classes") = num_classes,
+                                      Rcpp::Named("forests") = forests, Rcpp::Named("forest_class") = r.forest_class,
+                                      Rcpp::Named("last_class") = r.last_class, Rcpp::Named("covariances") = covariances,
+                                      Rcpp::Named("num_leaves") = num_leaves);
+  if (!r.sigma22.empty()) {
+    out["sigma22"] = Rcpp::NumericMatrix(m.num_iterations() + 1, m.num_chains, r.sigma22.begin());
+  }
+  return out;
+}
+
+// The class probabilities at the rows of x: their posterior means (n x K) and, if asked for, their draws (n x num_samples x K)
+// [[Rcpp::export]]
+Rcpp::List bart_multiclass_probabilities_cpp(Rcpp::List model, Rcpp::NumericMatrix x, int num_mc, int num_cores, bool with_draws) {
+  const RMulticlass m(model);
+  const bart::MulticlassView v = m.view();
+  for (const RForest& f : m.held) {
+    check_columns(f, x);
+  }
+  const int num_samples = v.forests.empty() ? 0 : v.forests[0].num_samples;
+  Rcpp::NumericMatrix mean(x.nrow(), m.num_classes);
+  Rcpp::RObject draws_out = R_NilValue;
+  double* draws = nullptr;
+  if (with_draws) {
+    Rcpp::NumericVector d(static_cast<R_xlen_t>(x.nrow()) * num_samples * m.num_classes);
+    d.attr("dim") = Rcpp::IntegerVector::create(x.nrow(), num_samples, m.num_classes);
+    draws = d.begin();
+    draws_out = d;
+  }
+  bart::multiclass_probabilities(v, x.begin(), x.nrow(), num_mc, num_cores, draws, mean.begin());
+  return Rcpp::List::create(Rcpp::Named("mean") = mean, Rcpp::Named("draws") = draws_out);
+}
+
+// y: the classes 0, ..., K - 1; prob: n x K
+// [[Rcpp::export]]
+Rcpp::List bart_multiclass_errors_cpp(Rcpp::IntegerVector y, Rcpp::NumericMatrix prob) {
+  if (y.size() != prob.nrow()) {
+    Rcpp::stop("the classes and the probabilities have different numbers of rows");
+  }
+  const bart::MulticlassErrors e = bart::multiclass_errors(y.begin(), prob.begin(), prob.nrow(), prob.ncol());
+  return Rcpp::List::create(Rcpp::Named("counts") = Rcpp::IntegerMatrix(prob.ncol(), prob.ncol(), e.counts.begin()),
+                            Rcpp::Named("misclassified") = e.misclassified, Rcpp::Named("brier_score") = e.brier,
+                            Rcpp::Named("log_loss") = e.log_loss);
+}
+
+// draws: n x num_samples x K; the intervals n x 2 x K
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_multiclass_intervals_cpp(Rcpp::NumericVector draws, double coverage, int num_cores) {
+  const Rcpp::IntegerVector dim = draws.attr("dim");
+  if (dim.size() != 3) {
+    Rcpp::stop("the draws must be an n x num_samples x K array");
+  }
+  Rcpp::NumericVector out(static_cast<R_xlen_t>(dim[0]) * 2 * dim[2]);
+  out.attr("dim") = Rcpp::IntegerVector::create(dim[0], 2, dim[2]);
+  bart::multiclass_intervals(draws.begin(), dim[0], dim[1], dim[2], coverage, num_cores, out.begin());
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Bayesian causal forests in the causal wrapper, and survival curves of accelerated failure time fits (bart_wrappers.h)
+
+namespace {
+
+Rcpp::List causal_summaries_to_r(const bart::CausalFit& f, int n, int G) {
+  std::vector<double> d(f.ate_draws);
+  d.insert(d.end(), f.att_draws.begin(), f.att_draws.end());
+  d.insert(d.end(), f.atc_draws.begin(), f.atc_draws.end());
+  return Rcpp::List::create(Rcpp::Named("effects") = effects_to_r(f.effects, n), Rcpp::Named("sd_factual") = f.sd_factual,
+                            Rcpp::Named("sd_counterfactual") = f.sd_counterfactual,
+                            Rcpp::Named("flagged") = Rcpp::LogicalVector(f.flagged.begin(), f.flagged.end()), Rcpp::Named("num_flagged") = f.num_flagged,
+                            Rcpp::Named("average_draws") = matrix(d, G, 3), Rcpp::Named("estimates") = matrix(f.estimates, 3, 4),
+                            Rcpp::Named("num_averaged") = f.num_averaged);
+}
+
+}  // namespace
+
+// mu: a list with the mu forest (forest) and its kept_sigsqs; effect: the effect forest; x: the rows of the mu forest's model matrix
+// [[Rcpp::export]]
+Rcpp::List bart_causal_bcf_cpp(Rcpp::List mu, Rcpp::List effect, Rcpp::NumericMatrix x, Rcpp::NumericVector treatment, Rcpp::List causal,
+                               int num_cores) {
+  if (treatment.size() != x.nrow()) {
+    Rcpp::stop("treatment must have a value per row");
+  }
+  const RModel m(mu);
+  const RForest e(effect);
+  bart::CausalOptions o;
+  o.overlap_rule = Rcpp::as<std::string>(causal["overlap_rule"]) == "chisq" ? bart::OverlapRule::chisq : bart::OverlapRule::sd;
+  o.overlap_cut = Rcpp::as<double>(causal["overlap_cut"]);
+  o.exclude_flagged = Rcpp::as<bool>(causal["exclude_flagged"]);
+  o.coverage = Rcpp::as<double>(causal["coverage"]);
+  check_columns(m.forest, x);
+  const bart::CausalFit f = bart::causal_from_bcf(m.view, e.view(), x.begin(), x.nrow(), treatment.begin(), o, num_cores);
+  return causal_summaries_to_r(f, x.nrow(), m.view.forest.num_samples);
+}
+
+// [[Rcpp::export]]
+Rcpp::List bart_bcf_causal_effects_cpp(Rcpp::List mu, Rcpp::List effect, Rcpp::NumericMatrix x, double coverage, int num_cores) {
+  const RModel m(mu);
+  const RForest e(effect);
+  check_columns(m.forest, x);
+  return effects_to_r(bart::bcf_causal_effects(m.view, e.view(), x.begin(), x.nrow(), coverage, num_cores), x.nrow());
+}
+
+// means, variances: n x G (augmented_posterior's draws and noise_variance); horizon: NA for the last time
+// [[Rcpp::export]]
+Rcpp::List bart_aft_curves_cpp(Rcpp::NumericMatrix means, Rcpp::NumericMatrix variances, Rcpp::NumericVector times, bool log_scale, double horizon,
+                               double coverage, int num_cores) {
+  if (means.nrow() != variances.nrow() || means.ncol() != variances.ncol()) {
+    Rcpp::stop("the means and variances must have the same shape");
+  }
+  const int n = means.nrow(), G = means.ncol(), K = static_cast<int>(times.size());
+  const bart::EventCurves e = bart::aft_curves(std::vector<double>(means.begin(), means.end()), std::vector<double>(variances.begin(), variances.end()), n, G,
+                                               std::vector<double>(times.begin(), times.end()), log_scale, std::isnan(horizon) ? bart::NaN : horizon, coverage,
+                                               num_cores);
+  return Rcpp::List::create(
+      Rcpp::Named("survival_mean") = matrix(e.survival_mean, K, n), Rcpp::Named("survival_lower") = matrix(e.survival_lower, K, n),
+      Rcpp::Named("survival_upper") = matrix(e.survival_upper, K, n), Rcpp::Named("rmst") = matrix(e.rmst, n, G), Rcpp::Named("median") = matrix(e.median, n, G),
+      Rcpp::Named("median_estimate") = e.median_estimate, Rcpp::Named("median_lower") = e.median_lower, Rcpp::Named("median_upper") = e.median_upper,
+      Rcpp::Named("average_survival") = matrix(e.average_survival, K, G), Rcpp::Named("average_rmst") = matrix(e.average_rmst, 1, G));
+}
+
+namespace {
+
+// The spec of a multiclass model as bart_multiclass_build_cpp takes it (without the prior of Sigma, which stays the default)
+bart::MulticlassSpec multiclass_spec(const Rcpp::List& settings, int num_classes, const std::string& method, const std::vector<int>& class_order,
+                                     int reference_class) {
+  bart::MulticlassSpec spec;
+  spec.model = model_spec(settings);
+  spec.num_classes = num_classes;
+  spec.method = multiclass_method(method);
+  spec.class_order = class_order;
+  spec.reference_class = reference_class;
+  return spec;
+}
+
+bart::MulticlassLoss multiclass_loss(int code) {
+  if (code < 0 || code > 2) {
+    Rcpp::stop("unknown multiclass loss");
+  }
+  return static_cast<bart::MulticlassLoss>(code);
+}
+
+}  // namespace
+
+// Out-of-fold errors of every setting (a list of settings lists): a matrix with a row per setting and the columns brier_score, log_loss and
+// misclassification_error. folds: 1, ..., F
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_multiclass_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::IntegerVector y, Rcpp::List settings, int num_classes,
+                                                       std::string method, std::vector<int> class_order, int reference_class,
+                                                       std::vector<int> folds, int num_mc, int num_cores) {
+  if (settings.size() < 1) {
+    Rcpp::stop("no settings to cross-validate");
+  }
+  const bart::MulticlassSpec spec = multiclass_spec(Rcpp::as<Rcpp::List>(settings[0]), num_classes, method, class_order, reference_class);
+  std::vector<bart::ModelSpec> specs;
+  for (R_xlen_t g = 0; g < settings.size(); g++) {
+    specs.push_back(model_spec(Rcpp::as<Rcpp::List>(settings[g])));
+  }
+  const auto between_slices = [](const std::vector<int>&) { Rcpp::checkUserInterrupt(); };
+  const std::vector<bart::MulticlassErrors> e = bart::multiclass_cross_validate(spec, specs, x.begin(), x.nrow(), x.ncol(),
+                                                                                std::vector<int>(y.begin(), y.end()), folds, num_mc, num_cores, between_slices);
+  Rcpp::NumericMatrix out(static_cast<int>(e.size()), 3);
+  for (std::size_t g = 0; g < e.size(); g++) {
+    out(g, 0) = e[g].brier;
+    out(g, 1) = e[g].log_loss;
+    out(g, 2) = e[g].misclassified;
+  }
+  Rcpp::colnames(out) = Rcpp::CharacterVector::create("brier_score", "log_loss", "misclassification_error");
+  return out;
+}
+
+// The losses (0: Brier, 1: log loss, 2: misclassification) of models fit with the columns (0-based; none: the classes) permuted
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_multiclass_permuted_losses_cpp(Rcpp::NumericMatrix x, Rcpp::IntegerVector y, Rcpp::List settings, int num_classes,
+                                                        std::string method, std::vector<int> class_order, int reference_class,
+                                                        std::vector<int> columns, int num_permutations, int loss, int num_mc, int num_cores,
+                                                        bool verbose) {
+  const bart::MulticlassSpec spec = multiclass_spec(settings, num_classes, method, class_order, reference_class);
+  const auto between_slices = [](const std::vector<int>&) { Rcpp::checkUserInterrupt(); };
+  // the same call as the bindings make, so the losses are the same in every language; verbose: a line when it is done
+  const std::vector<double> out = bart::multiclass_permuted_losses(spec, x.begin(), x.nrow(), x.ncol(), std::vector<int>(y.begin(), y.end()),
+                                                                   columns, num_permutations, multiclass_loss(loss), num_mc, num_cores, between_slices);
+  if (verbose) {
+    Rcpp::Rcout << num_permutations << " permuted models fit\n";
+  }
+  return Rcpp::NumericVector(out.begin(), out.end());
+}
+
+// The class probabilities averaged over the rows of x with column (0-based) set to each value: values x num_samples x K
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_multiclass_partial_dependence_cpp(Rcpp::List model, Rcpp::NumericMatrix x, int column, std::vector<double> values,
+                                                           int num_mc, int num_cores) {
+  const RMulticlass m(model);
+  for (const RForest& f : m.held) {
+    check_columns(f, x);
+  }
+  const bart::MulticlassView v = m.view();
+  const std::vector<double> pd = bart::multiclass_partial_dependence(v, x.begin(), x.nrow(), column, values, num_mc, num_cores);
+  Rcpp::NumericVector out(pd.begin(), pd.end());
+  out.attr("dim") = Rcpp::IntegerVector::create(static_cast<int>(values.size()), v.forests.empty() ? 0 : v.forests[0].num_samples, m.num_classes);
+  return out;
+}
+
+// Prediction on a GPU (bart_gpu.h)
+// [[Rcpp::export]]
+void bart_set_gpu_cpp(std::string choice) { bart::use_gpu(choice); }
+
+// [[Rcpp::export]]
+std::string bart_gpu_status_cpp() { return bart::gpu_status(); }
+
+// [[Rcpp::export]]
+Rcpp::List bart_gpu_devices_cpp() {
+  const std::vector<bart::GpuDevice> devices = bart::gpu_devices();
+  const R_xlen_t n = static_cast<R_xlen_t>(devices.size());
+  Rcpp::CharacterVector name(n), vendor(n), backend(n), precision(n);
+  Rcpp::LogicalVector integrated(n);
+  Rcpp::NumericVector memory(n);
+  for (R_xlen_t i = 0; i < n; i++) {
+    const bart::GpuDevice& d = devices[i];
+    name[i] = d.name;
+    vendor[i] = d.vendor;
+    backend[i] = d.backend;
+    precision[i] = d.has_double ? "double" : "single";
+    integrated[i] = d.integrated;
+    memory[i] = d.memory;
+  }
+  return Rcpp::List::create(Rcpp::Named("name") = name, Rcpp::Named("vendor") = vendor, Rcpp::Named("backend") = backend, Rcpp::Named("precision") = precision,
+                            Rcpp::Named("integrated") = integrated, Rcpp::Named("memory") = memory);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Many ordinal models (bart_ordinal.h). augment: as for bart_build_augmented_cpp, with the raw linear covariates
+
+namespace {
+
+bart::OrdinalData ordinal_data(const Rcpp::NumericMatrix& x, const Rcpp::List& augment, int num_cores) {
+  return {std::make_shared<const bart::Predictors>(std::vector<double>(x.begin(), x.end()), x.nrow(), x.ncol(), num_cores), *augmentation(augment)};
+}
+
+bart::OrdinalLoss ordinal_loss(const std::string& name) {
+  using Loss = bart::OrdinalLoss;
+  return name == "RPS" ? Loss::ranked_probability_score : name == "Brier" ? Loss::brier : name == "Log" ? Loss::log : Loss::misclassified;
+}
+
+}  // namespace
+
+// level: 0-based. The ranked probability score, the Brier score, the log loss and the share misclassified of class probabilities (n x K)
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_ordinal_errors_cpp(Rcpp::IntegerVector level, Rcpp::NumericMatrix prob) {
+  if (level.size() != prob.nrow()) {
+    Rcpp::stop("every row of probabilities needs a level");
+  }
+  const bart::OrdinalErrors e = bart::ordinal_errors(level.begin(), prob.begin(), prob.nrow(), prob.ncol());
+  return Rcpp::NumericVector::create(Rcpp::Named("RPS") = e.ranked_probability_score, Rcpp::Named("Brier") = e.brier, Rcpp::Named("Log") = e.log_loss,
+                                     Rcpp::Named("misclassification") = e.misclassified);
+}
+
+// grid: a matrix with the columns k, alpha and the number of trees. The out-of-fold class probabilities, n x K x points
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_ordinal_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::List settings, Rcpp::List augment, std::vector<int> fold, int num_folds,
+                                                    Rcpp::NumericMatrix grid, int num_cores, bool verbose) {
+  std::vector<bart::OrdinalGridPoint> points;
+  for (int g = 0; g < grid.nrow(); g++) {
+    points.push_back({grid(g, 0), grid(g, 1), static_cast<int>(grid(g, 2))});
+  }
+  const bart::OrdinalData data = ordinal_data(x, augment, num_cores);
+  const std::vector<double> prob = bart::ordinal_cross_validate(model_spec(settings), data, fold, num_folds, points, num_cores, dots(verbose));
+  Rcpp::NumericVector out(prob.begin(), prob.end());
+  out.attr("dim") = Rcpp::IntegerVector::create(x.nrow(), data.parts.num_levels, grid.nrow());
+  return out;
+}
+
+// ranges and the result: as for bart_search_hyperparameters_cpp
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_ordinal_search_cpp(Rcpp::NumericMatrix x, Rcpp::List settings, Rcpp::List augment, std::vector<int> fold, int num_folds,
+                                            Rcpp::NumericMatrix ranges, std::string method, int budget, std::string loss, int seed, int num_cores,
+                                            bool verbose) {
+  return trials_to_r(bart::ordinal_search_hyperparameters(model_spec(settings), ordinal_data(x, augment, num_cores), fold, num_folds,
+                                                          hyperparameter_ranges(ranges), search_method(method), budget, ordinal_loss(loss), seed, num_cores,
+                                                          dots(verbose)));
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_ordinal_replicate_inclusion_cpp(Rcpp::NumericMatrix x, Rcpp::List settings, Rcpp::List augment, int num_models, bool count_trees,
+                                                         int num_cores, bool verbose) {
+  return matrix(bart::ordinal_replicate_inclusion(model_spec(settings), ordinal_data(x, augment, num_cores), num_models, count_trees, num_cores,
+                                                  dots(verbose)), num_models, x.ncol());
+}
+
+// [[Rcpp::export]]
+Rcpp::IntegerVector bart_ordinal_replicate_interactions_cpp(Rcpp::NumericMatrix x, Rcpp::List settings, Rcpp::List augment, int num_models, int num_cores,
+                                                            bool verbose) {
+  Rcpp::IntegerVector counts = Rcpp::wrap(
+      bart::ordinal_replicate_interactions(model_spec(settings), ordinal_data(x, augment, num_cores), num_models, num_cores, dots(verbose)));
+  counts.attr("dim") = Rcpp::IntegerVector::create(x.ncol(), x.ncol(), num_models);
+  return counts;
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_ordinal_permuted_inclusion_cpp(Rcpp::NumericMatrix x, Rcpp::List settings, Rcpp::List augment, int num_for_average, int num_permuted,
+                                                        int num_cores, bool verbose) {
+  return matrix(bart::ordinal_permuted_inclusion(model_spec(settings), ordinal_data(x, augment, num_cores), num_for_average, num_permuted, num_cores,
+                                                 dots(verbose)), num_permuted + 1, x.ncol());
+}
+
+// predictors, linear (0-based) and groups are permuted together; without any the response is
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_ordinal_permuted_losses_cpp(Rcpp::NumericMatrix x, Rcpp::List settings, Rcpp::List augment, std::vector<int> predictors,
+                                                     std::vector<int> linear, bool groups, int num_permuted, double stop_alpha, double limit, int num_cores,
+                                                     bool verbose) {
+  return Rcpp::wrap(bart::ordinal_permuted_losses(model_spec(settings), ordinal_data(x, augment, num_cores), {predictors, linear, groups}, num_permuted,
+                                                  num_cores, dots(verbose), bart::permutation_stop_after(stop_alpha, num_permuted), limit));
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_ordinal_cross_validate_selection_cpp(Rcpp::NumericMatrix x, Rcpp::List settings_permuted, Rcpp::List settings_final,
+                                                              Rcpp::List augment, std::vector<int> fold, int num_folds, int num_for_average, int num_permuted,
+                                                              double alpha, int num_cores, bool verbose) {
+  bart::SelectionCvSettings s;
+  s.permuted = model_spec(settings_permuted);
+  s.final = model_spec(settings_final);
+  s.num_for_average = num_for_average;
+  s.num_permuted = num_permuted;
+  s.alpha = alpha;
+  return matrix(bart::ordinal_cross_validate_selection(s, ordinal_data(x, augment, num_cores), fold, num_folds, num_cores, dots(verbose)), num_folds, 3);
+}
+
+// column (0-based) of x or linear_column of the linear covariates (the other -1) is set to every value. probabilities: values x num_samples x K; latent:
+// values x num_samples
+// [[Rcpp::export]]
+Rcpp::List bart_ordinal_partial_dependence_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix x, Rcpp::NumericMatrix linear,
+                                               Rcpp::IntegerVector group, int column, int linear_column, std::vector<int> zeroed, std::vector<double> values,
+                                               double prop_data, int seed, int num_cores) {
+  const RForest f(forest);
+  check_columns(f, x);
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  if (linear.nrow() != x.nrow() || linear.ncol() != fit.num_linear || (fit.num_groups > 0 && group.size() != x.nrow())) {
+    Rcpp::stop("the linear covariates or the groups do not fit the rows");
+  }
+  const bart::OrdinalPartialDependence pd = bart::ordinal_partial_dependence(f.view(), fit, x.begin(), x.nrow(), linear.begin(), group.begin(), column,
+                                                                             linear_column, zeroed, values, prop_data, seed, num_cores);
+  const int num_values = static_cast<int>(values.size());
+  Rcpp::NumericVector probabilities(pd.probabilities.begin(), pd.probabilities.end());
+  probabilities.attr("dim") = Rcpp::IntegerVector::create(num_values, fit.num_samples, fit.num_levels);
+  return Rcpp::List::create(Rcpp::Named("probabilities") = probabilities, Rcpp::Named("latent") = matrix(pd.latent, num_values, fit.num_samples));
+}
+
+// Soft trees (bart_soft.h), a prototype for regression. soft: bandwidth_mean, and what only the checks of the sampler set
+// [[Rcpp::export]]
+Rcpp::List bart_soft_build_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List soft, int num_cores, bool in_sample, bool verbose) {
+  const bart::ModelSpec spec = model_spec(settings);
+  bart::soft::SoftSettings s;
+  s.bandwidth_mean = Rcpp::as<double>(soft["bandwidth_mean"]);
+  const auto flag = [&](const char* name, bool otherwise) {
+    const Rcpp::RObject given = optional_setting(soft, name);
+    return given.isNULL() ? otherwise : Rcpp::as<bool>(given);
+  };
+  s.sample_bandwidth = flag("sample_bandwidth", true);
+  s.quantile_scale = flag("quantile_scale", true);
+  s.prior_only = flag("prior_only", false);
+  const Rcpp::RObject sigsq = optional_setting(soft, "fixed_sigsq");
+  s.fixed_sigsq = sigsq.isNULL() ? bart::NaN : Rcpp::as<double>(sigsq);
+  int reported = 0;
+  const auto between_slices = [&](const std::vector<int>& progress) {
+    Rcpp::checkUserInterrupt();
+    for (; verbose && progress[0] >= reported + 100; reported += 100) {
+      Rcpp::Rcout << "Iteration " << reported + 100 << "/" << spec.num_iterations() << (spec.num_chains > 1 ? "  (chain 1)" : "") << "\n";
+    }
+  };
+  const bart::soft::SoftModelResult r = bart::soft::build_soft_model(spec, s, x.begin(), x.nrow(), x.ncol(), to_vector(y), in_sample, num_cores, between_slices);
+  const int rows = spec.num_iterations() + 1;
+  Rcpp::RawVector mh_record(r.mh_record.begin(), r.mh_record.end());
+  mh_record.attr("dim") = Rcpp::IntegerVector::create(rows, spec.settings.num_trees, spec.num_chains);
+  Rcpp::List out = Rcpp::List::create(
+      Rcpp::Named("forest") = Rcpp::List::create(
+          Rcpp::Named("soft") = true, Rcpp::Named("num_trees") = spec.settings.num_trees, Rcpp::Named("p") = x.ncol(),
+          Rcpp::Named("classification") = false, Rcpp::Named("y_min") = r.scale.y_min, Rcpp::Named("y_max") = r.scale.y_max,
+          Rcpp::Named("num_samples") = spec.num_samples, Rcpp::Named("soft_tree_start") = r.forest.tree_start,
+          Rcpp::Named("soft_split_attribute") = r.forest.split_attribute, Rcpp::Named("soft_value") = r.forest.value,
+          Rcpp::Named("soft_left_child") = r.forest.left_child, Rcpp::Named("bandwidth") = r.forest.bandwidth,
+          Rcpp::Named("knots") = Rcpp::wrap(r.forest.unit.knots), Rcpp::Named("levels") = Rcpp::wrap(r.forest.unit.levels)),
+      Rcpp::Named("sigsqs") = Rcpp::NumericMatrix(rows, spec.num_chains, r.sigsqs.begin()), Rcpp::Named("kept_sigsqs") = r.kept_sigsqs,
+      Rcpp::Named("num_leaves") = Rcpp::IntegerMatrix(rows, spec.num_chains, r.num_leaves.begin()), Rcpp::Named("mh_record") = mh_record,
+      Rcpp::Named("in_sample_mean") = r.in_sample_mean, Rcpp::Named("bandwidth_acceptance") = r.bandwidth_acceptance);
+  if (!r.ks.empty()) {
+    out["ks"] = Rcpp::NumericMatrix(rows, spec.num_chains, r.ks.begin());
+  }
+  if (!r.split_probs.empty()) {
+    out["split_probs"] = r.split_probs;
+    out["split_concentrations"] = Rcpp::NumericMatrix(rows, spec.num_chains, r.concentrations.begin());
+  }
+  return out;
+}
+
+// n x num_samples draws of f(x), or with mean_only their means (n x 1)
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_soft_posterior_cpp(Rcpp::List forest, Rcpp::NumericMatrix x, bool mean_only, int num_cores) {
+  bart::soft::SoftForest f;
+  f.num_trees = Rcpp::as<int>(forest["num_trees"]);
+  f.tree_start = Rcpp::as<std::vector<int>>(forest["soft_tree_start"]);
+  f.split_attribute = Rcpp::as<std::vector<int>>(forest["soft_split_attribute"]);
+  f.value = Rcpp::as<std::vector<double>>(forest["soft_value"]);
+  f.left_child = Rcpp::as<std::vector<int>>(forest["soft_left_child"]);
+  f.bandwidth = Rcpp::as<std::vector<double>>(forest["bandwidth"]);
+  f.unit.knots = Rcpp::as<std::vector<std::vector<double>>>(forest["knots"]);
+  f.unit.levels = Rcpp::as<std::vector<std::vector<double>>>(forest["levels"]);
+  if (x.ncol() != f.unit.p()) {
+    Rcpp::stop("the data have %d columns but the model was built on %d", x.ncol(), f.unit.p());
+  }
+  f.validate();
+  Rcpp::NumericMatrix out(Rcpp::no_init(x.nrow(), mean_only ? 1 : f.num_samples()));
+  bart::soft::predict_soft(f, response_scale(forest), x.begin(), x.nrow(), num_cores, mean_only ? nullptr : out.begin(), mean_only ? out.begin() : nullptr);
+  return out;
+}
+
+// n x 2 intervals from a matrix of draws of f(x), without a forest: credible ones, or with the draws of sigma^2 those of a new response
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_intervals_of_draws_cpp(Rcpp::NumericMatrix draws, Rcpp::RObject sigsqs, double coverage, int num_samples, Rcpp::RObject seed,
+                                                int num_cores) {
+  const int n = draws.nrow(), num_draws = draws.ncol();
+  Rcpp::NumericMatrix intervals(n, 2);
+  const bart::DrawsOfRows rows = bart::draws_in_matrix(draws.begin(), n, num_draws);
+  if (sigsqs.isNULL()) {
+    bart::credible_intervals(rows, n, num_draws, coverage, num_cores, intervals.begin());
+    return intervals;
+  }
+  const Rcpp::NumericVector s = Rcpp::as<Rcpp::NumericVector>(sigsqs);
+  if (s.size() != num_draws) {
+    Rcpp::stop("there must be one sigma^2 draw per posterior draw");
+  }
+  bart::prediction_intervals(rows, n, num_draws, s.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores, intervals.begin());
+  return intervals;
+}

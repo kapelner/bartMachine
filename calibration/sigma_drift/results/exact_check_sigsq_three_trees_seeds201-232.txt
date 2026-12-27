@@ -1,0 +1,6 @@
+three trees                        ok    3 trees of 441 each; E(sigma^2 | y) exact 0.05851, chains 0.05853 (z = 0.7)
+    sigma^2 decile cells, chains (expect 0.1 each): 0.1001 0.1000 0.1000 0.0999 0.0999 0.0999 0.1000 0.1000 0.1001 0.1002
+    tree 1             98 big cells: mean z^2 1.11, largest |z| 2.8
+    tree 2             98 big cells: mean z^2 0.66, largest |z| 2.7
+    tree 3             98 big cells: mean z^2 0.90, largest |z| 2.4
+    sigma^2 deciles    10 big cells: mean z^2 1.04, largest |z| 1.7

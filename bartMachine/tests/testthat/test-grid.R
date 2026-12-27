@@ -6,6 +6,26 @@ test_files <- paste0("../grid_tests/", c(
   "test-exports-model-selection.R"
 ))
 
+# A nested test_file() has its own reporter, so the suite never sees its results: a failure in there is only printed.
+# This repeats each failure, error and (with options(warn = 2), never expected) warning as a failure of the suite.
+expect_nested_results <- function(results, test_file) {
+  is_problem <- function(r) inherits(r, c("expectation_failure", "expectation_error", "expectation_warning"))
+  num_passed <- 0
+  for (test in results) {
+    for (r in test$results) {
+      if (is_problem(r)) {
+        line <- if (is.null(r$srcref)) "" else paste0(":", r$srcref[1])
+        name <- if (is.null(test$test) || is.na(test$test)) "code outside of test_that()" else test$test
+        fail(sprintf("%s%s: \"%s\": %s", basename(test_file), line, name, conditionMessage(r)))
+      } else if (inherits(r, "expectation_success")) {
+        num_passed <- num_passed + 1
+      }
+    }
+  }
+  # a file that checks nothing must not pass
+  expect_gt(num_passed, 0, label = paste("the number of passed checks in", basename(test_file)))
+}
+
 run_test_for_combo <- function(combo) {
   model_num_trees <- ifelse(
     is.null(combo$num_trees),
@@ -35,7 +55,10 @@ run_test_for_combo <- function(combo) {
   message("Running test grid for ", combo_label)
   with_envvar(env_vars, {
     for (test_file in test_files) {
-      testthat::test_file(test_file)
+      results <- testthat::test_file(test_file)
+      test_that(paste0(basename(test_file), " passes with ", combo_label), {
+        expect_nested_results(results, test_file)
+      })
     }
   })
 }

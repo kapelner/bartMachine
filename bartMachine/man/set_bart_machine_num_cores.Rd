@@ -4,14 +4,19 @@
 \alias{set_bart_machine_num_cores}
 \title{Set the Number of Cores for BART}
 \usage{
-set_bart_machine_num_cores(num_cores, verbose = TRUE)
+set_bart_machine_num_cores(
+  num_cores,
+  verbose = getOption("bartMachine.verbose", TRUE)
+)
 }
 \arguments{
 \item{num_cores}{Number of cores to use. With a \code{seed} (see \code{\link{bartMachine}}), model construction is reproducible for
 a given number of cores, but by default the results differ between numbers of cores, as each core runs its own Gibbs chain.
-Set \code{num_chains} in \code{\link{bartMachine}} to get the same results whatever the number of cores.}
+Set \code{num_chains} in \code{\link{bartMachine}} to get the same results whatever the number of cores.
+In the processes of \code{parallel::mclapply} every function uses one core whatever is set here. In workers that start R anew (\code{parallel::makeCluster}, the multisession plan of the package
+future) one core is the default; if you set more there, the workers together use as many as their number times this one.}
 
-\item{verbose}{If TRUE, prints the updated core count.}
+\item{verbose}{If TRUE, prints the updated core count. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 }
 \value{
 None.
@@ -29,5 +34,5 @@ set_bart_machine_num_cores(4)
 \code{\link{bart_machine_num_cores}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- the package is built for net8.0; the tests run on the newest runtime that is installed, from 8 on: dotnet test -p:TestFramework=net8.0 -->
+    <TestFramework Condition="'$(TestFramework)' == ''">net$(BundledNETCoreAppTargetFrameworkVersion)</TestFramework>
+    <TargetFramework>$(TestFramework)</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- NU1900: the vulnerability audit could not reach the feed (offline). Known vulnerable packages (NU1901-NU1904) still fail the build. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1900</WarningsNotAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <!-- coverage, for CI only: dotnet test -p:Coverage=true -collect:"XPlat Code Coverage" (coverlet writes coverage.cobertura.xml) -->
+  <ItemGroup Condition="'$(Coverage)' == 'true'">
+    <PackageReference Include="coverlet.collector" Version="10.1.1" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/BartMachine/BartMachine.csproj" />
+  </ItemGroup>
+</Project>

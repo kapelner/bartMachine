@@ -11,10 +11,10 @@ bartMachine(
   Xy = NULL,
   num_trees = 50,
   num_burn_in = 250,
-  num_iterations_after_burn_in = 1000,
+  num_samples = NULL,
   alpha = 0.95,
   beta = 2,
-  k = 2,
+  k = if (is.null(quantile)) 2 else 5,
   q = 0.9,
   nu = 3,
   prob_rule_class = 0.5,
@@ -27,22 +27,41 @@ bartMachine(
   cov_prior_vec = NULL,
   interaction_constraints = NULL,
   use_missing_data = FALSE,
-  covariates_to_permute = NULL,
-  num_rand_samps_in_library = 10000,
-  use_missing_data_dummies_as_covars = FALSE,
-  replace_missing_data_with_x_j_bar = FALSE,
-  impute_missingness_with_rf_impute = FALSE,
-  impute_missingness_with_x_j_bar_for_lm = TRUE,
+  missing_indicators = FALSE,
+  impute_for_lm = TRUE,
   mem_cache_for_speed = TRUE,
   flush_indices_to_save_RAM = TRUE,
   serialize = FALSE,
   seed = NULL,
   use_xoshiro = FALSE,
-  verbose = TRUE,
+  verbose = getOption("bartMachine.verbose", TRUE),
   num_chains = NULL,
   dispersed_starts = FALSE,
   thin = 1L,
-  num_cuts = NULL
+  num_cuts = NULL,
+  change_any_node = FALSE,
+  sample_k = NULL,
+  num_warm_start = 0L,
+  sparse = TRUE,
+  factor_orders = 0L,
+  linear_covariates = NULL,
+  random_intercepts = NULL,
+  censored = NULL,
+  y_upper = NULL,
+  heteroskedastic = FALSE,
+  num_variance_trees = 50L,
+  ordinal_link = "probit",
+  multiclass_method = "probit_independent",
+  class_order = NULL,
+  reference_class = NULL,
+  keep_leaf_y_avg = FALSE,
+  response_transform = "none",
+  quantile = NULL,
+  nonparametric_errors = FALSE,
+  error_prior = NULL,
+  soft_splits = FALSE,
+  ...,
+  num_iterations_after_burn_in
 )
 
 build_bart_machine(
@@ -51,10 +70,10 @@ build_bart_machine(
   Xy = NULL,
   num_trees = 50,
   num_burn_in = 250,
-  num_iterations_after_burn_in = 1000,
+  num_samples = NULL,
   alpha = 0.95,
   beta = 2,
-  k = 2,
+  k = if (is.null(quantile)) 2 else 5,
   q = 0.9,
   nu = 3,
   prob_rule_class = 0.5,
@@ -67,28 +86,51 @@ build_bart_machine(
   cov_prior_vec = NULL,
   interaction_constraints = NULL,
   use_missing_data = FALSE,
-  covariates_to_permute = NULL,
-  num_rand_samps_in_library = 10000,
-  use_missing_data_dummies_as_covars = FALSE,
-  replace_missing_data_with_x_j_bar = FALSE,
-  impute_missingness_with_rf_impute = FALSE,
-  impute_missingness_with_x_j_bar_for_lm = TRUE,
+  missing_indicators = FALSE,
+  impute_for_lm = TRUE,
   mem_cache_for_speed = TRUE,
   flush_indices_to_save_RAM = TRUE,
   serialize = FALSE,
   seed = NULL,
   use_xoshiro = FALSE,
-  verbose = TRUE,
+  verbose = getOption("bartMachine.verbose", TRUE),
   num_chains = NULL,
   dispersed_starts = FALSE,
   thin = 1L,
-  num_cuts = NULL
+  num_cuts = NULL,
+  change_any_node = FALSE,
+  sample_k = NULL,
+  num_warm_start = 0L,
+  sparse = TRUE,
+  factor_orders = 0L,
+  linear_covariates = NULL,
+  random_intercepts = NULL,
+  censored = NULL,
+  y_upper = NULL,
+  heteroskedastic = FALSE,
+  num_variance_trees = 50L,
+  ordinal_link = "probit",
+  multiclass_method = "probit_independent",
+  class_order = NULL,
+  reference_class = NULL,
+  keep_leaf_y_avg = FALSE,
+  response_transform = "none",
+  quantile = NULL,
+  nonparametric_errors = FALSE,
+  error_prior = NULL,
+  soft_splits = FALSE,
+  ...
 )
 }
 \arguments{
 \item{X}{Data frame of predictors. Factors are automatically converted to dummies internally.}
 
-\item{y}{Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.}
+\item{y}{Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built,
+and with more than two levels a multiclass model (see \code{multiclass_method}; an ordered factor with more than two levels gives an ordinal model instead).
+If \code{y} is an ordered factor with three or more levels, a cumulative probit model is built (version 2.3.0): \eqn{y = k} when
+\eqn{c_{k-1} < f(x) + \epsilon \le c_k}, \eqn{\epsilon \sim N(0, 1)}, with \eqn{c_1 = 0} and the other cutpoints sampled by a Metropolis step
+with the latent variables integrated out. \code{predict} then returns a matrix of class probabilities (or, with \code{type = "class"}, the
+most probable levels), and \code{\link{get_cutpoints}} the draws of the cutpoints.}
 
 \item{Xy}{A data frame of predictors and the response. The response column must be named ``y''.}
 
@@ -97,13 +139,16 @@ build_bart_machine(
 \item{num_burn_in}{Number of MCMC samples to be discarded as ``burn-in''. Large or sparse problems may need many more
 than the default; see the section ``Length of the burn-in'' below.}
 
-\item{num_iterations_after_burn_in}{Number of MCMC samples to draw from the posterior distribution of \eqn{\hat{f}(x)}.}
+\item{num_samples}{Number of MCMC samples to draw from the posterior distribution of \eqn{\hat{f}(x)}. Default (\code{NULL}, since version 2.3.0): 1500 for binary
+classification with a sampled \code{k} (\code{sample_k}, the default there), whose draws are more autocorrelated, so that the effective number of draws of
+\eqn{f(x)} is about that of 1000 draws with a fixed \code{k}; 1000 for all other models. A longer burn-in did not have that effect.}
 
 \item{alpha}{Base hyperparameter in tree prior for whether a node is nonterminal or not.}
 
 \item{beta}{Power hyperparameter in tree prior for whether a node is nonterminal or not.}
 
-\item{k}{For regression, \code{k} determines the prior probability that \eqn{E(Y|X)} is contained in the interval \eqn{(y_{min}, y_{max})}, based on a normal distribution. For example, when \eqn{k=2}, the prior probability is 95\%. For classification, \code{k} determines the prior probability that \eqn{E(Y|X)} is between \eqn{(-3,3)}. Note that a larger value of \code{k} results in more shrinkage and a more conservative fit.}
+\item{k}{For regression, \code{k} determines the prior probability that \eqn{E(Y|X)} is contained in the interval \eqn{(y_{min}, y_{max})}, based on a normal distribution. For example, when \eqn{k=2}, the prior probability is 95\%. For classification, \code{k} determines the prior probability that \eqn{E(Y|X)} is between \eqn{(-3,3)}. Note that a larger value of \code{k} results in more shrinkage and a more conservative fit.
+The default is 2, and 5 when \code{quantile} is given (see the section ``Quantile regression''). A \code{k} that you give is always used as it is.}
 
 \item{q}{Quantile of the prior on the error variance at which the data-based estimate is placed. Note that the larger the value of \code{q}, the more aggressive the fit as you are placing more prior weight on values lower than the data-based estimate. Not used for classification.}
 
@@ -113,7 +158,7 @@ than the default; see the section ``Length of the burn-in'' below.}
 
 \item{mh_prob_steps}{Vector of prior probabilities for proposing changes to the tree structures: (GROW, PRUNE, CHANGE)}
 
-\item{debug_log}{If TRUE, additional information about the model construction are printed to a file in the working directory.}
+\item{debug_log}{Ignored (with a warning when \code{TRUE}): the Java engine of 1.x wrote a log file with it.}
 
 \item{run_in_sample}{If TRUE, in-sample statistics such as \eqn{\hat{f}(x)}, Pseudo-\eqn{R^2}, and RMSE are computed. Setting this to FALSE when not needed can decrease computation time.}
 
@@ -121,77 +166,61 @@ than the default; see the section ``Length of the burn-in'' below.}
 
 \item{sig_sq_est}{Pass in an estimate of the maximum sig_sq of the model, on the scale of the response (as the \code{sig_sq_est} of a built model is). It is then used instead of the estimate described in \code{s_sq_y} to set the prior on the error variance (before version 1.4.5 it was stored but not used). This is useful to cache somewhere and then pass in during cross-validation since the default method of estimation is a linear model. In large dimensions, linear model estimation is slow. Not used in classification.}
 
-\item{print_tree_illustrations}{For every Gibbs iteration, print out an illustration of the trees side-by-side. This is excruciatingly SLOW!}
+\item{print_tree_illustrations}{If \code{TRUE}, the trees of every posterior sample are drawn side by side to a PNG file in the working
+directory (\code{BART_sample_00001.png}, ...) after the model is built. This is slow; use it with few trees and samples.}
 
 \item{cov_prior_vec}{Vector assigning relative weights to how often a particular variable should be proposed as a candidate for a split. The vector is internally normalized so that the weights sum to 1. Note that the length of this vector must equal the length of the design matrix after dummification and augmentation of indicators of missingness (if used). To see what the dummified matrix looks like, use \code{\link{dummify_data}}. See Bleich et al. (2014) for more details on when this feature is most appropriate.}
 
 \item{interaction_constraints}{A list of vectors indicating where the vectors are sets of elements allowed to interact with one another. The elements in each
 vector correspond to features in the data frame \code{X} specified by either the column number as a numeric value or the column
-name as a string e.g. \code{list(c(1, 2), c("nox", "rm"))}. The elements of the vectors can be reused among components for any
+name as a string (a factor stands for all its dummies) e.g. \code{list(c(1, 2), c("nox", "rm"))}. The elements of the vectors can be reused among components for any
 level of interaction complexity you wish. Default is \code{NULL} which corresponds to the vanilla modeling procedure where
 all interactions are legal. For a pure generalized added model, use \code{as.list(seq(1 : p))} where \code{p}
-is the number of columns in the design matrix \code{X}.}
+is the number of columns in the design matrix \code{X}. The constraints apply along the whole path from the root of a tree: below
+splits on constrained features, a node can be split only on features that share one component with all of them. So with
+\code{list(c(1, 2), c(1, 3))}, features 2 and 3 never interact. (In versions before 2.0 only the split right above a node
+counted, so they could interact through feature 1.) Features in no component are unconstrained, except that they are not
+split on below constrained ones.}
 
 \item{use_missing_data}{If TRUE, the missing data feature is used to automatically handle missing data without imputation. See Kapelner and Bleich (2015) for details.
 It helps most when whether a value is missing carries information about the response. When values go missing because of
 their own size (self-masking), mean imputation does nearly as well, since the trees can split off the imputed value; in
 the package's benchmarks the two were within about 2\%. Imputations that fill in varying values, such as missForest,
-lose that signal, and there the native handling is better (Kapelner and Bleich 2015).}
+lose that signal, and there the native handling is better (Kapelner and Bleich 2015).
+The fit estimates the response given the observed values and which values are missing, so predictions need no assumption about why values are
+missing, but they do need new data to go missing in the same way as the training data.}
 
-\item{covariates_to_permute}{Private argument for \code{\link{cov_importance_test}}. Not needed by user.}
+\item{missing_indicators}{If TRUE, additional indicator variables for whether or not an observation in a particular column is missing are included. See Kapelner and Bleich (2015) for details.}
 
-\item{num_rand_samps_in_library}{Deprecated and ignored (with a warning if set); it will be removed in bartMachine >= 2.0. Before 1.4.5,
-this many draws from the Standard Normal and \eqn{\chi^2} distributions were made in R before building the model and the MCMC
-steps picked from these tables; the draws are now made directly from the Java random number generators.}
-
-\item{use_missing_data_dummies_as_covars}{If TRUE, additional indicator variables for whether or not an observation in a particular column is missing are included. See Kapelner and Bleich (2015) for details.}
-
-\item{replace_missing_data_with_x_j_bar}{Deprecated: it will be removed in bartMachine >= 2.0, and setting it to TRUE warns once per
-R session. If TRUE, missing entries in \code{X}, and in new data at prediction, are replaced with the training column's average
-value or modal category. We recommend \code{use_missing_data = TRUE} instead.}
-
-\item{impute_missingness_with_rf_impute}{Deprecated: it will be removed in bartMachine >= 2.0, and setting it to TRUE warns once per
-R session. If TRUE, the columns with missing entries are imputed with \code{rfImpute} from the \pkg{randomForest} package
-and added to the predictors as columns named \code{<column>_imp}, next to the original columns (so it is used with
-\code{use_missing_data = TRUE}); new data are imputed with \pkg{missForest} at prediction. We recommend \code{use_missing_data = TRUE} alone instead.}
-
-\item{impute_missingness_with_x_j_bar_for_lm}{If TRUE, when computing the data-based estimate of \eqn{\sigma^2}, missing entries are imputed with average value or modal category.}
+\item{impute_for_lm}{If TRUE, when computing the data-based estimate of \eqn{\sigma^2}, missing entries are imputed with average value or modal category.}
 
 \item{mem_cache_for_speed}{Speed enhancement that caches the predictors and the split values that are available at each node for selecting new rules. If the number
-of predictors is large, the memory requirements become large. We recommend keeping this on (default) and turning it off if you experience out-of-memory errors.
-bartMachine >= 2.0 keeps this argument (see the section ``bartMachine >= 2.0'' below).}
+of predictors is large, the memory requirements become large. We recommend keeping this on (default) and turning it off if you experience out-of-memory errors.}
 
-\item{flush_indices_to_save_RAM}{Setting this flag to \code{TRUE} saves memory with the downside that you cannot use the functions \code{node_prediction_training_data_indices} nor \code{get_projection_weights}.
-bartMachine >= 2.0 is planned to keep no training rows in its stored trees and to give these two functions for every model, so the
-argument will no longer be needed there; it will be accepted without a warning (see the section ``bartMachine >= 2.0'' below).}
+\item{flush_indices_to_save_RAM}{No longer needed: the trees never hold the training rows of their nodes, and the functions
+\code{node_prediction_training_data_indices} and \code{get_projection_weights} work for every model. It is accepted without a
+warning, for scripts written for 1.x.}
 
-\item{serialize}{Setting this option to \code{TRUE} will allow serialization of bartMachine objects which allows for persistence between
-R sessions if the object is saved and reloaded. Note that serialized objects can take up a large amount of memory.
-Thus, the default is \code{FALSE}. bartMachine >= 2.0 keeps this argument, but it cannot read the Java objects that
-bartMachine 1.x saves: use \code{\link{bart_machine_export}} to keep a model for bartMachine >= 2.0 (see the section
-``bartMachine >= 2.0'' below).}
+\item{serialize}{No longer needed: every model can be saved with \code{\link{saveRDS}} or \code{save} and loaded again. It is
+accepted without a warning, for scripts written for 1.x.}
 
-\item{seed}{Optional: sets the seed of the Java random number generators. Default is \code{NULL}, which seeds them randomly.
-Gibbs chain \eqn{t} is seeded with \code{seed} + \eqn{t - 1} on the thread that runs it, and the model's
-later draws (prediction intervals and the permutation and cross-validation builds of \code{var_selection_by_permute},
-\code{cov_importance_test} and \code{k_fold_cv} for regression) use generators derived from \code{seed}, so results are reproducible
-for any number of cores. By default there is one chain per core, so results differ between numbers of cores, as each chain
-has its own burn-in; set \code{num_chains} to get the same results whatever the number of cores.
-The seed of R's generator is not set; R's generator is only used by the few steps done in R (e.g. the \code{rfImpute}
-imputation of \code{impute_missingness_with_rf_impute} and the folds of \code{\link{bartMachineCV}}), so call
-\code{set.seed()} as well for these.}
+\item{seed}{Optional: sets the seed of the engine's random number generator. Default is \code{NULL}, which seeds it randomly.
+Every Gibbs chain has its own stream of random numbers derived from \code{seed}, so a model is reproducible (with \code{num_chains} for
+any number of cores). So is everything computed from a model with a seed, also what builds more models or draws folds, permutations
+and intervals, such as \code{\link{cov_importance_test}}, \code{\link{var_selection_by_permute}}, \code{\link{investigate_var_importance}}
+and \code{\link{calc_prediction_intervals}}: calling them again gives the same result. \code{\link{k_fold_cv}} and
+\code{\link{bartMachineCV}} take \code{seed} for their folds and models. R's own \code{set.seed()} does not affect models; without a
+\code{seed} it determines the random folds.}
 
-\item{use_xoshiro}{if TRUE, use the Xoshiro256PlusPlus random number generator; if FALSE, use the legacy MersenneTwister
-random number generator (default is FALSE). bartMachine >= 2.0 ignores this argument, as its C++ engine has a single
-random number generator: setting it to \code{TRUE} gives a warning saying so, once per R session (see the section
-``bartMachine >= 2.0'' below).}
+\item{use_xoshiro}{Ignored (with a warning when \code{TRUE}): it chose between the random number generators of the Java engine of
+1.x. The C++ engine always uses xoshiro256++.}
 
-\item{verbose}{Prints information about progress of the algorithm to the screen.}
+\item{verbose}{Prints information about progress of the algorithm to the screen. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 
 \item{num_chains}{Optional: the number of independent MCMC (Gibbs) chains. Default is \code{NULL}, which runs one chain per core
 (see \code{\link{set_bart_machine_num_cores}}), as in earlier versions. Otherwise \code{num_chains} chains are run on the
 cores, at most one chain per core at a time. Each chain has its own burn-in of \code{num_burn_in} samples and draws
-\code{num_iterations_after_burn_in / num_chains} (rounded up) samples after burn-in. A chain's seed (see \code{seed}),
+\code{num_samples / num_chains} (rounded up) samples after burn-in. A chain's seed (see \code{seed}),
 burn-in and samples depend only on \code{num_chains} and its index, so with a \code{seed} and \code{num_chains} the model
 is the same for any number of cores. More chains than cores take longer (every chain repeats the burn-in), fewer chains than
 cores leave cores idle during model construction. For large training sets, see the section
@@ -212,8 +241,8 @@ burn-in, except with about 1000 predictors, where it was 3-9\% worse in RMSE.}
 
 \item{thin}{The thinning of the MCMC (Gibbs) chains, a positive integer. Default is \code{1L} (no thinning), as in earlier
 versions. With \code{thin = k}, each chain runs \code{k} Gibbs sweeps after burn-in for every draw it keeps and keeps only
-the last of them, so it runs \code{k} times its share of \code{num_iterations_after_burn_in} sweeps after burn-in.
-\code{num_iterations_after_burn_in} is still the number of draws kept (over all chains) and the burn-in is unaffected. Thinning
+the last of them, so it runs \code{k} times its share of \code{num_samples} sweeps after burn-in.
+\code{num_samples} is still the number of draws kept (over all chains) and the burn-in is unaffected. Thinning
 costs about \code{k} times the post burn-in sampling time but no extra memory for the kept trees and no extra prediction time, as
 the same number of draws is kept. BART chains mix slowly, so successive draws are strongly autocorrelated: thinning lets each
 chain travel further for the same number of kept draws, which lowers \eqn{\hat{R}}{R-hat} and raises the effective sample size
@@ -238,16 +267,143 @@ worse on three others and neutral on five. It is therefore an option, not the de
 a factor) is split the same way by every cut. With \code{use_missing_data = TRUE}, the cuts are found from the node's
 non-missing values and the missing values are sent left or right as by default. Default is \code{NULL}: the node's
 distinct values, as in earlier versions.}
+
+\item{change_any_node}{The CHANGE step of the sampler gives a node a new split rule. By default (\code{FALSE}) it picks among the nodes
+whose two daughters are leaves. If \code{TRUE}, it picks among all split nodes, as in BayesTree and dbarts, and
+the rules below the node are carried over to its new daughters. Both sample the same posterior, but moving a split near the root in one step can help
+the sampler when few of very many predictors matter: in the package's benchmarks, with 1,000 predictors the RMSE
+was about 4\% lower together with more CHANGE steps (\code{mh_prob_steps = c(0.15, 0.15, 0.7)}), while on eight other datasets it made
+no difference. It takes 5--20\% more time.}
+
+\item{sample_k}{If \code{TRUE}, the prior variance of the leaf values, which \code{k} sets, is a parameter with a prior of its own and is drawn
+in every Gibbs iteration, so the data decide how strongly the trees are shrunk. \code{k} is then only the start of the chains. The prior is
+inverse gamma with shape 3. For regression its rate is \eqn{\widehat{Var}(y)/(2m)}{Var(y)/(2m)} (with \eqn{y} scaled to a range of 1), as in the
+package stochtree, where \eqn{m} is \code{num_trees}. For classification (since version 2.3.0) its mean is the variance of the leaf values that \code{k} sets,
+\eqn{9/(k^2 m)}{9 / (k^2 m)} (rate \eqn{18/(k^2 m)}{18 / (k^2 m)}, \eqn{4.5/m} at \code{k = 2}); stochtree's rate \eqn{1/m} shrank the trees too much where few of many predictors
+matter (credible intervals of the probabilities covered 0.86 instead of 0.98 with 300 predictors and 250 records). The draws are in \code{fit$ks}, a matrix like \code{fit$sigsqs}; \code{summary} gives their mean, and
+\code{\link{bart_machine_convergence_diagnostics}} how well they mix. \code{k} mixes more slowly than the predictions; since version 2.3.0 models for binary classification also move \code{k} together with
+all leaf values, with the latent responses integrated out, which gives it several times as many effective draws. Default (\code{NULL}, since version 2.3.0): \code{TRUE} for
+binary classification, where in the package's calibration study it lowered the Brier score on real data, and \code{FALSE} (\code{k} is fixed) for regression, where it made no difference,
+and for multiclass and ordinal models, for which it was not studied. Before 2.3.0 the default was \code{FALSE}.}
+
+\item{num_warm_start}{This many of the first burn-in iterations draw every tree from its root down instead of changing it at one node: each node is split, or
+not, after scoring the split values of all predictors by their likelihood (the grow-from-root step of He and Hahn 2023; with more than about 100 split values, a part of them). The sampler
+starts from good trees then. In the package's benchmarks with 50 trees, 5 of them lowered the RMSE on the dataset pole from 9.5 to 7.5, as 2,000 burn-in iterations did in more time, and
+on data with 1,000 predictors from 7.1 to 1.3, which a long burn-in did not (5.3); on most data they made no difference. One takes
+as long as tens of ordinary iterations with 10 predictors, and more with more of them. The trees that are kept are still those of the ordinary sampler. At most \code{num_burn_in}; default is 0.}
+
+\item{sparse}{If \code{TRUE}, the probabilities with which the predictors are chosen for splits are parameters with Linero's (2018) sparse Dirichlet prior and are drawn in every
+iteration from the second half of the burn-in on, so predictors that are used are chosen more often and the others hardly ever. With few predictors that matter among many this
+improves the fit: in the package's benchmarks the RMSE was 33\% lower with 5 of 200 and 39\% lower with 5 of 500 predictors, and the same where all matter. Their posterior means are in \code{fit$split_probs}
+(see also \code{\link{investigate_var_importance}}), the draws of the concentration of the Dirichlet distribution in \code{fit$split_concentrations}, a matrix like \code{fit$sigsqs}. The weights
+in \code{cov_prior_vec} are then the prior means of the probabilities. The prior of the concentration is that of the package BART. With hundreds of predictors use a longer burn-in (e.g. 1000). Default is \code{TRUE} since version 2.3.0 (\code{FALSE} before); \code{sparse = FALSE}
+gives every predictor its fixed weight, as \code{cov_prior_vec} sets it.}
+
+\item{factor_orders}{How splits treat a factor (or character column) with more than two levels. By default (0) every level is a dummy variable, so a split separates one level from the others. With a number such as 30, the
+factor becomes that many numeric predictors, \code{<factor>_order_1}, ..., each with the levels in a random order, so a split sends two random subsets of the levels to the two sides, similar to the package flexBART. This helps
+when levels behave alike and there are many of them: in the package's simulations with 200 levels the RMSE of the fit was about 40\% lower, with 50 levels and 500 records 18\% to 42\%, and with 10 levels it
+made little difference. Together these predictors are chosen as often as one numeric predictor. The orders depend only on the names of the factor and of its levels, and levels that are only in new data have a place in them too.}
+
+\item{linear_covariates}{Names of numeric columns of \code{X} that get a linear part, \eqn{y = X_{lin} \beta + f(x) + \epsilon} (as in stan4bart), with
+a conjugate normal prior on \eqn{\beta} (on standardized covariates) and one Gibbs step per iteration. The columns are then not predictors
+of the trees, so that \eqn{\beta} is identified (trees that also split on a column would share its trend with \eqn{\beta}); to let the trees
+model a nonlinear effect of such a column as well, add a copy of it under another name. Works for regression, classification (on the probit scale) and the other response types. The draws of \eqn{\beta} are
+returned by \code{\link{get_linear_part}}; predictions and intervals include the linear part. Default \code{NULL}: none.}
+
+\item{random_intercepts}{The name of a column of \code{X} (a factor or character column) whose groups get random intercepts
+\eqn{b_g \sim N(0, \tau^2)}, with an inverse gamma prior on \eqn{\tau^2}. The column is then not a predictor of the trees. New data must have
+the column; a group that was not in the training data gets the intercept 0, and its prediction intervals the extra variance \eqn{\tau^2}.
+Default \code{NULL}: none.}
+
+\item{censored}{For regression: a logical vector, \code{TRUE} where the response is right-censored, i.e. only known to be at least \code{y}
+(an accelerated failure time model when \code{y} is a log time). The sampler then draws the censored responses from their truncated normal
+distribution in every iteration. Predictions are of the uncensored response. Default \code{NULL}: none.}
+
+\item{y_upper}{For regression with interval censoring: the upper ends of the intervals in which the responses lie (\code{y} the lower ends);
+equal to \code{y} where the response is observed, \code{Inf} where it is right-censored. Give \code{censored} or \code{y_upper}, not both.
+Default \code{NULL}: none.}
+
+\item{heteroskedastic}{If \code{TRUE}, heteroskedastic BART (Pratola et al. 2020): the noise variance is \eqn{s^2(x)}, the prior estimate of
+\eqn{\sigma^2} times the product of the leaf values of a second forest of \code{num_variance_trees} trees with inverse gamma leaves, and
+the leaf updates of the mean forest weight each row by \eqn{1 / s^2(x)}. Prediction intervals then use \eqn{s^2(x)} of each row; its
+posterior is returned by \code{\link{bart_machine_get_sd_posterior}}. Regression only. Default \code{FALSE}.}
+
+\item{num_variance_trees}{The number of trees of the variance forest with \code{heteroskedastic = TRUE}. Default 50.}
+
+\item{ordinal_link}{The link of an ordinal model (an ordered factor \code{y} with three or more levels): \code{"probit"} (the default) or
+\code{"cloglog"}, the cumulative complementary log-log model \eqn{P(y \le k) = 1 - \exp(-\exp(c_k - f(x)))} (since 2.3.0), sampled with latent
+exponential times and gamma leaves on the rates (Alam & Linero 2025). Its class-probability intervals are calibrated when the data
+are cloglog, where the probit model's are not in the highest level (see the vignette). It cannot be combined with
+\code{linear_covariates}, \code{random_intercepts} or censoring.}
+
+\item{multiclass_method}{How a factor response with more than two levels (K classes) is modelled; see \code{\link{bartMachine_multiclass}}.
+\code{"sequential"}: K - 1 binary probit models of P(class k | not one of the classes before k), in the order \code{class_order}.
+\code{"probit_independent"}: multinomial probit with independent latent utilities (\eqn{\Sigma = I}), one forest per class.
+\code{"probit"}: multinomial probit with K - 1 correlated utilities relative to \code{reference_class}, and their covariance matrix.
+\code{"logit"}: multinomial logistic regression with log-linear BART (Murray 2021), one forest per class.
+Ignored for other responses (an ordered factor gives an ordinal model; use \code{factor(y, ordered = FALSE)} for a multiclass model of it).
+Default is \code{"probit_independent"}, which does not depend on the order of the levels.}
+
+\item{class_order}{For \code{multiclass_method = "sequential"}: the levels of \code{y} in the order in which the binary models
+split them off (all of them, or all but the last). \code{NULL} (the default): the order of \code{levels(y)}.}
+
+\item{reference_class}{For \code{multiclass_method = "probit"}: the level whose utility is fixed at 0. \code{NULL} (the default): the last level.}
+
+\item{keep_leaf_y_avg}{If \code{TRUE}, the kept trees also hold the average response of the training records in every leaf, as models did
+up to version 2.2.0, so that \code{\link{extract_raw_node_data}} gives \code{y_avg} and \code{posterior_mean}. The draws are the same
+either way. Default \code{FALSE} (since 2.3.0): models are about half the size. \code{\link{bart_machine_export}} keeps the averages,
+\code{\link{bart_machine_save}} does not (the engine's model file, shared with the other languages, never holds them).}
+
+\item{response_transform}{For regression: \code{"none"} (the default), or \code{"log"} to model \eqn{\log(y) = f(x) + \epsilon} for a
+response \eqn{y > 0}. Predictions and intervals are on the scale of \code{y}: \code{\link{predict.bartMachine}} gives the posterior mean of
+\eqn{E(y | x) = \exp(f(x) + \sigma^2 / 2)} (with \eqn{s^2(x)} for a heteroskedastic model), \code{\link{calc_credible_intervals}} its
+credible intervals and \code{\link{calc_prediction_intervals}} intervals for a new \code{y}; \code{\link{k_fold_cv}} gives errors on the scale of
+\code{y}, comparable with those of a model of \code{y}. Everything else is about \eqn{\log(y)}: \code{sig_sq_est}, the components
+\code{y}, \code{y_hat_train} and \code{residuals} and the in-sample statistics of the model, \code{\link{get_sigsqs}}, the checks of the
+assumptions, tests, variable importance, partial dependence and the errors of \code{\link{bartMachineCV}}. It helps when effects and noise are
+multiplicative and hurts when the mean is additive on the scale of \code{y}, so compare it with \code{"none"} out of sample. It cannot
+be combined with censoring.}
+
+\item{quantile}{For regression: a probability strictly between 0 and 1 to model that quantile of the response given the predictors instead of its mean, e.g.
+0.5 for the median (quantile BART; see the section ``Quantile regression'' below). Not to be confused with \code{q}, which sets the prior of the
+error variance. Default \code{NULL}: the mean.}
+
+\item{nonparametric_errors}{If \code{TRUE}, the errors are not assumed normal: their distribution is a Dirichlet-process mixture of normals, estimated with the
+trees (DPMBART, George et al. 2019), so they may be skewed, have several modes or heavy tails, but their distribution is the same at every \eqn{x}.
+Every record's error has the mean and variance of its cluster, \eqn{y_i = f(x_i) + \mu_i + \sigma_i z_i}; see the section Nonparametric errors.
+\code{\link{get_error_density}} gives the estimated density and the number of clusters. Regression only; it can be combined with
+\code{linear_covariates}, not with \code{heteroskedastic}, \code{random_intercepts}, censoring, \code{response_transform} or \code{num_warm_start}.
+Default \code{FALSE}: normal errors.}
+
+\item{error_prior}{With \code{nonparametric_errors = TRUE}: a list with any of the parts \code{nu}, \code{q}, \code{mean_scale}, \code{max_clusters},
+\code{power} and \code{concentration} of the prior, which the section Nonparametric errors explains. \code{NULL} (the default), and parts that are not
+given, take the values of George et al. (2019): \code{nu = 10}, \code{q = 0.95}, \code{mean_scale = 10}, \code{max_clusters} a tenth of the number of
+records (rounded down, at least 2), \code{power = 0.5}, and no \code{concentration}: it is then sampled. The model's own \code{nu} and \code{q} are not used.}
+
+\item{soft_splits}{Experimental, a prototype for regression only. If \code{TRUE}, a split sends every record partly to the left and partly to the
+right (Linero and Yang 2018): the share that goes left falls smoothly, as a logistic function, from 1 to 0 around the split value, over a distance (the
+bandwidth) that every tree learns. The fitted function is then smooth. Only \code{\link{predict.bartMachine}},
+\code{\link{bart_machine_get_posterior}}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}},
+\code{\link{bart_predict_for_test_data}}, \code{\link{get_sigsqs}}, \code{print} and \code{summary} work with such a model; other functions, and settings
+that soft splits do not support, stop with an error. Default is \code{FALSE}.}
+
+\item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
+
+\item{num_iterations_after_burn_in}{The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.}
 }
 \value{
 Returns an object of class ``bartMachine''. The ``bartMachine'' object contains a list of the following components:
 
-  \item{java_bart_machine}{A pointer to the BART Java object.}
+  \item{fit}{The fitted model: the trees of the kept posterior samples as flat arrays (\code{forest}, see
+    \code{\link{bart_machine_export}} for their layout), the \eqn{\sigma^2} draws and the records of the sampler. Use the
+    package's functions rather than these fields, whose layout can change.}
   \item{train_data_features}{The names of the variables used in the training data.}
-  \item{training_data_features_with_missing_features.}{The names of the variables used in the training data. If \code{use_missing_data_dummies_as_covars = TRUE}, this also includes dummies for any predictors that contain at least one missing entry (named ``M_<feature>'').}
-  \item{y}{The values of the response for the training data.}
+  \item{training_data_features_with_missing_features.}{The names of the variables used in the training data. If \code{missing_indicators = TRUE}, this also includes dummies for any predictors that contain at least one missing entry (named ``M_<feature>'').}
+  \item{y}{The values of the response for the training data (their logarithms with \code{response_transform = "log"}).}
   \item{y_levels}{The levels of the response (for classification only).}
-  \item{pred_type}{Whether the model was build for regression of classification.}
+  \item{pred_type}{The type of model: \code{"regression"}, \code{"classification"} (a factor with two levels), \code{"ordinal"} (an
+    ordered factor with three or more levels) or \code{"multiclass"} (an unordered factor with more than two levels, see
+    \code{\link{bartMachine_multiclass}}).}
   \item{model_matrix_training_data}{The training data with factors converted to dummies.}
   \item{num_cores}{The number of cores used to build the BART model.}
   \item{num_chains}{The number of MCMC chains run to build the BART model.}
@@ -264,6 +420,17 @@ Returns an object of class ``bartMachine''. The ``bartMachine'' object contains 
   \item{rmse_train}{Root mean square error on the training set. Only returned if \code{run_in_sample = TRUE}.}
 
 Additionally, the parameters passed to the function \code{bartMachine} are also components of the list.
+
+Besides \code{forest}, \code{fit} holds the \eqn{\sigma^2} draws of every iteration (\code{sigsqs}) and of the kept samples
+(\code{kept_sigsqs}), the number of leaves (\code{num_leaves}), the draws of the split probabilities and of their concentration with
+\code{sparse = TRUE} (\code{split_probs}, \code{split_concentrations}), the draws of \code{k} when it is sampled (\code{ks}, see
+\code{sample_k}), and, for models with \code{linear_covariates}, \code{random_intercepts}, \code{censored}, \code{y_upper},
+\code{heteroskedastic}, \code{nonparametric_errors} or an ordinal response, \code{augmented}: the draws of the linear part, of the random intercepts and their
+variance and of the cutpoints (read them with \code{\link{get_linear_part}} and \code{\link{get_cutpoints}}). With
+\code{heteroskedastic = TRUE}, \code{second_forest} holds the trees of the variance forest (read their posterior with
+\code{\link{bart_machine_get_sd_posterior}}). The component \code{additions} records these settings. A multiclass model has instead
+\code{fit$forests}, \code{fit$forest_class} and, for \code{multiclass_method = "probit"}, \code{fit$covariances}, and the components
+\code{multiclass_method}, \code{probit_num_mc}, \code{p_hat_train}, \code{confusion_matrix} and \code{misclassification_error}.
 }
 \description{
 Builds a BART model for regression or classification.
@@ -271,16 +438,37 @@ Builds a BART model for regression or classification.
 \note{
 This function is parallelized by the number of cores set by \code{\link{set_bart_machine_num_cores}}. By default each core will create an
 independent MCMC chain of size \cr
-\code{num_burn_in} \eqn{+} \code{num_iterations_after_burn_in / bart_machine_num_cores}. If \code{num_chains} is set,
-\code{num_chains} chains of size \code{num_burn_in} \eqn{+} \code{num_iterations_after_burn_in / num_chains} are run on the cores instead.
-
-Each model's Java objects are freed only after R garbage collects the model object, and R's garbage collector does
-not see Java's memory. So that building many models (for instance in a loop) does not run Java out of memory, R's
-garbage collector is run before a model is built whenever the Java heap is at least half full. The option
-\code{bartMachine.gc_java_heap_fraction} (default \code{0.5}) sets that fraction; use
-\code{options(bartMachine.gc_java_heap_fraction = 0)} to garbage collect before every model is built, as
-versions before 1.4.4 did, or \code{1} to never do it.
+\code{num_burn_in} \eqn{+} \code{num_samples / bart_machine_num_cores}. If \code{num_chains} is set,
+\code{num_chains} chains of size \code{num_burn_in} \eqn{+} \code{num_samples / num_chains} are run on the cores instead.
 }
+\section{Nonparametric errors}{
+
+With \code{nonparametric_errors = TRUE} the pairs \eqn{(\mu_i, \sigma_i^2)} come from a distribution \eqn{G} with a Dirichlet-process prior of concentration
+\eqn{\alpha} around the base measure \eqn{\sigma^2 \sim \nu\lambda / \chi^2_\nu}, \eqn{\mu | \sigma^2 \sim N(0, \sigma^2 / \kappa)}. The arguments \code{nu} and
+\code{q} are not used; \code{error_prior} has instead
+\itemize{
+  \item \code{nu} (10) and \code{q} (0.95), which set \eqn{\lambda} as \code{nu} and \code{q} do for normal errors: \eqn{\sigma^2} is below its data-based estimate
+    (\code{sig_sq_est}) with probability \code{q}. The prior is tighter than that of normal errors (3 and 0.9), as several clusters can make up a wide distribution;
+    its median of \eqn{\sigma^2} is 0.42 times the estimate, instead of 0.25. \code{nu} must be above 2.
+  \item \code{mean_scale} (10), which sets \eqn{\kappa}: \eqn{\sqrt{\lambda / \kappa}}, the scale of the t distribution of \eqn{\mu}, is the largest absolute residual of
+    the linear regression on the predictors (of the mean if \code{s_sq_y = "var"} or there are not more records than predictors) divided by \code{mean_scale}.
+  \item \code{max_clusters} (a tenth of the number of records, rounded down, at least 2) and \code{power} (0.5): the prior of \eqn{\alpha} is proportional to
+    \eqn{(1 - (\alpha - \alpha_{min}) / (\alpha_{max} - \alpha_{min}))^{power}} on a grid of 100 values from \eqn{\alpha_{min}} to \eqn{\alpha_{max}}, with which about 1 and
+    about \code{max_clusters} clusters are the most likely number.
+  \item \code{concentration} (not set: \eqn{\alpha} is sampled with that prior): a fixed \eqn{\alpha} instead.
+}
+The defaults are those of George et al. (2019). When to change them: the base measure ties the spread of every cluster to that of all errors together, so it widens narrow
+clusters. In the package's simulations \code{error_prior = list(nu = 3, q = 0.9)}, the prior of \eqn{\sigma^2} with normal errors, did better for errors with two narrow
+modes (a 95\% interval score of 3.62 against 3.93 and an RMSE of \eqn{f} of 0.25 against 0.28 at \eqn{n = 1000}), but had a higher RMSE for heavy-tailed errors at
+\eqn{n = 250} (0.63 against 0.58); elsewhere the two were close.
+
+Only the sum of \eqn{f(x)} and the mean of the errors is identified. What \code{predict}, the posterior draws, the credible intervals and the residuals of the model
+use is \eqn{E(y | x)}, in every draw \eqn{f(x)} plus the mean of the errors of that draw, and the errors have the mean 0. Prediction intervals are quantiles
+of the mixture itself, without simulation, including the chance that a new record starts a cluster of its own. \code{\link{get_sigsqs}}, \code{summary} and the convergence
+diagnostics show the variance of the errors where they show \eqn{\sigma^2} for normal errors. The added time per iteration is proportional to the number of records times
+the number of clusters.
+}
+
 \section{Number of chains for large training sets}{
 
 The BART sampler can take many iterations to reach the region of high posterior probability, and Tan et al. (2024)
@@ -292,7 +480,7 @@ the credible intervals than one chain, and the gain grew with \eqn{n}. They also
 (\code{num_trees}) helped. They did not determine the best number of chains.
 
 In practice, when \eqn{n} is large, prefer several chains with fewer draws each to one long chain: set
-\code{num_chains} and keep \code{num_iterations_after_burn_in}, which is the total number of draws over all chains.
+\code{num_chains} and keep \code{num_samples}, which is the total number of draws over all chains.
 By default there is one chain per core, so a machine with one or two cores runs only one or two chains; setting
 \code{num_chains} also makes the model the same for any number of cores when a \code{seed} is set. The cost is
 burn-in: every chain repeats the \code{num_burn_in} burn-in iterations, and chains beyond the number of cores
@@ -316,29 +504,70 @@ flagged every one of these fits as not converged (largest R-hat of \eqn{f} betwe
 \code{num_burn_in} by R-hat alone. When \eqn{n} is large (thousands) or there are many predictors of which few may
 matter, compare a few values of \code{num_burn_in} (e.g. 250, 1000 and 2000) on held-out data, for example with
 \code{\link{k_fold_cv}}, and keep the one that predicts best. Several chains (see the previous section) also help.
+
+Since version 2.2.0, \code{num_warm_start} is often the better remedy: with 5 to 15 iterations that draw every tree from the root down, the RMSE on these two datasets was as low as after the longer
+burn-in or much lower, and it did not rise on smooth functions.
+
+In classification with many records and a rare class (1\% or fewer), the level of the predicted probabilities moves slowly: use more burn-in iterations and samples, and look
+at \code{\link{bart_machine_convergence_diagnostics}}.
 }
 
-\section{bartMachine >= 2.0}{
+\section{Quantile regression}{
 
-bartMachine 1.4.5 is the last release with the Java engine; bartMachine >= 2.0 replaces it with a C++ engine and no
-longer needs Java, rJava or the JVM. What changes for the settings of 1.x:
+With \code{quantile = p} the model is \eqn{y = f(x) + \epsilon} with asymmetric Laplace errors, whose \eqn{p} quantile is 0, so that \eqn{f(x)} is the \eqn{p}
+quantile of \eqn{y} given \eqn{x}: maximizing this likelihood minimizes the check loss of Koenker and Bassett (Kindo et al. 2016). The errors are a scale
+mixture of normals (Kozumi and Kobayashi 2011), so every iteration draws a weight and an offset for each record and the trees are updated as usual.
+\code{\link{predict.bartMachine}} returns the posterior mean of the quantile and \code{\link{calc_credible_intervals}} intervals for it. For an interval that
+contains a new \code{y} with probability 0.9, fit two models, \code{quantile = 0.05} and \code{quantile = 0.95}, and take the predictions of both.
+
+The prior: the sum of the trees has the prior mean \code{quantile(y, p)}, the sample quantile, instead of the middle of the range of \code{y}, and otherwise the
+prior that \code{k} sets, which is \bold{5 by default for quantile models} instead of 2: the asymmetric Laplace likelihood is more certain than the data are where
+there are few responses, as near an extreme quantile, so with \code{k = 2} the trees fit noise. In the simulation below \code{k = 5} lowered the error of every
+quantile, that of the 0.95 quantile from 1.03 to 0.77 with 500 records. Give \code{k} to use another value, and compare values by the \code{check_loss} of
+\code{\link{k_fold_cv}}. The scale \eqn{s} of the errors, \eqn{E[check loss] = s}, is inverse gamma with the shape \eqn{\nu / 2}{nu / 2}; \code{q} is the prior
+probability that \eqn{s} is below its estimate \eqn{\hat{\sigma} \phi(\Phi^{-1}(p))}, the expected check loss of normal errors with the variance
+\code{sig_sq_est}. So \code{nu}, \code{q}, \code{s_sq_y} and \code{sig_sq_est} mean what they do for \eqn{\sigma^2}{sigma^2} otherwise. What the model
+reports as \eqn{\sigma^2}{sigma^2} (\code{\link{get_sigsqs}}, the checks of convergence) is the variance of these errors,
+\eqn{s^2 (1 - 2p + 2p^2) / (p (1 - p))^2}: a number of the working model, not the noise of \code{y}.
+
+Two cautions. The asymmetric Laplace likelihood is a device to get the quantile, not a model of the noise, so the \bold{credible intervals are not
+automatically calibrated}: they can cover too little or too much, more so for extreme quantiles (Yang, Wang and He 2016). In the
+package's simulation with right-skewed noise (\code{calibration/quantile_bart} in the repository) 95\% intervals covered 0.93 to 0.97 for the quantiles 0.05 to 0.75 but
+only 0.72 to 0.76 for 0.95, the side with few responses (with \code{k = 5}, the default). And models of different quantiles are
+fitted separately, so \bold{their predictions can cross}; where the lower one is above the other, sort them.
+
+Instead of the squared-error statistics the model has \code{check_loss_train}, the mean check loss in the training data; \code{PseudoR1}, 1 minus its ratio to
+that of the sample quantile (Koenker and Machado 1999); and \code{share_below_train}, the share of the responses at most their fitted values, about \code{p}
+for a good fit. \code{\link{k_fold_cv}} and \code{\link{bart_predict_for_test_data}} return the same out of sample. It can be combined with
+\code{linear_covariates}, \code{random_intercepts} (whose predictions are the quantile given the group; 0 stands for the intercept of a new one), missing data
+and the options of the trees, but not with \code{censored}, \code{y_upper}, \code{heteroskedastic}, \code{response_transform}, \code{num_warm_start} or a
+response that is not numeric. \code{\link{calc_prediction_intervals}}, \code{\link{bartMachineCV}}, the checks of the assumptions and the functions that
+refit the model stop with an error.
+}
+
+\section{Quiet mode}{
+
+\code{options(bartMachine.verbose = FALSE)} silences the package's messages for the session: the start-up message (when set
+before \code{library(bartMachine)}), the messages of building a model (\code{bartMachine}, \code{build_bart_machine},
+\code{bartMachineCV}, \code{bart_machine_bcf}), of predicting (\code{predict}, \code{bart_predict_for_test_data},
+\code{bart_machine_get_posterior}), of \code{set_bart_machine_num_cores}, \code{cov_importance_test}, \code{linearity_test},
+\code{var_selection_by_permute} and \code{var_selection_by_permute_cv}. It is the default of their \code{verbose} argument, which
+still wins when given. Output that is asked for is unchanged: \code{print}, \code{summary}, the convergence diagnostics and the
+plots. Results do not depend on it.
+}
+
+\section{Changes from bartMachine 1.x}{
+
+In bartMachine >= 2.0 the engine is written in C++, and neither Java nor rJava is needed.
 \itemize{
-  \item \code{options(java.parameters = ...)} is still required in every 1.x release, before the package is loaded (see
-    the README). bartMachine >= 2.0 does not need it: memory is managed by R, and a \code{java.parameters} option that is
-    set is ignored silently.
-  \item \code{use_xoshiro} and the option \code{bartMachine.use_gpu} (the GPU path for prediction, see the README) are
-    ignored by bartMachine >= 2.0, which has one random number generator and no GPU support. In this version they still work, and
-    setting either to a value other than its default (\code{use_xoshiro = TRUE}, \code{options(bartMachine.use_gpu = FALSE)})
-    gives a warning once per R session. The models the package builds from a model of yours (in \code{\link{k_fold_cv}},
-    \code{\link{var_selection_by_permute}}, \code{\link{cov_importance_test}} and so on) do not repeat it.
-  \item \code{replace_missing_data_with_x_j_bar} and \code{impute_missingness_with_rf_impute}, the imputation
-    alternatives to the native missing-data method, are deprecated and will be removed in bartMachine >= 2.0: use
-    \code{use_missing_data = TRUE}. In this version they still work, and setting either to TRUE gives a warning once
-    per R session, as above. \pkg{randomForest} and \pkg{missForest}, which only
-    \code{impute_missingness_with_rf_impute} uses, will no longer be imported by bartMachine >= 2.0.
-  \item \code{mem_cache_for_speed}, \code{flush_indices_to_save_RAM} and \code{serialize} are kept, without a warning.
-  \item Models saved with \code{serialize = TRUE} by 1.x cannot be read by bartMachine >= 2.0; \code{\link{bart_machine_export}}
-    writes a model to a portable file that bartMachine >= 2.0 is planned to import.
+  \item \code{options(java.parameters = ...)} has no effect: memory is managed by R and the operating system.
+  \item Every model can be saved with \code{\link{saveRDS}}; \code{serialize} and \code{flush_indices_to_save_RAM} are no longer needed.
+  \item Models saved by 1.x hold Java objects, which this version cannot read. Export them with
+    \code{bart_machine_export} of version 1.4.5 and read the files with \code{\link{bart_machine_import}}.
+  \item The same \code{seed} gives other random numbers than in 1.x, so results differ by Monte Carlo error.
+  \item \code{replace_missing_data_with_x_j_bar}, \code{impute_missingness_with_rf_impute} and \code{num_rand_samps_in_library} were
+    removed: use \code{use_missing_data = TRUE}, or impute the data before.
+  \item \code{use_xoshiro}, \code{debug_log} and the option \code{bartMachine.use_gpu} are ignored, with a warning once per session.
 }
 }
 
@@ -359,7 +588,7 @@ summary(bart_machine)
 
 ##Build another BART regression model
 bart_machine = bartMachine(X,y, num_trees = 200, num_burn_in = 500,
-num_iterations_after_burn_in = 1000)
+num_samples = 1000)
 
 ##Classification example
 
@@ -392,13 +621,43 @@ Trees. Canadian Journal of Statistics, 43(2): 224--239, 2015. \doi{10.1002/cjs.1
 J Bleich, A Kapelner, EI George, and ST Jensen. Variable Selection for BART: An Application to
 Gene Regulation. The Annals of Applied Statistics, 8(3): 1750--1781, 2014. \doi{10.1214/14-AOAS755}
 
+H Kozumi and G Kobayashi. Gibbs Sampling Methods for Bayesian Quantile Regression. Journal of Statistical Computation and Simulation, 81(11):
+1565--1578, 2011. \doi{10.1080/00949655.2010.496117}
+
+BP Kindo, H Wang, T Hanson, and EA Pena. Bayesian Quantile Additive Regression Trees. arXiv:1607.02676, 2016.
+
+Y Yang, HJ Wang, and X He. Posterior Inference in Bayesian Quantile Regression with Asymmetric Laplace Likelihood. International Statistical
+Review, 84(3): 327--344, 2016. \doi{10.1111/insr.12114}
+
+R Koenker and JAF Machado. Goodness of Fit and Related Inference Processes for Quantile Regression. Journal of the American Statistical Association,
+94(448): 1296--1310, 1999. \doi{10.1080/01621459.1999.10473882}
+
+J He and PR Hahn. Stochastic Tree Ensembles for Regularized Nonlinear Regression. Journal of the American Statistical
+Association, 118(541): 551--570, 2023. \doi{10.1080/01621459.2021.1942012}
+
+AR Linero. Bayesian Regression Trees for High-Dimensional Prediction and Variable Selection. Journal of the American Statistical
+Association, 113(522): 626--636, 2018. \doi{10.1080/01621459.2016.1264957}
+
+AR Linero and Y Yang. Bayesian Regression Tree Ensembles that Adapt to Smoothness and Sparsity. Journal of the Royal Statistical
+Society: Series B, 80(5): 1087--1110, 2018. \doi{10.1111/rssb.12293}
+
 YS Tan, O Ronen, T Saarinen, and B Yu. On the Computational Efficiency of Bayesian Additive Regression
 Trees: An Asymptotic Analysis. arXiv:2406.19958, 2024. \doi{10.48550/arXiv.2406.19958} (version 1 was titled
 ``The Computational Curse of Big Data for Bayesian Additive Regression Trees: A Hitting Time Analysis'').
+
+MT Pratola, HA Chipman, EI George, and RE McCulloch. Heteroscedastic BART via Multiplicative Regression Trees. Journal of
+Computational and Graphical Statistics, 29(2): 405--417, 2020. \doi{10.1080/10618600.2019.1677243}
+
+E George, P Laud, B Logan, R McCulloch, and R Sparapani. Fully Nonparametric Bayesian Additive Regression Trees. Topics in Identification, Limited Dependent
+Variables, Partial Observability, Experimentation, and Flexible Modeling: Part B (Advances in Econometrics, 40B), 89--110, 2019.
+\doi{10.1108/S0731-90532019000040B006}
+
+V Dorie, G Perrett, JL Hill, and B Goodrich. Stan and BART for Causal Inference: Estimating Heterogeneous Treatment Effects Using the
+Power of Stan and the Flexibility of Machine Learning. Entropy, 24(12): 1782, 2022. \doi{10.3390/e24121782}
 }
 \seealso{
 \code{\link{bartMachineCV}}, \code{\link{plot_convergence_diagnostics}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

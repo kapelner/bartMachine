@@ -1,0 +1,22 @@
+quantity 2
+row nan
+rhat 1.2453520966261298
+ess_bulk 7.4991299529973077
+ess_tail 29.269737141815924
+flag 1
+geweke_z_max 2.1641039583905024
+geweke_flag 1
+geweke_z 2.1641039583905024 0.98373254635000718
+max_rhat 1.2453520966261298
+converged 0
+num_chains 2
+draws_per_chain 50
+thin 1
+draws_per_chain_f 50
+chains_f 1 2
+rows
+rhat_threshold 1.01
+geweke_frac 0.10000000000000001 0.5
+geweke_z_threshold 1.96
+dispersed_starts 0
+classification 1

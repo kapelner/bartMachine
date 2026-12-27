@@ -66,5 +66,5 @@ Analysis, 16(2), 667-718. doi:10.1214/20-BA1221
 \code{\link{bart_machine_convergence_diagnostics}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

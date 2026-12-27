@@ -1,0 +1,28 @@
+one tree                           ok    1 trees of 441 each; E(sigma^2 | y) exact 0.06896, chains 0.06910 (z = 2.2)
+    sigma^2 decile cells, chains (expect 0.1 each): 0.0996 0.0996 0.1001 0.1001 0.0996 0.0998 0.1001 0.1002 0.1003 0.1005
+    tree 1            158 big cells: mean z^2 1.42, largest |z| 4.7
+    sigma^2 deciles    10 big cells: mean z^2 1.35, largest |z| 2.1
+two trees                          ok    2 trees of 441 each; E(sigma^2 | y) exact 0.06076, chains 0.06085 (z = 1.7)
+    sigma^2 decile cells, chains (expect 0.1 each): 0.0995 0.0999 0.0998 0.0998 0.1002 0.1004 0.0997 0.1000 0.1003 0.1004
+    tree 1            156 big cells: mean z^2 2.10, largest |z| 4.5
+    tree 2            156 big cells: mean z^2 1.12, largest |z| 2.7
+    pairs               5 big cells: mean z^2 1.08, largest |z| 1.9
+    sigma^2 deciles    10 big cells: mean z^2 2.39, largest |z| 3.2
+two trees, little noise            ok    2 trees of 441 each; E(sigma^2 | y) exact 0.01107, chains 0.01107 (z = -0.1)
+    sigma^2 decile cells, chains (expect 0.1 each): 0.0997 0.1000 0.0999 0.1000 0.1001 0.1000 0.1000 0.0999 0.1005 0.0999
+    tree 1            167 big cells: mean z^2 0.95, largest |z| 3.1
+    tree 2            167 big cells: mean z^2 1.32, largest |z| 3.8
+    pairs               4 big cells: mean z^2 1.73, largest |z| 2.7
+    sigma^2 deciles    10 big cells: mean z^2 0.77, largest |z| 2.5
+two trees, dispersed starts        FAIL  2 trees of 441 each; E(sigma^2 | y) exact 0.06076, chains 0.06086 (z = 2.2)
+    sigma^2 decile cells, chains (expect 0.1 each): 0.0994 0.0999 0.0999 0.0998 0.1002 0.1004 0.0997 0.0999 0.1004 0.1004
+    tree 1            156 big cells: mean z^2 1.79, largest |z| 4.1
+    tree 2            156 big cells: mean z^2 1.33, largest |z| 3.3
+    pairs               5 big cells: mean z^2 1.05, largest |z| 1.7
+    sigma^2 deciles    10 big cells: mean z^2 2.64, largest |z| 3.2
+three trees                        ok    3 trees of 441 each; E(sigma^2 | y) exact 0.05851, chains 0.05848 (z = -0.5)
+    sigma^2 decile cells, chains (expect 0.1 each): 0.0998 0.0999 0.0999 0.1004 0.1001 0.1001 0.1001 0.1000 0.0998 0.0999
+    tree 1             98 big cells: mean z^2 1.06, largest |z| 3.1
+    tree 2             98 big cells: mean z^2 0.80, largest |z| 2.8
+    tree 3             98 big cells: mean z^2 0.97, largest |z| 4.1
+    sigma^2 deciles    10 big cells: mean z^2 0.68, largest |z| 1.9

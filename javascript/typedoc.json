@@ -1,0 +1,8 @@
+{
+  "entryPoints": ["lib/index.d.ts"],
+  "out": "docs/api",
+  "name": "bartmachine",
+  "readme": "README.md",
+  "projectDocuments": ["docs/vignette.md", "docs/vignette_theory.md", "CHANGELOG.md"],
+  "tsconfig": "test/tsconfig.json"
+}

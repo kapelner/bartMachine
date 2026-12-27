@@ -4,22 +4,23 @@
 \alias{k_fold_cv}
 \title{Estimate Out-of-sample Error with K-fold Cross validation}
 \usage{
-k_fold_cv(X, y, k_folds = 5, folds_vec = NULL, verbose = FALSE, ...)
+k_fold_cv(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE)
 }
 \arguments{
 \item{X}{Data frame of predictors. Factors are automatically converted to dummies internally.}
 
-\item{y}{Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.}
+\item{y}{Vector of response variable. If \code{y} is \code{numeric} or \code{integer}, a BART model for regression is built. If \code{y} is a factor with two levels, a BART model for classification is built.
+An ordered factor with three or more levels gives an ordinal model, which may have \code{linear_covariates} and \code{random_intercepts} (in \code{\dots}).}
+
+\item{\dots}{Additional arguments to be passed to \code{build_bart_machine}, with its defaults: \code{k}, the prior's, is 2 by default, and 5 when \code{quantile} is
+given; a \code{k} that you give is always used as it is.}
 
 \item{k_folds}{Number of folds to cross-validate over. This argument is ignored if \code{folds_vec} is non-null.
-Name it whenever the prior's \code{k} is passed in \code{...}: otherwise R would match \code{k} to \code{k_folds},
-so \code{k_fold_cv} stops with an error when \code{k} is given without \code{k_folds}.}
+Write its name, as that of every argument after \code{y}: \code{k} is the prior's.}
 
 \item{folds_vec}{An integer vector of indices specifying which fold each observation belongs to.}
 
 \item{verbose}{Prints information about progress of the algorithm to the screen.}
-
-\item{\dots}{Additional arguments to be passed to \code{build_bart_machine}.}
 }
 \value{
 For regression models, a list with the following components is returned:
@@ -28,6 +29,10 @@ For regression models, a list with the following components is returned:
   \item{L2_err}{Aggregate L1 error across the folds.}
   \item{rmse}{Aggregate RMSE across the folds.}
   \item{folds}{Vector of indices specifying which fold each observation belonged to.}
+
+With \code{quantile} (see the section ``Quantile regression'' in \code{\link{bartMachine}}), \code{y_hat} is the quantile and the errors are, instead of these three,
+\code{check_loss} (the mean check loss), \code{PseudoR1} (1 minus its ratio to that of the best constant) and \code{share_below} (the share of the
+responses at most their predictions, about \code{quantile} for a good model).
 
 For classification models, a list with the following components is returned:
 
@@ -38,6 +43,10 @@ For classification models, a list with the following components is returned:
     \item{brier_score}{Mean squared difference between the out-of-fold probability and the indicator of the level it is the probability of (the Brier score). That level is the first level of \code{y}, or \code{"1"} when the levels of \code{y} are 0 and 1, as in \code{\link{predict.bartMachine}}.}
     \item{log_loss}{Mean negative log-likelihood of the observed levels under the out-of-fold probabilities, with the probabilities clipped to [1e-15, 1 - 1e-15].}
     \item{folds}{Vector of indices specifying which fold each observation belonged to.}
+
+For ordinal models, a list with the components of classification is returned, where \code{y_hat} is an ordered factor of the most probable levels, the
+probabilities (\code{phat}) are a matrix with a column per level, the Brier score and the log loss are the multiclass ones, and there is also
+  \item{ranked_probability_score}{The sum over the cutpoints of the Brier scores of \eqn{P(y \le k)}{P(y <= k)} (see \code{loss_function} in \code{\link{bartMachineCV}}).}
 }
 \description{
 Builds a BART model using a specified set of arguments to \code{build_bart_machine} and estimates the out-of-sample performance by using k-fold cross validation.
@@ -66,5 +75,5 @@ print(k_fold_val$rmse)
 \code{\link{bartMachine}}
 }
 \author{
-Adam Kapelner and Justin Bleich
+Adam Kapelner
 }

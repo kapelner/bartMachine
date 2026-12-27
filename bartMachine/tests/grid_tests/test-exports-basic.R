@@ -20,7 +20,7 @@ test_that("build_bart_machine handles X/y and Xy inputs", {
   model_xy <- build_bart_machine(X, y,
     num_trees = BART_TESTS$small_model_num_trees,
     num_burn_in = BART_TESTS$small_model_burn_in,
-    num_iterations_after_burn_in = BART_TESTS$small_model_iter,
+    num_samples = BART_TESTS$small_model_iter,
     flush_indices_to_save_RAM = FALSE,
     verbose = BART_TESTS$verbose
   )
@@ -30,7 +30,7 @@ test_that("build_bart_machine handles X/y and Xy inputs", {
   model_Xy <- build_bart_machine(Xy = Xy,
     num_trees = BART_TESTS$small_model_num_trees,
     num_burn_in = BART_TESTS$small_model_burn_in,
-    num_iterations_after_burn_in = BART_TESTS$small_model_iter,
+    num_samples = BART_TESTS$small_model_iter,
     flush_indices_to_save_RAM = FALSE,
     verbose = BART_TESTS$verbose
   )

@@ -1,0 +1,144 @@
+
+prior only (effective sample size of the reference: 2000004)
+           statistic    exact     chains      se     z
+              leaves 3.844200 3.86040000 0.00780  2.08
+            one_leaf 0.049792 0.05010700 0.00032  1.00
+          two_leaves 0.262140 0.26101000 0.00084 -1.34
+        three_leaves 0.221050 0.22007000 0.00060 -1.65
+           bandwidth 0.099835 0.09995300 0.00018  0.65
+     small_bandwidth 0.259660 0.25933000 0.00078 -0.42
+           root_on_1 0.475120 0.47560000 0.00160  0.30
+ root_cut_below_half 0.475400 0.47363000 0.00160 -1.09
+         splits_on_1 1.422400 1.43040000 0.00450  1.79
+               sigsq 0.050000 0.05000000      NA    NA
+                  f3 0.000000 0.00033621 0.00031  1.10
+                  f5 0.000000 0.00032145 0.00029  1.11
+               f3_f5 0.049022 0.04885300 0.00011 -1.51
+          f5_squared 0.076287 0.07614200 0.00011 -1.32
+RESULT prior only: mean z^2 1.64, largest |z| 2.08
+
+one tree, sigma^2 fixed (effective sample size of the reference: 649683)
+           statistic       exact      chains      se     z
+              leaves  4.41300000  4.41950000 7.8e-03  0.83
+            one_leaf  0.01937400  0.01961300 1.6e-04  1.50
+          two_leaves  0.17702000  0.17686000 8.1e-04 -0.20
+        three_leaves  0.21376000  0.21210000 8.4e-04 -1.97
+           bandwidth  0.08503700  0.08500100 1.9e-04 -0.18
+     small_bandwidth  0.27224000  0.27147000 1.0e-03 -0.73
+           root_on_1  0.70473000  0.70377000 2.3e-03 -0.41
+ root_cut_below_half  0.58179000  0.57801000 2.8e-03 -1.34
+         splits_on_1  2.11710000  2.11650000 5.2e-03 -0.12
+               sigsq  0.05000000  0.05000000      NA    NA
+                  f3 -0.03452800 -0.03441200 3.4e-04  0.34
+                  f5  0.07719400  0.07749800 4.0e-04  0.76
+               f3_f5  0.00016345  0.00016846 6.6e-05  0.08
+          f5_squared  0.02998400  0.03011100 1.2e-04  1.08
+RESULT one tree, sigma^2 fixed: mean z^2 0.87, largest |z| 1.97
+
+one tree (effective sample size of the reference: 302768)
+           statistic     exact     chains      se     z
+              leaves  4.417100  4.4193000 9.5e-03  0.23
+            one_leaf  0.026602  0.0267240 2.5e-04  0.49
+          two_leaves  0.177790  0.1781400 9.5e-04  0.37
+        three_leaves  0.204390  0.2031100 8.5e-04 -1.51
+           bandwidth  0.089476  0.0892220 2.0e-04 -1.27
+     small_bandwidth  0.262600  0.2611800 1.2e-03 -1.16
+           root_on_1  0.659600  0.6596500 2.3e-03  0.02
+ root_cut_below_half  0.544500  0.5455300 2.2e-03  0.47
+         splits_on_1  2.065500  2.0623000 6.8e-03 -0.47
+               sigsq  0.076020  0.0759770 1.4e-04 -0.32
+                  f3 -0.028887 -0.0286640 3.3e-04  0.68
+                  f5  0.077151  0.0775820 6.9e-04  0.62
+               f3_f5  0.003351  0.0034456 7.3e-05  1.29
+          f5_squared  0.037216  0.0373240 2.3e-04  0.46
+RESULT one tree: mean z^2 0.64, largest |z| 1.51
+
+one tree, small leaf variance (effective sample size of the reference: 769951)
+           statistic      exact     chains      se     z
+              leaves  4.0269000  4.0263000 7.1e-03 -0.08
+            one_leaf  0.0383780  0.0382870 2.8e-04 -0.33
+          two_leaves  0.2352100  0.2355300 8.3e-04  0.39
+        three_leaves  0.2198200  0.2191300 6.3e-04 -1.09
+           bandwidth  0.0955800  0.0954420 2.1e-04 -0.65
+     small_bandwidth  0.2764700  0.2766600 9.5e-04  0.20
+           root_on_1  0.5358500  0.5372100 1.7e-03  0.82
+ root_cut_below_half  0.5049500  0.5034600 1.9e-03 -0.77
+         splits_on_1  1.6147000  1.6173000 4.0e-03  0.64
+               sigsq  0.0915090  0.0915520 6.6e-05  0.65
+                  f3 -0.0210340 -0.0210110 1.3e-04  0.18
+                  f5  0.0021304  0.0022362 1.4e-04  0.73
+               f3_f5  0.0038223  0.0038121 1.8e-05 -0.58
+          f5_squared  0.0101870  0.0101790 2.1e-05 -0.39
+RESULT one tree, small leaf variance: mean z^2 0.36, largest |z| 1.09
+
+two trees (effective sample size of the reference: 543947)
+           statistic      exact     chains      se     z
+              leaves  4.1180000  4.1118000 6.9e-03 -0.88
+            one_leaf  0.0373550  0.0372240 2.8e-04 -0.48
+          two_leaves  0.2189800  0.2197300 8.2e-04  0.91
+        three_leaves  0.2158200  0.2169600 7.9e-04  1.43
+           bandwidth  0.0927010  0.0929380 2.0e-04  1.16
+     small_bandwidth  0.2773700  0.2757100 1.1e-03 -1.50
+           root_on_1  0.5872500  0.5882000 1.8e-03  0.54
+ root_cut_below_half  0.5167100  0.5166200 2.0e-03 -0.04
+         splits_on_1  1.7559000  1.7568000 4.5e-03  0.21
+               sigsq  0.0741730  0.0741390 1.0e-04 -0.34
+                  f3 -0.0223810 -0.0225840 2.1e-04 -0.96
+                  f5  0.0803450  0.0803690 4.3e-04  0.06
+               f3_f5  0.0036541  0.0035664 4.3e-05 -2.04
+          f5_squared  0.0350020  0.0349470 1.2e-04 -0.44
+RESULT two trees: mean z^2 0.94, largest |z| 2.04
+
+three trees (effective sample size of the reference: 733802)
+           statistic      exact     chains      se     z
+              leaves  4.0127000  4.0123000 8.3e-03 -0.05
+            one_leaf  0.0413580  0.0415350 3.0e-04  0.60
+          two_leaves  0.2362100  0.2353600 8.0e-04 -1.05
+        three_leaves  0.2182200  0.2192400 7.4e-04  1.38
+           bandwidth  0.0945710  0.0948180 2.1e-04  1.16
+     small_bandwidth  0.2773400  0.2759500 1.1e-03 -1.31
+           root_on_1  0.5499500  0.5490300 1.6e-03 -0.57
+ root_cut_below_half  0.5033200  0.5015300 1.5e-03 -1.15
+         splits_on_1  1.6361000  1.6324000 4.7e-03 -0.78
+               sigsq  0.0753930  0.0754270 7.8e-05  0.44
+                  f3 -0.0212190 -0.0215880 2.1e-04 -1.75
+                  f5  0.0702730  0.0702770 2.9e-04  0.01
+               f3_f5  0.0038228  0.0038002 3.3e-05 -0.69
+          f5_squared  0.0303410  0.0303890 8.1e-05  0.60
+RESULT three trees: mean z^2 0.91, largest |z| 1.75
+
+two trees, sparse (effective sample size of the reference: 456270)
+           statistic       exact      chains      se     z
+              leaves  4.1909e+00  4.18520000 7.7e-03 -0.74
+            one_leaf  3.3401e-02  0.03339700 2.7e-04 -0.02
+          two_leaves  2.0381e-01  0.20375000 8.2e-04 -0.08
+        three_leaves  2.1780e-01  0.21867000 8.4e-04  1.04
+           bandwidth  8.9638e-02  0.08925600 2.2e-04 -1.77
+     small_bandwidth  2.8300e-01  0.28402000 1.2e-03  0.87
+           root_on_1  7.0708e-01  0.70836000 2.1e-03  0.60
+ root_cut_below_half  5.1317e-01  0.51167000 1.7e-03 -0.90
+         splits_on_1  2.3054e+00  2.30520000 9.0e-03 -0.02
+               sigsq  6.8361e-02  0.06822000 1.2e-04 -1.20
+                  f3 -3.4902e-02 -0.03499600 2.6e-04 -0.35
+                  f5  1.0881e-01  0.10968000 5.3e-04  1.62
+               f3_f5 -8.8869e-05 -0.00016784 5.6e-05 -1.42
+          f5_squared  4.2035e-02  0.04231300 1.6e-04  1.79
+RESULT two trees, sparse: mean z^2 1.15, largest |z| 1.79
+
+two trees, sample_k (effective sample size of the reference: 456291)
+           statistic      exact     chains      se     z
+              leaves  4.1231000  4.1259000 8.2e-03  0.34
+            one_leaf  0.0375820  0.0377020 3.1e-04  0.39
+          two_leaves  0.2182300  0.2173600 8.6e-04 -1.02
+        three_leaves  0.2157000  0.2149600 8.2e-04 -0.90
+           bandwidth  0.0943900  0.0943000 2.0e-04 -0.45
+     small_bandwidth  0.2626100  0.2631300 1.1e-03  0.50
+           root_on_1  0.6021600  0.6050600 1.9e-03  1.49
+ root_cut_below_half  0.5174200  0.5136500 2.2e-03 -1.74
+         splits_on_1  1.7883000  1.7964000 5.0e-03  1.64
+               sigsq  0.0704650  0.0704360 9.8e-05 -0.29
+                  f3 -0.0190260 -0.0192360 2.3e-04 -0.90
+                  f5  0.1058400  0.1057800 4.4e-04 -0.13
+               f3_f5  0.0034741  0.0034844 5.5e-05  0.19
+          f5_squared  0.0445610  0.0444720 1.5e-04 -0.60
+RESULT two trees, sample_k: mean z^2 0.84, largest |z| 1.74

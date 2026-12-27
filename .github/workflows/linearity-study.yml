@@ -3,8 +3,9 @@
 # page, kept as the report-linearity artifact. It goes red when a linear scenario rejects significantly more often than
 # the 5% or 10% level. Never a required check: monthly and by hand. No pull request.
 on:
-  # by hand only on master: the monthly schedule is in the v2.3.0 copy, and would run against master's 1.4.5 code, which does not
-  # have this study's scripts, until v2.3.0 is merged
+  schedule:
+    # 5th of each month, 03:07 UTC, after the calibration studies of the 1st and 3rd
+    - cron: '7 3 5 * *'
   workflow_dispatch:
     inputs:
       reps_null:

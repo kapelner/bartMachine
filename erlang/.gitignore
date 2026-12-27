@@ -1,0 +1,9 @@
+/_build/
+/doc/
+/priv/
+/rebar.lock
+/c_src/obj/
+/c_src/engine_version.h
+# made by bindings/vendor.py
+/c_src/engine/
+/rebar3.crashdump

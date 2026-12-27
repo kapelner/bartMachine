@@ -7,7 +7,7 @@
 \description{
 \if{html}{\figure{logo.png}{options: style='float: right' alt='logo' width='120'}}
 
-Fits Bayesian additive regression trees (BART), a Bayesian nonparametric machine-learning method, for regression and classification. Provides posterior inference, credible and prediction intervals, variable selection, interaction analysis, partial-dependence plots, cross-validation, and optional graphics processing unit (GPU) acceleration through 'TornadoVM'.
+Fits Bayesian additive regression trees (BART), a Bayesian nonparametric machine-learning method, for regression and classification. Provides posterior inference, credible and prediction intervals, variable selection, interaction analysis, partial-dependence plots and cross-validation. The sampler is written in C++ and runs its chains in parallel.
 }
 \seealso{
 Useful links:
@@ -25,7 +25,6 @@ Useful links:
 Authors:
 \itemize{
   \item Adam Kapelner \email{kapelner@qc.cuny.edu} (\href{https://orcid.org/0000-0001-5985-6792}{ORCID}) [copyright holder]
-  \item Justin Bleich [copyright holder]
 }
 
 }
