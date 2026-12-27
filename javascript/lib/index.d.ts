@@ -99,6 +99,11 @@ export interface ModelOptions {
    * {@link bartMachineExtended}, {@link bartMachineCV} and {@link kFoldCv}; an error elsewhere. "none" (the default): a model of y
    */
   responseTransform?: "none" | "log" | null;
+  /**
+   * A probability strictly between 0 and 1: a regression of that quantile of y instead of its mean, e.g. 0.5 for the median (quantile BART). For {@link bartMachine},
+   * {@link bartMachineExtended} and {@link kFoldCv}, whose errors are then the check loss. Not to be confused with `q`
+   */
+  quantile?: number | null;
   /** That estimate itself, on the scale of y */
   sigSqEst?: number | null;
   /** Of the random numbers; without it every fit differs */
@@ -426,6 +431,16 @@ export interface TestPredictions {
   log_loss?: number;
 }
 
+/** Of {@link ExtendedModel.bartPredictForTestData}, a quantile model's */
+export interface QuantileTestPredictions {
+  yHat: Float64Array;
+  check_loss: number;
+  PseudoR1: number;
+  share_below: number;
+  /** newY - yHat */
+  e: Float64Array;
+}
+
 /** Test data for the held-out errors of `summary()` and `summaryValues()`: rows that the model was not fitted to (this is not checked) and their responses, for classes the
  * labels. The predictions are made before the function returns. Both or neither; not for a censored model. */
 export interface HeldOutData {
@@ -471,6 +486,10 @@ export interface Glance {
   sigma?: number;
   rmse?: number;
   "r.squared"?: number;
+  /** Of a quantile model, whose `sigma`, `rmse` and `r.squared` are NaN */
+  quantile?: number;
+  check_loss?: number;
+  "pseudo.r1"?: number;
   /** Classification and ordinal models */
   misclassification_error?: number;
 }
@@ -587,6 +606,8 @@ export function classificationErrors(
 ): { counts: [[number, number], [number, number]]; misclassification_error: number; brier_score: number; log_loss: number };
 /** The options of a model with their defaults, as the engine has them. null: not set. */
 export function defaultOptions(): Required<ModelOptions>;
+/** With `quantile`, {@link bartMachine} makes an {@link ExtendedModel} of that quantile of y, as {@link bartMachineExtended}. */
+export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { quantile: number }): Promise<ExtendedModel>;
 /** With `responseTransform: "log"`, {@link bartMachine} makes an {@link ExtendedModel} of log(y), as {@link bartMachineExtended}. */
 export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { responseTransform: "log" }): Promise<ExtendedModel>;
 /**
@@ -902,10 +923,10 @@ export interface CrossValidation<P = Matrix> {
   folds: Int32Array;
   /**
    * Per point, by R's names: `L1_err`, `L2_err`, `rmse`, `PseudoRsq` or, for classification, `misclassification_error` (rounded to 3 decimals, as in R),
-   * `brier_score`, `log_loss`; ordinal also `ranked_probability_score`
+   * `brier_score`, `log_loss`; ordinal also `ranked_probability_score`; with `quantile` instead `check_loss`, `PseudoR1`, `share_below`
    */
   errors: Record<string, Float64Array>;
-  /** Per point, the error that `best` minimizes: the RMSE or, for classification, that of `lossFunction` */
+  /** Per point, the error that `best` minimizes: the RMSE, the check loss with `quantile` or, for classification, that of `lossFunction` */
   oosError: Float64Array;
   /** The point (from 0) with the smallest `oosError`, the first of ties; null if it is defined for none */
   best: number | null;
@@ -1322,7 +1343,7 @@ export class ExtendedModel {
   private constructor();
   static fromBytes(bytes: Uint8Array): ExtendedModel;
   /** The most specific part, in this order; the parts can be combined: see the other properties */
-  readonly kind: "log_response" | "ordinal" | "heteroskedastic" | "random_intercepts" | "linear_part" | "censored";
+  readonly kind: "quantile" | "log_response" | "ordinal" | "heteroskedastic" | "random_intercepts" | "linear_part" | "censored";
   /** Whether the response has two classes; an ordinal model is none */
   readonly classification: boolean;
   readonly ordinal: boolean;
@@ -1333,6 +1354,11 @@ export class ExtendedModel {
    * noise, the linear part, {@link trees}, the in-sample mean and the summary are on that of log(y)
    */
   readonly logResponse: boolean;
+  /**
+   * The probability of the quantile that a model with `quantile` is of, which the predictions, their draws and the credible intervals are then of; null for the others. The
+   * sigma^2 of its {@link trees} is the variance of the working (asymmetric Laplace) errors, not that of the noise.
+   */
+  readonly quantile: number | null;
   /** The number of posterior draws */
   readonly numSamples: number;
   /**
@@ -1380,10 +1406,17 @@ export class ExtendedModel {
   /**
    * At the rows of x: `mean` (the response, the probability of `classes[1]`, or the latent mean of an ordinal model) and its credible interval `lower`, `upper`.
    * Regression: `prediction_lower`, `prediction_upper`, the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the
-   * noise. Ordinal: `class_probs` (rows x levels) and `class` (the most probable level, from 0). With `keepDraws` also `draws` (rows x numSamples), `sd_draws`
+   * noise; a quantile model has none of these three: for an interval that contains a new response with probability 0.9, fit two models, with `quantile` 0.05 and 0.95, and
+   * take the predictions of both. Ordinal: `class_probs` (rows x levels) and `class` (the most probable level, from 0). With `keepDraws` also `draws` (rows x numSamples), `sd_draws`
    * (regression, the same shape) and `class_draws` (ordinal, rows x (numSamples * levels), level after level).
    */
   predict(x: Data, options?: ExtendedPredictOptions): Promise<Results>;
+  /**
+   * R's `bart_predict_for_test_data()` of a quantile model: `yHat`, the predicted quantiles, and `e`, newY - yHat; `check_loss`, the mean check loss; `PseudoR1`, 1 minus its
+   * ratio to that of the sample quantile of newY; `share_below`, the share of the responses at most their prediction. The errors of the other models are those of
+   * {@link summaryValues} with newData and newY.
+   */
+  bartPredictForTestData(newData: Data, newY: ArrayLike<number>, options?: PredictOptions): Promise<QuantileTestPredictions>;
   /**
    * R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise of a heteroskedastic model at each row, rows x numSamples. Their
    * mean over the draws is R's `sd_hat`.

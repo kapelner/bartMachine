@@ -11,12 +11,12 @@
 
 // The models of bartMachine 2.3.0 whose sampler does more than the trees, for the bindings: a linear part and random intercepts, censored and ordinal
 // responses, heteroskedastic noise (R's bartMachine() with linear_covariates, random_intercepts, censored / y_upper, an ordered factor, heteroskedastic),
-// and Bayesian causal forests (R's bart_machine_bcf()). The engine computes everything (R/src/bart_augment.h). Saved as kinds 30 to 36 of
+// quantile regression (quantile) and Bayesian causal forests (R's bart_machine_bcf()). The engine computes everything (R/src/bart_augment.h). Saved as kinds 30 to 37 of
 // version 3 of the model file, the same bytes as R's bart_machine_save(). Errors, threads, progress and interrupts as in bart.hpp.
 namespace bart {
 
 constexpr int KIND_LINEAR_PART = 30, KIND_RANDOM_INTERCEPTS = 31, KIND_ORDINAL = 32, KIND_HETEROSKEDASTIC = 33, KIND_BCF = 34, KIND_CENSORED = 35,
-              KIND_LOG_RESPONSE = 36;
+              KIND_LOG_RESPONSE = 36, KIND_QUANTILE = 37;
 
 // The parts can be combined, but only one of a second forest (heteroskedastic) and an ordinal or classification response is possible.
 struct ExtendedFitOptions : FitOptions {
@@ -33,7 +33,8 @@ struct ExtendedFitOptions : FitOptions {
 
 class ExtendedModel {
  public:
-  // Regression, or classification if options.classification (y is 1 or 0). At least one of the parts, or options.log_response, must be used.
+  // Regression, or classification if options.classification (y is 1 or 0). At least one of the parts, options.log_response or options.quantile must be used.
+  // A quantile model may have a linear part and random intercepts.
   static ExtendedModel fit(const Table& data, const double* y, const ExtendedFitOptions& options, int num_threads, const ShareDone& progress = nullptr);
   // An ordinal response of at least 3 levels: level holds 0, ..., options.labels.size() - 1 per row, and every level occurs
   static ExtendedModel fit_ordinal(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, int num_threads,
@@ -42,7 +43,7 @@ class ExtendedModel {
   std::vector<unsigned char> serialize() const;
   static ExtendedModel deserialize(const unsigned char* bytes, std::size_t size);
 
-  int kind() const;  // KIND_...: the most specific part, in the order log_response, ordinal, heteroskedastic, random intercepts, linear part, censored
+  int kind() const;  // KIND_...: the most specific part, in the order quantile, log_response, ordinal, heteroskedastic, random intercepts, linear part, censored
   bool classification() const;
   bool ordinal() const;
   bool censored() const;
@@ -50,6 +51,10 @@ class ExtendedModel {
   // A model of log(y): predict() gives E(y | x) and the interval of a new y on the scale of y. All else is on the logarithmic scale: sd_mean and sd_draws, the
   // linear part, trees() with its sigma^2 and residuals, the summary and fit_results()
   bool log_response() const;
+  // The quantile that the model is of; NaN: none. f(x), mean and the draws are of it, and sigma^2 is the variance of the working (asymmetric Laplace) errors, not that
+  // of the noise. There are no prediction intervals, sd_mean and sd_draws: for an interval that contains a new y, fit a model for each end
+  double quantile() const;
+  double prior_k() const;  // the k of a quantile model, also of a loaded one; else NaN
   int num_samples() const;
   const std::vector<std::string>& labels() const;             // of an ordinal or classification model; else empty
   const std::vector<std::string>& linear_covariates() const;
@@ -63,7 +68,7 @@ class ExtendedModel {
   // data did not have gets the intercept 0, and tau^2 more noise. The results:
   //   mean (n)                  the response, the probability of the class coded 1, or the latent mean of an ordinal model
   //   lower, upper (n)          the central credible interval of it
-  //   regression: prediction_lower, prediction_upper (n), the interval of a new response; sd_mean (n), the posterior mean of the noise's standard deviation
+  //   regression, but of a quantile: prediction_lower, prediction_upper (n), the interval of a new response; sd_mean (n), the posterior mean of the noise's standard deviation
   //   ordinal: class_probs (n x K), and class (n), the most probable level from 0 (the first of ties)
   // and with keep_draws: draws (n x num_samples), sd_draws (regression, the same shape), class_draws (ordinal, n x (num_samples K), level after level)
   Results predict(const Table& data, double conf_level, bool keep_draws, int num_threads) const;
@@ -91,10 +96,11 @@ class ExtendedModel {
   std::string summary(const std::string& version) const;
   Results summary_values() const;  // the numbers of the list that R's summary() returns, as BartModel::summary_values(); ordinal: misclassification_error
   // As BartModel::held_out_errors(), with the prob_rule of the model, on the scale of y for a model of log(y); ordinal: y holds the levels from 0, and the
-  // Brier score is the multiclass one. An error for a censored response.
+  // Brier score is the multiclass one. An error for a censored response and for a quantile model, whose errors are quantile_error_values().
   Results held_out_errors(const Table& data, const double* y, int num_threads) const;
   std::string new_data_warning(const Table& data) const;
-  // In the program that built the model (else empty): in_sample_mean (n) and, ordinal, class_probs (n x K), class (n), misclassification_error
+  // In the program that built the model (else empty): in_sample_mean (n) and, ordinal, class_probs (n x K), class (n), misclassification_error;
+  // of a quantile model check_loss, PseudoR1 and share_below, as quantile_error_values()
   const Results& fit_results() const;
 
   friend struct ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads,

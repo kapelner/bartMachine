@@ -90,6 +90,9 @@ std::string ignored_features_warning(const Table& data, const std::vector<Traini
 // The line of R's summary() that says how to get the held-out error (with_cv: k_fold_cv() is one way), which summary_with_held_out() replaces
 std::string held_out_hint(bool with_cv);
 
+// Throws if a quantile model is asked for where there is none
+void refuse_quantile(const FitOptions& options);
+
 // ---- Cross-validation ----
 
 // R's round(x, 3) (the algorithm of R 4.0.0), of the shares of records misclassified

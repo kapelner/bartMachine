@@ -104,7 +104,7 @@ bart_options defaults() {
   o.num_samples = d.num_samples;
   o.alpha = d.alpha;
   o.beta = d.beta;
-  o.k = d.k;
+  o.k = bart::NaN;  // bart::default_k()
   o.q = d.q;
   o.nu = d.nu;
   std::copy(d.step_weights.begin(), d.step_weights.end(), o.mh_prob_steps);
@@ -113,6 +113,7 @@ bart_options defaults() {
   o.sparse = d.sparse;
   o.keep_leaf_y_avg = d.keep_leaf_y_avg;
   o.sig_sq_est = bart::NaN;
+  o.quantile = bart::NaN;
   return o;
 }
 
@@ -129,7 +130,8 @@ bart::FitOptions options(const bart_options* given, int num_columns) {
   out.num_samples = o->num_samples;
   out.alpha = o->alpha;
   out.beta = o->beta;
-  out.k = o->k;
+  out.quantile = o->quantile;
+  out.k = std::isnan(o->k) ? bart::default_k(o->quantile) : o->k;
   out.q = o->q;
   out.nu = o->nu;
   out.step_weights.assign(o->mh_prob_steps, o->mh_prob_steps + 3);
@@ -476,6 +478,14 @@ bart_status bart_regression_errors(const double* y, const double* prediction, in
   return guarded([&] {
     require(out != nullptr, "nowhere to put the result");
     const std::vector<double> r = bart::regression_error_values(y, prediction, n);
+    std::copy(r.begin(), r.end(), out);
+  });
+}
+
+bart_status bart_quantile_errors(const double* y, const double* prediction, int32_t n, double quantile, double out[3]) {
+  return guarded([&] {
+    require(out != nullptr, "nowhere to put the result");
+    const std::vector<double> r = bart::quantile_error_values(y, prediction, n, quantile);
     std::copy(r.begin(), r.end(), out);
   });
 }
@@ -1301,6 +1311,7 @@ const char* bart_kind_name(int32_t kind) {
     case BART_KIND_BCF: return "bcf";
     case BART_KIND_CENSORED: return "censored";
     case BART_KIND_LOG_RESPONSE: return "log_response";
+    case BART_KIND_QUANTILE: return "quantile";
     default: return "unknown";
   }
 }
@@ -2013,6 +2024,8 @@ int32_t bart_extended_is_classification(const bart_extended* m) { return m != nu
 int32_t bart_extended_is_censored(const bart_extended* m) { return m != nullptr && m->model.censored(); }
 int32_t bart_extended_is_heteroskedastic(const bart_extended* m) { return m != nullptr && m->model.heteroskedastic(); }
 int32_t bart_extended_is_log_response(const bart_extended* m) { return m != nullptr && m->model.log_response(); }
+double bart_extended_quantile(const bart_extended* m) { return m == nullptr ? bart::NaN : m->model.quantile(); }
+double bart_extended_prior_k(const bart_extended* m) { return m == nullptr ? bart::NaN : m->model.prior_k(); }
 int32_t bart_extended_num_samples(const bart_extended* m) { return m == nullptr ? 0 : m->model.num_samples(); }
 int32_t bart_extended_num_labels(const bart_extended* m) { return m == nullptr ? 0 : static_cast<int32_t>(m->model.labels().size()); }
 const char* bart_extended_label(const bart_extended* m, int32_t i) { return m == nullptr ? nullptr : name_at(m->model.labels(), i); }

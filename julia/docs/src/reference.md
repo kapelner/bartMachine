@@ -91,6 +91,7 @@ random_intercepts
 is_censored
 is_heteroskedastic
 is_log_response
+model_quantile
 ```
 
 ## Bayesian causal forests

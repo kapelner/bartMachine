@@ -61,7 +61,7 @@ py::dict default_options() {
   out["keep_leaf_y_avg"] = o.keep_leaf_y_avg;  // not in bart_option_names.hpp
   out["s_sq_y"] = "mse";
   out["response_transform"] = "none";
-  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints", "quantile"}) {
     out[name] = py::none();
   }
   return out;
@@ -96,6 +96,11 @@ void set_options(bart::FitOptions& o, const py::dict& given) {
     std::string value;
     set("response_transform", value);
     set_response_transform(o, value);
+  }
+  if (given.contains("quantile")) {
+    double value = 0;
+    set("quantile", value);
+    set_quantile(o, value, given.contains("k"));
   }
   if (given.contains("sig_sq_est")) {
     double value = 0;
@@ -1263,6 +1268,8 @@ PYBIND11_MODULE(_core, m) {
       .def_property_readonly("censored", &bart::ExtendedModel::censored)
       .def_property_readonly("heteroskedastic", &bart::ExtendedModel::heteroskedastic)
       .def_property_readonly("log_response", &bart::ExtendedModel::log_response)
+      .def_property_readonly("quantile", &bart::ExtendedModel::quantile)
+      .def_property_readonly("prior_k", &bart::ExtendedModel::prior_k)
       .def_property_readonly("num_samples", &bart::ExtendedModel::num_samples)
       .def_property_readonly("labels", &bart::ExtendedModel::labels)
       .def_property_readonly("linear_covariates", &bart::ExtendedModel::linear_covariates)
@@ -1480,6 +1487,12 @@ PYBIND11_MODULE(_core, m) {
   });
   // The errors of predictions as R computes them (bart_errors_cpp): {L1, L2, rmse, pseudo R^2}; and for a classification (y 1 for the class whose
   // probability prob is, which is predicted when prob > prob_rule) the counts, actual x predicted with that class first, and {misclassified, Brier, log loss}
+  m.def("quantile_errors", [](const std::vector<double>& y, const std::vector<double>& prediction, double quantile) {
+    if (y.size() != prediction.size()) {
+      throw std::invalid_argument("there must be one prediction for every response");
+    }
+    return bart::quantile_error_values(y.data(), prediction.data(), static_cast<int>(y.size()), quantile);
+  });
   m.def("regression_errors", [](const std::vector<double>& y, const std::vector<double>& prediction) {
     if (y.size() != prediction.size()) throw std::invalid_argument("there must be one prediction per value of y");
     return bart::regression_error_values(y.data(), prediction.data(), static_cast<int>(y.size()));

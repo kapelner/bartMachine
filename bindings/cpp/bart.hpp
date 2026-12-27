@@ -41,7 +41,14 @@ struct FitOptions : Options {
   // R's response_transform = "log": a regression of log(y), y > 0, that predicts on the scale of y. For ExtendedModel::fit(), fit_extended_cv() and
   // k_fold_cv(); everything else refuses it
   bool log_response = false;
+  // R's quantile: a regression whose predictions are of this quantile of y (a probability strictly between 0 and 1; NaN: of its mean). For ExtendedModel::fit() and
+  // k_fold_cv(); everything else refuses it. k, whose default is 2, should then be default_k() unless the user gives one
+  double quantile = NaN;
 };
+
+// The k of a model for which the user gives none: 5 for a quantile (NaN: no quantile model), else 2, as in R. FitOptions::k cannot tell whether it was given, so
+// the caller, who can, has to ask
+double default_k(double quantile);
 
 // Gets the share of the work that is done; returns whether to go on
 using ShareDone = std::function<bool(double)>;
@@ -321,6 +328,8 @@ std::string summary_with_held_out(const std::string& summary, const Results& hel
 // R's in-sample errors of a model (summary(), the engine's regression_errors / classification_errors) bit for bit.
 // Regression: {L1, L2, rmse, pseudo R^2} of the predictions for y.
 std::vector<double> regression_error_values(const double* y, const double* prediction, int n);
+// Of a quantile model: {mean check loss, pseudo R^1 (Koenker and Machado), share of the y at most the prediction} for that quantile
+std::vector<double> quantile_error_values(const double* y, const double* prediction, int n, double quantile);
 // Classification: y 1 for the first class, 0 for the second; prob the probability of the first, which is predicted when above prob_rule.
 // counts: 4 numbers, [actual][predicted] row-major with 0 for the first class; returns {misclassified share, Brier score, log loss}.
 std::vector<double> classification_error_values(const double* y, const double* prob, int n, double prob_rule, int* counts);

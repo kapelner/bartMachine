@@ -365,6 +365,7 @@ export function createWasmApi(module, io) {
     reduce: (x, n, m, ofRows, mean, skipNan) => unwrap(module.reduce(x, n, m, ofRows, mean, skipNan)),
     average_prediction: (models, table, rows, threads) => job(() => module.average_prediction(models.map((m) => m.raw()), table, rows, threads)),
     regression_errors: (y, prediction) => unwrap(module.regression_errors(y, prediction)),
+    quantile_errors: (y, prediction, quantile) => unwrap(module.quantile_errors(y, prediction, quantile)),
     classification_errors: (y, prob, probRule) => unwrap(module.classification_errors(y, prob, probRule)),
     default_wrapper_options: () => module.default_wrapper_options(),
     kind_of: (bytes) => unwrap(module.kind_of(bytes)),

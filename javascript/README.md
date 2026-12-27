@@ -138,7 +138,8 @@ console.log(bart.defaultOptions());
   sigSqEst: null,
   seed: null,
   covPriorVec: null,
-  interactionConstraints: null
+  interactionConstraints: null,
+  quantile: null
 }
 ```
 

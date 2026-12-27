@@ -6,6 +6,7 @@ import { multiclassSuite } from "./multiclass.js";
 import { diagnosticsSuite } from "./diagnostics.js";
 import { studiesSuite } from "./studies.js";
 import { extendedSuite } from "./extended.js";
+import { quantileSuite } from "./quantile.js";
 import { checksSuite } from "./checks.js";
 import { ordinalSuite } from "./ordinal.js";
 
@@ -16,5 +17,6 @@ multiclassSuite("node", bart, { threaded: true });
 diagnosticsSuite("node", bart, { threaded: true });
 studiesSuite("node", bart, { threaded: true });
 extendedSuite("node", bart, { threaded: true });
+quantileSuite("node", bart, { threaded: true });
 checksSuite("node", bart);
 ordinalSuite("node", bart);

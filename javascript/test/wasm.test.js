@@ -9,6 +9,7 @@ import { multiclassSuite } from "./multiclass.js";
 import { diagnosticsSuite } from "./diagnostics.js";
 import { studiesSuite } from "./studies.js";
 import { extendedSuite } from "./extended.js";
+import { quantileSuite } from "./quantile.js";
 import { checksSuite } from "./checks.js";
 import { ordinalSuite } from "./ordinal.js";
 
@@ -21,6 +22,7 @@ if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   diagnosticsSuite("wasm", bart, { threaded: false });
   studiesSuite("wasm", bart, { threaded: false });
   extendedSuite("wasm", bart, { threaded: false });
+  quantileSuite("wasm", bart, { threaded: false });
   checksSuite("wasm", bart);
   ordinalSuite("wasm", bart);
 } else {

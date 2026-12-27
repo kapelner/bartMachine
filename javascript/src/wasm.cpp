@@ -107,6 +107,9 @@ void set_options(bart::FitOptions& o, const val& given) {
   if (has("response_transform")) {
     set_response_transform(o, given["response_transform"].as<std::string>());
   }
+  if (has("quantile")) {
+    set_quantile(o, given["quantile"].as<double>(), has("k"));
+  }
   if (has("sig_sq_est")) {
     set_sig_sq_est(o, given["sig_sq_est"].as<double>());
   }
@@ -138,7 +141,7 @@ val default_options() {
   out.set("keep_leaf_y_avg", o.keep_leaf_y_avg);  // not in bart_option_names.hpp
   out.set("s_sq_y", std::string("mse"));
   out.set("response_transform", std::string("none"));
-  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints", "quantile"}) {
     out.set(name, val::null());
   }
   return out;
@@ -911,6 +914,7 @@ class Extended {
     out.set("censored", m_.censored());
     out.set("heteroskedastic", m_.heteroskedastic());
     out.set("log_response", m_.log_response());
+    out.set("quantile", m_.quantile());
     out.set("num_samples", m_.num_samples());
     out.set("labels", array_of(m_.labels()));
     out.set("linear_covariates", array_of(m_.linear_covariates()));
@@ -1428,6 +1432,14 @@ val regression_errors(const val& y_given, const val& prediction_given) {
   });
 }
 
+val quantile_errors(const val& y_given, const val& prediction_given, double quantile) {
+  return guarded([&] {
+    const std::vector<double> y = numbers_of<double>(y_given), prediction = numbers_of<double>(prediction_given);
+    if (y.size() != prediction.size()) throw std::invalid_argument("there must be one prediction per value of y");
+    return array_of(bart::quantile_error_values(y.data(), prediction.data(), static_cast<int>(y.size()), quantile));
+  });
+}
+
 val classification_errors(const val& y_given, const val& prob_given, double prob_rule) {
   return guarded([&] {
     const std::vector<double> y = numbers_of<double>(y_given), prob = numbers_of<double>(prob_given);
@@ -1591,6 +1603,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("reduce", &reduce);
   emscripten::function("average_prediction", &average_prediction);
   emscripten::function("regression_errors", &regression_errors);
+  emscripten::function("quantile_errors", &quantile_errors);
   emscripten::function("classification_errors", &classification_errors);
   emscripten::constant("engine_version", std::string(BART_VERSION));
   emscripten::function("default_options", &default_options);

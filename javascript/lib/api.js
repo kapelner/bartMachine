@@ -559,6 +559,9 @@ export function createApi(core, io) {
   function glanceOf(s) {
     const { pred_type, n: nobs, p: num_predictors, num_trees, num_samples, num_chains, rhat = NaN } = s;
     const out = { pred_type, nobs, num_predictors, num_trees, num_samples, num_chains, rhat };
+    if ("quantile" in s) {
+      return { ...out, sigma: NaN, rmse: NaN, "r.squared": NaN, quantile: s.quantile, check_loss: s.check_loss ?? NaN, "pseudo.r1": s.PseudoR1 ?? NaN };
+    }
     return pred_type === "regression" ? { ...out, sigma: Math.sqrt(s.sigsq_mean ?? NaN), rmse: s.rmse ?? NaN, "r.squared": s.PseudoRsq ?? NaN }
       : { ...out, misclassification_error: s.misclassification_error ?? NaN };
   }
@@ -1348,7 +1351,7 @@ export function createApi(core, io) {
 
   // ---- Models whose sampler does more than the trees, and Bayesian causal forests
 
-  const EXTENDED_KINDS = [30, 31, 32, 33, 35, 36], BCF_KIND = 34;
+  const EXTENDED_KINDS = [30, 31, 32, 33, 35, 36, 37], BCF_KIND = 34;
   const LINKS = ["probit", "cloglog"];
 
   class ExtendedModel {
@@ -1401,6 +1404,10 @@ export function createApi(core, io) {
     // Whether it is a model of log(y): the predictions, their draws and the intervals are on the scale of y, all else on that of log(y)
     get logResponse() {
       return this.#info.log_response;
+    }
+    // The probability of the quantile that the model is of, which its predictions, their draws and the credible intervals are then of; null: none
+    get quantile() {
+      return Number.isNaN(this.#info.quantile) ? null : this.#info.quantile;
     }
     get numSamples() {
       return this.#info.num_samples;
@@ -1473,6 +1480,13 @@ export function createApi(core, io) {
       const coreModel = this.#alive();
       const table = this.#table(x, options);
       return results(await run(options, () => coreModel.predict(...table, threads(options), options.confLevel ?? 0.95, options.keepDraws ?? false)));
+    }
+    // R's bart_predict_for_test_data() of a quantile model: the predicted quantiles for data whose response is known, and their errors
+    async bartPredictForTestData(newData, newY, options = {}) {
+      if (this.quantile === null) throw invalid("bartPredictForTestData is for quantile models here: summaryValues({ newData, newY }) has the errors of the others");
+      const y = floats(newY, "newY"), yHat = (await this.predict(newData, { ...options, keepDraws: false })).mean;
+      const [check_loss, PseudoR1, share_below] = guardedCore(() => core.quantile_errors(y, yHat, this.quantile));
+      return { yHat, check_loss, PseudoR1, share_below, e: y.map((v, i) => v - yHat[i]) };
     }
     // R's bart_machine_get_sd_posterior(): the draws of the standard deviation of the noise at each row, rows x draws
     async bartMachineGetSdPosterior(newData, options = {}) {
@@ -1752,7 +1766,7 @@ export function createApi(core, io) {
       return bartMachineMulticlass(x, y, rest);
     }
     refuseMulticlassOptions(options);
-    if (options.responseTransform === "log") return bartMachineExtended(x, y, withoutMulticlassOptions(options));
+    if (options.responseTransform === "log" || isGiven(options.quantile)) return bartMachineExtended(x, y, withoutMulticlassOptions(options));
     const p = problem(x, y, options, ["printTreeIllustrations"]);
     if (options.verbose) say(guardedCore(() => core.fit_messages(p.args[0], p.rows, p.args[2], p.engine, p.target, p.whole)));
     const model = new BartMachine(await run(options, (report) => core.fit(...p.args, report)), p.classes);
@@ -1767,6 +1781,7 @@ export function createApi(core, io) {
     if (!(Number.isInteger(numModels) && numModels >= 1)) throw invalid("numModels must be an integer of at least 1");
     if (multiclassLabels(y, options.classification, options.positiveClass)) throw invalid("an array of models is for regressions and classifications of two classes");
     if (options.responseTransform === "log") throw invalid("responseTransform is not for an array of models: give the logarithm of y");
+    if (isGiven(options.quantile)) throw invalid("bartMachineArr() does not support quantile models");
     const p = problem(x, y, options);
     const first = await bartMachine(x, y, options);
     if (numModels === 1) return [first];
@@ -1822,7 +1837,7 @@ export function createApi(core, io) {
     const p = problem(x, y, options, [...ORDINAL_OPTIONS, ...own]);
     const given = [foldsOf(options.foldsVec, kFolds), kFolds, oneOf(options.lossFunction ?? "brier", LOSSES, "lossFunction"), Number(options.probRuleClass ?? 0.5)];
     const [folds, r] = withoutFolds(await run(options, (report) => core.k_fold_cv(...p.args, report, columns, points.length, ...given)));
-    const kinds = p.classes === null ? ["L1_err", "L2_err", "rmse", "PseudoRsq"] : ["misclassification_error", "brier_score", "log_loss"];
+    const kinds = "check_loss" in r ? ["check_loss", "PseudoR1", "share_below"] : p.classes === null ? ["L1_err", "L2_err", "rmse", "PseudoRsq"] : ["misclassification_error", "brier_score", "log_loss"];
     return {
       points,
       predictions: r.y_hat,

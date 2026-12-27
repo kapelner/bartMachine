@@ -4,7 +4,7 @@
 
 KINDS[30], KINDS[31], KINDS[32] = :linear_part, :random_intercepts, :ordinal
 KINDS[33], KINDS[34], KINDS[35] = :heteroskedastic, :bcf, :censored
-KINDS[36] = :log_response
+KINDS[36], KINDS[37] = :log_response, :quantile
 
 # bart_extended_options of bart.h. The test compares its size with the library's.
 struct CExtendedOptions
@@ -48,8 +48,8 @@ end
     BartExtendedModel
 
 A model whose sampler does more than the trees: with a linear part, random intercepts, a censored or an ordinal response, or heteroskedastic noise;
-[`kind`](@ref) says which (`:log_response`, `:ordinal`, `:heteroskedastic`, `:random_intercepts`, `:linear_part` or `:censored`, the first that applies). A model of
-log(y) (`response_transform = :log`, [`is_log_response`](@ref)) is one too. Make one with
+[`kind`](@ref) says which (`:quantile`, `:log_response`, `:ordinal`, `:heteroskedastic`, `:random_intercepts`, `:linear_part` or `:censored`, the first that applies). A model of
+log(y) (`response_transform = :log`, [`is_log_response`](@ref)) is one too, and so is one of a quantile of y (`quantile`, [`model_quantile`](@ref)). Make one with
 [`bart_machine_extended`](@ref) or [`bart_machine_ordinal`](@ref), or read one with [`bart_machine_load`](@ref), `read(path, BartExtendedModel)` or `BartExtendedModel(bytes)`.
 The garbage collector frees it; `close(model)` does so at once.
 """
@@ -104,7 +104,7 @@ num_samples(model::AugmentedModel) = count_of(model, "num_samples")
                  print_tree_illustrations = false, options...)
 
 A regression or, for `y` of two classes, a classification whose sampler does more than the trees, as R's `bartMachine()` with these arguments. At least one
-of the parts must be used, or `response_transform = :log`, and they can be combined; censoring and heteroskedastic noise need a regression, and a model of log(y)
+of the parts must be used, or `response_transform = :log` or `quantile`, and they can be combined; a quantile only with linear covariates and random intercepts; censoring and heteroskedastic noise need a regression, and a model of log(y)
 takes no censoring.
 
 - `linear_covariates`: names of columns of numbers that enter linearly; the trees do not split on them.
@@ -198,6 +198,32 @@ Whether it is a model of log(y) (`response_transform = :log`). Its predictions, 
 """
 is_log_response(model::BartExtendedModel) = count_of(model, "is_log_response") != 0
 
+"""
+    model_quantile(model::BartExtendedModel)
+
+The probability of the quantile that the model is of (`quantile`), or `nothing`. Its predictions, their draws and the credible intervals are of that quantile of y. The
+sigma^2 of its trees ([`tree_model`](@ref)) is the variance of the working (asymmetric Laplace) errors, not that of the noise. It has no prediction intervals: for an
+interval that contains a new response with probability 0.9, fit two models, with `quantile = 0.05` and `quantile = 0.95`, and take the predictions of both.
+"""
+function model_quantile(model::BartExtendedModel)
+    v = GC.@preserve model ccall(sym(:bart_extended_quantile), Cdouble, (Ptr{Cvoid},), handle(model))
+    return isnan(v) ? nothing : v
+end
+
+"""
+    bart_predict_for_test_data(model::BartExtendedModel, new_data, new_y; verbose = false)
+
+Of a quantile model ([`model_quantile`](@ref)): `y_hat`, the predicted quantiles, `e` (the errors `new_y - y_hat`), `check_loss`, the mean check loss, `pseudo_r1`, 1 minus
+its ratio to that of the sample quantile of `new_y`, and `share_below`, the share of the responses at most their predictions. The errors of the other models are those
+of [`summary_values`](@ref) with `new_data` and `new_y`.
+"""
+function bart_predict_for_test_data(model::BartExtendedModel, new_data, new_y::AbstractVector; verbose::Bool = false)
+    p = model_quantile(model)
+    p === nothing && throw(ArgumentError("bart_predict_for_test_data is for quantile models here: summary_values(model; new_data, new_y) has the errors of the others"))
+    y_hat = predict(model, new_data; verbose)
+    return merge((; y_hat, e = new_y .- y_hat), quantile_errors(new_y, y_hat, p))
+end
+
 # The levels of an ordinal model from the lowest; of a classification (other, target), as for a BartModel; the file holds them, as texts
 function class_names(model::BartExtendedModel)
     labels = [text_at(model, "label", i) for i in 0:(count_of(model, "num_labels") - 1)]
@@ -242,7 +268,7 @@ classes_from_one(r::NamedTuple) = haskey(r, :class) ? merge(r, (; class = Int.(r
     extended_predictions(model::BartExtendedModel, X; conf_level = 0.95, keep_draws = false, verbose = false)
 
 Everything that the model predicts at the rows of `X`, which needs every column of the training data, as a `NamedTuple`: `mean` (the response, the probability
-of the target class, or the latent mean of an ordinal model) and `lower`, `upper`, its central credible interval; for a regression `prediction_lower`,
+of the target class, or the latent mean of an ordinal model) and `lower`, `upper`, its central credible interval; for a regression, but not of a quantile, `prediction_lower`,
 `prediction_upper`, the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the noise; for an ordinal model `class_probs`
 (rows × levels) and `class`, the number of the most probable level, from 1. With `keep_draws` also `draws` (rows × draws), `sd_draws` (regression) and
 `class_draws` (ordinal: rows × draws × levels).
@@ -269,6 +295,9 @@ function calc_credible_intervals(model::BartExtendedModel, X; conf_level::Real =
 end
 function calc_prediction_intervals(model::BartExtendedModel, X; conf_level::Real = 0.95, verbose::Bool = false)
     class_names(model) === nothing || throw(ArgumentError("prediction intervals are for regression"))
+    p = model_quantile(model)
+    p === nothing || throw(ArgumentError("calc_prediction_intervals() does not support quantile models (this one was built with quantile = $p): for an interval that " *
+        "contains a new y with probability 0.9, fit two models, with quantile = 0.05 and quantile = 0.95, and take their predictions."))
     r = extended_predictions(model, X; conf_level, verbose)
     return [r.prediction_lower r.prediction_upper]
 end

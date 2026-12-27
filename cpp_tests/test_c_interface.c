@@ -63,7 +63,7 @@ int main(void) {
   }
   table = make_table();
   bart_options_default(&options, sizeof options);
-  CHECK(options.num_trees == 50 && options.k == 2 && options.alpha == 0.95);
+  CHECK(options.num_trees == 50 && options.k != options.k /* NaN: 2, or 5 for a quantile model */ && options.alpha == 0.95);
   options.num_trees = 20;
   options.num_samples = 100;
   options.num_chains = 2;

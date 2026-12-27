@@ -47,6 +47,10 @@ BART_API bart_status bart_reduce(const double* x, int32_t n, int32_t m, int32_t 
 BART_API bart_status bart_regression_errors(const double* y, const double* prediction, int32_t n, double* out);
 BART_API bart_status bart_classification_errors(const double* y, const double* prob, int32_t n, double prob_rule, int32_t* counts, double* out);
 
+/* The errors of a quantile model (added in 2.3.1), as R's: out = {the mean check loss of prediction for y, Koenker and Machado's pseudo R^1 (1 minus the ratio of the
+ * check loss to that of the sample quantile of y; NaN if y is constant), the share of the y at most their prediction, about quantile for a good model} */
+BART_API bart_status bart_quantile_errors(const double* y, const double* prediction, int32_t n, double quantile, double out[3]);
+
 /* ---- Data -------------------------------------------------------------------------------------------------------------------- */
 
 /* A table is put together column by column. The numbers of a column stay the caller's: they are not copied and must stay where they are until the
@@ -72,7 +76,9 @@ typedef struct {
   int32_t classification; /* 1: the response is 1 for the class whose probability is predicted and 0 for the other */
   int32_t num_trees, num_burn_in;
   int32_t num_samples; /* in all chains together; 0 (default): 1500 for binary classification with a sampled k (sample_k), else 1000 */
-  double alpha, beta, k, q, nu;
+  double alpha, beta;
+  double k; /* NaN (default): 5 for a quantile model (quantile), else 2 */
+  double q, nu;
   double mh_prob_steps[3];
   int32_t num_chains; /* 0: one per thread */
   int32_t thin;
@@ -98,6 +104,9 @@ typedef struct {
                               model file never holds them. 0 (default). */
   int32_t response_transform; /* BART_TRANSFORM_NONE (0, default) or, as R's response_transform = "log", BART_TRANSFORM_LOG: a regression of log(y), y > 0,
                                  that predicts on the scale of y. For bart_fit_extended(), bart_fit_extended_cv() and bart_k_fold_cv(); an error elsewhere */
+  /* added in 2.3.1 */
+  double quantile; /* NaN (default): none; or, as R's quantile, a probability strictly between 0 and 1: a regression whose predictions are of that quantile of y, not
+                      of its mean (quantile BART). For bart_fit_extended() and bart_k_fold_cv(); an error elsewhere */
 } bart_options;
 
 BART_API void bart_options_default(bart_options* options, size_t size);
@@ -671,7 +680,8 @@ enum { BART_SEARCH_GRID = 0, BART_SEARCH_RANDOM = 1, BART_SEARCH_HALVING = 2, BA
  * differs in that, as in R, a fold's model of a regression has one chain unless options->num_chains is set. prob_rule: the probability above which the
  * class coded 1 is predicted (0.5 in R). The results: folds (num_rows; from 1), y_hat (num_rows x P; for classification, probabilities), k, nu, q,
  * alpha, num_trees (P each), and by point
- *   regression      L1_err, L2_err, rmse, PseudoRsq
+ *   regression      L1_err, L2_err, rmse, PseudoRsq; of a quantile instead check_loss, PseudoR1, share_below (those of bart_quantile_errors()), and oos_error is
+ *                   the check loss
  *   classification  confusion_matrix (3 x 3P: the points' matrices side by side; actual classes in rows, predicted in columns, the class coded 1 first,
  *                   the shares of errors in the margins), misclassification_error (both rounded to 3 decimals as in R), brier_score, log_loss
  * and oos_error (P): the RMSE or the error that loss names; best: the point (from 0) with the smallest, the first of ties (NaN: none is defined). */
@@ -773,6 +783,7 @@ BART_API bart_status bart_multiclass_convergence_text(const bart_multiclass* mod
 #define BART_KIND_BCF 34
 #define BART_KIND_CENSORED 35
 #define BART_KIND_LOG_RESPONSE 36
+#define BART_KIND_QUANTILE 37
 
 typedef struct bart_extended bart_extended;
 
@@ -809,7 +820,7 @@ BART_API bart_status bart_extended_load(const char* path, bart_extended** out);
 BART_API bart_status bart_extended_serialize(const bart_extended* model, unsigned char* buffer, size_t* size); /* as bart_serialize() */
 BART_API bart_status bart_extended_deserialize(const unsigned char* buffer, size_t size, bart_extended** out);
 
-BART_API int32_t bart_extended_kind(const bart_extended* model); /* BART_KIND_...: the first that applies of 36, 32, 33, 31, 30, 35 */
+BART_API int32_t bart_extended_kind(const bart_extended* model); /* BART_KIND_...: the first that applies of 37, 36, 32, 33, 31, 30, 35 */
 BART_API int32_t bart_extended_is_classification(const bart_extended* model); /* 1 for two classes, 0 for regression and ordinal */
 BART_API int32_t bart_extended_is_censored(const bart_extended* model);
 BART_API int32_t bart_extended_is_heteroskedastic(const bart_extended* model);
@@ -817,6 +828,11 @@ BART_API int32_t bart_extended_is_heteroskedastic(const bart_extended* model);
  * new y, on the scale of y. All else is on the logarithmic scale: sd_mean and sd_draws, bart_extended_linear_part(), bart_extended_trees() with its sigma^2 and
  * residuals, in_sample_mean and the summary. It needs none of the other parts */
 BART_API int32_t bart_extended_is_log_response(const bart_extended* model);
+/* The quantile that the model is of (added in 2.3.1); NaN: none. mean, lower, upper and draws of bart_extended_predict() are of that quantile of y, and there are no
+ * prediction_lower, prediction_upper, sd_mean and sd_draws: for an interval that contains a new y, fit a model for each end. sigma^2 is the variance of the working
+ * (asymmetric Laplace) errors, not that of the noise. A quantile model may have linear covariates and random intercepts, and needs neither */
+BART_API double bart_extended_quantile(const bart_extended* model);
+BART_API double bart_extended_prior_k(const bart_extended* model); /* the k of a quantile model, also of a loaded one; else NaN */
 BART_API int32_t bart_extended_num_samples(const bart_extended* model);
 /* The labels of an ordinal model, from the lowest, or of a classification (that coded 1 first); 0 for regression */
 BART_API int32_t bart_extended_num_labels(const bart_extended* model);
@@ -832,7 +848,7 @@ BART_API bart_status bart_extended_trees(const bart_extended* model, bart_model*
 
 /* At the rows of data, which must have every column of the training data. A group that the training data did not have has the intercept 0 and the variance of the
  * intercepts as further noise. The results: mean (n; the response, the probability of the class coded 1, or the latent mean of an ordinal
- * model), lower and upper (its central credible interval); regression: prediction_lower and prediction_upper (the interval of a new response), sd_mean (the
+ * model), lower and upper (its central credible interval); regression, but of a quantile: prediction_lower and prediction_upper (the interval of a new response), sd_mean (the
  * posterior mean of the standard deviation of the noise); ordinal: class_probs (n x K) and class (n: the most probable level, from 0). With keep_draws also draws
  * (n x num_samples), sd_draws (regression, n x num_samples) and class_draws (ordinal, n x (num_samples * K), level after level). */
 BART_API bart_status bart_extended_predict(const bart_extended* model, const bart_table* data, double conf_level, int32_t keep_draws,
@@ -856,7 +872,8 @@ BART_API bart_status bart_extended_cutpoints(const bart_extended* model, bart_re
 BART_API bart_status bart_extended_aft_survival(const bart_extended* model, const bart_table* data, const double* times, int32_t num_times,
                                                 int32_t log_scale, double horizon, double conf_level, int32_t keep_draws, int32_t num_threads,
                                                 bart_results** out);
-/* What only fitting gives (none after loading): in_sample_mean (n); ordinal also class_probs, class, misclassification_error */
+/* What only fitting gives (none after loading): in_sample_mean (n); ordinal also class_probs, class, misclassification_error; of a quantile model also check_loss,
+ * PseudoR1 and share_below */
 BART_API bart_status bart_extended_fit_results(const bart_extended* model, bart_results** out);
 /* R's summary() (and print()), and the warning about features of new data; buffer, size: as bart_figure_json() */
 BART_API bart_status bart_extended_summary(const bart_extended* model, char* buffer, size_t* size);
@@ -975,11 +992,12 @@ BART_API bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart
  * rhat_of = "f(x)": the largest split R-hat of f(x) at the 50 training rows that bart_convergence_diagnostics() checks with num_rows 50, for which a fitted
  * model keeps these rows; of a bart_extended the whole f(x), as bart_extended_convergence_diagnostics() has it; NaN: too few draws or a loaded model); k (3 numbers:
  * posterior mean and 95% interval) if it was sampled. Regression:
- * sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val. Classification: confusion_matrix (3 x 3: actual classes in
+ * sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val; of a quantile model quantile, prior_k (its k), check_loss, PseudoR1
+ * and share_below in the place of all from L1_err on. Classification: confusion_matrix (3 x 3: actual classes in
  * rows, predicted in columns, the class coded 1 first, the shares of errors in the margins), misclassification_error (both rounded to 3 decimals as in R).
  * Of a loaded model n, num_burn_in, num_cores and time_to_build are NaN, and k, sig_sq_est and what is in sample are not there. prob_rule: 0.5 in R.
  * R's glance() is made of these: nobs = n, num_predictors = p, num_trees, num_samples, num_chains, rhat and, regression, sigma = sqrt(sigsq_mean), rmse,
- * r.squared = PseudoRsq, or, classification and ordinal, misclassification_error (missing where they are not there). R's tidy() is made of
+ * r.squared = PseudoRsq (of a quantile model these three are missing, and quantile, check_loss and pseudo.r1 = PseudoR1 follow), or, classification and ordinal, misclassification_error (missing where they are not there). R's tidy() is made of
  * bart_inclusion_shares() and the sums over the samples of bart_inclusion_counts(): a row per feature (term, inclusion_proportion, count) by
  * decreasing share, ties in the order of the features. */
 BART_API bart_status bart_summary_values(const bart_model* model, double prob_rule, bart_results** out);
@@ -992,7 +1010,7 @@ BART_API bart_status bart_multiclass_summary_values(const bart_multiclass* model
  * of the training data; y: one response per row, none missing: a number, 1 or 0 of a classification, the level from 0 of an ordinal model, the class from 0 of
  * a multiclass one. The results, each one number: held_out_n (the rows) and, regression, held_out_rmse and held_out_coverage (the share of y within the 95%
  * prediction interval), both on the scale of y also for a model of log(y); otherwise held_out_misclassification_error and held_out_brier_score (ordinal and
- * multiclass: the multiclass Brier score), not rounded. A model with a censored response is BART_INVALID. R's list has them after those of bart_summary_values(). */
+ * multiclass: the multiclass Brier score), not rounded. A model with a censored response, or of a quantile (see bart_quantile_errors()), is BART_INVALID. R's list has them after those of bart_summary_values(). */
 BART_API bart_status bart_held_out_errors(const bart_model* model, const bart_table* data, const double* y, double prob_rule, int32_t num_threads,
                                           bart_results** out);
 BART_API bart_status bart_extended_held_out_errors(const bart_extended* model, const bart_table* data, const double* y, int32_t num_threads, bart_results** out);

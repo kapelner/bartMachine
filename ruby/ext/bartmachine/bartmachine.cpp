@@ -150,6 +150,10 @@ void set_options(VALUE given, bart::FitOptions& o) {
   if (!NIL_P(v)) {
     set_response_transform(o, bytes_of(v));
   }
+  v = look_up(given, "quantile");
+  if (!NIL_P(v)) {
+    set_quantile(o, number(v), !NIL_P(look_up(given, "k")));
+  }
   v = look_up(given, "sig_sq_est");
   if (!NIL_P(v)) {
     set_sig_sq_est(o, number(v));
@@ -199,7 +203,7 @@ VALUE options_as_hash(bart::FitOptions o) {
   add("keep_leaf_y_avg", o.keep_leaf_y_avg ? Qtrue : Qfalse);  // not in bart_option_names.hpp
   add("s_sq_y", text("mse"));
   add("response_transform", text("none"));
-  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints", "quantile"}) {
     add(name, Qnil);
   }
   RB_GC_GUARD(steps);
@@ -870,6 +874,15 @@ VALUE regression_errors(VALUE y, VALUE prediction) {
     throw Rice::Exception(rb_eArgError, "there must be one prediction per value of y");
   }
   return packed(bart::regression_error_values(a.data(), b.data(), static_cast<int>(a.size())));
+}
+
+// Of a quantile model: {mean check loss, pseudo R^1, share of y at most the prediction} packed
+VALUE quantile_errors(VALUE y, VALUE prediction, double quantile) {
+  const std::vector<double> a = unpacked<double>(y), b = unpacked<double>(prediction);
+  if (a.size() != b.size()) {
+    throw Rice::Exception(rb_eArgError, "there must be one prediction per value of y");
+  }
+  return packed(bart::quantile_error_values(a.data(), b.data(), static_cast<int>(a.size()), quantile));
 }
 
 VALUE classification_errors(VALUE y, VALUE prob, double prob_rule) {
@@ -1746,6 +1759,7 @@ void Init_bartmachine() {
     core.define_singleton_function("average_prediction", &average_prediction, value, given("models"), given("columns"), Rice::Arg("num_rows"),
                                    Rice::Arg("num_threads"));
     core.define_singleton_function("regression_errors", &regression_errors, value, given("y"), given("prediction"));
+    core.define_singleton_function("quantile_errors", &quantile_errors, value, given("y"), given("prediction"), given("quantile"));
     core.define_singleton_function("classification_errors", &classification_errors, value, given("y"), given("prob"), Rice::Arg("prob_rule"));
     core.define_singleton_function("png_of", &png_of, value, given("pixels"), Rice::Arg("width"), Rice::Arg("height"));
     core.define_singleton_function("figure_residuals_qq", &figure_residuals_qq, given("residuals"));
@@ -1840,6 +1854,7 @@ void Init_bartmachine() {
         .define_method("ordinal?", &Extended::ordinal)
         .define_method("censored?", &Extended::censored)
         .define_method("log_response?", &Extended::log_response)
+        .define_method("quantile", &Extended::quantile)
         .define_method("heteroskedastic?", &Extended::heteroskedastic)
         .define_method("num_samples", &Extended::num_samples)
         .define_method("labels", &extended_labels, value)

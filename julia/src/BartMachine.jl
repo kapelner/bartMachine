@@ -34,7 +34,7 @@ export BartModel, BartMulticlassModel, BartWrapperModel, BartExtendedModel, Bart
 export default_options, default_multiclass_options, default_wrapper_options, default_bcf_options, engine_version
 export feature_names, training_columns, num_rows, num_trees, num_samples, num_features, num_iterations, num_chains, num_burn_in, is_classification, class_names, set_classes!
 export kind, kind_of, bytes, roles, use_missing_data, event_level, multiclass_method, class_order, reference_class, covariances, tree_model, linear_covariates
-export random_intercepts, is_censored, is_heteroskedastic, is_log_response, num_effect_trees, estimated_propensity, fit_results, extended_predictions, class_probabilities
+export random_intercepts, is_censored, is_heteroskedastic, is_log_response, model_quantile, num_effect_trees, estimated_propensity, fit_results, extended_predictions, class_probabilities
 # The model types of MLJ
 export BartRegressor, BartClassifier
 # What R has no function for

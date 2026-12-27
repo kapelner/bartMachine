@@ -128,6 +128,10 @@ async function extended(): Promise<void> {
   void isLog;
   // @ts-expect-error there is no such transform
   await bart.kFoldCv(x, [1, 2, 3], {}, { responseTransform: "sqrt" });
+  const upper = await bart.bartMachine(x, [1, 2, 3], { quantile: 0.9 });
+  const level: number | null = upper.quantile, loss: number = (await upper.bartPredictForTestData(x, [1, 2, 3])).check_loss;
+  // @ts-expect-error a probability
+  await bart.kFoldCv(x, [1, 2, 3], {}, { quantile: "0.9" });
   const ordinal = await bart.bartMachineOrdinal(x, ["lo", "mid", "hi"], ["lo", "mid", "hi"], { ordinalLink: "cloglog", numTrees: 10 });
   const cut: number = ordinal.getCutpoints().get(0, 0);
   const shares: Record<string, number> = model.trees().getVarPropsOverChain();

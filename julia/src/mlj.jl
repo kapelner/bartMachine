@@ -43,8 +43,8 @@ const MLJ_MULTICLASS = (
     (:phi_scale, Union{Nothing, Float64}, "nothing", "`:probit`: the prior of the covariance; `nothing`: the engine's default"),
     (:num_mc, Int, "500", "probit: the normal vectors of the simulated probabilities of predictions"),
 )
-# The options that the types do not have: regression of log(y) is a model of another kind (BartExtendedModel), and a classification has no variance of the errors
-const MLJ_LEFT_OUT = (BartRegressor = (:response_transform,), BartClassifier = (:response_transform, first.(MLJ_REGRESSION)...))
+# The options that the types do not have: regression of log(y) or of a quantile is a model of another kind (BartExtendedModel), and a classification has no variance of the errors
+const MLJ_LEFT_OUT = (BartRegressor = (:response_transform, :quantile), BartClassifier = (:response_transform, :quantile, first.(MLJ_REGRESSION)...))
 
 for (name, hyperparameters) in ((:BartRegressor, (MLJ_SHARED..., MLJ_REGRESSION...)), (:BartClassifier, (MLJ_SHARED..., MLJ_MULTICLASS...)))
     @eval begin
@@ -56,8 +56,9 @@ for (name, hyperparameters) in ((:BartRegressor, (MLJ_SHARED..., MLJ_REGRESSION.
 end
 const MljModel = Union{BartRegressor, BartClassifier}
 
-mlj_defaults(::Type{BartRegressor}) = default_options()
-mlj_defaults(::Type{BartClassifier}) = merge(default_options(), default_multiclass_options())
+# k is a number here, so that it can be tuned: the engine's default without a quantile
+mlj_defaults(::Type{BartRegressor}) = merge(default_options(), (; k = 2.0))
+mlj_defaults(::Type{BartClassifier}) = merge(default_options(), (; k = 2.0), default_multiclass_options())
 
 function mlj_model(T; options...)
     for name in keys(options)
@@ -254,7 +255,7 @@ fit: a chain cannot be continued.
 
 # Hyperparameters
 
-They are the options of [`default_options`](@ref), without `response_transform`.
+They are the options of [`default_options`](@ref), without `response_transform` and `quantile`.
 
 $(mlj_list((MLJ_SHARED..., MLJ_REGRESSION...)))
 
@@ -338,7 +339,7 @@ fit: a chain cannot be continued.
 
 # Hyperparameters
 
-They are the options of [`default_options`](@ref), without `response_transform` and those of the variance of the errors.
+They are the options of [`default_options`](@ref), without `response_transform`, `quantile` and those of the variance of the errors.
 
 $(mlj_list(MLJ_SHARED))
 

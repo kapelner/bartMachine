@@ -179,12 +179,18 @@ module BartMachine
 
     # R's glance(), one row about the model.
     # @return [Hash{String => Object}] "pred_type", "nobs", "num_predictors", "num_trees", "num_samples", "num_chains", "rhat" and "sigma", "rmse",
-    #   "r.squared" (regression) or "misclassification_error"; NaN: not known, such as of a loaded model
+    #   "r.squared" (regression) or "misclassification_error"; NaN: not known, such as of a loaded model. For a quantile model these three are NaN, and "quantile",
+    #   "check_loss" and "pseudo.r1" follow.
     def glance
       s = summary_values
       s.default = Float::NAN
       out = { "pred_type" => s["pred_type"], "nobs" => s["n"], "num_predictors" => s["p"], **%w[num_trees num_samples num_chains rhat].to_h { |name| [name, s[name]] } }
       return out.merge("misclassification_error" => s["misclassification_error"]) unless s["pred_type"] == "regression"
+
+      if s.key?("quantile")
+        return out.merge("sigma" => Float::NAN, "rmse" => Float::NAN, "r.squared" => Float::NAN, "quantile" => s["quantile"], "check_loss" => s["check_loss"],
+                         "pseudo.r1" => s["PseudoR1"])
+      end
 
       out.merge("sigma" => Math.sqrt(s["sigsq_mean"]), "rmse" => s["rmse"], "r.squared" => s["PseudoRsq"])
     end

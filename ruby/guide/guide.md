@@ -110,7 +110,7 @@ num_chains: 0, thin: 1, num_cuts: 0, dispersed_starts: false
 change_any_node: false, sample_k: -1, sparse: -1, num_warm_start: 0
 factor_orders: 0, use_missing_data: false, missing_indicators: false, mh_prob_steps: [2.5, 2.5, 4.0]
 keep_leaf_y_avg: false, s_sq_y: "mse", response_transform: "none", sig_sq_est: nil
-seed: nil, cov_prior_vec: nil, interaction_constraints: nil
+seed: nil, cov_prior_vec: nil, interaction_constraints: nil, quantile: nil
 ```
 
 | Option | Meaning |
@@ -119,7 +119,7 @@ seed: nil, cov_prior_vec: nil, interaction_constraints: nil
 | `num_burn_in` | first iterations of every chain, which are dropped |
 | `num_samples` | posterior draws that are kept, in all chains together. 0 (the default): 1500 for binary classification with a sampled k, else 1000 |
 | `alpha`, `beta` | the prior probability that a node at depth d is split is alpha (1 + d)^(-beta) |
-| `k` | shrinkage of the leaf values: larger is smoother |
+| `k` | shrinkage of the leaf values: larger is smoother. The default is 2, and 5 with `quantile` |
 | `q`, `nu` | the prior of sigma^2: the quantile at which the estimate from the data is put, and its degrees of freedom (regression) |
 | `mh_prob_steps` | how often the sampler tries to grow, prune and change a tree: three weights |
 | `num_chains` | independent chains; 0: one per thread |
@@ -135,6 +135,7 @@ seed: nil, cov_prior_vec: nil, interaction_constraints: nil
 | `missing_indicators` | with `use_missing_data`, also add a feature that says where each feature is missing |
 | `s_sq_y` | the estimate for the prior of sigma^2: `"mse"` of a linear regression, or `"var"`, the variance of y |
 | `response_transform` | `"none"`, or `"log"`: a regression of log(y), y above 0, whose predictions, intervals and errors of `k_fold_cv` are on the scale of y; for `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, and an error elsewhere |
+| `quantile` | a probability strictly between 0 and 1: a regression of that quantile of y instead of its mean, such as 0.5 for the median (quantile BART); for `bart_machine`, `bart_machine_extended` and `k_fold_cv`, whose errors are then the check loss, and an error elsewhere. Not to be confused with `q` |
 | `sig_sq_est` | that estimate itself, on the scale of y |
 | `seed` | of the random numbers; without it every fit differs |
 | `cov_prior_vec` | a weight per column of the data: how often it is proposed for a split |

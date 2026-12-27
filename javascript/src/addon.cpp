@@ -133,6 +133,9 @@ void set_options(bart::FitOptions& o, const Napi::Value& v) {
   if (given.Has("response_transform")) {
     set_response_transform(o, given.Get("response_transform").ToString().Utf8Value());
   }
+  if (given.Has("quantile")) {
+    set_quantile(o, given.Get("quantile").As<Napi::Number>().DoubleValue(), given.Has("k"));
+  }
   if (given.Has("sig_sq_est")) {
     set_sig_sq_est(o, given.Get("sig_sq_est").As<Napi::Number>().DoubleValue());
   }
@@ -163,7 +166,7 @@ Napi::Value default_options(const Napi::CallbackInfo& info) {
   out.Set("keep_leaf_y_avg", o.keep_leaf_y_avg);  // not in bart_option_names.hpp
   out.Set("s_sq_y", "mse");
   out.Set("response_transform", "none");
-  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints", "quantile"}) {
     out.Set(name, info.Env().Null());
   }
   return out;
@@ -1205,6 +1208,7 @@ class Extended : public Napi::ObjectWrap<Extended> {
     out.Set("censored", m.censored());
     out.Set("heteroskedastic", m.heteroskedastic());
     out.Set("log_response", m.log_response());
+    out.Set("quantile", m.quantile());
     out.Set("num_samples", m.num_samples());
     out.Set("labels", array_of(env, m.labels()));
     out.Set("linear_covariates", array_of(env, m.linear_covariates()));
@@ -1769,6 +1773,15 @@ Napi::Value regression_errors(const Napi::CallbackInfo& info) {
   });
 }
 
+// quantile_errors(y, prediction, quantile): Float64Array {mean check loss, pseudo R^1, share of y at most the prediction}
+Napi::Value quantile_errors(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const std::vector<double> y = numbers_of<double>(info[0]), prediction = numbers_of<double>(info[1]);
+    if (y.size() != prediction.size()) throw std::invalid_argument("there must be one prediction per value of y");
+    return array_of(info.Env(), bart::quantile_error_values(y.data(), prediction.data(), static_cast<int>(y.size()), info[2].As<Napi::Number>().DoubleValue()));
+  });
+}
+
 Napi::Value classification_errors(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
     const std::vector<double> y = numbers_of<double>(info[0]), prob = numbers_of<double>(info[1]);
@@ -2231,6 +2244,7 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("reduce", Napi::Function::New(env, reduce));
   exports.Set("average_prediction", Napi::Function::New(env, average_prediction));
   exports.Set("regression_errors", Napi::Function::New(env, regression_errors));
+  exports.Set("quantile_errors", Napi::Function::New(env, quantile_errors));
   exports.Set("classification_errors", Napi::Function::New(env, classification_errors));
   exports.Set("engine_version", BART_VERSION);
   exports.Set("default_options", Napi::Function::New(env, default_options));

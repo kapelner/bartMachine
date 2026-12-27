@@ -36,6 +36,17 @@ inline void set_response_transform(bart::FitOptions& o, const std::string& value
   o.log_response = value == "log";
 }
 
+// quantile, with R's default of k for it. k_given: whether the user set k, which then stays; call it after the other options
+inline void set_quantile(bart::FitOptions& o, double value, bool k_given) {
+  if (!(value > 0 && value < 1)) {
+    throw std::invalid_argument("quantile must be strictly between 0 and 1.");
+  }
+  o.quantile = value;
+  if (!k_given) {
+    o.k = bart::default_k(value);
+  }
+}
+
 // s_sq_y as R names its values
 inline void set_s_sq_y(bart::FitOptions& o, const std::string& value) {
   if (value != "mse" && value != "var") {

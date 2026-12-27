@@ -32,7 +32,7 @@ class Options(TypedDict, total=False):
     num_samples: int | None  #: posterior draws that are kept, in all chains together. 0 (the default): 1500 for binary classification with a sampled k, else 1000
     alpha: float | None  #: base of the prior probability that a node is split
     beta: float | None  #: how fast that probability falls with the depth of the node
-    k: float | None  #: shrinkage of the leaf values: larger is smoother
+    k: float | None  #: shrinkage of the leaf values: larger is smoother. The default is 2, and 5 with ``quantile``
     q: float | None  #: quantile of the prior of sigma^2 at which the estimate from the data is put (regression)
     nu: float | None  #: degrees of freedom of the prior of sigma^2 (regression)
     mh_prob_steps: Sequence[float] | None  #: how often the sampler tries to grow, prune and change a tree: three weights
@@ -54,6 +54,9 @@ class Options(TypedDict, total=False):
     #: ``"none"`` (the default), or ``"log"``: a regression of log(y), y > 0, whose predictions, intervals and errors of :func:`k_fold_cv` are on the scale of y. For
     #: :func:`bart_machine`, :func:`bart_machine_extended`, :func:`bart_machine_cv` and :func:`k_fold_cv`; elsewhere give log(y) as the response
     response_transform: str | None
+    #: a probability strictly between 0 and 1: a regression of that quantile of y instead of its mean, e.g. 0.5 for the median (quantile BART). For :func:`bart_machine`,
+    #: :func:`bart_machine_extended` and :func:`k_fold_cv`, whose errors are then the check loss. Not to be confused with ``q``
+    quantile: float | None
     seed: int | None  #: of the random numbers; without it every fit differs
     cov_prior_vec: Sequence[float] | None  #: a weight per column of the data: how often it is proposed for a split
     interaction_constraints: Sequence[Sequence[int | str]] | None  #: groups of columns (names or numbers from 0) that may interact
@@ -777,7 +780,8 @@ def bart_machine(
 
     As R's ``bartMachine()``, it also makes the models whose sampler does more than the trees, of class :class:`ExtendedModel`: of an ordered pandas categorical
     with three or more categories (:func:`bart_machine_ordinal`), and with ``linear_covariates``, ``random_intercepts``, ``censored`` or ``y_upper``, or
-    ``heteroskedastic`` (:func:`bart_machine_extended`), whose options it then takes too, and models of log(y) with ``response_transform="log"``.
+    ``heteroskedastic`` (:func:`bart_machine_extended`), whose options it then takes too, models of log(y) with ``response_transform="log"``, and of a quantile of y
+    with ``quantile``.
 
     :param X: the predictors: a numeric matrix, whose columns are then called x1, x2, ..., a pandas DataFrame, or a dict of columns. Columns of
         texts and categoricals are factors. NaN, None and pandas's NA are missing values, which need ``use_missing_data=True``.
@@ -806,7 +810,7 @@ def bart_machine(
                 raise TypeError(f"{name} is for regressions, and y is ordinal")
         return bart_machine_ordinal(X, y, num_threads=num_threads, progress=progress, verbose=verbose,
                                     print_tree_illustrations=print_tree_illustrations, **extended, **given)
-    if extended or given.get("response_transform") == "log":
+    if extended or given.get("response_transform") == "log" or given.get("quantile") is not None:
         if "ordinal_link" in extended:
             raise TypeError("ordinal_link is for an ordinal response, an ordered pandas categorical: for others use bart_machine_ordinal")
         return bart_machine_extended(X, y, classification=classification, positive_class=positive_class, num_threads=num_threads, progress=progress, verbose=verbose,
@@ -900,9 +904,9 @@ class CrossValidation:
     predictions: Floats
     folds: Ints  #: the fold of every row, from 0
     #: per point, by R's names: ``L1_err``, ``L2_err``, ``rmse``, ``PseudoRsq`` or, for classification, ``misclassification_error`` (rounded to 3
-    #: decimals, as in R), ``brier_score``, ``log_loss``; ordinal also ``ranked_probability_score``
+    #: decimals, as in R), ``brier_score``, ``log_loss``; ordinal also ``ranked_probability_score``; with ``quantile`` only ``check_loss``, ``PseudoR1``, ``share_below``
     errors: dict[str, Floats]
-    oos_error: Floats  #: per point, the error that ``best`` minimizes: the RMSE or, for classification, that of ``loss_function``
+    oos_error: Floats  #: per point, the error that ``best`` minimizes: the RMSE, the check loss with ``quantile`` or, for classification, that of ``loss_function``
     best: int | None  #: the point (from 0) with the smallest ``oos_error``, the first of ties; None if it is defined for none
     #: classification: points x 3 x 3, as R prints it: the actual classes in rows and the predicted in columns, in the order of ``confusion_labels``,
     #: and the shares of errors in the margins; None for a regression
@@ -971,7 +975,8 @@ def k_fold_cv(
     results = dict(_core.k_fold_cv(*problem.args, columns, len(points), _folds(folds_vec, k_folds), k_folds, _one_of("brier" if loss_function is None else loss_function, LOSSES, "loss"),
                                    float(prob_rule_class), _threads(num_threads), progress))
     best = float(results["best"][0])
-    of_kind = ("L1_err", "L2_err", "rmse", "PseudoRsq") if problem.classes is None else ("misclassification_error", "brier_score", "log_loss")
+    of_kind = (("misclassification_error", "brier_score", "log_loss") if problem.classes is not None
+               else ("L1_err", "L2_err", "rmse", "PseudoRsq") if problem.options.get("quantile") is None else ("check_loss", "PseudoR1", "share_below"))
     confusion = None if problem.classes is None else np.stack(np.split(results["confusion_matrix"], len(points), axis=1))
     return CrossValidation(points, results["y_hat"], _folds_of(results), {name: results[name] for name in of_kind}, results["oos_error"],
                            None if math.isnan(best) else int(best), confusion, None if problem.classes is None else (problem.classes[1], problem.classes[0]))
