@@ -173,6 +173,15 @@ final class Bart
         return new RegressionErrors($out[0], $out[1], $out[2], $out[3]);
     }
 
+    /** @internal */
+    public static function quantileErrors(array $y, array $prediction, float $quantile): QuantileErrors
+    {
+        [$ys, $ps] = self::pair($y, $prediction);
+        $out = Library::ffi()->new('double[3]');
+        Native::check(Library::ffi()->bart_quantile_errors($ys, $ps, count($y), $quantile, $out));
+        return new QuantileErrors($out[0], $out[1], $out[2]);
+    }
+
     /**
      * The errors of predicted probabilities of a binary response, computed by the engine as R's summary() (in sample) and k_fold_cv() (out of fold)
      * compute them.
@@ -452,7 +461,8 @@ final class Bart
 
     /**
      * Builds a model of numbers or two classes with at least one of the parts of ExtendedOptions, or a model of log(y): the options then have
-     * ResponseTransform::Log, which combines with all parts but censoring.
+     * ResponseTransform::Log, which combines with all parts but censoring. Or a model of a quantile (Options::$quantile), which combines with linear covariates and random
+     * intercepts.
      *
      * @param DataTable $data the predictors, with the linear covariates and the groups among them
      * @param Response|array<int|float> $response as for bartMachine()
@@ -717,7 +727,7 @@ final class Bart
         return match ($kind) {
             ModelKind::Regression, ModelKind::Classification => Model::fromBytes($bytes, $classLabels),
             ModelKind::MulticlassSequential, ModelKind::MulticlassProbitIndependent, ModelKind::MulticlassProbit => MulticlassModel::fromBytes($bytes),
-            ModelKind::LinearPart, ModelKind::RandomIntercepts, ModelKind::Ordinal, ModelKind::Heteroskedastic, ModelKind::Censored, ModelKind::LogResponse =>
+            ModelKind::LinearPart, ModelKind::RandomIntercepts, ModelKind::Ordinal, ModelKind::Heteroskedastic, ModelKind::Censored, ModelKind::LogResponse, ModelKind::Quantile =>
                 ExtendedModel::fromBytes($bytes),
             ModelKind::Bcf => BcfModel::fromBytes($bytes),
             default => WrapperModel::fromBytes($bytes),

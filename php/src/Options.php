@@ -29,8 +29,8 @@ final class Options
     public readonly float $alpha;
     /** How fast that probability falls with depth d: alpha (1 + d)^-beta */
     public readonly float $beta;
-    /** How strongly the values of the leaves are shrunk; larger is more */
-    public readonly float $k;
+    /** How strongly the values of the leaves are shrunk; larger is more. null (the engine's default): 5 with a quantile, else 2 */
+    public readonly ?float $k;
     /** The quantile of the prior of the error variance at which its rough estimate lies. Regression only. */
     public readonly float $q;
     /** The degrees of freedom of the prior of the error variance. Regression only. */
@@ -63,6 +63,10 @@ final class Options
     /** ResponseTransform::Log: a regression of log(y), y > 0, whose predictions, intervals and errors of Bart::kFoldCv() are on the scale of y. For
      * Bart::bartMachineExtended(), Bart::bartMachineExtendedCV() and Bart::kFoldCv(); everything else refuses it: give it log(y) as the response. */
     public readonly ResponseTransform $responseTransform;
+    /** A probability strictly between 0 and 1: a regression of that quantile of the response instead of its mean, such as 0.5 for the median (quantile BART); null: the mean.
+     * For Bart::bartMachineExtended(), which then needs none of its parts, and Bart::kFoldCv(), whose errors are then $quantileErrors; everything else refuses it. Not to be
+     * confused with q. */
+    public readonly ?float $quantile;
     /** From what the rough estimate of the error variance is computed. Regression only. */
     public readonly VarianceEstimate $varianceEstimate;
     /** The rough estimate of the error variance, on the scale of the response squared; null: it is computed. Regression only. */
@@ -101,6 +105,7 @@ final class Options
         ?array $interactionConstraints = null,
         ?bool $keepLeafYAvg = null,
         ?ResponseTransform $responseTransform = null,
+        ?float $quantile = null,
     ) {
         $d = self::defaults();
         $this->numTrees = $numTrees ?? $d->num_trees;
@@ -111,7 +116,7 @@ final class Options
         $this->seed = $seed ?? ($d->has_seed !== 0 ? $d->seed : null);
         $this->alpha = $alpha ?? $d->alpha;
         $this->beta = $beta ?? $d->beta;
-        $this->k = $k ?? $d->k;
+        $this->k = $k ?? (is_nan($d->k) ? null : $d->k);
         $this->q = $q ?? $d->q;
         $this->nu = $nu ?? $d->nu;
         if ($mhProbSteps !== null && (count($mhProbSteps) !== 3 || !array_is_list($mhProbSteps))) {
@@ -133,6 +138,10 @@ final class Options
         $this->interactionConstraints = $interactionConstraints === null ? null : array_values(array_map(array_values(...), $interactionConstraints));
         $this->keepLeafYAvg = $keepLeafYAvg ?? $d->keep_leaf_y_avg !== 0;
         $this->responseTransform = $responseTransform ?? ResponseTransform::from($d->response_transform);
+        if ($quantile !== null && is_nan($quantile)) { // C's "none"
+            throw new \InvalidArgumentException('quantile must be strictly between 0 and 1.');
+        }
+        $this->quantile = $quantile;
     }
 
     /**
@@ -160,13 +169,13 @@ final class Options
     public static function of(CData $o): self
     {
         return new self(numTrees: $o->num_trees, numBurnIn: $o->num_burn_in, numSamples: $o->num_samples, numChains: $o->num_chains, thin: $o->thin,
-            seed: $o->has_seed !== 0 ? $o->seed : null, alpha: $o->alpha, beta: $o->beta, k: $o->k, q: $o->q, nu: $o->nu,
+            seed: $o->has_seed !== 0 ? $o->seed : null, alpha: $o->alpha, beta: $o->beta, k: is_nan($o->k) ? null : $o->k, q: $o->q, nu: $o->nu,
             mhProbSteps: [$o->mh_prob_steps[0], $o->mh_prob_steps[1], $o->mh_prob_steps[2]], numCuts: $o->num_cuts, dispersedStarts: $o->dispersed_starts !== 0,
             changeAnyNode: $o->change_any_node !== 0, sampleK: $o->sample_k < 0 ? null : $o->sample_k !== 0, sparse: $o->sparse < 0 ? null : $o->sparse !== 0,
             numWarmStart: $o->num_warm_start, factorOrders: $o->factor_orders, useMissingData: $o->use_missing_data !== 0,
             missingIndicators: $o->missing_indicators !== 0, varianceEstimate: VarianceEstimate::from($o->s_sq_y),
             sigSqEst: is_nan($o->sig_sq_est) ? null : $o->sig_sq_est, keepLeafYAvg: $o->keep_leaf_y_avg !== 0,
-            responseTransform: ResponseTransform::from($o->response_transform));
+            responseTransform: ResponseTransform::from($o->response_transform), quantile: is_nan($o->quantile) ? null : $o->quantile);
     }
 
     /**
@@ -212,7 +221,7 @@ final class Options
         $o->seed = $this->seed ?? 0;
         $o->alpha = $this->alpha;
         $o->beta = $this->beta;
-        $o->k = $this->k;
+        $o->k = $this->k ?? NAN;
         $o->q = $this->q;
         $o->nu = $this->nu;
         foreach ($this->mhProbSteps as $i => $weight) {
@@ -229,6 +238,7 @@ final class Options
         $o->missing_indicators = (int) $this->missingIndicators;
         $o->keep_leaf_y_avg = (int) $this->keepLeafYAvg;
         $o->response_transform = $this->responseTransform->value;
+        $o->quantile = $this->quantile ?? NAN;
         $o->s_sq_y = $this->varianceEstimate->value;
         $o->sig_sq_est = $this->sigSqEst ?? NAN;
         $names = $data->names();

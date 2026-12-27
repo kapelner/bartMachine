@@ -41,6 +41,8 @@ enum ModelKind: int
     case Censored = 35;
     /** ExtendedModel of the logarithm of the response (ResponseTransform::Log), with any of the parts but censoring, or none */
     case LogResponse = 36;
+    /** ExtendedModel of a quantile of the response (Options::$quantile), with a linear part, random intercepts, both or none */
+    case Quantile = 37;
 
     /** The engine's name of the kind, which is R's, such as "competing_risks". */
     public function label(): string
