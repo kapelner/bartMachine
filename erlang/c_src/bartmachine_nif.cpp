@@ -231,7 +231,7 @@ struct Options {
 #define INT(member) (get(#member) && get_int(env, value, &o.member))
 #define NUMBER(member) (get(#member) && get_number(env, value, &o.member))
 #define FLAG(member) (get(#member) && get_flag(env, value, &o.member))
-    if (!(FLAG(classification) && INT(num_trees) && INT(num_burn_in) && INT(num_samples) && NUMBER(alpha) && NUMBER(beta) && NUMBER(k) && NUMBER(q) &&
+    if (!(FLAG(classification) && INT(num_trees) && INT(num_burn_in) && INT(num_samples) && NUMBER(alpha) && NUMBER(beta) && NUMBER(q) &&
           NUMBER(nu) && INT(num_chains) && INT(thin) && INT(num_cuts) && FLAG(dispersed_starts) && FLAG(change_any_node) &&
           INT(num_warm_start) && INT(factor_orders) && FLAG(use_missing_data) && FLAG(missing_indicators))) {
       return false;
@@ -246,7 +246,13 @@ struct Options {
       return false;
     }
     o.response_transform = is_atom(env, value, "log") ? BART_TRANSFORM_LOG : BART_TRANSFORM_NONE;
-    // undefined: the engine's default, which depends on the kind of model
+    // undefined: none, or the engine's default, which depends on the kind of model
+    if (!get("quantile") || !(is_atom(env, value, "undefined") || get_number(env, value, &o.quantile))) {
+      return false;
+    }
+    if (!get("k") || !(is_atom(env, value, "undefined") || get_number(env, value, &o.k))) {
+      return false;
+    }
     if (!get("sample_k") || !(is_atom(env, value, "undefined") || get_flag(env, value, &o.sample_k))) {
       return false;
     }
@@ -475,7 +481,8 @@ ERL_NIF_TERM options_map(ErlNifEnv* env, const bart_options& o) {
   put("num_samples", enif_make_int(env, o.num_samples));
   put("alpha", enif_make_double(env, o.alpha));
   put("beta", enif_make_double(env, o.beta));
-  put("k", enif_make_double(env, o.k));
+  put("k", o.k == o.k ? enif_make_double(env, o.k) : atom(env, "undefined"));
+  put("quantile", o.quantile == o.quantile ? enif_make_double(env, o.quantile) : atom(env, "undefined"));
   put("q", enif_make_double(env, o.q));
   put("nu", enif_make_double(env, o.nu));
   put("mh_prob_steps", enif_make_tuple3(env, enif_make_double(env, o.mh_prob_steps[0]), enif_make_double(env, o.mh_prob_steps[1]),
@@ -2107,7 +2114,7 @@ ERL_NIF_TERM nif_reduce(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
 }
 
 // errors(Y, Prediction, Rule): Rule undefined for bart_regression_errors -> {ok, {L1, L2, Rmse, PseudoRsq}}; a number for
-// bart_classification_errors -> {ok, {[A, B, C, D], Misclassified, Brier, LogLoss}}
+// bart_classification_errors -> {ok, {[A, B, C, D], Misclassified, Brier, LogLoss}}; {quantile, Quantile} for bart_quantile_errors -> {ok, [CheckLoss, PseudoR1, ShareBelow]}
 ERL_NIF_TERM nif_errors(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
     Array<double> y, p;
@@ -2124,6 +2131,17 @@ ERL_NIF_TERM nif_errors(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       }
       return ok(env, enif_make_tuple4(env, enif_make_double(env, out[0]), enif_make_double(env, out[1]), enif_make_double(env, out[2]),
                                       enif_make_double(env, out[3])));
+    }
+    const ERL_NIF_TERM* pair;
+    int arity;
+    if (enif_get_tuple(env, argv[2], &arity, &pair) && arity == 2 && is_atom(env, pair[0], "quantile") && get_number(env, pair[1], &rule)) {
+      double out[3];
+      const bart_status status = bart_quantile_errors(y.or_null(), p.or_null(), n, rule, out);
+      if (status != BART_OK) {
+        return error_of(env, status, bart_last_error());
+      }
+      // NaN: the response is constant
+      return ok(env, enif_make_list3(env, enif_make_double(env, out[0]), out[1] == out[1] ? enif_make_double(env, out[1]) : atom(env, "nan"), enif_make_double(env, out[2])));
     }
     if (!get_number(env, argv[2], &rule)) {
       return enif_make_badarg(env);
@@ -2564,6 +2582,8 @@ ERL_NIF_TERM nif_extended_info(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     put("censored", flag(bart_extended_is_censored(m)));
     put("heteroskedastic", flag(bart_extended_is_heteroskedastic(m)));
     put("log_response", flag(bart_extended_is_log_response(m)));
+    const double quantile = bart_extended_quantile(m);
+    put("quantile", quantile == quantile ? enif_make_double(env, quantile) : atom(env, "undefined"));
     put("num_samples", enif_make_int(env, bart_extended_num_samples(m)));
     put("labels", texts_term(env, bart_extended_num_labels(m), [&](int32_t i) { return bart_extended_label(m, i); }));
     put("linear_covariates", texts_term(env, bart_extended_num_linear_covariates(m), [&](int32_t i) { return bart_extended_linear_covariate(m, i); }));

@@ -92,13 +92,15 @@ Models are freed by the garbage collector.
 -doc """
 The options of a model with their defaults, which are the engine's. Every function that builds models takes them in its map of options.
 
-`num_trees`, `num_burn_in`, `num_samples` (0 (the default): 1500 for binary classification with a sampled k, else 1000), `alpha`, `beta`, `k`, `q`, `nu`, `mh_prob_steps` (a tuple of three probabilities), `num_chains` (0: one per
+`num_trees`, `num_burn_in`, `num_samples` (0 (the default): 1500 for binary classification with a sampled k, else 1000), `alpha`, `beta`, `k` (`undefined`: 5 with a `quantile`, else 2), `q`, `nu`, `mh_prob_steps` (a tuple of three probabilities), `num_chains` (0: one per
 thread), `thin`, `num_cuts`, `dispersed_starts`, `change_any_node`, `sample_k` (`undefined`: the engine's default, which samples `k` for classification only), `sparse` (`undefined`: the default of the model, on, but off
 for `bart_machine_causal/4`, whose small average effects the sparse prior shrinks), `num_warm_start`, `factor_orders`, `use_missing_data`,
 `missing_indicators`, `keep_leaf_y_avg` (the kept trees also hold the average response of the training rows in every leaf; it changes no draw, and
 the model file never holds them), `response_transform` (`none`, or `log`: a regression of the logarithm of a response above 0, whose predictions and
 intervals are on the scale of the response, for `bart_machine/3`, `bart_machine_extended/3`, `bart_machine_cv/3` and `k_fold_cv/3`; the other functions refuse
-it: give them the logarithm as the response), `s_sq_y` (`ols` or `variance`), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
+it: give them the logarithm as the response), `quantile` (`undefined`, or a probability strictly between 0 and 1: a regression of that quantile of the response instead of
+its mean, such as 0.5 for the median, for `bart_machine/3`, `bart_machine_extended/3` and `k_fold_cv/3`, whose errors are then the check loss; the other functions refuse
+it; not to be confused with `q`), `s_sq_y` (`ols` or `variance`), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
 `cov_prior_vec` (`undefined`, or a weight per column), `interaction_constraints` (groups of names of columns that may interact; `[]`: all may) and
 `num_threads` (the threads of the engine; by default the logical processors). The names are those of the R package bartMachine, whose help says
 what each does.
@@ -209,7 +211,7 @@ Options: those of `default_options/0`, and `target`, `progress`, `stop` and `ver
 the sampler starts); and `print_tree_illustrations`: `true` also draws the trees to PNG files in the working directory (`file:get_cwd/0`), a file per
 posterior sample with its trees side by side: `BART_sample_00001.png`, `BART_sample_00002.png`, ... At a split is its rule, which sends a row to the left, at a
 leaf its value. This is slow, and there are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
-With `response_transform => log` the model is that of `bart_machine_extended/3`.
+With `response_transform => log` or a `quantile` the model is that of `bart_machine_extended/3`.
 """.
 -spec bart_machine(table(), response(), options()) -> result(model() | multiclass() | extended()).
 bart_machine(X, Y, Opts) ->
@@ -220,7 +222,7 @@ bart_machine(X, Y, Opts) ->
                 bart_machine_multiclass(X, Y, maps:remove(print_tree_illustrations, Opts))
             end);
         false ->
-            case is_log(Opts) of
+            case is_log(Opts) orelse is_quantile(Opts) of
                 true -> bart_machine_extended(X, Y, Opts);
                 false -> fit_two(X, Y, Opts)
             end
@@ -229,6 +231,8 @@ bart_machine(X, Y, Opts) ->
 %% a model of the logarithm of the response, which is an extended one
 is_log(#{response_transform := log}) -> true;
 is_log(_) -> false.
+
+is_quantile(Opts) -> is_map(Opts) andalso maps:get(quantile, Opts, undefined) =/= undefined.
 
 %% more than two classes: a multiclass model, as R's bartMachine() makes one
 is_multiclass(Y, Opts) when is_list(Y), is_map(Opts), not is_map_key(target, Opts) ->
@@ -485,7 +489,7 @@ predict_class(_, _, _) -> {error, {invalid, <<"this is not a model with classes"
 most_probable(Probabilities, Classes) -> [element(2, lists:max(lists:zip(Row, Classes))) || Row <- Probabilities].
 
 -doc #{equiv => bart_predict_for_test_data(Model, NewData, NewY, #{})}.
--spec bart_predict_for_test_data(model() | multiclass(), table(), response()) -> result(map()).
+-spec bart_predict_for_test_data(model() | multiclass() | extended(), table(), response()) -> result(map()).
 bart_predict_for_test_data(Model, NewData, NewY) -> bart_predict_for_test_data(Model, NewData, NewY, #{}).
 
 -doc """
@@ -495,10 +499,13 @@ R's `bart_predict_for_test_data()`: the predictions at the rows of `NewData`, wh
 - Classification: `#{y_hat, p_hat, counts, misclassified, brier, log_loss}`, the predicted classes, the probabilities of the target class, and the errors of
   `classification_errors/3`; the target class is predicted where its probability is above the option `prob_rule_class` (0.5).
 - Of a multiclass model likewise, with `p_hat` a list per row and the errors of `multiclass_errors/3`.
+- Of a model of a `quantile` of `bart_machine_extended/3`: `#{y_hat, e, check_loss, pseudo_r1, share_below}`, the predicted quantiles, `NewY` less them, the mean check loss, 1 minus
+  its ratio to that of the sample quantile of `NewY`, and the share of the responses at most their predictions. The errors of its other models are those of
+  `summary_values/2` with `new_data` and `new_y`.
 
 Options: `prob_rule_class` (two classes), `stop`, `verbose`.
 """.
--spec bart_predict_for_test_data(model() | multiclass(), table(), response(), options()) -> result(map()).
+-spec bart_predict_for_test_data(model() | multiclass() | extended(), table(), response(), options()) -> result(map()).
 bart_predict_for_test_data({bartmachine_multiclass, _, _} = Model, NewData, NewY, Opts) ->
     guarded(fun() ->
         {ok, #{classes := Classes}} = multiclass_info(Model),
@@ -526,6 +533,22 @@ bart_predict_for_test_data({bartmachine_model, _, Classes, _} = Model, NewData, 
                 Name = text(Target),
                 {ok, Errors} = classification_errors([case text(Y) of Name -> 1; _ -> 0 end || Y <- NewY], Mean, ProbRule),
                 {ok, Errors#{y_hat => [case P > ProbRule of true -> Target; false -> Other end || P <- Mean], p_hat => Mean}}
+        end
+    end);
+bart_predict_for_test_data({bartmachine_extended, _, _} = Model, NewData, NewY, Opts) ->
+    guarded(fun() ->
+        {ok, #{quantile := Quantile}} = extended_info(Model),
+        Quantile =:= undefined
+            andalso invalid("bart_predict_for_test_data is for quantile models here: summary_values/2 with new_data and new_y has the errors of the others"),
+        case predict(Model, NewData, maps:remove(keep_draws, Opts)) of
+            {ok, #{mean := Mean}} ->
+                is_list(NewY) andalso length(Mean) =:= length(NewY) orelse invalid("new_y must have an element per row of the data"),
+                case bartmachine_nif:errors(doubles(new_y, NewY), doubles(prediction, Mean), {quantile, Quantile}) of
+                    {ok, [CheckLoss, PseudoR1, ShareBelow]} ->
+                        {ok, #{y_hat => Mean, e => [Y - P || {Y, P} <- lists:zip(NewY, Mean)], check_loss => CheckLoss, pseudo_r1 => PseudoR1, share_below => ShareBelow}};
+                    Error -> Error
+                end;
+            Error -> Error
         end
     end);
 bart_predict_for_test_data(_, _, _, _) -> {error, {invalid, <<"this is not a model of bart_machine/3">>}}.
@@ -958,11 +981,11 @@ same seed; or give `folds_vec`, the fold of every row: 1, 2, .... As in R, a fol
 Returns a map with `predictions` (for every point of the grid the list of the out-of-fold predictions at the rows; for classification, probabilities of
 the target), `points` (as maps), `folds` (the fold of every row) and the errors, a list with one per point:
 
-- regression: `l1`, `l2`, `rmse` and `pseudo_rsq`;
+- regression: `l1`, `l2`, `rmse` and `pseudo_rsq`; with the option `quantile` instead `check_loss`, `pseudo_r1` and `share_below`, as `bart_predict_for_test_data/4`;
 - classification: `confusion_matrix` (three rows: the actual classes in rows, the predicted ones in columns, in the order of `classes`, the target
   first, and the shares of errors in the margins), `misclassification_error` (rounded to 3 decimals as in R), `brier_score` and `log_loss`; a row is
   predicted to be of the target class when its probability is above the option `prob_rule_class` (0.5);
-- `oos_error`, the one to compare: the RMSE or, for classification, what the option `loss_function` names (`brier`, the default, `log` or
+- `oos_error`, the one to compare: the RMSE, the check loss or, for classification, what the option `loss_function` names (`brier`, the default, `log` or
   `misclassification`), and `best`, the number of the point with the smallest, from 1 (`undefined` if no error is defined).
 
 `bart_machine_cv/3` also builds the model with the best setting.
@@ -988,6 +1011,8 @@ k_fold_cv(X, Y, Opts) ->
             {ok, Items} ->
                 R = results_of(Items),
                 Errors = case Classes of
+                             undefined when is_map_key(check_loss, R) ->
+                                 #{check_loss => maps:get(check_loss, R), pseudo_r1 => maps:get('PseudoR1', R), share_below => maps:get(share_below, R)};
                              undefined ->
                                  #{l1 => maps:get('L1_err', R), l2 => maps:get('L2_err', R), rmse => maps:get(rmse, R), pseudo_rsq => maps:get('PseudoRsq', R)};
                              {Other, Target} ->
@@ -2208,7 +2233,7 @@ from_binary(Bin) ->
             Made(bartmachine_multiclass, fun bartmachine_nif:multiclass_deserialize/1);
         {ok, bcf} -> Made(bartmachine_bcf, fun bartmachine_nif:bcf_deserialize/1);
         {ok, Kind} when Kind =:= linear_part; Kind =:= random_intercepts; Kind =:= ordinal; Kind =:= heteroskedastic; Kind =:= censored;
-                        Kind =:= log_response ->
+                        Kind =:= log_response; Kind =:= quantile ->
             Made(bartmachine_extended, fun bartmachine_nif:extended_deserialize/1);
         {ok, _} -> Made(bartmachine_wrapper, fun bartmachine_nif:wrapper_deserialize/1);
         Error -> Error
@@ -2425,7 +2450,8 @@ multiclass_call(_, _, _, _, _, _) -> {error, {invalid, <<"this is not a multicla
 
 -doc """
 A regression or, for `Y` of two classes, a classification whose sampler does more than the trees, as R's `bartMachine()` with these arguments. At least one
-of the parts must be used, or `response_transform => log`, which combines with all of them but censoring, and they can be combined; censoring and
+of the parts must be used, or `response_transform => log`, which combines with all of them but censoring, or a `quantile`, which combines with linear covariates and random
+intercepts, and they can be combined; censoring and
 heteroskedastic noise need a regression. The options, besides those of `bart_machine/3`:
 
 - `linear_covariates`: names of columns of numbers that enter linearly; the trees do not split on them;
@@ -2653,9 +2679,11 @@ ordinal_pd_plot({_, Ref, _} = Model, X, J, Values, Opts) ->
 doubles_of(Bin) -> [V || <<V:8/binary>> <= Bin].
 
 -doc """
-What a model of `bart_machine_extended/3` or `bart_machine_ordinal/4` is: a map with `kind` (`log_response`, `ordinal`, `heteroskedastic`, `random_intercepts`, `linear_part` or `censored`, the
+What a model of `bart_machine_extended/3` or `bart_machine_ordinal/4` is: a map with `kind` (`quantile`, `log_response`, `ordinal`, `heteroskedastic`, `random_intercepts`, `linear_part` or `censored`, the
 first that applies), `classification`, `censored`, `heteroskedastic`, `log_response` (a model of the logarithm of the response: `predict/3` is on the scale of the
-response; the standard deviation of the noise, the linear part, the trees, the fitted values and the summary are on that of its logarithm), `num_samples`, `labels` (of an ordinal model from the lowest level; of a classification the
+response; the standard deviation of the noise, the linear part, the trees, the fitted values and the summary are on that of its logarithm), `quantile` (the probability of the quantile that the predictions are of, or `undefined`; sigma^2 of the trees is then the variance of the working
+errors, not that of the noise, and there are no prediction intervals: for an interval that contains a new response with probability 0.9, build two models, of the quantiles 0.05 and
+0.95), `num_samples`, `labels` (of an ordinal model from the lowest level; of a classification the
 target class first; else `[]`), `linear_covariates`, `random_intercepts` (the column of the groups, or `undefined`) and `groups`.
 """.
 -spec extended_info(extended()) -> result(map()).
@@ -2997,7 +3025,7 @@ summary_values(Model) -> summary_values(Model, #{}).
 The list that R's `summary()` returns, unrounded: the numbers behind `summary/1`, by R's names. Always `version` (of the engine), `pred_type` (`regression`,
 `classification`, `ordinal` or `multiclass`), `n`, `num_trees`, `num_burn_in`, `num_samples` and `time_to_build` (seconds), and but for a multiclass model `p`,
 `num_chains`, `num_cores`, `thin` and `use_missing_data`; `rhat` and `rhat_of` (`'f(x)'`: the largest split R-hat at 50 training rows; `nan` for a model from a file) for a regression or classification; `k` (posterior mean and
-95% interval) if it was sampled. Regression: `sig_sq_est`, `sigsq_mean`, `'L1_err'`, `'L2_err'`, `rmse`, `'PseudoRsq'`, `normality_p_val`, `zero_mean_p_val`;
+95% interval) if it was sampled. Regression: `sig_sq_est`, `sigsq_mean`, `'L1_err'`, `'L2_err'`, `rmse`, `'PseudoRsq'`, `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `'L1_err'` on `quantile`, `prior_k`, `check_loss`, `'PseudoR1'`, `share_below`);
 classification and multiclass: `confusion_matrix`; classification and ordinal: `misclassification_error`; multiclass: `classes` and `multiclass_method`. `nan` is R's
 `NA`. What a model does not know, as one from a file its fit to the training data, is not there. Option of a classification: `prob_rule_class` (0.5).
 
@@ -3052,7 +3080,7 @@ summary_value(_, Values) -> Values.
 
 -doc """
 The size, fit and convergence of a model in one row, R's `generics::glance()`: `#{pred_type, nobs, num_predictors, num_trees, num_samples, num_chains, rhat}` and for a
-regression `sigma` (the square root of the posterior mean of sigma^2), `rmse` and `r_squared` (R's `r.squared`, the in-sample pseudo-R^2), else
+regression `sigma` (the square root of the posterior mean of sigma^2), `rmse` and `r_squared` (R's `r.squared`, the in-sample pseudo-R^2), for a model of a quantile `undefined` with `quantile`, `check_loss` and `pseudo_r1` beside them, else
 `misclassification_error`. `undefined` stands for what is not known, as the fit to the training data of a model from a file.
 """.
 -spec glance(model() | extended()) -> result(map()).
@@ -3064,6 +3092,8 @@ glance(Model) ->
         Row = #{pred_type => Type, nobs => Get(n), num_predictors => Get(p), num_trees => Get(num_trees), num_samples => Get(num_samples),
                 num_chains => Get(num_chains), rhat => Get(rhat)},
         {ok, case Type of
+                 regression when is_map_key(quantile, V) ->
+                     Row#{sigma => undefined, rmse => undefined, r_squared => undefined, quantile => Get(quantile), check_loss => Get(check_loss), pseudo_r1 => Get('PseudoR1')};
                  regression -> Row#{sigma => math:sqrt(Get(sigsq_mean)), rmse => Get(rmse), r_squared => Get('PseudoRsq')};
                  _ -> Row#{misclassification_error => Get(misclassification_error)}
              end}
