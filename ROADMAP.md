@@ -32,7 +32,6 @@ work).
 |---|---|---|---|---|
 | 2.3.0 | Release on GitHub and R-universe, of the R package only, not on CRAN: the last studies, the tag and the GitHub release, the merge into `master` | Yes | Days | Low |
 | 2.3.1 | CRAN release: the first 2.x version there (2.0.0 to 2.3.0 are not submitted), with notes to the maintainers; bartMachineJARs is archived afterwards | Yes | Days, plus two weeks of notice | Low |
-| 2.3.1 | The R package's folder moves from `bartMachine/` to `R/`, before the other work of 2.3.1 | Yes, no engine change | Not estimated | Medium |
 | 2.3.1 | The other languages get what only R has: quantile BART, nonparametric errors and the log-linear models (in R since 2.3.0) | Yes | Not estimated | Not assessed |
 | 2.3.1 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
 | 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, publishing the prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
@@ -63,7 +62,8 @@ CRAN has 1.4.4, and gets 2.3.1 as the first 2.x version. Open are the steps that
 
 - [ ] win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
       come by e-mail to the maintainer).
-- [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. They are updated to 2.3.0
+- [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. Say in them that installing it from GitHub
+      needs `subdir = "R"` from 2.3.1 on, in case a package or its CI does that (not checked). They are updated to 2.3.0
       (`metadata/maintainer_notes/`, not in the repository), with patches for bartMan, whose `extractTreeData()` calls the Java object of 1.x, and
       bartXViz, whose `barps()` reads the old names of the interval columns. Then put the date into `R/cran-comments.md`.
 - [ ] Repeat the reverse-dependency check on the final release code, outside the sandbox (the last one is of 6717f94, and the R code has changed since), and `R CMD check` of the
@@ -120,24 +120,6 @@ How to publish them, and what they still lack, is in `mcp_releases/mcp_r.md`, `m
 
 Each changes what a leaf holds or how a split routes rows, so each touches the leaf updates, the likelihood ratios,
 the caches and prediction. They wait until the earlier releases are done and a study shows the gain.
-
-### First: the R package moves to `R/`
-
-After the release of 2.3.0 and before the other work of 2.3.1.
-
-Every other language has its package in a lowercase folder at the root of the repository (`python/`, `julia/`, ...); the R package moves from
-`bartMachine/` to `R/`, capitalized as the R community writes it (R takes the package's name from `DESCRIPTION`, so `R CMD build R` still makes
-`bartMachine_<version>.tar.gz`; its R code is then in `R/R/`).
-Done when no other work is open in worktrees, since it touches every path of the engine.
-
-- [ ] One commit that only moves the folder (`git mv bartMachine R`) and changes every reference: the CI workflows, `scripts/` (the toolbox,
-      `copy_package.sh`, the hooks, the release and check scripts), `cmake/`, `cpp_tests/`, `bindings/` (`vendor.py`, the CMake files) and the
-      packages of the other languages (`../R/src`), `calibration/`, `skills/`, `mcp/`, `.claude-plugin/`, AGENTS.md, CONTRIBUTING.md,
-      README.md, CITATION.cff, codemeta.json, `.Rbuildignore`, the r-universe and pkgdown settings, and the graft index (`graft build`).
-- [ ] Check it: `scripts/dev/run checks`, `test`, `test-cpp`, `check` (with the vignette), `skill-recipes`, `mcp-test` and every binding's tests pass,
-      and CI on the pushed branch.
-- [ ] Tell users in NEWS.md and the README that installing from GitHub now needs `subdir = "R"` (e.g. `remotes::install_github("kapelner/bartMachine",
-      subdir = "R")`); tell the maintainers of the packages that depend on bartMachine if any of them install it that way.
 
 ### Predictions: keep the unpacked trees between calls
 

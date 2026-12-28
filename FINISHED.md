@@ -3715,6 +3715,15 @@ are above. The check of Stata for the version of the Python package went away wi
 
 ## 2.3.1: new models that change the core assumption
 
+### The R package's folder is `R/`
+
+- [x] The R package's folder moved from `bartMachine/` to `R/` (`git mv`, so that git follows every file), with every reference to it in the workflows, scripts, CMake files, language packages and documents. Copies and archives of the package are
+      still called `bartMachine/`. `scripts/export_package.sh COMMIT DIRECTORY` writes the package of any commit, from either folder, which `scripts/dev/run install LIB REF`, `bit-identity`, the speed benchmark and the release script use.
+      Records of the past keep the old paths: FINISHED.md, the entries of CHANGELOG.md on Java, patches in `calibration/` and the log of the algorithm research.
+      Merged into v2.3.1 and `master` on 2026-12-28 (d0276498); the registry of R-universe names the new folder, and R-universe built 2.3.1 from it. On the merged branch passed: the R tests (5,077), `test-cpp`, `checks`, `bit-identity 70801d20 tree`,
+      `skill-recipes`, `mcp-test` (R and Python here, the JavaScript server in `release-mcp`), the tests of all 13 languages, and on GitHub `R-CMD-check` and the workflows of the languages. Two commits on top: `tlmgr` updates itself before
+      it installs LaTeX packages, without which `R-CMD-check` and the website failed, and a test of the default `k` is left out under covr (d61230f9), without which `test-coverage` failed.
+
 ### The posterior predicts worse than an early-stopped chain
 
 - [x] **Study a default prior that does not overfit at stationarity: none passes, the defaults stay** (2026-12-24, merged into v2.3.0, dd43a06;
