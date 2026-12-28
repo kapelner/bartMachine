@@ -37,6 +37,23 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_update_cpp
+Rcpp::List bart_update_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List start, int num_cores, bool in_sample, bool verbose);
+RcppExport SEXP _bartMachine_bart_update_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP startSEXP, SEXP num_coresSEXP, SEXP in_sampleSEXP, SEXP verboseSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type start(startSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    Rcpp::traits::input_parameter< bool >::type in_sample(in_sampleSEXP);
+    Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_update_cpp(x, y, settings, start, num_cores, in_sample, verbose));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_unpacked_trees_cpp
 Rcpp::NumericVector bart_unpacked_trees_cpp(bool clear);
 RcppExport SEXP _bartMachine_bart_unpacked_trees_cpp(SEXP clearSEXP) {
@@ -1515,6 +1532,7 @@ END_RCPP
 static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_build_info_cpp", (DL_FUNC) &_bartMachine_bart_build_info_cpp, 0},
     {"_bartMachine_bart_build_cpp", (DL_FUNC) &_bartMachine_bart_build_cpp, 6},
+    {"_bartMachine_bart_update_cpp", (DL_FUNC) &_bartMachine_bart_update_cpp, 7},
     {"_bartMachine_bart_unpacked_trees_cpp", (DL_FUNC) &_bartMachine_bart_unpacked_trees_cpp, 1},
     {"_bartMachine_bart_posterior_cpp", (DL_FUNC) &_bartMachine_bart_posterior_cpp, 3},
     {"_bartMachine_bart_posterior_mean_cpp", (DL_FUNC) &_bartMachine_bart_posterior_mean_cpp, 3},

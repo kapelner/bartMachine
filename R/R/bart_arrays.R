@@ -55,6 +55,10 @@ bartMachineArr = function(bart_machine, R = 10){
 	copy$run_in_sample = FALSE
 	copy$engine_settings = settings
 	copy$num_chains = settings$num_chains
+	if (copy$num_burn_in != settings$num_burn_in){ #a model made by bart_machine_update() has a shorter one, as it started from another model's trees
+		copy$num_burn_in = settings$num_burn_in
+		copy$num_gibbs = copy$num_burn_in + copy$num_iterations_after_burn_in
+	}
 	copy$num_cores = bart_machine_num_cores()
 	copy$time_to_build = Sys.time() - t0
 	arr = c(list(bart_machine), lapply(fits, function(fit){

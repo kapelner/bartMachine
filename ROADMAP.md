@@ -170,6 +170,7 @@ long burn-in of a fit from scratch. The model given is not changed, and the resu
 - [ ] **The training data in exported files.** `bart_machine_export(bart_machine, file, include_training_data = FALSE)`. With `TRUE` the file also holds `X` and `y`, and the model that `bart_machine_import()` reads from it
       can be updated. Without them the update stops with an error that names this option. The help page says that such a file holds the raw data. Files written without it stay as they are, and
       earlier readers still read both (`inst/export_format.md`). The files of `bart_machine_save()`, which all languages read, are not part of this.
+- [ ] (No version planned.) `bart_machine_update` in every language: the engine has it (`chain_starts` in `bart_model.h`), but the languages' models do not keep their training data, which an update needs.
 - [ ] **The benchmark: fitted in chunks against fitted with all the data** (`calibration/model_update/`). Simulated and real data, regression and classification, several sizes and numbers of chunks, chunks in random order and
       with drift (sorted by a predictor), and several burn-ins of the update. Compared on held-out records: the full fit; the model updated chunk by chunk; the model of the first chunk only; and a fit from scratch with the
       update's short burn-in, which shows whether the old trees help at all. Measured: RMSE (or log loss and Brier score), coverage and width of the 95% intervals, R-hat and time.

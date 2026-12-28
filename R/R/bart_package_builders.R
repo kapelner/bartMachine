@@ -288,6 +288,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	#print("interaction_constraints:"); print(interaction_constraints)
 
 	#set the std deviation of y to use
+	s_sq_y_asked = s_sq_y
 	if (ncol(model_matrix_training_data) - 1 >= nrow(model_matrix_training_data)){
 		if (verbose){
 			cat("warning: cannot use MSE of linear model for s_sq_y if p > n. bartMachine will use sample var(y) instead.\n")
@@ -392,11 +393,15 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	#a model built by build_bart_machine_without_gibbs_sampling (for k_fold_cv) is set up as usual but not sampled
 	gibbs_sample = !isTRUE(get0("SKIP_GIBBS_SAMPLING", envir = bartMachine_globals, inherits = FALSE))
 	run_in_sample = run_in_sample && gibbs_sample
+	update_from = get0("UPDATE_FROM", envir = bartMachine_globals, inherits = FALSE)
 	fit = NULL
 	if (gibbs_sample){
 		if (soft_splits){
 			fit = bart_soft_build_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, list(bandwidth_mean = 0.1),
 				as.integer(num_cores), run_in_sample, verbose)
+		} else if (is.null(additions) && !is.null(update_from)){ #bart_machine_update(): the chains start from the last draws of another model
+			fit = bart_update_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings,
+				update_start(update_from, colnames(model_matrix_training_data)[seq_len(p)]), as.integer(num_cores), run_in_sample, verbose)
 		} else if (is.null(additions)){
 			fit = bart_build_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, as.integer(num_cores), run_in_sample, verbose)
 		} else {
@@ -481,6 +486,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	columns = c(additions$linear$names, additions$group$name)
 	if (length(columns) > 0){
 		bart_machine$X_additions = X_given[, columns, drop = FALSE]
+	}
+	if (s_sq_y != s_sq_y_asked){ #for bart_machine_update(), as more rows can make the regression possible. Absent otherwise
+		bart_machine$s_sq_y_asked = s_sq_y_asked
 	}
 	if (keep_leaf_y_avg){ #absent when off, as in the models of 2.3.0 before the option
 		bart_machine$keep_leaf_y_avg = TRUE

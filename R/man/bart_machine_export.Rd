@@ -4,12 +4,15 @@
 \alias{bart_machine_export}
 \title{Export a Model to a Portable File}
 \usage{
-bart_machine_export(bart_machine, file)
+bart_machine_export(bart_machine, file, include_training_data = FALSE)
 }
 \arguments{
 \item{bart_machine}{An object of class ``bartMachine''.}
 
 \item{file}{The file to write (by convention ending in \code{.rds}).}
+
+\item{include_training_data}{If \code{TRUE}, the file also holds the training data (\code{X} and \code{y}), so that the imported model can be
+updated by \code{\link{bart_machine_update}}. For regression and binary classification models without additions to the sampler. The default is \code{FALSE}.}
 }
 \value{
 The exported list (invisibly), as written to \code{file}.
@@ -18,7 +21,7 @@ The exported list (invisibly), as written to \code{file}.
 Writes everything needed to predict with a bartMachine model and to summarise it, without refitting, to a file in a
 documented format that does not depend on the version of bartMachine. \code{\link{bart_machine_import}} reads it. Models
 built by bartMachine >= 2.0 can also simply be saved with \code{\link{saveRDS}}, which keeps everything; the file
-written here holds no training data, so it is smaller and can be given away, and other software can read it. bartMachine
+written here holds no training data (unless asked for), so it is smaller and can be given away, and other software can read it. bartMachine
 1.4.5 writes the same format, which is the way to bring models built by bartMachine 1.x to this version.
 }
 \details{
@@ -36,7 +39,9 @@ It holds:
   \item the missing-data settings (and, for models of 1.x that replaced missing entries by means, these);
   \item the in-sample statistics of the fit (if \code{run_in_sample} was \code{TRUE}) and the other settings of the model.
 }
-The training data themselves (\code{X}, \code{y}) are not written.
+The training data themselves (\code{X}, \code{y}) are written only with \code{include_training_data = TRUE}. The model read from such a file can
+take in new data with \code{\link{bart_machine_update}}. \strong{Such a file holds the raw data of every training row}: do not give it to anyone who
+may not see them.
 
 The format has a version number (component \code{format_version}: 1, or 2, which is version 1 with one optional component: \code{additions} for a model with additions to the sampler such as a linear part, or \code{multiclass} for a multiclass model, see \code{\link{bartMachine_multiclass}}; or 3, which is version 2 of a quantile model); the full schema is in the section
 ``File format'' below and, with the rules for evaluating the trees, in the file \code{export_format.md} installed
@@ -108,6 +113,8 @@ The file is a list with these components (format version 1; indices are 0-based,
   \item{\code{in_sample}}{\code{NULL}, or a list of the in-sample statistics of the model (\code{y_hat_train},
     \code{residuals}, \code{L1_err_train}, \code{L2_err_train}, \code{PseudoRsq}, \code{rmse_train}; or
     \code{p_hat_train}, \code{y_hat_train}, \code{confusion_matrix}, \code{misclassification_error}).}
+  \item{\code{training_data}}{Only with \code{include_training_data = TRUE}: a list of \code{X} and \code{y} and of what else \code{\link{bart_machine_update}}
+    needs. Readers can ignore it.}
   \item{\code{settings}}{A list of the model's other settings (\code{alpha}, \code{beta}, \code{k}, \code{q}, \code{nu},
     \code{mh_prob_steps}, \code{s_sq_y}, \code{sig_sq_est}, \code{cov_prior_vec}, \code{interaction_constraints},
     \code{seed}, \code{use_xoshiro}, \code{dispersed_starts}, \code{num_cuts}, ...).}
@@ -144,7 +151,7 @@ all.equal(ref$bart_export_predict(exported, X), predict(bart_machine, X))
 }
 }
 \seealso{
-\code{\link{bart_machine_import}}, \code{\link{saveRDS}}
+\code{\link{bart_machine_import}}, \code{\link{bart_machine_update}}, \code{\link{saveRDS}}
 }
 \author{
 Adam Kapelner

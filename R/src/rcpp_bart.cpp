@@ -429,10 +429,9 @@ void set_interrupt_check(DllInfo* dll) {
   bart::interrupt_check = [] { Rcpp::checkUserInterrupt(); };
 }
 
-// [[Rcpp::export]]
-Rcpp::List bart_build_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, int num_cores,
-                          bool in_sample, bool verbose) {
-  const bart::ModelSpec spec = model_spec(settings);
+namespace {
+
+Rcpp::List build_to_r(const bart::ModelSpec& spec, const Rcpp::NumericMatrix& x, const Rcpp::NumericVector& y, int num_cores, bool in_sample, bool verbose) {
   std::vector<int> reported(spec.num_chains, 0);
   const auto between_slices = [&](const std::vector<int>& progress) {
     Rcpp::checkUserInterrupt();
@@ -453,6 +452,35 @@ Rcpp::List bart_build_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::Li
   const bart::ModelResult r = bart::build_model(spec, std::make_shared<const bart::Predictors>(bart::Predictors::without_values(x.begin(), x.nrow(), x.ncol(), num_cores)), to_vector(y), in_sample, num_cores, between_slices);
 
   return to_r(spec, x.ncol(), r);
+}
+
+}  // namespace
+
+// [[Rcpp::export]]
+Rcpp::List bart_build_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, int num_cores,
+                          bool in_sample, bool verbose) {
+  return build_to_r(model_spec(settings), x, y, num_cores, in_sample, verbose);
+}
+
+// The same with chains that start from the last kept samples of another model's. start: its forest and kept_sigsqs, columns (the 0-based column of x of each
+// of its columns, -1: none), and k and concentration of every chain (NULL: not sampled)
+// [[Rcpp::export]]
+Rcpp::List bart_update_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List start, int num_cores,
+                           bool in_sample, bool verbose) {
+  bart::ModelSpec spec = model_spec(settings);
+  const Rcpp::List forest = start["forest"];
+  const RForest f(forest);
+  const Rcpp::NumericVector sigsqs = start["kept_sigsqs"];
+  if (sigsqs.size() != f.view().num_samples) {
+    Rcpp::stop("there must be one sigma^2 draw per posterior draw");
+  }
+  const auto numbers = [&](const char* name) {
+    const Rcpp::RObject v = optional_setting(start, name);
+    return v.isNULL() ? std::vector<double>() : Rcpp::as<std::vector<double>>(v);
+  };
+  spec.starts = std::make_shared<const std::vector<bart::ChainStart>>(bart::chain_starts(
+      f.view(), response_scale(forest), sigsqs.begin(), spec.num_chains, Rcpp::as<std::vector<int>>(start["columns"]), numbers("k"), numbers("concentration")));
+  return build_to_r(spec, x, y, num_cores, in_sample, verbose);
 }
 
 // How many models' unpacked trees are kept, and their memory; clear: after forgetting them

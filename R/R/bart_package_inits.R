@@ -322,6 +322,9 @@ check_model = function(bart_machine, multiclass_ok = FALSE, soft_ok = FALSE){
 
 ##private: stops if the model was read by bart_machine_import, which has no training data, for the functions that need it
 need_training_data = function(bart_machine, what){
+	if (!is.null(bart_machine$training_data)){
+		stop(what, " does not work with an imported model. The training data in its file are for bart_machine_update() only: rebuild the model.", call. = FALSE)
+	}
 	if (isTRUE(bart_machine$imported)){
 		stop(what, " needs the training data, which an imported model does not have (see bart_machine_import): rebuild the model.", call. = FALSE)
 	}

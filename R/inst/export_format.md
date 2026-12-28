@@ -45,6 +45,7 @@ components that a reader can ignore do not need a bump, so readers must ignore c
 | `samples` | data frame | See "Samples" |
 | `in_sample` | list or `NULL` | See "In-sample statistics" |
 | `settings` | list | See "Settings" |
+| `training_data` | list, absent by default | See "Training data" |
 
 ### Model
 
@@ -193,6 +194,24 @@ how the trees were sampled, not how they predict),
 `sample_k` (whether `k` was sampled; it was then only the start of the chains), `num_warm_start`, `sparse`, `factor_orders`, `mem_cache_for_speed`, `flush_indices_to_save_RAM`, `serialize`, `run_in_sample`, `debug_log`, `verbose`, `num_cores`,
 `time_to_build_secs`. Fields a model did not have (models built by older releases) are absent.
 
+### Training data
+
+Only in a file written with `bart_machine_export(..., include_training_data = TRUE)` (2.3.1), and only for regression and binary classification models of version 1. It lets
+`bart_machine_update()` take new records into the imported model. **Such a file holds the raw data of every training row.** Readers that do not know the component can ignore it:
+it changes no prediction, so the format version stays 1. Without the option the component is absent and the file is as before.
+
+| Field | Type | Content |
+|---|---|---|
+| `X` | data frame | The training predictors, as the model holds them (`n` rows) |
+| `y` | double or factor | The training response (a factor with the levels `response$y_levels` for classification) |
+| `s_sq_y` | character | As given to `bartMachine()` (`settings$s_sq_y` is `"var"` instead if there were too few rows for the regression) |
+| `cov_prior_vec` | double or `NULL` | The prior weights by model-matrix column if the user gave any |
+| `interaction_constraints` | list or `NULL` | By name of the columns of `X` |
+| `factor_orders` | integer | As given to `bartMachine()` |
+| `keep_leaf_y_avg` | logical | As given to `bartMachine()` |
+| `num_burn_in` | integer | The burn-in of a fit from scratch (`model$num_burn_in` is that of the last update if the model was updated) |
+| `chain_ends` | list | `k` and `concentration` (of the sparse prior), each with one number per chain, at its last iteration; `NULL` if not sampled |
+
 ## Version 2: version 1 with one optional component (2.3.0)
 
 Version 2 has every component of version 1 and exactly one more, which says what kind of model it is: `additions` (a model with
@@ -310,7 +329,7 @@ The posterior means are the means of these draws. `inst/export/reference_predict
 
 ## What the file does not hold
 
-- The training data (`X`, `y`) and the training rows in each node. So `node_prediction_training_data_indices()`,
+- The training data (`X`, `y`), unless asked for ("Training data"), and the training rows in each node. So `node_prediction_training_data_indices()`,
   `get_projection_weights()` and the number of training rows per node of `extract_raw_node_data()` cannot be computed
   from the file, nor anything that refits the model or plots against the training data (`k_fold_cv()`,
   `bartMachineCV()`, `var_selection_by_permute()`, `cov_importance_test()`, `investigate_var_importance()`,

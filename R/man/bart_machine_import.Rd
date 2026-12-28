@@ -22,7 +22,7 @@ The predictions, posterior draws, credible intervals, variable inclusion counts 
 samples are those of the exported model. (The posterior means of \code{predict} can differ from those of bartMachine 1.x
 in the last digits, since 1.x added up the draws in as many parts as it had cores.)
 
-The file holds no training data, so these need the model to be built again: anything that refits it or uses its training
+The file holds no training data, unless it was written with \code{include_training_data = TRUE}, which is for \code{\link{bart_machine_update}} only. So these need the model to be built again: anything that refits it or uses its training
 data (\code{\link{k_fold_cv}}, \code{\link{var_selection_by_permute}}, \code{\link{cov_importance_test}},
 \code{\link{investigate_var_importance}}, \code{\link{interaction_investigator}} with new builds,
 \code{\link{rmse_by_num_trees}}, \code{\link{bartMachineArr}}, \code{\link{pd_plot}}, \code{\link{plot_y_vs_yhat}} without test

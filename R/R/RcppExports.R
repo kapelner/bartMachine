@@ -9,6 +9,10 @@ bart_build_cpp <- function(x, y, settings, num_cores, in_sample, verbose) {
     .Call(`_bartMachine_bart_build_cpp`, x, y, settings, num_cores, in_sample, verbose)
 }
 
+bart_update_cpp <- function(x, y, settings, start, num_cores, in_sample, verbose) {
+    .Call(`_bartMachine_bart_update_cpp`, x, y, settings, start, num_cores, in_sample, verbose)
+}
+
 bart_unpacked_trees_cpp <- function(clear) {
     .Call(`_bartMachine_bart_unpacked_trees_cpp`, clear)
 }
