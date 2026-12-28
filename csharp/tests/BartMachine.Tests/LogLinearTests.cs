@@ -167,9 +167,9 @@ public class LogLinearTests
             Same(want, "errors.", model.SummaryValues(new HeldOutData(data, labels.Reverse().ToArray()), Threads).Values.Vector);
         }
         PermutationTestResult t = MulticlassModel.CovImportanceTest(data, response, Settings, logit, ["g"], 7, Threads);
-        Assert.Equal(want["test_g.fit"], [t.Fit]);
+        Assert.Equal(want["test_g.fit"], (double[])[t.Fit]);
         Assert.Equal(want["test_g.permuted_fits"], t.PermutedFits);
-        Assert.Equal(want["test_g.p_value"], [t.PValue]);
+        Assert.Equal(want["test_g.p_value"], (double[])[t.PValue]);
     }
 
     /// <summary>Column-major: the first index fastest.</summary>
