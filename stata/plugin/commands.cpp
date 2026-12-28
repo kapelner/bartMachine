@@ -4157,7 +4157,7 @@ void read_model(const std::string& path, Fitted& fitted) {
     for (int j = 0; status == BART_OK && j < bart_bcf_num_columns(m); j++) {
       column(bart_bcf_column_name(m, j), bart_bcf_column_num_levels(m, j));
     }
-  } else if (status == BART_OK && kind >= BART_KIND_LINEAR_PART && kind <= BART_KIND_LOG_RESPONSE) {
+  } else if (status == BART_OK && ((kind >= BART_KIND_LINEAR_PART && kind <= BART_KIND_LOG_RESPONSE) || kind == BART_KIND_NONPARAMETRIC_ERRORS)) {
     bart_extended* m = nullptr;
     status = bart_extended_deserialize(bytes, file.size(), &m);
     fitted.extended.reset(m);
@@ -4274,6 +4274,13 @@ void use() {
     }
     if (!has_options && fitted->wrapper != nullptr && bart_wrapper_use_missing_data(fitted->wrapper.get()) != 0) {
       fitted->options.set("use_missing_data", Json(true));
+    }
+    if (!has_options && fitted->extended != nullptr) {
+      bart_results* values = nullptr;
+      check(bart_extended_summary_values(fitted->extended.get(), &values));
+      if (Results(values)["use_missing_data"].at(0) == 1) {
+        fitted->options.set("use_missing_data", Json(true));
+      }
     }
     if (options.has("classes") && !fitted->classification()) {
       throw Fail(198, "option classes() is for classifications of two classes");
