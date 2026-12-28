@@ -816,12 +816,15 @@ def bart_machine(
                 raise TypeError(f"{name} is for regressions, and y is ordinal")
         return bart_machine_ordinal(X, y, num_threads=num_threads, progress=progress, verbose=verbose,
                                     print_tree_illustrations=print_tree_illustrations, **extended, **given)
-    if extended or given.get("response_transform") == "log" or given.get("quantile") is not None or given.get("nonparametric_errors"):
+    several = is_multiclass(y, classification, positive_class)  # first, as in R: the engine refuses what is for a regression in R's words
+    if extended or not several and (given.get("response_transform") == "log" or given.get("quantile") is not None or given.get("nonparametric_errors")):
         if "ordinal_link" in extended:
             raise TypeError("ordinal_link is for an ordinal response, an ordered pandas categorical: for others use bart_machine_ordinal")
+        if several:
+            raise ValueError("Multiclass models do not support linear_covariates, random_intercepts, censoring or heteroskedastic = TRUE.")
         return bart_machine_extended(X, y, classification=classification, positive_class=positive_class, num_threads=num_threads, progress=progress, verbose=verbose,
                             print_tree_illustrations=print_tree_illustrations, **extended, **given)
-    if is_multiclass(y, classification, positive_class):
+    if several:
         if print_tree_illustrations:
             raise ValueError(NO_ILLUSTRATIONS)
         return bart_machine_multiclass(X, y, num_threads=num_threads, progress=progress, verbose=verbose, **given)
