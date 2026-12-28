@@ -77,16 +77,35 @@ def make_bartz(d):
 
 def seed_the_chains():
     """Gives the tree sampler of each chain a seed of its own, from the generator that PyMC has for the chain. pymc_bart does not: PGBART never sets the
-    seed of its PyBartSettings, whose default is 0, so all chains draw the same trees (for two classes the chains are then copies of one another)."""
+    seed of its PyBartSettings, whose default is 0, so all chains draw the same trees (for two classes the chains are then copies of one another).
+
+    Returns a list to which every chain adds its last fitted values when it stores its forests. pymc_bart stores the forests in the order in which the
+    chains end, without the number of the chain; the lock makes the order of this list the same. (Predicting the training rows does not tell the chains
+    apart: in training, pymc_bart adds a little noise to columns of whole numbers.)
+
+    PGBART is changed in this process, so the chains must be forked from it (mp_ctx="fork")."""
+    import multiprocessing
+
     from bartrs import PGBART
     from bartrs.bartrs import PyBartSettings, PySampler
-    original = PGBART.setup_chain  # changed in this process, so the chains must be forked from it (mp_ctx="fork")
+    setup_chain, astep, lock = PGBART.setup_chain, PGBART.astep, multiprocessing.get_context("fork").Lock()
+    ends = multiprocessing.get_context("fork").Manager().list()
 
-    def setup_chain(self, rng, tune, draws):
+    def seeded_setup_chain(self, rng, tune, draws):
         settings = PyBartSettings(**self._settings_params, seed=int(rng.integers(2**63)))
         self.pg_bart = PySampler.init(x=np.asfortranarray(self.X), y=self.bart.Y, model=self.compiled_pymc_model.get_function_pointer(), settings=settings)
-        original(self, rng, tune, draws)
-    PGBART.setup_chain = setup_chain
+        setup_chain(self, rng, tune, draws)
+
+    def recording_astep(self, q):
+        if self.tune or self._non_tune_steps + 1 != self.n_draws:
+            return astep(self, q)
+        with lock:  # the last draw, after which astep() stores the forests
+            result = astep(self, q)
+            assert self._synced_all_trees
+            ends.append(np.array(result[0]).reshape(-1))
+        return result
+    PGBART.setup_chain, PGBART.astep = seeded_setup_chain, recording_astep
+    return ends
 
 
 def make_pymcbart(d, default):
@@ -98,11 +117,12 @@ def make_pymcbart(d, default):
     from pymc_bart.utils import _get_posterior_sampler
     from scipy.stats import chi2
     logging.getLogger("pymc").setLevel(logging.ERROR)
-    seed_the_chains()
+    ends = seed_the_chains()
     trees, tune, per_chain = (50, 1000, 1000) if default else (d["trees"], d["burn_in"], d["draws"] // d["chains"])
 
     def fit():
         y, X = d["y"], d["X"]
+        ends[:] = []
         with pm.Model():
             mu = pmb.BART("mu", X, y, m=trees)
             if d["classification"]:
@@ -121,12 +141,10 @@ def make_pymcbart(d, default):
         in_sample = fitted.posterior["mu"].transpose("chain", "draw", ...).values
         n_draws = sampler.n_draws
         assert n_draws == per_chain * d["chains"], n_draws
-        # the forests are stored in the order in which the chains finished: find the chain of each by its fitted values
-        last = np.arange(per_chain - 1, n_draws, per_chain)
-        own = sampler.sample_posterior(np.ascontiguousarray(X, dtype=float), last.tolist(), None)[:, 0, :]
-        gap = np.abs(own[:, None, :] - in_sample[None, :, -1, :]).max(axis=2)
+        # the chain of each stored forest: the one whose last fitted values are those recorded with it
+        gap = np.abs(np.stack(list(ends))[:, None, :] - in_sample[None, :, -1, :]).max(axis=2)
         chain_of = gap.argmin(axis=1)
-        if sorted(chain_of) != list(range(d["chains"])) or gap.min(axis=1).max() > 1e-4 * max(1.0, np.abs(own).max()):
+        if sorted(chain_of) != list(range(d["chains"])) or gap.min(axis=1).max() > 1e-6 * max(1.0, np.abs(in_sample).max()):
             raise RuntimeError(f"the stored forests do not match the chains: {gap}")
         f = sampler.sample_posterior(np.ascontiguousarray(d["X_test"], dtype=float), list(range(n_draws)), None)[:, 0, :]
         f = f.reshape(d["chains"], per_chain, -1)[np.argsort(chain_of)].reshape(n_draws, -1)
