@@ -322,15 +322,15 @@ public final class WrapperOptions {
         }
 
         /**
-         * Negative binomial counts: the prior of the dispersion, kappa / (1 + kappa) ~ Beta(a, b); 5 and 3 by default.
+         * Negative binomial counts: the prior of the dispersion, kappa / (1 + kappa) ~ Beta(first, second); 5 and 3 by default.
          *
-         * @param a positive
-         * @param b positive
+         * @param first positive
+         * @param second positive
          * @return this builder
          */
-        public Builder dispersionPrior(double a, double b) {
-            values.set(JAVA_DOUBLE, at("dispersion_prior"), a);
-            values.set(JAVA_DOUBLE, at("dispersion_prior") + JAVA_DOUBLE.byteSize(), b);
+        public Builder dispersionPrior(double first, double second) {
+            values.set(JAVA_DOUBLE, at("dispersion_prior"), first);
+            values.set(JAVA_DOUBLE, at("dispersion_prior") + JAVA_DOUBLE.byteSize(), second);
             return this;
         }
 

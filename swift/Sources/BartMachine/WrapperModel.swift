@@ -119,7 +119,7 @@ public struct WrapperOptions: Sendable {
     /// Counts: the prior standard deviation of the logarithm of the rate; `nil`: from the counts and `k`.
     public var priorSd: Double?
     /// Negative binomial counts: the prior of the dispersion, kappa / (1 + kappa) ~ Beta(a, b).
-    public var dispersionPrior: (a: Double, b: Double)
+    public var dispersionPrior: (Double, Double)
 
     /// The engine's defaults.
     public init() {
@@ -157,7 +157,7 @@ public struct WrapperOptions: Sendable {
         w.log_transform = logTransform ? 1 : 0
         w.negative_binomial = family.rawValue
         w.prior_sd = priorSd ?? .nan
-        w.dispersion_prior = (dispersionPrior.a, dispersionPrior.b)
+        w.dispersion_prior = dispersionPrior
         let weights = (addedWeights ?? []) + [0], scores = (propensityScores ?? []) + [0], exposures = (exposure ?? []) + [0]
         let hasWeights = addedWeights != nil, hasScores = propensityScores != nil, hasExposure = exposure != nil
         let numWeights = Int32(addedWeights?.count ?? 0)
