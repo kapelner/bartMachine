@@ -262,7 +262,7 @@ of at most 255 cuts. Interaction constraints, missing data and the covariate pri
   Classification, missing data, tree-based outputs, the model file and the other languages are not planned. On smooth simulated functions soft splits
   are clearly more accurate (RMSE of f about 35% to 46% lower on Friedman #1), but on 48 real data sources a version with a longer burn-in failed the go
   rule fixed in advance: test RMSE 0.924 of the default's, with coverage lower by 0.007, no clear gain over ordinary trees with the same burn-in (0.970,
-  95% interval 0.931 to 1.010), and fits 20 to 80 times as long. The branch `soft-splits-2` has the study. Revisit if users of the option ask for it, or
+  95% interval 0.931 to 1.010), and fits 20 to 80 times as long. The tag `archive/soft-splits-2` has the study. Revisit if users of the option ask for it, or
   if fits become much faster.
 - **Voronoi tessellations (AddiVortes-style):** a different weak learner (tessellation centres, birth/death moves,
   nearest-centre assignment). Only the backfitting loop, the sigma^2 draw and the R front end would carry over, and
