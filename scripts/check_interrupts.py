@@ -103,6 +103,7 @@ FAST = {
     "bart_cutpoints_cpp": "one pass over the kept draws of the cutpoints",
     "bart_sigsq_prior_quantiles_cpp": "a quantile per point of a grid",
     "bart_fresh_id_cpp": "two random numbers",
+    "bart_unpacked_trees_cpp": "forgets a few vectors, or counts them",
     "bart_kernels_cpp": "a list of three names",
     "bart_build_info_cpp": "a list of constants",
     "bart_set_gpu_cpp": "stores the choice",
