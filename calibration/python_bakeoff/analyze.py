@@ -82,7 +82,8 @@ def main():
            "the model of the others (`sparse=False, sample_k=False`): 200 trees, 4 chains of 250 burn-in iterations and 250 kept draws. `bartz` has the same model and "
            "settings, except that its trees have a depth of at most 5. `pymc-bart` samples with particle Gibbs and has priors that no argument "
            "changes: \"matched budget\" has the same trees, chains and iterations, all trees updated in each; \"its defaults\" are 50 trees, a tenth updated "
-           "in each of 1000 + 1000 iterations of 4 chains. Reported only: nothing here is a gate.", ""]
+           "in each of 1000 + 1000 iterations of 4 chains. In both, each chain's tree sampler was given a seed of its own, which pymc-bart 0.14.0 does not do "
+           "(`check_seeds.py`). Reported only: nothing here is a gate.", ""]
     for v in versions:
         out += ["```", v.read_text().strip(), "```", ""]
         break

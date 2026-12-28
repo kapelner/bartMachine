@@ -20,6 +20,7 @@ tree prior 0.95 (1 + d)^-2, and the same estimate of sigma for its prior with nu
                       its centre, mean(y), or its largest depth
   pymcbartdefault     pymc_bart as its users get it: 50 trees, a tenth of them updated in an iteration, 1000 tuning and 1000 kept iterations a chain,
                       sigma ~ HalfNormal(sd(y))
+Both runs of pymc_bart have a correction, seed_the_chains(): 0.14.0 with bartrs 0.4.0 starts the tree sampler of every chain from seed 0 (check_seeds.py).
 """
 import os
 import resource
@@ -74,14 +75,30 @@ def make_bartz(d):
     return fit
 
 
+def seed_the_chains():
+    """Gives the tree sampler of each chain a seed of its own, from the generator that PyMC has for the chain. pymc_bart does not: PGBART never sets the
+    seed of its PyBartSettings, whose default is 0, so all chains draw the same trees (for two classes the chains are then copies of one another)."""
+    from bartrs import PGBART
+    from bartrs.bartrs import PyBartSettings, PySampler
+    original = PGBART.setup_chain
+
+    def setup_chain(self, rng, tune, draws):
+        settings = PyBartSettings(**self._settings_params, seed=int(rng.integers(2**63)))
+        self.pg_bart = PySampler.init(x=np.asfortranarray(self.X), y=self.bart.Y, model=self.compiled_pymc_model.get_function_pointer(), settings=settings)
+        original(self, rng, tune, draws)
+    PGBART.setup_chain = setup_chain
+
+
 def make_pymcbart(d, default):
     import logging
 
     import pymc as pm
     import pymc_bart as pmb
+    from bartrs import PGBART
     from pymc_bart.utils import _get_posterior_sampler
     from scipy.stats import chi2
     logging.getLogger("pymc").setLevel(logging.ERROR)
+    seed_the_chains()
     trees, tune, per_chain = (50, 1000, 1000) if default else (d["trees"], d["burn_in"], d["draws"] // d["chains"])
 
     def fit():
@@ -97,7 +114,7 @@ def make_pymcbart(d, default):
                     scale = sigma_estimate(X, y) ** 2 * chi2.ppf(0.1, 3)
                     sigma = pm.Deterministic("sigma", pm.math.sqrt(pm.InverseGamma("sigsq", 1.5, scale / 2)))
                 pm.Normal("y", mu, sigma, observed=y)
-            step = None if default else pmb.PGBART([mu], batch=(1.0, 1.0))
+            step = None if default else PGBART([mu], batch=(1.0, 1.0))
             fitted = pm.sample(draws=per_chain, tune=tune, chains=d["chains"], cores=min(d["chains"], d["cores"]), random_seed=d["seed"], step=step,
                                progressbar=False, compute_convergence_checks=False)
         sampler = _get_posterior_sampler(mu.owner.op)

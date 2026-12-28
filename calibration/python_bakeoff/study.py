@@ -223,6 +223,7 @@ def main():
         bench(study, component, a.datasets)
     else:
         a.error(f"there is no component {a.component}")
+    pathlib.Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     pd.DataFrame(study.rows, columns=["component", "setting", "n", "rep", "metric", "value"]).to_csv(a.out, index=False)
     print(f"{a.component}: {len(study.rows)} rows in {(time.time() - start) / 60:.1f} min -> {a.out}")
 
