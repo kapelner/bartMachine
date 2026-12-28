@@ -13,6 +13,7 @@ set_bart_machine_num_cores(
 \item{num_cores}{Number of cores to use. With a \code{seed} (see \code{\link{bartMachine}}), model construction is reproducible for
 a given number of cores, but by default the results differ between numbers of cores, as each core runs its own Gibbs chain.
 Set \code{num_chains} in \code{\link{bartMachine}} to get the same results whatever the number of cores.
+A package that was compiled without OpenMP, as on macOS without extra steps, uses one core whatever is set (see \code{\link{bart_machine_build_info}}); the default number of chains still follows this setting.
 In the processes of \code{parallel::mclapply} every function uses one core whatever is set here. In workers that start R anew (\code{parallel::makeCluster}, the multisession plan of the package
 future) one core is the default; if you set more there, the workers together use as many as their number times this one.}
 

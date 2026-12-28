@@ -172,8 +172,8 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 			"\nno in-sample information available (use option run_in_sample = TRUE next time)\n"
 		##build time (a model loaded from a model file knows neither its build time nor its cores nor its burn-in)
 		cores_text = if (is.null(object$num_cores)) "" else paste(object$num_cores, ifelse(object$num_cores == 1, "core,", "cores,"))
-		#the number of chains is only shown when the user set it (by default there is one chain per core)
-		if (isFALSE(object$chains_follow_cores)){
+		#the number of chains is only shown when the user set it (by default there is one chain per core), or when a build without OpenMP used one core for all of them
+		if (isFALSE(object$chains_follow_cores) || (!is.null(object$num_cores) && !is.null(object$num_chains) && object$num_chains != object$num_cores)){
 			cores_text = trimws(paste(cores_text, object$num_chains, ifelse(object$num_chains == 1, "chain,", "chains,")))
 		}
 		burn_in_text = if (is.null(object$num_burn_in) || is.na(object$num_burn_in)) "" else paste(object$num_burn_in, "burn-in and")

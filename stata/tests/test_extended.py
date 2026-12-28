@@ -63,7 +63,7 @@ TEXTS = texts_file()
 
 def summary(stata, model):
     shown = stata.ok("summary", model=model, probrule="0.5").shown.strip("\n")
-    return re.sub(r"built in [0-9.e-]+ secs", "built in <time> secs", shown)
+    return re.sub(r"built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,", shown)
 
 
 def fit(stata, name, more="threads(2)"):

@@ -256,7 +256,7 @@ print(try bartMachine.summary(), terminator: "")
 bartMachine v2.3.1 for regression
 
 training data size: n = 160 and p = 41 
-built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -1090,7 +1090,7 @@ bartMachine v2.3.1 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
@@ -1605,7 +1605,7 @@ bartMachine v2.3.1 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.5 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+built in 0.5 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 

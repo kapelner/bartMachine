@@ -12,6 +12,7 @@
 #     larger regression (pole, n 2000), a high-p regression (p 1000) and a binary classification (breast cancer),
 #     num_cores = 1, fixed seeds. Only R-level calls are timed. Each is timed with the same settings in both commits (the old and the new defaults of
 #     2.3.0) and with the defaults that each commit ships, which may be different models and are reported without a verdict.
+#   - predict() for 1 to 1,000,000 rows (scripts/speed/run_predict_bench.R), with one core and with all: time, processor time and peak memory of one call.
 #   - Verdict (scripts/speed/compare.R): change of the median, flagged only when significant (one-sided Wilcoxon rank-sum,
 #     p < 0.05). A slowdown above BART_SPEED_WARN_PCT (15%) is a warning annotation and the run stays green; above
 #     BART_SPEED_FAIL_PCT (30%) the run fails. Runner noise on medians is a few percent even with alternation, so
@@ -75,7 +76,7 @@ env:
 jobs:
   speed-benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v7
@@ -181,6 +182,8 @@ jobs:
           name: speed-benchmark
           path: |
             speed-timings.csv
+            speed-timings-predict.csv
             speed-report.md
             speed-report-table.csv
+            speed-report-predict-table.csv
           if-no-files-found: ignore

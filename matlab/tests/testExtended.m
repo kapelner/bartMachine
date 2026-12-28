@@ -79,7 +79,7 @@ text = texts(which).Text;
 end
 
 function sameText(name, text)
-text = regexprep(regexprep(text, 'built in [0-9.e-]+ secs', 'built in <time> secs'), '\n+$', '');
+text = regexprep(regexprep(text, 'built in [0-9.e-]+ secs on [0-9]+ cores?,', 'built in <time> secs on 2 cores,'), '\n+$', '');
 assert(strcmp(text, textOf(name)), 'the text %s is not R''s: %s', name, text);
 end
 

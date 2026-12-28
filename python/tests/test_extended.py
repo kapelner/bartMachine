@@ -58,7 +58,7 @@ TEXTS = texts_file()
 
 
 def same_text(name, text):
-    assert re.sub(r"built in [0-9.e-]+ secs", "built in <time> secs", text).split("\n")[:-1] == TEXTS[name]
+    assert re.sub(r"built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,", text).split("\n")[:-1] == TEXTS[name]
 
 
 @pytest.fixture(scope="module", params=MODELS)

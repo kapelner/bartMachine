@@ -54,7 +54,7 @@ def same(reference_numbers, name, values, tolerance=0.0):
 def same_text(name, text):
     global num_compared
     num_compared += 1
-    text = re.sub(r"built in [0-9.e-]+ secs", "built in <time> secs", text)
+    text = re.sub(r"built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,", text)
     if text.split("\n")[:-1] != texts[name]:
         failures.append((name, text, "\n".join(texts[name])))
 
