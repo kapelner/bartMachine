@@ -159,7 +159,7 @@ No new kind of model is planned. Soft splits, the one that would have changed th
 `bart_machine_update(bart_machine, X_new, y_new, num_burn_in = <set by the benchmark>, seed = NULL, ...)` returns a new, ordinary model fitted to the old and the new records together, without the
 long burn-in of a fit from scratch. The model given is not changed, and the result can be updated again. No flag is needed when the first model is built: a fit in R keeps its training data.
 
-- [ ] **The update.** Every chain starts from the trees, sigma^2 (and k, if it is sampled) of its own last kept draw, with all records sent down these trees, then runs a short burn-in and draws as many samples as
+- [x] **The update.** Every chain starts from the trees, sigma^2 (and k, if it is sampled) of its own last kept draw, with all records sent down these trees, then runs a short burn-in and draws as many samples as
       the model had. The number of chains and every other setting are the model's.
   - It has the same posterior as a refit on all the data. The scaling of `y` and the prior of sigma^2 are therefore computed from all the data, as in `bartMachine()`, and the starting leaf values are converted to the
     new scale so that the sum of the trees stays the same on the scale of `y`. The old trees decide only where the chain starts.
@@ -167,15 +167,20 @@ long burn-in of a fit from scratch. The model given is not changed, and the resu
   - First version: regression and binary classification in R. Models with additions to the sampler, wrappers, multiclass and soft splits are refused with a clear error. `bindings/parity.csv` lists it as `missing` in the
     other 13 languages.
   - `bartMachine()` itself does not change: bit-identical results for a fixed seed. The same seed gives the same update for any number of threads.
-- [ ] **The training data in exported files.** `bart_machine_export(bart_machine, file, include_training_data = FALSE)`. With `TRUE` the file also holds `X` and `y`, and the model that `bart_machine_import()` reads from it
+- [x] **The training data in exported files.** `bart_machine_export(bart_machine, file, include_training_data = FALSE)`. With `TRUE` the file also holds `X` and `y`, and the model that `bart_machine_import()` reads from it
       can be updated. Without them the update stops with an error that names this option. The help page says that such a file holds the raw data. Files written without it stay as they are, and
       earlier readers still read both (`inst/export_format.md`). The files of `bart_machine_save()`, which all languages read, are not part of this.
 - [ ] (No version planned.) `bart_machine_update` in every language: the engine has it (`chain_starts` in `bart_model.h`), but the languages' models do not keep their training data, which an update needs.
-- [ ] **The benchmark: fitted in chunks against fitted with all the data** (`calibration/model_update/`). Simulated and real data, regression and classification, several sizes and numbers of chunks, chunks in random order and
+- [x] **The benchmark: fitted in chunks against fitted with all the data** (`calibration/model_update/`). Simulated and real data, regression and classification, several sizes and numbers of chunks, chunks in random order and
       with drift (sorted by a predictor), and several burn-ins of the update. Compared on held-out records: the full fit; the model updated chunk by chunk; the model of the first chunk only; and a fit from scratch with the
       update's short burn-in, which shows whether the old trees help at all. Measured: RMSE (or log loss and Brier score), coverage and width of the 95% intervals, R-hat and time.
   - Accuracy must not suffer: over the data sets, the 95% confidence interval of the mean ratio of the error (chunks / full fit, paired by replicate) must lie below 1.01, with no data set clearly worse, and the coverage
     within 0.01 of the full fit's. The default burn-in is the shortest that passes. If none passes in less time than the full fit, the function is not released.
+  - Result: none passes. In random order the mean ratio is 0.989 and the median 1.00, but the upper end of the interval is 1.017 (burn-in 25) and 1.020 (50), as the data sets differ, mostly in favor of the updates. With drift one data set
+    with many irrelevant predictors is clearly worse at a burn-in of 25. One update takes 0.62 to 0.78 of the time of a full fit with 4 chains, 0.84 to 0.97 with one (`calibration/model_update/README.md`).
+- [ ] **Decide whether `bart_machine_update()` is released** although it fails the rule above, and with which default burn-in (50 now, provisionally).
+- [ ] (Optional.) Drift with the sparse prior: find out whether the split probabilities taken over from the old trees keep a predictor out that matters only in the new records (`few_of_many` in the benchmark: the error of f is 30 to 36% larger), and whether
+      starting them equal repairs it.
 
 ### R CMD check on R-devel: the note about `forceSymbols`
 

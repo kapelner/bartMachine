@@ -43,6 +43,10 @@ from all the records, as \code{\link{bartMachine}} makes them. The old trees dec
 so after many new records, or records from a relationship that has changed, a short burn-in can leave the chains near the old fit: use a larger
 \code{num_burn_in} then, or fit the model again, and look at \code{\link{bart_machine_convergence_diagnostics}}.
 
+In a benchmark on 27 data sets, whose records came in 2, 5 or 20 chunks in random order, the held-out error was on average that of a fit from scratch, with little difference between burn-ins
+of 10 and 100. It was worse where the chunks came in the order of an important predictor and nearly all of 200 predictors were irrelevant (the error of the true function was 30\% larger). After many
+updates the chains are long, which has the same effect as a long burn-in of a fit from scratch: on smooth functions somewhat larger errors and narrower intervals.
+
 Each iteration goes over all the records, old and new, so an update saves burn-in iterations, not the time of the draws that are kept.
 
 New levels of a factor and values that are missing for the first time (with \code{use_missing_data = TRUE}) are taken in. The columns of the model matrix
