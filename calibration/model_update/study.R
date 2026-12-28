@@ -26,15 +26,18 @@ only <- if (length(args) > 3) strsplit(args[4], ",")[[1]] else NULL
 suppressMessages(library(bartMachine))
 options(bartMachine.verbose = FALSE)
 workers <- as.integer(Sys.getenv("BARTMACHINE_THREADS", "2"))
+set_bart_machine_num_cores(1, verbose = FALSE)  # a thread per worker: the chains of a model run one after the other. Results do not depend on it
 out <- file.path(Sys.getenv("RUN_DIR", "."), "results.csv")
 parts <- file.path(Sys.getenv("RUN_DIR", "."), "parts"); dir.create(parts, showWarnings = FALSE)
+if (nzchar(Sys.getenv("RESUME"))) file.copy(list.files(Sys.getenv("RESUME"), full.names = TRUE), parts)  # the parts of a run that was stopped
 
 friedman <- function(X) 10 * sin(pi * X[, 1] * X[, 2]) + 20 * (X[, 3] - 0.5)^2 + 10 * X[, 4] + 5 * X[, 5]
+# noise: its standard deviation, or a function of X that draws it
 simulated <- function(n, p, f, noise = 1, classes = FALSE, correlation = 0) function() {
   X <- matrix(runif((n + 1000) * p), ncol = p)
   if (correlation > 0) X <- pnorm(sqrt(correlation) * rnorm(n + 1000) + sqrt(1 - correlation) * matrix(rnorm((n + 1000) * p), ncol = p))
   mean <- f(X)
-  y <- if (classes) factor(ifelse(runif(n + 1000) < pnorm(mean), "yes", "no"), levels = c("yes", "no")) else mean + noise * rnorm(n + 1000)
+  y <- if (classes) factor(ifelse(runif(n + 1000) < pnorm(mean), "yes", "no"), levels = c("yes", "no")) else if (is.function(noise)) mean + noise(X) else mean + noise * rnorm(n + 1000)
   list(X = as.data.frame(X), y = y, f = if (classes) pnorm(mean) else mean, train = seq_len(n), drift = "V1")
 }
 # response: its column (default the last one); drift: the number of the predictor that orders the chunks
@@ -57,8 +60,10 @@ sets <- list(
   confirm = list(
     friedman_3000 = simulated(3000, 10, friedman), friedman_small = simulated(250, 10, friedman), friedman_wide = simulated(600, 100, friedman),
     friedman_correlated = simulated(1000, 10, friedman, correlation = 0.5), noisy = simulated(1000, 10, friedman, noise = 10),
+    heavy_tails = simulated(1000, 10, friedman, noise = function(X) 1.5 * rt(nrow(X), 3)), uneven_noise = simulated(1000, 10, friedman, noise = function(X) 4 * X[, 1] * rnorm(nrow(X))),
+    few_of_many = simulated(1000, 200, function(X) 4 * X[, 1] * X[, 2] + 2 * cos(2 * pi * X[, 3])), class_rare = simulated(2000, 10, function(X) (friedman(X) - 24) / 5, classes = TRUE),
     class_steps = simulated(2000, 10, function(X) step(X) / 3, classes = TRUE), class_wide = simulated(600, 50, function(X) (friedman(X) - 14) / 5, classes = TRUE),
-    concrete = real("r_concretedata", 1), wine_white = real("r_wine_white", 1), triazine = real("r_triazine", 1), parkinsons = real("r_parkinsonsmotor", 1, header = FALSE),
+    concrete = real("r_concretedata", 1), forestfires = real("r_forestfires", 1), automobile = real("r_automobile", 1), waveform = real("r_waveform", 2), wine_white = real("r_wine_white", 1), triazine = real("r_triazine", 1), parkinsons = real("r_parkinsonsmotor", 1, header = FALSE),
     german_credit = real("r_german_credit", 1, response = "Class"), ionosphere = real("r_ionosphere", 3, response = "radar")))[[phase]]
 if (!is.null(only)) sets <- sets[only]
 seed_base <- c(select = 1000L, confirm = 600000L)[[phase]]
@@ -125,6 +130,7 @@ one_replicate <- function(name, rep) {
   do.call(rbind, rows)
 }
 tasks <- expand.grid(name = names(sets), rep = seq_len(reps), stringsAsFactors = FALSE)
+tasks <- tasks[!file.exists(file.path(parts, sprintf("%s_%03d.csv", tasks$name, tasks$rep))), ]
 done <- parallel::mclapply(seq_len(nrow(tasks)), function(i) {
   r <- tryCatch(one_replicate(tasks$name[i], tasks$rep[i]), error = function(e) paste(tasks$name[i], tasks$rep[i], conditionMessage(e)))
   if (is.character(r)) return(r)
