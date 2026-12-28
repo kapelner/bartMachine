@@ -47,3 +47,5 @@ An update saves burn-in only: in regression 200 of 500 iterations per chain with
 `study.R` (accuracy; the rule is at its top), `time.R`, `analyze.R` (all the tables: `Rscript analyze.R results/confirm.csv`). The selection run was stopped after 12 of the planned 25 replicates because the machine was busy; that was
 decided by the time, and it only chose the candidate. The four data sets `heavy_tails`, `uneven_noise`, `few_of_many` and `class_rare`, and `forestfires`, `automobile` and `waveform`, were added to the confirmation after a trial
 of one replicate with other seeds, to have more data sets, before its real run.
+
+The runs used the engine of commit 58a39ef3. The later fix (28c9c541) only refuses starting values that no chain could have drawn, so it does not change these results.
