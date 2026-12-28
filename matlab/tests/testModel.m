@@ -14,7 +14,7 @@ model = kept;
 end
 
 function versionsAndDefaults()
-% the toolbox's major.minor is the engine's (2.3.x holds the engine of 2.3); the patch number is the toolbox's own
+% the toolbox's major.minor is the engine's (2.4.x holds the engine of 2.4); the patch number is the toolbox's own
 toolbox = regexp(bartmachine.version(), '^\d+\.\d+', 'match', 'once');
 engine = regexp(bartmachine.engineVersion(), '^\d+\.\d+', 'match', 'once');
 assert(strcmp(toolbox, engine));

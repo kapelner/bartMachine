@@ -128,7 +128,7 @@ export function suite(name, bart, { threaded }) {
 
     test("versions and defaults", async () => {
       assert.match(bart.engineVersion(), /^\d+\.\d+\.\d+$/);
-      // the package's major.minor is the engine's (2.3.x holds the engine of 2.3); the patch number is the package's own
+      // the package's major.minor is the engine's (2.4.x holds the engine of 2.4); the patch number is the package's own
       const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
       assert.deepEqual(version.split(".").slice(0, 2), bart.engineVersion().split(".").slice(0, 2));
       const defaults = bart.defaultOptions();

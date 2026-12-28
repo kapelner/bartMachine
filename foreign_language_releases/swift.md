@@ -25,13 +25,13 @@ CI. Every step below assumes the script ran cleanly on the release commit (versi
 4. Tag and push the release in this repository:
 
    ```sh
-   v=$(sed -n 's/^Version: *//p' R/DESCRIPTION)   # the engine's version, 2.3.0
+   v=$(sed -n 's/^Version: *//p' R/DESCRIPTION)   # the engine's version, 2.4.0
    patch=0                                                   # this package's own patch number: 0, then 1, 2, ...
    git tag swift-v${v%.*}.$patch && git push origin swift-v${v%.*}.$patch
    ```
 
    `split-php-swift.yml` then splits `swift/`, commits `Sources/CBartEngine` on top of the split (after `swift package dump-package` and `swift
-   build` on Linux), and tags that commit `2.3.0` (for `swift-v2.3.0`) in the split repository. It refuses if `swift/CHANGELOG.md` does not mention
+   build` on Linux), and tags that commit `2.4.0` (for `swift-v2.4.0`) in the split repository. It refuses if `swift/CHANGELOG.md` does not mention
    the version or if the tag exists there already. It also refuses a tag whose major.minor is not that of `R/DESCRIPTION`: the package
    carries the engine's major.minor, and only the patch is its own. Watch the run.
 5. First release only: add the package to the Swift Package Index with the "Add Package(s)" issue form, opened in the browser yourself (see
@@ -39,12 +39,12 @@ CI. Every step below assumes the script ran cleanly on the release commit (versi
    <https://github.com/SwiftPackageIndex/PackageList/issues/new?template=add_package.yml&title=Add+BartMachine&list=https%3A%2F%2Fgithub.com%2Fkapelner%2FbartMachine-swift.git>
 6. Check the Index's build matrix for the package once it shows up, and fix what it reports (iOS and old Swift versions first).
 7. Check the release as a user: a new package with
-   `.package(url: "https://github.com/kapelner/bartMachine-swift.git", from: "2.3.0")`, `swift build`, run a fit.
+   `.package(url: "https://github.com/kapelner/bartMachine-swift.git", from: "2.4.0")`, `swift build`, run a fit.
 8. Make a GitHub release in the split repository, and announce (see "Announcing").
 
 ## Explanations
 
-Package `BartMachine`, version 2.3.0. Checked on 2026-12-18 against the pages linked below. "Not checked" marks what I could not verify.
+Package `BartMachine`, version 2.4.0. Checked on 2026-12-18 against the pages linked below. "Not checked" marks what I could not verify.
 
 ### There is no central upload
 
@@ -84,7 +84,7 @@ nothing but Swift. Consequences to know:
 - Without the sources, the package links a system `libbart`: `swift build -Xlinker -L<dir of libbart>`.
 - The vendored sources carry Eigen (MPL 2.0) and Boost headers: keep `Sources/CBartEngine/LICENSES` and the package's `THIRD_PARTY`.
 
-Tags must be semantic versions (`2.3.0`). Users then write `.package(url: "https://github.com/kapelner/bartMachine-swift.git", from: "2.3.0")`.
+Tags must be semantic versions (`2.4.0`). Users then write `.package(url: "https://github.com/kapelner/bartMachine-swift.git", from: "2.4.0")`.
 
 ### Adding it to the Swift Package Index
 

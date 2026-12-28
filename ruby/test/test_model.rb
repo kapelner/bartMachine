@@ -12,7 +12,7 @@ class TestModel < Minitest::Test
   def error_message(error, &block) = assert_raises(error, &block).message
 
   def test_versions_and_defaults
-    # the gem's major.minor is the engine's (2.3.x holds the engine of 2.3); the patch number is the gem's own
+    # the gem's major.minor is the engine's (2.4.x holds the engine of 2.4); the patch number is the gem's own
     assert_equal BartMachine.engine_version.split(".").first(2), BartMachine::VERSION.split(".").first(2)
     assert_match(/\A\d+\.\d+\.\d+\z/, BartMachine.engine_version)
     defaults = BartMachine.default_options

@@ -15,7 +15,7 @@ This application is a NIF over the C++ engine of the R package [bartMachine](htt
 
 ## Installing
 
-`{deps, [bartmachine]}.` in `rebar.config`, or `{:bartmachine, "~> 2.3"}` in `mix.exs`. The build compiles the engine with `make` and a C++17
+`{deps, [bartmachine]}.` in `rebar.config`, or `{:bartmachine, "~> 2.4"}` in `mix.exs`. The build compiles the engine with `make` and a C++17
 compiler, which takes a few minutes. Erlang/OTP 27 or later.
 
 ## Data

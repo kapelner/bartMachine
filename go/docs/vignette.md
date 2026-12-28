@@ -376,7 +376,7 @@ func Must[T any](v T, err error) T {
 fmt.Println(Must(bartMachine.Summary()))
 ```
 ```text
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = 160 and p = 41 
 built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1316,7 +1316,7 @@ bartMachineMissing := Must(bartmachine.BartMachine(ctx, xAll, bartmachine.Values
 fmt.Println(Must(bartMachineMissing.Summary()))
 ```
 ```text
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
@@ -1785,7 +1785,7 @@ func ConfusionMatrix(p []float64, labels []string, rule float64) string {
 fmt.Println(Must(model.Summary()))
 ```
 ```text
-bartMachine v2.3.1 for classification
+bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
@@ -1833,7 +1833,7 @@ other, target, _ := defaultModel.Classes()
 fmt.Println(Must(defaultModel.SummaryWith([]string{other, target}, 0.7)))
 ```
 ```text
-bartMachine v2.3.1 for classification
+bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
@@ -2409,7 +2409,7 @@ mostly a few lines of Go, as this page shows. Every function of R's package has 
 R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. R's
 package already has quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many classes; the other languages
-are to get them in version 2.3.1. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately
+are to get them in version 2.4.0. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately
 (`gpu/README.md` in the repository); it is off by default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs
 are planned for version 2.5.0.
 

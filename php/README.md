@@ -127,7 +127,7 @@ composer require kapelner/bartmachine
 vendor/bin/bartmachine-build     # compiles the engine into the package, if it has no library for your platform (CMake, a C++17 compiler)
 ```
 
-Version 2.3.1 is not on Packagist yet.
+Version 2.4.0 is not on Packagist yet.
 
 ## The native library
 

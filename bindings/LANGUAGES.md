@@ -18,10 +18,10 @@ don't yet".
 | Java | `io.github.kapelner:bartmachine` | a Maven `<dependency>` (not on Maven Central yet: `mvn install` in `java/`); JDK 22 or later | `java/docs/` |
 | C# | `BartMachine` | `dotnet add package BartMachine` | `csharp/docs/` (DocFX) |
 | Ruby | `bartmachine` | `gem install bartmachine` | `ruby/guide/`, `ruby/doc/` (YARD) |
-| Rust | `bartmachine` | `bartmachine = "2.3"` in `[dependencies]` | https://docs.rs/bartmachine (module `guide`), `rust/docs/vignette.md` |
+| Rust | `bartmachine` | `bartmachine = "2.4"` in `[dependencies]` | https://docs.rs/bartmachine (module `guide`), `rust/docs/vignette.md` |
 | Go | `github.com/kapelner/bartMachine/go/v2` | `go get github.com/kapelner/bartMachine/go/v2` | https://pkg.go.dev/github.com/kapelner/bartMachine/go/v2, `go/docs/vignette.md` |
 | PHP | `kapelner/bartmachine` | `composer require kapelner/bartmachine` (FFI; preloading on web servers: `php/docs/web-servers.md`) | `php/docs/` |
-| Erlang / Elixir | `bartmachine` | from Hex: `{deps, [bartmachine]}.`, or `{:bartmachine, "~> 2.3"}` | `erlang/guides/` (ex_doc) |
+| Erlang / Elixir | `bartmachine` | from Hex: `{deps, [bartmachine]}.`, or `{:bartmachine, "~> 2.4"}` | `erlang/guides/` (ex_doc) |
 | Swift | `BartMachine` | `.package(path: "<repo>/swift")` (the split repository `kapelner/bartMachine-swift` does not exist yet); tested on Linux only | `swift/Sources/BartMachine/BartMachine.docc` |
 | Stata | `bartmachine` | `net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/")` (`stata/README.md`); a plugin with the engine, Stata 14.1 or later | `help bartmachine`, `stata/bartmachine_vignette.do` |
 

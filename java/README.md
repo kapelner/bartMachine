@@ -48,7 +48,7 @@ class, `investigateVarImportance` by forest, and `MulticlassModel.covImportanceT
   plots, saving models, the models built on the fits, threads. Its code is run and its outputs are real.
 - [The vignette](docs/vignette.md): the counterpart of the R package's vignette, every example of R's article with the same data, seeds and
   numbers, in Java (`python3 docs/run_vignette.py` runs it and compares its numbers with R's).
-- The API documentation is the Javadoc: `mvn verify` makes `target/bartmachine-2.3.1-javadoc.jar` (and its pages under `target/`).
+- The API documentation is the Javadoc: `mvn verify` makes `target/bartmachine-2.4.0-javadoc.jar` (and its pages under `target/`).
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
 ## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
@@ -131,11 +131,11 @@ times from 0, as every other index. R's printed texts (`ConvergenceDiagnostics.t
 <dependency>
   <groupId>io.github.kapelner</groupId>
   <artifactId>bartmachine</artifactId>
-  <version>2.3.1</version>
+  <version>2.4.0</version>
 </dependency>
 ```
 
-Version 2.3.1 is not on Maven Central yet. Until it is, build it here (below) and `mvn install`.
+Version 2.4.0 is not on Maven Central yet. Until it is, build it here (below) and `mvn install`.
 
 ## The native library
 

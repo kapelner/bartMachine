@@ -1606,7 +1606,7 @@ Times are ratios of new to old with 95% intervals, timed in turns on one thread 
       | `dnorm_fast` | 5.6 ns | `portable_exp` | 12.2 ns |
 
     - The last three are faster because they use the `exp` and `log` of the C library, whose last digits differ between platforms. Where the engine needs them often, it does them with vectors or not at all (prediction intervals no longer need the density).
-    - `fast_digamma`, `fast_trigamma`, `fast_lbeta` and `fast_dnbinom_mu` have no use here before the count models (2.3.1). Its least-squares bootstrap kernels work on designs with few columns; `bart_least_squares.cpp` factors once for all responses too.
+    - `fast_digamma`, `fast_trigamma`, `fast_lbeta` and `fast_dnbinom_mu` have no use here before the count models (2.4.0). Its least-squares bootstrap kernels work on designs with few columns; `bart_least_squares.cpp` factors once for all responses too.
 
 ### Memory and data types
 
@@ -1791,7 +1791,7 @@ coverage from 0.964 to 0.922 (paired SE 0.005) and raise the RMSE 2.5%; at n = 1
 the coverage falls from 0.972 to 0.940. With 200 trees or nu = 10, q = 0.75 the drift is harmless at n = 200, but not at n = 1,000.
 **Changed:** nothing in the engine (no bug). New permanent study `calibration/sigma_drift/` and new exact check
 `calibration/stationarity/exact_check_sigsq.R`. Vignette subsec:chains: a paragraph with these numbers, and the advice that a large R-hat
-of sigma^2 at default lengths is expected and held-out error is what to check. **Proposed:** the study of a default prior that does not overfit in long chains (2.3.1). Not proposed: a
+of sigma^2 at default lengths is expected and held-out error is what to check. **Proposed:** the study of a default prior that does not overfit in long chains (2.4.0). Not proposed: a
 longer default burn-in, or a warning that tells users to lengthen it.
 
 **Checks run after the merge**
@@ -2603,7 +2603,7 @@ All in the R-free engine (`bartMachine/src/bart_augment.{h,cpp}`, small additive
   probabilities 0.983; the data are probit, so a cloglog simulation is still to be added for fairness.
   Decided: the probit link. Of Alam & Linero (2025, arXiv:2502.00606) only the abstract was read: the cloglog link sits at the
   intersection of cumulative-link and continuation-ratio ordinal models and extends to survival and density regression with
-  convenient BART computations. That is its strength for a unified survival / density framework (a 2.3.1 question, with
+  convenient BART computations. That is its strength for a unified survival / density framework (a 2.4.0 question, with
   stochtree's cloglog implementation as the reference), but for ordinal regression alone probit reuses the latent-variable
   machinery of classification, is checked exactly by orthant probabilities, and gave calibrated probabilities above; cloglog needs a
   different (non-Gaussian) augmentation in the engine.
@@ -2766,7 +2766,7 @@ bench-forestfires-hetero (their numbers are still the pre-merge ones, old defaul
   0.938, RMSE 47 against 72 (both with large se).
 - [x] "Once this exists, quantile BART ... and DPMBART-style nonparametric errors ... Decide then." Decision: not built in 2.3.0. Both
   are now cheap — the per-record weights and the extension's offset are exactly what a scale mixture needs (quantile BART: w_i ~
-  GIG, offset theta w_i; DPM: a cluster mean and variance per record) — so they go to the roadmap of 2.3.1 as one item each, with an
+  GIG, offset theta w_i; DPM: a cluster mean and variance per record) — so they go to the roadmap of 2.4.0 as one item each, with an
   exact check of the latent-weight step; the calibration of the variance forest above (forest_fires still under-covers: skewness, not
   variance) is the argument for doing quantile BART first. (Both were built for 2.3.0 after all: "Quantile BART, nonparametric errors,
   log-linear models and soft splits", below.)
@@ -2793,7 +2793,7 @@ bench-forestfires-hetero (their numbers are still the pre-merge ones, old defaul
 
 ### Quantile BART, nonparametric errors, log-linear models and soft splits
 
-Planned for 2.3.1 and merged into 2.3.0 on 2026-12-24 and 2026-12-25. All are off by default and in R only.
+Planned for 2.4.0 and merged into 2.3.0 on 2026-12-24 and 2026-12-25. All are off by default and in R only.
 
 #### Quantile BART
 
@@ -3719,9 +3719,11 @@ are above. The check of Stata for the version of the Python package went away wi
       they hold for the release, as the speed fixes made after them change no bit of the results, and `calibration-extended` passed again on f2b5abd5. On f2b5abd5 `R-CMD-check` passed, on 8d04b118 `cpp-checks` (macOS arm64 included), and on the
       tagged commit `R-tests` and `languages`.
 - [x] The branch is merged into `master` (ce190115). The website was built on 2026-12-28 (d0276498), after builds that failed while installing LaTeX (`tlmgr` had to update itself first). R-universe had 2.3.0 on 2026-12-28, and since the later merge of
-      v2.3.1 into `master` it has the development version of 2.3.1. The notes to the maintainers are not sent (ROADMAP.md, "CRAN release of 2.3.1").
+      v2.3.1 into `master` it has the development version of 2.3.1. The notes to the maintainers are not sent (ROADMAP.md, "CRAN release of 2.4.0").
 
-## 2.3.1: for CRAN and the registries of the other languages
+## 2.4.0: for CRAN and the registries of the other languages
+
+This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became v2.4.0 then, and the development versions built before have the old number.
 
 ### The R package's folder is `R/`
 
@@ -3771,7 +3773,7 @@ are above. The check of Stata for the version of the Python package went away wi
       default in simulations, but test RMSE 0.993 (SE 0.015, upper limit 1.023 against the allowed 1.02) on real data, at two to three times the time, and
       with 95% intervals of individual causal effects that cover 0.80 to 0.84. Classification needs no change. Today's default (`sparse = TRUE`) with
       long chains: RMSE of f 1.073 (SE 0.010) at n = 1,000 and 0.991 (SE 0.010) at n = 250 over six simulated functions, but test RMSE 0.928 (SE 0.027) on
-      real data. What a change of the default would need first is open in ROADMAP.md, 2.3.1.
+      real data. What a change of the default would need first is open in ROADMAP.md, 2.4.0.
 
 ## 2.5.0: GPU backend and other languages
 
