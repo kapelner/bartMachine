@@ -47,7 +47,7 @@ BART_API bart_status bart_reduce(const double* x, int32_t n, int32_t m, int32_t 
 BART_API bart_status bart_regression_errors(const double* y, const double* prediction, int32_t n, double* out);
 BART_API bart_status bart_classification_errors(const double* y, const double* prob, int32_t n, double prob_rule, int32_t* counts, double* out);
 
-/* The errors of a quantile model (added in 2.3.1), as R's: out = {the mean check loss of prediction for y, Koenker and Machado's pseudo R^1 (1 minus the ratio of the
+/* The errors of a quantile model (added in 2.4.0), as R's: out = {the mean check loss of prediction for y, Koenker and Machado's pseudo R^1 (1 minus the ratio of the
  * check loss to that of the sample quantile of y; NaN if y is constant), the share of the y at most their prediction, about quantile for a good model} */
 BART_API bart_status bart_quantile_errors(const double* y, const double* prediction, int32_t n, double quantile, double out[3]);
 
@@ -104,7 +104,7 @@ typedef struct {
                               model file never holds them. 0 (default). */
   int32_t response_transform; /* BART_TRANSFORM_NONE (0, default) or, as R's response_transform = "log", BART_TRANSFORM_LOG: a regression of log(y), y > 0,
                                  that predicts on the scale of y. For bart_fit_extended(), bart_fit_extended_cv() and bart_k_fold_cv(); an error elsewhere */
-  /* added in 2.3.1 */
+  /* added in 2.4.0 */
   double quantile; /* NaN (default): none; or, as R's quantile, a probability strictly between 0 and 1: a regression whose predictions are of that quantile of y, not
                       of its mean (quantile BART). For bart_fit_extended() and bart_k_fold_cv(); an error elsewhere */
   int32_t nonparametric_errors; /* 1: the errors of a regression are a Dirichlet-process mixture of normals, estimated with the trees, instead of normal (0,
@@ -369,7 +369,7 @@ BART_API bart_status bart_shapiro_wilk(const double* x, int32_t n, double* w, do
 #define BART_KIND_COMPETING_RISKS 12
 #define BART_KIND_RECURRENT 13
 #define BART_KIND_HURDLE 14
-#define BART_KIND_COUNT 15 /* since 2.3.1 */
+#define BART_KIND_COUNT 15 /* since 2.4.0 */
 
 #define BART_PROPENSITY_NONE 0
 #define BART_PROPENSITY_ESTIMATED 1
@@ -408,7 +408,7 @@ typedef struct {
   int32_t num_time_points; /* 0: every distinct time */
   /* hurdle */
   int32_t log_transform; /* 1 (default): the positive part on the log scale */
-  /* counts (since 2.3.1) */
+  /* counts (since 2.4.0) */
   int32_t negative_binomial;  /* 0 (default): Poisson; 1: the variance is mean + mean^2 / kappa */
   const double* exposure;     /* NULL: 1 each; or a positive number per row, which multiplies the row's mean */
   double prior_sd;            /* the prior standard deviation of the logarithm of the rate; NaN: from the counts and k */
@@ -433,7 +433,7 @@ BART_API bart_status bart_fit_recurrent(const bart_table* covariates, const int3
 BART_API bart_status bart_fit_hurdle(const bart_table* covariates, const double* y, const bart_options* options,
                                      const bart_wrapper_options* wrapper_options, int32_t num_threads, bart_progress progress, void* user,
                                      bart_wrapper** out);
-/* Counts (since 2.3.1; R's bart_machine_count()): log-linear BART (Murray 2021). y: whole numbers, not negative and not all 0. The options sample_k = 1,
+/* Counts (since 2.4.0; R's bart_machine_count()): log-linear BART (Murray 2021). y: whole numbers, not negative and not all 0. The options sample_k = 1,
  * num_warm_start and dispersed_starts are BART_INVALID, and so are q, nu, s_sq_y and sig_sq_est other than their defaults (there is no error variance). */
 BART_API bart_status bart_fit_count(const bart_table* covariates, const double* y, const bart_options* options,
                                     const bart_wrapper_options* wrapper_options, int32_t num_threads, bart_progress progress, void* user,
@@ -512,7 +512,7 @@ BART_API bart_status bart_wrapper_summary_text(const bart_wrapper* model, char* 
 
 /* ---- Multiclass classification (bartMachine 2.3.0): a response of K >= 3 classes -----------------------------------------------------------
  * As R's bartMachine() with a factor of more than two levels. Four methods: K - 1 sequential binary probit models, the multinomial probit with
- * independent utilities (R's default), or with correlated utilities and their covariance, and (since 2.3.1) multinomial logistic regression (Murray 2021), which
+ * independent utilities (R's default), or with correlated utilities and their covariance, and (since 2.4.0) multinomial logistic regression (Murray 2021), which
  * takes no sample_k = 1, num_warm_start or dispersed_starts. Saved as kinds 20-23 of version 3 of the model file,
  * with the class labels, which R's bart_machine_load() reads. */
 
@@ -807,8 +807,8 @@ BART_API bart_status bart_multiclass_convergence_text(const bart_multiclass* mod
 #define BART_KIND_BCF 34
 #define BART_KIND_CENSORED 35
 #define BART_KIND_LOG_RESPONSE 36
-#define BART_KIND_QUANTILE 37 /* added in 2.3.1 */
-#define BART_KIND_NONPARAMETRIC_ERRORS 38 /* added in 2.3.1 */
+#define BART_KIND_QUANTILE 37 /* added in 2.4.0 */
+#define BART_KIND_NONPARAMETRIC_ERRORS 38 /* added in 2.4.0 */
 
 typedef struct bart_extended bart_extended;
 
@@ -853,12 +853,12 @@ BART_API int32_t bart_extended_is_heteroskedastic(const bart_extended* model);
  * new y, on the scale of y. All else is on the logarithmic scale: sd_mean and sd_draws, bart_extended_linear_part(), bart_extended_trees() with its sigma^2 and
  * residuals, in_sample_mean and the summary. It needs none of the other parts */
 BART_API int32_t bart_extended_is_log_response(const bart_extended* model);
-/* The quantile that the model is of (added in 2.3.1); NaN: none. mean, lower, upper and draws of bart_extended_predict() are of that quantile of y, and there are no
+/* The quantile that the model is of (added in 2.4.0); NaN: none. mean, lower, upper and draws of bart_extended_predict() are of that quantile of y, and there are no
  * prediction_lower, prediction_upper, sd_mean and sd_draws: for an interval that contains a new y, fit a model for each end. sigma^2 is the variance of the working
  * (asymmetric Laplace) errors, not that of the noise. A quantile model may have linear covariates and random intercepts, and needs neither */
 BART_API double bart_extended_quantile(const bart_extended* model);
 BART_API double bart_extended_prior_k(const bart_extended* model); /* the k of a quantile model, also of a loaded one; else NaN */
-/* 1 for a model with nonparametric_errors (added in 2.3.1): the mean of bart_extended_predict() is E(y | x), f(x) plus the mean of the errors in every draw, the
+/* 1 for a model with nonparametric_errors (added in 2.4.0): the mean of bart_extended_predict() is E(y | x), f(x) plus the mean of the errors in every draw, the
  * intervals of a new response are of the mixture itself, and the variance of the errors is where sigma^2 is for normal errors */
 BART_API int32_t bart_extended_has_nonparametric_errors(const bart_extended* model);
 BART_API int32_t bart_extended_num_samples(const bart_extended* model);
@@ -893,7 +893,7 @@ BART_API bart_status bart_extended_convergence_diagnostics(const bart_extended* 
 BART_API bart_status bart_extended_linear_part(const bart_extended* model, bart_results** out);
 /* R's get_cutpoints(): cutpoints (num_samples x (K - 1)) */
 BART_API bart_status bart_extended_cutpoints(const bart_extended* model, bart_results** out);
-/* R's get_error_density() of a model with nonparametric_errors (added in 2.3.1): the density of the errors y - E(y | x) at the num_points points of grid or, if it
+/* R's get_error_density() of a model with nonparametric_errors (added in 2.4.0): the density of the errors y - E(y | x) at the num_points points of grid or, if it
  * is NULL, at 201 points between the 0.001 and the 0.999 quantile. The results: grid (G), density (G; its posterior mean, the predictive density of an error),
  * intervals (G x 2; central credible intervals of level conf_level), density_posterior_samples (G x num_samples), num_clusters and concentration (num_samples) */
 BART_API bart_status bart_extended_error_density(const bart_extended* model, const double* grid, int32_t num_points, double conf_level, int32_t num_threads,

@@ -32,7 +32,7 @@ struct COptions
     interaction_columns::Ptr{Int32}
     keep_leaf_y_avg::Int32   # added in 2.3.0
     response_transform::Int32
-    quantile::Cdouble        # added in 2.3.1; NaN: none
+    quantile::Cdouble        # added in 2.4.0; NaN: none
     nonparametric_errors::Int32
     error_prior_nu::Cdouble  # NaN: not given
     error_prior_q::Cdouble

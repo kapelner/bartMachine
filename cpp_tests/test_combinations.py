@@ -1,4 +1,4 @@
-"""The options of 2.3.1 together, through the C interface: a quantile, nonparametric errors, counts and multinomial logit exclude each other, in R's words where R has
+"""The options of 2.4.0 together, through the C interface: a quantile, nonparametric errors, counts and multinomial logit exclude each other, in R's words where R has
 the combination, and the default of k is that of each model.
 python test_combinations.py <libbart.so> <bindings/reference>"""
 import csv

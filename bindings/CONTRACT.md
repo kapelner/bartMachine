@@ -87,7 +87,7 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
 8. Errors as the language's own exceptions or error values, with the engine's message. Ctrl+C, a cancel token or a flag stops any long call where
    the language allows it. Models are freed by the garbage collector or a destructor and, where usual, by an explicit close.
 
-9. The models built on the existing fits (2.3.0; counts 2.3.1; `cpp/bart_wrapper_models.hpp`, or `bart_fit_causal()`, `bart_fit_events()`, `bart_fit_recurrent()`,
+9. The models built on the existing fits (2.3.0; counts 2.4.0; `cpp/bart_wrapper_models.hpp`, or `bart_fit_causal()`, `bart_fit_events()`, `bart_fit_recurrent()`,
    `bart_fit_hurdle()`, `bart_fit_count()` and `bart_wrapper_*()` in `c/bart.h`): causal effects, survival and competing risks (one fit, by the number of event codes; name
    both as R does: `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`, `count`), recurrent events, hurdle models, and counts (Poisson or negative
    binomial, with the exposures). Each takes the covariates as data
@@ -101,7 +101,7 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
    the numbers (`bart_wrapper_summary()`) are `summary_values`.
 
 10. Multiclass classification (`bart::Multiclass`, `bart_fit_multiclass()` and `bart_multiclass_*()`): a response with more than two class labels makes a
-    multiclass model, as in R, with the method (`sequential`, `probit_independent`, the default, `probit` or, since 2.3.1, `logit`), class order and reference class as options. It gives the class
+    multiclass model, as in R, with the method (`sequential`, `probit_independent`, the default, `probit` or, since 2.4.0, `logit`), class order and reference class as options. It gives the class
     probabilities (means and draws), their credible intervals, the predicted class, the in-sample errors, and the text of R's `summary()` (`bart_multiclass_summary()`). Partial
     dependence, variable importance (by forest and their mean) and the permutation test of covariates by the Brier score, as R's (`bart_multiclass_partial_dependence()`,
     `bart_multiclass_inclusion()`, `bart_multiclass_permutation_test()`), with their plots. The file stores the class

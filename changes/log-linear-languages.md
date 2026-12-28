@@ -7,4 +7,4 @@
   classification.)
 
 ## ROADMAP
-- Remove "The log-linear models in every language" (2.3.1).
+- Remove "The log-linear models in every language" (2.4.0).

@@ -1,6 +1,6 @@
 ---
 name: bartmachine
-description: Fit Bayesian additive regression trees (BART) with the bartMachine package, in R or in Python, Julia, JavaScript and 10 other languages that run the same engine, for regression or binary and multiclass classification with uncertainty, and (2.3.0) causal effects, survival, competing risks, recurrent events and hurdle models, (2.3.1) counts with exposures, meaning credible and prediction intervals, plus variable importance and selection, partial dependence, convergence checks, cross-validated tuning, and missing predictor values without imputation. Use when someone wants a flexible nonparametric model with honest intervals, when tree ensembles such as random forests or boosting are on the table but uncertainty matters, or when code calls bartMachine(), bartMachineCV(), bart_machine_causal(), bart_machine_survival() or other functions of this package, or imports bartmachine / BartMachine in another language.
+description: Fit Bayesian additive regression trees (BART) with the bartMachine package, in R or in Python, Julia, JavaScript and 10 other languages that run the same engine, for regression or binary and multiclass classification with uncertainty, and (2.3.0) causal effects, survival, competing risks, recurrent events and hurdle models, (2.4.0) counts with exposures, meaning credible and prediction intervals, plus variable importance and selection, partial dependence, convergence checks, cross-validated tuning, and missing predictor values without imputation. Use when someone wants a flexible nonparametric model with honest intervals, when tree ensembles such as random forests or boosting are on the table but uncertainty matters, or when code calls bartMachine(), bartMachineCV(), bart_machine_causal(), bart_machine_survival() or other functions of this package, or imports bartmachine / BartMachine in another language.
 license: MIT
 ---
 
@@ -8,7 +8,7 @@ license: MIT
 
 bartMachine fits BART: a sum of many small regression trees with a prior that keeps each tree weak, sampled by MCMC. Every
 prediction comes with a posterior, so intervals, variable importance and tests come with it. From version 2.0.0 the engine is
-C++ (no Java). This skill targets 2.1.0 and later (recipes 10-13 and the other languages: 2.3.0; recipe 14: 2.3.1).
+C++ (no Java). This skill targets 2.1.0 and later (recipes 10-13 and the other languages: 2.3.0; recipe 14: 2.4.0).
 
 ## When BART is a good choice
 
@@ -62,7 +62,7 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
     a school, batches, sites) or coordinates, test it: `check_assumption_independence(fit, order = ..., groups = ..., coordinates = ...)` (a vector
     per training row, or column names). If the group tests reject, refit with `random_intercepts = "<group column>"`; for an order or
     coordinates, add the time or the coordinates as predictors.
-14. **Quantiles** (2.3.1): `bartMachine(X, y, quantile = 0.9)` models that quantile of `y` instead of its mean (0.5: the median, robust to outliers), with `k = 5`
+14. **Quantiles** (2.4.0): `bartMachine(X, y, quantile = 0.9)` models that quantile of `y` instead of its mean (0.5: the median, robust to outliers), with `k = 5`
     by default. Its error is the check loss (`bart_predict_for_test_data()`, `k_fold_cv(quantile = )`). It has no prediction intervals: for an
     interval that contains a new `y` with probability 0.9, fit `quantile = 0.05` and `quantile = 0.95`, and check the
     coverage on held-out rows: with few rows (some hundreds) it can be well below.
@@ -87,7 +87,7 @@ checks, so they match the current version:
 | Survival, competing risks, recurrent events | 12 | `bart_machine_survival`, `bart_machine_hazard_ratio`, `bart_machine_competing_risks`, `bart_machine_recurrent` |
 | Many zeros plus positive values | 13 | `bart_machine_hurdle` |
 | A quantile instead of the mean | 14 | `bartMachine(quantile = )`, `bart_predict_for_test_data`, `k_fold_cv` |
-| Counts, with exposures | 15 | `bart_machine_count` (2.3.1) |
+| Counts, with exposures | 15 | `bart_machine_count` (2.4.0) |
 
 ## Other languages
 

@@ -37,7 +37,7 @@ WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a lo
   bartMachine CV (multiclass, logit): 6 settings x 3 folds
   bartMachine CV win: k: 3.5 m: 5
 == logit.fit
-bartMachine v2.3.1 for multiclass classification (3 classes, method "logit")
+bartMachine v2.4.0 for multiclass classification (3 classes, method "logit")
 
 training data size: n = 90 
 built in <time> secs with 10 trees per forest, 50 burn-in and 100 post. samples
@@ -52,7 +52,7 @@ use errors          0.2        0.161         0.206        0.189
 
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 == logit.loaded
-bartMachine v2.3.1 for multiclass classification (3 classes, method "logit")
+bartMachine v2.4.0 for multiclass classification (3 classes, method "logit")
 
 training data size: n = NA 
 built in NA secs with 10 trees per forest, NA burn-in and 100 post. samples

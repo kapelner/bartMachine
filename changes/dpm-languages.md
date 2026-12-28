@@ -12,4 +12,4 @@
       licences file that the release adds and the user's plugin, 100): a further command needs a file less.
 
 ## ROADMAP
-- Tick "Nonparametric errors in every language" under 2.3.1.
+- Tick "Nonparametric errors in every language" under 2.4.0.

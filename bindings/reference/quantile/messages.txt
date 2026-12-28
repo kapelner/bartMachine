@@ -1,5 +1,5 @@
 == upper.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Model of the 0.8 quantile of y with k = 5 
 sigsq is the variance of its asymmetric Laplace errors
@@ -18,7 +18,7 @@ in-sample statistics:
 held-out check loss: bart_predict_for_test_data(), or k_fold_cv()
 
 == upper.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Model of the 0.8 quantile of y with k = 5 
 sigsq is the variance of its asymmetric Laplace errors
@@ -44,7 +44,7 @@ Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws)
 WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 == upper_k2.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Model of the 0.8 quantile of y with k = 2 
 sigsq is the variance of its asymmetric Laplace errors
@@ -63,7 +63,7 @@ in-sample statistics:
 held-out check loss: bart_predict_for_test_data(), or k_fold_cv()
 
 == upper_k2.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Model of the 0.8 quantile of y with k = 2 
 sigsq is the variance of its asymmetric Laplace errors
@@ -89,7 +89,7 @@ Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws)
 WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 == mixed.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Model of the 0.3 quantile of y with k = 5 
 sigsq is the variance of its asymmetric Laplace errors
@@ -108,7 +108,7 @@ in-sample statistics:
 held-out check loss: bart_predict_for_test_data(), or k_fold_cv()
 
 == mixed.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Model of the 0.3 quantile of y with k = 5 
 sigsq is the variance of its asymmetric Laplace errors

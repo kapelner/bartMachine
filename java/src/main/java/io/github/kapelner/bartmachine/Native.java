@@ -48,7 +48,7 @@ final class Native {
             JAVA_INT.withName("num_interaction_groups"), MemoryLayout.paddingLayout(4),
             ADDRESS.withName("interaction_group_starts"), ADDRESS.withName("interaction_columns"),
             JAVA_INT.withName("keep_leaf_y_avg"), JAVA_INT.withName("response_transform"),
-            // added in 2.3.1
+            // added in 2.4.0
             JAVA_DOUBLE.withName("quantile"), JAVA_INT.withName("nonparametric_errors"), MemoryLayout.paddingLayout(4),
             JAVA_DOUBLE.withName("error_prior_nu"), JAVA_DOUBLE.withName("error_prior_q"), JAVA_DOUBLE.withName("error_prior_mean_scale"),
             JAVA_DOUBLE.withName("error_prior_max_clusters"), JAVA_DOUBLE.withName("error_prior_power"),

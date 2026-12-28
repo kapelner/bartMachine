@@ -49,7 +49,7 @@ struct FitOptions : Options {
   // R's response_transform = "log": a regression of log(y), y > 0, that predicts on the scale of y. For ExtendedModel::fit(), fit_extended_cv() and
   // k_fold_cv(); everything else refuses it
   bool log_response = false;
-  // added in 2.3.1
+  // added in 2.4.0
   // R's quantile: a regression whose predictions are of this quantile of y (a probability strictly between 0 and 1; NaN: of its mean). For ExtendedModel::fit() and
   // k_fold_cv(); everything else refuses it. k, whose default is 2, should then be default_k() unless the user gives one
   double quantile = NaN;

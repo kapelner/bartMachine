@@ -1,4 +1,4 @@
-# bartMachine recipes (2.1.0 and later; recipes 10-13, quiet mode, summary()'s list and tidy()/glance() need 2.3.0, recipe 14 and multiclass_method = "logit" 2.3.1)
+# bartMachine recipes (2.1.0 and later; recipes 10-13, quiet mode, summary()'s list and tidy()/glance() need 2.3.0, recipe 14 and multiclass_method = "logit" 2.4.0)
 
 Each block runs as written, in order, in one R session. `scripts/dev/check_skill_recipes.R` runs them all, so they can't go
 out of date without someone noticing. The data are small so that each block takes seconds. Real analyses use the defaults
@@ -59,7 +59,7 @@ classes <- predict(fit_class, X[test, ], type = "class")  # with the threshold p
 mean(classes == y_class[test])
 
 # more than two classes (2.3.0): a factor with K levels gives an n x K matrix of class probabilities
-# (multiclass_method = "logit", 2.3.1: multinomial logistic regression)
+# (multiclass_method = "logit", 2.4.0: multinomial logistic regression)
 y_three <- cut(y, quantile(y, c(0, 1/3, 2/3, 1)), include.lowest = TRUE, labels = c("low", "mid", "high"))
 fit_multi <- bartMachine(X[train, ], y_three[train], multiclass_method = "sequential", num_trees = 50, seed = 1, verbose = FALSE)
 p_multi <- predict(fit_multi, X[test, ])                  # n x 3, rows sum to 1, columns named by the levels
@@ -198,7 +198,7 @@ hp <- predict(hurdle, X[test, ])
 head(hp$summary)                                          # y_hat, ci_*, pi_*, prob_zero, positive_mean per row
 ```
 
-## 14. A quantile of y instead of its mean (2.3.1)
+## 14. A quantile of y instead of its mean (2.4.0)
 
 ```r
 q90 <- bartMachine(X[train, ], y[train], quantile = 0.9, seed = 1, num_chains = 2)      # k is 5 by default here, not 2
@@ -210,7 +210,7 @@ mean(predict(q10, X[test, ]) <= y[test] & y[test] <= upper)         # two models
                                                                     # few rows, as here (about 0.6): check it on held-out rows
 ```
 
-## 15. Counts: Poisson and negative binomial models (2.3.1)
+## 15. Counts: Poisson and negative binomial models (2.4.0)
 
 ```r
 years <- runif(n, 1, 4)                                   # the exposure of each row: the time, or the population, that its count is of

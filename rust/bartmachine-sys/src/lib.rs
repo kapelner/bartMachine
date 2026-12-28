@@ -80,7 +80,7 @@ pub struct bart_options {
     /// added in 2.3.0
     pub keep_leaf_y_avg: i32,
     pub response_transform: i32,
-    /// added in 2.3.1
+    /// added in 2.4.0
     pub quantile: c_double,
     pub nonparametric_errors: i32,
     pub error_prior_nu: c_double,

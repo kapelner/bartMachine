@@ -29,7 +29,7 @@ internal static unsafe partial class Native
         public int* InteractionGroupStarts;
         public int* InteractionColumns;
         public int KeepLeafYAvg, ResponseTransform;
-        // added in 2.3.1
+        // added in 2.4.0
         public double Quantile;
         public int NonparametricErrors;
         public double ErrorPriorNu, ErrorPriorQ, ErrorPriorMeanScale, ErrorPriorMaxClusters, ErrorPriorPower, ErrorPriorConcentration;

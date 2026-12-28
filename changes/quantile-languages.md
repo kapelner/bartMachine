@@ -4,7 +4,7 @@
 * Quantile BART (`quantile = p`) is in all 13 language packages, the C and C++ interfaces and the three MCP servers, under R's name in each language's case style, for `bart_machine`, `bart_machine_extended` and `k_fold_cv`,
   with the same numbers, texts and model files as R (kind 37), and the same default `k` of 5 unless the user gives a `k`. (Then drop "and in R only so far" from the bullet on `quantile`.)
 
-## FINISHED: 2.3.1
+## FINISHED: 2.4.0
 - [x] Quantile BART in every language: the option `quantile` and the default of `k` (NaN in `bart_options`: 5 for a quantile, else 2) in `bindings/c/bart.h` and `bindings/cpp`, `bart_quantile_errors()`, `bart_extended_quantile()`,
       `bart_extended_prior_k()`, `bart_predict_for_test_data` of an extended model, the check loss in `k_fold_cv`, R's refusals; reference models in `bindings/reference/quantile/` (`make_quantile_reference.R`), compared bit for bit
       by `cpp_tests/test_quantile.py` and a test in every package; `quantile` in `fit_model` and `cross_validate` of the MCP servers; a recipe in every language.
@@ -20,4 +20,4 @@
       To decide: `k` in the options is now optional (nothing, null, `OptionalDouble`, `Option<f64>`, `Double?`, ...) in Julia, Java, C#, Rust, PHP, Swift and Erlang, and NaN in Go, which breaks code that reads it as a number.
 
 ## ROADMAP
-- Remove the item "Quantile BART in every language" of 2.3.1.
+- Remove the item "Quantile BART in every language" of 2.4.0.

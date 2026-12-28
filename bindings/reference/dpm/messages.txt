@@ -1,5 +1,5 @@
 == plain.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = 80 and p = 5 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
@@ -18,7 +18,7 @@ p-val for zero-mean noise: 0.82832
 held-out error: summary(model, new_data = , new_y = )
 
 == plain.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = unknown (loaded from a model file) and p = 5 
 built on 2 chains, 10 trees, 100 post. samples 
@@ -30,7 +30,7 @@ no in-sample information available (a model file does not keep it)
 held-out error: summary(model, new_data = , new_y = )
 
 == plain.held_out
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = 80 and p = 5 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
@@ -63,7 +63,7 @@ Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws)
 WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (test data), not by R-hat.
 == linear.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = 80 and p = 4 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
@@ -82,7 +82,7 @@ p-val for zero-mean noise: 0.78142
 held-out error: summary(model, new_data = , new_y = )
 
 == linear.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = unknown (loaded from a model file) and p = 4 
 built on 2 chains, 10 trees, 100 post. samples 
@@ -106,7 +106,7 @@ Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws)
 WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (test data), not by R-hat.
 == missing.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Missing data feature ON
 training data size: n = 80 and p = 5 
@@ -126,7 +126,7 @@ p-val for zero-mean noise: 0.89078
 held-out error: summary(model, new_data = , new_y = )
 
 == missing.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Missing data feature ON
 training data size: n = unknown (loaded from a model file) and p = 5 
@@ -151,7 +151,7 @@ Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws)
 WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (test data), not by R-hat.
 == mean.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = 80 and p = 5 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
@@ -170,7 +170,7 @@ p-val for zero-mean noise: 0.94206
 held-out error: summary(model, new_data = , new_y = )
 
 == mean.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = unknown (loaded from a model file) and p = 5 
 built on 2 chains, 10 trees, 100 post. samples 
