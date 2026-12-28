@@ -30,7 +30,8 @@ class TestNonparametricErrors < Minitest::Test
       want = TestExtended.numbers("../dpm/#{name}")
       bytes = File.binread(File.join(FOLDER, "#{name}.bart"))
       one = BartMachine.bart_machine_extended(x, Y, nonparametric_errors: true, num_threads: 1, **OPTIONS, **options)
-      plain = options.key?(:linear_covariates) ? one : BartMachine.bart_machine(x, Y, nonparametric_errors: true, num_threads: 2, **OPTIONS, **options)
+      by = options.key?(:linear_covariates) ? :bart_machine_extended : :bart_machine
+      plain = BartMachine.public_send(by, x, Y, nonparametric_errors: true, num_threads: 2, **OPTIONS, **options)
       assert_equal [bytes, bytes], [one.to_bytes, plain.to_bytes]
       loaded = BartMachine.bart_machine_load(File.join(FOLDER, "#{name}.bart"))
       assert_equal bytes, loaded.to_bytes
