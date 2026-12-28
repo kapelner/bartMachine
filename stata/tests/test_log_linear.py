@@ -79,7 +79,7 @@ def test_wrong_input_to_a_count_model_is_refused(stata):
 
     def refused(says, options="", depvar="y_poisson"):
         result = stata.call("count", depvar=depvar, options=f"{options} {SETTINGS}", **VARIABLES)
-        assert result.rc != 0 and says in result.shown, (says, result.rc, result.shown)
+        assert result.rc != 0 and says in result.error, (says, result.rc, result.error)
     refused("whole numbers", depvar="half")
     refused("All counts are 0", depvar="zero")
     refused("exposure must be positive", "exposure(negative)")
