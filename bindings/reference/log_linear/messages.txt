@@ -19,7 +19,7 @@ log(rate): 10 trees, prior sd 0.869, 100 posterior samples
 bartMachine count model (Poisson): n = 80, overall rate 6.788
 log(rate): 10 trees, prior sd 0.869, 100 posterior samples
 == logit.messages
-bartMachine initializing with 10 trees...
+bartMachine building a multiclass model of 3 classes with method "logit"...
 == logit.convergence
 bartMachine convergence diagnostics (rank-normalised split R-hat, bulk / tail ESS; Vehtari et al. 2021)
 2 chains of 50 post burn-in draws each, all started from stumps
@@ -34,6 +34,8 @@ Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws)
 WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 == logit.cv
+  bartMachine CV (multiclass, logit): 6 settings x 3 folds
+  bartMachine CV win: k: 3.5 m: 5
 == logit.fit
 bartMachine v2.3.1 for multiclass classification (3 classes, method "logit")
 

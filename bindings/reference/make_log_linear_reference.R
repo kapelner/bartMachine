@@ -6,7 +6,9 @@
 #   poisson            bart_machine_count(X, y_poisson, exposure = exposure)
 #   negative_binomial  bart_machine_count(X, y_nb, family = "negative_binomial", exposure = exposure, prior_sd = 0.7, dispersion_prior = c(4, 2), conf_level = 0.9)
 #   poisson_missing    bart_machine_count(X with x2 missing in the rows 1, 4, 7, ..., y_poisson, use_missing_data = TRUE, missing_indicators = TRUE, k = 3,
-#                      cov_prior_vec = c(1, 2, 1, 1, 1, 1), interaction_constraints = list("x1", c("x2", "g"))): no exposure
+#                      cov_prior_vec = c(1, 2, 1 / 3, 1 / 3, 1 / 3, 2), interaction_constraints = list("x1", c("x2", "g"))): no exposure
+#                      R's weights are of the columns of the model matrix, x1, x2, g_a, g_b, g_c and M_x2; the packages' are of the columns of the table, 1, 2, 1: a factor's
+#                      columns share its weight, and the indicator of missing values has that of its column
 #     expected.<what>  predict() at the first 10 rows with their exposures (poisson_missing: none), the conf_level of the fit and keep_draws = TRUE: mean, sd, lower, upper,
 #                      pi_lower, pi_upper, prob_zero, mean_draws
 #     rates.<what>     the same without exposure, conf_level = 0.8 and no draws
@@ -75,13 +77,13 @@ count("poisson", X, d$y_poisson, d$exposure, 0.95)
 count("negative_binomial", X, d$y_nb, d$exposure, 0.9, family = "negative_binomial", prior_sd = 0.7, dispersion_prior = c(4, 2))
 X_missing = X
 X_missing$x2[seq(1, nrow(X), 3)] = NA
-count("poisson_missing", X_missing, d$y_poisson, NULL, 0.95, use_missing_data = TRUE, missing_indicators = TRUE, k = 3, cov_prior_vec = c(1, 2, 1, 1, 1, 1),
+count("poisson_missing", X_missing, d$y_poisson, NULL, 0.95, use_missing_data = TRUE, missing_indicators = TRUE, k = 3, cov_prior_vec = c(1, 2, 1 / 3, 1 / 3, 1 / 3, 2),
 	interaction_constraints = list("x1", c("x2", "g")))
 
 m = read.csv(file.path(here, "multiclass", "data.csv"), stringsAsFactors = TRUE)
 X = m[, c("x1", "x2", "g")]
 said = capture.output(model <- do.call(bartMachine, c(list(X, m$y, multiclass_method = "logit"), settings)))
-text("logit.messages", said[1])
+text("logit.messages", said[grep("building a multiclass model", said)])
 post = bart_machine_get_posterior(model, X[1:10, ])
 e = bartMachine:::bart_multiclass_errors_cpp(as.integer(m$y) - 1L, unname(model$p_hat_train))
 features = model$training_data_features_with_missing_features
@@ -96,7 +98,7 @@ errors = summary(model, verbose = FALSE, new_data = X, new_y = rev(m$y))
 diagnostics = bart_machine_convergence_diagnostics(model, num_rows = 5, verbose = FALSE)
 text("logit.convergence", capture.output(print(diagnostics)))
 folds = rep(1:3, length.out = nrow(X))
-said = capture.output(cv <- do.call(bartMachineCV, c(list(X, m$y, multiclass_method = "logit", num_trees_cvs = c(5, 10), folds_vec = folds),
+said = capture.output(cv <- do.call(bartMachineCV, c(list(X, m$y, multiclass_method = "logit", num_trees_cvs = c(5, 10), folds_vec = folds, verbose = TRUE),
 	settings[c("num_burn_in", "num_samples", "num_chains", "seed")])))
 text("logit.cv", said[grep("bartMachine CV", said)])
 stats = as.data.frame(cv$cv_stats)

@@ -93,7 +93,7 @@ class LogLinearTest {
         boolean negativeBinomial = name.equals("negative_binomial"), holes = name.equals("poisson_missing");
         Map<String, double[]> want = numbers(name);
         byte[] file = Files.readAllBytes(DIRECTORY.resolve(name + ".bart"));
-        BartOptions options = !holes ? settings().build() : settings().useMissingData(true).missingIndicators(true).k(3).covPriorVec(1, 2, 1, 1, 1, 1)
+        BartOptions options = !holes ? settings().build() : settings().useMissingData(true).missingIndicators(true).k(3).covPriorVec(1, 2, 1)
                 .interactionConstraints(List.of(List.of("x1"), List.of("x2", "g"))).build();
         WrapperOptions.Builder w = WrapperOptions.builder();
         if (negativeBinomial) {

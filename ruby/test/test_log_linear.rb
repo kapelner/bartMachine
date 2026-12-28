@@ -14,7 +14,7 @@ class TestLogLinear < Minitest::Test
   CASES = {
     "poisson" => [X, POISSON, { exposure: EXPOSURE }],
     "negative_binomial" => [X, NB, { family: :negative_binomial, exposure: EXPOSURE, prior_sd: 0.7, dispersion_prior: [4, 2], conf_level: 0.9 }],
-    "poisson_missing" => [MISSING, POISSON, { use_missing_data: true, missing_indicators: true, k: 3, cov_prior_vec: [1, 2, 1, 1, 1, 1], interaction_constraints: [["x1"], %w[x2 g]] }]
+    "poisson_missing" => [MISSING, POISSON, { use_missing_data: true, missing_indicators: true, k: 3, cov_prior_vec: [1, 2, 1], interaction_constraints: [["x1"], %w[x2 g]] }]
   }.freeze
   TEXTS = File.read(File.join(FOLDER, "messages.txt")).split(/^== /).drop(1).to_h { |part| part.split("\n", 2) }
   MULTI_X = TestStudies::MULTI_X

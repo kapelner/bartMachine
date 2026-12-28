@@ -68,7 +68,7 @@ func TestCountsAreRs(t *testing.T) {
 		for _, threads := range []int{1, 4} {
 			o := logLinearOptions(threads)
 			if holes {
-				o.UseMissingData, o.MissingIndicators, o.K, o.CovPriorVec = true, true, 3, []float64{1, 2, 1, 1, 1, 1}
+				o.UseMissingData, o.MissingIndicators, o.K, o.CovPriorVec = true, true, 3, []float64{1, 2, 1}
 				o.InteractionConstraints = [][]string{{"x1"}, {"x2", "g"}}
 			}
 			model := must(BartMachineCount(background, logLinearTable(t, d, 80, holes), y, o, w))(t)

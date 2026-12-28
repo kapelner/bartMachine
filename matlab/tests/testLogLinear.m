@@ -17,7 +17,7 @@ end
 
 function poissonWithMissingValues()
 d = data();
-sameCounts('poisson_missing', withHoles(d.X), d.y_poisson, {'UseMissingData', true, 'MissingIndicators', true, 'K', 3, 'CovPriorVec', [1 2 1 1 1 1], ...
+sameCounts('poisson_missing', withHoles(d.X), d.y_poisson, {'UseMissingData', true, 'MissingIndicators', true, 'K', 3, 'CovPriorVec', [1 2 1], ...
                                                           'InteractionConstraints', {{'x1'}, {'x2', 'g'}}}, [], 'poisson');
 end
 

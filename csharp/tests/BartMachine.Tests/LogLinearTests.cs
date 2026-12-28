@@ -65,7 +65,7 @@ public class LogLinearTests
         string path = Path.Combine(Folder, name + ".bart");
         BartOptions options = holes ? Settings with
         {
-            UseMissingData = true, MissingIndicators = true, K = 3, CovPriorVec = [1, 2, 1, 1, 1, 1], InteractionConstraints = [["x1"], ["x2", "g"]],
+            UseMissingData = true, MissingIndicators = true, K = 3, CovPriorVec = [1, 2, 1], InteractionConstraints = [["x1"], ["x2", "g"]],
         } : Settings;
         WrapperOptions own = negativeBinomial
             ? new WrapperOptions { Family = CountFamily.NegativeBinomial, Exposure = Column("exposure"), PriorSd = 0.7, DispersionPrior = (4, 2), ConfLevel = 0.9 }

@@ -60,7 +60,7 @@ final class LogLinearTests: XCTestCase {
             let options = settings {
                 guard holes else { return }
                 ($0.useMissingData, $0.missingIndicators, $0.k) = (true, true, 3)
-                $0.covPriorVec = [1, 2, 1, 1, 1, 1]
+                $0.covPriorVec = [1, 2, 1]
                 $0.interactionConstraints = [["x1"], ["x2", "g"]]
             }
             let w = own {

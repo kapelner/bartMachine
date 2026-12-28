@@ -19,7 +19,7 @@ const SETTINGS = { numTrees: 10, numBurnIn: 50, numSamples: 100, numChains: 2, s
 const CASES = {
   poisson: [X, POISSON, { exposure: EXPOSURE }],
   negative_binomial: [X, NB, { family: "negative_binomial", exposure: EXPOSURE, priorSd: 0.7, dispersionPrior: [4, 2], confLevel: 0.9 }],
-  poisson_missing: [MISSING, POISSON, { useMissingData: true, missingIndicators: true, k: 3, covPriorVec: [1, 2, 1, 1, 1, 1], interactionConstraints: [["x1"], ["x2", "g"]] }],
+  poisson_missing: [MISSING, POISSON, { useMissingData: true, missingIndicators: true, k: 3, covPriorVec: [1, 2, 1], interactionConstraints: [["x1"], ["x2", "g"]] }],
 };
 const numbersOf = (name) => Object.fromEntries(readFileSync(join(FOLDER, `${name}.txt`), "utf8").trimEnd().split("\n").map((line) => {
   const [label, ...values] = line.split(" ");
