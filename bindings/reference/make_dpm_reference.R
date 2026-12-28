@@ -12,7 +12,7 @@
 #   sigsqs (get_sigsqs()); beta (get_linear_part(), linear only)
 #   density.<what>, get_error_density(model): grid, density, intervals, num_clusters, concentration; density_at.<what>, get_error_density(model, grid =
 #     c(-1, -0.5, 0, 0.5, 1), conf_level = 0.8): density, intervals, density_posterior_samples
-#   summary.<what>, the numbers of summary(model) but time_to_build; errors.<what>, its held-out errors with new_data = X, new_y = rev(y)
+#   summary.<what>, the numbers of summary(model) but time_to_build and num_cores; errors.<what>, its held-out errors with new_data = X, new_y = rev(y)
 #   convergence.<what>, bart_machine_convergence_diagnostics(model): max_rhat, rhat, ess_bulk, ess_tail
 # dpm/messages.txt: summary() of every model, fitted (<name>.fit) and loaded (<name>.loaded), and of plain with those held-out errors (plain.held_out), each after a
 #   line "== <name>" (the build time is masked); print() of the convergence diagnostics (<name>.convergence)
@@ -37,7 +37,7 @@ build = function(name, X, ...) {
 	prediction = calc_prediction_intervals(model, new)
 	prediction_80 = calc_prediction_intervals(model, new, conf_level = 0.8)
 	s = summary(model, verbose = FALSE)
-	s = s[setdiff(names(s), c("version", "pred_type", "rhat_of", "time_to_build"))]
+	s = s[setdiff(names(s), c("version", "pred_type", "rhat_of", "time_to_build", "num_cores"))] # num_cores is 1 without OpenMP
 	held_out = capture.output(errors <- summary(model, new_data = X, new_y = rev(d$y)))
 	convergence = bart_machine_convergence_diagnostics(model, verbose = FALSE)
 	writeLines(c(line("mean", post$y_hat), line("lower", credible[, 1]), line("upper", credible[, 2]), line("draws", post$y_hat_posterior_samples),

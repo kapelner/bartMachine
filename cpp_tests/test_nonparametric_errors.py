@@ -135,8 +135,8 @@ for name, (given, e, values) in MODELS.items():
         lib.bart_free(trees)
     got = call(lib.bart_extended_summary_values, model)
     expected = {key[8:] for key in want if key.startswith("summary.")}
-    assert expected == set(got) - {"time_to_build"}, expected ^ set(got)
-    for key in expected - {"num_cores"}:
+    assert expected == set(got) - {"time_to_build", "num_cores"} and "num_cores" in got, expected ^ set(got)  # num_cores: 1 without OpenMP
+    for key in expected:
         compare((name, "summary." + key), want["summary." + key], got[key], 1e-9 if key == "zero_mean_p_val" else 0.0)  # R's own t-test
     assert "normality_p_val" not in got and "num_clusters_mean" in call(lib.bart_extended_summary_values, loaded)
     r = ptr()

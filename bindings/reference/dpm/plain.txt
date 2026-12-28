@@ -21,7 +21,6 @@ summary.num_trees 10
 summary.num_burn_in 50
 summary.num_samples 100
 summary.num_chains 2
-summary.num_cores 2
 summary.thin 1
 summary.use_missing_data 0
 summary.rhat 1.5918898966268427
