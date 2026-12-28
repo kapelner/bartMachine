@@ -149,7 +149,7 @@ fn what_is_refused() {
     refused("max_clusters", small().error_prior(ErrorPrior::new().max_clusters(1)), &none);
     refused("finite", small().error_prior(ErrorPrior::new().nu(f64::NAN)), &none);
     let classes: Vec<&str> = y.iter().map(|&v| if v > 1.0 { "a" } else { "b" }).collect();
-    assert!(message(small().bart_machine_extended(&data, &classes, &none)).contains("numeric response"));
+    assert!(message(small().bart_machine_extended(&data, Response::classes(&classes).unwrap(), &none)).contains("numeric response"));
     let prior_only = small().nonparametric_errors(false).error_prior(ErrorPrior::new().nu(5.0));
     assert!(message(prior_only.bart_machine(&data, &y)).contains("only used with"));
     assert!(message(small().bart_machine(&data, &y)).contains("nonparametric_errors"));
