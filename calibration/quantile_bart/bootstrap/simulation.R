@@ -21,6 +21,12 @@ fit <- function(d, rows, p, setting, seed)
   bartMachine(d$X[rows, , drop = FALSE], d$y[rows], num_trees = 50, num_burn_in = setting[1], num_samples = setting[2], num_chains = setting[3], seed = seed,
     run_in_sample = FALSE, verbose = FALSE, quantile = p)
 estimate <- function(...) predict(fit(...), test, verbose = FALSE)
+# the estimates of the two chains of an ordinary fit, one after the other; their mean is the estimate
+by_chain <- function(...) {
+  draws <- bart_machine_get_posterior(fit(...), test)$y_hat_posterior_samples
+  first <- seq_len(ncol(draws) / 2)
+  c(rowMeans(draws[, first]), rowMeans(draws[, -first]))
+}
 
 # The rows of a refit, and the factor that turns the variance of the refits into that of the estimate if it falls with 1 / n
 RESAMPLING <- list(
@@ -28,10 +34,10 @@ RESAMPLING <- list(
   half = list(rows = function(n) sample.int(n, n / 2), factor = 1),                    # without replacement: m / (n - m)
   distinct = list(rows = function(n) sample.int(n, round(0.632 * n)), factor = 0.632 / 0.368))  # as many different records as a bootstrap sample has
 
-# f(task) for every row of `tasks` on the workers, as a matrix of test rows x tasks; a worker that fails stops the run
-over <- function(tasks, f) {
+# f(task) for every row of `tasks` on the workers, as a matrix of its `len` values x tasks; a worker that fails stops the run
+over <- function(tasks, f, len = nrow(test)) {
   out <- mclapply(seq_len(nrow(tasks)), function(i) f(tasks[i, , drop = FALSE]), mc.cores = workers, mc.preschedule = nrow(tasks) > 50)
-  bad <- vapply(out, function(v) !is.numeric(v) || length(v) != nrow(test) || anyNA(v), TRUE)
+  bad <- vapply(out, function(v) !is.numeric(v) || length(v) != len || anyNA(v), TRUE)
   if (any(bad)) stop("a refit failed: ", format(out[[which(bad)[1]]]))
   do.call(cbind, out)
 }
