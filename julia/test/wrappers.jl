@@ -195,7 +195,7 @@ end
         @test calls[] > 0
         @test size(predict(usual, covariates(d, 1:5); conf_level = 0.9, seed = 3, keep_draws = true).predictive_draws) == (5, 100)
         @test keys(default_wrapper_options()) == (:conf_level, :added_weights, :binary, :propensity, :overlap_rule, :overlap_cut,
-            :exclude_flagged, :event_level, :num_time_points, :log_transform)
+            :exclude_flagged, :event_level, :num_time_points, :log_transform, :family, :exposure, :prior_sd, :dispersion_prior)
         # a library that is asked for more bytes than it has tells its own size
         buffer = zeros(UInt8, 1024)
         ccall(BartMachine.sym(:bart_wrapper_options_default), Cvoid, (Ptr{UInt8}, Csize_t), buffer, length(buffer))
