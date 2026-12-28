@@ -1,5 +1,5 @@
 // Checked by `npm run test:types`: the declarations accept what the guide shows and refuse what is wrong
-import bart, { bartMachine, bartMachineLoad, fromBytes, kFoldCv, covImportanceTest, varSelectionByPermute, defaultOptions, Matrix, BartError, type AssumptionCheck, type BartMachine, type HurdleModel } from "../lib/index.js";
+import bart, { bartMachine, bartMachineLoad, fromBytes, kFoldCv, covImportanceTest, varSelectionByPermute, defaultOptions, Matrix, BartError, type AssumptionCheck, type BartMachine, type HurdleModel, type Results } from "../lib/index.js";
 
 async function uses(): Promise<void> {
   const controller = new AbortController();
@@ -124,7 +124,7 @@ async function extended(): Promise<void> {
   void chains;
   const survival = await model.bartMachineAftSurvival(x, [1, 2], { logScale: false, rmstHorizon: 2 });
   const skewed = await bart.bartMachine(x, [1, 2, 3], { nonparametricErrors: true, errorPrior: { nu: 3, maxClusters: 4 }, seed: 1 });
-  const density: bart.Results = await skewed.getErrorDensity({ grid: [-1, 0, 1], confLevel: 0.9 });
+  const density: Results = await skewed.getErrorDensity({ grid: [-1, 0, 1], confLevel: 0.9 });
   void [skewed.nonparametricErrors, density];
   const logged = await bart.bartMachine(x, [1, 2, 3], { responseTransform: "log", seed: 1 });
   const isLog: boolean = logged.logResponse && (await bart.bartMachineCV(x, [1, 2, 3], { responseTransform: "log" })).model.logResponse;
