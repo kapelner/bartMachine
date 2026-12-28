@@ -1743,7 +1743,7 @@ export function createApi(core, io) {
   function fromBytes(bytes, options = {}) {
     if (!(bytes instanceof Uint8Array)) throw new TypeError("the bytes of a model must be a Uint8Array (or a Buffer)");
     const kind = guardedCore(() => core.kind_of(bytes));
-    if (kind >= 20 && kind <= 22) {
+    if (kind >= 20 && kind <= 23) {
       if (options.classes !== undefined && options.classes !== null) throw invalid("a multiclass model holds the labels of its classes");
       return MulticlassModel.fromBytes(bytes);
     }

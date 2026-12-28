@@ -305,7 +305,7 @@ def _from_bytes_with_labels(data: bytes, labels: Sequence[Any]) -> MulticlassMod
 
 
 def is_multiclass_kind(data: bytes) -> bool:
-    return bool(_core.kind_of(data) in (20, 21, 22))
+    return bool(_core.kind_of(data) in (20, 21, 22, 23))
 
 
 class _MulticlassProblem:

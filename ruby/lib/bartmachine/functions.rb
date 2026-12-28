@@ -214,7 +214,7 @@ module BartMachine
     # @param classes as in {bart_machine_load}
     # @return [Model, WrapperModel]
     def from_bytes(bytes, classes: nil)
-      own = { 20..22 => MulticlassModel, 30..33 => ExtendedModel, 34..34 => BcfModel, 35..36 => ExtendedModel }.find { |kinds, _| kinds.cover?(Core.kind_of(bytes)) }
+      own = { 20..23 => MulticlassModel, 30..33 => ExtendedModel, 34..34 => BcfModel, 35..36 => ExtendedModel }.find { |kinds, _| kinds.cover?(Core.kind_of(bytes)) }
       if own
         raise ArgumentError, "the file of such a model holds the labels of its classes, if it has any" unless classes.nil?
 
