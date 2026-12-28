@@ -90,7 +90,7 @@ final class QuantileTests: XCTestCase {
         let want = try numbersOf(Self.folder.appendingPathComponent("cv.txt")), folds = (0..<r.rows).map { $0 % 3 }
         for (name, k) in [("upper", nil), ("upper_k2", 2)] as [(String, Double?)] {
             let cv = try Bart.kFoldCv(try all(), .numeric(y), options: options(0.8, k: k), grid: Grid(), kFolds: 3, foldsVec: folds, run: two)
-            XCTAssertEqual((0..<r.rows).map { cv.predictions[$0][0] }, want["\(name).y_hat"])
+            XCTAssertEqual(cv.predictions.column(0), want["\(name).y_hat"])
             let e = try XCTUnwrap(cv.quantileErrors)[0]
             XCTAssertEqual([[e.checkLoss], [e.pseudoR1], [e.shareBelow]], [want["\(name).check_loss"], want["\(name).PseudoR1"], want["\(name).share_below"]])
             XCTAssertEqual(cv.oosError, [e.checkLoss])
