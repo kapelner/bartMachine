@@ -342,6 +342,13 @@ export function createApi(core, io) {
       if (key === "mh_prob_steps" || key === "cov_prior_vec") out[key] = Float64Array.from(value, Number);
       else if (key === "interaction_constraints") out[key] = Array.from(value, (group) => Int32Array.from(group, (c) => indexOf(c, names)));
       else if (key === "s_sq_y" || key === "response_transform") out[key] = String(value);
+      else if (key === "error_prior") {
+        if (typeof value !== "object" || Array.isArray(value)) throw new TypeError(`${name} must be an object with the parts of the prior`);
+        out[key] = Object.entries(value).filter(([, v]) => isGiven(v)).map(([part, v]) => {
+          if (typeof v !== "number") throw new TypeError(`${name}.${part} must be a number`);
+          return [snake(part), v];
+        });
+      }
       else if ((key === "sample_k" || key === "sparse") && typeof value === "boolean") out[key] = value ? 1 : 0;
       else {
         const wanted = typeof defaults[key] === "boolean" ? "boolean" : "number";
@@ -1351,7 +1358,7 @@ export function createApi(core, io) {
 
   // ---- Models whose sampler does more than the trees, and Bayesian causal forests
 
-  const EXTENDED_KINDS = [30, 31, 32, 33, 35, 36, 37], BCF_KIND = 34;
+  const EXTENDED_KINDS = [30, 31, 32, 33, 35, 36, 37, 38], BCF_KIND = 34;
   const LINKS = ["probit", "cloglog"];
 
   class ExtendedModel {
@@ -1409,6 +1416,10 @@ export function createApi(core, io) {
     get quantile() {
       return Number.isNaN(this.#info.quantile) ? null : this.#info.quantile;
     }
+    // Whether the errors are a Dirichlet-process mixture of normals: the predictions are E(y | x), and the prediction intervals those of the mixture
+    get nonparametricErrors() {
+      return this.#info.nonparametric_errors;
+    }
     get numSamples() {
       return this.#info.num_samples;
     }
@@ -1439,6 +1450,13 @@ export function createApi(core, io) {
     }
     getCutpoints() {
       return results(guardedCore(() => this.#alive().cutpoints())).cutpoints;
+    }
+    // R's get_error_density() of a model with nonparametricErrors
+    async getErrorDensity(options = {}) {
+      const coreModel = this.#alive();
+      const grid = isGiven(options.grid) ? Float64Array.from(options.grid, Number) : new Float64Array(0);
+      if (isGiven(options.grid) && grid.length === 0) throw invalid("the grid must have a point");
+      return results(await run(options, () => coreModel.error_density(threads(options), grid, options.confLevel ?? 0.95)));
     }
     fitResults() {
       return results(this.#alive().fit_results());
@@ -1553,7 +1571,7 @@ export function createApi(core, io) {
     }
   }
 
-  // R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic
+  // R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, nonparametric_errors
   async function bartMachineExtended(x, y, options = {}) {
     const own = ["linearCovariates", "randomIntercepts", "censored", "yUpper", "heteroskedastic", "numVarianceTrees", "probRuleClass", "printTreeIllustrations"];
     const drawn = illustrationsAsked(options);
@@ -1766,7 +1784,7 @@ export function createApi(core, io) {
       return bartMachineMulticlass(x, y, rest);
     }
     refuseMulticlassOptions(options);
-    if (options.responseTransform === "log" || isGiven(options.quantile)) return bartMachineExtended(x, y, withoutMulticlassOptions(options));
+    if (options.responseTransform === "log" || isGiven(options.quantile) || options.nonparametricErrors === true) return bartMachineExtended(x, y, withoutMulticlassOptions(options));
     const p = problem(x, y, options, ["printTreeIllustrations"]);
     if (options.verbose) say(guardedCore(() => core.fit_messages(p.args[0], p.rows, p.args[2], p.engine, p.target, p.whole)));
     const model = new BartMachine(await run(options, (report) => core.fit(...p.args, report)), p.classes);
@@ -1782,6 +1800,7 @@ export function createApi(core, io) {
     if (multiclassLabels(y, options.classification, options.positiveClass)) throw invalid("an array of models is for regressions and classifications of two classes");
     if (options.responseTransform === "log") throw invalid("responseTransform is not for an array of models: give the logarithm of y");
     if (isGiven(options.quantile)) throw invalid("bartMachineArr() does not support quantile models");
+    if (options.nonparametricErrors) throw invalid("nonparametricErrors is not for an array of models");
     const p = problem(x, y, options);
     const first = await bartMachine(x, y, options);
     if (numModels === 1) return [first];

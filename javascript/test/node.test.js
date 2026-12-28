@@ -8,6 +8,7 @@ import { studiesSuite } from "./studies.js";
 import { extendedSuite } from "./extended.js";
 import { quantileSuite } from "./quantile.js";
 import { checksSuite } from "./checks.js";
+import { nonparametricErrorsSuite } from "./nonparametric_errors.js";
 import { ordinalSuite } from "./ordinal.js";
 
 suite("node", bart, { threaded: true });
@@ -20,3 +21,4 @@ extendedSuite("node", bart, { threaded: true });
 quantileSuite("node", bart, { threaded: true });
 checksSuite("node", bart);
 ordinalSuite("node", bart);
+nonparametricErrorsSuite("node", bart, { threaded: true });

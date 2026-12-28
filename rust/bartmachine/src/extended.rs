@@ -1,5 +1,5 @@
 //! The models whose sampler does more than the trees, and Bayesian causal forests (bartMachine 2.3.0): R's `bartMachine()` with `linear_covariates`,
-//! `random_intercepts`, `censored` or `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`
+//! `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`
 
 use crate::engine::{all_threads, c_text, check, int, say, text, warn, with_progress, RawTable};
 use crate::error::{invalid, Error, Result};
@@ -182,7 +182,8 @@ impl RawExtendedOptions {
 impl Options {
     /// A regression, or a classification of two classes, whose sampler does more than the trees: with at least one of the parts of [`ExtendedOptions`], or
     /// with [`response_transform`](Options#structfield.response_transform), which combines with all of them but censoring, or with
-    /// [`quantile`](Options#structfield.quantile), which combines with linear covariates and random intercepts. The
+    /// [`quantile`](Options#structfield.quantile), which combines with linear covariates and random intercepts, or with
+    /// [`nonparametric_errors`](Options#structfield.nonparametric_errors), which combines with linear covariates only. The
     /// weights and interaction constraints of the options are on all columns of the table, and the constraints must not name one that the trees do not
     /// split on. [`verbose`](Options#structfield.verbose) prints what R prints, as for [`bart_machine`](Options::bart_machine).
     ///
@@ -451,6 +452,11 @@ impl ExtendedModel {
     pub fn quantile(&self) -> Option<f64> {
         Some(unsafe { ffi::bart_extended_quantile(self.raw()) }).filter(|v| !v.is_nan())
     }
+    /// Whether the errors are a Dirichlet-process mixture of normals ([`Options::nonparametric_errors`]). `mean` of the predictions is then E(y | x), in every draw f(x) plus
+    /// the mean of the errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is for normal errors.
+    pub fn has_nonparametric_errors(&self) -> bool {
+        unsafe { ffi::bart_extended_has_nonparametric_errors(self.raw()) != 0 }
+    }
     /// The number of posterior draws
     pub fn num_samples(&self) -> usize {
         unsafe { ffi::bart_extended_num_samples(self.raw()).max(0) as usize }
@@ -560,6 +566,18 @@ impl ExtendedModel {
     /// R's `get_cutpoints()` of an ordinal model: a row per draw and a column per cutpoint, one less than the levels
     pub fn get_cutpoints(&self) -> Result<Matrix<f64>> {
         Ok(results(|out| unsafe { ffi::bart_extended_cutpoints(self.raw(), out) })?["cutpoints"].to_matrix())
+    }
+    /// R's `get_error_density()` of a model with nonparametric errors: the density of the errors y - E(y | x), on the scale of the response, at the points of `grid`; `None`: at
+    /// 201 equally spaced points between the 0.001 and the 0.999 quantile of an error. The results: `grid`; `density`, its posterior mean, which is the predictive density
+    /// of an error; `intervals` (points x 2), its credible intervals of level `conf_level`; `density_posterior_samples` (points x draws); and by draw `num_clusters`, the
+    /// number of clusters of the training rows, and `concentration`.
+    pub fn get_error_density(&self, grid: Option<&[f64]>, conf_level: f64) -> Result<Results> {
+        if grid.is_some_and(<[f64]>::is_empty) {
+            return invalid("the grid must have a point");
+        }
+        let (at, count) = (grid.map_or(std::ptr::null(), <[f64]>::as_ptr), int("the number of points", grid.map_or(0, <[f64]>::len))?);
+        let threads = self.threads()?;
+        results(|out| unsafe { ffi::bart_extended_error_density(self.raw(), at, count, conf_level, threads, out) })
     }
     /// The results of the engine for [`pd_plot`](ExtendedModel::pd_plot)
     pub(crate) fn partial_dependence(&self, data: &Table<'_>, feature: i32, values: &[f64]) -> Result<Results> {

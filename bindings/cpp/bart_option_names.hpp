@@ -3,6 +3,8 @@
 
 #include "bart.hpp"
 
+#include <cmath>
+
 // The options that are one value, with their names in every language: f(name, member) for each, for the bindings that use C++. The others (mh_prob_steps, s_sq_y, sig_sq_est, seed,
 // cov_prior_vec, interaction_constraints) and the kind of the model are left to the binding.
 template <class F>
@@ -45,6 +47,20 @@ inline void set_quantile(bart::FitOptions& o, double value, bool k_given) {
   if (!k_given) {
     o.k = bart::default_k(value);
   }
+}
+
+// A part of error_prior by R's name
+inline void set_error_prior(bart::FitOptions& o, const std::string& name, double value) {
+  bart::ErrorPriorParts& e = o.error_prior;
+  double* const part = name == "nu" ? &e.nu : name == "q" ? &e.q : name == "mean_scale" ? &e.mean_scale : name == "max_clusters" ? &e.max_clusters
+                       : name == "power" ? &e.power : name == "concentration" ? &e.concentration : nullptr;
+  if (part == nullptr) {
+    throw std::invalid_argument("error_prior has some of the parts nu, q, mean_scale, max_clusters, power, concentration; it has " + name);
+  }
+  if (!std::isfinite(value)) {  // NaN stands for a part that is not given
+    throw std::invalid_argument("error_prior: " + name + " must be a finite number");
+  }
+  *part = value;
 }
 
 // s_sq_y as R names its values

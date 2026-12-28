@@ -28,6 +28,48 @@ public struct BartOptions: Sendable {
         case log = 1
     }
 
+    /// The prior of nonparametric errors (R's `error_prior`), a Dirichlet-process mixture of normals. A part that is `nil` is not given and has the value of George et al.
+    /// (2019). ``BartOptions/nu`` and ``BartOptions/q`` are not used with these errors.
+    public struct ErrorPrior: Sendable, Equatable {
+        /// The degrees of freedom of the prior of the variance of a cluster (10); above 2.
+        public var nu: Double?
+        /// The probability that this variance is below the rough estimate of the error variance (0.95).
+        public var q: Double?
+        /// The scale of the means of the clusters is the largest residual of the linear regression divided by this (10).
+        public var meanScale: Double?
+        /// The prior of the concentration reaches up to the value with which about so many clusters are the most likely number (a tenth of the number of rows, rounded
+        /// down, at least 2).
+        public var maxClusters: Int?
+        /// The power of that prior (0.5).
+        public var power: Double?
+        /// A fixed concentration; `nil`: it is sampled.
+        public var concentration: Double?
+
+        /// The parts that are given.
+        public init(nu: Double? = nil, q: Double? = nil, meanScale: Double? = nil, maxClusters: Int? = nil, power: Double? = nil, concentration: Double? = nil) {
+            self.nu = nu
+            self.q = q
+            self.meanScale = meanScale
+            self.maxClusters = maxClusters
+            self.power = power
+            self.concentration = concentration
+        }
+
+        func set(_ o: inout bart_options) throws {
+            func given(_ part: Double?) throws -> Double {
+                guard let part else { return .nan }
+                guard part.isFinite else { throw BartError.invalidArgument("the parts of the error prior must be finite numbers") }
+                return part
+            }
+            o.error_prior_nu = try given(nu)
+            o.error_prior_q = try given(q)
+            o.error_prior_mean_scale = try given(meanScale)
+            o.error_prior_max_clusters = try given(maxClusters.map(Double.init))
+            o.error_prior_power = try given(power)
+            o.error_prior_concentration = try given(concentration)
+        }
+    }
+
     /// The number of trees.
     public var numTrees: Int
     /// The number of iterations of each chain that are thrown away at its start.
@@ -85,6 +127,12 @@ public struct BartOptions: Sendable {
     /// ``Bart/kFoldCv(_:_:options:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are then the check loss. All other functions refuse it. Not to be
     /// confused with ``q``.
     public var quantile: Double?
+    /// R's `nonparametric_errors`: the errors of a regression are not assumed normal. Their distribution, the same at every x, is a Dirichlet-process mixture of normals,
+    /// estimated with the trees. For ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, with linear covariates or without; all other functions refuse it.
+    /// See ``ExtendedModel/getErrorDensity(grid:confLevel:threads:)``.
+    public var nonparametricErrors: Bool
+    /// The prior of nonparametric errors, only with ``nonparametricErrors``.
+    public var errorPrior = ErrorPrior()
     /// From what the rough estimate of the error variance is computed. Regression only.
     public var varianceEstimate: VarianceEstimate
     /// The rough estimate of the error variance, on the scale of the response squared. `nil`: it is computed. Regression only.
@@ -128,6 +176,7 @@ public struct BartOptions: Sendable {
         keepLeafYAvg = o.keep_leaf_y_avg != 0
         responseTransform = ResponseTransform(rawValue: o.response_transform) ?? .none
         quantile = o.quantile.isNaN ? nil : o.quantile
+        nonparametricErrors = o.nonparametric_errors != 0
         varianceEstimate = VarianceEstimate(rawValue: o.s_sq_y) ?? .ols
         sigSqEst = o.sig_sq_est.isNaN ? nil : o.sig_sq_est
         covPriorVec = nil
@@ -186,6 +235,8 @@ public struct BartOptions: Sendable {
         o.response_transform = responseTransform.rawValue
         if let quantile, quantile.isNaN { throw BartError.invalidArgument("quantile must be strictly between 0 and 1.") } // NaN is C's "none"
         o.quantile = quantile ?? .nan
+        o.nonparametric_errors = nonparametricErrors ? 1 : 0
+        try errorPrior.set(&o)
         o.s_sq_y = varianceEstimate.rawValue
         o.sig_sq_est = sigSqEst ?? .nan
         if let weights = covPriorVec, weights.count != data.names.count {

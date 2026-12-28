@@ -204,6 +204,10 @@ model_summary <- function(id, fit) {
         s$training_share_below <- fit$share_below_train
       }
       if (is_censored(fit)) s$censored <- TRUE
+      if (has_free_errors(fit)) {
+        s$nonparametric_errors <- TRUE
+        s$mean_num_clusters <- mean(get_error_density(fit, grid = 0)$num_clusters)
+      }
     } else if (fit$pred_type %in% c("multiclass", "ordinal")) {
       s$classes <- I(fit$y_levels)
       if (fit$pred_type == "multiclass") s$multiclass_method <- fit$multiclass_method
@@ -239,6 +243,9 @@ with_scale <- function(fit, answer) if (is_log(fit)) c(answer, list(scale = LOG_
 
 NO_PREDICTION_INTERVALS <- paste("intervals: a quantile model has no prediction intervals; for an interval that contains a new y with probability 0.9, fit two models,",
                                  "with quantile 0.05 and 0.95, and take their predictions")
+# Models with nonparametric errors (nonparametric_errors = TRUE), whose sigma is the standard deviation of a mixture
+has_free_errors <- function(fit) isTRUE(fit$additions$nonparametric_errors)
+
 ORDINAL_DEPENDENCE <- "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels"
 
 # Whether the call asks for a model of log(y), after checking that the response can have one.
@@ -361,6 +368,13 @@ TOOLS <- list(
       censored_column = list(type = "string", description = "Regression: a column, true (or 1) where the response is right-censored (known only to be at least its value)."),
       upper_column = list(type = "string", description = "Regression with interval censoring: a column with the upper ends of the intervals (the response holds the lower ends)."),
       heteroskedastic = list(type = "boolean", description = "Regression: the noise variance varies with the predictors (a second forest)."),
+      nonparametric_errors = list(type = "boolean", description = paste(
+        "Regression: do not assume normal errors. Their distribution, the same for every row, is a mixture of normals estimated with the trees",
+        "(nonparametric errors, DPMBART), so skewed, multimodal or heavy-tailed errors get prediction intervals of their shape. error_density",
+        "shows it. Goes with linear_covariates only.")),
+      error_prior = list(type = "object", description = paste(
+        "With nonparametric_errors: parts of the prior, each optional: nu (default 10), q (0.95), mean_scale (10), max_clusters (a tenth of the",
+        "rows), power (0.5), concentration (sampled unless it is given).")),
       response_transform = list(type = "string", enum = list("none", "log"), description = paste(
         "Regression with a response above 0: log models log(y) and predicts on the scale of y. Try it when y is positive and right-skewed. It wins",
         "when effects and noise are multiplicative (they act in percent) and loses when effects are additive, so compare it with none (the default)",
@@ -399,7 +413,7 @@ TOOLS <- list(
         args$censored <- if (is.factor(cen)) as.character(cen) %in% c("TRUE", "true", "1", "yes") else as.logical(cen)
       }
       if (!is.null(a$upper_column)) args$y_upper <- as.numeric(column_of(df, a$upper_column, "upper_column"))
-      for (opt in c("multiclass_method", "reference_class", "ordinal_link", "heteroskedastic", "random_intercepts", "prob_rule_class")) {
+      for (opt in c("multiclass_method", "reference_class", "ordinal_link", "heteroskedastic", "nonparametric_errors", "error_prior", "random_intercepts", "prob_rule_class")) {
         if (!is.null(a[[opt]])) args[[opt]] <- a[[opt]]
       }
       if (!is.null(a$class_order)) args$class_order <- as.character(unlist(a$class_order))
@@ -730,6 +744,24 @@ TOOLS <- list(
         normality_pval = normal_p, residual_sd = stats::sd(es), residual_sd_by_fitted = spread,
         note = paste0("a small normality_pval suggests non-normal errors; a residual_sd that grows or shrinks across deciles suggests heteroskedasticity: try ",
                       noise_advice(fit))))
+    }),
+
+  error_density = list(
+    description = paste("The estimated density of the errors of a regression fitted with nonparametric_errors (get_error_density): at each error",
+                        "y - E(y | x) the posterior mean of the density with a credible interval, and the number of clusters of the mixture."),
+    inputSchema = schema("model_id", model_id_prop, list(
+      grid = list(type = "array", items = list(type = "number"), description = paste(
+        "The errors at which the density is wanted. Default: 21 equally spaced values between the 0.001 and the 0.999 quantile of an error."))),
+      conf_prop),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, "regression", "error_density")
+      d <- get_error_density(fit, grid = if (!is.null(a$grid)) as.numeric(unlist(a$grid)), conf_level = a$conf_level %||% 0.95)
+      shown <- if (is.null(a$grid)) seq(1, length(d$grid), by = 10) else seq_along(d$grid)
+      list(density = data.frame(error = d$grid, density = d$density, lower = d$intervals[, 1], upper = d$intervals[, 2])[shown, ],
+           error_sd = sqrt(mean(get_sigsqs(fit))), mean_num_clusters = mean(d$num_clusters),
+           note = paste("density is the predictive density of an error; a normal density with standard deviation error_sd has its peak at 0",
+                        "with the height 0.399 / error_sd"))
     }),
 
   check_assumption_homoskedasticity = list(

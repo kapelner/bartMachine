@@ -46,7 +46,7 @@ Models are freed by the garbage collector.
 -export([default_multiclass_options/0, bart_machine_multiclass/3, multiclass_info/1, multiclass_fit_results/1, multiclass_errors/3,
          multiclass_covariances/1]).
 -export([bart_machine_extended/3, bart_machine_ordinal/4, extended_info/1, bart_machine_get_sd_posterior/2, bart_machine_get_sd_posterior/3,
-         get_linear_part/1, get_cutpoints/1, bart_machine_aft_survival/4, extended_trees/1, extended_fit_results/1]).
+         get_linear_part/1, get_cutpoints/1, get_error_density/1, get_error_density/2, bart_machine_aft_survival/4, extended_trees/1, extended_fit_results/1]).
 -export([default_bcf_options/0, bart_machine_bcf/4, bcf_info/1, bcf_fit_results/1, bcf_effects/3]).
 -export([check_assumption_homoskedasticity/2, check_assumption_homoskedasticity/3, check_assumption_independence/2, check_assumption_error_normality/1,
          check_assumption_error_normality/2, glance/1, tidy/1, tidy/2, augment/2, bart_machine_build_info/0]).
@@ -100,7 +100,10 @@ the model file never holds them), `response_transform` (`none`, or `log`: a regr
 intervals are on the scale of the response, for `bart_machine/3`, `bart_machine_extended/3`, `bart_machine_cv/3` and `k_fold_cv/3`; the other functions refuse
 it: give them the logarithm as the response), `quantile` (`undefined`, or a probability strictly between 0 and 1: a regression of that quantile of the response instead of
 its mean, such as 0.5 for the median, for `bart_machine/3`, `bart_machine_extended/3` and `k_fold_cv/3`, whose errors are then the check loss; the other functions refuse
-it; not to be confused with `q`), `s_sq_y` (`ols` or `variance`), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
+it; not to be confused with `q`), `nonparametric_errors` (`true`: the errors of a regression are a Dirichlet-process mixture of normals, estimated with the
+trees, instead of normal; for `bart_machine/3` and `bart_machine_extended/3`, with `linear_covariates` or without; the other functions refuse it), `error_prior`
+(`undefined`, or with `nonparametric_errors` a map of any of the parts of its prior: `nu` (10; above 2), `q` (0.95), `mean_scale` (10), `max_clusters` (a tenth of the
+number of rows, rounded down, at least 2), `power` (0.5), `concentration` (sampled unless it is given)), `s_sq_y` (`ols` or `variance`), `sig_sq_est` (`undefined`: computed), `seed` (`undefined`: a different model every time),
 `cov_prior_vec` (`undefined`, or a weight per column), `interaction_constraints` (groups of names of columns that may interact; `[]`: all may) and
 `num_threads` (the threads of the engine; by default the logical processors). The names are those of the R package bartMachine, whose help says
 what each does.
@@ -211,7 +214,7 @@ Options: those of `default_options/0`, and `target`, `progress`, `stop` and `ver
 the sampler starts); and `print_tree_illustrations`: `true` also draws the trees to PNG files in the working directory (`file:get_cwd/0`), a file per
 posterior sample with its trees side by side: `BART_sample_00001.png`, `BART_sample_00002.png`, ... At a split is its rule, which sends a row to the left, at a
 leaf its value. This is slow, and there are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
-With `response_transform => log` or a `quantile` the model is that of `bart_machine_extended/3`.
+With `response_transform => log`, a `quantile` or `nonparametric_errors => true` the model is that of `bart_machine_extended/3`.
 """.
 -spec bart_machine(table(), response(), options()) -> result(model() | multiclass() | extended()).
 bart_machine(X, Y, Opts) ->
@@ -222,7 +225,7 @@ bart_machine(X, Y, Opts) ->
                 bart_machine_multiclass(X, Y, maps:remove(print_tree_illustrations, Opts))
             end);
         false ->
-            case is_log(Opts) orelse is_quantile(Opts) of
+            case is_log(Opts) orelse is_quantile(Opts) orelse is_nonparametric(Opts) of
                 true -> bart_machine_extended(X, Y, Opts);
                 false -> fit_two(X, Y, Opts)
             end
@@ -233,6 +236,9 @@ is_log(#{response_transform := log}) -> true;
 is_log(_) -> false.
 
 is_quantile(Opts) -> is_map(Opts) andalso maps:get(quantile, Opts, undefined) =/= undefined.
+
+is_nonparametric(#{nonparametric_errors := true}) -> true;
+is_nonparametric(_) -> false.
 
 %% more than two classes: a multiclass model, as R's bartMachine() makes one
 is_multiclass(Y, Opts) when is_list(Y), is_map(Opts), not is_map_key(target, Opts) ->
@@ -2008,8 +2014,16 @@ engine_options(Opts, Names, Classification, Added) ->
                 {_, _, _} = T -> T;
                 _ -> invalid("mh_prob_steps must have three probabilities")
             end,
-    Options#{classification => Classification, cov_prior_vec => Weights, mh_prob_steps => Steps,
+    Options#{classification => Classification, error_prior => error_prior(maps:get(error_prior, Options)), cov_prior_vec => Weights, mh_prob_steps => Steps,
              interaction_constraints => {int32s(groups, lists:reverse(Starts)), int32s(groups, lists:append(Members))}}.
+
+%% the parts in the order of C, NaN for one that is not given
+error_prior(undefined) -> undefined;
+error_prior(Given) when is_map(Given) ->
+    Parts = [nu, q, mean_scale, max_clusters, power, concentration],
+    [invalid(io_lib:format("error_prior has some of the parts ~s; it has ~p", [lists:join(", ", [atom_to_list(P) || P <- Parts]), Key])) || Key <- maps:keys(Given) -- Parts],
+    << <<(case Given of #{Part := V} -> double(error_prior, number(Part, V)); _ -> nan() end)/binary>> || Part <- Parts >>;
+error_prior(_) -> invalid("error_prior must be a map of the parts of the prior, such as #{nu => 3, q => 0.9}").
 
 progress(#{progress := Pid}) when is_pid(Pid) -> {Pid, self()};
 progress(#{progress := _}) -> invalid("progress must be a process");
@@ -2190,7 +2204,7 @@ wrapper_info(_) -> {error, {invalid, <<"this is not a model built on the fits">>
 
 -doc """
 The kind of a model: `regression`, `classification`, `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`, `multiclass_sequential`,
-`multiclass_probit_independent`, `multiclass_probit`, `linear_part`, `random_intercepts`, `ordinal`, `heteroskedastic`, `censored`, `log_response` or `bcf`.
+`multiclass_probit_independent`, `multiclass_probit`, `linear_part`, `random_intercepts`, `ordinal`, `heteroskedastic`, `censored`, `log_response`, `nonparametric_errors` or `bcf`.
 """.
 -spec kind(model() | wrapper() | multiclass() | extended() | bcf()) -> atom().
 kind({bartmachine_wrapper, _, _} = W) -> {ok, #{kind := Kind}} = wrapper_info(W), Kind;
@@ -2233,7 +2247,7 @@ from_binary(Bin) ->
             Made(bartmachine_multiclass, fun bartmachine_nif:multiclass_deserialize/1);
         {ok, bcf} -> Made(bartmachine_bcf, fun bartmachine_nif:bcf_deserialize/1);
         {ok, Kind} when Kind =:= linear_part; Kind =:= random_intercepts; Kind =:= ordinal; Kind =:= heteroskedastic; Kind =:= censored;
-                        Kind =:= log_response; Kind =:= quantile ->
+                        Kind =:= log_response; Kind =:= quantile; Kind =:= nonparametric_errors ->
             Made(bartmachine_extended, fun bartmachine_nif:extended_deserialize/1);
         {ok, _} -> Made(bartmachine_wrapper, fun bartmachine_nif:wrapper_deserialize/1);
         Error -> Error
@@ -2452,7 +2466,8 @@ multiclass_call(_, _, _, _, _, _) -> {error, {invalid, <<"this is not a multicla
 A regression or, for `Y` of two classes, a classification whose sampler does more than the trees, as R's `bartMachine()` with these arguments. At least one
 of the parts must be used, or `response_transform => log`, which combines with all of them but censoring, or a `quantile`, which combines with linear covariates and random
 intercepts, and they can be combined; censoring and
-heteroskedastic noise need a regression. The options, besides those of `bart_machine/3`:
+heteroskedastic noise need a regression. `nonparametric_errors => true` needs none of the parts either, and combines with `linear_covariates` only. The options, besides
+those of `bart_machine/3`:
 
 - `linear_covariates`: names of columns of numbers that enter linearly; the trees do not split on them;
 - `random_intercepts`: the name of a factor whose levels are groups, each with an intercept of its own; the trees do not split on it either;
@@ -2679,11 +2694,11 @@ ordinal_pd_plot({_, Ref, _} = Model, X, J, Values, Opts) ->
 doubles_of(Bin) -> [V || <<V:8/binary>> <= Bin].
 
 -doc """
-What a model of `bart_machine_extended/3` or `bart_machine_ordinal/4` is: a map with `kind` (`quantile`, `log_response`, `ordinal`, `heteroskedastic`, `random_intercepts`, `linear_part` or `censored`, the
+What a model of `bart_machine_extended/3` or `bart_machine_ordinal/4` is: a map with `kind` (`quantile`, `log_response`, `ordinal`, `nonparametric_errors`, `heteroskedastic`, `random_intercepts`, `linear_part` or `censored`, the
 first that applies), `classification`, `censored`, `heteroskedastic`, `log_response` (a model of the logarithm of the response: `predict/3` is on the scale of the
 response; the standard deviation of the noise, the linear part, the trees, the fitted values and the summary are on that of its logarithm), `quantile` (the probability of the quantile that the predictions are of, or `undefined`; sigma^2 of the trees is then the variance of the working
 errors, not that of the noise, and there are no prediction intervals: for an interval that contains a new response with probability 0.9, build two models, of the quantiles 0.05 and
-0.95), `num_samples`, `labels` (of an ordinal model from the lowest level; of a classification the
+0.95), `nonparametric_errors` (the errors are a mixture: `predict/3` gives E(y | x), and the variance of the errors is where sigma^2 is for normal errors), `num_samples`, `labels` (of an ordinal model from the lowest level; of a classification the
 target class first; else `[]`), `linear_covariates`, `random_intercepts` (the column of the groups, or `undefined`) and `groups`.
 """.
 -spec extended_info(extended()) -> result(map()).
@@ -2751,6 +2766,28 @@ get_linear_part(M) -> guarded(fun() -> extended_call(M, linear_part, #{}) end).
 -doc "R's `get_cutpoints()`: the draws of the cut points of the latent variable of an ordinal model, a list per draw of (levels - 1) numbers.".
 -spec get_cutpoints(extended()) -> result([[float()]]).
 get_cutpoints(M) -> guarded(fun() -> {ok, #{cutpoints := Cuts}} = extended_call(M, cutpoints, #{}), {ok, Cuts} end).
+
+-doc #{equiv => get_error_density(Model, #{})}.
+-spec get_error_density(extended()) -> result(results()).
+get_error_density(M) -> get_error_density(M, #{}).
+
+-doc """
+R's `get_error_density()` of a model with `nonparametric_errors => true`: the density of the errors y - E(y | x), on the scale of the response, as a map: `grid`; `density`,
+its posterior mean, which is the predictive density of an error; `intervals` (a list per point of the ends of its credible interval); `density_posterior_samples` (a
+list of draws per point); and by draw `num_clusters`, the number of clusters of the training rows, and `concentration`. Options: `grid`, the errors at which it is wanted
+(`undefined`: 201 equally spaced points between the 0.001 and the 0.999 quantile of an error), `conf_level` (0.95), `stop`.
+""".
+-spec get_error_density(extended(), options()) -> result(results()).
+get_error_density(M, Opts) ->
+    guarded(fun() ->
+        check_keys(Opts, [grid, conf_level, stop]),
+        Grid = case maps:get(grid, Opts, undefined) of
+                   undefined -> <<>>;
+                   [] -> invalid("the grid must have a point");
+                   Points -> doubles(grid, Points)
+               end,
+        extended_call(M, {error_density, Grid, number(conf_level, maps:get(conf_level, Opts, 0.95))}, Opts)
+    end).
 
 -doc """
 R's `bart_machine_aft_survival()`: the survival curves of an accelerated failure time model, that is of a censored model of the logarithm of the time (or of

@@ -292,7 +292,8 @@ public enum Bart {
         switch try kind(of: data) {
         case .regression, .classification: return .bart(try BartModel(serialized: data))
         case .multiclassSequential, .multiclassProbitIndependent, .multiclassProbit: return .multiclass(try MulticlassModel(serialized: data))
-        case .linearPart, .randomIntercepts, .ordinal, .heteroskedastic, .censored, .logResponse, .quantile: return .extended(try ExtendedModel(serialized: data))
+        case .linearPart, .randomIntercepts, .ordinal, .heteroskedastic, .censored, .logResponse, .quantile, .nonparametricErrors:
+            return .extended(try ExtendedModel(serialized: data))
         case .bcf: return .bcf(try BcfModel(serialized: data))
         default: return .wrapper(try WrapperModel(serialized: data))
         }

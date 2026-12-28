@@ -32,6 +32,7 @@
 //! | linear parts, random intercepts, censored and ordinal responses, unequal noise | [`Options::bart_machine_extended`], [`Options::bart_machine_ordinal`], [`ExtendedOptions`], [`ExtendedModel`] |
 //! | the logarithm of the response | [`Options::response_transform`], [`ResponseTransform`] |
 //! | a quantile of the response | [`Options::quantile`], [`ExtendedModel::quantile`], [`ExtendedModel::bart_predict_for_test_data`], [`QuantileErrors`] |
+//! | errors that are not normal | [`Options::nonparametric_errors`], [`ErrorPrior`], [`ExtendedModel::get_error_density`] |
 //! | Bayesian causal forests | [`Options::bart_machine_bcf`], [`Options::for_bcf`], [`BcfOptions`], [`BcfModel`] |
 //! | any model file | [`bart_machine_load`], [`from_bytes`], [`Kind`] |
 //! | tuning | [`Options::k_fold_cv`], [`Options::bart_machine_cv`], [`Options::bart_machine_multiclass_cv`], [`Options::bart_machine_extended_cv`], [`CvOptions`], [`Search`] |
@@ -91,7 +92,7 @@ pub use held_out::HeldOutSummary;
 pub use matrix::{mean, reduce, Matrix, Over};
 pub use model::{predict_bart_machine_arr, Convergence, CountType, Interval, Model, PartialDependence, TestPredictions, TrainingColumn};
 pub use multiclass::{MulticlassImportance, MulticlassMethod, MulticlassModel, MulticlassOptions, MulticlassPartialDependence, MulticlassTestPredictions};
-pub use options::{Options, ResponseTransform, VarianceEstimate};
+pub use options::{ErrorPrior, Options, ResponseTransform, VarianceEstimate};
 pub use ordinal::{OrdinalCrossValidation, OrdinalPartialDependence};
 pub use plot::{ConvergencePlots, Figure};
 pub use run::{Folds, Grid, GridPoint, PermutationTest, ReplicateInclusion, ReplicateInteractions, RmseByNumTrees, Run, SelectedVariables, Selection};

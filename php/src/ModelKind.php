@@ -43,6 +43,8 @@ enum ModelKind: int
     case LogResponse = 36;
     /** ExtendedModel of a quantile of the response (Options::$quantile), with a linear part, random intercepts, both or none */
     case Quantile = 37;
+    /** ExtendedModel with nonparametric errors (Options::$nonparametricErrors), with covariates that enter linearly or without */
+    case NonparametricErrors = 38;
 
     /** The engine's name of the kind, which is R's, such as "competing_risks". */
     public function label(): string

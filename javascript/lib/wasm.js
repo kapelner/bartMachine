@@ -252,6 +252,9 @@ class CoreExtended {
   partial_dependence(...args) {
     return job(() => this.#model.partial_dependence(...args));
   }
+  error_density(...args) {
+    return job(() => this.#model.error_density(...args));
+  }
   linear_part() {
     return unwrap(this.#model.linear_part());
   }

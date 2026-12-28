@@ -136,6 +136,16 @@ void set_options(bart::FitOptions& o, const Napi::Value& v) {
   if (given.Has("quantile")) {
     set_quantile(o, given.Get("quantile").As<Napi::Number>().DoubleValue(), given.Has("k"));
   }
+  if (given.Has("nonparametric_errors")) {
+    set("nonparametric_errors", o.nonparametric_errors, given.Get("nonparametric_errors"));
+  }
+  if (given.Has("error_prior")) {  // pairs of a name and a number
+    const auto parts = given.Get("error_prior").As<Napi::Array>();
+    for (std::uint32_t i = 0; i < parts.Length(); i++) {
+      const auto part = parts.Get(i).As<Napi::Array>();
+      set_error_prior(o, part.Get(0u).ToString().Utf8Value(), part.Get(1u).As<Napi::Number>().DoubleValue());
+    }
+  }
   if (given.Has("sig_sq_est")) {
     set_sig_sq_est(o, given.Get("sig_sq_est").As<Napi::Number>().DoubleValue());
   }
@@ -166,6 +176,8 @@ Napi::Value default_options(const Napi::CallbackInfo& info) {
   out.Set("keep_leaf_y_avg", o.keep_leaf_y_avg);  // not in bart_option_names.hpp
   out.Set("s_sq_y", "mse");
   out.Set("response_transform", "none");
+  out.Set("nonparametric_errors", o.nonparametric_errors);
+  out.Set("error_prior", info.Env().Null());
   for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints", "quantile"}) {
     out.Set(name, info.Env().Null());
   }
@@ -1174,6 +1186,7 @@ class Extended : public Napi::ObjectWrap<Extended> {
                         InstanceMethod("aft_survival", &Extended::aft_survival), InstanceMethod("linear_part", &Extended::linear_part),
                         InstanceMethod("convergence_diagnostics", &Extended::convergence_diagnostics),
                         InstanceMethod("cutpoints", &Extended::cutpoints), InstanceMethod("fit_results", &Extended::fit_results),
+                        InstanceMethod("error_density", &Extended::error_density),
                         InstanceMethod("summary", &Extended::summary), InstanceMethod("summary_values", &Extended::summary_values), InstanceMethod("held_out_errors", &Extended::held_out_errors),
                         InstanceMethod("new_data_warning", &Extended::new_data_warning),
                         InstanceMethod("partial_dependence", &Extended::partial_dependence)});
@@ -1209,6 +1222,7 @@ class Extended : public Napi::ObjectWrap<Extended> {
     out.Set("heteroskedastic", m.heteroskedastic());
     out.Set("log_response", m.log_response());
     out.Set("quantile", m.quantile());
+    out.Set("nonparametric_errors", m.nonparametric_errors());
     out.Set("num_samples", m.num_samples());
     out.Set("labels", array_of(env, m.labels()));
     out.Set("linear_covariates", array_of(env, m.linear_covariates()));
@@ -1265,6 +1279,16 @@ class Extended : public Napi::ObjectWrap<Extended> {
   }
   Napi::Value linear_part(const Napi::CallbackInfo& info) {
     return guarded(info, [&] { return results_of(info.Env(), model().linear_part()); });
+  }
+  // (threads, grid, conf_level)
+  Napi::Value error_density(const Napi::CallbackInfo& info) {
+    const int threads = integer(info[0]);
+    const std::vector<double> grid = numbers_of<double>(info[1]);
+    const double conf_level = number(info[2]);
+    const auto out = std::make_shared<bart::Results>();
+    return Job::start(
+        info.Env(), info.Env().Null(), [=, m = model()](const bart::ShareDone&) { *out = m.error_density(grid, conf_level, threads); },
+        [=](Napi::Env env) { return results_of(env, *out); });
   }
   Napi::Value cutpoints(const Napi::CallbackInfo& info) {
     return guarded(info, [&] { return results_of(info.Env(), model().cutpoints()); });

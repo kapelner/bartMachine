@@ -114,6 +114,7 @@ bart_options defaults() {
   o.keep_leaf_y_avg = d.keep_leaf_y_avg;
   o.sig_sq_est = bart::NaN;
   o.quantile = bart::NaN;
+  o.error_prior_nu = o.error_prior_q = o.error_prior_mean_scale = o.error_prior_max_clusters = o.error_prior_power = o.error_prior_concentration = bart::NaN;
   return o;
 }
 
@@ -147,6 +148,8 @@ bart::FitOptions options(const bart_options* given, int num_columns) {
   out.keep_leaf_y_avg = o->keep_leaf_y_avg != 0;
   require(o->response_transform == BART_TRANSFORM_NONE || o->response_transform == BART_TRANSFORM_LOG, "response_transform must be BART_TRANSFORM_NONE or BART_TRANSFORM_LOG");
   out.log_response = o->response_transform == BART_TRANSFORM_LOG;
+  out.nonparametric_errors = o->nonparametric_errors != 0;
+  out.error_prior = {o->error_prior_nu, o->error_prior_q, o->error_prior_mean_scale, o->error_prior_max_clusters, o->error_prior_power, o->error_prior_concentration};
   out.num_warm_start = o->num_warm_start;
   require(o->factor_orders >= 0, "factor_orders must not be negative");
   out.factor_orders = o->factor_orders;
@@ -1315,6 +1318,7 @@ const char* bart_kind_name(int32_t kind) {
     case BART_KIND_CENSORED: return "censored";
     case BART_KIND_LOG_RESPONSE: return "log_response";
     case BART_KIND_QUANTILE: return "quantile";
+    case BART_KIND_NONPARAMETRIC_ERRORS: return "nonparametric_errors";
     default: return "unknown";
   }
 }
@@ -2030,6 +2034,7 @@ int32_t bart_extended_is_heteroskedastic(const bart_extended* m) { return m != n
 int32_t bart_extended_is_log_response(const bart_extended* m) { return m != nullptr && m->model.log_response(); }
 double bart_extended_quantile(const bart_extended* m) { return m == nullptr ? bart::NaN : m->model.quantile(); }
 double bart_extended_prior_k(const bart_extended* m) { return m == nullptr ? bart::NaN : m->model.prior_k(); }
+int32_t bart_extended_has_nonparametric_errors(const bart_extended* m) { return m != nullptr && m->model.nonparametric_errors(); }
 int32_t bart_extended_num_samples(const bart_extended* m) { return m == nullptr ? 0 : m->model.num_samples(); }
 int32_t bart_extended_num_labels(const bart_extended* m) { return m == nullptr ? 0 : static_cast<int32_t>(m->model.labels().size()); }
 const char* bart_extended_label(const bart_extended* m, int32_t i) { return m == nullptr ? nullptr : name_at(m->model.labels(), i); }
@@ -2079,6 +2084,16 @@ bart_status bart_extended_cutpoints(const bart_extended* model, bart_results** o
   return guarded([&] {
     clear(out);
     put_results(checked_extended(model, out).cutpoints(), out);
+  });
+}
+
+bart_status bart_extended_error_density(const bart_extended* model, const double* grid, int32_t num_points, double conf_level, int32_t num_threads,
+                                        bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(grid == nullptr || num_points >= 1, "the grid must have a point");
+    put_results(checked_extended(model, out).error_density(grid == nullptr ? std::vector<double>() : std::vector<double>(grid, grid + num_points), conf_level,
+                                                           num_threads), out);
   });
 }
 

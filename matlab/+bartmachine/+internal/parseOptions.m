@@ -32,6 +32,21 @@ for i = 1:2:numel(arguments)
         case {'s_sq_y', 'response_transform'}
             if isa(value, 'string'), value = char(value); end
             if ~ischar(value), error('bartmachine:type', '%s must be a text', name); end
+        case 'error_prior'
+            if ~(isstruct(value) && isscalar(value)), error('bartmachine:type', '%s must be a struct with the parts of the prior', name); end
+            parts = {'nu', 'q', 'mean_scale', 'max_clusters', 'power', 'concentration'};
+            given = fieldnames(value);
+            prior = struct();
+            for p = 1:numel(given)
+                part = find(strcmp(key(given{p}), cellfun(key, parts, 'UniformOutput', false)), 1);
+                if isempty(part)
+                    bartmachine.internal.fail('%s has some of the parts %s; it has %s', name, strjoin(bartmachine.internal.pascalNames(parts), ', '), given{p});
+                end
+                number = value.(given{p});
+                if ~(isnumeric(number) && isreal(number) && isscalar(number)), error('bartmachine:type', '%s of %s must be one number', given{p}, name); end
+                prior.(parts{part}) = double(number);
+            end
+            value = prior;
         case {'mh_prob_steps', 'cov_prior_vec'}
             if ~(isnumeric(value) && isreal(value)), error('bartmachine:type', '%s must be numbers', name); end
             value = double(value(:))';

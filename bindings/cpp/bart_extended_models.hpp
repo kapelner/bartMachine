@@ -10,13 +10,13 @@
 #include <vector>
 
 // The models of bartMachine 2.3.0 whose sampler does more than the trees, for the bindings: a linear part and random intercepts, censored and ordinal
-// responses, heteroskedastic noise (R's bartMachine() with linear_covariates, random_intercepts, censored / y_upper, an ordered factor, heteroskedastic),
-// quantile regression (quantile) and Bayesian causal forests (R's bart_machine_bcf()). The engine computes everything (R/src/bart_augment.h). Saved as kinds 30 to 37 of
+// responses, heteroskedastic noise (R's bartMachine() with linear_covariates, random_intercepts, censored / y_upper, an ordered factor, heteroskedastic,
+// nonparametric_errors), quantile regression (quantile) and Bayesian causal forests (R's bart_machine_bcf()). The engine computes everything (R/src/bart_augment.h). Saved as kinds 30 to 38 of
 // version 3 of the model file, the same bytes as R's bart_machine_save(). Errors, threads, progress and interrupts as in bart.hpp.
 namespace bart {
 
 constexpr int KIND_LINEAR_PART = 30, KIND_RANDOM_INTERCEPTS = 31, KIND_ORDINAL = 32, KIND_HETEROSKEDASTIC = 33, KIND_BCF = 34, KIND_CENSORED = 35,
-              KIND_LOG_RESPONSE = 36, KIND_QUANTILE = 37;
+              KIND_LOG_RESPONSE = 36, KIND_QUANTILE = 37, KIND_NONPARAMETRIC_ERRORS = 38;
 
 // The parts can be combined, but only one of a second forest (heteroskedastic) and an ordinal or classification response is possible.
 struct ExtendedFitOptions : FitOptions {
@@ -33,8 +33,8 @@ struct ExtendedFitOptions : FitOptions {
 
 class ExtendedModel {
  public:
-  // Regression, or classification if options.classification (y is 1 or 0). At least one of the parts, options.log_response or options.quantile must be used.
-  // A quantile model may have a linear part and random intercepts.
+  // Regression, or classification if options.classification (y is 1 or 0). At least one of the parts, options.log_response, options.quantile or
+  // options.nonparametric_errors must be used. A quantile model may have a linear part and random intercepts, one with nonparametric errors only a linear part.
   static ExtendedModel fit(const Table& data, const double* y, const ExtendedFitOptions& options, int num_threads, const ShareDone& progress = nullptr);
   // An ordinal response of at least 3 levels: level holds 0, ..., options.labels.size() - 1 per row, and every level occurs
   static ExtendedModel fit_ordinal(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, int num_threads,
@@ -43,7 +43,7 @@ class ExtendedModel {
   std::vector<unsigned char> serialize() const;
   static ExtendedModel deserialize(const unsigned char* bytes, std::size_t size);
 
-  int kind() const;  // KIND_...: the most specific part, in the order quantile, log_response, ordinal, heteroskedastic, random intercepts, linear part, censored
+  int kind() const;  // KIND_...: the most specific part, in the order quantile, log_response, ordinal, nonparametric errors, heteroskedastic, random intercepts, linear part, censored
   bool classification() const;
   bool ordinal() const;
   bool censored() const;
@@ -55,6 +55,9 @@ class ExtendedModel {
   // of the noise. There are no prediction intervals, sd_mean and sd_draws: for an interval that contains a new y, fit a model for each end
   double quantile() const;
   double prior_k() const;  // the k of a quantile model, also of a loaded one; else NaN
+  // The errors are a Dirichlet-process mixture of normals: predict() gives E(y | x), f(x) plus the mean of the errors in every draw, the interval of a new y is of
+  // the mixture, and what is sigma^2 elsewhere is the variance of the errors
+  bool nonparametric_errors() const;
   int num_samples() const;
   const std::vector<std::string>& labels() const;             // of an ordinal or classification model; else empty
   const std::vector<std::string>& linear_covariates() const;
@@ -80,6 +83,9 @@ class ExtendedModel {
   Results linear_part() const;
   // R's get_cutpoints(): num_samples x (K - 1)
   Results cutpoints() const;
+  // R's get_error_density() of a model with nonparametric errors: grid (G; as given or, if that is empty, 201 points between the 0.001 and the 0.999 quantile of
+  // an error), density (G), intervals (G x 2: central credible intervals), density_posterior_samples (G x num_samples), num_clusters and concentration (num_samples)
+  Results error_density(const std::vector<double>& grid, double conf_level, int num_threads) const;
   // R's pd_plot() of an ordinal model: averages (values x (num_samples K), level after level), the class probabilities averaged over the rows of data when a
   // feature has each of the values, and latent (values x num_samples), the same of the latent mean. feature: one of trees(), or their number + j for linear
   // covariate j. As in R, the indicator of the feature's missing values is 0.

@@ -204,5 +204,7 @@ predict double noise if !train, sd                                          // t
 bart_machine y x1 x2 x3 g if train, quantile(0.9) seed(1) num_chains(2) name(q90) nolog    // the 0.9 quantile of y instead of its mean; k is 5 by default here
 bart_predict_for_test_data y if !train                                          // the check loss instead of the RMSE; no prediction intervals
 display "test check loss " r(check_loss)
+bart_machine y x1 x2 x3 g if train, nonparametric_errors seed(1) num_chains(2) name(free) nolog      // errors of any distribution, the same for all
+get_error_density using errors, replace                                     // their density; the prediction intervals are of the same mixture
 bartmachine_drop _all
 ```

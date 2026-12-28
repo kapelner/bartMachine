@@ -175,6 +175,8 @@ aft = bart_machine_extended(X, log.(obs_time); censored = event .== 0, seed = 1,
 @assert size(bart_machine_aft_survival(aft, Xte, [5, 10, 20]).survival_mean) == (3, length(test))
 noisy = bart_machine_extended(Xtr, y[train]; heteroskedastic = true, seed = 1, num_trees = 50)
 @assert size(bart_machine_get_sd_posterior(noisy, Xte), 1) == length(test)   # the draws of the standard deviation of the noise
+free = bart_machine(Xtr, y[train]; nonparametric_errors = true, seed = 1, num_trees = 50)    # errors of any distribution, the same at every x
+@assert length(get_error_density(free).density) == 201                       # their density at grid; the prediction intervals are of the same mixture
 ordered = bart_machine_ordinal(Xtr, level[train], ["low", "mid", "high"]; seed = 1, num_trees = 50)   # the levels from the lowest to the highest
 @assert all(isapprox.(sum(class_probabilities(ordered, Xte); dims = 2), 1)) && size(get_cutpoints(ordered), 2) == 2
 q90 = bart_machine(Xtr, y[train]; quantile = 0.9, seed = 1, num_trees = 50)      # the 0.9 quantile of y instead of its mean; k is 5 by default here

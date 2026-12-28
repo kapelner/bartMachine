@@ -226,6 +226,8 @@ let unequal = options.bart_machine_extended(&train, y_train, &ExtendedOptions::n
 assert_eq!(unequal.bart_machine_get_sd_posterior(&test)?.num_rows(), 50);                           // the draws of its standard deviation
 let q90 = options.clone().quantile(0.9).bart_machine_extended(&train, y_train, &ExtendedOptions::new())?;    // not the mean of y; k is 5 by default here
 assert!(q90.bart_predict_for_test_data(&test, y_test)?.errors.check_loss > 0.0);                 // instead of the RMSE; no prediction intervals
+let free = options.clone().nonparametric_errors(true).bart_machine_extended(&train, y_train, &ExtendedOptions::new())?;    // errors of any distribution
+assert_eq!(free.get_error_density(None, 0.95)?["density"].values.len(), 201);                       // at "grid"; the prediction intervals are of it too
 ```
 
 ## 13. Bayesian causal forests

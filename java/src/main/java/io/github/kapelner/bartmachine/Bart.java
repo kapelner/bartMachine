@@ -341,7 +341,7 @@ public final class Bart {
 
     /**
      * Builds a model of numbers or two classes with at least one of the parts of {@link ExtendedOptions}, or with {@link BartOptions.ResponseTransform#LOG}, which
-     * combines with all of them but censoring.
+     * combines with all of them but censoring, or with {@link BartOptions.Builder#nonparametricErrors}, which combines with linear covariates only.
      *
      * @param data the predictors, with the linear covariates and the groups among them
      * @param response numbers or two classes, one value per row
@@ -505,7 +505,7 @@ public final class Bart {
         return switch (kindOf(bytes)) {
             case REGRESSION, CLASSIFICATION -> BartModel.fromBytes(bytes);
             case MULTICLASS_SEQUENTIAL, MULTICLASS_PROBIT_INDEPENDENT, MULTICLASS_PROBIT -> MulticlassModel.fromBytes(bytes);
-            case LINEAR_PART, RANDOM_INTERCEPTS, ORDINAL, HETEROSKEDASTIC, CENSORED, LOG_RESPONSE, QUANTILE -> ExtendedModel.fromBytes(bytes);
+            case LINEAR_PART, RANDOM_INTERCEPTS, ORDINAL, HETEROSKEDASTIC, CENSORED, LOG_RESPONSE, QUANTILE, NONPARAMETRIC_ERRORS -> ExtendedModel.fromBytes(bytes);
             case BCF -> BcfModel.fromBytes(bytes);
             default -> WrapperModel.fromBytes(bytes);
         };

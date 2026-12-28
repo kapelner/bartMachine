@@ -10,6 +10,7 @@
 #include <pybind11/stl.h>
 
 #include <array>
+#include <map>
 #include <optional>
 #include <type_traits>
 
@@ -61,6 +62,8 @@ py::dict default_options() {
   out["keep_leaf_y_avg"] = o.keep_leaf_y_avg;  // not in bart_option_names.hpp
   out["s_sq_y"] = "mse";
   out["response_transform"] = "none";
+  out["nonparametric_errors"] = o.nonparametric_errors;
+  out["error_prior"] = py::none();
   for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints", "quantile"}) {
     out[name] = py::none();
   }
@@ -101,6 +104,14 @@ void set_options(bart::FitOptions& o, const py::dict& given) {
     double value = 0;
     set("quantile", value);
     set_quantile(o, value, given.contains("k"));
+  }
+  set("nonparametric_errors", o.nonparametric_errors);
+  if (given.contains("error_prior")) {
+    std::map<std::string, double> parts;
+    set("error_prior", parts);
+    for (const auto& part : parts) {
+      set_error_prior(o, part.first, part.second);
+    }
   }
   if (given.contains("sig_sq_est")) {
     double value = 0;
@@ -1270,6 +1281,7 @@ PYBIND11_MODULE(_core, m) {
       .def_property_readonly("log_response", &bart::ExtendedModel::log_response)
       .def_property_readonly("quantile", &bart::ExtendedModel::quantile)
       .def_property_readonly("prior_k", &bart::ExtendedModel::prior_k)
+      .def_property_readonly("nonparametric_errors", &bart::ExtendedModel::nonparametric_errors)
       .def_property_readonly("num_samples", &bart::ExtendedModel::num_samples)
       .def_property_readonly("labels", &bart::ExtendedModel::labels)
       .def_property_readonly("linear_covariates", &bart::ExtendedModel::linear_covariates)
@@ -1295,6 +1307,10 @@ PYBIND11_MODULE(_core, m) {
            })
       .def("linear_part", [](const bart::ExtendedModel& model) { return results(model.linear_part()); })
       .def("cutpoints", [](const bart::ExtendedModel& model) { return results(model.cutpoints()); })
+      .def("error_density",
+           [](const bart::ExtendedModel& model, const std::vector<double>& grid, double conf_level, int num_threads) {
+             return results(run([&] { return model.error_density(grid, conf_level, num_threads); }));
+           })
       .def("aft_survival",
            [](const bart::ExtendedModel& model, const py::list& columns, int num_rows, const std::vector<double>& times, bool log_scale, double horizon,
               double conf_level, bool keep_draws, int num_threads) {

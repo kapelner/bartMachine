@@ -154,6 +154,17 @@ void set_options(VALUE given, bart::FitOptions& o) {
   if (!NIL_P(v)) {
     set_quantile(o, number(v), !NIL_P(look_up(given, "k")));
   }
+  v = look_up(given, "nonparametric_errors");
+  if (!NIL_P(v)) {
+    set(o.nonparametric_errors, v);
+  }
+  v = look_up(given, "error_prior");  // pairs of a name and a number
+  if (!NIL_P(v)) {
+    for (long i = 0; i < length(v); i++) {
+      VALUE part = rb_ary_entry(v, i);
+      set_error_prior(o, bytes_of(rb_ary_entry(part, 0)), number(rb_ary_entry(part, 1)));
+    }
+  }
   v = look_up(given, "sig_sq_est");
   if (!NIL_P(v)) {
     set_sig_sq_est(o, number(v));
@@ -203,6 +214,8 @@ VALUE options_as_hash(bart::FitOptions o) {
   add("keep_leaf_y_avg", o.keep_leaf_y_avg ? Qtrue : Qfalse);  // not in bart_option_names.hpp
   add("s_sq_y", text("mse"));
   add("response_transform", text("none"));
+  add("nonparametric_errors", o.nonparametric_errors ? Qtrue : Qfalse);
+  add("error_prior", Qnil);
   for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints", "quantile"}) {
     add(name, Qnil);
   }
@@ -1477,6 +1490,10 @@ VALUE extended_groups(const Extended& m) { return texts(m.groups()); }
 Model extended_trees(const Extended& m) { return m.trees(); }
 VALUE extended_linear_part(const Extended& m) { return results(m.linear_part()); }
 VALUE extended_cutpoints(const Extended& m) { return results(m.cutpoints()); }
+VALUE extended_error_density(const Extended& m, VALUE grid, double conf_level, int num_threads) {
+  const std::vector<double> at = unpacked<double>(grid);
+  return computed([&] { return m.error_density(at, conf_level, num_threads); });
+}
 VALUE extended_fit_results(const Extended& m) { return results(m.fit_results()); }
 VALUE extended_summary(const Extended& m) { return text(m.summary(BART_VERSION)); }
 
@@ -1855,6 +1872,7 @@ void Init_bartmachine() {
         .define_method("censored?", &Extended::censored)
         .define_method("log_response?", &Extended::log_response)
         .define_method("quantile", &Extended::quantile)
+        .define_method("nonparametric_errors?", &Extended::nonparametric_errors)
         .define_method("heteroskedastic?", &Extended::heteroskedastic)
         .define_method("num_samples", &Extended::num_samples)
         .define_method("labels", &extended_labels, value)
@@ -1867,6 +1885,7 @@ void Init_bartmachine() {
                        Rice::Arg("num_threads"))
         .define_method("linear_part", &extended_linear_part, value)
         .define_method("cutpoints", &extended_cutpoints, value)
+        .define_method("error_density", &extended_error_density, value, given("grid"), Rice::Arg("conf_level"), Rice::Arg("num_threads"))
         .define_method("partial_dependence", &extended_partial_dependence, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("feature"), given("values"),
                        Rice::Arg("num_threads"))
         .define_method("fit_results", &extended_fit_results, value)

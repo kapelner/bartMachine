@@ -246,13 +246,27 @@ struct Options {
       return false;
     }
     o.response_transform = is_atom(env, value, "log") ? BART_TRANSFORM_LOG : BART_TRANSFORM_NONE;
-    // undefined: none, or the engine's default, which depends on the kind of model
+    // undefined: none, or the default, which is 5 with a quantile and 2 otherwise
     if (!get("quantile") || !(is_atom(env, value, "undefined") || get_number(env, value, &o.quantile))) {
       return false;
     }
     if (!get("k") || !(is_atom(env, value, "undefined") || get_number(env, value, &o.k))) {
       return false;
     }
+    if (!(get("nonparametric_errors") && get_flag(env, value, &o.nonparametric_errors)) || !get("error_prior")) {
+      return false;
+    }
+    if (!is_atom(env, value, "undefined")) {  // the parts in the order of bart_options, NaN for one that is not given
+      Array<double> parts;
+      if (!parts.read(env, value) || parts.size != 6) {
+        return false;
+      }
+      double* const to[6] = {&o.error_prior_nu, &o.error_prior_q, &o.error_prior_mean_scale, &o.error_prior_max_clusters, &o.error_prior_power, &o.error_prior_concentration};
+      for (int i = 0; i < 6; i++) {
+        *to[i] = parts.data[i];
+      }
+    }
+    // undefined: the engine's default, which depends on the kind of model
     if (!get("sample_k") || !(is_atom(env, value, "undefined") || get_flag(env, value, &o.sample_k))) {
       return false;
     }
@@ -494,6 +508,8 @@ ERL_NIF_TERM options_map(ErlNifEnv* env, const bart_options& o) {
   put("change_any_node", flag(o.change_any_node));
   put("keep_leaf_y_avg", flag(o.keep_leaf_y_avg));
   put("response_transform", atom(env, o.response_transform == BART_TRANSFORM_LOG ? "log" : "none"));
+  put("nonparametric_errors", flag(o.nonparametric_errors));
+  put("error_prior", atom(env, "undefined"));
   put("sample_k", o.sample_k < 0 ? atom(env, "undefined") : flag(o.sample_k));
   put("sparse", o.sparse < 0 ? atom(env, "undefined") : flag(o.sparse));
   put("num_warm_start", enif_make_int(env, o.num_warm_start));
@@ -2584,6 +2600,7 @@ ERL_NIF_TERM nif_extended_info(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     put("log_response", flag(bart_extended_is_log_response(m)));
     const double quantile = bart_extended_quantile(m);
     put("quantile", quantile == quantile ? enif_make_double(env, quantile) : atom(env, "undefined"));
+    put("nonparametric_errors", flag(bart_extended_has_nonparametric_errors(m)));
     put("num_samples", enif_make_int(env, bart_extended_num_samples(m)));
     put("labels", texts_term(env, bart_extended_num_labels(m), [&](int32_t i) { return bart_extended_label(m, i); }));
     put("linear_covariates", texts_term(env, bart_extended_num_linear_covariates(m), [&](int32_t i) { return bart_extended_linear_covariate(m, i); }));
@@ -2595,7 +2612,7 @@ ERL_NIF_TERM nif_extended_info(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
 
 // extended_call(Model, What, Threads, CallerFlag, UserFlag). What: summary (-> {ok, Text}), trees (-> {ok, Model}), linear_part, cutpoints, fit_results,
 // {predict, Columns, NumRows, ConfLevel, KeepDraws}, {aft_survival, Columns, NumRows, Times, LogScale, Horizon (or nan), ConfLevel, KeepDraws}
-// (-> {ok, Items}), {convergence_diagnostics, Columns (or undefined), NumRows, and the arguments of diagnostics_term()} (-> {ok, {Items, Text}})
+// (-> {ok, Items}), {error_density, Grid (empty: the engine's), ConfLevel} (-> {ok, Items}), {convergence_diagnostics, Columns (or undefined), NumRows, and the arguments of diagnostics_term()} (-> {ok, {Items, Text}})
 ERL_NIF_TERM nif_extended_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
     const bart_extended* m = extended_of(env, argv[0]);
@@ -2637,6 +2654,18 @@ ERL_NIF_TERM nif_extended_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
             return bart_extended_convergence_diagnostics(m, training, num_rows, rows, rhat, frac1, frac2, z, threads, to);
           },
           [](const bart_results* r, int32_t shown, char* buffer, std::size_t* size) { return bart_convergence_text(r, shown, buffer, size); });
+    }
+    if (enif_get_tuple(env, what, &arity, &parts) && arity == 3 && is_atom(env, parts[0], "error_density")) {
+      Array<double> grid;
+      double level;
+      if (!grid.read(env, parts[1]) || grid.size > 100000000 || !get_number(env, parts[2], &level)) {
+        return enif_make_badarg(env);
+      }
+      std::string said;
+      const bart_status status = on_thread(env, flags, &said, [&] {
+        return bart_extended_error_density(m, grid.or_null(), static_cast<int32_t>(grid.size), level, threads, &out.r);
+      });
+      return status == BART_OK ? results_term(env, out.take()) : error_of(env, status, said);
     }
     if (!enif_get_tuple(env, what, &arity, &parts) || arity < 5 || !table.read(env, parts[1], parts[2])) {
       return enif_make_badarg(env);

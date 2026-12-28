@@ -39,7 +39,7 @@ NOT_FOR_QUANTILES = ("variable_importance", "variable_selection", "importance_te
 #: The errors of a quantile model: the mean check loss, the pseudo R^1 and the share of the responses at most their prediction
 QUANTILE_ERRORS = ("check_loss", "PseudoR1", "share_below")
 #: The arguments of fit_model that make the sampler do more than the trees
-ADDITIONS = ("censored_column", "upper_column", "heteroskedastic", "linear_covariates", "random_intercepts")
+ADDITIONS = ("censored_column", "upper_column", "heteroskedastic", "nonparametric_errors", "error_prior", "linear_covariates", "random_intercepts")
 BART_OPTIONS = ("num_trees", "num_burn_in", "num_samples", "num_chains", "seed", "k", "alpha", "beta", "q", "nu", "sparse", "use_missing_data", "missing_indicators")
 #: Of a model of log(y) (response_transform log), whose predictions are on the scale of y and all else about log(y)
 LOG_SCALE = "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y"
@@ -85,9 +85,9 @@ class Fitted:
 
     @property
     def additions(self) -> bool:
-        """Whether the sampler does more than the trees: a linear part, random intercepts, censoring, heteroskedastic noise, an ordinal response"""
+        """Whether the sampler does more than the trees: a linear part, random intercepts, censoring, heteroskedastic noise, nonparametric errors, an ordinal response"""
         m = self.model
-        return self.extended and bool(m.linear_covariates or m.random_intercepts or m.censored or m.heteroskedastic or m.ordinal)
+        return self.extended and bool(m.linear_covariates or m.random_intercepts or m.censored or m.heteroskedastic or m.nonparametric_errors or m.ordinal)
 
     @property
     def modelled(self) -> Any:
@@ -367,7 +367,7 @@ class Session:
         """A model that its data and settings give again, for the tools that fit more of them"""
         fitted = self._get_with_data(a, tool, kinds)
         if fitted.additions and fitted.kind != "ordinal":
-            raise ToolError(f"{tool} does not take models with linear_covariates, random_intercepts, censoring or heteroskedastic noise")
+            raise ToolError(f"{tool} does not take models with linear_covariates, random_intercepts, censoring, heteroskedastic noise or nonparametric_errors")
         return fitted
 
     @staticmethod
@@ -402,6 +402,8 @@ class Session:
                           "training_pseudo_r1": f.fit_errors.get("PseudoR1"), "training_share_below": f.fit_errors.get("share_below")}
                 if f.extended and m.censored:
                     s["censored"] = True
+                if f.extended and m.nonparametric_errors:
+                    s |= {"nonparametric_errors": True, "mean_num_clusters": m.summary_values()["num_clusters_mean"]}
             else:
                 if f.kind == "multiclass":
                     s["classes"], s["multiclass_method"] = [text(c) for c in m.classes], m.method
@@ -498,7 +500,7 @@ class Session:
             return self._add(self._fit_plain(X, column, "regression", [], rule, settings, a, {**parts, **quantile}, wants_log(a, column, True)))
         wants_quantile(a, False)
         wants_log(a, column, False)
-        only_regression = [name for name in ("censored_column", "upper_column", "heteroskedastic") if a.get(name)]
+        only_regression = [name for name in ("censored_column", "upper_column", "heteroskedastic", "nonparametric_errors", "error_prior") if a.get(name)]
         if only_regression:
             raise ToolError(f"{', '.join(only_regression)}: only for a regression")
         y, classes = self._classification(column)
@@ -539,6 +541,10 @@ class Session:
             out["y_upper"] = numbers_of(table, a["upper_column"], "upper_column")
         if a.get("heteroskedastic"):
             out["heteroskedastic"] = True
+        if a.get("nonparametric_errors"):
+            out["nonparametric_errors"] = True
+        if a.get("error_prior"):
+            out["error_prior"] = a["error_prior"]
         linear = a.get("linear_covariates") or []
         for argument, names in (("linear_covariates", linear), ("random_intercepts", [a["random_intercepts"]] if "random_intercepts" in a else [])):
             unknown = [name for name in names if name not in X]
@@ -552,7 +558,7 @@ class Session:
         return out
 
     def _fit_ordinal(self, X: Table, column: Any, parts: dict[str, Any], settings: dict[str, Any], a: Arguments) -> Fitted:
-        for name in ("censored_column", "upper_column", "heteroskedastic"):
+        for name in ("censored_column", "upper_column", "heteroskedastic", "nonparametric_errors", "error_prior"):
             if a.get(name):
                 raise ToolError(f"{name}: only for a regression")
         y, ordinal = self._ordered(column, a, parts)
@@ -938,7 +944,7 @@ class Session:
     def error_assumptions(self, a: Arguments) -> Any:
         f = self._get_with_data(a, "error_assumptions", ("regression",))
         if f.additions and a.get("plot"):
-            raise ToolError("plot: not for models with linear_covariates, random_intercepts, censoring or heteroskedastic noise; call the tool without plot for the numbers")
+            raise ToolError("plot: not for models with linear_covariates, random_intercepts, censoring, heteroskedastic noise or nonparametric_errors; call the tool without plot for the numbers")
         fitted = f.fitted(self.threads)
         residuals = f.modelled - fitted
         fitted = np.array([float(f"{v:.12g}") for v in fitted])  # rows with the same trees, whose sums can differ in the last bit, share a bin
@@ -961,6 +967,16 @@ class Session:
             return Stacked(normality.figure, spread_check.figure)
 
         return with_plot(a, with_scale(f, answer), figure, 700, 900)
+
+    def error_density(self, a: Arguments) -> Any:
+        f = self._get(a, "error_density", ("regression",))
+        if not (f.extended and f.model.nonparametric_errors):
+            raise ToolError("error_density is for models fitted with nonparametric_errors")
+        d = f.model.get_error_density(a.get("grid"), conf_level=a.get("conf_level", 0.95), **self.threads)
+        rows = table_rows(error=d["grid"].tolist(), density=d["density"].tolist(), lower=d["intervals"][:, 0].tolist(), upper=d["intervals"][:, 1].tolist())
+        return {"density": rows if "grid" in a else rows[::10], "error_sd": math.sqrt(float(np.mean(f.trees.get_sigsqs()))),
+                "mean_num_clusters": float(np.mean(d["num_clusters"])),
+                "note": "density is the predictive density of an error; a normal density with standard deviation error_sd has its peak at 0 with the height 0.399 / error_sd"}
 
     def check_assumption_homoskedasticity(self, a: Arguments) -> Any:
         f = self._get_plain(a, "check_assumption_homoskedasticity", ("regression",))

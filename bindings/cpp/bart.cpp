@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -129,6 +130,7 @@ struct Problem {
     require(y != nullptr, "there is no response");
     require(!o.log_response, "response_transform = \"log\" is for a regression by bart_machine_extended, k_fold_cv, and bart_machine_extended_cv or, where there is none, bart_machine_cv: here, give log(y) as the response");
     internal::refuse_quantile(o);
+    internal::refuse_nonparametric_errors(o);
     data.y.assign(y, y + table.n);
     for (double v : data.y) {
       require(std::isfinite(v), "the response has missing or infinite values");
@@ -200,6 +202,7 @@ struct BartModel::Data {
   bool k_fold_cv_ = true;             // R's k_fold_cv() supports such a model, so that the text of the diagnostics names it
   double quantile_ = NaN;             // of a quantile model, whose sigma^2 is that of its working errors
   double prior_k_ = NaN;              // and its k
+  double mean_num_clusters_ = NaN;    // of nonparametric errors: their number of clusters, on average over the draws; NaN: normal errors
   // the rows of the training data (every column, also those of a linear part and of random intercepts) whose f(x) gives the R-hat of the summary, and
   // their numbers; null: a loaded model
   std::shared_ptr<const internal::RowsOfTable> rows_of_f_;
@@ -231,8 +234,8 @@ struct BartModel::Data {
   }
   void require_plain_fit(const char* what) const {
     not_of_a_quantile(what);
-    require(whole_, "the tests of constant variance and of independence do not support models with a linear part, random intercepts, censoring, ordinal responses or "
-                                 "heteroskedastic noise");
+    require(whole_, "the tests of constant variance and of independence do not support models with a linear part, random intercepts, censoring, ordinal responses, "
+                                 "heteroskedastic noise or nonparametric_errors");
     require_fit();
   }
   // that of the training data, which a model does not keep
@@ -246,7 +249,8 @@ struct BartModel::Data {
 // only the columns of the trees
 struct ModelAssembly {
   static BartModel make(const Problem& problem, const FitOptions& options, ModelResult&& result, int num_threads, double build_seconds = NaN,
-                        bool whole = true, const Table* training = nullptr, bool censored = false, bool k_fold_cv = true, double quantile = NaN) {
+                        bool whole = true, const Table* training = nullptr, bool censored = false, bool k_fold_cv = true, double quantile = NaN,
+                        double mean_num_clusters = NaN) {
     const auto shared = std::make_shared<BartModel::Data>();
     BartModel::Data& m = *shared;
     m.quantile_ = quantile;
@@ -274,6 +278,7 @@ struct ModelAssembly {
     m.whole_ = whole;
     m.censored_ = censored;
     m.k_fold_cv_ = k_fold_cv;
+    m.mean_num_clusters_ = mean_num_clusters;
     const auto keep_rows_of_f = [&m](const Table& data) {
       m.row_numbers_of_f_ = internal::convergence_rows(ConvergenceOptions(), &data, 0);
       m.rows_of_f_ = std::make_shared<const internal::RowsOfTable>(data, m.row_numbers_of_f_);
@@ -312,13 +317,15 @@ struct ModelAssembly {
 
   // The model of one forest of a model file of version 3
   static BartModel of_stored(const StoredForest& f, const std::vector<StoredColumn>& columns, bool use_missing_data, bool missing_indicators,
-                             bool censored = false, bool k_fold_cv = true, double quantile = NaN, double prior_k = NaN) {
+                             bool censored = false, bool k_fold_cv = true, double quantile = NaN, double prior_k = NaN,
+                             double mean_num_clusters = NaN) {
     const auto shared = std::make_shared<BartModel::Data>();
     BartModel::Data& m = *shared;
     m.quantile_ = quantile;
     m.prior_k_ = prior_k;
     m.censored_ = censored;
     m.k_fold_cv_ = k_fold_cv;
+    m.mean_num_clusters_ = mean_num_clusters;
     m.spec_.settings.classification = f.classification;
     m.spec_.settings.num_trees = f.num_trees;
     m.spec_.num_samples = f.num_samples;
@@ -1068,7 +1075,12 @@ std::string BartModel::summary_with_f(const std::string& version, const std::vec
       out += "\nsigsq est for y beforehand: " + r_text(r_round(m.sig_sq_est_, 3)) + " \n";
     }
     const double sigsq = reduce_matrix(m.kept_sigsqs_.data(), static_cast<int>(m.kept_sigsqs_.size()), 1, false, true, false)[0];
-    out += "avg sigsq estimate after burn-in: " + r_text(r_round(sigsq, 5)) + " \n";
+    if (std::isnan(m.mean_num_clusters_)) {
+      out += "avg sigsq estimate after burn-in: " + r_text(r_round(sigsq, 5)) + " \n";
+    } else {
+      out += "nonparametric errors: avg variance after burn-in: " + r_text(r_round(sigsq, 5)) + " with avg number of clusters: " +
+             r_text(r_round(m.mean_num_clusters_, 1)) + " \n";
+    }
     out += convergence_line + " \n";
     if (n > 0 && !std::isnan(m.quantile_)) {
       const QuantileFitErrors e = quantile_fit_errors(m.y_.data(), m.in_sample_.data(), n, m.quantile_);
@@ -1080,7 +1092,8 @@ std::string BartModel::summary_with_f(const std::string& version, const std::vec
              r_text(r_round(e.rmse, 2)) + " \n Pseudo-Rsq = " + r_cat(r_round(e.pseudo_rsq, 4));
       // R tests 5000 of more residuals, evenly spaced, as plot_check_assumptions()
       const std::vector<double> residuals = m.residuals();
-      out += "\np-val for shapiro-wilk test of normality of residuals: " + r_cat(r_round(shapiro_wilk_of(residuals).p_value, 5)) + " \n";
+      out += !std::isnan(m.mean_num_clusters_) ? "\n"
+                                               : "\np-val for shapiro-wilk test of normality of residuals: " + r_cat(r_round(shapiro_wilk_of(residuals).p_value, 5)) + " \n";
       out += "p-val for zero-mean noise: " + r_cat(r_round(t_test(residuals).p_value, 5)) + " \n";
     } else {
       out += no_in_sample;
@@ -2657,13 +2670,37 @@ struct ExtendedProblem {
   OrdinalColumns columns_of_data(const Table& data, const std::vector<int>& columns) const;
 };
 
+// What R's check_error_prior() refuses
+void check_nonparametric_errors(const ExtendedFitOptions& given, bool ordinal) {
+  if (!given.nonparametric_errors) {
+    internal::refuse_nonparametric_errors(given);  // an error_prior without them
+    return;
+  }
+  require(!given.classification && !ordinal, "nonparametric_errors needs a numeric response.");
+  std::string refused;
+  const auto refuse = [&](bool used, const char* what) {
+    if (used) {
+      refused += (refused.empty() ? "" : ", nor with ") + std::string(what);
+    }
+  };
+  refuse(given.heteroskedastic, "heteroskedastic = TRUE (the mixture and s(x) would both give the scale of the errors)");
+  refuse(!given.random_intercepts.empty(), "random_intercepts");
+  refuse(!given.y_upper.empty(), "censored or y_upper");
+  refuse(!std::isnan(given.quantile), "quantile (its errors are asymmetric Laplace)");
+  refuse(given.log_response, "response_transform = \"log\" (the errors have t-like tails, so E(y | x) would be infinite)");
+  refuse(given.num_warm_start > 0, "num_warm_start");
+  require(refused.empty(), "nonparametric_errors = TRUE does not go with " + refused + ".");
+  given.error_prior.check();
+}
+
 // Checks what does not need the columns. Whether the model has a part besides its trees; without one it must be a model of log(y)
 bool has_extended_parts(const Table& data, const std::int32_t* level, const ExtendedFitOptions& given) {
   const bool ordinal = level != nullptr;
   require(data.num_rows > 0, "the data are empty");
   const bool has_parts = given.linear_covariates.size() + (given.random_intercepts.empty() ? 0 : 1) + given.y_upper.size() > 0 || given.heteroskedastic || ordinal ||
-                         !std::isnan(given.quantile);
+                         !std::isnan(given.quantile) || given.nonparametric_errors;
   check_quantile(given, given.classification || ordinal, !given.y_upper.empty(), given.heteroskedastic);
+  check_nonparametric_errors(given, ordinal);
   require(has_parts || given.log_response,
           "none of the parts of an extended model is used: fit a plain model");
   require(given.num_variance_trees >= 1, "num_variance_trees must be at least 1");
@@ -2688,6 +2725,8 @@ ExtendedProblem::ExtendedProblem(const Table& data, const double* y, const std::
   o.log_response = false;  // the response below is log(y) then
   a.quantile = given.quantile;
   o.quantile = NaN;
+  o.nonparametric_errors = false;  // they are in parts
+  o.error_prior = ErrorPriorParts();
   std::vector<std::string> not_of_trees = given.linear_covariates;
   a.linear_x = linear_columns(data, given.linear_covariates);
   a.num_linear = static_cast<int>(given.linear_covariates.size());
@@ -2749,6 +2788,21 @@ ExtendedProblem::ExtendedProblem(const Table& data, const double* y, const std::
 
   const Table of_trees = without_columns(data, not_of_trees, &o);
   trees = std::make_unique<const Problem>(of_trees, response.data(), o, num_threads);
+  if (given.nonparametric_errors) {
+    const ErrorPriorParts& e = given.error_prior;
+    const auto set = [](double& part, double value) { part = std::isnan(value) ? part : value; };
+    a.errors.on = true;
+    set(a.errors.nu, e.nu);
+    set(a.errors.q, e.q);
+    set(a.errors.mean_scale, e.mean_scale);
+    set(a.errors.most_clusters, e.max_clusters);
+    set(a.errors.power, e.power);
+    set(a.errors.concentration, e.concentration);
+    // the scale of the clusters' means, from the residuals of the regression behind sig_sq_est, as in R
+    const ModelMatrix& m = trees->matrix;
+    a.errors.largest_residual = largest_residual(Columns(m.x.data(), n, static_cast<int>(m.names.size())), trees->data.y, o.prior_variance.impute,
+                                                 o.prior_variance.from == PriorVariance::From::variance);
+  }
 }
 
 OrdinalColumns ExtendedProblem::columns_of_data(const Table& data, const std::vector<int>& columns) const {
@@ -2777,6 +2831,12 @@ OrdinalColumns ExtendedProblem::columns_of_data(const Table& data, const std::ve
 }
 
 }  // namespace
+
+// NaN for normal errors
+static double mean_num_clusters(const ErrorDraws& errors) {
+  const std::vector<double> k(errors.num_clusters.begin(), errors.num_clusters.end());
+  return errors.any() ? reduce_matrix(k.data(), static_cast<int>(k.size()), 1, false, true, false)[0] : NaN;
+}
 
 static ExtendedModel::Data fit_extended(const Table& data, const double* y, const std::int32_t* level, const ExtendedFitOptions& given, int num_threads,
                                         const ShareDone& progress) {
@@ -2809,8 +2869,8 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
   ForestArrays variance = std::move(m.result.second_forest);
   const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
   ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, seconds, false, &data, !a.upper.empty(),
-                                             ordinal || (given.linear_covariates.empty() && given.random_intercepts.empty() && a.upper.empty() && !given.heteroskedastic),
-                                             given.quantile));
+                                             ordinal || (given.linear_covariates.empty() && given.random_intercepts.empty() && a.upper.empty() && !given.heteroskedastic && !given.nonparametric_errors),
+                                             given.quantile, mean_num_clusters(m.fit.errors)));
   d.fit = std::move(m.fit);
   d.fit.log_response = given.log_response;
   d.censored = !a.upper.empty();
@@ -3132,12 +3192,12 @@ ExtendedModel ExtendedModel::deserialize(const unsigned char* bytes, std::size_t
   require(bytes != nullptr, "this is not a file of a bartMachine model");
   StoredModel s = deserialize_model(bytes, size);
   const int kind = static_cast<int>(s.kind);
-  require(kind == KIND_CENSORED || kind == KIND_LOG_RESPONSE || kind == KIND_QUANTILE || (kind >= KIND_LINEAR_PART && kind <= KIND_HETEROSKEDASTIC), "the file holds another kind of model, not an extended one");
+  require(kind == KIND_CENSORED || kind == KIND_LOG_RESPONSE || kind == KIND_QUANTILE || kind == KIND_NONPARAMETRIC_ERRORS || (kind >= KIND_LINEAR_PART && kind <= KIND_HETEROSKEDASTIC), "the file holds another kind of model, not an extended one");
   const bool censored = number_of(s, "censored", 0) == 1;
   AugmentedFit fit = augmented_fit_of(s, "model");
   Data d(ModelAssembly::of_stored(s.forest("model"), s.columns, s.use_missing_data, s.missing_indicators, censored,
-                                  fit.num_levels > 0 || (fit.num_linear == 0 && fit.num_groups == 0 && !censored && !fit.heteroskedastic), fit.quantile,
-                                  number_of(s, "k", NaN)));
+                                  fit.num_levels > 0 || (fit.num_linear == 0 && fit.num_groups == 0 && !censored && !fit.heteroskedastic && !fit.errors.any()), fit.quantile,
+                                  number_of(s, "k", NaN), mean_num_clusters(fit.errors)));
   d.fit = std::move(fit);
   d.ordinal = d.fit.num_levels > 0;
   d.censored = censored;
@@ -3166,6 +3226,7 @@ bool ExtendedModel::heteroskedastic() const { return data_->fit.heteroskedastic;
 bool ExtendedModel::log_response() const { return data_->fit.log_response; }
 double ExtendedModel::quantile() const { return data_->fit.quantile; }
 double ExtendedModel::prior_k() const { return number_of(data_->stored, "k", NaN); }
+bool ExtendedModel::nonparametric_errors() const { return data_->fit.errors.any(); }
 int ExtendedModel::num_samples() const { return data_->fit.num_samples; }
 const std::vector<std::string>& ExtendedModel::labels() const { return data_->labels; }
 const std::vector<std::string>& ExtendedModel::linear_covariates() const { return data_->linear_names; }
@@ -3207,7 +3268,7 @@ Results ExtendedModel::predict(const Table& data, double conf_level, bool keep_d
       of_response.resize(static_cast<std::size_t>(n) * 2);
       d.trees.prediction_intervals(data, conf_level, 0, num_threads, of_response.data());
     } else {
-      of_response = mixture_intervals(p.draws, p.noise_variance, n, S, conf_level, num_threads);
+      of_response = response_intervals(d.fit, p, conf_level, num_threads);
     }
   }
   if (d.fit.log_response) {
@@ -3275,6 +3336,19 @@ Results ExtendedModel::cutpoints() const {
   return {cv_matrix("cutpoints", cutpoint_draws(data_->fit), data_->fit.num_samples)};
 }
 
+Results ExtendedModel::error_density(const std::vector<double>& grid, double conf_level, int num_threads) const {
+  const AugmentedFit& fit = data_->fit;
+  require(fit.errors.any(), "This model was not built with nonparametric_errors = TRUE.");
+  require(conf_level > 0 && conf_level < 1, "conf_level must be between 0 and 1");
+  require(std::all_of(grid.begin(), grid.end(), [](double v) { return std::isfinite(v); }), "the points of the grid must be finite numbers");
+  ErrorDensity e = bart::error_density(fit.errors, grid, fit.scale.y_max - fit.scale.y_min, conf_level, num_threads);
+  const int points = static_cast<int>(e.grid.size());
+  return {cv_vector("grid", std::move(e.grid)), cv_vector("density", std::move(e.mean)), cv_matrix("intervals", std::move(e.intervals), points),
+          cv_matrix("density_posterior_samples", std::move(e.draws), points),
+          cv_vector("num_clusters", std::vector<double>(fit.errors.num_clusters.begin(), fit.errors.num_clusters.end())),
+          cv_vector("concentration", fit.errors.concentration)};
+}
+
 Results ExtendedModel::aft_survival(const Table& data, const std::vector<double>& times, bool log_scale, double horizon, double conf_level, bool keep_draws,
                                     int num_threads) const {
   const Data& d = *data_;
@@ -3308,7 +3382,7 @@ Results ExtendedModel::aft_survival(const Table& data, const std::vector<double>
 std::string ExtendedModel::summary(const std::string& version) const {
   const Data& d = *data_;
   const std::string hint = d.censored ? "" : !std::isnan(d.fit.quantile) ? "\nheld-out check loss: bart_predict_for_test_data(), or k_fold_cv()\n"
-                                             : internal::held_out_hint(d.ordinal || (d.linear_names.empty() && d.group_name.empty() && !d.fit.heteroskedastic));
+                                             : internal::held_out_hint(d.ordinal || (d.linear_names.empty() && d.group_name.empty() && !d.fit.heteroskedastic && !d.fit.errors.any()));
   if (!d.ordinal) {
     std::string text = ModelAssembly::summary_with_f(d.trees, version, classification() ? d.labels : std::vector<std::string>(), d.prob_rule,
                                                      draws_of_f(d, ModelAssembly::num_threads(d.trees)));
@@ -3614,6 +3688,9 @@ Results BartModel::summary_values_with_f(double prob_rule, const DrawsAt& f_draw
       put("sig_sq_est", m.sig_sq_est_);
     }
     put("sigsq_mean", reduce_matrix(m.kept_sigsqs_.data(), static_cast<int>(m.kept_sigsqs_.size()), 1, false, true, false)[0]);
+    if (!std::isnan(m.mean_num_clusters_)) {
+      put("num_clusters_mean", m.mean_num_clusters_);
+    }
     if (!std::isnan(m.quantile_)) {
       put("quantile", m.quantile_);
       if (!std::isnan(m.prior_k_)) {
@@ -3632,7 +3709,9 @@ Results BartModel::summary_values_with_f(double prob_rule, const DrawsAt& f_draw
       put("rmse", e.rmse);
       put("PseudoRsq", e.pseudo_rsq);
       const std::vector<double> residuals = m.residuals();
-      put("normality_p_val", shapiro_wilk_of(residuals).p_value);
+      if (std::isnan(m.mean_num_clusters_)) {
+        put("normality_p_val", shapiro_wilk_of(residuals).p_value);
+      }
       put("zero_mean_p_val", t_test(residuals).p_value);
     }
   } else if (n > 0) {
@@ -3707,6 +3786,26 @@ std::vector<double> quantile_error_values(const double* y, const double* predict
   require(quantile > 0 && quantile < 1, "quantile must be strictly between 0 and 1.");
   const QuantileFitErrors e = quantile_fit_errors(y, prediction, n, quantile);
   return {e.check_loss, e.pseudo_r1, e.share_below};
+}
+
+bool ErrorPriorParts::any() const {
+  return !std::isnan(nu) || !std::isnan(q) || !std::isnan(mean_scale) || !std::isnan(max_clusters) || !std::isnan(power) || !std::isnan(concentration);
+}
+
+void ErrorPriorParts::check() const {
+  const auto part = [](double v, bool ok, const char* message) { require(std::isnan(v) || (std::isfinite(v) && ok), std::string("error_prior: ") + message); };
+  part(nu, nu > 2, "nu must be above 2, as the errors have no variance otherwise.");
+  part(q, q > 0 && q < 1, "q must be between 0 and 1");
+  part(mean_scale, mean_scale > 0, "mean_scale must be positive");
+  part(max_clusters, max_clusters >= 2 && max_clusters == std::floor(max_clusters) && max_clusters <= INT_MAX, "max_clusters must be a whole number, at least 2");
+  part(power, power >= 0, "power must not be negative");
+  part(concentration, concentration > 0, "concentration must be positive");
+}
+
+void internal::refuse_nonparametric_errors(const FitOptions& options) {
+  require(!options.nonparametric_errors, "nonparametric_errors = TRUE is for one regression by bart_machine or, where the kind of the model must be known, "
+                                         "bart_machine_extended: other kinds of model and the functions that fit many models do not support it");
+  require(!options.error_prior.any(), "error_prior is only used with nonparametric_errors = TRUE.");
 }
 
 std::string internal::held_out_hint(bool with_cv) {
@@ -4055,6 +4154,8 @@ Results BartModel::check_error_normality() const {
   require(!m.scale_.classification, "the check of normality is for regression models: a classification model has no residuals to check");
   m.not_of_a_quantile("check_assumption_error_normality()", "it does not assume normal errors.");
   m.require_fit();
+  require(std::isnan(m.mean_num_clusters_), "check_assumption_error_normality(): a model with nonparametric_errors = TRUE does not assume normal errors. "
+                                            "get_error_density() shows their distribution.");
   std::vector<double> residuals = m.residuals();
   const plot::ShapiroWilk shapiro = shapiro_wilk_of(residuals);
   const TTest centered = t_test(residuals);

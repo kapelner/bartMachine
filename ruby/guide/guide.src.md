@@ -94,6 +94,8 @@ BartMachine.default_options.each_slice(4) { |part| puts part.map { |name, value|
 | `s_sq_y` | the estimate for the prior of sigma^2: `"mse"` of a linear regression, or `"var"`, the variance of y |
 | `response_transform` | `"none"`, or `"log"`: a regression of log(y), y above 0, whose predictions, intervals and errors of `k_fold_cv` are on the scale of y; for `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, and an error elsewhere |
 | `quantile` | a probability strictly between 0 and 1: a regression of that quantile of y instead of its mean, such as 0.5 for the median (quantile BART); for `bart_machine`, `bart_machine_extended` and `k_fold_cv`, whose errors are then the check loss, and an error elsewhere. Not to be confused with `q` |
+| `nonparametric_errors` | `true`: the errors of a regression are a Dirichlet-process mixture of normals instead of normal; for `bart_machine` and `bart_machine_extended` |
+| `error_prior` | with it, any of the parts of its prior: `{ nu: 10, q: 0.95, mean_scale: 10, max_clusters: n / 10, power: 0.5 }` are the defaults, and `concentration` is sampled unless it is given |
 | `sig_sq_est` | that estimate itself, on the scale of y |
 | `seed` | of the random numbers; without it every fit differs |
 | `cov_prior_vec` | a weight per column of the data: how often it is proposed for a split |
@@ -532,6 +534,13 @@ right = ordinal.predict_class(x_test).zip(level[test]).count { |a, b| a == b }
 puts "#{right} of #{level[test].size} levels are predicted right"
 puts ordinal.predict(rows.call(x, 200..202))["class_probs"].map { |row| row.map { |v| v.round(3) }.inspect }
 ```
+
+## Errors that are not normal
+
+`nonparametric_errors: true` (R's option) models the errors by a Dirichlet-process mixture of normals, estimated with the trees: they may be skewed, have several modes or
+heavy tails, but their distribution is the same at every x. The model is an `ExtendedModel`; its predictions are E(y | x) and its prediction intervals are quantiles of the
+mixture. `get_error_density` gives the estimated density of the errors with its credible intervals, and the number of clusters in every draw. It goes with
+`linear_covariates:`, but with none of the other parts, nor with `response_transform:` or `num_warm_start:`.
 
 ## Bayesian causal forests
 

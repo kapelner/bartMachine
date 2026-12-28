@@ -10,6 +10,7 @@ function model = bartMachineExtended(X, y, varargin)
 %     'ProbRuleClass'     classification: the cut-off of the confusion matrix of the summary (0.5)
 %   or 'ResponseTransform', 'log', a model of log(y), which combines with all but censoring, or 'Quantile', a model of that quantile
 %   of y, which combines with linear covariates and random intercepts,
+%   or 'NonparametricErrors', true (with 'ErrorPrior'), which combines with 'LinearCovariates' only,
 %   and the options of bartmachine.bartMachine; 'Verbose', true prints what R prints before the sampler starts, and
 %   'PrintTreeIllustrations', true draws the trees of f(x), without the other parts of the model, as there.
 %

@@ -8,8 +8,8 @@ use FFI;
 use FFI\CData;
 
 /**
- * A model whose sampler does more than the trees, as R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, or an
- * ordered factor of three or more levels as the response: see ExtendedOptions.
+ * A model whose sampler does more than the trees, as R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic,
+ * nonparametric_errors, or an ordered factor of three or more levels as the response: see ExtendedOptions.
  *
  * Results are Results objects, listed in bindings/c/bart.h at bart_extended_predict() and the functions after it. The model is saved as version 3 of the
  * model file, which R reads; Bart::bartMachineLoad() reads any file. Its memory is freed when the object is destroyed, or by close().
@@ -18,7 +18,7 @@ final class ExtendedModel
 {
     private ?CData $model;
     private readonly FFI $ffi;
-    /** Which kind of model it is, the first that applies of a quantile, a log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored */
+    /** Which kind of model it is, the first that applies of a quantile, a log response, ordinal, with nonparametric errors, heteroskedastic, with random intercepts, with a linear part, censored */
     public readonly ModelKind $kind;
     /** Whether the model is one of two classes; false for regression and ordinal models */
     public readonly bool $isClassification;
@@ -32,6 +32,9 @@ final class ExtendedModel
      * and the sigma^2 of trees() is the variance of the working (asymmetric Laplace) errors, not that of the noise. There is no prediction interval: for one that contains a new
      * response with probability 0.9, build two models, of the quantiles 0.05 and 0.95, and take the predictions of both. */
     public readonly ?float $quantile;
+    /** Whether the errors are a Dirichlet-process mixture of normals (Options::$nonparametricErrors). "mean" of predict() is then E(y | x), in every draw f(x) plus the
+     * mean of the errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is for normal errors */
+    public readonly bool $hasNonparametricErrors;
     /** The number of posterior draws */
     public readonly int $numDraws;
     /** @var list<string> the labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first; none for regression */
@@ -54,6 +57,7 @@ final class ExtendedModel
         $this->isLogResponse = $ffi->bart_extended_is_log_response($model) !== 0;
         $quantile = $ffi->bart_extended_quantile($model);
         $this->quantile = is_nan($quantile) ? null : $quantile;
+        $this->hasNonparametricErrors = $ffi->bart_extended_has_nonparametric_errors($model) !== 0;
         $this->numDraws = $ffi->bart_extended_num_samples($model);
         $all = static function (int $count, callable $text): array {
             $texts = [];
@@ -224,6 +228,24 @@ final class ExtendedModel
     public function getCutpoints(): Matrix
     {
         return $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_extended_cutpoints($model, $out))->matrix('cutpoints');
+    }
+
+    /**
+     * R's get_error_density() of a model with nonparametric errors: the density of the errors y - E(y | x), on the scale of the response.
+     *
+     * @param ?list<int|float> $grid the errors at which the density is wanted; null: 201 equally spaced points between the 0.001 and the 0.999 quantile of an error
+     * @param float $confLevel the probability of the credible intervals of the density
+     * @return Results "grid"; "density" (its posterior mean, the predictive density of an error); "intervals" (points x 2); "density_posterior_samples" (points x
+     *     draws); and by draw "num_clusters", the number of clusters of the training rows, and "concentration"
+     */
+    public function getErrorDensity(?array $grid = null, float $confLevel = 0.95, int $numThreads = 1): Results
+    {
+        if ($grid === []) {
+            throw new \InvalidArgumentException('the grid must have a point');
+        }
+        $points = $grid === null ? null : Native::doubles($grid);
+        return $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_extended_error_density($model, $points, count($grid ?? []), $confLevel,
+            Native::threads($numThreads), $out));
     }
 
     /**

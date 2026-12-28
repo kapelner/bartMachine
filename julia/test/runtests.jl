@@ -141,7 +141,7 @@ end
     buffer = zeros(UInt8, 1024)
     ccall(BartMachine.sym(:bart_options_default), Cvoid, (Ptr{UInt8}, Csize_t), buffer, length(buffer))
     @test reinterpret(Csize_t, buffer[1:sizeof(Csize_t)])[1] == sizeof(BartMachine.COptions)
-    @test fieldoffset(BartMachine.COptions, fieldcount(BartMachine.COptions)) + sizeof(Float64) == sizeof(BartMachine.COptions)  # quantile, the last, ends the struct
+    @test fieldoffset(BartMachine.COptions, fieldcount(BartMachine.COptions)) + sizeof(Cdouble) == sizeof(BartMachine.COptions)  # error_prior_concentration, the last, ends the struct
 end
 
 @testset "a model and what is in it" begin
@@ -189,7 +189,7 @@ end
     end
     @test Set(keys(default_options())) == Set([keys(SMALL)..., :alpha, :beta, :k, :q, :nu, :mh_prob_steps, :thin, :num_cuts, :dispersed_starts, :change_any_node,
         :sample_k, :sparse, :num_warm_start, :factor_orders, :s_sq_y, :sig_sq_est, :use_missing_data, :missing_indicators, :cov_prior_vec, :interaction_constraints,
-        :keep_leaf_y_avg, :response_transform, :quantile])
+        :keep_leaf_y_avg, :response_transform, :quantile, :nonparametric_errors, :error_prior])
     # keep_leaf_y_avg changes no draw, and the file never holds the averages
     @test default_options().keep_leaf_y_avg === false && bytes(bart_machine(X, Y; SMALL..., keep_leaf_y_avg = true)) == usual
     pairs = interaction_counts(bart_machine(X, Y; SMALL..., interaction_constraints = groups))
@@ -586,6 +586,7 @@ include("nodes.jl")
 include("studies.jl")
 include("extended.jl")
 include("quantile.jl")
+include("nonparametric_errors.jl")
 include("ordinal.jl")
 include("checks.jl")
 include("mlj.jl")

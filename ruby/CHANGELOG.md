@@ -8,6 +8,9 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`check_loss`, `PseudoR1`, `share_below`); there are credible but no prediction intervals.
+- `nonparametric_errors: true` of `bart_machine` and `bart_machine_extended`, with `error_prior:`, as in R: the errors of a regression are a Dirichlet-process mixture of normals
+  instead of normal. It gives an `ExtendedModel` (`nonparametric_errors?`) whose prediction intervals are those of the mixture, with `get_error_density`; its file has a
+  kind of its own (38).
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary(new_data:, new_y:)` and `summary_values(new_data:, new_y:)`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.

@@ -130,6 +130,13 @@ with `k = 2`) and `mixed` (`quantile = 0.3` with a linear covariate and random i
 the settings of the first two; and `messages.txt`, what R prints of them fitted and loaded (the build time masked) and of their convergence diagnostics. Every number is compared with `==`.
 `cpp_tests/test_quantile.py` does it through the C interface.
 
+## Nonparametric errors (`dpm/`)
+
+Written by `make_dpm_reference.R`, whose header lists the models and results, in the format of `nodes/`: four regressions with `nonparametric_errors = TRUE`, each with its model file
+(`<name>.bart`, kind 38), the numbers that R gives of it (`<name>.txt`: predictions, the intervals of the mixture, `get_error_density()`, `summary()`, the held-out errors, the
+convergence diagnostics) and in `messages.txt` what R prints of it fitted and loaded (with 2 threads; the build time masked). A binding that fits the same model saves the same bytes and
+gives the same numbers, with `==`. `cpp_tests/test_nonparametric_errors.py` does it through the C interface and shows the arguments of every model.
+
 ## The trees drawn to files (`illustrations/`)
 
 `layouts.txt`, written by `make_illustrations_reference.R` (its header has the format and the models): what R's `bartMachine(print_tree_illustrations = TRUE)` draws, a line

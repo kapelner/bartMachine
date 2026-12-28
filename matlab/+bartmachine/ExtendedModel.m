@@ -1,12 +1,14 @@
 classdef ExtendedModel < handle
     %bartmachine.ExtendedModel A model whose sampler does more than the trees: a linear part, random intercepts, a censored or ordinal response,
-    %   heteroskedastic noise (R: bartMachine with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, or an ordered factor).
+    %   heteroskedastic noise, nonparametric errors (R: bartMachine with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic,
+    %   nonparametric_errors, or an ordered factor).
     %   Made by bartmachine.bartMachineExtended, bartmachine.bartMachineOrdinal, bartmachine.bartMachineLoad and bartmachine.fromBytes. New data are as for bartmachine.BartModel,
     %   but columns are always found by name (those of a matrix are x1, x2, ...), and must include those that the trees do not split on. A model is a
     %   handle; DELETE gives its memory back.
     %
     %   ExtendedModel properties:
-    %     Kind             - 'quantile', 'log_response', 'ordinal', 'heteroskedastic', 'random_intercepts', 'linear_part' or 'censored': the first that applies
+    %     Kind             - 'quantile', 'log_response', 'ordinal', 'nonparametric_errors', 'heteroskedastic', 'random_intercepts',
+    %                        'linear_part' or 'censored': the first that applies
     %     Classes          - of an ordinal response the levels, from the lowest; of a classification the two classes, that whose probability is
     %                        predicted last; [] for a regression. The file holds them, as texts
     %     Classification, Ordinal, Censored, Heteroskedastic - what the model is
@@ -14,6 +16,8 @@ classdef ExtendedModel < handle
     %                        sd_mean, sd_draws, the linear part, treeModel, in_sample_mean and the summary are on that of log(y)
     %     Quantile         - the probability of the quantile of y that the model is of ('Quantile'), [] for the others: the predictions, their draws and the credible
     %                        intervals are of that quantile. sigma^2 of treeModel is the variance of the working (asymmetric Laplace) errors, not of the noise
+    %     NonparametricErrors - whether the errors are a Dirichlet-process mixture of normals: mean of predict is then E(y | x), in every draw f(x) plus the mean of
+    %                        the errors; the prediction intervals are quantiles of the mixture; the variance of the errors is where sigma^2 is for normal errors
     %     LinearCovariates - the names of the columns that enter linearly
     %     RandomIntercepts - the name of the column of the groups ('': none), and Groups
     %     NumSamples       - the number of posterior draws
@@ -26,6 +30,7 @@ classdef ExtendedModel < handle
     %     bartMachineConvergenceDiagnostics - R's bart_machine_convergence_diagnostics() of the whole model
     %     getLinearPart             - the draws of the coefficients, the intercepts and their variance (R's get_linear_part)
     %     getCutpoints              - ordinal: the draws of the cut points of the latent variable (R's get_cutpoints)
+    %     getErrorDensity           - nonparametric errors: their density and its intervals (R's get_error_density)
     %     pdPlot                    - ordinal: the partial dependence of the probabilities of the levels (R's pd_plot)
     %     bartMachineAftSurvival    - censored: survival curves (R's bart_machine_aft_survival)
     %     treeModel                 - the trees as a bartmachine.BartModel, for what is asked about trees
@@ -42,6 +47,7 @@ classdef ExtendedModel < handle
         Heteroskedastic
         LogResponse
         Quantile
+        NonparametricErrors
         LinearCovariates
         RandomIntercepts
         Groups
@@ -64,6 +70,7 @@ classdef ExtendedModel < handle
             obj.LogResponse = info.log_response;
             obj.Quantile = [];
             if ~isnan(info.quantile), obj.Quantile = info.quantile; end
+            obj.NonparametricErrors = info.nonparametric_errors;
             obj.NumSamples = info.num_samples;
             obj.LinearCovariates = bartmachine.internal.utf8text(info.linear_covariates);
             obj.RandomIntercepts = bartmachine.internal.utf8text(info.random_intercepts);
@@ -159,6 +166,16 @@ classdef ExtendedModel < handle
             %GETCUTPOINTS Ordinal: the draws of the cut points of the latent variable, draws x (levels - 1).
             r = bartmachine.internal.bartmex('xcutpoints', obj.Id);
             c = r.cutpoints;
+        end
+
+        function r = getErrorDensity(obj, varargin)
+            %GETERRORDENSITY R's get_error_density() of a model with 'NonparametricErrors', true: the density of the errors y - E(y | x), on the scale of the response.
+            %   A struct: grid; density, its posterior mean, which is the predictive density of an error; intervals (points x 2), its credible intervals;
+            %   density_posterior_samples (points x draws); and by draw num_clusters, the number of clusters of the training rows, and concentration.
+            %     'Grid'       the errors at which it is wanted; by default 201 equally spaced points between the 0.001 and the 0.999 quantile of an error
+            %     'ConfLevel'  of the credible intervals (0.95), and 'NumThreads'
+            call = bartmachine.internal.ownOptions(varargin, struct('Grid', [], 'ConfLevel', 0.95, 'NumThreads', []));
+            r = bartmachine.internal.bartmex('xerror_density', obj.Id, double(call.Grid(:)), double(call.ConfLevel), call.NumThreads);
         end
 
         function [pd, fig, ax] = pdPlot(obj, X, j, values, varargin)

@@ -1,6 +1,6 @@
 module BartMachine
   # A model whose sampler does more than the trees (engine 2.3.0; R's bartMachine() with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
-  # `heteroskedastic`, or an ordered factor as the response), made by {BartMachine.bart_machine_extended}, {BartMachine.bart_machine_ordinal}, {BartMachine.bart_machine_load} or
+  # `heteroskedastic`, `nonparametric_errors`, or an ordered factor as the response), made by {BartMachine.bart_machine_extended}, {BartMachine.bart_machine_ordinal}, {BartMachine.bart_machine_load} or
   # {BartMachine.from_bytes}.
   #
   # The file (version 3 of the model file, which R's `bart_machine_load()` reads too) holds the labels of the classes or levels, as Strings. New data
@@ -27,7 +27,7 @@ module BartMachine
     #   the probability of the last; nil for a regression. Those of the fit, or the Strings the file holds.
     attr_reader :classes
 
-    # @return [String] the first that applies of "quantile", "log_response", "ordinal", "heteroskedastic", "random_intercepts", "linear_part" and "censored"
+    # @return [String] the first that applies of "quantile", "log_response", "ordinal", "nonparametric_errors", "heteroskedastic", "random_intercepts", "linear_part" and "censored"
     def kind = Core.kind_name(@core.kind)
 
     # @return [Boolean] whether the response has two classes
@@ -52,6 +52,10 @@ module BartMachine
       value = @core.quantile
       value.nan? ? nil : value
     end
+
+    # @return [Boolean] whether the errors are a Dirichlet-process mixture of normals (`nonparametric_errors: true`). The mean of {#predict} is then E(y | x), in every
+    #   draw f(x) plus the mean of the errors; the prediction intervals are those of the mixture; the variance of the errors is where sigma^2 is for normal errors
+    def nonparametric_errors? = @core.nonparametric_errors?
 
     # @return [Integer] the number of posterior draws
     def num_samples = @core.num_samples
@@ -131,6 +135,17 @@ module BartMachine
     # R's `get_cutpoints()` of an ordinal model
     # @return [Array<Array<Float>>] a row per draw, a column per cutpoint (one less than the levels)
     def get_cutpoints = WrapperModel.results(@core.cutpoints)["cutpoints"]
+
+    # R's `get_error_density()` of a model with `nonparametric_errors: true`: the density of the errors y - E(y | x), on the scale of the response
+    # @param grid [Array<Numeric>, nil] the errors at which it is wanted; nil: 201 equally spaced points between the 0.001 and the 0.999 quantile of an error
+    # @param conf_level [Float] of the credible intervals of the density
+    # @return [Hash{String => Array}] grid; density, the posterior mean at every point, which is the predictive density of an error; intervals (a row per point, its
+    #   ends); density_posterior_samples (a row of draws per point); and per draw num_clusters, the number of clusters of the training rows, and concentration
+    def get_error_density(grid: nil, conf_level: 0.95, num_threads: nil)
+      raise ArgumentError, "the grid must have a point" if grid && grid.empty?
+
+      WrapperModel.results(@core.error_density((grid || []).map { |v| Float(v) }.pack("d*"), Float(conf_level), BartMachine.threads(num_threads)))
+    end
 
     # R's `bart_machine_aft_survival()`: the survival curves of a censored model of the logarithm of the time (an accelerated failure time model).
     # @param times [Array<Numeric>] increasing
@@ -356,6 +371,7 @@ module BartMachine
     # @param options those of {bart_machine}. The weights and interaction constraints are on all columns of x, and the constraints must not name one that the trees do
     #   not split on. With `verbose: true` R's lines are printed before the sampler starts. `response_transform: "log"`, a model of log(y), needs none of the parts
     #   and combines with all but censoring; `quantile`, a model of a quantile of y, needs none either and combines with linear covariates and random intercepts.
+    #   Nor does `nonparametric_errors: true` (with `error_prior:`), which combines with linear covariates only.
     # @param print_tree_illustrations as in {bart_machine}: the trees of f(x), without the other parts of the model
     # @return [ExtendedModel]
     def bart_machine_extended(x, y, linear_covariates: nil, random_intercepts: nil, censored: nil, y_upper: nil, heteroskedastic: false, num_variance_trees: nil,

@@ -104,6 +104,13 @@ export interface ModelOptions {
    * {@link bartMachineExtended} and {@link kFoldCv}, whose errors are then the check loss. Not to be confused with `q`
    */
   quantile?: number | null;
+  /**
+   * The errors of a regression are not assumed normal: their distribution, the same at every x, is a Dirichlet-process mixture of normals, estimated with the trees. For
+   * {@link bartMachine} and {@link bartMachineExtended}, with `linearCovariates` or without; an error elsewhere. See {@link ExtendedModel.getErrorDensity}
+   */
+  nonparametricErrors?: boolean | null;
+  /** With `nonparametricErrors`, any of the parts of its prior */
+  errorPrior?: ErrorPrior | null;
   /** That estimate itself, on the scale of y */
   sigSqEst?: number | null;
   /** Of the random numbers; without it every fit differs */
@@ -117,6 +124,22 @@ export interface ModelOptions {
    * not the model's bytes: the averages are kept in memory only.
    */
   keepLeafYAvg?: boolean | null;
+}
+
+/** R's `error_prior`. The model's own `nu` and `q` are not used with nonparametric errors */
+export interface ErrorPrior {
+  /** Degrees of freedom of the prior of the variance of a cluster (10); above 2 */
+  nu?: number;
+  /** The probability that this variance is below the estimate of sigma^2 from the data (0.95) */
+  q?: number;
+  /** The scale of the clusters' means is the largest residual of the linear regression divided by this (10) */
+  meanScale?: number;
+  /** The prior of the concentration goes up to the value that makes about so many clusters likely: a tenth of the number of rows, rounded down, at least 2 */
+  maxClusters?: number;
+  /** The power of that prior (0.5) */
+  power?: number;
+  /** A fixed concentration; it is sampled unless it is given */
+  concentration?: number;
 }
 
 export interface CallOptions {
@@ -610,6 +633,8 @@ export function defaultOptions(): Required<ModelOptions>;
 export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { quantile: number }): Promise<ExtendedModel>;
 /** With `responseTransform: "log"`, {@link bartMachine} makes an {@link ExtendedModel} of log(y), as {@link bartMachineExtended}. */
 export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { responseTransform: "log" }): Promise<ExtendedModel>;
+/** With `nonparametricErrors: true` too */
+export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { nonparametricErrors: true }): Promise<ExtendedModel>;
 /**
  * Fits a BART model. y: numbers for a regression; strings or booleans with two values for a classification. With `seed` and `numChains` the model is the same
  * on every machine and for any number of threads.
@@ -1343,7 +1368,7 @@ export class ExtendedModel {
   private constructor();
   static fromBytes(bytes: Uint8Array): ExtendedModel;
   /** The most specific part, in this order; the parts can be combined: see the other properties */
-  readonly kind: "quantile" | "log_response" | "ordinal" | "heteroskedastic" | "random_intercepts" | "linear_part" | "censored";
+  readonly kind: "quantile" | "log_response" | "ordinal" | "nonparametric_errors" | "heteroskedastic" | "random_intercepts" | "linear_part" | "censored";
   /** Whether the response has two classes; an ordinal model is none */
   readonly classification: boolean;
   readonly ordinal: boolean;
@@ -1359,6 +1384,11 @@ export class ExtendedModel {
    * sigma^2 of its {@link trees} is the variance of the working (asymmetric Laplace) errors, not that of the noise.
    */
   readonly quantile: number | null;
+  /**
+   * Whether the errors are a Dirichlet-process mixture of normals (`nonparametricErrors: true`). `mean` of the predictions is then E(y | x), in every draw f(x) plus the
+   * mean of the errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is for normal errors
+   */
+  readonly nonparametricErrors: boolean;
   /** The number of posterior draws */
   readonly numSamples: number;
   /**
@@ -1391,6 +1421,12 @@ export class ExtendedModel {
   getLinearPart(): Results;
   /** R's `get_cutpoints()`: the draws of the cutpoints of an ordinal model, numSamples x (levels - 1) */
   getCutpoints(): Matrix;
+  /**
+   * R's `get_error_density()` of a model with `nonparametricErrors`: the density of the errors y - E(y | x), on the scale of the response: `grid` (as given; by default 201
+   * equally spaced points between the 0.001 and the 0.999 quantile of an error), `density` (its posterior mean, the predictive density of an error), `intervals` (points x 2,
+   * its credible intervals of level confLevel, 0.95), `density_posterior_samples` (points x numSamples), and by draw `num_clusters` and `concentration`
+   */
+  getErrorDensity(options?: CallOptions & { grid?: ArrayLike<number> | null; confLevel?: number }): Promise<Results>;
   /** What only fitting gives (empty after loading): `in_sample_mean`; ordinal also `class_probs`, `class` (from 0), `misclassification_error` */
   fitResults(): Results;
   /** R's `summary()` (and `print()`) of the model, line for line */

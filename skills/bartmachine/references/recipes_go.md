@@ -287,6 +287,10 @@ ofQuantile := *opts // the 0.9 quantile of y instead of its mean; K is 5 by defa
 ofQuantile.Quantile = 0.9
 q90 := must(bartmachine.BartMachineExtended(ctx, train, yTrain, &ofQuantile, nil))
 check(must(q90.BartPredictForTestData(ctx, test, bartmachine.Values(yTest))).CheckLoss > 0) // instead of the RMSE; no prediction intervals
+free := *opts // errors of any distribution, the same at every x
+free.NonparametricErrors = true
+density := must(must(bartmachine.BartMachineExtended(ctx, train, yTrain, &free, nil)).GetErrorDensity(ctx, nil, 0.95))
+check(len(density.Values("density")) == 201) // at Values("grid"); the prediction intervals are of the same mixture
 ```
 
 ## 13. Bayesian causal forests

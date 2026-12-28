@@ -43,8 +43,9 @@ const MLJ_MULTICLASS = (
     (:phi_scale, Union{Nothing, Float64}, "nothing", "`:probit`: the prior of the covariance; `nothing`: the engine's default"),
     (:num_mc, Int, "500", "probit: the normal vectors of the simulated probabilities of predictions"),
 )
-# The options that the types do not have: regression of log(y) or of a quantile is a model of another kind (BartExtendedModel), and a classification has no variance of the errors
-const MLJ_LEFT_OUT = (BartRegressor = (:response_transform, :quantile), BartClassifier = (:response_transform, :quantile, first.(MLJ_REGRESSION)...))
+# The options that the types do not have: regression of log(y), of a quantile or with nonparametric errors is a model of another kind (BartExtendedModel), and a classification has no variance of the errors
+const MLJ_LEFT_OUT = (BartRegressor = (:response_transform, :quantile, :nonparametric_errors, :error_prior),
+                      BartClassifier = (:response_transform, :quantile, :nonparametric_errors, :error_prior, first.(MLJ_REGRESSION)...))
 
 for (name, hyperparameters) in ((:BartRegressor, (MLJ_SHARED..., MLJ_REGRESSION...)), (:BartClassifier, (MLJ_SHARED..., MLJ_MULTICLASS...)))
     @eval begin
@@ -255,7 +256,7 @@ fit: a chain cannot be continued.
 
 # Hyperparameters
 
-They are the options of [`default_options`](@ref), without `response_transform` and `quantile`.
+They are the options of [`default_options`](@ref), without `response_transform`, `quantile`, `nonparametric_errors` and `error_prior`.
 
 $(mlj_list((MLJ_SHARED..., MLJ_REGRESSION...)))
 
@@ -339,7 +340,7 @@ fit: a chain cannot be continued.
 
 # Hyperparameters
 
-They are the options of [`default_options`](@ref), without `response_transform`, `quantile` and those of the variance of the errors.
+They are the options of [`default_options`](@ref), without `response_transform`, `quantile`, `nonparametric_errors`, `error_prior` and those of the variance of the errors.
 
 $(mlj_list(MLJ_SHARED))
 

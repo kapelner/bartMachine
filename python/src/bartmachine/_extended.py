@@ -26,7 +26,7 @@ Ints = NDArray[np.int32]
 LINKS = ("probit", "cloglog")
 #: The options of these models besides those of :class:`bartmachine.Options`, which :func:`bartmachine.bart_machine` takes too
 EXTENDED_OPTIONS = ("linear_covariates", "random_intercepts", "censored", "y_upper", "heteroskedastic", "num_variance_trees", "ordinal_link")
-_EXTENDED_KINDS = (30, 31, 32, 33, 35, 36, 37)
+_EXTENDED_KINDS = (30, 31, 32, 33, 35, 36, 37, 38)
 _BCF_KIND = 34
 
 
@@ -108,7 +108,7 @@ class ExtendedModel:
 
     @property
     def kind(self) -> str:
-        """The most specific part: ``"quantile"``, ``"log_response"``, ``"ordinal"``, ``"heteroskedastic"``, ``"random_intercepts"``, ``"linear_part"`` or ``"censored"``, in this order. The parts
+        """The most specific part: ``"quantile"``, ``"log_response"``, ``"ordinal"``, ``"nonparametric_errors"``, ``"heteroskedastic"``, ``"random_intercepts"``, ``"linear_part"`` or ``"censored"``, in this order. The parts
         can be combined: see the other properties."""
         return _core.kind_name(self._core.kind)
 
@@ -141,6 +141,12 @@ class ExtendedModel:
         quantile of y. The sigma^2 of :attr:`trees` is then the variance of the working (asymmetric Laplace) errors, not that of the noise."""
         value = self._core.quantile
         return None if math.isnan(value) else value
+
+    @property
+    def nonparametric_errors(self) -> bool:
+        """Whether the errors are a Dirichlet-process mixture of normals (``nonparametric_errors=True``). ``mean`` of the predictions is then E(y | x), in every draw f(x)
+        plus the mean of the errors; the prediction intervals are quantiles of the mixture; and where sigma^2 is for normal errors is the variance of the errors."""
+        return self._core.nonparametric_errors
 
     @property
     def num_samples(self) -> int:
@@ -205,6 +211,18 @@ class ExtendedModel:
     def get_cutpoints(self) -> Floats:
         """R's ``get_cutpoints()``: the draws of the cutpoints of an ordinal model, ``num_samples`` x (levels - 1)."""
         return _results(self._core.cutpoints())["cutpoints"]
+
+    def get_error_density(self, grid: Sequence[float] | Floats | None = None, *, conf_level: float = 0.95, num_threads: int | None = None) -> Results:
+        """R's ``get_error_density()`` of a model with ``nonparametric_errors=True``: the density of the errors y - E(y | x), on the scale of the response. The results:
+        ``grid``; ``density``, its posterior mean at the grid, which is the predictive density of an error; ``intervals`` (points x 2), its central credible intervals;
+        ``density_posterior_samples`` (points x ``num_samples``); and by draw ``num_clusters``, the number of clusters of the training rows, and ``concentration``.
+
+        :param grid: the errors at which the density is wanted; by default 201 equally spaced points between the 0.001 and the 0.999 quantile of an error.
+        :param conf_level: of the credible intervals of the density."""
+        at = [] if grid is None else np.asarray(grid, dtype=np.float64).ravel().tolist()
+        if grid is not None and not at:
+            raise ValueError("the grid must have a point")
+        return _results(self._core.error_density(at, float(conf_level), _threads(num_threads)))
 
     def fit_results(self) -> Results:
         """What only fitting gives (empty after loading): ``in_sample_mean`` and, for an ordinal model, ``class_probs`` (rows x levels), ``class`` (from 0)
@@ -399,7 +417,7 @@ def bart_machine_extended(
     """R's ``bartMachine()`` with a linear part, random intercepts, a censored response or heteroskedastic noise. The parts can be combined, but censoring
     and heteroskedastic noise need a regression. :func:`bartmachine.bart_machine` calls it when it is given one of these options; an ordinal response is
     :func:`bart_machine_ordinal`'s. At least one part must be given, or ``response_transform="log"``, which combines with all but censoring, or
-    ``quantile``, which combines with linear covariates and random intercepts.
+    ``quantile``, which combines with linear covariates and random intercepts, or ``nonparametric_errors=True``, which combines with linear covariates only.
 
     :param linear_covariates: names of numeric columns that enter linearly; the trees do not split on them.
     :param random_intercepts: the name of a factor (texts or a categorical) whose levels have random intercepts; the trees do not split on it either.

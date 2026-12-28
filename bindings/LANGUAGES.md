@@ -34,7 +34,7 @@ All that R's bartMachine exports but what the next section lists:
 - variable importance, interactions, variable selection by permutation and by cross-validation, the permutation test of covariates, the linearity test;
 - causal effects (S-learner and Bayesian causal forests), survival with the hazard ratio, competing risks, recurrent events, hurdle models;
 - the additions to the sampler: a linear part, random intercepts, censored and interval-censored responses with the survival curves of the accelerated failure time model, ordinal responses,
-  heteroskedastic noise;
+  heteroskedastic noise, nonparametric errors (a Dirichlet-process mixture of normals) with their density;
 - the convergence diagnostics, the checks of the assumptions about the noise, the nodes of the trees and the projection weights;
 - R's plots, its printed summaries as text, the messages of a fit on request (`verbose`, off by default), saving and loading the engine's model file (`bart_machine_save` / `bart_machine_load` in R);
 - a way to stop a long call (Ctrl+C, a flag, a cancel token or a progress callback, as the language allows).
@@ -42,7 +42,6 @@ All that R's bartMachine exports but what the next section lists:
 ## What only R has
 
 <!-- generated from parity.csv by scripts/check_parity.py --write: only-r -->
-- `get_error_density`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_count`: not yet in the other languages. Planned (ROADMAP.md).
 - `predict.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
 - `print.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
@@ -51,7 +50,6 @@ All that R's bartMachine exports but what the next section lists:
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
 - `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default: whether it is developed further, and then reaches the other languages, depends on its comparison on real data (calibration/soft_splits/).
-- `bartMachine (nonparametric_errors)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bartMachine (multiclass_method logit)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->
 
@@ -126,6 +124,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_var_props_over_chain` | `BartMachine.get_var_props_over_chain` | `Model#get_var_props_over_chain` | `get_var_props_over_chain` | `Model::get_var_props_over_chain` | `get_var_props_over_chain` |
 | `get_linear_part` | `ExtendedModel.get_linear_part` | `ExtendedModel#get_linear_part` | `get_linear_part(::BartExtendedModel)` | `ExtendedModel::get_linear_part` | `get_linear_part(extended)` |
 | `get_cutpoints` | `ExtendedModel.get_cutpoints` | `ExtendedModel#get_cutpoints` | `get_cutpoints(::BartExtendedModel)` | `ExtendedModel::get_cutpoints` | `get_cutpoints(extended)` |
+| `get_error_density` | `ExtendedModel.get_error_density` | `ExtendedModel#get_error_density` | `get_error_density(::BartExtendedModel)` | `ExtendedModel::get_error_density` | `get_error_density(extended)` |
 | `bart_machine_aft_survival` | `ExtendedModel.bart_machine_aft_survival` | `ExtendedModel#bart_machine_aft_survival` | `bart_machine_aft_survival(::BartExtendedModel)` | `ExtendedModel::bart_machine_aft_survival` | `bart_machine_aft_survival(extended)` |
 | `extract_raw_node_data` | `BartMachine.extract_raw_node_data` | `Model#extract_raw_node_data` | `extract_raw_node_data` | `Model::extract_raw_node_data` | `extract_raw_node_data` |
 | `node_prediction_training_data_indices` | `BartMachine.node_prediction_training_data_indices` | `Model#node_prediction_training_data_indices` | `node_prediction_training_data_indices` | `Model::node_prediction_training_data_indices` | `node_prediction_training_data_indices` |
@@ -203,6 +202,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachine (response_transform)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
 | `bartMachineCV (response_transform)` | `bart_machine_cv` | `bart_machine_cv` | `response_transform` (option) | `Options::bart_machine_extended_cv` | `response_transform` (option) |
 | `k_fold_cv (response_transform)` | `k_fold_cv` | `k_fold_cv` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
+| `bartMachine (nonparametric_errors)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `nonparametric_errors` (option) | `nonparametric_errors` (option) | `nonparametric_errors` (option) |
 
 | R | JavaScript | MATLAB | Java | PHP | Swift |
 |---|---|---|---|---|---|
@@ -233,6 +233,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_var_props_over_chain` | `BartMachine.getVarPropsOverChain` | `BartModel.getVarPropsOverChain` | `BartModel.getVarPropsOverChain` | `Model::getVarPropsOverChain` | `BartModel.getVarPropsOverChain` |
 | `get_linear_part` | `ExtendedModel.getLinearPart` | `ExtendedModel.getLinearPart` | `ExtendedModel.getLinearPart` | `ExtendedModel::getLinearPart` | `ExtendedModel.getLinearPart` |
 | `get_cutpoints` | `ExtendedModel.getCutpoints` | `ExtendedModel.getCutpoints` | `ExtendedModel.getCutpoints` | `ExtendedModel::getCutpoints` | `ExtendedModel.getCutpoints` |
+| `get_error_density` | `ExtendedModel.getErrorDensity` | `ExtendedModel.getErrorDensity` | `ExtendedModel.getErrorDensity` | `ExtendedModel::getErrorDensity` | `ExtendedModel.getErrorDensity` |
 | `bart_machine_aft_survival` | `ExtendedModel.bartMachineAftSurvival` | `ExtendedModel.bartMachineAftSurvival` | `ExtendedModel.bartMachineAftSurvival` | `ExtendedModel::bartMachineAftSurvival` | `ExtendedModel.bartMachineAftSurvival` |
 | `extract_raw_node_data` | `BartMachine.extractRawNodeData` | `BartModel.extractRawNodeData` | `BartModel.extractRawNodeData` | `Model::extractRawNodeData` | `BartModel.extractRawNodeData` |
 | `node_prediction_training_data_indices` | `BartMachine.nodePredictionTrainingDataIndices` | `BartModel.nodePredictionTrainingDataIndices` | `BartModel.nodePredictionTrainingDataIndices` | `Model::nodePredictionTrainingDataIndices` | `BartModel.nodePredictionTrainingDataIndices` |
@@ -310,6 +311,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachine (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
 | `bartMachineCV (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachineCV` | `Bart.bartMachineExtendedCV` | `Bart::bartMachineExtendedCV` | `Bart.bartMachineExtendedCV` |
 | `k_fold_cv (response_transform)` | `responseTransform` (option) | `bartmachine.kFoldCv` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
+| `bartMachine (nonparametric_errors)` | `nonparametricErrors` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `nonparametricErrors` (option) | `nonparametricErrors` (option) | `nonparametricErrors` (option) |
 
 | R | C# | Go | Stata |
 |---|---|---|---|
@@ -340,6 +342,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_var_props_over_chain` | `BartModel.GetVarPropsOverChain` | `Model.GetVarPropsOverChain` | `get_var_props_over_chain` |
 | `get_linear_part` | `ExtendedModel.GetLinearPart` | `ExtendedModel.GetLinearPart` | `get_linear_part` |
 | `get_cutpoints` | `ExtendedModel.GetCutpoints` | `ExtendedModel.GetCutpoints` | `get_cutpoints` |
+| `get_error_density` | `ExtendedModel.GetErrorDensity` | `ExtendedModel.GetErrorDensity` | `get_error_density` |
 | `bart_machine_aft_survival` | `ExtendedModel.BartMachineAftSurvival` | `ExtendedModel.BartMachineAftSurvival` | `bart_machine_aft_survival` |
 | `extract_raw_node_data` | `BartModel.ExtractRawNodeData` | `Model.ExtractRawNodeData` | `extract_raw_node_data` |
 | `node_prediction_training_data_indices` | `BartModel.NodePredictionTrainingDataIndices` | `Model.NodePredictionTrainingDataIndices` | `node_prediction_training_data` |
@@ -417,6 +420,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachine (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `bart_machine, response_transform` |
 | `bartMachineCV (response_transform)` | `Bart.BartMachineExtendedCV` | `BartMachineExtendedCV` | `bart_machine_cv, response_transform` |
 | `k_fold_cv (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `k_fold_cv, response_transform` |
+| `bartMachine (nonparametric_errors)` | `NonparametricErrors` (option) | `NonparametricErrors` (option) | `bart_machine, nonparametric_errors` |
 <!-- end of names -->
 
 ## For agents without a language

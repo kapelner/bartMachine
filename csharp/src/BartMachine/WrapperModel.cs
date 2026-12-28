@@ -58,6 +58,9 @@ public enum ModelKind
 
     /// <summary><see cref="ExtendedModel"/> of a quantile of the response (<see cref="BartOptions.Quantile"/>), with a linear part, random intercepts, both or none.</summary>
     Quantile = 37,
+
+    /// <summary><see cref="ExtendedModel"/> with nonparametric errors (<see cref="BartOptions.NonparametricErrors"/>), with covariates that enter linearly or without.</summary>
+    NonparametricErrors = 38,
 }
 
 /// <summary>

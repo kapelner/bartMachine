@@ -77,7 +77,7 @@ public struct ExtendedOptions: Sendable {
 }
 
 /// A model whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
-/// `heteroskedastic`, or an ordered factor of three or more levels as the response: see ``ExtendedOptions``. Several threads and tasks can use it at
+/// `heteroskedastic`, `nonparametric_errors`, or an ordered factor of three or more levels as the response: see ``ExtendedOptions``. Several threads and tasks can use it at
 /// once; its memory is freed with the object.
 ///
 /// Results are ``Results``, listed in `bindings/c/bart.h` at `bart_extended_predict()` and the functions after it. The model is saved as version 3 of the
@@ -85,7 +85,7 @@ public struct ExtendedOptions: Sendable {
 public final class ExtendedModel: @unchecked Sendable {
     let model: OpaquePointer
 
-    /// Which kind of model it is, the first that applies of quantile, log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored.
+    /// Which kind of model it is, the first that applies of quantile, log response, ordinal, with nonparametric errors, heteroskedastic, with random intercepts, with a linear part, censored.
     public let kind: ModelKind
     /// Whether the model is one of two classes; `false` for regression and ordinal models.
     public let isClassification: Bool
@@ -100,6 +100,9 @@ public final class ExtendedModel: @unchecked Sendable {
     /// The probability of the quantile of the response that the model is of (``BartOptions/quantile``), or `nil`. The predictions, their draws and the credible intervals are then
     /// of that quantile, and the sigma^2 of ``trees()`` is the variance of the working (asymmetric Laplace) errors, not that of the noise.
     public let quantile: Double?
+    /// Whether the errors are a Dirichlet-process mixture of normals (``BartOptions/nonparametricErrors``). `mean` of the predictions is then E(y | x), in every draw f(x)
+    /// plus the mean of the errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is for normal errors.
+    public let hasNonparametricErrors: Bool
     /// The number of posterior draws.
     public let numDraws: Int
     /// The labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first; none for regression.
@@ -124,6 +127,7 @@ public final class ExtendedModel: @unchecked Sendable {
         isLogResponse = bart_extended_is_log_response(model) != 0
         let of = bart_extended_quantile(model)
         quantile = of.isNaN ? nil : of
+        hasNonparametricErrors = bart_extended_has_nonparametric_errors(model) != 0
         numDraws = Int(bart_extended_num_samples(model))
         labels = (0..<bart_extended_num_labels(model)).map { String(cString: bart_extended_label(model, $0)) }
         linearCovariates = (0..<bart_extended_num_linear_covariates(model)).map { String(cString: bart_extended_linear_covariate(model, $0)) }
@@ -265,6 +269,20 @@ public final class ExtendedModel: @unchecked Sendable {
         try take { bart_extended_cutpoints(model, &$0) }.matrix("cutpoints")
     }
 
+    /// R's `get_error_density()` of a model with nonparametric errors: the density of the errors y - E(y | x), on the scale of the response. The results: `grid`; `density`,
+    /// its posterior mean, which is the predictive density of an error; `intervals` (points x 2), its credible intervals; `density_posterior_samples` (points x draws);
+    /// and by draw `num_clusters`, the number of clusters of the training rows, and `concentration`.
+    /// - Parameters:
+    ///   - grid: the errors at which the density is wanted; `nil`: 201 equally spaced points between the 0.001 and the 0.999 quantile of an error
+    ///   - confLevel: the probability of the credible intervals
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    public func getErrorDensity(grid: [Double]? = nil, confLevel: Double = 0.95, threads: Int? = nil) throws -> Results {
+        if let grid, grid.isEmpty { throw BartError.invalidArgument("the grid must have a point") }
+        let n = try RunOptions(threads: threads).threadCount()
+        guard let grid else { return try take { bart_extended_error_density(model, nil, 0, confLevel, n, &$0) } }
+        return try take { bart_extended_error_density(model, grid, Int32(grid.count), confLevel, n, &$0) }
+    }
+
     /// R's `bart_machine_aft_survival()`: survival curves of a censored model of a time or of its logarithm (an accelerated failure time model), with the
     /// names of the curves of a ``WrapperModel``: `survival_mean` (times x rows), `median_estimate`, `rmst_mean`, ...
     /// - Parameters:
@@ -350,7 +368,8 @@ func deserialized(_ data: Data, _ call: (UnsafePointer<UInt8>, Int, inout Opaque
 
 extension Bart {
     /// Builds a model of numbers or two classes with at least one of the parts of ``ExtendedOptions``, or with ``BartOptions/responseTransform``, which
-    /// combines with all of them but censoring, or with ``BartOptions/quantile``, which combines with linear covariates and random intercepts.
+    /// combines with all of them but censoring, or with ``BartOptions/quantile``, which combines with linear covariates and random intercepts, or with
+    /// ``BartOptions/nonparametricErrors``, which combines with linear covariates only.
     /// - Parameters:
     ///   - data: the predictors, with the linear covariates and the groups among them
     ///   - response: numbers or two classes, one value per row

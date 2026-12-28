@@ -192,6 +192,9 @@ assert(all(r.prediction_lower <= r.lower))
 aft = bartmachine.bartMachineExtended(X, log(observedTime), 'Censored', event == 0, 'Seed', 1, 'NumTrees', 50);      % an accelerated failure time model
 curves = bartMachineAftSurvival(aft, Xte, [5 10 20]);
 assert(isequal(size(curves.survival_mean), [3 numel(test)]))
+free = bartmachine.bartMachine(Xtr, y(train), 'NonparametricErrors', true, 'Seed', 1, 'NumTrees', 50);     % errors of any distribution, the same at every x
+e = getErrorDensity(free);                                                    % e.density at e.grid; the prediction intervals are of the same mixture
+assert(numel(e.density) == 201)
 ordered = bartmachine.bartMachineOrdinal(Xtr, three(train), 'Levels', {'low', 'mid', 'high'}, 'Seed', 1, 'NumTrees', 50);   % from the lowest to the highest
 r = predict(ordered, Xte);
 assert(all(abs(sum(r.class_probs, 2) - 1) < 1e-9) && size(getCutpoints(ordered), 2) == 2)

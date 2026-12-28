@@ -107,6 +107,11 @@ typedef struct {
   /* added in 2.3.1 */
   double quantile; /* NaN (default): none; or, as R's quantile, a probability strictly between 0 and 1: a regression whose predictions are of that quantile of y, not
                       of its mean (quantile BART). For bart_fit_extended() and bart_k_fold_cv(); an error elsewhere */
+  int32_t nonparametric_errors; /* 1: the errors of a regression are a Dirichlet-process mixture of normals, estimated with the trees, instead of normal (0,
+                                   default). For bart_fit_extended(), with linear covariates or without; an error elsewhere */
+  /* with nonparametric_errors: the parts of R's error_prior. NaN (default): not given, which is as nu 10, q 0.95, mean_scale 10, max_clusters a tenth of the
+   * number of rows (rounded down, at least 2), power 0.5, and a concentration that is sampled (else it is fixed at the value) */
+  double error_prior_nu, error_prior_q, error_prior_mean_scale, error_prior_max_clusters, error_prior_power, error_prior_concentration;
 } bart_options;
 
 BART_API void bart_options_default(bart_options* options, size_t size);
@@ -772,8 +777,8 @@ BART_API bart_status bart_multiclass_convergence_text(const bart_multiclass* mod
                                                       char* buffer, size_t* size);
 
 /* ---- Models whose sampler does more than the trees (added in 2.3.0): a linear part, random intercepts, censored and ordinal responses,
- * heteroskedastic noise: R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, or an ordered factor of
- * three or more levels as the response. Saved as version 3 of the model file, which R reads. The parts can be combined, but censoring and
+ * heteroskedastic noise, nonparametric errors: R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic,
+ * nonparametric_errors, or an ordered factor of three or more levels as the response. Saved as version 3 of the model file, which R reads. The parts can be combined, but censoring and
  * heteroskedastic noise need a regression, and the cloglog link takes neither a linear part nor random intercepts. */
 
 #define BART_KIND_LINEAR_PART 30
@@ -783,7 +788,8 @@ BART_API bart_status bart_multiclass_convergence_text(const bart_multiclass* mod
 #define BART_KIND_BCF 34
 #define BART_KIND_CENSORED 35
 #define BART_KIND_LOG_RESPONSE 36
-#define BART_KIND_QUANTILE 37
+#define BART_KIND_QUANTILE 37 /* added in 2.3.1 */
+#define BART_KIND_NONPARAMETRIC_ERRORS 38 /* added in 2.3.1 */
 
 typedef struct bart_extended bart_extended;
 
@@ -820,7 +826,7 @@ BART_API bart_status bart_extended_load(const char* path, bart_extended** out);
 BART_API bart_status bart_extended_serialize(const bart_extended* model, unsigned char* buffer, size_t* size); /* as bart_serialize() */
 BART_API bart_status bart_extended_deserialize(const unsigned char* buffer, size_t size, bart_extended** out);
 
-BART_API int32_t bart_extended_kind(const bart_extended* model); /* BART_KIND_...: the first that applies of 37, 36, 32, 33, 31, 30, 35 */
+BART_API int32_t bart_extended_kind(const bart_extended* model); /* BART_KIND_...: the first that applies of 37, 36, 32, 38, 33, 31, 30, 35 */
 BART_API int32_t bart_extended_is_classification(const bart_extended* model); /* 1 for two classes, 0 for regression and ordinal */
 BART_API int32_t bart_extended_is_censored(const bart_extended* model);
 BART_API int32_t bart_extended_is_heteroskedastic(const bart_extended* model);
@@ -833,6 +839,9 @@ BART_API int32_t bart_extended_is_log_response(const bart_extended* model);
  * (asymmetric Laplace) errors, not that of the noise. A quantile model may have linear covariates and random intercepts, and needs neither */
 BART_API double bart_extended_quantile(const bart_extended* model);
 BART_API double bart_extended_prior_k(const bart_extended* model); /* the k of a quantile model, also of a loaded one; else NaN */
+/* 1 for a model with nonparametric_errors (added in 2.3.1): the mean of bart_extended_predict() is E(y | x), f(x) plus the mean of the errors in every draw, the
+ * intervals of a new response are of the mixture itself, and the variance of the errors is where sigma^2 is for normal errors */
+BART_API int32_t bart_extended_has_nonparametric_errors(const bart_extended* model);
 BART_API int32_t bart_extended_num_samples(const bart_extended* model);
 /* The labels of an ordinal model, from the lowest, or of a classification (that coded 1 first); 0 for regression */
 BART_API int32_t bart_extended_num_labels(const bart_extended* model);
@@ -865,6 +874,11 @@ BART_API bart_status bart_extended_convergence_diagnostics(const bart_extended* 
 BART_API bart_status bart_extended_linear_part(const bart_extended* model, bart_results** out);
 /* R's get_cutpoints(): cutpoints (num_samples x (K - 1)) */
 BART_API bart_status bart_extended_cutpoints(const bart_extended* model, bart_results** out);
+/* R's get_error_density() of a model with nonparametric_errors (added in 2.3.1): the density of the errors y - E(y | x) at the num_points points of grid or, if it
+ * is NULL, at 201 points between the 0.001 and the 0.999 quantile. The results: grid (G), density (G; its posterior mean, the predictive density of an error),
+ * intervals (G x 2; central credible intervals of level conf_level), density_posterior_samples (G x num_samples), num_clusters and concentration (num_samples) */
+BART_API bart_status bart_extended_error_density(const bart_extended* model, const double* grid, int32_t num_points, double conf_level, int32_t num_threads,
+                                                 bart_results** out);
 /* R's bart_machine_aft_survival() of a censored model of the time (log_scale 0) or of its logarithm (1), at num_times increasing times; horizon: NaN for the
  * last. The results have the names of bart_wrapper_event_curves(): times, survival_mean, _lower, _upper (num_times x n), median_estimate, _lower, _upper (n),
  * rmst_mean, _sd, _lower, _upper (n), average_rmst_mean, ..., rmst_horizon, average_survival_mean, _lower, _upper (num_times); with keep_draws median
@@ -993,7 +1007,7 @@ BART_API bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart
  * model keeps these rows; of a bart_extended the whole f(x), as bart_extended_convergence_diagnostics() has it; NaN: too few draws or a loaded model); k (3 numbers:
  * posterior mean and 95% interval) if it was sampled. Regression:
  * sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val; of a quantile model quantile, prior_k (its k), check_loss, PseudoR1
- * and share_below in the place of all from L1_err on. Classification: confusion_matrix (3 x 3: actual classes in
+ * and share_below in the place of all from L1_err on; with nonparametric errors num_clusters_mean after sigsq_mean, and no normality_p_val. Classification: confusion_matrix (3 x 3: actual classes in
  * rows, predicted in columns, the class coded 1 first, the shares of errors in the margins), misclassification_error (both rounded to 3 decimals as in R).
  * Of a loaded model n, num_burn_in, num_cores and time_to_build are NaN, and k, sig_sq_est and what is in sample are not there. prob_rule: 0.5 in R.
  * R's glance() is made of these: nobs = n, num_predictors = p, num_trees, num_samples, num_chains, rhat and, regression, sigma = sqrt(sigsq_mean), rmse,

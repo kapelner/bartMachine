@@ -34,6 +34,7 @@ pub enum Kind {
     Censored,
     LogResponse,
     Quantile,
+    NonparametricErrors,
 }
 
 impl Kind {
@@ -57,6 +58,7 @@ impl Kind {
             ffi::BART_KIND_CENSORED => Kind::Censored,
             ffi::BART_KIND_LOG_RESPONSE => Kind::LogResponse,
             ffi::BART_KIND_QUANTILE => Kind::Quantile,
+            ffi::BART_KIND_NONPARAMETRIC_ERRORS => Kind::NonparametricErrors,
             _ => return Err(Error::Failed(format!("the engine named an unknown kind of model ({code})"))),
         })
     }
@@ -80,11 +82,13 @@ impl Kind {
             Kind::Censored => ffi::BART_KIND_CENSORED,
             Kind::LogResponse => ffi::BART_KIND_LOG_RESPONSE,
             Kind::Quantile => ffi::BART_KIND_QUANTILE,
+            Kind::NonparametricErrors => ffi::BART_KIND_NONPARAMETRIC_ERRORS,
         }
     }
     /// The engine's name: "regression", "classification", "causal", "survival", "competing_risks", "recurrent", "hurdle",
     /// "multiclass_sequential", "multiclass_probit_independent", "multiclass_probit", "linear_part",
-    /// "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response", "quantile"
+    /// "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response", "quantile",
+    /// "nonparametric_errors"
     pub fn name(self) -> String {
         text(unsafe { ffi::bart_kind_name(self.code()) })
     }
@@ -813,7 +817,8 @@ pub fn from_bytes(bytes: &[u8]) -> Result<AnyModel> {
         Kind::MulticlassSequential | Kind::MulticlassProbitIndependent | Kind::MulticlassProbit => {
             AnyModel::Multiclass(crate::MulticlassModel::from_bytes(bytes)?)
         }
-        Kind::LinearPart | Kind::RandomIntercepts | Kind::Ordinal | Kind::Heteroskedastic | Kind::Censored | Kind::LogResponse | Kind::Quantile => {
+        Kind::LinearPart | Kind::RandomIntercepts | Kind::Ordinal | Kind::Heteroskedastic | Kind::Censored | Kind::LogResponse
+        | Kind::Quantile | Kind::NonparametricErrors => {
             AnyModel::Extended(crate::ExtendedModel::from_bytes(bytes)?)
         }
         Kind::Bcf => AnyModel::Bcf(crate::BcfModel::from_bytes(bytes)?),

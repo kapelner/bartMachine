@@ -39,6 +39,8 @@ public enum ModelKind: Int32, Sendable, CaseIterable {
     case logResponse = 36
     /// ``ExtendedModel`` of a quantile of the response (``BartOptions/quantile``), with a linear part, random intercepts, both or none.
     case quantile = 37
+    /// ``ExtendedModel`` with nonparametric errors (``BartOptions/nonparametricErrors``), with covariates that enter linearly or without.
+    case nonparametricErrors = 38
 
     /// The engine's name of the kind, which is R's, such as `competing_risks`.
     public var label: String { String(cString: bart_kind_name(rawValue)) }
@@ -235,7 +237,7 @@ public enum SavedModel {
     case wrapper(WrapperModel)
     /// Three or more classes.
     case multiclass(MulticlassModel)
-    /// More than trees: a linear part, random intercepts, censored or ordinal responses, heteroskedastic noise.
+    /// More than trees: a linear part, random intercepts, censored or ordinal responses, heteroskedastic noise, nonparametric errors.
     case extended(ExtendedModel)
     /// A Bayesian causal forest.
     case bcf(BcfModel)

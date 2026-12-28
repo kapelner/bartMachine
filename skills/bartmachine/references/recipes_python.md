@@ -188,6 +188,8 @@ gp = grouped.predict(X.iloc[test])                             # mean, lower, up
 assert np.all(gp["prediction_lower"] <= gp["lower"])
 noisy = bartmachine.bart_machine(X.iloc[train], y[train], heteroskedastic=True, seed=1, num_trees=50)
 print(noisy.bart_machine_get_sd_posterior(X.iloc[test[:3]]).mean(axis=1))   # the noise's standard deviation at each row (from rows x draws)
+free = bartmachine.bart_machine(X.iloc[train], y[train], nonparametric_errors=True, seed=1, num_trees=50)   # errors of any distribution, the same at every x
+print(free.get_error_density()["density"].max())                              # their density at ["grid"]; the prediction intervals are of the same mixture
 aft = bartmachine.bart_machine(X, np.log(obs_time), censored=event == 0, seed=1, num_trees=50)       # an accelerated failure time model
 assert aft.bart_machine_aft_survival(X.iloc[test], [5, 10, 20])["survival_mean"].shape == (3, len(test))
 ordered = bartmachine.bart_machine_ordinal(X.iloc[train], y3[train], ["low", "mid", "high"], seed=1, num_trees=50)   # the levels from the lowest

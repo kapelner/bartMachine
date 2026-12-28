@@ -23,7 +23,7 @@ const TRUE_TEXTS = ["TRUE", "true", "1", "yes"];
 // The arguments that cross_validate takes for an ordinal model only
 const ORDINAL_PARTS = ["ordinal_link", "linear_covariates", "random_intercepts"];
 // The arguments of fit_model that make the sampler do more than the trees
-const ADDITIONS = ["censored_column", "upper_column", "heteroskedastic", "linear_covariates", "random_intercepts"];
+const ADDITIONS = ["censored_column", "upper_column", "heteroskedastic", "nonparametric_errors", "error_prior", "linear_covariates", "random_intercepts"];
 
 // The options of the fits: their names in the tools and in the package
 const BART_OPTIONS = {
@@ -210,9 +210,11 @@ const namesOf = (model) => model.columns.map((c) => c.name);
 
 // Whether the package has it as an ExtendedModel: one with additions to the sampler, or a model of log(y) or of a quantile
 const isExtended = (f) => f.model instanceof bm.ExtendedModel;
-// Whether the sampler does more than the trees: a linear part, random intercepts, censoring, heteroskedastic noise, an ordinal response
+// Whether the sampler does more than the trees: a linear part, random intercepts, censoring, heteroskedastic noise, nonparametric errors, an ordinal
+// response
 const hasAdditions = (f) => isExtended(f) &&
-  (f.model.linearCovariates.length > 0 || f.model.randomIntercepts !== null || f.model.censored || f.model.heteroskedastic || f.model.ordinal);
+  (f.model.linearCovariates.length > 0 || f.model.randomIntercepts !== null || f.model.censored || f.model.heteroskedastic || f.model.nonparametricErrors
+    || f.model.ordinal);
 // The probability of a quantile model, else null
 const quantileOf = (f) => (isExtended(f) ? f.model.quantile : null);
 // The training response on the scale on which it is modelled
@@ -303,7 +305,7 @@ export class Session {
   // A model that its data and settings give again, for the tools that fit more of them
   #getPlain(a, tool, kinds) {
     const f = this.#getWithData(a, tool, kinds);
-    if (hasAdditions(f) && f.kind !== "ordinal") throw new ToolError(`${tool} does not take models with linear_covariates, random_intercepts, censoring or heteroskedastic noise`);
+    if (hasAdditions(f) && f.kind !== "ordinal") throw new ToolError(`${tool} does not take models with linear_covariates, random_intercepts, censoring, heteroskedastic noise or nonparametric_errors`);
     return f;
   }
 
@@ -335,6 +337,7 @@ export class Session {
             training_share_below: f.errors.share_below,
           });
         if (isExtended(f) && m.censored) s.censored = true;
+        if (isExtended(f) && m.nonparametricErrors) Object.assign(s, { nonparametric_errors: true, mean_num_clusters: m.summaryValues().num_clusters_mean });
       } else {
         Object.assign(s, f.kind === "multiclass" ? { classes: m.classes.map(text), multiclass_method: m.method }
           : f.kind === "ordinal" ? { classes: m.classes } : { target_level: f.labels[0] });
@@ -433,7 +436,7 @@ export class Session {
     }
     wantsQuantile(a, false);
     wantsLog(a, column, false);
-    const onlyRegression = ["censored_column", "upper_column", "heteroskedastic"].filter((name) => a[name]);
+    const onlyRegression = ["censored_column", "upper_column", "heteroskedastic", "nonparametric_errors", "error_prior"].filter((name) => a[name]);
     if (onlyRegression.length) throw new ToolError(`${onlyRegression.join(", ")}: only for a regression`);
     const classes = this.#classes(column);
     if (hasParts && classes.length > 2) {
@@ -469,6 +472,8 @@ export class Session {
     }
     if (a.upper_column !== undefined) out.yUpper = numbersOf(table, a.upper_column, "upper_column");
     if (a.heteroskedastic) out.heteroskedastic = true;
+    if (a.nonparametric_errors) out.nonparametricErrors = true;
+    if (a.error_prior) out.errorPrior = Object.fromEntries(Object.entries(a.error_prior).map(([name, v]) => [name.replace(/_[a-z]/g, (c) => c[1].toUpperCase()), v]));
     const linear = a.linear_covariates ?? [], group = a.random_intercepts;
     for (const [argument, names] of [["linear_covariates", linear], ["random_intercepts", group === undefined ? [] : [group]]]) {
       const unknown = names.filter((name) => !X.has(name));
@@ -483,7 +488,7 @@ export class Session {
   }
 
   async #fitOrdinal(X, column, parts, settings, a) {
-    for (const name of ["censored_column", "upper_column", "heteroskedastic"]) if (a[name]) throw new ToolError(`${name}: only for a regression`);
+    for (const name of ["censored_column", "upper_column", "heteroskedastic", "nonparametric_errors", "error_prior"]) if (a[name]) throw new ToolError(`${name}: only for a regression`);
     const { y, ordinal } = this.#ordered(column, a, parts);
     let model;
     if (a.tune) { // R's bartMachineCV: the setting with the smallest out-of-fold ranked probability score
@@ -870,7 +875,7 @@ export class Session {
   async error_assumptions(a) {
     const f = this.#getWithData(a, "error_assumptions", ["regression"]);
     if (hasAdditions(f) && a.plot) {
-      throw new ToolError("plot: not for models with linear_covariates, random_intercepts, censoring or heteroskedastic noise; call the tool without plot for the numbers");
+      throw new ToolError("plot: not for models with linear_covariates, random_intercepts, censoring, heteroskedastic noise or nonparametric_errors; call the tool without plot for the numbers");
     }
     const predicted = Array.from(await fittedOf(f)), y = modelledOf(f), residuals = predicted.map((v, i) => y[i] - v);
     const fitted = predicted.map((v) => Number(v.toPrecision(12))); // rows with the same trees, whose sums can differ in the last bit, share a bin
@@ -897,6 +902,19 @@ export class Session {
     // the plots of the package's two checks; the test that is not shown is the quickest
     const figure = async () => stacked(normality.figure, (await withTrees(f, (trees) => trees.checkAssumptionHomoskedasticity(f.X, { tests: "white" }))).figure);
     return withPlot(a, withScale(f, answer), figure, 700, 900);
+  }
+
+  async error_density(a) {
+    const f = this.#get(a, "error_density", ["regression"]);
+    if (!(isExtended(f) && f.model.nonparametricErrors)) throw new ToolError("error_density is for models fitted with nonparametric_errors");
+    const d = await f.model.getErrorDensity(defined({ grid: a.grid, confLevel: a.conf_level }));
+    const [lower, upper] = [0, 1].map((j) => d.intervals.column(j));
+    const rows = Array.from(d.grid, (error, i) => ({ error, density: d.density[i], lower: lower[i], upper: upper[i] }));
+    return {
+      density: a.grid === undefined ? rows.filter((_, i) => i % 10 === 0) : rows, error_sd: Math.sqrt(await withTrees(f, (trees) => mean(trees.getSigsqs()))),
+      mean_num_clusters: mean(d.num_clusters),
+      note: "density is the predictive density of an error; a normal density with standard deviation error_sd has its peak at 0 with the height 0.399 / error_sd",
+    };
   }
 
   async check_assumption_homoskedasticity(a) {

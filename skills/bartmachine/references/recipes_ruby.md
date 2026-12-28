@@ -185,6 +185,8 @@ noisy = BartMachine.bart_machine_extended(x_train, y_train, heteroskedastic: tru
 check.call(noisy.bart_machine_get_sd_posterior(x_test).size == 50)               # its draws, a row per row
 q90 = BartMachine.bart_machine(x_train, y_train, quantile: 0.9, seed: 1)          # the 0.9 quantile of y instead of its mean; k is 5 by default here
 check.call(q90.bart_predict_for_test_data(x_test, y_test)["check_loss"] > 0)     # instead of rmse; no prediction intervals
+free = BartMachine.bart_machine(x_train, y_train, nonparametric_errors: true, seed: 1)          # errors of any distribution, the same at every x
+check.call(free.get_error_density["density"].size == 201)                        # their density at "grid"; the prediction intervals are of the same mixture
 ```
 
 ## 13. Bayesian causal forests

@@ -67,6 +67,11 @@ final class Options
      * For Bart::bartMachineExtended(), which then needs none of its parts, and Bart::kFoldCv(), whose errors are then $quantileErrors; everything else refuses it. Not to be
      * confused with q. */
     public readonly ?float $quantile;
+    /** R's nonparametric_errors: the errors of a regression are not assumed normal. Their distribution, the same at every x, is a Dirichlet-process mixture of normals,
+     * estimated with the trees. For Bart::bartMachineExtended(), with linear covariates or without; everything else refuses it. See ExtendedModel::getErrorDensity(). */
+    public readonly bool $nonparametricErrors;
+    /** The prior of nonparametric errors, only with nonparametricErrors; null: none of its parts is given */
+    public readonly ?ErrorPrior $errorPrior;
     /** From what the rough estimate of the error variance is computed. Regression only. */
     public readonly VarianceEstimate $varianceEstimate;
     /** The rough estimate of the error variance, on the scale of the response squared; null: it is computed. Regression only. */
@@ -106,6 +111,8 @@ final class Options
         ?bool $keepLeafYAvg = null,
         ?ResponseTransform $responseTransform = null,
         ?float $quantile = null,
+        ?bool $nonparametricErrors = null,
+        ?ErrorPrior $errorPrior = null,
     ) {
         $d = self::defaults();
         $this->numTrees = $numTrees ?? $d->num_trees;
@@ -142,6 +149,8 @@ final class Options
             throw new \InvalidArgumentException('quantile must be strictly between 0 and 1.');
         }
         $this->quantile = $quantile;
+        $this->nonparametricErrors = $nonparametricErrors ?? $d->nonparametric_errors !== 0;
+        $this->errorPrior = $errorPrior;
     }
 
     /**
@@ -239,6 +248,13 @@ final class Options
         $o->keep_leaf_y_avg = (int) $this->keepLeafYAvg;
         $o->response_transform = $this->responseTransform->value;
         $o->quantile = $this->quantile ?? NAN;
+        $o->nonparametric_errors = (int) $this->nonparametricErrors;
+        $o->error_prior_nu = $this->errorPrior?->nu ?? NAN;
+        $o->error_prior_q = $this->errorPrior?->q ?? NAN;
+        $o->error_prior_mean_scale = $this->errorPrior?->meanScale ?? NAN;
+        $o->error_prior_max_clusters = (float) ($this->errorPrior?->maxClusters ?? NAN);
+        $o->error_prior_power = $this->errorPrior?->power ?? NAN;
+        $o->error_prior_concentration = $this->errorPrior?->concentration ?? NAN;
         $o->s_sq_y = $this->varianceEstimate->value;
         $o->sig_sq_est = $this->sigSqEst ?? NAN;
         $names = $data->names();

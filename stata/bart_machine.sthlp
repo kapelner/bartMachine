@@ -55,6 +55,8 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {synopt:{opt num_variance_trees(#)}}the trees of that forest; default 50{p_end}
 {synopt:{opt response_transform(name)}}{cmd:none} (the default), or {cmd:log}: a regression of the logarithm of {depvar}, which must be above 0, that predicts on the scale of {depvar}{p_end}
 {synopt:{opt quantile(#)}}a probability strictly between 0 and 1: a regression of that quantile of {depvar} instead of its mean, such as 0.5 for the median; not to be confused with {opt q()}{p_end}
+{synopt:{opt nonparametric_errors}}the errors are a mixture of normals of any shape, estimated with the trees, instead of normal (regression){p_end}
+{synopt:{opt error_prior(parts)}}with {opt nonparametric_errors}: its prior, any of {cmd:nu(#)}, {cmd:q(#)}, {cmd:mean_scale(#)}, {cmd:max_clusters(#)}, {cmd:power(#)}, {cmd:concentration(#)}{p_end}
 {synopt:{opt ordinal}}the values of {depvar}, three or more, are ordered categories{p_end}
 {synopt:{opt ordinal_link(name)}}with {opt ordinal}: {cmd:probit} (the default) or {cmd:cloglog}{p_end}
 
@@ -181,6 +183,13 @@ combined with {opt linear_covariates()} and {opt random_intercepts()}, not with 
 interval that contains a new response with probability 0.9, fit two models, with {cmd:quantile(0.05)} and {cmd:quantile(0.95)}, and take the predictions of both. {cmd:e(sigsq_mean)} is that
 of the variance of these working errors, not of the noise. {helpb bart_predict_for_test_data} and {helpb k_fold_cv} give the check loss, by which to compare settings; {helpb bart_machine_cv} and the
 other commands that fit models again refuse such a model. The credible intervals are not automatically calibrated, and the predictions of two quantiles can cross.
+
+{pstd}
+{opt nonparametric_errors} is R's {cmd:nonparametric_errors = TRUE}: the errors are a Dirichlet-process mixture of normals, so they may be skewed, have several modes or heavy tails, with the
+same distribution at every observation. {cmd:predict} gives the mean of {depvar} given the predictors, and its prediction intervals are those of the mixture; {helpb get_sigsqs:get_error_density}
+writes the density of the errors; {cmd:e(sigsq_mean)} is the mean of their variance. It can be combined with {opt linear_covariates()} only. {opt error_prior()} is R's
+{cmd:error_prior}; what is not given is {cmd:nu(10)}, {cmd:q(0.95)}, {cmd:mean_scale(10)}, {cmd:max_clusters()} a tenth of the observations and {cmd:power(0.5)}, and the
+concentration is sampled. The commands that fit models again do not take it.
 
 {phang}
 {opt use_missing_data} and {opt missing_indicators}: see Description. A model that was fitted without {opt use_missing_data} predicts a missing value where

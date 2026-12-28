@@ -4,7 +4,7 @@
 
 KINDS[30], KINDS[31], KINDS[32] = :linear_part, :random_intercepts, :ordinal
 KINDS[33], KINDS[34], KINDS[35] = :heteroskedastic, :bcf, :censored
-KINDS[36], KINDS[37] = :log_response, :quantile
+KINDS[36], KINDS[37], KINDS[38] = :log_response, :quantile, :nonparametric_errors
 
 # bart_extended_options of bart.h. The test compares its size with the library's.
 struct CExtendedOptions
@@ -48,8 +48,9 @@ end
     BartExtendedModel
 
 A model whose sampler does more than the trees: with a linear part, random intercepts, a censored or an ordinal response, or heteroskedastic noise;
-[`kind`](@ref) says which (`:quantile`, `:log_response`, `:ordinal`, `:heteroskedastic`, `:random_intercepts`, `:linear_part` or `:censored`, the first that applies). A model of
-log(y) (`response_transform = :log`, [`is_log_response`](@ref)) is one too, and so is one of a quantile of y (`quantile`, [`model_quantile`](@ref)). Make one with
+[`kind`](@ref) says which (`:quantile`, `:log_response`, `:ordinal`, `:nonparametric_errors`, `:heteroskedastic`, `:random_intercepts`, `:linear_part` or `:censored`, the first that applies). A model of
+log(y) (`response_transform = :log`, [`is_log_response`](@ref)) is one too, and so is one of a quantile of y (`quantile`, [`model_quantile`](@ref)) or with
+`nonparametric_errors = true` ([`has_nonparametric_errors`](@ref)). Make one with
 [`bart_machine_extended`](@ref) or [`bart_machine_ordinal`](@ref), or read one with [`bart_machine_load`](@ref), `read(path, BartExtendedModel)` or `BartExtendedModel(bytes)`.
 The garbage collector frees it; `close(model)` does so at once.
 """
@@ -105,7 +106,7 @@ num_samples(model::AugmentedModel) = count_of(model, "num_samples")
 
 A regression or, for `y` of two classes, a classification whose sampler does more than the trees, as R's `bartMachine()` with these arguments. At least one
 of the parts must be used, or `response_transform = :log` or `quantile`, and they can be combined; a quantile only with linear covariates and random intercepts; censoring and heteroskedastic noise need a regression, and a model of log(y)
-takes no censoring.
+takes no censoring. `nonparametric_errors = true` needs none of the parts either, and combines with `linear_covariates` only.
 
 - `linear_covariates`: names of columns of numbers that enter linearly; the trees do not split on them.
 - `random_intercepts`: the name of a factor whose levels are groups, each with an intercept of its own; the trees do not split on it either.
@@ -197,6 +198,13 @@ Whether it is a model of log(y) (`response_transform = :log`). Its predictions, 
 [`get_linear_part`](@ref), [`tree_model`](@ref) with its sigma^2, `in_sample_mean` of [`fit_results`](@ref) and the summary are on that of log(y).
 """
 is_log_response(model::BartExtendedModel) = count_of(model, "is_log_response") != 0
+"""
+    has_nonparametric_errors(model::BartExtendedModel)
+
+Whether the errors are a Dirichlet-process mixture of normals (`nonparametric_errors = true`). The predictions are then E(y | x), in every draw f(x) plus the mean of the
+errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is for normal errors ([`get_sigsqs`](@ref) of [`tree_model`](@ref)).
+"""
+has_nonparametric_errors(model::BartExtendedModel) = count_of(model, "has_nonparametric_errors") != 0
 
 """
     model_quantile(model::BartExtendedModel)
@@ -344,6 +352,25 @@ get_linear_part(model::BartExtendedModel) =
 "R's `get_cutpoints()`: the draws of the cut points of the latent variable of an ordinal model, draws × (levels - 1)."
 get_cutpoints(model::BartExtendedModel) =
     results((m, _, out) -> ccall(sym(:bart_extended_cutpoints), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out), model).cutpoints
+
+"""
+    get_error_density(model::BartExtendedModel; grid = nothing, conf_level = 0.95)
+
+R's `get_error_density()` of a model with `nonparametric_errors = true`: the density of the errors y - E(y | x), on the scale of the response, as a `NamedTuple`: `grid`, the
+errors at which it is (by default 201 equally spaced points between the 0.001 and the 0.999 quantile of an error); `density`, its posterior mean, which is the
+predictive density of an error; `intervals` (points × 2), its credible intervals; `density_posterior_samples` (points × draws); and by draw `num_clusters`, the number of
+clusters of the training rows, and `concentration`.
+"""
+function get_error_density(model::BartExtendedModel; grid = nothing, conf_level::Real = 0.95)
+    at = grid === nothing ? Float64[] : Vector{Float64}(grid)
+    grid !== nothing && isempty(at) && throw(ArgumentError("the grid must have a point"))
+    GC.@preserve at begin
+        results(model) do m, threads, out
+            ccall(sym(:bart_extended_error_density), Int32, (Ptr{Cvoid}, Ptr{Cdouble}, Int32, Cdouble, Int32, Ref{Ptr{Cvoid}}),
+                m, grid === nothing ? C_NULL : pointer(at), length(at), conf_level, threads, out)
+        end
+    end
+end
 
 """
     bart_machine_aft_survival(model::BartExtendedModel, X, times; log_scale = true, rmst_horizon = nothing, conf_level = 0.95, keep_draws = false, verbose = false)

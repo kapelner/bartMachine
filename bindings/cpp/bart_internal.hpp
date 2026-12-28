@@ -93,6 +93,9 @@ std::string held_out_hint(bool with_cv);
 // Throws if a quantile model is asked for where there is none
 void refuse_quantile(const FitOptions& options);
 
+// Refuses the options of nonparametric errors, for all but ExtendedModel::fit()
+void refuse_nonparametric_errors(const FitOptions& options);
+
 // ---- Cross-validation ----
 
 // R's round(x, 3) (the algorithm of R 4.0.0), of the shares of records misclassified

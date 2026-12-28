@@ -148,6 +148,9 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     models. The errors are the mean check loss, the pseudo R^1 and the share of the y at most their prediction (`check_loss`, `PseudoR1`, `share_below`: `bart_quantile_errors()`) in the
     place of L1, L2, rmse and pseudo R^2: of the fit, of `bart_predict_for_test_data`, of the lists of `summary` and `glance`, and of `k_fold_cv`, whose `oos_error` is the check loss.
     An accessor gives the quantile (`bart_extended_quantile()`). Whatever else takes the options refuses it. A test of a binding compares with `reference/quantile/` and tests the default of `k`.
+    The common options `nonparametric_errors` and `error_prior` (R's parts by name; what is not given is the engine's) make a regression whose errors are a Dirichlet-process mixture of
+    normals, with `linear_covariates` or without, of this kind too: its prediction intervals are those of the mixture, `get_error_density` (`bart_extended_error_density()`) gives the
+    density, and the variance of the errors is where sigma^2 is otherwise. Whatever else takes the options refuses them.
     An ordinal model also has `pd_plot` (the probability of every level and the latent mean; also for a linear covariate), and `k_fold_cv`, `bart_machine_cv`, `cov_importance_test`,
     `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv` take an ordinal response, given as for the fit
     (`bart_ordinal_*()` and `bart_fit_ordinal_cv()` in `c/bart.h`). Their default loss is the ranked probability score.
@@ -178,7 +181,7 @@ and so do `model_v1.bart` (the version 1 file of 2.2) and `classification/model_
 `model_v2.bart`; that labels that contradict the file, and damaged ones (one, three, two equal, not UTF-8), are errors; the five models of
 `reference/wrappers/` and the three of `reference/multiclass/` (fitted: the same bytes; loaded: every number of the predictions file, exactly; both: the
 printed summary of `summary_*.txt`, the build time masked); the results of `reference/studies/` for items 11 to 13
-(exactly, the scaled weights to 1e-10), and those of `reference/extended/` for items 14 and 15 (exactly, the files' bytes included); those of `reference/ordinal/` for the functions that build many models, given an ordinal response (exactly); those of `reference/checks/` for items 16 and 17 (exactly, but the
+(exactly, the scaled weights to 1e-10), and those of `reference/extended/` for items 14 and 15 (exactly, the files' bytes included); those of `reference/ordinal/` for the functions that build many models, given an ordinal response (exactly); those of `reference/dpm/` for nonparametric errors (exactly, the files' bytes included); those of `reference/checks/` for items 16 and 17 (exactly, but the
 Shapiro-Wilk and t-tests, which R computes itself, to 1e-9); 1 and 4 threads give the same (but variable selection for classification, by permutation and by cross-validation, where, as in R, the selecting models have one chain per thread); every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
 `use_missing_data`); stopping a fit; using a model after it is closed, where the language can close one (in Rust the compiler forbids it: a `compile_fail` doc test; Swift's ownership makes it impossible; Erlang has no close).
 
