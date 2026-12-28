@@ -56,6 +56,20 @@ for (how in hows) {
     data.frame(how, e[1, by], bias = mean(m$bias), shift = mean(m$shift), correlation = cor(m$bias, m$shift))
   })), digits = 2, row.names = FALSE)
 }
+# Is it the bootstrap or just the width? The credible intervals, stretched about the estimate by one factor per cell so that they are as wide on average as the raw intervals.
+# low_rows: the share of the test rows that are covered in less than 80% of the replicates
+for (how in hows) {
+  cat("\n", how, "raw against credible intervals stretched to its mean width\n")
+  print(round(t(sapply(split(d, paste(d$noise, d$quantile, d$n)), function(e) {
+    half <- z * sqrt(e[[paste0(how, "_100_raw")]])
+    factor <- mean(2 * half) / mean(e$upper - e$lower)
+    lo <- e$f - factor * (e$f - e$lower); hi <- e$f + factor * (e$upper - e$f)
+    score <- function(a, b) mean(b - a + 2 / 0.05 * (pmax(a - e$truth, 0) + pmax(e$truth - b, 0)))
+    low <- function(a, b) mean(tapply(a <= e$truth & e$truth <= b, e$row, mean) < 0.8)
+    c(factor = factor, raw = mean(abs(e$f - e$truth) <= half), stretched = mean(lo <= e$truth & e$truth <= hi), score_raw = score(e$f - half, e$f + half), score_stretched = score(lo, hi),
+      low_rows_credible = low(e$lower, e$upper), low_rows_raw = low(e$f - half, e$f + half), truth_above = mean(e$truth > e$f + half), truth_below = mean(e$truth < e$f - half))
+  })), 3))
+}
 cat("\nseconds of one fit (one thread), as the machine was loaded\n"); print(aggregate(d[c("seconds_ordinary", paste0(hows, "_seconds"))], d["n"], mean), digits = 2)
 if (length(args) > 1) {
   res[c("covered", "se", "width", "score", "ratio")] <- lapply(res[c("covered", "se", "width", "score", "ratio")], round, 3)
