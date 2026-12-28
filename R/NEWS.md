@@ -5,6 +5,11 @@
 * The R package is now in the folder `R/` of the repository, as the packages for the other languages are in `python/`, `julia/`, ... To install it from GitHub, give `subdir = "R"`:
   `remotes::install_github("kapelner/bartMachine", subdir = "R")`. For 2.3.0 and older versions (`ref = "v2.3.0"`) it is still `subdir = "bartMachine"`. The package keeps its name, and installing it from CRAN or R-universe does not change.
 
+## Corrections
+
+* A package compiled without OpenMP, as on macOS without extra steps, works on one core, but `summary()` and `print()` named the number that `set_bart_machine_num_cores()` had set, e.g. "built in 2.1 secs on 12 cores". They say "1 core" now, with the number of chains, `num_cores` of `summary()`'s
+  list is 1, and `set_bart_machine_num_cores()` says that there is no OpenMP. The setting still gives the default number of chains, so results do not change.
+
 ## Other
 
 * `predict()` and the other functions that use a model's trees are faster when they are called one after the other, most of all for few rows: `predict()` of one row takes about half the time. The engine keeps the unpacked trees of

@@ -3738,7 +3738,8 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
 
 - [x] R CMD check on R-devel, the note about `forceSymbols`: `R_forceSymbols(dll, TRUE)` in the `[[Rcpp::init]]` function (`R/src/rcpp_bart.cpp`). Every `.Call()` of the package is one that `Rcpp::compileAttributes()` writes, with an object, and nothing
       in the tests calls by name. The installed R-devel (r90668) is too old for the check, so its function `.check_native_routine_registration()` was taken from R's current sources and run on both installs: it returns "forceSymbols = TRUE", the text of the note,
-      before and nothing after. Not confirmed by a whole `R CMD check` on a current R-devel: CI will show it.
+      before and nothing after. Confirmed by `R-CMD-check` on GitHub (875387b5, run 52331562011, R-devel r91164 of 2026-12-27): "checking native routine registration ... OK" in the three Linux jobs with R-devel, and
+      all 11 jobs pass.
 - [x] Exact check of the sparse prior with two-valued predictors only (`calibration/stationarity/exact_check.R`): three such predictors, with and without `change_any_node`. Both pass (16 runs of 600,000 draws: mean z^2 1.71 and 0.59; the first again
       with 64 runs of 1,000,000 draws: 0.85, largest |z| 2.2, total variation 0.0016). They check `Chain::sample_failed_picks`: without its draws mean z^2 is 339 and 285, without only its approximation of 1,000 and more draws 80 and 65. Two such predictors
       are no check, as by symmetry they pass with both errors.
@@ -3756,6 +3757,12 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
 - [x] `"probit_independent"` stays the default of `multiclass_method` (the maintainer's decision, 2026-12-28). The study at full size (`calibration/REPORT-extended.md`, the same on acde8987 and f2b5abd5) is split: `"logit"`, the log-linear model of Murray (2021), has the
       lower log loss on 6 of 7 real datasets (by 0.003 to 0.058) and the higher one in all 7 simulations (by 0.001 to 0.009), its 95% intervals cover 0.90 in the simulation with 26 classes, where those of `"probit_independent"` cover 0.98, and it takes 1.1 to 1.9 times as
       long. It stays an option.
+
+### Builds without OpenMP say that they use one core
+
+- [x] A build without OpenMP says "on 1 core" (`threads_in_use()` in `R/src/bart_parallel.h`, `cores_in_use()` in R; seen first in Stata for Windows). Only what is reported changes: the number of chains follows the number of cores that was set, with and without OpenMP, so results are the same bits.
+      The summary shows the number of chains where it differs from the cores shown. The tests of the C interface pass on libraries built with and without OpenMP, and the R tests on such a package. The languages' tests that compare a summary with R's text leave out the number of cores, since theirs may have no OpenMP (Swift's never has).
+      Merged as 6f2e0cc3. On f8bb3d87 `languages` passed (every language on macOS, Swift on Linux too), `R-tests` on macOS, Linux and Windows, `cpp-checks` and `language-vignettes`; `bit-identity 875387b5 tree` has no difference.
 
 ### OpenMP in the Windows libraries
 

@@ -154,15 +154,6 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
 
 No new kind of model is planned. Soft splits, the one that would have changed the core assumption, stay an experiment (see "Not planned").
 
-### R CMD check on R-devel: the note about `forceSymbols`
-
-- [ ] The fix is in (`R_forceSymbols()`, 5d720032; FINISHED.md, 2.4.0), but no `R CMD check` on a current R-devel has confirmed it. Start `R-CMD-check` on GitHub and see that the jobs "ubuntu-latest (devel)" and
-      "CRAN extra check (nold)" have no note about `forceSymbols`.
-
-### Builds without OpenMP say how many cores they used wrongly
-
-- [ ] A build without OpenMP says "built in ... on 12 cores" though it uses one thread (seen in Stata for Windows; the macOS builds have no OpenMP either).
-
 ### Random intercepts: the interval of the variance between groups
 
 - [ ] (No version planned.) With 20 groups the 95% interval of the variance between groups covers 0.82 at n = 500 and 0.77 at n = 2,000 (100 replicates, standard error 0.04; `sim-grouped` in `calibration/REPORT-extended.md`). Predictions
