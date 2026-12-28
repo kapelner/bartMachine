@@ -167,6 +167,9 @@ class CoreWrapper {
   hurdle(...args) {
     return job(() => this.#model.hurdle(...args));
   }
+  count(...args) {
+    return job(() => this.#model.count(...args));
+  }
 }
 
 // A multiclass model
@@ -251,6 +254,9 @@ class CoreExtended {
   }
   partial_dependence(...args) {
     return job(() => this.#model.partial_dependence(...args));
+  }
+  error_density(...args) {
+    return job(() => this.#model.error_density(...args));
   }
   linear_part() {
     return unwrap(this.#model.linear_part());
@@ -365,6 +371,7 @@ export function createWasmApi(module, io) {
     reduce: (x, n, m, ofRows, mean, skipNan) => unwrap(module.reduce(x, n, m, ofRows, mean, skipNan)),
     average_prediction: (models, table, rows, threads) => job(() => module.average_prediction(models.map((m) => m.raw()), table, rows, threads)),
     regression_errors: (y, prediction) => unwrap(module.regression_errors(y, prediction)),
+    quantile_errors: (y, prediction, quantile) => unwrap(module.quantile_errors(y, prediction, quantile)),
     classification_errors: (y, prob, probRule) => unwrap(module.classification_errors(y, prob, probRule)),
     default_wrapper_options: () => module.default_wrapper_options(),
     kind_of: (bytes) => unwrap(module.kind_of(bytes)),
@@ -373,6 +380,7 @@ export function createWasmApi(module, io) {
     fit_events: (...args) => fitted(job(() => module.fit_events(...args))),
     fit_recurrent: (...args) => fitted(job(() => module.fit_recurrent(...args))),
     fit_hurdle: (...args) => fitted(job(() => module.fit_hurdle(...args))),
+    fit_count: (...args) => fitted(job(() => module.fit_count(...args))),
     fit_multiclass(...args) {
       const done = job(() => module.fit_multiclass(...args));
       return { promise: done.promise.then((model) => new CoreMulticlass(model)), stop() {} };

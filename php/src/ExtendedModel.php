@@ -8,8 +8,8 @@ use FFI;
 use FFI\CData;
 
 /**
- * A model whose sampler does more than the trees, as R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, or an
- * ordered factor of three or more levels as the response: see ExtendedOptions.
+ * A model whose sampler does more than the trees, as R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic,
+ * nonparametric_errors, or an ordered factor of three or more levels as the response: see ExtendedOptions.
  *
  * Results are Results objects, listed in bindings/c/bart.h at bart_extended_predict() and the functions after it. The model is saved as version 3 of the
  * model file, which R reads; Bart::bartMachineLoad() reads any file. Its memory is freed when the object is destroyed, or by close().
@@ -18,7 +18,7 @@ final class ExtendedModel
 {
     private ?CData $model;
     private readonly FFI $ffi;
-    /** Which kind of model it is, the first that applies of a log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored */
+    /** Which kind of model it is, the first that applies of a quantile, a log response, ordinal, with nonparametric errors, heteroskedastic, with random intercepts, with a linear part, censored */
     public readonly ModelKind $kind;
     /** Whether the model is one of two classes; false for regression and ordinal models */
     public readonly bool $isClassification;
@@ -28,6 +28,13 @@ final class ExtendedModel
     /** Whether it is a model of log(y) (ResponseTransform::Log): "mean", "lower", "upper", "draws" and the prediction interval of predict() are on the scale of y;
      * the standard deviation of the noise, the linear part, trees(), the summary, fitResults() and the check of normality on that of log(y) */
     public readonly bool $isLogResponse;
+    /** The probability of the quantile of the response that the model is of (Options::$quantile), or null. "mean", "lower", "upper" and "draws" of predict() are then of that quantile,
+     * and the sigma^2 of trees() is the variance of the working (asymmetric Laplace) errors, not that of the noise. There is no prediction interval: for one that contains a new
+     * response with probability 0.9, build two models, of the quantiles 0.05 and 0.95, and take the predictions of both. */
+    public readonly ?float $quantile;
+    /** Whether the errors are a Dirichlet-process mixture of normals (Options::$nonparametricErrors). "mean" of predict() is then E(y | x), in every draw f(x) plus the
+     * mean of the errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is for normal errors */
+    public readonly bool $hasNonparametricErrors;
     /** The number of posterior draws */
     public readonly int $numDraws;
     /** @var list<string> the labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first; none for regression */
@@ -48,6 +55,9 @@ final class ExtendedModel
         $this->isCensored = $ffi->bart_extended_is_censored($model) !== 0;
         $this->isHeteroskedastic = $ffi->bart_extended_is_heteroskedastic($model) !== 0;
         $this->isLogResponse = $ffi->bart_extended_is_log_response($model) !== 0;
+        $quantile = $ffi->bart_extended_quantile($model);
+        $this->quantile = is_nan($quantile) ? null : $quantile;
+        $this->hasNonparametricErrors = $ffi->bart_extended_has_nonparametric_errors($model) !== 0;
         $this->numDraws = $ffi->bart_extended_num_samples($model);
         $all = static function (int $count, callable $text): array {
             $texts = [];
@@ -117,7 +127,7 @@ final class ExtendedModel
      * @param bool $keepDraws whether to return the draws too
      * @param bool $verbose whether to raise R's warning (E_USER_WARNING) about columns and levels that the training data did not have
      * @return Results "mean" (the response, the probability of the positive class, or the latent mean of an ordinal model), "lower" and "upper" (its credible
-     *     interval); regression: "prediction_lower", "prediction_upper" (the interval of a new response) and "sd_mean" (the standard deviation of the noise);
+     *     interval); regression: "prediction_lower", "prediction_upper" (the interval of a new response) and "sd_mean" (the standard deviation of the noise), but not of a $quantile;
      *     ordinal: "class_probs" (rows x labels) and "class" (the place of the most probable label in $labels, from 0). With $keepDraws also "draws" (rows x
      *     draws), "sd_draws", "class_draws" (rows x (draws * labels), label after label)
      */
@@ -126,6 +136,26 @@ final class ExtendedModel
     {
         return $this->takeAt($data, $timeLimit, $verbose, fn (CData $model, CData $table, CData $out): int =>
             $this->ffi->bart_extended_predict($model, $table, $confLevel, (int) $keepDraws, Native::threads($numThreads), $out));
+    }
+
+    /**
+     * R's bart_predict_for_test_data() of a model of a $quantile: the predictions of rows whose response is known, and their errors. Those of the other models are in
+     * summaryValues() with $newData and $newY.
+     *
+     * @param list<int|float> $newY the responses, one per row
+     * @param bool $verbose as for predict()
+     */
+    public function bartPredictForTestData(DataTable $newData, array $newY, int $numThreads = 1, ?float $timeLimit = null, bool $verbose = false): QuantileTestPredictions
+    {
+        if ($this->quantile === null) {
+            throw new \LogicException('bartPredictForTestData is for quantile models here: summaryValues() with newData and newY has the errors of the others');
+        }
+        if (count($newY) !== $newData->rows) {
+            throw new \InvalidArgumentException('there are ' . count($newY) . " responses and $newData->rows rows");
+        }
+        $yHat = $this->predict($newData, 0.95, false, $numThreads, $timeLimit, $verbose)->values('mean');
+        $e = array_map(static fn (int|float $y, float $p): float => $y - $p, array_values($newY), $yHat);
+        return new QuantileTestPredictions($yHat, $e, Bart::quantileErrors($newY, $yHat, $this->quantile));
     }
 
     /**
@@ -201,6 +231,24 @@ final class ExtendedModel
     }
 
     /**
+     * R's get_error_density() of a model with nonparametric errors: the density of the errors y - E(y | x), on the scale of the response.
+     *
+     * @param ?list<int|float> $grid the errors at which the density is wanted; null: 201 equally spaced points between the 0.001 and the 0.999 quantile of an error
+     * @param float $confLevel the probability of the credible intervals of the density
+     * @return Results "grid"; "density" (its posterior mean, the predictive density of an error); "intervals" (points x 2); "density_posterior_samples" (points x
+     *     draws); and by draw "num_clusters", the number of clusters of the training rows, and "concentration"
+     */
+    public function getErrorDensity(?array $grid = null, float $confLevel = 0.95, int $numThreads = 1): Results
+    {
+        if ($grid === []) {
+            throw new \InvalidArgumentException('the grid must have a point');
+        }
+        $points = $grid === null ? null : Native::doubles($grid);
+        return $this->take(fn (CData $model, CData $out): int => $this->ffi->bart_extended_error_density($model, $points, count($grid ?? []), $confLevel,
+            Native::threads($numThreads), $out));
+    }
+
+    /**
      * R's bart_machine_aft_survival(): survival curves of a censored model of a time or of its logarithm (an accelerated failure time model).
      *
      * @param list<int|float> $times increasing times
@@ -220,7 +268,8 @@ final class ExtendedModel
     }
 
     /**
-     * What only fitting gives (none after loading): "in_sample_mean"; ordinal also "class_probs", "class" (from 0) and "misclassification_error".
+     * What only fitting gives (none after loading): "in_sample_mean"; ordinal also "class_probs", "class" (from 0) and "misclassification_error"; of a
+     * quantile "check_loss", "PseudoR1" and "share_below".
      */
     public function fitResults(): Results
     {

@@ -32,7 +32,7 @@ class Options(TypedDict, total=False):
     num_samples: int | None  #: posterior draws that are kept, in all chains together. 0 (the default): 1500 for binary classification with a sampled k, else 1000
     alpha: float | None  #: base of the prior probability that a node is split
     beta: float | None  #: how fast that probability falls with the depth of the node
-    k: float | None  #: shrinkage of the leaf values: larger is smoother
+    k: float | None  #: shrinkage of the leaf values: larger is smoother. The default is 2, and 5 with ``quantile``
     q: float | None  #: quantile of the prior of sigma^2 at which the estimate from the data is put (regression)
     nu: float | None  #: degrees of freedom of the prior of sigma^2 (regression)
     mh_prob_steps: Sequence[float] | None  #: how often the sampler tries to grow, prune and change a tree: three weights
@@ -54,6 +54,15 @@ class Options(TypedDict, total=False):
     #: ``"none"`` (the default), or ``"log"``: a regression of log(y), y > 0, whose predictions, intervals and errors of :func:`k_fold_cv` are on the scale of y. For
     #: :func:`bart_machine`, :func:`bart_machine_extended`, :func:`bart_machine_cv` and :func:`k_fold_cv`; elsewhere give log(y) as the response
     response_transform: str | None
+    #: a probability strictly between 0 and 1: a regression of that quantile of y instead of its mean, e.g. 0.5 for the median (quantile BART). For :func:`bart_machine`,
+    #: :func:`bart_machine_extended` and :func:`k_fold_cv`, whose errors are then the check loss. Not to be confused with ``q``
+    quantile: float | None
+    #: the errors of a regression are not assumed normal: their distribution, the same at every x, is a Dirichlet-process mixture of normals, estimated with the trees.
+    #: For :func:`bart_machine` and :func:`bart_machine_extended`, with ``linear_covariates`` or without; see :meth:`ExtendedModel.get_error_density`
+    nonparametric_errors: bool | None
+    #: with nonparametric_errors, any of the parts of its prior: ``nu`` (10; above 2), ``q`` (0.95), ``mean_scale`` (10), ``max_clusters`` (a tenth of the number of
+    #: rows, rounded down, at least 2), ``power`` (0.5) and ``concentration`` (sampled unless it is given). ``nu`` and ``q`` of the model itself are not used
+    error_prior: Mapping[str, float] | None
     seed: int | None  #: of the random numbers; without it every fit differs
     cov_prior_vec: Sequence[float] | None  #: a weight per column of the data: how often it is proposed for a split
     interaction_constraints: Sequence[Sequence[int | str]] | None  #: groups of columns (names or numbers from 0) that may interact
@@ -734,7 +743,7 @@ def _label(value: Any) -> str:
 
 def from_bytes(data: bytes, classes: Sequence[Any] | None = None) -> Any:
     """A model from the bytes of a model file, of any kind: a :class:`BartMachine` for a regression or classification, a :class:`MulticlassModel` for three or more classes, else the class of its kind (:class:`CausalModel`, :class:`SurvivalModel`,
-    :class:`RecurrentModel`, :class:`HurdleModel`, :class:`ExtendedModel`, :class:`BcfModel`).
+    :class:`RecurrentModel`, :class:`HurdleModel`, :class:`CountModel`, :class:`ExtendedModel`, :class:`BcfModel`).
     classes: the two labels of a classification whose file has none (of bartMachine 2.2, or saved with ``version`` 1 or 2), the one whose probability is predicted
     last. For a file with labels they are not needed, and must be the same in the same order, else it is an error; the model then has them with
     their types, such as numbers."""
@@ -777,7 +786,8 @@ def bart_machine(
 
     As R's ``bartMachine()``, it also makes the models whose sampler does more than the trees, of class :class:`ExtendedModel`: of an ordered pandas categorical
     with three or more categories (:func:`bart_machine_ordinal`), and with ``linear_covariates``, ``random_intercepts``, ``censored`` or ``y_upper``, or
-    ``heteroskedastic`` (:func:`bart_machine_extended`), whose options it then takes too, and models of log(y) with ``response_transform="log"``.
+    ``heteroskedastic`` (:func:`bart_machine_extended`), whose options it then takes too, models of log(y) with ``response_transform="log"``, of a quantile of y
+    with ``quantile``, and those with ``nonparametric_errors=True``.
 
     :param X: the predictors: a numeric matrix, whose columns are then called x1, x2, ..., a pandas DataFrame, or a dict of columns. Columns of
         texts and categoricals are factors. NaN, None and pandas's NA are missing values, which need ``use_missing_data=True``.
@@ -806,12 +816,15 @@ def bart_machine(
                 raise TypeError(f"{name} is for regressions, and y is ordinal")
         return bart_machine_ordinal(X, y, num_threads=num_threads, progress=progress, verbose=verbose,
                                     print_tree_illustrations=print_tree_illustrations, **extended, **given)
-    if extended or given.get("response_transform") == "log":
+    several = is_multiclass(y, classification, positive_class)  # first, as in R: the engine refuses what is for a regression in R's words
+    if extended or not several and (given.get("response_transform") == "log" or given.get("quantile") is not None or given.get("nonparametric_errors")):
         if "ordinal_link" in extended:
             raise TypeError("ordinal_link is for an ordinal response, an ordered pandas categorical: for others use bart_machine_ordinal")
+        if several:
+            raise ValueError("Multiclass models do not support linear_covariates, random_intercepts, censoring or heteroskedastic = TRUE.")
         return bart_machine_extended(X, y, classification=classification, positive_class=positive_class, num_threads=num_threads, progress=progress, verbose=verbose,
                             print_tree_illustrations=print_tree_illustrations, **extended, **given)
-    if is_multiclass(y, classification, positive_class):
+    if several:
         if print_tree_illustrations:
             raise ValueError(NO_ILLUSTRATIONS)
         return bart_machine_multiclass(X, y, num_threads=num_threads, progress=progress, verbose=verbose, **given)
@@ -900,9 +913,9 @@ class CrossValidation:
     predictions: Floats
     folds: Ints  #: the fold of every row, from 0
     #: per point, by R's names: ``L1_err``, ``L2_err``, ``rmse``, ``PseudoRsq`` or, for classification, ``misclassification_error`` (rounded to 3
-    #: decimals, as in R), ``brier_score``, ``log_loss``; ordinal also ``ranked_probability_score``
+    #: decimals, as in R), ``brier_score``, ``log_loss``; ordinal also ``ranked_probability_score``; with ``quantile`` only ``check_loss``, ``PseudoR1``, ``share_below``
     errors: dict[str, Floats]
-    oos_error: Floats  #: per point, the error that ``best`` minimizes: the RMSE or, for classification, that of ``loss_function``
+    oos_error: Floats  #: per point, the error that ``best`` minimizes: the RMSE, the check loss with ``quantile`` or, for classification, that of ``loss_function``
     best: int | None  #: the point (from 0) with the smallest ``oos_error``, the first of ties; None if it is defined for none
     #: classification: points x 3 x 3, as R prints it: the actual classes in rows and the predicted in columns, in the order of ``confusion_labels``,
     #: and the shares of errors in the margins; None for a regression
@@ -971,7 +984,8 @@ def k_fold_cv(
     results = dict(_core.k_fold_cv(*problem.args, columns, len(points), _folds(folds_vec, k_folds), k_folds, _one_of("brier" if loss_function is None else loss_function, LOSSES, "loss"),
                                    float(prob_rule_class), _threads(num_threads), progress))
     best = float(results["best"][0])
-    of_kind = ("L1_err", "L2_err", "rmse", "PseudoRsq") if problem.classes is None else ("misclassification_error", "brier_score", "log_loss")
+    of_kind = (("misclassification_error", "brier_score", "log_loss") if problem.classes is not None
+               else ("L1_err", "L2_err", "rmse", "PseudoRsq") if problem.options.get("quantile") is None else ("check_loss", "PseudoR1", "share_below"))
     confusion = None if problem.classes is None else np.stack(np.split(results["confusion_matrix"], len(points), axis=1))
     return CrossValidation(points, results["y_hat"], _folds_of(results), {name: results[name] for name in of_kind}, results["oos_error"],
                            None if math.isnan(best) else int(best), confusion, None if problem.classes is None else (problem.classes[1], problem.classes[0]))
@@ -1028,7 +1042,7 @@ def bart_machine_cv(
     not given has the engine's default, which is R's.
 
     :param num_trees_cvs: numbers of trees (by default 50 and 200).
-    :param k_cvs: values of k (by default 2, 3, 5; for classification and ordinal responses 0.5, 1, 2, or only 2 if k is drawn or the link is ``"cloglog"``, which has no k).
+    :param k_cvs: values of k (by default 2, 3, 5; for classification and ordinal responses 0.5, 1, 2, for ``"logit"`` 1, 2, 3.5, or only 2 if k is drawn or the link is ``"cloglog"``, which has no k).
     :param nu_q_cvs: pairs of nu and q, for regression only (by default (3, 0.9), (3, 0.99), (10, 0.75)).
     :param alpha_cvs: values of alpha (by default that of the options).
     :param num_cuts_cvs: values of num_cuts, None or 0 for the values of the data (by default that of the options).

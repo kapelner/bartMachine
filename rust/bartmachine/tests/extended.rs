@@ -425,6 +425,6 @@ fn the_defaults_of_a_causal_forest_are_its_own() {
 
 #[test]
 fn the_kinds_have_the_names_of_the_engine() {
-    let kinds = [Kind::LinearPart, Kind::RandomIntercepts, Kind::Ordinal, Kind::Heteroskedastic, Kind::Bcf, Kind::Censored, Kind::LogResponse];
-    assert_eq!(kinds.map(Kind::name), ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response"]);
+    let kinds = [Kind::LinearPart, Kind::RandomIntercepts, Kind::Ordinal, Kind::Heteroskedastic, Kind::Bcf, Kind::Censored, Kind::LogResponse, Kind::Quantile];
+    assert_eq!(kinds.map(Kind::name), ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response", "quantile"]);
 }

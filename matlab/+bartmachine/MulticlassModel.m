@@ -6,7 +6,7 @@ classdef MulticlassModel < handle
     %
     %   MulticlassModel properties:
     %     Classes        - the labels of the classes, in the order of the columns of the probabilities
-    %     Method         - 'sequential', 'probit_independent' or 'probit'
+    %     Method         - 'sequential', 'probit_independent', 'probit' or 'logit'
     %     Kind           - 'multiclass_' followed by the method
     %     NumClasses, NumSamples, NumTrees (of every forest), Columns, Features
     %     ClassOrder     - the class of every forest, then the last class
@@ -55,7 +55,7 @@ classdef MulticlassModel < handle
                 labels = bartmachine.internal.utf8text(info.class_labels);
             end
             obj.Classes = labels;
-            methods = {'sequential', 'probit_independent', 'probit'};
+            methods = {'sequential', 'probit_independent', 'probit', 'logit'};
             obj.Method = methods{info.method + 1};
             obj.Kind = bartmachine.internal.utf8text(info.kind_name);
             obj.NumClasses = info.num_classes;

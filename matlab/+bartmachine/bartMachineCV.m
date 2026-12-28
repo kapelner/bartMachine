@@ -10,7 +10,7 @@ function [model, cv] = bartMachineCV(X, y, varargin)
 %
 %   Options, besides those of bartmachine.bartMachine. What is not given has R's default:
 %     'NumTreesCvs'   the numbers of trees to try ([50 200])
-%     'KCvs'          the values of K ([2 3 5]; [0.5 1 2] for classification, or only 2 if K is sampled; [0.5 1 2] for an ordinal response)
+%     'KCvs'          the values of K ([2 3 5]; [0.5 1 2] for classification, [1 2 3.5] for logit, or only 2 if K is sampled; [0.5 1 2] for an ordinal response)
 %     'NuQCvs'        pairs of Nu and Q, a row each (regression; [3 0.9; 3 0.99; 10 0.75])
 %     'AlphaCvs', 'NumCutsCvs'  the values of Alpha and NumCuts (0: splits at the values of the data), by default those of the options
 %     'KFolds'        5; 'FoldsVec': the fold, 1, 2, ..., of every row, by default at random

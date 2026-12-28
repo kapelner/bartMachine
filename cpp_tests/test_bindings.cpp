@@ -200,7 +200,7 @@ TEST_CASE("text_format() writes numbers as format()") {
   CHECK(bart::text_number(0.1, 15) == "0.1");
 }
 
-TEST_CASE("the bindings refuse the log-linear models, which only R reads, by name") {
+TEST_CASE("the bindings read the files of the log-linear models") {
   // a stump per tree: 1 tree, 2 samples
   const auto stumps = [] {
     bart::StoredForest f;
@@ -234,7 +234,30 @@ TEST_CASE("the bindings refuse the log-linear models, which only R reads, by nam
   const std::vector<std::uint8_t> count_file = bart::serialize_model(count), logit_file = bart::serialize_model(logit);
   CHECK(bart::model_kind_of(count_file.data(), count_file.size()) == 15);
   CHECK(bart::kind_name(23) == "multiclass_logit");
-  CHECK_THROWS_WITH(bart::WrapperModel::deserialize(count_file.data(), count_file.size()), Catch::Matchers::ContainsSubstring("a count model, which only the R package reads"));
-  CHECK_THROWS_WITH(bart::Multiclass::deserialize(logit_file.data(), logit_file.size()),
-                    Catch::Matchers::ContainsSubstring("a multiclass_logit model, which only the R package reads"));
+  const double x[] = {0.3, 0.6}, exposure[] = {1, 2};
+  bart::Table rows;
+  rows.num_rows = 2;
+  bart::Column column;
+  column.name = "x1";
+  column.numbers = x;
+  rows.columns = {column};
+  // log f(x) is the leaf value itself: 0.1 in the first sample, -0.2 in the second
+  const bart::WrapperModel counts = bart::WrapperModel::deserialize(count_file.data(), count_file.size());
+  CHECK(counts.kind() == bart::KIND_COUNT);
+  CHECK(counts.serialize() == count_file);
+  const bart::Results r = counts.count(rows, exposure, 0.95, true, 1);
+  const std::vector<double> draws = bart::find(r, "mean_draws").values;
+  REQUIRE(draws.size() == 4);
+  CHECK(draws[0] == Catch::Approx(std::exp(0.6)).epsilon(1e-14));
+  CHECK(draws[1] == Catch::Approx(2 * std::exp(0.6)).epsilon(1e-14));
+  CHECK(draws[2] == Catch::Approx(std::exp(0.3)).epsilon(1e-14));
+  CHECK(bart::find(r, "prob_zero").values[0] == Catch::Approx((std::exp(-draws[0]) + std::exp(-draws[2])) / 2).epsilon(1e-14));
+  CHECK_THROWS_WITH(counts.hurdle(rows, 0.95, nullptr, false, 1), Catch::Matchers::ContainsSubstring("another kind"));
+  CHECK_THROWS_WITH(bart::Multiclass::deserialize(count_file.data(), count_file.size()), Catch::Matchers::ContainsSubstring("a count model, not a multiclass one"));
+  const bart::Multiclass classes = bart::Multiclass::deserialize(logit_file.data(), logit_file.size());
+  CHECK(classes.kind() == bart::KIND_MULTICLASS_LOGIT);
+  CHECK(classes.method() == bart::MulticlassType::logit);
+  std::vector<double> mean(6);
+  classes.probabilities(rows, 1, mean.data());
+  CHECK(mean[0] == Catch::Approx(1.0 / 3).epsilon(1e-14));  // the three forests are the same
 }

@@ -420,11 +420,11 @@ low, high
 high and high
 ```
 
-## The models built on the fits: causal effects, survival, recurrent events, hurdle
+## The models built on the fits: causal effects, survival, recurrent events, hurdle, counts
 
 `WrapperModel` holds the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`,
-`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `Bart::bartMachineCausal()`,
-`Bart::bartMachineSurvival()`, `Bart::bartMachineCompetingRisks()`, `Bart::bartMachineRecurrent()` and `Bart::bartMachineHurdle()`. Each takes the covariates as a `DataTable`, its responses, the
+`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`: `Bart::bartMachineCausal()`,
+`Bart::bartMachineSurvival()`, `Bart::bartMachineCompetingRisks()`, `Bart::bartMachineRecurrent()`, `Bart::bartMachineHurdle()` and `Bart::bartMachineCount()`. Each takes the covariates as a `DataTable`, its responses, the
 `Options` of its fits and a `WrapperOptions` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle model,
 ...; the defaults are the engine's), and the threads, progress function and time limit of a plain fit. Results are `Results`: arrays by R's
 names, `$results['cate_mean']` a list of floats for a vector and a `Matrix` for a matrix; `bart.h` lists every name. `summaryValues()` is what R's
@@ -491,7 +491,8 @@ hazard ratio of w1 = 0.9 to 0.1, over all times: 1.386
 ```
 
 `Bart::bartMachineRecurrent()` takes the event times of every subject as an array of arrays, `Bart::bartMachineCompetingRisks()` event codes 1, 2, ... (0 for
-censoring), and `Bart::bartMachineHurdle()` a response with many zeros. These models are saved as version 3 of the model file, which R's
+censoring), `Bart::bartMachineHurdle()` a response with many zeros, and `Bart::bartMachineCount()` counts, Poisson or negative binomial, with the exposures of the
+rows (`family` and `exposure` of `WrapperOptions`); `predictCount()` gives the expected count, the prediction interval of a new count and the probability that it is 0. These models are saved as version 3 of the model file, which R's
 `bart_machine_load()` and every other package read; `serialize()` works too. `Bart::bartMachineLoad()` reads a file of any kind and returns a `Model`
 or a `WrapperModel`.
 
@@ -511,7 +512,7 @@ CATE at w1 = 0.9 again: 1.913
 
 A response of more than two classes makes a `MulticlassModel`, as a factor of more than two levels does in R's `bartMachine()`:
 `Bart::bartMachine()` makes one, and so does `Bart::bartMachineMulticlass()`, which also takes a `MulticlassOptions` (the method: `probit_independent`, R's
-default, `sequential` or `probit`, and its settings). The file of such a model holds its class labels.
+default, `sequential`, `probit` or `logit`, multinomial logistic regression, and its settings). The file of such a model holds its class labels.
 
 ```php
 $labels = array_map(static fn (float $a, float $b): string => $a + 0.5 * $b < 0.5 ? 'low' : ($a + 0.5 * $b < 0.9 ? 'mid' : 'high'), $w1, $w2);

@@ -25,6 +25,8 @@ pub enum MulticlassMethod {
     ProbitIndependent,
     /// The multinomial probit with correlated utilities and their covariance
     Probit,
+    /// Multinomial logistic regression (Murray 2021), without `sample_k(true)`, `num_warm_start` and `dispersed_starts`
+    Logit,
 }
 
 impl MulticlassMethod {
@@ -32,6 +34,7 @@ impl MulticlassMethod {
         match code {
             ffi::BART_MULTICLASS_SEQUENTIAL => MulticlassMethod::Sequential,
             ffi::BART_MULTICLASS_PROBIT => MulticlassMethod::Probit,
+            ffi::BART_MULTICLASS_LOGIT => MulticlassMethod::Logit,
             _ => MulticlassMethod::ProbitIndependent,
         }
     }
@@ -40,6 +43,7 @@ impl MulticlassMethod {
             MulticlassMethod::Sequential => ffi::BART_MULTICLASS_SEQUENTIAL,
             MulticlassMethod::ProbitIndependent => ffi::BART_MULTICLASS_PROBIT_INDEPENDENT,
             MulticlassMethod::Probit => ffi::BART_MULTICLASS_PROBIT,
+            MulticlassMethod::Logit => ffi::BART_MULTICLASS_LOGIT,
         }
     }
 }
@@ -403,6 +407,7 @@ impl MulticlassModel {
             MulticlassMethod::Sequential => Kind::MulticlassSequential,
             MulticlassMethod::ProbitIndependent => Kind::MulticlassProbitIndependent,
             MulticlassMethod::Probit => Kind::MulticlassProbit,
+            MulticlassMethod::Logit => Kind::MulticlassLogit,
         }
     }
     pub fn method(&self) -> MulticlassMethod {

@@ -211,6 +211,18 @@ public final class Bart {
         }
     }
 
+    static QuantileErrors quantileErrors(double[] y, double[] prediction, double quantile) {
+        checkLengths(y, prediction);
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment ys = arena.allocateFrom(JAVA_DOUBLE, y.length == 0 ? new double[1] : y);
+            MemorySegment ps = arena.allocateFrom(JAVA_DOUBLE, prediction.length == 0 ? new double[1] : prediction);
+            MemorySegment out = arena.allocate(JAVA_DOUBLE, 3);
+            int n = y.length;
+            Native.call(() -> (int) Native.QUANTILE_ERRORS.invokeExact(ys, ps, n, quantile, out));
+            return new QuantileErrors(out.getAtIndex(JAVA_DOUBLE, 0), out.getAtIndex(JAVA_DOUBLE, 1), out.getAtIndex(JAVA_DOUBLE, 2));
+        }
+    }
+
     /**
      * The errors of predicted probabilities of a binary response, computed by the engine as R's {@code summary()} (in sample) and
      * {@code k_fold_cv()} (out of fold) compute them.
@@ -329,7 +341,7 @@ public final class Bart {
 
     /**
      * Builds a model of numbers or two classes with at least one of the parts of {@link ExtendedOptions}, or with {@link BartOptions.ResponseTransform#LOG}, which
-     * combines with all of them but censoring.
+     * combines with all of them but censoring, or with {@link BartOptions.Builder#nonparametricErrors}, which combines with linear covariates only.
      *
      * @param data the predictors, with the linear covariates and the groups among them
      * @param response numbers or two classes, one value per row
@@ -440,6 +452,22 @@ public final class Bart {
     }
 
     /**
+     * Poisson or negative binomial regression of counts with log-linear BART (Murray 2021; R's {@code bart_machine_count()}): the logarithm of the rate is
+     * a sum of trees, and the mean of a row is its exposure times its rate.
+     *
+     * @param covariates the covariates
+     * @param y the counts: whole numbers, not negative and not all 0
+     * @param options the settings of the fit, but {@code sampleK(true)}, {@code numWarmStart}, {@code dispersedStarts} and those of the error variance ({@code q},
+     *     {@code nu}, {@code varianceEstimate}, {@code sigSqEst}), which a count model does not have
+     * @param wrapperOptions {@code family}, {@code exposure}, {@code priorSd}, {@code dispersionPrior} and {@code confLevel}
+     * @param run the number of threads and the progress function
+     * @return the model, which predicts by {@link WrapperModel#predictCount(DataTable, double[], double, boolean, int)}
+     */
+    public static WrapperModel bartMachineCount(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.fitCount(covariates, y, options, wrapperOptions, run);
+    }
+
+    /**
      * Builds a Bayesian causal forest, R's {@code bart_machine_bcf()}.
      *
      * @param covariates the covariates, without missing values and without a column named {@code propensity}
@@ -492,8 +520,8 @@ public final class Bart {
     public static SavedModel fromBytes(byte[] bytes) {
         return switch (kindOf(bytes)) {
             case REGRESSION, CLASSIFICATION -> BartModel.fromBytes(bytes);
-            case MULTICLASS_SEQUENTIAL, MULTICLASS_PROBIT_INDEPENDENT, MULTICLASS_PROBIT -> MulticlassModel.fromBytes(bytes);
-            case LINEAR_PART, RANDOM_INTERCEPTS, ORDINAL, HETEROSKEDASTIC, CENSORED, LOG_RESPONSE -> ExtendedModel.fromBytes(bytes);
+            case MULTICLASS_SEQUENTIAL, MULTICLASS_PROBIT_INDEPENDENT, MULTICLASS_PROBIT, MULTICLASS_LOGIT -> MulticlassModel.fromBytes(bytes);
+            case LINEAR_PART, RANDOM_INTERCEPTS, ORDINAL, HETEROSKEDASTIC, CENSORED, LOG_RESPONSE, QUANTILE, NONPARAMETRIC_ERRORS -> ExtendedModel.fromBytes(bytes);
             case BCF -> BcfModel.fromBytes(bytes);
             default -> WrapperModel.fromBytes(bytes);
         };

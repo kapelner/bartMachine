@@ -170,6 +170,17 @@ public static unsafe partial class Bart
         return new global::BartMachine.RegressionErrors(result[0], result[1], result[2], result[3]);
     }
 
+    internal static global::BartMachine.QuantileErrors QuantileErrors(IReadOnlyList<double> y, IReadOnlyList<double> prediction, double quantile)
+    {
+        double[] ys = Same(y, prediction), ps = [.. prediction, 0];
+        double[] result = new double[3];
+        fixed (double* a = ys, b = ps, to = result)
+        {
+            Native.Check(Native.bart_quantile_errors(a, b, y.Count, quantile, to));
+        }
+        return new global::BartMachine.QuantileErrors(result[0], result[1], result[2]);
+    }
+
     /// <summary>The errors of predicted probabilities of a binary response, computed by the engine as R's summary() (in sample) and k_fold_cv() (out of
     /// fold) compute them.</summary>
     /// <param name="y">1 for the class whose probability is given (R's first level, the target), 0 for the other.</param>
@@ -319,7 +330,8 @@ public static unsafe partial class Bart
         ExtendedModel.FitCv(data, response, options, cvOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
     /// <summary>Builds a model of numbers or two classes with at least one of the parts of <see cref="ExtendedOptions"/>, or with <see cref="ResponseTransform.Log"/> in the
-    /// options, which combines with all of them but censoring.</summary>
+    /// options, which combines with all of them but censoring, or with <see cref="BartOptions.Quantile"/>, which combines with linear covariates and random intercepts,
+    /// or with <see cref="BartOptions.NonparametricErrors"/>, which combines with linear covariates only.</summary>
     /// <param name="data">The predictors, with the linear covariates and the groups among them.</param>
     /// <param name="response">Numbers or two classes, one value per row.</param>
     /// <param name="options">The settings of the trees and the sampler, whose weights and interaction constraints are by the columns of the data; null for the
@@ -440,6 +452,25 @@ public static unsafe partial class Bart
         bool verbose = false) =>
         WrapperModel.FitHurdle(covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken, verbose);
 
+    /// <summary>
+    /// Poisson or negative binomial regression of counts with log-linear BART (Murray 2021; R's bart_machine_count()): the logarithm of the rate is a sum of trees, and
+    /// the mean of a row is its exposure times its rate.
+    /// </summary>
+    /// <param name="covariates">The covariates.</param>
+    /// <param name="y">The counts: whole numbers, not negative and not all 0.</param>
+    /// <param name="options">The settings of the fit; null for the defaults. A count model does not have SampleK = true, NumWarmStart, DispersedStarts and the settings of the
+    /// error variance (Q, Nu, VarianceEstimate, SigSqEst).</param>
+    /// <param name="wrapperOptions">Family, Exposure, PriorSd, DispersionPrior and ConfLevel; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Has no effect: as in R, these models print nothing when they are built.</param>
+    /// <returns>The model, which predicts by <see cref="WrapperModel.PredictCount"/>.</returns>
+    public static WrapperModel BartMachineCount(BartData covariates, IReadOnlyList<double> y, BartOptions? options = null,
+        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
+        bool verbose = false) =>
+        WrapperModel.FitCount(covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken);
+
     /// <summary>Builds a Bayesian causal forest, R's bart_machine_bcf().</summary>
     /// <param name="covariates">The covariates, without missing values and without a column named "propensity".</param>
     /// <param name="treatment">0 or 1 per row, both present.</param>
@@ -502,9 +533,10 @@ public static unsafe partial class Bart
     public static ISavedModel FromBytes(ReadOnlySpan<byte> bytes) => KindOf(bytes) switch
     {
         ModelKind.Regression or ModelKind.Classification => BartModel.FromBytes(bytes),
-        ModelKind.MulticlassSequential or ModelKind.MulticlassProbitIndependent or ModelKind.MulticlassProbit => MulticlassModel.FromBytes(bytes),
-        ModelKind.Causal or ModelKind.Survival or ModelKind.CompetingRisks or ModelKind.Recurrent or ModelKind.Hurdle => WrapperModel.FromBytes(bytes),
-        ModelKind.LinearPart or ModelKind.RandomIntercepts or ModelKind.Ordinal or ModelKind.Heteroskedastic or ModelKind.Censored or ModelKind.LogResponse =>
+        ModelKind.MulticlassSequential or ModelKind.MulticlassProbitIndependent or ModelKind.MulticlassProbit or ModelKind.MulticlassLogit => MulticlassModel.FromBytes(bytes),
+        ModelKind.Causal or ModelKind.Survival or ModelKind.CompetingRisks or ModelKind.Recurrent or ModelKind.Hurdle or ModelKind.Count => WrapperModel.FromBytes(bytes),
+        ModelKind.LinearPart or ModelKind.RandomIntercepts or ModelKind.Ordinal or ModelKind.Heteroskedastic or ModelKind.Censored or ModelKind.LogResponse
+            or ModelKind.Quantile or ModelKind.NonparametricErrors =>
             ExtendedModel.FromBytes(bytes),
         ModelKind.Bcf => BcfModel.FromBytes(bytes),
         ModelKind other => throw new ArgumentException($"the model is of kind {(int)other} ({KindName(other)}), which this version of the package does not know"),
@@ -569,7 +601,7 @@ public static unsafe partial class Bart
         {
             throw new ArgumentException("the grid has no points", nameof(grid));
         }
-        double[] k = points.Select(o => o.K).ToArray(), q = points.Select(o => o.Q).ToArray(), nu = points.Select(o => o.Nu).ToArray(),
+        double[] k = points.Select(o => o.K ?? double.NaN).ToArray(), q = points.Select(o => o.Q).ToArray(), nu = points.Select(o => o.Nu).ToArray(),
             alpha = points.Select(o => o.Alpha).ToArray();
         int[] numTrees = points.Select(o => o.NumTrees).ToArray();
         nint results = 0;

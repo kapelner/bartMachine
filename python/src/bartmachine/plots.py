@@ -238,6 +238,8 @@ def plot_y_vs_yhat(
 
     if isinstance(model, ExtendedModel):  # its predictions hold everything
         given = model.predict(X, conf_level=conf_level, num_threads=num_threads)
+        if intervals == "prediction" and model.quantile is not None:
+            raise ValueError("plot_y_vs_yhat does not support prediction intervals of quantile models: fit two models, one for each end")
         if intervals is not None:
             names = ("lower", "upper") if intervals == "credible" else ("prediction_lower", "prediction_upper")
             ends = np.column_stack([given[name] for name in names])

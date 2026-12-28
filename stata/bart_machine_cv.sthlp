@@ -21,7 +21,7 @@ report what fails, and what works, at
 {synopthdr}
 {synoptline}
 {synopt:{opth num_trees_cvs(numlist)}}values of {opt num_trees()}; default 50 200{p_end}
-{synopt:{opth k_cvs(numlist)}}values of {opt k()}; default 2 3 5 or, for a classification, 0.5 1 2 (only 2 with {opt sample_k}){p_end}
+{synopt:{opth k_cvs(numlist)}}values of {opt k()}; default 2 3 5 or, for a classification, 0.5 1 2 (only 2 with {opt sample_k}; 1 2 3.5 with {cmd:multiclass_method(logit)}){p_end}
 {synopt:{opth nu_q_cvs(numlist)}}pairs of values of {opt nu()} and {opt q()}, for a regression; default 3 0.9 3 0.99 10 0.75{p_end}
 {synopt:{opth alpha_cvs(numlist)}}values of {opt alpha()}; default that of the options{p_end}
 {synopt:{opth num_cuts_cvs(numlist)}}values of {opt num_cuts()}, 0 for the values of the data; default that of the options{p_end}
@@ -40,7 +40,7 @@ report what fails, and what works, at
 {synopt:{opt noshare_models}}fit a model per fold for settings that differ in nu and q only, too{p_end}
 {synopt:{opt classification}}{depvar} holds classes, as for {helpb bart_machine}, with its options {opt positive()} and, for three or more classes, {opt multiclass_method()}, {opt class_order()} and {opt reference_class()}{p_end}
 {synopt:{opt positive(#)}}the value of {depvar} whose probability is modelled{p_end}
-{synopt:{opt multiclass_method(name)}}of three or more classes: {cmd:probit_independent}, {cmd:sequential} or {cmd:probit}{p_end}
+{synopt:{opt multiclass_method(name)}}of three or more classes: {cmd:probit_independent}, {cmd:sequential}, {cmd:probit} or {cmd:logit}{p_end}
 {synopt:{opt class_order(numlist)}}the sequential method: the classes in the order of its binary models{p_end}
 {synopt:{opt reference_class(#)}}the probit method: the class whose utility is 0{p_end}
 {synopt:{opt name(name)}}the name under which the model is kept in memory; default {cmd:bartmachine}{p_end}

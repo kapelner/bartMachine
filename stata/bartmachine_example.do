@@ -197,6 +197,8 @@ predict noise, sd
 bart_machine rep78 mpg weight price if rep78 >= 3, ordinal seed(1) num_chains(4) name(ordinal)
 predict r3 r4 r5, pr
 get_cutpoints using bm_cutpoints, replace
+bart_machine price mpg weight i.foreign, nonparametric_errors seed(1) num_chains(4) name(free)
+get_error_density using bm_error_density, replace
 
 generate repairs = cond(runiform() < 0.4, 0, exp(rnormal(mpg / 20, 0.3)))
 bart_machine_hurdle repairs mpg weight i.foreign, seed(1) num_chains(4) name(hurdle)
@@ -204,6 +206,13 @@ predict pzero, probzero
 bart_machine_save using bm_hurdle, replace
 bart_machine_load using bm_hurdle, name(hurdle2)
 predict mean2, mean
+
+generate years = 1 + 3 * runiform()
+generate claims = rpoisson(years * exp(mpg / 20 - 1))
+bart_machine_count claims mpg weight i.foreign, exposure(years) family(negative_binomial) seed(1) num_chains(4) name(counts)
+predict nlower nupper, prediction exposure(10)
+predict nzero, probzero exposure(years)
+bartmachine_draws using bm_dispersion, dispersion replace
 
 * ---- Recurrent events: an observation per repair of a car, and one at the end of its follow-up
 preserve

@@ -7,7 +7,7 @@ use crate::multiclass::{RawClasses, RawMulticlassOptions};
 use crate::options::RawOptions;
 use crate::run::{checked, names_of_features};
 use crate::wrappers::RawResults;
-use crate::{AnyModel, ExtendedModel, Folds, Grid, GridPoint, Matrix, Model, MulticlassModel, MulticlassOptions, Options, RegressionErrors, Response, Results, Run, Table};
+use crate::{AnyModel, ExtendedModel, Folds, Grid, GridPoint, Matrix, Model, MulticlassModel, MulticlassOptions, Options, QuantileErrors, RegressionErrors, Response, Results, Run, Table};
 use bartmachine_sys as ffi;
 use std::collections::BTreeSet;
 
@@ -104,9 +104,11 @@ pub struct CrossValidation {
     pub folds: Vec<i32>,
     /// The errors of every point of a regression; else empty
     pub regression_errors: Vec<RegressionErrors>,
+    /// The errors of every point of a regression of a [`quantile`](Options#structfield.quantile), which has no `regression_errors`; else empty
+    pub quantile_errors: Vec<QuantileErrors>,
     /// The errors of every point of a classification; else empty
     pub classification_errors: Vec<CvClassificationErrors>,
-    /// The error of every point that [`best`](CrossValidation::best) compares: the RMSE, or what the [`Loss`] says
+    /// The error of every point that [`best`](CrossValidation::best) compares: the RMSE, the check loss of a quantile, or what the [`Loss`] says
     pub oos_error: Vec<f64>,
     /// The point with the smallest error, the first of ties; `None` if no error is a number
     pub best: Option<usize>,
@@ -131,7 +133,7 @@ impl std::ops::Deref for CrossValidation {
 pub struct CvOptions {
     /// The numbers of trees to try; empty: 50 and 200
     pub num_trees_cvs: Vec<usize>,
-    /// The values of `k` to try; empty: 2, 3, 5 for regression and 0.5, 1, 2 for classification, or only 2 if `k` is drawn
+    /// The values of `k` to try; empty: 2, 3, 5 for regression and 0.5, 1, 2 for classification (1, 2, 3.5 for `Logit`), or only 2 if `k` is drawn
     pub k_cvs: Vec<f64>,
     /// Pairs of `nu` and `q` to try (regression only); empty: (3, 0.9), (3, 0.99), (10, 0.75)
     pub nu_q_cvs: Vec<(f64, f64)>,
@@ -553,6 +555,7 @@ impl Run<'_> {
             predictions: Matrix::from_columns(data.num_rows(), raw.points.len(), of("y_hat")),
             folds: from_0(&r["folds"].values),
             regression_errors: Vec::new(),
+            quantile_errors: Vec::new(),
             classification_errors: Vec::new(),
             oos_error: of("oos_error"),
             best: Some(r["best"].values[0]).filter(|b| !b.is_nan()).map(|b| b as usize),
@@ -569,6 +572,9 @@ impl Run<'_> {
                     log_loss: log_loss[j],
                 });
             }
+        } else if self.options.quantile.is_some() {
+            let (loss, r1, below) = (of("check_loss"), of("PseudoR1"), of("share_below"));
+            cv.quantile_errors = (0..loss.len()).map(|j| QuantileErrors { check_loss: loss[j], pseudo_r1: r1[j], share_below: below[j] }).collect();
         } else {
             let (l1, l2, rmse, rsq) = (of("L1_err"), of("L2_err"), of("rmse"), of("PseudoRsq"));
             cv.regression_errors = (0..l1.len()).map(|j| RegressionErrors { l1: l1[j], l2: l2[j], rmse: rmse[j], pseudo_rsq: rsq[j] }).collect();

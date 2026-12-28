@@ -74,6 +74,8 @@ convergence diagnostics numbers rows from 1, as R does.
 - ``MulticlassTestPredictions``
 - ``ExtendedModel``
 - ``ExtendedOptions``
+- ``QuantileTestPredictions``
+- ``QuantileErrors``
 - ``BcfModel``
 - ``BcfOptions``
 - ``Results``

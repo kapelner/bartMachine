@@ -173,6 +173,15 @@ final class Bart
         return new RegressionErrors($out[0], $out[1], $out[2], $out[3]);
     }
 
+    /** @internal */
+    public static function quantileErrors(array $y, array $prediction, float $quantile): QuantileErrors
+    {
+        [$ys, $ps] = self::pair($y, $prediction);
+        $out = Library::ffi()->new('double[3]');
+        Native::check(Library::ffi()->bart_quantile_errors($ys, $ps, count($y), $quantile, $out));
+        return new QuantileErrors($out[0], $out[1], $out[2]);
+    }
+
     /**
      * The errors of predicted probabilities of a binary response, computed by the engine as R's summary() (in sample) and k_fold_cv() (out of fold)
      * compute them.
@@ -452,7 +461,8 @@ final class Bart
 
     /**
      * Builds a model of numbers or two classes with at least one of the parts of ExtendedOptions, or a model of log(y): the options then have
-     * ResponseTransform::Log, which combines with all parts but censoring.
+     * ResponseTransform::Log, which combines with all parts but censoring. Or a model of a quantile (Options::$quantile), which combines with linear covariates and random
+     * intercepts, or with nonparametric errors (Options::$nonparametricErrors), which combine with linear covariates only.
      *
      * @param DataTable $data the predictors, with the linear covariates and the groups among them
      * @param Response|array<int|float> $response as for bartMachine()
@@ -631,6 +641,28 @@ final class Bart
                 $ffi->bart_fit_hurdle($table, $ys, $o, $w, Native::threads($numThreads), $callback, null, $out));
     }
 
+    /**
+     * Poisson or negative binomial regression of counts with log-linear BART (Murray 2021; R's bart_machine_count()): the logarithm of the rate is a sum of trees, and the mean
+     * of a row is its exposure times its rate. WrapperModel::predictCount() predicts.
+     *
+     * @param array<int|float> $y the counts: whole numbers, not negative and not all 0
+     * @param ?Options $options but sampleK: true, numWarmStart, dispersedStarts and those of the error variance (q, nu, varianceEstimate, sigSqEst), which a count model does not have
+     * @param ?WrapperOptions $wrapperOptions its family, exposure, priorSd, dispersionPrior and confLevel
+     * @param ?callable(float): mixed $progress as for bartMachineCausal()
+     * @param bool $verbose as for bartMachineCausal()
+     */
+    public static function bartMachineCount(DataTable $covariates, array $y, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
+        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+    {
+        if ($wrapperOptions?->exposure !== null && count($wrapperOptions->exposure) !== $covariates->rows) {
+            throw new \InvalidArgumentException('the exposure must have a value per row of the covariates');
+        }
+        $ys = Native::doubles(array_values($y));
+        return WrapperModel::build($covariates, count($y), $options, $wrapperOptions, $progress, $timeLimit, [],
+            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
+                $ffi->bart_fit_count($table, $ys, $o, $w, Native::threads($numThreads), $callback, null, $out));
+    }
+
     private static function fitEvents(DataTable $covariates, array $time, array $event, ?Options $options, ?WrapperOptions $wrapperOptions,
         int $numThreads, ?callable $progress, ?float $timeLimit): WrapperModel
     {
@@ -716,8 +748,9 @@ final class Bart
         }
         return match ($kind) {
             ModelKind::Regression, ModelKind::Classification => Model::fromBytes($bytes, $classLabels),
-            ModelKind::MulticlassSequential, ModelKind::MulticlassProbitIndependent, ModelKind::MulticlassProbit => MulticlassModel::fromBytes($bytes),
-            ModelKind::LinearPart, ModelKind::RandomIntercepts, ModelKind::Ordinal, ModelKind::Heteroskedastic, ModelKind::Censored, ModelKind::LogResponse =>
+            ModelKind::MulticlassSequential, ModelKind::MulticlassProbitIndependent, ModelKind::MulticlassProbit, ModelKind::MulticlassLogit => MulticlassModel::fromBytes($bytes),
+            ModelKind::LinearPart, ModelKind::RandomIntercepts, ModelKind::Ordinal, ModelKind::Heteroskedastic, ModelKind::Censored, ModelKind::LogResponse,
+            ModelKind::Quantile, ModelKind::NonparametricErrors =>
                 ExtendedModel::fromBytes($bytes),
             ModelKind::Bcf => BcfModel::fromBytes($bytes),
             default => WrapperModel::fromBytes($bytes),

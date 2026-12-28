@@ -1,5 +1,5 @@
 // Checked by `npm run test:types`: the declarations accept what the guide shows and refuse what is wrong
-import bart, { bartMachine, bartMachineLoad, fromBytes, kFoldCv, covImportanceTest, varSelectionByPermute, defaultOptions, Matrix, BartError, type AssumptionCheck, type BartMachine, type HurdleModel } from "../lib/index.js";
+import bart, { bartMachine, bartMachineLoad, fromBytes, kFoldCv, covImportanceTest, varSelectionByPermute, defaultOptions, Matrix, BartError, type AssumptionCheck, type BartMachine, type HurdleModel, type Results } from "../lib/index.js";
 
 async function uses(): Promise<void> {
   const controller = new AbortController();
@@ -69,6 +69,9 @@ async function wrappers(): Promise<void> {
   await recurrent.predict(x, [[0.5], [], [1]], [1, 2, 3]);
   const hurdle = await bart.bartMachineHurdle(x, [0, 1, 2], { logTransform: false });
   await hurdle.predict(x, { seed: 1, keepDraws: true });
+  const counts = await bart.bartMachineCount(x, [0, 1, 2], { family: "negative_binomial", exposure: [1, 2, 3], priorSd: 0.5, dispersionPrior: [5, 3] });
+  await counts.predict(x, { exposure: 10, keepDraws: true });
+  const family: "poisson" | "negative_binomial" = counts.family;
   const again: HurdleModel = bart.HurdleModel.fromBytes(hurdle.toBytes());
   const any = await bartMachineLoad("model.bart");
   if (any instanceof bart.SurvivalModel) void any.times;
@@ -123,11 +126,18 @@ async function extended(): Promise<void> {
   const chains: string = String(await model.bartMachineConvergenceDiagnostics(x, { rows: [0, 2], numThreads: 1 }));
   void chains;
   const survival = await model.bartMachineAftSurvival(x, [1, 2], { logScale: false, rmstHorizon: 2 });
+  const skewed = await bart.bartMachine(x, [1, 2, 3], { nonparametricErrors: true, errorPrior: { nu: 3, maxClusters: 4 }, seed: 1 });
+  const density: Results = await skewed.getErrorDensity({ grid: [-1, 0, 1], confLevel: 0.9 });
+  void [skewed.nonparametricErrors, density];
   const logged = await bart.bartMachine(x, [1, 2, 3], { responseTransform: "log", seed: 1 });
   const isLog: boolean = logged.logResponse && (await bart.bartMachineCV(x, [1, 2, 3], { responseTransform: "log" })).model.logResponse;
   void isLog;
   // @ts-expect-error there is no such transform
   await bart.kFoldCv(x, [1, 2, 3], {}, { responseTransform: "sqrt" });
+  const upper = await bart.bartMachine(x, [1, 2, 3], { quantile: 0.9 });
+  const level: number | null = upper.quantile, loss: number = (await upper.bartPredictForTestData(x, [1, 2, 3])).check_loss;
+  // @ts-expect-error a probability
+  await bart.kFoldCv(x, [1, 2, 3], {}, { quantile: "0.9" });
   const ordinal = await bart.bartMachineOrdinal(x, ["lo", "mid", "hi"], ["lo", "mid", "hi"], { ordinalLink: "cloglog", numTrees: 10 });
   const cut: number = ordinal.getCutpoints().get(0, 0);
   const shares: Record<string, number> = model.trees().getVarPropsOverChain();

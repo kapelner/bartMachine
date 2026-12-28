@@ -43,7 +43,7 @@ print(fit_class.classes)                                   # the labels; predict
 p_high = fit_class.predict(X.iloc[test])
 labels = fit_class.predict_class(X.iloc[test], prob_rule_class=0.5)
 assert set(labels) <= {"high", "low"} and np.all((0 <= p_high) & (p_high <= 1))
-# more than two classes: a multiclass model, rows x classes of probabilities
+# more than two classes: a multiclass model, rows x classes of probabilities; its multiclass method logit is multinomial logistic regression
 y3 = np.array(["low", "mid", "high"])[np.minimum(2, (3 * X.x1).astype(int))]
 fit3 = bartmachine.bart_machine(X.iloc[train], y3[train], seed=1, num_trees=20)
 assert np.allclose(fit3.predict(X.iloc[test]).sum(axis=1), 1)
@@ -188,11 +188,16 @@ gp = grouped.predict(X.iloc[test])                             # mean, lower, up
 assert np.all(gp["prediction_lower"] <= gp["lower"])
 noisy = bartmachine.bart_machine(X.iloc[train], y[train], heteroskedastic=True, seed=1, num_trees=50)
 print(noisy.bart_machine_get_sd_posterior(X.iloc[test[:3]]).mean(axis=1))   # the noise's standard deviation at each row (from rows x draws)
+free = bartmachine.bart_machine(X.iloc[train], y[train], nonparametric_errors=True, seed=1, num_trees=50)   # errors of any distribution, the same at every x
+print(free.get_error_density()["density"].max())                              # their density at ["grid"]; the prediction intervals are of the same mixture
 aft = bartmachine.bart_machine(X, np.log(obs_time), censored=event == 0, seed=1, num_trees=50)       # an accelerated failure time model
 assert aft.bart_machine_aft_survival(X.iloc[test], [5, 10, 20])["survival_mean"].shape == (3, len(test))
 ordered = bartmachine.bart_machine_ordinal(X.iloc[train], y3[train], ["low", "mid", "high"], seed=1, num_trees=50)   # the levels from the lowest
 assert np.allclose(ordered.predict(X.iloc[test])["class_probs"].sum(axis=1), 1) and ordered.get_cutpoints().shape[1] == 2
 print(ordered.predict_class(X.iloc[test[:5]]))                 # bart_machine() does the same with an ordered pandas categorical
+q90 = bartmachine.bart_machine(X.iloc[train], y[train], quantile=0.9, seed=1, num_trees=50)    # the 0.9 quantile of y instead of its mean; k is 5 by default here
+tested = q90.bart_predict_for_test_data(X.iloc[test], y[test])  # y_hat, and check_loss, PseudoR1 and share_below instead of rmse; no prediction intervals
+assert tested["check_loss"] > 0
 ```
 
 ## 13. A Bayesian causal forest
@@ -202,4 +207,15 @@ forest = bartmachine.bart_machine_bcf(X, z, y_obs, seed=1, num_trees=50, num_eff
 print(forest)                                                  # R's print() of a bart_machine_bcf
 print(forest.estimates)                                        # ATE, ATT, ATC: estimate, sd, lower, upper, n
 assert len(forest.bcf_effects(X.iloc[test])["cate_mean"]) == len(test)
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```python
+years = rng.uniform(1, 4, size=n)                                # the exposure of each row: the time, or the population, that its count is of
+claims = rng.poisson(years * np.exp(X.x1 + X.x2))
+counts = bartmachine.bart_machine_count(X.iloc[train], claims[train], exposure=years[train], family="negative_binomial", seed=1, num_trees=50)
+print(counts)                                                    # R's text: the overall rate and kappa, the variance is mean + mean^2 / kappa ("poisson", the default: the mean)
+cp = counts.predict(X.iloc[test], exposure=10)                   # of a new count over 10 years: mean, lower, upper, pi_lower, pi_upper, prob_zero
+assert np.all((cp["pi_lower"] <= cp["mean"]) & (cp["mean"] <= cp["pi_upper"]))
 ```

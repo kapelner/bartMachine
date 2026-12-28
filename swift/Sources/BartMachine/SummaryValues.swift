@@ -15,7 +15,7 @@ public struct SummaryValues: Sendable {
     public let multiclassMethod: String?
     /// The numbers by R's names: `n`, `p`, `num_trees`, `num_burn_in`, `num_samples`, `num_chains`, `thin`, `time_to_build` (seconds), `use_missing_data`,
     /// `rhat`, `k` (if it was sampled: mean and 95% interval); regression: `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`, `rmse`, `PseudoRsq`,
-    /// `normality_p_val`, `zero_mean_p_val`; classification: `confusion_matrix`, `misclassification_error`; with ``HeldOutData`` the held-out errors. NaN is R's NA. What the model does not know, as a
+    /// `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `L1_err` on `quantile`, `prior_k`, `check_loss`, `PseudoR1`, `share_below`); classification: `confusion_matrix`, `misclassification_error`; with ``HeldOutData`` the held-out errors. NaN is R's NA. What the model does not know, as a
     /// loaded one its fit to the training data, is not there.
     public let values: Results
 
@@ -36,7 +36,8 @@ public struct SummaryValues: Sendable {
         func count(_ name: String) -> Int { number(name).map { Int($0) } ?? 0 }
         return Glance(predType: predType, nobs: number("n").map { Int($0) }, numPredictors: count("p"), numTrees: count("num_trees"),
                       numSamples: count("num_samples"), numChains: count("num_chains"), rhat: number("rhat"),
-                      sigma: predType == "regression" ? number("sigsq_mean").map { $0.squareRoot() } : nil, rmse: number("rmse"), rSquared: number("PseudoRsq"),
+                      sigma: predType == "regression" && values["quantile"] == nil ? number("sigsq_mean").map { $0.squareRoot() } : nil, rmse: number("rmse"), rSquared: number("PseudoRsq"),
+                      quantile: number("quantile"), checkLoss: number("check_loss"), pseudoR1: number("PseudoR1"),
                       misclassificationError: number("misclassification_error"))
     }
 }
@@ -64,6 +65,12 @@ public struct Glance: Sendable, Equatable {
     public let rmse: Double?
     /// Regression: the in-sample pseudo-R^2 (R's `r.squared`).
     public let rSquared: Double?
+    /// The quantile that the model is of (``BartOptions/quantile``), for which the three above are `nil`.
+    public let quantile: Double?
+    /// Of such a model: the in-sample mean check loss.
+    public let checkLoss: Double?
+    /// Of such a model: the in-sample pseudo R^1 (R's `pseudo.r1`).
+    public let pseudoR1: Double?
     /// Classification and ordinal: the in-sample share of errors.
     public let misclassificationError: Double?
 }
@@ -161,7 +168,7 @@ extension MulticlassModel {
     ///   - threads: the most threads of the predictions of these rows; `nil`: one per processor
     public func summaryValues(test: HeldOutData? = nil, threads: Int? = nil) throws -> SummaryValues {
         let errors = try test.map { try heldOut($0, try summary(), threads).values }
-        let name = [MulticlassOptions.Method.sequential: "sequential", .probitIndependent: "probit_independent", .probit: "probit"][method]
+        let name = [MulticlassOptions.Method.sequential: "sequential", .probitIndependent: "probit_independent", .probit: "probit", .logit: "logit"][method]
         return try SummaryValues("multiclass", classes: classLabels, method: name, errors: errors) { bart_multiclass_summary_values(model, &$0) }
     }
 }

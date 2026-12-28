@@ -8,6 +8,13 @@ namespace BartMachine;
 /// <param name="PseudoRsq">One minus the share of the variance of the response that the predictions leave.</param>
 public sealed record RegressionErrors(double L1, double L2, double Rmse, double PseudoRsq);
 
+/// <summary>The errors of the predictions of a quantile (<see cref="BartOptions.Quantile"/>), as R's bart_predict_for_test_data() and k_fold_cv() give them (computed by the engine,
+/// the same bits as R).</summary>
+/// <param name="CheckLoss">The mean check loss.</param>
+/// <param name="PseudoR1">One minus its ratio to that of the sample quantile of the response (Koenker and Machado 1999).</param>
+/// <param name="ShareBelow">The share of the responses at most their predictions, about the quantile for a good model.</param>
+public sealed record QuantileErrors(double CheckLoss, double PseudoR1, double ShareBelow);
+
 /// <summary>The errors of predicted probabilities of a binary response, as R's summary() and k_fold_cv() show them (computed by the engine, the same bits
 /// as R): see <see cref="Bart.ClassificationErrors"/>.</summary>
 /// <param name="Counts">[actual, predicted], where 0 is the class whose probability is given and 1 the other.</param>
@@ -153,7 +160,7 @@ public sealed class Grid
     public BartOptions At(int point, BartOptions options) => Points(options)[point];
 
     internal List<BartOptions> Points(BartOptions options) => parts != null ? parts.SelectMany(g => g.Points(options)).ToList() : (
-        from k in K ?? [options.K]
+        from k in K?.Select(v => (double?)v) ?? [options.K]
         from q in Q ?? [options.Q]
         from nu in Nu ?? [options.Nu]
         from alpha in Alpha ?? [options.Alpha]
@@ -207,6 +214,12 @@ public sealed record OrdinalPartialDependence(double[] Values, double[,,] Averag
 /// <param name="ClassificationErrors">Classification: the errors; else null.</param>
 public sealed record TestPredictions(double[]? YHat, string[]? YHatLabels, double[]? PHat, double[]? E, RegressionErrors? RegressionErrors,
     ClassificationErrors? ClassificationErrors);
+
+/// <summary>The predictions of new data by a model of a quantile (<see cref="ExtendedModel.Quantile"/>) and their errors, R's bart_predict_for_test_data().</summary>
+/// <param name="YHat">The predicted quantiles.</param>
+/// <param name="E">The response less its prediction, per row.</param>
+/// <param name="Errors">The errors.</param>
+public sealed record QuantileTestPredictions(double[] YHat, double[] E, QuantileErrors Errors);
 
 /// <summary>The predictions of new data by a <see cref="MulticlassModel"/> and their errors, R's bart_predict_for_test_data().</summary>
 /// <param name="YHat">The most probable classes.</param>

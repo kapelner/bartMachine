@@ -26,6 +26,8 @@ public struct CrossValidation: Sendable {
     public let rmse: [Double]?
     /// Regression: the pseudo R^2 (`PseudoRsq`).
     public let pseudoRsq: [Double]?
+    /// Regression of a quantile (``BartOptions/quantile``), for which the four above are `nil`: the errors at every point.
+    public let quantileErrors: [QuantileErrors]?
     /// Classification: a confusion matrix per point.
     public let confusionMatrix: [ConfusionMatrix]?
     /// Classification: the share of rows whose class is predicted wrongly, rounded to 3 decimals as in R.
@@ -34,7 +36,7 @@ public struct CrossValidation: Sendable {
     public let brierScore: [Double]?
     /// Classification: the mean negative log likelihood.
     public let logLoss: [Double]?
-    /// The error that decides at every point: the RMSE or, for classification, what `loss` names (the Brier score by default).
+    /// The error that decides at every point: the RMSE, the check loss of a quantile or, for classification, what `loss` names (the Brier score by default).
     public let oosError: [Double]
     /// The point with the smallest ``oosError``, from 0; -1 if none is defined.
     public let best: Int
@@ -51,6 +53,10 @@ public struct CrossValidation: Sendable {
         l2Err = r["L2_err"]?.values
         rmse = r["rmse"]?.values
         pseudoRsq = r["PseudoRsq"]?.values
+        quantileErrors = try r["check_loss"].map { loss in
+            let pseudoR1 = try r.vector("PseudoR1"), below = try r.vector("share_below")
+            return loss.values.indices.map { QuantileErrors(checkLoss: loss.values[$0], pseudoR1: pseudoR1[$0], shareBelow: below[$0]) }
+        }
         confusionMatrix = try classLabels.map { labels in
             let all = try r.vector("confusion_matrix")
             return points.indices.map { g in
@@ -97,7 +103,7 @@ public struct CvOptions: Sendable {
 
     /// The numbers of trees; `nil`: 50 and 200.
     public var numTreesCvs: [Int]?
-    /// The values of k; `nil`: 2, 3 and 5 for regression and 0.5, 1 and 2 for classification, or only 2 if k is drawn.
+    /// The values of k; `nil`: 2, 3 and 5 for regression and 0.5, 1 and 2 for classification (1, 2 and 3.5 for logit), or only 2 if k is drawn.
     public var kCvs: [Double]?
     /// The pairs of nu and q; `nil`: (3, 0.9), (3, 0.99) and (10, 0.75). Regression only.
     public var nuQCvs: [(nu: Double, q: Double)]?
@@ -289,7 +295,7 @@ extension Bart {
         var out: OpaquePointer?
         try build(data, response, options, run) { table, y, o, progress, user in
             let threads = try run.threadCount()
-            try k.withUnsafeBufferPointer { k in
+            try k.map { $0 ?? .nan }.withUnsafeBufferPointer { k in
                 try q.withUnsafeBufferPointer { q in
                     try nu.withUnsafeBufferPointer { nu in
                         try alpha.withUnsafeBufferPointer { alpha in

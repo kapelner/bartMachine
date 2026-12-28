@@ -80,6 +80,9 @@ Not run in Stata (see the note at the top).{p_end}
 {synopt:{cmd:r(L2_err)}}regression: the sum of the squared errors{p_end}
 {synopt:{cmd:r(rmse)}}regression: the root mean squared error{p_end}
 {synopt:{cmd:r(PseudoRsq)}}regression: 1 - L2 / the sum of squares of {depvar} around its mean{p_end}
+{synopt:{cmd:r(check_loss)}}after a model with option {cmd:quantile()}, whose four results above are missing: the mean check loss{p_end}
+{synopt:{cmd:r(PseudoR1)}}after that option: 1 - its ratio to that of the sample quantile of {depvar}{p_end}
+{synopt:{cmd:r(share_below)}}after that option: the share of the observations at most their predictions, about the quantile for a good model{p_end}
 {synopt:{cmd:r(misclassification_error)}}classification: the share misclassified{p_end}
 {synopt:{cmd:r(brier_score)}}classification: the mean squared difference between the probability and the 0/1 outcome{p_end}
 {synopt:{cmd:r(log_loss)}}classification: the log loss{p_end}

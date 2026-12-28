@@ -32,6 +32,7 @@ f bart_machine_gpu_devices.ado
 f bart_machine_gpu_status.ado
 f bart_machine_hazard_ratio.ado
 f bart_machine_hurdle.ado
+f bart_machine_count.ado
 f bart_machine_load.ado
 f bart_machine_recurrent.ado
 f bart_machine_save.ado
@@ -49,6 +50,7 @@ f cov_importance_test.ado
 f dummify_data.ado
 f extract_raw_node_data.ado
 f get_cutpoints.ado
+f get_error_density.ado
 f get_linear_part.ado
 f get_projection_weights.ado
 f get_sigsqs.ado
@@ -77,6 +79,7 @@ f bart_machine_convergence.sthlp
 f bart_machine_cv.sthlp
 f bart_machine_hazard_ratio.sthlp
 f bart_machine_hurdle.sthlp
+f bart_machine_count.sthlp
 f bart_machine_load.sthlp
 f bart_machine_recurrent.sthlp
 f bart_machine_save.sthlp
@@ -95,8 +98,6 @@ f check_assumption.sthlp
 f cov_importance_test.sthlp
 f dummify_data.sthlp
 f extract_raw_node_data.sthlp
-f get_cutpoints.sthlp
-f get_linear_part.sthlp
 f get_projection_weights.sthlp
 f get_sigsqs.sthlp
 f get_var_counts_over_chain.sthlp

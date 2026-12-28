@@ -27,8 +27,8 @@ What a language's rules or types forbid is the only reason to differ, and its do
 - **The kinds of model** that R makes with arguments of `bartMachine()` have functions of their own: `bart_machine_multiclass`, `bart_machine_extended` (additions to the sampler), `bart_machine_ordinal`. Where the
   type of the model must be known when the program is compiled (Java, C#, Swift, Rust, Go), `bart_machine` gives a model of a regression or of two classes, and `bart_machine_classes` the one that the
   labels ask for. In Stata they are options of `bart_machine`, as in R.
-- **`predict`** is R's generic. For causal, survival, recurrent and hurdle models it is `predict` where the language finds the kind when it runs, and `predict_causal`, `predict_survival`, `predict_recurrent`,
-  `predict_hurdle` in Java, C#, PHP, Swift, Rust and Go. R's `predict(type = "class")` is `predict_class` in all.
+- **`predict`** is R's generic. For causal, survival, recurrent, hurdle and count models it is `predict` where the language finds the kind when it runs, and `predict_causal`, `predict_survival`, `predict_recurrent`,
+  `predict_hurdle`, `predict_count` in Java, C#, PHP, Swift, Rust and Go. R's `predict(type = "class")` is `predict_class` in all.
 - **`summary`** is the text that R prints and `summary_values` the numbers, for every kind of model. `tidy`, `augment` and `glance` keep their names.
 - **Without overloads** (Rust, Go) the covariate test of three or more classes is `cov_importance_test_multiclass`.
 - **MATLAB's class** is `BartModel`: a class BartMachine and a function bartMachine would be one file where the file system ignores case.
@@ -87,19 +87,21 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
 8. Errors as the language's own exceptions or error values, with the engine's message. Ctrl+C, a cancel token or a flag stops any long call where
    the language allows it. Models are freed by the garbage collector or a destructor and, where usual, by an explicit close.
 
-9. The models built on the existing fits (2.3.0; `cpp/bart_wrapper_models.hpp`, or `bart_fit_causal()`, `bart_fit_events()`, `bart_fit_recurrent()`,
-   `bart_fit_hurdle()` and `bart_wrapper_*()` in `c/bart.h`): causal effects, survival and competing risks (one fit, by the number of event codes; name
-   both as R does: `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`), recurrent events, hurdle models. Each takes the covariates as data
+9. The models built on the existing fits (2.3.0; counts 2.4.0; `cpp/bart_wrapper_models.hpp`, or `bart_fit_causal()`, `bart_fit_events()`, `bart_fit_recurrent()`,
+   `bart_fit_hurdle()`, `bart_fit_count()` and `bart_wrapper_*()` in `c/bart.h`): causal effects, survival and competing risks (one fit, by the number of event codes; name
+   both as R does: `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`, `count`), recurrent events, hurdle models, and counts (Poisson or negative
+   binomial, with the exposures). Each takes the covariates as data
    (item 2), the response(s), every option of item 1 and those of `bart_wrapper_options`; each gives what R's `print()` / `$estimates` give
    (`bart_wrapper_summary()`), what only fitting gives (`bart_wrapper_fit_results()`), and its predictions (causal effects at new rows; survival
-   curves, RMST and median survival, and the hazard ratio; recurrent events with new histories; hurdle predictions). Results are named arrays: read
+   curves, RMST and median survival, and the hazard ratio; recurrent events with new histories; hurdle predictions; expected counts with the intervals of new counts, `bart_wrapper_count()`, whose exposure is 1 when
+   none is given). Results are named arrays: read
    them once, by name, into the language's own types (a data frame or table where the language has one, else a record of arrays), and keep R's names
    where R has them. Save and load as for item 5: version 3 of the file, which R also reads; loading any file first asks `bart_kind_of()`, so that one
    `bart_machine_load` of the package returns the right kind of model. The text of R's `print()` (`bart_wrapper_summary_text()`) is `summary`, and what printing the model shows;
    the numbers (`bart_wrapper_summary()`) are `summary_values`.
 
 10. Multiclass classification (`bart::Multiclass`, `bart_fit_multiclass()` and `bart_multiclass_*()`): a response with more than two class labels makes a
-    multiclass model, as in R, with the method (probit_independent by default), class order and reference class as options. It gives the class
+    multiclass model, as in R, with the method (`sequential`, `probit_independent`, the default, `probit` or, since 2.4.0, `logit`), class order and reference class as options. It gives the class
     probabilities (means and draws), their credible intervals, the predicted class, the in-sample errors, and the text of R's `summary()` (`bart_multiclass_summary()`). Partial
     dependence, variable importance (by forest and their mean) and the permutation test of covariates by the Brier score, as R's (`bart_multiclass_partial_dependence()`,
     `bart_multiclass_inclusion()`, `bart_multiclass_permutation_test()`), with their plots. The file stores the class
@@ -141,6 +143,16 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     The common option `response_transform` ("none" or "log") makes a model of log(y) of this kind too, alone or with the other parts but censoring. Its predictions, their draws and intervals are on
     the scale of y and all else on that of log(y); an accessor says so (`bart_extended_is_log_response()`). `k_fold_cv` takes the option, and `bart_machine_cv` gives such a model
     (`bart_fit_extended_cv()`), by a function of its own (`bart_machine_extended_cv`) where the type of the model must be known when the program is compiled. Whatever else takes the options refuses it.
+    The common option `quantile` (a probability strictly between 0 and 1; NaN in C: none) makes a regression of that quantile of y, alone or with a linear part and random intercepts; the other
+    parts, `response_transform = "log"` and `num_warm_start` are refused, with R's words. The default of `k` is then 5 instead of 2, and a `k` that the user gives always wins, also a `k` of 2:
+    the engine cannot tell, so a binding must keep apart "not given" and "2" (`k` NaN in `bart_options`, which is its default; `bart::default_k()` in C++). The predictions, their draws and
+    credible intervals are of the quantile; there are no prediction intervals and no standard deviation of the noise, and asking for them is an error that says how to get an interval from two
+    models. The errors are the mean check loss, the pseudo R^1 and the share of the y at most their prediction (`check_loss`, `PseudoR1`, `share_below`: `bart_quantile_errors()`) in the
+    place of L1, L2, rmse and pseudo R^2: of the fit, of `bart_predict_for_test_data`, of the lists of `summary` and `glance`, and of `k_fold_cv`, whose `oos_error` is the check loss.
+    An accessor gives the quantile (`bart_extended_quantile()`). Whatever else takes the options refuses it. A test of a binding compares with `reference/quantile/` and tests the default of `k`.
+    The common options `nonparametric_errors` and `error_prior` (R's parts by name; what is not given is the engine's) make a regression whose errors are a Dirichlet-process mixture of
+    normals, with `linear_covariates` or without, of this kind too: its prediction intervals are those of the mixture, `get_error_density` (`bart_extended_error_density()`) gives the
+    density, and the variance of the errors is where sigma^2 is otherwise. Whatever else takes the options refuses them.
     An ordinal model also has `pd_plot` (the probability of every level and the latent mean; also for a linear covariate), and `k_fold_cv`, `bart_machine_cv`, `cov_importance_test`,
     `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv` take an ordinal response, given as for the fit
     (`bart_ordinal_*()` and `bart_fit_ordinal_cv()` in `c/bart.h`). Their default loss is the ranked probability score.
@@ -171,7 +183,7 @@ and so do `model_v1.bart` (the version 1 file of 2.2) and `classification/model_
 `model_v2.bart`; that labels that contradict the file, and damaged ones (one, three, two equal, not UTF-8), are errors; the five models of
 `reference/wrappers/` and the three of `reference/multiclass/` (fitted: the same bytes; loaded: every number of the predictions file, exactly; both: the
 printed summary of `summary_*.txt`, the build time masked); the results of `reference/studies/` for items 11 to 13
-(exactly, the scaled weights to 1e-10), and those of `reference/extended/` for items 14 and 15 (exactly, the files' bytes included); those of `reference/ordinal/` for the functions that build many models, given an ordinal response (exactly); those of `reference/checks/` for items 16 and 17 (exactly, but the
+(exactly, the scaled weights to 1e-10), and those of `reference/extended/` for items 14 and 15 (exactly, the files' bytes included); those of `reference/ordinal/` for the functions that build many models, given an ordinal response (exactly); those of `reference/dpm/` for nonparametric errors (exactly, the files' bytes included); those of `reference/checks/` for items 16 and 17 (exactly, but the
 Shapiro-Wilk and t-tests, which R computes itself, to 1e-9); 1 and 4 threads give the same (but variable selection for classification, by permutation and by cross-validation, where, as in R, the selecting models have one chain per thread); every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
 `use_missing_data`); stopping a fit; using a model after it is closed, where the language can close one (in Rust the compiler forbids it: a `compile_fail` doc test; Swift's ownership makes it impossible; Erlang has no close).
 

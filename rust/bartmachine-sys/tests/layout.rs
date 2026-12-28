@@ -62,11 +62,12 @@ fn structs_and_functions_are_those_of_the_header() {
     let mut of_rust = vec![format!("bart_options {}", size_of::<bart_options>()), format!("bart_grid {}", size_of::<bart_grid>())];
     fields!(of_rust, bart_options: size classification num_trees num_burn_in num_samples alpha beta k q nu mh_prob_steps num_chains thin num_cuts
         dispersed_starts change_any_node sample_k sparse num_warm_start factor_orders use_missing_data missing_indicators s_sq_y sig_sq_est has_seed seed
-        cov_prior_vec num_interaction_groups interaction_group_starts interaction_columns keep_leaf_y_avg response_transform);
+        cov_prior_vec num_interaction_groups interaction_group_starts interaction_columns keep_leaf_y_avg response_transform
+        quantile nonparametric_errors error_prior_nu error_prior_q error_prior_mean_scale error_prior_max_clusters error_prior_power error_prior_concentration);
     fields!(of_rust, bart_grid: num_points k q nu alpha num_trees);
     of_rust.push(format!("bart_wrapper_options {}", size_of::<bart_wrapper_options>()));
     fields!(of_rust, bart_wrapper_options: size conf_level added_weights num_added_weights binary propensity propensity_scores overlap_chisq overlap_cut
-        exclude_flagged event_level num_time_points log_transform);
+        exclude_flagged event_level num_time_points log_transform negative_binomial exposure prior_sd dispersion_prior);
     of_rust.push(format!("bart_multiclass_options {}", size_of::<bart_multiclass_options>()));
     fields!(of_rust, bart_multiclass_options: size method class_order num_class_order reference_class gamma_variance phi_df phi_scale num_mc);
     of_rust.push(format!("bart_cv_options {}", size_of::<bart_cv_options>()));
@@ -82,7 +83,7 @@ fn structs_and_functions_are_those_of_the_header() {
     fields!(of_rust, bart_bcf_options: size num_effect_trees effect_alpha effect_beta effect_k propensity_scores overlap_chisq overlap_cut exclude_flagged conf_level);
     of_rust.push(format!(
         "extended {BART_KIND_LINEAR_PART} {BART_KIND_RANDOM_INTERCEPTS} {BART_KIND_ORDINAL} \
-         {BART_KIND_HETEROSKEDASTIC} {BART_KIND_BCF} {BART_KIND_CENSORED} {BART_KIND_LOG_RESPONSE} {BART_TRANSFORM_NONE} {BART_TRANSFORM_LOG}"
+         {BART_KIND_HETEROSKEDASTIC} {BART_KIND_BCF} {BART_KIND_CENSORED} {BART_KIND_LOG_RESPONSE} {BART_KIND_QUANTILE} {BART_KIND_NONPARAMETRIC_ERRORS} {BART_TRANSFORM_NONE} {BART_TRANSFORM_LOG}"
     ));
     of_rust.push(format!(
         "tests {BART_TEST_BREUSCH_PAGAN} {BART_TEST_WHITE} {BART_TEST_BART} {BART_TEST_LJUNG_BOX} {BART_TEST_DURBIN_WATSON} {BART_TEST_BART_ORDER} \
@@ -91,11 +92,11 @@ fn structs_and_functions_are_those_of_the_header() {
     ));
     of_rust.push(format!(
         "multiclass {BART_KIND_MULTICLASS_SEQUENTIAL} {BART_KIND_MULTICLASS_PROBIT_INDEPENDENT} {BART_KIND_MULTICLASS_PROBIT} {BART_MULTICLASS_SEQUENTIAL} \
-         {BART_MULTICLASS_PROBIT_INDEPENDENT} {BART_MULTICLASS_PROBIT}"
+         {BART_MULTICLASS_PROBIT_INDEPENDENT} {BART_MULTICLASS_PROBIT} {BART_KIND_MULTICLASS_LOGIT} {BART_MULTICLASS_LOGIT}"
     ));
     of_rust.push(format!(
         "kinds {BART_KIND_REGRESSION} {BART_KIND_CLASSIFICATION} {BART_KIND_CAUSAL} {BART_KIND_SURVIVAL} {BART_KIND_COMPETING_RISKS} {BART_KIND_RECURRENT} \
-         {BART_KIND_HURDLE} {BART_PROPENSITY_NONE} {BART_PROPENSITY_ESTIMATED} {BART_PROPENSITY_GIVEN}"
+         {BART_KIND_HURDLE} {BART_PROPENSITY_NONE} {BART_PROPENSITY_ESTIMATED} {BART_PROPENSITY_GIVEN} {BART_KIND_COUNT}"
     ));
     of_rust.push(format!("codes {BART_OK} {BART_INVALID} {BART_FAILED} {BART_INTERRUPTED} {BART_OLS} {BART_VARIANCE}"));
     assert_eq!(of_c.lines().collect::<Vec<_>>(), of_rust);
