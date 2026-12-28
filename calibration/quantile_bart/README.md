@@ -65,3 +65,5 @@ their normal errors. Coverage is of 95% credible intervals of the quantile, on a
   quantile is `s / (n f)`, about a quarter of the sampling variance `p (1 - p) / (n f^2)` at `p = 0.9`. So the trees overfit and the intervals are too narrow.
 - `k = 5` had the lower RMSE in all 10 cells, and its coverage was as close to 0.95 or closer in most. It is therefore the default when `quantile` is given; a `k` that the
   caller gives is always used. The evidence for it is this one simulation. The check loss of `k_fold_cv(quantile = ...)` compares other values.
+
+The correction of the posterior variance of Yang, Wang and He (2016) was tried on these intervals and does not repair them: [`interval_correction/`](interval_correction/README.md).

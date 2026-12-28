@@ -169,7 +169,10 @@ test_that("k is 5 by default for a quantile model and 2 for any other, and a k t
 	X = d$X[1 : 150, ]
 	y = d$y[1 : 150]
 	short = list(num_trees = 10, num_burn_in = 30, num_samples = 40, seed = 3, num_chains = 1, verbose = FALSE)
-	expect_identical(formals(bartMachine)$k, formals(build_bart_machine)$k)
+	#covr puts its counters, which name the file and line, into a default that is an expression, so the two differ when it measures the coverage
+	if (!identical(Sys.getenv("R_COVR"), "true")){
+		expect_identical(formals(bartMachine)$k, formals(build_bart_machine)$k)
+	}
 	for (build in list(bartMachine, build_bart_machine)){
 		fit = function(...) do.call(build, c(list(X, y, ...), short))
 		by_default = fit(quantile = 0.9)

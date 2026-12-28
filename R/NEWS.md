@@ -1,3 +1,10 @@
+# bartMachine 2.3.1
+
+## Changes that break code
+
+* The R package is now in the folder `R/` of the repository, as the packages for the other languages are in `python/`, `julia/`, ... To install it from GitHub, give `subdir = "R"`:
+  `remotes::install_github("kapelner/bartMachine", subdir = "R")`. For 2.3.0 and older versions (`ref = "v2.3.0"`) it is still `subdir = "bartMachine"`. The package keeps its name, and installing it from CRAN or R-universe does not change.
+
 # bartMachine 2.3.0
 
 New models (causal effects, survival, counts, multiclass and ordinal responses, quantiles, noise that is not constant or not normal, ...), and saved models a fraction of their former size, in a file that the

@@ -29,12 +29,12 @@ don't yet".
 
 All that R's bartMachine exports but what the next section lists:
 
-- regression; binary classification (any two labels); multiclass classification (more than two labels, by probit or logit models); predictions, credible and prediction intervals, posterior draws, partial dependence;
+- regression; binary classification (any two labels); multiclass classification (more than two labels); predictions, credible and prediction intervals, posterior draws, partial dependence;
 - arrays of models (`bartMachineArr`), cross-validation with R's errors, `bartMachineCV` with its grid and its searches (random, halving, Bayesian optimization);
 - variable importance, interactions, variable selection by permutation and by cross-validation, the permutation test of covariates, the linearity test;
-- causal effects (S-learner and Bayesian causal forests), survival with the hazard ratio, competing risks, recurrent events, hurdle models, counts (Poisson and negative binomial, with exposures);
+- causal effects (S-learner and Bayesian causal forests), survival with the hazard ratio, competing risks, recurrent events, hurdle models;
 - the additions to the sampler: a linear part, random intercepts, censored and interval-censored responses with the survival curves of the accelerated failure time model, ordinal responses,
-  heteroskedastic noise, nonparametric errors (a Dirichlet-process mixture of normals) with their density;
+  heteroskedastic noise;
 - the convergence diagnostics, the checks of the assumptions about the noise, the nodes of the trees and the projection weights;
 - R's plots, its printed summaries as text, the messages of a fit on request (`verbose`, off by default), saving and loading the engine's model file (`bart_machine_save` / `bart_machine_load` in R);
 - a way to stop a long call (Ctrl+C, a flag, a cancel token or a progress callback, as the language allows).
@@ -45,7 +45,7 @@ All that R's bartMachine exports but what the next section lists:
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
-- `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default: whether it is developed further, and then reaches the other languages, depends on its comparison on real data (calibration/soft_splits/).
+- `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default. Taking it further, and to the other languages, is not planned: on real data it showed no clear gain over ordinary trees (ROADMAP.md, "Not planned").
 <!-- end of only-r -->
 
 ## Where the 13 differ
@@ -435,6 +435,6 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 
 ## For agents without a language
 
-The MCP servers (`mcp/README.md`) give assistants that don't write code fits, predictions with intervals, causal, survival, hurdle and count models, tests and
+The MCP servers (`mcp/README.md`) give assistants that don't write code fits, predictions with intervals, causal, survival and hurdle models, tests and
 diagnostics as tools. There are three, with the same tools and model files: in R, with the R package (`Rscript -e "bartMachine::mcp_serve()"`), in Python
 (`uvx bartmachine-mcp`) and in JavaScript (`npx -y bartmachine-mcp`), the last two once they are published. What each server offers is in `mcp/README.md`.

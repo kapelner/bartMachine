@@ -119,10 +119,11 @@ labels_to_y_levels = function(bart_machine, labels){
 ##the largest matrix of posterior draws that is kept between calls: 10^7 doubles, 80 MB
 MAX_CACHED_DRAWS = 1e7
 
-##private function: forget the cached data and draws. Predictions afterwards are computed again and are identical. Not
+##private function: forget the cached data and draws, and the unpacked trees that the engine keeps of the last models (UnpackedTrees in src/rcpp_bart.cpp). Predictions afterwards are computed again and are identical. Not
 ##exported, since results do not depend on the cache: it is for tests, and for timing predictions from scratch.
 clear_prediction_cache = function(){
 	rm(list = ls(.bartMachine_pred_cache, all.names = TRUE), envir = .bartMachine_pred_cache)
+	bart_unpacked_trees_cpp(TRUE)
 	invisible(NULL)
 }
 
