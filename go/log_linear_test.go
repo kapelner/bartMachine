@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -162,6 +163,9 @@ func TestExposuresAndRefusalsOfCounts(t *testing.T) {
 	}
 }
 
+// The summary of a multiclass model names no cores, which timeOfBuild wants: "built in 0.06 secs with 10 trees per forest"
+var timeOfLogit = regexp.MustCompile(`built in [0-9.]+ secs with`)
+
 func TestLogitIsRs(t *testing.T) {
 	r, texts := logLinearReference(t, "logit")
 	_, d := readColumns(t, "multiclass", "data.csv")
@@ -181,7 +185,7 @@ func TestLogitIsRs(t *testing.T) {
 			return err
 		})
 		sameText(t, "messages", out, texts["logit.messages"])
-		sameMasked(t, "fit", must(model.Summary())(t), texts["logit.fit"])
+		sameText(t, "fit", strings.TrimRight(timeOfLogit.ReplaceAllString(must(model.Summary())(t), "built in <time> secs with"), "\n"), texts["logit.fit"])
 		fitted := must(model.FitResults())(t)
 		for _, what := range r.of("fit") {
 			r.same("fit."+what, fitted.Values(what)...)
