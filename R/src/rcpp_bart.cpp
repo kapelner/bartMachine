@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <memory>
 #include <numeric>
 
 #include <Rcpp.h>
@@ -101,6 +102,66 @@ bart::ModelSpec model_spec(const Rcpp::List& s) {
   return spec;
 }
 
+// The unpacked trees of the last models that were predicted with, so that calls one after the other unpack them once. Only R's thread comes here, and never from a parallel region.
+//   Never stale: the key is the raw vector itself, not its content or the model's id. R_PreserveObject() keeps it alive while it is here, so no other vector can get its address, and
+// MARK_NOT_MUTABLE() makes R copy it before any change, so a changed model has another vector. A copied model shares the vector and rightly finds its trees; one read from a file or sent to
+// a worker has another vector.
+//   Never freed in use: a prediction holds the trees by its own shared pointer, also when an interrupt ends it or other trees take their place here. Trees come here once they are complete.
+//   The memory: MAX_UNPACKED_BYTES for all, the packed trees included; the trees used longest ago go first, and trees that need more alone are not kept. Nothing of it is in the model.
+class UnpackedTrees {
+ public:
+  using Trees = std::shared_ptr<const bart::ForestArrays>;
+
+  Trees get(const Rcpp::RawVector& bytes, int num_samples, int num_trees, int p) {
+    const SEXP key = bytes;
+    const auto is_it = [&](const Kept& k) { return k.key == key && k.num_samples == num_samples && k.num_trees == num_trees && k.p == p; };
+    const auto found = std::find_if(kept_.begin(), kept_.end(), is_it);
+    if (found != kept_.end()) {
+      std::rotate(found, found + 1, kept_.end());  // the last is the one used last
+      return kept_.back().trees;
+    }
+    const std::size_t packed = static_cast<std::size_t>(bytes.size());
+    auto trees = std::make_shared<const bart::ForestArrays>(bart::decode_forest(bytes.begin(), packed, num_samples, num_trees, p));
+    const std::size_t size = packed + trees->tree_start.capacity() * sizeof(int) + trees->split_attribute.capacity() * sizeof(int) +
+                             trees->value.capacity() * sizeof(double) + trees->left_child.capacity() * sizeof(int) + trees->missing_right.capacity();
+    if (size <= MAX_UNPACKED_BYTES) {
+      while (total_ + size > MAX_UNPACKED_BYTES) {
+        drop_first();
+      }
+      kept_.reserve(kept_.size() + 1);  // so that nothing below can throw
+      R_PreserveObject(key);
+      MARK_NOT_MUTABLE(key);
+      kept_.push_back({key, num_samples, num_trees, p, size, trees});
+      total_ += size;
+    }
+    return trees;
+  }
+  void clear() {
+    while (!kept_.empty()) {
+      drop_first();
+    }
+  }
+  std::size_t count() const { return kept_.size(); }
+  std::size_t total() const { return total_; }
+
+ private:
+  static constexpr std::size_t MAX_UNPACKED_BYTES = std::size_t{1} << 26;  // 64 MB: about 11 models of 50 trees and 1,000 draws
+  struct Kept {
+    SEXP key;
+    int num_samples, num_trees, p;
+    std::size_t size;
+    Trees trees;
+  };
+  void drop_first() {
+    R_ReleaseObject(kept_.front().key);
+    total_ -= kept_.front().size;
+    kept_.erase(kept_.begin());
+  }
+  std::vector<Kept> kept_;
+  std::size_t total_ = 0;
+};
+UnpackedTrees unpacked_trees;
+
 // The forest of a model. Models built since 2.3.0 keep their trees as the bytes of the model file ("bytes", decoded here); those
 // built by 2.0 to 2.2 and imported ones keep the arrays, which are read where R holds them.
 struct RForest {
@@ -110,14 +171,14 @@ struct RForest {
     }
     if (f.containsElementNamed("bytes")) {
       const Rcpp::RawVector bytes = f["bytes"];
-      owned_ = bart::decode_forest(bytes.begin(), static_cast<std::size_t>(bytes.size()), Rcpp::as<int>(f["num_samples"]), num_trees, p);
-      tree_start = owned_.tree_start.data();
-      split_attribute = owned_.split_attribute.data();
-      value = owned_.value.data();
-      left_child = owned_.left_child.data();
-      missing_right = owned_.missing_right.data();
-      length_tree_start = owned_.tree_start.size();
-      num_nodes = owned_.value.size();
+      owned_ = unpacked_trees.get(bytes, Rcpp::as<int>(f["num_samples"]), num_trees, p);
+      tree_start = owned_->tree_start.data();
+      split_attribute = owned_->split_attribute.data();
+      value = owned_->value.data();
+      left_child = owned_->left_child.data();
+      missing_right = owned_->missing_right.data();
+      length_tree_start = owned_->tree_start.size();
+      num_nodes = owned_->value.size();
       return;
     }
     r_tree_start_ = f["tree_start"];
@@ -154,7 +215,7 @@ struct RForest {
   std::size_t length_tree_start = 0, num_nodes = 0;
 
  private:
-  bart::ForestArrays owned_;
+  UnpackedTrees::Trees owned_;
   Rcpp::IntegerVector r_tree_start_, r_split_attribute_, r_left_child_;
   Rcpp::NumericVector r_value_;
   Rcpp::RawVector r_missing_right_;
@@ -359,9 +420,12 @@ std::vector<bart::DataColumn> data_columns(const Rcpp::List& columns, int n) {
 
 }  // namespace
 
-// Ctrl+C stops everything that the engine does: it calls this about every 0.1 seconds, on R's thread and outside of parallel regions
+// Runs when R loads the package. Ctrl+C stops everything that the engine does: it calls the check about every 0.1 seconds, on R's
+// thread and outside of parallel regions. R_forceSymbols: .Call() takes the registered routines only as objects, not by name, as
+// R CMD check asks for
 // [[Rcpp::init]]
-void set_interrupt_check(DllInfo* /* dll */) {
+void set_interrupt_check(DllInfo* dll) {
+  R_forceSymbols(dll, TRUE);
   bart::interrupt_check = [] { Rcpp::checkUserInterrupt(); };
 }
 
@@ -389,6 +453,16 @@ Rcpp::List bart_build_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::Li
   const bart::ModelResult r = bart::build_model(spec, std::make_shared<const bart::Predictors>(bart::Predictors::without_values(x.begin(), x.nrow(), x.ncol(), num_cores)), to_vector(y), in_sample, num_cores, between_slices);
 
   return to_r(spec, x.ncol(), r);
+}
+
+// How many models' unpacked trees are kept, and their memory; clear: after forgetting them
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_unpacked_trees_cpp(bool clear) {
+  if (clear) {
+    unpacked_trees.clear();
+  }
+  return Rcpp::NumericVector::create(Rcpp::Named("models") = static_cast<double>(unpacked_trees.count()),
+                                     Rcpp::Named("bytes") = static_cast<double>(unpacked_trees.total()));
 }
 
 // [[Rcpp::export]]

@@ -37,6 +37,17 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_unpacked_trees_cpp
+Rcpp::NumericVector bart_unpacked_trees_cpp(bool clear);
+RcppExport SEXP _bartMachine_bart_unpacked_trees_cpp(SEXP clearSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< bool >::type clear(clearSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_unpacked_trees_cpp(clear));
+    return rcpp_result_gen;
+END_RCPP
+}
 // bart_posterior_cpp
 Rcpp::NumericMatrix bart_posterior_cpp(Rcpp::List forest, Rcpp::NumericMatrix x, int num_cores);
 RcppExport SEXP _bartMachine_bart_posterior_cpp(SEXP forestSEXP, SEXP xSEXP, SEXP num_coresSEXP) {
@@ -1504,6 +1515,7 @@ END_RCPP
 static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_build_info_cpp", (DL_FUNC) &_bartMachine_bart_build_info_cpp, 0},
     {"_bartMachine_bart_build_cpp", (DL_FUNC) &_bartMachine_bart_build_cpp, 6},
+    {"_bartMachine_bart_unpacked_trees_cpp", (DL_FUNC) &_bartMachine_bart_unpacked_trees_cpp, 1},
     {"_bartMachine_bart_posterior_cpp", (DL_FUNC) &_bartMachine_bart_posterior_cpp, 3},
     {"_bartMachine_bart_posterior_mean_cpp", (DL_FUNC) &_bartMachine_bart_posterior_mean_cpp, 3},
     {"_bartMachine_bart_average_prediction_cpp", (DL_FUNC) &_bartMachine_bart_average_prediction_cpp, 3},
@@ -1602,7 +1614,7 @@ static const R_CallMethodDef CallEntries[] = {
     {NULL, NULL, 0}
 };
 
-void set_interrupt_check(DllInfo* /* dll */);
+void set_interrupt_check(DllInfo* dll);
 RcppExport void R_init_bartMachine(DllInfo *dll) {
     R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
     R_useDynamicSymbols(dll, FALSE);

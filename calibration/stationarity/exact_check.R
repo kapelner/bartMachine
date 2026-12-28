@@ -243,6 +243,10 @@ check <- function(name, o = list(), X = X0, settings = list(), mh = c(2.5, 2.5) 
 any_node <- list(change_any_node = TRUE)
 X3 <- cbind(X0, c(1, 2, 1, 2, 1, 2))
 Xna <- X0; Xna[c(2, 5), 1] <- NA
+# Two-valued predictors only: no predictor can split again below a split on it, so the draws of the sparse prior before one that can split (Chain::sample_failed_picks) are many, and
+# often so many that it adds their expected numbers instead of drawing them. Both checks fail without these draws, and without the expected numbers alone. Two such predictors are no
+# check: by symmetry the frequencies stay right without the draws
+X3v <- cbind(c(0, 0, 0, 1, 1, 1), c(0, 1, 0, 1, 0, 1), c(0, 0, 1, 1, 1, 0))
 ok <- c(
   check("default"),
   check("unequal steps", mh = c(0.4, 0.2)),
@@ -264,6 +268,8 @@ ok <- c(
   check("sparse, constraints", X = X3, o = list(sparse = TRUE, groups = list(c(1, 2), c(1, 3)))),
   check("sparse, missing data", X = Xna, o = list(sparse = TRUE)),
   check("sparse, change any node", X = X3, o = list(sparse = TRUE), settings = any_node),
+  check("sparse, three two-valued predictors", X = X3v, o = list(sparse = TRUE)),
+  check("sparse, two-valued predictors, change any node", X = X3v, o = list(sparse = TRUE), settings = any_node),
   check("sampled k", o = list(leaf_var = c(3, 0.3))),  # rate 2 SIGSQ_MU: centred on k, the prior of classification since 2.3.0
   check("sampled k, a wide prior", o = list(leaf_var = c(1, 0.05))),
   check("linear part", o = linear_part),
