@@ -24,6 +24,7 @@ const int MIN_RECORDS_TO_SUM_IN_PASS = 30000;
 const int RECORDS_PER_STEP = 100000;
 const int SPLIT_VALUES_IN_WARM_START = 100;  // at most about twice as many are scored per predictor and node
 const double MAX_LN_GAMMAS = 1 << 20;   // the log Gammas of sums of counts up to this are kept once computed
+const double FAR_FROM_ANY_DRAW = 1e50;  // a sigma^2 (on the scale of the trees) or k to start from is refused beyond this and its inverse: its squares and products could overflow
 const int RECORDS_AT_ONCE = 1024;  // their residuals fit in the fastest cache; a multiple of 16, the step of the kernels
 
 }  // namespace
@@ -336,23 +337,23 @@ void Chain::start_from(const ChainStart& start) {
     factor = old_range / range;
     shift = ((start.scale.y_min - y_->scale.y_min + RESPONSE_HALF_RANGE * old_range) / range - RESPONSE_HALF_RANGE) / s_.num_trees;
     own->sigsq = start.sigsq / (range * range);
-    if (!(old_range > 0) || !(own->sigsq > 0) || std::isinf(own->sigsq)) {
-      throw std::invalid_argument("the scale or the sigma^2 to start from is not a positive number");
+    if (!(old_range > 0) || !(own->sigsq > 1 / FAR_FROM_ANY_DRAW && own->sigsq < FAR_FROM_ANY_DRAW)) {
+      throw std::invalid_argument("the scale or the sigma^2 to start from is not a positive number that a chain could have drawn");
     }
   }
   for (std::size_t i = 0; i < f.value.size(); i++) {
     if (f.split_attribute[i] < 0) {
       f.value[i] = f.value[i] * factor + shift;
-      if (!std::isfinite(f.value[i])) {
-        throw std::invalid_argument("the trees to start from have a leaf value that is not finite");
+      if (!(std::fabs(f.value[i]) < FAR_FROM_ANY_DRAW)) {
+        throw std::invalid_argument("the trees to start from have a leaf value that no chain could have drawn");
       }
     } else if (std::isnan(f.value[i])) {
       throw std::invalid_argument("the trees to start from have a missing split value");
     }
   }
   if (s_.sample_k && !std::isnan(start.k)) {
-    if (!(start.k > 0) || std::isinf(start.k)) {
-      throw std::invalid_argument("the k to start from is not a positive number");
+    if (!(start.k > 1 / FAR_FROM_ANY_DRAW && start.k < FAR_FROM_ANY_DRAW)) {
+      throw std::invalid_argument("the k to start from is not a positive number that a chain could have drawn");
     }
     const double leaf_sd = (s_.classification ? 3 : RESPONSE_HALF_RANGE) / (start.k * std::sqrt(static_cast<double>(s_.num_trees)));
     sigsq_mu_ = leaf_sd * leaf_sd;
@@ -449,7 +450,8 @@ void Chain::start_split_probabilities() {
   if (num == 0) {
     return;
   }
-  const double theta = start_->concentration > 0 && std::isfinite(start_->concentration) ? start_->concentration : static_cast<double>(num);
+  // within the grid of theta_at, which depends on the number of predictors: it can be another one than that of the old model
+  const double theta = std::isnan(start_->concentration) ? static_cast<double>(num) : std::max(num / 2000.0, std::min(num * 2000.0, start_->concentration));
   concentrations_[0] = theta;
   std::vector<double> weights(x_->p(), 0.0);
   double total = theta;

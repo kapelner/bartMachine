@@ -50,6 +50,11 @@ if (exists("bart_machine_causal")) { # 2.3.0: the models built on the fits; spar
   res$hurdle <- predict(wrapper(bart_machine_hurdle, X, pmax(0, y - 5)), X)$summary
   res$bcf <- wrapper(bart_machine_bcf, X, z, y, verbose = FALSE)$ate_draws
 }
+if (exists("bart_machine_update")) { # chains that start from another model's trees
+  first <- function(y) fit(X[1:150, ], y[1:150], num_chains = 2)
+  add("update", bart_machine_update(first(y), X[151:n, ], y[151:n], num_burn_in = 10, seed = 8, verbose = FALSE), X)
+  add("update_class", bart_machine_update(first(y_class), X[151:n, ], y_class[151:n], num_burn_in = 10, seed = 8, verbose = FALSE), X)
+}
 res <- res[!vapply(res, is.null, TRUE)]
 saveRDS(res, out)
 cat("saved", length(res), "results to", out, "\n")

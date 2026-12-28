@@ -285,9 +285,28 @@ TEST_CASE("trees to start from that do not fit the records are cut back, and dam
   refused([](bart::ChainStart& b) { b.trees.value[0] = bart::NaN; });
   refused([](bart::ChainStart& b) { b.sigsq = bart::NaN; });
   refused([](bart::ChainStart& b) { b.sigsq = 0; });
+  refused([](bart::ChainStart& b) { b.sigsq = 5e-324; });
+  refused([](bart::ChainStart& b) { b.trees.value[1] = 1e300; });
   refused([](bart::ChainStart& b) { b.scale.y_max = b.scale.y_min; });
   refused([](bart::ChainStart& b) { b.scale.classification = true; });
   CHECK_THROWS(chain->start_from(good));  // it has started
+  s.sample_k = true;
+  for (double k : {0.0, 5e-324, 1e308, bart::INF}) {
+    refused([k](bart::ChainStart& b) { b.k = k; });
+  }
+  s.sample_k = false;
+  s.sparse = true;
+  for (double concentration : {bart::NaN, 0.0, 5e-324, 1e308}) {
+    bart::ChainStart start = good;
+    start.concentration = concentration;
+    const auto sparse = make();
+    sparse->start_from(start);
+    while (sparse->iterate()) {
+      REQUIRE(bart::ChainInspector::check(*sparse) == "");
+    }
+    CHECK(std::isfinite(sparse->concentrations()[0]));
+  }
+  s.sparse = false;
   s.dispersed_starts = true;
   CHECK_THROWS(make()->start_from(good));
 }
