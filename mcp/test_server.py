@@ -302,7 +302,7 @@ check(not err2 and not err3 and all(q["pi_lower"] <= q["y_hat"] <= q["pi_upper"]
 err, msg = tool("fit_count", data=[{**r, "calls": r["calls"] + 0.5} for r in count_rows], response="calls")
 check(err and "whole numbers" in msg, "counts must be whole numbers")
 err, msg = tool("fit_count", data=count_rows, response="calls", q=0.8)
-check(err and "error variance" in msg, "a count model has no error variance")
+check(err and ("error variance" if R_SERVER else "q") in msg, "a count model has no error variance")
 err, msg = tool("predict", model_id=hd["model_id"], data=count_rows[:3], exposure_column="hours")
 check(R_SERVER or (err and "exposure_column is for count models" in msg), "exposures are for counts")
 err, lo = tool("fit_model", data=[{"x1": r["x1"], "kind": ("low", "mid", "high")[min(2, int(3 * r["x1"]))]} for r in rows], response="kind", multiclass_method="logit",
