@@ -47,7 +47,25 @@ test_that("by default there is one chain per core and num_chains = num_cores giv
   expect_equal(m$num_chains, 2)
   expect_true(m$chains_follow_cores)
   out <- capture.output(print(m))
-  expect_true(any(grepl("on 2 cores, 5 trees", out, fixed = TRUE)))
+  expect_true(any(grepl(if (bart_machine_build_info()$openmp) "on 2 cores, 5 trees" else "on 1 core, 2 chains, 5 trees", out, fixed = TRUE)))
+})
+
+test_that("a build without OpenMP says that it used one core, with the same chains and results", {
+  with_openmp <- with_num_cores(3, cov_reg_model(seed = 4))
+  local_mocked_bindings(bart_machine_build_info = function() list(openmp = FALSE), .package = "bartMachine")
+  without <- with_num_cores(3, cov_reg_model(seed = 4))
+  expect_equal(without$num_cores, 1)
+  expect_equal(without$num_chains, 3)
+  expect_identical(without$y_hat_train, with_openmp$y_hat_train)
+  out <- capture.output(s <- summary(without))
+  expect_true(any(grepl("on 1 core, 3 chains, 5 trees", out, fixed = TRUE)))
+  expect_equal(s$num_cores, 1)
+  expect_equal(with_num_cores(3, bartMachine:::refit_settings(without))$num_chains, 3)
+  old <- bart_machine_num_cores()
+  on.exit(set_bart_machine_num_cores(old, verbose = FALSE), add = TRUE)
+  expect_output(set_bart_machine_num_cores(3, verbose = TRUE), "compiled without OpenMP and uses one core. By default a model has 3 chains")
+  expect_equal(bart_machine_num_cores(), 3)
+  expect_output(set_bart_machine_num_cores(1, verbose = TRUE), "now using 1 cores")
 })
 
 test_that("with num_chains and a seed, results are identical for any number of cores", {
@@ -75,7 +93,7 @@ test_that("more chains than cores and fewer chains than cores both work", {
 
 test_that("per-chain diagnostics, printing and refits use the number of chains", {
   m <- with_num_cores(2, cov_reg_model(num_chains = 3, num_samples = 12))
-  expect_equal(m$num_cores, 2)
+  expect_equal(m$num_cores, if (bart_machine_build_info()$openmp) 2 else 1)
   expect_equal(m$num_chains, 3)
   expect_false(m$chains_follow_cores)
   mh <- bartMachine:::get_mh_acceptance_reject(m)
@@ -87,11 +105,12 @@ test_that("per-chain diagnostics, printing and refits use the number of chains",
   expect_s3_class(p, "ggplot")
   expect_equal(nlevels(p$layers[[3]]$data$core), 3)
   out <- capture.output(print(m))
-  expect_true(any(grepl("on 2 cores, 3 chains, 5 trees", out, fixed = TRUE)))
+  expect_true(any(grepl(if (bart_machine_build_info()$openmp) "on 2 cores, 3 chains, 5 trees" else "on 1 core, 3 chains, 5 trees", out, fixed = TRUE)))
   # refits (e.g. for variable importance) keep the user's number of chains
   expect_equal(with_num_cores(1, bartMachine:::refit_settings(m))$num_chains, 3)
   # models built before num_chains existed have one chain per core
   m$num_chains <- NULL
+  m$num_cores <- 2
   expect_equal(bartMachine:::bart_machine_get_num_chains(m), 2)
 })
 

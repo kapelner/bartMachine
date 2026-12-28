@@ -75,7 +75,7 @@ final class ExtendedTest extends TestCase
 
     private static function sameText(string $name, string $text): void
     {
-        $masked = preg_replace('/built in [0-9.e-]+ secs/', 'built in <time> secs', $text);
+        $masked = preg_replace('/built in [0-9.e-]+ secs on [0-9]+ cores?,/', 'built in <time> secs on 2 cores,', $text);
         self::assertSame(StudiesTest::textsOf(self::$folder . '/messages.txt')[$name], explode("\n", substr($masked, 0, -1)), $name);
     }
 

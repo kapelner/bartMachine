@@ -15,7 +15,7 @@
 #   independence_some.<what>       the same with tests = c("morans_i", "ljung_box"), max_lag = 3, k_neighbors = 4
 #   normality.<what>               check_assumption_error_normality(model)
 # regression and classification:
-#   summary.<what>, summary_loaded.<what>  summary(model, verbose = FALSE), and that of the model saved and loaded: its numbers but time_to_build
+#   summary.<what>, summary_loaded.<what>  summary(model, verbose = FALSE), and that of the model saved and loaded: its numbers but time_to_build and num_cores (one in a build without OpenMP)
 #   tidy.<what>, tidy_trees.<what>  generics::tidy(model) and type = "trees"; term is the number of the feature from 0
 #   glance.<what>                  generics::glance(model)
 #   errors.<what>                  the held-out errors of summary(model, new_data = X, new_y = rev(y)): the training data with the response in reverse order, which
@@ -54,7 +54,7 @@ check_lines = function(name, d, residuals = attr(d, "residuals")) {
 }
 summary_lines = function(name, model) {
 	s = summary(model, verbose = FALSE)
-	s = s[setdiff(names(s), c("version", "pred_type", "rhat_of", "classes", "multiclass_method", "time_to_build"))]
+	s = s[setdiff(names(s), c("version", "pred_type", "rhat_of", "classes", "multiclass_method", "time_to_build", "num_cores"))]
 	s = s[!vapply(s, is.null, NA)]
 	vapply(names(s), function(w) line(paste0(name, ".", w), if (is.data.frame(s[[w]])) as.matrix(s[[w]]) else s[[w]]), "")
 }

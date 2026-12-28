@@ -49,7 +49,7 @@ final class ExtendedTests: XCTestCase {
 
     /// The tests may run with one core, as an engine that the package manager compiled does; the texts are of 2.
     private func sameText(_ name: String, _ text: String, line: UInt = #line) {
-        let masked = text.replacingOccurrences(of: "built in [0-9.e-]+ secs", with: "built in <time> secs", options: .regularExpression)
+        let masked = text.replacingOccurrences(of: "built in [0-9.e-]+ secs on [0-9]+ cores?,", with: "built in <time> secs on 2 cores,", options: .regularExpression)
         XCTAssertEqual(Self.texts[name], masked, name, line: line)
     }
 

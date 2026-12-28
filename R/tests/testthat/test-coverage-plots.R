@@ -125,7 +125,7 @@ test_that("plot_convergence_diagnostics returns every requested plot on a multi-
   with_num_cores(2, {
     m <- cov_reg_model(num_samples = 12)
   })
-  expect_equal(m$num_cores, 2)
+  expect_equal(m$num_cores, if (bart_machine_build_info()$openmp) 2 else 1)
 
   with_num_cores(2, {
     all_plots <- plot_convergence_diagnostics(m, verbose = FALSE)

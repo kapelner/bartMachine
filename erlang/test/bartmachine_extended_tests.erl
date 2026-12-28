@@ -34,7 +34,7 @@ texts() ->
                     || Part <- binary:split(<<"\n", Bin/binary>>, <<"\n== ">>, [global, trim_all])]).
 
 same_text(Name, State, {ok, Text}) ->
-    Masked = re:replace(Text, "built in [0-9.e-]+ secs", "built in <time> secs", [{return, binary}]),
+    Masked = re:replace(Text, "built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,", [{return, binary}]),
     Key = <<(atom_to_binary(Name))/binary, ".", State/binary>>,
     ?assertEqual({Key, maps:get(Key, texts())}, {Key, string:trim(Masked, trailing, "\n")}).
 

@@ -26,11 +26,11 @@ func extendedTexts(t *testing.T) map[string]string {
 	return texts
 }
 
-var timeOfBuild = regexp.MustCompile(`built in [0-9.e-]+ secs`)
+var timeOfBuild = regexp.MustCompile(`built in [0-9.e-]+ secs on [0-9]+ cores?,`)
 
 func sameMasked(t *testing.T, name, got, want string) {
 	t.Helper()
-	sameText(t, name, strings.TrimRight(timeOfBuild.ReplaceAllString(got, "built in <time> secs"), "\n"), want)
+	sameText(t, name, strings.TrimRight(timeOfBuild.ReplaceAllString(got, "built in <time> secs on 2 cores,"), "\n"), want)
 }
 
 // wrapperRows are the predictors of the data at some rows, with the groups.

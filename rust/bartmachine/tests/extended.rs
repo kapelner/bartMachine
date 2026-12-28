@@ -19,12 +19,12 @@ fn texts() -> HashMap<String, String> {
     all.split("\n== ").skip(1).map(part).collect()
 }
 
-/// A text with "built in <time> secs" for the time that the build took, without the last ends of line
+/// A text with "built in <time> secs on 2 cores," for the time that the build took and the cores it used (one without OpenMP), without the last ends of line
 fn masked(text: &str) -> String {
     let mut text = text.trim_end_matches('\n').to_string();
     if let Some(start) = text.find("built in ").map(|i| i + "built in ".len()) {
-        let end = start + text[start..].find(" secs").unwrap();
-        text.replace_range(start..end, "<time>");
+        let end = start + text[start..].find(',').unwrap();
+        text.replace_range(start..end, "<time> secs on 2 cores");
     }
     text
 }
