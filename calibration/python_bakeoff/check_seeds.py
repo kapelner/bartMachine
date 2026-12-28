@@ -19,7 +19,7 @@ def draws(seed):
     with pm.Model():
         mu = pmb.BART("mu", X, y, m=20)
         pm.Bernoulli("y", p=pm.math.invprobit(mu), observed=y)
-        return pm.sample(draws=50, tune=50, chains=4, cores=4, random_seed=seed, progressbar=False,
+        return pm.sample(draws=50, tune=50, chains=4, cores=4, random_seed=seed, progressbar=False, mp_ctx="fork",
                          compute_convergence_checks=False).posterior["mu"].transpose("chain", "draw", ...).values
 
 

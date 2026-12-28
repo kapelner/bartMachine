@@ -80,7 +80,7 @@ def seed_the_chains():
     seed of its PyBartSettings, whose default is 0, so all chains draw the same trees (for two classes the chains are then copies of one another)."""
     from bartrs import PGBART
     from bartrs.bartrs import PyBartSettings, PySampler
-    original = PGBART.setup_chain
+    original = PGBART.setup_chain  # changed in this process, so the chains must be forked from it (mp_ctx="fork")
 
     def setup_chain(self, rng, tune, draws):
         settings = PyBartSettings(**self._settings_params, seed=int(rng.integers(2**63)))
@@ -116,7 +116,7 @@ def make_pymcbart(d, default):
                 pm.Normal("y", mu, sigma, observed=y)
             step = None if default else PGBART([mu], batch=(1.0, 1.0))
             fitted = pm.sample(draws=per_chain, tune=tune, chains=d["chains"], cores=min(d["chains"], d["cores"]), random_seed=d["seed"], step=step,
-                               progressbar=False, compute_convergence_checks=False)
+                               mp_ctx="fork", progressbar=False, compute_convergence_checks=False)
         sampler = _get_posterior_sampler(mu.owner.op)
         in_sample = fitted.posterior["mu"].transpose("chain", "draw", ...).values
         n_draws = sampler.n_draws
