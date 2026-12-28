@@ -73,7 +73,7 @@ model(Name, #{quantile := Quantile} = Given) ->
              [same(Want, atom_to_binary(Key), Values) || Key := Values <- Part]
          end,
          {ok, Text} = bartmachine:summary(M),
-         Masked = re:replace(Text, "built in [0-9.e-]+ secs", "built in <time> secs", [{return, binary}]),
+         Masked = re:replace(Text, "built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,", [{return, binary}]),
          [OfR] = [T || [N, T] <- Texts, N =:= iolist_to_binary([Name, ".", State])],
          ?assertEqual(string:trim(OfR, trailing, "\n"), string:trim(Masked, trailing, "\n")),
          {ok, Test} = bartmachine:bart_predict_for_test_data(M, X, lists:reverse(Y)),

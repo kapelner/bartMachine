@@ -6,7 +6,8 @@ function model = bartMachineMulticlass(X, y, varargin)
 %
 %   Options: those of bartmachine.bartMachine (for every forest), 'NumThreads', 'Progress', 'Verbose' (prints what R prints when it starts), and
 %     'MulticlassMethod'  'probit_independent' (the default, as R's): a probit BART model per class, normalized; 'sequential': binary models of one
-%                       class against the rest, one after the other; 'probit': the multinomial probit with correlated utilities
+%                       class against the rest, one after the other; 'probit': the multinomial probit with correlated utilities;
+%                       'logit': multinomial logistic regression (Murray 2021), without SampleK, NumWarmStart and DispersedStarts
 %     'ClassOrder'      sequential: the classes in the order of the binary models (all, or all but the last)
 %     'ReferenceClass'  probit: the class whose utility is 0 (by default the last)
 %     'GammaVariance', 'PhiDf', 'PhiScale'  probit: the prior of the covariance of the utilities

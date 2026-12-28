@@ -29,10 +29,10 @@ don't yet".
 
 All that R's bartMachine exports but what the next section lists:
 
-- regression; binary classification (any two labels); multiclass classification (more than two labels); predictions, credible and prediction intervals, posterior draws, partial dependence;
+- regression; binary classification (any two labels); multiclass classification (more than two labels, by probit or logit models); predictions, credible and prediction intervals, posterior draws, partial dependence;
 - arrays of models (`bartMachineArr`), cross-validation with R's errors, `bartMachineCV` with its grid and its searches (random, halving, Bayesian optimization);
 - variable importance, interactions, variable selection by permutation and by cross-validation, the permutation test of covariates, the linearity test;
-- causal effects (S-learner and Bayesian causal forests), survival with the hazard ratio, competing risks, recurrent events, hurdle models;
+- causal effects (S-learner and Bayesian causal forests), survival with the hazard ratio, competing risks, recurrent events, hurdle models, counts (Poisson and negative binomial, with exposures);
 - the additions to the sampler: a linear part, random intercepts, censored and interval-censored responses with the survival curves of the accelerated failure time model, ordinal responses,
   heteroskedastic noise, nonparametric errors (a Dirichlet-process mixture of normals) with their density;
 - the convergence diagnostics, the checks of the assumptions about the noise, the nodes of the trees and the projection weights;
@@ -42,15 +42,10 @@ All that R's bartMachine exports but what the next section lists:
 ## What only R has
 
 <!-- generated from parity.csv by scripts/check_parity.py --write: only-r -->
-- `bart_machine_count`: not yet in the other languages. Planned (ROADMAP.md).
-- `predict.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
-- `print.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
-- `summary.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
 - `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default: whether it is developed further, and then reaches the other languages, depends on its comparison on real data (calibration/soft_splits/).
-- `bartMachine (multiclass_method logit)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->
 
 ## Where the 13 differ
@@ -146,11 +141,13 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_competing_risks` | `bart_machine_competing_risks` | `bart_machine_competing_risks` | `bart_machine_competing_risks` | `Options::bart_machine_competing_risks` | `bart_machine_competing_risks` |
 | `bart_machine_recurrent` | `bart_machine_recurrent` | `bart_machine_recurrent` | `bart_machine_recurrent` | `Options::bart_machine_recurrent` | `bart_machine_recurrent` |
 | `bart_machine_hurdle` | `bart_machine_hurdle` | `bart_machine_hurdle` | `bart_machine_hurdle` | `Options::bart_machine_hurdle` | `bart_machine_hurdle` |
+| `bart_machine_count` | `bart_machine_count` | `bart_machine_count` | `bart_machine_count` | `Options::bart_machine_count` | `bart_machine_count` |
 | `bart_machine_hazard_ratio` | `SurvivalModel.bart_machine_hazard_ratio` | `SurvivalModel#bart_machine_hazard_ratio` | `bart_machine_hazard_ratio` | `WrapperModel::bart_machine_hazard_ratio` | `bart_machine_hazard_ratio` |
 | `predict.bartMachineCausal` | `CausalModel.predict` | `CausalModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_causal` | `predict(wrapper)` |
 | `predict.bartMachineSurvival` | `SurvivalModel.predict` | `SurvivalModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_survival` | `predict(wrapper)` |
 | `predict.bartMachineRecurrent` | `RecurrentModel.predict` | `RecurrentModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_recurrent` | `predict(wrapper)` |
 | `predict.bartMachineHurdle` | `HurdleModel.predict` | `HurdleModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_hurdle` | `predict(wrapper)` |
+| `predict.bartMachineCount` | `CountModel.predict` | `CountModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_count` | `predict(wrapper)` |
 | `bart_machine_bcf` | `bart_machine_bcf` | `bart_machine_bcf` | `bart_machine_bcf` | `Options::bart_machine_bcf` | `bart_machine_bcf` |
 | `bcf_effects` | `BcfModel.bcf_effects` | `BcfModel#bcf_effects` | `bcf_effects` | `BcfModel::bcf_effects` | `bcf_effects` |
 | `bart_machine_save` | `BartMachine.bart_machine_save`, `BartMachine.to_bytes` | `Model#bart_machine_save`, `Model#to_bytes` | `bart_machine_save`, `bytes` | `Model::bart_machine_save`, `Model::to_bytes` | `bart_machine_save`, `to_binary` |
@@ -163,6 +160,8 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `summary.bartMachineCausal` | `CausalModel.summary_values` | `CausalModel#summary_values` | `summary_values(::BartWrapperModel)` | `WrapperModel::summary_values` | `summary_values(wrapper)` |
 | `print.bartMachineSurvival` | `SurvivalModel.summary` | `SurvivalModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
 | `print.bartMachineHurdle` | `HurdleModel.summary` | `HurdleModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
+| `print.bartMachineCount` | `CountModel.summary` | `CountModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
+| `summary.bartMachineCount` | `CountModel.summary` | `CountModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
 | `print.bartMachineBCF` | `BcfModel.summary` | `BcfModel#summary` | `summary(::BartBcfModel)` | `BcfModel::summary` | `summary(bcf)` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) |
 | `set_bart_machine_num_cores` | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) |
@@ -203,6 +202,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachineCV (response_transform)` | `bart_machine_cv` | `bart_machine_cv` | `response_transform` (option) | `Options::bart_machine_extended_cv` | `response_transform` (option) |
 | `k_fold_cv (response_transform)` | `k_fold_cv` | `k_fold_cv` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
 | `bartMachine (nonparametric_errors)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `nonparametric_errors` (option) | `nonparametric_errors` (option) | `nonparametric_errors` (option) |
+| `bartMachine (multiclass_method logit)` | `bart_machine_multiclass` | `bart_machine_multiclass` | `bart_machine_multiclass` | `Options::bart_machine_multiclass` | `bart_machine_multiclass` |
 
 | R | JavaScript | MATLAB | Java | PHP | Swift |
 |---|---|---|---|---|---|
@@ -255,11 +255,13 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_competing_risks` | `bartMachineCompetingRisks` | `bartmachine.bartMachineCompetingRisks` | `Bart.bartMachineCompetingRisks` | `Bart::bartMachineCompetingRisks` | `Bart.bartMachineCompetingRisks` |
 | `bart_machine_recurrent` | `bartMachineRecurrent` | `bartmachine.bartMachineRecurrent` | `Bart.bartMachineRecurrent` | `Bart::bartMachineRecurrent` | `Bart.bartMachineRecurrent` |
 | `bart_machine_hurdle` | `bartMachineHurdle` | `bartmachine.bartMachineHurdle` | `Bart.bartMachineHurdle` | `Bart::bartMachineHurdle` | `Bart.bartMachineHurdle` |
+| `bart_machine_count` | `bartMachineCount` | `bartmachine.bartMachineCount` | `Bart.bartMachineCount` | `Bart::bartMachineCount` | `Bart.bartMachineCount` |
 | `bart_machine_hazard_ratio` | `SurvivalModel.bartMachineHazardRatio` | `WrapperModel.bartMachineHazardRatio` | `WrapperModel.bartMachineHazardRatio` | `WrapperModel::bartMachineHazardRatio` | `WrapperModel.bartMachineHazardRatio` |
 | `predict.bartMachineCausal` | `CausalModel.predict` | `WrapperModel.predict` | `WrapperModel.predictCausal` | `WrapperModel::predictCausal` | `WrapperModel.predictCausal` |
 | `predict.bartMachineSurvival` | `SurvivalModel.predict` | `WrapperModel.predict` | `WrapperModel.predictSurvival` | `WrapperModel::predictSurvival` | `WrapperModel.predictSurvival` |
 | `predict.bartMachineRecurrent` | `RecurrentModel.predict` | `WrapperModel.predict` | `WrapperModel.predictRecurrent` | `WrapperModel::predictRecurrent` | `WrapperModel.predictRecurrent` |
 | `predict.bartMachineHurdle` | `HurdleModel.predict` | `WrapperModel.predict` | `WrapperModel.predictHurdle` | `WrapperModel::predictHurdle` | `WrapperModel.predictHurdle` |
+| `predict.bartMachineCount` | `CountModel.predict` | `WrapperModel.predict` | `WrapperModel.predictCount` | `WrapperModel::predictCount` | `WrapperModel.predictCount` |
 | `bart_machine_bcf` | `bartMachineBcf` | `bartmachine.bartMachineBcf` | `Bart.bartMachineBcf` | `Bart::bartMachineBcf` | `Bart.bartMachineBcf` |
 | `bcf_effects` | `BcfModel.bcfEffects` | `BcfModel.bcfEffects` | `BcfModel.bcfEffects` | `BcfModel::bcfEffects` | `BcfModel.bcfEffects` |
 | `bart_machine_save` | `BartMachine.bartMachineSave`, `BartMachine.toBytes` | `BartModel.bartMachineSave`, `BartModel.toBytes` | `BartModel.bartMachineSave`, `BartModel.toBytes` | `Model::bartMachineSave`, `Model::toBytes` | `BartModel.bartMachineSave`, `BartModel.serialized` |
@@ -272,6 +274,8 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `summary.bartMachineCausal` | `CausalModel.summaryValues` | `WrapperModel.summaryValues` | `WrapperModel.summaryValues` | `WrapperModel::summaryValues` | `WrapperModel.summaryValues` |
 | `print.bartMachineSurvival` | `SurvivalModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
 | `print.bartMachineHurdle` | `HurdleModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
+| `print.bartMachineCount` | `CountModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
+| `summary.bartMachineCount` | `CountModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
 | `print.bartMachineBCF` | `BcfModel.summary` | `BcfModel.summary` | `BcfModel.summary` | `BcfModel::summary` | `BcfModel.summary` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `Verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) |
 | `set_bart_machine_num_cores` | `numThreads` (option) | `NumThreads` (option) | `RunOptions.threads` | `numThreads` (option) | `threads` (option) |
@@ -312,6 +316,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachineCV (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachineCV` | `Bart.bartMachineExtendedCV` | `Bart::bartMachineExtendedCV` | `Bart.bartMachineExtendedCV` |
 | `k_fold_cv (response_transform)` | `responseTransform` (option) | `bartmachine.kFoldCv` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
 | `bartMachine (nonparametric_errors)` | `nonparametricErrors` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `nonparametricErrors` (option) | `nonparametricErrors` (option) | `nonparametricErrors` (option) |
+| `bartMachine (multiclass_method logit)` | `bartMachineMulticlass` | `bartmachine.bartMachineMulticlass` | `Bart.bartMachineMulticlass` | `Bart::bartMachineMulticlass` | `Bart.bartMachineMulticlass` |
 
 | R | C# | Go | Stata |
 |---|---|---|---|
@@ -364,11 +369,13 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_competing_risks` | `Bart.BartMachineCompetingRisks` | `BartMachineCompetingRisks` | `bart_machine_competing_risks` |
 | `bart_machine_recurrent` | `Bart.BartMachineRecurrent` | `BartMachineRecurrent` | `bart_machine_recurrent` |
 | `bart_machine_hurdle` | `Bart.BartMachineHurdle` | `BartMachineHurdle` | `bart_machine_hurdle` |
+| `bart_machine_count` | `Bart.BartMachineCount` | `BartMachineCount` | `bart_machine_count` |
 | `bart_machine_hazard_ratio` | `WrapperModel.BartMachineHazardRatio` | `WrapperModel.BartMachineHazardRatio` | `bart_machine_hazard_ratio` |
 | `predict.bartMachineCausal` | `WrapperModel.PredictCausal` | `WrapperModel.PredictCausal` | `predict, cate` |
 | `predict.bartMachineSurvival` | `WrapperModel.PredictSurvival` | `WrapperModel.PredictSurvival` | `bartmachine_curves` |
 | `predict.bartMachineRecurrent` | `WrapperModel.PredictRecurrent` | `WrapperModel.PredictRecurrent` | `predict`, `bartmachine_records` |
 | `predict.bartMachineHurdle` | `WrapperModel.PredictHurdle` | `WrapperModel.PredictHurdle` | `predict` |
+| `predict.bartMachineCount` | `WrapperModel.PredictCount` | `WrapperModel.PredictCount` | `predict` |
 | `bart_machine_bcf` | `Bart.BartMachineBcf` | `BartMachineBcf` | `bart_machine_bcf` |
 | `bcf_effects` | `BcfModel.BcfEffects` | `BCFModel.BcfEffects` | `predict, cate` |
 | `bart_machine_save` | `BartModel.BartMachineSave`, `BartModel.ToBytes` | `Model.BartMachineSave`, `Model.MarshalBinary` | `bart_machine_save` |
@@ -381,6 +388,8 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `summary.bartMachineCausal` | `WrapperModel.SummaryValues` | `WrapperModel.SummaryValues` | `bart_machine_causal` |
 | `print.bartMachineSurvival` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_survival` |
 | `print.bartMachineHurdle` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_hurdle` |
+| `print.bartMachineCount` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_count` |
+| `summary.bartMachineCount` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_count` |
 | `print.bartMachineBCF` | `BcfModel.Summary` | `BCFModel.Summary` | `bart_machine_bcf` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `Verbose` (option) | `bart_machine, verbose` |
 | `set_bart_machine_num_cores` | `numThreads` (option) | `NumThreads` (option) | `bart_machine, threads` |
@@ -421,10 +430,11 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachineCV (response_transform)` | `Bart.BartMachineExtendedCV` | `BartMachineExtendedCV` | `bart_machine_cv, response_transform` |
 | `k_fold_cv (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `k_fold_cv, response_transform` |
 | `bartMachine (nonparametric_errors)` | `NonparametricErrors` (option) | `NonparametricErrors` (option) | `bart_machine, nonparametric_errors` |
+| `bartMachine (multiclass_method logit)` | `Bart.BartMachineMulticlass` | `BartMachineMulticlass` | `bart_machine` |
 <!-- end of names -->
 
 ## For agents without a language
 
-The MCP servers (`mcp/README.md`) give assistants that don't write code fits, predictions with intervals, causal, survival and hurdle models, tests and
+The MCP servers (`mcp/README.md`) give assistants that don't write code fits, predictions with intervals, causal, survival, hurdle and count models, tests and
 diagnostics as tools. There are three, with the same tools and model files: in R, with the R package (`Rscript -e "bartMachine::mcp_serve()"`), in Python
 (`uvx bartmachine-mcp`) and in JavaScript (`npx -y bartmachine-mcp`), the last two once they are published. What each server offers is in `mcp/README.md`.

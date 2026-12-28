@@ -110,10 +110,12 @@ pub const BART_KIND_SURVIVAL: i32 = 11;
 pub const BART_KIND_COMPETING_RISKS: i32 = 12;
 pub const BART_KIND_RECURRENT: i32 = 13;
 pub const BART_KIND_HURDLE: i32 = 14;
+pub const BART_KIND_COUNT: i32 = 15;
 
 pub const BART_KIND_MULTICLASS_SEQUENTIAL: i32 = 20;
 pub const BART_KIND_MULTICLASS_PROBIT_INDEPENDENT: i32 = 21;
 pub const BART_KIND_MULTICLASS_PROBIT: i32 = 22;
+pub const BART_KIND_MULTICLASS_LOGIT: i32 = 23;
 
 pub const BART_KIND_LINEAR_PART: i32 = 30;
 pub const BART_KIND_RANDOM_INTERCEPTS: i32 = 31;
@@ -143,6 +145,7 @@ pub const BART_TEST_T_TEST_MEAN_ZERO: i32 = 11;
 pub const BART_MULTICLASS_SEQUENTIAL: i32 = 0;
 pub const BART_MULTICLASS_PROBIT_INDEPENDENT: i32 = 1;
 pub const BART_MULTICLASS_PROBIT: i32 = 2;
+pub const BART_MULTICLASS_LOGIT: i32 = 3;
 
 /// The options of multiclass classification. Always start from [`bart_multiclass_options_default`].
 #[repr(C)]
@@ -181,6 +184,10 @@ pub struct bart_wrapper_options {
     pub event_level: *const c_char,
     pub num_time_points: i32,
     pub log_transform: i32,
+    pub negative_binomial: i32,
+    pub exposure: *const c_double,
+    pub prior_sd: c_double,
+    pub dispersion_prior: [c_double; 2],
 }
 
 /// for the losses of cross-validation: `bart_k_fold_cv` and `bart_cv_options::loss`
@@ -680,6 +687,16 @@ extern "C" {
         user: *mut c_void,
         out: *mut *mut bart_wrapper,
     ) -> bart_status;
+    pub fn bart_fit_count(
+        covariates: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        wrapper_options: *const bart_wrapper_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_wrapper,
+    ) -> bart_status;
     pub fn bart_wrapper_free(model: *mut bart_wrapper);
     pub fn bart_wrapper_save(model: *const bart_wrapper, path: *const c_char) -> bart_status;
     pub fn bart_wrapper_load(path: *const c_char, out: *mut *mut bart_wrapper) -> bart_status;
@@ -743,6 +760,15 @@ extern "C" {
         covariates: *const bart_table,
         conf_level: c_double,
         seed: *const i32,
+        keep_draws: i32,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_wrapper_count(
+        model: *const bart_wrapper,
+        covariates: *const bart_table,
+        exposure: *const c_double,
+        conf_level: c_double,
         keep_draws: i32,
         num_threads: i32,
         out: *mut *mut bart_results,

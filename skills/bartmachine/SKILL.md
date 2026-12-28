@@ -1,6 +1,6 @@
 ---
 name: bartmachine
-description: Fit Bayesian additive regression trees (BART) with the bartMachine package, in R or in Python, Julia, JavaScript and 10 other languages that run the same engine, for regression or binary and multiclass classification with uncertainty, and (2.3.0) causal effects, survival, competing risks, recurrent events and hurdle models, meaning credible and prediction intervals, plus variable importance and selection, partial dependence, convergence checks, cross-validated tuning, and missing predictor values without imputation. Use when someone wants a flexible nonparametric model with honest intervals, when tree ensembles such as random forests or boosting are on the table but uncertainty matters, or when code calls bartMachine(), bartMachineCV(), bart_machine_causal(), bart_machine_survival() or other functions of this package, or imports bartmachine / BartMachine in another language.
+description: Fit Bayesian additive regression trees (BART) with the bartMachine package, in R or in Python, Julia, JavaScript and 10 other languages that run the same engine, for regression or binary and multiclass classification with uncertainty, and (2.3.0) causal effects, survival, competing risks, recurrent events and hurdle models, (2.3.1) counts with exposures, meaning credible and prediction intervals, plus variable importance and selection, partial dependence, convergence checks, cross-validated tuning, and missing predictor values without imputation. Use when someone wants a flexible nonparametric model with honest intervals, when tree ensembles such as random forests or boosting are on the table but uncertainty matters, or when code calls bartMachine(), bartMachineCV(), bart_machine_causal(), bart_machine_survival() or other functions of this package, or imports bartmachine / BartMachine in another language.
 license: MIT
 ---
 
@@ -8,7 +8,7 @@ license: MIT
 
 bartMachine fits BART: a sum of many small regression trees with a prior that keeps each tree weak, sampled by MCMC. Every
 prediction comes with a posterior, so intervals, variable importance and tests come with it. From version 2.0.0 the engine is
-C++ (no Java). This skill targets 2.1.0 and later (recipes 10-13 and the other languages: 2.3.0).
+C++ (no Java). This skill targets 2.1.0 and later (recipes 10-13 and the other languages: 2.3.0; recipe 14: 2.3.1).
 
 ## When BART is a good choice
 
@@ -87,6 +87,7 @@ checks, so they match the current version:
 | Survival, competing risks, recurrent events | 12 | `bart_machine_survival`, `bart_machine_hazard_ratio`, `bart_machine_competing_risks`, `bart_machine_recurrent` |
 | Many zeros plus positive values | 13 | `bart_machine_hurdle` |
 | A quantile instead of the mean | 14 | `bartMachine(quantile = )`, `bart_predict_for_test_data`, `k_fold_cv` |
+| Counts, with exposures | 15 | `bart_machine_count` (2.3.1) |
 
 ## Other languages
 
@@ -133,5 +134,5 @@ pi <- calc_prediction_intervals(fit, X_test, conf_level = 0.95)
 - Vignette: <https://kapelner.github.io/bartMachine/articles/bartMachine.html>.
 - Agents that don't write code can use the MCP server that comes with the package (2.3.0): `Rscript -e "bartMachine::mcp_serve()"`
   (`?mcp_serve`, `mcp/README.md` in the repository): fits, predictions with intervals,
-  causal, survival and hurdle models, tests and diagnostics as tools, their plots as images with `plot: true`.
+  causal, survival, hurdle and count models, tests and diagnostics as tools, their plots as images with `plot: true`.
 - Cite: Kapelner and Bleich (2016), Journal of Statistical Software 70(4), doi:10.18637/jss.v070.i04.

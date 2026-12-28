@@ -40,7 +40,7 @@ def test_the_models_are_rs(name, tmp_path):
         if name == "mixed":
             assert all(same(v, want[key]) for key, v in model.get_linear_part().items())
         assert same(model.trees.get_sigsqs(), want["sigsqs"])
-        assert re.sub(r"built in [0-9.e-]+ secs", "built in <time> secs", model.summary()) == text_of(f"{name}.{state}")
+        assert re.sub(r"built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,", model.summary()) == text_of(f"{name}.{state}")
         test = model.bart_predict_for_test_data(X, Y[::-1])
         assert list(test) == ["y_hat", *ERRORS, "e"] and all(same(v, want["test." + key]) for key, v in test.items())
         values, glance = model.summary_values(), model.glance()

@@ -57,7 +57,7 @@ BartModel classifier = Bart.bartMachine(train, classes, options, run);
 double[] pHigh = classifier.predict(test);
 String[] predicted = classifier.predictClass(test, 0.5);
 assert Arrays.stream(pHigh).allMatch(p -> 0 <= p && p <= 1) && Set.of("high", "low").containsAll(List.of(predicted));
-// three or more classes: a multiclass model, a column of probabilities per class
+// three or more classes: a multiclass model, a column of probabilities per class; its multiclass method logit is multinomial logistic regression
 String[] level = Arrays.stream(x1).limit(150).mapToObj(v -> v < 1.0 / 3 ? "low" : v < 2.0 / 3 ? "mid" : "high").toArray(String[]::new);
 MulticlassModel multi = Bart.bartMachineMulticlass(train, Response.classes(level), options.toBuilder().numTrees(20).build(),
         MulticlassOptions.defaults(), run);
@@ -239,4 +239,15 @@ BcfModel bcf = Bart.bartMachineBcf(x, z, yObserved, muOptions, BcfOptions.defaul
 System.out.print(bcf.summary());                                            // R's print()
 Matrix estimates = bcf.summaryValues().matrix("estimates");                           // ATE, ATT, ATC by mean, sd, lower, upper
 assert bcf.bcfEffects(test, null, 0.95, run).get("cate_mean").length == test.rows() && estimates.get(0, 2) < estimates.get(0, 3);
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```java
+double[] years = IntStream.range(0, 150).mapToDouble(i -> 1 + 3 * rng.nextDouble()).toArray();   // the exposure: the time, or the population, of a count
+double[] claims = IntStream.range(0, 150).mapToDouble(i -> Math.floor(years[i] * Math.exp(x1[i] + x2[i]) + rng.nextDouble())).toArray();
+WrapperModel counts = Bart.bartMachineCount(train, claims, options,
+        WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).exposure(years).build(), run);
+Results c = counts.predictCount(test, new double[] {10}, 0.95, false, 2);             // of a new count over 10 years: mean, lower, upper, pi_lower, ...
+assert IntStream.range(0, test.rows()).allMatch(i -> c.get("pi_lower")[i] <= c.get("mean")[i] && c.get("mean")[i] <= c.get("pi_upper")[i]);
 ```

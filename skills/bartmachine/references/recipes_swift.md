@@ -68,7 +68,7 @@ let classifier = try Bart.bartMachine(train, classes, options: options, run: run
 let pHigh = try classifier.predict(test)
 let predicted = try classifier.predictClass(test, probRuleClass: 0.5)
 check(pHigh.allSatisfy { (0...1).contains($0) } && Set(predicted).isSubset(of: ["high", "low"]))
-// three or more classes: a multiclass model, a column of probabilities per class
+// three or more classes: a multiclass model, a column of probabilities per class; its multiclass method logit is multinomial logistic regression
 let level = x1[..<150].map { $0 < 1.0 / 3 ? "low" : $0 < 2.0 / 3 ? "mid" : "high" }
 var few = options
 few.numTrees = 20
@@ -251,4 +251,16 @@ print(try bcf.summary())                         // R's print()
 let estimates = try bcf.summaryValues().matrix("estimates")                            // ATE, ATT, ATC by mean, sd, lower, upper
 check(estimates[0, 2] < estimates[0, 3])
 check(try bcf.bcfEffects(test).vector("cate_mean").count == test.rowCount)
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```swift
+let years = (0..<150).map { _ in 1 + 3 * rng.uniform() }      // the exposure of each row: the time, or the population, that its count is of
+let claims = (0..<150).map { i in (years[i] * exp(x1[i] + x2[i]) + rng.uniform()).rounded(.down) }
+var own = WrapperOptions()
+(own.family, own.exposure) = (.negativeBinomial, years)
+let counts = try Bart.bartMachineCount(train, y: claims, options: options, wrapperOptions: own, run: run)
+let c = try counts.predictCount(test, exposure: [10])       // of a new count over 10 years: mean, lower, upper, pi_lower, pi_upper, prob_zero
+check(try zip(c.vector("mean"), c.vector("pi_upper")).allSatisfy { $0 <= $1 })
 ```

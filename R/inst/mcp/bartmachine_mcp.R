@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # bartMachine MCP server: exposes fitting, prediction, intervals, importance, diagnostics, tests and partial dependence, and the
-# causal, survival and hurdle models of 2.3.0, as tools of the Model Context Protocol, so agents that don't write R can use
+# causal, survival, hurdle and count models, as tools of the Model Context Protocol, so agents that don't write R can use
 # bartMachine. Transport: stdio (one JSON-RPC message per line). Needs R, bartMachine (>= 2.3.0) and jsonlite. Installed with the
 # package (inst/mcp/) and started by bartMachine::mcp_serve(); see mcp/README.md in the repository for the client configuration.
 #
@@ -87,6 +87,7 @@ kind_of <- function(fit) {
   if (inherits(fit, "bartMachineRecurrent")) return("recurrent")
   if (inherits(fit, "bartMachineSurvival")) return(fit$type)
   if (inherits(fit, "bartMachineHurdle")) return("hurdle")
+  if (inherits(fit, "bartMachineCount")) return("count")
   fit$pred_type
 }
 
@@ -229,6 +230,13 @@ model_summary <- function(id, fit) {
   } else if (kind == "hurdle") {
     s <- c(s, list(n = fit$num_rows, num_zeros = fit$num_zeros, log_transform = fit$log_transform, conf_level = fit$conf_level,
                    covariates = I(names(fit$X))))
+  } else if (kind == "count") {
+    numbers <- summary(fit, verbose = FALSE)
+    s <- c(s, list(n = numbers$n, family = numbers$family, base_rate = numbers$base_rate, prior_sd = numbers$prior_sd))
+    if (!is.null(numbers$dispersion)) {
+      s <- c(s, list(dispersion = numbers$dispersion$mean, dispersion_lower = numbers$dispersion$lower, dispersion_upper = numbers$dispersion$upper))
+    }
+    s <- c(s, list(conf_level = fit$conf_level, covariates = I(names(fit$X))))
   }
   s
 }
@@ -338,6 +346,7 @@ CAUSAL_OPTIONS$num_burn_in$description <- "Default 250; for bcf 500."
 CAUSAL_OPTIONS$sparse$description <- "Linero's sparse Dirichlet prior on the split probabilities (default false here, as it shrinks small average effects; not for bcf)."
 FIT_OPTIONS <- BART_OPTIONS
 FIT_OPTIONS$k$description <- "Prior shrinkage of the leaf values (default 2, or 5 with quantile)."
+COUNT_OPTIONS <- BART_OPTIONS[setdiff(names(BART_OPTIONS), c("q", "nu"))] # a count model has no error variance
 bart_args <- function(a) {
   # num_chains defaults to 1, as the schema says: bartMachine's own default is a chain per thread, which would make seeded results
   # depend on BARTMACHINE_MCP_THREADS
@@ -356,11 +365,11 @@ TOOLS <- list(
                         "regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear",
                         "part, random intercepts and, for a positive right-skewed response, models of log(y) that predict y",
                         "(response_transform), or of a quantile of y instead of its mean (quantile). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival,",
-                        "fit_recurrent and fit_hurdle."),
+                        "fit_recurrent, fit_hurdle and fit_count."),
     inputSchema = schema("response", data_props, predictors_prop, list(
       response = list(type = "string", description = "Name of the response column."),
       task = list(type = "string", enum = list("auto", "regression", "classification"), description = "Default auto: classification if the response is text, boolean or has only the values 0/1."),
-      multiclass_method = list(type = "string", enum = list("probit_independent", "probit", "sequential"), description = "More than two classes only: multinomial probit with independent utilities (default), with correlated utilities, or sequential binary models."),
+      multiclass_method = list(type = "string", enum = list("probit_independent", "probit", "sequential", "logit"), description = "More than two classes only: multinomial probit with independent utilities (default), with correlated utilities, sequential binary models, or multinomial logistic regression."),
       class_order = list(type = "array", items = list(type = "string"), description = "Multiclass: the order of the classes (default: sorted)."),
       reference_class = list(type = "string", description = "Multiclass probit: the reference class."),
       ordered_levels = list(type = "array", items = list(type = "string"), description = "Makes an ordinal model: the response's levels from lowest to highest (three or more)."),
@@ -513,12 +522,37 @@ TOOLS <- list(
       new_model(quietly(do.call(bart_machine_hurdle, args)))
     }),
 
+  fit_count = list(
+    description = paste("Fit a model of counts, such as events per person or claims per policy (bart_machine_count): log-linear BART, Poisson or negative",
+                        "binomial. With exposure_column (hours, population, ...) the expected count of a row is its exposure times its rate. predict gives",
+                        "expected counts with credible intervals, prediction intervals of new counts and P(y = 0 | x)."),
+    inputSchema = schema("response", data_props, predictors_prop, list(
+      response = list(type = "string", description = "The column of counts: whole numbers, not negative and not all 0."),
+      family = list(type = "string", enum = list("poisson", "negative_binomial"), description = "negative_binomial for counts that vary more than Poisson ones: the variance is mean + mean^2 / kappa, with kappa estimated. Default poisson."),
+      exposure_column = list(type = "string", description = "A column of positive exposures, which multiply the expected counts (default: 1 each). It is not used as a predictor."),
+      prior_sd = list(type = "number", description = "The prior standard deviation of log(rate) (default: from the counts and k)."),
+      dispersion_prior = list(type = "array", items = list(type = "number"), description = "Negative binomial: a and b of the prior kappa / (1 + kappa) ~ Beta(a, b) (default 5, 3).")
+    ), conf_prop, COUNT_OPTIONS),
+    run = function(a) {
+      df <- as_frame(a$data, a$data_csv_path)
+      y <- column_of(df, a$response, "response")
+      if (!is.numeric(y) || anyNA(y)) stop("the response must be numeric without missing values")
+      X <- predictor_frame(df, a$predictors, c(a$response, a$exposure_column))
+      args <- c(list(X = X, y = y, conf_level = a$conf_level %||% 0.95), bart_args(a))
+      if (!is.null(a$family)) args$family <- a$family
+      if (!is.null(a$exposure_column)) args$exposure <- as.numeric(column_of(df, a$exposure_column, "exposure_column"))
+      if (!is.null(a$prior_sd)) args$prior_sd <- a$prior_sd
+      if (!is.null(a$dispersion_prior)) args$dispersion_prior <- as.numeric(unlist(a$dispersion_prior))
+      new_model(quietly(do.call(bart_machine_count, args)))
+    }),
+
   predict = list(
     description = paste("Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or",
                         "prediction intervals (for a new y), all on the scale of y also for a model of log(y); with times, a censored regression gives survival curves. Classification:",
                         "probability of the target level, or the class; multiclass: one probability per class, or the class. Causal: the effect",
                         "at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected",
-                        "events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean."),
+                        "events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean.",
+                        "Counts: the expected count with intervals and P(y = 0), for the exposures in exposure_column."),
     inputSchema = schema("model_id", model_id_prop, data_props, list(
       intervals = list(type = "string", enum = list("none", "credible", "prediction"), description = "Regression only. Default none."),
       type = list(type = "string", enum = list("prob", "class"), description = "Classification only. Default prob."),
@@ -529,6 +563,7 @@ TOOLS <- list(
       end_time = list(type = "string", description = "Recurrent events: the column of the new rows' end of follow-up."),
       event_times = list(type = "array", items = list(type = "array", items = list(type = "number")), description = "Recurrent events: the new rows' event times."),
       event_times_column = list(type = "string", description = "Recurrent events: instead of event_times, a column of times separated by \";\"."),
+      exposure_column = list(type = "string", description = "Counts: the column with the new rows' exposures (default: 1 each, which gives the rates)."),
       output_csv_path = list(type = "string", description = "Write the main table of predictions to this CSV file instead of returning it (for large data).")
     ), conf_prop),
     run = function(a) {
@@ -600,6 +635,11 @@ TOOLS <- list(
         X <- wrapper_predictors(fit, df)
         table <- quietly(predict(fit, X, conf_level = level))$summary
         note <- "y_hat = E(y | x) with credible (ci_) and prediction (pi_) intervals, prob_zero = P(y = 0 | x), positive_mean = E(y | x, y > 0)"
+      } else if (kind == "count") {
+        X <- wrapper_predictors(fit, df)
+        exposure <- if (!is.null(a$exposure_column)) as.numeric(column_of(df, a$exposure_column, "exposure_column")) else NULL
+        table <- quietly(predict(fit, X, exposure = exposure, conf_level = level))$summary
+        note <- paste0("y_hat = expected count", if (is.null(exposure)) " for an exposure of 1", " with credible (ci_) and prediction (pi_, of a new count) intervals, prob_zero = P(y = 0 | x)")
       } else stop("predict does not know models of kind ", kind)
       if (!is.null(a$output_csv_path)) {
         utils::write.csv(table, a$output_csv_path, row.names = FALSE)
@@ -987,7 +1027,7 @@ handle <- function(msg) {
       capabilities = list(tools = setNames(list(), character())),
       serverInfo = list(name = "bartmachine", version = SERVER_VERSION),
       instructions = paste("Fit BART models (bartMachine, R) and predict with uncertainty. Start with fit_model (or fit_causal, fit_survival,",
-                           "fit_recurrent, fit_hurdle), then use its model_id with predict, summarize_model, variable_importance,",
+                           "fit_recurrent, fit_hurdle, fit_count), then use its model_id with predict, summarize_model, variable_importance,",
                            "partial_dependence or convergence_diagnostics. save_model writes a file every language of bartMachine reads. bartMachine",
                            as.character(utils::packageVersion("bartMachine"))))),
     ping = reply(id, setNames(list(), character())),

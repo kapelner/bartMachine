@@ -42,7 +42,7 @@ classifier = BartMachine.bart_machine(x_train, label[0...150], positive_class: "
 p_high = classifier.predict(x_test)                                       # of positive_class, by default the second label in sorted order
 check.call(p_high.all? { |p| p.between?(0, 1) })
 p classifier.predict_class(x_test, prob_rule_class: 0.5).tally
-# more than two classes: a multiclass model, a row of class probabilities per row
+# more than two classes: a multiclass model, a row of class probabilities per row; its multiclass method logit is multinomial logistic regression
 level = x["x1"].map { |v| %w[low mid high][(3 * v).floor] }
 multi = BartMachine.bart_machine(x_train, level[0...150], seed: 1, num_trees: 20)
 check.call(multi.predict(x_test).all? { |row| (row.sum - 1).abs < 1e-9 })
@@ -195,4 +195,14 @@ check.call(free.get_error_density["density"].size == 201)                       
 forest = BartMachine.bart_machine_bcf(x, z, y_obs, num_trees: 50, num_burn_in: 250, seed: 1)          # R's bart_machine_bcf; the effect has trees of its own
 puts forest, forest.estimates                                                    # ATE, ATT, ATC
 check.call(forest.bcf_effects(x_test)["cate_mean"].size == 50)
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```ruby
+years = Array.new(n) { 1 + 3 * rng.rand }                                         # the exposure: the time, or the population, of a count
+claims = Array.new(n) { |i| (years[i] * Math.exp(x["x1"][i] + x["x2"][i]) + rng.rand).floor }
+counts = BartMachine.bart_machine_count(x_train, claims[0...150], exposure: years[0...150], family: "negative_binomial", seed: 1)
+prediction = counts.predict(x_test, exposure: 10)                                # of a new count over 10 years: mean, lower, upper, pi_lower, ...
+check.call(prediction["mean"].zip(prediction["pi_upper"]).all? { |mean, upper| mean <= upper })
 ```

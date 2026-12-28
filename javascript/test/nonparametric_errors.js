@@ -22,7 +22,7 @@ const MODELS = {
 const TEXTS = Object.fromEntries(
   readFileSync(join(FOLDER, "messages.txt"), "utf8").split(/^== /m).slice(1).map((part) => [part.slice(0, part.indexOf("\n")), part.slice(part.indexOf("\n") + 1)]),
 );
-const sameText = (name, text) => assert.equal(text.replace(/built in [0-9.e-]+ secs/, "built in <time> secs").trimEnd(), TEXTS[name].trimEnd(), name);
+const sameText = (name, text) => assert.equal(text.replace(/built in [0-9.e-]+ secs on [0-9]+ cores?,/, "built in <time> secs on 2 cores,").trimEnd(), TEXTS[name].trimEnd(), name);
 
 export function nonparametricErrorsSuite(name, bart, { threaded }) {
   describe(`${name}: models with nonparametric errors are R's`, () => {

@@ -75,7 +75,7 @@ def compare(where, want, got, tolerance=0.0):
 def compare_text(name, text):
     global num_compared
     num_compared += 1
-    if re.sub(r"built in [0-9.e-]+ secs", "built in <time> secs", text).split("\n")[:-1] != texts[name]:
+    if re.sub(r"built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,", text).split("\n")[:-1] != texts[name]:
         failures.append((name, text, "\n".join(texts[name])))
 
 

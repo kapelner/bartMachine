@@ -55,7 +55,7 @@ The functions have the names of R's, with R's arguments.
 | `BartMachine.bart_machine_multiclass`, `MulticlassModel` | three or more classes (`bart_machine` makes one when y has more than two) |
 | `BartMachine.bart_machine_extended`, `.bart_machine_ordinal`, `ExtendedModel` | a linear part, random intercepts, censored and ordinal responses, unequal noise (below) |
 | `BartMachine.bart_machine_bcf`, `BcfModel` | Bayesian causal forests |
-| `BartMachine.bart_machine_causal`, `.bart_machine_survival`, `.bart_machine_competing_risks`, `.bart_machine_recurrent`, `.bart_machine_hurdle` | the models built on the fits (below) |
+| `BartMachine.bart_machine_causal`, `.bart_machine_survival`, `.bart_machine_competing_risks`, `.bart_machine_recurrent`, `.bart_machine_hurdle`, `.bart_machine_count` | the models built on the fits (below) |
 
 Ctrl+C, `Timeout` and `Thread#raise` stop every long call, and other Ruby threads run during it. Errors of the engine are `ArgumentError` with
 its message; a `progress` function that returns `false` raises `BartMachine::Interrupted`.
@@ -79,7 +79,7 @@ the variable selection then give R's warnings with `warn`: of columns and levels
 ### More than two classes
 
 A response with three or more classes makes a `BartMachine::MulticlassModel`, as R's `bartMachine()` does: `multiclass_method:` `"probit_independent"` (the
-default), `"sequential"` (with `class_order:`) or `"probit"` (with `reference_class:`). `predict` gives a row of class probabilities per row,
+default), `"sequential"` (with `class_order:`), `"probit"` (with `reference_class:`) or `"logit"` (multinomial logistic regression). `predict` gives a row of class probabilities per row,
 `bart_machine_get_posterior` and `calc_credible_intervals` their draws and intervals, `predict_class` the most probable class. The file holds the labels of the classes.
 `investigate_var_importance` is the share of every feature in the splits of each forest, `pd_plot` the probability of every
 class along a feature, and `BartMachine.cov_importance_test` takes such a response too (its fits are Brier scores).
@@ -93,10 +93,10 @@ model.pd_plot(x, "x1", [0.1, 0.5, 0.9]).figure.save("pd.png")  # a panel per cla
 BartMachine.cov_importance_test(x, species, "x1", num_permutations: 20, seed: 1).p_value
 ```
 
-### Causal effects, survival, recurrent events and hurdle models
+### Causal effects, survival, recurrent events, hurdle models and counts
 
-The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
-`bart_machine_hurdle()`, computed by the same engine: the files they save are those of R's `bart_machine_save()`, in both directions. Each takes
+The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`,
+`bart_machine_hurdle()` and `bart_machine_count()`, computed by the same engine: the files they save are those of R's `bart_machine_save()`, in both directions. Each takes
 the covariates as `bart_machine` does, every option of `bart_machine` and options of its own; results are Hashes under R's names (a matrix is an Array of rows).
 
 ```ruby
@@ -111,6 +111,9 @@ survival.bart_machine_hazard_ratio(x_treated, x_control)["mean"]
 hurdle = BartMachine.bart_machine_hurdle(x, amount, seed: 1, num_chains: 4)
 hurdle.bart_machine_save("hurdle.bart")
 BartMachine.bart_machine_load("hurdle.bart").predict(x_new)["prob_zero"]
+
+counts = BartMachine.bart_machine_count(x, claims, exposure: years, family: "negative_binomial", seed: 1, num_chains: 4)
+counts.predict(x_new, exposure: 10)                                      # mean, lower, upper, pi_lower, pi_upper, prob_zero of a new count
 ```
 
 `bart_machine_competing_risks` takes event codes 1, 2, ... (0: censored); `bart_machine_recurrent(x, event_times, end_time)` takes each subject's event times. No
@@ -118,13 +121,15 @@ plots are offered for these models yet. The guide has a section on them.
 
 ### More than trees: linear parts, groups, censored and ordinal responses, unequal noise, causal forests
 
-R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`:
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`:
 
 ```ruby
 mixed = BartMachine.bart_machine_extended(x, y, linear_covariates: ["dose"], random_intercepts: "clinic", seed: 1, num_chains: 4)
 mixed.predict(x_new)["mean"]                                             # also lower, upper, prediction_lower, prediction_upper, sd_mean
 mixed.get_linear_part["beta"]                                                # the draws of the slopes; mixed.trees is the model of the trees
 puts mixed.bart_machine_convergence_diagnostics(x)                           # R's text; f(x) has the linear part and the intercepts
+
+q90 = BartMachine.bart_machine(x, y, quantile: 0.9, seed: 1, num_chains: 4)       # the 0.9 quantile of y instead of its mean; no prediction intervals
 
 aft = BartMachine.bart_machine_extended(x, log_time, censored: lost, seed: 1, num_chains: 4)
 aft.bart_machine_aft_survival(x_new, [1, 2, 5])["survival_mean"]                      # a row per time

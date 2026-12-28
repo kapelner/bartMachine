@@ -37,8 +37,8 @@ fn same_text(name: &str, text: &str) {
     let want = all.split("\n== ").find_map(|part| part.strip_prefix(name)?.strip_prefix('\n')).unwrap();
     let mut text = text.to_string();
     if let Some(start) = text.find("built in ").map(|i| i + "built in ".len()) {
-        let end = start + text[start..].find(" secs").unwrap();
-        text.replace_range(start..end, "<time>");
+        let end = start + text[start..].find(',').unwrap(); // the time and the number of cores, which is 1 without OpenMP
+        text.replace_range(start..end, "<time> secs on 2 cores");
     }
     assert_eq!(text.trim_end_matches('\n'), want.trim_end_matches('\n'), "{name}");
 }

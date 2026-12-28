@@ -103,7 +103,7 @@ public struct CvOptions: Sendable {
 
     /// The numbers of trees; `nil`: 50 and 200.
     public var numTreesCvs: [Int]?
-    /// The values of k; `nil`: 2, 3 and 5 for regression and 0.5, 1 and 2 for classification, or only 2 if k is drawn.
+    /// The values of k; `nil`: 2, 3 and 5 for regression and 0.5, 1 and 2 for classification (1, 2 and 3.5 for logit), or only 2 if k is drawn.
     public var kCvs: [Double]?
     /// The pairs of nu and q; `nil`: (3, 0.9), (3, 0.99) and (10, 0.75). Regression only.
     public var nuQCvs: [(nu: Double, q: Double)]?

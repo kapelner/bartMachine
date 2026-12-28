@@ -1,5 +1,8 @@
 # Quantile models against bindings/reference/quantile (what R gives: make_quantile_reference.R): the same files, numbers and texts, fitted and loaded
 
+# also the number of cores, which is 1 without OpenMP: R's texts of the quantile and nonparametric errors models have 2
+mask_build(text) = replace(text, r"built in [0-9.e-]+ secs on [0-9]+ cores?," => "built in <time> secs on 2 cores,")
+
 const QUANTILE_TEXTS = let texts = Dict{String, String}(), name = ""
     for line in eachline(joinpath(REFERENCE, "quantile", "messages.txt"))
         startswith(line, "== ") ? (name = line[4:end]; texts[name] = "") : (texts[name] *= line * "\n")
@@ -22,7 +25,7 @@ end
         r = extended_predictions(model, X; keep_draws = true)
         @test Set(keys(r)) == Set([:mean, :lower, :upper, :draws]) && all(key -> same_values(r[key], want[String(key)]), keys(r))
         name == "mixed" && (part = get_linear_part(model); @test all(key -> same_values(part[key], want[String(key)]), keys(part)))
-        @test same_values(get_sigsqs(tree_model(model)), want["sigsqs"]) && mask_time(summary(model)) == QUANTILE_TEXTS["$name.$state"]
+        @test same_values(get_sigsqs(tree_model(model)), want["sigsqs"]) && mask_build(summary(model)) == QUANTILE_TEXTS["$name.$state"]
         test = bart_predict_for_test_data(model, EX.X, reverse(EX.y))
         for (key, r_name) in (:y_hat => "y_hat", :e => "e", :check_loss => "check_loss", :pseudo_r1 => "PseudoR1", :share_below => "share_below")
             @test same_values([test[key];], want["test.$r_name"])

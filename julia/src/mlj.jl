@@ -35,7 +35,7 @@ const MLJ_REGRESSION = (
     (:sig_sq_est, Union{Nothing, Float64}, "nothing", "an estimate of the variance of the errors to use instead"),
 )
 const MLJ_MULTICLASS = (
-    (:multiclass_method, Symbol, ":probit_independent", "`:probit_independent`, `:probit` (correlated utilities) or `:sequential` (K - 1 binary models)"),
+    (:multiclass_method, Symbol, ":probit_independent", "`:probit_independent`, `:probit` (correlated utilities), `:logit` (multinomial logistic) or `:sequential` (K - 1 binary models)"),
     (:class_order, Union{Nothing, Vector}, "nothing", "sequential: the classes in the order of the binary models; `nothing`: sorted by their texts"),
     (:reference_class, Any, "nothing", "probit: the class whose utility is 0; `nothing`: the last when they are sorted by their texts"),
     (:gamma_variance, Float64, "0.25", "`:probit`: the prior of the covariance of the utilities"),
@@ -78,7 +78,7 @@ const MLJ_RULES = (
     alpha = (v -> 0 <= v <= 1, "between 0 and 1"), beta = (v -> 0 <= v < Inf, "at least 0"), k = (v -> 0 < v < Inf, "positive"),
     q = (v -> 0 < v < 1, "between 0 and 1"), nu = (v -> 0 < v < Inf, "positive"), num_chains = (v -> v >= 0, "at least 0"), thin = (v -> v >= 1, "at least 1"),
     num_cuts = (v -> 0 <= v <= 1_000_000, "between 0 and 1000000"), num_warm_start = (v -> v >= 0, "at least 0"), factor_orders = (v -> v >= 0, "at least 0"),
-    s_sq_y = (in((:ols, :variance)), ":ols or :variance"), multiclass_method = (in((:sequential, :probit_independent, :probit)), ":probit_independent, :probit or :sequential"),
+    s_sq_y = (in((:ols, :variance)), ":ols or :variance"), multiclass_method = (in((:sequential, :probit_independent, :probit, :logit)), ":probit_independent, :probit, :logit or :sequential"),
     num_mc = (v -> v >= 1, "at least 1"),
 )
 function MMI.clean!(model::MljModel)

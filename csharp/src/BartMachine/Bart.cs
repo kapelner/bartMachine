@@ -452,6 +452,25 @@ public static unsafe partial class Bart
         bool verbose = false) =>
         WrapperModel.FitHurdle(covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken, verbose);
 
+    /// <summary>
+    /// Poisson or negative binomial regression of counts with log-linear BART (Murray 2021; R's bart_machine_count()): the logarithm of the rate is a sum of trees, and
+    /// the mean of a row is its exposure times its rate.
+    /// </summary>
+    /// <param name="covariates">The covariates.</param>
+    /// <param name="y">The counts: whole numbers, not negative and not all 0.</param>
+    /// <param name="options">The settings of the fit; null for the defaults. A count model does not have SampleK = true, NumWarmStart, DispersedStarts and the settings of the
+    /// error variance (Q, Nu, VarianceEstimate, SigSqEst).</param>
+    /// <param name="wrapperOptions">Family, Exposure, PriorSd, DispersionPrior and ConfLevel; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="progress">Is told the share of the work that is done.</param>
+    /// <param name="cancellationToken">Stops the call.</param>
+    /// <param name="verbose">Has no effect: as in R, these models print nothing when they are built.</param>
+    /// <returns>The model, which predicts by <see cref="WrapperModel.PredictCount"/>.</returns>
+    public static WrapperModel BartMachineCount(BartData covariates, IReadOnlyList<double> y, BartOptions? options = null,
+        WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
+        bool verbose = false) =>
+        WrapperModel.FitCount(covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken);
+
     /// <summary>Builds a Bayesian causal forest, R's bart_machine_bcf().</summary>
     /// <param name="covariates">The covariates, without missing values and without a column named "propensity".</param>
     /// <param name="treatment">0 or 1 per row, both present.</param>
@@ -514,8 +533,8 @@ public static unsafe partial class Bart
     public static ISavedModel FromBytes(ReadOnlySpan<byte> bytes) => KindOf(bytes) switch
     {
         ModelKind.Regression or ModelKind.Classification => BartModel.FromBytes(bytes),
-        ModelKind.MulticlassSequential or ModelKind.MulticlassProbitIndependent or ModelKind.MulticlassProbit => MulticlassModel.FromBytes(bytes),
-        ModelKind.Causal or ModelKind.Survival or ModelKind.CompetingRisks or ModelKind.Recurrent or ModelKind.Hurdle => WrapperModel.FromBytes(bytes),
+        ModelKind.MulticlassSequential or ModelKind.MulticlassProbitIndependent or ModelKind.MulticlassProbit or ModelKind.MulticlassLogit => MulticlassModel.FromBytes(bytes),
+        ModelKind.Causal or ModelKind.Survival or ModelKind.CompetingRisks or ModelKind.Recurrent or ModelKind.Hurdle or ModelKind.Count => WrapperModel.FromBytes(bytes),
         ModelKind.LinearPart or ModelKind.RandomIntercepts or ModelKind.Ordinal or ModelKind.Heteroskedastic or ModelKind.Censored or ModelKind.LogResponse
             or ModelKind.Quantile or ModelKind.NonparametricErrors =>
             ExtendedModel.FromBytes(bytes),

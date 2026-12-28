@@ -533,6 +533,13 @@ O wrapper_options_of(const val& given, const val& wrapper) {
   if constexpr (std::is_same_v<O, bart::HurdleFitOptions>) {
     take("log_transform", o.log_transform);
   }
+  if constexpr (std::is_same_v<O, bart::CountFitOptions>) {
+    take("negative_binomial", o.negative_binomial);
+    take("exposure", o.exposure);
+    take("prior_sd", o.prior_sd);
+    take("dispersion_prior_a", o.dispersion_prior_a);
+    take("dispersion_prior_b", o.dispersion_prior_b);
+  }
   return o;
 }
 
@@ -552,6 +559,12 @@ val default_wrapper_options() {
   out.set("event_level", c.event_level);
   out.set("num_time_points", e.num_time_points);
   out.set("log_transform", h.log_transform);
+  const bart::CountFitOptions n;
+  out.set("negative_binomial", n.negative_binomial);
+  out.set("exposure", val::null());
+  out.set("prior_sd", n.prior_sd);
+  out.set("dispersion_prior_a", n.dispersion_prior_a);
+  out.set("dispersion_prior_b", n.dispersion_prior_b);
   return out;
 }
 
@@ -654,6 +667,20 @@ class Wrapper {
       return results_of(m_.hurdle(data.table, conf_level, has ? &s : nullptr, keep_draws, threads));
     });
   }
+  val count(const val& table, int rows, int threads, const val& exposure, double conf_level, bool keep_draws) const {
+    return guarded([&] {
+      const Data data(table, rows);
+      std::vector<double> given;
+      const bool has = !exposure.isNull() && !exposure.isUndefined();
+      if (has) {
+        given = numbers_of<double>(exposure);
+        if (given.size() != static_cast<std::size_t>(rows)) {
+          throw std::invalid_argument("there must be one exposure per row");
+        }
+      }
+      return results_of(m_.count(data.table, has ? given.data() : nullptr, conf_level, keep_draws, threads));
+    });
+  }
 
  private:
   bart::WrapperModel m_;
@@ -703,6 +730,18 @@ val fit_hurdle(const val& table, int rows, const val& y, const val& given, const
     }
     const auto o = wrapper_options_of<bart::HurdleFitOptions>(given, wrapper);
     return val(std::make_shared<Wrapper>(bart::WrapperModel::fit_hurdle(data.table, response.data(), o, threads, report_to(on_progress))));
+  });
+}
+
+val fit_count(const val& table, int rows, const val& y, const val& given, const val& wrapper, int threads, const val& on_progress) {
+  return guarded([&] {
+    const Data data(table, rows);
+    const std::vector<double> response = numbers_of<double>(y);
+    if (response.size() != static_cast<std::size_t>(rows)) {
+      throw std::invalid_argument("y must have an element per row of the data");
+    }
+    const auto o = wrapper_options_of<bart::CountFitOptions>(given, wrapper);
+    return val(std::make_shared<Wrapper>(bart::WrapperModel::fit_count(data.table, response.data(), o, threads, report_to(on_progress))));
   });
 }
 
@@ -1650,12 +1689,14 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("event_curves", &Wrapper::event_curves)
       .function("hazard_ratio", &Wrapper::hazard_ratio)
       .function("recurrent", &Wrapper::recurrent)
-      .function("hurdle", &Wrapper::hurdle);
+      .function("hurdle", &Wrapper::hurdle)
+      .function("count", &Wrapper::count);
   emscripten::function("default_wrapper_options", &default_wrapper_options);
   emscripten::function("fit_causal", &fit_causal);
   emscripten::function("fit_events", &fit_events);
   emscripten::function("fit_recurrent", &fit_recurrent);
   emscripten::function("fit_hurdle", &fit_hurdle);
+  emscripten::function("fit_count", &fit_count);
   emscripten::function("deserialize_wrapper", &deserialize_wrapper);
   emscripten::function("kind_of", &kind_of);
   emscripten::class_<MulticlassModel>("Multiclass")

@@ -36,7 +36,7 @@ final class CvOptions
 
     /**
      * @param ?list<int> $numTreesCvs the numbers of trees; null: 50 and 200
-     * @param ?list<int|float> $kCvs the values of k; null: 2, 3 and 5 for regression and 0.5, 1 and 2 for classification, or only 2 if k is drawn
+     * @param ?list<int|float> $kCvs the values of k; null: 2, 3 and 5 for regression and 0.5, 1 and 2 for classification (1, 2 and 3.5 for logit), or only 2 if k is drawn
      * @param ?list<array{int|float, int|float}> $nuQCvs the pairs of nu and q; null: [3, 0.9], [3, 0.99] and [10, 0.75]. Regression only
      * @param ?list<int|float> $alphaCvs the values of alpha; null: that of the Options
      * @param ?list<int> $numCutsCvs the numbers of split points per feature, 0 for the values of the data (R's NULL); null: that of the Options

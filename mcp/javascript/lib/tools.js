@@ -361,6 +361,12 @@ export class Session {
     }
     if (f.kind === "causal") Object.assign(s, { method: "s_learner", estimates: tableRows(m.estimates()), num_flagged: one("num_flagged") });
     else if (f.kind === "hurdle") Object.assign(s, { n: one("num_rows"), num_zeros: one("num_zeros"), log_transform: one("log_transform") !== 0 });
+    else if (f.kind === "count") {
+      Object.assign(s, { n: one("num_rows"), family: m.family, base_rate: one("base_rate"), prior_sd: one("prior_sd") });
+      if (m.family === "negative_binomial") {
+        Object.assign(s, { dispersion: one("dispersion_mean"), dispersion_lower: one("dispersion_lower"), dispersion_upper: one("dispersion_upper") });
+      }
+    }
     else {
       const counts = { subjects: one("num_subjects"), records: one("num_records") };
       if (f.kind === "recurrent") counts.events = one("num_events");
@@ -652,6 +658,15 @@ export class Session {
     return this.#add({ model, kind: "hurdle" });
   }
 
+  async fit_count(a) {
+    const table = this.#frame(a);
+    const y = numbersOf(table, a.response, "response");
+    const X = predictorsOf(table, a.predictors, [a.response, a.exposure_column]);
+    const exposure = a.exposure_column === undefined ? undefined : numbersOf(table, a.exposure_column, "exposure_column");
+    const given = defined({ family: a.family, exposure, priorSd: a.prior_sd, dispersionPrior: a.dispersion_prior });
+    return this.#add({ model: await bm.bartMachineCount(X, y, { confLevel: confLevelOf(a), ...given, ...bartSettings(a) }), kind: "count" });
+  }
+
   // ---- Predictions
 
   async predict(a) {
@@ -662,7 +677,7 @@ export class Session {
     const kindsOf = {
       intervals: ["regression"], type: ["classification", "multiclass", "ordinal"], propensity_column: ["causal", "bcf"],
       rmst_horizon: ["survival", "competing_risks", ...(a.times === undefined ? [] : ["regression"])],
-      end_time: ["recurrent"], event_times: ["recurrent"], event_times_column: ["recurrent"],
+      end_time: ["recurrent"], event_times: ["recurrent"], event_times_column: ["recurrent"], exposure_column: ["count"],
     };
     for (const [name, kinds] of Object.entries(kindsOf)) {
       if (a[name] !== undefined && !kinds.includes(f.kind) && a[name] !== "none") {
@@ -731,6 +746,11 @@ export class Session {
         y_hat: r.mean, ci_lower: r.lower, ci_upper: r.upper, pi_lower: r.pi_lower, pi_upper: r.pi_upper, prob_zero: r.prob_zero, positive_mean: r.positive_mean,
       });
       note = "y_hat = E(y | x) with credible (ci_) and prediction (pi_) intervals, prob_zero = P(y = 0 | x), positive_mean = E(y | x, y > 0)";
+    } else if (f.kind === "count") {
+      const exposure = a.exposure_column === undefined ? undefined : numbersOf(table, a.exposure_column, "exposure_column");
+      const r = await m.predict(X, defined({ exposure, confLevel }));
+      rows = tableRows({ y_hat: r.mean, ci_lower: r.lower, ci_upper: r.upper, pi_lower: r.pi_lower, pi_upper: r.pi_upper, prob_zero: r.prob_zero });
+      note = `y_hat = expected count${exposure === undefined ? " for an exposure of 1" : ""} with credible (ci_) and prediction (pi_, of a new count) intervals, prob_zero = P(y = 0 | x)`;
     } else {
       const r = await m.predict(X, defined({ rmstHorizon: a.rmst_horizon, confLevel }));
       return this.#curves(f, a, X, extra, r, "survival curves: survival[row][time] at the grid times; also median survival (null: the curve stays above 1/2) and RMST per row");

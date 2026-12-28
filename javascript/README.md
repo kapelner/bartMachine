@@ -549,7 +549,7 @@ console.log(v1.length, "bytes in version 1,", model.toBytes().length, "in versio
 
 A response with three or more classes makes a `MulticlassModel`, as R's `bartMachine()` does with a factor of more than two levels (or call
 `bartMachineMulticlass`). `multiclassMethod` is `"probit_independent"` (the default, as in R: a probit model per class, normalized), `"sequential"` (binary models one
-after the other, in `classOrder`) or `"probit"` (the multinomial probit, with a `referenceClass`). The file holds the labels of the classes, so a
+after the other, in `classOrder`), `"probit"` (the multinomial probit, with a `referenceClass`) or `"logit"` (multinomial logistic regression, Murray 2021). The file holds the labels of the classes, so a
 loaded model has them.
 
 ```js
@@ -593,10 +593,10 @@ console.log(several.fit.toFixed(3), several.pValue);
 0.133 0.1
 ```
 
-## Causal effects, survival, recurrent events and hurdle models
+## Causal effects, survival, recurrent events, hurdle models and counts
 
-Five models of bartMachine 2.3.0 are built on these fits, as in R: `bartMachineCausal`, `bartMachineSurvival`, `bartMachineCompetingRisks`,
-`bartMachineRecurrent` and `bartMachineHurdle`. Each takes the covariates as `bartMachine` does, its responses, every option of `bartMachine` (for each of its forests) and options
+Six models of bartMachine 2.3 are built on these fits, as in R: `bartMachineCausal`, `bartMachineSurvival`, `bartMachineCompetingRisks`,
+`bartMachineRecurrent`, `bartMachineHurdle` and `bartMachineCount`. Each takes the covariates as `bartMachine` does, its responses, every option of `bartMachine` (for each of its forests) and options
 of its own. Results are objects under the engine's names, which are R's where R has them: a `Float64Array` for a vector, a `Matrix` for a matrix.
 Saved models are files of version 3 of the format, which R's `bart_machine_load()` reads too, and `bartMachineLoad` and `fromBytes` return the right class for
 a file of any kind.
@@ -647,7 +647,9 @@ true true
 ```
 
 `bartMachineCompetingRisks` takes event codes 1, 2, ... (0: censored) and adds the cumulative incidence; `bartMachineRecurrent(x, eventTimes, endTime)` takes the
-times of each subject's events and the end of its follow-up, and its `predict` new histories. `summaryValues()` holds what the file stores besides the
+times of each subject's events and the end of its follow-up, and its `predict` new histories. `bartMachineCount(x, y, { family, exposure })` is Poisson or
+`"negative_binomial"` regression of counts (log-linear BART, Murray 2021): `predict(xNew, { exposure: 10 })` gives the expected count (`mean`, `lower`, `upper`), the prediction
+interval of a new count (`pi_lower`, `pi_upper`) and the probability that it is 0 (`prob_zero`). `summaryValues()` holds what the file stores besides the
 trees (for the causal model the estimates, for survival the grid and the counts), `summary()` is the text that R prints, `fitResults()` what only fitting gives at the training rows. No
 plots are offered for these models yet.
 
@@ -696,6 +698,11 @@ What R does with many ordinal models needs the option `levels`, the labels from 
 `investigateVarImportance`, `interactionInvestigator`, and (in `model`, the options of the models) `varSelectionByPermute` and `varSelectionByPermuteCv` take it, with
 `ordinalLink`, `linearCovariates` and `randomIntercepts`. They compare models by the ranked probability score (`lossFunction: "rps"`), which is aware of the order of
 the levels. `pdPlot(x, j, values)` of an ordinal model gives the partial dependence of every level's probability (`averages`: values x draws x levels) and of the latent mean (`latent`).
+
+## A quantile instead of the mean
+
+`quantile: 0.9` of `bartMachine`, `bartMachineExtended` or `kFoldCv` (R's option) models the 0.9 quantile of y instead of its mean (quantile BART), alone or with linear covariates and
+random intercepts; `k` is then 5 unless it is given. There are credible but no prediction intervals: for an interval of a new y, fit a model for each end. The errors are the check loss.
 
 ## Errors that are not normal
 

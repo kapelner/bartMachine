@@ -39,7 +39,7 @@ end
 
 @testset "MLJ: clean!" begin
     outside = (num_trees = 0, num_burn_in = -1, num_samples = -1, alpha = 1.5, beta = -1.0, k = 0.0, q = 1.0, nu = 0.0, num_chains = -1, thin = 0, num_cuts = 1_000_001,
-        num_warm_start = -1, factor_orders = -1, s_sq_y = :mean, multiclass_method = :logit, num_mc = 0)
+        num_warm_start = -1, factor_orders = -1, s_sq_y = :mean, multiclass_method = :softmax, num_mc = 0)
     at_the_edge = (num_trees = 1, num_burn_in = 0, alpha = 1.0, beta = 0.0, thin = 1, num_mc = 1)
     @test keys(outside) == keys(BartMachine.MLJ_RULES)
     labels = [y > 4 ? "high" : y > 2 ? "mid" : "low" for y in Y]

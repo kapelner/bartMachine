@@ -61,6 +61,7 @@ bart_machine_survival
 bart_machine_competing_risks
 bart_machine_recurrent
 bart_machine_hurdle
+bart_machine_count
 default_wrapper_options
 fit_results
 bart_machine_hazard_ratio

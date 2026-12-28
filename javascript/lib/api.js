@@ -877,14 +877,15 @@ export function createApi(core, io) {
     }
   }
 
-  // ---- The models built on the existing fits: causal effects, survival and competing risks, recurrent events, hurdle models
+  // ---- The models built on the existing fits: causal effects, survival and competing risks, recurrent events, hurdle models, counts
 
-  const KINDS = { causal: 10, survival: 11, competing_risks: 12, recurrent: 13, hurdle: 14 };
+  const KINDS = { causal: 10, survival: 11, competing_risks: 12, recurrent: 13, hurdle: 14, count: 15 };
+  const COUNT_FAMILIES = ["poisson", "negative_binomial"];
   const wrapperDefaults = core.default_wrapper_options();
   // The options that the fits of these models take besides those of bartMachine(), by their names in JavaScript and in C
   const WRAPPER_OPTIONS = {
     binary: "binary", overlapCut: "overlap_cut", excludeFlagged: "exclude_flagged", eventLevel: "event_level", confLevel: "conf_level",
-    addedWeights: "added_weights", numTimePoints: "num_time_points", logTransform: "log_transform",
+    addedWeights: "added_weights", numTimePoints: "num_time_points", logTransform: "log_transform", priorSd: "prior_sd",
   };
 
   // Results of the core, [name, dimensions, numbers] each, as an object: a Float64Array for a vector, a Matrix for a matrix.
@@ -919,7 +920,7 @@ export function createApi(core, io) {
     const names = table.map((c) => c[0]);
     const clash = added.find((name) => names.includes(name));
     if (clash) throw invalid(`a covariate is called "${clash}", as a column that the model adds: rename it`);
-    const special = ["propensity", "overlapRule"];
+    const special = ["propensity", "overlapRule", "family", "exposure", "dispersionPrior"];
     const engine = engineOptions(options, [...names, ...added], [...Object.keys(WRAPPER_OPTIONS), ...special]);
     const wrapper = {};
     for (const [name, key] of Object.entries(WRAPPER_OPTIONS)) {
@@ -1101,7 +1102,22 @@ export function createApi(core, io) {
     }
   }
 
-  const WRAPPER_CLASSES = { causal: CausalModel, survival: SurvivalModel, competing_risks: SurvivalModel, recurrent: RecurrentModel, hurdle: HurdleModel };
+  // a number per row, or one for all of them
+  const exposures = (exposure, rows) => (exposure === null || exposure === undefined ? null
+    : vector("exposure", typeof exposure === "number" ? new Float64Array(rows).fill(exposure) : exposure, rows));
+
+  class CountModel extends WrapperModel {
+    static kinds = ["count"];
+    get family() {
+      return COUNT_FAMILIES[this.summaryValues().negative_binomial[0]];
+    }
+    async predict(x, options = {}) {
+      const [table, rows] = this._table(x, options);
+      return this._results("count", options, [[table, rows]], exposures(options.exposure, rows), this._confLevel(options), options.keepDraws ?? false);
+    }
+  }
+
+  const WRAPPER_CLASSES = { causal: CausalModel, survival: SurvivalModel, competing_risks: SurvivalModel, recurrent: RecurrentModel, hurdle: HurdleModel, count: CountModel };
 
   async function bartMachineCausal(x, treatment, y, options = {}) {
     const p = wrapperProblem(x, options, ["binary", "propensity", "overlapRule", "overlapCut", "excludeFlagged", "eventLevel", "confLevel", "addedWeights"],
@@ -1146,9 +1162,23 @@ export function createApi(core, io) {
     return new HurdleModel(await run(options, (report) => core.fit_hurdle(p.table, p.rows, response, p.engine, p.wrapper, p.threads, report)));
   }
 
+  async function bartMachineCount(x, y, options = {}) {
+    const p = wrapperProblem(x, options, ["family", "exposure", "priorSd", "dispersionPrior", "confLevel"]);
+    const family = options.family ?? "poisson";
+    if (!COUNT_FAMILIES.includes(family)) throw invalid('family must be "poisson" or "negative_binomial"');
+    p.wrapper.negative_binomial = family === "negative_binomial";
+    if (options.exposure !== null && options.exposure !== undefined) p.wrapper.exposure = vector("exposure", options.exposure, p.rows);
+    if (p.wrapper.prior_sd !== undefined && !(p.wrapper.prior_sd > 0)) throw invalid("priorSd must be a positive number");
+    if (options.dispersionPrior !== null && options.dispersionPrior !== undefined) {
+      [p.wrapper.dispersion_prior_a, p.wrapper.dispersion_prior_b] = vector("dispersionPrior (two positive numbers)", options.dispersionPrior, 2);
+    }
+    const response = vector("y", y, p.rows);
+    return new CountModel(await run(options, (report) => core.fit_count(p.table, p.rows, response, p.engine, p.wrapper, p.threads, report)));
+  }
+
   // ---- Classification with three or more classes
 
-  const METHODS = ["sequential", "probit_independent", "probit"];
+  const METHODS = ["sequential", "probit_independent", "probit", "logit"];
   const MULTICLASS_OPTIONS = { multiclassMethod: "method", classOrder: "class_order", referenceClass: "reference_class", gammaVariance: "gamma_variance", phiDf: "phi_df", phiScale: "phi_scale", numMc: "num_mc" };
 
   // The sorted classes of y (numbers by value, strings by their bytes), or null if y is not classes of three or more
@@ -1745,7 +1775,7 @@ export function createApi(core, io) {
   function fromBytes(bytes, options = {}) {
     if (!(bytes instanceof Uint8Array)) throw new TypeError("the bytes of a model must be a Uint8Array (or a Buffer)");
     const kind = guardedCore(() => core.kind_of(bytes));
-    if (kind >= 20 && kind <= 22) {
+    if (kind >= 20 && kind <= 23) {
       if (options.classes !== undefined && options.classes !== null) throw invalid("a multiclass model holds the labels of its classes");
       return MulticlassModel.fromBytes(bytes);
     }
@@ -2229,8 +2259,8 @@ export function createApi(core, io) {
     BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion: () => core.engine_version, bartMachineBuildInfo, setBartMachineGpu,
     bartMachineGpuStatus, bartMachineGpuDevices, bartMachine, bartMachineLoad, fromBytes, kFoldCv,
     bartMachineCV, varSelectionByPermuteCv,
-    covImportanceTest, varSelectionByPermute, investigateVarImportance, interactionInvestigator, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel,
-    bartMachineCausal, bartMachineSurvival, bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, MulticlassModel, bartMachineMulticlass,
+    covImportanceTest, varSelectionByPermute, investigateVarImportance, interactionInvestigator, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel, CountModel,
+    bartMachineCausal, bartMachineSurvival, bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, bartMachineCount, MulticlassModel, bartMachineMulticlass,
     regressionErrors, classificationErrors, predictBartMachineArr, bartMachineArr, ConvergenceDiagnostics, olsResiduals, linearityTest, dummifyData,
     ExtendedModel, bartMachineExtended, bartMachineOrdinal, BcfModel, bartMachineBcf,
     // internal, not part of the API: the engine's sums and means, for the tests and the vignette (as Python's bartmachine._core.reduce)

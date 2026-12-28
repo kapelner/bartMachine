@@ -11,6 +11,9 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `nonparametric_errors=True` of `bart_machine` and `bart_machine_extended`, with `error_prior`, as in R: the errors of a regression are a Dirichlet-process mixture of normals
   instead of normal. It gives an `ExtendedModel` (`nonparametric_errors`) whose prediction intervals are those of the mixture, with `get_error_density`; its file has a
   kind of its own (38).
+- `bart_machine_count` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `logit`: multinomial logistic
+  regression. Model files of both, as R's.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary(new_data=, new_y=)` and `summary_values(new_data=, new_y=)`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.

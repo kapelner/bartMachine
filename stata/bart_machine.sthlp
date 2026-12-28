@@ -40,7 +40,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {syntab:Model}
 {synopt:{opt classification}}{depvar} has two values, the classes; the probability of the larger one is modelled{p_end}
 {synopt:{opt positive(#)}}with {opt classification}: the value of {depvar} whose probability is modelled{p_end}
-{synopt:{opt multiclass_method(name)}}with {opt classification} and three or more values: {cmd:probit_independent} (the default), {cmd:sequential} or {cmd:probit}{p_end}
+{synopt:{opt multiclass_method(name)}}with {opt classification} and three or more values: {cmd:probit_independent} (the default), {cmd:sequential}, {cmd:probit} or {cmd:logit}{p_end}
 {synopt:{opt class_order(numlist)}}the sequential method: the classes in the order of its binary models{p_end}
 {synopt:{opt reference_class(#)}}the probit method: the class whose utility is 0{p_end}
 {synopt:{opt use_missing_data}}let the trees send missing values left or right; without it missing predictors are an error{p_end}
@@ -159,14 +159,14 @@ has no in-sample information, as in R.{p_end}
 {pstd}
 With {opt classification} and three or more values of {depvar}, the model is one of three or more classes, as R's {cmd:bartMachine()} makes for a
 factor of more than two levels: {opt multiclass_method(probit_independent)} (the default, as in R), {opt multiclass_method(sequential)} (with {opt class_order()}) or
-{opt multiclass_method(probit)} (with {opt reference_class()}). {cmd:predict} {it:newvar1 newvar2 ...}{cmd:, pr} then makes a variable per class with its
+{opt multiclass_method(probit)} (with {opt reference_class()}), or multinomial logistic regression, {opt multiclass_method(logit)} (Murray 2021). {cmd:predict} {it:newvar1 newvar2 ...}{cmd:, pr} then makes a variable per class with its
 probability, and {cmd:predict} {newvar}{cmd:, class} the most probable class. The file that {helpb bart_machine_save} writes holds the classes.
 
 {pstd}
 {opt linear_covariates()}, {opt random_intercepts()}, {opt censored()} or {opt y_upper()}, {opt heteroskedastic} and {opt ordinal} are R's {cmd:linear_covariates},
 {cmd:random_intercepts}, {cmd:censored}, {cmd:y_upper}, {cmd:heteroskedastic} and an ordered factor as the response. They can be combined, but censoring and unequal variances
 need a regression, and the cloglog link takes neither of the first two. Name the variables of the first two among the predictors too. {cmd:predict} then gives the whole model's
-predictions (see {helpb bartmachine_p}), {helpb get_linear_part} the draws of the linear part and the intercepts, {helpb get_cutpoints} those of the cutpoints, and
+predictions (see {helpb bartmachine_p}), {cmd:get_linear_part} the draws of the linear part and the intercepts, {cmd:get_cutpoints} those of the cutpoints (both: {helpb bartmachine_draws}), and
 {helpb bart_machine_aft_survival} the survival curves of a censored time. {helpb get_var_props_over_chain}, {helpb interaction_investigator} and
 {helpb get_var_counts_over_chain} describe their trees; the commands that fit models again
 do not take them.

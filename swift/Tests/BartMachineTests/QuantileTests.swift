@@ -60,7 +60,7 @@ final class QuantileTests: XCTestCase {
                 XCTAssertEqual(p.arrays.map(\.name).sorted(), ["draws", "lower", "mean", "upper"])
                 for a in p.arrays + (name == "mixed" ? try m.getLinearPart().arrays : []) { same(a.name, a.values) }
                 same("sigsqs", try m.trees().getSigsqs())
-                let masked = try m.summary().replacingOccurrences(of: "built in [0-9.e-]+ secs", with: "built in <time> secs", options: .regularExpression)
+                let masked = try m.summary().replacingOccurrences(of: "built in [0-9.e-]+ secs on [0-9]+ cores?,", with: "built in <time> secs on 2 cores,", options: .regularExpression)
                 XCTAssertEqual(Self.texts["\(name).\(state)"], masked)
                 let test = try m.bartPredictForTestData(try all(), y.reversed(), threads: 2)
                 same("test.y_hat", test.yHat)

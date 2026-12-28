@@ -641,6 +641,28 @@ final class Bart
                 $ffi->bart_fit_hurdle($table, $ys, $o, $w, Native::threads($numThreads), $callback, null, $out));
     }
 
+    /**
+     * Poisson or negative binomial regression of counts with log-linear BART (Murray 2021; R's bart_machine_count()): the logarithm of the rate is a sum of trees, and the mean
+     * of a row is its exposure times its rate. WrapperModel::predictCount() predicts.
+     *
+     * @param array<int|float> $y the counts: whole numbers, not negative and not all 0
+     * @param ?Options $options but sampleK: true, numWarmStart, dispersedStarts and those of the error variance (q, nu, varianceEstimate, sigSqEst), which a count model does not have
+     * @param ?WrapperOptions $wrapperOptions its family, exposure, priorSd, dispersionPrior and confLevel
+     * @param ?callable(float): mixed $progress as for bartMachineCausal()
+     * @param bool $verbose as for bartMachineCausal()
+     */
+    public static function bartMachineCount(DataTable $covariates, array $y, ?Options $options = null, ?WrapperOptions $wrapperOptions = null,
+        int $numThreads = 1, ?callable $progress = null, ?float $timeLimit = null, bool $verbose = false): WrapperModel
+    {
+        if ($wrapperOptions?->exposure !== null && count($wrapperOptions->exposure) !== $covariates->rows) {
+            throw new \InvalidArgumentException('the exposure must have a value per row of the covariates');
+        }
+        $ys = Native::doubles(array_values($y));
+        return WrapperModel::build($covariates, count($y), $options, $wrapperOptions, $progress, $timeLimit, [],
+            static fn (FFI $ffi, CData $table, CData $o, CData $w, ?CData $callback, CData $out): int =>
+                $ffi->bart_fit_count($table, $ys, $o, $w, Native::threads($numThreads), $callback, null, $out));
+    }
+
     private static function fitEvents(DataTable $covariates, array $time, array $event, ?Options $options, ?WrapperOptions $wrapperOptions,
         int $numThreads, ?callable $progress, ?float $timeLimit): WrapperModel
     {
@@ -726,7 +748,7 @@ final class Bart
         }
         return match ($kind) {
             ModelKind::Regression, ModelKind::Classification => Model::fromBytes($bytes, $classLabels),
-            ModelKind::MulticlassSequential, ModelKind::MulticlassProbitIndependent, ModelKind::MulticlassProbit => MulticlassModel::fromBytes($bytes),
+            ModelKind::MulticlassSequential, ModelKind::MulticlassProbitIndependent, ModelKind::MulticlassProbit, ModelKind::MulticlassLogit => MulticlassModel::fromBytes($bytes),
             ModelKind::LinearPart, ModelKind::RandomIntercepts, ModelKind::Ordinal, ModelKind::Heteroskedastic, ModelKind::Censored, ModelKind::LogResponse,
             ModelKind::Quantile, ModelKind::NonparametricErrors =>
                 ExtendedModel::fromBytes($bytes),

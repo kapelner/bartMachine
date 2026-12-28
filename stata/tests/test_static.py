@@ -14,7 +14,7 @@ HELPERS = sorted(STATA.glob("_*.ado"))  # _bartmachine_run
 HELPS = sorted(STATA.glob("*.sthlp"))
 # commands without a help file of their own, as Stata installs only so many files: MOST_FILES
 SHARED_HELP = {"bart_machine_gpu_status": "set_bart_machine_gpu", "bart_machine_gpu_devices": "set_bart_machine_gpu",
-               "get_error_density": "get_sigsqs"}
+               "get_error_density": "get_sigsqs", "get_linear_part": "bartmachine_draws", "get_cutpoints": "bartmachine_draws"}
 # StataNow 19.5 installs at most 100 files of a package: more are refused with "package file too long", r(640). The files that count are the lines f and
 # the plugin of the user's computer; the lines g of other computers, h and d do not. (Each measured with packages of 95 to 107 files, 2026-12-24.)
 MOST_FILES = 100
@@ -37,7 +37,7 @@ def commands_of(path):
 
 def function_of(command):
     """The source of the function of a command (commands.cpp)"""
-    name = {"fit": "fit_model", "fit_cv": "fit_model", "causal": "wrapper_fit", "survival": "wrapper_fit", "competing_risks": "wrapper_fit", "hurdle": "wrapper_fit",
+    name = {"fit": "fit_model", "fit_cv": "fit_model", "causal": "wrapper_fit", "survival": "wrapper_fit", "competing_risks": "wrapper_fit", "hurdle": "wrapper_fit", "count": "wrapper_fit",
             "check": "check_assumption"}.get(command, command)
     return re.search(rf"^void {name}\([^{{]*\) \{{\n(.*?)^\}}", SOURCE, re.M | re.S).group(1)
 
@@ -51,12 +51,13 @@ def options_of(command):
         first, rest = source.split("if (by_cv) {", 1)
         chosen, rest = rest.split("} else {", 1)
         source = first + (chosen if command == "fit_cv" else rest.split("}", 1)[0])
-    kinds = {"causal": ("causal",), "hurdle": ("hurdle",), "survival": (), "competing_risks": ()}
-    if command in kinds:  # one function for the four, with the options of each in a branch
+    kinds = {"causal": ("causal",), "hurdle": ("hurdle",), "count": ("count",), "survival": (), "competing_risks": ()}
+    if command in kinds:  # one function for the five, with the options of each in a branch
         first, rest = source.split('if (kind == "causal") {', 1)
         causal, rest = rest.split('} else if (kind == "hurdle") {', 1)
-        hurdle, rest = rest.split("} else {", 1)
-        source = first + (causal if command == "causal" else hurdle if command == "hurdle" else rest.split("}", 1)[0])
+        hurdle, rest = rest.split('} else if (kind == "count") {', 1)
+        count, rest = rest.split("} else {", 1)
+        source = first + (causal if command == "causal" else hurdle if command == "hurdle" else count if command == "count" else rest.split("}", 1)[0])
     options = set(re.findall(r'\{"(\w+)", "(?:int|real|reals|ints|flag|word|words)"\}', source)) | set(re.findall(r'own\["(\w+)"\]', source))
     return options - set(host.COMMON_OPTIONS)
 
@@ -80,7 +81,7 @@ def test_the_names_are_rs():
     shortened = {"check_assumption", "bart_machine_convergence", "node_prediction_training_data"}
     assert names - own - shortened <= snake, names - own - shortened - snake
     old = ["cv", "fit_cv", "select", "select_cv", "permtest", "linearity", "importance", "interactions", "rmse", "dummify", "errors", "pd", "nodes", "leaves", "weights",
-           "convergence", "check", "save", "use", "causal", "survival", "competing_risks", "recurrent", "hurdle", "bcf", "hazard_ratio"]
+           "convergence", "check", "save", "use", "causal", "survival", "competing_risks", "recurrent", "hurdle", "count", "bcf", "hazard_ratio"]
     assert not names & ({f"bartmachine_{name}" for name in old} | {"bartmachine"})
     texts = "".join(p.read_text(encoding="utf-8") for p in [*STATA.glob("*.ado"), *STATA.glob("*.sthlp"), *STATA.glob("*.do"), *STATA.glob("*.md"), STATA / "plugin" / "commands.cpp"])
     assert not re.findall(r"\bbartmachine_(?:%s)\b" % "|".join(old), texts)

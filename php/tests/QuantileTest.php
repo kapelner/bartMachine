@@ -80,7 +80,7 @@ final class QuantileTest extends TestCase
                     NodesTest::same($want, $what, $m->getLinearPart()->values($what));
                 }
             }
-            $masked = preg_replace('/built in [0-9.e-]+ secs/', 'built in <time> secs', $m->summary());
+            $masked = preg_replace('/built in [0-9.e-]+ secs on [0-9]+ cores?,/', 'built in <time> secs on 2 cores,', $m->summary());
             self::assertSame(StudiesTest::textsOf(self::$folder . '/messages.txt')["$name.$state"], explode("\n", preg_replace('/\n$/D', '', $masked)));
             $test = $m->bartPredictForTestData(self::everyRow(), array_reverse(self::$y), 2);
             NodesTest::same($want, 'test.y_hat', $test->yHat);

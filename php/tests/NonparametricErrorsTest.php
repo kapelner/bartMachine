@@ -62,7 +62,7 @@ final class NonparametricErrorsTest extends TestCase
 
     private static function sameText(string $name, string $text): void
     {
-        $masked = preg_replace('/built in [0-9.e-]+ secs/', 'built in <time> secs', $text);
+        $masked = preg_replace('/built in [0-9.e-]+ secs on [0-9]+ cores?,/', 'built in <time> secs on 2 cores,', $text);
         self::assertSame(rtrim(implode("\n", StudiesTest::textsOf(self::$folder . '/messages.txt')[$name]), "\n"), rtrim($masked, "\n"), $name);
     }
 

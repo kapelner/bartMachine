@@ -17,7 +17,7 @@ program define bart_machine_load, eclass
     }
 
     if !inlist("`bm_kind'", "", "multiclass") {
-        * a model built on the fits: causal effects, survival, competing risks or a hurdle model
+        * a model built on the fits: causal effects, survival, competing risks, a hurdle model or counts
         ereturn clear
         ereturn scalar N = `bm_n'
         ereturn scalar num_trees = `bm_num_trees'

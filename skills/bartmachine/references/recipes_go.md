@@ -85,7 +85,7 @@ for _, p := range must(classifier.Predict(ctx, test)) {
 	check(0 <= p && p <= 1)
 }
 fmt.Println(must(classifier.PredictClass(ctx, test, 0.5)))
-// more than two classes: a multiclass model, rows x classes of probabilities
+// more than two classes: a multiclass model, rows x classes of probabilities, probit (Logit in MulticlassOptions: logistic)
 multi := must(bartmachine.BartMachineMulticlass(ctx, train, level[:150], opts, nil))
 fmt.Println(multi.ClassLabels(), must(multi.Predict(ctx, test)).Row(0))
 used := must(multi.InvestigateVarImportance(bartmachine.CountSplits)) // used.Mean: the share of the splits by feature, used.ByForest: by forest (class) and feature
@@ -301,4 +301,19 @@ mu.NumTrees, mu.NumBurnIn, mu.Seed = 50, 250, bartmachine.Seed(1)
 forest := must(bartmachine.BartMachineBcf(ctx, all, z, yObs, mu, nil)) // R's bart_machine_bcf
 fmt.Println(must(forest.Summary()), must(forest.SummaryValues()).Get("estimates").Matrix()) // ATE, ATT, ATC by mean, sd, lower, upper
 check(len(must(forest.BcfEffects(ctx, test, nil, 0.95)).Values("cate_mean")) == 50)
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```go
+years, claims := make([]float64, n), make([]float64, n) // the exposure of each row: the time, or the population, that its count is of
+for i := range n {
+	years[i] = 1 + 3*rng.Float64()
+	claims[i] = math.Floor(years[i]*math.Exp(x1[i]+x2[i]) + rng.Float64())
+}
+own := bartmachine.DefaultWrapperOptions()
+own.Family, own.Exposure = bartmachine.NegativeBinomial, years[:150]
+counts := must(bartmachine.BartMachineCount(ctx, train, claims[:150], opts, own))
+ofTen := must(counts.PredictCount(ctx, test, []float64{10}, 0.95, false)) // of a new count over 10 years: mean, lower, upper, pi_lower, ...
+check(ofTen.Values("mean")[0] <= ofTen.Values("pi_upper")[0])
 ```

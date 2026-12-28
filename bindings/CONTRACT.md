@@ -27,8 +27,8 @@ What a language's rules or types forbid is the only reason to differ, and its do
 - **The kinds of model** that R makes with arguments of `bartMachine()` have functions of their own: `bart_machine_multiclass`, `bart_machine_extended` (additions to the sampler), `bart_machine_ordinal`. Where the
   type of the model must be known when the program is compiled (Java, C#, Swift, Rust, Go), `bart_machine` gives a model of a regression or of two classes, and `bart_machine_classes` the one that the
   labels ask for. In Stata they are options of `bart_machine`, as in R.
-- **`predict`** is R's generic. For causal, survival, recurrent and hurdle models it is `predict` where the language finds the kind when it runs, and `predict_causal`, `predict_survival`, `predict_recurrent`,
-  `predict_hurdle` in Java, C#, PHP, Swift, Rust and Go. R's `predict(type = "class")` is `predict_class` in all.
+- **`predict`** is R's generic. For causal, survival, recurrent, hurdle and count models it is `predict` where the language finds the kind when it runs, and `predict_causal`, `predict_survival`, `predict_recurrent`,
+  `predict_hurdle`, `predict_count` in Java, C#, PHP, Swift, Rust and Go. R's `predict(type = "class")` is `predict_class` in all.
 - **`summary`** is the text that R prints and `summary_values` the numbers, for every kind of model. `tidy`, `augment` and `glance` keep their names.
 - **Without overloads** (Rust, Go) the covariate test of three or more classes is `cov_importance_test_multiclass`.
 - **MATLAB's class** is `BartModel`: a class BartMachine and a function bartMachine would be one file where the file system ignores case.
@@ -87,19 +87,21 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
 8. Errors as the language's own exceptions or error values, with the engine's message. Ctrl+C, a cancel token or a flag stops any long call where
    the language allows it. Models are freed by the garbage collector or a destructor and, where usual, by an explicit close.
 
-9. The models built on the existing fits (2.3.0; `cpp/bart_wrapper_models.hpp`, or `bart_fit_causal()`, `bart_fit_events()`, `bart_fit_recurrent()`,
-   `bart_fit_hurdle()` and `bart_wrapper_*()` in `c/bart.h`): causal effects, survival and competing risks (one fit, by the number of event codes; name
-   both as R does: `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`), recurrent events, hurdle models. Each takes the covariates as data
+9. The models built on the existing fits (2.3.0; counts 2.3.1; `cpp/bart_wrapper_models.hpp`, or `bart_fit_causal()`, `bart_fit_events()`, `bart_fit_recurrent()`,
+   `bart_fit_hurdle()`, `bart_fit_count()` and `bart_wrapper_*()` in `c/bart.h`): causal effects, survival and competing risks (one fit, by the number of event codes; name
+   both as R does: `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`, `count`), recurrent events, hurdle models, and counts (Poisson or negative
+   binomial, with the exposures). Each takes the covariates as data
    (item 2), the response(s), every option of item 1 and those of `bart_wrapper_options`; each gives what R's `print()` / `$estimates` give
    (`bart_wrapper_summary()`), what only fitting gives (`bart_wrapper_fit_results()`), and its predictions (causal effects at new rows; survival
-   curves, RMST and median survival, and the hazard ratio; recurrent events with new histories; hurdle predictions). Results are named arrays: read
+   curves, RMST and median survival, and the hazard ratio; recurrent events with new histories; hurdle predictions; expected counts with the intervals of new counts, `bart_wrapper_count()`, whose exposure is 1 when
+   none is given). Results are named arrays: read
    them once, by name, into the language's own types (a data frame or table where the language has one, else a record of arrays), and keep R's names
    where R has them. Save and load as for item 5: version 3 of the file, which R also reads; loading any file first asks `bart_kind_of()`, so that one
    `bart_machine_load` of the package returns the right kind of model. The text of R's `print()` (`bart_wrapper_summary_text()`) is `summary`, and what printing the model shows;
    the numbers (`bart_wrapper_summary()`) are `summary_values`.
 
 10. Multiclass classification (`bart::Multiclass`, `bart_fit_multiclass()` and `bart_multiclass_*()`): a response with more than two class labels makes a
-    multiclass model, as in R, with the method (probit_independent by default), class order and reference class as options. It gives the class
+    multiclass model, as in R, with the method (`sequential`, `probit_independent`, the default, `probit` or, since 2.3.1, `logit`), class order and reference class as options. It gives the class
     probabilities (means and draws), their credible intervals, the predicted class, the in-sample errors, and the text of R's `summary()` (`bart_multiclass_summary()`). Partial
     dependence, variable importance (by forest and their mean) and the permutation test of covariates by the Brier score, as R's (`bart_multiclass_partial_dependence()`,
     `bart_multiclass_inclusion()`, `bart_multiclass_permutation_test()`), with their plots. The file stores the class

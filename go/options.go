@@ -164,7 +164,7 @@ func optionsOf(c *C.bart_options) *Options {
 		UseMissingData: c.use_missing_data != 0, MissingIndicators: c.missing_indicators != 0,
 		SSqY: VarianceEstimate(c.s_sq_y), SigSqEst: float64(c.sig_sq_est),
 		NumThreads: runtime.GOMAXPROCS(0), KeepLeafYAvg: c.keep_leaf_y_avg != 0, ResponseTransform: ResponseTransform(c.response_transform),
-		Quantile: float64(c.quantile),
+		Quantile:            float64(c.quantile),
 		NonparametricErrors: c.nonparametric_errors != 0, ErrorPrior: DefaultErrorPrior(),
 	}
 	for i, p := range c.mh_prob_steps {

@@ -168,7 +168,7 @@ extension MulticlassModel {
     ///   - threads: the most threads of the predictions of these rows; `nil`: one per processor
     public func summaryValues(test: HeldOutData? = nil, threads: Int? = nil) throws -> SummaryValues {
         let errors = try test.map { try heldOut($0, try summary(), threads).values }
-        let name = [MulticlassOptions.Method.sequential: "sequential", .probitIndependent: "probit_independent", .probit: "probit"][method]
+        let name = [MulticlassOptions.Method.sequential: "sequential", .probitIndependent: "probit_independent", .probit: "probit", .logit: "logit"][method]
         return try SummaryValues("multiclass", classes: classLabels, method: name, errors: errors) { bart_multiclass_summary_values(model, &$0) }
     }
 }

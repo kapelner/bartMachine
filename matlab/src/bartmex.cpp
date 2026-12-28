@@ -489,6 +489,18 @@ O wrapper_options_of(const bart::FitOptions& base, const mxArray* given) {
   if constexpr (std::is_same_v<O, bart::HurdleFitOptions>) {
     take("log_transform", o.log_transform);
   }
+  if constexpr (std::is_same_v<O, bart::CountFitOptions>) {
+    take("negative_binomial", o.negative_binomial);
+    take("exposure", o.exposure);
+    take("prior_sd", o.prior_sd);
+    std::vector<double> prior{o.dispersion_prior_a, o.dispersion_prior_b};
+    take("dispersion_prior", prior);
+    if (prior.size() != 2) {
+      throw std::invalid_argument("DispersionPrior must be two positive numbers");
+    }
+    o.dispersion_prior_a = prior[0];
+    o.dispersion_prior_b = prior[1];
+  }
   return o;
 }
 
@@ -1402,8 +1414,8 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     arguments(1);
     require(mxIsUint8(in[1]), "the bytes of a model must be uint8");
     out[0] = mxCreateDoubleScalar(bart::model_kind_of(static_cast<const unsigned char*>(mxGetData(in[1])), mxGetNumberOfElements(in[1])));
-  } else if (command == "wfit_causal" || command == "wfit_events" || command == "wfit_hurdle" || command == "wfit_recurrent") {
-    // causal (data, treatment, y, options, wrapper); events (data, time, event, options, wrapper); hurdle (data, y, options, wrapper);
+  } else if (command == "wfit_causal" || command == "wfit_events" || command == "wfit_hurdle" || command == "wfit_count" || command == "wfit_recurrent") {
+    // causal (data, treatment, y, options, wrapper); events (data, time, event, options, wrapper); hurdle and count (data, y, options, wrapper);
     // recurrent (data, offsets, times, end times, options, wrapper)
     const Data data(in[1]);
     const int n = data.table.num_rows;
@@ -1446,6 +1458,15 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       const auto o = wrapper_options_of<bart::HurdleFitOptions>(c.options, in[4]);
       watched(c.progress, [&](const bart::ShareDone& report) {
         out[0] = keep_wrapper(bart::WrapperModel::fit_hurdle(data.table, y.data(), o, c.num_threads, report));
+      });
+    } else if (command == "wfit_count") {
+      arguments(4);
+      const std::vector<double> y = numbers_of(in[2]);
+      length(y, "y");
+      const Call c = call_of(in[3]);
+      const auto o = wrapper_options_of<bart::CountFitOptions>(c.options, in[4]);
+      watched(c.progress, [&](const bart::ShareDone& report) {
+        out[0] = keep_wrapper(bart::WrapperModel::fit_count(data.table, y.data(), o, c.num_threads, report));
       });
     } else {
       arguments(6);
@@ -1496,9 +1517,10 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "wfit_results") {
     arguments(1);
     out[0] = results_of(found_in(wrappers(), in[1]).fit_results());
-  } else if (command == "wcausal" || command == "wcurves" || command == "whazard" || command == "wrecurrent" || command == "whurdle") {
+  } else if (command == "wcausal" || command == "wcurves" || command == "whazard" || command == "wrecurrent" || command == "whurdle" || command == "wcount") {
     // (model, data, threads, ...): causal scores ([]: none), conf_level; curves horizon, conf_level; hazard data 0, event, conf_level;
-    // recurrent offsets, times, end times, conf_level; hurdle conf_level, seed ([]: the model's), keep draws
+    // recurrent offsets, times, end times, conf_level; hurdle conf_level, seed ([]: the model's), keep draws;
+    // count exposure ([]: 1 each), conf_level, keep draws
     require(nrhs >= 4, "the number of arguments is wrong");
     const bart::WrapperModel m = found_in(wrappers(), in[1]);
     const Data data(in[2]);
@@ -1526,6 +1548,17 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
         arguments(7);
         const Histories h(in[4], in[5], in[6], data.table.num_rows);
         out[0] = results_of(m.recurrent(data.table, h.view, scalar_of(in[7]), threads));
+      } else if (command == "wcount") {
+        arguments(6);
+        std::vector<double> exposure;
+        const bool given = !mxIsEmpty(in[4]);
+        if (given) {
+          exposure = numbers_of(in[4]);
+          if (exposure.size() != static_cast<std::size_t>(data.table.num_rows)) {
+            throw std::invalid_argument("Exposure must have an element per row of the data, or be one number");
+          }
+        }
+        out[0] = results_of(m.count(data.table, given ? exposure.data() : nullptr, scalar_of(in[5]), scalar_of(in[6]) != 0, threads));
       } else {
         arguments(6);
         std::int32_t seed = 0;

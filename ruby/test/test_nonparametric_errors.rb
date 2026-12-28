@@ -23,7 +23,7 @@ class TestNonparametricErrors < Minitest::Test
     want[name].zip(actual) { |a, b| assert a == b || (a.nan? && b.nan?), "#{name}: #{a} #{b}" }
   end
 
-  def same_text(name, text) = assert_equal(TEXTS.fetch(name).chomp, text.gsub(/built in [0-9.e-]+ secs/, "built in <time> secs").chomp, name)
+  def same_text(name, text) = assert_equal(TEXTS.fetch(name).chomp, text.gsub(/built in [0-9.e-]+ secs on [0-9]+ cores?,/, "built in <time> secs on 2 cores,").chomp, name)
 
   MODELS.each do |name, (x, options)|
     define_method("test_#{name}_is_rs") do

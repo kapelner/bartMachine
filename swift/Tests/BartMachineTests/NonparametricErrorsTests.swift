@@ -41,7 +41,7 @@ final class NonparametricErrorsTests: XCTestCase {
     }
 
     private func sameText(_ name: String, _ text: String, line: UInt = #line) {
-        let masked = text.replacingOccurrences(of: "built in [0-9.e-]+ secs", with: "built in <time> secs", options: .regularExpression)
+        let masked = text.replacingOccurrences(of: "built in [0-9.e-]+ secs on [0-9]+ cores?,", with: "built in <time> secs on 2 cores,", options: .regularExpression)
         let want = StudiesTests.textsOf(Self.folder.appendingPathComponent("messages.txt"))[name]
         XCTAssertEqual(want?.trimmingCharacters(in: .newlines), masked.trimmingCharacters(in: .newlines), name, line: line)
     }

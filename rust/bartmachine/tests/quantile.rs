@@ -94,8 +94,8 @@ fn the_models_are_rs() {
             same(&want, "sigsqs", &trees.get_sigsqs().unwrap());
             let mut text = m.summary().unwrap();
             if let Some(start) = text.find("built in ").map(|i| i + "built in ".len()) {
-                let end = start + text[start..].find(" secs").unwrap();
-                text.replace_range(start..end, "<time>");
+                let end = start + text[start..].find(',').unwrap(); // the time and the number of cores, which is 1 without OpenMP
+                text.replace_range(start..end, "<time> secs on 2 cores");
             }
             let of_r = texts.split_once(&format!("\n== {name}.{state}\n")).unwrap().1.split_once("== ").unwrap().0;
             assert_eq!(text, of_r, "{name}.{state}");

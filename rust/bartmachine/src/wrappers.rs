@@ -1,6 +1,6 @@
-//! The models built on the existing fits (bartMachine 2.3.0): causal effects, survival, competing risks, recurrent events and hurdle models, as
-//! R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
-//! `bart_machine_hurdle()`
+//! The models built on the existing fits (bartMachine 2.3.0): causal effects, survival, competing risks, recurrent events, hurdle models and counts, as
+//! R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`,
+//! `bart_machine_hurdle()` and `bart_machine_count()`
 
 use crate::engine::{all_threads, check, int, text, warn, with_progress, RawTable};
 use crate::error::{invalid, Error, Result};
@@ -23,9 +23,11 @@ pub enum Kind {
     CompetingRisks,
     Recurrent,
     Hurdle,
+    Count,
     MulticlassSequential,
     MulticlassProbitIndependent,
     MulticlassProbit,
+    MulticlassLogit,
     LinearPart,
     RandomIntercepts,
     Ordinal,
@@ -47,9 +49,11 @@ impl Kind {
             ffi::BART_KIND_COMPETING_RISKS => Kind::CompetingRisks,
             ffi::BART_KIND_RECURRENT => Kind::Recurrent,
             ffi::BART_KIND_HURDLE => Kind::Hurdle,
+            ffi::BART_KIND_COUNT => Kind::Count,
             ffi::BART_KIND_MULTICLASS_SEQUENTIAL => Kind::MulticlassSequential,
             ffi::BART_KIND_MULTICLASS_PROBIT_INDEPENDENT => Kind::MulticlassProbitIndependent,
             ffi::BART_KIND_MULTICLASS_PROBIT => Kind::MulticlassProbit,
+            ffi::BART_KIND_MULTICLASS_LOGIT => Kind::MulticlassLogit,
             ffi::BART_KIND_LINEAR_PART => Kind::LinearPart,
             ffi::BART_KIND_RANDOM_INTERCEPTS => Kind::RandomIntercepts,
             ffi::BART_KIND_ORDINAL => Kind::Ordinal,
@@ -71,9 +75,11 @@ impl Kind {
             Kind::CompetingRisks => ffi::BART_KIND_COMPETING_RISKS,
             Kind::Recurrent => ffi::BART_KIND_RECURRENT,
             Kind::Hurdle => ffi::BART_KIND_HURDLE,
+            Kind::Count => ffi::BART_KIND_COUNT,
             Kind::MulticlassSequential => ffi::BART_KIND_MULTICLASS_SEQUENTIAL,
             Kind::MulticlassProbitIndependent => ffi::BART_KIND_MULTICLASS_PROBIT_INDEPENDENT,
             Kind::MulticlassProbit => ffi::BART_KIND_MULTICLASS_PROBIT,
+            Kind::MulticlassLogit => ffi::BART_KIND_MULTICLASS_LOGIT,
             Kind::LinearPart => ffi::BART_KIND_LINEAR_PART,
             Kind::RandomIntercepts => ffi::BART_KIND_RANDOM_INTERCEPTS,
             Kind::Ordinal => ffi::BART_KIND_ORDINAL,
@@ -85,8 +91,8 @@ impl Kind {
             Kind::NonparametricErrors => ffi::BART_KIND_NONPARAMETRIC_ERRORS,
         }
     }
-    /// The engine's name: "regression", "classification", "causal", "survival", "competing_risks", "recurrent", "hurdle",
-    /// "multiclass_sequential", "multiclass_probit_independent", "multiclass_probit", "linear_part",
+    /// The engine's name: "regression", "classification", "causal", "survival", "competing_risks", "recurrent", "hurdle", "count",
+    /// "multiclass_sequential", "multiclass_probit_independent", "multiclass_probit", "multiclass_logit", "linear_part",
     /// "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response", "quantile",
     /// "nonparametric_errors"
     pub fn name(self) -> String {
@@ -130,6 +136,15 @@ pub enum OverlapRule {
     Chisq,
 }
 
+/// The distribution of the counts of [`Options::bart_machine_count`] (R's `family`)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum CountFamily {
+    Poisson,
+    /// For counts that vary more: the variance is mean + mean^2 / kappa
+    NegativeBinomial,
+}
+
 /// The settings of the models built on the fits, besides those of [`Options`]. The defaults are the engine's.
 ///
 /// ```
@@ -161,6 +176,14 @@ pub struct WrapperOptions {
     pub num_time_points: usize,
     /// Hurdle: model the positive part on the log scale
     pub log_transform: bool,
+    /// Counts: their distribution
+    pub family: CountFamily,
+    /// Counts: a positive number per row, the time or the population that its count is of, which multiplies its mean; `None`: 1 each
+    pub exposure: Option<Vec<f64>>,
+    /// Counts: the prior standard deviation of the logarithm of the rate; `None`: from the counts and `k`
+    pub prior_sd: Option<f64>,
+    /// Negative binomial counts: kappa / (1 + kappa) ~ Beta(a, b)
+    pub dispersion_prior: [f64; 2],
 }
 
 impl Default for WrapperOptions {
@@ -180,6 +203,10 @@ impl Default for WrapperOptions {
             event_level: None,
             num_time_points: w.num_time_points.max(0) as usize,
             log_transform: w.log_transform != 0,
+            family: if w.negative_binomial != 0 { CountFamily::NegativeBinomial } else { CountFamily::Poisson },
+            exposure: None,
+            prior_sd: Some(w.prior_sd).filter(|s| !s.is_nan()),
+            dispersion_prior: w.dispersion_prior,
         }
     }
 }
@@ -208,11 +235,23 @@ impl WrapperOptions {
         WrapperOptions::default()
     }
     setters!(conf_level: f64, binary: bool, propensity: Propensity, overlap_rule: OverlapRule, exclude_flagged: bool, num_time_points: usize,
-        log_transform: bool);
+        log_transform: bool, family: CountFamily, dispersion_prior: [f64; 2]);
     /// Sets [`added_weights`](WrapperOptions#structfield.added_weights).
     #[must_use]
     pub fn added_weights(mut self, weights: impl Into<Vec<f64>>) -> Self {
         self.added_weights = Some(weights.into());
+        self
+    }
+    /// Sets [`exposure`](WrapperOptions#structfield.exposure).
+    #[must_use]
+    pub fn exposure(mut self, exposure: impl Into<Vec<f64>>) -> Self {
+        self.exposure = Some(exposure.into());
+        self
+    }
+    /// Sets [`prior_sd`](WrapperOptions#structfield.prior_sd).
+    #[must_use]
+    pub fn prior_sd(mut self, prior_sd: f64) -> Self {
+        self.prior_sd = Some(prior_sd);
         self
     }
     /// Sets [`overlap_cut`](WrapperOptions#structfield.overlap_cut).
@@ -267,6 +306,14 @@ impl<'w> RawWrapperOptions<'w> {
         }
         c.num_time_points = int("num_time_points", w.num_time_points)?;
         c.log_transform = w.log_transform.into();
+        c.negative_binomial = (w.family == CountFamily::NegativeBinomial).into();
+        if let Some(exposure) = &w.exposure {
+            c.exposure = exposure.as_ptr();
+        }
+        if let Some(prior_sd) = w.prior_sd {
+            c.prior_sd = prior_sd;
+        }
+        c.dispersion_prior = w.dispersion_prior;
         Ok(RawWrapperOptions { options: c, _event_level: event_level, _borrowed: std::marker::PhantomData })
     }
 }
@@ -462,6 +509,13 @@ impl Options {
     pub fn bart_machine_hurdle(&self, covariates: &Table<'_>, y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
         self.run().bart_machine_hurdle(covariates, y, wrapper)
     }
+    /// Poisson or negative binomial regression of counts with log-linear BART (Murray 2021; R's `bart_machine_count()`): the logarithm of the rate is a sum of trees, and
+    /// the mean of a row is its exposure times its rate. `y`: whole numbers, not negative and not all 0. Of [`WrapperOptions`] it takes `family`, `exposure`, `prior_sd`,
+    /// `dispersion_prior` and `conf_level`; of [`Options`] not `sample_k(true)`, `num_warm_start`, `dispersed_starts` and those of the error variance (`q`, `nu`, `s_sq_y`,
+    /// `sig_sq_est`), which a count model does not have. [`WrapperModel::predict_count`] predicts.
+    pub fn bart_machine_count(&self, covariates: &Table<'_>, y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        self.run().bart_machine_count(covariates, y, wrapper)
+    }
 }
 
 impl Run<'_> {
@@ -535,9 +589,19 @@ impl Run<'_> {
             ffi::bart_fit_hurdle(t, y.as_ptr(), o, w, threads, progress, user, out)
         })
     }
+
+    pub fn bart_machine_count(&mut self, covariates: &Table<'_>, y: &[f64], wrapper: &WrapperOptions) -> Result<WrapperModel> {
+        rows("y", y.len(), covariates)?;
+        if let Some(exposure) = &wrapper.exposure {
+            rows("the exposure", exposure.len(), covariates)?;
+        }
+        self.fit_wrapper(covariates, Kind::Count, wrapper, |t, o, w, threads, progress, user, out| unsafe {
+            ffi::bart_fit_count(t, y.as_ptr(), o, w, threads, progress, user, out)
+        })
+    }
 }
 
-/// A model built on the fits: causal effects, survival, competing risks, recurrent events or a hurdle model. Its functions for another kind
+/// A model built on the fits: causal effects, survival, competing risks, recurrent events, a hurdle model or counts. Its functions for another kind
 /// return [`Error::Invalid`].
 ///
 /// Several threads can use it at once; it is freed when it is dropped.
@@ -743,6 +807,26 @@ impl WrapperModel {
         let seed_pointer = seed.as_ref().map_or(std::ptr::null(), |s| s as *const i32);
         results(|out| unsafe { ffi::bart_wrapper_hurdle(self.raw(), t.as_ptr(), conf_level, seed_pointer, keep_draws.into(), threads, out) })
     }
+
+    /// Counts: `mean`, `sd`, `lower`, `upper` of the expected count, `pi_lower`, `pi_upper`, the prediction interval of a new count (whole numbers, from its exact
+    /// predictive distribution, so it covers at least `conf_level`), `prob_zero`, the probability that it is 0, and, with `keep_draws`, `mean_draws`. `exposure`: a
+    /// positive number per row, or one for all; `None`: 1 each, so that the expected count is the rate. R's default of `conf_level` is that of the model
+    /// (`summary_values()?["conf_level"]`).
+    pub fn predict_count(&self, covariates: &Table<'_>, exposure: Option<&[f64]>, conf_level: f64, keep_draws: bool) -> Result<Results> {
+        let each = match exposure {
+            Some(&[one]) => Some(vec![one; covariates.num_rows()]),
+            Some(given) => {
+                rows("the exposure", given.len(), covariates)?;
+                Some(given.to_vec())
+            }
+            None => None,
+        };
+        self.warn_of(covariates)?;
+        let t = RawTable::new(covariates)?;
+        let threads = self.threads()?;
+        let exposure = each.as_ref().map_or(std::ptr::null(), |e| e.as_ptr());
+        results(|out| unsafe { ffi::bart_wrapper_count(self.raw(), t.as_ptr(), exposure, conf_level, keep_draws.into(), threads, out) })
+    }
 }
 
 /// A model of any kind, as [`bart_machine_load`] gives it. `try_into()` makes the type of its kind of it:
@@ -756,7 +840,7 @@ impl WrapperModel {
 pub enum AnyModel {
     /// regression or classification
     Plain(Model),
-    /// causal effects, survival, competing risks, recurrent events or hurdle
+    /// causal effects, survival, competing risks, recurrent events, hurdle or counts
     Wrapper(WrapperModel),
     /// three or more classes
     Multiclass(crate::MulticlassModel),
@@ -814,7 +898,7 @@ pub fn bart_machine_load(path: impl AsRef<Path>) -> Result<AnyModel> {
 pub fn from_bytes(bytes: &[u8]) -> Result<AnyModel> {
     Ok(match Kind::of_bytes(bytes)? {
         Kind::Regression | Kind::Classification => AnyModel::Plain(Model::from_bytes(bytes)?),
-        Kind::MulticlassSequential | Kind::MulticlassProbitIndependent | Kind::MulticlassProbit => {
+        Kind::MulticlassSequential | Kind::MulticlassProbitIndependent | Kind::MulticlassProbit | Kind::MulticlassLogit => {
             AnyModel::Multiclass(crate::MulticlassModel::from_bytes(bytes)?)
         }
         Kind::LinearPart | Kind::RandomIntercepts | Kind::Ordinal | Kind::Heteroskedastic | Kind::Censored | Kind::LogResponse

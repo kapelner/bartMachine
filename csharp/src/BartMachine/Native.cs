@@ -61,6 +61,10 @@ internal static unsafe partial class Native
         public byte* EventLevel;
         public int NumTimePoints;
         public int LogTransform;
+        public int NegativeBinomial;
+        public double* Exposure;
+        public double PriorSd;
+        public double DispersionPriorA, DispersionPriorB; // an array of two in C
     }
 
     /// <summary>bart_multiclass_options</summary>
@@ -261,6 +265,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_fit_events(TableHandle covariates, double* time, int* events, Options* options, WrapperOptions* wrapperOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
     [LibraryImport(Library)] internal static partial int bart_fit_recurrent(TableHandle covariates, int* offsets, double* eventTimes, double* endTime, Options* options, WrapperOptions* wrapperOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
     [LibraryImport(Library)] internal static partial int bart_fit_hurdle(TableHandle covariates, double* y, Options* options, WrapperOptions* wrapperOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_fit_count(TableHandle covariates, double* y, Options* options, WrapperOptions* wrapperOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
     [LibraryImport(Library)] internal static partial void bart_wrapper_free(nint model);
     [LibraryImport(Library)] internal static partial int bart_wrapper_serialize(WrapperHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_wrapper_deserialize(byte* buffer, nuint size, nint* model);
@@ -287,6 +292,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_wrapper_hazard_ratio(WrapperHandle model, TableHandle rows1, TableHandle rows0, int @event, double confLevel, int numThreads, nint* results);
     [LibraryImport(Library)] internal static partial int bart_wrapper_recurrent(WrapperHandle model, TableHandle covariates, int* offsets, double* eventTimes, double* endTime, double confLevel, int numThreads, nint* results);
     [LibraryImport(Library)] internal static partial int bart_wrapper_hurdle(WrapperHandle model, TableHandle covariates, double confLevel, int* seed, int keepDraws, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_count(WrapperHandle model, TableHandle covariates, double* exposure, double confLevel, int keepDraws, int numThreads, nint* results);
 
     [LibraryImport(Library)] internal static partial void bart_multiclass_options_default(MulticlassOptions* options, nuint size);
     [LibraryImport(Library)] internal static partial int bart_fit_multiclass(TableHandle data, int* y, byte** classLabels, int numClasses, Options* options, MulticlassOptions* multiclassOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);

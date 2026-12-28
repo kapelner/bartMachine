@@ -133,7 +133,7 @@ impl std::ops::Deref for CrossValidation {
 pub struct CvOptions {
     /// The numbers of trees to try; empty: 50 and 200
     pub num_trees_cvs: Vec<usize>,
-    /// The values of `k` to try; empty: 2, 3, 5 for regression and 0.5, 1, 2 for classification, or only 2 if `k` is drawn
+    /// The values of `k` to try; empty: 2, 3, 5 for regression and 0.5, 1, 2 for classification (1, 2, 3.5 for `Logit`), or only 2 if `k` is drawn
     pub k_cvs: Vec<f64>,
     /// Pairs of `nu` and `q` to try (regression only); empty: (3, 0.9), (3, 0.99), (10, 0.75)
     pub nu_q_cvs: Vec<(f64, f64)>,

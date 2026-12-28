@@ -83,10 +83,10 @@ pairs in the manner of MathWorks' functions, such as `'NumTrees', 100`; names ar
 ## More than two classes, and the models built on the fits
 
 A response with three or more classes makes a `bartmachine.MulticlassModel`, as R's `bartMachine` does (`'MulticlassMethod'`: `'probit_independent'`, the
-default, `'sequential'` with `'ClassOrder'`, `'probit'` with `'ReferenceClass'`); `predict` gives rows x classes of probabilities, and the file holds
+default, `'sequential'` with `'ClassOrder'`, `'probit'` with `'ReferenceClass'`, `'logit'`, multinomial logistic regression); `predict` gives rows x classes of probabilities, and the file holds
 the labels. Its `pdPlot` and `investigateVarImportance`, and `bartmachine.covImportanceTest` of such a response, are R's `pd_plot()`,
-`investigate_var_importance()` and `cov_importance_test()` of these models. `bartmachine.bartMachineCausal`, `bartMachineSurvival`, `bartMachineCompetingRisks`, `bartMachineRecurrent` and `bartMachineHurdle` are R's `bart_machine_causal`,
-`bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`, computed by the same engine; they return
+`investigate_var_importance()` and `cov_importance_test()` of these models. `bartmachine.bartMachineCausal`, `bartMachineSurvival`, `bartMachineCompetingRisks`, `bartMachineRecurrent`, `bartMachineHurdle` and `bartMachineCount` are R's `bart_machine_causal`,
+`bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` and `bart_machine_count`, computed by the same engine; they return
 a `bartmachine.WrapperModel`, whose `predict` gives a struct of results under R's names. `bartmachine.bartMachineLoad` returns the class of a file's kind.
 `toBytes(model, 1)` and `bartMachineSave(model, path, 'Version', 1)` write the layout of bartMachine 2.2.
 
@@ -94,6 +94,8 @@ a `bartmachine.WrapperModel`, whose `predict` gives a struct of results under R'
 causal = bartmachine.bartMachineCausal(X, treatment, y, 'Seed', 1, 'NumChains', 4);
 s = summaryValues(causal);        % s.estimates: ATE, ATT, ATC by estimate, sd, lower, upper
 r = predict(causal, Xnew);        % r.cate_mean, r.cate_lower, ...
+counts = bartmachine.bartMachineCount(X, claims, 'Exposure', years, 'Family', 'negative_binomial', 'Seed', 1);
+r = predict(counts, Xnew, 'Exposure', 10);   % r.mean, r.pi_lower, r.pi_upper, r.prob_zero
 survival = bartmachine.bartMachineSurvival(X, time, event, 'NumTimePoints', 20, 'Seed', 1);
 curves = predict(survival, Xnew); % curves.survival_mean (times x rows), curves.rmst_mean, ...
 ```
@@ -119,7 +121,7 @@ R's plot of the residuals (`'Plot', false`: no plot). `summaryValues(model)` has
 
 ## Linear parts, random intercepts, censored and ordinal responses, causal forests
 
-`bartmachine.bartMachineExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or `nonparametric_errors`;
+`bartmachine.bartMachineExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile` or `nonparametric_errors`;
 `bartmachine.bartMachineOrdinal` that with an ordered factor (`bartmachine.bartMachine` calls it for an ordinal categorical of more than two categories); both return a
 `bartmachine.ExtendedModel`. `bartmachine.bartMachineBcf` is `bart_machine_bcf()` and returns a `bartmachine.BcfModel`.
 `bartMachineConvergenceDiagnostics(model, X)` of an `ExtendedModel` checks the chains as R does, f(x) with the linear part and the intercepts.
@@ -127,6 +129,7 @@ R's plot of the residuals (`'Plot', false`: no plot). `summaryValues(model)` has
 ```matlab
 grouped = bartmachine.bartMachineExtended(X, y, 'LinearCovariates', 'age', 'RandomIntercepts', 'school');
 r = predict(grouped, Xnew);                           % r.mean, intervals, r.sd_mean; getLinearPart(grouped)
+q90 = bartmachine.bartMachine(X, y, 'Quantile', 0.9);  r = predict(q90, Xnew);   % the 0.9 quantile of y instead of its mean
 skewed = bartmachine.bartMachine(X, y, 'NonparametricErrors', true);  e = getErrorDensity(skewed);  plot(e.grid, e.density)   % errors that are not normal
 aft = bartmachine.bartMachineExtended(X, log(time), 'Censored', event == 0);  curves = bartMachineAftSurvival(aft, Xnew, [1 2 5]);
 ordered = bartmachine.bartMachineOrdinal(X, grade, 'Levels', {'low', 'mid', 'high'});     % predict gives class_probs

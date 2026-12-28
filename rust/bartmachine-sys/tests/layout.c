@@ -121,6 +121,8 @@ static int32_t (*fit_recurrent)(const bart_table*, const int32_t*, const double*
                                 int32_t, int (*)(double, void*), void*, bart_wrapper**) = bart_fit_recurrent;
 static int32_t (*fit_hurdle)(const bart_table*, const double*, const bart_options*, const bart_wrapper_options*, int32_t, int (*)(double, void*), void*,
                              bart_wrapper**) = bart_fit_hurdle;
+static int32_t (*fit_count)(const bart_table*, const double*, const bart_options*, const bart_wrapper_options*, int32_t, int (*)(double, void*), void*,
+                            bart_wrapper**) = bart_fit_count;
 static void (*wrapper_free)(bart_wrapper*) = bart_wrapper_free;
 static int32_t (*wrapper_save)(const bart_wrapper*, const char*) = bart_wrapper_save;
 static int32_t (*wrapper_load)(const char*, bart_wrapper**) = bart_wrapper_load;
@@ -174,6 +176,7 @@ static int32_t (*plot_multiclass_var_importance)(const char* const*, const doubl
 static int32_t (*plot_multiclass_permutation_test)(double, const double*, int32_t, double, const char*, bart_figure**) = bart_plot_multiclass_permutation_test;
 static int32_t (*multiclass_covariances)(const bart_multiclass*, double*) = bart_multiclass_covariances;
 static int32_t (*hurdle)(const bart_wrapper*, const bart_table*, double, const int32_t*, int32_t, int32_t, bart_results**) = bart_wrapper_hurdle;
+static int32_t (*count)(const bart_wrapper*, const bart_table*, const double*, double, int32_t, int32_t, bart_results**) = bart_wrapper_count;
 static int32_t (*fit_messages)(const bart_table*, const bart_options*, const char*, int32_t, char*, size_t*) = bart_fit_messages;
 static int32_t (*permutations_warning)(int32_t, double, char*, size_t*) = bart_permutations_warning;
 static int32_t (*new_data_warning)(const bart_model*, const bart_table*, char*, size_t*) = bart_new_data_warning;
@@ -380,6 +383,10 @@ int main(void) {
   WOPTION(event_level);
   WOPTION(num_time_points);
   WOPTION(log_transform);
+  WOPTION(negative_binomial);
+  WOPTION(exposure);
+  WOPTION(prior_sd);
+  WOPTION(dispersion_prior);
   printf("bart_multiclass_options %zu\n", sizeof(bart_multiclass_options));
   MOPTION(size);
   MOPTION(method);
@@ -434,15 +441,17 @@ int main(void) {
   FIELD(bart_bcf_options, overlap_cut);
   FIELD(bart_bcf_options, exclude_flagged);
   FIELD(bart_bcf_options, conf_level);
-  printf("extended %d %d %d %d %d %d %d %d %d %d\n", BART_KIND_LINEAR_PART, BART_KIND_RANDOM_INTERCEPTS, BART_KIND_ORDINAL, BART_KIND_HETEROSKEDASTIC,
-         BART_KIND_BCF, BART_KIND_CENSORED, BART_KIND_LOG_RESPONSE, BART_KIND_QUANTILE, BART_TRANSFORM_NONE, BART_TRANSFORM_LOG);
+  printf("extended %d %d %d %d %d %d %d %d %d %d %d\n", BART_KIND_LINEAR_PART, BART_KIND_RANDOM_INTERCEPTS, BART_KIND_ORDINAL, BART_KIND_HETEROSKEDASTIC,
+         BART_KIND_BCF, BART_KIND_CENSORED, BART_KIND_LOG_RESPONSE, BART_KIND_QUANTILE, BART_KIND_NONPARAMETRIC_ERRORS, BART_TRANSFORM_NONE, BART_TRANSFORM_LOG);
   printf("tests %d %d %d %d %d %d %d %d %d %d %d %d\n", BART_TEST_BREUSCH_PAGAN, BART_TEST_WHITE, BART_TEST_BART, BART_TEST_LJUNG_BOX,
          BART_TEST_DURBIN_WATSON, BART_TEST_BART_ORDER, BART_TEST_GROUPS, BART_TEST_BART_GROUPS, BART_TEST_MORANS_I, BART_TEST_BART_COORDINATES,
          BART_TEST_SHAPIRO_WILK, BART_TEST_T_TEST_MEAN_ZERO);
-  printf("multiclass %d %d %d %d %d %d\n", BART_KIND_MULTICLASS_SEQUENTIAL, BART_KIND_MULTICLASS_PROBIT_INDEPENDENT, BART_KIND_MULTICLASS_PROBIT,
-         BART_MULTICLASS_SEQUENTIAL, BART_MULTICLASS_PROBIT_INDEPENDENT, BART_MULTICLASS_PROBIT);
-  printf("kinds %d %d %d %d %d %d %d %d %d %d\n", BART_KIND_REGRESSION, BART_KIND_CLASSIFICATION, BART_KIND_CAUSAL, BART_KIND_SURVIVAL,
-         BART_KIND_COMPETING_RISKS, BART_KIND_RECURRENT, BART_KIND_HURDLE, BART_PROPENSITY_NONE, BART_PROPENSITY_ESTIMATED, BART_PROPENSITY_GIVEN);
+  printf("multiclass %d %d %d %d %d %d %d %d\n", BART_KIND_MULTICLASS_SEQUENTIAL, BART_KIND_MULTICLASS_PROBIT_INDEPENDENT, BART_KIND_MULTICLASS_PROBIT,
+         BART_MULTICLASS_SEQUENTIAL, BART_MULTICLASS_PROBIT_INDEPENDENT, BART_MULTICLASS_PROBIT,
+         BART_KIND_MULTICLASS_LOGIT, BART_MULTICLASS_LOGIT);
+  printf("kinds %d %d %d %d %d %d %d %d %d %d %d\n", BART_KIND_REGRESSION, BART_KIND_CLASSIFICATION, BART_KIND_CAUSAL, BART_KIND_SURVIVAL,
+         BART_KIND_COMPETING_RISKS, BART_KIND_RECURRENT, BART_KIND_HURDLE, BART_PROPENSITY_NONE, BART_PROPENSITY_ESTIMATED, BART_PROPENSITY_GIVEN,
+         BART_KIND_COUNT);
   printf("codes %d %d %d %d %d %d\n", BART_OK, BART_INVALID, BART_FAILED, BART_INTERRUPTED, BART_OLS, BART_VARIANCE);
   return 0;
 }

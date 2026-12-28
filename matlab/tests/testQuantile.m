@@ -79,7 +79,7 @@ for s = 1:2
     end
     trees = m.treeModel();
     same(want, 'sigsqs', trees.getSigsqs());
-    assert(strcmp(regexprep(m.summary(), 'built in [0-9.e-]+ secs', 'built in <time> secs'), textOf([name '.' states{s}])));
+    assert(strcmp(regexprep(m.summary(), 'built in [0-9.e-]+ secs on [0-9]+ cores?,', 'built in <time> secs on 2 cores,'), textOf([name '.' states{s}])));
     t = m.bartPredictForTestData(d.X, flipud(d.y));
     same(want, 'test_y_hat', t.YHat);
     same(want, 'test_e', t.e);

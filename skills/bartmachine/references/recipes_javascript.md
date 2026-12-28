@@ -44,7 +44,7 @@ const labels = X.map((r) => (r.x1 + 0.2 * normal() > 0.5 ? "high" : "low"));
 const classifier = await bart.bartMachine(xTrain, labels.slice(0, 150), { positiveClass: "high", seed: 1 });   // probabilities of "high"
 const pHigh = await classifier.predict(xTest);
 assert(Array.from(pHigh).every((p) => p >= 0 && p <= 1));
-const level = X.map((r) => (r.x1 < 1 / 3 ? "low" : r.x1 < 2 / 3 ? "mid" : "high"));                   // three classes: multiclass
+const level = X.map((r) => (r.x1 < 1 / 3 ? "low" : r.x1 < 2 / 3 ? "mid" : "high"));                   // three classes: multiclass (multiclassMethod: "logit": logistic)
 const multi = await bart.bartMachine(xTrain, level.slice(0, 150), { numTrees: 20, seed: 1 });
 assert((await multi.predict(xTest)).toArrays().every((row) => Math.abs(row.reduce((a, b) => a + b) - 1) < 1e-9));
 console.log(multi.investigateVarImportance().mean);                             // which features split; .figure() draws it
@@ -196,4 +196,14 @@ assert((await q90.bartPredictForTestData(xTest, yTest)).check_loss > 0);        
 const forest = await bart.bartMachineBcf(X, z, yObs, { seed: 1, numTrees: 50, numEffectTrees: 20, numBurnIn: 250 });   // defaults: 200, 50, 500
 console.log(forest.estimates());                                                                                // ATE, ATT, ATC
 assert.equal((await forest.bcfEffects(xTest)).cate_mean.length, xTest.length);
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```javascript
+const years = X.map(() => 1 + 3 * uniform());             // the exposure of each row: the time, or the population, that its count is of
+const claims = X.map((r, i) => Math.floor(years[i] * Math.exp(r.x1 + r.x2) + uniform()));
+const counts = await bart.bartMachineCount(xTrain, claims.slice(0, 150), { exposure: years.slice(0, 150), family: "negative_binomial", seed: 1, numTrees: 50 });
+const c = await counts.predict(xTest, { exposure: 10 });  // of a new count over 10 years: mean, lower, upper, pi_lower, pi_upper, prob_zero
+assert(Array.from(c.mean).every((m, i) => c.pi_lower[i] <= m && m <= c.pi_upper[i]));
 ```

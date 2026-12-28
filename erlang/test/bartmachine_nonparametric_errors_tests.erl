@@ -28,7 +28,7 @@ same_text(Key, Text) ->
     {ok, Bin} = file:read_file(path(["dpm", "messages.txt"])),
     Texts = maps:from_list([begin [Name, T] = binary:split(Part, <<"\n">>), {Name, string:trim(T, trailing, "\n")} end
                             || Part <- binary:split(<<"\n", Bin/binary>>, <<"\n== ">>, [global, trim_all])]),
-    Masked = re:replace(Text, "built in [0-9.e-]+ secs", "built in <time> secs", [{return, binary}]),
+    Masked = re:replace(Text, "built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,", [{return, binary}]),
     ?assertEqual({Key, maps:get(Key, Texts)}, {Key, string:trim(Masked, trailing, "\n")}).
 
 %% a matrix (a list of rows) column by column, as the file has it

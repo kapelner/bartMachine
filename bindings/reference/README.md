@@ -159,3 +159,11 @@ proportions, `cov_importance_test()` and `pd_plot()` of the three multiclass met
 `wrappers/causal.bart` at two levels, and of a causal forest that leaves flagged units out; the lines `errors...` of the first four the held-out errors of `summary(model, new_data = X, new_y = rev(y))`; `messages.txt` what R prints before it fits the models of `extended/`. The time to build is left out. Every number is compared with
 `==`, but the Shapiro-Wilk and t-tests, which R computes with its own `shapiro.test()` and `t.test()`, to 1e-9. `cpp_tests/test_checks.py` does it through the C interface and
 shows the arguments of every case.
+
+## Counts and multinomial logistic classification (`log_linear/`)
+
+Written by `make_log_linear_reference.R`, whose header lists the models and results, in the format of `nodes/`: the model files of three count models (Poisson and negative binomial with
+exposures, Poisson with missing values, `poisson.bart`, `negative_binomial.bart`, `poisson_missing.bart`) and of `bartMachine(multiclass_method = "logit")` (`logit.bart`, of the data of
+`multiclass/`), what R gives for each (`<name>.txt`: predictions with and without exposures, `summary()`, for logit also the importance, the covariate test, partial dependence, the held-out
+errors, the convergence diagnostics and `bartMachineCV()`), and what R prints (`messages.txt`). `data.csv` holds the counts and the exposures. `cpp_tests/test_log_linear.py` compares them
+through the C interface. Every number is compared with `==`, and every saved file byte for byte.

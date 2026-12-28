@@ -42,7 +42,7 @@ class TestQuantile < Minitest::Test
         predicted.merge!(m.get_linear_part) if name == "mixed"
         predicted.each { |key, values| same(want, key, values) }
         same(want, "sigsqs", m.trees.get_sigsqs)
-        assert_equal TEXTS["#{name}.#{state}"], m.summary.gsub(/built in [0-9.e-]+ secs/, "built in <time> secs")
+        assert_equal TEXTS["#{name}.#{state}"], m.summary.gsub(/built in [0-9.e-]+ secs on [0-9]+ cores?,/, "built in <time> secs on 2 cores,")
         test = m.bart_predict_for_test_data(X, Y.reverse)
         assert_equal ["y_hat", "e", *ERRORS], test.keys
         test.each { |key, values| same(want, "test.#{key}", values) }

@@ -27,7 +27,7 @@
 //! |---|---|
 //! | data | [`Table`], [`Response`] |
 //! | models | [`Options::bart_machine`], [`Model`] |
-//! | models built on the fits | [`Options::bart_machine_causal`], [`Options::bart_machine_survival`], [`Options::bart_machine_competing_risks`], [`Options::bart_machine_recurrent`], [`Options::bart_machine_hurdle`], [`WrapperModel`], [`Results`] |
+//! | models built on the fits | [`Options::bart_machine_causal`], [`Options::bart_machine_survival`], [`Options::bart_machine_competing_risks`], [`Options::bart_machine_recurrent`], [`Options::bart_machine_hurdle`], [`Options::bart_machine_count`], [`WrapperModel`], [`Results`] |
 //! | three or more classes | [`Options::bart_machine_multiclass`], [`Options::bart_machine_classes`], [`MulticlassModel`] |
 //! | linear parts, random intercepts, censored and ordinal responses, unequal noise | [`Options::bart_machine_extended`], [`Options::bart_machine_ordinal`], [`ExtendedOptions`], [`ExtendedModel`] |
 //! | the logarithm of the response | [`Options::response_transform`], [`ResponseTransform`] |
@@ -101,7 +101,7 @@ pub use tuning::{
     permutations_warning, ConfusionMatrix, CrossValidation, CvClassificationErrors, CvFit, CvOptions, Loss, Search, SelectedVariablesCv, SelectionCv,
     SelectionRule,
 };
-pub use wrappers::{bart_machine_load, from_bytes, AnyModel, Kind, NamedArray, OverlapRule, Propensity, Results, Role, WrapperModel, WrapperOptions};
+pub use wrappers::{bart_machine_load, from_bytes, AnyModel, CountFamily, Kind, NamedArray, OverlapRule, Propensity, Results, Role, WrapperModel, WrapperOptions};
 
 /// The counterpart of R's vignette, *bartMachine: Machine Learning with Bayesian Additive Regression Trees*: its sections, data, settings and seeds
 /// with this crate, and the same numbers. It is `rust/docs/vignette.md` in the repository, which GitHub shows with its mathematics:

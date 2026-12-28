@@ -102,14 +102,14 @@ func TestModelsWithNonparametricErrorsAreRs(t *testing.T) {
 					r.same("beta", must(m.GetLinearPart())(t).Values("beta")...)
 				}
 				r.same("sigsqs", must(must(m.Trees())(t).GetSigsqs())(t)...)
-				sameMasked(t, name+"."+state, must(m.Summary())(t), texts[name+"."+state])
+				sameBuild(t, name+"."+state, must(m.Summary())(t), texts[name+"."+state])
 				held := HeldOutData{NewData: all, NewY: backwards}
 				errors := must(m.SummaryValues(held))(t).Values
 				for _, what := range r.of("errors") {
 					r.same("errors."+what, errors.Values(what)...)
 				}
 				if name == "plain" && state == "fit" {
-					sameMasked(t, "plain.held_out", must(m.Summary(held))(t), texts["plain.held_out"])
+					sameBuild(t, "plain.held_out", must(m.Summary(held))(t), texts["plain.held_out"])
 				}
 			}
 			values2 := must(fitted.SummaryValues())(t).Values
@@ -122,7 +122,7 @@ func TestModelsWithNonparametricErrorsAreRs(t *testing.T) {
 			if slices.Contains(values2.Names(), "normality_p_val") {
 				t.Error("the errors are tested for normality")
 			}
-			sameMasked(t, name+".convergence", must(fitted.BartMachineConvergenceDiagnostics(background, all, nil))(t).Text, texts[name+".convergence"])
+			sameBuild(t, name+".convergence", must(fitted.BartMachineConvergenceDiagnostics(background, all, nil))(t).Text, texts[name+".convergence"])
 			if _, err := fitted.CheckAssumptionErrorNormality(nil); err == nil || !strings.Contains(err.Error(), "does not assume normal errors") {
 				t.Error(err)
 			}

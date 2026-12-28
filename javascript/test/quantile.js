@@ -34,7 +34,7 @@ export function quantileSuite(name, bart, { threaded }) {
           assert.deepEqual(Object.keys(all).sort(), ["draws", "lower", "mean", "upper"]);
           for (const [key, values] of Object.entries({ ...all, ...(model === "mixed" ? m.getLinearPart() : {}) })) same(values, want[key], `${state} ${key}`);
           same(m.trees().getSigsqs(), want.sigsqs, "sigsqs");
-          assert.equal(m.summary().replace(/built in [0-9.e-]+ secs/, "built in <time> secs"), TEXTS[`${model}.${state}`]);
+          assert.equal(m.summary().replace(/built in [0-9.e-]+ secs on [0-9]+ cores?,/, "built in <time> secs on 2 cores,"), TEXTS[`${model}.${state}`]);
           const { yHat, e, ...errors } = await m.bartPredictForTestData(X, [...Y].reverse());
           same(yHat, want["test.y_hat"], "yHat");
           same(e, want["test.e"], "e");

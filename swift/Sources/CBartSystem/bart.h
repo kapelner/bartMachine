@@ -369,6 +369,7 @@ BART_API bart_status bart_shapiro_wilk(const double* x, int32_t n, double* w, do
 #define BART_KIND_COMPETING_RISKS 12
 #define BART_KIND_RECURRENT 13
 #define BART_KIND_HURDLE 14
+#define BART_KIND_COUNT 15 /* since 2.3.1 */
 
 #define BART_PROPENSITY_NONE 0
 #define BART_PROPENSITY_ESTIMATED 1
@@ -407,6 +408,11 @@ typedef struct {
   int32_t num_time_points; /* 0: every distinct time */
   /* hurdle */
   int32_t log_transform; /* 1 (default): the positive part on the log scale */
+  /* counts (since 2.3.1) */
+  int32_t negative_binomial;  /* 0 (default): Poisson; 1: the variance is mean + mean^2 / kappa */
+  const double* exposure;     /* NULL: 1 each; or a positive number per row, which multiplies the row's mean */
+  double prior_sd;            /* the prior standard deviation of the logarithm of the rate; NaN: from the counts and k */
+  double dispersion_prior[2]; /* negative binomial: kappa / (1 + kappa) ~ Beta(a, b): 5, 3 */
 } bart_wrapper_options;
 BART_API void bart_wrapper_options_default(bart_wrapper_options* options, size_t size);
 
@@ -427,6 +433,11 @@ BART_API bart_status bart_fit_recurrent(const bart_table* covariates, const int3
 BART_API bart_status bart_fit_hurdle(const bart_table* covariates, const double* y, const bart_options* options,
                                      const bart_wrapper_options* wrapper_options, int32_t num_threads, bart_progress progress, void* user,
                                      bart_wrapper** out);
+/* Counts (since 2.3.1; R's bart_machine_count()): log-linear BART (Murray 2021). y: whole numbers, not negative and not all 0. The options sample_k = 1,
+ * num_warm_start and dispersed_starts are BART_INVALID, and so are q, nu, s_sq_y and sig_sq_est other than their defaults (there is no error variance). */
+BART_API bart_status bart_fit_count(const bart_table* covariates, const double* y, const bart_options* options,
+                                    const bart_wrapper_options* wrapper_options, int32_t num_threads, bart_progress progress, void* user,
+                                    bart_wrapper** out);
 BART_API void bart_wrapper_free(bart_wrapper* model);
 
 BART_API bart_status bart_wrapper_save(const bart_wrapper* model, const char* path);
@@ -436,12 +447,12 @@ BART_API bart_status bart_wrapper_deserialize(const unsigned char* buffer, size_
 /* The kind of model (BART_KIND_...) in a model file, to choose between bart_load() and bart_wrapper_load() */
 BART_API bart_status bart_kind_of(const unsigned char* buffer, size_t size, int32_t* kind);
 BART_API bart_status bart_kind_of_file(const char* path, int32_t* kind);
-BART_API const char* bart_kind_name(int32_t kind); /* "regression", ..., "recurrent", "hurdle", "multiclass_sequential", ...; "unknown" */
+BART_API const char* bart_kind_name(int32_t kind); /* "regression", ..., "recurrent", "hurdle", "count", "multiclass_sequential", ...; "unknown" */
 
 BART_API int32_t bart_wrapper_kind(const bart_wrapper* model);
 BART_API int32_t bart_wrapper_use_missing_data(const bart_wrapper* model);
 BART_API int32_t bart_wrapper_num_samples(const bart_wrapper* model);
-/* The forests by role ("outcome", "propensity"; "event_1", ...; "intensity"; "zero", "positive") */
+/* The forests by role ("outcome", "propensity"; "event_1", ...; "intensity" (recurrent events and counts); "zero", "positive") */
 BART_API int32_t bart_wrapper_num_roles(const bart_wrapper* model);
 BART_API const char* bart_wrapper_role(const bart_wrapper* model, int32_t role);
 BART_API int32_t bart_wrapper_num_trees(const bart_wrapper* model, int32_t role);
@@ -458,11 +469,12 @@ BART_API const char* bart_wrapper_event_level(const bart_wrapper* model); /* NUL
  * overlap_rule, overlap_cut, exclude_flagged, conf_level, ate_draws, att_draws, atc_draws, estimates (3 x 4: ATE, ATT, ATC by mean, sd, lower,
  * upper), num_averaged, num_flagged, num_units, num_treated; survival and competing risks times, conf_level, num_subjects, num_records,
  * num_censored, event_counts; recurrent times, conf_level, num_subjects, num_records, num_events; hurdle log_transform, conf_level, num_rows,
- * num_zeros and seed (if any) */
+ * num_zeros and seed (if any); counts ln_base_rate, dispersion (kappa of every sample; Poisson: empty), prior_sd, dispersion_prior, conf_level, num_rows, and what
+ * else R's summary() has: base_rate, negative_binomial, num_trees, num_samples and, negative binomial, dispersion_mean, dispersion_lower, dispersion_upper */
 BART_API bart_status bart_wrapper_summary(const bart_wrapper* model, bart_results** out);
 /* What only fitting gives, at the training rows (none after loading): causal cate_draws (n x G), cate_mean, cate_sd, cate_lower, cate_upper,
  * mu_0, mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged, propensity (if any); survival record_subject (0-based), record_time (1-based
- * position in the grid), record_y; recurrent also record_num_previous, record_time_since */
+ * position in the grid), record_y; recurrent also record_num_previous, record_time_since; negative binomial counts dispersion_trace, kappa in every iteration ((iterations + 1) x chains) */
 BART_API bart_status bart_wrapper_fit_results(const bart_wrapper* model, bart_results** out);
 
 /* Causal: the effects at new rows (propensity_scores: the rows' if the model was given scores, else NULL): cate_draws, cate_mean, cate_sd,
@@ -490,29 +502,36 @@ BART_API bart_status bart_wrapper_recurrent(const bart_wrapper* model, const bar
  * (n x G). seed of the predictive draws: NULL for the model's, or a fresh one if it has none. */
 BART_API bart_status bart_wrapper_hurdle(const bart_wrapper* model, const bart_table* covariates, double conf_level, const int32_t* seed,
                                          int32_t keep_draws, int32_t num_threads, bart_results** out);
+/* Counts: mean, sd, lower, upper of the expected count, pi_lower, pi_upper (the prediction interval of a new count, whole numbers, from its exact posterior
+ * predictive distribution), prob_zero, and with keep_draws mean_draws (n x G). exposure: a positive number per row, or NULL for 1 each (the rates). */
+BART_API bart_status bart_wrapper_count(const bart_wrapper* model, const bart_table* covariates, const double* exposure, double conf_level,
+                                        int32_t keep_draws, int32_t num_threads, bart_results** out);
 /* R's print() of the model (and summary() of a causal one), line for line: print.bartMachineCausal, print.bartMachineSurvival (survival,
- * competing risks, recurrent events) or print.bartMachineHurdle. buffer, size: as bart_figure_json(). */
+ * competing risks, recurrent events), print.bartMachineHurdle or print.bartMachineCount. buffer, size: as bart_figure_json(). */
 BART_API bart_status bart_wrapper_summary_text(const bart_wrapper* model, char* buffer, size_t* size);
 
 /* ---- Multiclass classification (bartMachine 2.3.0): a response of K >= 3 classes -----------------------------------------------------------
- * As R's bartMachine() with a factor of more than two levels. Three methods: K - 1 sequential binary probit models, the multinomial probit with
- * independent utilities (R's default), or with correlated utilities and their covariance. Saved as kinds 20-22 of version 3 of the model file,
+ * As R's bartMachine() with a factor of more than two levels. Four methods: K - 1 sequential binary probit models, the multinomial probit with
+ * independent utilities (R's default), or with correlated utilities and their covariance, and (since 2.3.1) multinomial logistic regression (Murray 2021), which
+ * takes no sample_k = 1, num_warm_start or dispersed_starts. Saved as kinds 20-23 of version 3 of the model file,
  * with the class labels, which R's bart_machine_load() reads. */
 
 #define BART_KIND_MULTICLASS_SEQUENTIAL 20
 #define BART_KIND_MULTICLASS_PROBIT_INDEPENDENT 21
 #define BART_KIND_MULTICLASS_PROBIT 22
+#define BART_KIND_MULTICLASS_LOGIT 23
 
 #define BART_MULTICLASS_SEQUENTIAL 0
 #define BART_MULTICLASS_PROBIT_INDEPENDENT 1
 #define BART_MULTICLASS_PROBIT 2
+#define BART_MULTICLASS_LOGIT 3
 
 typedef struct bart_multiclass bart_multiclass;
 
 /* Set every member with bart_multiclass_options_default(). */
 typedef struct {
   size_t size;
-  int32_t method;              /* BART_MULTICLASS_PROBIT_INDEPENDENT (default), _SEQUENTIAL or _PROBIT */
+  int32_t method;              /* BART_MULTICLASS_PROBIT_INDEPENDENT (default), _SEQUENTIAL, _PROBIT or _LOGIT */
   const int32_t* class_order;  /* sequential: the class codes in the order of the binary models (num_class_order: all K or all but the last); NULL:
                                   0, ..., K - 1 */
   int32_t num_class_order;
@@ -541,7 +560,7 @@ BART_API const char* bart_multiclass_class_label(const bart_multiclass* model, i
 BART_API int32_t bart_multiclass_num_samples(const bart_multiclass* model);
 BART_API int32_t bart_multiclass_num_trees(const bart_multiclass* model); /* of every forest */
 /* The class of every forest and then the last class (out: NULL, or room for num_classes); returns how many. Sequential: the order of the binary
- * models; probit: the classes of the utilities, then the reference class; probit_independent: the class of every forest. */
+ * models; probit: the classes of the utilities, then the reference class; probit_independent and logit: the class of every forest. */
 BART_API int32_t bart_multiclass_class_order(const bart_multiclass* model, int32_t* out);
 BART_API int32_t bart_multiclass_reference_class(const bart_multiclass* model); /* probit; else -1 */
 BART_API int32_t bart_multiclass_num_columns(const bart_multiclass* model);
@@ -731,7 +750,7 @@ BART_API bart_status bart_fit_cv(const bart_table* data, const double* y, const 
 BART_API bart_status bart_cv_messages(const bart_options* options, const bart_cv_options* cv_options, const bart_results* stats, char* buffer,
                                       size_t* size);
 /* The same for a multiclass model: a grid of num_trees, k and alpha only. The folds' models have the options of the model that is then built, so k is
- * fixed unless options->sample_k is 1. stats: k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error, percent_diff; folds. */
+ * fixed unless options->sample_k is 1. Without k_cvs it is 0.5, 1 and 2, but 1, 2 and 3.5 for BART_MULTICLASS_LOGIT. stats: k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error, percent_diff; folds. */
 BART_API bart_status bart_fit_multiclass_cv(const bart_table* data, const int32_t* y, const char* const* class_labels, int32_t num_classes,
                                             const bart_options* options, const bart_multiclass_options* multiclass_options,
                                             const bart_cv_options* cv_options, int32_t num_threads, bart_progress progress, void* user,

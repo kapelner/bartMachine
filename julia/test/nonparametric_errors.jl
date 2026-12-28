@@ -36,11 +36,11 @@ end
         @test all(key -> same_values(e[key], want["density_at.$key"]), (:density, :intervals, :density_posterior_samples))
         @test same_values(get_sigsqs(tree_model(model)), want["sigsqs"])
         haskey(want, "beta") && @test same_values(get_linear_part(model).beta, want["beta"])
-        @test mask_time(summary(model)) == DPM_TEXTS["$name.$state"]
+        @test mask_build(summary(model)) == DPM_TEXTS["$name.$state"]
         s = summary_values(model; new_data = X, new_y = reverse(EX.y))
         @test all(key -> same_values([s[key]], want["errors.$key"]), (:held_out_n, :held_out_rmse, :held_out_coverage))
     end
-    name == "plain" && @test mask_time(summary(fitted; new_data = X, new_y = reverse(EX.y))) == DPM_TEXTS["plain.held_out"]
+    name == "plain" && @test mask_build(summary(fitted; new_data = X, new_y = reverse(EX.y))) == DPM_TEXTS["plain.held_out"]
     s = summary_values(fitted)
     @test !haskey(s, :normality_p_val)
     @test all(key -> same_values([s[key]], want["summary.$key"]), (:sigsq_mean, :num_clusters_mean, :rmse, :rhat))

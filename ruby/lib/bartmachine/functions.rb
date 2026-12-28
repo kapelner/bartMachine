@@ -205,7 +205,7 @@ module BartMachine
 
     # A model from a file that {Model#bart_machine_save} (or that of a model of another kind), this engine in another language or R's bart_machine_save()
     # wrote, of any kind: a {Model} for a regression or classification, else the class of its kind ({CausalModel},
-    # {SurvivalModel}, {RecurrentModel}, {HurdleModel}, {MulticlassModel}, {ExtendedModel}, {BcfModel}).
+    # {SurvivalModel}, {RecurrentModel}, {HurdleModel}, {CountModel}, {MulticlassModel}, {ExtendedModel}, {BcfModel}).
     # @param classes [Array, nil] the two labels of a classification whose file has none (of bartMachine 2.2, or saved with version 1 or 2), the one whose
     #   probability is predicted last. For a file with labels they are not needed, and must be the same in the same order, else it is an error; the model then
     #   has them with their types, such as numbers.
@@ -216,7 +216,7 @@ module BartMachine
     # @param classes as in {bart_machine_load}
     # @return [Model, WrapperModel]
     def from_bytes(bytes, classes: nil)
-      own = { 20..22 => MulticlassModel, 30..33 => ExtendedModel, 34..34 => BcfModel, 35..38 => ExtendedModel }.find { |kinds, _| kinds.cover?(Core.kind_of(bytes)) }
+      own = { 20..23 => MulticlassModel, 30..33 => ExtendedModel, 34..34 => BcfModel, 35..38 => ExtendedModel }.find { |kinds, _| kinds.cover?(Core.kind_of(bytes)) }
       if own
         raise ArgumentError, "the file of such a model holds the labels of its classes, if it has any" unless classes.nil?
 

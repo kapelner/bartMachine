@@ -13,6 +13,11 @@ MODELS = {"upper": "quantile(0.8)", "upper_k2": "quantile(0.8) k(2)", "mixed": "
 ERRORS = ("check_loss", "PseudoR1", "share_below")
 
 
+def on_2_cores(text):
+    """The number of cores of a summary masked, which is 1 without OpenMP: R's texts have 2"""
+    return re.sub(r"(built in \S+ secs) on [0-9]+ cores?,", r"\1 on 2 cores,", text)
+
+
 def text_of(name):
     found = re.search(rf"^== {re.escape(name)}\n(.*?)(?=^== |\Z)", (FOLDER / "messages.txt").read_text(encoding="utf-8"), re.M | re.S)
     return found.group(1).strip("\n")
@@ -39,7 +44,7 @@ def test_the_models_are_rs(stata, name, tmp_path):
     assert stata.ok("use", file=str(FOLDER / f"{name}.bart"), options="name(loaded)", m_results="__res").macros["method"] == "quantile"
     for model, state in (("bartmachine", "fit"), ("loaded", "loaded")):
         stata.set_data({**NEW, "g": [*NEW["g"][:9], "d"]} if name == "mixed" else NEW, LABELS)
-        assert summary(stata, model) == text_of(f"{name}.{state}")
+        assert on_2_cores(summary(stata, model)) == text_of(f"{name}.{state}")
         assert predicted(stata, model, "mean") == want["mean"]
         assert predicted(stata, model, "credible", 2) == want["lower"] + want["upper"]
         assert predicted(stata, model, "draws", draws=True) == want["draws"]

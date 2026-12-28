@@ -436,11 +436,11 @@ using (BartModel loaded = BartModel.FromBytes(bytes))
 ClassLabels { Negative = low, Positive = high } -> low
 ```
 
-## The models built on the fits: causal effects, survival, recurrent events, hurdle
+## The models built on the fits: causal effects, survival, recurrent events, hurdle, counts
 
 `WrapperModel` holds the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`,
-`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`:
-`Bart.BartMachineCausal`, `BartMachineSurvival`, `BartMachineCompetingRisks`, `BartMachineRecurrent` and `BartMachineHurdle`. Each takes the covariates as `BartData`, its responses, the
+`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`:
+`Bart.BartMachineCausal`, `BartMachineSurvival`, `BartMachineCompetingRisks`, `BartMachineRecurrent`, `BartMachineHurdle` and `BartMachineCount`. Each takes the covariates as `BartData`, its responses, the
 `BartOptions` of its fits and a `WrapperOptions` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle
 model, ...; the defaults are the engine's), and the threads, progress and cancellation of a plain fit. Results are `NamedArrays`, a
 read-only dictionary of arrays by R's names, with `Vector`, `Matrix` and `Scalar`; `bart.h` lists every name. `SummaryValues()` is what R's
@@ -514,8 +514,9 @@ S(t) at the last of 10 times: 0.155 and 0.022; RMST 2.064 and 0.707
 hazard ratio of w1 = 0.9 to 0.1, over all times: 2.071
 ```
 
-`BartMachineRecurrent` takes the event times of every subject as a list of lists, `BartMachineCompetingRisks` event codes 1, 2, ... (0 for censoring), and
-`BartMachineHurdle` a response with many zeros. These models are saved as version 3 of the model file, which R's `bart_machine_load()` and every
+`BartMachineRecurrent` takes the event times of every subject as a list of lists, `BartMachineCompetingRisks` event codes 1, 2, ... (0 for censoring),
+`BartMachineHurdle` a response with many zeros, and `BartMachineCount` counts, Poisson or negative binomial, with the exposures of the rows (`Family` and `Exposure` of
+`WrapperOptions`); `PredictCount` gives the expected count, the prediction interval of a new count and the probability that it is 0. These models are saved as version 3 of the model file, which R's `bart_machine_load()` and every
 other package read. `Bart.BartMachineLoad` reads a file of any kind and returns an `ISavedModel`, one of the five classes of models.
 
 ```csharp
@@ -546,7 +547,7 @@ CATE at w1 = 0.9 again: 1.940
 
 A response of more than two classes makes a `MulticlassModel`, as a factor of more than two levels does in R's `bartMachine()`:
 `Bart.BartMachineClasses` makes one, and so does `Bart.BartMachineMulticlass`, which also takes a `MulticlassOptions` (the method: `ProbitIndependent`, R's
-default, `Sequential` or `Probit`, and its settings). The file of such a model holds its class labels.
+default, `Sequential`, `Probit` or `Logit`, multinomial logistic regression, and its settings). The file of such a model holds its class labels.
 
 ```csharp
 string[] labels = w1.Zip(w2, (a, b) => a + 0.5 * b < 0.5 ? "low" : a + 0.5 * b < 0.9 ? "mid" : "high").ToArray();

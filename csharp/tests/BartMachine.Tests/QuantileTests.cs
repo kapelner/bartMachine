@@ -52,7 +52,7 @@ public class QuantileTests
                 NamedArrays part = m.GetLinearPart();
                 Assert.All(part.Keys, key => Assert.Equal(want[key], part[key].Values));
             }
-            Assert.Equal(Texts[$"{name}.{state}"], Regex.Replace(Regex.Replace(m.Summary(), "built in [0-9.e-]+ secs", "built in <time> secs"), "\n\\z", "").Split('\n'));
+            Assert.Equal(Texts[$"{name}.{state}"], Regex.Replace(Regex.Replace(m.Summary(), "built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,"), "\n\\z", "").Split('\n'));
             QuantileTestPredictions test = m.BartPredictForTestData(all, Y.AsEnumerable().Reverse().ToArray(), 2);
             Assert.Equal(want["test.y_hat"], test.YHat);
             Assert.Equal(want["test.e"], test.E);

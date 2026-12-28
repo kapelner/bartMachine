@@ -33,7 +33,7 @@ public class NonparametricErrorsTests
     }
 
     private static void SameText(string name, string text) =>
-        Assert.Equal(string.Join('\n', Texts[name]).TrimEnd('\n'), Regex.Replace(text, "built in [0-9.e-]+ secs", "built in <time> secs").TrimEnd('\n'));
+        Assert.Equal(string.Join('\n', Texts[name]).TrimEnd('\n'), Regex.Replace(text, "built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,").TrimEnd('\n'));
 
     [Theory]
     [InlineData("plain")]

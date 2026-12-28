@@ -69,6 +69,9 @@ async function wrappers(): Promise<void> {
   await recurrent.predict(x, [[0.5], [], [1]], [1, 2, 3]);
   const hurdle = await bart.bartMachineHurdle(x, [0, 1, 2], { logTransform: false });
   await hurdle.predict(x, { seed: 1, keepDraws: true });
+  const counts = await bart.bartMachineCount(x, [0, 1, 2], { family: "negative_binomial", exposure: [1, 2, 3], priorSd: 0.5, dispersionPrior: [5, 3] });
+  await counts.predict(x, { exposure: 10, keepDraws: true });
+  const family: "poisson" | "negative_binomial" = counts.family;
   const again: HurdleModel = bart.HurdleModel.fromBytes(hurdle.toBytes());
   const any = await bartMachineLoad("model.bart");
   if (any instanceof bart.SurvivalModel) void any.times;

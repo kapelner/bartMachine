@@ -35,7 +35,7 @@ Department of Mathematics, Queens College, City University of New York
 
 bartMachine implements the algorithm of Chipman, George & McCulloch, [BART: Bayesian Additive Regression Trees. The Annals of Applied
 Statistics, 2010, 4(1): 266-298](http://projecteuclid.org/DPubS/Repository/1.0/Disseminate?view=body&id=pdfview_1&handle=euclid.aoas/1273584455 "PDF download of the BART paper"), and much more: classification with two or more classes, ordinal and censored responses, missing data,
-causal effects (including Bayesian causal forests), survival, competing risks and recurrent events, hurdle models, cross-validation,
+causal effects (including Bayesian causal forests), survival, competing risks and recurrent events, hurdle models, counts, cross-validation,
 variable importance and selection, interaction detection, partial dependence, and convergence diagnostics over several chains.
 
 All of it is computed in one engine written in C++17 ([`R/src`](R/src)). Each language package is a thin layer that checks

@@ -587,7 +587,8 @@ puts "#{v1.bytesize} bytes in version 1, #{model.to_bytes.bytesize} in version 2
 
 A response with three or more classes makes a `MulticlassModel`, as R's `bartMachine()` does with a factor of more than two levels (or call
 `BartMachine.bart_machine_multiclass`). `multiclass_method:` is `"probit_independent"` (the default, as in R: a probit model per class, normalized), `"sequential"`
-(binary models one after the other, in `class_order:`) or `"probit"` (the multinomial probit, with a `reference_class:`). The file holds the labels
+(binary models one after the other, in `class_order:`) `"probit"` (the multinomial probit, with a `reference_class:`) or
+`"logit"` (multinomial logistic regression, Murray 2021). The file holds the labels
 of the classes, so a loaded model has them.
 
 ```ruby
@@ -628,11 +629,12 @@ puts format("Brier score %.3f, p-value %.1f", t.fit, t.p_value)
 Brier score 0.127, p-value 0.1
 ```
 
-## Causal effects, survival, recurrent events and hurdle models
+## Causal effects, survival, recurrent events, hurdle models and counts
 
-Five models of bartMachine 2.3.0 are built on these fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `BartMachine.bart_machine_causal`, `bart_machine_survival`,
-`bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`. Each takes the covariates as `bart_machine` does, its responses, every option of `bart_machine` (for each
+Six models of bartMachine 2.3 are built on these fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`: `BartMachine.bart_machine_causal`, `bart_machine_survival`,
+`bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` and `bart_machine_count` (Poisson or
+negative binomial counts, with the exposures of the rows: `predict(x, exposure: 10)`). Each takes the covariates as `bart_machine` does, its responses, every option of `bart_machine` (for each
 of its forests) and options of its own. Results are Hashes under the engine's names, which are R's where R has them: a vector is an Array, a matrix
 an Array of rows. Saved models are files of version 3 of the format, which R's `bart_machine_load()` reads too, and `BartMachine.bart_machine_load` returns the
 right class for a file of any kind.

@@ -11,6 +11,10 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - The options `nonparametric_errors` and `error_prior()` of `bart_machine`, as in R: the errors of a regression are a Dirichlet-process mixture of normals instead of normal. The prediction
   intervals are those of the mixture; `get_error_density using` writes its density (`draws`: by posterior draw), `bartmachine_summary` returns `r(num_clusters_mean)`, and the
   file has a kind of its own (38).
+- `bart_machine_count` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `logit`: multinomial logistic
+  regression. Model files of both, as R's.
+- The help of `get_linear_part` and `get_cutpoints` is in `help bartmachine_draws`: a package of Stata installs at most 100 files.
 - `bartmachine_summary`: `r(rhat)` is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `bartmachine_summary depvar if ...` (`r(held_out_rmse)`, `r(held_out_coverage)`, ...): also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.

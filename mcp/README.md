@@ -20,7 +20,8 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event |
 | `fit_recurrent` | Recurrent events: each row's event times (`event_times`, or a `;`-separated column) and end of follow-up |
 | `fit_hurdle` | Two-part model of a non-negative response with many zeros |
-| `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival, and censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle). Can write a CSV file |
+| `fit_count` | Counts, Poisson or negative binomial (`family`), with exposures (`exposure_column`) |
+| `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival, and censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle, and counts with their exposures in `exposure_column`). Can write a CSV file |
 | `hazard_ratio` | Hazard ratio of two groups of rows under a survival or competing-risks model |
 | `summarize_model` | Kind, settings, training fit or estimates, and the printed summary as text |
 | `variable_importance` | Inclusion proportions per predictor |

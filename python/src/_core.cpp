@@ -229,6 +229,15 @@ O wrapper_options(const py::dict& given, const py::dict& wrapper) {
   if constexpr (std::is_same_v<O, bart::HurdleFitOptions>) {
     set("log_transform", o.log_transform);
   }
+  if constexpr (std::is_same_v<O, bart::CountFitOptions>) {
+    set("negative_binomial", o.negative_binomial);
+    set("exposure", o.exposure);
+    set("prior_sd", o.prior_sd);
+    std::pair<double, double> prior(o.dispersion_prior_a, o.dispersion_prior_b);
+    set("dispersion_prior", prior);
+    o.dispersion_prior_a = prior.first;
+    o.dispersion_prior_b = prior.second;
+  }
   return o;
 }
 
@@ -248,6 +257,11 @@ py::dict default_wrapper_options() {
   out["event_level"] = c.event_level;
   out["num_time_points"] = e.num_time_points;
   out["log_transform"] = h.log_transform;
+  const bart::CountFitOptions n;
+  out["negative_binomial"] = n.negative_binomial;
+  out["exposure"] = py::none();
+  out["prior_sd"] = n.prior_sd;
+  out["dispersion_prior"] = py::make_tuple(n.dispersion_prior_a, n.dispersion_prior_b);
   return out;
 }
 
@@ -1044,6 +1058,16 @@ PYBIND11_MODULE(_core, m) {
                     const double* response = y.data();
                     return run([&] { return bart::WrapperModel::fit_hurdle(data.table, response, o, num_threads, report); });
                   })
+      .def_static("fit_count",
+                  [](const py::list& columns, int num_rows, const Numbers& y, const py::dict& given, const py::dict& wrapper, int num_threads,
+                     const py::object& progress) {
+                    check_length(y, num_rows);
+                    const Data data(columns, num_rows);
+                    const auto o = wrapper_options<bart::CountFitOptions>(given, wrapper);
+                    const bart::ShareDone report = with_lock(progress);
+                    const double* response = y.data();
+                    return run([&] { return bart::WrapperModel::fit_count(data.table, response, o, num_threads, report); });
+                  })
       .def("serialize", [](const bart::WrapperModel& model) { return as_bytes(model.serialize()); })
       .def_static("deserialize",
                   [](const py::bytes& given) {
@@ -1104,6 +1128,17 @@ PYBIND11_MODULE(_core, m) {
         const Data data(columns, num_rows);
         const std::int32_t* s = seed ? &*seed : nullptr;
         return results(run([&] { return model.hurdle(data.table, conf_level, s, keep_draws, num_threads); }));
+      })
+      .def("count", [](const bart::WrapperModel& model, const py::list& columns, int num_rows, const py::object& exposure, double conf_level, bool keep_draws,
+                       int num_threads) {
+        const Data data(columns, num_rows);
+        std::optional<Numbers> given;
+        if (!exposure.is_none()) {
+          given = py::cast<Numbers>(exposure);
+          check_length(*given, num_rows);
+        }
+        const double* e = given ? given->data() : nullptr;
+        return results(run([&] { return model.count(data.table, e, conf_level, keep_draws, num_threads); }));
       });
 
   // ---- Multiclass classification (bart::Multiclass)

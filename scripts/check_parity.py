@@ -307,7 +307,7 @@ SOURCES = {"python": ("python/src/bartmachine", "*.py"), "julia": ("julia/src", 
 
 STATA_WORDS = {"multiclass": r"three or more\s+(?:classes|values|categories)", "bcf": r"bart_machine_bcf", "extended": r"linear part|more than trees",
                "ordinal": r"\bordinal\b"}
-STATA_KINDS = ("causal", "bcf", "survival", "competing_risks", "recurrent", "hurdle")
+STATA_KINDS = ("causal", "bcf", "survival", "competing_risks", "recurrent", "hurdle", "count")
 
 
 def stata_help_has(help_file, command, words, options):
@@ -446,22 +446,22 @@ def in_roadmap(items, r_name, language):
 
 # The kinds of model that a row can be about, by S3 class or by the case in parentheses, and what the class (or type) of a name for it holds
 KINDS = {"multiclass": "multiclass", "ordinal": "extended|ordinal", "additions to the sampler": "extended", "bcf": "bcf", "causal": "causal|wrapper", "survival": "survival|wrapper", "recurrent": "recurrent|wrapper",
-         "hurdle": "hurdle|wrapper"}
+         "hurdle": "hurdle|wrapper", "count": "count|wrapper"}
 
 
 def kind_of_row(r_name):
     case = re.search(r"\((.*)\)$", r_name)
     if case and any(k in case[1] for k in KINDS):
         return next(k for k in KINDS if k in case[1])
-    of = re.search(r"\.bartMachine(Causal|Survival|Recurrent|Hurdle|BCF)\b", r_name)
+    of = re.search(r"\.bartMachine(Causal|Survival|Recurrent|Hurdle|Count|BCF)\b", r_name)
     return of[1].lower() if of else None
 
 
 def belongs_to_kind(name, kind, language):
     """A member of a class of that kind, or a function of Julia or Erlang for its type; a function that takes data and no model is taken at its word"""
     owner = re.search(r"\((?:::)?(\w+)\)$", name) if language in ("julia", "erlang") else re.match(r"(\w+)(?:\.|::|#)\w", name)
-    if not owner:  # a plot takes numbers, not a model
-        return language not in ("julia", "erlang") or name.startswith("plot_")
+    if not owner:  # a plot takes numbers, not a model; a function that fits the kind has it in its name, as bart_machine_multiclass
+        return language not in ("julia", "erlang") or name.startswith("plot_") or kind in name
     if owner[1].lower() in ("bart", "bartmachine", "plot", "plots", "options", "table") and language != "python":
         return True
     return re.search(KINDS[kind], owner[1], re.I) is not None

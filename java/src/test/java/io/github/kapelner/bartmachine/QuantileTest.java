@@ -81,7 +81,7 @@ class QuantileTest {
                     Results part = m.getLinearPart();
                     part.names().forEach(key -> assertArrayEquals(want.get(key), part.get(key), key));
                 }
-                String masked = m.summary().replaceAll("built in [0-9.e-]+ secs", "built in <time> secs").replaceFirst("\n$", "");
+                String masked = m.summary().replaceAll("built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,").replaceFirst("\n$", "");
                 assertEquals(StudiesTest.textOf(FOLDER.resolve("messages.txt"), name + (m == fitted ? ".fit" : ".loaded")), Arrays.asList(masked.split("\n", -1)));
                 QuantileTestPredictions test = m.bartPredictForTestData(all, reversed(y), TWO);
                 assertArrayEquals(want.get("test.y_hat"), test.yHat());

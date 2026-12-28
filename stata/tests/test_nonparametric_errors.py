@@ -20,6 +20,11 @@ MODELS = {
 TEXTS = {name: text.strip("\n") for name, text in re.findall(r"^== (\S+)\n(.*?)(?=^== |\Z)", (FOLDER / "messages.txt").read_text(encoding="utf-8"), re.M | re.S)}
 
 
+def on_2_cores(text):
+    """The number of cores of a summary masked, which is 1 without OpenMP: R's texts have 2"""
+    return re.sub(r"(built in \S+ secs) on [0-9]+ cores?,", r"\1 on 2 cores,", text)
+
+
 def csv_columns(path):
     with open(path, newline="") as f:
         header, *rows = csv.reader(f)
@@ -44,7 +49,7 @@ def test_the_models_are_rs(stata, name, tmp_path):
     stata.ok("use", file=str(FOLDER / f"{name}.bart"), options="name(loaded)", m_results="__res")
     for model, state in (("bartmachine", "fit"), ("loaded", "loaded")):
         stata.set_data({column: values[:9] for column, values in data.items()})
-        assert summary(stata, model) == TEXTS[f"{name}.{state}"]
+        assert on_2_cores(summary(stata, model)) == TEXTS[f"{name}.{state}"]
         assert same(predicted(stata, model, "mean"), want["mean"])
         assert same(predicted(stata, model, "credible", 2), want["lower"] + want["upper"])
         assert same(predicted(stata, model, "prediction", 2), want["prediction_lower"] + want["prediction_upper"])

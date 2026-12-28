@@ -5,6 +5,7 @@ package bartmachine
 import (
 	"bytes"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -70,7 +71,7 @@ func TestQuantileModelsAreRs(t *testing.T) {
 				r.same("sigsqs", must(trees.GetSigsqs())(t)...)
 				_, part, _ := strings.Cut(text, "\n== "+c.name+"."+state+"\n")
 				part, _, _ = strings.Cut(part, "== ")
-				sameMasked(t, c.name+"."+state, must(m.Summary())(t), strings.TrimRight(part, "\n"))
+				sameBuild(t, c.name+"."+state, must(m.Summary())(t), strings.TrimRight(part, "\n"))
 				test := must(m.BartPredictForTestData(background, x, Values(backwards)))(t)
 				r.same("test.y_hat", test.YHat...)
 				r.same("test.e", test.E...)
@@ -171,4 +172,12 @@ func TestTheDefaultOfKAndRefusalsOfQuantiles(t *testing.T) {
 	}
 	_, err = plain.BartPredictForTestData(background, x, Values(y))
 	wantError(t, err, "for quantile models")
+}
+
+var coresOfBuild = regexp.MustCompile(`secs on [0-9]+ cores?,`)
+
+// sameBuild is sameMasked with the number of cores masked too, which is 1 without OpenMP; R's texts of these models have 2.
+func sameBuild(t *testing.T, name, got, want string) {
+	t.Helper()
+	sameMasked(t, name, coresOfBuild.ReplaceAllString(got, "secs on 2 cores,"), want)
 }

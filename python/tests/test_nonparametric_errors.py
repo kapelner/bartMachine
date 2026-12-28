@@ -36,7 +36,7 @@ def texts_file():
 
 
 def same_text(name, text):
-    assert re.sub(r"built in [0-9.e-]+ secs", "built in <time> secs", text).rstrip("\n") == texts_file()[name].rstrip("\n")
+    assert re.sub(r"built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,", text).rstrip("\n") == texts_file()[name].rstrip("\n")
 
 
 @pytest.mark.parametrize("name", MODELS)

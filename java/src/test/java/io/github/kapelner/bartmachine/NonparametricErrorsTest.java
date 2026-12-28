@@ -60,7 +60,7 @@ class NonparametricErrorsTest {
 
     private static void sameText(String name, String text) throws IOException {
         assertEquals(String.join("\n", StudiesTest.textOf(FOLDER.resolve("messages.txt"), name)).stripTrailing(),
-                text.replaceAll("built in [0-9.e-]+ secs", "built in <time> secs").stripTrailing(), name);
+                text.replaceAll("built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,").stripTrailing(), name);
     }
 
     private static double[] backwards() {

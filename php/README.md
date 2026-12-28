@@ -16,20 +16,22 @@ echo $model->summary();   // R's summary(): the settings, the fit, the convergen
 $model->bartMachineSave('model.bart');
 ```
 
-## Causal effects, survival, competing risks, recurrent events, hurdle models
+## Causal effects, survival, competing risks, recurrent events, hurdle models, counts
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `Results`, arrays by R's names;
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`. Their results are `Results`, arrays by R's names;
 the files they save are read by R and every other package, and `Bart::bartMachineLoad()` reads a file of any kind.
 
 ```php
-use Kapelner\BartMachine\{Bart, Options};
+use Kapelner\BartMachine\{Bart, Options, WrapperOptions};
 
 $causal = Bart::bartMachineCausal($x, $treatment, $y, new Options(numChains: 4, seed: 1), numThreads: 4);
 $estimates = $causal->summaryValues()['estimates'];                     // a Matrix: ATE, ATT, ATC by mean, sd, lower, upper
 $cate = $causal->predictCausal($newData)['cate_mean'];
 $causal->bartMachineSave('causal.bart');
 echo Bart::bartMachineLoad('causal.bart')->kind->label(), "\n";              // causal
+$counts = Bart::bartMachineCount($x, $claims, new Options(seed: 1), new WrapperOptions(family: 'negative_binomial', exposure: $years));
+$upper = $counts->predictCount($newData, exposure: 10.0)['pi_upper'];     // of a new count over 10 years
 ```
 
 A response of three or more classes makes a `MulticlassModel` (`Bart::bartMachine()` or `Bart::bartMachineMulticlass()`), as in R's `bartMachine()`, whose
@@ -47,9 +49,10 @@ class), `investigateVarImportance` by forest, and `MulticlassModel::covImportanc
 
 ## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
 
-`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `nonparametric_errors` (`getErrorDensity()`), or an ordered factor
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` (`getErrorDensity()`), or an ordered factor
 as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart::bartMachineLoad()` reads their files too.
 Only `Bart::bartMachineExtended()` takes nonparametric errors (`Options::$nonparametricErrors`): `Bart::bartMachine()` and all other functions refuse them.
+A quantile of the response instead of its mean (`Options::$quantile`) is for `Bart::bartMachineExtended()` and `Bart::kFoldCv()`, whose errors are then the check loss; it has credible but no prediction intervals.
 
 ```php
 $mixed = Bart::bartMachineExtended($x, $y, $options, new ExtendedOptions(linearCovariates: ['age'], randomIntercepts: 'clinic'));

@@ -1046,6 +1046,13 @@ O wrapper_options(VALUE given, VALUE wrapper) {
   if constexpr (std::is_same_v<O, bart::HurdleFitOptions>) {
     take("log_transform", o.log_transform);
   }
+  if constexpr (std::is_same_v<O, bart::CountFitOptions>) {
+    take("negative_binomial", o.negative_binomial);
+    take("exposure", o.exposure);
+    take("prior_sd", o.prior_sd);
+    take("dispersion_prior_a", o.dispersion_prior_a);
+    take("dispersion_prior_b", o.dispersion_prior_b);
+  }
   return o;
 }
 
@@ -1066,6 +1073,12 @@ VALUE default_wrapper_options() {
   add("event_level", text(c.event_level));
   add("num_time_points", INT2NUM(e.num_time_points));
   add("log_transform", h.log_transform ? Qtrue : Qfalse);
+  const bart::CountFitOptions n;
+  add("negative_binomial", n.negative_binomial ? Qtrue : Qfalse);
+  add("exposure", Qnil);
+  add("prior_sd", protect(rb_float_new, n.prior_sd));
+  add("dispersion_prior_a", protect(rb_float_new, n.dispersion_prior_a));
+  add("dispersion_prior_b", protect(rb_float_new, n.dispersion_prior_b));
   RB_GC_GUARD(out);
   return out;
 }
@@ -1142,6 +1155,13 @@ Wrapper fit_hurdle(VALUE columns, VALUE y, VALUE given, VALUE wrapper, int num_t
   return fit_wrapper(progress, [&](const bart::ShareDone& report) { return Wrapper::fit_hurdle(data.table, response.data(), o, num_threads, report); });
 }
 
+Wrapper fit_count(VALUE columns, VALUE y, VALUE given, VALUE wrapper, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const auto o = wrapper_options<bart::CountFitOptions>(given, wrapper);
+  return fit_wrapper(progress, [&](const bart::ShareDone& report) { return Wrapper::fit_count(data.table, response.data(), o, num_threads, report); });
+}
+
 Wrapper wrapper_deserialize(VALUE given) {
   const std::string bytes = bytes_of(given);
   return Wrapper::deserialize(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size());
@@ -1216,6 +1236,18 @@ VALUE hurdle(const Wrapper& model, VALUE columns, int num_rows, double conf_leve
     s = integer(seed);
   }
   return computed([&] { return model.hurdle(data.table, conf_level, NIL_P(seed) ? nullptr : &s, keep_draws, num_threads); });
+}
+
+VALUE count(const Wrapper& model, VALUE columns, int num_rows, VALUE exposure, double conf_level, bool keep_draws, int num_threads) {
+  const Data data(columns, num_rows);
+  std::vector<double> given;
+  if (!NIL_P(exposure)) {
+    given = unpacked<double>(exposure);
+    if (given.size() != static_cast<std::size_t>(num_rows)) {
+      throw std::invalid_argument("there must be one exposure per row");
+    }
+  }
+  return computed([&] { return model.count(data.table, NIL_P(exposure) ? nullptr : given.data(), conf_level, keep_draws, num_threads); });
 }
 
 // ---- Multiclass classification (bart::Multiclass)
@@ -1825,6 +1857,8 @@ void Init_bartmachine() {
                                    given("end_time"), given("options"), given("wrapper"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit_hurdle", &fit_hurdle, given("columns"), given("y"), given("options"), given("wrapper"), Rice::Arg("num_threads"),
                                    given("progress"))
+        .define_singleton_function("fit_count", &fit_count, given("columns"), given("y"), given("options"), given("wrapper"), Rice::Arg("num_threads"),
+                                   given("progress"))
         .define_singleton_function("deserialize", &wrapper_deserialize, given("bytes"))
         .define_method("serialize", &wrapper_serialize, value)
         .define_method("kind", &Wrapper::kind)
@@ -1848,6 +1882,8 @@ void Init_bartmachine() {
         .define_method("recurrent", &recurrent, value, given("columns"), Rice::Arg("num_rows"), given("offsets"), given("times"), given("end_time"),
                        Rice::Arg("conf_level"), Rice::Arg("num_threads"))
         .define_method("hurdle", &hurdle, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("conf_level"), given("seed"), Rice::Arg("keep_draws"),
+                       Rice::Arg("num_threads"))
+        .define_method("count", &count, value, given("columns"), Rice::Arg("num_rows"), given("exposure"), Rice::Arg("conf_level"), Rice::Arg("keep_draws"),
                        Rice::Arg("num_threads"));
     core.define_singleton_function("default_bcf_options", &default_bcf_options, value);
     core.define_singleton_function("extended_fit_messages", &extended_fit_messages, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("classification"),

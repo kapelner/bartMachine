@@ -47,7 +47,7 @@ all = [sprintf('\n') strrep(fileread(fullfile(referenceFolder('dpm'), 'messages.
 parts = regexp(all, '\n== ', 'split');
 found = parts(strncmp(parts, [name sprintf('\n')], numel(name) + 1));
 want = regexprep(found{1}(numel(name) + 2:end), '\n+$', '');
-text = regexprep(regexprep(text, 'built in [0-9.e-]+ secs', 'built in <time> secs'), '\n+$', '');
+text = regexprep(regexprep(text, 'built in [0-9.e-]+ secs on [0-9]+ cores?,', 'built in <time> secs on 2 cores,'), '\n+$', '');
 assert(strcmp(text, want), 'the text %s is not R''s: %s', name, text);
 end
 
