@@ -135,3 +135,159 @@ TEST_CASE("bad input is an error") {
   CHECK_THROWS(chain({1, 0, 1, 2}));
   CHECK_NOTHROW(chain({1, 0, 1, 1}));
 }
+
+namespace {
+
+// The last kept sample of a chain, to start another from
+bart::ChainStart last_sample(bart::Chain& chain, const bart::Response& response, int num_trees) {
+  const bart::ForestArrays& f = chain.kept();
+  bart::ChainStart s;
+  s.scale = response.scale;
+  s.sigsq = response.sigsq_to_response(chain.sigsqs().back());
+  const std::size_t first_tree = f.tree_start.size() - 1 - num_trees;
+  const int first = f.tree_start[first_tree];
+  s.trees.tree_start.clear();
+  for (int m = 0; m <= num_trees; m++) {
+    s.trees.tree_start.push_back(f.tree_start[first_tree + m] - first);
+  }
+  s.trees.split_attribute.assign(f.split_attribute.begin() + first, f.split_attribute.end());
+  s.trees.value.assign(f.value.begin() + first, f.value.end());
+  s.trees.left_child.assign(f.left_child.begin() + first, f.left_child.end());
+  s.trees.missing_right.assign(f.missing_right.begin() + first, f.missing_right.end());
+  return s;
+}
+
+// The first rows of a problem
+Problem first_rows(const Problem& d, int n) {
+  Problem out{n, d.p, {}, std::vector<double>(d.y.begin(), d.y.begin() + n)};
+  for (int j = 0; j < d.p; j++) {
+    out.x.insert(out.x.end(), d.x.begin() + static_cast<std::ptrdiff_t>(j) * d.n, d.x.begin() + static_cast<std::ptrdiff_t>(j) * d.n + n);
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("a chain can start from the last sample of a chain on some of the records") {
+  int combination = 0;
+  for (bool ties : {false, true}) {
+    for (bool missing : {false, true}) {
+      for (bool classes : {false, true}) {
+        for (bool sampled : {false, true}) {
+          for (int option = 0; option < 4; option++) {
+            Problem all = problem(90, 4, ties, missing, classes, 1000 + ++combination);
+            for (int j = 0; j < 4; j++) {  // the new records widen the ranges of the predictors and of the response
+              all.x[static_cast<std::size_t>(j) * 90 + 60 + j] = -1.5;
+              all.x[static_cast<std::size_t>(j) * 90 + 80 + j] = 7;
+            }
+            if (!classes) {
+              all.y[70] = -9;
+              all.y[71] = 30;
+            }
+            const Problem old = first_rows(all, 60);
+            bart::Settings s;
+            s.classification = classes;
+            s.num_trees = 5;
+            s.num_burn_in = 10;
+            s.alpha = 0.99;
+            s.beta = 0.5;
+            s.sample_k = s.sparse = sampled;
+            s.num_cuts = option == 1 ? 6 : 0;
+            s.cache_splits = option != 2;
+            if (option == 3) {
+              s.interaction_groups = {{0, 1}, {0, 2}};
+            }
+            INFO("ties " << ties << " missing " << missing << " classes " << classes << " sampled " << sampled << " option " << option);
+            const bart::Response old_response(old.y, s);
+            bart::Chain before(old.predictors(), std::make_shared<const bart::Response>(old_response), s, 60, 50, bart::Rng(combination));
+            while (before.iterate()) {
+            }
+            bart::ChainStart start = last_sample(before, old_response, 5);
+            start.k = sampled ? before.ks().back() : bart::NaN;
+            start.concentration = sampled ? before.concentrations().back() : bart::NaN;
+            const auto response = std::make_shared<const bart::Response>(all.y, s);
+            s.num_burn_in = 5;
+            bart::Chain chain(all.predictors(), response, s, 65, 60, bart::Rng(combination));
+            chain.start_from(start);
+            for (bool more = true; more;) {
+              more = chain.iterate();
+              INFO("iteration " << chain.iteration());
+              REQUIRE(bart::ChainInspector::check(chain) == "");
+              if (chain.iteration() > 0) {
+                continue;
+              }
+              if (!classes) {
+                CHECK(response->sigsq_to_response(chain.sigsq()) == Catch::Approx(start.sigsq));
+              }
+              if (sampled) {
+                CHECK(chain.ks()[0] == start.k);
+                CHECK(chain.concentrations()[0] == start.concentration);
+              }
+              if (option == 1) {
+                continue;  // the cuts of the grid moved
+              }
+              // before the first draw it predicts what the old sample does, on the scale of y, for old and new records
+              std::vector<double> fits(90), now;
+              const bart::ForestArrays& f = start.trees;
+              const bart::ForestView view = {1, 5, 4, f.tree_start.data(), f.split_attribute.data(), f.value.data(), f.left_child.data(), f.missing_right.data()};
+              bart::predict(view, start.scale, all.x.data(), 90, 1, nullptr, fits.data());
+              chain.tree_fits(now);
+              for (int i = 0; i < 90; i++) {
+                REQUIRE(response->scale.to_response(now[i]) == Catch::Approx(fits[i]).margin(1e-9));
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("trees to start from that do not fit the records are cut back, and damaged ones refused") {
+  const Problem d = problem(40, 3, false, false, false, 5);
+  bart::Settings s;
+  s.num_trees = 2;
+  s.num_burn_in = 2;
+  const auto response = std::make_shared<const bart::Response>(d.y, s);
+  bart::ChainStart good;
+  good.scale = response->scale;
+  good.sigsq = 0.5;
+  // x0 <= 0.5, and below it on the right x0 <= 0.2, which no record there can satisfy; then a leaf
+  good.trees.tree_start = {0, 5, 6};
+  good.trees.split_attribute = {0, -1, 0, -1, -1, -1};
+  good.trees.value = {0.5, 0.1, 0.2, 0.2, 0.4, 0};
+  good.trees.left_child = {1, -1, 3, -1, -1, -1};
+  good.trees.missing_right = {0, 0, 0, 0, 0, 0};
+  const auto make = [&] { return std::make_unique<bart::Chain>(d.predictors(), response, s, 30, 28, bart::Rng(1)); };
+  const auto chain = make();
+  chain->start_from(good);
+  chain->iterate();
+  REQUIRE(bart::ChainInspector::check(*chain) == "");
+  CHECK(chain->num_leaves()[0] == 3);
+  std::vector<double> fits;
+  chain->tree_fits(fits);
+  for (int i = 0; i < 40; i++) {
+    CHECK(fits[i] == Catch::Approx(d.x[i] <= 0.5 ? 0.1 : 0.3));
+  }
+  while (chain->iterate()) {
+    REQUIRE(bart::ChainInspector::check(*chain) == "");
+  }
+  const auto refused = [&](const std::function<void(bart::ChainStart&)>& damage) {
+    bart::ChainStart bad = good;
+    damage(bad);
+    CHECK_THROWS_AS(make()->start_from(bad), std::invalid_argument);
+  };
+  refused([](bart::ChainStart& b) { b.trees.split_attribute[0] = 3; });
+  refused([](bart::ChainStart& b) { b.trees.left_child[0] = 4; });
+  refused([](bart::ChainStart& b) { b.trees.tree_start = {0, 6}; });
+  refused([](bart::ChainStart& b) { b.trees.value.pop_back(); });
+  refused([](bart::ChainStart& b) { b.trees.value[1] = bart::INF; });
+  refused([](bart::ChainStart& b) { b.trees.value[0] = bart::NaN; });
+  refused([](bart::ChainStart& b) { b.sigsq = bart::NaN; });
+  refused([](bart::ChainStart& b) { b.sigsq = 0; });
+  refused([](bart::ChainStart& b) { b.scale.y_max = b.scale.y_min; });
+  refused([](bart::ChainStart& b) { b.scale.classification = true; });
+  CHECK_THROWS(chain->start_from(good));  // it has started
+  s.dispersed_starts = true;
+  CHECK_THROWS(make()->start_from(good));
+}

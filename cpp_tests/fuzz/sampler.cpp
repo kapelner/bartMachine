@@ -54,6 +54,26 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     auto response = std::make_shared<const bart::Response>(y, s);
     bart::Chain chain(std::make_shared<const bart::Predictors>(x, n, p), response, s, iterations, kept, bart::Rng(seed));
     chain.accumulate_in_sample();
+    if (in.remaining_bytes() > 0 && in.ConsumeBool()) {  // from arbitrary trees, some of them damaged
+      bart::ChainStart start;
+      start.scale = response->scale;
+      start.sigsq = any_number(in);
+      start.k = any_number(in);
+      start.concentration = any_number(in);
+      for (int m = 0; m < s.num_trees; m++) {
+        int nodes = 1;
+        for (int i = 0; i < nodes; i++) {
+          const bool split = nodes < 15 && in.ConsumeBool();
+          start.trees.split_attribute.push_back(split ? in.ConsumeIntegralInRange<int>(0, in.ConsumeIntegralInRange<int>(0, 15) == 0 ? p : p - 1) : -1);
+          start.trees.value.push_back(split ? any_number(in) : finite_number(in) / 1e6);
+          start.trees.left_child.push_back(split ? nodes : -1);
+          start.trees.missing_right.push_back(in.ConsumeBool());
+          nodes += split ? 2 : 0;
+        }
+        start.trees.tree_start.push_back(static_cast<int>(start.trees.value.size()));
+      }
+      chain.start_from(start);
+    }
     bool more = true;
     while (more) {
       more = chain.iterate();

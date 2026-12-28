@@ -46,6 +46,7 @@ struct ModelSpec {
   bool has_seed = false;
   std::int32_t seed = 0;
   std::shared_ptr<const Augmentation> augmentation;  // the additions to the sampler (bart_augment.h); null: none
+  std::shared_ptr<const std::vector<ChainStart>> starts;  // where every chain starts (chain_starts); null: at stumps, as the settings say
 
   // every chain runs num_iterations() iterations and keeps samples_per_chain() samples (the last chain perhaps fewer)
   int samples_per_chain() const { return (num_samples - 1) / num_chains + 1; }
@@ -72,6 +73,12 @@ struct ModelResult {
   ErrorDraws error_draws;  // with nonparametric errors (bart_dpm.h)
   ForestView view(const ModelSpec& spec, int p) const;
 };
+
+// Starts for the chains of a model from the last kept samples of the same chains of another one, to update it with new records. columns: the new model's
+// column of each column of the forest (-1: none, an error if a tree to start from splits on it); kept_sigsqs: on the scale of y (null for classification);
+// ks and concentrations: one per chain, or empty
+std::vector<ChainStart> chain_starts(const ForestView& forest, const ResponseScale& scale, const double* kept_sigsqs, int num_chains, const std::vector<int>& columns,
+                                     const std::vector<double>& ks, const std::vector<double>& concentrations);
 
 // Builds a model, its chains in parallel
 ModelResult build_model(const ModelSpec& spec, std::shared_ptr<const Predictors> x, std::vector<double> y, bool in_sample,

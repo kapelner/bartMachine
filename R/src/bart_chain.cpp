@@ -254,6 +254,9 @@ void Chain::setup() {
   if (fixed_sigsq_) {
     sigsq_ = fixed_sigsq_value_;
   }
+  if (start_ && !s_.classification) {
+    sigsq_ = start_->sigsq;
+  }
   sigsqs_[0] = sigsq_;
 
   Node all;  // those that split all records, for every root
@@ -268,6 +271,9 @@ void Chain::setup() {
   root_predictors_ = std::move(found);
   if (s_.sparse) {
     start_sparse_prior();
+    if (start_) {
+      start_split_probabilities();
+    }
   } else {
     set_split_prior(s_.cov_split_prior);
   }
@@ -281,11 +287,15 @@ void Chain::setup() {
     trees_[m].value.assign(LeafFit::MIN_VALUES, 0.0);
     trees_[m].free_slots = {3, 2, 1};
   }
-  if (!s_.dispersed_starts) {
+  if (!s_.dispersed_starts && !start_) {
     return;
   }
-  for (Tree& tree : trees_) {
-    grow_from_prior(tree.root);
+  for (std::size_t m = 0; m < trees_.size(); m++) {
+    if (start_) {
+      grow_as_in_start(trees_[m].root, start_->trees.tree_start[m], 0);
+    } else {
+      grow_from_prior(trees_[m].root);
+    }
   }
   for (Tree& tree : trees_) {
     tree.free_slots.push_back(0);
@@ -293,13 +303,170 @@ void Chain::setup() {
     node_list_.clear();
     leaves(tree.root, node_list_);
     for (Node* leaf : node_list_) {
-      leaf->leaf_value = rng_.normal(mu_mu_, sigsq_mu_);
+      if (!start_) {
+        leaf->leaf_value = rng_.normal(mu_mu_, sigsq_mu_);
+      }
       tree.value[leaf->slot] = leaf->leaf_value;
     }
     for (int i = 0; i < n_; i++) {
       residuals_[i] -= tree.value[tree.leaf_of[i]];
     }
   }
+}
+
+void Chain::start_from(const ChainStart& start) {
+  if (iteration_ >= 0 || custom_ || extension_ || s_.dispersed_starts || s_.num_warm_start > 0 || !std::isnan(s_.centered_quantile)) {
+    throw std::invalid_argument("only an ordinary regression or classification chain that has not started can start from given trees");
+  }
+  if (start.scale.classification != s_.classification) {
+    throw std::invalid_argument("the trees to start from are those of another kind of model");
+  }
+  auto own = std::make_unique<ChainStart>(start);
+  ForestArrays& f = own->trees;
+  const ForestView view = {1, s_.num_trees, x_->p(), f.tree_start.data(), f.split_attribute.data(), f.value.data(), f.left_child.data(), f.missing_right.data()};
+  if (f.tree_start.size() != static_cast<std::size_t>(s_.num_trees) + 1 || f.value.size() != f.split_attribute.size() ||
+      f.left_child.size() != f.split_attribute.size() || f.missing_right.size() != f.split_attribute.size()) {
+    throw std::invalid_argument("the trees to start from do not fit the model");
+  }
+  view.validate(f.split_attribute.size(), f.tree_start.size());
+  // the sum of the trees stays the same on the scale of y: each tree takes an equal share of the shift
+  double factor = 1, shift = 0;
+  if (!s_.classification) {
+    const double range = y_->scale.y_max - y_->scale.y_min, old_range = start.scale.y_max - start.scale.y_min;
+    factor = old_range / range;
+    shift = ((start.scale.y_min - y_->scale.y_min + RESPONSE_HALF_RANGE * old_range) / range - RESPONSE_HALF_RANGE) / s_.num_trees;
+    own->sigsq = start.sigsq / (range * range);
+    if (!(old_range > 0) || !(own->sigsq > 0) || std::isinf(own->sigsq)) {
+      throw std::invalid_argument("the scale or the sigma^2 to start from is not a positive number");
+    }
+  }
+  for (std::size_t i = 0; i < f.value.size(); i++) {
+    if (f.split_attribute[i] < 0) {
+      f.value[i] = f.value[i] * factor + shift;
+      if (!std::isfinite(f.value[i])) {
+        throw std::invalid_argument("the trees to start from have a leaf value that is not finite");
+      }
+    } else if (std::isnan(f.value[i])) {
+      throw std::invalid_argument("the trees to start from have a missing split value");
+    }
+  }
+  if (s_.sample_k && !std::isnan(start.k)) {
+    if (!(start.k > 0) || std::isinf(start.k)) {
+      throw std::invalid_argument("the k to start from is not a positive number");
+    }
+    const double leaf_sd = (s_.classification ? 3 : RESPONSE_HALF_RANGE) / (start.k * std::sqrt(static_cast<double>(s_.num_trees)));
+    sigsq_mu_ = leaf_sd * leaf_sd;
+    ks_[0] = start.k;
+  }
+  start_ = std::move(own);
+}
+
+// Gives the node, which has its records, the tree at and below position at (counted from root_at) of the trees to start from
+void Chain::grow_as_in_start(Node* node, int root_at, int at) {
+  const ForestArrays& f = start_->trees;
+  const int i = root_at + at;
+  if (f.split_attribute[i] < 0) {
+    node->leaf_value = f.value[i];
+    return;
+  }
+  node->split_attribute = f.split_attribute[i];
+  node->split_value = f.value[i];
+  node->missing_right = f.missing_right[i] != 0;
+  if (fit_rule_to_records(node)) {
+    node->is_leaf = false;
+    node->left = new_node(node);
+    node->right = new_node(node);
+    partition(node);
+    fill_daughter_records(node);
+    if (node->left->n > 0 && node->right->n > 0) {
+      grow_as_in_start(node->left, root_at, f.left_child[i]);
+      grow_as_in_start(node->right, root_at, f.left_child[i] + 1);
+      return;
+    }
+  }
+  release_daughters(node);
+  // a leaf with the mean of the leaves that were below it
+  double sum = 0;
+  int num = 0;
+  std::vector<int> below{at};
+  while (!below.empty()) {
+    const int b = root_at + below.back();
+    below.pop_back();
+    if (f.split_attribute[b] < 0) {
+      sum += f.value[b];
+      num++;
+    } else {
+      below.push_back(f.left_child[b]);
+      below.push_back(f.left_child[b] + 1);
+    }
+  }
+  node->leaf_value = sum / num;
+}
+
+// Changes the split value to one that could be drawn for the node's records: the nearest cut of the grid if there is one, else the largest of their values that
+// is not above it, which sends them the same ways. False if no rule with this predictor could be drawn or all their values are on one side
+bool Chain::fit_rule_to_records(Node* node) {
+  const int j = node->split_attribute;
+  const std::vector<int>& predictors = split_predictors(node);
+  if (!std::binary_search(predictors.begin(), predictors.end(), j) || (!split_prior_.empty() && !s_.sparse && !(split_prior_[j] > 0))) {
+    return false;
+  }
+  if (s_.num_cuts > 0) {
+    const GridRange range = grid_range(node);
+    if (!range.empty()) {
+      const double cut = std::round((node->split_value - x_->min(j)) / (x_->range(j) / (s_.num_cuts + 1)));
+      const int nearest = static_cast<int>(std::max<double>(range.first, std::min<double>(range.last, cut)));
+      node->split_value = grid_cut(j, nearest);
+      node->split_rank = x_->last_rank_at_most(j, node->split_value);
+      return true;
+    }
+  }
+  const int limit = x_->last_rank_at_most(j, node->split_value);
+  const std::pair<int, bool> found = x_->with_codes(j, [&](const auto* codes) {
+    using Code = typename std::decay<decltype(codes[0])>::type;
+    int below = -1;
+    bool above = false;
+    for (int i : node->records()) {
+      if (codes[i] != static_cast<Code>(Predictors::MISSING_CODE)) {
+        const int rank = static_cast<int>(codes[i]);
+        below = rank <= limit ? std::max(below, rank) : below;
+        above = above || rank > limit;
+      }
+    }
+    return std::make_pair(below, above);
+  });
+  if (found.first < 0 || !found.second) {
+    return false;
+  }
+  node->split_rank = found.first;
+  node->split_value = x_->distinct_value(j, found.first);
+  return true;
+}
+
+// The sparse prior's split probabilities to start from: their mean given the splits of the trees to start from
+void Chain::start_split_probabilities() {
+  const std::size_t num = root_predictors_.size();
+  if (num == 0) {
+    return;
+  }
+  const double theta = start_->concentration > 0 && std::isfinite(start_->concentration) ? start_->concentration : static_cast<double>(num);
+  concentrations_[0] = theta;
+  std::vector<double> weights(x_->p(), 0.0);
+  double total = theta;
+  for (std::size_t i = 0; i < num; i++) {
+    weights[root_predictors_[i]] = theta * base_[i];
+  }
+  for (int j : start_->trees.split_attribute) {
+    if (j >= 0 && weights[j] > 0) {
+      weights[j]++;
+      total++;
+    }
+  }
+  for (int j : root_predictors_) {
+    weights[j] /= total;
+    ln_split_probs_[j] = portable_log(weights[j]);
+  }
+  set_split_prior(std::move(weights));
 }
 
 // Gives every leaf at or below the node a slot and writes it for the leaf's records
@@ -1685,7 +1852,7 @@ void Chain::sample_failed_picks(Node* node) {
 // burn-in the probabilities stay at their mean, so that the trees find the predictors that matter first (Linero 2018).
 void Chain::sample_split_probabilities() {
   const std::size_t num = root_predictors_.size();
-  if (iteration_ <= s_.num_burn_in / 2 || num == 0) {
+  if (iteration_ <= (start_ ? 0 : s_.num_burn_in / 2) || num == 0) {  // from given trees, there are splits to learn from at once
     return;
   }
   picks_.assign(x_->p(), Picks());

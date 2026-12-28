@@ -48,6 +48,9 @@ class Model {
       chain->set_extension(make_extension(spec_.augmentation, spec_.settings, x_, y_, spec_.num_iterations(), spec_.num_kept(c),
                                           Rng(spec_.seed, spec_.num_chains + c)));
     }
+    if (spec_.starts) {
+      chain->start_from(spec_.starts->at(c));
+    }
     return chain;
   }
 
@@ -194,6 +197,46 @@ class ChainJob : public Job {
 };
 
 }  // namespace
+
+std::vector<ChainStart> chain_starts(const ForestView& forest, const ResponseScale& scale, const double* kept_sigsqs, int num_chains, const std::vector<int>& columns,
+                                     const std::vector<double>& ks, const std::vector<double>& concentrations) {
+  if (num_chains < 1 || forest.num_samples < 1 || static_cast<int>(columns.size()) != forest.p || (kept_sigsqs == nullptr && !scale.classification)) {
+    throw std::invalid_argument("the model to start from is incomplete");
+  }
+  if ((!ks.empty() && static_cast<int>(ks.size()) != num_chains) || (!concentrations.empty() && static_cast<int>(concentrations.size()) != num_chains)) {
+    throw std::invalid_argument("there must be one k and one concentration per chain to start from");
+  }
+  ModelSpec from;
+  from.num_chains = num_chains;
+  from.num_samples = forest.num_samples;
+  std::vector<ChainStart> out(num_chains);
+  int last = -1;
+  for (int c = 0; c < num_chains; c++) {
+    last += from.num_kept(c);  // a chain without kept samples takes the last one of the chain before
+    ChainStart& s = out[c];
+    s.scale = scale;
+    s.sigsq = kept_sigsqs == nullptr ? NaN : kept_sigsqs[last];
+    s.k = ks.empty() ? NaN : ks[c];
+    s.concentration = concentrations.empty() ? NaN : concentrations[c];
+    const std::size_t first_tree = static_cast<std::size_t>(last) * forest.num_trees;
+    const int first = forest.tree_start[first_tree], end = forest.tree_start[first_tree + forest.num_trees];
+    s.trees.tree_start.clear();
+    for (int m = 0; m <= forest.num_trees; m++) {
+      s.trees.tree_start.push_back(forest.tree_start[first_tree + m] - first);
+    }
+    s.trees.value.assign(forest.value + first, forest.value + end);
+    s.trees.left_child.assign(forest.left_child + first, forest.left_child + end);
+    s.trees.missing_right.assign(forest.missing_right + first, forest.missing_right + end);
+    for (int i = first; i < end; i++) {
+      const int j = forest.split_attribute[i];
+      if (j >= 0 && columns[j] < 0) {
+        throw std::invalid_argument("a tree to start from splits on a column that the new model does not have");
+      }
+      s.trees.split_attribute.push_back(j < 0 ? -1 : columns[j]);
+    }
+  }
+  return out;
+}
 
 ModelResult build_model(const ModelSpec& spec, std::shared_ptr<const Predictors> x, std::vector<double> y, bool in_sample,
                         int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {

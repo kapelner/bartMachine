@@ -113,6 +113,16 @@ struct Tree {
   LeafFit fit() const { return {leaf_of.data(), value.data(), static_cast<int>(value.size())}; }
 };
 
+// Where a chain starts instead of at stumps: a posterior sample of another model, usually of a model of some of the same records. It decides only
+// where the chain starts, not what it converges to
+struct ChainStart {
+  ForestArrays trees;             // of one sample; the columns are those of the new model
+  ResponseScale scale;            // on which their leaf values are. The chain converts them to its own
+  double sigsq = NaN;             // on the scale of y (regression)
+  double k = NaN;                 // with sample_k (NaN: Settings::k)
+  double concentration = NaN;     // of the sparse prior (NaN: the number of predictors)
+};
+
 enum class Step : unsigned char { none = 0, grow = 1, prune = 2, change = 3 };
 
 class ChainExtension;  // bart_augment.h
@@ -130,6 +140,9 @@ class Chain {
   Chain& operator=(const Chain&) = delete;
   ~Chain();
 
+  // To be called before the first iteration. A split that is no split rule of the records at its node becomes the nearest one with the same predictor, or
+  // its node becomes a leaf if there is none
+  void start_from(const ChainStart& start);
   // Accumulate the sum over the kept samples of the predictions at the training records
   void accumulate_in_sample();
 
@@ -192,6 +205,9 @@ class Chain {
 
   void setup();
   void grow_from_prior(Node* root);
+  void grow_as_in_start(Node* node, int root_at, int at);
+  bool fit_rule_to_records(Node* node);
+  void start_split_probabilities();
   bool is_kept(int iteration) const;
   void keep_if_wanted();
   void flatten(const Node* root);
@@ -298,6 +314,7 @@ class Chain {
   bool every_pair_can_split_;        // any two records can be split, so every leaf with two records can be grown
 
   int iteration_ = -1;
+  std::unique_ptr<const ChainStart> start_;  // its leaf values and sigma^2 on the scale of this chain; null: the chain starts at stumps
   // of score_split_values
   struct RankTotal {
     int rank;
