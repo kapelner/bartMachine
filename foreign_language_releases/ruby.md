@@ -64,7 +64,7 @@ entry added to `ruby/CHANGELOG.md`, committed, clean `git status`).
 
 ## Explanations
 
-Notes for the maintainer. Package: `ruby/` in kapelner/bartMachine, gem `bartmachine` 2.3.0 (module `BartMachine`), a native extension with Rice
+Notes for the maintainer. Package: `ruby/` in kapelner/bartMachine, gem `bartmachine` 2.4.0 (module `BartMachine`), a native extension with Rice
 and `extconf.rb`. Everything below was checked against the linked pages on 2026-12-18 unless a sentence is marked "(not checked)" or
 "(could not verify: ...)". Registry rules change: re-read the linked page before you rely on a step.
 
@@ -128,7 +128,7 @@ A gem with an extension is published in one of two ways ([Gems with extensions](
 - **Source gem** (platform `ruby`): the gem holds the C++ sources, and `gem install` compiles them on the user's machine with `extconf.rb`. The
   user needs a C++17 compiler, `make`, the Ruby headers and the gem `rice`. This is what `ruby/bartmachine.gemspec` describes
   (`s.extensions = ["ext/bartmachine/extconf.rb"]`), what the script builds, and the ordinary form for a gem of this size.
-- **Precompiled (platform) gems**: one gem per platform, for example `bartmachine-2.3.0-x86_64-linux.gem`, with the compiled library inside.
+- **Precompiled (platform) gems**: one gem per platform, for example `bartmachine-2.4.0-x86_64-linux.gem`, with the compiled library inside.
   Such a gem "normally bundles a shared library for every Ruby version it supports". They are built with rake-compiler:
   `rake cross native gem RUBY_CC_VERSION=3.3.11:3.4.9`. RubyGems picks the platform gem when one matches and the source gem otherwise (the last
   sentence: not checked in the guide).
@@ -142,7 +142,7 @@ gem install rake-compiler-dock
 rake-compiler-dock bash -c "bundle && rake cross native gem"      # RCD_PLATFORM selects the platform
 ```
 
-Recommendation for 2.3.0: publish the source gem only. Reasons: the Rakefile has no cross-compilation settings (`ext.cross_compile`,
+Recommendation for 2.4.0: publish the source gem only. Reasons: the Rakefile has no cross-compilation settings (`ext.cross_compile`,
 `ext.cross_platform`); the extension is C++ with Rice and OpenMP, and how the cross-compiled gems link the C++ and OpenMP runtime libraries is
 not described in the rake-compiler-dock README (could not verify); a source gem and platform gems can be added later under the same version
 scheme, because a new platform of an existing version is a separate file (not checked in the guides).
@@ -205,7 +205,7 @@ The guides describe no test instance of RubyGems.org and `gem push` has no dry-r
   (which servers exist and how to set one up: not checked).
 - Remember that a push to RubyGems.org cannot be taken back completely (below), and that several hundred services are notified of every
   push ([Removing a published gem](https://guides.rubygems.org/removing-a-published-gem/)). If in doubt, push a prerelease version first
-  (`2.3.0.rc1`; `gem install` skips prereleases unless `--pre` is given: not checked).
+  (`2.4.0.rc1`; `gem install` skips prereleases unless `--pre` is given: not checked).
 
 ### Review and automated checks
 
@@ -236,7 +236,7 @@ There is no human review. What is checked:
 
 ### Later releases and withdrawing a bad one
 
-- Bump `BartMachine::VERSION`, add the changelog entry, run the script, repeat the steps. Follow semantic versioning so that `~> 2.3`
+- Bump `BartMachine::VERSION`, add the changelog entry, run the script, repeat the steps. Follow semantic versioning so that `~> 2.4`
   constraints behave.
 - A version can be pushed once: "A gem version can not be published twice"
   ([RubyGems blog, 2015](https://blog.rubygems.org/2015/04/13/permadelete-on-yank.html)). This also holds after a yank (stated in a 2026
@@ -244,7 +244,7 @@ There is no human review. What is checked:
 - Withdraw a bad release with yank:
 
   ```sh
-  gem yank bartmachine -v 2.3.0                 # add --platform PLATFORM for a platform gem, --otp CODE for MFA
+  gem yank bartmachine -v 2.4.0                 # add --platform PLATFORM for a platform gem, --otp CODE for MFA
   ```
 
   Yanking removes the version from the index, so `gem install` no longer finds it, and deletes the gem file

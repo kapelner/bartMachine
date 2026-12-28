@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.1-beta  22dec2026}{...}
+{* *! version 2.4.0-beta  22dec2026}{...}
 {vieweralsosee "bart_machine" "help bart_machine"}{...}
 {vieweralsosee "bartmachine postestimation" "help bartmachine##postestimation"}{...}
 {viewerjumpto "Description" "bartmachine##description"}{...}

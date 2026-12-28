@@ -16,7 +16,7 @@ everything is computed by the same code as in R, and a model with a seed is the 
 
 ```toml
 [dependencies]
-bartmachine = "2.3"
+bartmachine = "2.4"
 ```
 
 The build compiles the engine, which takes a minute or two and needs a C++17 compiler (GCC, Clang or MSVC) and nothing else. With OpenMP, which GCC has,

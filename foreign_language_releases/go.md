@@ -22,7 +22,7 @@ There is no account and no upload: a release is a branch with one commit that ad
    the patch number is the module's own). This starts `release-go.yml` (or start it from the Actions tab with the version, on the branch or tag
    to release):
    ```sh
-   v=$(sed -n 's/^Version: *//p' R/DESCRIPTION)     # or a later patch of it, such as 2.3.1
+   v=$(sed -n 's/^Version: *//p' R/DESCRIPTION)     # or a later patch of it, such as 2.4.1
    git tag -a go-v$v -m "Go module $v"
    git push origin go-v$v
    ```
@@ -90,7 +90,7 @@ it first. It remains possible with the build tag `bart_system` (see `go/README.m
 - `go.mod` says `go 1.24` (needed for `runtime.AddCleanup`); the Go team supports the two latest releases.
 - pkg.go.dev picks the version up after the `go list` above, or use "Request" on <https://pkg.go.dev/github.com/kapelner/bartMachine/go/v2>
   (<https://pkg.go.dev/about#adding-a-package>).
-- The module path is `github.com/kapelner/bartMachine/go/v2` (Go requires the major version in the path from 2 on), with tags `go/v2.3.0` and
+- The module path is `github.com/kapelner/bartMachine/go/v2` (Go requires the major version in the path from 2 on), with tags `go/v2.4.0` and
   so on, whose major and minor numbers follow the R package's `DESCRIPTION`. A new major version of the engine (3.0) changes the path to `/v3`
   in `go.mod`, in every import of `go/` and in its documentation; `release-go.yml` checks that the path matches the version.
 
@@ -98,15 +98,15 @@ it first. It remains possible with the build tag `bart_system` (see `go/README.m
 
 - **A tag is for ever**: the proxy and the checksum database keep what they saw first. Never move or delete a pushed tag; a changed tag gives
   users a checksum error. Test the release commit before tagging (the script does, and the workflow again).
-- Versions follow the engine: 2.3.x holds the engine of bartMachine 2.3 and gives its results for a seed; a new engine that only adds may keep the minor number (README.md, "Versions");
+- Versions follow the engine: 2.4.x holds the engine of bartMachine 2.4 and gives its results for a seed; a new engine that only adds may keep the minor number (README.md, "Versions");
   the patch number is the module's own. The API stays compatible within v2.
 - A bad version is **retracted**, not deleted: add to `go/go.mod`
 
   ```
-  retract v2.3.1 // predictions wrong for factors with missing values
+  retract v2.4.1 // predictions wrong for factors with missing values
   ```
 
-  and release a higher version (v2.3.2) with it; a version may retract itself. `go get` then skips it and `go list -m -u` warns
+  and release a higher version (v2.4.2) with it; a version may retract itself. `go get` then skips it and `go list -m -u` warns
   (<https://go.dev/ref/mod#go-mod-file-retract>). If no new version can be published, pkg.go.dev can hide a page on request.
 
 ### Announcing

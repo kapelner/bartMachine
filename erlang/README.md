@@ -20,7 +20,7 @@ ok = bartmachine:bart_machine_save(Model, "homes.bart").      % read by R, Pytho
 ```
 
 ```elixir
-# mix.exs: {:bartmachine, "~> 2.3"}
+# mix.exs: {:bartmachine, "~> 2.4"}
 x = %{"area" => areas, "city" => cities}
 {:ok, model} = :bartmachine.bart_machine(x, prices, %{seed: 1, num_chains: 4})
 {:ok, means} = :bartmachine.predict(model, new_homes)

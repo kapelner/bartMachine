@@ -1,4 +1,4 @@
-# bartMachine recipes in Stata (the `bartmachine` package, 2.3.1-beta)
+# bartMachine recipes in Stata (the `bartmachine` package, 2.4.0-beta)
 
 The Stata package runs the engine of R's bartMachine in a plugin: for the same data, options and seed it gives R's numbers bit for bit, and its model
 files are those of R's `bart_machine_save()`. The commands have the names of R's functions (the fit is `bart_machine`) and the options those of R's

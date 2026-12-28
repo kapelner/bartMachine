@@ -1,12 +1,12 @@
 # Changelog
 
-The versions of this package follow the engine's major.minor: 2.3.x runs the engine of bartMachine 2.3, gives the same results for a seed as every
-other package of 2.3, and reads and writes its model file. The patch number is this package's own. `Bart.EngineVersion` gives the engine's full
+The versions of this package follow the engine's major.minor: 2.4.x runs the engine of bartMachine 2.4, gives the same results for a seed as every
+other package of 2.4, and reads and writes its model file. The patch number is this package's own. `Bart.EngineVersion` gives the engine's full
 version.
 
-## 2.3.1 (unreleased)
+## 2.4.0 (unreleased)
 
-The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
+The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor.
 
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `Summary(test: new HeldOutData(...))` and `SummaryValues(test: ...)`: also the errors at test data (RMSE and

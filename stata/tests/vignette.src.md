@@ -1323,7 +1323,7 @@ Stata; `bindings/LANGUAGES.md` in the repository lists them, and the few things 
 R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. R's
 package already has quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many classes; the other languages
-are to get them in version 2.3.1. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately
+are to get them in version 2.4.0. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately
 (`gpu/README.md` in the repository); it is off by default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs
 are planned for version 2.5.0.
 

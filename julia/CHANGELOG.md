@@ -1,9 +1,9 @@
 # Changes
 
-## 2.3.1 (unreleased)
+## 2.4.0 (unreleased)
 
-The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: a 2.3.x package
-holds the engine of 2.3 and gives the same results for a seed; the patch number is the package's own.
+The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: a 2.4.x package
+holds the engine of 2.4 and gives the same results for a seed; the patch number is the package's own.
 
 It has models for regression and classification with every option of the engine, from any table of Tables.jl or a matrix; predictions,
 posterior draws, credible and prediction intervals, partial dependence; what is in a model (sigma^2, split and interaction counts, tree shapes, the

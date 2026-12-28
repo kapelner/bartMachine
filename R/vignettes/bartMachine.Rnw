@@ -4891,7 +4891,7 @@ split value a little \citep{Pratola2016} or draw it in proportion to its likelih
 We have no plans for particle Gibbs samplers \citep{Lakshminarayanan2015}: after a start with trees grown from the root
 \citep{He2019, He2023}, runs 80 times as long lowered the RMSE by no more than 5\%.
 
-\textbf{Other kinds of trees (2.3.1).} Soft splits \citep{Linero2018soft}, which suit
+\textbf{Other kinds of trees (2.4.0).} Soft splits \citep{Linero2018soft}, which suit
 smooth functions better, stay an experimental option of \proglang{R}. Quantile BART,
 errors from a Dirichlet-process mixture and log-linear trees, which only
 \proglang{R} has so far, are to reach the packages of the other languages.

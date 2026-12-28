@@ -8,7 +8,7 @@ bindings/c/CMakeLists.txt reads DESCRIPTION when CMake runs. The pre-push hook, 
 
 Three kinds of copies:
 - the R package's metadata (CITATION.cff, codemeta.json): the whole version, X.Y.Z.
-- every other language's package (ROADMAP.md, "Versions"): the packages of 2.3.x hold an engine of 2.3, which may only add to the ones before it, give the same bits for a seed and share
+- every other language's package (ROADMAP.md, "Versions"): the packages of 2.4.x hold an engine of 2.4, which may only add to the ones before it, give the same bits for a seed and share
   its model file, so a package's major.minor is DESCRIPTION's; its patch number is its own (a fix to one language's layer alone is released in
   that language only). --check fails only on a different major.minor. When the major.minor differs, the copy becomes X.Y.0, keeping a suffix
   such as Stata's "-beta". Stata's commands check that the plugin in memory is of their version (_bartmachine_run.ado).

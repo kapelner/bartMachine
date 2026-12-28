@@ -34,7 +34,7 @@ echo 'engine ', Bart::engineVersion(), "\n";
 ```
 
 ```text
-engine 2.3.1
+engine 2.4.0
 ```
 
 ## A regression

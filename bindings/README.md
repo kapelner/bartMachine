@@ -31,9 +31,9 @@ The packages for other languages are in folders of their own at the root of the 
 The tests are in `cpp_tests/`: `test_c_interface.c` (C99), `test_from_python.py` (the C interface from Python's ctypes), `test_pybind.cpp` (the C++
 interface through pybind11), and a fuzzer for damaged model files.
 
-**Versions.** Every language's package has the version of the engine it holds in its first two numbers: the packages of 2.3.x hold an
-engine of 2.3, give the same bits for the same seed and share R's model files. A 2.3.x may add options, models and kinds of model files, but what was there before keeps
-its results, and the files of every earlier 2.3.x can be read. A change of existing results or of the format of existing files raises the minor version, and every package
+**Versions.** Every language's package has the version of the engine it holds in its first two numbers: the packages of 2.4.x hold an
+engine of 2.4, give the same bits for the same seed and share R's model files. A 2.4.x may add options, models and kinds of model files, but what was there before keeps
+its results, and the files of every earlier 2.4.x can be read. A change of existing results or of the format of existing files raises the minor version, and every package
 is released with it. The third number is each package's own: a fix to one
 language's layer alone (Python 2.3.2, say) is released in that language only, and the others stay where they are. The version is written once,
 in `R/DESCRIPTION`; `scripts/sync_version.py` copies it into every package's manifest and `--check` (pre-push, CI) fails if the

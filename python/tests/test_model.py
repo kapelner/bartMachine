@@ -20,7 +20,7 @@ def model(data):
 
 
 def test_versions_and_defaults():
-    # the package's major.minor is the engine's (2.3.x holds the engine of 2.3); the patch number is the package's own
+    # the package's major.minor is the engine's (2.4.x holds the engine of 2.4); the patch number is the package's own
     assert bartmachine.__version__.split(".")[:2] == bartmachine.engine_version().split(".")[:2]
     assert bartmachine.engine_version().count(".") == 2
     defaults = bartmachine.default_options()

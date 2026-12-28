@@ -114,11 +114,11 @@ rustdoc runs. `[package.metadata.docs.rs] all-features = true` shows the `ndarra
 ### Later releases, and withdrawing one
 
 - A published version can never be changed or deleted. Fix forward with a new version.
-- `cargo yank --version 2.3.1 bartmachine` hides a broken version from new resolutions; projects with a `Cargo.lock` keep working;
-  `cargo yank --version 2.3.1 --undo bartmachine` reverses it. A yank removes no code: a leaked secret must be revoked, not yanked.
-- Version rules: both crates carry the engine's major.minor (DESCRIPTION's, written by `scripts/sync_version.py`): 2.3.x holds the engine of
-  bartMachine 2.3, a new engine that only adds may be a patch release of both crates (README.md, "Versions"), and the patch number is their own. `bartmachine` pins `bartmachine-sys` by
-  `version = "2.3.0"` (caret), so a breaking `-sys` release needs a new `bartmachine` too. `links = "bart"` allows one version of `bartmachine-sys` per program.
+- `cargo yank --version 2.4.0 bartmachine` hides a broken version from new resolutions; projects with a `Cargo.lock` keep working;
+  `cargo yank --version 2.4.0 --undo bartmachine` reverses it. A yank removes no code: a leaked secret must be revoked, not yanked.
+- Version rules: both crates carry the engine's major.minor (DESCRIPTION's, written by `scripts/sync_version.py`): 2.4.x holds the engine of
+  bartMachine 2.4, a new engine that only adds may be a patch release of both crates (README.md, "Versions"), and the patch number is their own. `bartmachine` pins `bartmachine-sys` by
+  `version = "2.4.0"` (caret), so a breaking `-sys` release needs a new `bartmachine` too. `links = "bart"` allows one version of `bartmachine-sys` per program.
 - Add `cargo owner --add <github-handle>` for a second maintainer (crates.io recommends at least two).
 
 ### Checked on this machine / not checked
