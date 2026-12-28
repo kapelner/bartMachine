@@ -82,7 +82,7 @@ module BartMachine
     # search and without nu_q_cvs; with the link "cloglog", whose prior has no k, k_cvs has one value.
     #
     # @param num_trees_cvs [Array<Integer>, nil] the numbers of trees to try (50 and 200)
-    # @param k_cvs [Array<Numeric>, nil] the values of k (2, 3, 5 for regression, 0.5, 1, 2 for classification and ordinal responses, only 2 if k is drawn)
+    # @param k_cvs [Array<Numeric>, nil] the values of k (2, 3, 5 for regression, 0.5, 1, 2 for classification and ordinal responses, 1, 2, 3.5 for "logit", only 2 if k is drawn)
     # @param nu_q_cvs [Array<Array(Numeric, Numeric)>, nil] pairs of nu and q, for regression only ([3, 0.9], [3, 0.99], [10, 0.75])
     # @param alpha_cvs [Array<Float>, nil] the values of alpha (that of the options)
     # @param num_cuts_cvs [Array<Integer, nil>, nil] the values of num_cuts; nil (or 0) in it: the values of the data

@@ -21,7 +21,7 @@ report what fails, and what works, at
 {synopthdr}
 {synoptline}
 {synopt:{opth num_trees_cvs(numlist)}}values of {opt num_trees()}; default 50 200{p_end}
-{synopt:{opth k_cvs(numlist)}}values of {opt k()}; default 2 3 5 or, for a classification, 0.5 1 2 (only 2 with {opt sample_k}){p_end}
+{synopt:{opth k_cvs(numlist)}}values of {opt k()}; default 2 3 5 or, for a classification, 0.5 1 2 (only 2 with {opt sample_k}; 1 2 3.5 with {cmd:multiclass_method(logit)}){p_end}
 {synopt:{opth nu_q_cvs(numlist)}}pairs of values of {opt nu()} and {opt q()}, for a regression; default 3 0.9 3 0.99 10 0.75{p_end}
 {synopt:{opth alpha_cvs(numlist)}}values of {opt alpha()}; default that of the options{p_end}
 {synopt:{opth num_cuts_cvs(numlist)}}values of {opt num_cuts()}, 0 for the values of the data; default that of the options{p_end}

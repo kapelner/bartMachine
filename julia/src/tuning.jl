@@ -63,7 +63,7 @@ R's `bartMachineCV()`: tries settings by cross-validation and builds the model o
 | | |
 |---|---|
 | `num_trees_cvs` | the numbers of trees to try: `[50, 200]` |
-| `k_cvs` | the values of `k`: `[2, 3, 5]` for regression, `[0.5, 1, 2]` for classification and ordinal responses, or only 2 if `k` is sampled or the link is `:cloglog`, which has no `k` |
+| `k_cvs` | the values of `k`: `[2, 3, 5]` for regression, `[0.5, 1, 2]` for classification and ordinal responses, `[1, 2, 3.5]` for `:logit`, or only 2 if `k` is sampled or the link is `:cloglog`, which has no `k` |
 | `nu_q_cvs` | pairs of `nu` and `q` (regression): `[(3, 0.9), (3, 0.99), (10, 0.75)]` |
 | `alpha_cvs`, `num_cuts_cvs` | the values of `alpha` and `num_cuts` (0 or `nothing`: splits at the values of the data): those of the options |
 | `k_folds`, `folds_vec` | the number of random folds (5), or the fold of every row, 1, 2, ... |

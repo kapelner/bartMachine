@@ -1028,7 +1028,7 @@ def bart_machine_cv(
     not given has the engine's default, which is R's.
 
     :param num_trees_cvs: numbers of trees (by default 50 and 200).
-    :param k_cvs: values of k (by default 2, 3, 5; for classification and ordinal responses 0.5, 1, 2, or only 2 if k is drawn or the link is ``"cloglog"``, which has no k).
+    :param k_cvs: values of k (by default 2, 3, 5; for classification and ordinal responses 0.5, 1, 2, for ``"logit"`` 1, 2, 3.5, or only 2 if k is drawn or the link is ``"cloglog"``, which has no k).
     :param nu_q_cvs: pairs of nu and q, for regression only (by default (3, 0.9), (3, 0.99), (10, 0.75)).
     :param alpha_cvs: values of alpha (by default that of the options).
     :param num_cuts_cvs: values of num_cuts, None or 0 for the values of the data (by default that of the options).

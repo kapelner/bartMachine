@@ -271,7 +271,7 @@ const (
 type CVOptions struct {
 	// NumTreesCVs are the numbers of trees to try; empty: 50 and 200
 	NumTreesCVs []int
-	// KCVs are the values of K to try; empty: 2, 3, 5 for regression and 0.5, 1, 2 for classification, or only 2 if K is sampled
+	// KCVs are the values of K to try; empty: 2, 3, 5 for regression and 0.5, 1, 2 for classification (1, 2, 3.5 for Logit), or only 2 if K is sampled
 	KCVs []float64
 	// NuQCVs are pairs of Nu and Q to try (regression only); empty: (3, 0.9), (3, 0.99), (10, 0.75)
 	NuQCVs [][2]float64

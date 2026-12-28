@@ -1065,7 +1065,7 @@ R's `bartMachineCV()`: tries settings by cross-validation and builds the model o
 what is not given has R's default:
 
 - `num_trees_cvs`: the numbers of trees to try (`[50, 200]`);
-- `k_cvs`: the values of `k` (`[2, 3, 5]` for regression, `[0.5, 1, 2]` for classification, or only 2 if `k` is sampled);
+- `k_cvs`: the values of `k` (`[2, 3, 5]` for regression, `[0.5, 1, 2]` for classification, `[1, 2, 3.5]` for `logit`, or only 2 if `k` is sampled);
 - `nu_q_cvs`: pairs `{Nu, Q}`, for regression (`[{3, 0.9}, {3, 0.99}, {10, 0.75}]`);
 - `alpha_cvs`, `num_cuts_cvs`: the values of `alpha` and `num_cuts` (0: splits at the values of the data), by default those of the options;
 - `k_folds` (5), or `folds_vec`, the fold of every row: 1, 2, ...;

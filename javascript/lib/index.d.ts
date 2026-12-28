@@ -986,7 +986,7 @@ export type OrdinalModelOptions = Omit<FitOptions, "classification" | "positiveC
 export interface CvOptions {
   /** Numbers of trees (50 and 200) */
   numTreesCvs?: ArrayLike<number>;
-  /** Values of k (2, 3, 5; for classification 0.5, 1, 2, or only 2 if k is drawn) */
+  /** Values of k (2, 3, 5; for classification 0.5, 1, 2, for "logit" 1, 2, 3.5, or only 2 if k is drawn) */
   kCvs?: ArrayLike<number>;
   /** Pairs of nu and q, for regression only ([3, 0.9], [3, 0.99], [10, 0.75]) */
   nuQCvs?: ArrayLike<readonly [number, number]>;

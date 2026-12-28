@@ -177,7 +177,7 @@ def test_cross_validation_of_logit_is_rs(capsys):
     assert lines(capsys.readouterr().out)[:len(said("logit.cv"))] == said("logit.cv")
     for option in (dict(sample_k=True), dict(num_warm_start=5), dict(dispersed_starts=True)):
         with pytest.raises(ValueError, match=f"does not support {next(iter(option))}"):
-            bartmachine.bart_machine_cv(data, y, multiclass_method="logit", num_trees_cvs=5, k_folds=2, num_threads=1, **{**options, **option})
+            bartmachine.bart_machine_cv(data, y, multiclass_method="logit", num_trees_cvs=[5], k_folds=2, num_threads=1, **{**options, **option})
         with pytest.raises(ValueError, match=f"does not support {next(iter(option))}"):
             bartmachine.bart_machine(data, y, multiclass_method="logit", num_threads=1, **{**options, **option})
     for option in (dict(class_order=["hi", "lo"]), dict(reference_class="lo")):
