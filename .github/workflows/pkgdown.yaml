@@ -47,6 +47,11 @@ jobs:
       # committed PNG files; no model is fitted here.
       - uses: r-lib/actions/setup-tinytex@v2
 
+      # tlmgr installs nothing while a newer tlmgr is out than the one that TinyTeX came with
+      - name: Update tlmgr
+        if: runner.os != 'Windows'
+        run: tlmgr update --self
+
       - name: Install LaTeX packages for the vignette
         run: >-
           tlmgr install amsfonts amsmath bigintcalc bitset caption cm ec epstopdf-pkg etoolbox fancyvrb geometry gettitlestring
