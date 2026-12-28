@@ -65,7 +65,8 @@ What the features do in it: `PdPlot` and `InvestigateVarImportance` of the model
 
 ## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
 
-R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`:
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`.
+Only `BartMachineExtended` takes nonparametric errors (`Options.NonparametricErrors`): `BartMachine` and all other functions refuse them.
 
 ```go
 parts := bartmachine.DefaultExtendedOptions()

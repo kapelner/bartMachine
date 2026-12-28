@@ -49,6 +49,7 @@ class), `investigateVarImportance` by forest, and `MulticlassModel::covImportanc
 
 `ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `nonparametric_errors` (`getErrorDensity()`), or an ordered factor
 as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart::bartMachineLoad()` reads their files too.
+Only `Bart::bartMachineExtended()` takes nonparametric errors (`Options::$nonparametricErrors`): `Bart::bartMachine()` and all other functions refuse them.
 
 ```php
 $mixed = Bart::bartMachineExtended($x, $y, $options, new ExtendedOptions(linearCovariates: ['age'], randomIntercepts: 'clinic'));

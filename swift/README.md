@@ -52,6 +52,7 @@ if case .wrapper(let loaded) = try Bart.bartMachineLoad(contentsOf: URL(fileURLW
 `ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `nonparametric_errors` (`getErrorDensity()`), or an ordered factor
 as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart.bartMachineLoad(contentsOf:)` reads their
 files too.
+Only `Bart.bartMachineExtended` takes nonparametric errors (`BartOptions.nonparametricErrors`): `Bart.bartMachine` and all other functions refuse them.
 
 ```swift
 var parts = ExtendedOptions()

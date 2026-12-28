@@ -65,7 +65,8 @@ default, the correlated probit, or sequential models). What the features do in i
 
 ## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
 
-R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`:
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`.
+Only `bart_machine_extended` takes nonparametric errors (`Options::nonparametric_errors`): `bart_machine` and all other functions refuse them.
 
 ```rust
 use bartmachine::{BcfOptions, ConvergenceOptions, CvOptions, ExtendedOptions, Options};

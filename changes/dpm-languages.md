@@ -13,7 +13,8 @@
 ## ROADMAP
 - Tick "Nonparametric errors in every language" under 2.3.1.
 - For the merge of the three branches: `double quantile` in `bart_options` and in the struct mirrors (Julia, Java, C#, Rust) is only a reserved place here, refused by one line of `bindings/c/bart_c.cpp`; take the lines of
-  `quantile-languages`. Stata installs at most 100 files of a package: `get_error_density.ado` (without a help file of its own) makes it 100, so a further command needs a file less.
+  `quantile-languages`. Stata installs at most 100 files of a package: with `get_error_density.ado` (without a help file of its own) it is 100 (98 lines `f` of `bartmachine.pkg`, `bartmachine_licenses.sthlp`, which `scripts/place_stata_package.sh`
+  adds, and the user's plugin), so a further command needs a file less.
 
 ## State (not for the merge; delete when all is shown)
 - Shown: `make_dpm_reference.R` run twice gives the same bytes; the reference files of before are unchanged; `cpp_tests/test_nonparametric_errors.py` (323 results and texts, 4 model files), `test_extended.py` and `test_checks.py` pass
