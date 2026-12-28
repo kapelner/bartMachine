@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # bartMachine MCP server: exposes fitting, prediction, intervals, importance, diagnostics, tests and partial dependence, and the
-# causal, survival and hurdle models of 2.3.0, as tools of the Model Context Protocol, so agents that don't write R can use
+# causal, survival, hurdle and count models, as tools of the Model Context Protocol, so agents that don't write R can use
 # bartMachine. Transport: stdio (one JSON-RPC message per line). Needs R, bartMachine (>= 2.3.0) and jsonlite. Installed with the
 # package (inst/mcp/) and started by bartMachine::mcp_serve(); see mcp/README.md in the repository for the client configuration.
 #
@@ -87,6 +87,7 @@ kind_of <- function(fit) {
   if (inherits(fit, "bartMachineRecurrent")) return("recurrent")
   if (inherits(fit, "bartMachineSurvival")) return(fit$type)
   if (inherits(fit, "bartMachineHurdle")) return("hurdle")
+  if (inherits(fit, "bartMachineCount")) return("count")
   fit$pred_type
 }
 
@@ -193,10 +194,21 @@ model_summary <- function(id, fit) {
         s$response_transform <- "log"
         s <- with_scale(fit, s)
       }
-      s$training_rmse <- fit$rmse_train
-      s$training_pseudo_r2 <- fit$PseudoRsq
-      s$sigma_estimate <- safe(sqrt(mean(quietly(get_sigsqs(fit, verbose = FALSE)))))
+      if (is.null(quantile_of(fit))) {
+        s$training_rmse <- fit$rmse_train
+        s$training_pseudo_r2 <- fit$PseudoRsq
+        s$sigma_estimate <- safe(sqrt(mean(quietly(get_sigsqs(fit, verbose = FALSE)))))
+      } else {                                                        # no sigma: that of the model is not the noise's
+        s <- c(s, list(quantile = quantile_of(fit), k = fit$k))
+        s$training_check_loss <- fit$check_loss_train
+        s$training_pseudo_r1 <- fit$PseudoR1
+        s$training_share_below <- fit$share_below_train
+      }
       if (is_censored(fit)) s$censored <- TRUE
+      if (has_free_errors(fit)) {
+        s$nonparametric_errors <- TRUE
+        s$mean_num_clusters <- mean(get_error_density(fit, grid = 0)$num_clusters)
+      }
     } else if (fit$pred_type %in% c("multiclass", "ordinal")) {
       s$classes <- I(fit$y_levels)
       if (fit$pred_type == "multiclass") s$multiclass_method <- fit$multiclass_method
@@ -218,6 +230,13 @@ model_summary <- function(id, fit) {
   } else if (kind == "hurdle") {
     s <- c(s, list(n = fit$num_rows, num_zeros = fit$num_zeros, log_transform = fit$log_transform, conf_level = fit$conf_level,
                    covariates = I(names(fit$X))))
+  } else if (kind == "count") {
+    numbers <- summary(fit, verbose = FALSE)
+    s <- c(s, list(n = numbers$n, family = numbers$family, base_rate = numbers$base_rate, prior_sd = numbers$prior_sd))
+    if (!is.null(numbers$dispersion)) {
+      s <- c(s, list(dispersion = numbers$dispersion$mean, dispersion_lower = numbers$dispersion$lower, dispersion_upper = numbers$dispersion$upper))
+    }
+    s <- c(s, list(conf_level = fit$conf_level, covariates = I(names(fit$X))))
   }
   s
 }
@@ -229,6 +248,11 @@ generics_tidy <- function(fit) utils::getFromNamespace("tidy.bartMachine", "bart
 is_log <- function(fit) identical(fit$response_transform, "log")
 LOG_SCALE <- "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y"
 with_scale <- function(fit, answer) if (is_log(fit)) c(answer, list(scale = LOG_SCALE)) else answer
+
+NO_PREDICTION_INTERVALS <- paste("intervals: a quantile model has no prediction intervals; for an interval that contains a new y with probability 0.9, fit two models,",
+                                 "with quantile 0.05 and 0.95, and take their predictions")
+# Models with nonparametric errors (nonparametric_errors = TRUE), whose sigma is the standard deviation of a mixture
+has_free_errors <- function(fit) isTRUE(fit$additions$nonparametric_errors)
 
 ORDINAL_DEPENDENCE <- "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels"
 
@@ -246,6 +270,29 @@ wants_log <- function(a, y) {
     stop("response_transform log needs a response above 0, but ", not_positive, " of the ", length(y), " values are not; for a response with zeros use fit_hurdle")
   }
   TRUE
+}
+
+# Quantile models (quantile): their predictions are of that quantile of y, and their errors are the check loss.
+quantile_of <- function(fit) if (inherits(fit, "bartMachine")) fit$additions$quantile
+
+# Whether the call asks for a quantile model, after checking that the other arguments and the response allow one.
+wants_quantile <- function(a, y) {
+  p <- a$quantile
+  if (is.null(p)) return(FALSE)
+  if (!is.numeric(p) || length(p) != 1 || !isTRUE(p > 0 && p < 1)) stop("quantile must be a number strictly between 0 and 1")
+  if (is.factor(y)) stop("quantile: only for a regression")
+  if (!is.null(a$censored_column) || !is.null(a$upper_column)) stop("quantile does not take censored_column or upper_column")
+  if (isTRUE(a$heteroskedastic)) stop("quantile does not take heteroskedastic: each quantile has trees of its own, so it needs no model of the variance")
+  if (identical(a$response_transform, "log")) {
+    stop("quantile does not take response_transform log: give the logarithm of the response instead, and take exp() of the predictions and the credible intervals")
+  }
+  if (isTRUE(a$tune)) stop("quantile does not take tune: compare settings with cross_validate, which takes quantile and gives the check loss")
+  TRUE
+}
+
+# The tools for the mean of y refuse a quantile model.
+not_of_quantile <- function(fit, tool) {
+  if (!is.null(quantile_of(fit))) stop(tool, " does not take quantile models; this one is of the ", quantile_of(fit), " quantile")
 }
 
 # The response of an ordinal model: an ordered factor with the levels given, from the lowest to the highest.
@@ -297,6 +344,9 @@ CAUSAL_OPTIONS <- BART_OPTIONS # with the defaults of bart_machine_causal(), and
 CAUSAL_OPTIONS$num_trees$description <- "Default 50; for bcf 200, and 50 more for the effect."
 CAUSAL_OPTIONS$num_burn_in$description <- "Default 250; for bcf 500."
 CAUSAL_OPTIONS$sparse$description <- "Linero's sparse Dirichlet prior on the split probabilities (default false here, as it shrinks small average effects; not for bcf)."
+FIT_OPTIONS <- BART_OPTIONS
+FIT_OPTIONS$k$description <- "Prior shrinkage of the leaf values (default 2, or 5 with quantile)."
+COUNT_OPTIONS <- BART_OPTIONS[setdiff(names(BART_OPTIONS), c("q", "nu"))] # a count model has no error variance
 bart_args <- function(a) {
   # num_chains defaults to 1, as the schema says: bartMachine's own default is a chain per thread, which would make seeded results
   # depend on BARTMACHINE_MCP_THREADS
@@ -314,12 +364,12 @@ TOOLS <- list(
                         "with more values a multiclass model (see multiclass_method), and with ordered_levels an ordinal model. Also: censored",
                         "regression (e.g. of log survival times; then predict with times gives survival curves), heteroskedastic noise, a linear",
                         "part, random intercepts and, for a positive right-skewed response, models of log(y) that predict y",
-                        "(response_transform). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival,",
-                        "fit_recurrent and fit_hurdle."),
+                        "(response_transform), or of a quantile of y instead of its mean (quantile). For causal effects, survival and zero-inflated responses use fit_causal, fit_survival,",
+                        "fit_recurrent, fit_hurdle and fit_count."),
     inputSchema = schema("response", data_props, predictors_prop, list(
       response = list(type = "string", description = "Name of the response column."),
       task = list(type = "string", enum = list("auto", "regression", "classification"), description = "Default auto: classification if the response is text, boolean or has only the values 0/1."),
-      multiclass_method = list(type = "string", enum = list("probit_independent", "probit", "sequential"), description = "More than two classes only: multinomial probit with independent utilities (default), with correlated utilities, or sequential binary models."),
+      multiclass_method = list(type = "string", enum = list("probit_independent", "probit", "sequential", "logit"), description = "More than two classes only: multinomial probit with independent utilities (default), with correlated utilities, sequential binary models, or multinomial logistic regression."),
       class_order = list(type = "array", items = list(type = "string"), description = "Multiclass: the order of the classes (default: sorted)."),
       reference_class = list(type = "string", description = "Multiclass probit: the reference class."),
       ordered_levels = list(type = "array", items = list(type = "string"), description = "Makes an ordinal model: the response's levels from lowest to highest (three or more)."),
@@ -327,16 +377,27 @@ TOOLS <- list(
       censored_column = list(type = "string", description = "Regression: a column, true (or 1) where the response is right-censored (known only to be at least its value)."),
       upper_column = list(type = "string", description = "Regression with interval censoring: a column with the upper ends of the intervals (the response holds the lower ends)."),
       heteroskedastic = list(type = "boolean", description = "Regression: the noise variance varies with the predictors (a second forest)."),
+      nonparametric_errors = list(type = "boolean", description = paste(
+        "Regression: do not assume normal errors. Their distribution, the same for every row, is a mixture of normals estimated with the trees",
+        "(nonparametric errors, DPMBART), so skewed, multimodal or heavy-tailed errors get prediction intervals of their shape. error_density",
+        "shows it. Goes with linear_covariates only.")),
+      error_prior = list(type = "object", description = paste(
+        "With nonparametric_errors: parts of the prior, each optional: nu (default 10), q (0.95), mean_scale (10), max_clusters (a tenth of the",
+        "rows), power (0.5), concentration (sampled unless it is given).")),
       response_transform = list(type = "string", enum = list("none", "log"), description = paste(
         "Regression with a response above 0: log models log(y) and predicts on the scale of y. Try it when y is positive and right-skewed. It wins",
         "when effects and noise are multiplicative (they act in percent) and loses when effects are additive, so compare it with none (the default)",
         "out of sample on the scale of y: cross_validate with the same argument. Not with censoring or classification.")),
+      quantile = list(type = "number", description = paste(
+        "Regression: a probability strictly between 0 and 1, to model that quantile of y given the predictors instead of its mean (0.5: the median).",
+        "Its error is the check loss, and it has credible but no prediction intervals: for an interval that contains a new y with probability 0.9, fit",
+        "two models, with 0.05 and 0.95. Not with censoring, heteroskedastic, response_transform log or tune.")),
       linear_covariates = list(type = "array", items = list(type = "string"), description = "Numeric predictor columns that get a linear part as well."),
       random_intercepts = list(type = "string", description = "A text predictor column whose groups get random intercepts."),
       prob_rule_class = list(type = "number", description = "Binary classification: the probability above which predict type class gives the target level (default 0.5)."),
       tune = list(type = "boolean", description = "Choose k, nu/q and the number of trees by cross-validation (bartMachineCV), also for multiclass and ordinal models; slower. With response_transform log the errors that choose are those of log(y)."),
       k_folds = list(type = "integer", description = "With tune: the number of folds (default 5).")
-    ), BART_OPTIONS),
+    ), FIT_OPTIONS),
     run = function(a) {
       df <- as_frame(a$data, a$data_csv_path)
       y <- column_of(df, a$response, "response")
@@ -354,13 +415,14 @@ TOOLS <- list(
       }
       if (anyNA(y)) stop("the response has missing values: drop those rows first")
       args <- c(list(X = X, y = y, verbose = FALSE), bart_args(a))
+      if (wants_quantile(a, y)) args$quantile <- a$quantile
       if (wants_log(a, y)) args$response_transform <- "log"
       if (!is.null(a$censored_column)) {
         cen <- column_of(df, a$censored_column, "censored_column")
         args$censored <- if (is.factor(cen)) as.character(cen) %in% c("TRUE", "true", "1", "yes") else as.logical(cen)
       }
       if (!is.null(a$upper_column)) args$y_upper <- as.numeric(column_of(df, a$upper_column, "upper_column"))
-      for (opt in c("multiclass_method", "reference_class", "ordinal_link", "heteroskedastic", "random_intercepts", "prob_rule_class")) {
+      for (opt in c("multiclass_method", "reference_class", "ordinal_link", "heteroskedastic", "nonparametric_errors", "error_prior", "random_intercepts", "prob_rule_class")) {
         if (!is.null(a[[opt]])) args[[opt]] <- a[[opt]]
       }
       if (!is.null(a$class_order)) args$class_order <- as.character(unlist(a$class_order))
@@ -460,12 +522,37 @@ TOOLS <- list(
       new_model(quietly(do.call(bart_machine_hurdle, args)))
     }),
 
+  fit_count = list(
+    description = paste("Fit a model of counts, such as events per person or claims per policy (bart_machine_count): log-linear BART, Poisson or negative",
+                        "binomial. With exposure_column (hours, population, ...) the expected count of a row is its exposure times its rate. predict gives",
+                        "expected counts with credible intervals, prediction intervals of new counts and P(y = 0 | x)."),
+    inputSchema = schema("response", data_props, predictors_prop, list(
+      response = list(type = "string", description = "The column of counts: whole numbers, not negative and not all 0."),
+      family = list(type = "string", enum = list("poisson", "negative_binomial"), description = "negative_binomial for counts that vary more than Poisson ones: the variance is mean + mean^2 / kappa, with kappa estimated. Default poisson."),
+      exposure_column = list(type = "string", description = "A column of positive exposures, which multiply the expected counts (default: 1 each). It is not used as a predictor."),
+      prior_sd = list(type = "number", description = "The prior standard deviation of log(rate) (default: from the counts and k)."),
+      dispersion_prior = list(type = "array", items = list(type = "number"), description = "Negative binomial: a and b of the prior kappa / (1 + kappa) ~ Beta(a, b) (default 5, 3).")
+    ), conf_prop, COUNT_OPTIONS),
+    run = function(a) {
+      df <- as_frame(a$data, a$data_csv_path)
+      y <- column_of(df, a$response, "response")
+      if (!is.numeric(y) || anyNA(y)) stop("the response must be numeric without missing values")
+      X <- predictor_frame(df, a$predictors, c(a$response, a$exposure_column))
+      args <- c(list(X = X, y = y, conf_level = a$conf_level %||% 0.95), bart_args(a))
+      if (!is.null(a$family)) args$family <- a$family
+      if (!is.null(a$exposure_column)) args$exposure <- as.numeric(column_of(df, a$exposure_column, "exposure_column"))
+      if (!is.null(a$prior_sd)) args$prior_sd <- a$prior_sd
+      if (!is.null(a$dispersion_prior)) args$dispersion_prior <- as.numeric(unlist(a$dispersion_prior))
+      new_model(quietly(do.call(bart_machine_count, args)))
+    }),
+
   predict = list(
     description = paste("Predict with a model at new rows. Regression: posterior mean of f(x), optionally with credible intervals (for f(x)) or",
                         "prediction intervals (for a new y), all on the scale of y also for a model of log(y); with times, a censored regression gives survival curves. Classification:",
                         "probability of the target level, or the class; multiclass: one probability per class, or the class. Causal: the effect",
                         "at each row with its interval. Survival and competing risks: curves, median survival, RMST. Recurrent events: expected",
-                        "events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean."),
+                        "events (the rows need their histories). Hurdle: E(y | x) with intervals, P(y = 0) and the positive mean.",
+                        "Counts: the expected count with intervals and P(y = 0), for the exposures in exposure_column."),
     inputSchema = schema("model_id", model_id_prop, data_props, list(
       intervals = list(type = "string", enum = list("none", "credible", "prediction"), description = "Regression only. Default none."),
       type = list(type = "string", enum = list("prob", "class"), description = "Classification only. Default prob."),
@@ -476,6 +563,7 @@ TOOLS <- list(
       end_time = list(type = "string", description = "Recurrent events: the column of the new rows' end of follow-up."),
       event_times = list(type = "array", items = list(type = "array", items = list(type = "number")), description = "Recurrent events: the new rows' event times."),
       event_times_column = list(type = "string", description = "Recurrent events: instead of event_times, a column of times separated by \";\"."),
+      exposure_column = list(type = "string", description = "Counts: the column with the new rows' exposures (default: 1 each, which gives the rates)."),
       output_csv_path = list(type = "string", description = "Write the main table of predictions to this CSV file instead of returning it (for large data).")
     ), conf_prop),
     run = function(a) {
@@ -504,9 +592,12 @@ TOOLS <- list(
         } else {
           table <- data.frame(prediction = quietly(predict(fit, X)))
           intervals <- a$intervals %||% "none"
+          if (intervals == "prediction" && !is.null(quantile_of(fit))) stop(NO_PREDICTION_INTERVALS)
           if (intervals == "credible") table <- cbind(table, quietly(calc_credible_intervals(fit, X, conf_level = level)))
           if (intervals == "prediction") table <- cbind(table, quietly(calc_prediction_intervals(fit, X, conf_level = level)))
-          note <- if (is_log(fit)) "posterior mean of E(y | x), on the scale of y (the model is one of log(y))" else "posterior mean of f(x)"
+          note <- if (is_log(fit)) "posterior mean of E(y | x), on the scale of y (the model is one of log(y))"
+                  else if (!is.null(quantile_of(fit))) paste0("posterior mean of the ", quantile_of(fit), " quantile of y given x")
+                  else "posterior mean of f(x)"
         }
       } else if (kind == "causal") {
         X <- wrapper_predictors(fit, df)
@@ -544,6 +635,11 @@ TOOLS <- list(
         X <- wrapper_predictors(fit, df)
         table <- quietly(predict(fit, X, conf_level = level))$summary
         note <- "y_hat = E(y | x) with credible (ci_) and prediction (pi_) intervals, prob_zero = P(y = 0 | x), positive_mean = E(y | x, y > 0)"
+      } else if (kind == "count") {
+        X <- wrapper_predictors(fit, df)
+        exposure <- if (!is.null(a$exposure_column)) as.numeric(column_of(df, a$exposure_column, "exposure_column")) else NULL
+        table <- quietly(predict(fit, X, exposure = exposure, conf_level = level))$summary
+        note <- paste0("y_hat = expected count", if (is.null(exposure)) " for an exposure of 1", " with credible (ci_) and prediction (pi_, of a new count) intervals, prob_zero = P(y = 0 | x)")
       } else stop("predict does not know models of kind ", kind)
       if (!is.null(a$output_csv_path)) {
         utils::write.csv(table, a$output_csv_path, row.names = FALSE)
@@ -596,6 +692,7 @@ TOOLS <- list(
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, c("regression", "classification", "multiclass", "ordinal"), "variable_importance")
+      not_of_quantile(fit, "variable_importance")
       wanted <- wants_plot(a)                                       # these functions draw what they plot only when verbose
       imp <- drawing(wanted, quietly(investigate_var_importance(fit, num_replicates = a$num_replicates %||% 5L, plot = wanted, verbose = wanted)),
                      width_for(fit))
@@ -614,6 +711,7 @@ TOOLS <- list(
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, c("regression", "classification", "ordinal"), "variable_selection")
+      not_of_quantile(fit, "variable_selection")
       wanted <- wants_plot(a)
       sel <- drawing(wanted, quietly(var_selection_by_permute(fit, num_permutations = a$num_permutations %||% 50L, num_replicates = a$num_replicates %||% 5L,
                                                               plot = wanted, verbose = wanted)), width_for(fit), 800)
@@ -632,6 +730,7 @@ TOOLS <- list(
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, c("regression", "classification", "multiclass", "ordinal"), "importance_test")
+      not_of_quantile(fit, "importance_test")
       covs <- if (length(a$predictors)) as.character(unlist(a$predictors)) else NULL
       wanted <- wants_plot(a)
       t <- drawing(wanted, quietly(cov_importance_test(fit, covariates = covs, num_permutations = as.integer(a$num_permutations %||% 100L),
@@ -670,6 +769,7 @@ TOOLS <- list(
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, "regression", "error_assumptions")
+      not_of_quantile(fit, "error_assumptions")
       normality <- quietly(check_assumption_error_normality(fit, plot = FALSE))   # refuses models without their training data
       if (wants_plot(a)) {
         residual_plot <- utils::getFromNamespace("residual_plot", "bartMachine")(fit$y, fit$y_hat, "yhats")
@@ -686,6 +786,24 @@ TOOLS <- list(
                       noise_advice(fit))))
     }),
 
+  error_density = list(
+    description = paste("The estimated density of the errors of a regression fitted with nonparametric_errors (get_error_density): at each error",
+                        "y - E(y | x) the posterior mean of the density with a credible interval, and the number of clusters of the mixture."),
+    inputSchema = schema("model_id", model_id_prop, list(
+      grid = list(type = "array", items = list(type = "number"), description = paste(
+        "The errors at which the density is wanted. Default: 21 equally spaced values between the 0.001 and the 0.999 quantile of an error."))),
+      conf_prop),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, "regression", "error_density")
+      d <- get_error_density(fit, grid = if (!is.null(a$grid)) as.numeric(unlist(a$grid)), conf_level = a$conf_level %||% 0.95)
+      shown <- if (is.null(a$grid)) seq(1, length(d$grid), by = 10) else seq_along(d$grid)
+      list(density = data.frame(error = d$grid, density = d$density, lower = d$intervals[, 1], upper = d$intervals[, 2])[shown, ],
+           error_sd = sqrt(mean(get_sigsqs(fit))), mean_num_clusters = mean(d$num_clusters),
+           note = paste("density is the predictive density of an error; a normal density with standard deviation error_sd has its peak at 0",
+                        "with the height 0.399 / error_sd"))
+    }),
+
   check_assumption_homoskedasticity = list(
     description = paste("Test whether a regression model's noise has constant variance (check_assumption_homoskedasticity): Koenker's Breusch-Pagan",
                         "test (variance linear in the predictors), White's special test (variance that follows the mean) and a BART",
@@ -700,6 +818,7 @@ TOOLS <- list(
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, "regression", "check_assumption_homoskedasticity")
+      not_of_quantile(fit, "check_assumption_homoskedasticity")
       wanted <- wants_plot(a)
       tests <- if (length(a$tests)) as.character(unlist(a$tests)) else c("breusch_pagan", "white", "bart")
       t <- drawing(wanted, quietly(check_assumption_homoskedasticity(fit, tests = tests, num_permutations = as.integer(a$num_permutations %||% 50L),
@@ -727,6 +846,7 @@ TOOLS <- list(
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, "regression", "check_assumption_independence")
+      not_of_quantile(fit, "check_assumption_independence")
       one <- function(v) if (is.null(v)) NULL else if (is.character(v) && length(v) == 1) v else unlist(v)
       coords <- a$coordinates
       if (!is.null(coords)) {
@@ -766,6 +886,7 @@ TOOLS <- list(
     run = function(a) {
       fit <- get_model(a$model_id)
       need_kind(fit, c("regression", "classification", "ordinal"), "partial_dependence")
+      not_of_quantile(fit, "partial_dependence")
       grDevices::pdf(NULL); on.exit(grDevices::dev.off())
       wanted <- wants_plot(a)
       pd <- drawing(wanted, quietly(pd_plot(fit, j = a$predictor, conf_level = a$conf_level %||% 0.95, verbose = wanted)))
@@ -788,12 +909,13 @@ TOOLS <- list(
     }),
 
   cross_validate = list(
-    description = "Out-of-sample error by k-fold cross-validation (refits the model k times): RMSE for regression, misclassification for classification, and with ordered_levels the ranked probability score of an ordinal model.",
+    description = "Out-of-sample error by k-fold cross-validation (refits the model k times): RMSE for regression, misclassification for classification, with ordered_levels the ranked probability score of an ordinal model, and with quantile the check loss.",
     inputSchema = schema("response", data_props, list(
       response = list(type = "string"), k_folds = list(type = "integer", description = "Default 5."),
       response_transform = list(type = "string", enum = list("none", "log"), description = paste(
         "Regression: log cross-validates the model of log(y) of fit_model. The errors are those of predictions of y, so they compare with those of",
         "none (the default).")),
+      quantile = list(type = "number", description = "Regression: cross-validates the quantile model of fit_model, for this probability. The error is the check loss, which compares only with that of the same quantile."),
       ordered_levels = list(type = "array", items = list(type = "string"), description = "Cross-validates an ordinal model: the response's levels from lowest to highest (three or more)."),
       ordinal_link = list(type = "string", enum = list("probit", "cloglog"), description = "Ordinal models: the link (default probit)."),
       linear_covariates = list(type = "array", items = list(type = "string"), description = "Ordinal models: numeric predictor columns that get a linear part as well."),
@@ -815,11 +937,13 @@ TOOLS <- list(
         y <- droplevels(y)
         if (nlevels(y) > 2) stop("cross_validate supports regression and two classes; for more classes, fit_model with tune true cross-validates the multiclass model")
       }
+      of_quantile <- wants_quantile(a, y)
       of_log <- wants_log(a, y)
       args <- c(list(df[, setdiff(names(df), a$response), drop = FALSE], y, k_folds = a$k_folds %||% 5L, num_trees = a$num_trees %||% 50L,
-                     seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE), parts, if (of_log) list(response_transform = "log"))
+                     seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE), parts, if (of_log) list(response_transform = "log"), if (of_quantile) list(quantile = a$quantile))
       cv <- quietly(do.call(k_fold_cv, args))
       cv$y_hat <- NULL; cv$folds <- NULL; cv$phat <- NULL
+      if (of_quantile) cv$quantile <- a$quantile
       if (of_log) cv <- c(cv, list(response_transform = "log", scale = "y: the errors of predictions of y, which compare with those of a model of y"))
       cv
     }),
@@ -903,7 +1027,7 @@ handle <- function(msg) {
       capabilities = list(tools = setNames(list(), character())),
       serverInfo = list(name = "bartmachine", version = SERVER_VERSION),
       instructions = paste("Fit BART models (bartMachine, R) and predict with uncertainty. Start with fit_model (or fit_causal, fit_survival,",
-                           "fit_recurrent, fit_hurdle), then use its model_id with predict, summarize_model, variable_importance,",
+                           "fit_recurrent, fit_hurdle, fit_count), then use its model_id with predict, summarize_model, variable_importance,",
                            "partial_dependence or convergence_diagnostics. save_model writes a file every language of bartMachine reads. bartMachine",
                            as.character(utils::packageVersion("bartMachine"))))),
     ping = reply(id, setNames(list(), character())),

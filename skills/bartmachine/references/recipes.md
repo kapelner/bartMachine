@@ -1,4 +1,4 @@
-# bartMachine recipes (2.1.0 and later; recipes 10-13, quiet mode, summary()'s list and tidy()/glance() need 2.3.0)
+# bartMachine recipes (2.1.0 and later; recipes 10-13, quiet mode, summary()'s list and tidy()/glance() need 2.3.0, recipe 14 and multiclass_method = "logit" 2.4.0)
 
 Each block runs as written, in order, in one R session. `scripts/dev/check_skill_recipes.R` runs them all, so they can't go
 out of date without someone noticing. The data are small so that each block takes seconds. Real analyses use the defaults
@@ -38,6 +38,17 @@ if (packageVersion("bartMachine") >= "2.3.0") {
 }
 ```
 
+When the residuals are far from normal but alike everywhere (`check_assumption_error_normality(fit)`: skewed, several modes, heavy tails), estimate their distribution too (2.3.0):
+
+```r
+if (packageVersion("bartMachine") >= "2.3.0") {
+  free <- bartMachine(X[train, ], y[train], nonparametric_errors = TRUE, num_trees = 50, seed = 1, verbose = FALSE)
+  head(calc_prediction_intervals(free, X[test, ]))       # quantiles of the estimated mixture, not of a normal
+  errors <- get_error_density(free)                      # grid, density, intervals, num_clusters
+  mean(errors$num_clusters)
+}
+```
+
 ## 2. Classification
 
 ```r
@@ -48,6 +59,7 @@ classes <- predict(fit_class, X[test, ], type = "class")  # with the threshold p
 mean(classes == y_class[test])
 
 # more than two classes (2.3.0): a factor with K levels gives an n x K matrix of class probabilities
+# (multiclass_method = "logit", 2.4.0: multinomial logistic regression)
 y_three <- cut(y, quantile(y, c(0, 1/3, 2/3, 1)), include.lowest = TRUE, labels = c("low", "mid", "high"))
 fit_multi <- bartMachine(X[train, ], y_three[train], multiclass_method = "sequential", num_trees = 50, seed = 1, verbose = FALSE)
 p_multi <- predict(fit_multi, X[test, ])                  # n x 3, rows sum to 1, columns named by the levels
@@ -184,4 +196,27 @@ y_hurdle <- ifelse(runif(n) < pnorm(2 * X$x1 - 1), exp(1 + X$x2 + rnorm(n, sd = 
 hurdle <- bart_machine_hurdle(X[train, ], y_hurdle[train], num_trees = 50, seed = 1)
 hp <- predict(hurdle, X[test, ])
 head(hp$summary)                                          # y_hat, ci_*, pi_*, prob_zero, positive_mean per row
+```
+
+## 14. A quantile of y instead of its mean (2.4.0)
+
+```r
+q90 <- bartMachine(X[train, ], y[train], quantile = 0.9, seed = 1, num_chains = 2)      # k is 5 by default here, not 2
+upper <- predict(q90, X[test, ])                          # the 0.9 quantile of y at each row
+head(calc_credible_intervals(q90, X[test, ]))             # of the quantile; there are no prediction intervals
+bart_predict_for_test_data(q90, X[test, ], y[test])$check_loss      # the error of a quantile model, also of k_fold_cv(quantile = )
+q10 <- bartMachine(X[train, ], y[train], quantile = 0.1, seed = 1, num_chains = 2)
+mean(predict(q10, X[test, ]) <= y[test] & y[test] <= upper)         # two models give an interval for a new y. It aims at 0.8 but covers less with
+                                                                    # few rows, as here (about 0.6): check it on held-out rows
+```
+
+## 15. Counts: Poisson and negative binomial models (2.4.0)
+
+```r
+years <- runif(n, 1, 4)                                   # the exposure of each row: the time, or the population, that its count is of
+claims <- rpois(n, years * exp(X$x1 + X$x2))
+counts <- bart_machine_count(X[train, ], claims[train], exposure = years[train], family = "negative_binomial", num_trees = 50, seed = 1)
+summary(counts)                                           # the overall rate, and kappa: the variance is mean + mean^2 / kappa (family = "poisson", the default: the mean)
+cp <- predict(counts, X[test, ], exposure = 10)           # of a new count over 10 years; without exposure, 1: the rates
+head(cp$summary)                                          # y_hat, ci_* (of the expected count), pi_* (of the count), prob_zero per row
 ```

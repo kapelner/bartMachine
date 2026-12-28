@@ -21,13 +21,14 @@
 %   bartmachine.bartMachineCompetingRisks    - competing risks
 %   bartmachine.bartMachineRecurrent         - recurrent events
 %   bartmachine.bartMachineHurdle            - a two-part model of a response with zeros
+%   bartmachine.bartMachineCount             - Poisson and negative binomial regression of counts
 %   bartmachine.WrapperModel                 - their class: predict, bartMachineHazardRatio, estimates, tidy, augment, summary, summaryValues, fitResults, toBytes,
 %                                              bartMachineSave
 %
 % Models whose sampler does more than the trees
-%   bartmachine.bartMachineExtended          - a linear part, random intercepts, censored responses, heteroskedastic noise
+%   bartmachine.bartMachineExtended          - a linear part, random intercepts, censored responses, heteroskedastic noise, nonparametric errors
 %   bartmachine.bartMachineOrdinal           - an ordinal response
-%   bartmachine.ExtendedModel                - their class: predict, predictClass, bartMachineGetSdPosterior, getLinearPart, getCutpoints, bartMachineAftSurvival,
+%   bartmachine.ExtendedModel                - their class: predict, predictClass, bartMachineGetSdPosterior, getLinearPart, getCutpoints, getErrorDensity, bartMachineAftSurvival,
 %                                              bartMachineConvergenceDiagnostics, treeModel, summary, summaryValues, fitResults
 %   bartmachine.bartMachineBcf               - a Bayesian causal forest (R's bart_machine_bcf)
 %   bartmachine.BcfModel                     - its class: bcfEffects, estimates, tidy, augment, summary, summaryValues, fitResults

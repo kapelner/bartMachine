@@ -2507,7 +2507,7 @@ let cv = try Bart.kFoldCv(x, .numeric(y), options: oneChain, grid: regressionGri
 var cvOptions = cv.points[cv.best]
 cvOptions.numChains = 4
 let bartMachineCv = try Bart.bartMachine(x, .numeric(y), options: cvOptions, run: run)
-print("  bartMachine CV win: k: \(Report.round(cvOptions.k, 2)) nu, q: \(Report.round(cvOptions.nu, 2)), \(Report.round(cvOptions.q, 2)) m: \(cvOptions.numTrees)")
+print("  bartMachine CV win: k: \(Report.round(cvOptions.k!, 2)) nu, q: \(Report.round(cvOptions.nu, 2)), \(Report.round(cvOptions.q, 2)) m: \(cvOptions.numTrees)")
 ```
 <!-- end only -->
 <!-- only php -->
@@ -2545,7 +2545,7 @@ Grid regressionGrid = Grid.concat(
 CrossValidation cv = Bart.kFoldCv(x, Response.numeric(y), BartOptions.builder().numChains(1).seed(1).build(), regressionGrid, 5, run);
 BartOptions cvOptions = regressionGrid.at(cv.best(), BartOptions.builder().numChains(4).seed(1).build());
 BartModel bartMachineCv = Bart.bartMachine(x, Response.numeric(y), cvOptions, run);
-System.out.printf("  bartMachine CV win: k: %s nu, q: %s, %s m: %d%n", Report.round(cvOptions.k(), 2), Report.round(cvOptions.nu(), 2),
+System.out.printf("  bartMachine CV win: k: %s nu, q: %s, %s m: %d%n", Report.round(cvOptions.k().getAsDouble(), 2), Report.round(cvOptions.nu(), 2),
         Report.round(cvOptions.q(), 2), cvOptions.numTrees());
 ```
 <!-- end only -->
@@ -9973,7 +9973,7 @@ let pimaOptions = pimaCv.points[brier.firstIndex(of: brier.min()!)!]
 var pimaPerThread = pimaOptions
 pimaPerThread.numChains = 0
 let bartMachinePima = try Bart.bartMachine(xPima, diabetesResponse, options: pimaPerThread, run: run)
-print("  bartMachine CV win: k: \(Report.round(pimaOptions.k, 2)) m: \(pimaOptions.numTrees)")
+print("  bartMachine CV win: k: \(Report.round(pimaOptions.k!, 2)) m: \(pimaOptions.numTrees)")
 ```
 <!-- end only -->
 <!-- only php -->
@@ -10019,7 +10019,7 @@ for (int g = 0; g < brier.length; g++) {
 int best = IntStream.range(0, brier.length).reduce((a, b) -> brier[b] < brier[a] ? b : a).orElseThrow();
 BartOptions pimaOptions = classificationGrid.at(best, BartOptions.builder().seed(1).build());
 BartModel bartMachinePima = Bart.bartMachine(xPima, diabetesResponse, pimaOptions, run);
-System.out.printf("  bartMachine CV win: k: %s m: %d%n", Report.round(pimaOptions.k(), 2), pimaOptions.numTrees());
+System.out.printf("  bartMachine CV win: k: %s m: %d%n", Report.round(pimaOptions.k().getAsDouble(), 2), pimaOptions.numTrees());
 ```
 <!-- end only -->
 <!-- only go rust erlang ruby javascript python matlab stata -->
@@ -10280,7 +10280,7 @@ for _, g := range order {
 ```swift
 print("  k num_trees oos_error")
 for g in brier.indices.sorted(by: { brier[$0] < brier[$1] }) {
-    print("\(Report.round(pimaCv.points[g].k, 1)) \(pimaCv.points[g].numTrees) \(Report.round(brier[g], 4))")
+    print("\(Report.round(pimaCv.points[g].k!, 1)) \(pimaCv.points[g].numTrees) \(Report.round(brier[g], 4))")
 }
 ```
 <!-- end only -->
@@ -10307,7 +10307,7 @@ foreach (int g in Enumerable.Range(0, brier.Length).OrderBy(g => brier[g]))
 ```java
 System.out.println("  k num_trees oos_error");
 IntStream.range(0, brier.length).boxed().sorted(Comparator.comparingDouble(g -> brier[g])).forEach(g -> System.out.printf("%s %d %s%n",
-        Report.round(classificationGrid.at(g, BartOptions.defaults()).k(), 1), classificationGrid.at(g, BartOptions.defaults()).numTrees(),
+        Report.round(classificationGrid.at(g, BartOptions.defaults()).k().getAsDouble(), 1), classificationGrid.at(g, BartOptions.defaults()).numTrees(),
         Report.round(brier[g], 4)));
 ```
 <!-- end only -->

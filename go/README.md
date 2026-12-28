@@ -41,7 +41,7 @@ fmt.Println(out.OOSError, out.Best)                                           //
 
 `Options.PrintTreeIllustrations` draws the trees of a new model to PNG files in the working directory, one per posterior sample.
 
-## Causal effects, survival, competing risks, recurrent events, hurdles
+## Causal effects, survival, competing risks, recurrent events, hurdles, counts
 
 The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ...:
 
@@ -58,14 +58,16 @@ err = survival.BartMachineSave("survival.bart")                                 
 model, err := bartmachine.BartMachineLoad("survival.bart")                     // a *Model, a *WrapperModel, ..., by the file's kind
 ```
 
-Also `BartMachineCompetingRisks`, `BartMachineRecurrent` and `BartMachineHurdle`. Three or more classes: `BartMachineClasses(ctx, x, labels, opts)` gives a `*MulticlassModel`
-as R's `bartMachine()` does, and `BartMachineMulticlass` takes `MulticlassOptions` (method `ProbitIndependent` by default, `Probit` or `Sequential`).
+Also `BartMachineCompetingRisks`, `BartMachineRecurrent`, `BartMachineHurdle` and `BartMachineCount` (Poisson and negative binomial counts with exposures). Three or more classes: `BartMachineClasses(ctx, x, labels, opts)` gives a `*MulticlassModel`
+as R's `bartMachine()` does, and `BartMachineMulticlass` takes `MulticlassOptions` (method `ProbitIndependent` by default, `Probit`, `Logit` or `Sequential`).
 What the features do in it: `PdPlot` and `InvestigateVarImportance` of the model and `CovImportanceTestMulticlass`, R's `pd_plot()`, `investigate_var_importance()` and
 `cov_importance_test()`, with the plots `MulticlassPartialDependence.Figure`, `MulticlassImportance.Plot` and `PermutationTest.PlotMulticlass`. `Model.SaveVersion(path, 1)` writes a plain model for readers of bartMachine 2.2.
 
 ## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
 
-R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`:
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`.
+Only `BartMachineExtended` takes nonparametric errors (`Options.NonparametricErrors`): `BartMachine` and all other functions refuse them.
+A quantile of the response instead of its mean (`Options.Quantile`) is for `BartMachineExtended` and `KFoldCv`, whose errors are then the check loss; it has credible but no prediction intervals.
 
 ```go
 parts := bartmachine.DefaultExtendedOptions()
@@ -74,6 +76,11 @@ mixed, err := bartmachine.BartMachineExtended(ctx, x, bartmachine.Values(y), opt
 r, err := mixed.Predict(ctx, newRows, 0.95, false)       // r.Values("mean"), lower, upper, prediction_lower, prediction_upper, sd_mean
 part, err := mixed.GetLinearPart()                          // part.Get("beta"): the draws of the slopes; mixed.Trees() is the model of the trees
 chains, err := mixed.BartMachineConvergenceDiagnostics(ctx, x, nil)   // R's; f(x) has the linear part and the intercepts
+
+skewed := bartmachine.DefaultOptions()
+skewed.NonparametricErrors = true                                      // errors that are not normal; skewed.ErrorPrior.Nu = 3 sets a part of their prior
+free, err := bartmachine.BartMachineExtended(ctx, x, bartmachine.Values(y), skewed, nil)
+errors, err := free.GetErrorDensity(ctx, nil, 0.95)                    // errors.Values("density") at errors.Values("grid")
 
 censored := bartmachine.DefaultExtendedOptions()
 censored.Censored = lost

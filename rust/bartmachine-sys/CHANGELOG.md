@@ -16,5 +16,6 @@ The engine under development for bartMachine 2.3.0 (with its model file, `bart_m
 functions of `bart.h`: `bart_save_version`, `bart_serialize_version`, `bart_fit_causal`, `bart_fit_events`, `bart_fit_recurrent`, `bart_fit_hurdle`,
 `bart_wrapper_options` with its default, `bart_wrapper_*`, `bart_kind_of`, `bart_kind_of_file`, `bart_kind_name`, `bart_results_*`, and those of multiclass classification (`bart_multiclass_options`, `bart_fit_multiclass`, `bart_multiclass_*`).
 `tests/layout.rs` checks them and the layout of `bart_wrapper_options` against the header.
+- `bart_fit_count`, `bart_wrapper_count`, `BART_KIND_COUNT`, `BART_KIND_MULTICLASS_LOGIT`, `BART_MULTICLASS_LOGIT`, and the members of `bart_wrapper_options` for counts.
 - Names as in `bart.h`, which follows R's 2.1.0 scheme: `bart_wrapper_options::conf_level` (was `coverage`), and the parameters
   `conf_level`, `num_draws_per_row`, `num_replicates`, `tree_counts`, `num_tree_counts` and `holdout_share`.

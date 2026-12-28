@@ -86,10 +86,9 @@ commands say so if it is not of their version.
 {synopt:{helpb plot_y_vs_yhat}}graph of fitted against actual values{p_end}
 {synopt:{helpb bartmachine_graph}}the graphs of sigma^2 and of the results of the commands above{p_end}
 {synopt:{helpb get_sigsqs}}the posterior draws of sigma^2, as a CSV file{p_end}
+{synopt:{cmd:get_error_density}}(under {helpb get_sigsqs}) the density of the errors of a model with {opt nonparametric_errors}, as a CSV file{p_end}
 {synopt:{helpb get_var_counts_over_chain}}the numbers of splits on each feature in every draw{p_end}
-{synopt:{helpb get_linear_part}}the draws of the linear part and of the random intercepts{p_end}
-{synopt:{helpb get_cutpoints}}the draws of the cutpoints of an ordinal model{p_end}
-{synopt:{helpb bartmachine_draws}}the draws of the concentration of the sparse prior, or of average effects{p_end}
+{synopt:{helpb bartmachine_draws}}the draws of the concentration of the sparse prior, of average effects, or of the dispersion of counts; also {cmd:get_linear_part}, those of the linear part and of the random intercepts, and {cmd:get_cutpoints}, those of the cutpoints of an ordinal model{p_end}
 {synopt:{helpb bart_machine_aft_survival}}survival curves of a censored model{p_end}
 {synopt:{helpb bartmachine_curves}}survival curves, cumulative incidences and survival times after survival and competing risks{p_end}
 {synopt:{helpb bart_machine_hazard_ratio}}the hazard ratio of two sets of observations, after survival and competing risks{p_end}
@@ -102,8 +101,8 @@ commands say so if it is not of their version.
 {pstd}
 The models built on the fits of bartMachine 2.3.0 are commands of their own, followed by {cmd:predict}, {helpb bart_machine_save},
 {helpb bart_machine_load} and {helpb bartmachine_drop}: {helpb bart_machine_causal} (causal effects of a binary treatment), {helpb bart_machine_survival}
-(survival), {helpb bart_machine_competing_risks} (competing risks), {helpb bart_machine_recurrent} (recurrent events, with {helpb bartmachine_records}) and
-{helpb bart_machine_hurdle} (a two-part model of a response with zeros). {helpb bart_machine_bcf} fits Bayesian causal forests.
+(survival), {helpb bart_machine_competing_risks} (competing risks), {helpb bart_machine_recurrent} (recurrent events, with {helpb bartmachine_records}),
+{helpb bart_machine_hurdle} (a two-part model of a response with zeros) and {helpb bart_machine_count} (Poisson and negative binomial counts). {helpb bart_machine_bcf} fits Bayesian causal forests.
 
 {pstd}
 The commands that fit models again ({cmd:investigate_var_importance}, {cmd:interaction_investigator} with {opt num_replicates()},

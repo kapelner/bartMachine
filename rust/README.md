@@ -41,7 +41,7 @@ println!("{:?} {:?}", cv.oos_error, cv.best);                // R's k_fold_cv() 
 
 `Options::print_tree_illustrations(true)` draws the trees of a new model to PNG files in the working directory, one per posterior sample.
 
-## Causal effects, survival, competing risks, recurrent events, hurdles
+## Causal effects, survival, competing risks, recurrent events, hurdles, counts
 
 The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ...:
 
@@ -57,15 +57,17 @@ survival.bart_machine_save("survival.bart")?;                           // versi
 if let AnyModel::Wrapper(model) = bartmachine::bart_machine_load("survival.bart")? { assert_eq!(model.kind().name(), "survival"); }
 ```
 
-Also `bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`. Three or more classes: `options.bart_machine_classes(&table, &labels)` gives an
+Also `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` and `bart_machine_count` (Poisson and negative binomial counts with exposures). Three or more classes: `options.bart_machine_classes(&table, &labels)` gives an
 `AnyModel::Multiclass` as R's `bartMachine()` does, and `bart_machine_multiclass` takes `MulticlassOptions` (the probit with independent utilities by
-default, the correlated probit, or sequential models). What the features do in it: `pd_plot` and `investigate_var_importance` of the model and
+default, the correlated probit, the multinomial logit, or sequential models). What the features do in it: `pd_plot` and `investigate_var_importance` of the model and
 `options.cov_importance_test_multiclass`, R's `pd_plot()`, `investigate_var_importance()` and `cov_importance_test()`, with the plots
 `MulticlassPartialDependence::figure`, `plot::investigate_var_importance_multiclass` and `plot::cov_importance_test_multiclass`. `Model::save_version(path, 1)` writes a plain model for readers of bartMachine 2.2.
 
 ## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
 
-R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`:
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`.
+Only `bart_machine_extended` takes nonparametric errors (`Options::nonparametric_errors`): `bart_machine` and all other functions refuse them.
+A quantile of the response instead of its mean (`Options::quantile`) is for `bart_machine_extended` and `k_fold_cv`, whose errors are then the check loss; it has credible but no prediction intervals.
 
 ```rust
 use bartmachine::{BcfOptions, ConvergenceOptions, CvOptions, ExtendedOptions, Options};
@@ -75,6 +77,8 @@ let mixed = options.bart_machine_extended(&table, &y, &ExtendedOptions::new().li
 let predictions = mixed.predict(&new_rows, 0.95, false)?;    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
 let slopes = &mixed.get_linear_part()?["beta"];                  // their draws; mixed.trees()? is the model of the trees
 println!("{}", mixed.bart_machine_convergence_diagnostics(Some(&table), &ConvergenceOptions::new())?);    // R's text; f(x) has the linear part and the intercepts
+let skewed = options.clone().nonparametric_errors(true).bart_machine_extended(&table, &y, &ExtendedOptions::new())?;    // errors that are not normal: ErrorPrior
+let density = &skewed.get_error_density(None, 0.95)?["density"];    // of the errors; the prediction intervals are of the same mixture
 let aft = options.bart_machine_extended(&table, &log_time, &ExtendedOptions::new().censored(lost))?;
 let curves = aft.bart_machine_aft_survival(&new_rows, &[1.0, 2.0, 5.0], true, None, 0.95, false)?;    // curves["survival_mean"]: times x rows
 let ordinal = options.bart_machine_ordinal(&table, &grade, &["low", "middle", "high"], &ExtendedOptions::new())?;

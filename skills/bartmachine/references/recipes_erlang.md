@@ -42,7 +42,7 @@ Labels = [case V + 0.2 * rand:normal() > 0.5 of true -> high; false -> low end |
 {ok, P} = bartmachine:predict(Classifier, Xte),
 {ok, Classes} = bartmachine:predict_class(Classifier, Xte, #{prob_rule_class => 0.5}),
 true = lists:all(fun(V) -> V >= 0 andalso V =< 1 end, P) andalso lists:usort(Classes) -- [high, low] =:= [],
-%% more than two classes: a multiclass model
+%% more than two classes: a multiclass model; its multiclass method logit is multinomial logistic regression
 Three = [if V < 1 / 3 -> low; V < 2 / 3 -> mid; true -> high end || V <- X1],
 {ok, Multi} = bartmachine:bart_machine(Xtr, lists:sublist(Three, 150), #{seed => 1, num_trees => 20}),
 {ok, Probabilities} = bartmachine:predict(Multi, Xte),                              % for every row a probability per class
@@ -196,9 +196,15 @@ true = lists:all(fun({A, B}) -> A =< B end, lists:zip(PredictionLower, Lower)),
                                      #{censored => [E =:= 0 || E <- Event], seed => 1, num_trees => 50}),
 {ok, #{survival_mean := AftCurves}} = bartmachine:bart_machine_aft_survival(Aft, Xte, [5, 10, 20], #{}),
 3 = length(AftCurves),
+{ok, Free} = bartmachine:bart_machine(Xtr, Ytr, #{nonparametric_errors => true, seed => 1, num_trees => 50}),    % errors of any distribution, the same at every x
+{ok, #{density := ErrorDensity}} = bartmachine:get_error_density(Free),                % at grid; the prediction intervals are of the same mixture
+201 = length(ErrorDensity),
 {ok, Ordered} = bartmachine:bart_machine_ordinal(Xtr, lists:sublist(Three, 150), [low, mid, high], #{seed => 1, num_trees => 50}),   % from the lowest level
 {ok, #{class_probs := LevelProbabilities}} = bartmachine:predict(Ordered, Xte, #{}),
-true = lists:all(fun(Row) -> abs(lists:sum(Row) - 1) < 1.0e-9 end, LevelProbabilities).
+true = lists:all(fun(Row) -> abs(lists:sum(Row) - 1) < 1.0e-9 end, LevelProbabilities),
+{ok, Q90} = bartmachine:bart_machine(Xtr, Ytr, #{quantile => 0.9, seed => 1, num_trees => 50}),      % the 0.9 quantile of y instead of its mean; k is 5 by default here
+{ok, #{check_loss := CheckLoss}} = bartmachine:bart_predict_for_test_data(Q90, Xte, Yte),            % instead of rmse; no prediction intervals
+true = CheckLoss > 0.
 ```
 
 ## 13. A Bayesian causal forest
@@ -210,4 +216,14 @@ true = lists:all(fun(Row) -> abs(lists:sum(Row) - 1) < 1.0e-9 end, LevelProbabil
 io:format("ATE ~p~n", [ForestAte]),
 {ok, #{cate_mean := ForestEffects}} = bartmachine:bcf_effects(Forest, Xte, #{}),
 50 = length(ForestEffects).
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```erlang
+Years = [1 + 3 * rand:uniform() || _ <- lists:seq(1, 150)],                           % the exposure: the time, or the population, of a count
+Claims = [math:floor(T * math:exp(A + B) + rand:uniform()) || {T, A, B} <- lists:zip3(Years, lists:sublist(X1, 150), lists:sublist(X2, 150))],
+{ok, Counts} = bartmachine:bart_machine_count(Xtr, Claims, #{seed => 1, num_trees => 50, family => negative_binomial, exposure => Years}),
+{ok, #{mean := MeanCounts, pi_upper := Most}} = bartmachine:predict(Counts, Xte, #{exposure => 10}),   % of a new count over 10 years
+true = lists:all(fun({M, U}) -> M =< U end, lists:zip(MeanCounts, Most)).
 ```

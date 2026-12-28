@@ -1,12 +1,12 @@
 classdef WrapperModel < handle
-    %bartmachine.WrapperModel A model built on the existing fits: causal effects, survival, competing risks, recurrent events or a hurdle model.
-    %   Made by bartmachine.bartMachineCausal, bartMachineSurvival, bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, bartmachine.bartMachineLoad and bartmachine.fromBytes (R:
-    %   bart_machine_causal, bart_machine_survival, bart_machine_competing_risks, bart_machine_recurrent, bart_machine_hurdle). The engine computes
+    %bartmachine.WrapperModel A model built on the existing fits: causal effects, survival, competing risks, recurrent events, a hurdle model or counts.
+    %   Made by bartmachine.bartMachineCausal, bartMachineSurvival, bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, bartMachineCount, bartmachine.bartMachineLoad and bartmachine.fromBytes (R:
+    %   bart_machine_causal, bart_machine_survival, bart_machine_competing_risks, bart_machine_recurrent, bart_machine_hurdle, bart_machine_count). The engine computes
     %   everything; files are version 3 of the model file, which R's bart_machine_save writes and bart_machine_load reads. Results are structs with
     %   a field per name of the engine (R's names): a vector is a column, a matrix a matrix. A model is a handle; DELETE gives its memory back.
     %
     %   WrapperModel properties:
-    %     Kind        - 'causal', 'survival', 'competing_risks', 'recurrent' or 'hurdle'
+    %     Kind        - 'causal', 'survival', 'competing_risks', 'recurrent', 'hurdle' or 'count'
     %     Columns     - the columns of the covariates: Name and, for a factor, Levels
     %     Features    - the features of the covariates
     %     Roles       - the forests by role (outcome, propensity; event_1, ...; intensity; zero, positive)
@@ -68,6 +68,8 @@ classdef WrapperModel < handle
 
         function s = summaryValues(obj)
             %SUMMARYVALUES What the file holds besides the forests: what R's print and $estimates show (estimates, the grid of times, counts, settings).
+            %   Counts: base_rate (the overall rate), prior_sd (as used), dispersion (the draws of kappa, none for Poisson) and, negative binomial, dispersion_mean,
+            %   dispersion_lower, dispersion_upper; negative_binomial is 1 for that family and 0 for Poisson.
             s = bartmachine.internal.bartmex('wsummary', obj.Id);
         end
 
@@ -81,7 +83,7 @@ classdef WrapperModel < handle
             %FITRESULTS What only fitting gives, at the rows of the training data (empty after loading). Causal: cate_draws, cate_mean, cate_sd,
             %   cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged, propensity. Survival and recurrent: the
             %   person-time records record_subject (the training row, from 1), record_time (the position in the grid of times, from 1), record_y
-            %   and, for recurrent events, record_num_previous, record_time_since.
+            %   and, for recurrent events, record_num_previous, record_time_since. Negative binomial counts: dispersion_trace, kappa in every iteration of every chain.
             r = bartmachine.WrapperModel.subjectsFromOne(bartmachine.internal.bartmex('wfit_results', obj.Id));
         end
 
@@ -123,6 +125,9 @@ classdef WrapperModel < handle
             %             expected_mean, _sd, _lower, _upper
             %   hurdle:   r = predict(model, X, 'Seed', s, 'KeepDraws', true): mean, sd, lower, upper of E(y | x); pi_lower, pi_upper; prob_zero;
             %             positive_mean; with KeepDraws mean_draws, predictive_draws
+            %   count:    r = predict(model, X, 'Exposure', e, 'KeepDraws', true): mean, sd, lower, upper of the expected count; pi_lower, pi_upper, the prediction
+            %             interval of a new count (of its exact predictive distribution; whole numbers, so it covers at least ConfLevel); prob_zero; with KeepDraws
+            %             mean_draws. Exposure: a positive number per row, or one for all; by default 1, so that the expected count is the rate
             switch obj.Kind
                 case 'causal'
                     call = bartmachine.internal.ownOptions(varargin, struct('NewPropensity', [], 'ConfLevel', [], 'NumThreads', [], 'Verbose', false));
@@ -141,6 +146,12 @@ classdef WrapperModel < handle
                     [offsets, times, ends] = bartmachine.internal.histories(varargin{1}, varargin{2}, numel(data{1}{2}));
                     r = bartmachine.WrapperModel.subjectsFromOne(bartmachine.internal.bartmex('wrecurrent', obj.Id, data, call.NumThreads, offsets, ...
                                                                                             times, ends, obj.confLevel(call)));
+                case 'count'
+                    call = bartmachine.internal.ownOptions(varargin, struct('Exposure', [], 'KeepDraws', false, 'ConfLevel', [], 'NumThreads', [], 'Verbose', false));
+                    data = bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose);
+                    exposure = double(call.Exposure(:));
+                    if isscalar(exposure), exposure = repmat(exposure, numel(data{1}{2}), 1); end
+                    r = bartmachine.internal.bartmex('wcount', obj.Id, data, call.NumThreads, exposure, obj.confLevel(call), double(call.KeepDraws));
                 otherwise
                     call = bartmachine.internal.ownOptions(varargin, struct('Seed', [], 'KeepDraws', false, 'ConfLevel', [], 'NumThreads', [], 'Verbose', false));
                     data = bartmachine.internal.newData(obj.Id, X, obj.Info, call.Verbose);

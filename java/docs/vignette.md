@@ -441,7 +441,7 @@ Grid regressionGrid = Grid.concat(
 CrossValidation cv = Bart.kFoldCv(x, Response.numeric(y), BartOptions.builder().numChains(1).seed(1).build(), regressionGrid, 5, run);
 BartOptions cvOptions = regressionGrid.at(cv.best(), BartOptions.builder().numChains(4).seed(1).build());
 BartModel bartMachineCv = Bart.bartMachine(x, Response.numeric(y), cvOptions, run);
-System.out.printf("  bartMachine CV win: k: %s nu, q: %s, %s m: %d%n", Report.round(cvOptions.k(), 2), Report.round(cvOptions.nu(), 2),
+System.out.printf("  bartMachine CV win: k: %s nu, q: %s, %s m: %d%n", Report.round(cvOptions.k().getAsDouble(), 2), Report.round(cvOptions.nu(), 2),
         Report.round(cvOptions.q(), 2), cvOptions.numTrees());
 ```
 
@@ -1650,7 +1650,7 @@ for (int g = 0; g < brier.length; g++) {
 int best = IntStream.range(0, brier.length).reduce((a, b) -> brier[b] < brier[a] ? b : a).orElseThrow();
 BartOptions pimaOptions = classificationGrid.at(best, BartOptions.builder().seed(1).build());
 BartModel bartMachinePima = Bart.bartMachine(xPima, diabetesResponse, pimaOptions, run);
-System.out.printf("  bartMachine CV win: k: %s m: %d%n", Report.round(pimaOptions.k(), 2), pimaOptions.numTrees());
+System.out.printf("  bartMachine CV win: k: %s m: %d%n", Report.round(pimaOptions.k().getAsDouble(), 2), pimaOptions.numTrees());
 ```
 
 ```text
@@ -1694,7 +1694,7 @@ The out-of-fold Brier score of each grid point, from the lowest:
 ```java
 System.out.println("  k num_trees oos_error");
 IntStream.range(0, brier.length).boxed().sorted(Comparator.comparingDouble(g -> brier[g])).forEach(g -> System.out.printf("%s %d %s%n",
-        Report.round(classificationGrid.at(g, BartOptions.defaults()).k(), 1), classificationGrid.at(g, BartOptions.defaults()).numTrees(),
+        Report.round(classificationGrid.at(g, BartOptions.defaults()).k().getAsDouble(), 1), classificationGrid.at(g, BartOptions.defaults()).numTrees(),
         Report.round(brier[g], 4)));
 ```
 

@@ -1,5 +1,5 @@
-# The models built on the existing fits (bartMachine 2.3.0): causal effects, survival, competing risks, recurrent events and hurdle models, as R's
-# bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent() and bart_machine_hurdle().
+# The models built on the existing fits (bartMachine 2.3.0): causal effects, survival, competing risks, recurrent events, hurdle models and counts, as R's
+# bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent(), bart_machine_hurdle() and bart_machine_count().
 
 # bart_wrapper_options of bart.h. The test compares its size with the library's.
 struct CWrapperOptions
@@ -16,6 +16,10 @@ struct CWrapperOptions
     event_level::Ptr{UInt8}
     num_time_points::Int32
     log_transform::Int32
+    negative_binomial::Int32
+    exposure::Ptr{Cdouble}
+    prior_sd::Cdouble
+    dispersion_prior::NTuple{2, Cdouble}
 end
 
 function c_wrapper_defaults()
@@ -24,7 +28,8 @@ function c_wrapper_defaults()
     return w[]
 end
 
-const KINDS = Dict(1 => :regression, 2 => :classification, 10 => :causal, 11 => :survival, 12 => :competing_risks, 13 => :recurrent, 14 => :hurdle)
+const KINDS = Dict(1 => :regression, 2 => :classification, 10 => :causal, 11 => :survival, 12 => :competing_risks, 13 => :recurrent, 14 => :hurdle, 15 => :count)
+const COUNT_FAMILIES = (:poisson, :negative_binomial)
 
 """
     default_wrapper_options()
@@ -43,6 +48,10 @@ models take both as keywords.
 | `event_level` | causal: for display, the level of a binary response coded 1 (`nothing`: none) |
 | `num_time_points` | survival, competing risks, recurrent events: the times of the grid; 0: every distinct time |
 | `log_transform` | hurdle: the positive part on the log scale |
+| `family` | counts: `:poisson` or `:negative_binomial`, for counts that vary more (the variance is mean + mean^2 / kappa) |
+| `exposure` | counts: `nothing` (1 each), or a positive number per row, the time or the population that the counts are of |
+| `prior_sd` | counts: the prior standard deviation of the logarithm of the rate (`nothing`: from the counts and `k`) |
+| `dispersion_prior` | negative binomial counts: two positive numbers `a` and `b`, kappa / (1 + kappa) ~ Beta(a, b) |
 """
 function default_wrapper_options()
     w = c_wrapper_defaults()
@@ -50,6 +59,7 @@ function default_wrapper_options()
         conf_level = w.conf_level, added_weights = nothing, binary = w.binary != 0, propensity = w.propensity != 0,
         overlap_rule = w.overlap_chisq != 0 ? :chisq : :sd, overlap_cut = isnan(w.overlap_cut) ? nothing : w.overlap_cut,
         exclude_flagged = w.exclude_flagged != 0, event_level = nothing, num_time_points = Int(w.num_time_points), log_transform = w.log_transform != 0,
+        family = COUNT_FAMILIES[w.negative_binomial + 1], exposure = nothing, prior_sd = isnan(w.prior_sd) ? nothing : w.prior_sd, dispersion_prior = w.dispersion_prior,
     )
 end
 
@@ -72,14 +82,20 @@ function with_wrapper_options(f, w::NamedTuple)
     mode = w.propensity isa Bool ? Int32(w.propensity) : Int32(2)  # none, estimated or given
     w.overlap_rule in (:sd, :chisq) || throw(ArgumentError("overlap_rule must be :sd or :chisq"))
     level = w.event_level === nothing ? "" : String(w.event_level)
+    w.family in COUNT_FAMILIES || throw(ArgumentError("family must be :poisson or :negative_binomial"))
+    length(w.dispersion_prior) == 2 || throw(ArgumentError("dispersion_prior must be two positive numbers"))
+    w.prior_sd === nothing || w.prior_sd > 0 || throw(ArgumentError("prior_sd must be a positive number"))
+    exposure = w.exposure === nothing ? Float64[] : convert(Vector{Float64}, w.exposure)
     held = isempty(weights) ? Float64[0] : weights  # an empty list is a list of the wrong length, not none
     d = c_wrapper_defaults()
-    GC.@preserve held scores level begin
+    GC.@preserve held scores level exposure begin
         c = CWrapperOptions(
             d.size, w.conf_level, w.added_weights === nothing ? C_NULL : pointer(held), length(weights),
             w.binary, mode, mode == 2 ? pointer(scores) : C_NULL,
             w.overlap_rule === :chisq, w.overlap_cut === nothing ? NaN : w.overlap_cut, w.exclude_flagged,
             w.event_level === nothing ? C_NULL : pointer(level), int32(:num_time_points, w.num_time_points), w.log_transform,
+            w.family === :negative_binomial, w.exposure === nothing ? C_NULL : pointer(exposure), w.prior_sd === nothing ? NaN : w.prior_sd,
+            (Float64(w.dispersion_prior[1]), Float64(w.dispersion_prior[2])),
         )
         f(Ref(c))
     end
@@ -88,8 +104,8 @@ end
 """
     BartWrapperModel
 
-A model built on the fits: causal effects, survival, competing risks, recurrent events or a hurdle model; [`kind`](@ref) says which. Make one with
-[`bart_machine_causal`](@ref), [`bart_machine_survival`](@ref), [`bart_machine_competing_risks`](@ref), [`bart_machine_recurrent`](@ref) or [`bart_machine_hurdle`](@ref), or read one with
+A model built on the fits: causal effects, survival, competing risks, recurrent events, a hurdle model or counts; [`kind`](@ref) says which. Make one with
+[`bart_machine_causal`](@ref), [`bart_machine_survival`](@ref), [`bart_machine_competing_risks`](@ref), [`bart_machine_recurrent`](@ref), [`bart_machine_hurdle`](@ref) or [`bart_machine_count`](@ref), or read one with
 [`bart_machine_load`](@ref), `read(path, BartWrapperModel)` or `BartWrapperModel(bytes)`. A function of another kind throws an `ArgumentError`. The garbage
 collector frees it; `close(model)` does so at once.
 """
@@ -219,6 +235,23 @@ function bart_machine_hurdle(X, y::AbstractVector; progress = nothing, stop = no
     end
 end
 
+"""
+    bart_machine_count(X, y; family = :poisson, exposure = nothing, prior_sd = nothing, dispersion_prior = (5, 3), progress = nothing, stop = nothing, verbose = false, options...)
+
+Regression of counts with log-linear BART (Murray 2021; R's `bart_machine_count()`): `y` has whole numbers, not negative and not all 0. The logarithm of the rate is a
+sum of trees; the mean of a row is its `exposure` times its rate. Of the other options ([`default_wrapper_options`](@ref) has those of counts), `sample_k = true`,
+`num_warm_start`, `dispersed_starts` and those of the error variance (`q`, `nu`, `s_sq_y`, `sig_sq_est`) are errors: a count model does not have them.
+"""
+function bart_machine_count(X, y::AbstractVector; progress = nothing, stop = nothing, verbose::Bool = false, options...)
+    y = Float64.(y)
+    rows("y", y, X)
+    exposure = get(options, :exposure, nothing)
+    exposure === nothing || rows("exposure", exposure, X)
+    return fit_wrapper(X, :count, progress, stop, options) do table, c, cw, threads, progress, user, out
+        ccall(sym(:bart_fit_count), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CWrapperOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}), table, y, c, cw, threads, progress, user, out)
+    end
+end
+
 # ---- results
 
 # Copies and frees results of the engine: a NamedTuple of vectors and matrices, by R's names
@@ -271,7 +304,8 @@ end
     summary_values(model::BartWrapperModel)
 
 What R's `print()` and `\$estimates` show, which the file holds besides the forests, as a `NamedTuple` by R's names: for causal effects `estimates`
-(3 × 4: ATE, ATT, ATC by mean, sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts.
+(3 × 4: ATE, ATT, ATC by mean, sd, lower, upper), `ate_draws`, ...; for the others the grid `times` and counts. For counts `base_rate` (the overall
+rate), `prior_sd` (as used), `dispersion` (the draws of kappa, none for Poisson) and, negative binomial, `dispersion_mean`, `dispersion_lower`, `dispersion_upper`.
 """
 summary_values(model::BartWrapperModel) = results(model) do m, _, out
     ccall(sym(:bart_wrapper_summary), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out)
@@ -303,7 +337,8 @@ end
     fit_results(model::BartWrapperModel)
 
 What only fitting gives, at the training rows (causal: `cate_draws`, `cate_mean`, ...; survival and recurrent events: the person-time records, whose
-`record_subject` is the row of the subject from 1 and `record_time` the position in the grid of times from 1); empty for a model read from a file.
+`record_subject` is the row of the subject from 1 and `record_time` the position in the grid of times from 1; negative binomial counts: `dispersion_trace`,
+kappa in every iteration of every chain); empty for a model read from a file.
 """
 fit_results(model::BartWrapperModel) = subjects_from_one(results(model) do m, _, out
     ccall(sym(:bart_wrapper_fit_results), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out)
@@ -328,16 +363,20 @@ What R's `predict()` gives for a model of this [`kind`](@ref) at the rows of `X`
 - Hurdle models: `mean`, `sd`, `lower`, `upper` of E(y | x), the predictive interval `pi_lower`, `pi_upper`, `prob_zero`, `positive_mean` and, with the
   keyword `keep_draws = true`, `mean_draws` and `predictive_draws` (rows × draws). The keyword `seed` of the predictive draws: `nothing` for the model's (a
   fresh one if it has none).
+- Counts: `mean`, `sd`, `lower`, `upper` of the expected count, `pi_lower`, `pi_upper`, the prediction interval of a new count (of its exact predictive
+  distribution; whole numbers, so it covers at least `conf_level`), `prob_zero`, the probability that it is 0, and, with `keep_draws = true`, `mean_draws` (rows × draws).
+  The keyword `exposure`: a positive number per row or one for all (`nothing`: 1, so that the expected count is the rate). `conf_level` is by default that of the fit.
 """
-function StatsAPI.predict(model::BartWrapperModel, X; conf_level::Real = 0.95, verbose::Bool = false, options...)
+function StatsAPI.predict(model::BartWrapperModel, X; conf_level::Union{Real, Nothing} = nothing, verbose::Bool = false, options...)
     k = kind(model)
     k === :recurrent && throw(ArgumentError("a model of recurrent events needs the histories: predict(model, X, event_times, end_time)"))
-    known = k === :causal ? (:new_propensity,) : k === :hurdle ? (:seed, :keep_draws) : (:rmst_horizon,)
+    known = k === :causal ? (:new_propensity,) : k === :hurdle ? (:seed, :keep_draws) : k === :count ? (:exposure, :keep_draws) : (:rmst_horizon,)
     for name in keys(options)
         name in known || throw(ArgumentError("predict of a $k model has no keyword $name; it has conf_level, verbose, $(join(known, ", "))"))
     end
-    f = k === :causal ? predict_causal : k === :hurdle ? predict_hurdle : predict_survival
-    return f(model, X; conf_level, verbose, options...)
+    f = k === :causal ? predict_causal : k === :hurdle ? predict_hurdle : k === :count ? predict_count : predict_survival
+    level = conf_level !== nothing ? conf_level : k === :count ? only(summary_values(model).conf_level) : 0.95
+    return f(model, X; conf_level = level, verbose, options...)
 end
 
 function predict_causal(model::BartWrapperModel, X; new_propensity = nothing, conf_level::Real = 0.95, verbose::Bool = false)
@@ -367,6 +406,18 @@ function predict_hurdle(model::BartWrapperModel, X; conf_level::Real = 0.95, see
         results(model; new_data = verbose ? (table,) : ()) do m, threads, out
             ccall(sym(:bart_wrapper_hurdle), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Cdouble, Ptr{Int32}, Int32, Int32, Ref{Ptr{Cvoid}}),
                 m, table, conf_level, s, keep_draws, threads, out)
+        end
+    end
+end
+
+function predict_count(model::BartWrapperModel, X; conf_level::Real, exposure = nothing, keep_draws::Bool = false, verbose::Bool = false)
+    data = Data(X)
+    e = exposure === nothing ? nothing : exposure isa Real ? fill(Float64(exposure), data.num_rows) : Float64.(exposure)
+    e === nothing || rows("exposure", e, data)
+    with_table(data) do table
+        results(model; new_data = verbose ? (table,) : ()) do m, threads, out
+            ccall(sym(:bart_wrapper_count), Int32, (Ptr{Cvoid}, Ptr{Cvoid}, Ptr{Float64}, Cdouble, Int32, Int32, Ref{Ptr{Cvoid}}),
+                m, table, e === nothing ? C_NULL : e, conf_level, keep_draws, threads, out)
         end
     end
 end
@@ -408,7 +459,7 @@ wtext(model::BartWrapperModel, name::Symbol, i) =
 wtext(model::BartWrapperModel, name::Symbol, i, j) =
     GC.@preserve model unsafe_string(ccall(sym(name), Cstring, (Ptr{Cvoid}, Int32, Int32), handle(model), i, j))
 
-"The kind of a model: `:regression`, `:classification`, `:causal`, `:survival`, `:competing_risks`, `:recurrent`, `:hurdle`, `:multiclass_sequential`, `:multiclass_probit_independent`, `:multiclass_probit`, `:linear_part`, `:random_intercepts`, `:ordinal`, `:heteroskedastic`, `:censored`, `:log_response` or `:bcf`."
+"The kind of a model: `:regression`, `:classification`, `:causal`, `:survival`, `:competing_risks`, `:recurrent`, `:hurdle`, `:count`, `:multiclass_sequential`, `:multiclass_probit_independent`, `:multiclass_probit`, `:multiclass_logit`, `:linear_part`, `:random_intercepts`, `:ordinal`, `:heteroskedastic`, `:censored`, `:log_response`, `:quantile`, `:nonparametric_errors` or `:bcf`."
 kind(model::BartWrapperModel) = KINDS[wnumber(model, :bart_wrapper_kind)]
 kind(model::BartModel) = is_classification(model) ? :classification : :regression
 num_samples(model::BartWrapperModel) = wnumber(model, :bart_wrapper_num_samples)
@@ -488,7 +539,7 @@ function bart_machine_load(data::AbstractVector{UInt8})
     k in (:regression, :classification) && return BartModel(data)
     startswith(String(k), "multiclass") && return BartMulticlassModel(data)
     k === :bcf && return BartBcfModel(data)
-    k in (:linear_part, :random_intercepts, :ordinal, :heteroskedastic, :censored, :log_response) && return BartExtendedModel(data)
+    k in (:linear_part, :random_intercepts, :ordinal, :heteroskedastic, :censored, :log_response, :quantile, :nonparametric_errors) && return BartExtendedModel(data)
     return BartWrapperModel(data)
 end
 
@@ -524,8 +575,8 @@ function c_multiclass_defaults()
     return m[]
 end
 
-const METHODS = Dict(0 => :sequential, 1 => :probit_independent, 2 => :probit)
-KINDS[20], KINDS[21], KINDS[22] = :multiclass_sequential, :multiclass_probit_independent, :multiclass_probit
+const METHODS = Dict(0 => :sequential, 1 => :probit_independent, 2 => :probit, 3 => :logit)
+KINDS[20], KINDS[21], KINDS[22], KINDS[23] = :multiclass_sequential, :multiclass_probit_independent, :multiclass_probit, :multiclass_logit
 
 """
     default_multiclass_options()
@@ -534,7 +585,7 @@ The options of multiclass classification, besides those of [`default_options`](@
 
 | | |
 |---|---|
-| `multiclass_method` | `:probit_independent` (the multinomial probit with independent utilities, R's default), `:probit` (correlated utilities, with their covariance) or `:sequential` (K - 1 binary models) |
+| `multiclass_method` | `:probit_independent` (the multinomial probit with independent utilities, R's default), `:probit` (correlated utilities, with their covariance), `:logit` (multinomial logistic regression, Murray 2021; no `sample_k = true`, `num_warm_start` or `dispersed_starts`) or `:sequential` (K - 1 binary models) |
 | `class_order` | sequential: the classes in the order of the binary models (all, or all but the last); `nothing`: their sorted order |
 | `reference_class` | probit: the class whose utility is 0; `nothing`: the last |
 | `gamma_variance`, `phi_df`, `phi_scale` | probit: the prior of the covariance (`nothing`: the engine's defaults of the last two) |
@@ -616,7 +667,7 @@ function with_multiclass_problem(f, X, y, options)
     data = Data(X)
     length(codes) == data.num_rows || throw(ArgumentError("the response has $(length(codes)) rows and the data have $(data.num_rows)"))
     method = Dict(v => k for (k, v) in METHODS)
-    haskey(method, m.multiclass_method) || throw(ArgumentError("multiclass_method must be :probit_independent, :probit or :sequential"))
+    haskey(method, m.multiclass_method) || throw(ArgumentError("multiclass_method must be :probit_independent, :probit, :logit or :sequential"))
     order = m.class_order === nothing ? Int32[] : Int32[find(c) for c in m.class_order]
     held = isempty(order) ? Int32[0] : order
     d = c_multiclass_defaults()
@@ -640,7 +691,7 @@ mtext(model::BartMulticlassModel, name::Symbol, i, j) =
     GC.@preserve model unsafe_string(ccall(sym(name), Cstring, (Ptr{Cvoid}, Int32, Int32), handle(model), i, j))
 
 kind(model::BartMulticlassModel) = KINDS[mnumber(model, :bart_multiclass_kind)]
-"How a [`BartMulticlassModel`](@ref) was built: `:sequential`, `:probit_independent` or `:probit`."
+"How a [`BartMulticlassModel`](@ref) was built: `:sequential`, `:probit_independent`, `:probit` or `:logit`."
 multiclass_method(model::BartMulticlassModel) = METHODS[mnumber(model, :bart_multiclass_method)]
 class_names(model::BartMulticlassModel) = [mtext(model, :bart_multiclass_class_label, k) for k in 0:(mnumber(model, :bart_multiclass_num_classes) - 1)]
 num_samples(model::BartMulticlassModel) = mnumber(model, :bart_multiclass_num_samples)

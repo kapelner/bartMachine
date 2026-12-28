@@ -34,15 +34,17 @@ multi = bart_machine(X, labels)                     # three or more classes: a B
 predict(multi, X_new)                               # the probability of every class
 ```
 
-Also `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` and `bart_machine_multiclass(X, y; multiclass_method = :sequential, ...)`. `bytes(model; version = 1)`
+Also `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle`, `bart_machine_count(X, y; family = :negative_binomial, exposure = years)` and `bart_machine_multiclass(X, y; multiclass_method = :sequential, ...)` (or `:logit`, ...). `bytes(model; version = 1)`
 gives a plain model as bartMachine 2.2 wrote it.
 
-Models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`
+Models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors`
 or an ordered factor, and Bayesian causal forests (`bart_machine_bcf()`):
 
 ```julia
 grouped = bart_machine_extended(X, y; linear_covariates = ["age"], random_intercepts = "school")
 extended_predictions(grouped, X_new)                  # mean, intervals, the standard deviation of the noise; get_linear_part(grouped)
+predict(bart_machine(X, y; quantile = 0.9), X_new)     # the 0.9 quantile of y instead of its mean; no prediction intervals
+skewed = bart_machine(X, y; nonparametric_errors = true); get_error_density(skewed).density   # errors that are not normal
 aft = bart_machine_extended(X, log.(time); censored = event .== 0); bart_machine_aft_survival(aft, X_new, [1, 2, 5])
 class_probabilities(bart_machine_ordinal(X, grade, ["low", "mid", "high"]), X_new)
 tuned = bart_machine_cv(X, grade; levels = ["low", "mid", "high"]).model; pd_plot(tuned, X, "age", [30, 50, 70])

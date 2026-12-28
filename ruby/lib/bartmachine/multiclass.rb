@@ -14,7 +14,7 @@ module BartMachine
     include Diagnosable
 
     # The methods, by their codes
-    METHODS = %w[sequential probit_independent probit].freeze
+    METHODS = %w[sequential probit_independent probit logit].freeze
 
     # @private
     def initialize(core, labels = nil)
@@ -31,10 +31,10 @@ module BartMachine
     # @return [Array] the labels of the classes, in the order of the columns of the probabilities: those of the fit (sorted), or the Strings the file holds
     attr_reader :classes
 
-    # @return [String] "multiclass_sequential", "multiclass_probit_independent" or "multiclass_probit"
+    # @return [String] "multiclass_sequential", "multiclass_probit_independent", "multiclass_probit" or "multiclass_logit"
     def kind = Core.kind_name(@core.kind)
 
-    # @return [String] "sequential", "probit_independent" or "probit"
+    # @return [String] "sequential", "probit_independent", "probit" or "logit"
     def method_name = METHODS[@core.method]
 
     # @return [Integer]
@@ -215,7 +215,8 @@ module BartMachine
     #
     # @param y [Array] the class of every row: Strings, Symbols or numbers, three or more different ones, sorted (texts by their bytes, numbers by value)
     # @param multiclass_method [String, Symbol, nil] "probit_independent" (the engine's default, as R's): a probit BART model per class, normalized; "sequential":
-    #   binary models of one class against the rest, one after the other; "probit": the multinomial probit with correlated utilities
+    #   binary models of one class against the rest, one after the other; "probit": the multinomial probit with correlated utilities; "logit": multinomial
+    #   logistic regression (Murray 2021), without sample_k: true, num_warm_start and dispersed_starts
     # @param class_order [Array, nil] the sequential method: the classes in the order of the binary models (all, or all but the last)
     # @param reference_class the probit method: the class whose utility is 0 (by default the last)
     # @param gamma_variance [Float, nil] the probit method: the prior of the covariance of the utilities, with phi_df and phi_scale

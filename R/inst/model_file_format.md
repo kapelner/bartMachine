@@ -143,7 +143,7 @@ sequential order of the classes is `forest_class` followed by `last_class`; the 
 **Kind 15.** A draw of the mean count at a row with the exposure `e` is `e exp(ln_base_rate + f)`, `f` the draw's sum of trees; the count is Poisson, or negative binomial
 with the variance mean + mean^2 / kappa, kappa the draw's `dispersion`.
 
-Versions before 2.3.0 refuse kinds 15 and 23 as unknown, and so far only R reads them (the packages of the other languages refuse them by name).
+Versions before 2.3.0 refuse kinds 15 and 23 as unknown.
 
 **Kind 38.** The numbers of the error distributions have a variable length: a reader checks that every count is an integer from 1 to the number of records, that `error_clusters` holds
 exactly three numbers for each of the clusters that `error_num_clusters` counts, and that the sizes of a sample's clusters add up to the number of records (`bart::error_draws_of`).

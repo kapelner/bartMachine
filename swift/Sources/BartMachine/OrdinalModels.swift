@@ -136,7 +136,7 @@ extension Bart {
         let points = grid.points(from: options)
         guard !points.isEmpty else { throw BartError.invalidArgument("the grid has no points") }
         let (fold, numFolds) = try foldsForC(kFolds, foldsVec, rows: data.rowCount)
-        let k = points.map(\.k), alpha = points.map(\.alpha), trees = points.map { Int32(clamping: $0.numTrees) }
+        let k = points.map { $0.k ?? .nan }, alpha = points.map(\.alpha), trees = points.map { Int32(clamping: $0.numTrees) }
         let loss = (lossFunction ?? .rankedProbability).rawValue
         let (r, _) = try ordinalResults(data, response, labels, options, extendedOptions, run) { c, threads, progress, user, out in
             k.withUnsafeBufferPointer { k in

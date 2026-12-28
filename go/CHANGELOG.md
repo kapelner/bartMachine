@@ -15,6 +15,17 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- Quantile BART, as in R: the option `Quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
+  covariates and random intercepts. `K` is then 5 unless it is given. The errors, also of `BartPredictForTestData` and `KFoldCv`, are the check loss, the pseudo-R^1 and the share of
+  the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.
+- `K` in the default options is now NaN, "not given": the engine then takes 2, or 5 with a quantile, so models without one are the same as before. Code that reads it as a number has to
+  allow for that.
+- `Options.NonparametricErrors` and `Options.ErrorPrior`, as in R: the errors of a regression are a Dirichlet-process mixture of normals instead of normal, for
+  `BartMachineExtended`. The prediction intervals of the `ExtendedModel` (`HasNonparametricErrors`) are those of the mixture, `GetErrorDensity` gives its density, and its
+  file has a kind of its own (38, `KindNonparametricErrors`).
+- `BartMachineCount` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `Logit`: multinomial logistic
+  regression. Model files of both, as R's.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `Summary(HeldOutData{...})` and `SummaryValues(..., HeldOutData{...})`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.

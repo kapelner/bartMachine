@@ -32,5 +32,9 @@ program define bart_predict_for_test_data, rclass
         return scalar L2_err = `bm_L2_err'
         return scalar rmse = `bm_rmse'
         return scalar PseudoRsq = `bm_PseudoRsq'
+        * of a model with option quantile(), whose other errors are missing
+        return scalar check_loss = `bm_check_loss'
+        return scalar PseudoR1 = `bm_PseudoR1'
+        return scalar share_below = `bm_share_below'
     }
 end

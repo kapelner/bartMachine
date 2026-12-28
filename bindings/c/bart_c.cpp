@@ -104,7 +104,7 @@ bart_options defaults() {
   o.num_samples = d.num_samples;
   o.alpha = d.alpha;
   o.beta = d.beta;
-  o.k = d.k;
+  o.k = bart::NaN;  // bart::default_k()
   o.q = d.q;
   o.nu = d.nu;
   std::copy(d.step_weights.begin(), d.step_weights.end(), o.mh_prob_steps);
@@ -113,6 +113,8 @@ bart_options defaults() {
   o.sparse = d.sparse;
   o.keep_leaf_y_avg = d.keep_leaf_y_avg;
   o.sig_sq_est = bart::NaN;
+  o.quantile = bart::NaN;
+  o.error_prior_nu = o.error_prior_q = o.error_prior_mean_scale = o.error_prior_max_clusters = o.error_prior_power = o.error_prior_concentration = bart::NaN;
   return o;
 }
 
@@ -129,7 +131,8 @@ bart::FitOptions options(const bart_options* given, int num_columns) {
   out.num_samples = o->num_samples;
   out.alpha = o->alpha;
   out.beta = o->beta;
-  out.k = o->k;
+  out.quantile = o->quantile;
+  out.k = std::isnan(o->k) ? bart::default_k(o->quantile) : o->k;
   out.q = o->q;
   out.nu = o->nu;
   out.step_weights.assign(o->mh_prob_steps, o->mh_prob_steps + 3);
@@ -145,6 +148,8 @@ bart::FitOptions options(const bart_options* given, int num_columns) {
   out.keep_leaf_y_avg = o->keep_leaf_y_avg != 0;
   require(o->response_transform == BART_TRANSFORM_NONE || o->response_transform == BART_TRANSFORM_LOG, "response_transform must be BART_TRANSFORM_NONE or BART_TRANSFORM_LOG");
   out.log_response = o->response_transform == BART_TRANSFORM_LOG;
+  out.nonparametric_errors = o->nonparametric_errors != 0;
+  out.error_prior = {o->error_prior_nu, o->error_prior_q, o->error_prior_mean_scale, o->error_prior_max_clusters, o->error_prior_power, o->error_prior_concentration};
   out.num_warm_start = o->num_warm_start;
   require(o->factor_orders >= 0, "factor_orders must not be negative");
   out.factor_orders = o->factor_orders;
@@ -199,6 +204,9 @@ bart_wrapper_options wrapper_defaults() {
   o.propensity = BART_PROPENSITY_ESTIMATED;
   o.overlap_cut = bart::NaN;
   o.log_transform = 1;
+  o.prior_sd = bart::NaN;
+  o.dispersion_prior[0] = 5;
+  o.dispersion_prior[1] = 3;
   return o;
 }
 
@@ -289,7 +297,7 @@ bart::MulticlassFitOptions multiclass_given(const bart_options* o, const bart_mu
     require(mo->size >= offsetof(bart_multiclass_options, num_mc) + sizeof(int32_t) && mo->size <= 100000, "the multiclass options were not made by bart_multiclass_options_default()");
     std::memcpy(&m, mo, std::min(mo->size, sizeof m));
   }
-  require(m.method >= 0 && m.method <= 2, "method must be BART_MULTICLASS_SEQUENTIAL, _PROBIT_INDEPENDENT or _PROBIT");
+  require(m.method >= 0 && m.method <= 3, "method must be BART_MULTICLASS_SEQUENTIAL, _PROBIT_INDEPENDENT, _PROBIT or _LOGIT");
   out.method = static_cast<bart::MulticlassType>(m.method);
   require(m.num_class_order >= 0 && (m.num_class_order == 0 || m.class_order != nullptr), "class_order is missing");
   out.class_order.assign(m.class_order, m.class_order + m.num_class_order);
@@ -301,7 +309,8 @@ bart::MulticlassFitOptions multiclass_given(const bart_options* o, const bart_mu
   return out;
 }
 
-bart::Grid grid_given(const bart_grid* grid) {
+// k: that of the options, for the points whose k is NaN
+bart::Grid grid_given(const bart_grid* grid, double k) {
   bart::Grid g;
   if (grid != nullptr) {
     g.num_points = grid->num_points;
@@ -312,6 +321,7 @@ bart::Grid grid_given(const bart_grid* grid) {
       }
     };
     copy(grid->k, g.k);
+    std::replace_if(g.k.begin(), g.k.end(), [](double v) { return std::isnan(v); }, k);
     copy(grid->q, g.q);
     copy(grid->nu, g.nu);
     copy(grid->alpha, g.alpha);
@@ -476,6 +486,14 @@ bart_status bart_regression_errors(const double* y, const double* prediction, in
   return guarded([&] {
     require(out != nullptr, "nowhere to put the result");
     const std::vector<double> r = bart::regression_error_values(y, prediction, n);
+    std::copy(r.begin(), r.end(), out);
+  });
+}
+
+bart_status bart_quantile_errors(const double* y, const double* prediction, int32_t n, double quantile, double out[3]) {
+  return guarded([&] {
+    require(out != nullptr, "nowhere to put the result");
+    const std::vector<double> r = bart::quantile_error_values(y, prediction, n, quantile);
     std::copy(r.begin(), r.end(), out);
   });
 }
@@ -754,10 +772,11 @@ bart_status bart_cross_validate(const bart_table* data, const double* y, const b
   return guarded([&] {
     require(out != nullptr, "there is nowhere to put the result");
     const bart::Table& t = table(data);
-    const bart::Grid g = grid_given(grid);
+    const bart::FitOptions given = options(o, static_cast<int>(t.columns.size()));
+    const bart::Grid g = grid_given(grid, given.k);
     const std::vector<int> folds = folds_given(fold, t.num_rows);
     const std::vector<double> result =
-        bart::cross_validate(t, y, options(o, static_cast<int>(t.columns.size())), g, folds, num_folds, num_threads, share_done(progress, user));
+        bart::cross_validate(t, y, given, g, folds, num_folds, num_threads, share_done(progress, user));
     std::copy(result.begin(), result.end(), out);
   });
 }
@@ -1225,6 +1244,25 @@ bart_status bart_fit_hurdle(const bart_table* covariates, const double* y, const
   });
 }
 
+bart_status bart_fit_count(const bart_table* covariates, const double* y, const bart_options* o, const bart_wrapper_options* wo, int32_t num_threads,
+                           bart_progress progress, void* user, bart_wrapper** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    const bart::Table& t = table(covariates);
+    const bart_wrapper_options w = wrapper_given(wo);
+    auto options = wrapper_fit_options<bart::CountFitOptions>(o, w, static_cast<int>(t.columns.size()));
+    options.negative_binomial = w.negative_binomial != 0;
+    if (w.exposure != nullptr) {
+      options.exposure.assign(w.exposure, w.exposure + t.num_rows);
+    }
+    options.prior_sd = w.prior_sd;
+    options.dispersion_prior_a = w.dispersion_prior[0];
+    options.dispersion_prior_b = w.dispersion_prior[1];
+    *out = new bart_wrapper{bart::WrapperModel::fit_count(t, y, options, num_threads, share_done(progress, user))};
+  });
+}
+
 void bart_wrapper_free(bart_wrapper* model) { delete model; }
 
 bart_status bart_wrapper_serialize(const bart_wrapper* model, unsigned char* buffer, size_t* size) {
@@ -1292,8 +1330,8 @@ const char* bart_kind_name(int32_t kind) {
     case BART_KIND_MULTICLASS_SEQUENTIAL: return "multiclass_sequential";
     case BART_KIND_MULTICLASS_PROBIT_INDEPENDENT: return "multiclass_probit_independent";
     case BART_KIND_MULTICLASS_PROBIT: return "multiclass_probit";
-    case 23: return "multiclass_logit";  /* these two have no BART_KIND_ constant yet: this interface refuses their files */
-    case 15: return "count";
+    case BART_KIND_MULTICLASS_LOGIT: return "multiclass_logit";
+    case BART_KIND_COUNT: return "count";
     case BART_KIND_LINEAR_PART: return "linear_part";
     case BART_KIND_RANDOM_INTERCEPTS: return "random_intercepts";
     case BART_KIND_ORDINAL: return "ordinal";
@@ -1301,6 +1339,8 @@ const char* bart_kind_name(int32_t kind) {
     case BART_KIND_BCF: return "bcf";
     case BART_KIND_CENSORED: return "censored";
     case BART_KIND_LOG_RESPONSE: return "log_response";
+    case BART_KIND_QUANTILE: return "quantile";
+    case BART_KIND_NONPARAMETRIC_ERRORS: return "nonparametric_errors";
     default: return "unknown";
   }
 }
@@ -1419,6 +1459,14 @@ bart_status bart_wrapper_hurdle(const bart_wrapper* model, const bart_table* cov
   return guarded([&] {
     clear(out);
     put_results(checked_wrapper(model, out).hurdle(table(covariates), conf_level, seed, keep_draws != 0, num_threads), out);
+  });
+}
+
+bart_status bart_wrapper_count(const bart_wrapper* model, const bart_table* covariates, const double* exposure, double conf_level, int32_t keep_draws,
+                               int32_t num_threads, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    put_results(checked_wrapper(model, out).count(table(covariates), exposure, conf_level, keep_draws != 0, num_threads), out);
   });
 }
 
@@ -1791,7 +1839,8 @@ bart_status bart_k_fold_cv(const bart_table* data, const double* y, const bart_o
     clear(out);
     require(out != nullptr, "there is nowhere to put the results");
     const bart::Table& t = table(data);
-    put_results(bart::k_fold_cv(t, y, options(o, static_cast<int>(t.columns.size())), grid_given(grid), folds_given(fold, t.num_rows), num_folds,
+    const bart::FitOptions given = options(o, static_cast<int>(t.columns.size()));
+    put_results(bart::k_fold_cv(t, y, given, grid_given(grid, given.k), folds_given(fold, t.num_rows), num_folds,
                                 loss_given(loss), prob_rule, num_threads, share_done(progress, user)), out);
   });
 }
@@ -2013,6 +2062,9 @@ int32_t bart_extended_is_classification(const bart_extended* m) { return m != nu
 int32_t bart_extended_is_censored(const bart_extended* m) { return m != nullptr && m->model.censored(); }
 int32_t bart_extended_is_heteroskedastic(const bart_extended* m) { return m != nullptr && m->model.heteroskedastic(); }
 int32_t bart_extended_is_log_response(const bart_extended* m) { return m != nullptr && m->model.log_response(); }
+double bart_extended_quantile(const bart_extended* m) { return m == nullptr ? bart::NaN : m->model.quantile(); }
+double bart_extended_prior_k(const bart_extended* m) { return m == nullptr ? bart::NaN : m->model.prior_k(); }
+int32_t bart_extended_has_nonparametric_errors(const bart_extended* m) { return m != nullptr && m->model.nonparametric_errors(); }
 int32_t bart_extended_num_samples(const bart_extended* m) { return m == nullptr ? 0 : m->model.num_samples(); }
 int32_t bart_extended_num_labels(const bart_extended* m) { return m == nullptr ? 0 : static_cast<int32_t>(m->model.labels().size()); }
 const char* bart_extended_label(const bart_extended* m, int32_t i) { return m == nullptr ? nullptr : name_at(m->model.labels(), i); }
@@ -2065,6 +2117,16 @@ bart_status bart_extended_cutpoints(const bart_extended* model, bart_results** o
   });
 }
 
+bart_status bart_extended_error_density(const bart_extended* model, const double* grid, int32_t num_points, double conf_level, int32_t num_threads,
+                                        bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(grid == nullptr || num_points >= 1, "the grid must have a point");
+    put_results(checked_extended(model, out).error_density(grid == nullptr ? std::vector<double>() : std::vector<double>(grid, grid + num_points), conf_level,
+                                                           num_threads), out);
+  });
+}
+
 bart_status bart_extended_aft_survival(const bart_extended* model, const bart_table* data, const double* times, int32_t num_times, int32_t log_scale,
                                        double horizon, double conf_level, int32_t keep_draws, int32_t num_threads, bart_results** out) {
   return guarded([&] {
@@ -2113,7 +2175,7 @@ bart_status bart_ordinal_k_fold_cv(const bart_table* data, const int32_t* level,
     clear(out);
     require(out != nullptr, "there is nowhere to put the results");
     const OrdinalGiven g(data, labels, num_labels, o, eo);
-    put_results(bart::ordinal_k_fold_cv(g.data, level, g.options, grid_given(grid), folds_given(fold, g.data.num_rows), num_folds, loss_given(loss), num_threads,
+    put_results(bart::ordinal_k_fold_cv(g.data, level, g.options, grid_given(grid, g.options.k), folds_given(fold, g.data.num_rows), num_folds, loss_given(loss), num_threads,
                                         share_done(progress, user)), out);
   });
 }

@@ -9,8 +9,9 @@ module BartMachine
   # at every point, of models that did not see the row; `folds`: the fold of every row, from 0
   #
   # `errors`: R's k_fold_cv() errors under R's names, a value per point: "L1_err", "L2_err", "rmse" and "PseudoRsq"; for classification
-  # "confusion_matrix" ({ConfusionMatrix}), "misclassification_error" (rounded to 3 decimals, as R's), "brier_score" and "log_loss". `oos_error`: a value
-  # per point, the RMSE or the error that `loss_function` names; `best`: the number, from 0, of the point with the smallest (the first of ties; nil: none is defined)
+  # "confusion_matrix" ({ConfusionMatrix}), "misclassification_error" (rounded to 3 decimals, as R's), "brier_score" and "log_loss"; with the
+  # option `quantile` "check_loss", "PseudoR1" and "share_below" ({ExtendedModel#bart_predict_for_test_data}). `oos_error`: a value
+  # per point, the RMSE, the check loss or the error that `loss_function` names; `best`: the number, from 0, of the point with the smallest (the first of ties; nil: none is defined)
   CrossValidation = Struct.new(:points, :predictions, :folds, :errors, :oos_error, :best)
 
   # Of {BartMachine.bart_machine_cv}. `model`: of all rows with the best setting, a {Model} or {MulticlassModel} like any other
@@ -65,7 +66,7 @@ module BartMachine
       arguments, classes = problem(x, y, classification, positive_class, without_ordinal(options))
       results = WrapperModel.results(Core.k_fold_cv(*arguments, columns, points.size, engine_folds(folds_vec, k_folds), k_folds,
                                                     code_of(loss_function || "brier", LOSSES, "loss_function"), Float(prob_rule_class), threads(num_threads), progress))
-      errors = results.slice("L1_err", "L2_err", "rmse", "PseudoRsq", "confusion_matrix", "misclassification_error", "brier_score", "log_loss")
+      errors = results.slice("L1_err", "L2_err", "rmse", "PseudoRsq", "check_loss", "PseudoR1", "share_below", "confusion_matrix", "misclassification_error", "brier_score", "log_loss")
       if classes
         matrices = errors["confusion_matrix"]
         errors["confusion_matrix"] = points.each_index.map { |g| ConfusionMatrix.new(classes.reverse, matrices.map { |row| row[3 * g, 3] }) }
@@ -82,7 +83,7 @@ module BartMachine
     # search and without nu_q_cvs; with the link "cloglog", whose prior has no k, k_cvs has one value.
     #
     # @param num_trees_cvs [Array<Integer>, nil] the numbers of trees to try (50 and 200)
-    # @param k_cvs [Array<Numeric>, nil] the values of k (2, 3, 5 for regression, 0.5, 1, 2 for classification and ordinal responses, only 2 if k is drawn)
+    # @param k_cvs [Array<Numeric>, nil] the values of k (2, 3, 5 for regression, 0.5, 1, 2 for classification and ordinal responses, 1, 2, 3.5 for "logit", only 2 if k is drawn)
     # @param nu_q_cvs [Array<Array(Numeric, Numeric)>, nil] pairs of nu and q, for regression only ([3, 0.9], [3, 0.99], [10, 0.75])
     # @param alpha_cvs [Array<Float>, nil] the values of alpha (that of the options)
     # @param num_cuts_cvs [Array<Integer, nil>, nil] the values of num_cuts; nil (or 0) in it: the values of the data

@@ -10,6 +10,7 @@
 #include <pybind11/stl.h>
 
 #include <array>
+#include <map>
 #include <optional>
 #include <type_traits>
 
@@ -61,7 +62,9 @@ py::dict default_options() {
   out["keep_leaf_y_avg"] = o.keep_leaf_y_avg;  // not in bart_option_names.hpp
   out["s_sq_y"] = "mse";
   out["response_transform"] = "none";
-  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+  out["nonparametric_errors"] = o.nonparametric_errors;
+  out["error_prior"] = py::none();
+  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints", "quantile"}) {
     out[name] = py::none();
   }
   return out;
@@ -96,6 +99,19 @@ void set_options(bart::FitOptions& o, const py::dict& given) {
     std::string value;
     set("response_transform", value);
     set_response_transform(o, value);
+  }
+  if (given.contains("quantile")) {
+    double value = 0;
+    set("quantile", value);
+    set_quantile(o, value, given.contains("k"));
+  }
+  set("nonparametric_errors", o.nonparametric_errors);
+  if (given.contains("error_prior")) {
+    std::map<std::string, double> parts;
+    set("error_prior", parts);
+    for (const auto& part : parts) {
+      set_error_prior(o, part.first, part.second);
+    }
   }
   if (given.contains("sig_sq_est")) {
     double value = 0;
@@ -213,6 +229,15 @@ O wrapper_options(const py::dict& given, const py::dict& wrapper) {
   if constexpr (std::is_same_v<O, bart::HurdleFitOptions>) {
     set("log_transform", o.log_transform);
   }
+  if constexpr (std::is_same_v<O, bart::CountFitOptions>) {
+    set("negative_binomial", o.negative_binomial);
+    set("exposure", o.exposure);
+    set("prior_sd", o.prior_sd);
+    std::pair<double, double> prior(o.dispersion_prior_a, o.dispersion_prior_b);
+    set("dispersion_prior", prior);
+    o.dispersion_prior_a = prior.first;
+    o.dispersion_prior_b = prior.second;
+  }
   return o;
 }
 
@@ -232,6 +257,11 @@ py::dict default_wrapper_options() {
   out["event_level"] = c.event_level;
   out["num_time_points"] = e.num_time_points;
   out["log_transform"] = h.log_transform;
+  const bart::CountFitOptions n;
+  out["negative_binomial"] = n.negative_binomial;
+  out["exposure"] = py::none();
+  out["prior_sd"] = n.prior_sd;
+  out["dispersion_prior"] = py::make_tuple(n.dispersion_prior_a, n.dispersion_prior_b);
   return out;
 }
 
@@ -1028,6 +1058,16 @@ PYBIND11_MODULE(_core, m) {
                     const double* response = y.data();
                     return run([&] { return bart::WrapperModel::fit_hurdle(data.table, response, o, num_threads, report); });
                   })
+      .def_static("fit_count",
+                  [](const py::list& columns, int num_rows, const Numbers& y, const py::dict& given, const py::dict& wrapper, int num_threads,
+                     const py::object& progress) {
+                    check_length(y, num_rows);
+                    const Data data(columns, num_rows);
+                    const auto o = wrapper_options<bart::CountFitOptions>(given, wrapper);
+                    const bart::ShareDone report = with_lock(progress);
+                    const double* response = y.data();
+                    return run([&] { return bart::WrapperModel::fit_count(data.table, response, o, num_threads, report); });
+                  })
       .def("serialize", [](const bart::WrapperModel& model) { return as_bytes(model.serialize()); })
       .def_static("deserialize",
                   [](const py::bytes& given) {
@@ -1088,6 +1128,17 @@ PYBIND11_MODULE(_core, m) {
         const Data data(columns, num_rows);
         const std::int32_t* s = seed ? &*seed : nullptr;
         return results(run([&] { return model.hurdle(data.table, conf_level, s, keep_draws, num_threads); }));
+      })
+      .def("count", [](const bart::WrapperModel& model, const py::list& columns, int num_rows, const py::object& exposure, double conf_level, bool keep_draws,
+                       int num_threads) {
+        const Data data(columns, num_rows);
+        std::optional<Numbers> given;
+        if (!exposure.is_none()) {
+          given = py::cast<Numbers>(exposure);
+          check_length(*given, num_rows);
+        }
+        const double* e = given ? given->data() : nullptr;
+        return results(run([&] { return model.count(data.table, e, conf_level, keep_draws, num_threads); }));
       });
 
   // ---- Multiclass classification (bart::Multiclass)
@@ -1263,6 +1314,9 @@ PYBIND11_MODULE(_core, m) {
       .def_property_readonly("censored", &bart::ExtendedModel::censored)
       .def_property_readonly("heteroskedastic", &bart::ExtendedModel::heteroskedastic)
       .def_property_readonly("log_response", &bart::ExtendedModel::log_response)
+      .def_property_readonly("quantile", &bart::ExtendedModel::quantile)
+      .def_property_readonly("prior_k", &bart::ExtendedModel::prior_k)
+      .def_property_readonly("nonparametric_errors", &bart::ExtendedModel::nonparametric_errors)
       .def_property_readonly("num_samples", &bart::ExtendedModel::num_samples)
       .def_property_readonly("labels", &bart::ExtendedModel::labels)
       .def_property_readonly("linear_covariates", &bart::ExtendedModel::linear_covariates)
@@ -1288,6 +1342,10 @@ PYBIND11_MODULE(_core, m) {
            })
       .def("linear_part", [](const bart::ExtendedModel& model) { return results(model.linear_part()); })
       .def("cutpoints", [](const bart::ExtendedModel& model) { return results(model.cutpoints()); })
+      .def("error_density",
+           [](const bart::ExtendedModel& model, const std::vector<double>& grid, double conf_level, int num_threads) {
+             return results(run([&] { return model.error_density(grid, conf_level, num_threads); }));
+           })
       .def("aft_survival",
            [](const bart::ExtendedModel& model, const py::list& columns, int num_rows, const std::vector<double>& times, bool log_scale, double horizon,
               double conf_level, bool keep_draws, int num_threads) {
@@ -1480,6 +1538,12 @@ PYBIND11_MODULE(_core, m) {
   });
   // The errors of predictions as R computes them (bart_errors_cpp): {L1, L2, rmse, pseudo R^2}; and for a classification (y 1 for the class whose
   // probability prob is, which is predicted when prob > prob_rule) the counts, actual x predicted with that class first, and {misclassified, Brier, log loss}
+  m.def("quantile_errors", [](const std::vector<double>& y, const std::vector<double>& prediction, double quantile) {
+    if (y.size() != prediction.size()) {
+      throw std::invalid_argument("there must be one prediction for every response");
+    }
+    return bart::quantile_error_values(y.data(), prediction.data(), static_cast<int>(y.size()), quantile);
+  });
   m.def("regression_errors", [](const std::vector<double>& y, const std::vector<double>& prediction) {
     if (y.size() != prediction.size()) throw std::invalid_argument("there must be one prediction per value of y");
     return bart::regression_error_values(y.data(), prediction.data(), static_cast<int>(y.size()));

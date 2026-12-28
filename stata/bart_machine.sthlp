@@ -40,7 +40,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {syntab:Model}
 {synopt:{opt classification}}{depvar} has two values, the classes; the probability of the larger one is modelled{p_end}
 {synopt:{opt positive(#)}}with {opt classification}: the value of {depvar} whose probability is modelled{p_end}
-{synopt:{opt multiclass_method(name)}}with {opt classification} and three or more values: {cmd:probit_independent} (the default), {cmd:sequential} or {cmd:probit}{p_end}
+{synopt:{opt multiclass_method(name)}}with {opt classification} and three or more values: {cmd:probit_independent} (the default), {cmd:sequential}, {cmd:probit} or {cmd:logit}{p_end}
 {synopt:{opt class_order(numlist)}}the sequential method: the classes in the order of its binary models{p_end}
 {synopt:{opt reference_class(#)}}the probit method: the class whose utility is 0{p_end}
 {synopt:{opt use_missing_data}}let the trees send missing values left or right; without it missing predictors are an error{p_end}
@@ -54,6 +54,9 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {synopt:{opt heteroskedastic}}the standard deviation of the noise depends on the predictors, by a forest of its own (regression){p_end}
 {synopt:{opt num_variance_trees(#)}}the trees of that forest; default 50{p_end}
 {synopt:{opt response_transform(name)}}{cmd:none} (the default), or {cmd:log}: a regression of the logarithm of {depvar}, which must be above 0, that predicts on the scale of {depvar}{p_end}
+{synopt:{opt quantile(#)}}a probability strictly between 0 and 1: a regression of that quantile of {depvar} instead of its mean, such as 0.5 for the median; not to be confused with {opt q()}{p_end}
+{synopt:{opt nonparametric_errors}}the errors are a mixture of normals of any shape, estimated with the trees, instead of normal (regression){p_end}
+{synopt:{opt error_prior(parts)}}with {opt nonparametric_errors}: its prior, any of {cmd:nu(#)}, {cmd:q(#)}, {cmd:mean_scale(#)}, {cmd:max_clusters(#)}, {cmd:power(#)}, {cmd:concentration(#)}{p_end}
 {synopt:{opt ordinal}}the values of {depvar}, three or more, are ordered categories{p_end}
 {synopt:{opt ordinal_link(name)}}with {opt ordinal}: {cmd:probit} (the default) or {cmd:cloglog}{p_end}
 
@@ -74,7 +77,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {syntab:Prior}
 {synopt:{opt alpha(#)}}base of the prior probability that a node is split{p_end}
 {synopt:{opt beta(#)}}how fast that probability falls with the depth of the node{p_end}
-{synopt:{opt k(#)}}shrinkage of the leaf values: larger is smoother{p_end}
+{synopt:{opt k(#)}}shrinkage of the leaf values: larger is smoother. The default is 2, and 5 with {opt quantile()}{p_end}
 {synopt:{opt sample_k}}draw the shrinkage along with the trees; {opt k(#)} is the start. By default the engine draws it for classifications only; {opt nosample_k} never{p_end}
 {synopt:{opt q(#)}}quantile of the prior of sigma^2 at which the estimate from the data is put (regression){p_end}
 {synopt:{opt nu(#)}}degrees of freedom of the prior of sigma^2 (regression){p_end}
@@ -156,14 +159,14 @@ has no in-sample information, as in R.{p_end}
 {pstd}
 With {opt classification} and three or more values of {depvar}, the model is one of three or more classes, as R's {cmd:bartMachine()} makes for a
 factor of more than two levels: {opt multiclass_method(probit_independent)} (the default, as in R), {opt multiclass_method(sequential)} (with {opt class_order()}) or
-{opt multiclass_method(probit)} (with {opt reference_class()}). {cmd:predict} {it:newvar1 newvar2 ...}{cmd:, pr} then makes a variable per class with its
+{opt multiclass_method(probit)} (with {opt reference_class()}), or multinomial logistic regression, {opt multiclass_method(logit)} (Murray 2021). {cmd:predict} {it:newvar1 newvar2 ...}{cmd:, pr} then makes a variable per class with its
 probability, and {cmd:predict} {newvar}{cmd:, class} the most probable class. The file that {helpb bart_machine_save} writes holds the classes.
 
 {pstd}
 {opt linear_covariates()}, {opt random_intercepts()}, {opt censored()} or {opt y_upper()}, {opt heteroskedastic} and {opt ordinal} are R's {cmd:linear_covariates},
 {cmd:random_intercepts}, {cmd:censored}, {cmd:y_upper}, {cmd:heteroskedastic} and an ordered factor as the response. They can be combined, but censoring and unequal variances
 need a regression, and the cloglog link takes neither of the first two. Name the variables of the first two among the predictors too. {cmd:predict} then gives the whole model's
-predictions (see {helpb bartmachine_p}), {helpb get_linear_part} the draws of the linear part and the intercepts, {helpb get_cutpoints} those of the cutpoints, and
+predictions (see {helpb bartmachine_p}), {cmd:get_linear_part} the draws of the linear part and the intercepts, {cmd:get_cutpoints} those of the cutpoints (both: {helpb bartmachine_draws}), and
 {helpb bart_machine_aft_survival} the survival curves of a censored time. {helpb get_var_props_over_chain}, {helpb interaction_investigator} and
 {helpb get_var_counts_over_chain} describe their trees; the commands that fit models again
 do not take them.
@@ -173,6 +176,20 @@ do not take them.
 the draws, with its intervals and draws on the scale of {depvar}. All else is on the scale of the logarithm: {cmd:e(sigsq_mean)}, {cmd:predict, sd}, the linear part, the summary and
 {helpb check_assumption}. It can be combined with the options above but {opt censored()}, {opt y_upper()} and {opt ordinal}. {helpb bart_machine_cv} takes it too, and
 {helpb k_fold_cv} follows a model that has none of the other options; the other commands that fit models again do not.
+
+{pstd}
+{opt quantile(p)} is R's {cmd:quantile = p}, quantile BART: the errors are asymmetric Laplace, so that {cmd:predict}, its credible intervals and draws are of the {it:p} quantile of {depvar}. It can be
+combined with {opt linear_covariates()} and {opt random_intercepts()}, not with the other options above, {opt response_transform(log)} or {opt num_warm_start()}. There are no prediction intervals: for an
+interval that contains a new response with probability 0.9, fit two models, with {cmd:quantile(0.05)} and {cmd:quantile(0.95)}, and take the predictions of both. {cmd:e(sigsq_mean)} is that
+of the variance of these working errors, not of the noise. {helpb bart_predict_for_test_data} and {helpb k_fold_cv} give the check loss, by which to compare settings; {helpb bart_machine_cv} and the
+other commands that fit models again refuse such a model. The credible intervals are not automatically calibrated, and the predictions of two quantiles can cross.
+
+{pstd}
+{opt nonparametric_errors} is R's {cmd:nonparametric_errors = TRUE}: the errors are a Dirichlet-process mixture of normals, so they may be skewed, have several modes or heavy tails, with the
+same distribution at every observation. {cmd:predict} gives the mean of {depvar} given the predictors, and its prediction intervals are those of the mixture; {helpb get_sigsqs:get_error_density}
+writes the density of the errors; {cmd:e(sigsq_mean)} is the mean of their variance. It can be combined with {opt linear_covariates()} only. {opt error_prior()} is R's
+{cmd:error_prior}; what is not given is {cmd:nu(10)}, {cmd:q(0.95)}, {cmd:mean_scale(10)}, {cmd:max_clusters()} a tenth of the observations and {cmd:power(0.5)}, and the
+concentration is sampled. The commands that fit models again do not take it.
 
 {phang}
 {opt use_missing_data} and {opt missing_indicators}: see Description. A model that was fitted without {opt use_missing_data} predicts a missing value where
@@ -248,7 +265,7 @@ of this model.
 
 {p2col 5 24 28 2: Macros}{p_end}
 {synopt:{cmd:e(classes)}}the classes of a multiclass or ordinal model{p_end}
-{synopt:{cmd:e(method)}}the method of a multiclass model; of a model with more than trees its kind: {cmd:log_response}, {cmd:ordinal}, {cmd:heteroskedastic}, {cmd:random_intercepts}, {cmd:linear_part} or {cmd:censored}, the first that applies{p_end}
+{synopt:{cmd:e(method)}}the method of a multiclass model; of a model with more than trees its kind: {cmd:quantile}, {cmd:log_response}, {cmd:ordinal}, {cmd:heteroskedastic}, {cmd:random_intercepts}, {cmd:linear_part} or {cmd:censored}, the first that applies{p_end}
 {synopt:{cmd:e(cmd)}}{cmd:bart_machine}{p_end}
 {synopt:{cmd:e(cmdline)}}command as typed{p_end}
 {synopt:{cmd:e(title)}}title of the model{p_end}

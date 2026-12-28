@@ -16,6 +16,18 @@ label values level levels
 generate score = 0.3 + 0.4 * x1
 save extended_data, replace
 
+* ---- nonparametric errors, against bindings/reference/dpm
+log using "fit_dpm.txt", text replace name(said)
+bart_machine y x1 x2 g, nonparametric_errors `options'
+log close said
+python: h.lines_in_log("fit_dpm.txt", "plain.fit", "dpm")
+bart_machine_save using "dpm.bart", replace
+python: h.same_bytes("dpm.bart", "dpm/plain.bart")
+get_error_density using errors, replace level(95)
+python: h.csv_equals("errors.csv", "grid", "dpm/plain.txt", "density.grid")
+python: h.csv_equals("errors.csv", "density", "dpm/plain.txt", "density.density")
+python: h.csv_equals("errors.csv", "ci_lower_bd ci_upper_bd", "dpm/plain.txt", "density.intervals")
+
 * ---- linear part, random intercepts, censored, ordinal and heteroskedastic models
 local mixed y x1 x2 g, linear_covariates(x2) random_intercepts(g)
 local mixed_class event x1 x2 g, classification random_intercepts(g)

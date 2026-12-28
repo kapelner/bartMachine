@@ -14,12 +14,12 @@ use FFI\CData;
  */
 final class MulticlassModel
 {
-    private const METHODS = ['sequential', 'probit_independent', 'probit'];
+    private const METHODS = ['sequential', 'probit_independent', 'probit', 'logit'];
 
     private ?CData $model;
     private readonly FFI $ffi;
     public readonly ModelKind $kind;
-    /** "sequential", "probit_independent" or "probit" */
+    /** "sequential", "probit_independent", "probit" or "logit" */
     public readonly string $method;
     /** @var list<string> the classes, in the order of the columns of the probabilities */
     public readonly array $classLabels;

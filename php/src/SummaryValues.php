@@ -15,7 +15,7 @@ final class SummaryValues
      * @param ?string $multiclassMethod multiclass: the method by R's name; else null
      * @param Results $values the numbers by R's names: n, p, num_trees, num_burn_in, num_samples, num_chains, thin, time_to_build (seconds),
      *     use_missing_data, rhat, k (if it was sampled: mean and 95% interval); regression: sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq,
-     *     normality_p_val, zero_mean_p_val; classification: confusion_matrix, misclassification_error; with newData and newY the held-out errors. NAN is R's NA. What the model does not know, as a
+     *     normality_p_val, zero_mean_p_val (of a quantile instead of these from L1_err on quantile, prior_k, check_loss, PseudoR1, share_below); classification: confusion_matrix, misclassification_error; with newData and newY the held-out errors. NAN is R's NA. What the model does not know, as a
      *     loaded one its fit to the training data, is not there.
      */
     public function __construct(
@@ -42,9 +42,9 @@ final class SummaryValues
             return is_nan($value) ? null : $value;
         };
         $n = $number('n');
-        $sigsq = $this->predType === 'regression' ? $number('sigsq_mean') : null;
+        $sigsq = $this->predType === 'regression' && !isset($this->values['quantile']) ? $number('sigsq_mean') : null;
         return new Glance($this->predType, $n === null ? null : (int) $n, (int) $number('p'), (int) $number('num_trees'), (int) $number('num_samples'),
             (int) $number('num_chains'), $number('rhat'), $sigsq === null ? null : sqrt($sigsq), $number('rmse'), $number('PseudoRsq'),
-            $number('misclassification_error'));
+            $number('quantile'), $number('check_loss'), $number('PseudoR1'), $number('misclassification_error'));
     }
 }

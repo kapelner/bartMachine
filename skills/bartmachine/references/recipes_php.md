@@ -53,7 +53,7 @@ $classes = Response::classes(array_slice($label, 0, 150), positive: 'high');    
 $classifier = Bart::bartMachine($train, $classes, $options, numThreads: 2);
 $pHigh = $classifier->predict($test);
 $check(min($pHigh) >= 0 && max($pHigh) <= 1 && array_diff($classifier->predictClass($test, probRuleClass: 0.5), ['high', 'low']) === []);
-// three or more classes: a multiclass model, a column of probabilities per class
+// three or more classes: a multiclass model, a column of probabilities per class; its multiclass method logit is multinomial logistic regression
 $level = array_map(static fn (float $v): string => $v < 1 / 3 ? 'low' : ($v < 2 / 3 ? 'mid' : 'high'), array_slice($columns['x1'], 0, 150));
 $multi = Bart::bartMachineMulticlass($train, $level, $options->with(numTrees: 20), numThreads: 2);
 $check(abs(array_sum($multi->predict($test)->row(0)) - 1) < 1e-9);
@@ -204,8 +204,12 @@ echo implode(', ', $mixed->groups), ": $slope; noise {$at['sd_mean'][0]}\n";
 $censoring = new ExtendedOptions(censored: array_map(static fn (int $e): bool => $e === 0, $event));
 $aft = Bart::bartMachineExtended($x, array_map(log(...), $time), $options, $censoring, numThreads: 2);   // an accelerated failure time model
 $curves = $aft->bartMachineAftSurvival($test, [5, 10, 20], logScale: true);                 // names as predictSurvival()
+$free = Bart::bartMachineExtended($train, $yTrain, $options->with(nonparametricErrors: true), new ExtendedOptions(), numThreads: 2);   // errors of any distribution
+$check(count($free->getErrorDensity()['density']) === 201);                        // at ['grid']; the prediction intervals are of the same mixture
 $ordinal = Bart::bartMachineOrdinal($train, $level, ['low', 'mid', 'high'], $options, numThreads: 2);
 $check(count($ordinal->predictClass($test)) === $test->rows && $curves['survival_mean']->rows === 3);   // also $ordinal->getCutpoints()
+$q90 = Bart::bartMachineExtended($train, $yTrain, $options->with(quantile: 0.9), new ExtendedOptions(), numThreads: 2);   // not the mean of y; k is 5 by default here
+$check($q90->bartPredictForTestData($test, $yTest)->errors->checkLoss > 0);        // instead of the RMSE; no prediction intervals
 ```
 
 ## 13. Bayesian causal forests
@@ -218,4 +222,15 @@ $bcf = Bart::bartMachineBcf($x, $z, $yObserved, $muOptions, numThreads: 2);
 echo $bcf->summary();                                                        // R's print()
 $estimates = $bcf->summaryValues()['estimates'];                                       // ATE, ATT, ATC by mean, sd, lower, upper
 $check(count($bcf->bcfEffects($test)['cate_mean']) === $test->rows && $estimates->get(0, 2) < $estimates->get(0, 3));
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```php
+$years = array_map(static fn (): float => 1 + 3 * $uniform(), range(1, 150));                 // the exposure: the time, or the population, of a count
+$claims = array_map(static fn (float $t, float $v, float $w): float => floor($t * exp($v + $w) + $uniform()),
+    $years, array_slice($columns['x1'], 0, 150), array_slice($columns['x2'], 0, 150));
+$counts = Bart::bartMachineCount($train, $claims, $options, new WrapperOptions(family: 'negative_binomial', exposure: $years), numThreads: 2);
+$c = $counts->predictCount($test, exposure: 10.0);                                      // of a new count over 10 years: mean, lower, upper, pi_lower, ...
+$check($c['mean'][0] <= $c['pi_upper'][0]);
 ```

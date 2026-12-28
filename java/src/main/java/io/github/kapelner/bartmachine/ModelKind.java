@@ -18,12 +18,16 @@ public enum ModelKind {
     RECURRENT(13),
     /** {@link WrapperModel}: a hurdle model of a response with many zeros (R's {@code bart_machine_hurdle()}) */
     HURDLE(14),
+    /** {@link WrapperModel}: Poisson or negative binomial regression of counts (R's {@code bart_machine_count()}) */
+    COUNT(15),
     /** {@link MulticlassModel}: K - 1 sequential binary probit models */
     MULTICLASS_SEQUENTIAL(20),
     /** {@link MulticlassModel}: the multinomial probit with independent utilities (R's default) */
     MULTICLASS_PROBIT_INDEPENDENT(21),
     /** {@link MulticlassModel}: the multinomial probit with correlated utilities */
     MULTICLASS_PROBIT(22),
+    /** {@link MulticlassModel}: multinomial logistic regression (Murray 2021) */
+    MULTICLASS_LOGIT(23),
     /** {@link ExtendedModel} with covariates that enter linearly */
     LINEAR_PART(30),
     /** {@link ExtendedModel} with random intercepts of groups */
@@ -37,7 +41,11 @@ public enum ModelKind {
     /** {@link ExtendedModel} of censored responses */
     CENSORED(35),
     /** {@link ExtendedModel} of the logarithm of the response ({@link BartOptions.ResponseTransform#LOG}), with any of the parts but censoring, or none */
-    LOG_RESPONSE(36);
+    LOG_RESPONSE(36),
+    /** {@link ExtendedModel} of a quantile of the response ({@link BartOptions#quantile()}), with a linear part, random intercepts, both or none */
+    QUANTILE(37),
+    /** {@link ExtendedModel} with nonparametric errors ({@link BartOptions.Builder#nonparametricErrors}), with covariates that enter linearly or without */
+    NONPARAMETRIC_ERRORS(38);
 
     private final int code;
 

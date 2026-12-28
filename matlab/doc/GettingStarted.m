@@ -277,8 +277,8 @@ fprintf('%d bytes in version 1, %d in version 2; same predictions: %d\n', numel(
 %% More than two classes
 % A response with three or more classes makes a |bartmachine.MulticlassModel|, as R's |bartMachine| does with a factor of more than two
 % levels (or call |bartmachine.bartMachineMulticlass|). |'MulticlassMethod'| is |'probit_independent'| (the default, as in R: a probit model per class,
-% normalized), |'sequential'| (binary models one after the other, in |'ClassOrder'|) or |'probit'| (the multinomial probit, with a
-% |'ReferenceClass'|). The file holds the labels of the classes, so a loaded model has them.
+% normalized), |'sequential'| (binary models one after the other, in |'ClassOrder'|) |'probit'| (the multinomial probit, with a
+% |'ReferenceClass'|) or |'logit'| (multinomial logistic regression, Murray 2021). The file holds the labels of the classes, so a loaded model has them.
 
 sums = X(:, 1) + X(:, 2);
 sizes = repmat({'medium'}, n, 1);
@@ -293,10 +293,10 @@ disp(predictClass(multi, X(test(1:3), :))')
 e = multi.errors(sizes(test), predict(multi, X(test, :)));  % the method: the guide has a variable errors
 fprintf('misclassified out of sample: %.3f, Brier score: %.3f\n', e.misclassified, e.brier);
 
-%% Causal effects, survival, recurrent events and hurdle models
-% Five models of bartMachine 2.3.0 are built on these fits, as R's |bart_machine_causal|, |bart_machine_survival|,
-% |bart_machine_competing_risks|, |bart_machine_recurrent| and |bart_machine_hurdle|: |bartmachine.bartMachineCausal|, |bartMachineSurvival|,
-% |bartMachineCompetingRisks|, |bartMachineRecurrent| and |bartMachineHurdle|. Each takes the covariates as |bartmachine.bartMachine| does, its responses, every option of
+%% Causal effects, survival, recurrent events, hurdle models and counts
+% Six models of bartMachine 2.3.0 are built on these fits, as R's |bart_machine_causal|, |bart_machine_survival|,
+% |bart_machine_competing_risks|, |bart_machine_recurrent|, |bart_machine_hurdle| and |bart_machine_count|: |bartmachine.bartMachineCausal|, |bartMachineSurvival|,
+% |bartMachineCompetingRisks|, |bartMachineRecurrent|, |bartMachineHurdle| and |bartMachineCount|. Each takes the covariates as |bartmachine.bartMachine| does, its responses, every option of
 % |bartMachine| (for each of its forests) and options of its own, and returns a |bartmachine.WrapperModel|. Its results are structs with a field per
 % name of the engine, which are R's names. Saved models are files of version 3 of the format, which R's |bart_machine_load| reads too, and
 % |bartmachine.bartMachineLoad| returns the right class for a file of any kind.
@@ -347,6 +347,16 @@ again = bartmachine.bartMachineLoad(path);
 delete(path);
 h2 = predict(again, first);
 fprintf('%s, same predictions: %d\n', class(again), isequal(h2.mean, h.mean));
+
+%%
+% Counts, Poisson or |'negative_binomial'|, with log-linear BART (Murray 2021): the rate per unit of |'Exposure'|, and the prediction interval of a new count
+% over 10 units.
+
+years = 1 + 3 * U(:, 12);
+claims = floor(years .* exp(age / 50));
+counts = bartmachine.bartMachineCount(W, claims, 'Exposure', years, settings{:});
+c = predict(counts, first, 'Exposure', 10);
+disp([c.mean, c.pi_lower, c.pi_upper, c.prob_zero])
 
 %% Speed and threads
 % The chains run in parallel, one per thread, and so do predictions and the functions that build many models. |'NumThreads'| is the number of

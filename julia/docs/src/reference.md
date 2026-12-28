@@ -61,6 +61,7 @@ bart_machine_survival
 bart_machine_competing_risks
 bart_machine_recurrent
 bart_machine_hurdle
+bart_machine_count
 default_wrapper_options
 fit_results
 bart_machine_hazard_ratio
@@ -84,6 +85,7 @@ bart_machine_get_sd_posterior
 class_probabilities
 get_linear_part
 get_cutpoints
+get_error_density
 bart_machine_aft_survival
 tree_model
 linear_covariates
@@ -91,6 +93,8 @@ random_intercepts
 is_censored
 is_heteroskedastic
 is_log_response
+model_quantile
+has_nonparametric_errors
 ```
 
 ## Bayesian causal forests

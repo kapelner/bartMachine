@@ -52,6 +52,7 @@ public sealed record CrossValidation
         L2Err = r.VectorOrNull("L2_err");
         Rmse = r.VectorOrNull("rmse");
         PseudoRsq = r.VectorOrNull("PseudoRsq");
+        QuantileErrors = r.VectorOrNull("check_loss")?.Select((loss, g) => new QuantileErrors(loss, r.Vector("PseudoR1")[g], r.Vector("share_below")[g])).ToArray();
         if (labels != null)
         {
             ConfusionMatrix = r.Vector("confusion_matrix").Chunk(9)
@@ -84,6 +85,9 @@ public sealed record CrossValidation
     /// <summary>Regression: the pseudo R^2 (PseudoRsq).</summary>
     public double[]? PseudoRsq { get; }
 
+    /// <summary>Regression of a quantile (<see cref="BartOptions.Quantile"/>), for which the four above are null: the errors at every point.</summary>
+    public IReadOnlyList<QuantileErrors>? QuantileErrors { get; }
+
     /// <summary>Classification: a confusion matrix per point.</summary>
     public IReadOnlyList<ConfusionMatrix>? ConfusionMatrix { get; }
 
@@ -96,7 +100,7 @@ public sealed record CrossValidation
     /// <summary>Classification: the mean negative log likelihood.</summary>
     public double[]? LogLoss { get; }
 
-    /// <summary>The error that decides at every point: the RMSE or, for classification, what the <see cref="CvLoss"/> names (the Brier score by default).</summary>
+    /// <summary>The error that decides at every point: the RMSE, the check loss of a quantile or, for classification, what the <see cref="CvLoss"/> names (the Brier score by default).</summary>
     public double[] OosError { get; }
 
     /// <summary>The error that decides at every point: <see cref="OosError"/>.</summary>
@@ -179,7 +183,7 @@ public sealed unsafe record CvOptions
     /// <summary>The numbers of trees; null: 50 and 200.</summary>
     public IReadOnlyList<int>? NumTreesCvs { get; init; }
 
-    /// <summary>The values of k; null: 2, 3 and 5 for regression and 0.5, 1 and 2 for classification, or only 2 if k is drawn.</summary>
+    /// <summary>The values of k; null: 2, 3 and 5 for regression and 0.5, 1 and 2 for classification (1, 2 and 3.5 for Logit), or only 2 if k is drawn.</summary>
     public IReadOnlyList<double>? KCvs { get; init; }
 
     /// <summary>The pairs of nu and q; null: (3, 0.9), (3, 0.99) and (10, 0.75). Regression only.</summary>

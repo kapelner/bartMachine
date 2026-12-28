@@ -598,7 +598,8 @@ func TestMessagesOfTheOptionsOfAnExtendedFit(t *testing.T) {
 
 func TestNamesOfTheExtendedKinds(t *testing.T) {
 	for kind, name := range map[Kind]string{KindLinearPart: "linear_part", KindRandomIntercepts: "random_intercepts", KindOrdinal: "ordinal",
-		KindHeteroskedastic: "heteroskedastic", KindBCF: "bcf", KindCensored: "censored", KindLogResponse: "log_response"} {
+		KindHeteroskedastic: "heteroskedastic", KindBCF: "bcf", KindCensored: "censored", KindLogResponse: "log_response",
+		KindQuantile: "quantile", KindNonparametricErrors: "nonparametric_errors"} {
 		if kind.String() != name {
 			t.Errorf("%d is %q, not %q", int(kind), kind, name)
 		}

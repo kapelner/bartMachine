@@ -8,8 +8,8 @@ use FFI;
 use FFI\CData;
 
 /**
- * A model built on BART fits, as R's bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent() and
- * bart_machine_hurdle(): one class for the five kinds ($kind), whose methods for another kind throw an InvalidArgumentException with the engine's
+ * A model built on BART fits, as R's bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent(),
+ * bart_machine_hurdle() and bart_machine_count(): one class for the six kinds ($kind), whose methods for another kind throw an InvalidArgumentException with the engine's
  * message.
  *
  * Results are Results objects: named arrays, with R's names. summaryValues() is what R's print() and $estimates show, fitResults() what only fitting
@@ -174,7 +174,8 @@ final class WrapperModel
     /**
      * What the model holds besides its forests: what R's print() and $estimates show. Causal effects: "estimates" (3 x 4: ATE, ATT, ATC by mean, sd,
      * lower, upper), "ate_draws", "att_draws", "atc_draws", the counts and the settings; survival, competing risks and recurrent events: "times",
-     * the counts; hurdle: the counts and the settings. Every kind has "conf_level".
+     * the counts; hurdle: the counts and the settings; counts: "base_rate" (the overall rate), "prior_sd" (as used), "negative_binomial" (0 or 1), "dispersion" (the draws of
+     * kappa, none for Poisson) and, negative binomial, "dispersion_mean", "dispersion_lower", "dispersion_upper". Every kind has "conf_level".
      */
     public function summaryValues(): Results
     {
@@ -193,7 +194,7 @@ final class WrapperModel
     /**
      * What only fitting gives, at the training rows: causal "cate_draws", "cate_mean", ... and "flagged"; survival and the others the person-time
      * records ("record_subject", from 0, "record_time", the position in the grid of times, from 0, "record_y", ...). None after loading, and none
-     * for a hurdle model.
+     * for a hurdle model. Negative binomial counts: "dispersion_trace", kappa in every iteration of every chain.
      */
     public function fitResults(): Results
     {
@@ -326,6 +327,27 @@ final class WrapperModel
         $confLevel ??= $this->confLevel;
         return $this->takeAt($covariates, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
             $this->ffi->bart_wrapper_hurdle($model, $table, $confLevel, $given, (int) $keepDraws, Native::threads($numThreads), $out));
+    }
+
+    /**
+     * Counts: the expected count at new rows ("mean", "sd", "lower", "upper"), the prediction interval of a new count ("pi_lower", "pi_upper": whole numbers, from its exact
+     * predictive distribution, so it covers at least $confLevel), "prob_zero", the probability that it is 0, and with $keepDraws "mean_draws" (rows x draws).
+     *
+     * @param array<int|float>|float|null $exposure a positive number per row, or one for all; null for 1 each: the expected count is then the rate
+     * @param bool $verbose as for predictCausal()
+     */
+    public function predictCount(DataTable $covariates, array|float|null $exposure = null, ?float $confLevel = null, bool $keepDraws = false, int $numThreads = 1,
+        ?float $timeLimit = null, bool $verbose = false): Results
+    {
+        $each = is_float($exposure) ? array_fill(0, $covariates->rows, $exposure) : $exposure;
+        if ($each !== null && count($each) !== $covariates->rows) {
+            throw new \InvalidArgumentException('the exposure must have a value per row of the covariates, or be one number');
+        }
+        $this->warn($covariates, $verbose);
+        $given = $each === null ? null : Native::doubles(array_values($each));
+        $confLevel ??= $this->confLevel;
+        return $this->takeAt($covariates, $timeLimit, fn (CData $model, CData $table, CData $out): int =>
+            $this->ffi->bart_wrapper_count($model, $table, $given, $confLevel, (int) $keepDraws, Native::threads($numThreads), $out));
     }
 
     private function warn(DataTable $covariates, bool $verbose): void
