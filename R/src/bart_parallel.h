@@ -49,6 +49,17 @@ inline void check_for_interrupt(bool now = false) {
   }
 }
 
+// How many threads the engine works on when it is given num_threads: one if it was compiled without OpenMP. For what tells the user, not for settings
+// that follow num_threads, as the number of chains does by default: the results must be the same with and without OpenMP.
+inline int threads_in_use(int num_threads) {
+#ifdef _OPENMP
+  return std::max(1, num_threads);
+#else
+  static_cast<void>(num_threads);
+  return 1;
+#endif
+}
+
 // Does blocks 0, ..., num_blocks - 1 on up to num_threads threads. make_worker() is called on every thread, again after every look for an
 // interrupt, and returns a function of the block number, which can own buffers that the thread uses again for its blocks. The
 // first exception is thrown again here, on the calling thread, after all threads have stopped. One thread does not

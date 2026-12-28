@@ -17,7 +17,7 @@ responses and the sampling of hyperparameters, 2.4.0 the warm start, the proposa
 break the assumption and categorical splits, 3.1.0 the GPU backend and 4.0.0 the other languages.) Class and file names below are
 still the Java engine's; they mean their C++ counterparts in `R/src`. Version numbers are a plan, not a promise; an item
 moves if its investigation says so. The next release, for CRAN and for the registries of all the other languages, is 2.4.0 since December 28, 2026
-(it was first planned as 2.4.0, and was called 2.3.1 from December 27 to 28, 2026, as its branch v2.3.1 still is). Checked items (`- [x]`) move out of this file into FINISHED.md.
+(it was first planned as 2.4.0, and was called 2.3.1 from December 27 to 28, 2026; its branch v2.3.1 became v2.4.0). Checked items (`- [x]`) move out of this file into FINISHED.md.
 
 Effort and risk are rough estimates from reading the Java engine, not measurements. The main question for each item
 is whether it keeps the engine's core assumption: every tree splits the data into separate leaves, and each leaf holds
@@ -84,7 +84,7 @@ models that R got last. Every language compiles the engine that has them, and re
 
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
-All three are written, on the branches `quantile-languages`, `dpm-languages` and `log-linear-languages`, which are combined and tested on `languages-231`. They stay open until that is merged into v2.3.1.
+All three are written, on the branches `quantile-languages`, `dpm-languages` and `log-linear-languages`, which are combined and tested on `languages-231`. They stay open until that is merged into v2.4.0.
 
 - [ ] (2.4.0) Quantile BART in every language: `bartMachine (quantile)` and `k_fold_cv (quantile)`. Needs the option in `bindings/c/bart.h` and `bindings/cpp`, the
       check loss, no prediction intervals, the default `k = 5` when a quantile is given (R sets it, the engine does not), model files of kind 37, reference

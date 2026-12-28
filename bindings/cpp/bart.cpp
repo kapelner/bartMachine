@@ -976,8 +976,9 @@ std::string BartModel::Data::summary_of_build(const std::string& version, const 
   // the build (a loaded model knows neither its build time, nor its threads, nor its burn-in)
   std::vector<std::string> parts;
   if (built_here) {
-    std::string cores = std::to_string(m.num_threads_) + (m.num_threads_ == 1 ? " core," : " cores,");
-    if (!m.chains_follow_threads_) {
+    const int threads = threads_in_use(m.num_threads_);
+    std::string cores = std::to_string(threads) + (threads == 1 ? " core," : " cores,");
+    if (!m.chains_follow_threads_ || threads != m.num_threads_) {
       cores += " " + std::to_string(m.spec_.num_chains) + (m.spec_.num_chains == 1 ? " chain," : " chains,");
     }
     parts.push_back(cores);
@@ -3503,7 +3504,7 @@ Results BartModel::Data::summary_values_of_build() const {
   put("num_burn_in", built_here ? spec_.settings.num_burn_in : NaN);
   put("num_samples", spec_.num_samples);
   put("num_chains", spec_.num_chains);
-  put("num_cores", built_here ? num_threads_ : NaN);
+  put("num_cores", built_here ? threads_in_use(num_threads_) : NaN);
   put("thin", spec_.settings.thin);
   put("time_to_build", build_seconds_);
   put("use_missing_data", use_missing_data_ ? 1 : 0);

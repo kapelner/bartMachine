@@ -64,7 +64,7 @@ class ExtendedTest {
 
     private static void sameText(String name, String text) throws IOException {
         assertEquals(StudiesTest.textOf(FOLDER.resolve("messages.txt"), name),
-                Arrays.asList(text.replaceAll("built in [0-9.e-]+ secs", "built in <time> secs").replaceFirst("\n$", "").split("\n", -1)), name);
+                Arrays.asList(text.replaceAll("built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,").replaceFirst("\n$", "").split("\n", -1)), name);
     }
 
     private static double[] upper() {

@@ -152,7 +152,7 @@ test_that("set_bart_machine_num_cores reports the new setting", {
   old <- bart_machine_num_cores()
   on.exit(set_bart_machine_num_cores(old, verbose = FALSE), add = TRUE)
   out <- capture.output(set_bart_machine_num_cores(2, verbose = TRUE))
-  expect_match(out, "bartMachine now using 2 cores")
+  expect_match(out, if (bart_machine_build_info()$openmp) "bartMachine now using 2 cores" else "compiled without OpenMP and uses one core")
   expect_equal(bart_machine_num_cores(), 2)
 })
 

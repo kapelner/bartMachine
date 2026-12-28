@@ -3723,7 +3723,7 @@ are above. The check of Stata for the version of the Python package went away wi
 
 ## 2.4.0: for CRAN and the registries of the other languages
 
-This version was called 2.3.1 until December 28, 2026; the branch v2.3.1 and the development versions built from it have that name.
+This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became v2.4.0 then, and the development versions built before have the old number.
 
 ### The R package's folder is `R/`
 

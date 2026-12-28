@@ -1,0 +1,131 @@
+# The comparison in Python of the calibration study, called by calibration-study.yml: bartMachine's Python package (python/, built from this commit)
+# against bartz and pymc-bart, every fit made in Python. Scripts: calibration/python_bakeoff/ (study.py, a shard; fit.py, one fit; analyze.py, the
+# report). Reported only: it goes red only if a fit of bartmachine fails. The report is on the run's summary page, kept as the
+# calibration-report-python artifact, and opens a pull request with calibration/REPORT-python.md.
+on:
+  workflow_call:
+    inputs:
+      reps:
+        description: 'Replicates per simulated setting'
+        default: '10'
+        type: string
+
+name: calibration-python
+
+permissions:
+  contents: read
+
+jobs:
+  wheel:
+    runs-on: ubuntu-latest
+    name: build bartmachine
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      # the engine's headers come from these R packages (bindings/vendor.py), and R downloads the data sets that the repository does not hold
+      - run: Rscript -e 'install.packages(c("RcppEigen", "BH", "dqrng"))'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python bindings/vendor.py python/engine
+      - run: python -m pip wheel --no-deps -w wheel ./python
+      - run: Rscript datasets/download_data.R
+      - run: mkdir data && cp datasets/*.csv data/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-bakeoff-inputs
+          path: |
+            wheel/
+            data/
+          retention-days: 3
+
+  shard:
+    needs: wheel
+    runs-on: ubuntu-latest
+    name: study (${{ matrix.component }})
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        component:
+          - py-sim-friedman
+          - py-sim-linear
+          - py-sim-step
+          - py-sim-sparse
+          - py-sim-correlated
+          - py-sim-highdim-regression
+          - py-sim-highdim-classification
+          - py-sim-hetero
+          - py-sim-heavytail
+          - py-bench-small
+          - py-bench-large
+          - py-bench-highdim
+          - py-bench-letters
+          - py-speed
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-bakeoff-inputs
+          path: inputs
+      - run: python -m pip install -r calibration/python_bakeoff/requirements.txt inputs/wheel/*.whl
+      - name: Run ${{ matrix.component }}
+        run: |
+          python calibration/python_bakeoff/study.py --component "${{ matrix.component }}" --reps "${{ inputs.reps }}" --cores "$(nproc)" \
+            --datasets inputs/data --out "results/${{ matrix.component }}.csv"
+          python -m pip freeze | grep -iE '^(bartmachine|bartz|bartrs|pymc|pymc-bart|jax|jaxlib|numba|numpy)( |=)' > results/versions.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shard-python-${{ matrix.component }}
+          path: results/
+
+  analyze:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - run: python -m pip install pandas
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: shard-python-*
+          path: results
+      - name: Report
+        id: report
+        run: python calibration/python_bakeoff/analyze.py --in results --report calibration-report.md
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: calibration-report-python
+          path: |
+            calibration-report.md
+            results/
+      - name: Copy the report into the repository
+        if: ${{ always() && hashFiles('calibration-report.md') != '' }}
+        run: cp calibration-report.md calibration/REPORT-python.md
+      # one open pull request at a time per base branch, as in calibration-stage.yml
+      - name: Open or update the report pull request
+        if: ${{ always() && hashFiles('calibration-report.md') != '' }}
+        uses: peter-evans/create-pull-request@v8
+        with:
+          add-paths: calibration/REPORT-python.md
+          branch: calibration-report-python-${{ github.ref_name }}
+          delete-branch: true
+          commit-message: "Calibration report (Python) for ${{ github.sha }}"
+          title: "Calibration report, bartmachine, bartz and pymc-bart in Python"
+          body: |
+            The comparison in Python from [run ${{ github.run_id }}](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}) on commit ${{ github.sha }}.
+
+            The report replaces `calibration/REPORT-python.md`; the CSV files of the shards are in the run's `calibration-report-python` artifact.
+            Opened automatically by the calibration-study workflow; merging it only updates that file.
