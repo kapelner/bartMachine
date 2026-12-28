@@ -14,14 +14,21 @@
 #'   defaults to what was originally specified in the \code{bart_machine} object.
 #' @param verbose Prints out prediction-related messages. Currently in use only for probability predictions to let the user know which class
 #'   is being predicted. Default is \code{TRUE}. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
-#' @param ... Parameters that are ignored. \code{prob_rule_class} and \code{verbose} come after \code{...}, so they must be
+#' @param keep_in_memory Whether what this call prepared stays in memory after it: \code{new_data}, its form for the engine (8 bytes per row and predictor), its posterior
+#'   draws if they were computed, and the model's trees ready for the next prediction. The next call on the same data is then faster; see the details. The default is \code{TRUE} up to 10,000 rows and
+#'   \code{FALSE} above, where the data would take much memory. The results are the same either way.
+#' @param ... Parameters that are ignored. \code{prob_rule_class}, \code{verbose} and \code{keep_in_memory} come after \code{...}, so they must be
 #'   given by their full names (since 1.4.5; other packages' arguments such as \code{prob = TRUE} no longer partially match them).
 #'
 #' @details
 #' \code{predict}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}} and
 #' \code{\link{bart_machine_get_posterior}} called with the same model on the same data (equal values) share one evaluation
-#' of the posterior, so calling several of them is faster; the results are the same as without it. The evaluation for the last
-#' data set is kept (if it has at most 10^7 values, 80 MB). Nothing needs to be done to manage it.
+#' of the posterior, so calling several of them is faster; the results are the same as without it. Only the last data set is kept, and its posterior draws only if there are at most
+#' 10^7 of them (80 MB). Nothing needs to be done to manage it.
+#'
+#' A data set of more than 10,000 rows is not kept: every function then prepares it again, and nothing of it stays in memory after the call. If you call several of these functions on the same
+#' large data and have the memory, \code{predict} with \code{keep_in_memory = TRUE} before the others keeps it until the next prediction on other data.
+#' \code{keep_in_memory = FALSE} also gives back what earlier predictions of the session left in memory.
 #'
 #' @return
 #' If regression, a numeric vector of \code{y_hat}, the best guess as to the response (with \code{quantile} of \code{\link{bartMachine}}, the posterior mean of that quantile). If classification and \code{type = ``prob''},
@@ -70,13 +77,16 @@
 #' @export
 #prob_rule_class and verbose come after ... so that they are matched only by their full names: other packages pass
 #arguments of their own through predict(), e.g. vivid's prob = TRUE, which would partially match prob_rule_class
-predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_class = NULL, verbose = getOption("bartMachine.verbose", TRUE)){
+predict.bartMachine = function(object, new_data, type = "prob", ..., prob_rule_class = NULL, verbose = getOption("bartMachine.verbose", TRUE), keep_in_memory = nrow(new_data) <= 10000){
   # Validate arguments
   assert_class(object, "bartMachine")
   assert_data_frame(new_data)
   assert_choice(type, c("prob", "class"))
   assert_number(prob_rule_class, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(verbose)
+  assert_flag(keep_in_memory)
+	asked = !missing(keep_in_memory)
+	on.exit(if (!asked) forget_large_prediction_data() else if (keep_in_memory) .bartMachine_pred_cache$asked_for = TRUE else clear_prediction_cache())
 
 	check_model(object, multiclass_ok = TRUE, soft_ok = TRUE)
 	if (identical(object$pred_type, "multiclass")){
@@ -115,6 +125,17 @@ labels_to_y_levels = function(bart_machine, labels){
 ##then skip the preprocessing and the evaluation of the trees. The key is the fit's identifier and the data's value
 ##(identical(), so an equal copy hits and a modified data frame misses), so the cache never keeps a removed model in memory.
 .bartMachine_pred_cache <- new.env(parent = emptyenv())
+
+##the largest data set that is kept without being asked for, in rows: the default of predict()'s keep_in_memory. Kept data take 8 bytes per row and predictor, and new_data stays in memory with them
+MAX_KEPT_ROWS = 10000
+
+##private function, for on.exit() of the functions that predict: forget a large data set, unless predict(keep_in_memory = TRUE) was asked to keep it
+forget_large_prediction_data = function(){
+	cache = .bartMachine_pred_cache
+	if (!is.null(cache$processed_data) && nrow(cache$processed_data) > MAX_KEPT_ROWS && !isTRUE(cache$asked_for)){
+		clear_prediction_cache()
+	}
+}
 
 ##the largest matrix of posterior draws that is kept between calls: 10^7 doubles, 80 MB
 MAX_CACHED_DRAWS = 1e7
@@ -213,6 +234,7 @@ prepare_prediction_data = function(bart_machine, new_data){
 		attr(processed_data, "linear") = linear
 	}
 	cache$draws = NULL
+	cache$asked_for = NULL
 	cache$model_id = bart_machine$fit$id
 	cache$raw_data = raw_data
 	cache$processed_data = processed_data
@@ -414,6 +436,7 @@ bart_machine_get_posterior = function(bart_machine, new_data, verbose = getOptio
   assert_data_frame(new_data)
   assert_flag(verbose)
 
+	on.exit(forget_large_prediction_data())
 	check_model(bart_machine, multiclass_ok = TRUE, soft_ok = TRUE)
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(multiclass_posterior(bart_machine, new_data, with_draws = TRUE))
@@ -482,6 +505,7 @@ calc_credible_intervals = function(bart_machine, new_data, conf_level = 0.95, ..
   assert_data_frame(new_data)
   assert_number(conf_level, lower = 0, upper = 1)
 
+	on.exit(forget_large_prediction_data())
 	check_model(bart_machine, multiclass_ok = TRUE, soft_ok = TRUE)
 	if (identical(bart_machine$pred_type, "multiclass")){
 		return(credible_intervals_multiclass(bart_machine, new_data, conf_level))
@@ -561,6 +585,7 @@ calc_prediction_intervals = function(bart_machine, new_data, conf_level = 0.95, 
   assert_number(conf_level, lower = 0, upper = 1)
   assert_int(num_draws_per_row, lower = 1, null.ok = TRUE)
 
+	on.exit(forget_large_prediction_data())
 	check_model(bart_machine, soft_ok = TRUE)
 	
 	if (bart_machine$pred_type != "regression"){

@@ -25,6 +25,7 @@ node_prediction_training_data_indices = function(bart_machine, new_data = NULL){
   assert_data_frame(new_data, null.ok = TRUE)
 
 	need_training_data(bart_machine, "node_prediction_training_data_indices()")
+	on.exit(forget_large_prediction_data())
 	x_train = training_predictors(bart_machine)
 	x_star = if (is.null(new_data)) x_train else prepare_prediction_data(bart_machine, new_data)
 	bart_same_leaf_cpp(bart_machine$fit$forest, x_train, x_star)
@@ -102,6 +103,7 @@ get_projection_weights = function(bart_machine, new_data = NULL, regression_klud
   assert_flag(regression_kludge)
 
 	need_training_data(bart_machine, "get_projection_weights()")
+	on.exit(forget_large_prediction_data())
 	stop_if_quantile(bart_machine, "get_projection_weights()", "a quantile is not a weighted average of the responses.")
 	if (regression_kludge){
 		if (is.null(new_data)){

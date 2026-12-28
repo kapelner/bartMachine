@@ -409,6 +409,7 @@ bart_machine_aft_survival = function(bart_machine, new_data, times, log_scale = 
 	if ((is.null(bart_machine$additions$upper) && !isTRUE(bart_machine$additions$censored)) || bart_machine$pred_type != "regression"){
 		stop("bart_machine_aft_survival needs a regression model built with censored or y_upper.", call. = FALSE)
 	}
+	on.exit(forget_large_prediction_data())
 	post = additions_posterior(bart_machine, prepare_prediction_data(bart_machine, new_data))
 	e = bart_aft_curves_cpp(post$draws, post$noise_variance, as.double(times), log_scale, if (is.null(rmst_horizon)) NA_real_ else rmst_horizon,
 		conf_level, as.integer(bart_machine_num_cores()))
