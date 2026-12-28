@@ -3749,6 +3749,12 @@ are above. The check of Stata for the version of the Python package went away wi
       noise; without the noise it covers 0.60 to 0.77, and with 20,000 draws 0.95 to 0.97 for 500 records but 0.62 to 0.69 for 2,000, where the uncorrected intervals cover 0.75 to 0.87. The caution in `?bartMachine` stays. Not tried: a fixed scale of the errors, as in the paper.
 - [x] Tests of the merge of these items (5f5dd227): `checks`, and the R suite with 5,097 passed, 0 failed and 1 skipped (the package posterior is older here than that test needs).
 
+### The default method for multiclass responses
+
+- [x] `"probit_independent"` stays the default of `multiclass_method` (the maintainer's decision, 2026-12-28). The study at full size (`calibration/REPORT-extended.md`, the same on acde8987 and f2b5abd5) is split: `"logit"`, the log-linear model of Murray (2021), has the
+      lower log loss on 6 of 7 real datasets (by 0.003 to 0.058) and the higher one in all 7 simulations (by 0.001 to 0.009), its 95% intervals cover 0.90 in the simulation with 26 classes, where those of `"probit_independent"` cover 0.98, and it takes 1.1 to 1.9 times as
+      long. It stays an option.
+
 ### OpenMP in the Windows libraries
 
 - [x] **The Windows library of Java and C# (`native-libraries.yml`) and the Stata plugin have OpenMP again.** MSYS2 has libgomp in a package of its own now; without it CMake found no OpenMP and went on, so they

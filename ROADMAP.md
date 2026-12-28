@@ -167,13 +167,6 @@ No new kind of model is planned. Soft splits, the one that would have changed th
 - [ ] (No version planned.) With 20 groups the 95% interval of the variance between groups covers 0.82 at n = 500 and 0.77 at n = 2,000 (100 replicates, standard error 0.04; `sim-grouped` in `calibration/REPORT-extended.md`). Predictions
       and their intervals are as they should be. Find out whether it is the prior of the variance, slow mixing or the definition of the true value in the study.
 
-### Log-linear multinomial regression (Murray 2021): what is left
-
-`multiclass_method = "logit"` and `bart_machine_count()` are in R since 2.3.0 (FINISHED.md, 2.3.0).
-
-- [ ] Decide whether `"probit_independent"` stays the default. The study at full size (acde8987, `calibration/REPORT-extended.md`) is split: `"logit"` has the lower log loss on 6 of 7 real datasets (by 0.003 to 0.058) and
-      the higher one in all 7 simulations (by 0.001 to 0.009), where also its 95% intervals cover only 0.90 with 26 classes. It takes 1.1 to 1.9 times as long.
-
 ### The posterior predicts worse than an early-stopped chain
 
 With long chains (a burn-in of 20,000 instead of 250) today's default predicts worse on smooth simulated functions: the RMSE of f is 17% higher on
