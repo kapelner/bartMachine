@@ -16,10 +16,8 @@
   `quantile-languages`. Stata installs at most 100 files of a package: with `get_error_density.ado` (without a help file of its own) it is 100 (98 lines `f` of `bartmachine.pkg`, `bartmachine_licenses.sthlp`, which `scripts/place_stata_package.sh`
   adds, and the user's plugin), so a further command needs a file less.
 
-## State (not for the merge; delete when all is shown)
-- Shown: `make_dpm_reference.R` run twice gives the same bytes; the reference files of before are unchanged; `cpp_tests/test_nonparametric_errors.py` (323 results and texts, 4 model files), `test_extended.py` and `test_checks.py` pass
-  against the C library of this branch.
-- Compiled or parsed only: the C++ glue of Python, JavaScript (Node), MATLAB (Octave), Ruby, Erlang and Stata, the Erlang module, Java's and C#'s library; the syntax of the PHP, Ruby, Julia and JavaScript sources and of the MCP servers.
-- Neither compiled nor run: Go, Rust, Swift, the WebAssembly build. No language's tests have run.
-- Left: `test-lang` of all 13, `mcp-test`, `skill-recipes`, `checks` (its Python scripts pass; the unity build has not been tried), all of `test-cpp`, `sanitize`, `bit-identity r-folder tree`. `mcp-test` needs this branch's R package installed: the library in
-  ~/R/tmp-dpm-languages/lib is of b79a5008, before the change to `R/inst/mcp`.
+## State (delete at the merge)
+- `test-lang` passes for all 13 languages, with their recipes; JavaScript also with its types and the WebAssembly build. MATLAB's was run in Octave, not in MATLAB. A run that failed only in a test of the package was repeated in its work directory after
+  the fix (python: the corrected test file and the recipes; javascript, ruby, rust, stata: all tests).
+- Corrected in the draft: Stata's `bart_machine_load` refused files of kind 38, and forgot of every extended model from another language's file that it takes missing values. The rest were mistakes in the tests.
+- `mcp-test` (R, Python, JavaScript, and against each other), `skill-recipes`, `checks`, `test-cpp`, `sanitize` (address) and `bit-identity v2.3.1 tree` pass. Not run: the R test suite, `sanitize thread`, the vignettes, `R CMD check`.
