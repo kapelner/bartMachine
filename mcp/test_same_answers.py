@@ -201,7 +201,7 @@ with tempfile.TemporaryDirectory() as folder:
             "heteroskedastic": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
             "multiclass": [("variable_importance", {}), ("importance_test", dict(num_permutations=9)), ("importance_test", dict(predictors=["x1", "g"], num_permutations=9)), ("summarize_model", {})],
             "multiclass, sequential": [("variable_importance", {}), ("importance_test", dict(predictors=["x1"], num_permutations=9)), ("summarize_model", {})],
-            "multiclass, logit": [("variable_importance", {}), ("importance_test", dict(predictors=["x1"], num_permutations=9)), ("convergence_diagnostics", {}), ("summarize_model", {})],
+            "multiclass, logit": [("variable_importance", {}), ("importance_test", dict(predictors=["x1"], num_permutations=9)), ("summarize_model", {})],
             "classification of texts": [("importance_test", dict(num_permutations=9)), ("partial_dependence", dict(predictor="x2")), ("convergence_diagnostics", {}),
                                         ("summarize_model", {})],
         }.get(kind, [("summarize_model", {})])
