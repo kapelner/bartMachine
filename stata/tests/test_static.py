@@ -64,7 +64,7 @@ def options_of(command):
 
 def test_there_are_ado_and_help_files():
     # besides the help file of every command, the overview (help bartmachine) and that of the vignette
-    assert len(ADOS) == 48 and len(HELPERS) == 1 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
+    assert len(ADOS) == 49 and len(HELPERS) == 1 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
     assert (STATA / "bart_machine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
     assert all(len(p.stem) <= 32 for p in ADOS)  # Stata's limit
 
