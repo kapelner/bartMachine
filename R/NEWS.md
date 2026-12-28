@@ -5,6 +5,12 @@
 * The R package is now in the folder `R/` of the repository, as the packages for the other languages are in `python/`, `julia/`, ... To install it from GitHub, give `subdir = "R"`:
   `remotes::install_github("kapelner/bartMachine", subdir = "R")`. For 2.3.0 and older versions (`ref = "v2.3.0"`) it is still `subdir = "bartMachine"`. The package keeps its name, and installing it from CRAN or R-universe does not change.
 
+## Other
+
+* `predict()` and the other functions that use a model's trees are faster when they are called one after the other, most of all for few rows: `predict()` of one row takes about half the time. The engine keeps the unpacked trees of
+  the last models in memory, at most 64 MB, also after a model is removed from the session. Saved models are as small as before, and results do not change.
+* The package's compiled routines can only be called as R objects, not by their names (`R_forceSymbols()`), as `R CMD check` of R-devel asks for.
+
 # bartMachine 2.3.0
 
 New models (causal effects, survival, counts, multiclass and ordinal responses, quantiles, noise that is not constant or not normal, ...), and saved models a fraction of their former size, in a file that the

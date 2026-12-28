@@ -3713,7 +3713,15 @@ are above. The check of Stata for the version of the Python package went away wi
       git-ignored. Each download is the former file byte for byte, checked by its MD5, so earlier results stay comparable. `calibration/run_study.R`, `scripts/speed/run_bench.R`
       and the other scripts that read them call `ensure_datasets()`; the four workflows cache the files. The former copies stay in the git history.
 
-## 2.3.1: new models that change the core assumption
+### The release on GitHub and R-universe
+
+- [x] **2.3.0 is released** (the tag `v2.3.0` at a4fc44a3 and the GitHub release, 2026-12-27; the R package only, not on CRAN). The studies on acde8987 (`calibration-study`, `calibration-extended`, `function-study`) passed their gates and were read;
+      they hold for the release, as the speed fixes made after them change no bit of the results, and `calibration-extended` passed again on f2b5abd5. On f2b5abd5 `R-CMD-check` passed, on 8d04b118 `cpp-checks` (macOS arm64 included), and on the
+      tagged commit `R-tests` and `languages`.
+- [x] The branch is merged into `master` (ce190115). The website was built on 2026-12-28 (d0276498), after builds that failed while installing LaTeX (`tlmgr` had to update itself first). R-universe had 2.3.0 on 2026-12-28, and since the later merge of
+      v2.3.1 into `master` it has the development version of 2.3.1. The notes to the maintainers are not sent (ROADMAP.md, "CRAN release of 2.3.1").
+
+## 2.3.1: for CRAN and the registries of the other languages
 
 ### The R package's folder is `R/`
 
@@ -3723,6 +3731,30 @@ are above. The check of Stata for the version of the Python package went away wi
       Merged into v2.3.1 and `master` on 2026-12-28 (d0276498); the registry of R-universe names the new folder, and R-universe built 2.3.1 from it. On the merged branch passed: the R tests (5,077), `test-cpp`, `checks`, `bit-identity 70801d20 tree`,
       `skill-recipes`, `mcp-test` (R and Python here, the JavaScript server in `release-mcp`), the tests of all 13 languages, and on GitHub `R-CMD-check` and the workflows of the languages. Two commits on top: `tlmgr` updates itself before
       it installs LaTeX packages, without which `R-CMD-check` and the website failed, and a test of the default `k` is left out under covr (d61230f9), without which `test-coverage` failed.
+
+### Small items: `forceSymbols`, an exact check, kept trees, intervals of quantile models
+
+- [x] R CMD check on R-devel, the note about `forceSymbols`: `R_forceSymbols(dll, TRUE)` in the `[[Rcpp::init]]` function (`R/src/rcpp_bart.cpp`). Every `.Call()` of the package is one that `Rcpp::compileAttributes()` writes, with an object, and nothing
+      in the tests calls by name. The installed R-devel (r90668) is too old for the check, so its function `.check_native_routine_registration()` was taken from R's current sources and run on both installs: it returns "forceSymbols = TRUE", the text of the note,
+      before and nothing after. Not confirmed by a whole `R CMD check` on a current R-devel: CI will show it.
+- [x] Exact check of the sparse prior with two-valued predictors only (`calibration/stationarity/exact_check.R`): three such predictors, with and without `change_any_node`. Both pass (16 runs of 600,000 draws: mean z^2 1.71 and 0.59; the first again
+      with 64 runs of 1,000,000 draws: 0.85, largest |z| 2.2, total variation 0.0016). They check `Chain::sample_failed_picks`: without its draws mean z^2 is 339 and 285, without only its approximation of 1,000 and more draws 80 and 65. Two such predictors
+      are no check, as by symmetry they pass with both errors.
+- [x] The row `bartMachine (soft_splits)` of `bindings/parity.csv` says that further development is not planned.
+- [x] Predictions keep the unpacked trees between calls (`UnpackedTrees` in `R/src/rcpp_bart.cpp`). `predict()` of one row with 1,000 draws, lowest quartile of 400 calls in each of three alternating runs on a busy machine: 6.2 to 8.7 ms before and 3.9 to 4.4 ms after with
+      50 trees, 27 to 37 ms and 12 to 19 ms with 200. The trees are found by the raw vector that holds them packed, which the engine keeps alive and marks as not mutable, so no changed, copied or serialized model gets stale trees; predictions share their ownership, so neither an
+      interrupt nor the removal of old trees can free them in use; only R's thread uses them. A model of 50 trees and 1,000 draws takes about 6 MB of at most 64 MB, the least recently used go first, and `clear_prediction_cache()` (private) frees all. Removing a model does not free its trees by
+      itself. Tests: `test-unpacked-trees.R`; `bit-identity` has no difference.
+- [x] The credible intervals of extreme quantiles: the correction of Yang, Wang and He (2016) does not repair them, so there is no option (`calibration/quantile_bart/interval_correction/`). With 1,000 draws it covers 1.00 with intervals 4 to 13 times too wide at the 0.95 quantile, from Monte Carlo
+      noise; without the noise it covers 0.60 to 0.77, and with 20,000 draws 0.95 to 0.97 for 500 records but 0.62 to 0.69 for 2,000, where the uncorrected intervals cover 0.75 to 0.87. The caution in `?bartMachine` stays. Not tried: a fixed scale of the errors, as in the paper.
+- [x] Tests of the merge of these items (5f5dd227): `checks`, and the R suite with 5,097 passed, 0 failed and 1 skipped (the package posterior is older here than that test needs).
+
+### OpenMP in the Windows libraries
+
+- [x] **The Windows library of Java and C# (`native-libraries.yml`) and the Stata plugin have OpenMP again.** MSYS2 has libgomp in a package of its own now; without it CMake found no OpenMP and went on, so they
+      ran on one thread, with the same results. The workflows install it, it is linked statically (CMake took `libgomp.dll.a`), and the builds with MinGW stop without OpenMP
+      (`CMAKE_REQUIRE_FIND_PACKAGE_OpenMP`). On 67c906a2 `native-libraries`, `release-java`, `release-csharp` and `release-stata` pass. Stata's vignette on Windows took 2 minutes instead of 12.
+      Not run: the test program of `gpu-libraries.yml`, changed the same way.
 
 ### The posterior predicts worse than an early-stopped chain
 

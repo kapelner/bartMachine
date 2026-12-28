@@ -10,8 +10,8 @@ reimplementing them. Full citations with DOIs are in [REFERENCES.md](REFERENCES.
 The engine is in C++ since 2.0.0 and holds all computation since 2.1.0, so that every later feature is written once, in C++,
 with R a thin wrapper. After that,
 2.2.0 improves what the package already does, without new models. The new models follow, ordered by how much of the engine they touch:
-first those that keep the engine's core assumption (2.3.0: wrappers on the existing fits, additions to the sampler, second forests), then changes
-that break the assumption (2.3.1). The packages for the other languages are first released with 2.3.1 too. Last comes a GPU backend (2.5.0). (The numbers changed on December 17, 2026.
+first those that keep the engine's core assumption (2.3.0: wrappers on the existing fits, additions to the sampler, second forests). Of the changes
+that break it, soft splits are in 2.3.0 as an experiment, and no other is planned. The packages for the other languages are first released with 2.3.1 too. Last comes a GPU backend (2.5.0). (The numbers changed on December 17, 2026.
 Local notes in `calibration/investigate_*/` still use the old ones: there 2.2.0 means the wrappers, 2.3.0 the linear part, DART, AFT, ordinal
 responses and the sampling of hyperparameters, 2.4.0 the warm start, the proposals and the burn-in, 2.5.0 the second forests, 3.0.0 the changes that
 break the assumption and categorical splits, 3.1.0 the GPU backend and 4.0.0 the other languages.) Class and file names below are
@@ -30,7 +30,6 @@ work).
 
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
-| 2.3.0 | Release on GitHub and R-universe, of the R package only, not on CRAN: the last studies, the tag and the GitHub release, the merge into `master` | Yes | Days | Low |
 | 2.3.1 | CRAN release: the first 2.x version there (2.0.0 to 2.3.0 are not submitted), with notes to the maintainers; bartMachineJARs is archived afterwards | Yes | Days, plus two weeks of notice | Low |
 | 2.3.1 | The other languages get what only R has: quantile BART, nonparametric errors and the log-linear models (in R since 2.3.0) | Yes | Not estimated | Not assessed |
 | 2.3.1 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
@@ -45,20 +44,11 @@ bartMachine already has several literature extensions: missing data handled insi
 Bleich 2015), permutation-based variable selection (Bleich et al. 2014), interaction constraints and user-given
 split priors (`cov_prior_vec`).
 
-## Release of 2.3.0 on GitHub
-
-Decided on 2026-12-26: 2.3.0 is released on GitHub and R-universe, not on CRAN, and it is a release of the R package only. All checks and tests pass on its code
-(acde8987), `R-CMD-check` on GitHub included. The tag `v1.4.5`, which users need to convert models of 1.x, is on GitHub.
-
-- [ ] Push the code with the speed fixes, and get `cpp-checks`, `R-tests` (both also on macOS arm64) and `R-CMD-check` to pass on it. The studies on acde8987 passed and hold for it, as its results are the same bits.
-- [ ] Push the tag `v2.3.0` and make the GitHub release with the section of NEWS.md.
-- [ ] Merge the branch into `master`, which has commits that this branch lacks (19 conflicts in a trial merge), on a branch of its own that is tested first. It publishes the website, without which
-      13 links of the vignette find nothing, and R-universe then offers 2.3.0.
-- [ ] Tell the maintainers of the packages that use bartMachine, above all of bartMan and bartXViz, which need the patches (see the next section): R-universe gives their users 2.3.0 from then on.
-
 ## CRAN release of 2.3.1
 
-CRAN has 1.4.4, and gets 2.3.1 as the first 2.x version. Open are the steps that go outside the repository.
+CRAN has 1.4.4, and gets 2.3.1 as the first 2.x version. Open are the steps that go outside the repository. 2.3.0 was released on GitHub on 2026-12-27
+(FINISHED.md, 2.3.0). R-universe builds from `master`, so its users have the development version of 2.3.1 now, and with it the changes that break bartMan and bartXViz:
+the notes to their maintainers are the most urgent of these steps.
 
 - [ ] win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
       come by e-mail to the maintainer).
@@ -72,10 +62,7 @@ CRAN has 1.4.4, and gets 2.3.1 as the first 2.x version. Open are the steps that
 - [ ] Rewrite `R/cran-comments.md`, which presents 2.3.0, for 2.3.1 and fill in its TODOs (the date of the notes, the remote checks, the repeated reverse-dependency check), then submit.
       Decide before whether 1.4.5 goes to CRAN first: users need its `bart_machine_export()` to convert their saved models, for which the README and the vignette send them to the tag `v1.4.5`.
 
-## 2.3.0: new models that keep the core assumption
-
-The models are done: wrappers on the existing fits, additions to the sampler, and second forests (FINISHED.md, 2.3.0). Every tree still
-splits the data into separate leaves that each hold one constant. What is left is below.
+## 2.3.1: the other languages
 
 ### Releasing the other languages: the work done once
 
@@ -84,7 +71,7 @@ each needs from the maintainer (accounts, secrets, environments, the split repos
 `foreign_language_releases/` says how to release each language's package (one file per language). What it needs done once in the repository, before any first
 release, is here; accounts, tokens and the first uploads stay the maintainer's (2.3.1). Every workflow runs on pushes that touch its folder,
 `bindings/` or the engine, and the release workflows publish on their tags only (`<folder>-vX.Y.Z`). On pushes to the
-version branches they run as a rehearsal, without publishing. All pass on 4ab55c4: the native libraries, Python, JavaScript, Java, C#, PHP, Swift,
+version branches they run as a rehearsal, without publishing. All pass on d0276498 (2026-12-28): the native libraries, Python, JavaScript, Java, C#, PHP, Swift,
 Go, MATLAB, Stata, the MCP servers and Julia's manual.
 
 What is left for Julia is in `foreign_language_releases/julia.md`, "To do for the first release".
@@ -95,6 +82,8 @@ Every function of R's has its counterpart, under R's name, in the 13 languages, 
 models that R got last. Every language compiles the engine that has them, and refuses their model files with a message until then.
 
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
+
+All three are written, on the branches `quantile-languages`, `dpm-languages` and `log-linear-languages`, which are combined and tested on `languages-231`. They stay open until that is merged into v2.3.1.
 
 - [ ] (2.3.1) Quantile BART in every language: `bartMachine (quantile)` and `k_fold_cv (quantile)`. Needs the option in `bindings/c/bart.h` and `bindings/cpp`, the
       check loss, no prediction intervals, the default `k = 5` when a quantile is given (R sets it, the engine does not), model files of kind 37, reference
@@ -110,69 +99,6 @@ models that R got last. Every language compiles the engine that has them, and re
 The MCP server is in the R package (`bartMachine::mcp_serve()`), and in Python and JavaScript (`mcp/python`, `mcp/javascript`), so MCP clients
 can have a one-line launch with nothing to set up (`uvx ...`, `npx ...`) once these are published (FINISHED.md, 2.3.0, "Agents").
 How to publish them, and what they still lack, is in `mcp_releases/mcp_r.md`, `mcp_python.md` and `mcp_javascript.md`.
-
-### After 2.3.1 is on CRAN: archive bartMachineJARs
-
-- [ ] Once users have had time to convert their models, ask CRAN to archive bartMachineJARs. Its source is no
-      longer in this branch; it stays in the tags `v1.4.4` and `v1.4.5`, for anyone pinned to 1.x.
-
-## 2.3.1: new models that change the core assumption
-
-Each changes what a leaf holds or how a split routes rows, so each touches the leaf updates, the likelihood ratios,
-the caches and prediction. They wait until the earlier releases are done and a study shows the gain.
-
-### Predictions: keep the unpacked trees between calls
-
-- [ ] (Low priority.) A model keeps its trees compressed since 2.3.0 (1.5 MB instead of 4.2 MB for 1,000 rows, 50 trees and 1,000 draws), and every prediction call unpacks all of them first
-      (`RForest` in `R/src/rcpp_bart.cpp`, `decode_forest()`). Since the unpacking was made faster (FINISHED.md, 2.3.0, "Speed against 2.2.0"), `predict()` of one row takes 4.7 ms against
-      2.5 ms in 2.2.0, and with 200 trees 23 ms against 13 ms. Keeping the unpacked trees in memory between calls could save these 2 ms per 50,000 trees, for about 3 MB per model while they are kept.
-      To settle: when that memory is freed, and that saved models stay as small as now. Check with `bit-identity` and by timing `predict()` for one row.
-
-### R CMD check on R-devel: the note about `forceSymbols`
-
-- [ ] R-devel says "checking native routine registration ... NOTE: Please ensure forceSymbols = TRUE in 'bartMachine.so'" (R-CMD-check run 51983036021 of 2026-12-26, in the
-      jobs "ubuntu-latest (devel)" and "CRAN extra check (nold)"; the other platforms have no note). Likely fix, not tried: one added line, `R_forceSymbols(dll, TRUE)`, in the
-      package's startup function (`set_interrupt_check()`, the `[[Rcpp::init]]` function of `R/src/rcpp_bart.cpp`, whose `dll` argument has no name yet). It should be
-      safe, since a search of the R code found no `.Call()` by name. Then the R tests, and `R-CMD-check` on R-devel without the note.
-
-### Log-linear multinomial regression (Murray 2021): what is left
-
-`multiclass_method = "logit"` and `bart_machine_count()` are in R since 2.3.0 (FINISHED.md, 2.3.0).
-
-- [ ] Run `calibration/study_multiclass.R` at full size with `"logit"`, and decide whether `"probit_independent"` stays the default. A small run gives no verdict: a little
-      worse in 7 simulations (log loss +0.004 to +0.009), better on 6 real datasets (-0.005 to -0.045).
-
-### The posterior predicts worse than an early-stopped chain
-
-With long chains (a burn-in of 20,000 instead of 250) today's default predicts worse on smooth simulated functions: the RMSE of f is 17% higher on
-Friedman #1 at n = 1,000, and the coverage of the 95% prediction intervals falls from 0.958 to 0.937 over the well-specified simulations. It does not
-predict worse on real regression data (test RMSE 0.928 of that at burn-in 250, SE 0.027, though coverage falls there too, from 0.952 to 0.938), nor in
-classification (`calibration/stationary_prior/`). The older default lost accuracy on Friedman #1 too (`calibration/sigma_drift/`). The study found no
-better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.3.1).
-
-- [ ] (No version planned.) Before any change of the default to 200 trees with `alpha = 0.3`, the closest candidate of the study: confirm it on real data
-      that the study did not use, with more data sources; run the components it left out (AFT, heteroskedastic forest, BCF, forest fires with a variance
-      forest, multiclass, ordinal, random intercepts, linear part); and explain why the 95% intervals of individual causal effects cover only 0.80 to 0.84,
-      against 0.93 to 0.95 with today's default. It also takes two to three times as long.
-
-### Quantile BART: what is left
-
-`quantile = p` and `nonparametric_errors = TRUE` are in R's `bartMachine()` since 2.3.0 (FINISHED.md, 2.3.0).
-
-- [ ] The credible intervals of extreme quantiles cover too little (0.72 to 0.76 for the 0.95 quantile of right-skewed noise): the correction of Yang, Wang and He
-      (2016; `calibration/quantile_bart/README.md`).
-### The treatment and the sparse prior in `bart_machine_causal()`
-
-- [ ] (Optional, no version planned.) Keep the sparse prior for the covariates but exempt the treatment from it (a fixed share of the splits, or a weight outside the
-      Dirichlet distribution), which could have the accuracy of the sparse prior with many noise covariates without shrinking small average effects. To be compared
-      with both settings by `calibration/causal/small_effects/run_study.R`.
-
-### After 2.3.0 is tagged: small follow-ups on soft splits
-
-- [ ] The reason in the row `bartMachine (soft_splits)` of `bindings/parity.csv` still says that the further development depends on the comparison on real data. Say that
-      it is not planned (then `scripts/check_parity.py --write`).
-- [ ] Add cases with only two-valued predictors to `calibration/stationarity/exact_check.R` with `sparse = TRUE`. They pass in a scratch copy (one tree, 6 records), and the
-      check has none, though `Chain::sample_failed_picks` uses an approximation there.
 
 ### First releases of the packages for the other languages
 
@@ -217,6 +143,63 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
       Windows run in `languages.yml` since run 50873878467), the browser page of the JavaScript package, Ctrl+C in MATLAB and Octave, drawing with Plots.jl in Julia, DocFX,
       phpDocumentor and ex_doc, PHP under a web server other than PHP's own.
 - [ ] Once BartMachine.jl is in Julia's General registry: its model types in MLJ's model registry (`foreign_language_releases/julia.md`).
+
+### After 2.3.1 is on CRAN: archive bartMachineJARs
+
+- [ ] Once users have had time to convert their models, ask CRAN to archive bartMachineJARs. Its source is no
+      longer in this branch; it stays in the tags `v1.4.4` and `v1.4.5`, for anyone pinned to 1.x.
+
+## 2.3.1: the engine and the models
+
+No new kind of model is planned. Soft splits, the one that would have changed the core assumption, stay an experiment (see "Not planned").
+
+### R CMD check on R-devel: the note about `forceSymbols`
+
+- [ ] The fix is in (`R_forceSymbols()`, 5d720032; FINISHED.md, 2.3.1), but no `R CMD check` on a current R-devel has confirmed it. Start `R-CMD-check` on GitHub and see that the jobs "ubuntu-latest (devel)" and
+      "CRAN extra check (nold)" have no note about `forceSymbols`.
+
+### Builds without OpenMP say how many cores they used wrongly
+
+- [ ] A build without OpenMP says "built in ... on 12 cores" though it uses one thread (seen in Stata for Windows; the macOS builds have no OpenMP either).
+
+### Random intercepts: the interval of the variance between groups
+
+- [ ] (No version planned.) With 20 groups the 95% interval of the variance between groups covers 0.82 at n = 500 and 0.77 at n = 2,000 (100 replicates, standard error 0.04; `sim-grouped` in `calibration/REPORT-extended.md`). Predictions
+      and their intervals are as they should be. Find out whether it is the prior of the variance, slow mixing or the definition of the true value in the study.
+
+### Log-linear multinomial regression (Murray 2021): what is left
+
+`multiclass_method = "logit"` and `bart_machine_count()` are in R since 2.3.0 (FINISHED.md, 2.3.0).
+
+- [ ] Decide whether `"probit_independent"` stays the default. The study at full size (acde8987, `calibration/REPORT-extended.md`) is split: `"logit"` has the lower log loss on 6 of 7 real datasets (by 0.003 to 0.058) and
+      the higher one in all 7 simulations (by 0.001 to 0.009), where also its 95% intervals cover only 0.90 with 26 classes. It takes 1.1 to 1.9 times as long.
+
+### The posterior predicts worse than an early-stopped chain
+
+With long chains (a burn-in of 20,000 instead of 250) today's default predicts worse on smooth simulated functions: the RMSE of f is 17% higher on
+Friedman #1 at n = 1,000, and the coverage of the 95% prediction intervals falls from 0.958 to 0.937 over the well-specified simulations. It does not
+predict worse on real regression data (test RMSE 0.928 of that at burn-in 250, SE 0.027, though coverage falls there too, from 0.952 to 0.938), nor in
+classification (`calibration/stationary_prior/`). The older default lost accuracy on Friedman #1 too (`calibration/sigma_drift/`). The study found no
+better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.3.1).
+
+- [ ] (No version planned.) Before any change of the default to 200 trees with `alpha = 0.3`, the closest candidate of the study: confirm it on real data
+      that the study did not use, with more data sources; run the components it left out (AFT, heteroskedastic forest, BCF, forest fires with a variance
+      forest, multiclass, ordinal, random intercepts, linear part); and explain why the 95% intervals of individual causal effects cover only 0.80 to 0.84,
+      against 0.93 to 0.95 with today's default. It also takes two to three times as long.
+
+### Quantile BART: intervals of extreme quantiles by the bootstrap
+
+- [ ] (Optional, no version planned.) The 95% credible intervals of extreme quantiles cover too little: 0.73 to 0.82 for the 0.95 quantile with 1,000 draws. The correction of
+      Yang, Wang and He (2016) does not repair that (`calibration/quantile_bart/interval_correction/`). Study the bootstrap instead: fit the model again to resampled records, and take the
+      spread of these fits. It needs no covariances of posterior draws, which is where the correction fails, but many fits. With the true sampling variance the intervals would cover 0.83 to 0.93 there,
+      so it cannot be expected to reach 0.95 everywhere: the rest is bias. Compare coverage, width and time with today's intervals at the 0.05, 0.5 and 0.95 quantiles, 500 and
+      2,000 records. If it is worth its time, it becomes an option that is off by default.
+
+### The treatment and the sparse prior in `bart_machine_causal()`
+
+- [ ] (Optional, no version planned.) Keep the sparse prior for the covariates but exempt the treatment from it (a fixed share of the splits, or a weight outside the
+      Dirichlet distribution), which could have the accuracy of the sparse prior with many noise covariates without shrinking small average effects. To be compared
+      with both settings by `calibration/causal/small_effects/run_study.R`.
 
 ## 2.5.0: GPU backend
 
