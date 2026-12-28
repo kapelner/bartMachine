@@ -15,7 +15,8 @@ end
 
 @testset "MLJ: hyperparameters" begin
     all_of(names...) = Set(Iterators.flatten(names))
-    for (T, defaults) in ((BartRegressor, default_options()), (BartClassifier, merge(default_options(), default_multiclass_options())))
+    options = merge(default_options(), (; k = 2.0))  # without a quantile, which the types do not have, k is 2
+    for (T, defaults) in ((BartRegressor, options), (BartClassifier, merge(options, default_multiclass_options())))
         left_out = BartMachine.MLJ_LEFT_OUT[nameof(T)]
         # every option of the package is a hyperparameter, or left out on purpose
         @test all_of(fieldnames(T), left_out) == Set(keys(defaults)) && isdisjoint(fieldnames(T), left_out)
