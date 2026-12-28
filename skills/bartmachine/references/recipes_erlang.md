@@ -218,6 +218,6 @@ io:format("ATE ~p~n", [ForestAte]),
 Years = [1 + 3 * rand:uniform() || _ <- lists:seq(1, 150)],                           % the exposure: the time, or the population, of a count
 Claims = [math:floor(T * math:exp(A + B) + rand:uniform()) || {T, A, B} <- lists:zip3(Years, lists:sublist(X1, 150), lists:sublist(X2, 150))],
 {ok, Counts} = bartmachine:bart_machine_count(Xtr, Claims, #{seed => 1, num_trees => 50, family => negative_binomial, exposure => Years}),
-{ok, #{mean := Expected, pi_upper := Most}} = bartmachine:predict(Counts, Xte, #{exposure => 10}),   % of a new count over 10 years
-true = lists:all(fun({M, U}) -> M =< U end, lists:zip(Expected, Most)).
+{ok, #{mean := MeanCounts, pi_upper := Most}} = bartmachine:predict(Counts, Xte, #{exposure => 10}),   % of a new count over 10 years
+true = lists:all(fun({M, U}) -> M =< U end, lists:zip(MeanCounts, Most)).
 ```
