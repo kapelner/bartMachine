@@ -109,9 +109,13 @@ def test_what_is_refused():
     refused("max_clusters", error_prior={"max_clusters": 1})
     refused("wrong type", error=TypeError, error_prior=3)
     refused("only used with", nonparametric_errors=False, error_prior={"nu": 5})
-    for fit in (bartmachine.k_fold_cv, bartmachine.bart_machine_cv, bartmachine.cov_importance_test, bartmachine.investigate_var_importance,
-                bartmachine.var_selection_by_permute, bartmachine.interaction_investigator, bartmachine.bart_machine_arr):
+    for fit in (bartmachine.k_fold_cv, bartmachine.cov_importance_test, bartmachine.investigate_var_importance,
+                bartmachine.interaction_investigator, bartmachine.bart_machine_arr):
         refused("nonparametric_errors", fit=fit)
+    with pytest.raises(ValueError, match="nonparametric_errors"):  # num_trees of OPTIONS is what the cross-validation chooses
+        bartmachine.bart_machine_cv(X, Y, nonparametric_errors=True, num_trees_cvs=[10], num_burn_in=50, num_samples=100, seed=7)
+    with pytest.raises(ValueError, match="nonparametric_errors"):
+        bartmachine.var_selection_by_permute(X, Y, options={"nonparametric_errors": True, "num_burn_in": 50, "num_samples": 100})
     plain = bartmachine.bart_machine(X, Y, linear_covariates="x2", nonparametric_errors=False, **OPTIONS)
     assert not plain.nonparametric_errors
     with pytest.raises(ValueError, match="not built with nonparametric_errors"):
