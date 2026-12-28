@@ -44,7 +44,7 @@ export function nonparametricErrorsSuite(name, bart, { threaded }) {
           for (const key of ["lower", "upper"]) same(got[`prediction_${key}`], want[`prediction_80_${key}`], key);
           let errors = await m.getErrorDensity();
           assert.deepEqual(Object.keys(errors), ["grid", "density", "intervals", "density_posterior_samples", "num_clusters", "concentration"]);
-          assert.deepEqual([errors.intervals.dims, errors.density_posterior_samples.dims].map((d) => [...d]), [[201, 2], [201, 100]]);
+          assert.deepEqual([errors.intervals, errors.density_posterior_samples].map((m) => [m.rows, m.columns]), [[201, 2], [201, 100]]);
           for (const key of ["grid", "density", "intervals", "num_clusters", "concentration"]) same(errors[key], want[`density.${key}`], key);
           errors = await m.getErrorDensity({ grid: [-1, -0.5, 0, 0.5, 1], confLevel: 0.8, numThreads: 1 });
           for (const key of ["density", "intervals", "density_posterior_samples"]) same(errors[key], want[`density_at.${key}`], key);
@@ -77,7 +77,7 @@ export function nonparametricErrorsSuite(name, bart, { threaded }) {
       await refuses({ errorPrior: { df: 2 } }, /it has df/);
       await refuses({ errorPrior: 3 }, /must be an object/, { type: TypeError });
       await refuses({ nonparametricErrors: false, errorPrior: { nu: 5 } }, /only used with/, { fit: bart.bartMachine });
-      for (const fit of [bart.bartMachineCV, bart.covImportanceTest, (x, y, o) => bart.kFoldCv(x, y, {}, o), (x, y, o) => bart.investigateVarImportance(x, y, o)]) {
+      for (const fit of [(x, y, { numTrees, ...o }) => bart.bartMachineCV(x, y, o), bart.covImportanceTest, (x, y, o) => bart.kFoldCv(x, y, {}, o), (x, y, o) => bart.investigateVarImportance(x, y, o)]) {
         await refuses({}, /nonparametric_errors/, { fit });
       }
       await refuses({}, /nonparametricErrors/, { fit: (x, y, o) => bart.bartMachineArr(x, y, 2, o) });
