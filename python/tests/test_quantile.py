@@ -91,7 +91,7 @@ def test_what_a_quantile_model_cannot_do_is_refused():
     refused(r"exp\(\) of the predictions", response_transform="log")
     refused("num_warm_start", num_warm_start=2)
     refused("must be numeric", np.where(Y > 1, "a", "b"))
-    refused("check loss", function=bartmachine.bart_machine_cv, k_folds=2)
+    refused("check loss", function=bartmachine.bart_machine_cv, k_folds=2, num_trees=None)  # the grid has the numbers of trees
     refused("does not support quantile models", function=bartmachine.cov_importance_test, num_permutations=2)
     refused("not possible for this kind", OF["treatment"], Y, function=bartmachine.bart_machine_causal)
     plain = bartmachine.bart_machine_extended(X, Y, linear_covariates="x2", **OPTIONS)
