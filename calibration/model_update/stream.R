@@ -2,7 +2,7 @@
 # A stationary stream: all rows are independent draws from one data-generating process that never changes (no drift). How far is a model that is updated online from one that is
 # fitted again from scratch, on the way and at the end?
 #
-# Usage: R_LIBS=<library> scripts/dev/run_copy.sh <directory> calibration/model_update/stream.R <reps> [processes, separated by commas] [first seed]
+# Usage: R_LIBS=<library> scripts/dev/run_copy.sh <directory> calibration/model_update/stream.R <reps, or a range of them such as 1-15> [processes, separated by commas] [first seed]
 #        (from the top of the repository; writes RUN_DIR/results.csv, and every finished task at once: RESUME and WORKERS as in drift/common.R). stream_analyze.R makes the tables
 #
 # Set before the full run: 30 replicates of each process, first seed 3500000, not used before. Descriptive: it does not replace or change the rule of study.R, and is reported whichever way
@@ -14,7 +14,7 @@
 #   equal    at n = 2,000, a fit from scratch with chains as long as all those of the online model together, by size of the batches: what the length of the chains alone does
 args <- commandArgs(TRUE)
 source("calibration/model_update/drift/common.R")  # friedman, f_few, rhat, run_tasks; a thread per worker
-reps <- as.integer(args[1])
+reps <- as.integer(strsplit(args[1], "-")[[1]]); reps <- if (length(reps) == 2) reps[1]:reps[2] else seq_len(reps)  # a range: a shard of the study, with the same seeds
 step <- function(X) 4 * (X[, 1] > 0.5) - 3 * (X[, 2] > 0.3) * (X[, 3] > 0.6)
 processes <- list(friedman = list(p = 10, f = friedman), steps = list(p = 10, f = step), linear = list(p = 10, f = function(X) drop(X %*% rep(2, 10))),
   few_of_200 = list(p = 200, f = f_few), classes = list(p = 10, f = function(X) (friedman(X) - 14) / 5, classes = TRUE))
@@ -22,7 +22,7 @@ use <- if (length(args) > 1 && nzchar(args[2])) strsplit(args[2], ",")[[1]] else
 first_seed <- if (length(args) > 2) as.integer(args[3]) else 3500000L
 START <- 500; LOOK <- c(1000, 1500, 2000); BATCHES <- c(500, 100, 25); BURN <- 50; N_TEST <- 1000
 
-run_tasks(expand.grid(process = use, rep = seq_len(reps), stringsAsFactors = FALSE), function(t) {
+run_tasks(expand.grid(process = use, rep = reps, stringsAsFactors = FALSE), function(t) {
   s <- processes[[t$process]]; classes <- isTRUE(s$classes); n <- max(LOOK)
   seed <- first_seed + 1000L * match(t$process, names(processes)) + t$rep
   set.seed(seed)

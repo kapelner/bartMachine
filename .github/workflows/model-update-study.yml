@@ -1,0 +1,138 @@
+# What bart_machine_update() is worth: models updated online along a stationary stream against refits (accuracy: calibration/model_update/stream.R) and what an update costs
+# in time and memory against refits (calibration/model_update/cost.R). The settings, seeds and numbers of replicates are at the top of the two scripts; the results and their
+# reading are in calibration/model_update/README.md.
+#
+#   stream   a job per process and half of the replicates, 3 fits at a time with a thread each. Its times are not used for the comparison of costs
+#   cost     a job per setting, one fit at a time with 4 threads. All arms of a setting run in the same job, and times are compared only within a job, as runners differ
+#   report   the tables of all jobs, on the run's summary page and with the raw results as the artifact model-update-report
+#
+# Every job starts with a small run of the same script, so that errors show early. Never a required check.
+name: model-update-study
+
+on:
+  # when the study itself changes: workflow_dispatch works only once this file is on master
+  push:
+    branches: ['model-update']
+    paths:
+      - '.github/workflows/model-update-study.yml'
+      - 'calibration/model_update/stream*.R'
+      - 'calibration/model_update/cost*.R'
+      - 'calibration/model_update/drift/common.R'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-update-study-${{ github.event_name == 'push' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    name: ${{ matrix.study }} (${{ matrix.part }}${{ matrix.reps && format(', {0}', matrix.reps) || '' }})
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        study: [stream]
+        part: [friedman, steps, linear, few_of_200, classes]
+        reps: ['1-15', '16-30']
+        include:
+          - {study: cost, part: 1000_10_regression}
+          - {study: cost, part: 5000_10_regression}
+          - {study: cost, part: 20000_10_regression}
+          - {study: cost, part: 100000_10_regression}
+          - {study: cost, part: 1000_200_regression}
+          - {study: cost, part: 5000_200_regression}
+          - {study: cost, part: 20000_200_regression}
+          - {study: cost, part: 100000_200_regression}
+          - {study: cost, part: 1000_10_classes}
+          - {study: cost, part: 20000_10_classes}
+          - {study: cost, part: size_10}
+          - {study: cost, part: size_200}
+          - {study: cost, part: stream_10}
+          - {study: cost, part: stream_200}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: r-lib/actions/setup-r@v2
+        id: setup-r
+        continue-on-error: true  # the runner's apt mirror sometimes fails once (exit 100): retry below
+        with:
+          use-public-rspm: true
+      - if: steps.setup-r.outcome == 'failure'
+        run: sleep 60
+      - if: steps.setup-r.outcome == 'failure'
+        uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::.
+          dependencies: '"hard"'
+
+      - name: The runner
+        run: |
+          mkdir -p smoke results
+          { echo "commit ${GITHUB_SHA}, image ${ImageOS} ${ImageVersion}"; lscpu | grep -E 'Model name|^CPU\(s\)|Thread|L2|L3'; free -m; cat /proc/loadavg; Rscript -e 'cat(R.version.string, "\n"); print(unlist(bartMachine::bart_machine_build_info()))'; } | tee results/runner.txt
+
+      - name: A small run first
+        shell: bash
+        run: |
+          export RUN_DIR="$PWD/smoke" BARTMACHINE_THREADS=3
+          case "${{ matrix.study }}-${{ matrix.part }}" in
+            stream-*) Rscript calibration/model_update/stream.R 1 "${{ matrix.part }}" 3900000 && Rscript calibration/model_update/stream_analyze.R smoke/results.csv | tail -5 ;;
+            cost-size_*|cost-stream_*) Rscript calibration/model_update/cost.R 1 1000 "${{ matrix.part }}" && Rscript calibration/model_update/cost_analyze.R smoke ;;
+            *) Rscript calibration/model_update/cost.R 1 1000 1000_10_regression && Rscript calibration/model_update/cost_analyze.R smoke ;;
+          esac
+
+      - name: The study
+        shell: bash  # with pipefail, so that tee does not hide a failure
+        run: |
+          export RUN_DIR="$PWD/results" BARTMACHINE_THREADS=3
+          if [ "${{ matrix.study }}" = stream ]; then
+            Rscript calibration/model_update/stream.R "${{ matrix.reps }}" "${{ matrix.part }}" 2>&1 | tee results/log.txt
+          else
+            Rscript calibration/model_update/cost.R 7 100000 "${{ matrix.part }}" 2>&1 | tee results/log.txt
+          fi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: study-${{ matrix.study }}-${{ matrix.part }}${{ matrix.reps && format('-{0}', matrix.reps) || '' }}
+          path: |
+            results/
+            !results/parts/
+
+  report:
+    needs: study
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: study-*
+          path: all
+      - name: Tables
+        shell: bash
+        run: |
+          mkdir -p report
+          Rscript -e 'f <- list.files("all", "^results\\.csv$", recursive = TRUE, full.names = TRUE); if (length(f)) write.csv(do.call(rbind, lapply(f, read.csv)), "report/stream.csv", row.names = FALSE)'
+          if [ -f report/stream.csv ]; then Rscript calibration/model_update/stream_analyze.R report/stream.csv | tee report/stream.txt; fi
+          Rscript calibration/model_update/cost_analyze.R all | tee report/cost.txt
+          for t in time memory size stream; do Rscript -e 'a <- commandArgs(TRUE); f <- list.files("all", paste0("^", a, "\\.csv$"), recursive = TRUE, full.names = TRUE); if (length(f)) write.csv(do.call(rbind, lapply(f, read.csv)), paste0("report/cost_", a, ".csv"), row.names = FALSE)' "$t"; done
+          for d in all/*; do echo "== $d"; cat "$d/runner.txt" "$d"/SKIPPED* 2>/dev/null; done > report/runners.txt || true
+          { echo '## Accuracy along the stream'; echo '```'; cat report/stream.txt; echo '```'; echo '## Cost'; echo '```'; cat report/cost.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: model-update-report
+          path: report/

@@ -2,7 +2,8 @@
 # What an update costs: time, memory and the size of the model, for bart_machine_update() with a burn-in of 50 (update), bartMachine() from scratch at its defaults (full) and from
 # scratch with a burn-in of 50 (short), the cheap alternative to updating.
 #
-# Usage: R_LIBS=<library> scripts/dev/run_copy.sh <directory> calibration/model_update/cost.R <repeats> [largest n]
+# Usage: R_LIBS=<library> scripts/dev/run_copy.sh <directory> calibration/model_update/cost.R <repeats> [largest n] [parts]
+#        parts, separated by commas: <n>_<p>_regression, <n>_<p>_classes, size_<p> and stream_<p>; default all. .github/workflows/model-update-study.yml runs a job for each
 #        (from the top of the repository; writes RUN_DIR/time.csv, memory.csv, size.csv and stream.csv, a part per setting: RESUME=<RUN_DIR of a stopped run>)
 #
 # Set before the run: 7 repeats, the median and the range are reported. One fit at a time with 4 threads for 4 chains, in random order within a setting; the load of the machine is recorded with
@@ -29,6 +30,7 @@ if (args[1] == "child") {  # one fit in a fresh process: <arm> <inputs.rds>
 }
 
 repeats <- as.integer(args[1]); largest <- if (length(args) > 1) as.numeric(args[2]) else 1e5
+wanted <- if (length(args) > 2) strsplit(args[3], ",")[[1]] else NULL; skip <- function(part) !is.null(wanted) && !part %in% wanted
 dir <- Sys.getenv("RUN_DIR", "."); parts <- file.path(dir, "parts"); dir.create(parts, showWarnings = FALSE)
 if (nzchar(Sys.getenv("RESUME"))) file.copy(list.files(file.path(Sys.getenv("RESUME"), "parts"), full.names = TRUE), parts)
 script <- normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1]))
@@ -56,9 +58,9 @@ settings <- rbind(expand.grid(n = c(1000, 5000, 20000, 100000), p = c(10, 200), 
 settings <- settings[settings$n <= largest, ]; settings <- settings[order(settings$n * settings$p), ]; shares <- c(0.01, 0.05, 0.2)
 for (k in seq_len(nrow(settings))) {
   s <- settings[k, ]; name <- sprintf("%d_%d_%s", as.integer(s$n), as.integer(s$p), if (s$classes) "classes" else "regression")
-  if (has_part("time", name) && has_part("memory", name)) next
+  if (skip(name) || (has_part("time", name) && has_part("memory", name))) next
   need <- 4 + 15 * s$n * s$p * 8 / 1024^3
-  if (available() < need) { cat("SKIPPED", name, "available", available(), "GB, wanted", need, "\n"); next }
+  if (available() < need) { cat("SKIPPED", name, "available", available(), "GB, wanted", need, "\n"); writeLines(paste(name, "skipped: less than", round(need, 1), "GB of memory available"), file.path(dir, paste0("SKIPPED_", name, ".txt"))); next }
   d <- make(s$n, s$p, s$classes, 3700000L + k); new <- function(share) seq_len(s$n) > s$n - round(share * s$n)
   old <- lapply(shares, function(share) { r <- !new(share); bartMachine(d$X[r, ], d$y[r], num_chains = 4, seed = 1) })
   inputs <- function(arm, share, seed) if (arm %in% c("full", "short")) some(d, seq_len(s$n), seed = seed) else some(d, new(share), old = old[[match(share, shares)]], seed = seed)
@@ -83,7 +85,7 @@ sizes <- function(m, what) {
     export = mb(bart_machine_export(m, file)), export_with_data = mb(bart_machine_export(m, file, include_training_data = TRUE)), engine_file = mb(bart_machine_save(m, file)),
     leaves = mean(tail(m$fit$num_leaves, 100)) / m$num_trees)
 }
-for (p in c(10, 200)) if (!has_part("size", p)) {
+for (p in c(10, 200)) if (!skip(paste0("size_", p)) && !has_part("size", p)) {
   d <- make(2000, p, FALSE, 3710000L + p); scratch <- function(n) bartMachine(d$X[1:n, ], d$y[1:n], num_chains = 4, seed = n)
   m <- scratch(500); invisible(gc()); rows <- list(cbind(p, sizes(m, "first"), updates = 0, rss = status("VmRSS")))
   for (u in 1:60) {
@@ -93,7 +95,7 @@ for (p in c(10, 200)) if (!has_part("size", p)) {
   }
   save_part(do.call(rbind, rows), "size", p)
 }
-for (p in c(10, 200)) if (!has_part("stream", p)) {
+for (p in c(10, 200)) if (!skip(paste0("stream_", p)) && !has_part("stream", p)) {
   d <- make(2000, p, FALSE, 3720000L + p); rows <- list()
   for (r in seq_len(repeats)) for (batch in sample(c(25, 100, 500))) for (arm in sample(c("update", "full", "short"))) {
     first <- timed("full", some(d, 1:500, seed = r)); m <- first$m; total <- first$row; total$arm <- arm
