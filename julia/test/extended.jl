@@ -8,7 +8,7 @@ const EXTENDED_TEXTS = let texts = Dict{String, String}(), name = ""
     end
     texts
 end
-mask_time(text) = replace(text, r"built in [0-9.e-]+ secs" => "built in <time> secs")
+mask_time(text) = replace(text, r"built in [0-9.e-]+ secs on [0-9]+ cores?," => "built in <time> secs on 2 cores,")
 same_values(a, b) = same_numbers(vec(Float64.(a)), b)
 
 # MD5, which Julia's standard library does not have

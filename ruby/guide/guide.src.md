@@ -77,7 +77,7 @@ BartMachine.default_options.each_slice(4) { |part| puts part.map { |name, value|
 | `num_burn_in` | first iterations of every chain, which are dropped |
 | `num_samples` | posterior draws that are kept, in all chains together. 0 (the default): 1500 for binary classification with a sampled k, else 1000 |
 | `alpha`, `beta` | the prior probability that a node at depth d is split is alpha (1 + d)^(-beta) |
-| `k` | shrinkage of the leaf values: larger is smoother |
+| `k` | shrinkage of the leaf values: larger is smoother. The default is 2, and 5 with `quantile` |
 | `q`, `nu` | the prior of sigma^2: the quantile at which the estimate from the data is put, and its degrees of freedom (regression) |
 | `mh_prob_steps` | how often the sampler tries to grow, prune and change a tree: three weights |
 | `num_chains` | independent chains; 0: one per thread |
@@ -93,6 +93,9 @@ BartMachine.default_options.each_slice(4) { |part| puts part.map { |name, value|
 | `missing_indicators` | with `use_missing_data`, also add a feature that says where each feature is missing |
 | `s_sq_y` | the estimate for the prior of sigma^2: `"mse"` of a linear regression, or `"var"`, the variance of y |
 | `response_transform` | `"none"`, or `"log"`: a regression of log(y), y above 0, whose predictions, intervals and errors of `k_fold_cv` are on the scale of y; for `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, and an error elsewhere |
+| `quantile` | a probability strictly between 0 and 1: a regression of that quantile of y instead of its mean, such as 0.5 for the median (quantile BART); for `bart_machine`, `bart_machine_extended` and `k_fold_cv`, whose errors are then the check loss, and an error elsewhere. Not to be confused with `q` |
+| `nonparametric_errors` | `true`: the errors of a regression are a Dirichlet-process mixture of normals instead of normal; for `bart_machine` and `bart_machine_extended` |
+| `error_prior` | with it, any of the parts of its prior: `{ nu: 10, q: 0.95, mean_scale: 10, max_clusters: n / 10, power: 0.5 }` are the defaults, and `concentration` is sampled unless it is given |
 | `sig_sq_est` | that estimate itself, on the scale of y |
 | `seed` | of the random numbers; without it every fit differs |
 | `cov_prior_vec` | a weight per column of the data: how often it is proposed for a split |
@@ -398,7 +401,8 @@ puts "#{v1.bytesize} bytes in version 1, #{model.to_bytes.bytesize} in version 2
 
 A response with three or more classes makes a `MulticlassModel`, as R's `bartMachine()` does with a factor of more than two levels (or call
 `BartMachine.bart_machine_multiclass`). `multiclass_method:` is `"probit_independent"` (the default, as in R: a probit model per class, normalized), `"sequential"`
-(binary models one after the other, in `class_order:`) or `"probit"` (the multinomial probit, with a `reference_class:`). The file holds the labels
+(binary models one after the other, in `class_order:`) `"probit"` (the multinomial probit, with a `reference_class:`) or
+`"logit"` (multinomial logistic regression, Murray 2021). The file holds the labels
 of the classes, so a loaded model has them.
 
 ```ruby
@@ -423,11 +427,12 @@ t = BartMachine.cov_importance_test(rows.call(x, train), size[train], "x1", num_
 puts format("Brier score %.3f, p-value %.1f", t.fit, t.p_value)
 ```
 
-## Causal effects, survival, recurrent events and hurdle models
+## Causal effects, survival, recurrent events, hurdle models and counts
 
-Five models of bartMachine 2.3.0 are built on these fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `BartMachine.bart_machine_causal`, `bart_machine_survival`,
-`bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`. Each takes the covariates as `bart_machine` does, its responses, every option of `bart_machine` (for each
+Six models of bartMachine 2.3 are built on these fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`: `BartMachine.bart_machine_causal`, `bart_machine_survival`,
+`bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` and `bart_machine_count` (Poisson or
+negative binomial counts, with the exposures of the rows: `predict(x, exposure: 10)`). Each takes the covariates as `bart_machine` does, its responses, every option of `bart_machine` (for each
 of its forests) and options of its own. Results are Hashes under the engine's names, which are R's where R has them: a vector is an Array, a matrix
 an Array of rows. Saved models are files of version 3 of the format, which R's `bart_machine_load()` reads too, and `BartMachine.bart_machine_load` returns the
 right class for a file of any kind.
@@ -531,6 +536,13 @@ right = ordinal.predict_class(x_test).zip(level[test]).count { |a, b| a == b }
 puts "#{right} of #{level[test].size} levels are predicted right"
 puts ordinal.predict(rows.call(x, 200..202))["class_probs"].map { |row| row.map { |v| v.round(3) }.inspect }
 ```
+
+## Errors that are not normal
+
+`nonparametric_errors: true` (R's option) models the errors by a Dirichlet-process mixture of normals, estimated with the trees: they may be skewed, have several modes or
+heavy tails, but their distribution is the same at every x. The model is an `ExtendedModel`; its predictions are E(y | x) and its prediction intervals are quantiles of the
+mixture. `get_error_density` gives the estimated density of the errors with its credible intervals, and the number of clusters in every draw. It goes with
+`linear_covariates:`, but with none of the other parts, nor with `response_transform:` or `num_warm_start:`.
 
 ## Bayesian causal forests
 

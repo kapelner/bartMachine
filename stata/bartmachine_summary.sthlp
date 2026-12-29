@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.1-beta  22dec2026}{...}
+{* *! version 2.4.0-beta  22dec2026}{...}
 {pstd}
 {err:BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS.} See {help bartmachine}; please
 report what fails, and what works, at
@@ -75,11 +75,17 @@ model with a censored response has none.
 {synopt:{cmd:r(rhat)}}the largest split R-hat of f(x) at 50 observations of the fit (missing for a model from a file){p_end}
 {synopt:{cmd:r(sig_sq_est)}}the estimate of sigma^2 for the prior{p_end}
 {synopt:{cmd:r(sigsq_mean)}}posterior mean of sigma^2{p_end}
+{synopt:{cmd:r(num_clusters_mean)}}with {cmd:nonparametric_errors}: the average number of clusters of the errors; {cmd:r(sigsq_mean)} is then the mean of their variance{p_end}
 {synopt:{cmd:r(sigma)}}its square root{p_end}
 {synopt:{cmd:r(L1_err)}}sum of the absolute residuals{p_end}
 {synopt:{cmd:r(L2_err)}}sum of the squared residuals{p_end}
 {synopt:{cmd:r(rmse)}}root mean squared error in sample{p_end}
 {synopt:{cmd:r(PseudoRsq)}}pseudo R-squared in sample{p_end}
+{synopt:{cmd:r(quantile)}}after option {cmd:quantile()}, whose {cmd:r(sigma)} and four results above are missing: the quantile{p_end}
+{synopt:{cmd:r(prior_k)}}after that option: the {cmd:k()} of the model{p_end}
+{synopt:{cmd:r(check_loss)}}after that option: the mean check loss in sample{p_end}
+{synopt:{cmd:r(PseudoR1)}}after that option: 1 - its ratio to that of the sample quantile{p_end}
+{synopt:{cmd:r(share_below)}}after that option: the share of the responses at most their fitted values{p_end}
 {synopt:{cmd:r(normality_p_val)}}p-value of the Shapiro-Wilk test of the residuals{p_end}
 {synopt:{cmd:r(zero_mean_p_val)}}p-value of the t-test of a mean of zero{p_end}
 {synopt:{cmd:r(misclassification_error)}}share misclassified in sample{p_end}

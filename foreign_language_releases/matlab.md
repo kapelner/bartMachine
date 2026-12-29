@@ -56,7 +56,7 @@ The toolbox is published as a GitHub release of kapelner/bartMachine. It has no 
 
 ### The package and the sources of this file
 
-Package: `matlab/` in kapelner/bartMachine, version 2.3.0: the package folder `+bartmachine`, a MEX file built by `make.m` (MATLAB and GNU
+Package: `matlab/` in kapelner/bartMachine, version 2.4.0: the package folder `+bartmachine`, a MEX file built by `make.m` (MATLAB and GNU
 Octave) into `+bartmachine/+internal/`, tests in `matlab/tests`. Destinations: a GitHub release with the `.mltbx` toolbox, and
 optionally File Exchange, by hand; for Octave, the Octave Packages index. Everything here was checked against the linked pages on 2026-12-18 unless a sentence is marked
 "(not checked)" or "(could not verify: ...)". No MATLAB was available when these notes were written, so no MATLAB command here was run.
@@ -146,7 +146,7 @@ The shared identifier makes them one toolbox to MATLAB, so it never has both. Wi
 
 - To change to the other build of the same version, uninstall first (`matlab.addons.uninstall('bartmachine')`). Tried in R2026b on 2026-12-22:
   `installToolbox`, `matlab.addons.install` (also with `'overwrite'`) and `mpminstall` (also with `AllowVersionReplacement`) all leave the installed
-  build in place, mostly without a word. A version number of the full build's own, such as 2.3.0.1, is refused ("not a valid semantic version").
+  build in place, mostly without a word. A version number of the full build's own, such as 2.4.0.1, is refused ("not a valid semantic version").
 - Whoever has the full build and then installs the sources-only build of a later version, for example from File Exchange inside MATLAB, has no MEX file
   in it and is told to run `make` or to install the full build.
 
@@ -311,7 +311,7 @@ sources ([Creating packages](https://docs.octave.org/latest/Creating-Packages.ht
 
 The Makefile compiles the MEX file with `mkoctfile --mex` and the flags of `make.m` straight into `inst/+bartmachine/+internal/bartmex.mex`,
 which `pkg install` then copies with `inst/`: so `bartmachine.internal.bartmex` is found as in a checkout. Checked on 2026-12-20 with Octave 11.1:
-`pkg install` into a scratch prefix put the MEX file at `<prefix>/bartmachine-2.3.0/+bartmachine/+internal/bartmex.mex`, `pkg load bartmachine`
+`pkg install` into a scratch prefix put the MEX file at `<prefix>/bartmachine-2.4.0/+bartmachine/+internal/bartmex.mex`, `pkg load bartmachine`
 worked, and MATLAB's whole test suite passed against the installed package (59 tests, the reference fits included). `ready_releases.sh --check
 octave` repeats that; `release-matlab.yml` builds the same tarball, tests it the same way on Ubuntu and attaches it to the GitHub release.
 
@@ -343,10 +343,10 @@ maintainers:
 - name: "Adam Kapelner"
   contact: ""
 versions:
-- id: "2.3.0"
+- id: "2.4.0"
   date: "YYYY-MM-DD"
-  sha256: "<sha256sum of bartmachine-2.3.0.tar.gz from the release>"
-  url: "https://github.com/kapelner/bartMachine/releases/download/matlab-v2.3.0/bartmachine-2.3.0.tar.gz"
+  sha256: "<sha256sum of bartmachine-2.4.0.tar.gz from the release>"
+  url: "https://github.com/kapelner/bartMachine/releases/download/matlab-v2.4.0/bartmachine-2.4.0.tar.gz"
   depends:
   - "octave (>= 6.0.0)"
   - "pkg"

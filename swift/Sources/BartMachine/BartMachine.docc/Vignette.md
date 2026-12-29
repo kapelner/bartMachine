@@ -253,10 +253,10 @@ print(try bartMachine.summary(), terminator: "")
 ```
 
 ```text
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -337,7 +337,7 @@ let cv = try Bart.kFoldCv(x, .numeric(y), options: oneChain, grid: regressionGri
 var cvOptions = cv.points[cv.best]
 cvOptions.numChains = 4
 let bartMachineCv = try Bart.bartMachine(x, .numeric(y), options: cvOptions, run: run)
-print("  bartMachine CV win: k: \(Report.round(cvOptions.k, 2)) nu, q: \(Report.round(cvOptions.nu, 2)), \(Report.round(cvOptions.q, 2)) m: \(cvOptions.numTrees)")
+print("  bartMachine CV win: k: \(Report.round(cvOptions.k!, 2)) nu, q: \(Report.round(cvOptions.nu, 2)), \(Report.round(cvOptions.q, 2)) m: \(cvOptions.numTrees)")
 ```
 
 ```text
@@ -1086,11 +1086,11 @@ print(try bartMachineMissing.summary(), terminator: "")
 ```
 
 ```text
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
@@ -1534,7 +1534,7 @@ let pimaOptions = pimaCv.points[brier.firstIndex(of: brier.min()!)!]
 var pimaPerThread = pimaOptions
 pimaPerThread.numChains = 0
 let bartMachinePima = try Bart.bartMachine(xPima, diabetesResponse, options: pimaPerThread, run: run)
-print("  bartMachine CV win: k: \(Report.round(pimaOptions.k, 2)) m: \(pimaOptions.numTrees)")
+print("  bartMachine CV win: k: \(Report.round(pimaOptions.k!, 2)) m: \(pimaOptions.numTrees)")
 ```
 
 ```text
@@ -1553,7 +1553,7 @@ print(try bartMachinePima.summary(), terminator: "")
 ```
 
 ```text
-bartMachine v2.3.1 for classification
+bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
@@ -1578,7 +1578,7 @@ The out-of-fold Brier score of each grid point, from the lowest:
 ```swift
 print("  k num_trees oos_error")
 for g in brier.indices.sorted(by: { brier[$0] < brier[$1] }) {
-    print("\(Report.round(pimaCv.points[g].k, 1)) \(pimaCv.points[g].numTrees) \(Report.round(brier[g], 4))")
+    print("\(Report.round(pimaCv.points[g].k!, 1)) \(pimaCv.points[g].numTrees) \(Report.round(brier[g], 4))")
 }
 ```
 
@@ -1601,11 +1601,11 @@ print(try bartMachinePimaDefault.summary(probRuleClass: 0.7), terminator: "")
 ```
 
 ```text
-bartMachine v2.3.1 for classification
+bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.5 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+built in 0.5 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 
@@ -2157,10 +2157,10 @@ It needs nothing but Swift 5.9 or later.
 
 R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. R's
-package already has quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many classes; the other languages
-are to get them in version 2.3.1. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately
-(`gpu/README.md` in the repository); it is off by default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs
-are planned for version 2.5.0.
+package and those of the other languages already have quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for
+many classes. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately (`gpu/README.md` in the
+repository); it is off by default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version
+2.5.0.
 
 
 ## Sampling to Modify Tree Structure

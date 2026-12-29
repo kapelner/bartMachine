@@ -21,12 +21,16 @@ enum ModelKind: int
     case Recurrent = 13;
     /** WrapperModel: a hurdle model of a response with many zeros (R's bart_machine_hurdle()) */
     case Hurdle = 14;
+    /** WrapperModel: Poisson or negative binomial regression of counts (R's bart_machine_count()) */
+    case Count = 15;
     /** MulticlassModel: K - 1 sequential binary probit models */
     case MulticlassSequential = 20;
     /** MulticlassModel: the multinomial probit with independent utilities (R's default) */
     case MulticlassProbitIndependent = 21;
     /** MulticlassModel: the multinomial probit with correlated utilities */
     case MulticlassProbit = 22;
+    /** MulticlassModel: multinomial logistic regression (Murray 2021) */
+    case MulticlassLogit = 23;
     /** ExtendedModel with covariates that enter linearly */
     case LinearPart = 30;
     /** ExtendedModel with random intercepts of groups */
@@ -41,6 +45,10 @@ enum ModelKind: int
     case Censored = 35;
     /** ExtendedModel of the logarithm of the response (ResponseTransform::Log), with any of the parts but censoring, or none */
     case LogResponse = 36;
+    /** ExtendedModel of a quantile of the response (Options::$quantile), with a linear part, random intercepts, both or none */
+    case Quantile = 37;
+    /** ExtendedModel with nonparametric errors (Options::$nonparametricErrors), with covariates that enter linearly or without */
+    case NonparametricErrors = 38;
 
     /** The engine's name of the kind, which is R's, such as "competing_risks". */
     public function label(): string

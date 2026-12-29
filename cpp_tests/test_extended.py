@@ -54,7 +54,7 @@ def same(reference_numbers, name, values, tolerance=0.0):
 def same_text(name, text):
     global num_compared
     num_compared += 1
-    text = re.sub(r"built in [0-9.e-]+ secs", "built in <time> secs", text)
+    text = re.sub(r"built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,", text)
     if text.split("\n")[:-1] != texts[name]:
         failures.append((name, text, "\n".join(texts[name])))
 
@@ -199,7 +199,7 @@ def extended(name, y, extended_options, kind, level=None, labels=None, classific
 
 
 lib.bart_kind_name.restype = c.c_char_p
-assert [lib.bart_kind_name(kind).decode() for kind in range(30, 38)] == ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response", "unknown"]
+assert [lib.bart_kind_name(kind).decode() for kind in range(30, 38)] == ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response", "quantile"]
 y = of["y"]
 m = extended("mixed", y, extended_options(linear_covariates=[b"x2"], random_intercepts=b"g"), 31)
 assert [lib.bart_extended_group(m, i) for i in range(4)] == [b"a", b"b", b"c", None] and lib.bart_extended_linear_covariate(m, 0) == b"x2"

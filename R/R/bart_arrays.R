@@ -128,6 +128,7 @@ predict_bartMachineArr = function(object, new_data, ...){
 	for (bart_machine in object){
 		check_model(bart_machine)
 	}
+	on.exit(forget_large_prediction_data())
 	#the models were built from the same data, so they take new data in the same form
 	new_data = prepare_prediction_data(object[[1]], new_data)
 	if (models_log_response(object[[1]])){ #the average of the models' E(y | x)

@@ -1,9 +1,9 @@
 # Changes
 
-## 2.3.1 (unreleased)
+## 2.4.0 (unreleased)
 
-The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: a 2.3.x package
-holds the engine of 2.3 and gives the same results for a seed; the patch number is the package's own.
+The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: a 2.4.x package
+holds the engine of 2.4 and gives the same results for a seed; the patch number is the package's own.
 
 It has models for regression and classification with every option of the engine; predictions, posterior draws, credible and prediction
 intervals, partial dependence; what is in a model; saving and loading in the engine's format; cross-validation, permutation tests, variable
@@ -14,6 +14,17 @@ Also: `k_fold_cv/3` takes a grid as a list of its points (`[#{nu => 3, q => 0.9}
 
 Added since the first draft:
 
+- Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
+  covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
+  the responses at most their predictions (`check_loss`, `pseudo_r1`, `share_below`); there are credible but no prediction intervals.
+- `k` in `default_options()` is now `undefined`, "not given": the engine then takes 2, or 5 with a quantile, so models without one are the same as before. Code that reads it as a number has to
+  allow for that.
+- `nonparametric_errors => true` of `bart_machine/3` and `bart_machine_extended/3`, with `error_prior`, as in R: the errors of a regression are a Dirichlet-process mixture of
+  normals instead of normal. The prediction intervals are those of the mixture, `get_error_density/2` gives its density, and the file has a kind of its own
+  (38, `nonparametric_errors`).
+- `bart_machine_count/3` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `logit`: multinomial logistic
+  regression. Model files of both, as R's.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary/2` and `summary_values/2` with the options `new_data` and `new_y`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.

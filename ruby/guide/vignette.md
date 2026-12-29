@@ -151,7 +151,7 @@ puts "bartmachine #{BartMachine::VERSION}, engine #{BartMachine.engine_version};
 ```
 
 ```
-bartmachine 2.3.1, engine 2.3.1; 160 rows, 24 columns
+bartmachine 2.4.0, engine 2.4.0; 160 rows, 24 columns
 ```
 
 After leaving out rows, a factor may lose levels: R drops them as well, so that the model has 41 features, as in R.
@@ -184,7 +184,7 @@ summary(bart_machine, 631)
 ```
 
 ```
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = 160 and p = 41 
 built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
@@ -938,7 +938,7 @@ summary(bart_machine, 1996)
 
 ```
 Missing data feature ON: n = 201, p = 50
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
@@ -1359,7 +1359,7 @@ summary(bart_machine_cv, 3071) # R's print(bart_machine_cv): its confusion matri
 ```
 
 ```
-bartMachine v2.3.1 for classification
+bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
@@ -1404,7 +1404,7 @@ summary(bart_machine_07, 3138, prob_rule_class: 0.7)
 ```
 
 ```
-bartMachine v2.3.1 for classification
+bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
@@ -1878,10 +1878,10 @@ mostly a few lines of Ruby, as this page shows. Every function of R's package ha
 
 R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and `ROADMAP.md` in the repository has
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. R's
-package already has quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many classes; the other languages
-are to get them in version 2.3.1. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately
-(`gpu/README.md` in the repository); it is off by default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs
-are planned for version 2.5.0.
+package and those of the other languages already have quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for
+many classes. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately (`gpu/README.md` in the
+repository); it is off by default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version
+2.5.0.
 
 # Sampling to Modify Tree Structure
 

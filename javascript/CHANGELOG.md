@@ -1,10 +1,19 @@
 # Changelog
 
-## 2.3.1 (unreleased)
+## 2.4.0 (unreleased)
 
-The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
-engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
+The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
+engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
+- Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
+  covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bartPredictForTestData` and `kFoldCv`, are the check loss, the pseudo-R^1 and the share of
+  the responses at most their predictions (`check_loss`, `PseudoR1`, `share_below`); there are credible but no prediction intervals.
+- `nonparametricErrors: true` of `bartMachine` and `bartMachineExtended`, with `errorPrior`, as in R: the errors of a regression are a Dirichlet-process mixture of normals
+  instead of normal. It gives an `ExtendedModel` (`nonparametricErrors`) whose prediction intervals are those of the mixture, with `getErrorDensity`; its file has a
+  kind of its own (38).
+- `bartMachineCount` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `"logit"`: multinomial logistic
+  regression. Model files of both, as R's.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary({ newData, newY })` and `summaryValues({ newData, newY })`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.

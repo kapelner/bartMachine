@@ -21,10 +21,10 @@ try (BartModel model = Bart.bartMachine(x, Response.numeric(y), options)) {
 The functions and their arguments have R's names, with capitals instead of underscores: `Bart.bartMachine` is `bartMachine()`, `model.calcCredibleIntervals`
 is `calc_credible_intervals()`, `Bart.varSelectionByPermute` is `var_selection_by_permute()`.
 
-## Causal effects, survival, competing risks, recurrent events, hurdle models
+## Causal effects, survival, competing risks, recurrent events, hurdle models, counts
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `Results`, arrays by R's names;
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`. Their results are `Results`, arrays by R's names;
 the files they save are read by R and every other package, and `Bart.bartMachineLoad` reads a file of any kind.
 
 ```java
@@ -35,6 +35,9 @@ causal.bartMachineSave(Path.of("causal.bart"));
 if (Bart.bartMachineLoad(Path.of("causal.bart")) instanceof WrapperModel loaded) {
     System.out.println(loaded.kind());                                // CAUSAL
 }
+WrapperModel counts = Bart.bartMachineCount(x, claims, options,
+        WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).exposure(years).build(), RunOptions.defaults());
+double[] upper = counts.predictCount(newData, new double[] {10}, 0.95, false, 4).get("pi_upper");   // of a new count over 10 years
 ```
 
 A response of three or more classes makes a `MulticlassModel` (`Bart.bartMachineClasses` or `Bart.bartMachineMulticlass`), as in R's `bartMachine()`, whose file
@@ -45,13 +48,15 @@ class, `investigateVarImportance` by forest, and `MulticlassModel.covImportanceT
   plots, saving models, the models built on the fits, threads. Its code is run and its outputs are real.
 - [The vignette](docs/vignette.md): the counterpart of the R package's vignette, every example of R's article with the same data, seeds and
   numbers, in Java (`python3 docs/run_vignette.py` runs it and compares its numbers with R's).
-- The API documentation is the Javadoc: `mvn verify` makes `target/bartmachine-2.3.1-javadoc.jar` (and its pages under `target/`).
+- The API documentation is the Javadoc: `mvn verify` makes `target/bartmachine-2.4.0-javadoc.jar` (and its pages under `target/`).
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
 ## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
 
-`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` (`getErrorDensity()`), or an ordered factor
 as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart.bartMachineLoad` reads their files too.
+Only `Bart.bartMachineExtended` takes nonparametric errors (`BartOptions.Builder.nonparametricErrors`): `Bart.bartMachine` and all other functions refuse them.
+A quantile of the response instead of its mean (`BartOptions.Builder.quantile`) is for `Bart.bartMachineExtended` and `Bart.kFoldCv`, whose errors are then the check loss; it has credible but no prediction intervals.
 
 ```java
 ExtendedOptions parts = ExtendedOptions.builder().linearCovariates("age").randomIntercepts("clinic").build();
@@ -126,11 +131,11 @@ times from 0, as every other index. R's printed texts (`ConvergenceDiagnostics.t
 <dependency>
   <groupId>io.github.kapelner</groupId>
   <artifactId>bartmachine</artifactId>
-  <version>2.3.1</version>
+  <version>2.4.0</version>
 </dependency>
 ```
 
-Version 2.3.1 is not on Maven Central yet. Until it is, build it here (below) and `mvn install`.
+Version 2.4.0 is not on Maven Central yet. Until it is, build it here (below) and `mvn install`.
 
 ## The native library
 

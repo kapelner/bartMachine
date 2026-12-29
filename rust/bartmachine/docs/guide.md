@@ -16,7 +16,7 @@ everything is computed by the same code as in R, and a model with a seed is the 
 
 ```toml
 [dependencies]
-bartmachine = "2.3"
+bartmachine = "2.4"
 ```
 
 The build compiles the engine, which takes a minute or two and needs a C++17 compiler (GCC, Clang or MSVC) and nothing else. With OpenMP, which GCC has,
@@ -403,10 +403,10 @@ in Python or Julia. The file has the names of the two classes of a classificatio
 [`Model::save_version`](crate::Model::save_version)`(path, 1)`; it has no names of classes: after loading, give them to [`Model::with_classes`](crate::Model::with_classes).
 [`bart_machine_load`](crate::bart_machine_load) reads all of them, and a file of any kind, regression and classification as well as the models of the next section, and says which it is.
 
-# Models built on the fits: causal effects, survival, hurdles
+# Models built on the fits: causal effects, survival, hurdles, counts
 
-The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
-`bart_machine_hurdle()` are built from the same forests. Each takes the covariates as a [`Table`](crate::Table), its responses, the
+The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`,
+`bart_machine_hurdle()` and `bart_machine_count()` are built from the same forests. Each takes the covariates as a [`Table`](crate::Table), its responses, the
 [`Options`](crate::Options) of every forest it builds, and [`WrapperOptions`](crate::WrapperOptions) for what is its own. Their results are
 [`Results`](crate::Results): arrays of numbers by R's names, with their dimensions.
 
@@ -444,6 +444,13 @@ let hurdle = options.bart_machine_hurdle(&table, &spend, &WrapperOptions::new())
 let p = hurdle.predict_hurdle(&new, 0.95, None, false)?;
 assert!(p["prob_zero"].values[0] > p["prob_zero"].values[1]);
 
+// counts, with the years that each was collected over; the prediction interval is of a new count over 10 years
+let years: Vec<f64> = (0..200).map(|i| 1.0 + d.x3[i]).collect();
+let claims: Vec<f64> = (0..200).map(|i| (years[i] * (2.0 * d.x1[i]).exp()).floor()).collect();
+let counts = options.bart_machine_count(&table, &claims, &WrapperOptions::new().exposure(years))?;
+let c = counts.predict_count(&new, Some(&[10.0]), 0.95, false)?;
+assert!(c["pi_lower"].values[0] <= c["mean"].values[0] && c["mean"].values[0] <= c["pi_upper"].values[0]);
+
 // saving: one function reads every kind
 let path = std::env::temp_dir().join("guide_hurdle.bart");
 hurdle.bart_machine_save(&path)?;
@@ -467,7 +474,7 @@ These models are saved as version 3 of the model file, which R's `bart_machine_s
 A response of more than two classes makes a multiclass model, as in R's `bartMachine()`: [`Options::bart_machine_classes`](crate::Options::bart_machine_classes)
 chooses by the number of labels, and [`Options::bart_machine_multiclass`](crate::Options::bart_machine_multiclass) takes the
 [`MulticlassOptions`](crate::MulticlassOptions): the method (the multinomial probit with independent utilities by default, as in R; the probit
-with correlated utilities; or sequential binary models) and its settings. The file holds the class labels, so a loaded model has them.
+with correlated utilities; multinomial logistic regression; or sequential binary models) and its settings. The file holds the class labels, so a loaded model has them.
 
 ```
 use bartmachine::{guide, AnyModel, MulticlassMethod, MulticlassOptions, Options, Table};

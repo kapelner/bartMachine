@@ -20,10 +20,10 @@ model.BartMachineSave("model.bart");
 The functions and their arguments have R's names, with capitals instead of underscores: `Bart.BartMachine` is `bartMachine()`, `model.CalcCredibleIntervals`
 is `calc_credible_intervals()`, `Bart.VarSelectionByPermute` is `var_selection_by_permute()`.
 
-## Causal effects, survival, competing risks, recurrent events, hurdle models
+## Causal effects, survival, competing risks, recurrent events, hurdle models, counts
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `NamedArrays`, arrays by R's
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`. Their results are `NamedArrays`, arrays by R's
 names; the files they save are read by R and every other package, and `Bart.BartMachineLoad` reads a file of any kind.
 
 ```csharp
@@ -35,6 +35,8 @@ if (Bart.BartMachineLoad("causal.bart") is WrapperModel loaded)
 {
     Console.WriteLine(loaded.Kind);                                 // Causal
 }
+using WrapperModel counts = Bart.BartMachineCount(x, claims, options, new WrapperOptions { Family = CountFamily.NegativeBinomial, Exposure = years });
+double[] upper = counts.PredictCount(newData, exposure: [10]).Vector("pi_upper");   // of a new count over 10 years
 ```
 
 A response of three or more classes makes a `MulticlassModel` (`Bart.BartMachineClasses` or `Bart.BartMachineMulticlass`), as in R's `bartMachine()`, whose file
@@ -50,8 +52,10 @@ class, `InvestigateVarImportance` by forest, and `MulticlassModel.CovImportanceT
 
 ## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
 
-`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` (`GetErrorDensity()`), or an ordered factor
 as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `NamedArrays`, and `Bart.BartMachineLoad` reads their files too.
+Only `Bart.BartMachineExtended` takes nonparametric errors (`BartOptions.NonparametricErrors`): `Bart.BartMachine` and all other functions refuse them.
+A quantile of the response instead of its mean (`BartOptions.Quantile`) is for `Bart.BartMachineExtended` and `Bart.KFoldCv`, whose errors are then the check loss; it has credible but no prediction intervals.
 
 ```csharp
 using ExtendedModel mixed = Bart.BartMachineExtended(x, y, options, new ExtendedOptions { LinearCovariates = ["age"], RandomIntercepts = "clinic" });
@@ -118,7 +122,7 @@ Event types are codes (1, 2, ...), not indexes.
 dotnet add package BartMachine
 ```
 
-Version 2.3.1 is not on nuget.org yet. Until it is, build it here (below).
+Version 2.4.0 is not on nuget.org yet. Until it is, build it here (below).
 
 ## The native library
 
@@ -143,7 +147,7 @@ The engine uses OpenMP for its threads, so its runtime (`libgomp` on Linux) must
 ```sh
 ./build_native.sh                      # compiles the engine for this machine into runtimes/<rid>/native/ (Python, CMake, a C++17 compiler)
 dotnet test                            # builds for net8.0 and runs the tests on the newest runtime that is installed
-dotnet pack src/BartMachine -c Release # artifacts/BartMachine.2.3.1.nupkg and .snupkg
+dotnet pack src/BartMachine -c Release # artifacts/BartMachine.2.4.0.nupkg and .snupkg
 python3 docs/run_guide.py --check
 ```
 

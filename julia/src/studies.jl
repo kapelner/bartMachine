@@ -11,11 +11,12 @@ Cross-validation as R's `k_fold_cv()`, at every point of a grid. `grid` has valu
 Returns `(; predictions, points, folds, ..., oos_error, best)`: the out-of-fold predictions (a row per row of `X` and a column per point of the grid;
 for classification, probabilities of the target), the points as named tuples, the fold of every row, and the errors, one per point:
 
-- regression: `L1`, `L2`, `rmse` and `pseudo_rsq`;
+- regression: `L1`, `L2`, `rmse` and `pseudo_rsq`; with `quantile` instead `check_loss`, the mean check loss, `pseudo_r1`, 1 minus its ratio to that of the sample quantile, and
+  `share_below`, the share of the responses at most their predictions;
 - classification: `confusion_matrix` (3 × 3 × points: the actual classes in rows, the predicted ones in columns, in the order of `classes`, the target
   first, and the shares of errors in the margins), `misclassification_error` (rounded to 3 decimals as in R), `brier_score` and `log_loss`; a row is
   predicted to be of the target class when its probability is above `prob_rule_class`;
-- `oos_error`, the one to compare: the RMSE or, for classification, what `loss_function` names (`:brier`, the default, `:log` or `:misclassification`), and `best`, the
+- `oos_error`, the one to compare: the RMSE, the check loss with `quantile` or, for classification, what `loss_function` names (`:brier`, the default, `:log` or `:misclassification`), and `best`, the
   position of the point with the smallest (`nothing` if no error is defined).
 
 An ordinal response is one given with its `levels`, from the lowest to the highest; the keywords `ordinal_link`, `linear_covariates` and `random_intercepts` of
@@ -66,7 +67,8 @@ function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, 
     end
     r = take_results(out[])
     found = (; predictions = reshape(r.y_hat, data.num_rows, length(points)), points, folds = Int.(r.folds))
-    errors = response.classes === nothing ? (; L1 = r.L1_err, L2 = r.L2_err, r.rmse, pseudo_rsq = r.PseudoRsq) :
+    errors = haskey(r, :check_loss) ? (; r.check_loss, pseudo_r1 = r.PseudoR1, r.share_below) :
+        response.classes === nothing ? (; L1 = r.L1_err, L2 = r.L2_err, r.rmse, pseudo_rsq = r.PseudoRsq) :
         (; classes = reverse(response.classes), confusion_matrix = reshape(r.confusion_matrix, 3, 3, :), r.misclassification_error, r.brier_score, r.log_loss)
     # the engine numbers the points from 0
     return merge(found, errors, (; r.oos_error, best = isnan(r.best[1]) ? nothing : Int(r.best[1]) + 1))

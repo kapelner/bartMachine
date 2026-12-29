@@ -457,6 +457,32 @@ func cmpFloat(a, b float64) int {
 	return 0
 }
 
+// Poisson regression of counts that were collected over different numbers of years; the prediction interval is of a new count over 10 years.
+func ExampleBartMachineCount() {
+	d := exampleData()
+	claims, w := make([]float64, 200), bartmachine.DefaultWrapperOptions()
+	w.Exposure = make([]float64, 200)
+	for i := range claims {
+		w.Exposure[i] = 1 + d.x3[i]
+		claims[i] = math.Floor(w.Exposure[i] * math.Exp(2*d.x1[i]))
+	}
+	opts := exampleOptions()
+	opts.NumChains = 2
+	model, err := bartmachine.BartMachineCount(context.Background(), d.table(), claims, opts, w)
+	if err != nil {
+		panic(err)
+	}
+	newRows := bartmachine.NewTable().Numbers("x1", []float64{0.1, 0.9}).Numbers("x2", []float64{0.5, 0.5}).Numbers("x3", []float64{0.5, 0.5}).
+		Numbers("x4", []float64{0.5, 0.5}).Factor("region", []string{"south", "south"})
+	p, _ := model.PredictCount(context.Background(), newRows, []float64{10}, 0.95, false)
+	mean, lower, upper := p.Values("mean"), p.Values("pi_lower"), p.Values("pi_upper")
+	fmt.Println("more claims at x1 = 0.9:", mean[1] > mean[0])
+	fmt.Println("whole numbers around the mean:", lower[0] <= mean[0] && mean[0] <= upper[0] && upper[0] == math.Trunc(upper[0]))
+	// Output:
+	// more claims at x1 = 0.9: true
+	// whole numbers around the mean: true
+}
+
 // A hurdle model of a response with many zeros, saved and read back with BartMachineLoad, which reads a model file of any kind.
 func ExampleBartMachineHurdle() {
 	d := exampleData()

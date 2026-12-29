@@ -135,7 +135,7 @@ public final class CvOptions {
         }
 
         /**
-         * The values of {@code k} (by default 2, 3 and 5 for regression and 0.5, 1 and 2 for classification, or only 2 if k is drawn).
+         * The values of {@code k} (by default 2, 3 and 5 for regression and 0.5, 1 and 2 for classification (1, 2 and 3.5 for LOGIT), or only 2 if k is drawn).
          *
          * @param k the values
          * @return this builder

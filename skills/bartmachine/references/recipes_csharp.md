@@ -48,7 +48,7 @@ using BartModel classifier = Bart.BartMachine(train, classes, options, numThread
 double[] pHigh = classifier.Predict(test);
 string[] predicted = classifier.PredictClass(test, probRuleClass: 0.5);
 Check(pHigh.All(p => p is >= 0 and <= 1) && predicted.All(c => c is "high" or "low"));
-// three or more classes: a multiclass model, a column of probabilities per class
+// three or more classes: a multiclass model, a column of probabilities per class; its multiclass method logit is multinomial logistic regression
 Response levels = Response.Classes(x1[..150].Select(v => v < 1.0 / 3 ? "low" : v < 2.0 / 3 ? "mid" : "high"));
 using MulticlassModel multi = Bart.BartMachineMulticlass(train, levels, options with { NumTrees = 20 }, numThreads: 2);
 double[,] p3 = multi.Predict(test);
@@ -203,9 +203,13 @@ double[] logTime = time.Select(v => Math.Log(v)).ToArray();                     
 var censoring = new ExtendedOptions { Censored = events.Select(e => e == 0).ToArray() };
 using ExtendedModel aft = Bart.BartMachineExtended(x, logTime, options, censoring, numThreads: 2);
 NamedArrays curves = aft.BartMachineAftSurvival(test, [5, 10, 20], logScale: true); // names as PredictSurvival
+using ExtendedModel free = Bart.BartMachineExtended(train, yTrain, options with { NonparametricErrors = true }, new(), numThreads: 2);
+Check(free.GetErrorDensity().Vector("density").Length == 201);   // of errors of any distribution, the same at every x; the prediction intervals are of it too
 string[] ordered = x1[..150].Select(v => v < 1.0 / 3 ? "low" : v < 2.0 / 3 ? "mid" : "high").ToArray();
 using ExtendedModel ordinal = Bart.BartMachineOrdinal(train, ordered, ["low", "mid", "high"], options, numThreads: 2);
 Check(ordinal.PredictClass(test).Length == test.Rows && curves.Matrix("survival_mean").GetLength(0) == 3);   // also ordinal.GetCutpoints()
+using ExtendedModel q90 = Bart.BartMachineExtended(train, yTrain, options with { Quantile = 0.9 }, new ExtendedOptions(), numThreads: 2);  // not the mean of y; K is 5 by default here
+Check(q90.BartPredictForTestData(test, yTest).Errors.CheckLoss > 0);    // instead of the RMSE; no prediction intervals
 ```
 
 ## 13. Bayesian causal forests
@@ -218,4 +222,14 @@ using BcfModel bcf = Bart.BartMachineBcf(x, z, yObserved, muOptions, numThreads:
 Console.Write(bcf.Summary());                                       // R's print()
 double[,] estimates = bcf.SummaryValues().Matrix("estimates");                // ATE, ATT, ATC by mean, sd, lower, upper
 Check(bcf.BcfEffects(test).Vector("cate_mean").Length == test.Rows && estimates[0, 2] < estimates[0, 3]);
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```csharp
+double[] years = Enumerable.Range(0, 150).Select(i => 1 + 3 * rng.NextDouble()).ToArray();   // the exposure: the time, or the population, of a count
+double[] claims = years.Select((t, i) => Math.Floor(t * Math.Exp(x1[i] + x2[i]) + rng.NextDouble())).ToArray();
+using WrapperModel counts = Bart.BartMachineCount(train, claims, options, new WrapperOptions { Family = CountFamily.NegativeBinomial, Exposure = years }, numThreads: 2);
+NamedArrays c = counts.PredictCount(test, exposure: [10]);                     // of a new count over 10 years: mean, lower, upper, pi_lower, ...
+Check(c.Vector("mean").Zip(c.Vector("pi_upper")).All(p => p.First <= p.Second));
 ```

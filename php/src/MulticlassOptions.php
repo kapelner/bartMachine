@@ -13,10 +13,10 @@ use FFI\CData;
  */
 final class MulticlassOptions
 {
-    private const METHODS = ['sequential', 'probit_independent', 'probit'];
+    private const METHODS = ['sequential', 'probit_independent', 'probit', 'logit'];
 
-    /** "probit_independent" (the multinomial probit with independent utilities, R's default), "sequential" (K - 1 binary probit models) or
-     * "probit" (correlated utilities) */
+    /** "probit_independent" (the multinomial probit with independent utilities, R's default), "sequential" (K - 1 binary probit models),
+     * "probit" (correlated utilities) or "logit" (multinomial logistic regression, Murray 2021, without sampleK: true, numWarmStart and dispersedStarts) */
     public readonly string $multiclassMethod;
     /** @var ?list<string> sequential: the classes in the order of the binary models (all of them, or all but the last); null: sorted */
     public readonly ?array $classOrder;
@@ -43,7 +43,7 @@ final class MulticlassOptions
     ) {
         $d = self::defaults();
         if ($multiclassMethod !== null && !in_array($multiclassMethod, self::METHODS, true)) {
-            throw new \InvalidArgumentException('multiclassMethod must be "sequential", "probit_independent" or "probit"');
+            throw new \InvalidArgumentException('multiclassMethod must be "sequential", "probit_independent", "probit" or "logit"');
         }
         $this->multiclassMethod = $multiclassMethod ?? self::METHODS[$d->method];
         $this->classOrder = $classOrder === null ? null : array_values(array_map(strval(...), $classOrder));

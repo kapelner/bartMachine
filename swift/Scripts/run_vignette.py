@@ -102,8 +102,9 @@ def rebuild_docs_site():
 
 BLOCK = re.compile(r"```" + FENCE + r"\n(.*?)```\n(?:\n```text\n(.*?)```\n)?", re.S)
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
-# R's summary says how long the build took, which is never the same twice: it is left out of every comparison
-BUILD_TIME = re.compile(r"built in [0-9.]+ (secs|mins)")
+# R's summary says how long the build took, which is never the same twice, and on how many cores, which is one for an engine without OpenMP (its
+# number of chains is then shown too): both are left out of every comparison
+BUILD_TIME = re.compile(r"built in [0-9.]+ (secs|mins)( on [0-9]+ cores?,( [0-9]+ chains?,)?)?")
 
 
 def masked(text):

@@ -8,10 +8,11 @@ function result = kFoldCv(X, y, grid, varargin)
 %     Points       a struct array with the combinations
 %     Predictions  the out-of-fold predictions, rows x points (for classification, probabilities)
 %     Folds        the fold of every row
-%     and the errors, one per point, under R's names. Regression: L1_err, L2_err, rmse, PseudoRsq. Classification: confusion_matrix (3 x 3 x
+%     and the errors, one per point, under R's names. Regression: L1_err, L2_err, rmse, PseudoRsq, or with 'Quantile' check_loss,
+%     PseudoR1 and share_below (see bartPredictForTestData of bartmachine.ExtendedModel). Classification: confusion_matrix (3 x 3 x
 %     points: actual classes in rows, predicted ones in columns, in the order of Classes, the one whose probability is predicted first, and the
 %     shares of errors in the margins), misclassification_error (rounded to 3 decimals as in R), brier_score, log_loss
-%     oos_error    the one to compare: rmse or, for classification, the one of 'LossFunction'
+%     oos_error    the one to compare: rmse, check_loss or, for classification, the one of 'LossFunction'
 %     Best         the number of the point with the smallest oos_error ([] if none is defined)
 %   As in R, a fold's model of a regression has one chain unless 'NumChains' is given. bartmachine.bartMachineCV also builds the model with the best setting.
 %
@@ -98,6 +99,7 @@ r = bartmachine.internal.bartmex('cv', columns, numbers, engine, given, double(c
                                  bartmachine.internal.choice(call.LossFunction, {'brier', 'log', 'misclassification'}, 'LossFunction'), double(call.ProbRuleClass));
 result = struct('Points', {points}, 'Predictions', r.y_hat, 'Folds', r.folds);
 errors = {'L1_err', 'L2_err', 'rmse', 'PseudoRsq'};
+if isfield(r, 'check_loss'), errors = {'check_loss', 'PseudoR1', 'share_below'}; end
 if ~isempty(classes)
     errors = {'misclassification_error', 'brier_score', 'log_loss'};
     result.Classes = classes([2 1]);

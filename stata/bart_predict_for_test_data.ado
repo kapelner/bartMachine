@@ -1,4 +1,4 @@
-*! version 2.3.1-beta  22dec2026  bartMachine for Stata: the errors of predictions, as R computes them
+*! version 2.4.0-beta  22dec2026  bartMachine for Stata: the errors of predictions, as R computes them
 *! BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bart_predict_for_test_data, rclass
@@ -32,5 +32,9 @@ program define bart_predict_for_test_data, rclass
         return scalar L2_err = `bm_L2_err'
         return scalar rmse = `bm_rmse'
         return scalar PseudoRsq = `bm_PseudoRsq'
+        * of a model with option quantile(), whose other errors are missing
+        return scalar check_loss = `bm_check_loss'
+        return scalar PseudoR1 = `bm_PseudoR1'
+        return scalar share_below = `bm_share_below'
     }
 end

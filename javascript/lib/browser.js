@@ -18,8 +18,8 @@ const api = createWasmApi(await createModule(), {
 export const {
   BartError, Matrix, BartMachine, Figure, plots, defaultOptions, engineVersion, bartMachineBuildInfo, setBartMachineGpu, bartMachineGpuStatus, bartMachineGpuDevices, bartMachine, bartMachineLoad, fromBytes, kFoldCv, bartMachineCV, covImportanceTest, varSelectionByPermute,
   varSelectionByPermuteCv,
-  investigateVarImportance, interactionInvestigator, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel, bartMachineCausal, bartMachineSurvival,
-  bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, MulticlassModel, bartMachineMulticlass,
+  investigateVarImportance, interactionInvestigator, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel, CountModel, bartMachineCausal, bartMachineSurvival,
+  bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, bartMachineCount, MulticlassModel, bartMachineMulticlass,
   regressionErrors, classificationErrors, predictBartMachineArr, bartMachineArr, ConvergenceDiagnostics, olsResiduals, linearityTest, dummifyData,
   ExtendedModel, bartMachineExtended, bartMachineOrdinal, BcfModel, bartMachineBcf,
 } = api;

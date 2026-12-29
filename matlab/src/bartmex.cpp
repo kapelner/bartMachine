@@ -219,6 +219,21 @@ Call call_of(const mxArray* given, const bart::FitOptions& base = bart::FitOptio
   if (const mxArray* v = field(given, "response_transform")) {
     set_response_transform(o, text_of(v));
   }
+  if (const mxArray* v = field(given, "quantile")) {
+    set_quantile(o, scalar_of(v), field(given, "k") != nullptr);
+  }
+  if (const mxArray* v = field(given, "nonparametric_errors")) {
+    o.nonparametric_errors = scalar_of(v) != 0;
+  }
+  if (const mxArray* v = field(given, "error_prior")) {  // a struct with some of the parts
+    require(mxIsStruct(v), "error_prior must be a struct");
+    for (int i = 0; i < mxGetNumberOfFields(v); i++) {
+      const char* part = mxGetFieldNameByNumber(v, i);
+      if (const mxArray* value = field(v, part)) {
+        set_error_prior(o, part, scalar_of(value));
+      }
+    }
+  }
   if (const mxArray* v = field(given, "sig_sq_est")) {
     set_sig_sq_est(o, scalar_of(v));
   }
@@ -249,7 +264,8 @@ mxArray* default_options() {
   bart::FitOptions o;
   std::vector<const char*> names;
   for_each_simple_option(o, [&](const char* name, const auto&) { names.push_back(name); });
-  for (const char* name : {"mh_prob_steps", "keep_leaf_y_avg", "s_sq_y", "response_transform", "sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+  for (const char* name : {"mh_prob_steps", "keep_leaf_y_avg", "s_sq_y", "response_transform", "nonparametric_errors", "error_prior", "sig_sq_est", "seed", "cov_prior_vec",
+                           "interaction_constraints", "quantile"}) {
     names.push_back(name);
   }
   mxArray* out = mxCreateStructMatrix(1, 1, static_cast<int>(names.size()), names.data());
@@ -264,6 +280,7 @@ mxArray* default_options() {
   mxSetField(out, 0, "keep_leaf_y_avg", mxCreateLogicalScalar(o.keep_leaf_y_avg));  // not in bart_option_names.hpp
   mxSetField(out, 0, "s_sq_y", mxCreateString("mse"));
   mxSetField(out, 0, "response_transform", mxCreateString("none"));
+  mxSetField(out, 0, "nonparametric_errors", mxCreateLogicalScalar(o.nonparametric_errors));
   return out;  // the others are empty: not set
 }
 
@@ -471,6 +488,18 @@ O wrapper_options_of(const bart::FitOptions& base, const mxArray* given) {
   }
   if constexpr (std::is_same_v<O, bart::HurdleFitOptions>) {
     take("log_transform", o.log_transform);
+  }
+  if constexpr (std::is_same_v<O, bart::CountFitOptions>) {
+    take("negative_binomial", o.negative_binomial);
+    take("exposure", o.exposure);
+    take("prior_sd", o.prior_sd);
+    std::vector<double> prior{o.dispersion_prior_a, o.dispersion_prior_b};
+    take("dispersion_prior", prior);
+    if (prior.size() != 2) {
+      throw std::invalid_argument("DispersionPrior must be two positive numbers");
+    }
+    o.dispersion_prior_a = prior[0];
+    o.dispersion_prior_b = prior[1];
   }
   return o;
 }
@@ -885,6 +914,11 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     const std::vector<double> y = numbers_of(in[1]), prediction = numbers_of(in[2]);
     require(y.size() == prediction.size(), "there must be one prediction per value of y");
     out[0] = matrix(bart::regression_error_values(y.data(), prediction.data(), static_cast<int>(y.size())), 1, 4);
+  } else if (command == "quantile_errors") {  // (y, prediction, quantile): [check loss, pseudo R^1, share of y at most the prediction], as R's
+    arguments(3);
+    const std::vector<double> y = numbers_of(in[1]), prediction = numbers_of(in[2]);
+    require(y.size() == prediction.size(), "there must be one prediction per value of y");
+    out[0] = matrix(bart::quantile_error_values(y.data(), prediction.data(), static_cast<int>(y.size()), scalar_of(in[3])), 1, 3);
   } else if (command == "classification_errors") {  // (y, prob, prob rule): [misclassified brier log_loss] and the counts (2 x 2, actual x predicted)
     arguments(3);
     const std::vector<double> y = numbers_of(in[1]), prob = numbers_of(in[2]);
@@ -1380,8 +1414,8 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     arguments(1);
     require(mxIsUint8(in[1]), "the bytes of a model must be uint8");
     out[0] = mxCreateDoubleScalar(bart::model_kind_of(static_cast<const unsigned char*>(mxGetData(in[1])), mxGetNumberOfElements(in[1])));
-  } else if (command == "wfit_causal" || command == "wfit_events" || command == "wfit_hurdle" || command == "wfit_recurrent") {
-    // causal (data, treatment, y, options, wrapper); events (data, time, event, options, wrapper); hurdle (data, y, options, wrapper);
+  } else if (command == "wfit_causal" || command == "wfit_events" || command == "wfit_hurdle" || command == "wfit_count" || command == "wfit_recurrent") {
+    // causal (data, treatment, y, options, wrapper); events (data, time, event, options, wrapper); hurdle and count (data, y, options, wrapper);
     // recurrent (data, offsets, times, end times, options, wrapper)
     const Data data(in[1]);
     const int n = data.table.num_rows;
@@ -1424,6 +1458,15 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       const auto o = wrapper_options_of<bart::HurdleFitOptions>(c.options, in[4]);
       watched(c.progress, [&](const bart::ShareDone& report) {
         out[0] = keep_wrapper(bart::WrapperModel::fit_hurdle(data.table, y.data(), o, c.num_threads, report));
+      });
+    } else if (command == "wfit_count") {
+      arguments(4);
+      const std::vector<double> y = numbers_of(in[2]);
+      length(y, "y");
+      const Call c = call_of(in[3]);
+      const auto o = wrapper_options_of<bart::CountFitOptions>(c.options, in[4]);
+      watched(c.progress, [&](const bart::ShareDone& report) {
+        out[0] = keep_wrapper(bart::WrapperModel::fit_count(data.table, y.data(), o, c.num_threads, report));
       });
     } else {
       arguments(6);
@@ -1474,9 +1517,10 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "wfit_results") {
     arguments(1);
     out[0] = results_of(found_in(wrappers(), in[1]).fit_results());
-  } else if (command == "wcausal" || command == "wcurves" || command == "whazard" || command == "wrecurrent" || command == "whurdle") {
+  } else if (command == "wcausal" || command == "wcurves" || command == "whazard" || command == "wrecurrent" || command == "whurdle" || command == "wcount") {
     // (model, data, threads, ...): causal scores ([]: none), conf_level; curves horizon, conf_level; hazard data 0, event, conf_level;
-    // recurrent offsets, times, end times, conf_level; hurdle conf_level, seed ([]: the model's), keep draws
+    // recurrent offsets, times, end times, conf_level; hurdle conf_level, seed ([]: the model's), keep draws;
+    // count exposure ([]: 1 each), conf_level, keep draws
     require(nrhs >= 4, "the number of arguments is wrong");
     const bart::WrapperModel m = found_in(wrappers(), in[1]);
     const Data data(in[2]);
@@ -1504,6 +1548,17 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
         arguments(7);
         const Histories h(in[4], in[5], in[6], data.table.num_rows);
         out[0] = results_of(m.recurrent(data.table, h.view, scalar_of(in[7]), threads));
+      } else if (command == "wcount") {
+        arguments(6);
+        std::vector<double> exposure;
+        const bool given = !mxIsEmpty(in[4]);
+        if (given) {
+          exposure = numbers_of(in[4]);
+          if (exposure.size() != static_cast<std::size_t>(data.table.num_rows)) {
+            throw std::invalid_argument("Exposure must have an element per row of the data, or be one number");
+          }
+        }
+        out[0] = results_of(m.count(data.table, given ? exposure.data() : nullptr, scalar_of(in[5]), scalar_of(in[6]) != 0, threads));
       } else {
         arguments(6);
         std::int32_t seed = 0;
@@ -1711,8 +1766,8 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     arguments(1);
     const bart::ExtendedModel& m = found_in(extended_models(), in[1]);
     const char* names[] = {"kind_name", "classification", "ordinal", "censored", "heteroskedastic", "log_response", "num_samples", "labels", "linear_covariates",
-                           "random_intercepts", "groups"};
-    out[0] = mxCreateStructMatrix(1, 1, 11, names);
+                           "random_intercepts", "groups", "quantile", "nonparametric_errors"};
+    out[0] = mxCreateStructMatrix(1, 1, 13, names);
     mxSetField(out[0], 0, "kind_name", text(bart::kind_name(m.kind())));
     mxSetField(out[0], 0, "classification", mxCreateLogicalScalar(m.classification()));
     mxSetField(out[0], 0, "ordinal", mxCreateLogicalScalar(m.ordinal()));
@@ -1724,6 +1779,8 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     mxSetField(out[0], 0, "linear_covariates", texts(m.linear_covariates()));
     mxSetField(out[0], 0, "random_intercepts", text(m.random_intercepts()));
     mxSetField(out[0], 0, "groups", texts(m.groups()));
+    mxSetField(out[0], 0, "quantile", mxCreateDoubleScalar(m.quantile()));
+    mxSetField(out[0], 0, "nonparametric_errors", mxCreateLogicalScalar(m.nonparametric_errors()));
   } else if (command == "xtrees") {  // (model): its trees as a model of their own
     arguments(1);
     out[0] = keep(found_in(extended_models(), in[1]).trees());
@@ -1759,6 +1816,13 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "xcutpoints") {
     arguments(1);
     out[0] = results_of(found_in(extended_models(), in[1]).cutpoints());
+  } else if (command == "xerror_density") {  // (model, grid or empty, conf_level, threads)
+    arguments(4);
+    const bart::ExtendedModel m = found_in(extended_models(), in[1]);
+    const std::vector<double> grid = numbers_of(in[2]);
+    const double conf_level = scalar_of(in[3]);
+    const int threads = integer_of(in[4], "NumThreads");
+    watched(nullptr, [&](const bart::ShareDone&) { out[0] = results_of(m.error_density(grid, conf_level, threads)); });
   } else if (command == "xfit_results") {
     arguments(1);
     out[0] = results_of(found_in(extended_models(), in[1]).fit_results());

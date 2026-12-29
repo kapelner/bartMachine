@@ -12,7 +12,7 @@ class TestModel < Minitest::Test
   def error_message(error, &block) = assert_raises(error, &block).message
 
   def test_versions_and_defaults
-    # the gem's major.minor is the engine's (2.3.x holds the engine of 2.3); the patch number is the gem's own
+    # the gem's major.minor is the engine's (2.4.x holds the engine of 2.4); the patch number is the gem's own
     assert_equal BartMachine.engine_version.split(".").first(2), BartMachine::VERSION.split(".").first(2)
     assert_match(/\A\d+\.\d+\.\d+\z/, BartMachine.engine_version)
     defaults = BartMachine.default_options
@@ -95,7 +95,7 @@ class TestModel < Minitest::Test
     assert_equal %w[x1 x2 x3 M_x2], BartMachine.bart_machine(missing, Y, use_missing_data: true, missing_indicators: true, **SMALL).features
     levels = { "x" => X.map(&:first), "f" => Array.new(80) { |i| "level #{i % 7}" } }
     assert_equal %w[x f_order_1 f_order_2 f_order_3], BartMachine.bart_machine(levels, Y, factor_orders: 3, **SMALL).features
-    assert_equal BartMachine.default_options.keys.sort, (changes.keys + %i[use_missing_data missing_indicators factor_orders keep_leaf_y_avg response_transform]).sort
+    assert_equal BartMachine.default_options.keys.sort, (changes.keys + %i[use_missing_data missing_indicators factor_orders keep_leaf_y_avg response_transform quantile nonparametric_errors error_prior]).sort
   end
 
   def test_missing_values_and_levels_of_new_data

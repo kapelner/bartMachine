@@ -21,10 +21,10 @@ print(try model.summary(), terminator: "")   // R's summary(): the settings, the
 try model.bartMachineSave(to: URL(fileURLWithPath: "model.bart"))
 ```
 
-## Causal effects, survival, competing risks, recurrent events, hurdle models, three or more classes
+## Causal effects, survival, competing risks, recurrent events, hurdle models, counts, three or more classes
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`; their results are `Results`, arrays by R's names. A
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`; their results are `Results`, arrays by R's names. A
 response of three or more classes makes a `MulticlassModel` (`Bart.bartMachineClasses` or `Bart.bartMachineMulticlass`), as in R's `bartMachine()`. The files they
 save are read by R and every other package, and `Bart.bartMachineLoad(contentsOf:)` reads a file of any kind. A multiclass model has R's other studies too: `pdPlot` (its figure has a panel per
 class), `investigateVarImportance` by forest, and `MulticlassModel.covImportanceTest`.
@@ -37,6 +37,10 @@ try causal.bartMachineSave(to: URL(fileURLWithPath: "causal.bart"))
 if case .wrapper(let loaded) = try Bart.bartMachineLoad(contentsOf: URL(fileURLWithPath: "causal.bart")) {
     print(loaded.kind.label)                                // causal
 }
+var own = WrapperOptions()
+(own.family, own.exposure) = (.negativeBinomial, years)
+let counts = try Bart.bartMachineCount(x, y: claims, options: options, wrapperOptions: own)
+let upper = try counts.predictCount(newData, exposure: [10]).vector("pi_upper")   // of a new count over 10 years
 ```
 
 - [The vignette](Sources/BartMachine/BartMachine.docc/Vignette.md), an article of the DocC documentation: the counterpart of the R package's
@@ -49,9 +53,11 @@ if case .wrapper(let loaded) = try Bart.bartMachineLoad(contentsOf: URL(fileURLW
 
 ## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
 
-`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` (`getErrorDensity()`), or an ordered factor
 as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart.bartMachineLoad(contentsOf:)` reads their
 files too.
+Only `Bart.bartMachineExtended` takes nonparametric errors (`BartOptions.nonparametricErrors`): `Bart.bartMachine` and all other functions refuse them.
+A quantile of the response instead of its mean (`BartOptions.quantile`) is for `Bart.bartMachineExtended` and `Bart.kFoldCv`, whose errors are then the check loss; it has credible but no prediction intervals.
 
 ```swift
 var parts = ExtendedOptions()

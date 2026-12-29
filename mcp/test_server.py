@@ -73,8 +73,8 @@ call("notifications/initialized", notify=True)
 tool_definitions = {t["name"]: t for t in call("tools/list")["result"]["tools"]}
 names = set(tool_definitions)
 check({"fit_model", "predict", "variable_importance", "variable_selection", "convergence_diagnostics", "partial_dependence",
-       "cross_validate", "save_model", "load_model", "list_models", "fit_causal", "fit_survival", "fit_recurrent", "fit_hurdle",
-       "hazard_ratio", "summarize_model", "importance_test", "error_assumptions", "linearity_test",
+       "cross_validate", "save_model", "load_model", "list_models", "fit_causal", "fit_survival", "fit_recurrent", "fit_hurdle", "fit_count",
+       "hazard_ratio", "summarize_model", "importance_test", "error_assumptions", "error_density", "linearity_test",
        "check_assumption_homoskedasticity", "check_assumption_independence"} <= names, "tools/list has every tool")
 # only R reads RDS files, whatever else the other servers get
 R_SERVER = "allow_rds" in tool_definitions["load_model"]["inputSchema"]["properties"]
@@ -288,13 +288,34 @@ hurdle_rows = [{"x1": r["x1"], "x2": r["x2"], "spend": 0 if random.random() > r[
 err, hd = tool("fit_hurdle", data=hurdle_rows, response="spend", num_trees=10, num_burn_in=50, num_samples=200)
 err2, p = tool("predict", model_id=hd["model_id"], data=hurdle_rows[:3])
 check(not err and hd["kind"] == "hurdle" and not err2 and all(0 <= q["prob_zero"] <= 1 for q in p["predictions"]), "fit_hurdle and predict")
+counting = random.Random(8)  # of its own, so that the data below stay as they were
+count_rows = [{"x1": r["x1"], "x2": r["x2"], "hours": h, "calls": sum(counting.random() < 0.05 for _ in range(int(20 * h * (0.5 + 4 * r["x1"]))))}
+              for r in rows for h in [round(counting.uniform(0.5, 4), 2)]]
+err, ct = tool("fit_count", data=count_rows, response="calls", exposure_column="hours", family="negative_binomial", num_trees=10, num_burn_in=50, num_samples=200)
+err2, p = tool("predict", model_id=ct["model_id"], data=count_rows[:3], exposure_column="hours")
+err3, rate = tool("predict", model_id=ct["model_id"], data=count_rows[:3])
+check(not err and ct["kind"] == "count" and ct["family"] == "negative_binomial" and ct["dispersion_lower"] < ct["dispersion"] < ct["dispersion_upper"]
+      and "hours" not in ct["covariates"], "fit_count")
+check(not err2 and not err3 and all(q["pi_lower"] <= q["y_hat"] <= q["pi_upper"] and 0 <= q["prob_zero"] <= 1 and abs(q["y_hat"] - r["hours"] * one["y_hat"]) < 1e-3 * q["y_hat"]
+                                    for q, one, r in zip(p["predictions"], rate["predictions"], count_rows)) and "exposure of 1" in rate["prediction_is"],
+      "the expected counts are the exposures times the rates")
+err, msg = tool("fit_count", data=[{**r, "calls": r["calls"] + 0.5} for r in count_rows], response="calls")
+check(err and "whole numbers" in msg, "counts must be whole numbers")
+err, msg = tool("fit_count", data=count_rows, response="calls", q=0.8)
+check(err and ("error variance" if R_SERVER else "q") in msg, "a count model has no error variance")
+err, msg = tool("predict", model_id=hd["model_id"], data=count_rows[:3], exposure_column="hours")
+check(R_SERVER or (err and "exposure_column is for count models" in msg), "exposures are for counts")
+err, lo = tool("fit_model", data=[{"x1": r["x1"], "kind": ("low", "mid", "high")[min(2, int(3 * r["x1"]))]} for r in rows], response="kind", multiclass_method="logit",
+               num_trees=10, num_burn_in=50, num_samples=100)
+err2, p = tool("predict", model_id=lo["model_id"], data=rows[:3])
+check(not err and not err2 and lo["multiclass_method"] == "logit" and all(abs(sum(q.values()) - 1) < 1e-3 for q in p["predictions"]), "a multinomial logistic model")
 with tempfile.TemporaryDirectory() as d:
     ok = True
-    for m in (cz, sv, hd):
+    for m in (cz, sv, hd, ct, lo):
         e1, _ = tool("save_model", model_id=m["model_id"], path=os.path.join(d, m["model_id"] + ".bart"))
         e2, back = tool("load_model", path=os.path.join(d, m["model_id"] + ".bart"))
         ok = ok and not e1 and not e2 and back["kind"] == m["kind"]
-    check(ok, "causal, survival and hurdle models through the engine's file")
+    check(ok, "causal, survival, hurdle, count and logit models through the engine's file")
 aft_rows = []
 for r in rows:
     log_t, log_c = 1 + r["x1"] + random.gauss(0, 0.3), random.uniform(0.5, 2.5)
@@ -319,6 +340,21 @@ check(not err and not err2 and all(q["pi_lower"] < q["prediction"] < q["pi_upper
 err, ea = tool("error_assumptions", model_id=vf["model_id"])
 err2, msg = tool("check_assumption_homoskedasticity", model_id=vf["model_id"])
 check(not err and 0 <= ea["normality_pval"] <= 1 and err2 and "heteroskedastic" in msg, "which checks a model with heteroskedastic noise has")
+err, df = tool("fit_model", data=regression, response="y", nonparametric_errors=True, error_prior={"nu": 5, "max_clusters": 8}, **SMALL)
+err2, p = tool("predict", model_id=df["model_id"], data=regression[:5], intervals="prediction")
+check(not err and not err2 and df["nonparametric_errors"] is True and df["mean_num_clusters"] >= 1 and all(q["pi_lower"] < q["prediction"] < q["pi_upper"] for q in p["predictions"]),
+      "nonparametric errors")
+err, ed = tool("error_density", model_id=df["model_id"])
+err2, at = tool("error_density", model_id=df["model_id"], grid=[-1, 0, 1], conf_level=0.8)
+check(not err and not err2 and len(ed["density"]) == 21 and [q["error"] for q in at["density"]] == [-1, 0, 1] and abs(ed["error_sd"] - df["sigma_estimate"]) < 1e-3 * ed["error_sd"]
+      and all(0 <= q["lower"] <= q["upper"] for q in ed["density"] + at["density"]), "error_density gives the density of the errors")
+err, msg = tool("error_density", model_id=vf["model_id"])
+err2, msg2 = tool("error_assumptions", model_id=df["model_id"])
+check(err and "nonparametric_errors" in msg and err2 and "does not assume normal errors" in msg2, "which checks a model with nonparametric errors has")
+for more, says in ((dict(heteroskedastic=True), "heteroskedastic"), (dict(random_intercepts="g"), "random_intercepts"), (dict(error_prior={"nu": 2}), "above 2"),
+                   (dict(error_prior={"df": 2}), "df"), (dict(nonparametric_errors=False, error_prior={"nu": 5}), "nonparametric_errors"), (dict(tune=True, k_folds=2), "nonparametric_errors")):
+    err, msg = tool("fit_model", **{**dict(data=regression, response="y", nonparametric_errors=True), **{k: v for k, v in SMALL.items() if not (k == "num_trees" and "tune" in more)}, **more})
+    check(err and says in msg, f"nonparametric errors refuse {more}")
 err, lf = tool("fit_model", data=regression, response="y", linear_covariates=["x2"], random_intercepts="g", **SMALL)
 err2, s = tool("summarize_model", model_id=lf["model_id"])
 check(not err and lf["kind"] == "regression" and not err2 and s["summary"]["num_trees"] == 10 and s["inclusion"], "a linear part and random intercepts")
@@ -429,6 +465,55 @@ for what, says, arguments in (
     check(err and says in msg, f"fit_model with response_transform log refuses {what}")
 err, msg = tool("fit_model", data=skewed, response="pay", response_transform="sqrt")
 check(err and "response_transform must be one of none, log" in msg, "an unknown response_transform is an error that names the ones there are")
+# quantile models: the check loss, a k of 5 unless one is given, no prediction intervals
+err, qm = tool("fit_model", data=regression, response="y", quantile=0.8, num_chains=2, **SMALL)
+err2, q5 = tool("fit_model", data=regression, response="y", quantile=0.8, k=5, num_chains=2, **SMALL)
+err3, q2 = tool("fit_model", data=regression, response="y", quantile=0.8, k=2, num_chains=2, **SMALL)
+check(not err and not err2 and not err3 and qm["kind"] == "regression" and qm["quantile"] == 0.8 and qm["k"] == 5 and q2["k"] == 2 and qm["training_check_loss"] > 0
+      and 0.6 < qm["training_share_below"] < 1 and qm["training_check_loss"] == q5["training_check_loss"] != q2["training_check_loss"]
+      and "training_rmse" not in qm and "sigma_estimate" not in qm, "fit_model with quantile: k is 5 by default, and 2 if 2 is given")
+err, p = tool("predict", model_id=qm["model_id"], data=regression[:5], intervals="credible")
+err2, m = tool("predict", model_id=fit["model_id"], data=regression[:5])
+check(not err and not err2 and all(a["ci_lower"] < a["prediction"] < a["ci_upper"] for a in p["predictions"]) and "0.8 quantile of y" in p["prediction_is"]
+      and p["predictions"][0]["prediction"] != m["predictions"][0]["prediction"], "predict of a quantile model: the quantile and its credible intervals")
+err, msg = tool("predict", model_id=qm["model_id"], data=regression[:5], intervals="prediction")
+check(err and "fit two models, with quantile 0.05 and 0.95" in msg, "a quantile model has no prediction intervals, and the error says how to get an interval")
+err, s = tool("summarize_model", model_id=qm["model_id"])
+check(not err and "Model of the 0.8 quantile of y with k = 5" in s["printed_summary"] and s["summary"]["check_loss"] == qm["training_check_loss"] and "rmse" not in s["summary"],
+      "summarize_model of a quantile model")
+err, a = tool("convergence_diagnostics", model_id=qm["model_id"])
+check(not err and a["max_rhat"] > 0, "convergence_diagnostics of a quantile model")
+for name, arguments in (("variable_importance", {}), ("variable_selection", {}), ("importance_test", {}), ("error_assumptions", {}), ("check_assumption_homoskedasticity", {}),
+                        ("check_assumption_independence", dict(order=list(range(60)))), ("partial_dependence", dict(predictor="x1"))):
+    err, msg = tool(name, model_id=qm["model_id"], **arguments)
+    check(err and msg == f"Error: {name} does not take quantile models; this one is of the 0.8 quantile", f"{name} refuses a quantile model")
+err, ql = tool("fit_model", data=regression, response="y", quantile=0.3, linear_covariates=["x2"], random_intercepts="g", **SMALL)
+check(not err and ql["quantile"] == 0.3 and ql["k"] == 5, "a quantile model with a linear part and random intercepts")
+with tempfile.TemporaryDirectory() as d:
+    path = os.path.join(d, "quantile.bart")
+    err, _ = tool("save_model", model_id=q2["model_id"], path=path)
+    err2, back = tool("load_model", path=path)
+    err3, p1 = tool("predict", model_id=q2["model_id"], data=regression[:5], intervals="credible")
+    err4, p2 = tool("predict", model_id=back.get("model_id"), data=regression[:5], intervals="credible")
+    check(not any((err, err2, err3, err4)) and back["quantile"] == 0.8 and back["k"] == 2 and "training_check_loss" not in back and p1 == p2, "a quantile model through the engine's file")
+err, cv = tool("cross_validate", data=regression, response="y", quantile=0.8, k_folds=3, num_trees=10)
+check(not err and cv["quantile"] == 0.8 and cv["check_loss"] > 0 and 0 < cv["share_below"] <= 1 and "PseudoR1" in cv and "rmse" not in cv, "cross_validate with quantile gives the check loss")
+two = [{"x1": r["x1"], "label": r["label"]} for r in rows]
+for name in ("fit_model", "cross_validate"):
+    for what, says, arguments in (("0", "quantile must be a number strictly between 0 and 1", dict(data=regression, response="y", quantile=0)),
+                                  ("1", "quantile must be a number strictly between 0 and 1", dict(data=regression, response="y", quantile=1)),
+                                  ("two classes", "quantile: only for a regression", dict(data=two, response="label", quantile=0.5)),
+                                  ("an ordinal response", "quantile: only for a regression", dict(data=three_kinds, response="kind", ordered_levels=["low", "mid", "high"], quantile=0.5)),
+                                  ("response_transform log", "quantile does not take response_transform log", dict(data=skewed, response="pay", response_transform="log", quantile=0.5))):
+        err, msg = tool(name, **arguments)
+        check(err and says in msg, f"{name} with quantile refuses {what}")
+for what, says, arguments in (("three classes", "quantile: only for a regression", dict(data=three_kinds, response="kind")),
+                              ("a censored response", "quantile does not take censored_column or upper_column", dict(data=aft_rows, response="log_time", censored_column="cens")),
+                              ("heteroskedastic", "quantile does not take heteroskedastic", dict(data=regression, response="y", heteroskedastic=True)),
+                              ("tune", "quantile does not take tune", dict(data=regression, response="y", tune=True)),
+                              ("tune with a linear part", "quantile does not take tune", dict(data=regression, response="y", tune=True, linear_covariates=["x2"]))):
+    err, msg = tool("fit_model", quantile=0.5, **arguments)
+    check(err and says in msg, f"fit_model with quantile refuses {what}")
 for name, key in (("error_assumptions", "note"), ("check_assumption_homoskedasticity", "note")):
     err, a = tool(name, model_id=fit["model_id"])
     check(not err and "response_transform log" in a[key] and "heteroskedastic true" in a[key], f"{name} says what to try when the check fails")

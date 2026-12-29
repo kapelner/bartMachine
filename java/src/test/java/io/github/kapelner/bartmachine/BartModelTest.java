@@ -68,7 +68,7 @@ class BartModelTest {
         BartOptions o = BartOptions.defaults();
         assertEquals(50, o.numTrees());
         assertEquals(0.95, o.alpha());
-        assertEquals(2, o.k());
+        assertTrue(o.k().isEmpty() && o.quantile().isEmpty());
         assertTrue(o.seed().isEmpty() && o.sigSqEst().isEmpty());
         assertEquals(3, o.mhProbSteps().length);
     }
@@ -82,7 +82,7 @@ class BartModelTest {
                 .covPriorVec(16, 17).interactionConstraints(List.of(List.of("a"))).build().toBuilder().build();
         assertEquals(List.of(1, 2, 3, 9, 10, 11, 12, 13),
                 List.of(all.numTrees(), all.numBurnIn(), all.numSamples(), all.numChains(), all.thin(), all.numCuts(), all.numWarmStart(), all.factorOrders()));
-        assertEquals(List.of(0.4, 5.0, 6.0, 0.7, 8.0), List.of(all.alpha(), all.beta(), all.k(), all.q(), all.nu()));
+        assertEquals(List.of(0.4, 5.0, 6.0, 0.7, 8.0), List.of(all.alpha(), all.beta(), all.k().getAsDouble(), all.q(), all.nu()));
         assertArrayEquals(new double[] {1, 2, 3}, all.mhProbSteps());
         assertTrue(all.dispersedStarts() && all.changeAnyNode() && all.sampleK() && !all.sparse() && all.useMissingData() && all.missingIndicators());
         assertEquals(BartOptions.VarianceEstimate.VARIANCE, all.varianceEstimate());
@@ -326,7 +326,7 @@ class BartModelTest {
     void crossValidation() {
         Grid grid = Grid.builder().k(2, 5).numTrees(5, 10).build();
         assertEquals(4, grid.size());
-        assertEquals(5, grid.at(2, SMALL).k());
+        assertEquals(5, grid.at(2, SMALL).k().getAsDouble());
         assertEquals(5, grid.at(2, SMALL).numTrees());
         assertEquals(50, grid.at(2, SMALL).numBurnIn());
         CrossValidation cv = Bart.kFoldCv(regression.data, regression.response, SMALL, grid, 4, RUN);

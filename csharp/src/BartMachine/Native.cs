@@ -29,6 +29,10 @@ internal static unsafe partial class Native
         public int* InteractionGroupStarts;
         public int* InteractionColumns;
         public int KeepLeafYAvg, ResponseTransform;
+        // added in 2.4.0
+        public double Quantile;
+        public int NonparametricErrors;
+        public double ErrorPriorNu, ErrorPriorQ, ErrorPriorMeanScale, ErrorPriorMaxClusters, ErrorPriorPower, ErrorPriorConcentration;
     }
 
     /// <summary>bart_grid</summary>
@@ -57,6 +61,10 @@ internal static unsafe partial class Native
         public byte* EventLevel;
         public int NumTimePoints;
         public int LogTransform;
+        public int NegativeBinomial;
+        public double* Exposure;
+        public double PriorSd;
+        public double DispersionPriorA, DispersionPriorB; // an array of two in C
     }
 
     /// <summary>bart_multiclass_options</summary>
@@ -150,6 +158,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial byte* bart_last_error();
     [LibraryImport(Library)] internal static partial byte* bart_version();
     [LibraryImport(Library)] internal static partial int bart_regression_errors(double* y, double* prediction, int n, double* result);
+    [LibraryImport(Library)] internal static partial int bart_quantile_errors(double* y, double* prediction, int n, double quantile, double* result);
     [LibraryImport(Library)] internal static partial int bart_classification_errors(double* y, double* prob, int n, double probRule, int* counts, double* result);
     [LibraryImport(Library)] internal static partial int bart_replicates(TableHandle data, double* y, Options* options, int numModels, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* models);
     [LibraryImport(Library)] internal static partial int bart_average_prediction(nint* models, int numModels, TableHandle data, int numThreads, double* result);
@@ -256,6 +265,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_fit_events(TableHandle covariates, double* time, int* events, Options* options, WrapperOptions* wrapperOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
     [LibraryImport(Library)] internal static partial int bart_fit_recurrent(TableHandle covariates, int* offsets, double* eventTimes, double* endTime, Options* options, WrapperOptions* wrapperOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
     [LibraryImport(Library)] internal static partial int bart_fit_hurdle(TableHandle covariates, double* y, Options* options, WrapperOptions* wrapperOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_fit_count(TableHandle covariates, double* y, Options* options, WrapperOptions* wrapperOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
     [LibraryImport(Library)] internal static partial void bart_wrapper_free(nint model);
     [LibraryImport(Library)] internal static partial int bart_wrapper_serialize(WrapperHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_wrapper_deserialize(byte* buffer, nuint size, nint* model);
@@ -282,6 +292,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_wrapper_hazard_ratio(WrapperHandle model, TableHandle rows1, TableHandle rows0, int @event, double confLevel, int numThreads, nint* results);
     [LibraryImport(Library)] internal static partial int bart_wrapper_recurrent(WrapperHandle model, TableHandle covariates, int* offsets, double* eventTimes, double* endTime, double confLevel, int numThreads, nint* results);
     [LibraryImport(Library)] internal static partial int bart_wrapper_hurdle(WrapperHandle model, TableHandle covariates, double confLevel, int* seed, int keepDraws, int numThreads, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_wrapper_count(WrapperHandle model, TableHandle covariates, double* exposure, double confLevel, int keepDraws, int numThreads, nint* results);
 
     [LibraryImport(Library)] internal static partial void bart_multiclass_options_default(MulticlassOptions* options, nuint size);
     [LibraryImport(Library)] internal static partial int bart_fit_multiclass(TableHandle data, int* y, byte** classLabels, int numClasses, Options* options, MulticlassOptions* multiclassOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
@@ -353,6 +364,8 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_extended_is_censored(ExtendedHandle model);
     [LibraryImport(Library)] internal static partial int bart_extended_is_heteroskedastic(ExtendedHandle model);
     [LibraryImport(Library)] internal static partial int bart_extended_is_log_response(ExtendedHandle model);
+    [LibraryImport(Library)] internal static partial double bart_extended_quantile(ExtendedHandle model);
+    [LibraryImport(Library)] internal static partial int bart_extended_has_nonparametric_errors(ExtendedHandle model);
     [LibraryImport(Library)] internal static partial int bart_extended_num_samples(ExtendedHandle model);
     [LibraryImport(Library)] internal static partial int bart_extended_num_labels(ExtendedHandle model);
     [LibraryImport(Library)] internal static partial int bart_extended_num_linear_covariates(ExtendedHandle model);
@@ -366,6 +379,7 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_extended_convergence_diagnostics(ExtendedHandle model, nint training, int numRows, int* rows, double rhatThreshold, double gewekeFrac1, double gewekeFrac2, double gewekeZThreshold, int numThreads, nint* result);
     [LibraryImport(Library)] internal static partial int bart_extended_linear_part(ExtendedHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_extended_cutpoints(ExtendedHandle model, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_extended_error_density(ExtendedHandle model, double* grid, int numPoints, double confLevel, int numThreads, nint* results);
     [LibraryImport(Library)] internal static partial int bart_extended_aft_survival(ExtendedHandle model, TableHandle data, double* times, int numTimes, int logScale, double horizon, double confLevel, int keepDraws, int numThreads, nint* results);
     [LibraryImport(Library)] internal static partial int bart_extended_fit_results(ExtendedHandle model, nint* results);
     [LibraryImport(Library)] internal static partial int bart_extended_summary(ExtendedHandle model, byte* buffer, nuint* size);

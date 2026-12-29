@@ -15,7 +15,7 @@ This application is a NIF over the C++ engine of the R package [bartMachine](htt
 
 ## Installing
 
-`{deps, [bartmachine]}.` in `rebar.config`, or `{:bartmachine, "~> 2.3"}` in `mix.exs`. The build compiles the engine with `make` and a C++17
+`{deps, [bartmachine]}.` in `rebar.config`, or `{:bartmachine, "~> 2.4"}` in `mix.exs`. The build compiles the engine with `make` and a C++17
 compiler, which takes a few minutes. Erlang/OTP 27 or later.
 
 ## Data
@@ -248,11 +248,12 @@ binary. The file has the names of the two classes of a classification model. Two
 bartMachine 2.2, for programs that read only that, without names of classes (give them to `set_classes/3` after loading). `bart_machine_load/1` reads all of them, and a model file of any kind, the models of the next two
 sections included, and `kind_of/1` names the kind of a binary.
 
-## Causal effects, survival and hurdle models
+## Causal effects, survival, hurdle models and counts
 
-The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
-`bart_machine_hurdle()` are built from the same forests: `bart_machine_causal/4`, `bart_machine_survival/4`, `bart_machine_competing_risks/4`, `bart_machine_recurrent/4` and
-`bart_machine_hurdle/3`. Each takes the covariates as a table, its responses and one map of options: those of `default_options/0` for every forest it builds
+The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`,
+`bart_machine_hurdle()` and `bart_machine_count()` are built from the same forests: `bart_machine_causal/4`, `bart_machine_survival/4`, `bart_machine_competing_risks/4`, `bart_machine_recurrent/4`,
+`bart_machine_hurdle/3` and `bart_machine_count/3` (Poisson or negative binomial counts with exposures: `#{family => negative_binomial, exposure => Years}`, and
+`predict(Model, New, #{exposure => 10})` for a new count over 10 years). Each takes the covariates as a table, its responses and one map of options: those of `default_options/0` for every forest it builds
 and those of `default_wrapper_options/0` for its own. Results are maps from R's names to lists (a matrix is a list of rows). The test
 `bartmachine_guide_tests:models_test_/0` runs this code.
 
@@ -288,7 +289,7 @@ schedulers and end when the caller dies, as every fit does.
 ## Three or more classes
 
 `bart_machine/3` with more than two classes gives a multiclass model, as R's `bartMachine()` does: the multinomial probit with independent utilities unless
-the option `multiclass_method` says otherwise (`probit`, `sequential`; see `default_multiclass_options/0` and `bart_machine_multiclass/3`). The file holds the class
+the option `multiclass_method` says otherwise (`probit`, `logit`, `sequential`; see `default_multiclass_options/0` and `bart_machine_multiclass/3`). The file holds the class
 labels.
 
 ```erlang

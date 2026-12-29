@@ -40,7 +40,7 @@ public class ExtendedTests
     private static BartData Extra() => new() { { "x1", new[] { 0.5 } }, { "x2", new[] { 0.5 } }, { "g", new[] { "a" } }, { "extra", new double[1] } };
 
     private static void SameText(string name, string text) => Assert.Equal(Texts[name],
-        Regex.Replace(Regex.Replace(text, "built in [0-9.e-]+ secs", "built in <time> secs"), "\n\\z", "").Split('\n'));
+        Regex.Replace(Regex.Replace(text, "built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,"), "\n\\z", "").Split('\n'));
 
     private static double[] Flat(double[,] m) => (from j in Enumerable.Range(0, m.GetLength(1)) from i in Enumerable.Range(0, m.GetLength(0)) select m[i, j]).ToArray();
 

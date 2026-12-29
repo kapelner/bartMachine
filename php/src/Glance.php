@@ -18,6 +18,9 @@ final class Glance
      * @param ?float $sigma regression: the square root of the posterior mean of sigma^2
      * @param ?float $rmse regression: the in-sample root mean squared error
      * @param ?float $rSquared regression: the in-sample pseudo-R^2 (R's r.squared)
+     * @param ?float $quantile the quantile that the model is of (Options::$quantile), for which the three above are null
+     * @param ?float $checkLoss of such a model: the in-sample mean check loss
+     * @param ?float $pseudoR1 of such a model: the in-sample pseudo R^1 (R's pseudo.r1)
      * @param ?float $misclassificationError classification and ordinal: the in-sample share of errors
      */
     public function __construct(
@@ -31,6 +34,9 @@ final class Glance
         public readonly ?float $sigma,
         public readonly ?float $rmse,
         public readonly ?float $rSquared,
+        public readonly ?float $quantile,
+        public readonly ?float $checkLoss,
+        public readonly ?float $pseudoR1,
         public readonly ?float $misclassificationError,
     ) {
     }

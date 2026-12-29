@@ -20,14 +20,14 @@ ok = bartmachine:bart_machine_save(Model, "homes.bart").      % read by R, Pytho
 ```
 
 ```elixir
-# mix.exs: {:bartmachine, "~> 2.3"}
+# mix.exs: {:bartmachine, "~> 2.4"}
 x = %{"area" => areas, "city" => cities}
 {:ok, model} = :bartmachine.bart_machine(x, prices, %{seed: 1, num_chains: 4})
 {:ok, means} = :bartmachine.predict(model, new_homes)
 ```
 
 The models of bartMachine 2.3.0 built on the same forests (`bart_machine_causal/4`, `bart_machine_survival/4`, `bart_machine_competing_risks/4`, `bart_machine_recurrent/4`,
-`bart_machine_hurdle/3`, as R's `bart_machine_causal()`, ...) give their results as maps by R's names, and `bart_machine/3` with three or more classes gives a
+`bart_machine_hurdle/3`, `bart_machine_count/3`, as R's `bart_machine_causal()`, ...) give their results as maps by R's names, and `bart_machine/3` with three or more classes gives a
 multiclass model, as R's `bartMachine()` does (`bart_machine_multiclass/3` for the other methods). `bart_machine_load/1` reads a model file of any kind.
 
 ```erlang
@@ -40,13 +40,16 @@ multiclass model, as R's `bartMachine()` does (`bart_machine_multiclass/3` for t
 The build compiles the engine with `make` (see `c_src/Makefile`): it needs make, a C++17 compiler and nothing else, and takes a few minutes.
 The [guide](guides/guide.md) goes through everything, and the [vignette](guides/vignette.md) is the counterpart of R's, with its numbers.
 
-Models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`
-or an ordered factor, and Bayesian causal forests (`bart_machine_bcf()`):
+Models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`,
+`quantile`, `nonparametric_errors` or an ordered factor, and Bayesian causal forests (`bart_machine_bcf()`):
 
 ```erlang
 {ok, Grouped} = bartmachine:bart_machine_extended(X, Y, #{linear_covariates => [age], random_intercepts => school}),
 {ok, #{mean := Mean, sd_mean := Noise}} = bartmachine:predict(Grouped, NewRows, #{}),    % and intervals; get_linear_part/1
 {ok, Chains} = bartmachine:bart_machine_convergence_diagnostics(Grouped, X),                                   % f(x) with the linear part and the intercepts
+{ok, Q90} = bartmachine:bart_machine(X, Y, #{quantile => 0.9}),                                                % the 0.9 quantile of y instead of its mean
+{ok, Skewed} = bartmachine:bart_machine(X, Y, #{nonparametric_errors => true}),                                % errors that are not normal; error_prior
+{ok, #{grid := At, density := Density}} = bartmachine:get_error_density(Skewed),
 {ok, Aft} = bartmachine:bart_machine_extended(X, LogTime, #{censored => Censored}),                            % bart_machine_aft_survival/4
 {ok, Ordered} = bartmachine:bart_machine_ordinal(X, Grade, [low, mid, high], #{}),                             % class_probs, get_cutpoints/1
 {ok, #{averages := Shown}} = bartmachine:pd_plot(Ordered, X, age, [30, 50, 70]),                                 % the probability of every level

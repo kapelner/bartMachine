@@ -285,7 +285,6 @@ class ChecksTest {
     @Test
     void theOtherModelsSummariesAreRs() throws IOException {
         Map<String, double[]> want = numbers("extended");
-        ExtendedTest.read();
         for (String name : List.of("mixed", "mixed_class", "censored", "ordinal", "heteroskedastic")) {
             ExtendedModel[] model = new ExtendedModel[1];
             String[] printed = StudiesTest.printed(() -> model[0] = ExtendedTest.fit(name, TWO.withVerbose(true)));
@@ -332,7 +331,6 @@ class ChecksTest {
     @ParameterizedTest
     @ValueSource(strings = {"interval", "ordinal_cloglog"})
     void theMessagesOfTheOtherAdditionsAreRs(String name) throws IOException {
-        ExtendedTest.read();
         String[] printed = StudiesTest.printed(() -> ExtendedTest.fit(name, TWO.withVerbose(true)).close());
         assertEquals(StudiesTest.textOf(FOLDER.resolve("messages.txt"), name), Arrays.asList(printed[0].replaceFirst("\n$", "").split("\n", -1)));
         assertArrayEquals(new String[] {"", ""}, StudiesTest.printed(() -> ExtendedTest.fit(name, TWO).close()));
@@ -462,7 +460,6 @@ class ChecksTest {
     @Test
     void theHeldOutErrorsOfTheExtendedModelsAreRs() throws IOException {
         Map<String, double[]> want = numbers("extended");
-        ExtendedTest.read();
         Map<String, List<String>> columns = WrapperTest.csvOf(Reference.DIRECTORY.resolve("wrappers/data.csv"));
         double[] y = columns.get("y").stream().mapToDouble(Double::parseDouble).toArray();
         double[] time = columns.get("time").stream().mapToDouble(Double::parseDouble).toArray();

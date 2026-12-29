@@ -35,7 +35,7 @@ const TEXTS = {};
 }
 // The last text of the file has lost the blank lines at its end above
 const trimmed = (lines) => lines.join("\n").replace(/\n+$/, "");
-const sameText = (name, text) => assert.equal(trimmed(text.replace(/built in [0-9.e-]+ secs/, "built in <time> secs").split("\n")), trimmed(TEXTS[name]));
+const sameText = (name, text) => assert.equal(trimmed(text.replace(/built in [0-9.e-]+ secs on [0-9]+ cores?,/, "built in <time> secs on 2 cores,").split("\n")), trimmed(TEXTS[name]));
 
 export const models = (bart) => ({
   mixed: ["random_intercepts", (o) => bart.bartMachineExtended(X, Y, { linearCovariates: "x2", randomIntercepts: "g", ...o })],

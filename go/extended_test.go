@@ -26,11 +26,11 @@ func extendedTexts(t *testing.T) map[string]string {
 	return texts
 }
 
-var timeOfBuild = regexp.MustCompile(`built in [0-9.e-]+ secs`)
+var timeOfBuild = regexp.MustCompile(`built in [0-9.e-]+ secs on [0-9]+ cores?,`)
 
 func sameMasked(t *testing.T, name, got, want string) {
 	t.Helper()
-	sameText(t, name, strings.TrimRight(timeOfBuild.ReplaceAllString(got, "built in <time> secs"), "\n"), want)
+	sameText(t, name, strings.TrimRight(timeOfBuild.ReplaceAllString(got, "built in <time> secs on 2 cores,"), "\n"), want)
 }
 
 // wrapperRows are the predictors of the data at some rows, with the groups.
@@ -598,7 +598,8 @@ func TestMessagesOfTheOptionsOfAnExtendedFit(t *testing.T) {
 
 func TestNamesOfTheExtendedKinds(t *testing.T) {
 	for kind, name := range map[Kind]string{KindLinearPart: "linear_part", KindRandomIntercepts: "random_intercepts", KindOrdinal: "ordinal",
-		KindHeteroskedastic: "heteroskedastic", KindBCF: "bcf", KindCensored: "censored", KindLogResponse: "log_response"} {
+		KindHeteroskedastic: "heteroskedastic", KindBCF: "bcf", KindCensored: "censored", KindLogResponse: "log_response",
+		KindQuantile: "quantile", KindNonparametricErrors: "nonparametric_errors"} {
 		if kind.String() != name {
 			t.Errorf("%d is %q, not %q", int(kind), kind, name)
 		}

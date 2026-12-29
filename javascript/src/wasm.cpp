@@ -107,6 +107,18 @@ void set_options(bart::FitOptions& o, const val& given) {
   if (has("response_transform")) {
     set_response_transform(o, given["response_transform"].as<std::string>());
   }
+  if (has("quantile")) {
+    set_quantile(o, given["quantile"].as<double>(), has("k"));
+  }
+  if (has("nonparametric_errors")) {
+    set("nonparametric_errors", o.nonparametric_errors, given["nonparametric_errors"]);
+  }
+  if (has("error_prior")) {  // pairs of a name and a number
+    const val parts = given["error_prior"];
+    for (int i = 0; i < parts["length"].as<int>(); i++) {
+      set_error_prior(o, parts[i][0].as<std::string>(), parts[i][1].as<double>());
+    }
+  }
   if (has("sig_sq_est")) {
     set_sig_sq_est(o, given["sig_sq_est"].as<double>());
   }
@@ -138,7 +150,9 @@ val default_options() {
   out.set("keep_leaf_y_avg", o.keep_leaf_y_avg);  // not in bart_option_names.hpp
   out.set("s_sq_y", std::string("mse"));
   out.set("response_transform", std::string("none"));
-  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+  out.set("nonparametric_errors", o.nonparametric_errors);
+  out.set("error_prior", val::null());
+  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints", "quantile"}) {
     out.set(name, val::null());
   }
   return out;
@@ -519,6 +533,13 @@ O wrapper_options_of(const val& given, const val& wrapper) {
   if constexpr (std::is_same_v<O, bart::HurdleFitOptions>) {
     take("log_transform", o.log_transform);
   }
+  if constexpr (std::is_same_v<O, bart::CountFitOptions>) {
+    take("negative_binomial", o.negative_binomial);
+    take("exposure", o.exposure);
+    take("prior_sd", o.prior_sd);
+    take("dispersion_prior_a", o.dispersion_prior_a);
+    take("dispersion_prior_b", o.dispersion_prior_b);
+  }
   return o;
 }
 
@@ -538,6 +559,12 @@ val default_wrapper_options() {
   out.set("event_level", c.event_level);
   out.set("num_time_points", e.num_time_points);
   out.set("log_transform", h.log_transform);
+  const bart::CountFitOptions n;
+  out.set("negative_binomial", n.negative_binomial);
+  out.set("exposure", val::null());
+  out.set("prior_sd", n.prior_sd);
+  out.set("dispersion_prior_a", n.dispersion_prior_a);
+  out.set("dispersion_prior_b", n.dispersion_prior_b);
   return out;
 }
 
@@ -640,6 +667,20 @@ class Wrapper {
       return results_of(m_.hurdle(data.table, conf_level, has ? &s : nullptr, keep_draws, threads));
     });
   }
+  val count(const val& table, int rows, int threads, const val& exposure, double conf_level, bool keep_draws) const {
+    return guarded([&] {
+      const Data data(table, rows);
+      std::vector<double> given;
+      const bool has = !exposure.isNull() && !exposure.isUndefined();
+      if (has) {
+        given = numbers_of<double>(exposure);
+        if (given.size() != static_cast<std::size_t>(rows)) {
+          throw std::invalid_argument("there must be one exposure per row");
+        }
+      }
+      return results_of(m_.count(data.table, has ? given.data() : nullptr, conf_level, keep_draws, threads));
+    });
+  }
 
  private:
   bart::WrapperModel m_;
@@ -689,6 +730,18 @@ val fit_hurdle(const val& table, int rows, const val& y, const val& given, const
     }
     const auto o = wrapper_options_of<bart::HurdleFitOptions>(given, wrapper);
     return val(std::make_shared<Wrapper>(bart::WrapperModel::fit_hurdle(data.table, response.data(), o, threads, report_to(on_progress))));
+  });
+}
+
+val fit_count(const val& table, int rows, const val& y, const val& given, const val& wrapper, int threads, const val& on_progress) {
+  return guarded([&] {
+    const Data data(table, rows);
+    const std::vector<double> response = numbers_of<double>(y);
+    if (response.size() != static_cast<std::size_t>(rows)) {
+      throw std::invalid_argument("y must have an element per row of the data");
+    }
+    const auto o = wrapper_options_of<bart::CountFitOptions>(given, wrapper);
+    return val(std::make_shared<Wrapper>(bart::WrapperModel::fit_count(data.table, response.data(), o, threads, report_to(on_progress))));
   });
 }
 
@@ -911,6 +964,8 @@ class Extended {
     out.set("censored", m_.censored());
     out.set("heteroskedastic", m_.heteroskedastic());
     out.set("log_response", m_.log_response());
+    out.set("quantile", m_.quantile());
+    out.set("nonparametric_errors", m_.nonparametric_errors());
     out.set("num_samples", m_.num_samples());
     out.set("labels", array_of(m_.labels()));
     out.set("linear_covariates", array_of(m_.linear_covariates()));
@@ -942,6 +997,9 @@ class Extended {
   }
   val linear_part() const {
     return guarded([&] { return results_of(m_.linear_part()); });
+  }
+  val error_density(int threads, const val& grid, double conf_level) const {
+    return guarded([&] { return results_of(m_.error_density(numbers_of<double>(grid), conf_level, threads)); });
   }
   val cutpoints() const {
     return guarded([&] { return results_of(m_.cutpoints()); });
@@ -1428,6 +1486,14 @@ val regression_errors(const val& y_given, const val& prediction_given) {
   });
 }
 
+val quantile_errors(const val& y_given, const val& prediction_given, double quantile) {
+  return guarded([&] {
+    const std::vector<double> y = numbers_of<double>(y_given), prediction = numbers_of<double>(prediction_given);
+    if (y.size() != prediction.size()) throw std::invalid_argument("there must be one prediction per value of y");
+    return array_of(bart::quantile_error_values(y.data(), prediction.data(), static_cast<int>(y.size()), quantile));
+  });
+}
+
 val classification_errors(const val& y_given, const val& prob_given, double prob_rule) {
   return guarded([&] {
     const std::vector<double> y = numbers_of<double>(y_given), prob = numbers_of<double>(prob_given);
@@ -1591,6 +1657,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("reduce", &reduce);
   emscripten::function("average_prediction", &average_prediction);
   emscripten::function("regression_errors", &regression_errors);
+  emscripten::function("quantile_errors", &quantile_errors);
   emscripten::function("classification_errors", &classification_errors);
   emscripten::constant("engine_version", std::string(BART_VERSION));
   emscripten::function("default_options", &default_options);
@@ -1622,12 +1689,14 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("event_curves", &Wrapper::event_curves)
       .function("hazard_ratio", &Wrapper::hazard_ratio)
       .function("recurrent", &Wrapper::recurrent)
-      .function("hurdle", &Wrapper::hurdle);
+      .function("hurdle", &Wrapper::hurdle)
+      .function("count", &Wrapper::count);
   emscripten::function("default_wrapper_options", &default_wrapper_options);
   emscripten::function("fit_causal", &fit_causal);
   emscripten::function("fit_events", &fit_events);
   emscripten::function("fit_recurrent", &fit_recurrent);
   emscripten::function("fit_hurdle", &fit_hurdle);
+  emscripten::function("fit_count", &fit_count);
   emscripten::function("deserialize_wrapper", &deserialize_wrapper);
   emscripten::function("kind_of", &kind_of);
   emscripten::class_<MulticlassModel>("Multiclass")
@@ -1659,6 +1728,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("partial_dependence", &Extended::partial_dependence)
       .function("linear_part", &Extended::linear_part)
       .function("cutpoints", &Extended::cutpoints)
+      .function("error_density", &Extended::error_density)
       .function("fit_results", &Extended::fit_results)
       .function("summary", &Extended::summary)
       .function("summary_values", &Extended::summary_values)

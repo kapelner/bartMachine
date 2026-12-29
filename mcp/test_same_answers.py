@@ -66,6 +66,10 @@ for r in rows:
 more = random.Random(5)
 for r in rows:
     r["pay"] = 1000 * math.exp(2 * r["x1"] + more.gauss(0, 0.4))
+more = random.Random(6)
+for r in rows:
+    r["hours"] = round(more.uniform(0.5, 4), 2)
+    r["calls"] = sum(more.random() < 0.02 for _ in range(int(50 * r["hours"] * (0.5 + 2 * r["x1"]))))
 X = ("x1", "x2", "g", "f")
 history = [[t for t in range(1, r["time"] + 1) if t % 3 == 1] for r in rows]
 
@@ -82,16 +86,23 @@ FITS = {
     "classification of texts": ("fit_model", dict(data=data("label"), response="label", num_chains=2)),
     "multiclass": ("fit_model", dict(data=data("kind"), response="kind", num_chains=1)),
     "multiclass, sequential": ("fit_model", dict(data=data("kind"), response="kind", num_chains=1, multiclass_method="sequential", class_order=["mid", "low", "top"])),
+    "multiclass, logit": ("fit_model", dict(data=data("kind"), response="kind", num_chains=2, multiclass_method="logit")),
     "causal": ("fit_causal", dict(data=data("z", "y"), response="y", treatment="z", num_chains=1)),
     "causal, binary": ("fit_causal", dict(data=data("z", "label"), response="label", treatment="z", num_chains=1, propensity=False, conf_level=0.9)),
     "survival": ("fit_survival", dict(data=data("time", "event"), time="time", event="event", num_chains=1)),
     "competing risks": ("fit_survival", dict(data=data("time", "cause"), time="time", event="cause", num_chains=1, num_time_points=5)),
     "recurrent": ("fit_recurrent", dict(data=data("time"), end_time="time", event_times=history, num_chains=1)),
     "hurdle": ("fit_hurdle", dict(data=data("spend"), response="spend", num_chains=1)),
+    "count": ("fit_count", dict(data=data("calls"), response="calls", num_chains=1)),
+    "count, negative binomial": ("fit_count", dict(data=data("calls", "hours"), response="calls", exposure_column="hours", family="negative_binomial", prior_sd=0.7,
+                                                   dispersion_prior=[4, 2], conf_level=0.9, num_chains=2)),
     "bcf": ("fit_causal", dict(data=data("z", "y"), response="y", treatment="z", method="bcf", num_chains=1, exclude_flagged=True, conf_level=0.9)),
     "censored": ("fit_model", dict(data=data("log_time", "cens"), response="log_time", censored_column="cens", num_chains=2)),
     "censored, intervals": ("fit_model", dict(data=data("y", "upper"), response="y", upper_column="upper", num_chains=1)),
     "heteroskedastic": ("fit_model", dict(data=data("y"), response="y", heteroskedastic=True, num_chains=2)),
+    "nonparametric errors": ("fit_model", dict(data=data("y"), response="y", nonparametric_errors=True, num_chains=2)),
+    "nonparametric errors, linear part": ("fit_model", dict(data=data("y", "w"), response="y", nonparametric_errors=True, error_prior={"nu": 5, "q": 0.9, "mean_scale": 5},
+                                                              linear_covariates=["w"], num_chains=1)),
     "ordinal": ("fit_model", dict(data=data("kind"), response="kind", ordered_levels=["low", "mid", "top"], num_chains=2)),
     "ordinal, cloglog": ("fit_model", dict(data=data("kind"), response="kind", ordered_levels=["top", "mid", "low"], ordinal_link="cloglog", num_chains=1)),
     "ordinal, linear part and random intercepts": ("fit_model", dict(data=data("kind", "w"), response="kind", ordered_levels=["low", "mid", "top"], linear_covariates=["w"],
@@ -102,8 +113,11 @@ FITS = {
     "log": ("fit_model", dict(data=data("pay"), response="pay", response_transform="log", num_chains=2)),
     "log, heteroskedastic": ("fit_model", dict(data=data("pay"), response="pay", response_transform="log", heteroskedastic=True, num_chains=2)),
     "log, linear part and random intercepts": ("fit_model", dict(data=data("pay", "w"), response="pay", response_transform="log", linear_covariates=["w"], random_intercepts="g", num_chains=2)),
+    "quantile": ("fit_model", dict(data=data("y"), response="y", quantile=0.8, num_chains=2)),
+    "quantile, k of 2": ("fit_model", dict(data=data("y"), response="y", quantile=0.8, k=2, num_chains=1)),
+    "quantile, linear part and random intercepts": ("fit_model", dict(data=data("y", "w"), response="y", quantile=0.3, linear_covariates=["w"], random_intercepts="g", num_chains=2)),
 }
-WITH_PARTS = ("linear part", "random intercepts", "linear part and random intercepts", "log, linear part and random intercepts",
+WITH_PARTS = ("quantile, linear part and random intercepts", "nonparametric errors, linear part", "linear part", "random intercepts", "linear part and random intercepts", "log, linear part and random intercepts",
               "ordinal, linear part and random intercepts")
 OF_ORDINAL = [("variable_importance", dict(num_replicates=3)), ("importance_test", dict(num_permutations=9)), ("importance_test", dict(predictors=["x1", "g"], num_permutations=9)),
               ("partial_dependence", dict(predictor="x1", conf_level=0.9)), ("partial_dependence", dict(predictor="f_TRUE")), ("summarize_model", {})]
@@ -112,17 +126,21 @@ OF_MIXED_ORDINAL = [*OF_ORDINAL, ("importance_test", dict(predictors=["w"], num_
 
 
 def predictions(server, kind, id):
-    new = dict(model_id=id, data=data("time", "w", n=8))
-    if kind.startswith(("regression", "censored", "heteroskedastic", "linear part", "random intercepts", "log")) and kind != "linear part and random intercepts":
+    new = dict(model_id=id, data=data("time", "w", "hours", n=8))
+    if kind.startswith(("regression", "censored", "heteroskedastic", "nonparametric errors", "linear part", "random intercepts", "log")) and kind != "linear part and random intercepts":
         if kind.startswith("censored"):
             return [server.tool("predict", intervals="credible", **new), server.tool("predict", intervals="prediction", conf_level=0.8, **new),
                     server.tool("predict", times=[1, 2, 4, 8], **new), server.tool("predict", times=[0.5, 1, 2], log_scale=False, rmst_horizon=1.5, conf_level=0.8, **new)]
         return [server.tool("predict", intervals="credible", **new), server.tool("predict", intervals="prediction", conf_level=0.8, **new)]
     if kind.startswith(("classification", "multiclass", "ordinal", "linear part and")):
         return [server.tool("predict", **new), server.tool("predict", type="class", **new)]
+    if kind.startswith("quantile"):  # no prediction intervals
+        return [server.tool("predict", intervals="credible", conf_level=0.9, **new)]
     if kind == "recurrent":
         return [server.tool("predict", end_time="time", event_times=history[:8], **new)]
     out = [server.tool("predict", **new)]
+    if kind.startswith("count"):
+        out.append(server.tool("predict", exposure_column="hours", conf_level=0.8, **new))
     if kind in ("survival", "competing risks"):
         out += [server.tool("predict", rmst_horizon=3, **new), server.tool("hazard_ratio", model_id=id, data_1=data(n=5), data_0=data()[5:9])]
     return out
@@ -189,8 +207,11 @@ with tempfile.TemporaryDirectory() as folder:
             "ordinal, linear part and random intercepts": [("convergence_diagnostics", {}), *OF_MIXED_ORDINAL],
             "log, linear part and random intercepts": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
             "heteroskedastic": [("error_assumptions", {}), ("convergence_diagnostics", {}), ("summarize_model", {})],
+            "nonparametric errors": [("error_density", {}), ("error_density", dict(grid=[-1, 0, 1], conf_level=0.8)), ("convergence_diagnostics", {}), ("summarize_model", {})],
+            "nonparametric errors, linear part": [("error_density", {}), ("summarize_model", {})],
             "multiclass": [("variable_importance", {}), ("importance_test", dict(num_permutations=9)), ("importance_test", dict(predictors=["x1", "g"], num_permutations=9)), ("summarize_model", {})],
             "multiclass, sequential": [("variable_importance", {}), ("importance_test", dict(predictors=["x1"], num_permutations=9)), ("summarize_model", {})],
+            "multiclass, logit": [("variable_importance", {}), ("importance_test", dict(predictors=["x1"], num_permutations=9)), ("summarize_model", {})],
             "classification of texts": [("importance_test", dict(num_permutations=9)), ("partial_dependence", dict(predictor="x2")), ("convergence_diagnostics", {}),
                                         ("summarize_model", {})],
         }.get(kind, [("summarize_model", {})])
@@ -203,8 +224,12 @@ compare("cross_validate regression", [server.tool("cross_validate", data=data("y
 for name in ("label", "b"):
     compare(f"cross_validate {name}", [server.tool("cross_validate", data=data(name), response=name, num_trees=10) for server in servers])
 compare("log, cross_validate", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log") for server in servers])
+for name, more in (("quantile, cross_validate", {}), ("quantile, cross_validate, median", dict(k_folds=3))):
+    compare(name, [server.tool("cross_validate", data=data("y"), response="y", num_trees=10, quantile=0.5 if more else 0.8, **more) for server in servers])
 compare("log, fit_model with tune", [server.tool("fit_model", data=data("pay"), response="pay", response_transform="log", tune=True, k_folds=3, num_burn_in=50, num_samples=100)
                                      for server in servers])
+compare("multiclass, logit: fit_model with tune", [server.tool("fit_model", data=data("kind"), response="kind", multiclass_method="logit", tune=True, k_folds=3, num_burn_in=50, num_samples=100)
+                                                   for server in servers])
 compare("fit_model with tune", [server.tool("fit_model", data=data("y"), response="y", tune=True, k_folds=3, num_chains=1, num_burn_in=50, num_samples=100) for server in servers])
 ORDINAL = {kind: {name: value for name, value in arguments.items() if name != "num_chains"} for kind, (_, arguments) in FITS.items() if kind.startswith("ordinal")}
 for kind, arguments in ORDINAL.items():

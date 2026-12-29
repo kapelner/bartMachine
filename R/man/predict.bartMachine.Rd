@@ -10,7 +10,8 @@
   type = "prob",
   ...,
   prob_rule_class = NULL,
-  verbose = getOption("bartMachine.verbose", TRUE)
+  verbose = getOption("bartMachine.verbose", TRUE),
+  keep_in_memory = nrow(new_data) <= 10000
 )
 }
 \arguments{
@@ -24,7 +25,7 @@ return the estimate of \eqn{P(Y = 1)}(the ``positive'' class) or ``class'' which
 class of the object, in the original label, based on if the probability estimate is greater
 than \code{prob_rule_class}. Default is ``prob.''}
 
-\item{...}{Parameters that are ignored. \code{prob_rule_class} and \code{verbose} come after \code{...}, so they must be
+\item{...}{Parameters that are ignored. \code{prob_rule_class}, \code{verbose} and \code{keep_in_memory} come after \code{...}, so they must be
 given by their full names (since 1.4.5; other packages' arguments such as \code{prob = TRUE} no longer partially match them).}
 
 \item{prob_rule_class}{The rule to determine when the class estimate is \eqn{Y = 1} (the ``positive'' class) based on the probability estimate. This
@@ -32,6 +33,10 @@ defaults to what was originally specified in the \code{bart_machine} object.}
 
 \item{verbose}{Prints out prediction-related messages. Currently in use only for probability predictions to let the user know which class
 is being predicted. Default is \code{TRUE}. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
+
+\item{keep_in_memory}{Whether what this call prepared stays in memory after it: \code{new_data}, its form for the engine (8 bytes per row and predictor), its posterior
+draws if they were computed, and the model's trees ready for the next prediction. The next call on the same data is then faster; see the details. The default is \code{TRUE} up to 10,000 rows and
+\code{FALSE} above, where the data would take much memory. The results are the same either way.}
 }
 \value{
 If regression, a numeric vector of \code{y_hat}, the best guess as to the response (with \code{quantile} of \code{\link{bartMachine}}, the posterior mean of that quantile). If classification and \code{type = ``prob''},
@@ -46,8 +51,12 @@ Makes a prediction on new data given a fitted BART model for regression or class
 \details{
 \code{predict}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}} and
 \code{\link{bart_machine_get_posterior}} called with the same model on the same data (equal values) share one evaluation
-of the posterior, so calling several of them is faster; the results are the same as without it. The evaluation for the last
-data set is kept (if it has at most 10^7 values, 80 MB). Nothing needs to be done to manage it.
+of the posterior, so calling several of them is faster; the results are the same as without it. Only the last data set is kept, and its posterior draws only if there are at most
+10^7 of them (80 MB). Nothing needs to be done to manage it.
+
+A data set of more than 10,000 rows is not kept: every function then prepares it again, and nothing of it stays in memory after the call. If you call several of these functions on the same
+large data and have the memory, \code{predict} with \code{keep_in_memory = TRUE} before the others keeps it until the next prediction on other data.
+\code{keep_in_memory = FALSE} also gives back what earlier predictions of the session left in memory.
 }
 \examples{
 #Regression example

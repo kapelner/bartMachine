@@ -14,7 +14,10 @@ class Options(c.Structure):
                 ("k", f64), ("q", f64), ("nu", f64), ("mh_prob_steps", f64 * 3), ("num_chains", i32), ("thin", i32), ("num_cuts", i32), ("dispersed_starts", i32),
                 ("change_any_node", i32), ("sample_k", i32), ("sparse", i32), ("num_warm_start", i32), ("factor_orders", i32), ("use_missing_data", i32),
                 ("missing_indicators", i32), ("s_sq_y", i32), ("sig_sq_est", f64), ("has_seed", i32), ("seed", i32), ("cov_prior_vec", ptr),
-                ("num_interaction_groups", i32), ("interaction_group_starts", ptr), ("interaction_columns", ptr), ("keep_leaf_y_avg", i32), ("response_transform", i32)]
+                ("num_interaction_groups", i32), ("interaction_group_starts", ptr), ("interaction_columns", ptr), ("keep_leaf_y_avg", i32), ("response_transform", i32),
+                # added in 2.4.0
+                ("quantile", f64), ("nonparametric_errors", i32), ("error_prior_nu", f64), ("error_prior_q", f64), ("error_prior_mean_scale", f64),
+                ("error_prior_max_clusters", f64), ("error_prior_power", f64), ("error_prior_concentration", f64)]
 
 
 class CvOptions(c.Structure):
@@ -26,6 +29,12 @@ class CvOptions(c.Structure):
 class MulticlassOptions(c.Structure):
     _fields_ = [("size", c.c_size_t), ("method", i32), ("class_order", ptr), ("num_class_order", i32), ("reference_class", i32), ("gamma_variance", f64),
                 ("phi_df", f64), ("phi_scale", f64), ("num_mc", i32)]
+
+
+class WrapperOptions(c.Structure):
+    _fields_ = [("size", c.c_size_t), ("conf_level", f64), ("added_weights", ptr), ("num_added_weights", i32), ("binary", i32), ("propensity", i32),
+                ("propensity_scores", ptr), ("overlap_chisq", i32), ("overlap_cut", f64), ("exclude_flagged", i32), ("event_level", c.c_char_p),
+                ("num_time_points", i32), ("log_transform", i32), ("negative_binomial", i32), ("exposure", ptr), ("prior_sd", f64), ("dispersion_prior", f64 * 2)]
 
 
 for name in ("bart_table_new", "bart_results_values", "bart_results_name"):

@@ -1,4 +1,4 @@
-*! version 2.3.1-beta  22dec2026  bartMachine for Stata: the numbers of the summary of a model
+*! version 2.4.0-beta  22dec2026  bartMachine for Stata: the numbers of the summary of a model
 *! BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bartmachine_summary, rclass
@@ -33,6 +33,7 @@ program define bartmachine_summary, rclass
     return scalar rhat = `bm_rhat'
     return scalar sig_sq_est = `bm_sig_sq_est'
     return scalar sigsq_mean = `bm_sigsq_mean'
+    return scalar num_clusters_mean = `bm_num_clusters_mean'
     return scalar sigma = `bm_sigma'
     return scalar L1_err = `bm_L1_err'
     return scalar L2_err = `bm_L2_err'
@@ -41,6 +42,11 @@ program define bartmachine_summary, rclass
     return scalar normality_p_val = `bm_normality_p_val'
     return scalar zero_mean_p_val = `bm_zero_mean_p_val'
     return scalar misclassification_error = `bm_misclassification_error'
+    return scalar quantile = `bm_quantile'
+    return scalar prior_k = `bm_prior_k'
+    return scalar check_loss = `bm_check_loss'
+    return scalar PseudoR1 = `bm_PseudoR1'
+    return scalar share_below = `bm_share_below'
     return scalar held_out_n = `bm_held_out_n'
     return scalar held_out_rmse = `bm_held_out_rmse'
     return scalar held_out_coverage = `bm_held_out_coverage'

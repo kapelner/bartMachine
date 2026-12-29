@@ -453,7 +453,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 				n = nrow(model_matrix_training_data),
 				p = p,
 				data_column = pre_process_obj$data_column, #the number (0-based) of the column of X behind each column of the model matrix
-				num_cores = num_cores,
+				num_cores = cores_in_use(num_cores),
 				num_chains = num_chains,
 				chains_follow_cores = chains_follow_cores,
 				dispersed_starts = dispersed_starts,

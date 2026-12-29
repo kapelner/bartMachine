@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.1-beta  18dec2026}{...}
+{* *! version 2.4.0-beta  18dec2026}{...}
 {* Made by stata/tests/vignette_run.py from stata/tests/vignette.src.md (through vignette_help.smcl) and the outputs of bartmachine_vignette.do: do not edit.}{...}
 {vieweralsosee "bartmachine" "help bartmachine"}{...}
 {viewerjumpto "Fitting and checking a regression model" "bartmachine_vignette##regression"}{...}
@@ -149,7 +149,7 @@ CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model bartmachine is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 160 and p = 41 
     built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
@@ -185,7 +185,7 @@ varlist shows it again:{p_end}
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model bartmachine is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 160 and p = 41 
     built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
@@ -303,7 +303,7 @@ four. Points that differ only in (ν, q) share the models of their folds, whose 
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model cv is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 160 and p = 41 
     built in 0.1 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
@@ -540,7 +540,7 @@ for each school (drawn by R and read from the file that R wrote, as the other si
     Convergence (sigma^2):  R-hat =  1.005   ESS bulk =    234   ESS tail =    487
     Model students is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 300 and p = 2 
     built in 0.1 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
@@ -584,7 +584,7 @@ which needs the school as a column of the training data. On every fifth student,
     Convergence (sigma^2):  R-hat =  1.024   ESS bulk =    203   ESS tail =    862
     Model plain_s is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 240 and p = 2 
     built in 0.1 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
@@ -610,7 +610,7 @@ which needs the school as a column of the training data. On every fifth student,
     Convergence (sigma^2):  R-hat =  1.002   ESS bulk =     85   ESS tail =    330
     Model intercept_s is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 240 and p = 2 
     built in 0.1 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
@@ -651,7 +651,7 @@ The other two structures are given in the same way. Here the noise of 200 daily 
     Convergence (sigma^2):  R-hat =  1.005   ESS bulk =    154   ESS tail =    570
     Model days is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 200 and p = 2 
     built in 0.1 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
@@ -691,7 +691,7 @@ And the yields of 200 plots of land share a smooth surface over their places, ea
     Convergence (sigma^2):  R-hat =  1.015   ESS bulk =    129   ESS tail =    552
     Model land is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 200 and p = 2 
     built in 0.1 secs on 4 cores, 1 chain, 50 trees, 250 burn-in and 1000 post. samples 
@@ -782,7 +782,7 @@ We illustrate with the Friedman function (equation (6) below) with n = 500 and p
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model fr is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     Dispersed starting trees ON
     training data size: n = 500 and p = 10 
@@ -831,7 +831,7 @@ trees and the prediction time do not change:{p_end}
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model thin is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     Dispersed starting trees ON
     Thinning ON: 1 of every 20 sweeps after burn-in kept
@@ -955,7 +955,7 @@ estimation sample, so the model is fitted again on these data (the same seed giv
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model cv is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 160 and p = 41 
     built in 0.1 secs on 4 cores, 4 chains, 200 trees, 250 burn-in and 1000 post. samples 
@@ -1274,7 +1274,7 @@ sends the rows with a missing value to the left or to the right, or splits on wh
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model missing is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     Missing data feature ON
     training data size: n = 201 and p = 50 
@@ -1323,7 +1323,7 @@ indicators, and suppose that {cmd:curb_weight} and {cmd:symboling} of the 20th a
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model missing2 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     Missing data feature ON
     training data size: n = 201 and p = 45 
@@ -1421,7 +1421,7 @@ give the five true covariates ten times the weight of the others and compare the
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model uninformed is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 100 
     built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1448,7 +1448,7 @@ give the five true covariates ten times the weight of the others and compare the
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model informed is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 100 
     built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1475,7 +1475,7 @@ give the five true covariates ten times the weight of the others and compare the
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model sparse is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 100 
     built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1550,7 +1550,7 @@ below it, adding the counts of (j, k) and (k, j). Summed over the trees and the 
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model fr10 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
     built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1598,7 +1598,7 @@ default model on 1,000 test observations:{p_end}
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model constrained is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     number of specified covariate interactivity constraints = 4.
     training data size: n = 500 and p = 10
@@ -1658,7 +1658,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model heavy is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 300 and p = 3 
     built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1685,7 +1685,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model grid is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     Split point grid ON: 100 evenly spaced cuts per predictor
     training data size: n = 300 and p = 3 
@@ -1753,7 +1753,7 @@ model's seed, and {cmd:predict_bartMachineArr} averages the predictions of the 1
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model arr is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
     built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1810,7 +1810,7 @@ and saves it; the file written here is R's, byte for byte, so it has R's size, a
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model demo is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
     built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1839,7 +1839,7 @@ and saves it; the file written here is R's, byte for byte, so it has R's size, a
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model demo is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = unknown (loaded from a model file) and p = 10 
     built on 4 chains, 50 trees, 1000 post. samples 
@@ -1886,7 +1886,7 @@ the seed, so that with {cmd:num_chains()} a seeded model is the same for any num
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model four is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
     built in 0 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1913,7 +1913,7 @@ the seed, so that with {cmd:num_chains()} a seeded model is the same for any num
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model one is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for regression
+    bartMachine v2.4.0 for regression
     
     training data size: n = 500 and p = 10 
     built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
@@ -1980,7 +1980,7 @@ models of the folds have four chains here:{p_end}
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model bartmachine is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for classification
+    bartMachine v2.4.0 for classification
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
@@ -2008,7 +2008,7 @@ models of the folds have four chains here:{p_end}
     Convergence (number of leaves):  R-hat =  1.015   ESS bulk =    127   ESS tail =    347
     Model pima is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for classification
+    bartMachine v2.4.0 for classification
     
     k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
@@ -2043,7 +2043,7 @@ error rates of the rows and of the columns. {cmd:bart_predict_for_test_data} mak
     Convergence (number of leaves):  R-hat =  1.015   ESS bulk =    127   ESS tail =    347
     Model pima is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for classification
+    bartMachine v2.4.0 for classification
     
     k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
     training data size: n = 332 and p = 7 
@@ -2078,7 +2078,7 @@ threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model pima07 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for classification
+    bartMachine v2.4.0 for classification
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
@@ -2103,7 +2103,7 @@ threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}
     note: R-hat is above 1.05; the chains may not agree. Consider a longer num_burn_in() or more num_samples().
     Model pima07 is in memory (engine 2.3.0); see help bartmachine for what can be done with it.
     
-    bartMachine v2.3.1 for classification
+    bartMachine v2.4.0 for classification
     
     k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
     training data size: n = 332 and p = 7 
@@ -2493,10 +2493,10 @@ Stata; {cmd:bindings/LANGUAGES.md} in the repository lists them, and the few thi
 {pstd}
 {bf:Future work.} R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and {cmd:ROADMAP.md} in the repository has
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. R's
-package already has quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many classes; the other languages
-are to get them in version 2.3.1. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately
-({cmd:gpu/README.md} in the repository); it is off by default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs
-are planned for version 2.5.0.{p_end}
+package and those of the other languages already have quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for
+many classes. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately ({cmd:gpu/README.md} in the
+repository); it is off by default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version
+2.5.0.{p_end}
 
 
 {title:Also see}

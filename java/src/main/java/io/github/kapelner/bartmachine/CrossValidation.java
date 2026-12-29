@@ -14,15 +14,16 @@ import java.util.List;
  * @param l2Err regression: the sums of the squared errors ({@code L2_err})
  * @param rmse regression: the root mean squared errors
  * @param pseudoRsq regression: the pseudo R^2 ({@code PseudoRsq})
+ * @param quantileErrors regression of a quantile ({@link BartOptions#quantile()}), for which the four above are null: the errors at every point; else null
  * @param confusionMatrix classification: a confusion matrix per point
  * @param misclassificationError classification: the shares of rows whose class is predicted wrongly, rounded to 3 decimals as in R
  * @param brierScore classification: the Brier scores
  * @param logLoss classification: the mean negative log likelihoods
- * @param oosError the error that decides at every point: the RMSE or, for classification, what the {@link CvOptions.Loss} names (the Brier score by default)
+ * @param oosError the error that decides at every point: the RMSE, the check loss of a quantile or, for classification, what the {@link CvOptions.Loss} names (the Brier score by default)
  * @param best the point with the smallest {@code oosError}, from 0; see {@link Grid#at}. -1 if none is defined
  */
 public record CrossValidation(Matrix predictions, int[] folds, double[] l1Err, double[] l2Err, double[] rmse, double[] pseudoRsq,
-        List<ConfusionMatrix> confusionMatrix, double[] misclassificationError, double[] brierScore, double[] logLoss, double[] oosError, int best) {
+        List<QuantileErrors> quantileErrors, List<ConfusionMatrix> confusionMatrix, double[] misclassificationError, double[] brierScore, double[] logLoss, double[] oosError, int best) {
     static CrossValidation of(Results r, Response response) {
         List<ConfusionMatrix> matrices = null;
         if (response.isClassification()) {
@@ -34,9 +35,18 @@ public record CrossValidation(Matrix predictions, int[] folds, double[] l1Err, d
             }
             matrices = List.copyOf(matrices);
         }
+        List<QuantileErrors> quantileErrors = null;
+        double[] loss = r.getOrNull("check_loss");
+        if (loss != null) {
+            quantileErrors = new ArrayList<>();
+            for (int g = 0; g < loss.length; g++) {
+                quantileErrors.add(new QuantileErrors(loss[g], r.get("PseudoR1")[g], r.get("share_below")[g]));
+            }
+            quantileErrors = List.copyOf(quantileErrors);
+        }
         double best = r.scalar("best");
         return new CrossValidation(r.matrix("y_hat"), r.shifted(-1, "folds").integers("folds"), r.getOrNull("L1_err"), r.getOrNull("L2_err"),
-                r.getOrNull("rmse"), r.getOrNull("PseudoRsq"), matrices, r.getOrNull("misclassification_error"), r.getOrNull("brier_score"),
+                r.getOrNull("rmse"), r.getOrNull("PseudoRsq"), quantileErrors, matrices, r.getOrNull("misclassification_error"), r.getOrNull("brier_score"),
                 r.getOrNull("log_loss"), r.get("oos_error"), Double.isNaN(best) ? -1 : (int) best);
     }
 

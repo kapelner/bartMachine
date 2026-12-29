@@ -148,9 +148,21 @@ if(Python3_FOUND AND NOT BART_SANITIZE)  # a sanitized library cannot be loaded 
   # linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise and Bayesian causal forests, against bindings/reference/extended
   add_test(NAME extended COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_extended.py $<TARGET_FILE:bart>
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # quantile models, against bindings/reference/quantile
+  add_test(NAME quantile_in_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_quantile.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # nonparametric errors, against bindings/reference/dpm
+  add_test(NAME nonparametric_errors COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_nonparametric_errors.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
   # the pictures of the trees (print_tree_illustrations), against bindings/reference/illustrations
   add_test(NAME illustrations COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_illustrations.py $<TARGET_FILE:bart>
            ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # counts and multinomial logistic classification with log-linear BART, against bindings/reference/log_linear
+  add_test(NAME log_linear_in_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_log_linear.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # quantile, nonparametric errors, counts and multinomial logit together: what excludes what, and the default of k
+  add_test(NAME combinations COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_combinations.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
   # cross-validation, tests, importance, selection and partial dependence of ordinal models, against bindings/reference/ordinal
   add_test(NAME ordinal_in_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_ordinal.py $<TARGET_FILE:bart>
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)

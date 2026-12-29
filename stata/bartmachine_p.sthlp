@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.1-beta  18dec2026}{...}
+{* *! version 2.4.0-beta  18dec2026}{...}
 {pstd}
 {err:BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS.} See {help bartmachine}; please
 report what fails, and what works, at
@@ -50,7 +50,8 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 {helpb bart_machine}): {opt mean}, {opt credible} and, for a regression, {opt prediction}, {opt sd} (the posterior mean of the standard deviation of the noise), {opt draws} and
 {opt sddraws}; for two classes {opt pr}, {opt class}, {opt credible} and {opt draws}; for an ordinal response {opt pr} (the default: a new variable per category), {opt class}, {opt mean}
 (the latent mean), {opt credible} (its interval) and {opt draws}, with {opt outcome(#)} those of the probability of that value. A level of {opt random_intercepts()} that the training data did
-not have gets the intercept 0 and more noise. After {opt response_transform(log)} all are on the scale of the response, but {opt sd} and {opt sddraws} on that of its logarithm.
+not have gets the intercept 0 and more noise. After {opt response_transform(log)} all are on the scale of the response, but {opt sd} and {opt sddraws} on that of its logarithm. After {opt quantile(#)} all are of that quantile of the response, and there are no
+{opt prediction}, {opt sd} and {opt sddraws}.
 
 {pstd}
 {bf:After a model of three or more classes}: {opt pr} (a new variable per class), {opt class}, and of the probability of the value {opt outcome(#)} of the response {opt credible} and

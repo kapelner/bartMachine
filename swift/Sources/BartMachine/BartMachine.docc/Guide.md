@@ -312,7 +312,7 @@ of each. Build the final model with the best settings.
 ```swift
 let cv = try Bart.kFoldCv(x, .numeric(yTrain), options: options, grid: Grid(k: [2, 3, 5], numTrees: [20, 50]), kFolds: 5)
 for (g, at) in cv.points.enumerated() {
-    print("k = \(Int(at.k)), \(at.numTrees) trees: RMSE \(text(cv.errors[g]))\(g == cv.best ? "  <- best" : "")")
+    print("k = \(Int(at.k!)), \(at.numTrees) trees: RMSE \(text(cv.errors[g]))\(g == cv.best ? "  <- best" : "")")
 }
 let best = try Bart.bartMachine(x, .numeric(yTrain), options: cv.points[cv.best])
 print(best)
@@ -431,11 +431,11 @@ print("\(named.classLabels!) -> \(try named.predictClass(xNew)[0])")
 ClassLabels(negative: "low", positive: "high") -> low
 ```
 
-## The models built on the fits: causal effects, survival, recurrent events, hurdle
+## The models built on the fits: causal effects, survival, recurrent events, hurdle, counts
 
 ``WrapperModel`` holds the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`,
-`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `Bart.bartMachineCausal`,
-`Bart.bartMachineSurvival`, `Bart.bartMachineCompetingRisks`, `Bart.bartMachineRecurrent` and `Bart.bartMachineHurdle`. Each takes the covariates as a ``DataTable``, its responses, the
+`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`: `Bart.bartMachineCausal`,
+`Bart.bartMachineSurvival`, `Bart.bartMachineCompetingRisks`, `Bart.bartMachineRecurrent`, `Bart.bartMachineHurdle` and `Bart.bartMachineCount`. Each takes the covariates as a ``DataTable``, its responses, the
 ``BartOptions`` of its fits and a ``WrapperOptions`` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle
 model, ...; the defaults are the engine's), and the ``RunOptions`` of a plain fit. Results are ``Results``: arrays by R's names, with
 `vector`, `matrix` and `scalar`; `bart.h` lists every name. `summaryValues()` is what R's `print()` and `$estimates` show, `summary()` the text of `print()`; `fitResults()` what
@@ -512,8 +512,9 @@ S(t) at the last of 10 times: 0.226 and 0.094; RMST 1.900 and 1.226
 hazard ratio of w1 = 0.9 to 0.1, over all times: 1.604
 ```
 
-`Bart.bartMachineRecurrent` takes the event times of every subject as an array of arrays, `Bart.bartMachineCompetingRisks` event codes 1, 2, ... (0 for censoring), and
-`Bart.bartMachineHurdle` a response with many zeros. These models are saved as version 3 of the model file, which R's `bart_machine_load()` and every
+`Bart.bartMachineRecurrent` takes the event times of every subject as an array of arrays, `Bart.bartMachineCompetingRisks` event codes 1, 2, ... (0 for censoring),
+`Bart.bartMachineHurdle` a response with many zeros, and `Bart.bartMachineCount` counts, Poisson or negative binomial, with the exposures of the rows (`family` and
+`exposure` of ``WrapperOptions``); `predictCount` gives the expected count, the prediction interval of a new count and the probability that it is 0. These models are saved as version 3 of the model file, which R's `bart_machine_load()` and every
 other package read. ``Bart/bartMachineLoad(contentsOf:)`` reads a file of any kind and returns a ``SavedModel``.
 
 ```swift
@@ -537,7 +538,7 @@ CATE at w1 = 0.9 again: 1.879
 
 A response of more than two classes makes a ``MulticlassModel``, as a factor of more than two levels does in R's `bartMachine()`:
 ``Bart/bartMachineClasses(_:_:options:run:)`` makes one, and so does `Bart.bartMachineMulticlass`, which also takes a ``MulticlassOptions`` (the method:
-`probitIndependent`, R's default, `sequential` or `probit`, and its settings). The file of such a model holds its class labels.
+`probitIndependent`, R's default, `sequential`, `probit` or `logit`, multinomial logistic regression, and its settings). The file of such a model holds its class labels.
 
 ```swift
 let labels = zip(w1, w2).map { $0 + 0.5 * $1 < 0.5 ? "low" : $0 + 0.5 * $1 < 0.9 ? "mid" : "high" }

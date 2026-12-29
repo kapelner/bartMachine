@@ -25,12 +25,13 @@ final class CrossValidation
      * @param ?list<float> $misclassificationError classification: the share of rows whose class is predicted wrongly, rounded to 3 decimals as in R
      * @param ?list<float> $brierScore classification: the Brier score
      * @param ?list<float> $logLoss classification: the mean negative log likelihood
-     * @param list<float> $oosError the error that decides: the RMSE or, for classification, what $lossFunction names (the Brier score by default)
+     * @param list<float> $oosError the error that decides: the RMSE, the check loss of a quantile or, for classification, what $lossFunction names (the Brier score by default)
      * @param ?int $best the point with the smallest $oosError, from 0; null if none is defined
      * @param list<Options> $points the options at every point
      * @param ?list<Matrix> $probabilities for an ordinal response, whose $predictions are the most probable levels, from 0: by point, the out-of-fold probability of every
      *     level (columns, from the lowest) for every row
      * @param ?list<float> $rankedProbabilityScore for an ordinal response, the sum over the cutpoints of the Brier scores of P(y <= level) by point
+     * @param ?list<QuantileErrors> $quantileErrors regression of a quantile (Options::$quantile), for which the other errors of a regression are null: the errors at every point
      */
     public function __construct(
         public readonly Matrix $predictions,
@@ -48,6 +49,7 @@ final class CrossValidation
         public readonly array $points,
         public readonly ?array $probabilities = null,
         public readonly ?array $rankedProbabilityScore = null,
+        public readonly ?array $quantileErrors = null,
     ) {
         $this->errors = $oosError;
     }
@@ -69,6 +71,7 @@ final class CrossValidation
         $best = $r->scalar('best');
         return new self($r->matrix('y_hat'), $r->shifted(-1, 'folds')->integers('folds'), $of('L1_err'), $of('L2_err'), $of('rmse'), $of('PseudoRsq'),
             $matrices, $of('misclassification_error'), $of('brier_score'), $of('log_loss'), $r->values('oos_error'), is_nan($best) ? null : (int) $best,
-            $points);
+            $points, quantileErrors: isset($r['check_loss'])
+                ? array_map(static fn (float ...$e): QuantileErrors => new QuantileErrors(...$e), $of('check_loss'), $of('PseudoR1'), $of('share_below')) : null);
     }
 }

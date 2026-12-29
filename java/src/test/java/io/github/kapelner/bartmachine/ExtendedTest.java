@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -16,7 +17,6 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -32,15 +32,17 @@ class ExtendedTest {
     private static final BartOptions OPTIONS = BartOptions.builder().numTrees(10).numBurnIn(50).numSamples(100).numChains(2).seed(7).build();
     private static final BartOptions LOG = OPTIONS.toBuilder().responseTransform(BartOptions.ResponseTransform.LOG).build();
     private static final List<String> LABELS = List.of("low", "mid", "high");
-    private static Map<String, List<String>> columns;
-    private static int n;
-    private static double[] y;
+    // read where they are declared: other test classes use all() and fit() too, and may run first
+    private static final Map<String, List<String>> columns = read();
+    private static final double[] y = numbers("y");
+    private static final int n = y.length;
 
-    @BeforeAll
-    static void read() throws IOException {
-        columns = WrapperTest.csvOf(Reference.DIRECTORY.resolve("wrappers/data.csv"));
-        y = numbers("y");
-        n = y.length;
+    private static Map<String, List<String>> read() {
+        try {
+            return WrapperTest.csvOf(Reference.DIRECTORY.resolve("wrappers/data.csv"));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static double[] numbers(String name) {
@@ -64,7 +66,7 @@ class ExtendedTest {
 
     private static void sameText(String name, String text) throws IOException {
         assertEquals(StudiesTest.textOf(FOLDER.resolve("messages.txt"), name),
-                Arrays.asList(text.replaceAll("built in [0-9.e-]+ secs", "built in <time> secs").replaceFirst("\n$", "").split("\n", -1)), name);
+                Arrays.asList(text.replaceAll("built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,").replaceFirst("\n$", "").split("\n", -1)), name);
     }
 
     private static double[] upper() {

@@ -18,10 +18,10 @@ namespace bart {
 
 // The kinds of model, with the codes of the model file
 constexpr int KIND_REGRESSION = 1, KIND_CLASSIFICATION = 2, KIND_CAUSAL = 10, KIND_SURVIVAL = 11, KIND_COMPETING_RISKS = 12,
-              KIND_RECURRENT = 13, KIND_HURDLE = 14;
+              KIND_RECURRENT = 13, KIND_HURDLE = 14, KIND_COUNT = 15;
 // The kind of the model in the bytes of a model file (versions 1 to 3); throws if they are not a model file
 int model_kind_of(const unsigned char* bytes, std::size_t size);
-// The name of a kind: "regression", "classification", "causal", "survival", "competing_risks", "recurrent", "hurdle"
+// The name of a kind: "regression", "classification", "causal", "survival", "competing_risks", "recurrent", "hurdle", "count", ...
 std::string kind_name(int kind);
 
 // The results are named arrays (NamedArray, Results and find() in bart.hpp)
@@ -58,6 +58,15 @@ struct HurdleFitOptions : WrapperFitOptions {
   bool log_transform = true;  // the positive part on the log scale
 };
 
+// Counts with log-linear BART (Murray 2021; R's bart_machine_count()). sample_k = 1, num_warm_start and dispersed_starts are refused, and so are q, nu,
+// s_sq_y and sig_sq_est other than their defaults: a count model has no error variance
+struct CountFitOptions : WrapperFitOptions {
+  bool negative_binomial = false;                       // else Poisson
+  std::vector<double> exposure;                         // positive, one per row; empty: 1 each
+  double prior_sd = NaN;                                // of the logarithm of the rate; NaN: from the counts and k
+  double dispersion_prior_a = 5, dispersion_prior_b = 3;  // negative binomial: kappa / (1 + kappa) ~ Beta(a, b)
+};
+
 // Event histories for recurrent events: subject i's event times are event_times[offsets[i]], ..., event_times[offsets[i + 1] - 1],
 // increasing and not after end_time[i]. offsets has n + 1 entries from 0.
 struct EventHistories {
@@ -80,6 +89,10 @@ class WrapperModel {
   static WrapperModel fit_hurdle(const Table& covariates, const double* y, const HurdleFitOptions& options, int num_threads,
                                  const ShareDone& progress = nullptr);
 
+  // y: whole numbers, not negative and not all 0
+  static WrapperModel fit_count(const Table& covariates, const double* y, const CountFitOptions& options, int num_threads,
+                                const ShareDone& progress = nullptr);
+
   // As a model file of version 3. The training data are not kept, nor the results that only fitting gives (fit_results()).
   std::vector<unsigned char> serialize() const;
   // Reads a model file of a kind of this class (a regression or classification model is refused: use BartModel)
@@ -92,20 +105,21 @@ class WrapperModel {
   bool use_missing_data() const;
   // For display: the level of a binary response of a causal model coded 1 (or empty)
   const std::string& event_level() const;
-  // The forests by role ("outcome", "propensity"; "event_1", ...; "intensity"; "zero", "positive"), with their settings
+  // The forests by role ("outcome", "propensity"; "event_1", ...; "intensity" (recurrent events, counts); "zero", "positive"), with their settings
   std::vector<std::string> roles() const;
   int num_samples() const;  // posterior draws of each forest
   int num_trees(const std::string& role) const;
 
-  // What the file stores besides the forests (the "numbers" of the kind in the specification: estimates, times, counts, ...)
+  // What the file stores besides the forests (the "numbers" of the kind in the specification: estimates, times, counts, ...). Counts: also what R's
+  // summary() has: base_rate, negative_binomial (0 or 1), num_trees, num_samples and, negative binomial, dispersion_mean, dispersion_lower, dispersion_upper
   Results summary() const;
   // What only fitting gives, at the rows of the training data; empty after loading. Causal: cate_draws (n x G), cate_mean, cate_sd,
   // cate_lower, cate_upper, mu_0, mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged, propensity (if any). Survival and recurrent:
   // the person-time records, record_subject (0-based), record_time (1-based position in the grid), record_y, and for recurrent
-  // record_num_previous, record_time_since.
+  // record_num_previous, record_time_since. Negative binomial counts: dispersion_trace, kappa in every iteration ((iterations + 1) x chains).
   const Results& fit_results() const;
   // R's print() of the model, line for line: print.bartMachineCausal, print.bartMachineSurvival (survival, competing risks, recurrent
-  // events) or print.bartMachineHurdle
+  // events), print.bartMachineHurdle or print.bartMachineCount
   std::string summary_text() const;
   // R's warning when new covariates have features that the training data did not, which predictions ignore; "": none (see BartModel)
   std::string new_data_warning(const Table& covariates) const;
@@ -130,6 +144,9 @@ class WrapperModel {
   // Hurdle: mean, sd, lower, upper of E(y | x); pi_lower, pi_upper (the predictive interval); prob_zero; positive_mean; with keep_draws
   // also mean_draws, predictive_draws (n x G). seed: of the predictive draws; null for the model's seed, or a fresh one if it has none.
   Results hurdle(const Table& covariates, double conf_level, const std::int32_t* seed, bool keep_draws, int num_threads) const;
+  // Counts: mean, sd, lower, upper of the expected count; pi_lower, pi_upper, the prediction interval of a new count (of its exact predictive distribution);
+  // prob_zero; with keep_draws also mean_draws (n x G). exposure: one per row, or null for 1 each
+  Results count(const Table& covariates, const double* exposure, double conf_level, bool keep_draws, int num_threads) const;
 
   struct Data;
 
@@ -140,12 +157,13 @@ class WrapperModel {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Multiclass classification (K >= 3 classes; R's bartMachine() with a factor response of more than two levels): sequential binary probit
-// models, multinomial probit with independent utilities (R's default), or the multinomial probit with correlated utilities
-// (R/src/bart_multiclass.h). Saved as kinds 20, 21 and 22 of version 3 of the model file, with the class labels, so that R
+// models, multinomial probit with independent utilities (R's default), the multinomial probit with correlated utilities, or multinomial logistic
+// regression (Murray 2021) (R/src/bart_multiclass.h). Saved as kinds 20 to 23 of version 3 of the model file, with the class labels, so that R
 // loads it with its labels.
-constexpr int KIND_MULTICLASS_SEQUENTIAL = 20, KIND_MULTICLASS_PROBIT_INDEPENDENT = 21, KIND_MULTICLASS_PROBIT = 22;
+constexpr int KIND_MULTICLASS_SEQUENTIAL = 20, KIND_MULTICLASS_PROBIT_INDEPENDENT = 21, KIND_MULTICLASS_PROBIT = 22, KIND_MULTICLASS_LOGIT = 23;
 
-enum class MulticlassType { sequential = 0, probit_independent = 1, probit = 2 };
+// logit takes no sample_k = 1, num_warm_start or dispersed_starts
+enum class MulticlassType { sequential = 0, probit_independent = 1, probit = 2, logit = 3 };
 
 // classification must be false (the response has K classes); the options apply to every forest
 struct MulticlassFitOptions : FitOptions {
@@ -173,7 +191,7 @@ class Multiclass {
   const std::vector<TrainingColumn>& columns() const;
   const std::vector<std::string>& features() const;
   // the class of every forest, then last_class: sequential, the order of the binary models; probit, the classes of the utilities, then
-  // the reference class; probit_independent: the class of every forest
+  // the reference class; probit_independent and logit: the class of every forest
   std::vector<int> class_order() const;
   int reference_class() const;  // probit; else -1
 
@@ -226,7 +244,7 @@ PermutationTest multiclass_permutation_test(const Table& data, const std::int32_
                                             const ShareDone& progress = nullptr);
 
 // R's bartMachineCV() for a response of several classes (a grid only; no nu_cvs, q_cvs or num_cuts_cvs): the settings are scored by the errors of their
-// out-of-fold class probabilities. The folds' models have the options of the model that is then built, so k is fixed unless options.sample_k is 1.
+// out-of-fold class probabilities. Without k_cvs, k is 0.5, 1 and 2, but 1, 2 and 3.5 for logit. The folds' models have the options of the model that is then built, so k is fixed unless options.sample_k is 1.
 struct MulticlassCvModel {
   Multiclass model;
   MulticlassFitOptions options;

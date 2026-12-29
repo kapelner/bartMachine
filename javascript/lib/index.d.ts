@@ -99,6 +99,18 @@ export interface ModelOptions {
    * {@link bartMachineExtended}, {@link bartMachineCV} and {@link kFoldCv}; an error elsewhere. "none" (the default): a model of y
    */
   responseTransform?: "none" | "log" | null;
+  /**
+   * A probability strictly between 0 and 1: a regression of that quantile of y instead of its mean, e.g. 0.5 for the median (quantile BART). For {@link bartMachine},
+   * {@link bartMachineExtended} and {@link kFoldCv}, whose errors are then the check loss. Not to be confused with `q`
+   */
+  quantile?: number | null;
+  /**
+   * The errors of a regression are not assumed normal: their distribution, the same at every x, is a Dirichlet-process mixture of normals, estimated with the trees. For
+   * {@link bartMachine} and {@link bartMachineExtended}, with `linearCovariates` or without; an error elsewhere. See {@link ExtendedModel.getErrorDensity}
+   */
+  nonparametricErrors?: boolean | null;
+  /** With `nonparametricErrors`, any of the parts of its prior */
+  errorPrior?: ErrorPrior | null;
   /** That estimate itself, on the scale of y */
   sigSqEst?: number | null;
   /** Of the random numbers; without it every fit differs */
@@ -112,6 +124,22 @@ export interface ModelOptions {
    * not the model's bytes: the averages are kept in memory only.
    */
   keepLeafYAvg?: boolean | null;
+}
+
+/** R's `error_prior`. The model's own `nu` and `q` are not used with nonparametric errors */
+export interface ErrorPrior {
+  /** Degrees of freedom of the prior of the variance of a cluster (10); above 2 */
+  nu?: number;
+  /** The probability that this variance is below the estimate of sigma^2 from the data (0.95) */
+  q?: number;
+  /** The scale of the clusters' means is the largest residual of the linear regression divided by this (10) */
+  meanScale?: number;
+  /** The prior of the concentration goes up to the value that makes about so many clusters likely: a tenth of the number of rows, rounded down, at least 2 */
+  maxClusters?: number;
+  /** The power of that prior (0.5) */
+  power?: number;
+  /** A fixed concentration; it is sampled unless it is given */
+  concentration?: number;
 }
 
 export interface CallOptions {
@@ -426,6 +454,16 @@ export interface TestPredictions {
   log_loss?: number;
 }
 
+/** Of {@link ExtendedModel.bartPredictForTestData}, a quantile model's */
+export interface QuantileTestPredictions {
+  yHat: Float64Array;
+  check_loss: number;
+  PseudoR1: number;
+  share_below: number;
+  /** newY - yHat */
+  e: Float64Array;
+}
+
 /** Test data for the held-out errors of `summary()` and `summaryValues()`: rows that the model was not fitted to (this is not checked) and their responses, for classes the
  * labels. The predictions are made before the function returns. Both or neither; not for a censored model. */
 export interface HeldOutData {
@@ -471,6 +509,10 @@ export interface Glance {
   sigma?: number;
   rmse?: number;
   "r.squared"?: number;
+  /** Of a quantile model, whose `sigma`, `rmse` and `r.squared` are NaN */
+  quantile?: number;
+  check_loss?: number;
+  "pseudo.r1"?: number;
   /** Classification and ordinal models */
   misclassification_error?: number;
 }
@@ -587,8 +629,12 @@ export function classificationErrors(
 ): { counts: [[number, number], [number, number]]; misclassification_error: number; brier_score: number; log_loss: number };
 /** The options of a model with their defaults, as the engine has them. null: not set. */
 export function defaultOptions(): Required<ModelOptions>;
+/** With `quantile`, {@link bartMachine} makes an {@link ExtendedModel} of that quantile of y, as {@link bartMachineExtended}. */
+export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { quantile: number }): Promise<ExtendedModel>;
 /** With `responseTransform: "log"`, {@link bartMachine} makes an {@link ExtendedModel} of log(y), as {@link bartMachineExtended}. */
 export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { responseTransform: "log" }): Promise<ExtendedModel>;
+/** With `nonparametricErrors: true` too */
+export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { nonparametricErrors: true }): Promise<ExtendedModel>;
 /**
  * Fits a BART model. y: numbers for a regression; strings or booleans with two values for a classification. With `seed` and `numChains` the model is the same
  * on every machine and for any number of threads.
@@ -597,7 +643,7 @@ export function bartMachine(x: Data, y: ArrayLike<Label>, options?: FitOptions &
 /** With more than two classes in y, {@link bartMachine} makes a {@link MulticlassModel}, as {@link bartMachineMulticlass}, and takes its options. */
 export function bartMachine(x: Data, y: ArrayLike<Label>, options?: MulticlassFitOptions): Promise<BartMachine | MulticlassModel>;
 /** A model of any kind: what {@link bartMachineLoad} and {@link fromBytes} give; `instanceof` tells which. */
-export type AnyModel = BartMachine | MulticlassModel | CausalModel | SurvivalModel | RecurrentModel | HurdleModel | ExtendedModel | BcfModel;
+export type AnyModel = BartMachine | MulticlassModel | CausalModel | SurvivalModel | RecurrentModel | HurdleModel | CountModel | ExtendedModel | BcfModel;
 /**
  * A model from a file (in a browser: a URL) that `bartMachineSave`, this engine in another language or R's `bart_machine_save()` wrote, of any kind: a {@link BartMachine}
  * for a regression or classification (version 1 or 2 of the format), else the class of its kind. classes: the two labels of a classification, the one whose
@@ -613,8 +659,8 @@ export function fromBytes(bytes: Uint8Array, options?: { classes?: [Label, Label
 export interface MulticlassFitOptions extends ModelOptions, CallOptions, VerboseOptions {
   classification?: boolean;
   onProgress?: (share: number) => boolean | void;
-  /** "probit_independent" (the default, as R's): a probit BART model per class, normalized; "sequential": binary models one after the other; "probit": the multinomial probit */
-  multiclassMethod?: "sequential" | "probit_independent" | "probit";
+  /** "probit_independent" (the default, as R's): a probit BART model per class, normalized; "sequential": binary models one after the other; "probit": the multinomial probit; "logit": multinomial logistic regression (Murray 2021), without `sampleK: true`, `numWarmStart` and `dispersedStarts` */
+  multiclassMethod?: "sequential" | "probit_independent" | "probit" | "logit";
   /** sequential: the classes in the order of the binary models (all, or all but the last) */
   classOrder?: Label[];
   /** probit: the class whose utility is 0 (by default the last) */
@@ -659,9 +705,9 @@ export class MulticlassModel {
   readonly classes: readonly Label[];
   readonly columns: readonly { readonly name: string; readonly levels: readonly string[] | null }[];
   readonly features: readonly string[];
-  /** "multiclass_sequential", "multiclass_probit_independent" or "multiclass_probit" */
+  /** "multiclass_sequential", "multiclass_probit_independent", "multiclass_probit" or "multiclass_logit" */
   readonly kind: string;
-  readonly method: "sequential" | "probit_independent" | "probit";
+  readonly method: "sequential" | "probit_independent" | "probit" | "logit";
   readonly numClasses: number;
   readonly numSamples: number;
   /** Of every forest */
@@ -720,7 +766,7 @@ export class MulticlassModel {
 export function bartMachineMulticlass(x: Data, y: ArrayLike<Label>, options?: MulticlassFitOptions): Promise<MulticlassModel>;
 
 // ---- The models built on the existing fits (bartMachine 2.3.0): R's bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(),
-// bart_machine_recurrent() and bart_machine_hurdle()
+// bart_machine_recurrent(), bart_machine_hurdle() and bart_machine_count()
 
 /**
  * Results by the engine's names, which are R's where R has them: a Float64Array for a vector, a {@link Matrix} for a matrix (rows, then columns, column-major as
@@ -769,6 +815,18 @@ export interface HurdleFitOptions extends WrapperFitOptions {
   logTransform?: boolean;
 }
 
+/** Of {@link bartMachineCount}, which takes no `sampleK: true`, `numWarmStart`, `dispersedStarts`, `q`, `nu`, `sSqY` or `sigSqEst` */
+export interface CountFitOptions extends WrapperFitOptions {
+  /** "poisson" (the default), or "negative_binomial" for counts that vary more: the variance is mean + mean^2 / kappa. */
+  family?: "poisson" | "negative_binomial";
+  /** A positive number per row, the time or the population that the counts are of; by default 1 each. */
+  exposure?: ArrayLike<number>;
+  /** The prior standard deviation of the logarithm of the rate; by default from the counts and `k`. */
+  priorSd?: number;
+  /** negative_binomial: kappa / (1 + kappa) ~ Beta(a, b); by default [5, 3]. */
+  dispersionPrior?: ArrayLike<number>;
+}
+
 /** Of the predictions of these models */
 export interface WrapperCallOptions extends PredictOptions {
   /** Of the intervals; by default that of the model. */
@@ -780,13 +838,13 @@ export class WrapperModel {
   protected constructor();
   /** A model of this class from its bytes (or a file of R's bart_machine_save()); a model of another kind is refused. */
   static fromBytes(bytes: Uint8Array): WrapperModel;
-  /** "causal", "survival", "competing_risks", "recurrent" or "hurdle" */
+  /** "causal", "survival", "competing_risks", "recurrent", "hurdle" or "count" */
   readonly kind: string;
   /** The columns of the covariates: levels of a factor, null for numbers */
   readonly columns: readonly { readonly name: string; readonly levels: readonly string[] | null }[];
   /** The features of the covariates, which the forests split on besides the columns the model adds */
   readonly features: readonly string[];
-  /** The forests by role: outcome, propensity (causal); event_1, ... (survival, competing risks); intensity (recurrent); zero, positive (hurdle) */
+  /** The forests by role: outcome, propensity (causal); event_1, ... (survival, competing risks); intensity (recurrent, count); zero, positive (hurdle) */
   readonly roles: readonly string[];
   readonly useMissingData: boolean;
   /** The posterior draws of each forest */
@@ -874,6 +932,21 @@ export class HurdleModel extends WrapperModel {
   predict(x: Data, options?: WrapperCallOptions & { seed?: number; keepDraws?: boolean }): Promise<Results>;
 }
 
+/**
+ * Poisson or negative binomial regression of counts with log-linear BART (Murray 2021). summaryValues() has base_rate (the overall rate), prior_sd (as used),
+ * dispersion (the draws of kappa, none for Poisson) and, negative binomial, dispersion_mean, dispersion_lower and dispersion_upper; fitResults() dispersion_trace.
+ */
+export class CountModel extends WrapperModel {
+  static fromBytes(bytes: Uint8Array): CountModel;
+  readonly family: "poisson" | "negative_binomial";
+  /**
+   * mean, sd, lower, upper of the expected count; pi_lower, pi_upper, the prediction interval of a new count, from its exact predictive distribution (whole numbers, so
+   * it covers at least confLevel); prob_zero, the probability that it is 0; with keepDraws also mean_draws (rows x draws). exposure: a positive number per
+   * row or one for all; by default 1, so that the expected count is the rate.
+   */
+  predict(x: Data, options?: WrapperCallOptions & { exposure?: number | ArrayLike<number>; keepDraws?: boolean }): Promise<Results>;
+}
+
 /** Causal effects (R: bart_machine_causal()). treatment: 0 or 1 per row; y: the response (0/1 with `binary`). */
 export function bartMachineCausal(x: Data, treatment: ArrayLike<number>, y: ArrayLike<number>, options?: CausalFitOptions): Promise<CausalModel>;
 /** Survival (R: bart_machine_survival()). time: positive; event: 1 for an event, 0 for censored. */
@@ -884,6 +957,8 @@ export function bartMachineCompetingRisks(x: Data, time: ArrayLike<number>, even
 export function bartMachineRecurrent(x: Data, eventTimes: ArrayLike<number>[], endTime: ArrayLike<number>, options?: EventFitOptions): Promise<RecurrentModel>;
 /** A hurdle model (R: bart_machine_hurdle()). y: not negative, with zeros and at least 5 positive values. */
 export function bartMachineHurdle(x: Data, y: ArrayLike<number>, options?: HurdleFitOptions): Promise<HurdleModel>;
+/** A model of counts (R: bart_machine_count()). y: whole numbers, not negative and not all 0. */
+export function bartMachineCount(x: Data, y: ArrayLike<number>, options?: CountFitOptions): Promise<CountModel>;
 
 export interface Grid {
   k?: number[];
@@ -902,10 +977,10 @@ export interface CrossValidation<P = Matrix> {
   folds: Int32Array;
   /**
    * Per point, by R's names: `L1_err`, `L2_err`, `rmse`, `PseudoRsq` or, for classification, `misclassification_error` (rounded to 3 decimals, as in R),
-   * `brier_score`, `log_loss`; ordinal also `ranked_probability_score`
+   * `brier_score`, `log_loss`; ordinal also `ranked_probability_score`; with `quantile` instead `check_loss`, `PseudoR1`, `share_below`
    */
   errors: Record<string, Float64Array>;
-  /** Per point, the error that `best` minimizes: the RMSE or, for classification, that of `lossFunction` */
+  /** Per point, the error that `best` minimizes: the RMSE, the check loss with `quantile` or, for classification, that of `lossFunction` */
   oosError: Float64Array;
   /** The point (from 0) with the smallest `oosError`, the first of ties; null if it is defined for none */
   best: number | null;
@@ -957,7 +1032,7 @@ export type OrdinalModelOptions = Omit<FitOptions, "classification" | "positiveC
 export interface CvOptions {
   /** Numbers of trees (50 and 200) */
   numTreesCvs?: ArrayLike<number>;
-  /** Values of k (2, 3, 5; for classification 0.5, 1, 2, or only 2 if k is drawn) */
+  /** Values of k (2, 3, 5; for classification 0.5, 1, 2, for "logit" 1, 2, 3.5, or only 2 if k is drawn) */
   kCvs?: ArrayLike<number>;
   /** Pairs of nu and q, for regression only ([3, 0.9], [3, 0.99], [10, 0.75]) */
   nuQCvs?: ArrayLike<readonly [number, number]>;
@@ -1322,7 +1397,7 @@ export class ExtendedModel {
   private constructor();
   static fromBytes(bytes: Uint8Array): ExtendedModel;
   /** The most specific part, in this order; the parts can be combined: see the other properties */
-  readonly kind: "log_response" | "ordinal" | "heteroskedastic" | "random_intercepts" | "linear_part" | "censored";
+  readonly kind: "quantile" | "log_response" | "ordinal" | "nonparametric_errors" | "heteroskedastic" | "random_intercepts" | "linear_part" | "censored";
   /** Whether the response has two classes; an ordinal model is none */
   readonly classification: boolean;
   readonly ordinal: boolean;
@@ -1333,6 +1408,16 @@ export class ExtendedModel {
    * noise, the linear part, {@link trees}, the in-sample mean and the summary are on that of log(y)
    */
   readonly logResponse: boolean;
+  /**
+   * The probability of the quantile that a model with `quantile` is of, which the predictions, their draws and the credible intervals are then of; null for the others. The
+   * sigma^2 of its {@link trees} is the variance of the working (asymmetric Laplace) errors, not that of the noise.
+   */
+  readonly quantile: number | null;
+  /**
+   * Whether the errors are a Dirichlet-process mixture of normals (`nonparametricErrors: true`). `mean` of the predictions is then E(y | x), in every draw f(x) plus the
+   * mean of the errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is for normal errors
+   */
+  readonly nonparametricErrors: boolean;
   /** The number of posterior draws */
   readonly numSamples: number;
   /**
@@ -1365,6 +1450,12 @@ export class ExtendedModel {
   getLinearPart(): Results;
   /** R's `get_cutpoints()`: the draws of the cutpoints of an ordinal model, numSamples x (levels - 1) */
   getCutpoints(): Matrix;
+  /**
+   * R's `get_error_density()` of a model with `nonparametricErrors`: the density of the errors y - E(y | x), on the scale of the response: `grid` (as given; by default 201
+   * equally spaced points between the 0.001 and the 0.999 quantile of an error), `density` (its posterior mean, the predictive density of an error), `intervals` (points x 2,
+   * its credible intervals of level confLevel, 0.95), `density_posterior_samples` (points x numSamples), and by draw `num_clusters` and `concentration`
+   */
+  getErrorDensity(options?: CallOptions & { grid?: ArrayLike<number> | null; confLevel?: number }): Promise<Results>;
   /** What only fitting gives (empty after loading): `in_sample_mean`; ordinal also `class_probs`, `class` (from 0), `misclassification_error` */
   fitResults(): Results;
   /** R's `summary()` (and `print()`) of the model, line for line */
@@ -1380,10 +1471,17 @@ export class ExtendedModel {
   /**
    * At the rows of x: `mean` (the response, the probability of `classes[1]`, or the latent mean of an ordinal model) and its credible interval `lower`, `upper`.
    * Regression: `prediction_lower`, `prediction_upper`, the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the
-   * noise. Ordinal: `class_probs` (rows x levels) and `class` (the most probable level, from 0). With `keepDraws` also `draws` (rows x numSamples), `sd_draws`
+   * noise; a quantile model has none of these three: for an interval that contains a new response with probability 0.9, fit two models, with `quantile` 0.05 and 0.95, and
+   * take the predictions of both. Ordinal: `class_probs` (rows x levels) and `class` (the most probable level, from 0). With `keepDraws` also `draws` (rows x numSamples), `sd_draws`
    * (regression, the same shape) and `class_draws` (ordinal, rows x (numSamples * levels), level after level).
    */
   predict(x: Data, options?: ExtendedPredictOptions): Promise<Results>;
+  /**
+   * R's `bart_predict_for_test_data()` of a quantile model: `yHat`, the predicted quantiles, and `e`, newY - yHat; `check_loss`, the mean check loss; `PseudoR1`, 1 minus its
+   * ratio to that of the sample quantile of newY; `share_below`, the share of the responses at most their prediction. The errors of the other models are those of
+   * {@link summaryValues} with newData and newY.
+   */
+  bartPredictForTestData(newData: Data, newY: ArrayLike<number>, options?: PredictOptions): Promise<QuantileTestPredictions>;
   /**
    * R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise of a heteroskedastic model at each row, rows x numSamples. Their
    * mean over the draws is R's `sd_hat`.
@@ -1515,11 +1613,13 @@ declare const api: {
   SurvivalModel: typeof SurvivalModel;
   RecurrentModel: typeof RecurrentModel;
   HurdleModel: typeof HurdleModel;
+  CountModel: typeof CountModel;
   bartMachineCausal: typeof bartMachineCausal;
   bartMachineSurvival: typeof bartMachineSurvival;
   bartMachineCompetingRisks: typeof bartMachineCompetingRisks;
   bartMachineRecurrent: typeof bartMachineRecurrent;
   bartMachineHurdle: typeof bartMachineHurdle;
+  bartMachineCount: typeof bartMachineCount;
   MulticlassModel: typeof MulticlassModel;
   bartMachineMulticlass: typeof bartMachineMulticlass;
   regressionErrors: typeof regressionErrors;

@@ -4030,6 +4030,14 @@ the additions to the sampler are compared with the functions of \pkg{BART},
 \pkg{dbarts} and \pkg{stochtree} for the same models and, for causal effects,
 with \pkg{bartCause}, which builds on \pkg{dbarts}, and the causal forests of \pkg{grf}.
 
+Of the other languages for which \pkg{bartMachine} has a package (Section~\ref{sec:languages}), we found maintained and released BART packages with an engine of their
+own only in \proglang{Python}. Two of them are compared with \pkg{bartmachine}, the \proglang{Python} package of \pkg{bartMachine}:
+%
+\begin{itemize}
+\item \pkg{bartz} \citep{Petrillo2024} fits the same model with \pkg{JAX}, which compiles it for the processor or for a GPU. The depth of its trees is limited, by default to 5.
+\item \pkg{pymc-bart} \citep{Quiroga2022} makes BART a component of models written in \pkg{PyMC}, with any likelihood. It samples the trees by particle Gibbs.
+\end{itemize}
+
 \subsection{Design}\label{subsec:calibration_design}
 
 Every BART package used 200 trees and four chains of 250 burn-in
@@ -4288,6 +4296,69 @@ many classes & 26 & 0.939 & 0.937 &  & 0.947 & 6.2 & 17.0 &  & 0.2 \\
 \caption{Multiclass Brier score (the sum over the classes of the squared errors of the probabilities, averaged over the records) and seconds per fit with four chains, of \code{"sequential"} (seq.), \code{"probit\_independent"} (indep., the default) and \code{"probit"} at \pkg{bartMachine}'s defaults with 200 trees, and of \pkg{ranger}. \code{"probit"} was not run with ten or more classes. The simulations have $n = 500$, the real data at most 2{,}000 records. The standard error of a Brier score is at most 0.002 in the simulations and 0.025 on the real data. The 95\% credible intervals of the class probabilities covered 95.8\% to 99.4\% in the simulations.}
 \label{tab:results_multiclass}
 \end{table}
+
+\subsubsection[Packages in Python]{Packages in \proglang{Python}}\label{subsubsec:results_python}
+
+This comparison was made entirely in \proglang{Python}: \pkg{bartmachine} (the engine of this package, called from \proglang{Python}), \pkg{bartz} 0.15.0 and
+\pkg{pymc-bart} 0.14.0 were fit to the same data, each fit in a process of its own, on \proglang{GitHub}'s Linux machines with four cores and no GPU (December 28, 2026, commit \texttt{4415b62};
+16 of the 18 real data sets again the next day, after a correction of the study's code for \pkg{pymc-bart} that changed no result of the other packages). The functions, sizes and settings of the simulations are those of the main study, with 10 data sets per setting
+drawn in \proglang{Python}; the real data are 12 regression and 6 classification sets of the repository, on 3 to 10 folds.
+\pkg{bartz} was given the priors of \pkg{bartMachine}. Those of \pkg{pymc-bart} cannot all be matched: its leaves vary more or less than ours, depending on the data, and it
+centers $f$ at the mean of $y$. It was fit twice, with the trees, chains and iterations of the other packages, and with its own defaults (50 trees, of which a tenth is updated in an iteration, and
+1{,}000 iterations of burn-in and 1{,}000 kept in each of four chains).
+%
+\begin{table}[!htb]
+\centering
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrr@{}}
+\hline
+ & & & \multicolumn{2}{c}{\pkg{pymc-bart}} \\
+ & \pkg{bartmachine} & \pkg{bartz} & same budget & its defaults \\
+\hline
+\multicolumn{5}{l}{\textit{Error of \pkg{bartmachine} divided by the package's (below 1: \pkg{bartmachine} is better)}} \\
+RMSE, 16 simulations &  & 0.99 & 0.95 & 0.81 \\
+\quad \pkg{bartmachine} better &  & 9 of 16 & 10 of 16 & 13 of 16 \\
+RMSE, 12 real data sets &  & 0.99 & 0.94 & 0.87 \\
+\quad \pkg{bartmachine} better &  & 7 of 12 & 10 of 12 & 10 of 12 \\
+Brier score, 32 simulations &  & 1.00 & 1.00 & 1.00 \\
+\quad \pkg{bartmachine} better &  & 18 of 32 & 24 of 32 & 11 of 32 \\
+Brier score, 6 real data sets &  & 1.00 & 1.15 & 1.10 \\
+\quad \pkg{bartmachine} better &  & 2 of 6 & 1 of 6 & 1 of 6 \\
+\multicolumn{5}{l}{\textit{Each package}} \\
+Coverage of $f$, credible & 98.6\% & 98.4\% & 95.5\% & 91.7\% \\
+Coverage of $y$, prediction & 95.6\% & 95.4\% & 94.6\% & 96.9\% \\
+Coverage of $\cprob{Y = 1}{\x}$, credible & 98.4\% & 98.4\% & 90.0\% & 95.6\% \\
+$\hat{R}$ of $f(\x)$, regression & 1.23 & 1.22 & 1.13 & 1.43 \\
+Seconds per fit, $n = 1{,}000$ & 0.3 & 8.2 & 71.4 & 9.9 \\
+\quad compiled before & 0.3 & 2.7 & 73.6 & 9.0 \\
+CPU seconds per fit, $n = 1{,}000$ & 1.1 & 19.0 & 194.3 & 26.3 \\
+Effective draws per CPU second & 10.5 & 0.6 & 0.1 & 0.2 \\
+Peak memory in MB, $n = 1{,}000$ & 37 & 675 & 6{,}758 & 912 \\
+\multicolumn{5}{l}{\textit{Seconds per fit by the number of rows, Friedman function (compiled before)}} \\
+$n = 1{,}000$ & 0.3 (0.3) & 10.0 (2.7) & 74 (78) & 11 (10) \\
+$n = 10{,}000$ & 2.0 (2.0) & 15.4 (9.2) & 415 (436) & 45 (45) \\
+$n = 100{,}000$ & 25.6 (24.5) & 70.4 (61.9) & not run & not run \\
+\hline
+\end{tabular}
+\caption{BART packages in \proglang{Python}: \pkg{bartmachine} with the model of the other packages (\code{sparse=False, sample\_k=False}), \pkg{bartz} and \pkg{pymc-bart}, the latter with the same numbers of trees, chains and iterations (all trees updated in each) and with its defaults. The error ratios are medians over the settings or data sets. Coverage is the median over the fits of the simulations, for regression the well-specified ones, and $\hat{R}$ that of all regression simulations; times, memory and effective draws of $f(\x)$ are medians over the well-specified regression simulations with $n = 1{,}000$. Seconds are for one fit in a new process, including what the package compiles for the data but not its import; \qu{compiled before} is the same fit repeated in that process. The last rows are medians of three data sets.}
+\label{tab:packages_python}
+\end{table}
+
+\textbf{\pkg{bartz}} has the same model, and it agrees with \pkg{bartmachine}: errors, coverage and convergence are about the same
+(Table~\ref{tab:packages_python}). The largest differences on real data went both ways. On \texttt{cpu} the error of \pkg{bartmachine} was 21\% higher, as against other packages with a grid of split values
+(Table~\ref{tab:packages}), and on \texttt{pole} 13\% lower. \pkg{bartmachine} was faster at every size, but its lead shrinks as the data grow: a fit with 1{,}000 rows took \pkg{bartz} 34 times as long, or 9 times
+once it was compiled, and one with 100{,}000 rows 2.7 times as long. \pkg{bartz} is made for large data on a GPU, which was not tested here.
+
+\textbf{\pkg{pymc-bart}} was more accurate where $f$ is linear, with an error 32\% below that of \pkg{bartmachine} for $n = 1{,}000$, and in telling one letter from the others in \texttt{letterrecognition}: there the
+Brier score of \pkg{bartmachine} was 10 to 26\% higher. A likely reason is the prior of the leaves, which for two classes has twice the standard deviation of ours; \pkg{bartmachine} at its defaults, which learn it from the data, was better than \pkg{pymc-bart}
+on all four letters. In regression \pkg{bartmachine} was mostly more accurate, most clearly on the
+real data. With 300 predictors the credible intervals of $f$ of \pkg{pymc-bart} covered only 80 to 83\% of its values, and 59 to 69\% at its defaults. It was also by far the slowest and
+used the most memory. Its strength lies elsewhere, in likelihoods and models that the other packages do not offer. One correction was needed to compare it. Version 0.14.0 starts
+the tree sampler of every chain from the same seed and does not use \pkg{PyMC}'s \code{random\_seed} for it. As installed, the four chains of a classification were copies of one another, so
+that $\hat{R}$ could not show a lack of convergence. We gave each chain a seed of its own (\texttt{calibration/python\_bakeoff/check\_seeds.py} shows both).
+
+The defaults of \pkg{bartmachine} were again better than the model compared here, in all 16 settings of the regression simulations.
 
 \subsubsection{The other models}\label{subsubsec:results_models}
 
@@ -4627,13 +4698,14 @@ for the better (Tables~\ref{tab:results_accuracy} and~\ref{tab:packages_classifi
 \begin{itemize}
 \item The comparisons with other packages in the simulations rest on 10 replicates per setting, so differences of a few percent should not be
 over-interpreted. The other packages were not run on OpenML-CTR23 and PMLB.
+\item The packages in \proglang{Python} were compared without a GPU, on fewer real data sets than those in \proglang{R}, and on three data sets per size in the study of time.
 \item The 21 real regression data sets of Table~\ref{tab:packages} come from only 15 sources (the Boston housing data are in it five times). Counted by source, only the difference between \pkg{bartMachine} and \pkg{BART} is clearly more than chance.
 \item Five of the eight simulated functions of the main study are the Friedman function in some form, and nearly all predictors are uniform. The simulations of Table~\ref{tab:results_models} have one or two designs per model.
 \item All fits of the main study have 200 trees and four chains; the default of \pkg{bartMachine} is 50 trees.
 \item The study stops with an error only when prediction intervals cover too little or a test rejects too often by more than chance allows for the number of settings. All runs used here passed, but so did the earlier run with the former linearity test, which rejected too often with unequal variances: passing is weaker evidence than the numbers themselves.
 \end{itemize}
 %
-The full tables are in \texttt{calibration/REPORT.md} and \texttt{calibration/REPORT-extended.md} in
+The full tables are in \texttt{calibration/REPORT.md}, \texttt{calibration/REPORT-extended.md} and \texttt{calibration/REPORT-python.md} in
 the repository. The study is rerun every month.
 
 \section{Interoperability}\label{sec:interoperability}
@@ -5038,7 +5110,7 @@ split value a little \citep{Pratola2016} or draw it in proportion to its likelih
 We have no plans for particle Gibbs samplers \citep{Lakshminarayanan2015}: after a start with trees grown from the root
 \citep{He2019, He2023}, runs 80 times as long lowered the RMSE by no more than 5\%.
 
-\textbf{Other kinds of trees (2.3.1).} Soft splits \citep{Linero2018soft}, which suit
+\textbf{Other kinds of trees (2.4.0).} Soft splits \citep{Linero2018soft}, which suit
 smooth functions better, stay an experimental option of \proglang{R}. Quantile BART,
 errors from a Dirichlet-process mixture and log-linear trees, which only
 \proglang{R} has so far, are to reach the packages of the other languages.
