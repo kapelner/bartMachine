@@ -31,7 +31,6 @@ work).
 | Version | Item | Keeps the core assumption? | Effort | Risk |
 |---|---|---|---|---|
 | 2.4.0 | CRAN release: the first 2.x version there (2.0.0 to 2.3.0 are not submitted), with notes to the maintainers; bartMachineJARs is archived afterwards | Yes | Days, plus two weeks of notice | Low |
-| 2.4.0 | The other languages get what only R has: quantile BART, nonparametric errors and the log-linear models (in R since 2.3.0) | Yes | Not estimated | Not assessed |
 | 2.4.0 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
 | 2.4.0 | Model diagnostics: calibration, posterior predictive, survival and causal checks, and where the model fails | Yes, no engine change expected | Not estimated | Not assessed |
 | 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, publishing the prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
@@ -79,21 +78,13 @@ What is left for Julia is in `foreign_language_releases/julia.md`, "To do for th
 
 ### The other languages: what R does that they don't yet
 
-Every function of R's has its counterpart, under R's name, in the 13 languages, or a reason why not (`bindings/parity.csv`; FINISHED.md, 2.3.0), but for the three
-models that R got last. Every language compiles the engine that has them, and refuses their model files with a message until then.
+Every function of R's has its counterpart, under R's name, in the 13 languages, or a reason why not (`bindings/parity.csv`; FINISHED.md, 2.3.0 and 2.4.0). Quantile BART,
+nonparametric errors and the log-linear models, which R got last, are in every language since December 29, 2026.
 
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
-All three are written, on the branches `quantile-languages`, `dpm-languages` and `log-linear-languages`, which are combined and tested on `languages-231`. They stay open until that is merged into v2.4.0.
-
-- [ ] (2.4.0) Quantile BART in every language: `bartMachine (quantile)` and `k_fold_cv (quantile)`. Needs the option in `bindings/c/bart.h` and `bindings/cpp`, the
-      check loss, no prediction intervals, the default `k = 5` when a quantile is given (R sets it, the engine does not), model files of kind 37, reference
-      models, and the MCP servers.
-- [ ] (2.4.0) Nonparametric errors in every language: `bartMachine (nonparametric_errors)` with `error_prior`, and `get_error_density`. Needs model files of kind 38, the
-      intervals (`response_intervals` in `bart_augment.h`) and the MCP servers.
-- [ ] (2.4.0) The log-linear models in every language: `bart_machine_count`, `predict.bartMachineCount`, `print.bartMachineCount`, `summary.bartMachineCount` and `bartMachine` with
-      `multiclass_method logit`. The engine has them (`fit_count` and `count_at` in `bart_wrappers.h`, `MulticlassMethod::logit`); the C and C++ interfaces, the packages
-      (model files of kinds 15 and 23) and the MCP servers do not.
+- [ ] (2.4.0) The vignettes of the languages still say that the packages "are to get" these models in version 2.4.0 (`bindings/vignette/vignette.src.md` and the vignettes made from it): say that they have them, and make the vignettes again.
+- [ ] (2.4.0) Decide whether `k` stays optional in the options of Julia, Java, C#, Rust, PHP, Swift, Erlang and Go (nothing, null, NaN, ..., for the default of the model). Code that reads it as a number breaks, but none of these packages is released yet.
 
 ### The MCP server without R or a clone of the repository
 

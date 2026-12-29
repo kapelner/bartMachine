@@ -10,6 +10,16 @@
 * A package compiled without OpenMP, as on macOS without extra steps, works on one core, but `summary()` and `print()` named the number that `set_bart_machine_num_cores()` had set, e.g. "built in 2.1 secs on 12 cores". They say "1 core" now, with the number of chains, `num_cores` of `summary()`'s
   list is 1, and `set_bart_machine_num_cores()` says that there is no OpenMP. The setting still gives the default number of chains, so results do not change.
 
+## The other languages
+
+* Quantile BART (`quantile = p`) is in all 13 language packages, the C and C++ interfaces and the three MCP servers, under R's name in each language's case style, for `bart_machine`, `bart_machine_extended` and `k_fold_cv`,
+  with the same numbers, texts and model files as R (kind 37), and the same default `k` of 5 unless the user gives a `k`.
+* Nonparametric errors (`nonparametric_errors = TRUE` with `error_prior`, and `get_error_density()`) are in all 13 language packages and in the C and C++ interfaces, with R's numbers and R's model file; the MCP servers
+  have them as options of `fit_model` and as the tool `error_density`.
+* Counts (`bart_machine_count()`, Poisson and negative binomial, with exposures) and multinomial logistic classification (`multiclass_method = "logit"`) are in the C and C++ interfaces, the packages
+  for the 13 other languages (`bart_machine_count` in each language's case style; `CountModel` or `predict_count` for the expected counts, the prediction intervals of new counts and the
+  probability of a zero) and the MCP servers (`fit_count`). For the same data, options and seed they give R's numbers bit for bit, and they read and write R's model files.
+
 ## Other
 
 * `predict()` and the other functions that use a model's trees are faster when they are called one after the other, most of all for few rows: `predict()` of one row takes about half the time. The engine keeps the unpacked trees of

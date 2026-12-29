@@ -3758,6 +3758,35 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
       lower log loss on 6 of 7 real datasets (by 0.003 to 0.058) and the higher one in all 7 simulations (by 0.001 to 0.009), its 95% intervals cover 0.90 in the simulation with 26 classes, where those of `"probit_independent"` cover 0.98, and it takes 1.1 to 1.9 times as
       long. It stays an option.
 
+### Quantile BART, nonparametric errors and the log-linear models in every language
+
+- [x] Quantile BART in every language: the option `quantile` and the default of `k` (NaN in `bart_options`: 5 for a quantile, else 2) in `bindings/c/bart.h` and `bindings/cpp`, `bart_quantile_errors()`, `bart_extended_quantile()`,
+      `bart_extended_prior_k()`, `bart_predict_for_test_data` of an extended model, the check loss in `k_fold_cv`, R's refusals; reference models in `bindings/reference/quantile/` (`make_quantile_reference.R`), compared bit for bit
+      by `cpp_tests/test_quantile.py` and a test in every package; `quantile` in `fit_model` and `cross_validate` of the MCP servers; a recipe in every language.
+      Tested on 2026-12-28 (Linux, in a sandbox), no comparison loosened:
+      - `test-lang` ok in all 13 languages, each with its comparison with `bindings/reference/quantile/` and its test that the default of `k` is 5 with a quantile and 2 without: python (463 passed, 5 skipped),
+        julia, javascript (Node 185; also, by hand, the types and the WebAssembly build), matlab (151, in Octave, not in MATLAB), java, csharp (172), ruby (190 runs, 1 skipped), rust, go, php (144), swift (84), erlang (125), stata (432,
+        also in the real Stata). In Stata's vignette the first run failed only because the sandbox blocked the download of Pima.te; with the site allowed that test passed. The recipes of every language ran.
+      - `mcp-test` ok for R (248 checks), Python (255) and JavaScript (255, with a fresh WebAssembly build given by `MCP_WASM`; without one it is skipped); the servers' answers do not differ in any pair.
+      - `skill-recipes`, `checks`, `test-cpp` (41 of 41) and `bit-identity v2.3.1 tree` (no difference; its fits have no quantile model, but `R/src` is that of v2.3.1) ok.
+      - `vignettes java swift` ok, the two whose code changed (`k` is optional there), 56 blocks each compared with R's; the other languages' vignettes were not run again, but Stata's (in `test-lang`).
+      - `sanitize` (address with undefined, and thread) ok, 33 tests each, with the engine's quantile test; the C and C++ interfaces' quantile code is tested from Python only (`quantile_in_c`), which `sanitize` leaves out.
+      Corrected after the first compile: only tests (Python's, JavaScript's, Julia's MLJ test, Swift's), nothing in the packages.
+      The three branches together (languages-231, merged into v2.4.0 at e8a1858f), 2026-12-28 and 29:
+      - GitHub, workflow `languages` at e8a1858f: all 46 jobs, the tests of the 13 packages on Linux, macOS and Windows (Swift and Erlang on Linux and macOS, Stata on Linux, MATLAB also in Octave) and the C interface; `language-vignettes` (12 languages); `release-stata` (the plugin on Linux, macOS and Windows).
+      - GitHub at 91637560, after which nothing in `R/`, `cpp_tests/` or `bindings/` changed: `R-tests` (the full suite: 5,079 passed on Linux, 5,068 on macOS, and Windows), `cpp-checks` (static checks, address with undefined, thread, fuzz, valgrind),
+        and `release-mcp` (R 263 checks, Python 270, JavaScript with a new WebAssembly build 270, the same answers from the three).
+      - Here at e8a1858f: `skill-recipes`, the recipes of the 12 other languages that have a program of them (no workflow runs these), `mcp-test python` (270 checks). `bit-identity` was not run: `git diff 6150c631 e8a1858f -- R/src R/R` is one comment.
+      To decide: `k` in the options is now optional (nothing, null, `OptionalDouble`, `Option<f64>`, `Double?`, ...) in Julia, Java, C#, Rust, PHP, Swift and Erlang, and NaN in Go, which breaks code that reads it as a number.
+- [x] Nonparametric errors in every language: `bartMachine (nonparametric_errors)` with `error_prior`, and `get_error_density`. C: `nonparametric_errors` and `error_prior_nu`, ..., `error_prior_concentration` (NaN: not given) at the end of
+      `bart_options`, `bart_extended_has_nonparametric_errors()`, `bart_extended_error_density()`, `BART_KIND_NONPARAMETRIC_ERRORS`; C++: `FitOptions::nonparametric_errors` and `error_prior`, `ExtendedModel::error_density()`. Such a model is
+      an `ExtendedModel` in every language. Its intervals are `response_intervals()`; what R refuses is refused, in R's words (a bad part is `error_prior: nu` where R says `error_prior$nu`). Reference: `bindings/reference/dpm/` (four models of `make_dpm_reference.R`), compared with `==` (the p-value of R's own t-test to 1e-9), the files' bytes
+      included, by `cpp_tests/test_nonparametric_errors.py` and a test in each package. Stata installs at most 100 files of a package, and `stata/bartmachine.pkg` now names 98 (with the
+      licences file that the release adds and the user's plugin, 100): a further command needs a file less.
+      The references hold no number of cores, which is 1 without OpenMP. Tested with the other two: see "Quantile BART in every language".
+- [x] The log-linear models in every language: `bart_machine_count` (kind 15) and `multiclass_method = "logit"` (kind 23), compared with `bindings/reference/log_linear/` (`make_log_linear_reference.R`) by a test in every package. Together with a quantile or
+      nonparametric errors they are refused, as in R, and their default `k` is 2 (`cpp_tests/test_combinations.py`, `python/tests/test_combinations.py`). Tested with the other two: see "Quantile BART in every language".
+
 ### Builds without OpenMP say that they use one core
 
 - [x] A build without OpenMP says "on 1 core" (`threads_in_use()` in `R/src/bart_parallel.h`, `cores_in_use()` in R; seen first in Stata for Windows). Only what is reported changes: the number of chains follows the number of cores that was set, with and without OpenMP, so results are the same bits.
