@@ -94,7 +94,7 @@ end
                     if legend !== nothing && isempty(colors)
                         # the entry of the legend that this layer is
                         entries = legend["entries"]
-                        found = findfirst(e -> e["color"] == color && e["shape"] == shape && !(e["label"] in shown), entries)
+                        found = findfirst(e -> e["color"] == color && e["shape"] == shape && !get(e, "dashed", false) && !(e["label"] in shown), entries)
                         if found !== nothing
                             push!(shown, entries[found]["label"])
                             label := entries[found]["label"]
@@ -149,6 +149,14 @@ end
                     fillcolor := field(layer, "fill", "#595959")
                     linecolor := field(layer, "outline", false) ? color : field(layer, "fill", "#595959")
                     linewidth := field(layer, "outline", false) ? line_width(size) : 0
+                    if legend !== nothing
+                        entries = legend["entries"]
+                        found = findfirst(e -> e["color"] == field(layer, "fill", "#595959") && !(e["label"] in shown), entries)
+                        if found !== nothing
+                            push!(shown, entries[found]["label"])
+                            label := entries[found]["label"]
+                        end
+                    end
                     x, y
                 elseif kind == "errorbars"
                     seriestype := :path
