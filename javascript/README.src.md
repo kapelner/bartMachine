@@ -179,6 +179,31 @@ for (const { test, statistic, p_value } of [...check.table, ...model.checkAssump
 
 ![Posterior of sigma^2](images/sigsqs.png)
 
+### Checking a fitted model
+
+R's checks of fitted models are methods of every kind of model, with R's numbers for the same seed. They predict each row by models of the other folds, or predict new data, and say in their
+error which kinds of model they are for.
+
+| Method | What it shows |
+|---|---|
+| `checkCalibration(x)` | whether predicted probabilities are the shares that occur, or the responses are where their predictive distributions have them |
+| `logPredictiveDensity(x)` | the log density of held-out responses, to compare models |
+| `checkPosteriorPredictive(x, { statistics })` | statistics of the responses, your own functions too, against those of responses that the model simulates |
+| `checkSystematicErrorRegions(x)` | regions of the predictors where the predictions are too low or too high on average |
+| `checkExtrapolation(x, newData)` | which new rows are unlike the training data |
+| `checkSurvivalPredictions(x)` | discrimination, Brier score and calibration of a survival model |
+| `checkCausalAssumptions(x)` | overlap, balance and sensitivity of a causal model |
+
+`x` is the training data, which a model does not keep; it can be null where `newData` are given with their response. The result has R's tables as arrays of records, R's text by `String()` (and
+`console.log`), and R's plot as `figure`, or `figures` of the last two.
+
+```js
+console.log(await model.checkCalibration(xTrain, { seed: 1, numThreads: 2 }));
+const spread = (values) => Math.max(...values) - Math.min(...values);
+const predictive = await model.checkPosteriorPredictive(xTrain, { statistics: ["skewness", { spread }], seed: 1, numThreads: 2 });
+for (const { statistic, observed, lower, upper } of predictive.table) console.log(statistic, observed.toFixed(2), "simulated:", lower.toFixed(2), "to", upper.toFixed(2));
+```
+
 ## Classification
 
 A response with two labels makes a classification. Strings and booleans are labels; numbers are with `classification: true`. `predict` gives the
@@ -560,7 +585,8 @@ Indexes are from 0, as JavaScript's: every index the package takes or returns (p
 number, rows, chains, folds, the `best` point of `kFoldCv`). In `extractRawNodeData` the first tree is 0, the root is node 0 and `split_feature` counts the
 columns of `features` from 0; `leaves` gives the same node numbers. `bartMachineConvergenceDiagnostics` takes and returns rows (and `chains_f`) from 0,
 while its printed text numbers rows from 1, as R's does. `depth` is not an index: it counts from 0 at the root. Event codes (1, 2, ... for the
-types of event) are labels, not indexes. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
+types of event) are labels, not indexes. So are the numbers of folds and regions in the results of the checks of fitted models, from 1 as in R; `nearest` of
+`checkExtrapolation` is an index of a row, from 0. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
 `times[record_time]` is the time of a record. `class` of an ordinal model's predictions is from 0, the position in `classes`.
 
 ## For AI coding agents

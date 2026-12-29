@@ -212,6 +212,7 @@ const CALL_OPTIONS = ["classification", "positiveClass", "numThreads", "signal",
 const ORDINAL_OPTIONS = ["levels", "ordinalLink", "linearCovariates", "randomIntercepts"];
 
 const CORE = Symbol("core");
+const CHECKED = Symbol("checked");
 
 // The key of what the package uses internally (not part of the API)
 export const INTERNAL = Symbol.for("bartmachine.internal");
@@ -237,8 +238,11 @@ export function createApi(core, io) {
   class Figure {
     #parts;
     #columns;
-    constructor(parts, columns = 1) {
+    #height;
+    // height: where none is asked for
+    constructor(parts, columns = 1, height = 600) {
       this.#parts = parts;
+      this.#height = height;
       this.#columns = Math.max(1, Math.min(columns, parts.length));
     }
     get description() {
@@ -251,7 +255,7 @@ export function createApi(core, io) {
       const rows = Math.ceil(this.#parts.length / this.#columns);
       return { rows, w: Math.floor(width / this.#columns), h: Math.floor(height / rows) };
     }
-    pixels({ width = 800, height = 600, scale = 1 } = {}) {
+    pixels({ width = 800, height = this.#height, scale = 1 } = {}) {
       if (this.#parts.length === 1) return { data: guardedCore(() => this.#parts[0].render(width, height, scale)), width, height };
       const { rows, w, h } = this.#size(width, height);
       const data = new Uint8ClampedArray(w * this.#columns * h * rows * 4).fill(255);
@@ -264,7 +268,7 @@ export function createApi(core, io) {
       });
       return { data, width: w * this.#columns, height: h * rows };
     }
-    png({ width = 800, height = 600, scale = 1 } = {}) {
+    png({ width = 800, height = this.#height, scale = 1 } = {}) {
       if (this.#parts.length === 1) return guardedCore(() => this.#parts[0].png(width, height, scale));
       const image = this.pixels({ width, height, scale });
       return guardedCore(() => core.png_of(new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.length), image.width, image.height));
@@ -595,11 +599,188 @@ export function createApi(core, io) {
     });
   }
 
-  class BartMachine {
+  // ---- The checks of fitted models, which every kind of model has: the engine knows which numbers go with which, and refuses the others with R's words
+
+  // The figures of the checks that have several, in the engine's order
+  const CHECK_FIGURES = { check_survival_predictions: ["brier", "riskGroups"], check_causal_assumptions: ["overlap", "balance", "sensitivity"] };
+
+  // What a check gives, in R's names: a table (an array of records), or numbers. entries: as the core gave them, for the text and the figures
+  class ModelCheck {
+    #entries;
+    constructor(entries, what, plot) {
+      this.#entries = entries;
+      const has = new Map(entries.map(([name, dim, values]) => [name, { dim, values }]));
+      const tables = new Map();
+      for (const [name, dim, values] of entries) {
+        const point = name.indexOf(".");
+        if (point < 0) {
+          // what only the text and the figures need
+          if (["check", "conf_level", "shown_levels", "features", "treatment", "sd_y", "propensity_source", "estimand"].includes(name)) continue;
+          if (name === "title" || name === "threshold") this[name] = values[0];
+          else if (name === "calibration_error" || name === "weights" && has.has("features")) {
+            const names = has.get(name === "weights" ? "features" : "shown_levels").values;
+            this[camel(name)] = Object.fromEntries(names.map((of, i) => [of, values[i]]));
+          } else this[camel(name)] = dim.length === 2 && !Array.isArray(values) ? new Matrix(values, dim[0], dim[1]) : values;
+          continue;
+        }
+        const table = name.slice(0, point), column = name.slice(point + 1);
+        if (!tables.has(table)) tables.set(table, Array.from(values, () => ({})));
+        const of = what === "check_extrapolation" ? { flagged: (v) => (Number.isNaN(v) ? null : v === 1), nearest: (v) => v - 1 }[column] : undefined;
+        tables.get(table).forEach((record, i) => {
+          record[column] = of ? of(values[i]) : values[i];
+        });
+      }
+      for (const [name, records] of tables) this[camel(name)] = records;
+      if (what === "log_predictive_density") return;
+      const names = CHECK_FIGURES[what];
+      this[names ? "figures" : "figure"] = plot ? this.plot() : null;
+    }
+    // The figure of the check, or an object with those of a check that has several
+    plot() {
+      const [[, , [what]]] = this.#entries.filter(([name]) => name === "check");
+      const parts = guardedCore(() => core.check_figures(this.#entries))
+        .map((part) => new Figure([part], 1, Math.max(600, 230 * JSON.parse(part.json()).panels.length))); // the panels are one above the other
+      if (parts.length === 0) throw invalid("logPredictiveDensity() has no plot");
+      const names = CHECK_FIGURES[what];
+      return names ? Object.fromEntries(names.map((name, i) => [name, parts[i]])) : parts[0];
+    }
+    // What R prints of it, line for line; digits: 0 for R's default
+    text(digits = 0) {
+      if (!Number.isInteger(digits) || digits < 0) throw invalid("digits must be a whole number, at least 0");
+      return guardedCore(() => core.check_text(this.#entries, digits));
+    }
+    toString() {
+      return this.text();
+    }
+    // console.log() in Node shows the text
+    [Symbol.for("nodejs.util.inspect.custom")]() {
+      return this.text();
+    }
+    get [Symbol.toStringTag]() {
+      return "bartmachine.ModelCheck";
+    }
+  }
+
+  const DATA_OPTIONS = ["newData", "newY", "newExposure"], FOLD_OPTIONS = ["kFolds", "foldsVec", "seed"], CHECK_CALL_OPTIONS = ["numThreads", "signal", "onProgress", "verbose"];
+  const wholeValue = (name, v) => {
+    if (!Number.isInteger(v)) throw invalid(`${name} must be a whole number`);
+    return v;
+  };
+  // The options of the checks that are not data, by their names in JavaScript: the name in C, and the value there
+  const CHECK_VALUES = {
+    foldsVec: ["folds_vec", (v) => wholeNumbers(v, "foldsVec")],
+    kFolds: ["k_folds", Number],
+    confLevel: ["conf_level", Number],
+    seed: ["seed", (v) => wholeValue("seed", v)],
+    numBins: ["num_bins", (v) => wholeValue("numBins", v)],
+    predictions: ["out_of_fold", (v) => oneOf(v, ["in_sample", "out_of_fold"], "predictions") === 1],
+    numDraws: ["num_draws", (v) => wholeValue("numDraws", v)],
+    times: ["times", (v) => floats(typeof v === "number" ? [v] : v, "times")],
+    numGroups: ["num_groups", (v) => wholeValue("numGroups", v)],
+    logScale: ["log_scale", Boolean],
+    estimand: ["estimand", (v) => oneOf(v, ["ATE", "ATT", "ATC"], "estimand")],
+    maxDepth: ["max_depth", (v) => wholeValue("maxDepth", v)],
+    minSize: ["min_size", (v) => wholeValue("minSize", v)],
+    numSignFlips: ["num_sign_flips", (v) => wholeValue("numSignFlips", v)],
+    newExposure: ["new_exposure", (v) => floats(typeof v === "number" ? [v] : v, "newExposure")],
+    newYUpper: ["new_y_upper", (v) => floats(v, "newYUpper")],
+    newTime: ["new_time", (v) => floats(v, "newTime")],
+    newEvent: ["new_event", (v) => wholeNumbers(Array.from(v, Number), "newEvent")],
+  };
+
+  // The user's statistics: names of built-in ones, functions, or objects of these, whose keys are the names to show; one or an array of them
+  function statisticsOf(given) {
+    const entries = [given].flat().flatMap((s) => (s !== null && typeof s === "object" ? Object.entries(s) : [["", s]]));
+    for (const [, s] of entries) {
+      if (typeof s !== "string" && typeof s !== "function") throw new TypeError("statistics must be names of statistics or functions");
+    }
+    return {
+      statistics: entries.map(([, s]) => (typeof s === "function" ? "" : s)), statistic_names: entries.map(([name]) => name),
+      functions: entries.map(([, s]) => s).filter((s) => typeof s === "function"),
+    };
+  }
+
+  // The values of the user's functions at the responses and at every simulated set, for the engine to finish the check
+  function applyStatistics(entries, functions) {
+    const r = results(entries), sets = r.replicates.columns;
+    const names = r.statistics.filter((_, i) => r.is_function[i] === 1);
+    const observed = new Float64Array(functions.length), replicated = new Float64Array(sets * functions.length);
+    functions.forEach((f, k) => {
+      const value = (y) => {
+        const v = f(y);
+        if (typeof v !== "number" && typeof v !== "boolean") throw invalid(`The statistic "${names[k]}" must return one number for a vector of responses.`);
+        return Number(v);
+      };
+      observed[k] = value(r.y.slice()); // copies: a function may sort them in place
+      for (let s = 0; s < sets; s++) replicated[k * sets + s] = value(r.replicates.column(s).slice());
+    });
+    return guardedCore(() => core.finish_posterior_predictive(entries, observed, replicated));
+  }
+
+  // The base of the classes of models. A class has a method [CHECKED]() with its core, table(x), the core's table of its columns in x, and codes(y), the responses in the engine's numbers.
+  class CheckedModel {
+    async #check(what, x, options, names, search = null) {
+      const { core: coreModel, table, codes } = this[CHECKED]();
+      if (options === null || typeof options !== "object") throw new TypeError("the options must be an object");
+      for (const name of Object.keys(options)) if (![...CHECK_CALL_OPTIONS, ...names].includes(name)) throw new TypeError(`there is no option ${name}`);
+      const o = {};
+      for (const [name, value] of Object.entries(options)) {
+        if (!given(value) || !(name in CHECK_VALUES)) continue;
+        const [key, of] = CHECK_VALUES[name];
+        o[key] = of(value);
+      }
+      if ("seed" in o) o.has_seed = true;
+      if (given(options.newData)) [o.new_data, o.new_rows] = table(options.newData);
+      if (given(options.newY)) o.new_y = codes(options.newY);
+      if (given(options.searchIn)) [o.search_in, o.search_rows] = trainingTable(options.searchIn);
+      let functions = [];
+      if (given(options.statistics)) ({ functions, statistics: o.statistics, statistic_names: o.statistic_names } = statisticsOf(options.statistics));
+      if (given(options.propensity)) {
+        if (typeof options.propensity === "string") o.model_propensity = oneOf(options.propensity, ["model"], "propensity") === 0;
+        else o.propensity = floats(options.propensity, "propensity");
+      }
+      const [training, rows] = given(x) ? table(x) : [null, 0];
+      const entries = await run(options, (report) => coreModel.check(what, training, rows, threads(options), report, o));
+      return new ModelCheck(functions.length > 0 ? applyStatistics(entries, functions) : entries, what, options.plot ?? true);
+    }
+    // R's check_calibration(); x is the training data, as in the other checks, or null where only newData are predicted
+    async checkCalibration(x, options = {}) {
+      return this.#check("check_calibration", x, options, [...DATA_OPTIONS, "newYUpper", ...FOLD_OPTIONS, "numBins", "confLevel", "plot"]);
+    }
+    async logPredictiveDensity(x, options = {}) {
+      return this.#check("log_predictive_density", x, options, [...DATA_OPTIONS, "newYUpper", ...FOLD_OPTIONS]);
+    }
+    async checkPosteriorPredictive(x, options = {}) {
+      return this.#check("check_posterior_predictive", x, options, ["statistics", "predictions", ...FOLD_OPTIONS, "numDraws", "confLevel", "plot"]);
+    }
+    async checkSurvivalPredictions(x, options = {}) {
+      return this.#check("check_survival_predictions", x, options, ["newData", "newTime", "newEvent", "times", "numGroups", "logScale", ...FOLD_OPTIONS, "confLevel", "plot"]);
+    }
+    async checkCausalAssumptions(x, options = {}) {
+      return this.#check("check_causal_assumptions", x, options, ["estimand", "propensity", ...FOLD_OPTIONS, "confLevel", "plot"]);
+    }
+    async checkSystematicErrorRegions(x, options = {}) {
+      return this.#check("check_systematic_error_regions", x, options, [...DATA_OPTIONS, "searchIn", "maxDepth", "minSize", "numSignFlips", ...FOLD_OPTIONS, "confLevel", "plot"]);
+    }
+    async checkExtrapolation(x, newData, options = {}) {
+      return this.#check("check_extrapolation", x, { ...options, newData }, ["newData", "plot"]);
+    }
+  }
+
+  // The codes of labels: the position of each among `classes` (of a classification: 1 for classes[1], the class whose probability is predicted); a missing one is NaN
+  function levelCodes(y, classes) {
+    const position = new Map(classes.map((label, k) => [String(label), k])), labels = Array.from(y);
+    const unknown = [...new Set(labels.filter((v) => !isMissing(v)).map(String))].filter((v) => !position.has(v));
+    if (unknown.length > 0) throw invalid(`new_y has levels the model was not trained on: ${unknown.join(", ")}.`);
+    return Float64Array.from(labels, (v) => (isMissing(v) ? NaN : position.get(String(v))));
+  }
+
+  class BartMachine extends CheckedModel {
     #core;
     #info;
 
     constructor(coreModel, classes = null) {
+      super();
       this.#core = coreModel;
       this.#info = coreModel.info();
       if (classes !== null) {
@@ -616,6 +797,9 @@ export function createApi(core, io) {
     #alive() {
       if (this.#core === null) throw invalid("the model was freed");
       return this.#core;
+    }
+    [CHECKED]() {
+      return { core: this.#alive(), table: (x) => newTable(x, this.columns), codes: (y) => (this.classification ? levelCodes(y, this.classes ?? [0, 1]) : floats(y, "newY")) };
     }
     get classification() {
       return this.#info.classification;
@@ -941,10 +1125,11 @@ export function createApi(core, io) {
     return { table, rows, engine, wrapper, threads: threads(options) };
   }
 
-  class WrapperModel {
+  class WrapperModel extends CheckedModel {
     #core;
     #info;
     constructor(coreModel) {
+      super();
       this.#core = coreModel;
       this.#info = coreModel.info();
       const allowed = this.constructor.kinds;
@@ -964,6 +1149,9 @@ export function createApi(core, io) {
     #alive() {
       if (this.#core === null) throw invalid("the model was freed");
       return this.#core;
+    }
+    [CHECKED]() {
+      return { core: this.#alive(), table: (x) => newTable(x, this.columns), codes: (y) => floats(y, "newY") };
     }
     get kind() {
       return this.#info.kind_name;
@@ -1193,10 +1381,11 @@ export function createApi(core, io) {
     return labels.sort(numeric ? (a, b) => a - b : (a, b) => byBytes(String(a), String(b)));
   }
 
-  class MulticlassModel {
+  class MulticlassModel extends CheckedModel {
     #core;
     #info;
     constructor(coreModel, labels = null) {
+      super();
       this.#core = coreModel;
       this.#info = coreModel.info();
       /** The labels of the classes, in the order of the columns of the probabilities */
@@ -1211,6 +1400,9 @@ export function createApi(core, io) {
     #alive() {
       if (this.#core === null) throw invalid("the model was freed");
       return this.#core;
+    }
+    [CHECKED]() {
+      return { core: this.#alive(), table: (x) => newTable(x, this.columns), codes: (y) => levelCodes(y, this.classes) };
     }
     get kind() {
       return this.#info.kind_name;
@@ -1391,12 +1583,13 @@ export function createApi(core, io) {
   const EXTENDED_KINDS = [30, 31, 32, 33, 35, 36, 37, 38], BCF_KIND = 34;
   const LINKS = ["probit", "cloglog"];
 
-  class ExtendedModel {
+  class ExtendedModel extends CheckedModel {
     #core;
     #info;
     #inOrder;
     // classes: as they were given for the fit; order: the names of the columns of the training data in their order, which a file does not hold
     constructor(coreModel, classes = null, order = null) {
+      super();
       this.#core = coreModel;
       this.#info = coreModel.info();
       const { labels, ordinal } = this.#info;
@@ -1422,6 +1615,9 @@ export function createApi(core, io) {
     #alive() {
       if (this.#core === null) throw invalid("the model was freed");
       return this.#core;
+    }
+    [CHECKED]() {
+      return { core: this.#alive(), table: (x) => this.#table(x, {}), codes: (y) => (this.classes === null ? floats(y, "newY") : levelCodes(y, this.classes)) };
     }
     get kind() {
       return this.#info.kind_name;
@@ -1674,10 +1870,11 @@ export function createApi(core, io) {
     return model;
   }
 
-  class BcfModel {
+  class BcfModel extends CheckedModel {
     #core;
     #info;
     constructor(coreModel) {
+      super();
       this.#core = coreModel;
       this.#info = coreModel.info();
       this.columns = Object.freeze(this.#info.columns.map(([name, levels]) => Object.freeze({ name, levels })));
@@ -1689,6 +1886,9 @@ export function createApi(core, io) {
     #alive() {
       if (this.#core === null) throw invalid("the model was freed");
       return this.#core;
+    }
+    [CHECKED]() {
+      return { core: this.#alive(), table: (x) => newTable(x, this.columns), codes: (y) => floats(y, "newY") };
     }
     get kind() {
       return "bcf";
@@ -2267,7 +2467,7 @@ export function createApi(core, io) {
     bartMachineCV, varSelectionByPermuteCv,
     covImportanceTest, varSelectionByPermute, investigateVarImportance, interactionInvestigator, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel, CountModel,
     bartMachineCausal, bartMachineSurvival, bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, bartMachineCount, MulticlassModel, bartMachineMulticlass,
-    regressionErrors, classificationErrors, predictBartMachineArr, bartMachineArr, ConvergenceDiagnostics, olsResiduals, linearityTest, dummifyData,
+    regressionErrors, classificationErrors, predictBartMachineArr, bartMachineArr, ConvergenceDiagnostics, ModelCheck, olsResiduals, linearityTest, dummifyData,
     ExtendedModel, bartMachineExtended, bartMachineOrdinal, BcfModel, bartMachineBcf,
     // internal, not part of the API: the engine's sums and means, for the tests and the vignette (as Python's bartmachine._core.reduce)
     [INTERNAL]: { reduce },

@@ -104,6 +104,20 @@ console.table(chains.checkAssumptionErrorNormality().table);
 console.log(chains.summaryValues().rmse, chains.glance()["r.squared"], chains.tidy()[0]);
 ```
 
+Is the model right? R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`{ newData, newY }`, with `null` for the training data):
+
+```javascript
+const calibration = await chains.checkCalibration(xTrain, { kFolds: 3, seed: 1 });   // small p-values speak against the predictive distributions
+console.log(String(calibration));                                                  // R's text; .table has the numbers, .figure R's plot
+const largest = (values) => Math.max(...values);                                    // a statistic of your own
+console.table((await chains.checkPosteriorPredictive(xTrain, { statistics: ["variance", { largest }], seed: 1 })).table);
+console.table((await chains.checkSystematicErrorRegions(xTrain, { kFolds: 3, seed: 1 })).table);   // where the predictions are too low or too high
+const unlike = (await chains.checkExtrapolation(xTrain, xTest)).table.filter((row) => row.flagged);     // new rows unlike the training data
+console.log(unlike.length, (await chains.logPredictiveDensity(null, { newData: xTest, newY: yTest })).table[0].mean);
+// checkSurvivalPredictions() and checkCausalAssumptions() are for those models
+assert(calibration.table.every((row) => row.p_value >= 0) && calibration.figure.png().length > 0);
+```
+
 ## 6. Partial dependence
 
 ```javascript

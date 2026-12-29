@@ -14,6 +14,7 @@ import { checksSuite } from "./checks.js";
 import { nonparametricErrorsSuite } from "./nonparametric_errors.js";
 import { ordinalSuite } from "./ordinal.js";
 import { logLinearSuite } from "./log_linear.js";
+import { modelChecksSuite } from "./model_checks.js";
 
 if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   const bart = await import("../lib/browser.js");
@@ -29,6 +30,7 @@ if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   ordinalSuite("wasm", bart);
   nonparametricErrorsSuite("wasm", bart, { threaded: false });
   logLinearSuite("wasm", bart);
+  modelChecksSuite("wasm", bart, { threaded: false });
 } else {
   test("wasm", { skip: "wasm/ was not built" }, () => {});
 }
