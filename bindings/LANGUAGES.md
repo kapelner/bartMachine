@@ -44,6 +44,7 @@ All that R's bartMachine exports but what the next section lists:
 <!-- generated from parity.csv by scripts/check_parity.py --write: only-r -->
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
+- `predict.bartMachine (keep_in_memory)`: The other languages keep nothing of the data between predictions, so there is nothing to choose.
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
 - `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default. Taking it further, and to the other languages, is not planned: on real data it showed no clear gain over ordinary trees (ROADMAP.md, "Not planned").
 <!-- end of only-r -->

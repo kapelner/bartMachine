@@ -265,6 +265,7 @@ bart_machine_get_sd_posterior = function(bart_machine, new_data){
 	if (!isTRUE(bart_machine$additions$heteroskedastic)){
 		stop("This model was not built with heteroskedastic = TRUE.", call. = FALSE)
 	}
+	on.exit(forget_large_prediction_data())
 	post = additions_posterior(bart_machine, prepare_prediction_data(bart_machine, new_data))
 	list(sd_hat = post$noise_sd_mean, sd_posterior_samples = sqrt(post$noise_variance))
 }
