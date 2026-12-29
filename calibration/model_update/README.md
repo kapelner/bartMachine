@@ -22,6 +22,15 @@ Between the two runs the update changed: with the sparse prior its split probabi
 - **Why it fails: one data set makes the interval wide.** `parkinsons` is at 0.77 (random order, burn-in 50), the other 19 between 0.996 and 1.020: `ionosphere` 1.020, `automobile` 1.014, `concrete` 1.013, `friedman_correlated` 1.010.
   Looked at afterwards, and so no test: without `parkinsons` the ratio is 1.004 [1.0005, 1.007] in random order and 1.002 [0.998, 1.006] with drift. So an update typically costs a few tenths of a percent, and does not gain.
 - **By number of chunks** (burn-in 50): 0.991 [0.976, 1.006] with 2, 0.993 [0.964, 1.022] with 5, 0.986 [0.941, 1.032] with 20. With 2 chunks `concrete` is clearly worse (1.028). The RMSE of f grows with the number of chunks: 0.992, 1.011, 1.034.
+- **The coverage falls with the number of chunks**, which the change of -0.002 over all of them hides. Change from the full fit of the coverage of 95% intervals, random order, burn-in 50, mean over the data sets [95% interval]:
+
+  | | 2 chunks | 5 | 20 |
+  |---|---|---|---|
+  | prediction intervals of y (regression) | +0.002 [0.000, 0.004] | -0.002 [-0.004, 0.000] | -0.008 [-0.013, -0.003] |
+  | credible intervals of f (simulated) | 0.000 [-0.002, 0.003] | -0.006 [-0.011, 0.000] | -0.014 [-0.024, -0.003] |
+
+  Fits from scratch with as many iterations as 20 chunks lose more (-0.015 for y). The credible intervals of f cover 0.979 on average in the full fits and 0.965 after 20 chunks, but less than 0.95 on Friedman's function: 0.933 at n = 3,000,
+  0.938 with correlated predictors, 0.944 with 100 predictors (0.974, 0.976 and 0.975 in the full fits).
 - **The failure with drift is gone**: `few_of_many` is at 1.000, and its error of f at 1.010 (1.30 before).
 
 ### Against full fits with chains of equal length
