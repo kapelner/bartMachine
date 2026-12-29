@@ -61,7 +61,7 @@ static void save_checks(bart_results* check, const char* const* names, int width
 
 /* check_calibration(), check_posterior_predictive(), check_survival_predictions(), check_causal_assumptions(), check_systematic_error_regions() and check_extrapolation() */
 static void checks_of_models(const bart_table* table, const bart_model* model, const bart_model* classifier, const double* x1, const double* x3, const double* y,
-                             const bart_options* o) {
+                             const bart_options* settings) {
   static double counts[N], time[N], treatment[N], shifted[N];
   static int32_t level[N], event[N];
   const char* const labels[] = {"low", "middle", "high"};
@@ -76,6 +76,7 @@ static void checks_of_models(const bart_table* table, const bart_model* model, c
   unsigned s = 11;
   int i;
   bart_check_options c;
+  bart_options fits;
   bart_wrapper* w;
   bart_extended* ordinal;
   bart_table* fresh;
@@ -92,25 +93,31 @@ static void checks_of_models(const bart_table* table, const bart_model* model, c
   c.has_seed = 1;
   c.seed = 1;
   c.k_folds = 3;
+  fits = *settings; /* those of the pictures of trees: one sample */
+  fits.num_trees = 20;
+  fits.num_burn_in = 100;
+  fits.num_samples = 400;
+  fits.alpha = 0.95;
+  fits.beta = 2;
   CHECK(bart_check_calibration(BART_OF_MODEL, model, table, &c, 1, NULL, NULL, &r));
   save_checks(r, calibration, 700, 700);
   CHECK(bart_check_calibration(BART_OF_MODEL, classifier, table, &c, 1, NULL, NULL, &r));
   save_checks(r, calibration_of_classes, 700, 500);
-  CHECK(bart_fit_ordinal(table, level, labels, 3, o, NULL, 1, NULL, NULL, &ordinal));
+  CHECK(bart_fit_ordinal(table, level, labels, 3, &fits, NULL, 1, NULL, NULL, &ordinal));
   CHECK(bart_check_calibration(BART_OF_EXTENDED, ordinal, table, &c, 1, NULL, NULL, &r));
   save_checks(r, calibration_of_levels, 700, 900);
   bart_extended_free(ordinal);
   CHECK(bart_check_systematic_error_regions(BART_OF_MODEL, model, table, &c, 1, NULL, NULL, &r));
   save_checks(r, regions, 700, 500);
-  CHECK(bart_fit_count(table, counts, o, NULL, 1, NULL, NULL, &w));
+  CHECK(bart_fit_count(table, counts, &fits, NULL, 1, NULL, NULL, &w));
   CHECK(bart_check_posterior_predictive(BART_OF_WRAPPER, w, table, &c, 1, NULL, NULL, &r));
-  save_checks(r, predictive, 700, 900);
+  save_checks(r, predictive, 700, 1000);
   bart_wrapper_free(w);
-  CHECK(bart_fit_events(table, time, event, o, NULL, 1, NULL, NULL, &w));
+  CHECK(bart_fit_events(table, time, event, &fits, NULL, 1, NULL, NULL, &w));
   CHECK(bart_check_survival_predictions(BART_OF_WRAPPER, w, table, &c, 1, NULL, NULL, &r));
   save_checks(r, survival, 700, 900);
   bart_wrapper_free(w);
-  CHECK(bart_fit_causal(table, treatment, y, o, NULL, 1, NULL, NULL, &w));
+  CHECK(bart_fit_causal(table, treatment, y, &fits, NULL, 1, NULL, NULL, &w));
   CHECK(bart_check_causal_assumptions(BART_OF_WRAPPER, w, table, &c, 1, NULL, NULL, &r));
   save_checks(r, causal, 700, 500);
   bart_wrapper_free(w);
