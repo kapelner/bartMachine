@@ -81,7 +81,7 @@ def seed_the_chains():
 
     Returns a list to which every chain adds its last fitted values when it stores its forests. pymc_bart stores the forests in the order in which the
     chains end, without the number of the chain; the lock makes the order of this list the same. (Predicting the training rows does not tell the chains
-    apart: in training, pymc_bart adds a little noise to columns of whole numbers.)
+    apart: in training, pymc_bart adds a little noise to columns with repeated whole numbers.)
 
     PGBART is changed in this process, so the chains must be forked from it (mp_ctx="fork")."""
     import multiprocessing

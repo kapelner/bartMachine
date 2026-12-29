@@ -23324,7 +23324,7 @@ additive on the scale of <span class="math inline">\(y\)</span>, it had a larger
 <p>The tests of constant variance cannot tell the two cases apart: Breusch-Pagan and White rejected for the model with one <span class="math inline">\(\sigma^2\)</span> in all 40 data
 sets. Therefore try <code>heteroskedastic = TRUE</code> first, since it keeps the scale of <span class="math inline">\(y\)</span>; for a positive, right-skewed response fit
 the model of <span class="math inline">\(\log y\)</span> too, and keep the one that predicts better out of sample, with both errors on the scale of <span class="math inline">\(y\)</span>. For a response with zeros,
-Section <a href="#subsec-hurdle">11.5</a> has a model of its own (compared with a model of <span class="math inline">\(\log(1 + y)\)</span> in Table <a href="#tab-results_additions">16</a>). With a model
+Section <a href="#subsec-hurdle">11.5</a> has a model of its own (compared with a model of <span class="math inline">\(\log(1 + y)\)</span> in Table <a href="#tab-results_additions">17</a>). With a model
 of <span class="math inline">\(\log y\)</span>, variable importance, interactions and covariate tests are about <span class="math inline">\(\log y\)</span>.</p>
 </section>
 <section id="subsec-bart_arrays" class="level3">
@@ -24496,7 +24496,7 @@ the sampler draws for each row a latent exponential time with rate
 trees’ leaves are the logarithms of gamma-distributed factors of
 <span class="math inline">\(\lambda\)</span>, so every step is a conjugate Gibbs or Metropolis step whose
 exactness is checked by enumeration (Section <a href="#sec-calibration">12</a>). The link
-matters mostly for the intervals (Table <a href="#tab-results_ordinal">17</a>): on data simulated with one link, the
+matters mostly for the intervals (Table <a href="#tab-results_ordinal">18</a>): on data simulated with one link, the
 95% intervals of the class probabilities of the model with the other
 link cover too little, most of all in the outermost levels, and the more so the more data there are, while
 they are conservative with the right link. The
@@ -24890,6 +24890,12 @@ as references from outside BART. The models of Section <a href="#sec-wrappers">
 the additions to the sampler are compared with the functions of <strong>BART</strong>,
 <strong>dbarts</strong> and <strong>stochtree</strong> for the same models and, for causal effects,
 with <strong>bartCause</strong>, which builds on <strong>dbarts</strong>, and the causal forests of <strong>grf</strong>.</p>
+<p>Of the other languages for which <strong>bartMachine</strong> has a package (Section <a href="#sec-languages">13.1</a>), we found maintained and released BART packages with an engine of their
+own only in <span class="sans-serif">Python</span>. Two of them are compared with <strong>bartmachine</strong>, the <span class="sans-serif">Python</span> package of <strong>bartMachine</strong>:</p>
+<ul>
+<li><p><strong>bartz</strong> <span class="citation" data-cites="Petrillo2024">(<a href="#ref-Petrillo2024" role="doc-biblioref">Petrillo 2024</a>)</span> fits the same model with <strong>JAX</strong>, which compiles it for the processor or for a GPU. The depth of its trees is limited, by default to 5.</p></li>
+<li><p><strong>pymc-bart</strong> <span class="citation" data-cites="Quiroga2022">(<a href="#ref-Quiroga2022" role="doc-biblioref">Quiroga et al. 2022</a>)</span> makes BART a component of models written in <strong>PyMC</strong>, with any likelihood. It samples the trees by particle Gibbs.</p></li>
+</ul>
 </section>
 <section id="subsec-calibration_design" class="level3">
 <h3>12.2 Design</h3>
@@ -24902,7 +24908,7 @@ argument allows it, so that the comparison is of implementations. (Small
 differences remain, such as the candidate split values and the smallest
 leaf that <strong>BART</strong> allows.) The data were:</p>
 <ul>
-<li><p><strong>Simulations</strong> with a known <span class="math inline">\(f\)</span>: the Friedman function (also with correlated predictors, many noise predictors, noise whose variance changes with a predictor, and heavy-tailed noise), and linear, step and sparse functions, for <span class="math inline">\(n = 250\)</span> and <span class="math inline">\(n = 1{,}000\)</span>. There are versions for regression and for balanced and imbalanced classification. <strong>bartMachine</strong> at its defaults was fit to 100 replicates of each setting, and the other BART packages and the matched <strong>bartMachine</strong> to the first 10 of them. The other models have simulations of their own (Section <a href="#subsubsec-results_models">12.3.3</a>).</p></li>
+<li><p><strong>Simulations</strong> with a known <span class="math inline">\(f\)</span>: the Friedman function (also with correlated predictors, many noise predictors, noise whose variance changes with a predictor, and heavy-tailed noise), and linear, step and sparse functions, for <span class="math inline">\(n = 250\)</span> and <span class="math inline">\(n = 1{,}000\)</span>. There are versions for regression and for balanced and imbalanced classification. <strong>bartMachine</strong> at its defaults was fit to 100 replicates of each setting, and the other BART packages and the matched <strong>bartMachine</strong> to the first 10 of them. The other models have simulations of their own (Section <a href="#subsubsec-results_models">12.3.4</a>).</p></li>
 <li><p><strong>Real data</strong>, by 10-fold cross-validation: 28 data sets of the repository, the 35 regression tasks of OpenML-CTR23 <span class="citation" data-cites="Fischer2023">(<a href="#ref-Fischer2023" role="doc-biblioref">Fischer et al. 2023</a>)</span> and 57 binary classification tasks of PMLB <span class="citation" data-cites="Olson2017">(<a href="#ref-Olson2017" role="doc-biblioref">Olson et al. 2017</a>)</span>. The other BART packages were run on the 28 repository data sets only, on 16 of them for three or five of the ten folds.</p></li>
 </ul>
 </section>
@@ -24923,7 +24929,7 @@ credible intervals are conservative (Table <a href="#tab-results_coverage">8</a
 Section <a href="#subsec-credible_and_prediction_intervals">4.5</a>). The coverage is an average over <span class="math inline">\(\mathbfit{x}\)</span>. When the variance of the noise is not
 constant, a single <span class="math inline">\(\sigma^2\)</span> cannot be right everywhere: the intervals are too wide where the noise is low
 and too narrow where it is high, although the average looks fine.
-<code>heteroskedastic = TRUE</code> repairs this (Table <a href="#tab-results_additions">16</a>).</p>
+<code>heteroskedastic = TRUE</code> repairs this (Table <a href="#tab-results_additions">17</a>).</p>
 <div id="tab-results_coverage">
 <table>
 <caption><strong>Table 8:</strong> Coverage of the 95% prediction intervals of <span class="math inline">\(y\)</span> and credible intervals of <span class="math inline">\(f(\mathbfit{x})\)</span> or <span class="math inline">\(\mathbb{P}\left(Y = 1~|~\mathbfit{x}\right)\)</span>, in percent, and convergence, of <strong>bartMachine</strong> at its defaults with 200 trees. “Sets” are settings of the simulations, with 100 data sets each, or real data sets, with 10 folds each; the median and the range are over them. The thirds are those of the test data by the size of the noise. <span class="math inline">\(\hat{R}\)</span> and ESS (effective draws, of 1<span>,</span>000 for regression and 1<span>,</span>500 for two classes) are medians for <span class="math inline">\(f(\mathbfit{x})\)</span>; the last column is the percentage of fits whose largest <span class="math inline">\(\hat{R}\)</span>, over <span class="math inline">\(f(\mathbfit{x})\)</span>, <span class="math inline">\(\sigma^2\)</span> and the number of leaves, is at most 1.1. The standard error of the coverage in one setting is at most 0.4 points, and in one real data set at most 2.3.</caption>
@@ -25931,16 +25937,207 @@ and the model of <code>BART::mbart</code>, the two packages had practically the 
 </table>
 </div>
 </section>
+<section id="subsubsec-results_python" class="level4">
+<h4>12.3.3 Packages in <span class="sans-serif">Python</span></h4>
+<p>This comparison was made entirely in <span class="sans-serif">Python</span>: <strong>bartmachine</strong> (the engine of this package, called from <span class="sans-serif">Python</span>), <strong>bartz</strong> 0.15.0 and
+<strong>pymc-bart</strong> 0.14.0 were fit to the same data, each fit in a process of its own, on <span class="sans-serif">GitHub</span>’s Linux machines with four cores and no GPU (December 28, 2026, commit <code>4415b62</code>;
+16 of the 18 real data sets again the next day, after a correction of the study’s code for <strong>pymc-bart</strong> that changed no result of the other packages). The functions, sizes and settings of the simulations are those of the main study, with 10 data sets per setting
+drawn in <span class="sans-serif">Python</span>; the real data are 12 regression and 6 classification sets of the repository, on 3 to 10 folds.
+<strong>bartz</strong> was given the priors of <strong>bartMachine</strong>. Those of <strong>pymc-bart</strong> cannot all be matched: its leaves vary more or less than ours, depending on the data, and it
+centers <span class="math inline">\(f\)</span> at the mean of <span class="math inline">\(y\)</span>. It was fit twice, with the trees, chains and iterations of the other packages, and with its own defaults (50 trees, of which a tenth is updated in an iteration, and
+1<span>,</span>000 iterations of burn-in and 1<span>,</span>000 kept in each of four chains).</p>
+<div id="tab-packages_python">
+<table>
+<caption><strong>Table 14:</strong> BART packages in <span class="sans-serif">Python</span>: <strong>bartmachine</strong> with the model of the other packages (<code>sparse=False, sample_k=False</code>), <strong>bartz</strong> and <strong>pymc-bart</strong>, the latter with the same numbers of trees, chains and iterations (all trees updated in each) and with its defaults. The error ratios are medians over the settings or data sets. Coverage is the median over the fits of the simulations, for regression the well-specified ones, and <span class="math inline">\(\hat{R}\)</span> that of all regression simulations; times, memory and effective draws of <span class="math inline">\(f(\mathbfit{x})\)</span> are medians over the well-specified regression simulations with <span class="math inline">\(n = 1{,}000\)</span>. Seconds are for one fit in a new process, including what the package compiles for the data but not its import; “compiled before” is the same fit repeated in that process. The last rows are medians of three data sets.</caption>
+<tbody>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;"></td>
+<td colspan="2" style="text-align: center;"><strong>pymc-bart</strong></td>
+</tr>
+<tr>
+<td style="text-align: left;"></td>
+<td style="text-align: right;"><strong>bartmachine</strong></td>
+<td style="text-align: right;"><strong>bartz</strong></td>
+<td style="text-align: right;">same budget</td>
+<td style="text-align: right;">its defaults</td>
+</tr>
+<tr>
+<td colspan="5" style="text-align: left;"><em>Error of <strong>bartmachine</strong> divided by the package’s (below 1: <strong>bartmachine</strong> is better)</em></td>
+</tr>
+<tr>
+<td style="text-align: left;">RMSE, 16 simulations</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">0.99</td>
+<td style="text-align: right;">0.95</td>
+<td style="text-align: right;">0.81</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>bartmachine</strong> better</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">9 of 16</td>
+<td style="text-align: right;">10 of 16</td>
+<td style="text-align: right;">13 of 16</td>
+</tr>
+<tr>
+<td style="text-align: left;">RMSE, 12 real data sets</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">0.99</td>
+<td style="text-align: right;">0.94</td>
+<td style="text-align: right;">0.87</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>bartmachine</strong> better</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">7 of 12</td>
+<td style="text-align: right;">10 of 12</td>
+<td style="text-align: right;">10 of 12</td>
+</tr>
+<tr>
+<td style="text-align: left;">Brier score, 32 simulations</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">1.00</td>
+<td style="text-align: right;">1.00</td>
+<td style="text-align: right;">1.00</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>bartmachine</strong> better</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">18 of 32</td>
+<td style="text-align: right;">24 of 32</td>
+<td style="text-align: right;">11 of 32</td>
+</tr>
+<tr>
+<td style="text-align: left;">Brier score, 6 real data sets</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">1.00</td>
+<td style="text-align: right;">1.15</td>
+<td style="text-align: right;">1.10</td>
+</tr>
+<tr>
+<td style="text-align: left;"><strong>bartmachine</strong> better</td>
+<td style="text-align: right;"></td>
+<td style="text-align: right;">2 of 6</td>
+<td style="text-align: right;">1 of 6</td>
+<td style="text-align: right;">1 of 6</td>
+</tr>
+<tr>
+<td colspan="5" style="text-align: left;"><em>Each package</em></td>
+</tr>
+<tr>
+<td style="text-align: left;">Coverage of <span class="math inline">\(f\)</span>, credible</td>
+<td style="text-align: right;">98.6%</td>
+<td style="text-align: right;">98.4%</td>
+<td style="text-align: right;">95.5%</td>
+<td style="text-align: right;">91.7%</td>
+</tr>
+<tr>
+<td style="text-align: left;">Coverage of <span class="math inline">\(y\)</span>, prediction</td>
+<td style="text-align: right;">95.6%</td>
+<td style="text-align: right;">95.4%</td>
+<td style="text-align: right;">94.6%</td>
+<td style="text-align: right;">96.9%</td>
+</tr>
+<tr>
+<td style="text-align: left;">Coverage of <span class="math inline">\(\mathbb{P}\left(Y = 1~|~\mathbfit{x}\right)\)</span>, credible</td>
+<td style="text-align: right;">98.4%</td>
+<td style="text-align: right;">98.4%</td>
+<td style="text-align: right;">90.0%</td>
+<td style="text-align: right;">95.6%</td>
+</tr>
+<tr>
+<td style="text-align: left;"><span class="math inline">\(\hat{R}\)</span> of <span class="math inline">\(f(\mathbfit{x})\)</span>, regression</td>
+<td style="text-align: right;">1.23</td>
+<td style="text-align: right;">1.22</td>
+<td style="text-align: right;">1.13</td>
+<td style="text-align: right;">1.43</td>
+</tr>
+<tr>
+<td style="text-align: left;">Seconds per fit, <span class="math inline">\(n = 1{,}000\)</span></td>
+<td style="text-align: right;">0.3</td>
+<td style="text-align: right;">8.2</td>
+<td style="text-align: right;">71.4</td>
+<td style="text-align: right;">9.9</td>
+</tr>
+<tr>
+<td style="text-align: left;">compiled before</td>
+<td style="text-align: right;">0.3</td>
+<td style="text-align: right;">2.7</td>
+<td style="text-align: right;">73.6</td>
+<td style="text-align: right;">9.0</td>
+</tr>
+<tr>
+<td style="text-align: left;">CPU seconds per fit, <span class="math inline">\(n = 1{,}000\)</span></td>
+<td style="text-align: right;">1.1</td>
+<td style="text-align: right;">19.0</td>
+<td style="text-align: right;">194.3</td>
+<td style="text-align: right;">26.3</td>
+</tr>
+<tr>
+<td style="text-align: left;">Effective draws per CPU second</td>
+<td style="text-align: right;">10.5</td>
+<td style="text-align: right;">0.6</td>
+<td style="text-align: right;">0.1</td>
+<td style="text-align: right;">0.2</td>
+</tr>
+<tr>
+<td style="text-align: left;">Peak memory in MB, <span class="math inline">\(n = 1{,}000\)</span></td>
+<td style="text-align: right;">37</td>
+<td style="text-align: right;">675</td>
+<td style="text-align: right;">6<span>,</span>758</td>
+<td style="text-align: right;">912</td>
+</tr>
+<tr>
+<td colspan="5" style="text-align: left;"><em>Seconds per fit by the number of rows, Friedman function (compiled before)</em></td>
+</tr>
+<tr>
+<td style="text-align: left;"><span class="math inline">\(n = 1{,}000\)</span></td>
+<td style="text-align: right;">0.3 (0.3)</td>
+<td style="text-align: right;">10.0 (2.7)</td>
+<td style="text-align: right;">74 (78)</td>
+<td style="text-align: right;">11 (10)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><span class="math inline">\(n = 10{,}000\)</span></td>
+<td style="text-align: right;">2.0 (2.0)</td>
+<td style="text-align: right;">15.4 (9.2)</td>
+<td style="text-align: right;">415 (436)</td>
+<td style="text-align: right;">45 (45)</td>
+</tr>
+<tr>
+<td style="text-align: left;"><span class="math inline">\(n = 100{,}000\)</span></td>
+<td style="text-align: right;">25.6 (24.5)</td>
+<td style="text-align: right;">70.4 (61.9)</td>
+<td style="text-align: right;">not run</td>
+<td style="text-align: right;">not run</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong><strong>bartz</strong></strong> has the same model, and it agrees with <strong>bartmachine</strong>: errors, coverage and convergence are about the same
+(Table <a href="#tab-packages_python">14</a>). The largest differences on real data went both ways. On <code>cpu</code> the error of <strong>bartmachine</strong> was 21% higher, as against other packages with a grid of split values
+(Table <a href="#tab-packages">9</a>), and on <code>pole</code> 13% lower. <strong>bartmachine</strong> was faster at every size, but its lead shrinks as the data grow: a fit with 1<span>,</span>000 rows took <strong>bartz</strong> 34 times as long, or 9 times
+once it was compiled, and one with 100<span>,</span>000 rows 2.7 times as long. <strong>bartz</strong> is made for large data on a GPU, which was not tested here.</p>
+<p><strong><strong>pymc-bart</strong></strong> was more accurate where <span class="math inline">\(f\)</span> is linear, with an error 32% below that of <strong>bartmachine</strong> for <span class="math inline">\(n = 1{,}000\)</span>, and in telling one letter from the others in <code>letterrecognition</code>: there the
+Brier score of <strong>bartmachine</strong> was 10 to 26% higher. A likely reason is the prior of the leaves, which for two classes has twice the standard deviation of ours; <strong>bartmachine</strong> at its defaults, which learn it from the data, was better than <strong>pymc-bart</strong>
+on all four letters. In regression <strong>bartmachine</strong> was mostly more accurate, most clearly on the
+real data. With 300 predictors the credible intervals of <span class="math inline">\(f\)</span> of <strong>pymc-bart</strong> covered only 80 to 83% of its values, and 59 to 69% at its defaults. It was also by far the slowest and
+used the most memory. Its strength lies elsewhere, in likelihoods and models that the other packages do not offer. One correction was needed to compare it. Version 0.14.0 starts
+the tree sampler of every chain from the same seed and does not use <strong>PyMC</strong>’s <code>random_seed</code> for it. As installed, the four chains of a classification were copies of one another, so
+that <span class="math inline">\(\hat{R}\)</span> could not show a lack of convergence. We gave each chain a seed of its own (<code>calibration/python_bakeoff/check_seeds.py</code> shows both).</p>
+<p>The defaults of <strong>bartmachine</strong> were again better than the model compared here, in all 16 settings of the regression simulations.</p>
+</section>
 <section id="subsubsec-results_models" class="level4">
-<h4>12.3.3 The other models</h4>
-<p>Table <a href="#tab-results_models">14</a> compares the models of Sections <a href="#sec-extensions">8</a> and <a href="#sec-wrappers">11</a>
+<h4>12.3.4 The other models</h4>
+<p>Table <a href="#tab-results_models">15</a> compares the models of Sections <a href="#sec-extensions">8</a> and <a href="#sec-wrappers">11</a>
 with the truth of simulations and with a package that fits the same kind of model. Their credible intervals mostly cover too much rather than too little. With the
 same model, <strong>bartMachine</strong> was about as accurate as the other packages: clearly better for heavily censored
 responses and with the variance forest, and at most slightly worse elsewhere. At its defaults it was clearly more accurate than
 <strong>BART</strong> for survival, competing risks and recurrent events, also on the same 10 data sets. The comparisons with other packages rest on 10 data sets each.</p>
 <div id="tab-results_models">
 <table>
-<caption><strong>Table 14:</strong> RMSE and coverage in percent of the 95% credible intervals, against the truth of simulations with <span class="math inline">\(n = 500\)</span> (survival and competing risks 300; recurrent events 150 subjects). “Defaults”: <strong>bartMachine</strong> with 200 trees and otherwise its defaults, 100 data sets. “Same model”: with the model of the other package, on the first 10 data sets, as the other package. (For the Bayesian causal forest that is the default model on these 10 data sets.) The functions are <code>bartc</code> of <strong>bartCause</strong>; <code>surv.bart</code>, <code>crisk.bart</code>, <code>pbart</code> and <code>abart</code> of <strong>BART</strong>; <code>rbart_vi</code> of <strong>dbarts</strong>; and <code>bcf</code> and <code>bart</code> of <strong>stochtree</strong>.</caption>
+<caption><strong>Table 15:</strong> RMSE and coverage in percent of the 95% credible intervals, against the truth of simulations with <span class="math inline">\(n = 500\)</span> (survival and competing risks 300; recurrent events 150 subjects). “Defaults”: <strong>bartMachine</strong> with 200 trees and otherwise its defaults, 100 data sets. “Same model”: with the model of the other package, on the first 10 data sets, as the other package. (For the Bayesian causal forest that is the default model on these 10 data sets.) The functions are <code>bartc</code> of <strong>bartCause</strong>; <code>surv.bart</code>, <code>crisk.bart</code>, <code>pbart</code> and <code>abart</code> of <strong>BART</strong>; <code>rbart_vi</code> of <strong>dbarts</strong>; and <code>bcf</code> and <code>bart</code> of <strong>stochtree</strong>.</caption>
 <tbody>
 <tr>
 <td style="text-align: left;"></td>
@@ -26118,13 +26315,13 @@ responses and with the variance forest, and at most slightly worse elsewhere. At
 </table>
 </div>
 <p><strong>Causal effects.</strong> The intervals of the average effect cover at about their stated rate over 100 data
-sets, although the estimates have a small bias in two of the three simulations (Table <a href="#tab-results_effects">15</a>). Under targeted selection, where treatment is more likely for units with a higher
+sets, although the estimates have a small bias in two of the three simulations (Table <a href="#tab-results_effects">16</a>). Under targeted selection, where treatment is more likely for units with a higher
 expected response, the causal forest of <strong>grf</strong>, which is not a BART model, was strongly biased and its interval nearly always missed. Coverage from 10 data sets says
 little more than that. The Bayesian causal forest (Section <a href="#subsec-bcf">11.2</a>) estimated the unit effects better than one forest with the treatment as a
 predictor, by most when the effect was the same for all units.</p>
 <div id="tab-results_effects">
 <table>
-<caption><strong>Table 15:</strong> Effects of a binary treatment: bias, coverage and mean width of the 95% interval of the average effect, and RMSE and coverage for the effects of the units, over the number of data sets in the column “Sets”. The simulations of the two parts differ; those of the second have targeted selection. “Same model”: <strong>bartMachine</strong> with the model of <strong>bartCause</strong>.</caption>
+<caption><strong>Table 16:</strong> Effects of a binary treatment: bias, coverage and mean width of the 95% interval of the average effect, and RMSE and coverage for the effects of the units, over the number of data sets in the column “Sets”. The simulations of the two parts differ; those of the second have targeted selection. “Same model”: <strong>bartMachine</strong> with the model of <strong>bartCause</strong>.</caption>
 <tbody>
 <tr>
 <td style="text-align: left;"></td>
@@ -26353,11 +26550,11 @@ predictor, by most when the effect was the same for all units.</p>
 </table>
 </div>
 <p><strong>Heteroskedastic BART.</strong> The variance forest repairs the coverage where the noise is largest and improves the estimate of
-<span class="math inline">\(f\)</span> (Table <a href="#tab-results_additions">16</a>). There is a price where the
+<span class="math inline">\(f\)</span> (Table <a href="#tab-results_additions">17</a>). There is a price where the
 noise is constant: with many predictors and few records the RMSE of <span class="math inline">\(f\)</span> was clearly higher than with one <span class="math inline">\(\sigma^2\)</span>. On the real <code>forestfires</code> data the intervals were much narrower
 but covered too little: a variance forest does not make a skewed response normal.</p>
 <p><strong>Censored responses.</strong> Ignoring the censoring gives a large error and intervals of <span class="math inline">\(f\)</span> that miss it half of the time when most responses are
-censored. <code>abart</code> has a large error in that case too (Table <a href="#tab-results_models">14</a>). It was biased upward under heavy censoring in every
+censored. <code>abart</code> has a large error in that case too (Table <a href="#tab-results_models">15</a>). It was biased upward under heavy censoring in every
 use of it that we tried, while the two packages agree under light censoring.</p>
 <p><strong>Hurdle model.</strong> It beat a plain model of <span class="math inline">\(y\)</span> in the simulation and on <code>forest_fires</code>. But there a plain model of <span class="math inline">\(\log(1 + y)\)</span> did as well,
 with a lower absolute error and narrower intervals.</p>
@@ -26366,7 +26563,7 @@ not: it is overestimated, and its interval misses the truth much too often, also
 <span class="math inline">\(\tau^2\)</span> as an estimate of the between-group variance when there are few groups.</p>
 <div id="tab-results_additions">
 <table>
-<caption><strong>Table 16:</strong> The additions of Section <a href="#sec-extensions">8</a> and the hurdle model against <strong>bartMachine</strong> without them, all at the defaults with 200 trees. RMSE is that of <span class="math inline">\(f\)</span> or the mean of <span class="math inline">\(y\)</span> in the simulations and of <span class="math inline">\(y\)</span> on the real data. Coverage is that of the 95% credible intervals of <span class="math inline">\(f\)</span> and prediction intervals of <span class="math inline">\(y\)</span>, also in the third of the data with the most noise, and the width is that of the prediction intervals (for censored responses on the logarithmic scale). 100 data sets each; 10 folds on the real data. The mean absolute errors on <code>forest_fires</code> are 24.9, 13.0 and 19.1, in the order of the rows, and the correlation of the estimated with the true intercepts is 0.973 for <span class="math inline">\(n = 500\)</span> and 0.994 for <span class="math inline">\(n = 2{,}000\)</span>.</caption>
+<caption><strong>Table 17:</strong> The additions of Section <a href="#sec-extensions">8</a> and the hurdle model against <strong>bartMachine</strong> without them, all at the defaults with 200 trees. RMSE is that of <span class="math inline">\(f\)</span> or the mean of <span class="math inline">\(y\)</span> in the simulations and of <span class="math inline">\(y\)</span> on the real data. Coverage is that of the 95% credible intervals of <span class="math inline">\(f\)</span> and prediction intervals of <span class="math inline">\(y\)</span>, also in the third of the data with the most noise, and the width is that of the prediction intervals (for censored responses on the logarithmic scale). 100 data sets each; 10 folds on the real data. The mean absolute errors on <code>forest_fires</code> are 24.9, 13.0 and 19.1, in the order of the rows, and the correlation of the estimated with the true intercepts is 0.973 for <span class="math inline">\(n = 500\)</span> and 0.994 for <span class="math inline">\(n = 2{,}000\)</span>.</caption>
 <tbody>
 <tr>
 <td style="text-align: left;"></td>
@@ -26630,11 +26827,11 @@ not: it is overestimated, and its interval misses the truth much too often, also
 </tbody>
 </table>
 </div>
-<p><strong>Ordinal responses.</strong> The link matters for the intervals (Table <a href="#tab-results_ordinal">17</a>). With the link that generated the data they are conservative. With the
+<p><strong>Ordinal responses.</strong> The link matters for the intervals (Table <a href="#tab-results_ordinal">18</a>). With the link that generated the data they are conservative. With the
 other link they cover too little, worst in the outer levels, and more data make it worse. The log loss hardly tells the two links apart.</p>
 <div id="tab-results_ordinal">
 <table>
-<caption><strong>Table 17:</strong> Ordinal responses with four levels: RMSE of the class probabilities, coverage of their 95% credible intervals over all levels and in the worse covered of the two outer levels, log loss and seconds per fit, over 100 data sets.</caption>
+<caption><strong>Table 18:</strong> Ordinal responses with four levels: RMSE of the class probabilities, coverage of their 95% credible intervals over all levels and in the worse covered of the two outer levels, log loss and seconds per fit, over 100 data sets.</caption>
 <tbody>
 <tr>
 <td style="text-align: left;"></td>
@@ -26730,8 +26927,8 @@ other link they cover too little, worst in the outer levels, and more data make 
 </div>
 </section>
 <section id="subsubsec-results_exactness" class="level4">
-<h4>12.3.4 Does the sampler draw from the right posterior?</h4>
-<p>It does wherever we could check it. Good coverage alone would not show this, so Table <a href="#tab-results_exactness">18</a> compares the draws with known answers, and the engines and versions with each other:</p>
+<h4>12.3.5 Does the sampler draw from the right posterior?</h4>
+<p>It does wherever we could check it. Good coverage alone would not show this, so Table <a href="#tab-results_exactness">19</a> compares the draws with known answers, and the engines and versions with each other:</p>
 <ul>
 <li><p><strong>Exact posteriors.</strong> With six records all possible trees can be enumerated and the posterior computed exactly, by code that shares nothing with the engine. The configurations checked cover missing data, interaction constraints, the sparse prior, a sampled <span class="math inline">\(k\)</span>, grids of cuts, every tree proposal, the linear part, random intercepts, censoring, the leaf updates of the second forests and both ordinal links. One of three runs with three trees exceeded our limit and a longer one did not, which we take for chance. The checks do find errors: a first version of <code>change_any_node</code> failed. Not checked in this way are the models with two forests as a whole.</p></li>
 <li><p><strong>Simulation-based calibration.</strong> Data are simulated from the prior, and the rank of the true value among the posterior draws must be uniform. It is when the prior is fixed in advance. In practice <strong>bartMachine</strong> sets its priors from the data, and its default is now the sparse prior, so the prior it uses is not the one the data of the approximate check were simulated from; the posterior is then slightly overconfident. Longer chains, more chains and other starting trees did not remove a similar excess in an earlier study with the <span class="sans-serif">Java</span> engine; fixing the prior did.</p></li>
@@ -26739,7 +26936,7 @@ other link they cover too little, worst in the outer levels, and more data make 
 </ul>
 <div id="tab-results_exactness">
 <table>
-<caption><strong>Table 18:</strong> Checks of the sampler, and of the engines against each other. “Engine” is the version checked, or the two compared; 1.4.5 has the <span class="sans-serif">Java</span> engine and 2.0.0 the first <span class="sans-serif">C++</span> engine. The “outer fifth” is the lowest and the highest tenth of the ranks.</caption>
+<caption><strong>Table 19:</strong> Checks of the sampler, and of the engines against each other. “Engine” is the version checked, or the two compared; 1.4.5 has the <span class="sans-serif">Java</span> engine and 2.0.0 the first <span class="sans-serif">C++</span> engine. The “outer fifth” is the lowest and the highest tenth of the ranks.</caption>
 <thead>
 <tr>
 <th style="text-align: left;">Check</th>
@@ -26818,9 +27015,9 @@ other link they cover too little, worst in the outer levels, and more data make 
 </div>
 </section>
 <section id="subsubsec-results_tests" class="level4">
-<h4>12.3.5 Tests and tools for interpretation</h4>
+<h4>12.3.6 Tests and tools for interpretation</h4>
 <p><strong>Covariate tests.</strong> <code>cov_importance_test</code> keeps its level, and is much weaker for classification than for
-regression (Table <a href="#tab-results_tests">19</a>): it always found the predictors tested in regression, but with a
+regression (Table <a href="#tab-results_tests">20</a>): it always found the predictors tested in regression, but with a
 binary response made from the same function it often missed the weak one and sometimes the strong one. With three classes, unordered or ordered, it
 found the strong one every time.</p>
 <p><strong>Linearity test.</strong> <code>linearity_test</code> keeps its level, also when the noise has unequal variances. The test of earlier versions, which
@@ -26829,7 +27026,7 @@ A nonlinear part half as large as the noise is always found with <span class="ma
 often missed with <span class="math inline">\(n = 500\)</span> too.</p>
 <div id="tab-results_tests">
 <table>
-<caption><strong>Table 19:</strong> Percentage of data sets in which the tests rejected at the 5% level. <code>cov_importance_test</code>: Friedman’s function with ten predictors, at the defaults. <code>linearity_test</code>: five predictors, at the defaults; the size of the nonlinear part is the standard deviation of what a linear model cannot capture, relative to that of the noise. With a nonlinear part as large as the noise the test rejected in at least 96% of the data sets in each of the five simulations, also with <span class="math inline">\(n = 100\)</span>. The former test is that of the runs of December 21 (commit <code>e29ded5</code>). The standard error is at most 1.8 points with 200 data sets (2.2 for the former test), 5.0 with 100, 6.7 with 50 and 9.3 with 25.</caption>
+<caption><strong>Table 20:</strong> Percentage of data sets in which the tests rejected at the 5% level. <code>cov_importance_test</code>: Friedman’s function with ten predictors, at the defaults. <code>linearity_test</code>: five predictors, at the defaults; the size of the nonlinear part is the standard deviation of what a linear model cannot capture, relative to that of the noise. With a nonlinear part as large as the noise the test rejected in at least 96% of the data sets in each of the five simulations, also with <span class="math inline">\(n = 100\)</span>. The former test is that of the runs of December 21 (commit <code>e29ded5</code>). The standard error is at most 1.8 points with 200 data sets (2.2 for the former test), 5.0 with 100, 6.7 with 50 and 9.3 with 25.</caption>
 <tbody>
 <tr>
 <td style="text-align: left;"></td>
@@ -27058,7 +27255,7 @@ often missed with <span class="math inline">\(n = 500\)</span> too.</p>
 </tbody>
 </table>
 </div>
-<p><strong>Variable selection.</strong> All three rules keep their promises (Table <a href="#tab-results_tools">20</a>). The Local rule’s is for each predictor, so
+<p><strong>Variable selection.</strong> All three rules keep their promises (Table <a href="#tab-results_tools">21</a>). The Local rule’s is for each predictor, so
 with ten useless ones it often selects at least one. Section <a href="#subsec-variable_selection">3.3</a> discusses why the Global Max rule finds less.</p>
 <p><strong>Checks of the assumptions.</strong> The error rates and power of the tests of constant variance and of
 independence are in Sections <a href="#subsubsec-constant_variance">4.3.2</a> and <a href="#subsubsec-independence">4.3.3</a>.</p>
@@ -27066,7 +27263,7 @@ independence are in Sections <a href="#subsubsec-constant_variance">4.3.2</a> a
 every data set. The error of <code>k_fold_cv</code> is pessimistic; one reason is that each fold’s model sees only four fifths of the records.</p>
 <div id="tab-results_tools">
 <table>
-<caption><strong>Table 20:</strong> Variable selection and the tools for interpretation, in percent, at <strong>bartMachine</strong>’s defaults (200 trees for the intervals). The standard error of the share of useful predictors found is at most 3.1 points.</caption>
+<caption><strong>Table 21:</strong> Variable selection and the tools for interpretation, in percent, at <strong>bartMachine</strong>’s defaults (200 trees for the intervals). The standard error of the share of useful predictors found is at most 3.1 points.</caption>
 <thead>
 <tr>
 <th style="text-align: left;"></th>
@@ -27192,7 +27389,7 @@ every data set. The error of <code>k_fold_cv</code> is pessimistic; one reason i
 </div>
 </section>
 <section id="subsubsec-results_speed" class="level4">
-<h4>12.3.6 Tuning, convergence and speed</h4>
+<h4>12.3.7 Tuning, convergence and speed</h4>
 <p><strong>Tuning.</strong> The new defaults bring much of what tuning used to (Tables <a href="#tab-results_accuracy">11</a> and <a href="#tab-packages_classification">12</a>). The study tunes the former default model with
 <code>bartMachineCV</code>. That helped in the regression simulations and on the real classification data, but not on the real regression data or in the classification
 simulations. The new defaults, untuned, were better than the tuned former model in most simulations, and about level with it on the real classification data.
@@ -27205,7 +27402,7 @@ other data (Table <a href="#tab-results_coverage">8</a>). The coverage in that 
 <p><strong>Speed.</strong> <strong>bartMachine</strong> was the fastest package, used the least memory and gave the most effective draws per CPU second, ahead of <strong>dbarts</strong> (Table <a href="#tab-packages">9</a>).</p>
 </section>
 <section id="subsubsec-results_platforms" class="level4">
-<h4>12.3.7 The same results everywhere</h4>
+<h4>12.3.8 The same results everywhere</h4>
 <p>The same seed gives the same model, bit for bit, on every platform that we test. <span class="sans-serif">GitHub</span> runs these checks regularly (the results are those of December 22, 2026):</p>
 <ul>
 <li><p><span class="sans-serif">R</span>’s tests compare seeded fits with stored results by <code>identical</code>, with one and two threads. They passed on Linux, macOS and Windows, on Linux also with the development and previous versions of <span class="sans-serif">R</span> and with an <span class="sans-serif">R</span> built without long doubles.</p></li>
@@ -27216,21 +27413,22 @@ other data (Table <a href="#tab-results_coverage">8</a>). The coverage in that 
 model with several threads, and results differed in the last digits because a function of the system’s mathematical library rounds incorrectly. Both are corrected.</p>
 </section>
 <section id="subsubsec-results_versions" class="level4">
-<h4>12.3.8 Comparison of versions</h4>
-<p>The change of engine did not change the results (last rows of Table <a href="#tab-results_exactness">18</a>). The change of the defaults in version 2.3.0 did, mostly
+<h4>12.3.9 Comparison of versions</h4>
+<p>The change of engine did not change the results (last rows of Table <a href="#tab-results_exactness">19</a>). The change of the defaults in version 2.3.0 did, mostly
 for the better (Tables <a href="#tab-results_accuracy">11</a> and <a href="#tab-packages_classification">12</a>).</p>
 </section>
 <section id="subsubsec-results_limitations" class="level4">
-<h4>12.3.9 Limitations</h4>
+<h4>12.3.10 Limitations</h4>
 <ul>
 <li><p>The comparisons with other packages in the simulations rest on 10 replicates per setting, so differences of a few percent should not be
 over-interpreted. The other packages were not run on OpenML-CTR23 and PMLB.</p></li>
+<li><p>The packages in <span class="sans-serif">Python</span> were compared without a GPU, on fewer real data sets than those in <span class="sans-serif">R</span>, and on three data sets per size in the study of time.</p></li>
 <li><p>The 21 real regression data sets of Table <a href="#tab-packages">9</a> come from only 15 sources (the Boston housing data are in it five times). Counted by source, only the difference between <strong>bartMachine</strong> and <strong>BART</strong> is clearly more than chance.</p></li>
-<li><p>Five of the eight simulated functions of the main study are the Friedman function in some form, and nearly all predictors are uniform. The simulations of Table <a href="#tab-results_models">14</a> have one or two designs per model.</p></li>
+<li><p>Five of the eight simulated functions of the main study are the Friedman function in some form, and nearly all predictors are uniform. The simulations of Table <a href="#tab-results_models">15</a> have one or two designs per model.</p></li>
 <li><p>All fits of the main study have 200 trees and four chains; the default of <strong>bartMachine</strong> is 50 trees.</p></li>
 <li><p>The study stops with an error only when prediction intervals cover too little or a test rejects too often by more than chance allows for the number of settings. All runs used here passed, but so did the earlier run with the former linearity test, which rejected too often with unequal variances: passing is weaker evidence than the numbers themselves.</p></li>
 </ul>
-<p>The full tables are in <code>calibration/REPORT.md</code> and <code>calibration/REPORT-extended.md</code> in
+<p>The full tables are in <code>calibration/REPORT.md</code>, <code>calibration/REPORT-extended.md</code> and <code>calibration/REPORT-python.md</code> in
 the repository. The study is rerun every month.</p>
 </section>
 </section>
@@ -28781,6 +28979,9 @@ Pratola, M T, H A Chipman, E I George, and R E McCulloch. 2020. <span>“Heteros
 </div>
 <div id="ref-Pratola2013" class="csl-entry" role="listitem">
 Pratola, M T, H A Chipman, D Higdon, R E McCulloch, and W Rust. 2013. <span>“Parallel Bayesian Additive Regression Trees.”</span> University of Chicago.
+</div>
+<div id="ref-Quiroga2022" class="csl-entry" role="listitem">
+Quiroga, M, P G Garay, J M Alonso, J M Loyola, and O A Martin. 2022. <span>“<span>B</span>ayesian Additive Regression Trees for Probabilistic Programming.”</span> <em>arXiv Preprint</em>. <a href="https://doi.org/10.48550/arXiv.2206.03619">https://doi.org/10.48550/arXiv.2206.03619</a>.
 </div>
 <div id="ref-Rlang" class="csl-entry" role="listitem">
 R Core Team. 2016. <em><span>R</span>: A Language and Environment for Statistical Computing</em>. Vienna, Austria: <span>R</span> Foundation for Statistical Computing. <a href="https://www.R-project.org/">https://www.R-project.org/</a>.
