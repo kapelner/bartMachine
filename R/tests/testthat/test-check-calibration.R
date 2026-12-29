@@ -201,6 +201,22 @@ test_that("check_calibration() draws its plots and says what it needs", {
 	expect_equal(check_cal(loaded, new_data = X_cal, new_y = y_normal), check_cal(fit_normal, new_data = X_cal, new_y = y_normal), ignore_attr = TRUE)
 })
 
+test_that("a censored model takes new_y_upper also when it was loaded from a file", {
+	limit = 3.5
+	upper = ifelse(y_normal > limit, Inf, y_normal)
+	y = pmin(y_normal, limit)
+	fit = fit_cal(y = y, censored = y_normal > limit)
+	for (write in list(bart_machine_export, bart_machine_save)){
+		file = tempfile()
+		write(fit, file)
+		loaded = if (identical(write, bart_machine_save)) bart_machine_load(file) else bart_machine_import(file)
+		expect_equal(check_cal(loaded, new_data = X_cal, new_y = y, new_y_upper = upper), check_cal(fit, new_data = X_cal, new_y = y, new_y_upper = upper), ignore_attr = TRUE)
+		expect_equal(log_predictive_density(loaded, X_cal, y, new_y_upper = upper, seed = 1), log_predictive_density(fit, X_cal, y, new_y_upper = upper, seed = 1), ignore_attr = TRUE)
+		expect_error(check_cal(loaded, new_data = X_cal, new_y = y, new_y_upper = y - 1), "must not be below")
+	}
+	expect_error(check_cal(fit_normal, new_data = X_cal, new_y = y_normal, new_y_upper = y_normal), "built with censored")
+})
+
 test_that("the log predictive density is that of R, and prefers the right model", {
 	set.seed(26)
 	new = X_cal[1 : 30, ]
