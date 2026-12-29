@@ -17,14 +17,16 @@ compare <- function(shape, rate) {
   weight <- tapply(vapply(trees, `[[`, 0, "w"), key, sum); leaves <- lapply(trees[match(names(weight), key)], `[[`, "leaves")
   density <- Reduce(`+`, parallel::mclapply(seq_along(leaves), function(i) weight[[i]] * vapply(t2, function(v)
     over_sigsq(function(s2) ln_dmvnorm(y_trans, diag(s2, 6) + leaf_cov(leaves[[i]], SIGSQ_MU) + v * Z)), 0), mc.cores = CORES)) * exp(ln_prior)
-  cdf <- splinefun(lt, cumsum(density) - density / 2, method = "monoH.FC"); total <- sum(density)
+  ok <- density > max(density) * 1e-14  # no underflow in the logarithm
+  fine <- seq(min(lt[ok]), max(lt[ok]), by = 0.001); d <- exp(spline(lt[ok], log(density[ok]), xout = fine)$y)  # sums over the coarse grid are off by up to 0.0005 in the tails
+  cdf <- approxfun(fine, cumsum(d) - d / 2); total <- sum(d)
   probs <- c(0.025, 0.1, 0.25, 0.5, 0.75, 0.9, 0.975)
-  at <- vapply(probs, function(p) uniroot(function(l) cdf(l) / total - p, range(lt), tol = 1e-9)$root, 0)  # exact quantiles of log tau^2
+  at <- vapply(probs, function(p) uniroot(function(l) cdf(l) / total - p, range(fine), tol = 1e-9)$root, 0)  # exact quantiles of log tau^2
   s <- list(classification = FALSE, num_trees = 1L, num_burn_in = 1000L, thin = 1L, num_cuts = 0L, alpha = ALPHA, beta = BETA, k = 0.5 / sqrt(SIGSQ_MU), nu = NU,
     chisq_quantile = NU * LAMBDA, sample_var_y = 1, prob_grow = 2.5 / 9, prob_prune = 2.5 / 9, dispersed_starts = FALSE, mem_cache_for_speed = TRUE, num_chains = 1L, num_samples = draws)
   s["cov_split_prior"] <- list(NULL); s["interaction_groups"] <- list(NULL)
   below <- do.call(rbind, parallel::mclapply(seq_len(runs), function(run) {
-    s$seed <- run
+    s$seed <- as.integer(Sys.getenv("SEED0", "0")) + run
     f <- engine$bart_build_augmented_cpp(X0, y, s, list(group = GROUP, num_groups = 3, group_var_shape = shape, group_var_rate = rate), 1L, FALSE, FALSE)
     t <- log(engine$bart_linear_part_cpp(f$forest, f$augmented)$tau_sq / diff(range(y))^2)
     vapply(at, function(a) mean(t <= a), 0)
