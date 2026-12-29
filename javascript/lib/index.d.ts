@@ -1040,6 +1040,13 @@ export interface CvOptions {
   alphaCvs?: ArrayLike<number>;
   /** Values of numCuts, null or 0 for the values of the data (that of the options) */
   numCutsCvs?: ArrayLike<number | null>;
+  /**
+   * [false, true] compares a k that is drawn with the trees with the fixed values of k: one more setting for each combination of the others (sampleK is that
+   * of the options). Not for more than two unordered classes; nor is sparseCvs
+   */
+  sampleKCvs?: ArrayLike<boolean>;
+  /** [true, false] compares models with and without the sparse prior, twice the grid (sparse is that of the options) */
+  sparseCvs?: ArrayLike<boolean>;
   /** 5 */
   kFolds?: number;
   /** The fold, 0, ..., kFolds - 1, of every row; by default at random, from the seed */
@@ -1064,7 +1071,7 @@ export interface CvFit<M = BartMachine | MulticlassModel | ExtendedModel> {
   /**
    * The settings tried, in the order of their errors, the chosen one first (R's `cv_stats`), as columns: `k`, `nu`, `q`, `num_trees`, `oos_error`,
    * `percent_diff` (from the lowest), `alpha`, `num_cuts` (NaN: the values of the data), `share` (of the length of the chains that the error is from; only
-   * settings with 1 are chosen). Of several classes: `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`, `oos_error`, `percent_diff`.
+   * settings with 1 are chosen), and with two values of `sampleKCvs` or `sparseCvs` also `sample_k` or `sparse` (1 or 0). Of several classes: `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`, `oos_error`, `percent_diff`.
    */
   cvStats: Record<string, Float64Array>;
   /** The fold of every row, from 0 */

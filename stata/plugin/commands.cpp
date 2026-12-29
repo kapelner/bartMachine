@@ -745,6 +745,8 @@ class CvOptions {
     };
     trees_ = whole("num_trees_cvs");
     cuts_ = whole("num_cuts_cvs");
+    drawn_ = whole("sample_k_cvs");
+    sparse_ = whole("sparse_cvs");
     k_ = options.mine["k_cvs"].numbers();
     alpha_ = options.mine["alpha_cvs"].numbers();
     const Numbers pairs = options.mine["nu_q_cvs"].numbers();
@@ -763,6 +765,8 @@ class CvOptions {
     };
     take(trees_, o_.num_trees_cvs, o_.num_num_trees_cvs);
     take(cuts_, o_.num_cuts_cvs, o_.num_num_cuts_cvs);
+    take(drawn_, o_.sample_k_cvs, o_.num_sample_k_cvs);
+    take(sparse_, o_.sparse_cvs, o_.num_sparse_cvs);
     take(k_, o_.k_cvs, o_.num_k_cvs);
     take(alpha_, o_.alpha_cvs, o_.num_alpha_cvs);
     take(nu_, o_.nu_cvs, o_.num_nu_q_cvs);
@@ -787,7 +791,7 @@ class CvOptions {
  private:
   bart_cv_options o_;
   Folds folds_;
-  std::vector<int32_t> trees_, cuts_;
+  std::vector<int32_t> trees_, cuts_, drawn_, sparse_;
   Numbers k_, alpha_, nu_, q_;
 };
 
@@ -855,6 +859,11 @@ void cv_results(const Options& options, const Results& stats, Json& of_model, co
       const double v = columns[static_cast<std::size_t>(found - names.begin())][0];
       if (options.has("ordinal") && (option.first == "nu" || option.first == "q")) {
         continue;  // an ordinal model has neither
+      }
+      if (std::strcmp(option.second.kind, "flag") == 0) {  // sample_k or sparse, where both values were compared
+        of_model.set(option.second.name, Json(v != 0));
+        chosen.push_back((v != 0 ? "" : "no") + option.first);
+        continue;
       }
       const double value = std::isnan(v) ? 0 : v;  // of num_cuts: the values of the data
       of_model.set(option.second.name, std::strcmp(option.second.kind, "int") == 0 ? Json(static_cast<int>(value)) : Json(value));
@@ -1246,7 +1255,7 @@ void fit_model(bool by_cv) {
                     {"reference_class", "real"}, {"verbose", "flag"}, {"print_tree_illustrations", "flag"}, {"ordinal", "flag"}, {"ordinal_link", "word"}, {"linear_covariates", "words"},
                     {"random_intercepts", "word"}}, COMMON);
   if (by_cv) {
-    own = with(own, {{"num_trees_cvs", "ints"}, {"k_cvs", "reals"}, {"nu_q_cvs", "reals"}, {"alpha_cvs", "reals"}, {"num_cuts_cvs", "ints"}, {"k_folds", "int"},
+    own = with(own, {{"num_trees_cvs", "ints"}, {"k_cvs", "reals"}, {"nu_q_cvs", "reals"}, {"alpha_cvs", "reals"}, {"num_cuts_cvs", "ints"}, {"sample_k_cvs", "ints"}, {"sparse_cvs", "ints"}, {"k_folds", "int"},
                      {"folds_vec", "word"}, {"genfolds", "word"}, {"loss_function", "word"}, {"prob_rule_class", "real"}, {"search", "word"}, {"search_budget", "int"},
                      {"cv_chain_share", "real"}, {"noshare_models", "flag"}});
   } else {

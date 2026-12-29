@@ -99,7 +99,7 @@ async function studies(): Promise<void> {
   const best: number | null = cv.best;
   const wrong: number | undefined = cv.confusionMatrices?.[0].get(0, 1);
   const chosen = await bart.bartMachineCV(x, [1, 2, 3], {
-    numTreesCvs: [5, 10], kCvs: [2, 3], nuQCvs: [[3, 0.9]], numCutsCvs: [null, 20], search: "halving", searchBudget: 4, verbose: true, seed: 1,
+    numTreesCvs: [5, 10], kCvs: [2, 3], nuQCvs: [[3, 0.9]], numCutsCvs: [null, 20], sampleKCvs: [false, true], sparseCvs: [true, false], search: "halving", searchBudget: 4, verbose: true, seed: 1,
   });
   const sigsqs: Float64Array = chosen.model.getSigsqs();
   const trials: Float64Array | undefined = chosen.cvTrials?.round;

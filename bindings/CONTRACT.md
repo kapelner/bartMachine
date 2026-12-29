@@ -122,7 +122,7 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
       loss), the folds, `oos_error` by the chosen `loss_function`, and `best`, the point with the smallest (from 0 or 1 as the language counts).
     - `bart_machine_cv` is R's `bartMachineCV()`: it returns the model of all rows with the best setting, a model like any other, together with the table of the settings
       tried (`cv_stats`, best first), the folds and, of a search, its trials (`cv_trials`). Arguments as R's: `num_trees_cvs`, `k_cvs`, `nu_q_cvs`, `alpha_cvs`,
-      `num_cuts_cvs`, `k_folds`, `folds_vec`, `loss_function` (brier, log, misclassification), `prob_rule_class`, `search` (grid, random, halving, bayesopt), `search_budget`,
+      `num_cuts_cvs`, `sample_k_cvs`, `sparse_cvs`, `k_folds`, `folds_vec`, `loss_function` (brier, log, misclassification), `prob_rule_class`, `search` (grid, random, halving, bayesopt), `search_budget`,
       `cv_chain_share`, `share_models`; what is not given has the engine's default. A response of more than two classes goes to `bart_fit_multiclass_cv()`.
     - `var_selection_by_permute_cv` (`bart_select_variables_cv()`): the best rule by name (local, global_max, global_se), the names of
       the features it selects, the errors by fold and rule, the folds.

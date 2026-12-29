@@ -141,6 +141,11 @@ pub struct CvOptions {
     pub alpha_cvs: Vec<f64>,
     /// The values of `num_cuts` to try, 0 being the values of the data; empty: that of the [`Options`]
     pub num_cuts_cvs: Vec<usize>,
+    /// `[false, true]` compares a `k` that is drawn with the trees with the fixed values of `k`: one more setting for each combination of the others; empty: that
+    /// of the [`Options`]. Not for multiclass models
+    pub sample_k_cvs: Vec<bool>,
+    /// `[true, false]` compares models with and without the sparse prior, twice the grid; empty: that of the [`Options`]. Not for multiclass models
+    pub sparse_cvs: Vec<bool>,
     /// 5 random folds by default
     pub folds: Folds,
     /// What a classification minimizes
@@ -172,6 +177,8 @@ impl Default for CvOptions {
             nu_q_cvs: Vec::new(),
             alpha_cvs: Vec::new(),
             num_cuts_cvs: Vec::new(),
+            sample_k_cvs: Vec::new(),
+            sparse_cvs: Vec::new(),
             folds: Folds::KFolds(c.num_folds.max(0) as usize),
             loss_function: Loss::default(),
             prob_rule_class: c.prob_rule,
@@ -200,7 +207,8 @@ impl CvOptions {
         CvOptions::default()
     }
     setters!(CvOptions; num_trees_cvs: impl Into<Vec<usize>>, k_cvs: impl Into<Vec<f64>>, nu_q_cvs: impl Into<Vec<(f64, f64)>>,
-        alpha_cvs: impl Into<Vec<f64>>, num_cuts_cvs: impl Into<Vec<usize>>, folds: Folds, loss_function: Loss, prob_rule_class: f64, search: Search,
+        alpha_cvs: impl Into<Vec<f64>>, num_cuts_cvs: impl Into<Vec<usize>>, sample_k_cvs: impl Into<Vec<bool>>,
+        sparse_cvs: impl Into<Vec<bool>>, folds: Folds, loss_function: Loss, prob_rule_class: f64, search: Search,
         cv_chain_share: f64, share_models: bool);
     /// Sets [`search_budget`](CvOptions#structfield.search_budget).
     #[must_use]
@@ -262,7 +270,7 @@ impl RawGrid {
 /// The options of C with the arrays they point to
 pub(crate) struct RawCvOptions {
     pub(crate) options: ffi::bart_cv_options,
-    _integers: [Vec<i32>; 3],
+    _integers: [Vec<i32>; 5],
     _numbers: [Vec<f64>; 4],
 }
 
@@ -271,6 +279,8 @@ impl RawCvOptions {
         let integers = |name: &str, values: &[usize]| values.iter().map(|&v| int(name, v)).collect::<Result<Vec<i32>>>();
         let (folds, num_folds) = raw_folds(&cv.folds, rows)?;
         let (trees, cuts) = (integers("num_trees_cvs", &cv.num_trees_cvs)?, integers("num_cuts_cvs", &cv.num_cuts_cvs)?);
+        let flags = |values: &[bool]| values.iter().map(|&v| i32::from(v)).collect::<Vec<i32>>();
+        let (drawn, sparse) = (flags(&cv.sample_k_cvs), flags(&cv.sparse_cvs));
         let (nu, q): (Vec<f64>, Vec<f64>) = cv.nu_q_cvs.iter().copied().unzip();
         let (k, alpha) = (cv.k_cvs.clone(), cv.alpha_cvs.clone());
         let count = |n: usize| int("the number of values", n);
@@ -280,6 +290,8 @@ impl RawCvOptions {
         (c.nu_cvs, c.q_cvs, c.num_nu_q_cvs) = (pointer(&nu), pointer(&q), count(nu.len())?);
         (c.alpha_cvs, c.num_alpha_cvs) = (pointer(&alpha), count(alpha.len())?);
         (c.num_cuts_cvs, c.num_num_cuts_cvs) = (pointer(&cuts), count(cuts.len())?);
+        (c.sample_k_cvs, c.num_sample_k_cvs) = (pointer(&drawn), count(drawn.len())?);
+        (c.sparse_cvs, c.num_sparse_cvs) = (pointer(&sparse), count(sparse.len())?);
         (c.folds, c.num_folds) = (pointer(&folds), num_folds);
         c.search = cv.search.code();
         c.search_budget = int("search_budget", cv.search_budget.unwrap_or(0))?;
@@ -288,7 +300,7 @@ impl RawCvOptions {
         c.cv_chain_share = cv.cv_chain_share;
         c.share_models = cv.share_models.into();
         // moving the vectors does not move what they point to
-        Ok(RawCvOptions { options: c, _integers: [folds, trees, cuts], _numbers: [k, nu, q, alpha] })
+        Ok(RawCvOptions { options: c, _integers: [folds, trees, cuts, drawn, sparse], _numbers: [k, nu, q, alpha] })
     }
 }
 
@@ -300,7 +312,7 @@ pub struct CvFit<M = Model> {
     pub model: M,
     /// The settings tried, best first, the first being the model's (R's `cv_stats`): `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (the
     /// difference with the lowest error in percent), `alpha`, `num_cuts` (NaN: the values of the data) and `share` (of the length of the chains
-    /// that the error is from). For a multiclass model: `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`,
+    /// that the error is from), and with two values of `sample_k_cvs` or `sparse_cvs` also `sample_k` or `sparse` (1 or 0). For a multiclass model: `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`,
     /// `oos_error`, `percent_diff`.
     pub cv_stats: Results,
     /// The fold of every row, from 0

@@ -99,6 +99,10 @@ internal static unsafe partial class Native
         public int NumFolds, Search, SearchBudget, Loss;
         public double ProbRule, CvChainShare;
         public int ShareModels;
+        public nint SampleKCvs;
+        public int NumSampleKCvs;
+        public nint SparseCvs;
+        public int NumSparseCvs;
     }
 
     /// <summary>bart_extended_options</summary>

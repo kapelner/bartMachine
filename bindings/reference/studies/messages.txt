@@ -27,6 +27,35 @@ Now building bartMachine for regression...Covariate importance prior ON. Dispers
 == regression.cv_random
   bartMachine CV searches (random) with the work of 3 settings for each of the 2 values of num_cuts
   bartMachine CV win: k: 2.52 nu, q: 5.47, 0.899 m: 8 alpha: 0.923 num_cuts: none 
+== regression.cv_flags
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 5 sample_k: FALSE sparse: TRUE 
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 10 sample_k: FALSE sparse: TRUE 
+  bartMachine CV try: k: 2 nu, q: 10, 0.75 m: 5 sample_k: FALSE sparse: TRUE 
+  bartMachine CV try: k: 2 nu, q: 10, 0.75 m: 10 sample_k: FALSE sparse: TRUE 
+  bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 5 sample_k: FALSE sparse: TRUE 
+  bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 10 sample_k: FALSE sparse: TRUE 
+  bartMachine CV try: k: 3 nu, q: 10, 0.75 m: 5 sample_k: FALSE sparse: TRUE 
+  bartMachine CV try: k: 3 nu, q: 10, 0.75 m: 10 sample_k: FALSE sparse: TRUE 
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 5 sample_k: TRUE sparse: TRUE 
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 10 sample_k: TRUE sparse: TRUE 
+  bartMachine CV try: k: 2 nu, q: 10, 0.75 m: 5 sample_k: TRUE sparse: TRUE 
+  bartMachine CV try: k: 2 nu, q: 10, 0.75 m: 10 sample_k: TRUE sparse: TRUE 
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 5 sample_k: FALSE sparse: FALSE 
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 10 sample_k: FALSE sparse: FALSE 
+  bartMachine CV try: k: 2 nu, q: 10, 0.75 m: 5 sample_k: FALSE sparse: FALSE 
+  bartMachine CV try: k: 2 nu, q: 10, 0.75 m: 10 sample_k: FALSE sparse: FALSE 
+  bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 5 sample_k: FALSE sparse: FALSE 
+  bartMachine CV try: k: 3 nu, q: 3, 0.9 m: 10 sample_k: FALSE sparse: FALSE 
+  bartMachine CV try: k: 3 nu, q: 10, 0.75 m: 5 sample_k: FALSE sparse: FALSE 
+  bartMachine CV try: k: 3 nu, q: 10, 0.75 m: 10 sample_k: FALSE sparse: FALSE 
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 5 sample_k: TRUE sparse: FALSE 
+  bartMachine CV try: k: 2 nu, q: 3, 0.9 m: 10 sample_k: TRUE sparse: FALSE 
+  bartMachine CV try: k: 2 nu, q: 10, 0.75 m: 5 sample_k: TRUE sparse: FALSE 
+  bartMachine CV try: k: 2 nu, q: 10, 0.75 m: 10 sample_k: TRUE sparse: FALSE 
+  bartMachine CV win: k: 2 nu, q: 10, 0.75 m: 5 sample_k: TRUE sparse: TRUE 
+== regression.flags_random
+  bartMachine CV searches (random) with the work of 8 or 4 settings for each of the 8 combinations of num_cuts, sample_k, sparse
+  bartMachine CV win: k: 2.31 nu, q: 3.41, 0.835 m: 6 num_cuts: none sample_k: FALSE sparse: FALSE 
 == regression.new_data
 The following features were found in records for prediction which were not found in the original training data:
     extra, group_violet
@@ -54,6 +83,23 @@ Now building bartMachine for classification where "1" is considered the target l
 == classification.cv_random
   bartMachine CV searches (random) with the work of 3 settings for each of the 2 values of num_cuts
   bartMachine CV win: k: 2.07 m: 5 alpha: 0.768 num_cuts: 20 
+== classification.cv_flags
+  bartMachine CV try: k: 2 m: 5 sample_k: FALSE sparse: TRUE 
+  bartMachine CV try: k: 2 m: 10 sample_k: FALSE sparse: TRUE 
+  bartMachine CV try: k: 3 m: 5 sample_k: FALSE sparse: TRUE 
+  bartMachine CV try: k: 3 m: 10 sample_k: FALSE sparse: TRUE 
+  bartMachine CV try: k: 2 m: 5 sample_k: TRUE sparse: TRUE 
+  bartMachine CV try: k: 2 m: 10 sample_k: TRUE sparse: TRUE 
+  bartMachine CV try: k: 2 m: 5 sample_k: FALSE sparse: FALSE 
+  bartMachine CV try: k: 2 m: 10 sample_k: FALSE sparse: FALSE 
+  bartMachine CV try: k: 3 m: 5 sample_k: FALSE sparse: FALSE 
+  bartMachine CV try: k: 3 m: 10 sample_k: FALSE sparse: FALSE 
+  bartMachine CV try: k: 2 m: 5 sample_k: TRUE sparse: FALSE 
+  bartMachine CV try: k: 2 m: 10 sample_k: TRUE sparse: FALSE 
+  bartMachine CV win: k: 2 m: 10 sample_k: TRUE sparse: TRUE 
+== classification.flags_random
+  bartMachine CV searches (random) with the work of 4 or 2 settings for each of the 8 combinations of num_cuts, sample_k, sparse
+  bartMachine CV win: k: 2 m: 8 num_cuts: 20 sample_k: TRUE sparse: TRUE 
 == classification.new_data
 The following features were found in records for prediction which were not found in the original training data:
     extra, group_violet

@@ -486,7 +486,7 @@ for (const [point, error] of errors.slice(0, 4)) console.log(JSON.stringify(poin
 
 `kFoldCv` does what R's `k_fold_cv()` does at every point: beside the predictions it gives the `folds`, the `errors` under R's names, the `oosError` by the
 chosen `lossFunction`, the `best` point (from 0) and, for classes, the confusion matrices. `bartMachineCV` is R's `bartMachineCV()`: it tries settings (`kCvs`, `numTreesCvs`,
-`nuQCvs`, `alphaCvs`, `numCutsCvs`) and builds the model of all rows with the best one. `const { model, cvStats } = await bart.bartMachineCV(x, y, { kCvs: [2, 3, 5],
+`nuQCvs`, `alphaCvs`, `numCutsCvs`, `sampleKCvs`, `sparseCvs`) and builds the model of all rows with the best one. `const { model, cvStats } = await bart.bartMachineCV(x, y, { kCvs: [2, 3, 5],
 numTreesCvs: [50, 200], seed: 1 })` gives that model and the settings tried, best first; with `search: "random"`, `"halving"` or `"bayesopt"` it searches
 between the values with a `searchBudget`, and `cvTrials` has the trials. `varSelectionByPermuteCv` finds the rule of variable selection that predicts best.
 

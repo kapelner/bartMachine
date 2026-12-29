@@ -82,7 +82,7 @@ Models are freed by the garbage collector.
 
 -define(MISSING(V), (V =:= nan orelse V =:= nil orelse V =:= undefined orelse V =:= null)).
 -define(LOSSES, [brier, log, misclassification, rps]).  % in the order of BART_LOSS_...
--define(CV_OPTIONS, [num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search, search_budget, cv_chain_share,
+-define(CV_OPTIONS, [num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search, search_budget, cv_chain_share,
                      share_models]).
 -define(CALL, [progress, stop, verbose]).
 -define(HELD_OUT, [new_data, new_y, stop]).
@@ -1099,6 +1099,9 @@ what is not given has R's default:
 - `k_cvs`: the values of `k` (`[2, 3, 5]` for regression, `[0.5, 1, 2]` for classification, `[1, 2, 3.5]` for `logit`, or only 2 if `k` is sampled);
 - `nu_q_cvs`: pairs `{Nu, Q}`, for regression (`[{3, 0.9}, {3, 0.99}, {10, 0.75}]`);
 - `alpha_cvs`, `num_cuts_cvs`: the values of `alpha` and `num_cuts` (0: splits at the values of the data), by default those of the options;
+- `sample_k_cvs`: `[false, true]` compares a `k` that is drawn with the trees with the fixed values of `k`, one more setting for each combination of the others;
+- `sparse_cvs`: `[true, false]` compares models with and without the sparse prior, twice the grid. By default both are those of the options, and neither is for
+  multiclass models;
 - `k_folds` (5), or `folds_vec`, the fold of every row: 1, 2, ...;
 - `loss_function`: for classification `brier` (the default), `log` or `misclassification` (with the cut-off `prob_rule_class`, 0.5); for regression it is the RMSE;
 - `search`: `grid` (the default) tries every combination; `random`, `halving` and `bayesopt` search between the smallest and the largest of the
@@ -1110,7 +1113,7 @@ what is not given has R's default:
 
 Returns `#{model, cv_stats, folds, cv_trials}`: the model, like any other; the settings tried as a map of columns (lists), in the order of their errors,
 the chosen one first: `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (from the lowest), `alpha`, `num_cuts` (`nan`: the values of the data) and
-`share` (of the length of the chains that the error is from); the fold of every row; and the trials of a search in their order, a map of columns too
+`share` (of the length of the chains that the error is from), and with two values of `sample_k_cvs` or `sparse_cvs` also `sample_k` or `sparse` (1 or 0); the fold of every row; and the trials of a search in their order, a map of columns too
 (`undefined` for a grid).
 
 A response of more than two classes gives a multiclass model, from a grid of `num_trees_cvs`, `k_cvs` and `alpha_cvs` only; the options of
@@ -1194,6 +1197,7 @@ cv_options(Opts, N) ->
     maps:from_list(lists:append([
         [{nu_cvs, doubles(nu_q_cvs, [Nu || {Nu, _} <- Pairs])} || Pairs =/= []], [{q_cvs, doubles(nu_q_cvs, [Q || {_, Q} <- Pairs])} || Pairs =/= []],
         Values(num_trees_cvs, fun int32s/2), Values(k_cvs, fun doubles/2), Values(alpha_cvs, fun doubles/2), Values(num_cuts_cvs, fun int32s/2),
+        Values(sample_k_cvs, fun flags/2), Values(sparse_cvs, fun flags/2),
         Folds, Values(search_budget, fun int/2), As(prob_rule, prob_rule_class, fun number/2), Values(cv_chain_share, fun number/2),
         Values(share_models, fun(Name, _) -> flag(Name, Opts, true) end),
         Values(search, fun(Name, V) -> choice(Name, V, [grid, random, halving, bayesopt]) end),
@@ -1927,6 +1931,10 @@ doubles(Name, _) -> invalid(io_lib:format("~s must be a list", [Name])).
 
 int32s(Name, Values) when is_list(Values) -> << <<(int(Name, V)):32/signed-native>> || V <- Values >>;
 int32s(Name, _) -> invalid(io_lib:format("~s must be a list", [Name])).
+
+flags(Name, Values) ->
+    is_list(Values) andalso lists:all(fun is_boolean/1, Values) orelse invalid(io_lib:format("~s must be a list of true and false", [Name])),
+    int32s(Name, [case V of true -> 1; false -> 0 end || V <- Values]).
 
 %% a list of rows as the bytes of a matrix that is stored column by column
 by_columns(Name, Rows) -> doubles(Name, lists:append(transpose(Rows))).

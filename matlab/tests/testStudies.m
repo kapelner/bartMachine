@@ -183,7 +183,8 @@ loss = 'log';
 if ~ref.classification, loss = []; end
 cases = {'cv', {}; 'cv_more', {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20], 'CvChainShare', 0.5, 'LossFunction', loss}; ...
          'random', {'Search', 'random', 'SearchBudget', 6}; 'halving', {'Search', 'halving', 'SearchBudget', 6}; ...
-         'bayesopt', {'Search', 'bayesopt', 'SearchBudget', 6}};
+         'bayesopt', {'Search', 'bayesopt', 'SearchBudget', 6}; 'cv_flags', {'SampleKCvs', [false true], 'SparseCvs', [true false]}; ...
+         'flags_random', {'SampleKCvs', [false true], 'SparseCvs', [true false], 'Search', 'random', 'SearchBudget', 2}};
 grid = gridOf(kind);
 for i = 1:size(cases, 1)
     shares('reset');

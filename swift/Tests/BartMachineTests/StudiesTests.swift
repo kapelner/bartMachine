@@ -180,6 +180,10 @@ final class StudiesTests: XCTestCase {
                 "random": grid(regression) { ($0.search, $0.searchBudget) = (.random, 6) },
                 "halving": grid(regression) { ($0.search, $0.searchBudget) = (.halving, 6) },
                 "bayesopt": grid(regression) { ($0.search, $0.searchBudget) = (.bayesopt, 6) },
+                "cv_flags": grid(regression) { ($0.sampleKCvs, $0.sparseCvs) = ([false, true], [true, false]) },
+                "flags_random": grid(regression) {
+                    ($0.sampleKCvs, $0.sparseCvs, $0.search, $0.searchBudget) = ([false, true], [true, false], .random, 2)
+                },
             ]
             for (name, cvOptions) in cases {
                 var shares: [Double] = []

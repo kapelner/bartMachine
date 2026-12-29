@@ -111,6 +111,11 @@ public struct CvOptions: Sendable {
     public var alphaCvs: [Double]?
     /// The numbers of split points per feature, 0 for the values of the data (R's `NULL`); `nil`: that of the ``BartOptions``.
     public var numCutsCvs: [Int]?
+    /// `[false, true]` compares a k that is drawn with the trees with the fixed values of k: one more setting for each combination of the others; `nil`: that of the
+    /// ``BartOptions``. Not for multiclass models.
+    public var sampleKCvs: [Bool]?
+    /// `[true, false]` compares models with and without the sparse prior, twice the grid; `nil`: that of the ``BartOptions``. Not for multiclass models.
+    public var sparseCvs: [Bool]?
     /// The number of random folds, which follow from the seed; ignored with ``foldsVec``.
     public var kFolds: Int
     /// The fold of every row, from 0 to the number of folds - 1; `nil`: random folds.
@@ -161,18 +166,24 @@ public struct CvOptions: Sendable {
         cv.num_nu_q_cvs = Int32(nuQCvs?.count ?? 0)
         cv.num_alpha_cvs = Int32(alphaCvs?.count ?? 0)
         cv.num_num_cuts_cvs = Int32(numCutsCvs?.count ?? 0)
+        cv.num_sample_k_cvs = Int32(sampleKCvs?.count ?? 0)
+        cv.num_sparse_cvs = Int32(sparseCvs?.count ?? 0)
+        let drawn: [Int32] = (sampleKCvs ?? []).map { $0 ? 1 : 0 }, sparse: [Int32] = (sparseCvs ?? []).map { $0 ? 1 : 0 }
         // one array of each type, with a number more so that every part has an address
         let trees = (numTreesCvs ?? []).map { Int32(clamping: $0) }, cuts = (numCutsCvs ?? []).map { Int32(clamping: $0) }
         let k = kCvs ?? [], nu = (nuQCvs ?? []).map(\.nu), q = (nuQCvs ?? []).map(\.q), alpha = alphaCvs ?? []
         let has = (trees: numTreesCvs != nil, cuts: numCutsCvs != nil, k: kCvs != nil, nuQ: nuQCvs != nil, alpha: alphaCvs != nil, folds: fold != nil)
-        let whole: [Int32] = [trees, cuts, fold ?? [], [0]].flatMap { $0 }
+        let whole: [Int32] = [trees, cuts, drawn, sparse, fold ?? [], [0]].flatMap { $0 }
         let real: [Double] = [k, nu, q, alpha, [0]].flatMap { $0 }
         return try whole.withUnsafeBufferPointer { integers in
             try real.withUnsafeBufferPointer { numbers in
                 let i = integers.baseAddress!, d = numbers.baseAddress!
                 cv.num_trees_cvs = has.trees ? i : nil
                 cv.num_cuts_cvs = has.cuts ? i + trees.count : nil
-                cv.folds = has.folds ? i + trees.count + cuts.count : nil
+                let flags = i + trees.count + cuts.count
+                cv.sample_k_cvs = sampleKCvs != nil ? flags : nil
+                cv.sparse_cvs = sparseCvs != nil ? flags + drawn.count : nil
+                cv.folds = has.folds ? flags + drawn.count + sparse.count : nil
                 cv.k_cvs = has.k ? d : nil
                 cv.nu_cvs = has.nuQ ? d + k.count : nil
                 cv.q_cvs = has.nuQ ? d + k.count + nu.count : nil

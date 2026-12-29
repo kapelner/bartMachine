@@ -25,6 +25,8 @@ report what fails, and what works, at
 {synopt:{opth nu_q_cvs(numlist)}}pairs of values of {opt nu()} and {opt q()}, for a regression; default 3 0.9 3 0.99 10 0.75{p_end}
 {synopt:{opth alpha_cvs(numlist)}}values of {opt alpha()}; default that of the options{p_end}
 {synopt:{opth num_cuts_cvs(numlist)}}values of {opt num_cuts()}, 0 for the values of the data; default that of the options{p_end}
+{synopt:{opth sample_k_cvs(numlist)}}{cmd:0 1} compares a {opt k()} that is drawn with the trees ({opt sample_k}) with the fixed values, one more setting for each combination of the others; default that of the options. Not for three or more unordered classes{p_end}
+{synopt:{opth sparse_cvs(numlist)}}{cmd:1 0} compares models with and without the sparse prior ({opt sparse}), twice the grid; default that of the options. Not for three or more unordered classes{p_end}
 {synopt:{opt k_folds(#)}}number of folds, at random; default 5{p_end}
 {synopt:{opth folds_vec(varname)}}a variable with the fold, 1, 2, ..., of every observation{p_end}
 {synopt:{opth genfolds(newvar)}}keep the fold of every observation in this new variable{p_end}

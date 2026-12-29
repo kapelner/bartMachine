@@ -64,6 +64,7 @@ def case(request):
 
 
 MORE = {"alpha_cvs": [0.95, 0.5], "num_cuts_cvs": [None, 20]}
+FLAGS = {"sample_k_cvs": [False, True], "sparse_cvs": [True, False]}
 
 
 @pytest.fixture(scope="module")
@@ -111,7 +112,8 @@ def test_the_best_point_of_cross_validate(data):
 
 
 CASES = {"cv": {}, "cv_more": {**MORE, "cv_chain_share": 0.5}, "random": {"search": "random", "search_budget": 6},
-         "halving": {"search": "halving", "search_budget": 6}, "bayesopt": {"search": "bayesopt", "search_budget": 6}}
+         "halving": {"search": "halving", "search_budget": 6}, "bayesopt": {"search": "bayesopt", "search_budget": 6},
+         "cv_flags": FLAGS, "flags_random": {**FLAGS, "search": "random", "search_budget": 2}}
 
 
 @pytest.mark.parametrize("name", CASES)

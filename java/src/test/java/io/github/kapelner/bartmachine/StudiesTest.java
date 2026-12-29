@@ -192,6 +192,8 @@ class StudiesTest {
         cases.put("random", grid(regression).search(CvOptions.Search.RANDOM).searchBudget(6).build());
         cases.put("halving", grid(regression).search(CvOptions.Search.HALVING).searchBudget(6).build());
         cases.put("bayesopt", grid(regression).search(CvOptions.Search.BAYESOPT).searchBudget(6).build());
+        cases.put("cv_flags", grid(regression).sampleKCvs(false, true).sparseCvs(true, false).build());
+        cases.put("flags_random", grid(regression).sampleKCvs(false, true).sparseCvs(true, false).search(CvOptions.Search.RANDOM).searchBudget(2).build());
         for (Map.Entry<String, CvOptions> c : cases.entrySet()) {
             List<Double> shares = new ArrayList<>();
             try (CvFit<BartModel> fit = Bart.bartMachineCV(r.data, r.response, r.options, c.getValue(), RUN.withProgress(shares::add))) {

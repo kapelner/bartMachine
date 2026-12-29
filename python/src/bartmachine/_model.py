@@ -998,7 +998,8 @@ class CvFit:
     model: Any  #: of all rows with the best setting: a :class:`BartMachine`, a :class:`MulticlassModel` for three or more classes, or an :class:`ExtendedModel` of an ordinal y or of log(y)
     #: the settings tried, in the order of their errors, the chosen one first (R's ``cv_stats``), as columns: ``k``, ``nu``, ``q``, ``num_trees``,
     #: ``oos_error``, ``percent_diff`` (from the lowest), ``alpha``, ``num_cuts`` (NaN: the values of the data), ``share`` (of the length of the chains
-    #: that the error is from; only settings with 1 are chosen). Of several classes: ``k``, ``num_trees``, ``alpha``, ``brier_score``, ``log_loss``,
+    #: that the error is from; only settings with 1 are chosen), and with two values of ``sample_k_cvs`` or ``sparse_cvs`` also ``sample_k`` or
+    #: ``sparse`` (1 or 0). Of several classes: ``k``, ``num_trees``, ``alpha``, ``brier_score``, ``log_loss``,
     #: ``misclassification_error``, ``oos_error``, ``percent_diff``
     cv_stats: dict[str, Floats]
     folds: Ints  #: the fold of every row, from 0
@@ -1022,6 +1023,8 @@ def bart_machine_cv(
     nu_q_cvs: Sequence[tuple[float, float]] | None = None,
     alpha_cvs: Sequence[float] | None = None,
     num_cuts_cvs: Sequence[int | None] | None = None,
+    sample_k_cvs: Sequence[bool] | None = None,
+    sparse_cvs: Sequence[bool] | None = None,
     k_folds: int | None = None,
     folds_vec: Sequence[int] | NDArray[Any] | None = None,
     loss_function: str | None = None,
@@ -1046,6 +1049,9 @@ def bart_machine_cv(
     :param nu_q_cvs: pairs of nu and q, for regression only (by default (3, 0.9), (3, 0.99), (10, 0.75)).
     :param alpha_cvs: values of alpha (by default that of the options).
     :param num_cuts_cvs: values of num_cuts, None or 0 for the values of the data (by default that of the options).
+    :param sample_k_cvs: ``[False, True]`` compares a k that is drawn with the trees with the fixed values of k; it is one more setting for each
+        combination of the others. By default ``sample_k`` is that of the options. Not for more than two unordered classes; nor is the next.
+    :param sparse_cvs: ``[True, False]`` compares models with and without the sparse prior, twice the grid. By default ``sparse`` is that of the options.
     :param k_folds: 5 by default.
     :param folds_vec: the fold, 0, ..., ``k_folds`` - 1, of every row; by default at random, from the seed.
     :param loss_function: what classification minimizes: ``"brier"`` (the default), ``"log"`` or ``"misclassification"``; regression takes the RMSE.
@@ -1083,6 +1089,11 @@ def bart_machine_cv(
         cv["alpha_cvs"] = [float(v) for v in alpha_cvs]
     if num_cuts_cvs is not None:
         cv["num_cuts_cvs"] = [0 if v is None else int(v) for v in num_cuts_cvs]
+    for flag, values_of_flag in (("sample_k", sample_k_cvs), ("sparse", sparse_cvs)):
+        if values_of_flag is not None:
+            if given.get(flag) is not None:
+                raise TypeError(f"give {flag}_cvs or {flag}, not both")
+            cv[f"{flag}_cvs"] = [int(v) for v in values_of_flag]
     for name, values in cv.items():
         if not values:  # which the engine would take for its default
             raise ValueError(f"{name} is empty")

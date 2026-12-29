@@ -195,6 +195,8 @@ fn study(kind: &'static str) {
     let more = case.grid().alpha_cvs([0.95, 0.5]).num_cuts_cvs([0, 20]);
     let searches = [("random", Search::Random), ("halving", Search::Halving), ("bayesopt", Search::Bayesopt)];
     let mut cases = vec![("cv", case.grid()), ("cv_more", more.clone().cv_chain_share(0.5).loss_function(if regression { Loss::Brier } else { Loss::Log }))];
+    let flags = case.grid().sample_k_cvs([false, true]).sparse_cvs([true, false]);
+    cases.extend([("cv_flags", flags.clone()), ("flags_random", flags.search(Search::Random).search_budget(2))]);
     cases.extend(searches.map(|(name, search)| (name, case.grid().search(search).search_budget(6))));
     for (name, cv) in cases {
         let mut shares = Vec::new();

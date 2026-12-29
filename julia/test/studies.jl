@@ -79,10 +79,12 @@ end
     end
 
     grid = (; num_trees_cvs = [5, 10], k_cvs = [2, 3], k_folds = 3, (regression ? (; nu_q_cvs = [(3, 0.9), (10, 0.75)]) : (;))...)
+    flags = (; sample_k_cvs = [false, true], sparse_cvs = [true, false])
     more = (; alpha_cvs = [0.95, 0.5], num_cuts_cvs = [nothing, 20])
     @testset "fit_cv: $name" for (name, given) in ("cv" => (;), "cv_more" => (; more..., cv_chain_share = 0.5, loss_function = regression ? :brier : :log),
             "random" => (; search = :random, search_budget = 6), "halving" => (; search = :halving, search_budget = 6),
-            "bayesopt" => (; search = :bayesopt, search_budget = 6))
+            "bayesopt" => (; search = :bayesopt, search_budget = 6), "cv_flags" => flags,
+            "flags_random" => (; flags..., search = :random, search_budget = 2))
         shares = Float64[]
         text, cv = printed(() -> bart_machine_cv(X, y; grid..., given..., progress = share -> push!(shares, share), options...))
         @test text == "" && issorted(shares) && 0 <= first(shares) && last(shares) <= 1

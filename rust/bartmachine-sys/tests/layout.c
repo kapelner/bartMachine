@@ -418,6 +418,10 @@ int main(void) {
   CVOPTION(prob_rule);
   CVOPTION(cv_chain_share);
   CVOPTION(share_models);
+  CVOPTION(sample_k_cvs);
+  CVOPTION(num_sample_k_cvs);
+  CVOPTION(sparse_cvs);
+  CVOPTION(num_sparse_cvs);
   printf("cv %d %d %d %d %d %d %d\n", BART_LOSS_BRIER, BART_LOSS_LOG, BART_LOSS_MISCLASSIFICATION, BART_SEARCH_GRID, BART_SEARCH_RANDOM,
          BART_SEARCH_HALVING, BART_SEARCH_BAYESOPT);
   printf("bart_extended_options %zu\n", sizeof(bart_extended_options));

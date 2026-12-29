@@ -123,7 +123,7 @@ def study(kind):
         results_of.append(results(stats))
         lib.bart_free(model)
         lib.bart_results_free(stats)
-    assert results_of[0] == results_of[1] and "sparse" not in results_of[0]
+    assert str(results_of[0]) == str(results_of[1]) and "sparse" not in results_of[0]  # as text: NaN is not equal to itself
     refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(sparse_cvs=[1, 1])), 1, None, None, c.byref(model), None), "sparse_cvs")
     refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(sample_k_cvs=[2])), 1, None, None, c.byref(model), None), "sample_k_cvs")
     refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(search_budget=3)), 1, None, None, c.byref(model), None), "search_budget")

@@ -1899,7 +1899,7 @@ export function createApi(core, io) {
     };
   }
 
-  const CV_OPTIONS = ["numTreesCvs", "kCvs", "nuQCvs", "alphaCvs", "numCutsCvs", "kFolds", "foldsVec", "lossFunction", "probRuleClass", "search", "searchBudget",
+  const CV_OPTIONS = ["numTreesCvs", "kCvs", "nuQCvs", "alphaCvs", "numCutsCvs", "sampleKCvs", "sparseCvs", "kFolds", "foldsVec", "lossFunction", "probRuleClass", "search", "searchBudget",
     "cvChainShare", "shareModels"];
 
   // The options of R's bartMachineCV() besides those of the model as the core takes them; one that is not given has the engine's default
@@ -1915,6 +1915,12 @@ export function createApi(core, io) {
     if (given("kCvs")) list("kCvs", "k_cvs", Array.from(options.kCvs), false);
     if (given("alphaCvs")) list("alphaCvs", "alpha_cvs", Array.from(options.alphaCvs), false);
     if (given("numCutsCvs")) list("numCutsCvs", "num_cuts_cvs", Array.from(options.numCutsCvs, (v) => v ?? 0), true);
+    for (const [name, key] of [["sampleKCvs", "sample_k_cvs"], ["sparseCvs", "sparse_cvs"]]) {
+      if (!given(name)) continue;
+      const flags = Array.from(options[name]);
+      if (!flags.every((v) => typeof v === "boolean")) throw invalid(`${name} must be true or false values`);
+      list(name, key, flags.map(Number), true);
+    }
     if (given("nuQCvs")) {
       list("nuQCvs", "nu_cvs", Array.from(options.nuQCvs, (pair) => pair[0]), false);
       list("nuQCvs", "q_cvs", Array.from(options.nuQCvs, (pair) => pair[1]), false);

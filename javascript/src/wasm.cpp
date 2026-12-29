@@ -1138,6 +1138,8 @@ bart::CvOptions cv_options_of(const val& given) {
   if (has("q_cvs")) o.q_cvs = numbers_of<double>(given["q_cvs"]);
   if (has("alpha_cvs")) o.alpha_cvs = numbers_of<double>(given["alpha_cvs"]);
   if (has("num_cuts_cvs")) o.num_cuts_cvs = numbers_of<int>(given["num_cuts_cvs"]);
+  if (has("sample_k_cvs")) o.sample_k_cvs = numbers_of<int>(given["sample_k_cvs"]);
+  if (has("sparse_cvs")) o.sparse_cvs = numbers_of<int>(given["sparse_cvs"]);
   if (has("folds")) o.folds = numbers_of<int>(given["folds"]);
   if (has("search")) o.search = static_cast<bart::CvSearch>(given["search"].as<int>());
   if (has("loss")) o.loss = static_cast<bart::CvLoss>(given["loss"].as<int>());

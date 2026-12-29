@@ -736,6 +736,12 @@ typedef struct {
   double prob_rule;             /* 0.5 */
   double cv_chain_share;        /* 1: the share of the burn-in and the samples that the folds' models have */
   int32_t share_models;         /* 1: settings that differ in (nu, q) only share their models where that is accurate */
+  /* added in 2.4.0. 0 and 1 compare both values of the option; one value is the same as setting the option, NULL (the default) leaves it as it is. Not for
+   * multiclass models. A drawn k (sample_k 1) is one more setting for each combination of the others, whatever k_cvs is */
+  const int32_t* sample_k_cvs;
+  int32_t num_sample_k_cvs;
+  const int32_t* sparse_cvs;
+  int32_t num_sparse_cvs;
 } bart_cv_options;
 BART_API void bart_cv_options_default(bart_cv_options* options, size_t size);
 
@@ -743,7 +749,8 @@ BART_API void bart_cv_options_default(bart_cv_options* options, size_t size);
  * defaults. stats (may be NULL): the settings tried in the order of their errors, the chosen one first (R's cv_stats): k, nu, q, num_trees,
  * oos_error, percent_diff (R's "% diff with lowest"), alpha, num_cuts (NaN: the values of the data), share (of the length of the chains that the error is
  * from; only settings with 1 are chosen); folds; and of a search its trials in their order (R's cv_trials): trial_k, trial_nu, trial_q, trial_alpha,
- * trial_num_trees, trial_share, trial_oos_error, trial_round, trial_num_cuts. */
+ * trial_num_trees, trial_share, trial_oos_error, trial_round, trial_num_cuts. With two values of sample_k_cvs or sparse_cvs also sample_k or sparse (1 or 0),
+ * and of a search trial_sample_k or trial_sparse. */
 BART_API bart_status bart_fit_cv(const bart_table* data, const double* y, const bart_options* options, const bart_cv_options* cv_options,
                                  int32_t num_threads, bart_progress progress, void* user, bart_model** out, bart_results** stats);
 /* What bartMachineCV(verbose = TRUE) prints of the settings: before it tries them (stats NULL), or of the one it chose */
