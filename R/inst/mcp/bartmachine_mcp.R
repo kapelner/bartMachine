@@ -312,6 +312,57 @@ noise_advice <- function(fit) {
 # Drops the posterior draws from a result, which are too large for a tool answer.
 without_draws <- function(x) x[!grepl("_draws$", names(x))]
 
+# ---------------------------------------------------------------- the checks of fitted models
+has_rows <- function(a) !is.null(a$data) || !is.null(a$data_csv_path)
+new_rows <- function(fit, df) if (inherits(fit, "bartMachine")) predictors_of(fit, df) else wrapper_predictors(fit, df)
+
+# Whether each row of a column of the data is right-censored.
+censored_rows <- function(df, name) {
+  cen <- column_of(df, name, "censored_column")
+  if (is.factor(cen)) as.character(cen) %in% c("TRUE", "true", "1", "yes") else as.logical(cen)
+}
+
+# The data that a check shall predict, as the arguments new_data, new_y, new_exposure and new_y_upper of bartMachine's checks; none: the folds of the training data.
+checked_rows <- function(fit, a) {
+  if (!has_rows(a)) {
+    idle <- intersect(c("response", "exposure_column", "censored_column", "upper_column"), names(a))
+    if (length(idle)) stop(paste(idle, collapse = ", "), ": only with data")
+    return(list())
+  }
+  if (is.null(a$response)) stop("response: with data, the column of the responses")
+  if (!is.null(a$censored_column) && !is.null(a$upper_column)) stop("give censored_column or upper_column, not both")
+  df <- as_frame(a$data, a$data_csv_path)
+  out <- list(new_data = new_rows(fit, df), new_y = column_of(df, a$response, "response"))
+  if (!is.null(a$exposure_column)) out$new_exposure <- as.numeric(column_of(df, a$exposure_column, "exposure_column"))
+  if (!is.null(a$censored_column)) out$new_y_upper <- ifelse(censored_rows(df, a$censored_column), Inf, out$new_y)
+  if (!is.null(a$upper_column)) out$new_y_upper <- as.numeric(column_of(df, a$upper_column, "upper_column"))
+  out
+}
+
+folds_args <- function(a) list(k_folds = as.integer(a$k_folds %||% 5L), seed = as.integer(a$seed %||% 1L))
+
+# The data frame of a check, without what bartMachine keeps in its attributes.
+plain_table <- function(check) as.data.frame(lapply(check, identity), check.names = FALSE, stringsAsFactors = FALSE)
+
+# The plots of a check one above the other, if the call asks for them. heights: in pixels
+draw_check <- function(a, plots, heights) {
+  if (!wants_plot(a)) return(invisible())
+  drawing(TRUE, quietly({
+    grid::grid.newpage()
+    grid::pushViewport(grid::viewport(layout = grid::grid.layout(length(plots), 1, heights = grid::unit(heights, "null"))))
+    for (i in seq_along(plots)) print(plots[[i]], vp = grid::viewport(layout.pos.row = i, layout.pos.col = 1))
+    grid::popViewport()
+  }), 800, sum(heights))
+  invisible()
+}
+
+CALIBRATED_CLASSES <- paste("bins has groups of rows with similar probabilities: observed is the share with the level, with its interval; calibration_error is the mean",
+                            "distance of observed from predicted. location: is the level as frequent as predicted; spread: positive for probabilities too close to 0 and 1, negative for too cautious ones")
+CALIBRATED_INTERVALS <- paste("coverage: the share of the responses in the central prediction interval of each level, with its interval. location: positive for responses above",
+                              "their predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: all together")
+DENSITIES <- paste("log_density is a sum over the rows; compare it only between models of the same rows and response, with the same seed and k_folds. A difference",
+                   "within about 2 of its difference_se of 0 decides nothing")
+
 # ---------------------------------------------------------------- tool schemas
 data_props <- list(
   data = list(description = "The data inline: an array of row objects ([{\"x1\": 1, \"y\": 2}, ...]) or an object of columns ({\"x1\": [...], ...}). Missing values as null.",
@@ -322,6 +373,10 @@ model_id_prop <- list(model_id = list(type = "string", description = "An id retu
 predictors_prop <- list(predictors = list(type = "array", items = list(type = "string"),
                                           description = "Predictor (covariate) columns. Default: every column not otherwise used."))
 plot_prop <- function(what) list(plot = list(type = "boolean", description = paste0("Also return ", what, " as a PNG image, after the numbers (default false).")))
+held_out_props <- function(what = "Rows that the model was not fitted to, with their responses") {
+  data_props$data$description <- paste0(what, ", in the form of fit_model's data. Default: cross-validation of the training data, which refits the model k_folds times.")
+  data_props
+}
 conf_prop <- list(conf_level = list(type = "number", description = "Level of the credible and prediction intervals, default 0.95."))
 
 # The options of bartMachine that every fit tool takes.
@@ -418,8 +473,7 @@ TOOLS <- list(
       if (wants_quantile(a, y)) args$quantile <- a$quantile
       if (wants_log(a, y)) args$response_transform <- "log"
       if (!is.null(a$censored_column)) {
-        cen <- column_of(df, a$censored_column, "censored_column")
-        args$censored <- if (is.factor(cen)) as.character(cen) %in% c("TRUE", "true", "1", "yes") else as.logical(cen)
+        args$censored <- censored_rows(df, a$censored_column)
       }
       if (!is.null(a$upper_column)) args$y_upper <- as.numeric(column_of(df, a$upper_column, "upper_column"))
       for (opt in c("multiclass_method", "reference_class", "ordinal_link", "heteroskedastic", "nonparametric_errors", "error_prior", "random_intercepts", "prob_rule_class")) {
@@ -860,6 +914,184 @@ TOOLS <- list(
       with_scale(fit, list(tests = t, note = "a small p_value: the noise is not independent along that structure"))
     }),
 
+  check_calibration = list(
+    description = paste("Check whether a model's predictions mean what they say, on rows it did not see (check_calibration). Classification,",
+                        "multiclass and ordinal: whether an event predicted with probability 0.3 happens 30% of the time. Regression, count and hurdle",
+                        "models: whether the prediction intervals of every level contain the share of the responses that they state. Small p_values in",
+                        "tests: not calibrated. Not for quantile, survival and causal models. The first check to make before probabilities or",
+                        "intervals are reported."),
+    inputSchema = schema("model_id", model_id_prop, held_out_props(),
+      list(response = list(type = "string", description = "With data: the column of responses."),
+           exposure_column = list(type = "string", description = "With data, count models: the column of exposures (default: 1 each)."),
+           censored_column = list(type = "string", description = "With data, censored regression: a column, true (or 1) where the response is right-censored."),
+           upper_column = list(type = "string", description = "With data, censored regression: the column of the upper ends of the intervals."),
+           k_folds = list(type = "integer", description = "Without data: the number of folds (default 5)."),
+           seed = list(type = "integer", description = "Default 1."),
+           conf_level = list(type = "number", description = "Level of the intervals, default 0.95.")),
+      plot_prop("the plot of observed against predicted")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      rows <- checked_rows(fit, a)
+      check <- quietly(do.call(check_calibration, c(list(fit), rows, folds_args(a), conf_level = a$conf_level %||% 0.95, plot = FALSE)))
+      tests <- plain_table(check)
+      if (is.null(attr(check, "bins"))) {
+        coverage <- attr(check, "coverage")
+        answer <- list(tests = tests, coverage = coverage[coverage$level %in% c(0.5, 0.8, 0.9, 0.95), ], pit_histogram = attr(check, "histogram"), note = CALIBRATED_INTERVALS)
+        panels <- 2
+      } else {
+        answer <- list(tests = tests, bins = attr(check, "bins"), calibration_error = as.list(attr(check, "calibration_error")), note = CALIBRATED_CLASSES)
+        panels <- length(unique(tests$level))
+      }
+      draw_check(a, list(attr(check, "plot")), max(600, 230 * panels))
+      answer
+    }),
+
+  log_predictive_density = list(
+    description = paste("Score a model by the log density (for classes and counts the log probability) that it gives to responses it did not see",
+                        "(log_predictive_density); larger is better. For comparing models of the same rows and response that differ in their",
+                        "distribution, such as Poisson and negative binomial or constant and heteroskedastic noise, which cross_validate cannot tell",
+                        "apart: compare_with gives the difference with its standard error. Not for quantile, survival and causal models."),
+    inputSchema = schema("model_id", model_id_prop, list(compare_with = list(type = "string", description = "The model_id of a second model of the same rows and response: also give the difference (this model minus that one).")),
+      held_out_props(),
+      list(response = list(type = "string", description = "With data: the column of responses."),
+           exposure_column = list(type = "string", description = "With data, count models: the column of exposures (default: 1 each)."),
+           censored_column = list(type = "string", description = "With data, censored regression: a column, true (or 1) where the response is right-censored."),
+           upper_column = list(type = "string", description = "With data, censored regression: the column of the upper ends of the intervals."),
+           k_folds = list(type = "integer", description = "Without data: the number of folds (default 5)."),
+           seed = list(type = "integer", description = "Default 1."))),
+    run = function(a) {
+      fits <- lapply(c(a$model_id, a$compare_with), get_model)
+      found <- lapply(fits, function(fit) quietly(do.call(log_predictive_density, c(list(fit), checked_rows(fit, a), folds_args(a)))))
+      answer <- as.list(plain_table(found[[1]]))
+      if (length(found) == 2) {
+        if (found[[1]]$n != found[[2]]$n) stop("compare_with: the models are of ", found[[1]]$n, " and ", found[[2]]$n, " rows; both must be of the same rows and response")
+        by_row <- attr(found[[1]], "pointwise") - attr(found[[2]], "pointwise")
+        answer <- c(answer, list(compared_with = plain_table(found[[2]]), difference = sum(by_row), difference_se = sqrt(length(by_row)) * stats::sd(by_row)))
+      }
+      c(answer, list(note = DENSITIES))
+    }),
+
+  check_posterior_predictive = list(
+    description = paste("Check whether responses simulated from a model look like the observed ones (check_posterior_predictive), by statistics such",
+                        "as the variance, the largest value or the share of zeros. A small p_value: the model does not reproduce that statistic, so",
+                        "its kind (its noise, its family) does not fit the data. For regression, count and hurdle models fitted in this session, not",
+                        "quantile or censored ones."),
+    inputSchema = schema("model_id", model_id_prop, list(statistics = list(type = "array", items = list(type = "string", enum = list("mean", "variance", "skewness", "min", "max", "share_zeros")), description = "Default: those that the kind of model does not fit by itself."),
+           seed = list(type = "integer", description = "Default 1."),
+           conf_level = list(type = "number", description = "Level of the intervals, default 0.95.")),
+      plot_prop("the histograms of the simulated statistics with the observed values")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      check <- quietly(check_posterior_predictive(fit, statistics = if (length(a$statistics)) as.character(unlist(a$statistics)), conf_level = a$conf_level %||% 0.95,
+                                                  seed = as.integer(a$seed %||% 1L), plot = FALSE))
+      draw_check(a, list(attr(check, "plot")), max(600, 230 * nrow(check)))
+      list(statistics = plain_table(check), note = "mean, lower and upper are of the simulated responses; a small p_value: the observed value is unusual among them")
+    }),
+
+  check_survival_predictions = list(
+    description = paste("Check the survival curves of a survival model (fit_survival with one type of event) or of a censored regression on subjects",
+                        "it did not see (check_survival_predictions): concordance (0.5: no better than chance), the integrated Brier score against",
+                        "that of the Kaplan-Meier curve, which knows no predictors (scaled_brier: the share of the error removed), and observed",
+                        "against expected events by group of predicted risk."),
+    inputSchema = schema("model_id", model_id_prop, held_out_props("Subjects that the model was not fitted to, with their times and events"),
+      list(time = list(type = "string", description = "With data: the column of event or censoring times."),
+           event = list(type = "string", description = "With data: the event column, 1 (or true) for an event and 0 for censored."),
+           times = list(type = "array", items = list(type = "number"), description = "The times at which the predictions are checked, increasing. Default: chosen from the data."),
+           num_groups = list(type = "integer", description = "The number of risk groups (default 3)."),
+           log_scale = list(type = "boolean", description = "Censored regression: true (default) if the response is the log of the time."),
+           k_folds = list(type = "integer", description = "Without data: the number of folds (default 5)."),
+           seed = list(type = "integer", description = "Default 1."),
+           conf_level = list(type = "number", description = "Level of the intervals, default 0.95.")),
+      plot_prop("the Brier score over time and the predicted against the Kaplan-Meier curves")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      given <- list()
+      if (has_rows(a)) {
+        if (is.null(a$time) || is.null(a$event)) stop("time and event: with data, the columns of the times and of the events")
+        df <- as_frame(a$data, a$data_csv_path)
+        event <- column_of(df, a$event, "event")
+        event <- if (is.factor(event)) c(`TRUE` = 1, `FALSE` = 0)[as.character(event)] else event
+        given <- list(new_data = new_rows(fit, df), new_time = as.numeric(column_of(df, a$time, "time")), new_event = unname(event))
+      } else if (!is.null(a$time) || !is.null(a$event)) stop("time and event are for data")
+      if (!is.null(a$times)) given$times <- as.numeric(unlist(a$times))
+      check <- quietly(do.call(check_survival_predictions, c(list(fit), given, folds_args(a), num_groups = as.integer(a$num_groups %||% 3L),
+                                                             log_scale = a$log_scale %||% TRUE, conf_level = a$conf_level %||% 0.95, plot = FALSE)))
+      draw_check(a, check$plot, c(350, max(300, 230 * length(unique(check$curves$group)))))
+      list(summary = check$summary, risk_groups = check$risk_groups, brier = check$brier,
+           note = paste("a scaled_brier of 0 or less: no better than the Kaplan-Meier curve; observed and expected are numbers of events by group of predicted risk,",
+                        "and a small p_value says that they disagree"))
+    }),
+
+  check_causal_assumptions = list(
+    description = paste("Check what the effects of a causal model (fit_causal) rest on (check_causal_assumptions): overlap of the propensity scores of",
+                        "the treated and control units, balance of the covariates before and after weighting (a weighted_difference beyond 0.1",
+                        "deserves a look), and sensitivity: how strong an unmeasured confounder would have to be to explain the effect away, with the",
+                        "covariates as benchmarks. To make before an effect is reported. Not for loaded models."),
+    inputSchema = schema("model_id", model_id_prop, list(estimand = list(type = "string", enum = list("ATE", "ATT", "ATC"), description = "The average effect that the weights are for (default ATE)."),
+           k_folds = list(type = "integer", description = "The folds of the models of the propensity score (default 5)."),
+           seed = list(type = "integer", description = "Default 1."),
+           conf_level = list(type = "number", description = "Level of the intervals; default that of the model.")),
+      plot_prop("the plots of overlap, balance and sensitivity")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      need_kind(fit, "causal", "check_causal_assumptions")
+      check <- quietly(do.call(check_causal_assumptions, c(list(fit), folds_args(a), estimand = a$estimand %||% "ATE",
+                                                           if (!is.null(a$conf_level)) list(conf_level = a$conf_level), plot = FALSE)))
+      draw_check(a, check$plot, c(350, max(350, 100 + 25 * nrow(check$balance)), 350))
+      list(overlap = check$overlap, balance = check$balance, sensitivity = check$sensitivity, benchmarks = check$benchmarks,
+           note = paste("bias_estimate and bias_interval: the bias that would move the estimate, or the end of its interval, to 0 (0: the interval contains it); compare them with",
+                        "the bias that leaving out each covariate would give (benchmarks)"))
+    }),
+
+  check_systematic_error_regions = list(
+    description = paste("Find regions of the predictors in which a model predicts too low or too high on average, at rows it did not see",
+                        "(check_systematic_error_regions): the rule of each region, its mean error (response minus prediction) and a p_value that",
+                        "allows for the search. Small p_values: something is missing in the model there. For regression, binary classification, count",
+                        "and hurdle models, not quantile ones."),
+    inputSchema = schema("model_id", model_id_prop, held_out_props(),
+      list(response = list(type = "string", description = "With data: the column of responses."),
+           exposure_column = list(type = "string", description = "With data, count models: the column of exposures (default: 1 each)."),
+           search_in = list(type = "array", items = list(type = "string"), description = "The columns to look for regions in: of the data if they are given, also ones that the model does not have, else predictors. Default: all predictors."),
+           max_depth = list(type = "integer", description = "The most splits that make a region (default 2)."),
+           k_folds = list(type = "integer", description = "Without data: the number of folds (default 5)."),
+           seed = list(type = "integer", description = "Default 1."),
+           conf_level = list(type = "number", description = "Level of the intervals, default 0.95.")),
+      plot_prop("the mean errors of the regions")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      given <- checked_rows(fit, a)
+      if (length(a$search_in)) {
+        df <- if (has_rows(a)) as_frame(a$data, a$data_csv_path) else fit$X
+        wanted <- as.character(unlist(a$search_in))
+        unknown <- setdiff(wanted, names(df))
+        if (length(unknown)) stop("search_in: no column(s) ", paste(unknown, collapse = ", "))
+        given$search_in <- df[, wanted, drop = FALSE]
+      }
+      check <- quietly(do.call(check_systematic_error_regions, c(list(fit), given, folds_args(a), max_depth = as.integer(a$max_depth %||% 2L),
+                                                                 conf_level = a$conf_level %||% 0.95, plot = FALSE)))
+      draw_check(a, list(attr(check, "plot")), max(600, 100 + 80 * nrow(check)))
+      with_scale(fit, list(regions = plain_table(check), note = "mean_error is response minus prediction: positive where the model predicts too low"))
+    }),
+
+  check_extrapolation = list(
+    description = paste("Find new rows that are unlike the training data, so that their predictions are extrapolations not to be trusted",
+                        "(check_extrapolation): those more dissimilar than training rows are from each other, and those with a predictor outside its",
+                        "training range. To make before predict on new data. For models of fit_model fitted in this session."),
+    inputSchema = schema("model_id", model_id_prop, data_props,
+      plot_prop("the dissimilarity of the new and of the training rows")),
+    run = function(a) {
+      fit <- get_model(a$model_id)
+      df <- as_frame(a$data, a$data_csv_path)
+      check <- quietly(check_extrapolation(fit, new_rows(fit, df), plot = FALSE))
+      draw_check(a, list(attr(check, "plot")), 600)
+      shown <- which(check$flagged %in% TRUE | nzchar(check$outside))
+      list(n = nrow(check), num_flagged = sum(check$flagged %in% TRUE), num_outside = sum(nzchar(check$outside)), threshold = attr(check, "threshold"),
+           rows = data.frame(row = shown, dissimilarity = check$dissimilarity[shown], flagged = check$flagged[shown], nearest_training_row = check$nearest[shown],
+                             outside = check$outside[shown]),
+           note = paste("rows has the rows that are flagged (dissimilarity above threshold) or have predictors outside their training range (outside), numbered from 1 like",
+                        "the training rows"))
+    }),
+
   convergence_diagnostics = list(
     description = "Convergence of the MCMC: R-hat across chains and effective sample sizes. Needs a model fit with num_chains >= 2.",
     inputSchema = schema("model_id", model_id_prop, plot_prop("the plots of the sampler by iteration (sigma^2 for regression, acceptance rates, number of nodes and depth of the trees)")),
@@ -1028,7 +1260,7 @@ handle <- function(msg) {
       serverInfo = list(name = "bartmachine", version = SERVER_VERSION),
       instructions = paste("Fit BART models (bartMachine, R) and predict with uncertainty. Start with fit_model (or fit_causal, fit_survival,",
                            "fit_recurrent, fit_hurdle, fit_count), then use its model_id with predict, summarize_model, variable_importance,",
-                           "partial_dependence or convergence_diagnostics. save_model writes a file every language of bartMachine reads. bartMachine",
+                           "partial_dependence or convergence_diagnostics, and check it with the check_ tools, first check_calibration. save_model writes a file every language of bartMachine reads. bartMachine",
                            as.character(utils::packageVersion("bartMachine"))))),
     ping = reply(id, setNames(list(), character())),
     `tools/list` = reply(id, list(tools = tool_list())),

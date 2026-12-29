@@ -175,6 +175,36 @@ code("print(model.check_assumption_homoskedasticity(X[train], num_permutations=1
 code("figure = model.plot_sigsqs_histogram()")
 
 md("""
+## Checking the model
+
+Before the intervals of a model are reported, they should be checked on observations that the model did not see. `check_calibration` predicts each of five folds of the training data by a
+model of the other four, or takes held-out data. Below 0, `spread` says that the prediction intervals are too wide, above 0 that they are too narrow; a small p-value, that this is not chance.
+The plot has the places of the responses in their predictive distributions, which should be alike everywhere between 0 and 1, and the coverage of the intervals of every level.
+""")
+
+code("""
+calibration = model.check_calibration(X[train], seed=1)
+print(calibration)
+""")
+
+code("pd.DataFrame(calibration.coverage).iloc[[49, 79, 94]]  # the central intervals of 50, 80 and 95%")
+
+md("""
+`check_systematic_error_regions` looks for regions of the predictors where the predictions are too low or too high on average, and `check_extrapolation` for new observations that are
+unlike the training data: those outside the range of a predictor, or further from the training data than these are from each other. `log_predictive_density` compares models, and
+`check_posterior_predictive`, `check_survival_predictions` and `check_causal_assumptions` ask what matters for counts, survival and causal effects. Each result has tables, R's text and R's plots.
+""")
+
+code("""
+print(model.check_systematic_error_regions(X[train], seed=1, plot=False))
+
+far = X[test].copy()
+far[:3, 0] += 2
+extrapolation = model.check_extrapolation(X[train], far, plot=False)
+print(pd.DataFrame(extrapolation.table).head(6))
+""")
+
+md("""
 ## Classification
 
 A response with two labels makes a classification. Strings, booleans and categoricals are labels; numbers are with `classification=True`.

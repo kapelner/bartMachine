@@ -28,6 +28,8 @@
    :members:
 .. autoclass:: bartmachine.AssumptionCheck
    :members:
+.. autoclass:: bartmachine.ModelCheck
+   :members:
 .. autoclass:: bartmachine.PartialDependence
    :members:
 .. autofunction:: bartmachine.dummify_data
@@ -36,6 +38,9 @@
 .. autofunction:: bartmachine.predict_bart_machine_arr
 .. autoexception:: bartmachine.Interrupted
 ```
+
+The checks of fitted models (`check_calibration` and its relatives) are methods of every class of models, documented with `BartMachine`, `CausalModel` and `SurvivalModel`; a check that a
+kind of model does not have is refused with R's message.
 
 `Interrupted` is raised when a `progress` function stopped the work by returning `False`.
 

@@ -146,6 +146,34 @@ def predictions(server, kind, id):
     return out
 
 
+# the checks of fitted models. The errors of a model's probabilities have all their digits
+def held_out(*names, response, **more):
+    return dict(data=data(*names)[::-1][:40], response=response, **more)
+
+
+CALIBRATION, DENSITY, REGIONS = "check_calibration", "log_predictive_density", "check_systematic_error_regions"
+FAR = [{**r, "x1": 3 * r["x1"], "w": 0.0} for r in data()[:20]]
+CHECKS = {
+    "regression": [(CALIBRATION, {}), (CALIBRATION, dict(k_folds=3, seed=5, conf_level=0.8)), (CALIBRATION, held_out("y", response="y")), (DENSITY, {}), (DENSITY, held_out("y", response="y")),
+                   ("check_posterior_predictive", {}), ("check_posterior_predictive", dict(statistics=["mean", "max"], seed=4, conf_level=0.8)), (REGIONS, {}),
+                   (REGIONS, dict(max_depth=1, search_in=["x2", "g"], k_folds=3)), (REGIONS, held_out("y", "w", response="y", search_in=["w"])), ("check_extrapolation", dict(data=FAR))],
+    "classification of 0 and 1": [(CALIBRATION, {}), (CALIBRATION, held_out("b", response="b")), (DENSITY, {}), (REGIONS, {})],
+    "classification of texts": [(CALIBRATION, held_out("label", response="label")), (REGIONS, held_out("label", response="label")), ("check_extrapolation", dict(data=FAR))],
+    "multiclass": [(CALIBRATION, dict(k_folds=3)), (CALIBRATION, held_out("kind", response="kind")), (DENSITY, dict(k_folds=3)), ("check_extrapolation", dict(data=FAR))],
+    "causal": [("check_causal_assumptions", {}), ("check_causal_assumptions", dict(estimand="ATT", k_folds=3, seed=2, conf_level=0.8))],
+    "causal, binary": [("check_causal_assumptions", {})], "bcf": [("check_causal_assumptions", dict(k_folds=3))],
+    "survival": [("check_survival_predictions", dict(k_folds=3)), ("check_survival_predictions", dict(data=data("time", "event")[:40], time="time", event="event", num_groups=2, times=[2, 4]))],
+    "hurdle": [(CALIBRATION, dict(k_folds=3)), (DENSITY, held_out("spend", response="spend")), ("check_posterior_predictive", {}), (REGIONS, {})],
+    "count": [(CALIBRATION, dict(k_folds=3)), (DENSITY, {}), ("check_posterior_predictive", {}), (REGIONS, dict(k_folds=3))],
+    "count, negative binomial": [(CALIBRATION, held_out("calls", "hours", response="calls", exposure_column="hours")), (DENSITY, {}), ("check_posterior_predictive", {})],
+    "censored": [(CALIBRATION, dict(k_folds=3)), (CALIBRATION, held_out("log_time", "cens", response="log_time", censored_column="cens")), (DENSITY, dict(k_folds=3)),
+                 ("check_survival_predictions", dict(k_folds=3))],
+    "censored, intervals": [(CALIBRATION, held_out("y", "upper", response="y", upper_column="upper"))],
+    "heteroskedastic": [(CALIBRATION, dict(k_folds=3)), (DENSITY, dict(k_folds=3)), (REGIONS, dict(k_folds=3))],
+    "nonparametric errors": [(CALIBRATION, dict(k_folds=3)), ("check_posterior_predictive", {})],
+    "ordinal": [(CALIBRATION, dict(k_folds=3)), (CALIBRATION, held_out("kind", response="kind"))],
+    "linear part and random intercepts": [(CALIBRATION, dict(k_folds=3)), (CALIBRATION, held_out("label", "w", response="label"))],
+}
 servers = [Server(command) for command in sys.argv[1:]]
 if len(servers) < 2:
     sys.exit(__doc__)
@@ -215,6 +243,7 @@ with tempfile.TemporaryDirectory() as folder:
             "classification of texts": [("importance_test", dict(num_permutations=9)), ("partial_dependence", dict(predictor="x2")), ("convergence_diagnostics", {}),
                                         ("summarize_model", {})],
         }.get(kind, [("summarize_model", {})])
+        refits = [*refits, *CHECKS.get(kind, [])]
         for name, more in refits:
             answers = [server.tool(name, model_id=fit["model_id"], **more) for server, fit in zip(servers, fits)]
             if kind in WITH_PARTS:  # the order of the predictors, as above
