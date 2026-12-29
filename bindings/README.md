@@ -23,6 +23,10 @@ opposite values: in C++ `true` means go on, in C anything but 0 means stop.
 
 Models are saved in a format of their own (`BartModel::serialize()`, `bart_save()`), which every language reads alike.
 
+**In the background.** `bart_fit_start()` and its relatives (`cpp/bart_build.hpp`) build a model on a thread of the library's own, with a copy of the data, and return at once: R's
+`wait = FALSE`. This is the only thread that the interface starts itself; `-DBART_BACKGROUND=OFF` (or `BART_NO_BACKGROUND`) leaves it out where there are none, as WebAssembly without threads does by
+itself, and starting a build is then an error.
+
 **Stopping without a function.** Where C cannot call back safely, `bart_set_stop()` takes a flag that any thread can raise.
 
 The packages for other languages are in folders of their own at the root of the repository (`python/`, `julia/`, ...); how each is released is in

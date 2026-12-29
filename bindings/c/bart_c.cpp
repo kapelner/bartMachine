@@ -1,6 +1,7 @@
 #include "bart.h"
 
 #include "bart.hpp"
+#include "bart_build.hpp"
 #include "bart_extended_models.hpp"
 #include "bart_plot.hpp"
 #include "bart_wrapper_models.hpp"
@@ -34,6 +35,10 @@ struct bart_multiclass {
 
 struct bart_extended {
   bart::ExtendedModel model;
+};
+
+struct bart_build {
+  bart::ModelBuild build;
 };
 
 struct bart_bcf {
@@ -2677,6 +2682,98 @@ bart_status bart_plot_multiclass_permutation_test(double fit, const double* perm
   return make_figure(out, [&] {
     require(title != nullptr, "there is no title");
     return bart::plot::multiclass_permutation_test({fit, vec(permuted_fits, num_permutations), p_value}, title);
+  });
+}
+
+int32_t bart_build_supported(void) { return bart::ModelBuild::supported() ? 1 : 0; }
+
+bart_status bart_fit_start(const bart_table* data, const double* y, const bart_options* o, int32_t num_threads, bart_build** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the build");
+    *out = nullptr;
+    const bart::Table& t = table(data);
+    *out = new bart_build{bart::ModelBuild::fit(t, y, options(o, static_cast<int>(t.columns.size())), num_threads)};
+  });
+}
+
+bart_status bart_fit_extended_start(const bart_table* data, const double* y, const char* const* labels, const bart_options* o, const bart_extended_options* eo,
+                                    int32_t num_threads, bart_build** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the build");
+    *out = nullptr;
+    const bart::Table& t = table(data);
+    *out = new bart_build{bart::ModelBuild::fit_extended(t, y, extended_given(o, eo, labels, 2, t), num_threads)};
+  });
+}
+
+bart_status bart_fit_ordinal_start(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels, const bart_options* o,
+                                   const bart_extended_options* eo, int32_t num_threads, bart_build** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the build");
+    *out = nullptr;
+    require(labels != nullptr, "the labels are missing");
+    const bart::Table& t = table(data);
+    *out = new bart_build{bart::ModelBuild::fit_ordinal(t, level, extended_given(o, eo, labels, num_labels, t), num_threads)};
+  });
+}
+
+void bart_build_free(bart_build* build) { delete build; }
+
+static const bart::ModelBuild& checked_build(const bart_build* build) {
+  require(build != nullptr, "there is no build");
+  return build->build;
+}
+
+bart_status bart_build_progress(const bart_build* build, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the progress");
+    put_results(checked_build(build).progress(), out);
+  });
+}
+
+bart_status bart_build_text(const bart_results* progress, int32_t whole, char* buffer, size_t* size) {
+  return guarded([&] {
+    require(progress != nullptr, "there is no progress");
+    give_text(bart::ModelBuild::text(progress->results, whole != 0), buffer, size);
+  });
+}
+
+bart_status bart_build_stop(bart_build* build, int32_t* was_running) {
+  return guarded([&] {
+    const bool running = checked_build(build).stop();
+    if (was_running != nullptr) {
+      *was_running = running ? 1 : 0;
+    }
+  });
+}
+
+const char* bart_build_stop_text(int32_t was_running) { return bart::ModelBuild::stop_text(was_running != 0); }
+
+bart_status bart_build_wait(const bart_build* build, double seconds, int32_t* done) {
+  return guarded([&] {
+    const bool ended = checked_build(build).wait(seconds);
+    if (done != nullptr) {
+      *done = ended ? 1 : 0;
+    }
+  });
+}
+
+int32_t bart_build_is_extended(const bart_build* build) { return build != nullptr && build->build.is_extended() ? 1 : 0; }
+
+bart_status bart_build_model(const bart_build* build, bart_model** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    *out = new bart_model{checked_build(build).model()};
+  });
+}
+
+bart_status bart_build_extended(const bart_build* build, bart_extended** out) {
+  return guarded([&] {
+    require(out != nullptr, "there is nowhere to put the model");
+    *out = nullptr;
+    *out = new bart_extended{checked_build(build).extended_model()};
   });
 }
 

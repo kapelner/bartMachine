@@ -111,6 +111,7 @@ class ExtendedModel {
 
   friend struct ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads,
                                                 const ShareDone& progress);
+  friend class ModelBuild;  // bart_build.hpp
 
   struct Data;
 

@@ -44,6 +44,15 @@ set_target_properties(bart_cpp PROPERTIES POSITION_INDEPENDENT_CODE ON CXX_VISIB
 target_include_directories(bart_cpp PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../cpp>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../R/src>)
 target_link_libraries(bart_cpp PRIVATE ${BART_CORE_TARGET})
+# models built in the background (bart_build.hpp); -DBART_BACKGROUND=OFF where there are no threads
+option(BART_BACKGROUND "Build models in the background, on threads" ON)
+if(BART_BACKGROUND)
+  set(THREADS_PREFER_PTHREAD_FLAG ON)
+  find_package(Threads REQUIRED)
+  target_link_libraries(bart_cpp PUBLIC Threads::Threads)
+else()
+  target_compile_definitions(bart_cpp PRIVATE BART_NO_BACKGROUND)
+endif()
 
 add_library(bart SHARED bart_c.cpp)
 set_target_properties(bart PROPERTIES VERSION ${PROJECT_VERSION} SOVERSION ${PROJECT_VERSION_MAJOR} CXX_VISIBILITY_PRESET hidden
@@ -56,7 +65,7 @@ install(TARGETS bart LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR} RUNTIME DESTINA
   ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR} PUBLIC_HEADER DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 # for C++: link bart_cpp and core (and OpenMP)
 install(TARGETS bart_cpp ${BART_CORE_TARGET} ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
-install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_plot.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_wrapper_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_extended_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_option_names.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_ordinal_call.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../../R/src/bart_types.h
+install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_plot.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_wrapper_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_extended_models.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_build.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_option_names.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../cpp/bart_ordinal_call.hpp ${CMAKE_CURRENT_SOURCE_DIR}/../../R/src/bart_types.h
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 # the licenses of bartMachine and of the code of others in the library
 install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/../LICENSES DESTINATION ${CMAKE_INSTALL_DOCDIR})

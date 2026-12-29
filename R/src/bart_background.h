@@ -18,8 +18,8 @@
 
 namespace bart {
 
-// Work on a thread of its own, which the caller can watch and stop (R's wait = FALSE). It is in a header, which only R's layer includes, so that the
-// engine itself starts no threads but OpenMP's: some of the platforms that the other languages run on have none. The work must not use R.
+// Work on a thread of its own, which the caller can watch and stop (R's wait = FALSE). It is in a header, which only R's layer and that of the
+// other languages (bindings/cpp/bart.cpp, unless there are no threads) include, so that the engine itself starts no threads but OpenMP's: some of the platforms that the other languages run on have none. The work must not use R.
 class Background {
  public:
   // report is to be called between slices of the work, with the progress of its parts; stop: whether to end early

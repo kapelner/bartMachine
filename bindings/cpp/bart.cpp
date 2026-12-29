@@ -1,6 +1,7 @@
 #include "bart_core.h"
 
 #include "bart.hpp"
+#include "bart_build.hpp"
 #include "bart_extended_models.hpp"
 #include "bart_internal.hpp"
 #include "bart_plot.hpp"
@@ -24,6 +25,14 @@
 #include "bart_summaries.h"
 #include "bart_wrappers.h"
 
+// ModelBuild needs threads, which WebAssembly may not have
+#if defined(BART_NO_BACKGROUND) || (defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__))
+#define BART_HAS_BACKGROUND 0
+#else
+#define BART_HAS_BACKGROUND 1
+#include "bart_background.h"
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <climits>
@@ -31,6 +40,7 @@
 #include <cstdio>
 #include <cstring>
 #include <numeric>
+#include <optional>
 
 namespace bart {
 
@@ -159,6 +169,18 @@ void report(const ShareDone& progress, double share) {
   if (progress && !progress(std::min(share, 1.0))) {
     throw Interrupted();
   }
+}
+
+// What the sampler reports, the iterations of every chain, as the share of the work
+std::function<void(const std::vector<int>&)> iterations_done(const ShareDone& progress, const ModelSpec& spec) {
+  const double total = static_cast<double>(spec.num_iterations()) * spec.num_chains;
+  return [&progress, total](const std::vector<int>& iterations) {
+    double done = 0;
+    for (int i : iterations) {
+      done += std::max(i, 0);
+    }
+    report(progress, done / total);
+  };
 }
 
 Progress builds_done(const ShareDone& progress, int num_builds) {
@@ -417,20 +439,34 @@ struct ModelAssembly {
   static std::vector<double> encode(const BartModel& model, const Table& data) { return model.data_->encode(data); }
 };
 
+namespace {
+
+// How a build goes on: since when, whom it tells the iterations of its chains, and what ends it early (null: nothing), as for build_model()
+struct Course {
+  std::chrono::steady_clock::time_point start;
+  std::function<void(const std::vector<int>&)> report;
+  const std::atomic<bool>* stop = nullptr;
+  double seconds() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); }
+};
+
+// The model of a problem, whose specification becomes that of the model as it was built; none if it was stopped in the burn-in
+std::optional<BartModel> build_plain(Problem& problem, const FitOptions& options, int num_threads, const Course& course) {
+  ModelSpec built;
+  // in_sample: the fit to the training data, for summary(), as R's run_in_sample = TRUE (it changes no draw)
+  ModelResult result = build_model(problem.spec, problem.data.x, problem.data.y, true, num_threads, course.report, course.stop, &built);
+  if (built.num_samples == 0) {
+    return std::nullopt;
+  }
+  problem.spec = built;
+  return ModelAssembly::make(problem, options, std::move(result), num_threads, course.seconds());
+}
+
+}  // namespace
+
 BartModel BartModel::fit(const Table& data, const double* y, const FitOptions& options, int num_threads, const ShareDone& progress) {
   const auto start = std::chrono::steady_clock::now();
-  const Problem problem(data, y, options, num_threads);
-  const double total = static_cast<double>(problem.spec.num_iterations()) * problem.spec.num_chains;
-  // in_sample: the fit to the training data, for summary(), as R's run_in_sample = TRUE (it changes no draw)
-  ModelResult result = build_model(problem.spec, problem.data.x, problem.data.y, true, num_threads, [&](const std::vector<int>& iterations) {
-    double done = 0;
-    for (int i : iterations) {
-      done += std::max(i, 0);
-    }
-    report(progress, done / total);
-  });
-  const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-  return ModelAssembly::make(problem, options, std::move(result), num_threads, seconds);
+  Problem problem(data, y, options, num_threads);
+  return *build_plain(problem, options, num_threads, {start, iterations_done(progress, problem.spec)});
 }
 
 std::vector<BartModel> BartModel::replicates(const Table& data, const double* y, const FitOptions& options, int num_models, int num_threads,
@@ -2732,7 +2768,7 @@ struct ExtendedProblem {
   ExtendedFitOptions options;       // for the trees: the weights and constraints of their columns
   Augmentation parts;
   std::vector<std::string> groups;  // the names of the groups of the random intercepts
-  std::unique_ptr<const Problem> trees;
+  std::unique_ptr<Problem> trees;
 
   ExtendedProblem(const Table& data, const double* y, const std::int32_t* level, const ExtendedFitOptions& given, int num_threads);
   OrdinalData ordinal() const { return {trees->data.x, parts}; }
@@ -2857,7 +2893,7 @@ ExtendedProblem::ExtendedProblem(const Table& data, const double* y, const std::
   a.variance_trees = given.heteroskedastic ? given.num_variance_trees : 0;
 
   const Table of_trees = without_columns(data, not_of_trees, &o);
-  trees = std::make_unique<const Problem>(of_trees, response.data(), o, num_threads);
+  trees = std::make_unique<Problem>(of_trees, response.data(), o, num_threads);
   if (given.nonparametric_errors) {
     const ErrorPriorParts& e = given.error_prior;
     const auto set = [](double& part, double value) { part = std::isnan(value) ? part : value; };
@@ -2908,37 +2944,35 @@ static double mean_num_clusters(const ErrorDraws& errors) {
   return errors.any() ? reduce_matrix(k.data(), static_cast<int>(k.size()), 1, false, true, false)[0] : NaN;
 }
 
-static ExtendedModel::Data fit_extended(const Table& data, const double* y, const std::int32_t* level, const ExtendedFitOptions& given, int num_threads,
-                                        const ShareDone& progress) {
-  const auto start = std::chrono::steady_clock::now();
-  if (!has_extended_parts(data, level, given)) {
-    require(y != nullptr, "there is no response");
-    require(given.labels.empty(), "labels are for an ordinal response, or the two classes of a classification");
-    FitOptions plain = given;
-    plain.log_response = false;  // of log(y)
-    return model_of_log(BartModel::fit(data, log_of_response(y, data.num_rows).data(), plain, num_threads, progress), plain, given.prob_rule, given.num_variance_trees);
-  }
-  const ExtendedProblem extended(data, y, level, given, num_threads);
-  const Problem& problem = *extended.trees;
+// The options of the plain model of log(y) that a model of log(y) without other parts is
+static FitOptions plain_of_log(const double* y, const ExtendedFitOptions& given) {
+  require(y != nullptr, "there is no response");
+  require(given.labels.empty(), "labels are for an ordinal response, or the two classes of a classification");
+  FitOptions plain = given;
+  plain.log_response = false;  // of log(y)
+  return plain;
+}
+
+// The model of a problem made of the other arguments; none if it was stopped in the burn-in
+static std::optional<ExtendedModel::Data> build_extended(ExtendedProblem& extended, const Table& data, const double* y, const std::int32_t* level,
+                                                         const ExtendedFitOptions& given, int num_threads, const Course& course) {
+  Problem& problem = *extended.trees;
   const ExtendedFitOptions& o = extended.options;
   const Augmentation& a = extended.parts;
   const bool ordinal = level != nullptr;
   const int n = data.num_rows;
-  const double total = static_cast<double>(problem.spec.num_iterations()) * problem.spec.num_chains;
-  AugmentedModel m = build_augmented_model(problem.spec, a, problem.data.x, problem.data.y, problem.matrix.x.data(), num_threads, [&](const std::vector<int>& iterations) {
-    double done = 0;
-    for (int i : iterations) {
-      done += std::max(i, 0);
-    }
-    report(progress, done / total);
-  });
+  ModelSpec built;
+  AugmentedModel m = build_augmented_model(problem.spec, a, problem.data.x, problem.data.y, problem.matrix.x.data(), num_threads, course.report, course.stop, &built);
+  if (built.num_samples == 0) {
+    return std::nullopt;
+  }
+  problem.spec = built;
   const std::vector<double> in_sample = m.result.in_sample_mean;
   if (ordinal) {
     m.result.in_sample_mean.clear();  // a latent mean, which is not a prediction of the 0 / 1 response
   }
   ForestArrays variance = std::move(m.result.second_forest);
-  const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-  ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, seconds, false, &data, !a.upper.empty(),
+  ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, course.seconds(), false, &data, !a.upper.empty(),
                                              ordinal || (given.linear_covariates.empty() && given.random_intercepts.empty() && a.upper.empty() && !given.heteroskedastic && !given.nonparametric_errors),
                                              given.quantile, mean_num_clusters(m.fit.errors)));
   d.fit = std::move(m.fit);
@@ -2998,6 +3032,17 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
     d.fit_results.push_back(cv_vector("misclassification_error", {wrong / n}));
   }
   return d;
+}
+
+static ExtendedModel::Data fit_extended(const Table& data, const double* y, const std::int32_t* level, const ExtendedFitOptions& given, int num_threads,
+                                        const ShareDone& progress) {
+  const auto start = std::chrono::steady_clock::now();
+  if (!has_extended_parts(data, level, given)) {
+    const FitOptions plain = plain_of_log(y, given);
+    return model_of_log(BartModel::fit(data, log_of_response(y, data.num_rows).data(), plain, num_threads, progress), plain, given.prob_rule, given.num_variance_trees);
+  }
+  ExtendedProblem extended(data, y, level, given, num_threads);
+  return *build_extended(extended, data, y, level, given, num_threads, {start, iterations_done(progress, extended.trees->spec)});
 }
 
 ExtendedModel ExtendedModel::fit(const Table& data, const double* y, const ExtendedFitOptions& options, int num_threads, const ShareDone& progress) {
@@ -4239,5 +4284,361 @@ Results BartModel::check_error_normality() const {
   out.push_back(cv_vector("residuals", std::move(residuals)));
   return out;
 }
+
+// ---- Models that are built in the background
+
+namespace {
+
+// R's duration_text(): a time for a message, in seconds up to two minutes
+std::string duration_text(double minutes) {
+  return minutes < 2 ? internal::r_number(std::nearbyint(60 * minutes)) + " seconds" : internal::r_number(std::nearbyint(10 * minutes) / 10) + " minutes";
+}
+
+}  // namespace
+
+std::string ModelBuild::text(const Results& progress, bool whole) {
+  const auto number = [&](const char* name) { return find(progress, name).values.at(0); };
+  const auto whole_number = [&](const char* name) { return std::to_string(static_cast<long long>(number(name))); };
+  const std::string out = whole ? "A bartMachine model built in the background; bart_machine_wait() returns the model.\n" : "";
+  if (number("failed") != 0) {
+    return out + "The build failed: bart_machine_wait() gives the error.\n";
+  }
+  const bool done = number("done") != 0, stopped = number("stopped") != 0;
+  const double remaining = number("time_remaining_estimate");
+  return out + whole_number("num_samples_completed") + " / " + whole_number("num_samples") + " draws after the burn-in, " +
+         internal::r_number(std::nearbyint(1000 * number("progress")) / 10) + "% of the iterations in " + duration_text(number("time_elapsed_in_min")) +
+         (stopped ? done ? " (stopped)" : " (stopping)" : done ? " (done)" : "") + ".\n" +
+         (std::isnan(remaining) ? "" : "Estimated time until completion: " + duration_text(remaining) + ".\n");
+}
+
+bool ModelBuild::supported() { return BART_HAS_BACKGROUND != 0; }
+
+const char* ModelBuild::stop_text(bool was_running) {
+  return was_running ? "Stopping: bart_machine_wait() returns the model with the draws that there are.\n" : "Nothing to stop: the build has ended.\n";
+}
+
+#if BART_HAS_BACKGROUND
+
+struct ModelBuild::State {
+  using Clock = std::chrono::steady_clock;
+
+  // what was given
+  std::unique_ptr<const internal::RowsOfTable> data;
+  std::vector<double> y;
+  std::vector<std::int32_t> level;
+  ExtendedFitOptions options;
+  bool of_log = false;  // a plain model of log(y)
+  int num_threads = 1;
+  const Clock::time_point start = Clock::now();
+  // what is made of it; one of the two, which the thread uses up
+  std::unique_ptr<Problem> plain;
+  std::unique_ptr<ExtendedProblem> extended;
+  ModelSpec asked;
+  bool is_extended = false;
+  // written by the thread, and read once it has ended; both empty: stopped in the burn-in
+  std::optional<BartModel> model;
+  std::shared_ptr<const ExtendedModel::Data> extended_model;
+
+  std::atomic<bool> stopped{false}, given_up{false};
+#ifndef _WIN32
+  const pid_t process = getpid();
+  bool elsewhere() const { return getpid() != process; }  // in a fork, which does not have the thread
+#else
+  bool elsewhere() const { return false; }
+#endif
+  mutable std::mutex mutex;                // of the next two
+  Background::Status last;                 // once its thread has been waited for
+  std::unique_ptr<Background> background;  // null then. The last member: its thread uses the others
+
+  State(const Table& table, const double* response, const std::int32_t* levels, const ExtendedFitOptions& given, int threads) : options(given), num_threads(threads) {
+    require(table.num_rows > 0 && !table.columns.empty(), "the data are empty");
+    require(response != nullptr || levels != nullptr, "there is no response");
+    std::vector<int> all(static_cast<std::size_t>(table.num_rows));
+    std::iota(all.begin(), all.end(), 1);
+    data = std::make_unique<const internal::RowsOfTable>(table, all);
+    if (response != nullptr) {
+      y.assign(response, response + table.num_rows);
+    } else {
+      level.assign(levels, levels + table.num_rows);
+    }
+  }
+
+  void prepare(bool with_parts) {
+    const Table& table = data->table();
+    const std::int32_t* levels = level.empty() ? nullptr : level.data();
+    is_extended = with_parts;
+    if (with_parts && has_extended_parts(table, levels, options)) {
+      extended = std::make_unique<ExtendedProblem>(table, y.data(), levels, options, num_threads);
+      asked = extended->trees->spec;
+      return;
+    }
+    if (with_parts) {
+      static_cast<FitOptions&>(options) = plain_of_log(y.data(), options);
+      y = log_of_response(y.data(), table.num_rows);
+      of_log = true;
+    }
+    plain = std::make_unique<Problem>(table, y.data(), options, num_threads);
+    asked = plain->spec;
+  }
+
+  void run(const std::atomic<bool>& stop, const Background::Report& report) {
+    const Course course = {start,
+                           [&](const std::vector<int>& iterations) {
+                             if (given_up.load()) {
+                               throw std::runtime_error("given up");
+                             }
+                             report(iterations);
+                           },
+                           &stop};
+    if (plain) {
+      model = build_plain(*plain, options, num_threads, course);
+      if (of_log && model) {
+        extended_model = std::make_shared<const ExtendedModel::Data>(model_of_log(std::move(*model), options, options.prob_rule, options.num_variance_trees));
+        model.reset();
+      }
+    } else {
+      std::optional<ExtendedModel::Data> built =
+          build_extended(*extended, data->table(), y.empty() ? nullptr : y.data(), level.empty() ? nullptr : level.data(), options, num_threads, course);
+      if (built) {
+        extended_model = std::make_shared<const ExtendedModel::Data>(std::move(*built));
+      }
+    }
+  }
+
+  void begin() {
+    const std::lock_guard<std::mutex> lock(mutex);
+    background = std::make_unique<Background>([this](const std::atomic<bool>& stop, const Background::Report& report) {
+      struct FreeInputs {  // however it ends
+        State* s;
+        ~FreeInputs() {
+          s->plain.reset();
+          s->extended.reset();
+          s->data.reset();
+        }
+      } const at_end{this};
+      run(stop, report);
+    });
+  }
+  Background::Status status() const {
+    const std::lock_guard<std::mutex> lock(mutex);
+    return background ? background->status() : last;
+  }
+  // Whether it has ended; if so, its thread has too
+  bool ended() {
+    const std::lock_guard<std::mutex> lock(mutex);
+    if (background) {
+      Background::Status now = background->status();
+      if (now.running) {
+        return false;
+      }
+      last = std::move(now);
+      background.reset();
+    }
+    return true;
+  }
+  void end_early() const {
+    const std::lock_guard<std::mutex> lock(mutex);
+    if (background) {
+      background->stop();
+    }
+  }
+};
+
+namespace {
+
+// Every build whose thread has not been waited for. The object is never freed, as threads of the language may still ask when the program ends
+class Builds {
+ public:
+  static Builds& all() {
+    static Builds* const builds = new Builds;
+    static const AtEnd at_end;
+    static_cast<void>(at_end);
+    return *builds;
+  }
+
+  void add(ModelBuild::State* s) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    wait_for_ended();
+    used_.push_back(s);
+  }
+
+  // Nothing refers to s any more. This does not wait for its thread: a language may call it from its garbage collector
+  void let_go(ModelBuild::State* s) {
+    if (s->elsewhere()) {
+      return;  // it is the parent's, and the memory of a fork is a copy
+    }
+    const std::lock_guard<std::mutex> lock(mutex_);
+    s->given_up.store(true);
+    used_.erase(std::remove(used_.begin(), used_.end(), s), used_.end());
+    given_up_.push_back(s);
+    wait_for_ended();
+  }
+
+  void end_all() {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    for (ModelBuild::State* s : used_) {
+      s->given_up.store(true);
+    }
+    for (ModelBuild::State* s : used_) {
+      while (!s->elsewhere() && !s->ended()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+    }
+    for (ModelBuild::State* s : given_up_) {
+      if (!s->elsewhere()) {
+        delete s;
+      }
+    }
+    given_up_.clear();
+  }
+
+ private:
+  struct AtEnd {
+    ~AtEnd() {
+#ifndef _WIN32  // where the threads are gone by then, perhaps with a lock
+      all().end_all();
+#endif
+    }
+  };
+
+  void wait_for_ended() {
+    given_up_.erase(std::remove_if(given_up_.begin(), given_up_.end(),
+                                   [](ModelBuild::State* s) {
+                                     if (s->elsewhere() || !s->ended()) {
+                                       return false;
+                                     }
+                                     delete s;
+                                     return true;
+                                   }),
+                    given_up_.end());
+  }
+
+  std::mutex mutex_;
+  std::vector<ModelBuild::State*> used_, given_up_;
+};
+
+std::shared_ptr<ModelBuild::State> start_build(std::unique_ptr<ModelBuild::State> made, bool with_parts) {
+  made->prepare(with_parts);
+  ModelBuild::State* const s = made.get();
+  s->begin();
+  Builds::all().add(s);
+  return std::shared_ptr<ModelBuild::State>(made.release(), [](ModelBuild::State* state) { Builds::all().let_go(state); });
+}
+
+}  // namespace
+
+ModelBuild ModelBuild::fit(const Table& data, const double* y, const FitOptions& options, int num_threads) {
+  require(y != nullptr, "there is no response");
+  ExtendedFitOptions o;
+  static_cast<FitOptions&>(o) = options;
+  return ModelBuild(start_build(std::make_unique<State>(data, y, nullptr, o, num_threads), false));
+}
+
+ModelBuild ModelBuild::fit_extended(const Table& data, const double* y, const ExtendedFitOptions& options, int num_threads) {
+  require(y != nullptr, "there is no response");
+  return ModelBuild(start_build(std::make_unique<State>(data, y, nullptr, options, num_threads), true));
+}
+
+ModelBuild ModelBuild::fit_ordinal(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, int num_threads) {
+  require(level != nullptr, "there is no response");
+  return ModelBuild(start_build(std::make_unique<State>(data, nullptr, level, options, num_threads), true));
+}
+
+Results ModelBuild::progress() const {
+  const Background::Status status = state_->status();
+  const ModelSpec& asked = state_->asked;
+  std::vector<double> iterations(static_cast<std::size_t>(asked.num_chains));
+  double done = 0, num_samples = 0;
+  for (std::size_t c = 0; c < iterations.size(); c++) {
+    const int i = c < status.progress.size() ? std::max(0, status.progress[c]) : 0;
+    iterations[c] = i;
+    done += i;
+    num_samples += std::max(0, i + 1 - asked.settings.num_burn_in) / asked.settings.thin;  // every thin-th iteration after the burn-in
+  }
+  const double share = done / (static_cast<double>(asked.num_iterations()) * asked.num_chains), minutes = status.seconds / 60;
+  const bool stopped = state_->stopped.load();
+  return {cv_vector("iterations", std::move(iterations)),
+          cv_vector("num_iterations", {static_cast<double>(asked.num_iterations())}),
+          cv_vector("num_samples", {static_cast<double>(asked.num_samples)}),
+          cv_vector("num_samples_completed", {std::min(num_samples, static_cast<double>(asked.num_samples))}),
+          cv_vector("progress", {share}),
+          cv_vector("done", {status.running ? 0.0 : 1.0}),
+          cv_vector("stopped", {stopped ? 1.0 : 0.0}),
+          cv_vector("failed", {status.error.empty() ? 0.0 : 1.0}),
+          cv_vector("time_elapsed_in_min", {minutes}),
+          cv_vector("time_remaining_estimate", {share > 0 && status.running && !stopped ? minutes * (1 - share) / share : NaN})};
+}
+
+bool ModelBuild::stop() const {
+  if (state_->ended()) {
+    return false;
+  }
+  state_->stopped.store(true);
+  state_->end_early();
+  return true;
+}
+
+bool ModelBuild::wait(double seconds) const {
+  const auto start = State::Clock::now();
+  while (!state_->ended()) {
+    if (seconds >= 0 && std::chrono::duration<double>(State::Clock::now() - start).count() >= seconds) {
+      return false;
+    }
+    check_for_interrupt();
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  return true;
+}
+
+bool ModelBuild::is_extended() const { return state_->is_extended; }
+
+// Throws unless there is a model
+static void require_model(const Background::Status& status, bool there_is_one) {
+  if (status.running) {
+    throw std::runtime_error("the model is still being built");
+  }
+  if (!status.error.empty()) {
+    throw std::runtime_error(status.error);
+  }
+  if (!there_is_one) {
+    throw std::runtime_error("The build was stopped before the burn-in was over, so there are no draws to make a model of.");
+  }
+}
+
+BartModel ModelBuild::model() const {
+  require(!state_->is_extended, "this build is of an extended model");
+  const Background::Status status = state_->status();
+  require_model(status, !status.running && state_->model.has_value());
+  return *state_->model;
+}
+
+ExtendedModel ModelBuild::extended_model() const {
+  require(state_->is_extended, "this build is of a plain model");
+  const Background::Status status = state_->status();
+  require_model(status, !status.running && state_->extended_model != nullptr);
+  return ExtendedModel(state_->extended_model);
+}
+
+void ModelBuild::end_all() { Builds::all().end_all(); }
+
+#else  // no threads
+
+struct ModelBuild::State {};
+
+[[noreturn]] static void no_background() {
+  throw std::runtime_error("building a model in the background (wait = FALSE) is not supported here: this build of bartMachine's engine has no threads");
+}
+ModelBuild ModelBuild::fit(const Table&, const double*, const FitOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_extended(const Table&, const double*, const ExtendedFitOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_ordinal(const Table&, const std::int32_t*, const ExtendedFitOptions&, int) { no_background(); }
+Results ModelBuild::progress() const { no_background(); }
+bool ModelBuild::stop() const { no_background(); }
+bool ModelBuild::wait(double) const { no_background(); }
+bool ModelBuild::is_extended() const { no_background(); }
+BartModel ModelBuild::model() const { no_background(); }
+ExtendedModel ModelBuild::extended_model() const { no_background(); }
+void ModelBuild::end_all() {}
+
+#endif
 
 }  // namespace bart

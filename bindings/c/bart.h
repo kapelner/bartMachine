@@ -1144,6 +1144,49 @@ BART_API bart_status bart_plot_multiclass_var_importance(const char* const* feat
 BART_API bart_status bart_plot_multiclass_permutation_test(double fit, const double* permuted_fits, int32_t num_permutations, double p_value,
                                                            const char* title, bart_figure** out);
 
+/* ---- Models that are built in the background (added in 2.4.0) --------------------------------------------------------------------- */
+
+/* R's bartMachine(wait = FALSE), bart_machine_progress(), bart_machine_stop() and bart_machine_wait(). The functions that start a build take the arguments of bart_fit(),
+ * bart_fit_extended() and bart_fit_ordinal(), check them (a wrong one is an error there), copy all of them, and return while a thread of the library's own builds the model:
+ * the caller's memory, the table included, may be gone then. That thread calls nothing of the caller's, neither a function of bart_set_interrupt() nor a flag of
+ * bart_set_stop(). With a seed the model is that of the function without _start, bit for bit. The other kinds of model cannot be built in the background.
+ *
+ * A stopped build is not given up, as a fit is that a progress function or a flag ends: its model has the draws that were made after the burn-in, the same number from
+ * every chain (chains less than half as far as the furthest one are left out), and is the model that a run with its bart_num_samples() and chains gives.
+ *
+ * A build may be used by several threads at once, but not in a fork of the process that began it (BART_FAILED). */
+typedef struct bart_build bart_build;
+
+BART_API int32_t bart_build_supported(void); /* 0 where the library has no threads (some builds for WebAssembly), where starting a build is BART_FAILED; else 1 */
+BART_API bart_status bart_fit_start(const bart_table* data, const double* y, const bart_options* options, int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_extended_start(const bart_table* data, const double* y, const char* const* labels, const bart_options* options,
+                                             const bart_extended_options* extended_options, int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_ordinal_start(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
+                                            const bart_options* options, const bart_extended_options* extended_options, int32_t num_threads, bart_build** out);
+/* Frees the build and gives it up if it still runs. It returns at once, so that a garbage collector may call it: the thread ends by itself, within about 0.1 seconds or an
+ * iteration of the sampler, and the end of the program waits for it. Models taken from the build stay. */
+BART_API void bart_build_free(bart_build* build);
+
+/* How far it is, a named number each, as R's bart_machine_progress(): iterations (num_chains of them: what every chain has done, burn-in included), num_iterations (what each
+ * will do), num_samples_completed (the draws after the burn-in so far, of all chains), num_samples (asked for), progress (the share of the iterations that is done), done (1
+ * once nothing runs any more), stopped (1 if bart_build_stop() ended it), failed (1 if it ended by an error, which bart_build_model() gives), time_elapsed_in_min and
+ * time_remaining_estimate (minutes; NaN before the first iteration, after a stop and when done). Later versions may add names: read them by name. */
+BART_API bart_status bart_build_progress(const bart_build* build, bart_results** out);
+/* What R prints of it: one or two lines and, with whole 1 (R's print()), one before them that says what this is. progress: of bart_build_progress(). buffer,
+ * size: as bart_figure_json() */
+BART_API bart_status bart_build_text(const bart_results* progress, int32_t whole, char* buffer, size_t* size);
+/* Asks the chains to end early, and returns at once. was_running (may be NULL): 0 if there was nothing to stop, as the build had ended */
+BART_API bart_status bart_build_stop(bart_build* build, int32_t* was_running);
+BART_API const char* bart_build_stop_text(int32_t was_running); /* what R prints then */
+/* Waits until the build is done, but not longer than this many seconds (negative: as long as it takes). done (may be NULL): whether it is. The function or flag of
+ * bart_set_interrupt() or bart_set_stop() of the calling thread ends the waiting with BART_INTERRUPTED; the build goes on. */
+BART_API bart_status bart_build_wait(const bart_build* build, double seconds, int32_t* done);
+/* The model of a build that is done, to be freed as any other; every call gives the same one. BART_FAILED if the build is not done, if it failed, and if it was stopped
+ * before the burn-in was over, as there are no draws then. bart_build_model() is for bart_fit_start(), bart_build_extended() for the other two. */
+BART_API int32_t bart_build_is_extended(const bart_build* build);
+BART_API bart_status bart_build_model(const bart_build* build, bart_model** out);
+BART_API bart_status bart_build_extended(const bart_build* build, bart_extended** out);
+
 #ifdef __cplusplus
 }
 #endif
