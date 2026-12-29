@@ -847,9 +847,19 @@ ranges, where the noise of the cross-validated error is what limits the
 choice, but they did when more was searched.
 
 The hyperparameter $k$ can also be drawn along with the trees, so
-that one model averages over it: with \code{sample\_k = TRUE} the variance of the
-leaf values has an inverse gamma prior, as in \pkg{stochtree} (for classification centred, since version 2.3.0, on the
-variance that $k$ sets, as \pkg{stochtree}'s scale shrank too much where few of many predictors matter). On real classification data this
+that one model averages over it: with \code{sample\_k = TRUE} the variance $\sigsqmu$ of the
+leaf values, which $k$ otherwise fixes, has an inverse gamma prior and is drawn in every Gibbs iteration \citep{He2023}, as \pkg{stochtree} can do too. The prior is conjugate, so given the trees and
+the values $\mu_1, \ldots, \mu_L$ of all their $L$ leaves
+%
+\bneqn\label{eq:sample_k}
+\sigsqmu \sim \invgammanot{3}{\beta_\mu}, \qquad
+\sigsqmu ~|~ \treet{1}, \leaf_1, \ldots, \treet{m}, \leaf_m \sim \invgammanot{3 + \frac{L}{2}}{\beta_\mu + \frac{1}{2} \sum_{j=1}^{L} \mu_j^2}.
+\eneqn
+%
+Large leaf values thus raise $\sigsqmu$, which lowers $k$. In \code{fit\$ks} each draw is given as the $k$ that corresponds to it, $k = 3 / \sqrt{m \sigsqmu}$ for classification and
+$k = 0.5 / \sqrt{m \sigsqmu}$ for regression, whose response is scaled to a range of 1. For regression $\beta_\mu$ is the variance of that response divided by $2m$, as in \pkg{stochtree}. For
+classification it is, since version 2.3.0, $18 / (k^2 m)$ with the $k$ given, so that the prior mean of $\sigsqmu$ is the variance that this $k$ sets, as \pkg{stochtree}'s value $1/m$ shrank too much where few of many predictors
+matter. For binary classification a further step moves $k$ and all leaf values together, as $k$ alone mixes slowly. On real classification data drawing $k$
 lowered the Brier score about as much as cross-validating $k$ did, in a few percent of
 the time. For regression it made little difference. Since version 2.3.0 it is the default for
 binary classification (\code{sample\_k = NULL} means \code{TRUE} there and \code{FALSE} for regression and for
