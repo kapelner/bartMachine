@@ -589,6 +589,7 @@ include("extended.jl")
 include("quantile.jl")
 include("nonparametric_errors.jl")
 include("ordinal.jl")
+include("background.jl")
 include("checks.jl")
 include("mlj.jl")
 

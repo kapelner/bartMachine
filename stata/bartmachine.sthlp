@@ -67,7 +67,7 @@ commands say so if it is not of their version.
 {synopt:{helpb interaction_investigator}}how often pairs of features are split on in the same tree{p_end}
 {synopt:{helpb pd_plot}}partial dependence of the prediction on a feature{p_end}
 {synopt:{helpb var_selection_by_permute}}variable selection by permutation (Bleich et al. 2014){p_end}
-{synopt:{helpb var_selection_by_permute_cv}}the same, with the rule chosen by cross-validation{p_end}
+{synopt:{cmd:var_selection_by_permute_cv}}(under {helpb var_selection_by_permute}) the same, with the rule chosen by cross-validation{p_end}
 {synopt:{helpb cov_importance_test}}permutation test of whether predictors matter{p_end}
 {synopt:{helpb linearity_test}}test of whether the response is linear in the predictors, by sign flips of the residuals{p_end}
 {synopt:{helpb check_assumption}}tests of the assumptions about the noise: constant variance, independence, normality; with their plots{p_end}
@@ -87,20 +87,21 @@ commands say so if it is not of their version.
 {synopt:{helpb bartmachine_graph}}the graphs of sigma^2 and of the results of the commands above{p_end}
 {synopt:{helpb get_sigsqs}}the posterior draws of sigma^2, as a CSV file{p_end}
 {synopt:{cmd:get_error_density}}(under {helpb get_sigsqs}) the density of the errors of a model with {opt nonparametric_errors}, as a CSV file{p_end}
-{synopt:{helpb get_var_counts_over_chain}}the numbers of splits on each feature in every draw{p_end}
+{synopt:{cmd:get_var_counts_over_chain}}(under {helpb get_var_props_over_chain}) the numbers of splits on each feature in every draw{p_end}
 {synopt:{helpb bartmachine_draws}}the draws of the concentration of the sparse prior, of average effects, or of the dispersion of counts; also {cmd:get_linear_part}, those of the linear part and of the random intercepts, and {cmd:get_cutpoints}, those of the cutpoints of an ordinal model{p_end}
 {synopt:{helpb bart_machine_aft_survival}}survival curves of a censored model{p_end}
 {synopt:{helpb bartmachine_curves}}survival curves, cumulative incidences and survival times after survival and competing risks{p_end}
 {synopt:{helpb bart_machine_hazard_ratio}}the hazard ratio of two sets of observations, after survival and competing risks{p_end}
 {synopt:{helpb bart_machine_save}}save the model in a file that every language of bartMachine reads{p_end}
 {synopt:{helpb bart_machine_load}}load a model from such a file{p_end}
-{synopt:{helpb bartmachine_drop}}free models{p_end}
+{synopt:{cmd:bartmachine_drop}}(under {helpb bart_machine_load}) free models{p_end}
+{synopt:{cmd:bart_machine_progress}}(under {helpb bart_machine##background:bart_machine}) how far a model is that is built in the background, with the option {opt nowait}; also {cmd:bart_machine_stop}, which ends it early, and {cmd:bart_machine_wait}, which waits for it{p_end}
 {synopt:{helpb set_bart_machine_gpu}}whether predictions use a GPU; also {cmd:bart_machine_gpu_status} (what is used, and why) and {cmd:bart_machine_gpu_devices}{p_end}
 {synoptline}
 
 {pstd}
 The models built on the fits of bartMachine 2.3.0 are commands of their own, followed by {cmd:predict}, {helpb bart_machine_save},
-{helpb bart_machine_load} and {helpb bartmachine_drop}: {helpb bart_machine_causal} (causal effects of a binary treatment), {helpb bart_machine_survival}
+{helpb bart_machine_load} and {helpb bart_machine_load:bartmachine_drop}: {helpb bart_machine_causal} (causal effects of a binary treatment), {helpb bart_machine_survival}
 (survival), {helpb bart_machine_competing_risks} (competing risks), {helpb bart_machine_recurrent} (recurrent events, with {helpb bartmachine_records}),
 {helpb bart_machine_hurdle} (a two-part model of a response with zeros) and {helpb bart_machine_count} (Poisson and negative binomial counts). {helpb bart_machine_bcf} fits Bayesian causal forests.
 

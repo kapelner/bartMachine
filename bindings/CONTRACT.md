@@ -27,6 +27,8 @@ What a language's rules or types forbid is the only reason to differ, and its do
 - **The kinds of model** that R makes with arguments of `bartMachine()` have functions of their own: `bart_machine_multiclass`, `bart_machine_extended` (additions to the sampler), `bart_machine_ordinal`. Where the
   type of the model must be known when the program is compiled (Java, C#, Swift, Rust, Go), `bart_machine` gives a model of a regression or of two classes, and `bart_machine_classes` the one that the
   labels ask for. In Stata they are options of `bart_machine`, as in R.
+- **`wait = FALSE`**, which returns a build instead of a model, is the option `wait` of the functions that fit. Where the type of the result must be known when the program is
+  compiled (Java, C#, Swift, Rust, Go) it is a function of its own, `bart_machine_no_wait`, with `bart_machine_extended_no_wait` and `bart_machine_ordinal_no_wait`. In Stata it is the option `nowait`.
 - **`predict`** is R's generic. For causal, survival, recurrent, hurdle and count models it is `predict` where the language finds the kind when it runs, and `predict_causal`, `predict_survival`, `predict_recurrent`,
   `predict_hurdle`, `predict_count` in Java, C#, PHP, Swift, Rust and Go. R's `predict(type = "class")` is `predict_class` in all.
 - **`summary`** is the text that R prints and `summary_values` the numbers, for every kind of model. `tidy`, `augment` and `glance` keep their names.
@@ -173,6 +175,16 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     `bart_machine_convergence_diagnostics` with its defaults, with the linear part and the random intercepts if the model has them. It is NaN for a loaded model, and the text says why. `summary` and `summary_values` take test data, `new_data` and `new_y` (one value of a
     type of its own where the language has no optional arguments), and then have R's held-out errors, by `bart_held_out_errors()` and its relatives and `bart_summary_with_held_out()`.
 
+18. Models that are built in the background (2.4.0; `bart::ModelBuild` in `cpp/bart_build.hpp`; `bart_fit_start()` and its two relatives, and `bart_build_*()` in `c/bart.h`): plain, extended and
+    ordinal models; whatever else is asked for with `wait = FALSE` is refused. The handle has R's class name, `BartMachineBuild`, and `bart_machine_progress`, `bart_machine_stop` and
+    `bart_machine_wait` as methods (functions in Julia, Erlang and Stata). The thread is the engine's and never calls the language: it takes no progress function, stop flag or cancel token, which are refused where the
+    types allow them. The start gives wrong arguments as errors, and has a copy of the data. Progress is a record of what `bart_build_progress()` names (which may name more later: read by name); R's
+    text of it (`bart_build_text()`) is what printing the handle shows. The option `verbose` of progress and stop, off by default, prints what R prints. That a build failed, which R's
+    `bart_machine_progress()` warns of, is a field of the record, `failed`; `bart_machine_wait` gives the error. Waiting gives the same model every time, lets the language's other threads or tasks
+    run, and can be ended as a fit can, which does not end the build. Dropping the handle gives the build up: `bart_build_free()` does not wait for the thread, so that a finalizer may call it. A library that
+    is unloaded before the program ends calls `ModelBuild::end_all()` first. A stop keeps the draws, whereas the progress functions and flags of item 1 give a fit up.
+    WebAssembly has no threads (`bart_build_supported()` is 0): JavaScript has all this in Node only, and in a browser `wait: false` is an error that says so.
+
 Look out for: the numbers of a table are not copied by the C interface, so they must be pinned or kept alive until the table is freed; `bart_last_error()`
 belongs to the thread; no exception may leave a callback into C; matrices are column-major.
 
@@ -184,7 +196,8 @@ and so do `model_v1.bart` (the version 1 file of 2.2) and `classification/model_
 `reference/wrappers/` and the three of `reference/multiclass/` (fitted: the same bytes; loaded: every number of the predictions file, exactly; both: the
 printed summary of `summary_*.txt`, the build time masked); the results of `reference/studies/` for items 11 to 13
 (exactly, the scaled weights to 1e-10), and those of `reference/extended/` for items 14 and 15 (exactly, the files' bytes included); those of `reference/ordinal/` for the functions that build many models, given an ordinal response (exactly); those of `reference/dpm/` for nonparametric errors (exactly, the files' bytes included); those of `reference/checks/` for items 16 and 17 (exactly, but the
-Shapiro-Wilk and t-tests, which R computes itself, to 1e-9); 1 and 4 threads give the same (but variable selection for classification, by permutation and by cross-validation, where, as in R, the selecting models have one chain per thread); every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
+Shapiro-Wilk and t-tests, which R computes itself, to 1e-9); 1 and 4 threads give the same (but variable selection for classification, by permutation and by cross-validation, where, as in R, the selecting models have one chain per thread); for item 18 that the bytes are those of the fit that waits, that a stopped model has the bytes of a run with its number of samples, an error after a stop in the burn-in, and handles
+dropped while they run; every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
 `use_missing_data`); stopping a fit; using a model after it is closed, where the language can close one (in Rust the compiler forbids it: a `compile_fail` doc test; Swift's ownership makes it impossible; Erlang has no close).
 
 ## The guide

@@ -141,6 +141,21 @@ With `'Levels'` (or an ordinal categorical) `kFoldCv`, `bartMachineCV`, `covImpo
 `varSelectionByPermuteCv` do what R does with an ordered factor, also with `'LinearCovariates'` and `'RandomIntercepts'`. They compare models by the ranked probability score
 (`'LossFunction', 'rps'`), which is aware of the order of the levels.
 
+## Building in the background
+
+With `'Wait', false`, R's `wait = FALSE`, `bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` return a `bartmachine.BartMachineBuild` at once, while threads of the engine build the
+model:
+
+```matlab
+build = bartmachine.bartMachine(X, y, 'NumSamples', 100000, 'Seed', 1, 'NumChains', 4, 'Wait', false);
+p = bartMachineProgress(build);  p.Progress          % also NumSamplesCompleted, TimeRemainingEstimate; build shows R's text
+bartMachineStop(build);                              % enough: use the draws that there are
+model = bartMachineWait(build);
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`bartMachineWait` is an error. Clearing the build gives it up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+
 ## Tuning, selection and messages, as in R
 
 | R | Here |

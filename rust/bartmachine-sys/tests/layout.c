@@ -209,6 +209,21 @@ static int32_t (*fit_extended_)(const bart_table*, const double*, const char* co
                                 int32_t, int (*)(double, void*), void*, bart_extended**) = bart_fit_extended;
 static int32_t (*fit_ordinal_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*,
                                const bart_extended_options*, int32_t, int (*)(double, void*), void*, bart_extended**) = bart_fit_ordinal;
+static int32_t (*build_supported)(void) = bart_build_supported;
+static int32_t (*fit_start)(const bart_table*, const double*, const bart_options*, int32_t, bart_build**) = bart_fit_start;
+static int32_t (*fit_extended_start)(const bart_table*, const double*, const char* const*, const bart_options*, const bart_extended_options*, int32_t,
+                                     bart_build**) = bart_fit_extended_start;
+static int32_t (*fit_ordinal_start)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_extended_options*, int32_t,
+                                    bart_build**) = bart_fit_ordinal_start;
+static void (*build_free)(bart_build*) = bart_build_free;
+static int32_t (*build_progress)(const bart_build*, bart_results**) = bart_build_progress;
+static int32_t (*build_text)(const bart_results*, int32_t, char*, size_t*) = bart_build_text;
+static int32_t (*build_stop)(bart_build*, int32_t*) = bart_build_stop;
+static const char* (*build_stop_text)(int32_t) = bart_build_stop_text;
+static int32_t (*build_wait)(const bart_build*, double, int32_t*) = bart_build_wait;
+static int32_t (*build_is_extended)(const bart_build*) = bart_build_is_extended;
+static int32_t (*build_model)(const bart_build*, bart_model**) = bart_build_model;
+static int32_t (*build_extended)(const bart_build*, bart_extended**) = bart_build_extended;
 static int32_t (*fit_extended_cv_)(const bart_table*, const double*, const bart_options*, const bart_cv_options*, int32_t, int (*)(double, void*),
                                    void*, bart_extended**, bart_results**) = bart_fit_extended_cv;
 static int32_t (*ordinal_k_fold_cv_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_extended_options*, const

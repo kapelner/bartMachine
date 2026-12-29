@@ -1,0 +1,108 @@
+-module(bartmachine_background_tests).
+-include_lib("eunit/include/eunit.hrl").
+
+%% Models that are built in the background: wait => false, bart_machine_progress, bart_machine_stop and bart_machine_wait
+
+-define(T(Body), {timeout, 900, fun() -> Body end}).
+-define(LONG, 2000000).  % far more samples than any test waits for
+
+parts(By) -> [begin V = I * By, V - trunc(V) end || I <- lists:seq(1, 120)].
+
+x() -> [{a, parts(0.6180339887)}, {b, parts(0.7548776662)}].
+y() -> [1 + 5 * A + N || {A, N} <- lists:zip(parts(0.6180339887), parts(0.5698402910))].
+levels() -> [if V < 3 -> low; V < 5 -> mid; true -> high end || V <- y()].
+
+options() -> #{num_trees => 10, num_burn_in => 20, num_samples => 40, num_chains => 2, seed => 3, num_threads => 2}.
+fit(Opts) -> bartmachine:bart_machine(x(), y(), maps:merge(options(), Opts)).
+extended(Opts) -> bartmachine:bart_machine_extended(x(), y(), maps:merge(options(), Opts)).
+
+has({error, {Kind, Message}}, Kind, Part) -> ?assertNotEqual({Part, Message, nomatch}, {Part, Message, string:find(Message, Part)}).
+
+until_samples(Build, End) ->
+    {ok, #{num_samples_completed := N} = Now} = bartmachine:bart_machine_progress(Build),
+    case N >= 5 orelse erlang:monotonic_time(second) > End of
+        true -> Now;
+        false -> timer:sleep(10), until_samples(Build, End)
+    end.
+until_samples(Build) -> until_samples(Build, erlang:monotonic_time(second) + 60).
+
+the_same_model_test_() ->
+    [{Name, ?T(same(Make))} || {Name, Make} <- [
+        {"regression", fun fit/1}, {"thin", fun(O) -> fit(O#{thin => 2}) end},
+        {"classes", fun(O) -> bartmachine:bart_machine(x(), [if V > 4 -> high; true -> low end || V <- y()], maps:merge(options(), O)) end},
+        {"quantile", fun(O) -> fit(O#{quantile => 0.8}) end}, {"log", fun(O) -> fit(O#{response_transform => log}) end},
+        {"nonparametric", fun(O) -> fit(O#{nonparametric_errors => true}) end}, {"heteroskedastic", fun(O) -> extended(O#{heteroskedastic => true}) end},
+        {"linear", fun(O) -> extended(O#{linear_covariates => [b]}) end}, {"censored", fun(O) -> extended(O#{censored => [V > 5 || V <- y()]}) end},
+        {"ordinal", fun(O) -> bartmachine:bart_machine_ordinal(x(), levels(), [low, mid, high], maps:merge(options(), O)) end}]].
+
+same(Make) ->
+    {ok, Build} = Make(#{wait => false}),
+    {ok, Model} = bartmachine:bart_machine_wait(Build),
+    {ok, Waited} = Make(#{wait => true}),
+    ?assertEqual(element(1, Waited), element(1, Model)),
+    ?assertEqual(bartmachine:to_binary(Waited), bartmachine:to_binary(Model)),
+    {ok, Again} = bartmachine:bart_machine_wait(Build),
+    ?assertEqual(bartmachine:to_binary(Model), bartmachine:to_binary(Again)),
+    {ok, Now} = bartmachine:bart_machine_progress(Build),
+    ?assertMatch(#{done := true, stopped := false, failed := false, num_samples_completed := 40, num_samples := 40, time_remaining_estimate := undefined}, Now),
+    ?assert(maps:get(progress, Now) == 1).
+
+stopped_test_() ->
+    [?T(stopped(fun(O) -> Fit(maps:merge(O, More)) end)) || {Fit, More} <- [{fun fit/1, #{}}, {fun fit/1, #{thin => 3}}, {fun extended/1, #{heteroskedastic => true}}]].
+
+stopped(Make) ->
+    {ok, Build} = Make(#{num_chains => 1, num_samples => ?LONG, wait => false}),
+    #{done := false, stopped := false, progress := Share, iterations := [_], num_samples := ?LONG, time_remaining_estimate := Remaining} = until_samples(Build),
+    ?assert(Share > 0 andalso Share < 1 andalso Remaining > 0),
+    ok = bartmachine:bart_machine_stop(Build),
+    {ok, Model} = bartmachine:bart_machine_wait(Build),
+    {ok, #{num_samples := N}} = case element(1, Model) of
+                                    bartmachine_extended -> bartmachine:extended_info(Model);
+                                    _ -> bartmachine:info(Model)
+                                end,
+    ?assert(N >= 5 andalso N < ?LONG),
+    {ok, Shorter} = Make(#{num_chains => 1, num_samples => N}),
+    ?assertEqual(bartmachine:to_binary(Shorter), bartmachine:to_binary(Model)),
+    ?assertMatch({ok, #{stopped := true, done := true}}, bartmachine:bart_machine_progress(Build)),
+    ok = bartmachine:print(Build).
+
+in_the_burn_in_test_() ->
+    ?T(begin
+           {ok, Build} = fit(#{num_burn_in => ?LONG, wait => false}),
+           ok = bartmachine:bart_machine_stop(Build, #{verbose => true}),
+           has(bartmachine:bart_machine_wait(Build), failed, "burn-in")
+       end).
+
+waiting_test_() ->
+    ?T(begin
+           {ok, Build} = fit(#{num_samples => ?LONG, wait => false}),
+           ?assertEqual({error, interrupted}, bartmachine:bart_machine_wait(Build, 50)),
+           ?assertMatch({ok, #{done := false}}, bartmachine:bart_machine_progress(Build, #{verbose => true})),
+           %% another process stops it
+           Self = self(),
+           spawn_link(fun() -> Self ! {waited, bartmachine:bart_machine_wait(Build)} end),
+           until_samples(Build),
+           ok = bartmachine:bart_machine_stop(Build),
+           receive {waited, {ok, _}} -> ok end,
+           %% builds that nothing refers to, and of a process that ends
+           [{ok, _} = fit(#{num_samples => ?LONG, wait => false}) || _ <- [1, 2, 3]],
+           {Pid, Monitor} = spawn_monitor(fun() -> {ok, _} = fit(#{num_samples => ?LONG, wait => false}) end),
+           receive {'DOWN', Monitor, process, Pid, normal} -> ok end,
+           erlang:garbage_collect()
+       end).
+
+refused_test_() ->
+    ?T(begin
+           Three = bartmachine:bart_machine(x(), levels(), maps:merge(options(), #{wait => false})),
+           has(Three, invalid, "unordered classes"),
+           {ok, _} = bartmachine:bart_machine(x(), levels(), maps:merge(options(), #{wait => true})),
+           has(fit(#{wait => false, progress => self()}), invalid, "progress and stop"),
+           has(fit(#{wait => false, stop => bartmachine:new_stop()}), invalid, "progress and stop"),
+           has(fit(#{wait => 1}), invalid, "wait must be"),
+           has(fit(#{wait => false, num_trees => 0}), invalid, "num_trees"),
+           has(bartmachine:bart_machine_cv(x(), y(), #{wait => false}), invalid, "wait"),
+           {ok, Model} = fit(#{}),
+           has(bartmachine:bart_machine_wait(Model), invalid, "wait => false"),
+           has(bartmachine:bart_machine_progress(Model), invalid, "wait => false"),
+           has(bartmachine:bart_machine_stop(Model), invalid, "wait => false")
+       end).

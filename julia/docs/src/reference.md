@@ -80,6 +80,10 @@ bart_machine_load
 BartExtendedModel
 bart_machine_extended
 bart_machine_ordinal
+BartMachineBuild
+bart_machine_progress
+bart_machine_stop
+bart_machine_wait
 extended_predictions
 bart_machine_get_sd_posterior
 class_probabilities

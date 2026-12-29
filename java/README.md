@@ -74,6 +74,22 @@ What R does with many ordinal models takes the same labels: `Bart.kFoldCv`, `bar
 `varSelectionByPermute` and `varSelectionByPermuteCv` have forms with the labels and the `ExtendedOptions`, and `ExtendedModel.pdPlot` gives the partial dependence of every
 label's probability. They compare models by the ranked probability score (`Loss.RPS`), which is aware of the order of the labels.
 
+## Building in the background
+
+R's `bartMachine(wait = FALSE)` is `Bart.bartMachineNoWait` (and `bartMachineExtendedNoWait`, `bartMachineOrdinalNoWait`), as it returns another type: a `BartMachineBuild`, at once, while
+threads of the engine build the model.
+
+```java
+try (BartMachineBuild<BartModel> build = Bart.bartMachineNoWait(x, Response.numeric(y), options, RunOptions.defaults())) {
+    double share = build.bartMachineProgress().progress();     // also numSamplesCompleted(), timeRemainingEstimate(); System.out.println(build)
+    build.bartMachineStop();                                   // enough: use the draws that there are
+    BartModel model = build.bartMachineWait();                 // interrupting the thread ends the waiting, not the build
+}
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`bartMachineWait` throws. Closing a build gives it up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+
 ## Cross-validation as in R, and R's messages
 
 `Bart.bartMachineClassesCV` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.

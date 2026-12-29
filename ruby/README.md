@@ -57,6 +57,23 @@ The functions have the names of R's, with R's arguments.
 | `BartMachine.bart_machine_bcf`, `BcfModel` | Bayesian causal forests |
 | `BartMachine.bart_machine_causal`, `.bart_machine_survival`, `.bart_machine_competing_risks`, `.bart_machine_recurrent`, `.bart_machine_hurdle`, `.bart_machine_count` | the models built on the fits (below) |
 
+### Building in the background
+
+With `wait: false`, R's `wait = FALSE`, `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` return a `BartMachineBuild` at once, and the chains run in the background, on
+threads of the engine:
+
+```ruby
+build = BartMachine.bart_machine(x, y, num_samples: 100_000, seed: 1, num_chains: 4, wait: false)
+build.bart_machine_progress.progress                          # also num_samples_completed, time_remaining_estimate; puts build
+build.bart_machine_stop                                       # enough: use the draws that there are
+model = build.bart_machine_wait                               # other Ruby threads run meanwhile
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`bart_machine_wait` raises. Not for more than two unordered classes, cross-validation, causal forests and the models built on the fits.
+
+### Stopping, errors and files
+
 Ctrl+C, `Timeout` and `Thread#raise` stop every long call, and other Ruby threads run during it. Errors of the engine are `ArgumentError` with
 its message; a `progress` function that returns `false` raises `BartMachine::Interrupted`.
 

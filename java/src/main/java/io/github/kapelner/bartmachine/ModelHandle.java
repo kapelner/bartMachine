@@ -11,7 +11,7 @@ import java.lang.ref.Cleaner;
 import java.lang.ref.Reference;
 import java.util.function.Function;
 
-/** The engine's object behind an {@link ExtendedModel} or a {@link BcfModel}: it is freed when it is closed and no call uses it. */
+/** The engine's object behind an {@link ExtendedModel}, a {@link BcfModel} or a {@link BartMachineBuild}: it is freed when it is closed and no call uses it. */
 final class ModelHandle {
     private static final Cleaner CLEANER = Cleaner.create();
 
@@ -19,17 +19,19 @@ final class ModelHandle {
     private static final class State implements Runnable {
         private final MemorySegment model;
         private final MethodHandle free;
+        private final String whenClosed;
         private int users;
         private boolean closed;
 
-        State(MemorySegment model, MethodHandle free) {
+        State(MemorySegment model, MethodHandle free, String whenClosed) {
             this.model = model;
             this.free = free;
+            this.whenClosed = whenClosed;
         }
 
         synchronized void enter() {
             if (closed) {
-                throw new IllegalStateException("the model is closed");
+                throw new IllegalStateException(whenClosed);
             }
             users++;
         }
@@ -62,7 +64,11 @@ final class ModelHandle {
 
     /** Takes over the engine's object. */
     ModelHandle(MemorySegment model, MethodHandle free) {
-        state = new State(model, free);
+        this(model, free, "the model is closed");
+    }
+
+    ModelHandle(MemorySegment model, MethodHandle free, String whenClosed) {
+        state = new State(model, free, whenClosed);
         cleanable = CLEANER.register(this, state);
     }
 

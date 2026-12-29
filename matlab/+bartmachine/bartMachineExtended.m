@@ -12,7 +12,7 @@ function model = bartMachineExtended(X, y, varargin)
 %   of y, which combines with linear covariates and random intercepts,
 %   or 'NonparametricErrors', true (with 'ErrorPrior'), which combines with 'LinearCovariates' only,
 %   and the options of bartmachine.bartMachine; 'Verbose', true prints what R prints before the sampler starts, and
-%   'PrintTreeIllustrations', true draws the trees of f(x), without the other parts of the model, as there.
+%   'PrintTreeIllustrations', true draws the trees of f(x), without the other parts of the model, as there. 'Wait', false returns a bartmachine.BartMachineBuild at once.
 %
 %   Example: an accelerated failure time model, of the logarithm of times that are right censored where event is 0:
 %       model = bartmachine.bartMachineExtended(X, log(time), 'Censored', event == 0, 'Seed', 1);
@@ -20,8 +20,9 @@ function model = bartMachineExtended(X, y, varargin)
 %
 %   See also bartmachine.ExtendedModel, bartmachine.bartMachineOrdinal, bartmachine.bartMachine.
 own = struct('LinearCovariates', [], 'RandomIntercepts', [], 'Censored', [], 'YUpper', [], 'Heteroskedastic', [], 'NumVarianceTrees', [], 'ProbRuleClass', [], ...
-             'PrintTreeIllustrations', false);
+             'PrintTreeIllustrations', false, 'Wait', true);
 [columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, own);
+wait = bartmachine.internal.waitOption(call);
 o = bartmachine.internal.extendedOptions(call);
 if ~isempty(call.Censored)
     if ~isempty(call.YUpper), bartmachine.internal.fail('give Censored or YUpper, not both'); end
@@ -45,6 +46,9 @@ if call.Verbose
     whole = isempty(classes) && isinteger(y) && ~(isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log'));
     bartmachine.internal.printText(bartmachine.internal.bartmex('xfit_messages', columns, engine, o, false, target, whole));
 end
-model = bartmachine.ExtendedModel(bartmachine.internal.bartmex('xfit', columns, numbers, engine, o), classes);
-if call.PrintTreeIllustrations, bartmachine.internal.illustrate(treeModel(model), call.Verbose); end
+if wait
+    model = bartmachine.internal.completeModel(true, bartmachine.internal.bartmex('xfit', columns, numbers, engine, o), classes, call);
+else
+    model = bartmachine.BartMachineBuild(bartmachine.internal.bartmex('kxfit', columns, numbers, engine, o), true, classes, call);
+end
 end

@@ -1601,9 +1601,74 @@ export function createApi(core, io) {
     }
   }
 
+  // The option wait, R's: false for a build in the background, which a progress function and a signal cannot follow
+  function waits(options) {
+    const wait = options.wait ?? true;
+    if (typeof wait !== "boolean") throw new TypeError("wait must be a boolean");
+    if (wait) return true;
+    if (core.start_fit === undefined) {
+      throw new BartError("wait: false is not supported here: WebAssembly has no threads to build a model on in the background. Call bartMachine() from a Web Worker instead", "FAILED");
+    }
+    if (isGiven(options.onProgress) || isGiven(options.signal)) {
+      throw invalid("onProgress and signal are for wait: true: use bartMachineProgress() and bartMachineStop() of the build instead");
+    }
+    return false;
+  }
+
+  /** A model that is being built in the background, by wait: false of the functions that fit; bartMachineWait() gives the model */
+  class BartMachineBuild {
+    #core;
+    #complete;
+    #model = null;
+    // complete makes the model of the core's, and is asked once
+    constructor(coreBuild, complete) {
+      this.#core = coreBuild;
+      this.#complete = complete;
+    }
+    // R's bart_machine_progress()
+    bartMachineProgress({ verbose = false } = {}) {
+      const now = guardedCore(() => this.#core.progress());
+      if (verbose) say(core.build_text(now, false));
+      const of = Object.fromEntries(now.map(([name, , values]) => [name, values])), remaining = of.time_remaining_estimate[0];
+      return {
+        iterations: Array.from(of.iterations), numIterations: of.num_iterations[0], numSamplesCompleted: of.num_samples_completed[0], numSamples: of.num_samples[0],
+        progress: of.progress[0], done: of.done[0] !== 0, stopped: of.stopped[0] !== 0, failed: of.failed[0] !== 0, timeElapsedInMin: of.time_elapsed_in_min[0],
+        timeRemainingEstimate: Number.isNaN(remaining) ? null : remaining,
+      };
+    }
+    // R's bart_machine_stop(), which returns at once
+    bartMachineStop({ verbose = false } = {}) {
+      const wasRunning = guardedCore(() => this.#core.stop());
+      if (verbose) say(core.build_stop_text(wasRunning));
+      return this;
+    }
+    // R's bart_machine_wait(). It asks now and then, so that neither JavaScript nor a thread of Node's pool waits
+    async bartMachineWait({ signal } = {}) {
+      while (this.#model === null && !this.bartMachineProgress().done) {
+        signal?.throwIfAborted();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      signal?.throwIfAborted();
+      this.#model ??= this.#complete(guardedCore(() => this.#core.model()));
+      return this.#model;
+    }
+    free() {
+      this.#core.free();
+    }
+    toString() {
+      return core.build_text(guardedCore(() => this.#core.progress()), true).trimEnd();
+    }
+  }
+
+  // The model of a fit or, with wait: false, the build. fit(report) and start() are jobs of the core, complete(model of the core) makes the model
+  async function fitOrStart(options, fit, start, complete) {
+    return waits(options) ? complete(await run(options, fit)) : new BartMachineBuild(await run({}, start), complete);
+  }
+
   // R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, nonparametric_errors
   async function bartMachineExtended(x, y, options = {}) {
-    const own = ["linearCovariates", "randomIntercepts", "censored", "yUpper", "heteroskedastic", "numVarianceTrees", "probRuleClass", "printTreeIllustrations"];
+    waits(options);
+    const own = ["linearCovariates", "randomIntercepts", "censored", "yUpper", "heteroskedastic", "numVarianceTrees", "probRuleClass", "printTreeIllustrations", "wait"];
     const drawn = illustrationsAsked(options);
     const p = problem(x, y, options, own);
     const extended = parts(options, p.names);
@@ -1623,10 +1688,15 @@ export function createApi(core, io) {
     }
     if (p.classes !== null) extended.labels = [String(p.classes[1]), String(p.classes[0])];
     if (options.verbose) say(guardedCore(() => core.extended_fit_messages(p.args[0], p.rows, p.classes !== null, p.engine, extended, false, p.target, p.whole)));
-    const model = new ExtendedModel(await run(options, (report) => core.fit_extended(...p.args, report, extended)), p.classes, p.names);
+    return fitOrStart(options, (report) => core.fit_extended(...p.args, report, extended), () => core.start_extended(...p.args, extended),
+      completeExtended(p.classes, p.names, drawn, options));
+  }
+
+  const completeExtended = (classes, names, drawn, options) => async (coreModel) => {
+    const model = new ExtendedModel(coreModel, classes, names);
     if (drawn) await illustrate(model.trees(), options);
     return model;
-  }
+  };
 
   // The problem of an ordinal response, whose levels are options.levels from the lowest to the highest
   function ordinalProblem(x, y, options, also = []) {
@@ -1667,11 +1737,10 @@ export function createApi(core, io) {
 
   // R's bartMachine() with an ordered factor of three or more levels: levels, from the lowest to the highest, each of which occurs in y
   async function bartMachineOrdinal(x, y, levels, options = {}) {
-    const p = ordinalProblem(x, y, { ...options, levels }, ["printTreeIllustrations"]), drawn = illustrationsAsked(options);
+    waits(options);
+    const p = ordinalProblem(x, y, { ...options, levels }, ["printTreeIllustrations", "wait"]), drawn = illustrationsAsked(options);
     if (options.verbose) say(guardedCore(() => core.extended_fit_messages(p.args[0], p.rows, false, p.engine, p.extended, true, "1", false)));
-    const model = new ExtendedModel(await run(options, (report) => core.fit_ordinal(...p.args, report)), levels, p.names);
-    if (drawn) await illustrate(model.trees(), options);
-    return model;
+    return fitOrStart(options, (report) => core.fit_ordinal(...p.args, report), () => core.start_ordinal(...p.args), completeExtended(levels, p.names, drawn, options));
   }
 
   class BcfModel {
@@ -1809,17 +1878,20 @@ export function createApi(core, io) {
 
   async function bartMachine(x, y, options = {}) {
     const several = multiclassLabels(y, options.classification, options.positiveClass), drawn = illustrationsAsked(options, several);
+    if (!waits(options) && several) throw invalid("wait = FALSE does not go with a response of more than two unordered classes.");
     if (several) {
-      const { classification, printTreeIllustrations, ...rest } = options;
+      const { classification, printTreeIllustrations, wait, ...rest } = options;
       return bartMachineMulticlass(x, y, rest);
     }
     refuseMulticlassOptions(options);
     if (options.responseTransform === "log" || isGiven(options.quantile) || options.nonparametricErrors === true) return bartMachineExtended(x, y, withoutMulticlassOptions(options));
-    const p = problem(x, y, options, ["printTreeIllustrations"]);
+    const p = problem(x, y, options, ["printTreeIllustrations", "wait"]);
     if (options.verbose) say(guardedCore(() => core.fit_messages(p.args[0], p.rows, p.args[2], p.engine, p.target, p.whole)));
-    const model = new BartMachine(await run(options, (report) => core.fit(...p.args, report)), p.classes);
-    if (drawn) await illustrate(model, options);
-    return model;
+    return fitOrStart(options, (report) => core.fit(...p.args, report), () => core.start_fit(...p.args), async (coreModel) => {
+      const model = new BartMachine(coreModel, p.classes);
+      if (drawn) await illustrate(model, options);
+      return model;
+    });
   }
 
   // R's bartMachineArr(bartMachine(x, y, ...), R = numModels): the model that bartMachine() gives and numModels - 1 more of the same data and options with other
@@ -2268,7 +2340,7 @@ export function createApi(core, io) {
     covImportanceTest, varSelectionByPermute, investigateVarImportance, interactionInvestigator, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel, CountModel,
     bartMachineCausal, bartMachineSurvival, bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, bartMachineCount, MulticlassModel, bartMachineMulticlass,
     regressionErrors, classificationErrors, predictBartMachineArr, bartMachineArr, ConvergenceDiagnostics, olsResiduals, linearityTest, dummifyData,
-    ExtendedModel, bartMachineExtended, bartMachineOrdinal, BcfModel, bartMachineBcf,
+    ExtendedModel, bartMachineExtended, bartMachineOrdinal, BcfModel, bartMachineBcf, BartMachineBuild,
     // internal, not part of the API: the engine's sums and means, for the tests and the vignette (as Python's bartmachine._core.reduce)
     [INTERNAL]: { reduce },
   };

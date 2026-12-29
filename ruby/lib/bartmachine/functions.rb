@@ -162,25 +162,35 @@ module BartMachine
     # @param print_tree_illustrations [Boolean] also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
     #   side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
     #   there are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
+    # @param wait [Boolean] false returns a {BartMachineBuild} at once, while the model is built in the background: its bart_machine_progress tells how far it is,
+    #   bart_machine_stop ends it early and bart_machine_wait returns the model. Not for more than two classes that have no order, and without progress.
     # @param options see {default_options}. With `seed` and `num_chains` the model is the same on every machine and for any number of threads.
-    # @return [Model, MulticlassModel, ExtendedModel] a {MulticlassModel} if y has more than two classes (as {bart_machine_multiclass}, whose options it then takes);
+    # @return [Model, MulticlassModel, ExtendedModel, BartMachineBuild] a {MulticlassModel} if y has more than two classes (as {bart_machine_multiclass}, whose options it then takes);
     #   an {ExtendedModel} of log(y) with `response_transform: "log"`, of a quantile of y with `quantile`, and one with `nonparametric_errors: true`
-    def bart_machine(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false, **options)
+    def bart_machine(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false,
+                     wait: true, **options)
+      refuse_in_background(wait, progress)
       if multiclass?(y, classification, positive_class)
+        raise ArgumentError, "wait = FALSE does not go with a response of more than two unordered classes." unless wait
+
         refuse_illustrations if print_tree_illustrations
         return bart_machine_multiclass(x, y, num_threads: num_threads, progress: progress, verbose: verbose, **options)
       end
 
       if of_log?(options) || !options[:quantile].nil? || options[:nonparametric_errors]
         return bart_machine_extended(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress,
-                                           verbose: verbose, print_tree_illustrations: print_tree_illustrations, **without_multiclass(options))
+                                           verbose: verbose, print_tree_illustrations: print_tree_illustrations, wait: wait, **without_multiclass(options))
       end
 
       arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
       say(fit_messages_of(arguments[0], arguments[2], arguments[3], classes, y)) if verbose
-      core = Core::Model.fit(*arguments, threads(num_threads), progress)
-      illustrate(core, verbose) if print_tree_illustrations
-      Model.new(core, classes)
+      complete = lambda do |core|
+        illustrate(core, verbose) if print_tree_illustrations
+        Model.new(core, classes)
+      end
+      return BartMachineBuild.new(Core::Build.fit(*arguments, threads(num_threads)), &complete) unless wait
+
+      complete.call(Core::Model.fit(*arguments, threads(num_threads), progress))
     end
 
     # R's bartMachineArr(bartMachine(x, y, ...), R = num_models): the model that {bart_machine} gives and num_models - 1 more of the same data and options with

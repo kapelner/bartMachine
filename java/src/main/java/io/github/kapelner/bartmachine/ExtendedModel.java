@@ -63,7 +63,22 @@ public final class ExtendedModel implements SavedModel {
 
     /** {@link Bart#bartMachineExtended}. */
     static ExtendedModel fit(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, RunOptions run) {
-        MemorySegment[] model = new MemorySegment[1];
+        return new ExtendedModel(fitOrStart(data, response, options, extendedOptions, run, false)).illustrated(run);
+    }
+
+    /** {@link Bart#bartMachineExtendedNoWait}. */
+    static BartMachineBuild<ExtendedModel> start(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, RunOptions run) {
+        run.refuseProgress();
+        return building(fitOrStart(data, response, options, extendedOptions, run, true), run);
+    }
+
+    private static BartMachineBuild<ExtendedModel> building(MemorySegment build, RunOptions run) {
+        return new BartMachineBuild<>(build, run.verbose(), done -> new ExtendedModel(BartModel.modelOf(done, Native.BUILD_EXTENDED)).illustrated(run));
+    }
+
+    /** The engine's model or, with start, its build. */
+    private static MemorySegment fitOrStart(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, RunOptions run, boolean start) {
+        MemorySegment[] made = new MemorySegment[1];
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment e = extendedOptions.forCall(response.isClassification() ? null : response.values(), data.rows(), arena);
             MemorySegment names = MemorySegment.NULL;
@@ -73,10 +88,14 @@ public final class ExtendedModel implements SavedModel {
             MemorySegment given = names;
             printFitMessages(table, o, e, 0, response.isClassification() ? response.classLabels().positive() : null, run, arena);
             MemorySegment out = arena.allocate(ADDRESS);
-            Native.call(() -> (int) Native.FIT_EXTENDED.invokeExact(table, y, given, o, e, run.numThreads(), stub, MemorySegment.NULL, out), progress);
-            model[0] = out.get(ADDRESS, 0);
+            if (start) {
+                Native.call(() -> (int) Native.FIT_EXTENDED_START.invokeExact(table, y, given, o, e, run.numThreads(), out));
+            } else {
+                Native.call(() -> (int) Native.FIT_EXTENDED.invokeExact(table, y, given, o, e, run.numThreads(), stub, MemorySegment.NULL, out), progress);
+            }
+            made[0] = out.get(ADDRESS, 0);
         });
-        return new ExtendedModel(model[0]).illustrated(run);
+        return made[0];
     }
 
     /** {@link Bart#bartMachineExtendedCV}. */
@@ -122,6 +141,19 @@ public final class ExtendedModel implements SavedModel {
                     g.stub(), MemorySegment.NULL, out), g.progress());
             return new ExtendedModel(out.get(ADDRESS, 0));
         }).illustrated(run);
+    }
+
+    /** {@link Bart#bartMachineOrdinalNoWait}. */
+    static BartMachineBuild<ExtendedModel> startOrdinal(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
+            RunOptions run) {
+        run.refuseProgress();
+        return building(OrdinalFits.call(data, response, labels, options, extendedOptions, run, g -> {
+            printFitMessages(g.table(), g.options(), g.extendedOptions(), 1, null, run, g.arena());
+            MemorySegment out = g.arena().allocate(ADDRESS);
+            Native.call(() -> (int) Native.FIT_ORDINAL_START.invokeExact(g.table(), g.level(), g.labels(), g.numLabels(), g.options(), g.extendedOptions(),
+                    run.numThreads(), out));
+            return out.get(ADDRESS, 0);
+        }), run);
     }
 
     /** Draws the trees to files, if {@code run} asks for it. */

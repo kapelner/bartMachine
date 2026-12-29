@@ -140,9 +140,7 @@ public final class BartModel implements SavedModel {
 
     /** {@link Bart#bartMachine}. */
     static BartModel fit(DataTable data, Response response, BartOptions options, RunOptions run) {
-        if (response.isMulticlass()) {
-            throw new IllegalArgumentException("the response has " + response.classes().size() + " classes: use Bart.bartMachineMulticlass() or Bart.bartMachineClasses()");
-        }
+        refuseMulticlass(response);
         MemorySegment[] model = new MemorySegment[1];
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             printFitMessages(table, o, response, run, arena);
@@ -150,9 +148,43 @@ public final class BartModel implements SavedModel {
             Native.call(() -> (int) Native.FIT.invokeExact(table, y, o, run.numThreads(), stub, MemorySegment.NULL, out), progress);
             model[0] = out.get(ADDRESS, 0);
         });
-        BartModel built = new BartModel(model[0], response.classLabels());
+        return completed(model[0], response.classLabels(), run);
+    }
+
+    private static void refuseMulticlass(Response response) {
+        if (response.isMulticlass()) {
+            throw new IllegalArgumentException("the response has " + response.classes().size() + " classes: use Bart.bartMachineMulticlass() or Bart.bartMachineClasses()");
+        }
+    }
+
+    private static BartModel completed(MemorySegment model, ClassLabels labels, RunOptions run) {
+        BartModel built = new BartModel(model, labels);
         built.printTreeIllustrations(run, built);
         return built;
+    }
+
+    /** {@link Bart#bartMachineNoWait}. */
+    static BartMachineBuild<BartModel> start(DataTable data, Response response, BartOptions options, RunOptions run) {
+        run.refuseProgress();
+        refuseMulticlass(response);
+        MemorySegment[] build = new MemorySegment[1];
+        Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            printFitMessages(table, o, response, run, arena);
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.call(() -> (int) Native.FIT_START.invokeExact(table, y, o, run.numThreads(), out));
+            build[0] = out.get(ADDRESS, 0);
+        });
+        ClassLabels labels = response.classLabels();
+        return new BartMachineBuild<>(build[0], run.verbose(), done -> completed(modelOf(done, Native.BUILD_MODEL), labels, run));
+    }
+
+    /** The engine's model of a build that is done. */
+    static MemorySegment modelOf(MemorySegment build, MethodHandle get) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.call(() -> (int) get.invokeExact(build, out));
+            return out.get(ADDRESS, 0);
+        }
     }
 
     /** Draws the trees of a model that was just built to files in the working directory, if {@code run} asks for it. A failure closes the model that would be returned. */

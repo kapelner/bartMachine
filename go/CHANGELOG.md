@@ -15,6 +15,8 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- Models built in the background, R's `bartMachine(wait = FALSE)`: `BartMachineNoWait`, `BartMachineExtendedNoWait` and `BartMachineOrdinalNoWait` return a `BartMachineBuild` at
+  once. Its `BartMachineProgress` tells how far it is, `BartMachineStop` ends it early with the draws that there are, and `BartMachineWait` returns the model.
 - Quantile BART, as in R: the option `Quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `K` is then 5 unless it is given. The errors, also of `BartPredictForTestData` and `KFoldCv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.

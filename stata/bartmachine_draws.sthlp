@@ -39,7 +39,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 
 {pstd}
 Writes posterior draws to a CSV file, to be read with {cmd:import delimited}. Without an extension, {cmd:.csv} is added. The other draws are written by {helpb get_sigsqs} (sigma^2),
-and {helpb get_var_counts_over_chain} (the numbers of splits).
+and {helpb get_var_props_over_chain:get_var_counts_over_chain} (the numbers of splits).
 
 {pstd}
 {cmd:get_linear_part}, after {helpb bart_machine} with {opt linear_covariates()} or {opt random_intercepts()}, writes the posterior draws of beta_{it:x} for each linear predictor, of

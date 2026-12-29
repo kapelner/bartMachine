@@ -58,6 +58,20 @@ Models whose sampler does more than the trees, as R's `bartMachine()` with `line
 {ok, #{cate_mean := Effects}} = bartmachine:bcf_effects(Forest, NewRows, #{}).
 ```
 
+Models built in the background, as R's `wait = FALSE`: `bart_machine/3`, `bart_machine_extended/3` and `bart_machine_ordinal/4` give a build at once with `wait => false`, and threads of
+the engine build the model.
+
+```erlang
+{ok, Build} = bartmachine:bart_machine(X, Y, #{num_samples => 100000, num_chains => 4, seed => 1, wait => false}),
+{ok, #{progress := Share}} = bartmachine:bart_machine_progress(Build),   % also num_samples_completed, time_remaining_estimate; bartmachine:print(Build)
+ok = bartmachine:bart_machine_stop(Build),                               % enough: use the draws that there are
+{ok, Early} = bartmachine:bart_machine_wait(Build).                      % or bart_machine_wait(Build, Timeout)
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+waiting gives an error. The build ends when no process refers to it any more. Not for more than two unordered classes, cross-validation, causal forests and the models built on the
+fits. (The flag of `new_stop/0`, in contrast, gives a fit up.)
+
 With the option `levels`, the values of an ordinal response from the lowest to the highest, `k_fold_cv/3`, `bart_machine_cv/3`, `cov_importance_test/3`,
 `investigate_var_importance/3`, `interaction_investigator/3`, `var_selection_by_permute/3` and `var_selection_by_permute_cv/3` do what R does with an ordered factor, also with
 `linear_covariates` and `random_intercepts`. They compare models by the ranked probability score (`rps`), which is aware of the order of the levels.

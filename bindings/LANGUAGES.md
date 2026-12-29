@@ -49,17 +49,12 @@ All that R's bartMachine exports but what the next section lists:
 - `check_systematic_error_regions`: not yet in the other languages. Planned (ROADMAP.md).
 - `check_extrapolation`: not yet in the other languages. Planned (ROADMAP.md).
 - `log_predictive_density`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_progress`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_stop`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_wait`: not yet in the other languages. Planned (ROADMAP.md).
 - `print.bartMachine_check`: not yet in the other languages. Planned (ROADMAP.md).
-- `print.bartMachineBuild`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
 - `predict.bartMachine (keep_in_memory)`: The other languages keep nothing of the data between predictions, so there is nothing to choose.
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
 - `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default. Taking it further, and to the other languages, is not planned: on real data it showed no clear gain over ordinary trees (ROADMAP.md, "Not planned").
-- `bartMachine (wait)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->
 
 ## Where the 13 differ
@@ -156,6 +151,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_recurrent` | `bart_machine_recurrent` | `bart_machine_recurrent` | `bart_machine_recurrent` | `Options::bart_machine_recurrent` | `bart_machine_recurrent` |
 | `bart_machine_hurdle` | `bart_machine_hurdle` | `bart_machine_hurdle` | `bart_machine_hurdle` | `Options::bart_machine_hurdle` | `bart_machine_hurdle` |
 | `bart_machine_count` | `bart_machine_count` | `bart_machine_count` | `bart_machine_count` | `Options::bart_machine_count` | `bart_machine_count` |
+| `bart_machine_progress` | `BartMachineBuild.bart_machine_progress` | `BartMachineBuild#bart_machine_progress` | `bart_machine_progress` | `BartMachineBuild::bart_machine_progress` | `bart_machine_progress` |
+| `bart_machine_stop` | `BartMachineBuild.bart_machine_stop` | `BartMachineBuild#bart_machine_stop` | `bart_machine_stop` | `BartMachineBuild::bart_machine_stop` | `bart_machine_stop` |
+| `bart_machine_wait` | `BartMachineBuild.bart_machine_wait` | `BartMachineBuild#bart_machine_wait` | `bart_machine_wait` | `BartMachineBuild::bart_machine_wait` | `bart_machine_wait` |
 | `bart_machine_hazard_ratio` | `SurvivalModel.bart_machine_hazard_ratio` | `SurvivalModel#bart_machine_hazard_ratio` | `bart_machine_hazard_ratio` | `WrapperModel::bart_machine_hazard_ratio` | `bart_machine_hazard_ratio` |
 | `predict.bartMachineCausal` | `CausalModel.predict` | `CausalModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_causal` | `predict(wrapper)` |
 | `predict.bartMachineSurvival` | `SurvivalModel.predict` | `SurvivalModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_survival` | `predict(wrapper)` |
@@ -175,6 +173,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `print.bartMachineSurvival` | `SurvivalModel.summary` | `SurvivalModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
 | `print.bartMachineHurdle` | `HurdleModel.summary` | `HurdleModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
 | `print.bartMachineCount` | `CountModel.summary` | `CountModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
+| `print.bartMachineBuild` | `BartMachineBuild.__str__` | `BartMachineBuild#to_s` | `show(::BartMachineBuild)` | `BartMachineBuild` | `print` |
 | `summary.bartMachineCount` | `CountModel.summary` | `CountModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
 | `print.bartMachineBCF` | `BcfModel.summary` | `BcfModel#summary` | `summary(::BartBcfModel)` | `BcfModel::summary` | `summary(bcf)` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) |
@@ -215,6 +214,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachine (response_transform)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
 | `bartMachineCV (response_transform)` | `bart_machine_cv` | `bart_machine_cv` | `response_transform` (option) | `Options::bart_machine_extended_cv` | `response_transform` (option) |
 | `k_fold_cv (response_transform)` | `k_fold_cv` | `k_fold_cv` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
+| `bartMachine (wait)` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `Options::bart_machine_no_wait`, `Options::bart_machine_extended_no_wait`, `Options::bart_machine_ordinal_no_wait` | `wait` (option) |
 | `bartMachine (nonparametric_errors)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `nonparametric_errors` (option) | `nonparametric_errors` (option) | `nonparametric_errors` (option) |
 | `bartMachine (multiclass_method logit)` | `bart_machine_multiclass` | `bart_machine_multiclass` | `bart_machine_multiclass` | `Options::bart_machine_multiclass` | `bart_machine_multiclass` |
 
@@ -270,6 +270,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_recurrent` | `bartMachineRecurrent` | `bartmachine.bartMachineRecurrent` | `Bart.bartMachineRecurrent` | `Bart::bartMachineRecurrent` | `Bart.bartMachineRecurrent` |
 | `bart_machine_hurdle` | `bartMachineHurdle` | `bartmachine.bartMachineHurdle` | `Bart.bartMachineHurdle` | `Bart::bartMachineHurdle` | `Bart.bartMachineHurdle` |
 | `bart_machine_count` | `bartMachineCount` | `bartmachine.bartMachineCount` | `Bart.bartMachineCount` | `Bart::bartMachineCount` | `Bart.bartMachineCount` |
+| `bart_machine_progress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild::bartMachineProgress` | `BartMachineBuild.bartMachineProgress` |
+| `bart_machine_stop` | `BartMachineBuild.bartMachineStop` | `BartMachineBuild.bartMachineStop` | `BartMachineBuild.bartMachineStop` | `BartMachineBuild::bartMachineStop` | `BartMachineBuild.bartMachineStop` |
+| `bart_machine_wait` | `BartMachineBuild.bartMachineWait` | `BartMachineBuild.bartMachineWait` | `BartMachineBuild.bartMachineWait` | `BartMachineBuild::bartMachineWait` | `BartMachineBuild.bartMachineWait` |
 | `bart_machine_hazard_ratio` | `SurvivalModel.bartMachineHazardRatio` | `WrapperModel.bartMachineHazardRatio` | `WrapperModel.bartMachineHazardRatio` | `WrapperModel::bartMachineHazardRatio` | `WrapperModel.bartMachineHazardRatio` |
 | `predict.bartMachineCausal` | `CausalModel.predict` | `WrapperModel.predict` | `WrapperModel.predictCausal` | `WrapperModel::predictCausal` | `WrapperModel.predictCausal` |
 | `predict.bartMachineSurvival` | `SurvivalModel.predict` | `WrapperModel.predict` | `WrapperModel.predictSurvival` | `WrapperModel::predictSurvival` | `WrapperModel.predictSurvival` |
@@ -289,6 +292,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `print.bartMachineSurvival` | `SurvivalModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
 | `print.bartMachineHurdle` | `HurdleModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
 | `print.bartMachineCount` | `CountModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
+| `print.bartMachineBuild` | `BartMachineBuild.toString` | `BartMachineBuild.disp` | `BartMachineBuild.toString` | `BartMachineBuild::__toString` | `BartMachineBuild` |
 | `summary.bartMachineCount` | `CountModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
 | `print.bartMachineBCF` | `BcfModel.summary` | `BcfModel.summary` | `BcfModel.summary` | `BcfModel::summary` | `BcfModel.summary` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `Verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) |
@@ -329,6 +333,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachine (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
 | `bartMachineCV (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachineCV` | `Bart.bartMachineExtendedCV` | `Bart::bartMachineExtendedCV` | `Bart.bartMachineExtendedCV` |
 | `k_fold_cv (response_transform)` | `responseTransform` (option) | `bartmachine.kFoldCv` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
+| `bartMachine (wait)` | `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended`, `bartmachine.bartMachineOrdinal` | `Bart.bartMachineNoWait`, `Bart.bartMachineExtendedNoWait`, `Bart.bartMachineOrdinalNoWait` | `wait` (option) | `Bart.bartMachineNoWait`, `Bart.bartMachineExtendedNoWait`, `Bart.bartMachineOrdinalNoWait` |
 | `bartMachine (nonparametric_errors)` | `nonparametricErrors` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `nonparametricErrors` (option) | `nonparametricErrors` (option) | `nonparametricErrors` (option) |
 | `bartMachine (multiclass_method logit)` | `bartMachineMulticlass` | `bartmachine.bartMachineMulticlass` | `Bart.bartMachineMulticlass` | `Bart::bartMachineMulticlass` | `Bart.bartMachineMulticlass` |
 
@@ -384,6 +389,9 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_recurrent` | `Bart.BartMachineRecurrent` | `BartMachineRecurrent` | `bart_machine_recurrent` |
 | `bart_machine_hurdle` | `Bart.BartMachineHurdle` | `BartMachineHurdle` | `bart_machine_hurdle` |
 | `bart_machine_count` | `Bart.BartMachineCount` | `BartMachineCount` | `bart_machine_count` |
+| `bart_machine_progress` | `BartMachineBuild.BartMachineProgress` | `BartMachineBuild.BartMachineProgress` | `bart_machine_progress` |
+| `bart_machine_stop` | `BartMachineBuild.BartMachineStop` | `BartMachineBuild.BartMachineStop` | `bart_machine_stop` |
+| `bart_machine_wait` | `BartMachineBuild.BartMachineWait` | `BartMachineBuild.BartMachineWait` | `bart_machine_wait` |
 | `bart_machine_hazard_ratio` | `WrapperModel.BartMachineHazardRatio` | `WrapperModel.BartMachineHazardRatio` | `bart_machine_hazard_ratio` |
 | `predict.bartMachineCausal` | `WrapperModel.PredictCausal` | `WrapperModel.PredictCausal` | `predict, cate` |
 | `predict.bartMachineSurvival` | `WrapperModel.PredictSurvival` | `WrapperModel.PredictSurvival` | `bartmachine_curves` |
@@ -403,6 +411,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `print.bartMachineSurvival` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_survival` |
 | `print.bartMachineHurdle` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_hurdle` |
 | `print.bartMachineCount` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_count` |
+| `print.bartMachineBuild` | `BartMachineBuild.ToString` | `BartMachineBuild.String` | `bart_machine_progress` |
 | `summary.bartMachineCount` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_count` |
 | `print.bartMachineBCF` | `BcfModel.Summary` | `BCFModel.Summary` | `bart_machine_bcf` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `Verbose` (option) | `bart_machine, verbose` |
@@ -443,6 +452,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachine (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `bart_machine, response_transform` |
 | `bartMachineCV (response_transform)` | `Bart.BartMachineExtendedCV` | `BartMachineExtendedCV` | `bart_machine_cv, response_transform` |
 | `k_fold_cv (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `k_fold_cv, response_transform` |
+| `bartMachine (wait)` | `Bart.BartMachineNoWait`, `Bart.BartMachineExtendedNoWait`, `Bart.BartMachineOrdinalNoWait` | `BartMachineNoWait`, `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait` | `bart_machine, nowait` |
 | `bartMachine (nonparametric_errors)` | `NonparametricErrors` (option) | `NonparametricErrors` (option) | `bart_machine, nonparametric_errors` |
 | `bartMachine (multiclass_method logit)` | `Bart.BartMachineMulticlass` | `BartMachineMulticlass` | `bart_machine` |
 <!-- end of names -->

@@ -246,6 +246,45 @@ public static unsafe partial class Bart
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false) =>
         BartModel.Fit(data, response, options, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
+    /// <summary><see cref="BartMachine"/> in the background (R's <c>bartMachine(wait = FALSE)</c>): returns at once, while threads of the engine build the model. It has a name of
+    /// its own as it returns another type. There is none for three or more classes, cross-validation, causal forests and the models built on the fits.</summary>
+    /// <param name="data">The predictors, which the engine copies.</param>
+    /// <param name="response">What to predict, one value per row.</param>
+    /// <param name="options">The settings; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <param name="printTreeIllustrations">As for <see cref="BartMachine"/>, when the model is there.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model.</returns>
+    public static BartMachineBuild<BartModel> BartMachineNoWait(BartData data, Response response, BartOptions? options = null, int numThreads = 0, bool verbose = false,
+        bool printTreeIllustrations = false) => BartModel.Start(data, response, options, numThreads, verbose, printTreeIllustrations);
+
+    /// <summary><see cref="BartMachineExtended"/> in the background, as <see cref="BartMachineNoWait"/>.</summary>
+    /// <param name="data">The predictors, with the linear covariates and the groups among them.</param>
+    /// <param name="response">Numbers or two classes, one value per row.</param>
+    /// <param name="options">The settings of the trees and the sampler; null for the defaults.</param>
+    /// <param name="extendedOptions">The parts.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="verbose">As for <see cref="BartMachineNoWait"/>.</param>
+    /// <param name="printTreeIllustrations">As for <see cref="BartMachineNoWait"/>.</param>
+    /// <returns>The build.</returns>
+    public static BartMachineBuild<ExtendedModel> BartMachineExtendedNoWait(BartData data, Response response, BartOptions? options, ExtendedOptions extendedOptions,
+        int numThreads = 0, bool verbose = false, bool printTreeIllustrations = false) =>
+        ExtendedModel.Start(data, response, options, extendedOptions, numThreads, verbose, printTreeIllustrations);
+
+    /// <summary><see cref="BartMachineOrdinal"/> in the background, as <see cref="BartMachineNoWait"/>.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">The label of every row.</param>
+    /// <param name="labels">The labels from the lowest to the highest, at least three, each of which occurs.</param>
+    /// <param name="options">The settings of the trees and the sampler; null for the defaults.</param>
+    /// <param name="extendedOptions">The link, and a linear part or random intercepts, if any; null for the probit link and neither.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="verbose">As for <see cref="BartMachineNoWait"/>.</param>
+    /// <param name="printTreeIllustrations">As for <see cref="BartMachineNoWait"/>.</param>
+    /// <returns>The build.</returns>
+    public static BartMachineBuild<ExtendedModel> BartMachineOrdinalNoWait(BartData data, IReadOnlyList<string> response, IReadOnlyList<string> labels,
+        BartOptions? options = null, ExtendedOptions? extendedOptions = null, int numThreads = 0, bool verbose = false, bool printTreeIllustrations = false) =>
+        ExtendedModel.StartOrdinal(data, response, labels, options, extendedOptions, numThreads, verbose, printTreeIllustrations);
+
     /// <summary>R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">Numbers or two classes, one value per row.</param>

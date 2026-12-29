@@ -310,6 +310,14 @@ STATA_WORDS = {"multiclass": r"three or more\s+(?:classes|values|categories)", "
 STATA_KINDS = ("causal", "bcf", "survival", "competing_risks", "recurrent", "hurdle", "count")
 
 
+def stata_help_of(command):
+    """The help file that a command shares with others, if it has none of its own (Stata installs at most 100 files of a package): that whose syntax begins with it"""
+    if (ROOT / "stata" / (command + ".sthlp")).is_file():
+        return command
+    sharing = (p.stem for p in files("stata", "*.sthlp") if re.search(r"^\{p 8 20 2\}\n\{cmd:%s\}" % command, p.read_text(encoding="utf-8"), re.M))
+    return next(sharing, command)
+
+
 def stata_help_has(help_file, command, words, options):
     """Whether a help file documents all these subcommands of a command, and all these options: {opt name}, {opth name}, or after a comma in {cmd:...}"""
     if not (ROOT / "stata" / (help_file + ".sthlp")).is_file():
@@ -382,7 +390,7 @@ class Package:
             of = re.search(r" \((\w+)\)$", name)
             if of:  # a command for a kind of model, which its help must speak of
                 command = re.split(r"[\s,]", name)[0]
-                help_file = ("bartmachine_p" if command == "predict" else command) + ".sthlp"
+                help_file = ("bartmachine_p" if command == "predict" else stata_help_of(command)) + ".sthlp"
                 return self.has(name[:of.start()], of_kind) and (ROOT / "stata" / help_file).is_file() and re.search(STATA_WORDS[of[1]], text_of("stata", help_file), re.I) is not None
             command = re.split(r"[\s,]", name)[0]
             if command not in self.names:
@@ -390,7 +398,7 @@ class Package:
             words = [w for w in re.split(r"[\s|]+", name.partition(",")[0])[1:] if w]
             options = [o.split("(")[0] for o in re.split(r"[\s|]+", name.partition(",")[2]) if o]
             # the options of predict after a special model are in the help of the command that fits it
-            helps = (("bartmachine_p", *(f"bart_machine_{m}" for m in STATA_KINDS)) if command == "predict" else (command,))
+            helps = (("bartmachine_p", *(f"bart_machine_{m}" for m in STATA_KINDS)) if command == "predict" else (stata_help_of(command),))
             return not words and not options or any(stata_help_has(h, command, words, options) for h in helps if of_kind not in STATA_KINDS + ("bcf",) or of_kind in h or command != "predict")
         return re.sub(r"::|#", ".", name) in self.names
 

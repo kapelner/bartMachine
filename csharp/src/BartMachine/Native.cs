@@ -360,6 +360,17 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_fit_extended(TableHandle data, double* y, byte** labels, Options* options, ExtendedOptions* extendedOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
     [LibraryImport(Library)] internal static partial int bart_fit_ordinal(TableHandle data, int* level, byte** labels, int numLabels, Options* options, ExtendedOptions* extendedOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
     [LibraryImport(Library)] internal static partial int bart_fit_extended_cv(TableHandle data, double* y, Options* options, CvOptions* cvOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model, nint* stats);
+    [LibraryImport(Library)] internal static partial int bart_fit_start(TableHandle data, double* y, Options* options, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_extended_start(TableHandle data, double* y, byte** labels, Options* options, ExtendedOptions* extendedOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial int bart_fit_ordinal_start(TableHandle data, int* level, byte** labels, int numLabels, Options* options, ExtendedOptions* extendedOptions, int numThreads, nint* build);
+    [LibraryImport(Library)] internal static partial void bart_build_free(nint build);
+    [LibraryImport(Library)] internal static partial int bart_build_progress(BuildHandle build, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_build_text(nint progress, int whole, byte* buffer, nuint* size);
+    [LibraryImport(Library)] internal static partial int bart_build_stop(BuildHandle build, int* wasRunning);
+    [LibraryImport(Library)] internal static partial byte* bart_build_stop_text(int wasRunning);
+    [LibraryImport(Library)] internal static partial int bart_build_wait(BuildHandle build, double seconds, int* done);
+    [LibraryImport(Library)] internal static partial int bart_build_model(BuildHandle build, nint* model);
+    [LibraryImport(Library)] internal static partial int bart_build_extended(BuildHandle build, nint* model);
     [LibraryImport(Library)] internal static partial void bart_extended_free(nint model);
     [LibraryImport(Library)] internal static partial int bart_extended_serialize(ExtendedHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_extended_deserialize(byte* buffer, nuint size, nint* model);
@@ -646,6 +657,20 @@ internal static unsafe partial class Native
         protected override bool ReleaseHandle()
         {
             bart_multiclass_free(handle);
+            return true;
+        }
+    }
+
+    /// <summary>A bart_build. It is freed when it is disposed of and no call uses it, without waiting for its thread.</summary>
+    internal sealed class BuildHandle : SafeHandle
+    {
+        public BuildHandle(nint build) : base(0, true) => SetHandle(build);
+
+        public override bool IsInvalid => handle == 0;
+
+        protected override bool ReleaseHandle()
+        {
+            bart_build_free(handle);
             return true;
         }
     }

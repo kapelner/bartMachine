@@ -14,6 +14,8 @@ Also: `k_fold_cv/3` takes a grid as a list of its points (`[#{nu => 3, q => 0.9}
 
 Added since the first draft:
 
+- Models built in the background, as in R: `wait => false` of `bart_machine/3`, `bart_machine_extended/3` and `bart_machine_ordinal/4` gives a build at once. `bart_machine_progress/1` tells
+  how far it is, `bart_machine_stop/1` ends it early with the draws that there are, and `bart_machine_wait/1` gives the model.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`check_loss`, `pseudo_r1`, `share_below`); there are credible but no prediction intervals.

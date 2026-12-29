@@ -15,6 +15,8 @@ Also: `Grid::from_points`, a grid of its points, for settings that go together, 
 
 Added since the first draft:
 
+- Models built in the background, R's `bartMachine(wait = FALSE)`: `Options::bart_machine_no_wait`, `bart_machine_extended_no_wait` and `bart_machine_ordinal_no_wait` return a
+  `BartMachineBuild` at once. Its `bart_machine_progress` tells how far it is, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.

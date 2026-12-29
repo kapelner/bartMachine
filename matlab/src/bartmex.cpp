@@ -7,6 +7,7 @@
 //
 // Data: a cell with a cell per column: {name, numbers} or {name, cellstr of values ('' is missing), cellstr of further levels}. Models are kept here and known
 // to MATLAB by a number.
+#include "bart_build.hpp"
 #include "bart_extended_models.hpp"
 #include "bart_ordinal_call.hpp"
 #include "bart_option_names.hpp"
@@ -375,13 +376,27 @@ std::map<double, bart::BcfModel>& causal_forests() {
   return all;
 }
 
+// Models that are built in the background
+std::map<double, bart::ModelBuild>& builds() {
+  static std::map<double, bart::ModelBuild> all;
+  return all;
+}
+const bart::ModelBuild& build_of(const mxArray* number) {
+  const auto found = builds().find(scalar_of(number));
+  if (found == builds().end()) {
+    throw Failure("bartmachine:closed", "the build was deleted, or it is of another session");
+  }
+  return found->second;
+}
+
 void lock() {
   if (!mexIsLocked()) {
     mexLock();  // "clear all" must not take the models away
   }
 }
 void unlock_if_none() {
-  if (models().empty() && wrappers().empty() && multiclasses().empty() && extended_models().empty() && causal_forests().empty() && mexIsLocked()) {
+  if (models().empty() && wrappers().empty() && multiclasses().empty() && extended_models().empty() && causal_forests().empty() && builds().empty() && mexIsLocked()) {
+    bart::ModelBuild::end_all();  // waits for the threads of builds that were given up, as "clear mex" may now unload this file
     mexUnlock();
   }
 }
@@ -408,6 +423,11 @@ mxArray* keep_extended(bart::ExtendedModel model) {
 }
 mxArray* keep_causal_forest(bart::BcfModel model) {
   causal_forests().emplace(++last_number, std::move(model));
+  lock();
+  return mxCreateDoubleScalar(last_number);
+}
+mxArray* keep_build(bart::ModelBuild build) {
+  builds().emplace(++last_number, std::move(build));
   lock();
   return mxCreateDoubleScalar(last_number);
 }
@@ -1697,7 +1717,30 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     }
     require(is_numbers(in[2]) && mxGetM(in[2]) == codes.size(), "the probabilities must have a row per element of y");
     out[0] = results_of(bart::Multiclass::errors(codes.data(), mxGetPr(in[2]), static_cast<int>(codes.size()), static_cast<int>(mxGetN(in[2]))));
-  } else if (command == "xfit" || command == "xfit_ordinal") {  // (data, y or the levels from 0, options, extended options)
+  } else if (command == "kfit") {  // (as fit): the number of a build in the background, whose thread never uses MATLAB
+    arguments(3);
+    const Problem p(in[1], in[2], in[3]);
+    watched(nullptr, [&](const bart::ShareDone&) { out[0] = keep_build(bart::ModelBuild::fit(p.data.table, p.y.data(), p.call.options, p.call.num_threads)); });
+  } else if (command == "kprogress") {  // (build, whether the text is whole): the progress and R's text of it
+    arguments(2);
+    const bart::Results now = build_of(in[1]).progress();
+    out[0] = results_of(now);
+    if (nlhs > 1) {
+      out[1] = text(bart::ModelBuild::text(now, scalar_of(in[2]) != 0));
+    }
+  } else if (command == "kstop") {  // (build): what R prints
+    arguments(1);
+    out[0] = text(bart::ModelBuild::stop_text(build_of(in[1]).stop()));
+  } else if (command == "kmodel") {  // (build that is done): the number of the model
+    arguments(1);
+    const bart::ModelBuild& build = build_of(in[1]);
+    out[0] = build.is_extended() ? keep_extended(build.extended_model()) : keep(build.model());
+  } else if (command == "kfree") {
+    arguments(1);
+    builds().erase(scalar_of(in[1]));
+    unlock_if_none();
+  } else if (command == "xfit" || command == "xfit_ordinal" || command == "kxfit" || command == "kxfit_ordinal") {
+    // (data, y or the levels from 0, options, extended options); k: a build in the background
     arguments(4);
     const Data data(in[1]);
     const std::vector<double> y = numbers_of(in[2]);
@@ -1707,14 +1750,20 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     const Call c = call_of(in[3]);
     const bart::ExtendedFitOptions o = extended_options_of(c.options, in[4], data.table.num_rows);
     std::vector<std::int32_t> level;
-    if (command == "xfit_ordinal") {
+    const bool ordinal = command == "xfit_ordinal" || command == "kxfit_ordinal", waits = command[0] == 'x';
+    if (ordinal) {
       for (const int v : integers_of(in[2], "the levels")) {
         level.push_back(v);
       }
     }
     watched(c.progress, [&](const bart::ShareDone& report) {
-      out[0] = keep_extended(command == "xfit" ? bart::ExtendedModel::fit(data.table, y.data(), o, c.num_threads, report)
-                                               : bart::ExtendedModel::fit_ordinal(data.table, level.data(), o, c.num_threads, report));
+      if (waits) {
+        out[0] = keep_extended(ordinal ? bart::ExtendedModel::fit_ordinal(data.table, level.data(), o, c.num_threads, report)
+                                       : bart::ExtendedModel::fit(data.table, y.data(), o, c.num_threads, report));
+      } else {
+        out[0] = keep_build(ordinal ? bart::ModelBuild::fit_ordinal(data.table, level.data(), o, c.num_threads)
+                                    : bart::ModelBuild::fit_extended(data.table, y.data(), o, c.num_threads));
+      }
     });
   } else if (command == "xordinal") {  // (data, the levels from 0, options, extended options, name, struct): the results and the features, see bart_ordinal_call.hpp
     arguments(6);

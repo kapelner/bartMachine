@@ -56,6 +56,20 @@ The functions have the names of R's, with R's arguments. With `levels`, those of
 `cov_importance_test`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv` do what R does with an ordered factor,
 also with `linear_covariates` and `random_intercepts`; they compare models by the ranked probability score (`loss_function = :rps`).
 
+## Building in the background
+
+With `wait = false`, as R's `wait = FALSE`, `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` return at once, and the chains run in the background on threads of the engine:
+
+```julia
+build = bart_machine(X, y; num_samples = 100_000, seed = 1, num_chains = 4, wait = false)
+bart_machine_progress(build).progress       # also iterations, num_samples_completed, time_remaining_estimate; print(build)
+bart_machine_stop(build)                    # enough: use the draws that there are
+model = bart_machine_wait(build)            # Julia's other tasks run meanwhile
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its `num_samples` and chains gives. Stopped in the burn-in there is
+none, and `bart_machine_wait` throws. Not for more than two unordered classes, cross-validation, causal forests and the models built on the fits.
+
 ## MLJ
 
 `BartRegressor` and `BartClassifier` (two or more classes) are model types of [MLJ](https://juliaml.ai): its evaluation, tuning and pipelines work with them. Their hyperparameters are

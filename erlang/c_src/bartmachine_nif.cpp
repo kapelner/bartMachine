@@ -32,6 +32,7 @@ ErlNifResourceType* WRAPPER = nullptr;
 ErlNifResourceType* MULTICLASS = nullptr;
 ErlNifResourceType* EXTENDED = nullptr;
 ErlNifResourceType* BCF = nullptr;
+ErlNifResourceType* BUILD = nullptr;
 
 struct Model {
   bart_model* model;
@@ -61,6 +62,11 @@ void free_figure(ErlNifEnv*, void* object) { bart_figure_free(static_cast<Figure
 void free_wrapper(ErlNifEnv*, void* object) { bart_wrapper_free(static_cast<Wrapper*>(object)->model); }
 void free_multiclass(ErlNifEnv*, void* object) { bart_multiclass_free(static_cast<Multiclass*>(object)->model); }
 void free_extended(ErlNifEnv*, void* object) { bart_extended_free(static_cast<Extended*>(object)->model); }
+// bart_build_free() does not wait for the build's thread, so that a scheduler may call it
+struct Build {
+  bart_build* model;
+};
+void free_build(ErlNifEnv*, void* object) { bart_build_free(static_cast<Build*>(object)->model); }
 void free_bcf(ErlNifEnv*, void* object) { bart_bcf_free(static_cast<Bcf*>(object)->model); }
 // the process that made the flag has died: whatever it was waiting for is of no use any more
 void owner_down(ErlNifEnv*, void* object, ErlNifPid*, ErlNifMonitor*) { static_cast<Stop*>(object)->raised.store(1); }
@@ -407,9 +413,10 @@ bart_status on_thread(ErlNifEnv* env, const Flags& flags, std::string* message, 
   return status;
 }
 
-// Progress goes to a process as {bartmachine_progress, Tag, Share}
+// Progress goes to a process as {bartmachine_progress, Tag, Share}. The atom background in its place asks for a build in the background instead of a fit
 struct Progress {
   bool wanted = false;
+  bool background = false;
   ErlNifPid to;
   ErlNifEnv* tag_env = nullptr;
   ERL_NIF_TERM tag = 0;
@@ -419,7 +426,8 @@ struct Progress {
     }
   }
   bool read(ErlNifEnv* env, ERL_NIF_TERM term) {
-    if (is_atom(env, term, "undefined")) {
+    background = is_atom(env, term, "background");
+    if (background || is_atom(env, term, "undefined")) {
       return true;
     }
     const ERL_NIF_TERM* parts;
@@ -573,6 +581,11 @@ ERL_NIF_TERM nif_fit(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     }
     bart_model* model = nullptr;
     std::string message;
+    if (progress.background) {
+      bart_build* build = nullptr;
+      const bart_status started = on_thread(env, flags, &message, [&] { return bart_fit_start(table.table, y.data, &options.o, options.num_threads, &build); });
+      return started == BART_OK ? new_resource<Build>(env, BUILD, build, bart_build_free) : error_of(env, started, message);
+    }
     const bart_status status = on_thread(env, flags, &message, [&] {
       return bart_fit(table.table, y.data, &options.o, options.num_threads, progress.function(), &progress, &model);
     });
@@ -2577,23 +2590,71 @@ ERL_NIF_TERM nif_fit_extended(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       });
     }
     bart_extended* model = nullptr;
+    bart_build* build = nullptr;
     std::string message;
     bart_status status;
     Array<double> y;
     Array<int32_t> level;
     if (is_atom(env, argv[0], "extended") && y.read(env, argv[3]) && y.size == n && (names == nullptr || label_names.size() == 2)) {
       status = on_thread(env, flags, &message, [&] {
-        return bart_fit_extended(table.table, y.data, names, &options.o, &e, options.num_threads, progress.function(), &progress, &model);
+        return progress.background ? bart_fit_extended_start(table.table, y.data, names, &options.o, &e, options.num_threads, &build)
+                                   : bart_fit_extended(table.table, y.data, names, &options.o, &e, options.num_threads, progress.function(), &progress, &model);
       });
     } else if (is_atom(env, argv[0], "ordinal") && level.read(env, argv[3]) && level.size == n) {
       status = on_thread(env, flags, &message, [&] {
-        return bart_fit_ordinal(table.table, level.data, names, static_cast<int32_t>(label_names.size()), &options.o, &e, options.num_threads,
-                                progress.function(), &progress, &model);
+        const int32_t num_labels = static_cast<int32_t>(label_names.size());
+        return progress.background ? bart_fit_ordinal_start(table.table, level.data, names, num_labels, &options.o, &e, options.num_threads, &build)
+                                   : bart_fit_ordinal(table.table, level.data, names, num_labels, &options.o, &e, options.num_threads, progress.function(),
+                                                      &progress, &model);
       });
     } else {
       return enif_make_badarg(env);
     }
+    if (status == BART_OK && progress.background) {
+      return new_resource<Build>(env, BUILD, build, bart_build_free);
+    }
     return status == BART_OK ? new_resource<Extended>(env, EXTENDED, model, bart_extended_free) : error_of(env, status, message);
+  });
+}
+
+// build_call(Build, What). What: progress -> {ok, [{Name, Dims, Numbers}]}; {text, Whole} -> {ok, Binary}; stop -> {ok, Binary}, what R prints;
+// model -> {ok, Ref}, of an extended model if the build is of one, once it is done. None of them waits.
+ERL_NIF_TERM nif_build_call(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    void* object;
+    if (!enif_get_resource(env, argv[0], BUILD, &object)) {
+      return enif_make_badarg(env);
+    }
+    bart_build* build = static_cast<Build*>(object)->model;
+    const ERL_NIF_TERM* parts;
+    int arity;
+    int32_t whole;
+    if (is_atom(env, argv[1], "progress")) {
+      bart_results* r = nullptr;
+      const bart_status status = bart_build_progress(build, &r);
+      return status == BART_OK ? results_term(env, r) : error_of(env, status, bart_last_error());
+    } else if (enif_get_tuple(env, argv[1], &arity, &parts) && arity == 2 && is_atom(env, parts[0], "text") && get_flag(env, parts[1], &whole)) {
+      struct Free {
+        bart_results* r = nullptr;
+        ~Free() { bart_results_free(r); }
+      } now;
+      const bart_status status = bart_build_progress(build, &now.r);
+      return status == BART_OK ? text_term(env, [&](char* buffer, std::size_t* size) { return bart_build_text(now.r, whole, buffer, size); })
+                               : error_of(env, status, bart_last_error());
+    } else if (is_atom(env, argv[1], "stop")) {
+      int32_t was_running = 0;
+      const bart_status status = bart_build_stop(build, &was_running);
+      return status == BART_OK ? ok(env, binary_of(env, std::string(bart_build_stop_text(was_running)))) : error_of(env, status, bart_last_error());
+    } else if (is_atom(env, argv[1], "model") && bart_build_is_extended(build) != 0) {
+      bart_extended* model = nullptr;
+      const bart_status status = bart_build_extended(build, &model);
+      return status == BART_OK ? new_resource<Extended>(env, EXTENDED, model, bart_extended_free) : error_of(env, status, bart_last_error());
+    } else if (is_atom(env, argv[1], "model")) {
+      bart_model* model = nullptr;
+      const bart_status status = bart_build_model(build, &model);
+      return status == BART_OK ? new_model(env, model) : error_of(env, status, bart_last_error());
+    }
+    return enif_make_badarg(env);
   });
 }
 
@@ -3148,8 +3209,9 @@ int load(ErlNifEnv* env, void**, ERL_NIF_TERM) {
   EXTENDED = enif_open_resource_type(env, nullptr, "bartmachine_extended", free_extended, flags, nullptr);
   BCF = enif_open_resource_type(env, nullptr, "bartmachine_bcf", free_bcf, flags, nullptr);
   FIGURE = enif_open_resource_type(env, nullptr, "bartmachine_figure", free_figure, flags, nullptr);
+  BUILD = enif_open_resource_type(env, nullptr, "bartmachine_build", free_build, flags, nullptr);
   STOP = enif_open_resource_type_x(env, "bartmachine_stop", &stop, flags, nullptr);
-  return MODEL != nullptr && FIGURE != nullptr && STOP != nullptr && WRAPPER != nullptr && MULTICLASS != nullptr && EXTENDED != nullptr && BCF != nullptr ? 0 : 1;
+  return MODEL != nullptr && FIGURE != nullptr && STOP != nullptr && WRAPPER != nullptr && MULTICLASS != nullptr && EXTENDED != nullptr && BCF != nullptr && BUILD != nullptr ? 0 : 1;
 }
 
 int upgrade(ErlNifEnv* env, void** data, void**, ERL_NIF_TERM info) { return load(env, data, info); }
@@ -3159,6 +3221,7 @@ ErlNifFunc functions[] = {
     {"default_options", 0, nif_default_options, 0},
     {"stop_new", 0, nif_stop_new, 0},
     {"stop_set", 2, nif_stop_set, 0},
+    {"build_call", 2, nif_build_call, 0},
     {"fit", 7, nif_fit, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"serialize", 1, nif_serialize, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"deserialize", 1, nif_deserialize, ERL_NIF_DIRTY_JOB_CPU_BOUND},

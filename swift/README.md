@@ -82,6 +82,22 @@ let test = try Bart.covImportanceTest(x, grade, labels: ["low", "middle", "high"
 let shown = try tuned.pdPlot(x, j: "age", values: [30, 50, 70])    // shown.averages["high"], shown.figure
 ```
 
+## Building in the background
+
+R's `bartMachine(wait = FALSE)` is `Bart.bartMachineNoWait` (and `bartMachineExtendedNoWait`, `bartMachineOrdinalNoWait`), as it returns another type: a `BartMachineBuild`, at once, while
+threads of the engine build the model.
+
+```swift
+let build = try Bart.bartMachineNoWait(x, .numeric(y), options: options)
+let share = try build.bartMachineProgress().progress    // also numSamplesCompleted, timeRemainingEstimate; print(build)
+try build.bartMachineStop()                             // enough: use the draws that there are
+let model = try build.bartMachineWait()                 // its StopFlag ends the waiting, not the build
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`bartMachineWait` throws. A build that nothing refers to is given up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+(`Bart.bartMachineAsync` waits for the whole model in a task, and cancelling it gives the fit up.)
+
 ## Cross-validation as in R, and R's messages
 
 `Bart.bartMachineCV` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.

@@ -1,6 +1,7 @@
 // The addon for Node: the engine's C++ interface (bart.hpp) for lib/api.js, which has checked and converted the arguments. Every call that can take long runs on
 // a thread of Node's pool and returns { promise, stop }. A table is an array with [name, Float64Array] or [name, Int32Array of codes, levels] per column; what
 // comes from JavaScript is copied, as the caller could change or detach it meanwhile.
+#include "bart_build.hpp"
 #include "bart_extended_models.hpp"
 #include "bart_option_names.hpp"
 #include "bart_ordinal_call.hpp"
@@ -281,7 +282,7 @@ double number(const Napi::Value& v) { return v.As<Napi::Number>().DoubleValue();
 
 // The constructors of this environment
 struct Classes {
-  Napi::FunctionReference model, figure, wrapper, multiclass, extended, bcf;
+  Napi::FunctionReference model, figure, wrapper, multiclass, extended, bcf, build;
 };
 
 // A plot of the R package
@@ -2157,6 +2158,88 @@ Napi::Value fit_ordinal(const Napi::CallbackInfo& info) {
   });
 }
 
+// A model that is built in the background, on a thread that never uses JavaScript and is not waited for when this is freed
+class Build : public Napi::ObjectWrap<Build> {
+ public:
+  static Napi::Function define(Napi::Env env) {
+    return DefineClass(env, "Build", {InstanceMethod("progress", &Build::progress), InstanceMethod("stop", &Build::stop), InstanceMethod("model", &Build::model),
+                                      InstanceMethod("free", &Build::free)});
+  }
+  // { promise, stop } of the start, which prepares the data
+  static Napi::Value start(Napi::Env env, std::function<bart::ModelBuild()> start) {
+    const auto build = std::make_shared<std::optional<bart::ModelBuild>>();
+    return Job::start(env, env.Null(), [=](const bart::ShareDone&) { *build = start(); }, [=](Napi::Env e) {
+      const Napi::Object o = e.GetInstanceData<Classes>()->build.New({});
+      Unwrap(o)->build_ = std::move(*build);
+      return o;
+    });
+  }
+  explicit Build(const Napi::CallbackInfo& info) : Napi::ObjectWrap<Build>(info) {}
+
+ private:
+  std::optional<bart::ModelBuild> build_;
+
+  const bart::ModelBuild& build() const {
+    if (!build_) {
+      throw error_of(Env(), "the build was freed", "INVALID");
+    }
+    return *build_;
+  }
+  Napi::Value progress(const Napi::CallbackInfo& info) { return results_of(info.Env(), build().progress()); }
+  Napi::Value stop(const Napi::CallbackInfo& info) { return Napi::Boolean::New(info.Env(), build().stop()); }
+  Napi::Value model(const Napi::CallbackInfo& info) {
+    const bart::ModelBuild& b = build();
+    try {
+      return b.is_extended() ? Extended::make(info.Env(), b.extended_model()) : Model::make(info.Env(), b.model());
+    } catch (const Napi::Error&) {
+      throw;
+    } catch (const std::exception& e) {
+      throw error_of(info.Env(), e.what(), "FAILED");
+    }
+  }
+  Napi::Value free(const Napi::CallbackInfo& info) {
+    build_.reset();
+    return info.Env().Undefined();
+  }
+};
+
+// As fit(), without onProgress: (table, y, classification, options, threads)
+Napi::Value start_fit(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const auto p = std::make_shared<Problem>(info);
+    return Build::start(info.Env(), [=] { return bart::ModelBuild::fit(p->data.table, p->y.data(), p->options, p->num_threads); });
+  });
+}
+
+// (table, y, classification, options, threads, extended options)
+Napi::Value start_extended(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const auto p = std::make_shared<Problem>(info);
+    const bart::ExtendedFitOptions o = extended_options_of(info[3], info[5], info[2].ToBoolean());
+    return Build::start(info.Env(), [=] { return bart::ModelBuild::fit_extended(p->data.table, p->y.data(), o, p->num_threads); });
+  });
+}
+
+// (table, rows, levels from 0, options, extended options, threads)
+Napi::Value start_ordinal(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const int rows = integer(info[1]), threads = integer(info[5]);
+    const auto data = std::make_shared<Data>(info[0], rows);
+    const std::vector<std::int32_t> level = numbers_of<std::int32_t>(info[2]);
+    if (level.size() != static_cast<std::size_t>(rows)) {
+      throw std::invalid_argument("y must have an element per row of the data");
+    }
+    const bart::ExtendedFitOptions o = extended_options_of(info[3], info[4], false);
+    return Build::start(info.Env(), [=] { return bart::ModelBuild::fit_ordinal(data->table, level.data(), o, threads); });
+  });
+}
+
+// (progress of a build, whether with the line that says what it is)
+Napi::Value build_text(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] { return Napi::String::New(info.Env(), bart::ModelBuild::text(results_from(info[0]), info[1].ToBoolean())); });
+}
+Napi::Value build_stop_text(const Napi::CallbackInfo& info) { return Napi::String::New(info.Env(), bart::ModelBuild::stop_text(info[0].ToBoolean())); }
+
 // What the functions with many ordinal models take first: (table, rows, levels from 0, options, extended options, threads, onProgress)
 struct OrdinalProblem {
   Data data;
@@ -2306,6 +2389,7 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   classes->multiclass = Napi::Persistent(MulticlassModel::define(env));
   classes->extended = Napi::Persistent(Extended::define(env));
   classes->bcf = Napi::Persistent(Bcf::define(env));
+  classes->build = Napi::Persistent(Build::define(env));
   env.SetInstanceData(classes);
   exports.Set("replicate_inclusion", Napi::Function::New(env, replicate_inclusion));
   exports.Set("replicate_interactions", Napi::Function::New(env, replicate_interactions));
@@ -2347,6 +2431,11 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("deserialize_multiclass", Napi::Function::New(env, deserialize_multiclass));
   exports.Set("fit_extended", Napi::Function::New(env, fit_extended));
   exports.Set("fit_ordinal", Napi::Function::New(env, fit_ordinal));
+  exports.Set("start_fit", Napi::Function::New(env, start_fit));
+  exports.Set("start_extended", Napi::Function::New(env, start_extended));
+  exports.Set("start_ordinal", Napi::Function::New(env, start_ordinal));
+  exports.Set("build_text", Napi::Function::New(env, build_text));
+  exports.Set("build_stop_text", Napi::Function::New(env, build_stop_text));
   exports.Set("ordinal_function", Napi::Function::New(env, ordinal_function));
   exports.Set("fit_ordinal_cv", Napi::Function::New(env, fit_ordinal_cv));
   exports.Set("ordinal_cv_try_messages", Napi::Function::New(env, ordinal_cv_try_messages));

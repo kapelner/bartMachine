@@ -20,10 +20,17 @@ import (
 // say prints a text of the engine, whole lines, to the standard output.
 func (s *session) say(write func(buffer *C.char, size *C.size_t) C.bart_status) error {
 	text, err := s.text(write)
-	if err == nil && text != "" {
-		_, err = fmt.Fprintln(os.Stdout, strings.TrimSuffix(text, "\n"))
+	if err == nil {
+		printText(text)
 	}
 	return err
+}
+
+// printText prints lines of the engine, if there are any.
+func printText(text string) {
+	if text != "" {
+		fmt.Fprintln(os.Stdout, strings.TrimSuffix(text, "\n"))
+	}
 }
 
 // warn writes a warning of the engine, if there is one, to the standard error.

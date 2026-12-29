@@ -9,6 +9,7 @@ report what fails, and what works, at
 
 {p2colset 5 30 32 2}{...}
 {p2col:{cmd:bart_machine_load} {hline 2}}load a model from a file{p_end}
+{p2col:{cmd:bartmachine_drop} {hline 2}}free models{p_end}
 {p2colreset}{...}
 
 
@@ -29,6 +30,9 @@ report what fails, and what works, at
 {p 4 6 2}
 Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 
+{p 8 20 2}
+{cmd:bartmachine_drop} [{it:names} | {cmd:_all}]
+
 
 {title:Description}
 
@@ -37,6 +41,9 @@ Loads a model that {helpb bart_machine_save}, or bartMachine in another language
 
 {pstd}
 A file from another language has no JSON file beside it. Its predictors, which of them are factors and the names of the classes are in the model file. If these names are not numbers, or the file has none (those of bartMachine 2.2), give the two values of the response with {opt classes()}, that whose probability is predicted last; the output says which value is which class. Values that contradict the file, also in the other order, are an error. For the commands that fit models again name the response with {opt depvar()}; they then use the defaults of the engine unless options are given.
+
+{pstd}
+Removes models from memory and frees their memory: the models named, all of them, or without arguments the current one ({cmd:e(model_name)}). A command that needs a model that was dropped says so. A model is also replaced when another is fitted or loaded under its name.
 
 
 {title:Examples}
@@ -47,6 +54,18 @@ Not run in Stata (see the note at the top).{p_end}
 {phang2}{cmd:. bart_machine_load using mymodel}{p_end}
 {phang2}{cmd:. predict yhat}{p_end}
 {phang2}{cmd:. bart_machine_load using from_r.bart, classes(0 1) depvar(y) name(fromr)}{p_end}
+{phang2}{cmd:. bartmachine_drop}{p_end}
+{phang2}{cmd:. bartmachine_drop _all}{p_end}
+
+
+{title:Stored results}
+
+{pstd}
+{cmd:bartmachine_drop} stores the following in {cmd:r()}:
+
+{synoptset 24 tabbed}{...}
+{p2col 5 24 28 2: Macros}{p_end}
+{synopt:{cmd:r(dropped)}}the names of the models that were dropped{p_end}
 
 
 {title:Also see}

@@ -84,6 +84,13 @@ public record RunOptions(int numThreads, Progress progress, boolean verbose, boo
         return new RunOptions(numThreads, progress, verbose, printTreeIllustrations);
     }
 
+    /** For the builds in the background, whose thread calls no function of Java. */
+    void refuseProgress() {
+        if (progress != null) {
+            throw new IllegalArgumentException("a progress function is not called for a build in the background: ask bartMachineProgress() of the build instead");
+        }
+    }
+
     /** For the models that R does not draw. */
     void refuseTreeIllustrations(String models) {
         if (printTreeIllustrations) {

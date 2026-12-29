@@ -178,6 +178,63 @@ export interface IllustrationOptions {
   printTreeIllustrations?: boolean;
 }
 
+/** How far a {@link BartMachineBuild} is: what R's `bart_machine_progress()` returns */
+export interface BuildProgress {
+  /** How many iterations each chain has done, burn-in included */
+  iterations: number[];
+  /** How many each will do */
+  numIterations: number;
+  /** The draws after the burn-in so far, of all chains */
+  numSamplesCompleted: number;
+  /** The draws that were asked for */
+  numSamples: number;
+  /** The share of the iterations that is done */
+  progress: number;
+  /** Whether nothing runs any more */
+  done: boolean;
+  /** Whether `bartMachineStop` ended the build */
+  stopped: boolean;
+  /** Whether it ended by an error, with which `bartMachineWait` rejects */
+  failed: boolean;
+  timeElapsedInMin: number;
+  /** In minutes; null before the first iteration, after a stop and when done */
+  timeRemainingEstimate: number | null;
+}
+
+/**
+ * A model that the engine is building in the background, on threads of its own, made by `wait: false` of {@link bartMachine}, {@link bartMachineExtended} and
+ * {@link bartMachineOrdinal} (R's `wait = FALSE`), in Node only. It is no model yet: `bartMachineWait` gives that. `String(build)` is what R prints of it. The build ends with the
+ * program, some time after nothing refers to it any more, or with `free()`.
+ */
+export class BartMachineBuild<Model = BartMachine | ExtendedModel> {
+  private constructor();
+  /** R's `bart_machine_progress()`. verbose: also print it (`console.log`), as R does */
+  bartMachineProgress(options?: { verbose?: boolean }): BuildProgress;
+  /**
+   * R's `bart_machine_stop()`: ends the build early, and returns at once. `bartMachineWait` then gives the model with the draws that were made after the burn-in, the same number
+   * from every chain: the chains behind the furthest one first catch up with it, and those less than half as far are left out. It is the model that a run with its seed,
+   * chains and samples gives. A build that has ended stays as it is.
+   */
+  bartMachineStop(options?: { verbose?: boolean }): this;
+  /**
+   * R's `bart_machine_wait()`: resolves to the model when it is built, the same one every time. With a seed it is the model that `wait: true` gives. signal ends the waiting,
+   * not the build. Rejects with a {@link BartError} of code `FAILED` if the build failed, or was stopped before the burn-in was over, as there are no draws then.
+   */
+  bartMachineWait(options?: { signal?: AbortSignal }): Promise<Model>;
+  /** Gives the build up, if it still runs, and frees it. A model that it gave stays. */
+  free(): void;
+  toString(): string;
+}
+
+/** Of {@link bartMachine}, {@link bartMachineExtended} and {@link bartMachineOrdinal} */
+export interface WaitOptions {
+  /**
+   * false resolves to a {@link BartMachineBuild} as soon as the data are prepared, while the model is built in the background: ask it, stop it or wait for it. In Node only, as
+   * WebAssembly has no threads here; not for three or more classes that have no order, and without `onProgress` and `signal`. The default is true.
+   */
+  wait?: boolean;
+}
+
 export interface WorkOptions extends CallOptions, VerboseOptions {
   /** Whether numbers in y are classes. By default the type of y decides: strings and booleans are classes. */
   classification?: boolean;
@@ -629,6 +686,9 @@ export function classificationErrors(
 ): { counts: [[number, number], [number, number]]; misclassification_error: number; brier_score: number; log_loss: number };
 /** The options of a model with their defaults, as the engine has them. null: not set. */
 export function defaultOptions(): Required<ModelOptions>;
+/** With `wait: false`, {@link bartMachine} resolves to a {@link BartMachineBuild}, of an {@link ExtendedModel} where it would make one. */
+export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { wait: false } & ({ quantile: number } | { responseTransform: "log" } | { nonparametricErrors: true })): Promise<BartMachineBuild<ExtendedModel>>;
+export function bartMachine(x: Data, y: ArrayLike<Label>, options: FitOptions & IllustrationOptions & { wait: false }): Promise<BartMachineBuild<BartMachine>>;
 /** With `quantile`, {@link bartMachine} makes an {@link ExtendedModel} of that quantile of y, as {@link bartMachineExtended}. */
 export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { quantile: number }): Promise<ExtendedModel>;
 /** With `responseTransform: "log"`, {@link bartMachine} makes an {@link ExtendedModel} of log(y), as {@link bartMachineExtended}. */
@@ -639,7 +699,7 @@ export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitO
  * Fits a BART model. y: numbers for a regression; strings or booleans with two values for a classification. With `seed` and `numChains` the model is the same
  * on every machine and for any number of threads.
  */
-export function bartMachine(x: Data, y: ArrayLike<Label>, options?: FitOptions & IllustrationOptions): Promise<BartMachine>;
+export function bartMachine(x: Data, y: ArrayLike<Label>, options?: FitOptions & IllustrationOptions & { wait?: true }): Promise<BartMachine>;
 /** With more than two classes in y, {@link bartMachine} makes a {@link MulticlassModel}, as {@link bartMachineMulticlass}, and takes its options. */
 export function bartMachine(x: Data, y: ArrayLike<Label>, options?: MulticlassFitOptions): Promise<BartMachine | MulticlassModel>;
 /** A model of any kind: what {@link bartMachineLoad} and {@link fromBytes} give; `instanceof` tells which. */
@@ -1369,7 +1429,7 @@ export interface PartOptions {
   randomIntercepts?: string;
 }
 /** Of {@link bartMachineExtended} */
-export interface ExtendedFitOptions extends ModelOptions, WorkOptions, PartOptions, IllustrationOptions {
+export interface ExtendedFitOptions extends ModelOptions, WorkOptions, PartOptions, IllustrationOptions, WaitOptions {
   /** Whether the response of each row is right censored: it is then at least y */
   censored?: ArrayLike<boolean | number>;
   /** Instead, the response of each row lies between y and this: equal where it is observed exactly, Infinity where it is right censored */
@@ -1382,7 +1442,7 @@ export interface ExtendedFitOptions extends ModelOptions, WorkOptions, PartOptio
   probRuleClass?: number;
 }
 /** Of {@link bartMachineOrdinal} */
-export interface OrdinalFitOptions extends ModelOptions, CallOptions, VerboseOptions, PartOptions, IllustrationOptions {
+export interface OrdinalFitOptions extends ModelOptions, CallOptions, VerboseOptions, PartOptions, IllustrationOptions, WaitOptions {
   onProgress?: (share: number) => boolean | void;
   /** "probit" (the default), or the cumulative complementary log-log link, which takes neither a linear part nor random intercepts */
   ordinalLink?: "probit" | "cloglog";
@@ -1521,11 +1581,13 @@ export class ExtendedModel {
  * heteroskedastic noise need a regression. At least one must be given. `covPriorVec` and `interactionConstraints` are on all columns of x; the constraints
  * must not name one that the trees do not split on.
  */
+export function bartMachineExtended(x: Data, y: ArrayLike<Label>, options: ExtendedFitOptions & { wait: false }): Promise<BartMachineBuild<ExtendedModel>>;
 export function bartMachineExtended(x: Data, y: ArrayLike<Label>, options?: ExtendedFitOptions): Promise<ExtendedModel>;
 /**
  * A model of an ordinal response with three or more levels (R's `bartMachine()` with an ordered factor). levels: the labels from the lowest to the highest, each
  * of which must occur in y.
  */
+export function bartMachineOrdinal(x: Data, y: ArrayLike<Label>, levels: Label[], options: OrdinalFitOptions & { wait: false }): Promise<BartMachineBuild<ExtendedModel>>;
 export function bartMachineOrdinal(x: Data, y: ArrayLike<Label>, levels: Label[], options?: OrdinalFitOptions): Promise<ExtendedModel>;
 
 /** Of {@link bartMachineBcf}. The options of {@link bartMachine} are those of mu, with R's defaults of this model: 200 trees, 500 iterations of burn-in, 1000 samples. */
@@ -1642,5 +1704,6 @@ declare const api: {
   bartMachineOrdinal: typeof bartMachineOrdinal;
   BcfModel: typeof BcfModel;
   bartMachineBcf: typeof bartMachineBcf;
+  BartMachineBuild: typeof BartMachineBuild;
 };
 export default api;

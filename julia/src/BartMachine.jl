@@ -28,9 +28,10 @@ export calc_credible_intervals, calc_prediction_intervals, pd_plot, plot_converg
 export get_var_props_over_chain, get_linear_part, get_cutpoints, get_error_density, bart_machine_aft_survival, bart_machine_hazard_ratio, bcf_effects, extract_raw_node_data
 export node_prediction_training_data_indices, get_projection_weights, bart_machine_convergence_diagnostics, check_assumption_homoskedasticity
 export check_assumption_independence, check_assumption_error_normality, summary_values, tidy, glance, augment, bart_machine_build_info, bart_machine_save, bart_machine_load
+export bart_machine_progress, bart_machine_stop, bart_machine_wait
 export set_bart_machine_gpu, bart_machine_gpu_status, bart_machine_gpu_devices
 # The models, their options and what they are
-export BartModel, BartMulticlassModel, BartWrapperModel, BartExtendedModel, BartBcfModel, StopFlag, request!, reset!, fit
+export BartModel, BartMulticlassModel, BartWrapperModel, BartExtendedModel, BartBcfModel, BartMachineBuild, StopFlag, request!, reset!, fit
 export default_options, default_multiclass_options, default_wrapper_options, default_bcf_options, engine_version
 export feature_names, training_columns, num_rows, num_trees, num_samples, num_features, num_iterations, num_chains, num_burn_in, is_classification, class_names, set_classes!
 export kind, kind_of, bytes, roles, use_missing_data, event_level, multiclass_method, class_order, reference_class, covariances, tree_model, linear_covariates
@@ -52,6 +53,7 @@ include("plots.jl")
 include("wrappers.jl")
 include("tuning.jl")
 include("extended.jl")
+include("background.jl")
 include("ordinal.jl")
 include("nodes.jl")
 include("checks.jl")

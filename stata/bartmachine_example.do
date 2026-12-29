@@ -200,6 +200,15 @@ get_cutpoints using bm_cutpoints, replace
 bart_machine price mpg weight i.foreign, nonparametric_errors seed(1) num_chains(4) name(free)
 get_error_density using bm_error_density, replace
 
+* ---- A model that is built in the background, and stopped early with the draws that there are
+bart_machine price mpg weight i.foreign, num_samples(1000000) seed(1) num_chains(2) name(early) nowait
+sleep 1000
+bart_machine_progress, name(early)
+display "share done: " r(progress)
+bart_machine_stop, name(early)
+bart_machine_wait, name(early)
+display "draws: " e(num_samples)
+
 generate repairs = cond(runiform() < 0.4, 0, exp(rnormal(mpg / 20, 0.3)))
 bart_machine_hurdle repairs mpg weight i.foreign, seed(1) num_chains(4) name(hurdle)
 predict pzero, probzero

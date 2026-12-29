@@ -69,6 +69,11 @@ program define bart_machine, eclass
     if "`bm_rc'" != "0" {
         exit `bm_rc'
     }
+    if "`bm_building'" == "1" {
+        * the option nowait: there is no model yet, which bart_machine_wait posts
+        ereturn clear
+        exit
+    }
 
     ereturn post, esample(`touse') obs(`bm_n')
     ereturn scalar classification = `bm_classification'

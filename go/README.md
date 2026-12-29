@@ -104,6 +104,21 @@ What R does with many ordinal models has functions with `Ordinal` in their names
 The documentation, with a guide and examples that are tests, is at <https://pkg.go.dev/github.com/kapelner/bartMachine/go/v2>. The
 [vignette](docs/vignette.md) is the counterpart of R's, with the same numbers; its code is the test `vignette_test.go` (build tag `vignette`).
 
+## Building in the background
+
+R's `bartMachine(wait = FALSE)` is `BartMachineNoWait` (and `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait`), as it returns another type: a `BartMachineBuild`, at once, while
+threads of the engine build the model.
+
+```go
+build, err := bartmachine.BartMachineNoWait(x, y, opts)
+now, err := build.BartMachineProgress()         // now.Progress, now.NumSamplesCompleted, now.TimeRemainingEstimate; fmt.Println(build)
+err = build.BartMachineStop()                   // enough: use the draws that there are
+model, err := build.BartMachineWait(ctx)        // a done ctx ends the waiting, not the build
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`BartMachineWait` returns an error. `Close` gives a build up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+
 ## The assumptions about the noise, and a model as numbers
 
 R's `check_assumption_homoskedasticity()`, `check_assumption_independence()` and `check_assumption_error_normality()` test, for a regression that was just fitted,

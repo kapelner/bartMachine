@@ -373,10 +373,12 @@ module BartMachine
     #   and combines with all but censoring; `quantile`, a model of a quantile of y, needs none either and combines with linear covariates and random intercepts.
     #   Nor does `nonparametric_errors: true` (with `error_prior:`), which combines with linear covariates only.
     # @param print_tree_illustrations as in {bart_machine}: the trees of f(x), without the other parts of the model
-    # @return [ExtendedModel]
+    # @param wait as in {bart_machine}: false returns a {BartMachineBuild} at once
+    # @return [ExtendedModel, BartMachineBuild]
     def bart_machine_extended(x, y, linear_covariates: nil, random_intercepts: nil, censored: nil, y_upper: nil, heteroskedastic: false, num_variance_trees: nil,
                      prob_rule_class: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil,
-                     print_tree_illustrations: false, **options)
+                     print_tree_illustrations: false, wait: true, **options)
+      refuse_in_background(wait, progress)
       arguments, classes = problem(x, y, classification, positive_class, options.except(:verbose))
       table, response, classified, given = arguments
       rows = Data.size(table)
@@ -394,9 +396,10 @@ module BartMachine
         target = classes ? Model.label(classes.last).encode("UTF-8") : "1"
         say(Core.extended_fit_messages(table, rows, classified, given, extended, false, target, !classified && !of_log?(options) && y.to_a.all?(Integer)))
       end
-      core = Core::Extended.fit(table, response, classified, given, extended, threads(num_threads), progress)
-      illustrate(core.trees, options[:verbose]) if print_tree_illustrations
-      ExtendedModel.new(core, classes)
+      complete = extended_completion(classes, print_tree_illustrations, options[:verbose])
+      return BartMachineBuild.new(Core::Build.fit_extended(table, response, classified, given, extended, threads(num_threads)), &complete) unless wait
+
+      complete.call(Core::Extended.fit(table, response, classified, given, extended, threads(num_threads), progress))
     end
 
     # A model of an ordinal response (R: bartMachine() with an ordered factor of three or more levels): a cumulative probit or cloglog model.
@@ -408,14 +411,17 @@ module BartMachine
     # @param random_intercepts as in {bart_machine_extended}
     # @param print_tree_illustrations as in {bart_machine_extended}
     # @param options those of {bart_machine}, as in {bart_machine_extended}
-    # @return [ExtendedModel]
+    # @param wait as in {bart_machine}: false returns a {BartMachineBuild} at once
+    # @return [ExtendedModel, BartMachineBuild]
     def bart_machine_ordinal(x, y, levels, ordinal_link: nil, linear_covariates: nil, random_intercepts: nil, num_threads: nil, progress: nil,
-                    print_tree_illustrations: false, **options)
+                    print_tree_illustrations: false, wait: true, **options)
+      refuse_in_background(wait, progress)
       problem = ordinal_problem_of(x, y, levels, ordinal_link, linear_covariates, random_intercepts, options.except(:verbose))
       say(Core.extended_fit_messages(problem.table, problem.codes.size, false, problem.given, problem.extended, true, "1", false)) if options[:verbose]
-      core = Core::Extended.fit_ordinal(*problem.arguments, threads(num_threads), progress)
-      illustrate(core.trees, options[:verbose]) if print_tree_illustrations
-      ExtendedModel.new(core, problem.levels)
+      complete = extended_completion(problem.levels, print_tree_illustrations, options[:verbose])
+      return BartMachineBuild.new(Core::Build.fit_ordinal(*problem.arguments, threads(num_threads)), &complete) unless wait
+
+      complete.call(Core::Extended.fit_ordinal(*problem.arguments, threads(num_threads), progress))
     end
 
     # @return [Hash{Symbol => Object}] the options of {bart_machine_bcf} with their defaults: those of {default_options} for mu, of which it has more trees and a longer
@@ -450,6 +456,14 @@ module BartMachine
     end
 
     private
+
+    # What makes the model of what the engine built
+    def extended_completion(classes, illustrations, verbose)
+      lambda do |core|
+        illustrate(core.trees, verbose) if illustrations
+        ExtendedModel.new(core, classes)
+      end
+    end
 
     # as the compiled part takes them: without those that were not given
     def extended_options(linear_covariates, random_intercepts, **others)

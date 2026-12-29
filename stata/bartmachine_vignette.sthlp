@@ -1381,7 +1381,7 @@ chain, as in R:{p_end}
 
 {pstd}
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's {cmd:var_selection_by_permute_cv} chooses the rule by
-cross-validation, and here it chooses the local rule. The package has it as {helpb var_selection_by_permute_cv}, with
+cross-validation, and here it chooses the local rule. The package has it as {cmd:var_selection_by_permute_cv}, with
 R's results; it repeats the selection in every fold, so this page does not run it.{p_end}
 
 {title:Priors and interactions}

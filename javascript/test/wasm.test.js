@@ -1,4 +1,5 @@
 // The WebAssembly build, which is made for browsers, run here in Node. It is skipped if wasm/ was not built (npm run build:wasm).
+import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 
@@ -29,6 +30,12 @@ if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   ordinalSuite("wasm", bart);
   nonparametricErrorsSuite("wasm", bart, { threaded: false });
   logLinearSuite("wasm", bart);
+  test("wasm: no models in the background, as there are no threads", async () => {
+    const refusal = { name: "BartError", code: "FAILED", message: /Web Worker/ };
+    await assert.rejects(bart.bartMachine([[1], [2]], [1, 2], { wait: false }), refusal);
+    await assert.rejects(bart.bartMachineExtended([[1], [2]], [1, 2], { heteroskedastic: true, wait: false }), refusal);
+    await assert.rejects(bart.bartMachineOrdinal([[1], [2], [3]], [1, 2, 3], [1, 2, 3], { wait: false }), refusal);
+  });
 } else {
   test("wasm", { skip: "wasm/ was not built" }, () => {});
 }

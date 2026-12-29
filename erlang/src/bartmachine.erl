@@ -32,6 +32,7 @@ Models are freed by the garbage collector.
 
 -export([reduce/2, mean/1, regression_errors/2, classification_errors/3]).
 -export([default_options/0, engine_version/0, new_stop/0, stop/1, reset/1]).
+-export([bart_machine_progress/1, bart_machine_progress/2, bart_machine_stop/1, bart_machine_stop/2, bart_machine_wait/1, bart_machine_wait/2]).
 -export([bart_machine/2, bart_machine/3, replicates/4, bart_machine_arr/3, bart_machine_arr/4, predict/2, predict/3, predict/5,
          predict_bart_machine_arr/2, predict_bart_machine_arr/3, predict_class/2, predict_class/3, bart_predict_for_test_data/3,
          bart_predict_for_test_data/4, bart_machine_get_posterior/2, bart_machine_get_posterior/3, calc_credible_intervals/2,
@@ -60,12 +61,13 @@ Models are freed by the garbage collector.
          plot_sigsqs_histogram/2, plot_investigate_var_importance/2, plot_interaction_investigator/2, plot_rmse_by_num_trees/1, plot_cov_importance_test/2,
          plot_var_selection_by_permute/2, figure_png/2, figure_rgba/2, figure_json/1, shapiro_wilk/1]).
 
--export_type([extended/0, bcf/0, multiclass/0, wrapper/0, results/0, model/0, table/0, response/0, options/0, reason/0, stop/0, figure/0, number_or_missing/0]).
+-export_type([build/0, extended/0, bcf/0, multiclass/0, wrapper/0, results/0, model/0, table/0, response/0, options/0, reason/0, stop/0, figure/0, number_or_missing/0]).
 
 -opaque model() :: {bartmachine_model, reference(), undefined | {term(), term()}, pos_integer()}.
 -opaque multiclass() :: {bartmachine_multiclass, reference(), pos_integer()}.
 -opaque extended() :: {bartmachine_extended, reference(), pos_integer()}.
 -opaque bcf() :: {bartmachine_bcf, reference(), pos_integer()}.
+-opaque build() :: {bartmachine_build, reference(), undefined | extended | {term(), term()}, pos_integer(), options()}.
 -opaque wrapper() :: {bartmachine_wrapper, reference(), pos_integer()}.
 -type results() :: #{atom() => [number_or_missing()] | [[number_or_missing()]]}.
 -opaque stop() :: {bartmachine_stop, reference()}.
@@ -215,14 +217,18 @@ the sampler starts); and `print_tree_illustrations`: `true` also draws the trees
 posterior sample with its trees side by side: `BART_sample_00001.png`, `BART_sample_00002.png`, ... At a split is its rule, which sends a row to the left, at a
 leaf its value. This is slow, and there are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
 With `response_transform => log`, a `quantile` or `nonparametric_errors => true` the model is that of `bart_machine_extended/3`.
+
+`wait => false` gives a build at once, while the model is built in the background: `bart_machine_progress/1` tells how far it is, `bart_machine_stop/1` ends it early and
+`bart_machine_wait/1` gives the model. Not for more than two classes that have no order, and without `progress` and `stop`.
 """.
--spec bart_machine(table(), response(), options()) -> result(model() | multiclass() | extended()).
+-spec bart_machine(table(), response(), options()) -> result(model() | multiclass() | extended() | build()).
 bart_machine(X, Y, Opts) ->
     case is_multiclass(Y, Opts) of
         true ->
             guarded(fun() ->
                 refuse_illustrations(Opts),
-                bart_machine_multiclass(X, Y, maps:remove(print_tree_illustrations, Opts))
+                waits(Opts) orelse invalid("wait = FALSE does not go with a response of more than two unordered classes."),
+                bart_machine_multiclass(X, Y, maps:without([print_tree_illustrations, wait], Opts))
             end);
         false ->
             case is_log(Opts) orelse is_quantile(Opts) orelse is_nonparametric(Opts) of
@@ -247,12 +253,14 @@ is_multiclass(_, _) -> false.
 
 fit_two(X, Y, Opts) ->
     guarded(fun() ->
-        {Table, Response, Options} = Problem = problem(X, Y, Opts, [target, print_tree_illustrations]),
+        {Table, Response, Options} = Problem = problem(X, Y, Opts, [target, print_tree_illustrations, wait]),
         Draw = flag(print_tree_illustrations, Opts, false),
         {Columns, N, _} = Table,
         {YBin, _, Classes} = Response,
         verbose(Opts) andalso message(fit_messages(Problem, Y, Opts)),
-        case bartmachine_nif:fit(Columns, N, YBin, Options, progress(Opts), caller_flag(), user_flag(Opts)) of
+        Waits = waits(Opts),
+        case bartmachine_nif:fit(Columns, N, YBin, Options, progress_or_background(Opts), caller_flag(), user_flag(Opts)) of
+            {ok, Ref} when not Waits -> {ok, {bartmachine_build, Ref, Classes, maps:get(num_threads, Options), Opts}};
             {ok, Ref} ->
                 give_classes(Ref, Classes),
                 Draw andalso illustrate(Ref, Opts),
@@ -260,6 +268,116 @@ fit_two(X, Y, Opts) ->
             Error -> Error
         end
     end).
+
+%% ---- models that are built in the background: R's wait = FALSE. The engine has the thread, which sends nothing and has a copy of the data
+
+%% the option wait, checked
+waits(Opts) ->
+    flag(wait, Opts, true) orelse begin
+        (is_map_key(progress, Opts) orelse is_map_key(stop, Opts)) andalso
+            invalid("progress and stop are for wait => true: use bart_machine_progress/1 and bart_machine_stop/1 of the build instead"),
+        false
+    end.
+
+progress_or_background(Opts) ->
+    case waits(Opts) of
+        true -> progress(Opts);
+        false -> background
+    end.
+
+-doc #{equiv => bart_machine_progress(Build, #{})}.
+-spec bart_machine_progress(build()) -> result(map()).
+bart_machine_progress(Build) -> bart_machine_progress(Build, #{}).
+
+-doc """
+How far a model is that is built in the background (`wait => false` of `bart_machine/3` and its relatives), as R's `bart_machine_progress()`: a map with `iterations` (what each chain
+has done, burn-in included), `num_iterations` (what each will do), `num_samples_completed` (the draws after the burn-in so far, of all chains), `num_samples` (those asked for),
+`progress` (the share of the iterations that is done), `done` (whether nothing runs any more), `stopped` (whether `bart_machine_stop/1` ended it), `failed` (whether an error did, which
+`bart_machine_wait/1` gives), `time_elapsed_in_min` and `time_remaining_estimate` (minutes; `undefined` before the first iteration, after a stop and when done). The option
+`verbose => true` also prints it, as R does. `print/1` of a build shows it too.
+""".
+-spec bart_machine_progress(build(), options()) -> result(map()).
+bart_machine_progress({bartmachine_build, Ref, _, _, _}, Opts) ->
+    guarded(fun() ->
+        check_keys(Opts, [verbose]),
+        verbose(Opts) andalso message(bartmachine_nif:build_call(Ref, {text, false})),
+        {ok, Items} = bartmachine_nif:build_call(Ref, progress),
+        Of = maps:from_list([{Name, floats(Bin)} || {Name, _, Bin} <- Items]),
+        One = fun(Name) -> [V] = maps:get(Name, Of), V end,
+        Is = fun(Name) -> One(Name) /= 0 end,
+        {ok, #{iterations => [round(I) || I <- maps:get(<<"iterations">>, Of)], num_iterations => round(One(<<"num_iterations">>)),
+               num_samples_completed => round(One(<<"num_samples_completed">>)), num_samples => round(One(<<"num_samples">>)), progress => One(<<"progress">>),
+               done => Is(<<"done">>), stopped => Is(<<"stopped">>), failed => Is(<<"failed">>), time_elapsed_in_min => One(<<"time_elapsed_in_min">>),
+               time_remaining_estimate => case One(<<"time_remaining_estimate">>) of nan -> undefined; T -> T end}}
+    end);
+bart_machine_progress(_, _) -> not_a_build().
+
+-doc #{equiv => bart_machine_stop(Build, #{})}.
+-spec bart_machine_stop(build()) -> ok | {error, reason()}.
+bart_machine_stop(Build) -> bart_machine_stop(Build, #{}).
+
+-doc """
+Ends a build early, and returns at once (R's `bart_machine_stop()`). `bart_machine_wait/1` then gives the model with the draws that were made after the burn-in, the same number from
+every chain: the chains behind the furthest one first catch up with it, and those less than half as far are left out. It is the model that a run with its seed, chains
+and samples gives. A build that has ended stays as it is. The option `verbose => true` prints what R prints. (`stop/1`, in contrast, gives a fit up.)
+""".
+-spec bart_machine_stop(build(), options()) -> ok | {error, reason()}.
+bart_machine_stop({bartmachine_build, Ref, _, _, _}, Opts) ->
+    guarded(fun() ->
+        check_keys(Opts, [verbose]),
+        Verbose = verbose(Opts),
+        case bartmachine_nif:build_call(Ref, stop) of
+            {ok, Text} -> Verbose andalso io:put_chars(Text), ok;
+            Error -> Error
+        end
+    end);
+bart_machine_stop(_, _) -> not_a_build().
+
+-doc #{equiv => bart_machine_wait(Build, infinity)}.
+-spec bart_machine_wait(build()) -> result(model() | extended()).
+bart_machine_wait(Build) -> bart_machine_wait(Build, infinity).
+
+-doc """
+Waits until a model is built and gives it (R's `bart_machine_wait()`), the same one every time. With a `seed` it is the model that `wait => true` gives. Only this process waits, and no
+scheduler. After `Timeout` milliseconds the waiting ends with `{error, interrupted}`, and the build goes on. `{error, {failed, _}}` if the build failed, or was stopped before the burn-in was
+over, as there are no draws then. Any process can use a build; it is given up when none refers to it any more.
+""".
+-spec bart_machine_wait(build(), timeout()) -> result(model() | extended()).
+bart_machine_wait({bartmachine_build, Ref, Classes, Threads, Opts} = Build, Timeout) when Timeout =:= infinity; is_integer(Timeout), Timeout >= 0 ->
+    guarded(fun() ->
+        End = case Timeout of infinity -> infinity; _ -> erlang:monotonic_time(millisecond) + Timeout end,
+        case wait_until(Build, End) of
+            ok ->
+                Draw = flag(print_tree_illustrations, Opts, false),
+                case bartmachine_nif:build_call(Ref, model) of
+                    {ok, Model} when Classes =:= extended ->
+                        Draw andalso illustrate_extended(Model, Threads, Opts),
+                        {ok, {bartmachine_extended, Model, Threads}};
+                    {ok, Model} ->
+                        give_classes(Model, Classes),
+                        Draw andalso illustrate(Model, Opts),
+                        {ok, {bartmachine_model, Model, Classes, Threads}};
+                    Error -> Error
+                end;
+            Error -> Error
+        end
+    end);
+bart_machine_wait({bartmachine_build, _, _, _, _}, _) -> {error, {invalid, <<"the timeout must be milliseconds or infinity">>}};
+bart_machine_wait(_, _) -> not_a_build().
+
+%% infinity is more than every integer
+wait_until(Build, End) ->
+    case bart_machine_progress(Build) of
+        {ok, #{done := true}} -> ok;
+        {ok, _} ->
+            case erlang:monotonic_time(millisecond) >= End of
+                true -> {error, interrupted};
+                false -> timer:sleep(10), wait_until(Build, End)
+            end;
+        Error -> Error
+    end.
+
+not_a_build() -> {error, {invalid, <<"this is not what bart_machine/3 gives with wait => false">>}}.
 
 %% The engine writes the names of the classes into the file, that of the class coded 1 first. An error if the model has others, or these in the other order.
 give_classes(_, undefined) -> ok;
@@ -804,8 +922,13 @@ held_out_model({bartmachine_extended, Ref, Threads} = Model) ->
     {ok, #{labels := Labels, classification := Classification}} = extended_info(Model),
     {Ref, Threads, case {Classification, Labels} of {true, _} -> lists:reverse(Labels); {_, []} -> undefined; _ -> Labels end}.
 
--doc "Prints R's `summary()` of the model (`summary/1`), as R's `print()` does.".
--spec print(model() | wrapper() | multiclass() | extended() | bcf()) -> ok | {error, term()}.
+-doc "Prints R's `summary()` of the model (`summary/1`), as R's `print()` does; of a build in the background, how far it is.".
+-spec print(model() | wrapper() | multiclass() | extended() | bcf() | build()) -> ok | {error, term()}.
+print({bartmachine_build, Ref, _, _, _}) ->
+    case bartmachine_nif:build_call(Ref, {text, true}) of
+        {ok, Text} -> io:format("~ts", [Text]);
+        Error -> Error
+    end;
 print(Model) ->
     case summary(Model, #{}) of
         {ok, Text} -> io:format("~ts", [Text]);
@@ -2532,12 +2655,13 @@ those of `bart_machine/3`:
 - `prob_rule_class`: of a classification, the cut-off of the confusion matrix of the summary (0.5).
 
 `verbose` prints what R prints before it builds such a model, and `print_tree_illustrations` draws the trees of f(x), without the other parts of the model. An ordinal response has `bart_machine_ordinal/4`.
+`wait => false` gives a build at once, as for `bart_machine/3`.
 """.
--spec bart_machine_extended(table(), response(), options()) -> result(extended()).
+-spec bart_machine_extended(table(), response(), options()) -> result(extended() | build()).
 bart_machine_extended(X, Y, Opts) ->
     guarded(fun() ->
         {{Columns, N, _}, {YBin, _, Classes}, Options} =
-            problem(X, Y, Opts, [target, censored, y_upper, heteroskedastic, num_variance_trees, prob_rule_class, print_tree_illustrations | ?PARTS]),
+            problem(X, Y, Opts, [target, censored, y_upper, heteroskedastic, num_variance_trees, prob_rule_class, print_tree_illustrations, wait | ?PARTS]),
         is_map_key(censored, Opts) andalso is_map_key(y_upper, Opts) andalso invalid("give censored or y_upper, not both"),
         Upper = case Opts of
                     #{y_upper := U} -> #{y_upper => rows_of(y_upper, U, N)};
@@ -2560,12 +2684,12 @@ bart_machine_extended(X, Y, Opts) ->
 A model of an ordinal response, as R's `bartMachine()` of an ordered factor: `Levels` are the values of `Y` (binaries or atoms) from the lowest to the
 highest, at least three, each of which occurs. A latent variable is cut at points that are drawn with the trees. The options, besides those of `bart_machine/3`:
 `ordinal_link`, `probit` (the default) or `cloglog` (cumulative complementary log-log), which takes neither of the others; `linear_covariates` and
-`random_intercepts` as in `bart_machine_extended/3`.
+`random_intercepts` as in `bart_machine_extended/3`. `wait => false` gives a build at once, as for `bart_machine/3`.
 """.
--spec bart_machine_ordinal(table(), [binary() | atom()], [binary() | atom()], options()) -> result(extended()).
+-spec bart_machine_ordinal(table(), [binary() | atom()], [binary() | atom()], options()) -> result(extended() | build()).
 bart_machine_ordinal(X, Y, Levels, Opts) ->
     guarded(fun() ->
-        {_, Table, Codes, Options, Extended} = ordinal_problem(X, Y, Levels, Opts, [print_tree_illustrations]),
+        {_, Table, Codes, Options, Extended} = ordinal_problem(X, Y, Levels, Opts, [print_tree_illustrations, wait]),
         extended_model({ordinal, false}, Table, Codes, Options, Extended, Opts)
     end).
 
@@ -2598,7 +2722,9 @@ extended_model({What, Integers}, {Columns, N}, Y, Options, Extended, Opts) ->
         Target = case Extended of #{labels := [T, _]} when What =:= extended -> T; _ -> <<>> end,
         message(bartmachine_nif:fit_extended({fit_messages, What, Target, Integers}, Columns, N, Y, Options, Extended, undefined, caller_flag(), undefined))
     end,
-    case bartmachine_nif:fit_extended(What, Columns, N, Y, Options, Extended, progress(Opts), caller_flag(), user_flag(Opts)) of
+    Waits = waits(Opts),
+    case bartmachine_nif:fit_extended(What, Columns, N, Y, Options, Extended, progress_or_background(Opts), caller_flag(), user_flag(Opts)) of
+        {ok, Ref} when not Waits -> {ok, {bartmachine_build, Ref, extended, maps:get(num_threads, Options), Opts}};
         {ok, Ref} ->
             Draw andalso illustrate_extended(Ref, maps:get(num_threads, Options), Opts),
             {ok, {bartmachine_extended, Ref, maps:get(num_threads, Options)}};

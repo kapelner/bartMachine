@@ -60,4 +60,4 @@ as {it:name}, {it:name}{cmd:_2}, ...; by default 10 models, as in R. For regress
 {title:Also see}
 
 {pstd}
-{helpb bartmachine_p:predict}, {helpb bartmachine_drop}, {help bartmachine}, where the methods, the references and how to cite are.{p_end}
+{helpb bartmachine_p:predict}, {helpb bart_machine_load:bartmachine_drop}, {help bartmachine}, where the methods, the references and how to cite are.{p_end}

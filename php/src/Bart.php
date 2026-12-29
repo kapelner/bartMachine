@@ -223,6 +223,9 @@ final class Bart
      * @param bool $printTreeIllustrations whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
      *     side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
      *     there are as many files as samples: use it with few trees and samples. Not for three or more classes, as in R.
+     * @param bool $wait false returns a BartMachineBuild at once, while threads of the engine build the model: its bartMachineProgress() tells how far it is,
+     *     bartMachineStop() ends it early and bartMachineWait() returns the model. Not for three or more classes, and without
+     *     $progress and $timeLimit.
      */
     public static function bartMachine(
         DataTable $data,
@@ -233,8 +236,28 @@ final class Bart
         ?float $timeLimit = null,
         bool $verbose = false,
         bool $printTreeIllustrations = false,
-    ): Model|MulticlassModel {
+        bool $wait = true,
+    ): Model|MulticlassModel|BartMachineBuild {
         $response = self::response($response);
+        if (!$wait) {
+            BartMachineBuild::check($progress, $timeLimit);
+            if ($response->isMulticlass()) {
+                throw new \InvalidArgumentException('wait = FALSE does not go with a response of more than two unordered classes.');
+            }
+            $out = Library::ffi()->new('bart_build*');
+            self::build($data, $response, $options, null, null, static fn (FFI $ffi, CData $table, CData $y, CData $o): int =>
+                $ffi->bart_fit_start($table, $y, FFI::addr($o), Native::threads($numThreads), FFI::addr($out)),
+                static fn (CData $table, CData $o) => self::printFitMessages($table, $o, $response, $verbose));
+            $labels = $response->labels;
+            return new BartMachineBuild($out, static function (CData $build) use ($labels, $printTreeIllustrations, $verbose): Model {
+                $ffi = Library::ffi();
+                $out = $ffi->new('bart_model*');
+                Native::check($ffi->bart_build_model($build, FFI::addr($out)));
+                $model = Model::of($out, $labels);
+                self::illustrate($model, $printTreeIllustrations, $verbose, null);
+                return $model;
+            });
+        }
         if ($response->isMulticlass()) {
             self::refuseTreeIllustrations($printTreeIllustrations);
             return self::bartMachineMulticlass($data, $response, $options, null, $numThreads, $progress, $timeLimit, $verbose);
@@ -474,6 +497,7 @@ final class Bart
      * @param bool $printTreeIllustrations whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
      *     side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
      *     there are as many files as samples: use it with few trees and samples. The trees of f(x), without the other parts of the model.
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachine()
      */
     public static function bartMachineExtended(
         DataTable $data,
@@ -485,11 +509,21 @@ final class Bart
         ?float $timeLimit = null,
         bool $verbose = false,
         bool $printTreeIllustrations = false,
-    ): ExtendedModel {
+        bool $wait = true,
+    ): ExtendedModel|BartMachineBuild {
         $response = self::response($response);
         $labels = $response->labels;
         [$names, $texts] = DataTable::texts($labels === null ? [] : [$labels[1], $labels[0]]);
         [$e, $keep] = $extendedOptions->forCall($labels === null ? $response->values : null, $data->rows);
+        if (!$wait) {
+            BartMachineBuild::check($progress, $timeLimit);
+            $out = Library::ffi()->new('bart_build*');
+            self::build($data, $response, $options, null, null, static fn (FFI $ffi, CData $table, CData $y, CData $o): int =>
+                $ffi->bart_fit_extended_start($table, $y, $labels === null ? null : $names, FFI::addr($o), FFI::addr($e), Native::threads($numThreads), FFI::addr($out)),
+                static fn (CData $table, CData $o) => self::printExtendedFitMessages($table, $o, $e, false, $labels[1] ?? null, $response->integers, $verbose));
+            unset($keep, $texts);
+            return self::extendedBuild($out, $verbose, $printTreeIllustrations);
+        }
         $out = Library::ffi()->new('bart_extended*');
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
             $ffi->bart_fit_extended($table, $y, $labels === null ? null : $names, FFI::addr($o), FFI::addr($e), Native::threads($numThreads), $callback, null,
@@ -514,6 +548,7 @@ final class Bart
      * @param bool $printTreeIllustrations whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
      *     side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
      *     there are as many files as samples: use it with few trees and samples. The trees of f(x), without the other parts of the model.
+     * @param bool $wait false returns a BartMachineBuild at once, as for bartMachine()
      */
     public static function bartMachineOrdinal(
         DataTable $data,
@@ -526,12 +561,33 @@ final class Bart
         ?float $timeLimit = null,
         bool $verbose = false,
         bool $printTreeIllustrations = false,
-    ): ExtendedModel {
-        $model = (new OrdinalFits($data, $response, $labels, $options ?? new Options(), $extendedOptions))->bartMachine($numThreads, $progress, $timeLimit, $verbose);
+        bool $wait = true,
+    ): ExtendedModel|BartMachineBuild {
+        $fits = new OrdinalFits($data, $response, $labels, $options ?? new Options(), $extendedOptions);
+        if (!$wait) {
+            BartMachineBuild::check($progress, $timeLimit);
+            return self::extendedBuild($fits->start($numThreads, $verbose), $verbose, $printTreeIllustrations);
+        }
+        $model = $fits->bartMachine($numThreads, $progress, $timeLimit, $verbose);
         if ($printTreeIllustrations) {
             self::illustrate($model->trees(), true, $verbose, $timeLimit);
         }
         return $model;
+    }
+
+    /** The build of an ExtendedModel, from the engine's. */
+    private static function extendedBuild(CData $build, bool $verbose, bool $printTreeIllustrations): BartMachineBuild
+    {
+        return new BartMachineBuild($build, static function (CData $build) use ($printTreeIllustrations, $verbose): ExtendedModel {
+            $ffi = Library::ffi();
+            $out = $ffi->new('bart_extended*');
+            Native::check($ffi->bart_build_extended($build, FFI::addr($out)));
+            $model = ExtendedModel::of($out);
+            if ($printTreeIllustrations) {
+                self::illustrate($model->trees(), true, $verbose, null);
+            }
+            return $model;
+        });
     }
 
     private static function printExtendedFitMessages(CData $table, CData $o, CData $e, bool $ordinal, ?string $target, bool $integers, bool $verbose): void

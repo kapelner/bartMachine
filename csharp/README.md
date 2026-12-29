@@ -71,6 +71,21 @@ What R does with many ordinal models takes the same labels: `Bart.KFoldCv`, `Bar
 `VarSelectionByPermute` and `VarSelectionByPermuteCv` have forms with the labels and the `ExtendedOptions`, and `ExtendedModel.PdPlot` gives the partial dependence of every
 label's probability. They compare models by the ranked probability score (`CvLoss.Rps`), which is aware of the order of the labels.
 
+## Building in the background
+
+R's `bartMachine(wait = FALSE)` is `Bart.BartMachineNoWait` (and `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait`), as it returns another type: a `BartMachineBuild`, at once, while
+threads of the engine build the model.
+
+```csharp
+using var build = Bart.BartMachineNoWait(x, y, options);
+double share = build.BartMachineProgress().Progress;      // also NumSamplesCompleted, TimeRemainingEstimate; Console.WriteLine(build)
+build.BartMachineStop();                                  // enough: use the draws that there are
+using BartModel model = build.BartMachineWait();          // its cancellation token ends the waiting, not the build
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`BartMachineWait` throws. Disposing of a build gives it up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+
 ## Cross-validation as in R, and R's messages
 
 `Bart.BartMachineClassesCV` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.

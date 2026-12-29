@@ -140,4 +140,24 @@ bart_machine price mpg weight i.rep78, use_missing_data missing_indicators `smal
 predict ymiss
 assert ymiss < .
 
+* ---- built in the background: the data may go meanwhile, and a stopped model is the current one
+bart_machine price mpg weight, `small' name(waited)
+scalar whole = e(sigsq_mean)
+bart_machine price mpg weight, `small' name(built) nowait
+assert "`e(cmd)'" == ""
+bart_machine_wait, name(built)
+assert e(sigsq_mean) == whole & e(num_samples) == 40 & "`e(model_name)'" == "built" & "`e(has_esample)'" == "0"
+bart_machine price mpg weight, `small' num_samples(2000000) name(early) nowait
+preserve
+clear
+sleep 500
+bart_machine_progress, name(early)
+assert r(done) == 0 & r(progress) > 0 & r(progress) < 1 & r(num_samples) == 2000000 & rowsof(r(iterations)) == 2
+bart_machine_stop, name(early)
+bart_machine_wait, name(early)
+assert e(num_samples) > 0 & e(num_samples) < 2000000
+restore
+predict yearly
+assert yearly < .
+
 bartmachine_drop _all

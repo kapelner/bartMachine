@@ -278,6 +278,51 @@ public final class Bart {
     }
 
     /**
+     * {@link #bartMachine} in the background (R's {@code bartMachine(wait = FALSE)}): returns at once, while threads of the engine build the model. It has a name of its own as it
+     * returns another type. There is none for three or more classes, cross-validation, causal forests and the models built on the fits.
+     *
+     * @param data the predictors, which the engine copies
+     * @param response what to predict, one value per row
+     * @param options the settings
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model
+     */
+    public static BartMachineBuild<BartModel> bartMachineNoWait(DataTable data, Response response, BartOptions options, RunOptions run) {
+        return BartModel.start(data, response, options, run);
+    }
+
+    /**
+     * {@link #bartMachineExtended} in the background, as {@link #bartMachineNoWait}.
+     *
+     * @param data the predictors, with the linear covariates and the groups among them
+     * @param response numbers or two classes, one value per row
+     * @param options the settings of the trees and the sampler
+     * @param extendedOptions the parts
+     * @param run the number of threads
+     * @return the build
+     */
+    public static BartMachineBuild<ExtendedModel> bartMachineExtendedNoWait(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions,
+            RunOptions run) {
+        return ExtendedModel.start(data, response, options, extendedOptions, run);
+    }
+
+    /**
+     * {@link #bartMachineOrdinal} in the background, as {@link #bartMachineNoWait}.
+     *
+     * @param data the predictors
+     * @param response the label of every row
+     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param options the settings of the trees and the sampler
+     * @param extendedOptions the link, and a linear part or random intercepts, if any
+     * @param run the number of threads
+     * @return the build
+     */
+    public static BartMachineBuild<ExtendedModel> bartMachineOrdinalNoWait(DataTable data, String[] response, List<String> labels, BartOptions options,
+            ExtendedOptions extendedOptions, RunOptions run) {
+        return ExtendedModel.startOrdinal(data, response, labels, options, extendedOptions, run);
+    }
+
+    /**
      * R's {@code bartMachineCV()}: tries settings by cross-validation and builds the model of all rows with the best one.
      *
      * @param data the predictors

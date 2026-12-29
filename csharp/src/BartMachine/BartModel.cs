@@ -75,11 +75,7 @@ public sealed unsafe class BartModel : ISavedModel
     internal static BartModel Fit(BartData data, Response response, BartOptions? options = null, int numThreads = 0, IProgress<double>? progress = null,
         CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
     {
-        ArgumentNullException.ThrowIfNull(response);
-        if (response.ManyClasses != null)
-        {
-            throw new ArgumentException($"the response has {response.ManyClasses.Length} classes: use Bart.BartMachineMulticlass() or Bart.BartMachineClasses()");
-        }
+        RefuseMulticlass(response);
         nint handle = 0;
         Bart.Call(data, response, options, progress, cancellationToken, (table, y, o, run) =>
         {
@@ -95,6 +91,38 @@ public sealed unsafe class BartModel : ISavedModel
         var built = new BartModel(handle, response.Labels);
         built.PrintTreeIllustrations(printTreeIllustrations, verbose, built, cancellationToken);
         return built;
+    }
+
+    private static void RefuseMulticlass(Response response)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        if (response.ManyClasses != null)
+        {
+            throw new ArgumentException($"the response has {response.ManyClasses.Length} classes: use Bart.BartMachineMulticlass() or Bart.BartMachineClasses()");
+        }
+    }
+
+    /// <summary><see cref="Bart.BartMachineNoWait"/>.</summary>
+    internal static BartMachineBuild<BartModel> Start(BartData data, Response response, BartOptions? options, int numThreads, bool verbose, bool printTreeIllustrations)
+    {
+        RefuseMulticlass(response);
+        nint build = 0;
+        Bart.Call(data, response, options, null, default, (table, y, o, run) =>
+        {
+            Native.Message(verbose, (buffer, size) => Native.bart_fit_messages(table, o, response.Labels?.Positive, 0, buffer, size));
+            nint result;
+            Native.Check(Native.bart_fit_start(table, y, o, Bart.Threads(numThreads), &result));
+            build = result;
+        });
+        ClassLabels? labels = response.Labels;
+        return new BartMachineBuild<BartModel>(build, verbose, done =>
+        {
+            nint result;
+            Native.Check(Native.bart_build_model(done, &result));
+            var built = new BartModel(result, labels);
+            built.PrintTreeIllustrations(printTreeIllustrations, verbose, built, default);
+            return built;
+        });
     }
 
     /// <summary>Draws the trees of a model that was just built to files in the working directory, if asked. A failure disposes of the model that would be returned.</summary>

@@ -1,5 +1,6 @@
 // The compiled part of the gem: the engine's C++ interface (bart.hpp) for the Ruby code in lib/, which has checked and converted the arguments.
 // Numbers travel as binary strings (Array#pack). A table is an Array with [name, levels or nil, numbers ("d*") or codes ("l*")] per column.
+#include "bart_build.hpp"
 #include "bart_extended_models.hpp"
 #include "bart_ordinal_call.hpp"
 #include "bart_option_names.hpp"
@@ -1450,6 +1451,45 @@ Extended fit_ordinal(VALUE columns, VALUE level, VALUE given, VALUE extended, in
   return *model;
 }
 
+// ---- Models that are built in the background. Their thread never uses Ruby, has copies of the data, and is not waited for when a build is freed
+
+using Build = bart::ModelBuild;
+
+template <class F>
+Build started(F start) {
+  std::optional<Build> build;
+  run([&] { build = start(); });
+  return *build;
+}
+
+Build start_fit(VALUE columns, VALUE y, bool classification, VALUE given, int num_threads) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  return started([&] { return Build::fit(data.table, response.data(), o, num_threads); });
+}
+
+Build start_extended(VALUE columns, VALUE y, bool classification, VALUE given, VALUE extended, int num_threads) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const auto o = extended_options(given, extended, classification);
+  return started([&] { return Build::fit_extended(data.table, response.data(), o, num_threads); });
+}
+
+Build start_ordinal(VALUE columns, VALUE level, VALUE given, VALUE extended, int num_threads) {
+  const std::vector<std::int32_t> codes = unpacked<std::int32_t>(level);
+  const Data data(columns, static_cast<int>(codes.size()));
+  const auto o = extended_options(given, extended, false);
+  return started([&] { return Build::fit_ordinal(data.table, codes.data(), o, num_threads); });
+}
+
+VALUE build_progress(const Build& build) { return results(build.progress()); }
+VALUE build_text(VALUE progress, bool whole) { return text(Build::text(results_of(progress), whole)); }
+VALUE build_stop_text(bool was_running) { return text(Build::stop_text(was_running)); }
+void build_wait(const Build& build) {
+  run([&] { build.wait(-1); });
+}
+
 // ---- Many ordinal models: (columns, packed levels from 0, options, extended options, ...)
 
 // The arguments of one of the functions, from a Hash with the names of bart_ordinal_call.hpp
@@ -1897,6 +1937,19 @@ void Init_bartmachine() {
     core.define_singleton_function("set_gpu", &set_gpu, Rice::Arg("choice"));
     core.define_singleton_function("gpu_status", &gpu_status, value);
     core.define_singleton_function("gpu_devices", &gpu_devices, value);
+    Rice::define_class_under<Build>(core, "Build")
+        .define_singleton_function("fit", &start_fit, given("columns"), given("y"), Rice::Arg("classification"), given("options"), Rice::Arg("num_threads"))
+        .define_singleton_function("fit_extended", &start_extended, given("columns"), given("y"), Rice::Arg("classification"), given("options"), given("extended"),
+                                   Rice::Arg("num_threads"))
+        .define_singleton_function("fit_ordinal", &start_ordinal, given("columns"), given("level"), given("options"), given("extended"), Rice::Arg("num_threads"))
+        .define_method("progress", &build_progress, value)
+        .define_method("stop", &Build::stop)
+        .define_method("wait", &build_wait)
+        .define_method("extended?", &Build::is_extended)
+        .define_method("plain_model", &Build::model)
+        .define_method("extended_model", &Build::extended_model);
+    core.define_singleton_function("build_text", &build_text, value, given("progress"), Rice::Arg("whole"));
+    core.define_singleton_function("build_stop_text", &build_stop_text, value, Rice::Arg("was_running"));
     Rice::define_class_under<Extended>(core, "Extended")
         .define_singleton_function("fit", &fit_extended, given("columns"), given("y"), Rice::Arg("classification"), given("options"), given("extended"),
                                    Rice::Arg("num_threads"), given("progress"))

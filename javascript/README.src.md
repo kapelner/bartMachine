@@ -516,12 +516,29 @@ try {
 
 More chains than threads take longer, since every chain repeats the burn-in; fewer leave processors idle.
 
+### Building in the background
+
+With `wait: false`, R's `wait = FALSE`, `bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` give a `BartMachineBuild` as soon as the data are prepared, and the model is built in
+the background, on threads of the engine. Unlike `onProgress` returning `false`, which gives a fit up, `bartMachineStop` keeps the draws that there are:
+
+```js
+const build = await bart.bartMachine(xTrain, yTrain, { numSamples: 1_000_000, numChains: 2, seed: 1, wait: false });
+while (build.bartMachineProgress().numSamplesCompleted < 1000) await new Promise((resolve) => setTimeout(resolve, 10));
+const early = await build.bartMachineStop().bartMachineWait();
+console.log(early.numSamples >= 1000, build.bartMachineProgress().stopped);
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its `numSamples` and chains gives. Stopped in the burn-in there is none,
+and `bartMachineWait` rejects. `bartMachineWait` resolves without holding a thread meanwhile; its `signal` ends the waiting, not the build. Not for three or more unordered classes,
+cross-validation, causal forests and the models built on the fits, and in Node only: see below.
+
 ### In the browser
 
 The WebAssembly build has the same functions and gives the same numbers, with these differences:
 
 - It has one thread (threads of WebAssembly need a page that is served with cross-origin isolation headers), so `numThreads` has no effect; with a
   seed, `numChains` still decides the model.
+- For the same reason `wait: false` is an error: there is no thread to build a model on in the background. A Web Worker does it (next point), but ending it gives the draws up.
 - A call works on the thread that makes it and blocks it until it is done. Call from a Web Worker to keep a page alive; ending that worker is also
   how a fit is stopped from outside. An `AbortSignal` is only looked at when the engine reports its progress, so it stops a fit only if the signal
   was aborted before, or by `onProgress` itself.

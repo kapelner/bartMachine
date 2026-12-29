@@ -39,6 +39,17 @@ async function uses(): Promise<void> {
   void [mean, labels, draws, ends, counts, rhat, essBulk, essTail, k, test.pValue, chosen, trees, model.columns[0].levels, model.features, model.classes];
 }
 
+async function background(): Promise<void> {
+  const x = { a: [1, 2, 3], b: [3, 2, 1] };
+  const build = await bartMachine(x, [1, 2, 3], { numSamples: 1000, seed: 1, wait: false });
+  const { progress, iterations, timeRemainingEstimate }: { progress: number; iterations: number[]; timeRemainingEstimate: number | null } = build.bartMachineProgress({ verbose: true });
+  const model: BartMachine = await build.bartMachineStop().bartMachineWait({ signal: AbortSignal.timeout(1000) });
+  const kind: string = (await (await bart.bartMachineExtended(x, [1, 2, 3], { heteroskedastic: true, wait: false })).bartMachineWait()).kind;
+  const quantile: number | null = (await (await bartMachine(x, [1, 2, 3], { quantile: 0.5, wait: false })).bartMachineWait()).quantile;
+  const waited: BartMachine = await bartMachine(x, [1, 2, 3], { wait: true });
+  void [progress, iterations, timeRemainingEstimate, model, kind, quantile, waited, build instanceof bart.BartMachineBuild, String(build)];
+}
+
 async function diagnostics(): Promise<void> {
   const x = { a: [1, 2, 3], group: ["u", "v", null] };
   const model = await bartMachine(x, [1, 2, 3], { keepLeafYAvg: true, useMissingData: true });

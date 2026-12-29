@@ -4,6 +4,7 @@
 {viewerjumpto "Syntax" "bart_machine##syntax"}{...}
 {viewerjumpto "Description" "bart_machine##description"}{...}
 {viewerjumpto "Options" "bart_machine##options"}{...}
+{viewerjumpto "Building in the background" "bart_machine##background"}{...}
 {viewerjumpto "Examples" "bart_machine##examples"}{...}
 {viewerjumpto "Stored results" "bart_machine##results"}{...}
 {pstd}
@@ -25,6 +26,15 @@ Please report what fails, and what works, at {browse "https://github.com/kapelne
 
 {p 8 20 2}
 {cmd:bart_machine} [{cmd:,} {opt prob_rule_class(#)}]    (replay: the results of the last model again)
+
+{p 8 20 2}
+{cmd:bart_machine_progress} [{cmd:,} {opt name(name)}]    (after {cmd:bart_machine} with {opt nowait}, as the next two)
+
+{p 8 20 2}
+{cmd:bart_machine_stop} [{cmd:,} {opt name(name)}]
+
+{p 8 20 2}
+{cmd:bart_machine_wait} [{cmd:,} {opt name(name)}]
 
 {pstd}
 {it:predictors} is a list of variables. A variable written as {cmd:i.}{it:varname} is a factor; a string variable is always a factor.
@@ -94,6 +104,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {syntab:Reporting}
 {synopt:{opt name(name)}}the name under which the model is kept in memory; default {cmd:bartmachine}{p_end}
 {synopt:{opt nolog}}do not show the progress of the sampler{p_end}
+{synopt:{opt nowait}}return at once and build the model in the background: see {help bart_machine##background:below}{p_end}
 {synopt:{opt verbose}}show what R's {cmd:bartMachine(verbose = TRUE)} prints before the sampler starts: the settings, and warnings about the data; also an option of {cmd:predict} and of the commands that select variables{p_end}
 {synopt:{opt print_tree_illustrations}}also draw the trees (of a model with more than trees: those of f(x)) to PNG files in the working directory, a file per posterior draw with its trees side by side: BART_sample_00001.png, BART_sample_00002.png, ... (files of these names are replaced); at a split is its rule, which sends an observation to the left, at a leaf its value; this is slow, and there are as many files as draws: use it with few trees and draws; not for three or more classes, as in R{p_end}
 {synoptline}
@@ -133,7 +144,7 @@ other data, or in another language: the levels are matched by their text.
 
 {pstd}
 {bf:Where the model is.} The fitted model lives in the memory of the plugin under the name of {opt name()}, and {cmd:e(model_name)} holds that name.
-It outlives {cmd:clear all} and {cmd:discard}, and is lost by {helpb bartmachine_drop} and when Stata exits; {helpb bart_machine_save} keeps it in a file.
+It outlives {cmd:clear all} and {cmd:discard}, and is lost by {helpb bart_machine_load:bartmachine_drop} and when Stata exits; {helpb bart_machine_save} keeps it in a file.
 {cmd:estimates store} and {cmd:estimates restore} work as long as the model of that name is still in memory. Fit two models under two names to
 keep both.
 
@@ -168,7 +179,7 @@ probability, and {cmd:predict} {newvar}{cmd:, class} the most probable class. Th
 need a regression, and the cloglog link takes neither of the first two. Name the variables of the first two among the predictors too. {cmd:predict} then gives the whole model's
 predictions (see {helpb bartmachine_p}), {cmd:get_linear_part} the draws of the linear part and the intercepts, {cmd:get_cutpoints} those of the cutpoints (both: {helpb bartmachine_draws}), and
 {helpb bart_machine_aft_survival} the survival curves of a censored time. {helpb get_var_props_over_chain}, {helpb interaction_investigator} and
-{helpb get_var_counts_over_chain} describe their trees; the commands that fit models again
+{helpb get_var_props_over_chain:get_var_counts_over_chain} describe their trees; the commands that fit models again
 do not take them.
 
 {pstd}
@@ -218,6 +229,31 @@ of {cmd:e(indepvars)} (the engine documents it as a weight per column of the dat
 of this model.
 
 
+{marker background}{...}
+{title:Building in the background}
+
+{pstd}
+With {opt nowait}, R's {cmd:wait = FALSE}, {cmd:bart_machine} returns at once, and threads of the plugin build the model while Stata is free for other work. The plugin has a copy of the data, which
+may change or be cleared meanwhile. {cmd:e()} is empty until {cmd:bart_machine_wait}.
+
+{phang}
+{cmd:bart_machine_progress} shows how many draws there are and how long the rest will take, as R's {cmd:bart_machine_progress()}.
+
+{phang}
+{cmd:bart_machine_stop} ends the build early, and returns at once. The model then has the draws that were made after the burn-in, the same number from every chain: the chains that are behind the
+furthest one first catch up with it, and those less than half as far are left out. It is the model that a run with its {opt seed()}, {opt num_chains()} and {opt num_samples()} gives. If no chain was past
+its burn-in, there is no model, and {cmd:bart_machine_wait} is an error. (The Break key, in contrast, gives a fit up.)
+
+{phang}
+{cmd:bart_machine_wait} waits until the model is built, makes it the current one and shows it, as {cmd:bart_machine} does. With a {opt seed()} it is the model of a fit without {opt nowait}. The Break key
+ends the waiting, not the build. As the data may be others by then, there is no {cmd:e(sample)}, as after {helpb bart_machine_load}: commands that need the data of the fit take {it:if} and {it:in}, or use all
+observations.
+
+{pstd}
+{opt name(name)} is the name that the model has or will have, by default {cmd:bartmachine}. {helpb bart_machine_load:bartmachine_drop} gives a build up, as does the end of Stata. {opt nowait} is not for responses of three
+or more unordered classes, for {helpb bart_machine_cv} and for the models built on the fits.
+
+
 {marker examples}{...}
 {title:Examples}
 
@@ -237,6 +273,12 @@ of this model.
 
 {pstd}Missing values{p_end}
 {phang2}{cmd:. bart_machine price mpg weight rep78, use_missing_data missing_indicators seed(1) num_chains(4)}{p_end}
+
+{pstd}In the background{p_end}
+{phang2}{cmd:. bart_machine price mpg weight length, num_samples(100000) seed(1) num_chains(4) nowait}{p_end}
+{phang2}{cmd:. bart_machine_progress}{p_end}
+{phang2}{cmd:. bart_machine_stop}{p_end}
+{phang2}{cmd:. bart_machine_wait}{p_end}
 
 
 {marker results}{...}
@@ -276,7 +318,7 @@ of this model.
 {cmd:M_}{it:feature} for the indicators of missing values{p_end}
 {synopt:{cmd:e(model_name)}}name of the model in memory{p_end}
 {synopt:{cmd:e(engine_version)}}version of the C++ engine{p_end}
-{synopt:{cmd:e(has_esample)}}1 after {cmd:bart_machine}, 0 after {cmd:bart_machine_load}{p_end}
+{synopt:{cmd:e(has_esample)}}1 after {cmd:bart_machine}, 0 after {cmd:bart_machine_load} and {cmd:bart_machine_wait}{p_end}
 {synopt:{cmd:e(predict)}}{cmd:bartmachine_p}{p_end}
 
 {p2col 5 24 28 2: Matrices}{p_end}
@@ -285,6 +327,23 @@ Stata does not allow in such names replaced by _){p_end}
 
 {p2col 5 24 28 2: Functions}{p_end}
 {synopt:{cmd:e(sample)}}marks the estimation sample{p_end}
+
+{pstd}
+{cmd:bart_machine_wait} stores the same but {cmd:e(sample)}. {cmd:bart_machine_progress} stores the following in {cmd:r()}:
+
+{synoptset 24 tabbed}{...}
+{p2col 5 24 28 2: Scalars}{p_end}
+{synopt:{cmd:r(num_iterations)}}iterations that each chain will do, burn-in included{p_end}
+{synopt:{cmd:r(num_samples_completed)}}draws after the burn-in so far, of all chains{p_end}
+{synopt:{cmd:r(num_samples)}}draws that were asked for{p_end}
+{synopt:{cmd:r(progress)}}share of the iterations that is done{p_end}
+{synopt:{cmd:r(done)}}1 once nothing runs any more{p_end}
+{synopt:{cmd:r(stopped)}}1 if {cmd:bart_machine_stop} ended the build{p_end}
+{synopt:{cmd:r(failed)}}1 if an error did, which {cmd:bart_machine_wait} gives{p_end}
+{synopt:{cmd:r(time_elapsed_in_min)}}minutes since the build began, or that it took{p_end}
+{synopt:{cmd:r(time_remaining_estimate)}}minutes; missing before the first iteration, after a stop and when done{p_end}
+{p2col 5 24 28 2: Matrices}{p_end}
+{synopt:{cmd:r(iterations)}}iterations that each chain has done, a row per chain{p_end}
 
 {pstd}
 There is no {cmd:e(b)} and no {cmd:e(V)}: the model has no coefficients.

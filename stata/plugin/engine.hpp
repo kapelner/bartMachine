@@ -43,6 +43,7 @@ using MulticlassPointer = std::unique_ptr<bart_multiclass, Freed<bart_multiclass
 using WrapperPointer = std::unique_ptr<bart_wrapper, Freed<bart_wrapper, bart_wrapper_free>>;
 using ExtendedPointer = std::unique_ptr<bart_extended, Freed<bart_extended, bart_extended_free>>;
 using BcfPointer = std::unique_ptr<bart_bcf, Freed<bart_bcf, bart_bcf_free>>;
+using BuildPointer = std::unique_ptr<bart_build, Freed<bart_build, bart_build_free>>;
 using TablePointer = std::unique_ptr<bart_table, Freed<bart_table, bart_table_free>>;
 using FigurePointer = std::unique_ptr<bart_figure, Freed<bart_figure, bart_figure_free>>;
 

@@ -76,6 +76,21 @@ $test = Bart::covImportanceTest($x, $grade, $options, ['age'], 100, labels: $lev
 $shown = $tuned->pdPlot($x, 'age', [30, 50, 70]);                                      // $shown->averages['high'], $shown->figure
 ```
 
+## Building in the background
+
+With `wait: false`, R's `wait = FALSE`, `Bart::bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` return a `BartMachineBuild` at once, while threads of the engine build the model.
+
+```php
+$build = Bart::bartMachine($x, $y, $options, numThreads: 4, wait: false);
+$share = $build->bartMachineProgress()->progress;   // also numSamplesCompleted, timeRemainingEstimate; echo $build
+$build->bartMachineStop();                          // enough: use the draws that there are
+$model = $build->bartMachineWait();                 // timeLimit: ends the waiting, not the build
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`bartMachineWait` throws. A build ends when its object does, so at the latest with the script or the request. Not for three or more unordered classes, cross-validation, causal forests and
+the models built on the fits.
+
 ## Cross-validation as in R, and R's messages
 
 `Bart::bartMachineCV()` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.

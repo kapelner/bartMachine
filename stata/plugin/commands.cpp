@@ -487,6 +487,26 @@ Fitted& current_or_ordinal() {
   return fitted.ordinal() ? fitted : current();
 }
 
+// Models that are built in the background, by the names that they will have: option nowait of bart_machine. The engine's thread, which has a copy of the data, never calls
+// Stata; what a plugin does, it does during a command
+struct Building {
+  BuildPointer build;
+  std::shared_ptr<Fitted> fitted;  // what is known of it before there is a model
+  Options options;
+  bool complete = false;  // whether fitted has the model
+};
+
+std::map<std::string, Building>& builds() {
+  static auto* const all = new std::map<std::string, Building>;  // never destroyed, as models()
+  return *all;
+}
+
+// The model takes the place of one of its name, and of a build
+void keep_model(const std::string& name, const std::shared_ptr<Fitted>& fitted) {
+  builds().erase(name);
+  models()[name] = fitted;
+}
+
 void refuse_to_refit(const Fitted& fitted) {
   if (fitted.ordinal()) {
     return;
@@ -999,7 +1019,7 @@ void fit_multiclass(const Options& options, bool by_cv, const std::string& name,
   fitted->indepvars = s.words("indepvars");
   fitted->factorvars = s.words("factorvars");
   fitted->num_rows = x.num_rows;
-  models()[name] = fitted;
+  keep_model(name, fitted);
   model_results(name, *fitted);
 }
 
@@ -1131,6 +1151,18 @@ std::unique_ptr<OrdinalResponse> ordinal_response(const Fitted& fitted, const Nu
   return fitted.ordinal() ? std::unique_ptr<OrdinalResponse>(new OrdinalResponse(fitted, y)) : nullptr;
 }
 
+// Of the option nowait: the model of that name is being built
+void keep_build(const std::string& name, BuildPointer build, const std::shared_ptr<Fitted>& fitted, const Options& options) {
+  Building b;
+  b.build = std::move(build);
+  b.fitted = fitted;
+  b.options = options;
+  builds()[name] = std::move(b);
+  session().set("building", 1.0);
+  say("The model " + name + " is being built in the background: bart_machine_progress tells how far it is, bart_machine_stop ends it");
+  say("early, and bart_machine_wait waits for it and makes it the current model.");
+}
+
 void fit_extended(const Options& options, bool by_cv, const std::string& name, const Texts& factorvars, const Predictors& x, const Numbers& y, const std::vector<int>& rows) {
   Session& s = session();
   const std::string depvar = s.get("depvar");
@@ -1205,6 +1237,7 @@ void fit_extended(const Options& options, bool by_cv, const std::string& name, c
     }
   };
   bart_extended* out = nullptr;
+  BuildPointer build;  // with the option nowait
   if (by_cv) {
     cv.reset(new CvOptions(options, folds_of(options, rows), false, true));
     say_cv(nullptr);
@@ -1219,6 +1252,12 @@ void fit_extended(const Options& options, bool by_cv, const std::string& name, c
     say_cv(stats.get());
     cv_results(options, stats, used, rows);
     say_fit(EngineOptions(used, x.names, false));
+  } else if (options.has("nowait")) {
+    say_fit(engine);
+    bart_build* started = nullptr;
+    check(ordinal ? bart_fit_ordinal_start(table.get(), levels.data(), label_pointers.data(), static_cast<int32_t>(labels.size()), engine.get(), &e, options.threads(), &started)
+                  : bart_fit_extended_start(table.get(), engine_y.data(), labels.empty() ? nullptr : label_pointers.data(), engine.get(), &e, options.threads(), &started));
+    build.reset(started);
   } else {
     say_fit(engine);
     Progress progress(options.log());
@@ -1233,15 +1272,21 @@ void fit_extended(const Options& options, bool by_cv, const std::string& name, c
     fitted->group = group;
     fitted->ordinal_link = e.ordinal_link;
   }
-  take_trees(*fitted);
-  illustrate(options, fitted->extended_trees.get());
+  if (build == nullptr) {
+    take_trees(*fitted);
+    illustrate(options, fitted->extended_trees.get());
+  }
   fitted->depvar = depvar;
   fitted->indepvars = s.words("indepvars");
   fitted->factorvars = factorvars;
   fitted->classes = classes;
   fitted->options = used;
   fitted->num_rows = x.num_rows;
-  models()[name] = fitted;
+  if (build != nullptr) {
+    keep_build(name, std::move(build), fitted, options);
+    return;
+  }
+  keep_model(name, fitted);
   model_results(name, *fitted);
 }
 
@@ -1263,6 +1308,7 @@ void fit_model(bool by_cv) {
     own["y_upper"] = "word";
     own["heteroskedastic"] = "flag";
     own["num_variance_trees"] = "int";
+    own["nowait"] = "flag";
   }
   const Options options = read_options(own);
   const std::string name = new_model_name(options);
@@ -1327,6 +1373,9 @@ void fit_model(bool by_cv) {
     return;
   }
   if (classification && !options.has("positive") && std::set<double>(y.begin(), y.end()).size() > 2) {
+    if (options.has("nowait")) {
+      throw Fail(198, "option nowait does not go with a response of more than two unordered classes");
+    }
     fit_multiclass(options, by_cv, name, x, y, rows);
     return;
   }
@@ -1344,6 +1393,7 @@ void fit_model(bool by_cv) {
   const std::string target = !classification ? "" : texts.empty() ? shortest(classes[1]) : texts.at(classes[1]);
   Json used = options.engine;  // the options of the model
   auto fitted = std::make_shared<Fitted>();
+  BuildPointer build;  // with the option nowait
   if (by_cv) {
     const CvOptions cv(options, folds_of(options, rows), classification);
     const auto say_cv = [&](const bart_results* stats) {
@@ -1375,12 +1425,20 @@ void fit_model(bool by_cv) {
     if (options.has("verbose")) {
       say_fit_messages(table, engine, target);
     }
-    Progress progress(options.log());
-    bart_model* first = nullptr;
-    check(bart_fit(table.get(), engine_y.data(), engine.get(), threads, &Progress::report, &progress, &first));
-    fitted->model.reset(first);
+    if (options.has("nowait")) {
+      bart_build* started = nullptr;
+      check(bart_fit_start(table.get(), engine_y.data(), engine.get(), threads, &started));
+      build.reset(started);
+    } else {
+      Progress progress(options.log());
+      bart_model* first = nullptr;
+      check(bart_fit(table.get(), engine_y.data(), engine.get(), threads, &Progress::report, &progress, &first));
+      fitted->model.reset(first);
+    }
   }
-  illustrate(options, fitted->trees());
+  if (build == nullptr) {
+    illustrate(options, fitted->trees());
+  }
   fitted->depvar = depvar;
   fitted->indepvars = indepvars;
   fitted->factorvars = factorvars;
@@ -1390,13 +1448,94 @@ void fit_model(bool by_cv) {
   if (!texts.empty()) {
     fitted->labels = {texts.at(classes[1]), texts.at(classes[0])};
   }
+  if (build != nullptr) {
+    keep_build(name, std::move(build), fitted, options);
+    return;
+  }
   give_labels(*fitted);
-  models()[name] = fitted;
+  keep_model(name, fitted);
   model_results(name, *fitted);
 }
 
 void fit() { fit_model(false); }
 void fit_cv() { fit_model(true); }
+
+// The build of the option name(), by default the name that bart_machine gives
+Building& build_named(const Options& options) {
+  const std::string name = new_model_name(options);
+  const auto found = builds().find(name);
+  if (found == builds().end()) {
+    throw Fail(301, "no model " + name + " is being built: bart_machine with the option nowait begins one" + (models().count(name) > 0 ? "; the model of this name is complete already" : ""));
+  }
+  return found->second;
+}
+
+Results progress_of(const Building& b) {
+  bart_results* now = nullptr;
+  check(bart_build_progress(b.build.get(), &now));
+  return Results(now);
+}
+
+// bart_machine_progress [, name(name)]: R's function of this name
+void build_progress() {
+  Session& s = session();
+  const Options options = read_options({{"name", "word"}}, false);
+  const Results now = progress_of(build_named(options));
+  say_text([&](char* buffer, std::size_t* bytes) { return bart_build_text(now.get(), 0, buffer, bytes); });
+  const std::pair<const char*, const char*> numbers[] = {{"num_iterations", "num_iterations"}, {"num_samples_completed", "num_samples_completed"}, {"num_samples", "num_samples"},
+      {"progress", "progress"}, {"done", "done"}, {"stopped", "stopped"}, {"failed", "failed"}, {"time_elapsed_in_min", "time_elapsed_in_min"},
+      {"time_remaining", "time_remaining_estimate"}};
+  for (const auto& number : numbers) {
+    s.set(number.first, now[number.second].at(0));
+  }
+  Rows chains;
+  Texts names;
+  for (const double i : now["iterations"]) {
+    chains.push_back({i});
+    names.push_back("chain" + std::to_string(chains.size()));
+  }
+  s.add_matrix("m_iterations", chains, names, {"iterations"});
+}
+
+// bart_machine_stop [, name(name)]
+void build_stop() {
+  const Options options = read_options({{"name", "word"}}, false);
+  int32_t was_running = 0;
+  check(bart_build_stop(build_named(options).build.get(), &was_running));
+  say_lines(bart_build_stop_text(was_running));
+}
+
+// bart_machine_wait [, name(name)]: the model becomes that of its name and the current one. Break ends the waiting, not the build
+void build_wait() {
+  const Options options = read_options({{"name", "word"}}, false);
+  Building& b = build_named(options);
+  const std::string name = new_model_name(options);
+  check(bart_build_wait(b.build.get(), -1, nullptr));
+  if (!b.complete) {
+    Fitted& fitted = *b.fitted;
+    if (bart_build_is_extended(b.build.get()) != 0) {
+      bart_extended* out = nullptr;
+      check(bart_build_extended(b.build.get(), &out));
+      fitted.extended.reset(out);
+      take_trees(fitted);
+    } else {
+      bart_model* out = nullptr;
+      check(bart_build_model(b.build.get(), &out));
+      fitted.model.reset(out);
+      give_labels(fitted);
+    }
+    if (progress_of(b)["stopped"].at(0) != 0) {  // as in R, the commands that fit again use the chains and draws that the model has
+      fitted.options.set("num_samples", Json(static_cast<int>(bart_num_samples(fitted.trees()))));
+      if (fitted.options.has("num_chains")) {
+        fitted.options.set("num_chains", Json(static_cast<int>(bart_num_chains(fitted.trees()))));
+      }
+    }
+    illustrate(b.options, fitted.trees());
+    b.complete = true;
+  }
+  models()[name] = b.fitted;
+  model_results(name, *b.fitted);
+}
 
 // The data of the commands that fit models again
 struct Training {
@@ -2446,7 +2585,7 @@ void wrapper_fit(const std::string& kind) {
   fitted->factorvars = factorvars;
   fitted->options = options.engine;
   fitted->num_rows = x.num_rows;
-  models()[name] = fitted;
+  keep_model(name, fitted);
   wrapper_results(name, *fitted);
   if (!new_names.empty()) {
     bart_results* training = nullptr;
@@ -2532,7 +2671,7 @@ void recurrent() {
   fitted->factorvars = factorvars;
   fitted->options = options.engine;
   fitted->num_rows = static_cast<int>(rows.size());
-  models()[name] = fitted;
+  keep_model(name, fitted);
   wrapper_results(name, *fitted);
   s.set("num_subjects", static_cast<double>(subjects.first.size()));
 }
@@ -2699,7 +2838,7 @@ void bcf() {
   fitted->factorvars = factorvars;
   fitted->options = options.engine;
   fitted->num_rows = x.num_rows;
-  models()[name] = fitted;
+  keep_model(name, fitted);
   fitted->conf_level = b.conf_level;
   bcf_results(name, *fitted, 100 * b.conf_level);
   if (!new_names.empty()) {
@@ -4372,7 +4511,7 @@ void use() {
       throw Fail(198, "option classes() is for classifications of two classes");
     }
     fitted->classes = fitted->classification() ? classes_of_file(*fitted, given, beside_it) : Numbers();
-    models()[name] = fitted;
+    keep_model(name, fitted);
     if (fitted->multiclass != nullptr) {
       s.set("kind", "multiclass");
       model_results(name, *fitted);
@@ -4398,7 +4537,7 @@ void use() {
   if (!has_options && takes_missing(*fitted)) {
     fitted->options.set("use_missing_data", Json(true));
   }
-  models()[name] = fitted;
+  keep_model(name, fitted);
   model_results(name, *fitted);
   if (fitted->classification() && fitted->classes.empty()) {
     if (fitted->labels.empty()) {
@@ -4624,13 +4763,19 @@ void drop() {
     for (const auto& m : models()) {
       names.push_back(m.first);
     }
+    for (const auto& b : builds()) {
+      if (models().count(b.first) == 0) {
+        names.push_back(b.first);
+      }
+    }
   }
   for (const std::string& name : names) {
-    if (models().count(name) == 0) {
+    if (models().count(name) == 0 && builds().count(name) == 0) {
       throw Fail(111, "model " + name + " not found");
     }
   }
   for (const std::string& name : names) {
+    builds().erase(name);
     models().erase(name);
   }
   s.set("dropped", join(names));
@@ -5639,7 +5784,7 @@ void draw_figure() {
 }
 
 const std::map<std::string, std::function<void()>> COMMANDS = {
-    {"fit", fit}, {"predict", predict}, {"importance", importance}, {"interactions", interactions}, {"select", select}, {"permtest", permtest}, {"cv", cv},
+    {"fit", fit}, {"progress", build_progress}, {"stop", build_stop}, {"wait", build_wait}, {"predict", predict}, {"importance", importance}, {"interactions", interactions}, {"select", select}, {"permtest", permtest}, {"cv", cv},
     {"fit_cv", fit_cv}, {"recurrent", recurrent}, {"records", records}, {"bcf", bcf}, {"curves", curves}, {"hazard_ratio", hazard_ratio}, {"check", check_assumption}, {"summary_values", summary_values}, {"select_cv", select_cv}, {"leaves", leaves}, {"dummify", dummify}, {"rmse", rmse}, {"pd", pd}, {"save", save}, {"use", use}, {"draws", draws}, {"drop", drop}, {"graph", graph}, {"arr", arr}, {"var_props", var_props}, {"var_counts", var_counts}, {"sigsqs", sigsqs},
     {"linear_part", linear_part}, {"cutpoints", cutpoints}, {"error_density", error_density}, {"aft_survival", aft_survival}, {"plot_convergence", plot_convergence}, {"plot_y_vs_yhat", plot_y_vs_yhat}, {"graph_data", graph_data},
     {"causal", [] { wrapper_fit("causal"); }}, {"survival", [] { wrapper_fit("survival"); }}, {"competing_risks", [] { wrapper_fit("competing_risks"); }},

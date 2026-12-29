@@ -192,6 +192,51 @@ public sealed unsafe class ExtendedModel : ISavedModel
         return new ExtendedModel(handle).Illustrated(printTreeIllustrations, verbose, cancellationToken);
     }
 
+    /// <summary><see cref="Bart.BartMachineExtendedNoWait"/>.</summary>
+    internal static BartMachineBuild<ExtendedModel> Start(BartData data, Response response, BartOptions? options, ExtendedOptions extendedOptions, int numThreads, bool verbose,
+        bool printTreeIllustrations)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(extendedOptions);
+        nint build = 0;
+        string[] labels = response.Labels == null ? [] : [response.Labels.Positive, response.Labels.Negative];
+        Bart.Call(data, response, options, null, default, (table, y, o, run) =>
+            extendedOptions.ForCall(response.Labels == null ? response.Values : null, data.Rows, e =>
+            {
+                Native.Message(verbose, (buffer, size) => Native.bart_extended_fit_messages(table, o, e, 0, response.Labels?.Positive, 0, buffer, size));
+                Native.WithTexts(labels, names =>
+                {
+                    nint result;
+                    Native.Check(Native.bart_fit_extended_start(table, y, labels.Length == 0 ? null : names, o, e, Bart.Threads(numThreads), &result));
+                    build = result;
+                });
+            }));
+        return Building(build, verbose, printTreeIllustrations);
+    }
+
+    private static BartMachineBuild<ExtendedModel> Building(nint build, bool verbose, bool printTreeIllustrations) => new(build, verbose, done =>
+    {
+        nint result;
+        Native.Check(Native.bart_build_extended(done, &result));
+        return new ExtendedModel(result).Illustrated(printTreeIllustrations, verbose, default);
+    });
+
+    /// <summary><see cref="Bart.BartMachineOrdinalNoWait"/>.</summary>
+    internal static BartMachineBuild<ExtendedModel> StartOrdinal(BartData data, IReadOnlyList<string> response, IReadOnlyList<string> labels, BartOptions? options,
+        ExtendedOptions? extendedOptions, int numThreads, bool verbose, bool printTreeIllustrations)
+    {
+        nint build = 0;
+        CallOrdinal(data, response, labels, options, extendedOptions, null, default, g =>
+        {
+            Native.Message(verbose, (buffer, size) => Native.bart_extended_fit_messages(g.Table, g.Options, g.ExtendedOptions, 1, null, 0, buffer, size));
+            nint result;
+            Native.Check(Native.bart_fit_ordinal_start(g.Table, g.Level, g.Labels, g.NumLabels, g.Options, g.ExtendedOptions, Bart.Threads(numThreads), &result));
+            build = result;
+        });
+        return Building(build, verbose, printTreeIllustrations);
+    }
+
     /// <summary><see cref="Bart.BartMachineExtendedCV"/>.</summary>
     internal static CvFit<ExtendedModel> FitCv(BartData data, Response response, BartOptions options, CvOptions? cvOptions = null, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
