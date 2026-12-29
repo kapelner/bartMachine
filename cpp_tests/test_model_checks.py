@@ -486,7 +486,7 @@ def of_refusals(discrete, effect):
     refused(lib.bart_check_calibration(9, r[1], data, None, 1, None, None, c.byref(out)), "model_type")
     refused(lib.bart_check_calibration(MODEL, None, data, None, 1, None, None, c.byref(out)), "there is no model")
     # the progress function stops it, whatever the model
-    stop = Progress(lambda share, user: 0)
+    stop = Progress(lambda share, user: 1)
     for name in ("regression", "mixed", "ordinal", "multiclass", "poisson", "hurdle"):
         assert lib.bart_check_calibration(*models[name], data, None, 1, stop, None, c.byref(out)) == 3, name
     assert lib.bart_check_causal_assumptions(*effect, data, None, 1, stop, None, c.byref(out)) == 3

@@ -1,0 +1,468 @@
+== calibration.regression
+      test statistic df    p_value  n
+1 location -0.190440 NA 0.84896435 80
+2   spread  1.399541 NA 0.16165089 80
+3 skewness  2.467759 NA 0.01359620 80
+4  omnibus  8.084814  3 0.04429099 80
+== calibration.class
+  level     test statistic df     p_value  n
+1     1 location 0.2007606 NA 0.840885782 80
+2     1   spread 2.7737766 NA 0.005540971 80
+== calibration.multiclass
+  level     test   statistic df   p_value  n
+1   low location  0.02902773 NA 0.9768425 80
+2   low   spread -0.41593029 NA 0.6774610 80
+3   mid location -0.14925814 NA 0.8813499 80
+4   mid   spread  0.30680681 NA 0.7589904 80
+5  high location  0.11799686 NA 0.9060701 80
+6  high   spread -0.72333717 NA 0.4694728 80
+== calibration.poisson
+      test statistic df      p_value  n
+1 location -1.826522 NA 6.777166e-02 80
+2   spread  9.115712 NA 7.815536e-20 80
+3 skewness -1.901877 NA 5.718728e-02 80
+4  omnibus 90.049529  3 2.137564e-19 80
+== density.regression
+  log_density       se      mean  n
+1   -102.6994 4.557595 -1.283743 80
+== predictive.poisson_default
+    statistic   observed      mean      lower     upper p_value num_draws
+1 share_zeros  0.5000000  0.196500  0.1184375  0.275000    0.00       100
+2    variance 11.6556962  9.096598  4.7706329 14.624161    0.34       100
+3    skewness  0.9133076  1.708681  0.9564995  2.734258    0.06       100
+4         max 12.0000000 14.520000 10.0000000 22.575000    0.60       100
+== predictive.functions
+    statistic  observed        mean      lower      upper p_value num_draws
+1       above    0.4625    0.419375    0.34875    0.47625    0.60        40
+2         max   12.0000   13.975000   11.00000   18.20000    0.85        40
+3 statistic_3 1548.0000 1349.550000 1041.10000 1680.50000    0.35        40
+4       max.1    0.0000    0.000000    0.00000    0.00000    1.00        40
+5       max.2   12.0000   13.975000   11.00000   18.20000    0.85        40
+== survival.aft_new
+Survival predictions of 80 subjects (61 events), new to the model
+
+summary:
+             measure estimate lower upper
+         concordance   0.5124 0.425   0.6
+    integrated_brier   0.1991    NA    NA
+ integrated_brier_km   0.1912    NA    NA
+        scaled_brier  -0.0413    NA    NA
+
+risk groups:
+            group  n observed expected statistic p_value
+ 1 (highest risk) 26       22     23.9  -0.38538   0.700
+                2 27       21     20.5   0.11249   0.910
+  3 (lowest risk) 27       18     18.0   0.00754   0.994
+              all 80       61     62.3  -0.16999   0.865
+== survival.time
+Survival predictions of 80 subjects (61 events), out of fold (3 folds)
+
+summary:
+             measure estimate lower upper
+         concordance    0.509 0.421 0.598
+    integrated_brier    0.213    NA    NA
+ integrated_brier_km    0.191    NA    NA
+        scaled_brier   -0.117    NA    NA
+
+risk groups:
+            group  n observed expected statistic  p_value
+ 1 (highest risk) 26       15     35.9    -3.494 0.000476
+                2 27       22     20.0     0.447 0.654557
+  3 (lowest risk) 27       24     18.2     1.358 0.174561
+              all 80       61     74.2    -1.528 0.126582
+== survival.time_new
+Survival predictions of 80 subjects (61 events), new to the model
+
+summary:
+             measure estimate lower upper
+         concordance    0.515 0.431 0.599
+    integrated_brier    0.195    NA    NA
+ integrated_brier_km    0.173    NA    NA
+        scaled_brier   -0.125    NA    NA
+
+risk groups:
+ group  n observed expected statistic p_value
+   all 80       61     73.4     -1.44   0.149
+== survival.settings
+Survival predictions of 80 subjects (61 events), out of fold (3 folds)
+
+summary:
+             measure estimate lower upper
+         concordance   0.5267 0.469 0.584
+    integrated_brier   0.2035    NA    NA
+ integrated_brier_km   0.1902    NA    NA
+        scaled_brier  -0.0701    NA    NA
+
+risk groups:
+            group  n observed expected statistic  p_value
+ 1 (highest risk) 16        9    12.87    -1.110 0.267043
+                2 16       14    12.59     0.407 0.683785
+                3 16       14    15.41    -0.368 0.712872
+                4 16       10    13.43    -0.962 0.335806
+  5 (lowest risk) 16       14     5.98     3.321 0.000897
+              all 80       61    60.28     0.095 0.924320
+== survival.discrete
+Survival predictions of 80 subjects (61 events), out of fold (3 folds)
+
+summary:
+             measure estimate lower upper
+         concordance   0.4723 0.381 0.564
+    integrated_brier   0.2008    NA    NA
+ integrated_brier_km   0.1902    NA    NA
+        scaled_brier  -0.0559    NA    NA
+
+risk groups:
+            group  n observed expected statistic p_value
+ 1 (highest risk) 26       16     23.3    -1.552  0.1206
+                2 27       21     23.2    -0.468  0.6401
+  3 (lowest risk) 27       24     16.5     1.880  0.0601
+              all 80       61     63.0    -0.257  0.7971
+== survival.settings.digits5
+Survival predictions of 80 subjects (61 events), out of fold (3 folds)
+
+summary:
+             measure  estimate   lower   upper
+         concordance  0.526707 0.46915 0.58426
+    integrated_brier  0.203520      NA      NA
+ integrated_brier_km  0.190183      NA      NA
+        scaled_brier -0.070129      NA      NA
+
+risk groups:
+            group  n observed expected statistic    p_value
+ 1 (highest risk) 16        9   12.867 -1.109898 0.26704290
+                2 16       14   12.589  0.407304 0.68378457
+                3 16       14   15.411 -0.368001 0.71287235
+                4 16       10   13.431 -0.962484 0.33580643
+  5 (lowest risk) 16       14    5.981  3.320973 0.00089704
+              all 80       61   60.280  0.094994 0.92431958
+== causal.binary
+Causal checks of 80 units; propensity scores out of fold (3 folds); weights for the ATE
+
+overlap:
+     arm  n effective_n   min median   max outside flagged
+ treated 34        27.9 0.141  0.450 0.616       2       0
+ control 46        43.8 0.226  0.398 0.640       3       0
+
+balance:
+ covariate mean_treated mean_control difference weighted_difference
+        x1        0.564        0.510     0.2051              0.0191
+        x2        0.527        0.516     0.0359             -0.1079
+       g_a        0.265        0.391    -0.2687              0.0731
+       g_b        0.294        0.413    -0.2475             -0.1914
+       g_c        0.441        0.196     0.5391              0.1262
+ variance_ratio weighted_variance_ratio
+          0.647                    1.06
+          0.976                    1.05
+            NaN                     NaN
+            NaN                     NaN
+            NaN                     NaN
+
+sensitivity:
+ estimand estimate  lower upper bias_estimate bias_interval strength_estimate
+      ATE  0.00425 -0.116 0.120       0.00425             0            0.0997
+      ATT  0.00306 -0.114 0.114       0.00306             0            0.0846
+      ATC  0.00513 -0.121 0.114       0.00513             0            0.1095
+ strength_interval
+                 0
+                 0
+                 0
+
+benchmarks:
+ covariate difference  effect     bias
+        x1     0.1836 -0.1953 -0.01535
+        x2    -0.0322  0.2234 -0.00308
+       g_a    -0.2600  0.0514 -0.00573
+       g_b    -0.2419  0.0486 -0.00503
+       g_c     0.5220 -0.1108 -0.02477
+== causal.scores
+Causal checks of 80 units; propensity scores as given to the model; weights for the ATE
+
+overlap:
+     arm  n effective_n  min median   max outside flagged
+ treated 34        32.7 0.31  0.521 0.692       0       0
+ control 46        43.4 0.31  0.504 0.700       3       2
+
+balance:
+ covariate mean_treated mean_control difference weighted_difference
+        x1        0.564        0.510     0.2051             -0.2201
+        x2        0.527        0.516     0.0359              0.0284
+       g_a        0.265        0.391    -0.2687             -0.2457
+       g_b        0.294        0.413    -0.2475             -0.2512
+       g_c        0.441        0.196     0.5391              0.5191
+ variance_ratio weighted_variance_ratio
+          0.647                   0.706
+          0.976                   0.993
+            NaN                     NaN
+            NaN                     NaN
+            NaN                     NaN
+
+sensitivity:
+ estimand estimate lower upper bias_estimate bias_interval strength_estimate
+      ATE     1.55  1.41  1.67          1.55          1.41              1.21
+      ATT     1.55  1.41  1.68          1.55          1.41              1.21
+      ATC     1.55  1.41  1.67          1.55          1.41              1.21
+ strength_interval
+              1.15
+              1.15
+              1.16
+
+benchmarks:
+ covariate difference   effect      bias
+        x1     0.1836  0.13675  0.026613
+        x2    -0.0322  0.56731 -0.019379
+       g_a    -0.2600  0.00357 -0.000984
+       g_b    -0.2419  0.01727 -0.004428
+       g_c     0.5220 -0.02335 -0.012924
+== causal.bcf
+Causal checks of 80 units; propensity scores out of fold (3 folds); weights for the ATE
+
+overlap:
+     arm  n effective_n   min median   max outside flagged
+ treated 34        27.9 0.141  0.450 0.616       2       0
+ control 46        43.8 0.226  0.398 0.640       3       0
+
+balance:
+ covariate mean_treated mean_control difference weighted_difference
+        x1        0.564        0.510     0.2051              0.0191
+        x2        0.527        0.516     0.0359             -0.1079
+       g_a        0.265        0.391    -0.2687              0.0731
+       g_b        0.294        0.413    -0.2475             -0.1914
+       g_c        0.441        0.196     0.5391              0.1262
+ variance_ratio weighted_variance_ratio
+          0.647                    1.06
+          0.976                    1.05
+            NaN                     NaN
+            NaN                     NaN
+            NaN                     NaN
+
+sensitivity:
+ estimand estimate lower upper bias_estimate bias_interval strength_estimate
+      ATE     1.62  1.46  1.80          1.62          1.46              1.23
+      ATT     1.63  1.49  1.81          1.63          1.49              1.24
+      ATC     1.61  1.42  1.79          1.61          1.42              1.23
+ strength_interval
+              1.17
+              1.19
+              1.16
+
+benchmarks:
+ covariate difference   effect      bias
+        x1     0.1836  0.13675  0.026613
+        x2    -0.0322  0.56731 -0.019379
+       g_a    -0.2600  0.00357 -0.000984
+       g_b    -0.2419  0.01727 -0.004428
+       g_c     0.5220 -0.02335 -0.012924
+== causal.none
+Causal checks of 80 units; propensity scores out of fold (3 folds); weights for the ATE
+
+overlap:
+     arm  n effective_n   min median   max outside flagged
+ treated 34        27.9 0.141  0.450 0.616       2       0
+ control 46        43.8 0.226  0.398 0.640       3       0
+
+balance:
+ covariate mean_treated mean_control difference weighted_difference
+        x1        0.564        0.510     0.2051              0.0191
+        x2        0.527        0.516     0.0359             -0.1079
+       g_a        0.265        0.391    -0.2687              0.0731
+       g_b        0.294        0.413    -0.2475             -0.1914
+       g_c        0.441        0.196     0.5391              0.1262
+ variance_ratio weighted_variance_ratio
+          0.647                    1.06
+          0.976                    1.05
+            NaN                     NaN
+            NaN                     NaN
+            NaN                     NaN
+
+sensitivity:
+ estimand estimate lower upper bias_estimate bias_interval strength_estimate
+      ATE     1.56  1.44  1.66          1.56          1.44              1.21
+      ATT     1.58  1.47  1.69          1.58          1.47              1.22
+      ATC     1.54  1.41  1.64          1.54          1.41              1.21
+ strength_interval
+              1.17
+              1.18
+              1.16
+
+benchmarks:
+ covariate difference   effect      bias
+        x1     0.1836  0.13675  0.026613
+        x2    -0.0322  0.56731 -0.019379
+       g_a    -0.2600  0.00357 -0.000984
+       g_b    -0.2419  0.01727 -0.004428
+       g_c     0.5220 -0.02335 -0.012924
+== causal.model
+Causal checks of 80 units; propensity scores in sample, from the model; weights for the ATT
+
+overlap:
+     arm  n effective_n   min median   max outside flagged
+ treated 34        34.0 0.313  0.458 0.680       9       3
+ control 46        37.5 0.226  0.368 0.612      12       1
+
+balance:
+ covariate mean_treated mean_control difference weighted_difference
+        x1        0.564        0.510     0.2051              0.1084
+        x2        0.527        0.516     0.0359              0.0820
+       g_a        0.265        0.391    -0.2687             -0.0804
+       g_b        0.294        0.413    -0.2475             -0.0965
+       g_c        0.441        0.196     0.5391              0.1850
+ variance_ratio weighted_variance_ratio
+          0.647                   0.811
+          0.976                   0.951
+            NaN                     NaN
+            NaN                     NaN
+            NaN                     NaN
+
+sensitivity:
+ estimand estimate lower upper bias_estimate bias_interval strength_estimate
+      ATE     1.48  1.34  1.64          1.48          1.34              1.18
+      ATT     1.49  1.34  1.69          1.49          1.34              1.19
+      ATC     1.48  1.32  1.64          1.48          1.32              1.18
+ strength_interval
+              1.12
+              1.12
+              1.11
+
+benchmarks:
+ covariate difference   effect      bias
+        x1     0.1836  0.13675  0.026613
+        x2    -0.0322  0.56731 -0.019379
+       g_a    -0.2600  0.00357 -0.000984
+       g_b    -0.2419  0.01727 -0.004428
+       g_c     0.5220 -0.02335 -0.012924
+== causal.bcf.digits5
+Causal checks of 80 units; propensity scores out of fold (3 folds); weights for the ATE
+
+overlap:
+     arm  n effective_n     min  median     max outside flagged
+ treated 34      27.886 0.14065 0.45000 0.61558       2       0
+ control 46      43.802 0.22551 0.39843 0.63959       3       0
+
+balance:
+ covariate mean_treated mean_control difference weighted_difference
+        x1      0.56366      0.51037   0.205130            0.019052
+        x2      0.52704      0.51638   0.035873           -0.107914
+       g_a      0.26471      0.39130  -0.268686            0.073134
+       g_b      0.29412      0.41304  -0.247513           -0.191367
+       g_c      0.44118      0.19565   0.539074            0.126225
+ variance_ratio weighted_variance_ratio
+        0.64698                  1.0586
+        0.97619                  1.0524
+            NaN                     NaN
+            NaN                     NaN
+            NaN                     NaN
+
+sensitivity:
+ estimand estimate  lower  upper bias_estimate bias_interval strength_estimate
+      ATE   1.6163 1.4629 1.7979        1.6163        1.4629            1.2347
+      ATT   1.6300 1.4900 1.8082        1.6300        1.4900            1.2400
+      ATC   1.6061 1.4226 1.7888        1.6061        1.4226            1.2308
+ strength_interval
+            1.1747
+            1.1855
+            1.1584
+
+benchmarks:
+ covariate difference     effect        bias
+        x1   0.183571  0.1367452  0.02661345
+        x2  -0.032219  0.5673067 -0.01937850
+       g_a  -0.259982  0.0035683 -0.00098352
+       g_b  -0.241855  0.0172705 -0.00442836
+       g_c   0.521975 -0.0233533 -0.01292357
+== regions.mixed
+                       region  n   mean_error      lower     upper   statistic
+1                 x2 > 0.8976 11 -0.387050328 -0.9531827 0.1790820 -1.52332194
+2  x2 <= 0.8976 & x1 > 0.7506 15  0.361883538 -0.1879024 0.9116694  1.41175501
+3 x2 <= 0.8976 & x1 <= 0.7506 54 -0.007692366 -0.2482797 0.2328950 -0.06413027
+  p_value share_of_mse
+1   0.950 2.508452e-02
+2   0.975 2.990248e-02
+3   1.000 4.863981e-05
+== regions.incomplete
+                                            region  n  mean_error       lower
+1              (x1 <= 0.2831 or missing) & g_b = 1 10 -0.62429184 -0.98199040
+2               x1 > 0.2831 & (g_a = 0 or missing) 37  0.22455741 -0.08010874
+3 (x1 <= 0.2831 or missing) & (g_b = 0 or missing) 14 -0.21118861 -0.67966063
+4                            x1 > 0.2831 & g_a = 1 19 -0.05242887 -0.48071399
+       upper  statistic p_value share_of_mse
+1 -0.2665933 -3.9481463     0.4  0.063351847
+2  0.5292236  1.4948281     1.0  0.030327771
+3  0.2572834 -0.9739007     1.0  0.010149695
+4  0.3758563 -0.2571861     1.0  0.000848943
+== regions.negative_binomial_new
+                      region  n mean_error      lower       upper  statistic
+1                x2 > 0.8592 13 -3.1932733 -5.2153905 -1.17115604 -3.4407227
+2     x2 <= 0.7498 & g_c = 0 40  1.3004336  0.1599182  2.44094898  2.3063041
+3 x2 > 0.7498 & x2 <= 0.8592 11 -1.8804320 -3.7096255 -0.05123856 -2.2905525
+4     x2 <= 0.7498 & g_c = 1 16 -0.7178176 -2.4278919  0.99225681 -0.8946932
+  p_value share_of_mse
+1   0.250  0.119821331
+2   0.850  0.061144158
+3   0.875  0.035158195
+4   1.000  0.007451896
+== regions.hurdle_new
+                      region  n mean_error       lower      upper statistic
+1  x2 > 0.7498 & x1 > 0.4634 14 -0.7127397 -1.28202843 -0.1434510 -2.704744
+2     x2 <= 0.7498 & g_c = 0 40  0.4433641  0.07812533  0.8086028  2.455349
+3     x2 <= 0.7498 & g_c = 1 16 -0.3779880 -0.94820597  0.1922300 -1.412902
+4 x2 > 0.7498 & x1 <= 0.4634 10 -0.1472947 -0.86185322  0.5672639 -0.466307
+  p_value share_of_mse
+1   0.625  0.066381623
+2   0.775  0.073390344
+3   1.000  0.021337025
+4   1.000  0.002025032
+== regions.class_new
+                      region  n mean_error       lower      upper  statistic
+1 x2 > 0.1205 & x2 <= 0.4413 17 -0.2770342 -0.53694135 -0.0171270 -2.2595999
+2               x2 <= 0.1205 12  0.2480951 -0.02946774  0.5256580  1.9673153
+3                x2 > 0.4413 51  0.0406334 -0.06740747  0.1486743  0.7554047
+  p_value share_of_mse
+1   0.825   0.08313729
+2   0.900   0.04706498
+3   1.000   0.00536558
+== regions.censored_new
+                       region  n  mean_error      lower      upper  statistic
+1  x2 <= 0.3097 & x1 > 0.4968 12 -0.68574369 -0.9786888 -0.3927986 -5.1521992
+2 x2 <= 0.3097 & x1 <= 0.4968 10 -0.84183503 -1.4873247 -0.1963454 -2.9502614
+3  x2 > 0.3097 & x2 <= 0.4687 10  0.44978003 -0.4982798  1.3978399  1.0732161
+4                 x2 > 0.4687 48 -0.04977785 -0.2524100  0.1528543 -0.4941966
+  p_value share_of_mse
+1   0.025  0.089239115
+2   0.300  0.112073866
+3   1.000  0.031992685
+4   1.000  0.001880892
+== extrapolation.heteroskedastic
+  dissimilarity flagged nearest outside
+1     1.7874109    TRUE       5      x1
+2     0.4037898    TRUE       1        
+3    15.0755744    TRUE      27      x2
+4    17.2010512    TRUE      72  x1, x2
+5     0.2849736   FALSE       4        
+== extrapolation.class_parts
+  dissimilarity flagged nearest outside
+1   3.380339974    TRUE      38      x1
+2   0.033648353   FALSE      23        
+3   0.004948287   FALSE      44      x2
+4   6.598706012    TRUE      28  x1, x2
+5   0.013195433   FALSE      36        
+== extrapolation.ordinal
+  dissimilarity flagged nearest outside
+1    1.50324846    TRUE       1      x1
+2    0.09577257   FALSE      24        
+3   19.64720826    TRUE      27      x2
+4   22.20609114    TRUE      72  x1, x2
+5    0.04011705   FALSE      21        
+== extrapolation.quantile
+  dissimilarity flagged nearest outside
+1    1.11235066    TRUE       1      x1
+2    0.08846471   FALSE      24        
+3   21.17124593    TRUE      27      x2
+4   23.83734492    TRUE      72  x1, x2
+5    0.07001809   FALSE      21        
+== extrapolation.incomplete
+  dissimilarity flagged nearest outside
+1             0   FALSE       1        
+2             0   FALSE       2        
+3             0   FALSE       3        
+4             0   FALSE       4        
+5             0   FALSE       5        

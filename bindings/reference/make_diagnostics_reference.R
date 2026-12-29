@@ -46,7 +46,7 @@
 #   incomplete       y, use_missing_data = TRUE and missing_indicators = TRUE, x1 missing in the rows 3, 13, ..., 73 and g in 5, 25, 45, 65; also _new (at the same X)
 #   settings         y with k_folds = Inf (leave-one-out), num_chains = 2, s_sq_y = "var" and num_trees = 5: density only
 #   given_folds      regression with folds_vec = rep(c(7, 2, 9, 2), 20)
-#   sequential, probit, logit  multiclass with that multiclass_method (the second with probit_num_mc = 50)
+#   sequential, probit, logit  multiclass with that multiclass_method (the second with 50 as its member probit_num_mc)
 # more_predictive.txt: check_posterior_predictive() with the default statistics (num_draws = 1000, so all 100 draws): log_parts.<the columns> and poisson_default.<the columns> (of poisson); functions: poisson with
 #   statistics = list(above = function(y) mean(y > 2), "max", function(y) sum(y^2), max = "min", "max"), num_draws = 40, conf_level = 0.8
 # more_survival.txt: check_survival_predictions() of aft (as above) at new data, aft_new; of the model censored of the time itself (log_scale = FALSE), time and time_new, the second with
@@ -179,7 +179,8 @@ models$ordinal_parts = bart(factor(level, ordered = TRUE), linear_covariates = "
 models$log_parts = bart(d$time, response_transform = "log", linear_covariates = "x2", heteroskedastic = TRUE, num_variance_trees = 5)
 models$incomplete = do.call(bartMachine, c(list(X_missing, d$y, verbose = FALSE, use_missing_data = TRUE, missing_indicators = TRUE), small))
 models$sequential = bart(level, multiclass_method = "sequential")
-models$probit = bart(level, multiclass_method = "probit", probit_num_mc = 50)
+models$probit = bart(level, multiclass_method = "probit")
+models$probit$probit_num_mc = 50L
 models$logit = bart(level, multiclass_method = "logit")
 models$quantile = bart(d$y, quantile = 0.3)
 models$settings = do.call(bartMachine, c(list(X, d$y, verbose = FALSE, s_sq_y = "var"), modifyList(small, list(num_trees = 5, num_chains = 2))))
