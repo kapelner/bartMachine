@@ -3133,7 +3133,7 @@ the coverage of prediction intervals. `Training`: the data the model was fitted 
 Options, with R's defaults: `new_data` and `new_y`, data that the model was not fitted to (`new_y`: numbers, or the classes or levels by their names); `new_exposure` of a count
 model, a number per row or `[Number]` for all; `new_y_upper` of a model with censored responses, their upper ends, `infinity` for a right-censored one (all observed);
 `num_bins` (10); `conf_level` (0.95); `k_folds` (5; `infinity` for leave-one-out) or `folds_vec`, any integers, equal for the training rows of a fold; `seed`; `plot`
-(`true`); `progress`, `stop`.
+(`true`); `progress`, `stop`, and `verbose`, which prints nothing here, as in `k_fold_cv/3`: `progress` tells what R prints.
 
 Returns a map. As all these checks it has `text`, what R prints (`print/1` prints it, `check_text/2` gives it with other digits), `check`, from which the plots can be drawn
 again, and its tables as maps of columns by R's names, which are themselves tables of this module. Here:
@@ -3171,7 +3171,7 @@ fitted to. Not for a model from a file, nor for classes, censored responses, qua
 
 Options, with R's defaults: `statistics`, a list of R's names `mean`, `variance`, `skewness`, `min`, `max` and `share_zeros`, of functions of yours, which take a list of
 responses and return a number, and of `{Name, One of these}` (R's choice); `predictions`, `in_sample` or `out_of_fold` (the sets are simulated by the models of a cross-validation,
-with `k_folds` or `folds_vec`); `num_draws`, the number of simulated sets (1000); `conf_level` (0.95); `seed`; `plot` (`true`); `progress`, `stop`.
+with `k_folds` or `folds_vec`); `num_draws`, the number of simulated sets (1000); `conf_level` (0.95); `seed`; `plot` (`true`); `progress`, `stop`, `verbose`.
 
 Returns `#{table, replicated, text, check, figure}`, and `folds` if there were any (`check_calibration/3` says what they are): `table` has `statistic`, `observed`, `mean`, `lower`,
 `upper`, `p_value` and `num_draws`; `replicated` the statistics of every simulated set, a list of rows.
@@ -3222,7 +3222,7 @@ R's `check_survival_predictions()`: the Brier score, observed and expected event
 
 Options, with R's defaults: `new_data` with `new_time` and `new_event` (1, or 0 for a censored time), data that the model was not fitted to; `times` at which to compare,
 increasing (chosen from the data); `num_groups` of the predicted risk (3); `log_scale` (`true`: a regression is of the logarithm of the time); `k_folds`, `folds_vec`,
-`conf_level`, `seed`, `plot`, `progress`, `stop`.
+`conf_level`, `seed`, `plot`, `progress`, `stop`, `verbose`.
 
 Returns `#{title, summary, risk_groups, brier, curves, survival, folds, text, check, figures}` (`check_calibration/3` says what they have in common): `summary` has `measure`,
 `estimate`, `lower`, `upper`; `risk_groups` has `group`, `n`, `observed`, `expected`, `statistic`, `p_value`; `brier` has `time`, `brier`, `brier_km` (that of the Kaplan-Meier
@@ -3261,7 +3261,7 @@ R's `check_systematic_error_regions()`: a tree finds the regions of the data whe
 `check_calibration/3`. Not for ordinal, multiclass, quantile, survival and causal models.
 
 Options, with R's defaults: `new_data`, `new_y`, `new_exposure`; `search_in`, a table of other columns to search in, a row per record; `max_depth` (2); `min_size`, the fewest
-records of a region (the larger of 10 and 5% of them); `num_sign_flips` (199); `conf_level` (0.95); `k_folds`, `folds_vec`, `seed`, `plot`, `progress`, `stop`.
+records of a region (the larger of 10 and 5% of them); `num_sign_flips` (199); `conf_level` (0.95); `k_folds`, `folds_vec`, `seed`, `plot`, `progress`, `stop`, `verbose`.
 
 Returns `#{table, errors, region_of_record, folds, text, check, figure}` (`check_calibration/3` says what they have in common): `table` has `region`, `n`, `mean_error`, `lower`,
 `upper`, `statistic`, `p_value`, `share_of_mse`; `errors` are of every record, and `region_of_record` is the row of `table`, from 1, that it is in.
@@ -3339,11 +3339,12 @@ check_model(What, Model, Training, Opts, Allowed) ->
 
 %% the engine's results of a check, and their numbers and texts
 check_items(What, Model, Training, Opts, Allowed) ->
-    check_keys(Opts, case What of check_extrapolation -> [stop]; _ -> ?CHECK end ++ Allowed),
+    check_keys(Opts, case What of check_extrapolation -> [stop]; check_causal_assumptions -> ?CHECK; _ -> [verbose | ?CHECK] end ++ Allowed),
     flag(plot, Opts, true),
+    verbose(Opts),
     {Ref, Threads} = checked_ref(Model),
     Table = case Training of undefined -> undefined; _ -> checked_table(Model, Training) end,
-    Given = maps:from_list(lists:append([check_option(Name, Value, Model) || Name := Value <- maps:without([plot, progress, stop], Opts), Value =/= undefined])),
+    Given = maps:from_list(lists:append([check_option(Name, Value, Model) || Name := Value <- maps:without([plot, progress, stop, verbose], Opts), Value =/= undefined])),
     bartmachine_nif:check_model(Ref, What, Table, Given, Threads, progress(Opts), caller_flag(), user_flag(Opts)).
 
 checked_ref({bartmachine_model, Ref, _, Threads}) -> {Ref, Threads};

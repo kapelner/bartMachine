@@ -409,6 +409,7 @@ refusals_test_() ->
                     {Model, #{conf_level => 1}, "conf_level"},
                     {Model, #{num_bins => 1}, "num_bins"},
                     {Model, #{num_groups => 1}, "there is no option num_groups"},
+                    {Model, #{verbose => 1}, "verbose must be true or false"},
                     {Of(log), New#{new_y => [0 || _ <- Y]}, "new_y must be positive: the model is one of log(y)."},
                     {Of(poisson), New#{new_y => [0.5 || _ <- Y]}, "new_y must have whole numbers: the model is of counts."},
                     {Of(multiclass), New#{new_y => [what, 'else', what | lists:nthtail(3, labels(D))]}, "new_y has levels the model was not trained on: what, else."},
@@ -434,7 +435,7 @@ stop_and_threads_test_() ->
            [?assertEqual({error, interrupted}, bartmachine:check_calibration(element(1, model(D, Name)), X, #{stop => Flag}))
             || Name <- [regression, mixed, ordinal, multiclass, poisson, hurdle]],
            Opts = #{k_folds => 3, seed => 3},
-           {ok, Two} = bartmachine:check_calibration(Model, X, Opts#{progress => self()}),
+           {ok, Two} = bartmachine:check_calibration(Model, X, Opts#{progress => self(), verbose => true}),
            receive {bartmachine_progress, _, Share} -> ?assert(Share >= 0 andalso Share =< 1) after 0 -> ?assert(false) end,
            {ok, One} = bartmachine:check_calibration(element(1, fit_mixed(X, D, 1)), X, Opts#{plot => false}),
            ?assertEqual(maps:without([check, figure], Two), maps:without([check], One)),
