@@ -20,3 +20,8 @@ The study compares with the population variance, 1, which is what the parameter 
 | **n = 2,000 against 500** | If the prior is the cause, s0 hardly depends on n, so the difference (0.05, standard error 0.06) is chance: with 1,000 replicates each the two agree within 0.03 |
 
 My bet: the prior explains nearly all of it, and the difference between the two n is noise.
+
+Added after a smoke run of the scripts (12 replicates) and before the full runs: s0 is about 5.3, not 5.9, so the prior should give a
+coverage near 0.82 to 0.84 and a mean of 1.53. If the prior is the cause, the defect grows as the groups differ less: with tau^2 = 0.1
+the interval should never cover, and the intercepts be shrunk too little, which costs accuracy where groups are small (100 groups of
+5 records), but hardly any with 25 or more records per group.
