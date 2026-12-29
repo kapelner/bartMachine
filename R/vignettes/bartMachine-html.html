@@ -15803,11 +15803,12 @@ gives.</p>
 <span id="cb46-3"><a href="#cb46-3" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_chains =</span> <span class="dv">4</span>, <span class="at">seed =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
 <span id="cb46-4"><a href="#cb46-4" aria-hidden="true" tabindex="-1"></a><span class="fu">identical</span>(<span class="fu">predict</span>(again, X), <span class="fu">predict</span>(manual, X))</span></code></pre></div>
 <pre><code>[1] TRUE</code></pre>
-<p>Three more things are good to know:</p>
+<p>Four more things are good to know:</p>
 <ul>
 <li><p>A model can be saved when <code>bart_machine_wait</code> has returned it, not while it is built. The chains end with the <span class="sans-serif">R</span> session.</p></li>
 <li><p>The threads of the chains are those of <code>set_bart_machine_num_cores</code>. Leave one or two cores free if you want to go on working in the meantime.</p></li>
-<li><p>Responses with more than two unordered classes, <code>soft_splits = TRUE</code>, cross-validation and the models of Section <a href="#sec-wrappers">11</a> cannot be built in the background yet.</p></li>
+<li><p><code>wait = FALSE</code> works for the other kinds of models too: responses with more than two classes, <code>bartMachineCV</code> and the models of Section <a href="#sec-wrappers">11</a>. If a model has several forests, a stop leaves all of them with the same draws. Where one step needs the result of another, a stop before the last step is an error, because there is nothing to use yet: the folds of a cross-validation come before the final model, and the propensity scores before the effects.</p></li>
+<li><p>Only <code>k_fold_cv</code> has no <code>wait = FALSE</code>: it returns errors, not a model, and some of the folds alone would give none.</p></li>
 </ul>
 </section>
 </section>

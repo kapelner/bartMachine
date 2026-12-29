@@ -1567,12 +1567,13 @@ R> identical(predict(again, X), predict(manual, X))
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent Three more things are good to know:
+\noindent Four more things are good to know:
 %
 \begin{itemize}
 \item A model can be saved when \code{bart\_machine\_wait} has returned it, not while it is built. The chains end with the \proglang{R} session.
 \item The threads of the chains are those of \code{set\_bart\_machine\_num\_cores}. Leave one or two cores free if you want to go on working in the meantime.
-\item Responses with more than two unordered classes, \code{soft\_splits = TRUE}, cross-validation and the models of Section~\ref{sec:wrappers} cannot be built in the background yet.
+\item \code{wait = FALSE} works for the other kinds of models too: responses with more than two classes, \code{bartMachineCV} and the models of Section~\ref{sec:wrappers}. If a model has several forests, a stop leaves all of them with the same draws. Where one step needs the result of another, a stop before the last step is an error, because there is nothing to use yet: the folds of a cross-validation come before the final model, and the propensity scores before the effects.
+\item Only \code{k\_fold\_cv} has no \code{wait = FALSE}: it returns errors, not a model, and some of the folds alone would give none.
 \end{itemize}
 
 
