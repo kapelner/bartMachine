@@ -451,6 +451,14 @@ def of_refusals(discrete, effect):
         if f"calibration/{name}_new.statistic" in want:
             same(f"calibration/{name}_new.statistic", run(calibration, again, None, num_bins=5, **arguments).numbers["table.statistic"])
     refuse("bart_check_survival_predictions", loaded(discrete), data, "check_survival_predictions() " + other)
+    # so do the checks of the error regions and of survival
+    for name in ("class", "hurdle"):
+        arguments = {k: v for k, v in new_arguments(name).items() if k != "new_y_upper"}
+        same(f"regions/{name}_new.statistic", run(regions, loaded(models[name]), None, num_sign_flips=39, **arguments).numbers["table.statistic"])
+    new = run("bart_check_survival_predictions", loaded(discrete), None, num_groups=2, new_data=data, new_time=rev(of["time"]), new_event=rev(event))
+    same("survival/new.estimate", new.numbers["summary.estimate"])
+    # as R does (a fault of R's, changes/diagnostics-languages.md): the model itself takes new_y_upper
+    refuse(calibration, loaded(models["censored"]), None, "new_y_upper is for models built with censored or y_upper", **new_arguments("censored"))
     refuse("bart_check_causal_assumptions", loaded(effect), data, "check_causal_assumptions() " + other)
     refuse(predictive, loaded(models["poisson"]), data, other)
     refuse("bart_check_extrapolation", loaded(models["regression"]), data, "check_extrapolation() " + main, new_data=data)

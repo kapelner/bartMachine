@@ -230,7 +230,26 @@ a language that counts from 0 gives `nearest`, which is an index of a row, in it
   converting the object to text gives, and a method where the language has no such protocol.
 - The figures are `bart_plot_check(results, 0 ...)`, their number `bart_num_check_figures()`; survival `brier`, `risk_groups`; causal `overlap`, `balance`, `sensitivity`, in this order. They are drawn with
   `plot` on, as items 7 and 16 say: by the language's own graphics from the JSON, or as `figure` (one) or `figures` (by these names) of the result.
+- Python, MATLAB, Julia and Stata draw from the JSON themselves and have to learn its new keys (`plot/README.md`): of a panel `y_categories` (labels of a discrete y axis, from below, with line breaks) and `y_absolute`
+  (numbers without their sign); the layer type `texts` with `labels`, centered above the points; of a legend's entry `dashed` and the shape `none`. They are absent where not used, so read them with a default. A dashed `line`
+  has many short pieces: draw it as one path, or it looks solid.
+- R's panels side by side are one above the other here, and the "unweighted" marks of the balance are open circles (R: triangles for "weighted"). Give figures of several panels about 230 pixels of height per panel.
 - Both read the C results, so make them before these are freed, or keep the handle in the object and free it with it. The second lets the user ask for other digits or draw later, and is the better one.
+
+**Errors.** The engine makes them all but three, and with R's words where R has its own: a wrong kind of model, a loaded model without training data, folds, levels, lengths and ranges are `BART_INVALID`
+(the message from `bart_last_error()`), a progress function that asks to stop is `BART_INTERRUPTED`. The language's own three are a label the model does not have, an unknown text for `estimand`, `predictions` or `propensity`,
+and a user's statistic that does not return one number. The kinds that are refused:
+
+| Function | Refuses |
+|---|---|
+| `check_calibration`, `log_predictive_density` | quantile, survival and causal models |
+| `check_posterior_predictive` | these, classes of every kind and censored responses |
+| `check_systematic_error_regions` | these but binary classes, i.e. quantile, survival, causal, ordinal, multiclass and censored ones (the last take new data) |
+| `check_survival_predictions` | all but `bart_fit_events()` with one type of event and regressions with censoring; interval-censored training data |
+| `check_causal_assumptions` | all but causal models and `bcf` |
+| `check_extrapolation` | counts, hurdle, survival and causal models |
+
+`new_y_upper` with a censored model that was loaded from a file is refused, as in R 2.4.0, though the model knows that it is censored: do not work around it.
 
 **A user's own statistics** (`statistics` of `check_posterior_predictive`: names, functions, or both, with or without names). The engine never calls back. Give `statistics` a name for a built-in one and NULL for a function, and
 `statistic_names` the user's names or NULL (the engine makes R's names of the rest). If one is NULL, the results are not finished: they have `y`, the responses, and `replicates`, records x sets. Apply each function, in order, to `y`
