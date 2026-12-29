@@ -17,7 +17,7 @@
 The object, invisibly.
 }
 \description{
-Prints the main tables of the result of \code{\link{check_survival}} or \code{\link{check_causal}}.
+Prints the main tables of the result of \code{\link{check_survival_predictions}} or \code{\link{check_causal_assumptions}}.
 }
 \author{
 Adam Kapelner

@@ -22,7 +22,7 @@ p_predictive = function(m, s, how, ...){
 	t = check_posterior_predictive(m, predictions = how, seed = s, plot = FALSE, ...)
 	setNames(t$p_value, paste(how, t$statistic))
 }
-p_regions = function(m, s) c("error_regions smallest p" = min(check_error_regions(m, seed = s, plot = FALSE)$p_value))
+p_regions = function(m, s) c("error_regions smallest p" = min(check_systematic_error_regions(m, seed = s, plot = FALSE)$p_value))
 everything = function(m, s) c(p_calibration(m, s), p_predictive(m, s, "in_sample"), p_predictive(m, s, "out_of_fold"), p_regions(m, s))
 
 situations = list(
@@ -40,7 +40,7 @@ situations = list(
 	"survival, right (z of all subjects)" = function(d, s){
 		event = rexp(n, exp(d$f - 4))
 		limit = rexp(n, 0.3)
-		e = check_survival(bart_machine_survival(d$X, ceiling(4 * pmin(event, limit)) / 4, event <= limit, num_chains = 1, seed = 1), seed = s, plot = FALSE)
+		e = check_survival_predictions(bart_machine_survival(d$X, ceiling(4 * pmin(event, limit)) / 4, event <= limit, num_chains = 1, seed = 1), seed = s, plot = FALSE)
 		setNames(e$risk_groups$p_value, c("group 1", "group 2", "group 3", "all"))
 	}
 )

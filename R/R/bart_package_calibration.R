@@ -119,7 +119,7 @@ kind_for_checks = function(object, what){
 		return(if (inherits(object, "bartMachineCount")) "count" else "hurdle")
 	}
 	if (inherits(object, "bartMachineSurvival")){
-		stop(what, " does not support survival models: see check_survival().", call. = FALSE)
+		stop(what, " does not support survival models: see check_survival_predictions().", call. = FALSE)
 	}
 	if (!inherits(object, "bartMachine")){
 		stop(what, " is for models of bartMachine(), bart_machine_count() and bart_machine_hurdle(); this object has the class \"", class(object)[1], "\".", call. = FALSE)
@@ -244,7 +244,7 @@ with_levels = function(probabilities, bart_machine){
 #' \code{seed} then. For a censored response this assumes that censoring is unrelated to the response, given the predictors.
 #' With random intercepts, a record whose group is also in the other folds is predicted with that group's intercept, else as one of a new group.
 #'
-#' Quantile models have no predictive distribution and are refused, as are survival models, for which see \code{\link{check_survival}}.
+#' Quantile models have no predictive distribution and are refused, as are survival models, for which see \code{\link{check_survival_predictions}}.
 #'
 #' @section How to read the tests:
 #' With many records a test finds deviations too small to matter, so judge their size from the plot. The \eqn{p}-values take the predictions as
@@ -253,7 +253,7 @@ with_levels = function(probabilities, bart_machine){
 #'
 #' Calibration is an average over the records. Intervals that are too wide for some records and too narrow for others can have the right coverage on the whole, as
 #' those of a model with constant variance do when the noise changes with a predictor: for that see \code{\link{check_assumption_homoskedasticity}}, and
-#' \code{\link{check_error_regions}} for errors of the mean. A model can also be calibrated and useless: one that predicts the overall share for every record is. Compare models by the errors of
+#' \code{\link{check_systematic_error_regions}} for errors of the mean. A model can also be calibrated and useless: one that predicts the overall share for every record is. Compare models by the errors of
 #' \code{\link{k_fold_cv}} or by \code{\link{log_predictive_density}}.
 #'
 #' @param bart_machine A model of \code{\link{bartMachine}} (regression or classification), \code{\link{bart_machine_count}} or \code{\link{bart_machine_hurdle}}.

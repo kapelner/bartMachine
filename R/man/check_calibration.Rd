@@ -91,7 +91,7 @@ censored, the PIT is drawn uniformly from the interval of its possible values, w
 \code{seed} then. For a censored response this assumes that censoring is unrelated to the response, given the predictors.
 With random intercepts, a record whose group is also in the other folds is predicted with that group's intercept, else as one of a new group.
 
-Quantile models have no predictive distribution and are refused, as are survival models, for which see \code{\link{check_survival}}.
+Quantile models have no predictive distribution and are refused, as are survival models, for which see \code{\link{check_survival_predictions}}.
 }
 \section{How to read the tests}{
 
@@ -101,7 +101,7 @@ approximate: with a right model they are rather too large (\code{calibration/mod
 
 Calibration is an average over the records. Intervals that are too wide for some records and too narrow for others can have the right coverage on the whole, as
 those of a model with constant variance do when the noise changes with a predictor: for that see \code{\link{check_assumption_homoskedasticity}}, and
-\code{\link{check_error_regions}} for errors of the mean. A model can also be calibrated and useless: one that predicts the overall share for every record is. Compare models by the errors of
+\code{\link{check_systematic_error_regions}} for errors of the mean. A model can also be calibrated and useless: one that predicts the overall share for every record is. Compare models by the errors of
 \code{\link{k_fold_cv}} or by \code{\link{log_predictive_density}}.
 }
 

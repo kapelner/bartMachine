@@ -80,13 +80,13 @@
 #' treatment = rbinom(400, 1, pnorm(0.8 * X$x1))
 #' y = X$x1 + X$x2 + treatment + rnorm(400)
 #' effect = bart_machine_causal(X, treatment, y, seed = 1)
-#' check_causal(effect, seed = 1)
+#' check_causal_assumptions(effect, seed = 1)
 #' }
 #' @export
-check_causal = function(object, estimand = "ATE", propensity = NULL, k_folds = 5, folds_vec = NULL, conf_level = object$conf_level, seed = NULL, plot = TRUE){
+check_causal_assumptions = function(object, estimand = "ATE", propensity = NULL, k_folds = 5, folds_vec = NULL, conf_level = object$conf_level, seed = NULL, plot = TRUE){
 	assert_class(object, "bartMachineCausal")
 	if (isTRUE(object$loaded)){
-		stop("check_causal() needs the training data, which a model loaded from a file does not have: rebuild the model.", call. = FALSE)
+		stop("check_causal_assumptions() needs the training data, which a model loaded from a file does not have: rebuild the model.", call. = FALSE)
 	}
 	assert_choice(estimand, c("ATE", "ATT", "ATC"))
 	assert_number(conf_level, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps)

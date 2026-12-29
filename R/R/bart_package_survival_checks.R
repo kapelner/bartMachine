@@ -27,7 +27,7 @@ survival_response = function(object, log_scale){
 	}
 	upper = object$additions$upper
 	if (any(is.finite(upper) & upper > object$y)){
-		stop("check_survival() needs times that are observed or right-censored: this model has interval-censored ones.", call. = FALSE)
+		stop("check_survival_predictions() needs times that are observed or right-censored: this model has interval-censored ones.", call. = FALSE)
 	}
 	list(time = if (log_scale) bart_exp_cpp(object$y) else object$y, event = as.integer(is.finite(upper)))
 }
@@ -115,20 +115,20 @@ survival_response = function(object, log_scale){
 #' censoring_time = rexp(300, 0.3)
 #' time = ceiling(4 * pmin(event_time, censoring_time)) / 4
 #' fit = bart_machine_survival(X, time, event_time <= censoring_time, seed = 1)
-#' check_survival(fit, seed = 1)
+#' check_survival_predictions(fit, seed = 1)
 #' }
 #' @export
-check_survival = function(object, new_data = NULL, new_time = NULL, new_event = NULL, times = NULL, num_groups = 3, log_scale = TRUE, k_folds = 5, folds_vec = NULL,
+check_survival_predictions = function(object, new_data = NULL, new_time = NULL, new_event = NULL, times = NULL, num_groups = 3, log_scale = TRUE, k_folds = 5, folds_vec = NULL,
 		conf_level = 0.95, seed = NULL, plot = TRUE, verbose = FALSE){
 	discrete = inherits(object, "bartMachineSurvival")
 	if (discrete && object$type != "survival"){
-		stop("check_survival() is for one type of event: it does not support competing risks or recurrent events.", call. = FALSE)
+		stop("check_survival_predictions() is for one type of event: it does not support competing risks or recurrent events.", call. = FALSE)
 	}
 	if (!discrete){
 		assert_class(object, "bartMachine")
 		check_model(object, multiclass_ok = TRUE)
 		if (is.null(object$additions$upper) && !isTRUE(object$additions$censored)){
-			stop("check_survival() needs a model of bart_machine_survival(), or one of bartMachine() built with censored.", call. = FALSE)
+			stop("check_survival_predictions() needs a model of bart_machine_survival(), or one of bartMachine() built with censored.", call. = FALSE)
 		}
 	}
 	assert_numeric(times, lower = .Machine$double.eps, finite = TRUE, any.missing = FALSE, min.len = 1, sorted = TRUE, unique = TRUE, null.ok = TRUE)
@@ -145,7 +145,7 @@ check_survival = function(object, new_data = NULL, new_time = NULL, new_event = 
 	seed = seed_or_from_r(seed)
 	folds = NULL
 	if (is.null(new_data)){
-		need_training_rows(object, "check_survival()")
+		need_training_rows(object, "check_survival_predictions()")
 		response = survival_response(object, log_scale)
 		folds = check_folds(folds_vec, k_folds, length(response$time), seed)
 	} else {
@@ -187,7 +187,7 @@ check_survival = function(object, new_data = NULL, new_time = NULL, new_event = 
 #' Print a Check of a Model
 #'
 #' @description
-#' Prints the main tables of the result of \code{\link{check_survival}} or \code{\link{check_causal}}.
+#' Prints the main tables of the result of \code{\link{check_survival_predictions}} or \code{\link{check_causal_assumptions}}.
 #' @param x An object of class ``bartMachine_check''.
 #' @param digits The number of significant digits.
 #' @param \dots Not used.

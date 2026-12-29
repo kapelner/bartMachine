@@ -1,10 +1,10 @@
-# check_error_regions(): regions of systematic held-out error, and check_extrapolation(): rows far from the training data
+# check_systematic_error_regions(): regions of systematic held-out error, and check_extrapolation(): rows far from the training data
 
 n_reg = 400
 set.seed(60)
 X_reg = data.frame(x1 = runif(n_reg), x2 = runif(n_reg), x3 = runif(n_reg), g = factor(sample(c("a", "b"), n_reg, TRUE)))
 fit_reg = function(X, y, ...) bartMachine(X, y, num_trees = 20, num_burn_in = 100, num_samples = 200, num_chains = 1, seed = 1, verbose = FALSE, ...)
-regions_of = function(fit, ...) check_error_regions(fit, ..., seed = 4, plot = FALSE)
+regions_of = function(fit, ...) check_systematic_error_regions(fit, ..., seed = 4, plot = FALSE)
 y_reg = 2 * X_reg$x1 + rnorm(n_reg)
 right_reg = fit_reg(X_reg, y_reg)
 
@@ -79,8 +79,8 @@ test_that("a variable that the model was not given is found with search_in only"
 	expect_error(regions_of(without, search_in = X_reg[1 : 3, ]), "a row for each")
 })
 
-test_that("check_error_regions() draws and says what it needs", {
-	with_plot_device(check_error_regions(right_reg, k_folds = 2, seed = 1))
+test_that("check_systematic_error_regions() draws and says what it needs", {
+	with_plot_device(check_systematic_error_regions(right_reg, k_folds = 2, seed = 1))
 	expect_error(regions_of(fit_reg(X_reg, factor(X_reg$x1 > 0.3 & X_reg$x2 > 0.2, labels = c("a", "b")), linear_covariates = "x1"), new_y = 1), "together")
 	expect_error(regions_of(fit_reg(X_reg, cut(X_reg$x1, 3))), "multiclass")
 	expect_error(regions_of(fit_reg(X_reg, y_reg, censored = y_reg > 2)), "censored")

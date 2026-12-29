@@ -45,9 +45,9 @@ All that R's bartMachine exports but what the next section lists:
 - `get_error_density`: not yet in the other languages. Planned (ROADMAP.md).
 - `check_calibration`: not yet in the other languages. Planned (ROADMAP.md).
 - `check_posterior_predictive`: not yet in the other languages. Planned (ROADMAP.md).
-- `check_survival`: not yet in the other languages. Planned (ROADMAP.md).
-- `check_causal`: not yet in the other languages. Planned (ROADMAP.md).
-- `check_error_regions`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_survival_predictions`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_causal_assumptions`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_systematic_error_regions`: not yet in the other languages. Planned (ROADMAP.md).
 - `check_extrapolation`: not yet in the other languages. Planned (ROADMAP.md).
 - `log_predictive_density`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_count`: not yet in the other languages. Planned (ROADMAP.md).

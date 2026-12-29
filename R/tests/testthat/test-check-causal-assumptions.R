@@ -1,4 +1,4 @@
-# check_causal(): overlap, balance and the sensitivity to an unmeasured confounder
+# check_causal_assumptions(): overlap, balance and the sensitivity to an unmeasured confounder
 
 n_causal = 400
 set.seed(50)
@@ -7,7 +7,7 @@ z_causal = rbinom(n_causal, 1, pnorm(0.9 * X_causal$x1 + 0.5 * (X_causal$g == "b
 y_causal = 2 * X_causal$x1 + X_causal$x2 + 1.5 * z_causal + rnorm(n_causal)
 effect_of = function(X = X_causal, z = z_causal, y = y_causal, ...) bart_machine_causal(X, z, y, num_trees = 20, num_burn_in = 100, num_samples = 200, num_chains = 1, seed = 1, ...)
 model_causal = effect_of()
-check_c = function(object, ...) check_causal(object, ..., seed = 2, plot = FALSE)
+check_c = function(object, ...) check_causal_assumptions(object, ..., seed = 2, plot = FALSE)
 
 test_that("weighting by the out-of-fold scores balances the covariates", {
 	e = check_c(model_causal)
@@ -84,7 +84,7 @@ test_that("given scores, binary responses, causal forests and models without sco
 	X_missing$x2[1 : 20] = NA
 	holes = check_c(effect_of(X_missing, use_missing_data = TRUE), k_folds = 2)
 	expect_equal(holes$balance$mean_treated[2], mean(X_missing$x2[z_causal == 1], na.rm = TRUE))
-	with_plot_device(check_causal(model_causal, seed = 1, k_folds = 2))
+	with_plot_device(check_causal_assumptions(model_causal, seed = 1, k_folds = 2))
 	expect_error(check_c(model_causal, propensity = rep(1, n_causal)), "above 0 and below 1")
 	expect_error(check_c(model_causal, propensity = "scores"), "propensity must be")
 	file = tempfile()

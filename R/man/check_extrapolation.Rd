@@ -48,7 +48,7 @@ Meyer H, Pebesma E (2021). Predicting into Unknown Space? Estimating the Area of
 \doi{10.1111/2041-210X.13650}
 }
 \seealso{
-\code{\link{check_error_regions}}
+\code{\link{check_systematic_error_regions}}
 }
 \author{
 Adam Kapelner

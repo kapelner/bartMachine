@@ -1,4 +1,4 @@
-##Where a model fails: regions of the predictors with systematic held-out errors (check_error_regions), and new rows far from the training data
+##Where a model fails: regions of the predictors with systematic held-out errors (check_systematic_error_regions), and new rows far from the training data
 ##(check_extrapolation). The tree, its test by random signs and the dissimilarity index are the engine's (src/bart_checks.h).
 
 ##private: the predictors of the training data, or of prepared new rows, as the checks look at them: the columns of the model matrix and the linear covariates
@@ -74,16 +74,16 @@ checked_predictors = function(bart_machine, design){
 #'
 #' #a model without x3 cannot know the corner; its errors show it when they are looked for in x3 too
 #' fit = bartMachine(X[, c("x1", "x2")], y, seed = 1, verbose = FALSE)
-#' check_error_regions(fit, search_in = X, seed = 1)
+#' check_systematic_error_regions(fit, search_in = X, seed = 1)
 #'
 #' #new data from elsewhere
 #' new = data.frame(x1 = runif(300, 0, 2), x2 = runif(300))
-#' check_error_regions(fit, new_data = new, new_y = 2 * new$x1 + rnorm(300), seed = 1)
+#' check_systematic_error_regions(fit, new_data = new, new_y = 2 * new$x1 + rnorm(300), seed = 1)
 #' }
 #' @export
-check_error_regions = function(bart_machine, new_data = NULL, new_y = NULL, new_exposure = NULL, search_in = NULL, max_depth = 2, min_size = NULL, num_sign_flips = 199, k_folds = 5,
+check_systematic_error_regions = function(bart_machine, new_data = NULL, new_y = NULL, new_exposure = NULL, search_in = NULL, max_depth = 2, min_size = NULL, num_sign_flips = 199, k_folds = 5,
 		folds_vec = NULL, conf_level = 0.95, seed = NULL, plot = TRUE, verbose = FALSE){
-	what = "check_error_regions()"
+	what = "check_systematic_error_regions()"
 	kind = kind_for_checks(bart_machine, what)
 	if (kind == "classes" && bart_machine$pred_type != "classification"){
 		stop(what, " is for regression, count, hurdle and binary classification models, not for ", bart_machine$pred_type, " ones, which have an error per level.", call. = FALSE)
@@ -171,7 +171,7 @@ error_regions_plot = function(regions, conf_level){
 #' Meyer H, Pebesma E (2021). Predicting into Unknown Space? Estimating the Area of Applicability of Spatial Prediction Models. \emph{Methods in Ecology and Evolution}, 12(9), 1620--1633.
 #' \doi{10.1111/2041-210X.13650}
 #'
-#' @seealso \code{\link{check_error_regions}}
+#' @seealso \code{\link{check_systematic_error_regions}}
 #' @author Adam Kapelner
 #' @examples
 #' \dontrun{

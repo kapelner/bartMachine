@@ -1,5 +1,5 @@
-# Writes what R gives for the checks of models of 2.4.0 (check_calibration(), check_posterior_predictive(), check_survival(), check_causal(),
-# check_error_regions(), check_extrapolation(), log_predictive_density()):
+# Writes what R gives for the checks of models of 2.4.0 (check_calibration(), check_posterior_predictive(), check_survival_predictions(), check_causal_assumptions(),
+# check_systematic_error_regions(), check_extrapolation(), log_predictive_density()):
 #   R_LIBS=<a private library with this checkout's bartMachine> Rscript make_diagnostics_reference.R
 # diagnostics/<name>.txt: one line per result, "<name>" and its numbers (%.17g, "nan" for NA), column-major; diagnostics/texts.txt: texts, each after a line "== <name>".
 # Every model has 10 trees, 50 burn-in, 100 samples, 1 chain and the seed 11; every check the seed 3 and k_folds = 3 unless something else is said, conf_level 0.95.
@@ -25,13 +25,13 @@
 # predictive.txt: check_posterior_predictive(num_draws = 40) of the regressions but censored and soft, of the counts and hurdle: <model>.observed, .mean, .lower, .upper, .p_value
 #   and .replicated (draws x statistics) of mean, variance, skewness, min, max, share_zeros (skewness and variance are not of a constant response); <model>_folds.<the same>
 #   with predictions = "out_of_fold"
-# survival.txt: check_survival(): discrete (bart_machine_survival(time, event)), grid (the same with num_time_points = 8 and times = c(0.5, 1, 2)), aft (of the model
+# survival.txt: check_survival_predictions(): discrete (bart_machine_survival(time, event)), grid (the same with num_time_points = 8 and times = c(0.5, 1, 2)), aft (of the model
 #   censored of log(time)), new (discrete with new_data = X, new_time = rev(time), new_event = rev(event), num_groups = 2): .estimate, .lower, .upper (summary), .n, .observed,
 #   .expected, .statistic, .p_value (risk_groups), .time, .brier, .brier_km, .scaled_brier, .predicted, .km, .km_lower, .km_upper, .at_risk (curves), and .survival of grid; aft.response: log(time), which other platforms' log() can give with
 #   another last bit
-# causal.txt: check_causal() of bart_machine_causal(treatment, y): folds (the default), model (propensity = "model", estimand = "ATT"), given (propensity = 0.3 + 0.4 x1,
+# causal.txt: check_causal_assumptions() of bart_machine_causal(treatment, y): folds (the default), model (propensity = "model", estimand = "ATT"), given (propensity = 0.3 + 0.4 x1,
 #   estimand = "ATC"): .propensity, .weights, and every column of numbers of .overlap, .balance, .sensitivity, .benchmarks as <check>.<table>.<column>
-# regions.txt: check_error_regions(num_sign_flips = 39): regression, class, poisson, hurdle, and deep (regression with new data, max_depth = 3, min_size = 5) and
+# regions.txt: check_systematic_error_regions(num_sign_flips = 39): regression, class, poisson, hurdle, and deep (regression with new data, max_depth = 3, min_size = 5) and
 #   elsewhere (regression, search_in = the columns time and end_time): .n, .mean_error,
 #   .lower, .upper, .statistic, .p_value, .share_of_mse, .errors, .region_of_record; their names are in texts.txt
 # extrapolation.txt: check_extrapolation() of regression, multiclass and mixed at the first 5 rows of X with x1 = -1, 0.2, 0.5, 3, 0.7 and x2 = 0.5, 0.5, 9, -9, 0.1:
@@ -114,21 +114,21 @@ survival_lines = function(name, e) c(columns_of(name, e$summary, c("estimate", "
 	if (name == "grid") line(paste0(name, ".survival"), e$survival))
 discrete = wrapper(bart_machine_survival, d$time, d$event)
 grid = wrapper(bart_machine_survival, d$time, d$event, num_time_points = 8)
-write_lines(c(survival_lines("discrete", check(check_survival, discrete, k_folds = 3)),
-	survival_lines("grid", check(check_survival, grid, k_folds = 3, times = c(0.5, 1, 2))),
-	line("aft.response", log(d$time)), survival_lines("aft", check(check_survival, bart(log(d$time), censored = d$event == 0), k_folds = 3)),
-	survival_lines("new", check(check_survival, discrete, new_data = X, new_time = rev(d$time), new_event = rev(d$event), num_groups = 2))), "survival.txt")
+write_lines(c(survival_lines("discrete", check(check_survival_predictions, discrete, k_folds = 3)),
+	survival_lines("grid", check(check_survival_predictions, grid, k_folds = 3, times = c(0.5, 1, 2))),
+	line("aft.response", log(d$time)), survival_lines("aft", check(check_survival_predictions, bart(log(d$time), censored = d$event == 0), k_folds = 3)),
+	survival_lines("new", check(check_survival_predictions, discrete, new_data = X, new_time = rev(d$time), new_event = rev(d$event), num_groups = 2))), "survival.txt")
 
 causal_lines = function(name, e) c(line(paste0(name, ".propensity"), e$propensity), line(paste0(name, ".weights"), e$weights),
 	unlist(lapply(c("overlap", "balance", "sensitivity", "benchmarks"), function(table) columns_of(paste0(name, ".", table), e[[table]]))))
 effect = wrapper(bart_machine_causal, d$treatment, d$y)
-write_lines(c(causal_lines("folds", check(check_causal, effect, k_folds = 3)), causal_lines("model", check(check_causal, effect, propensity = "model", estimand = "ATT")),
-	causal_lines("given", check(check_causal, effect, propensity = 0.3 + 0.4 * d$x1, estimand = "ATC"))), "causal.txt")
+write_lines(c(causal_lines("folds", check(check_causal_assumptions, effect, k_folds = 3)), causal_lines("model", check(check_causal_assumptions, effect, propensity = "model", estimand = "ATT")),
+	causal_lines("given", check(check_causal_assumptions, effect, propensity = 0.3 + 0.4 * d$x1, estimand = "ATC"))), "causal.txt")
 
 regions = list(regression = list(), class = list(), poisson = list(), hurdle = list(), deep = list(new_data = X, new_y = rev(d$y), max_depth = 3, min_size = 5),
 	elsewhere = list(search_in = d[, c("time", "end_time")]))
 write_lines(unlist(lapply(names(regions), function(name) {
-	t = do.call(check_error_regions, c(list(models[[if (name %in% c("deep", "elsewhere")) "regression" else name]], num_sign_flips = 39, k_folds = 3, seed = 3, plot = FALSE), regions[[name]]))
+	t = do.call(check_systematic_error_regions, c(list(models[[if (name %in% c("deep", "elsewhere")) "regression" else name]], num_sign_flips = 39, k_folds = 3, seed = 3, plot = FALSE), regions[[name]]))
 	text(paste0("regions.", name), t$region)
 	c(columns_of(name, t), line(paste0(name, ".errors"), attr(t, "errors")), line(paste0(name, ".region_of_record"), attr(t, "region_of_record")))
 })), "regions.txt")
