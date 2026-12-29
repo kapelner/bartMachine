@@ -34,7 +34,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 {title:Description}
 
 {pstd}
-After {helpb bart_machine_survival##bart_machine_survival:bart_machine_survival} and {helpb bart_machine_survival##bart_machine_competing_risks:bart_machine_competing_risks} at every time of the model's grid, as R's {cmd:predict()} of such a model. The averages over the observations of {it:if} and {it:in} (by
+After {helpb bart_machine_survival} and {helpb bart_machine_survival##bart_machine_competing_risks:bart_machine_competing_risks} at every time of the model's grid, as R's {cmd:predict()} of such a model. The averages over the observations of {it:if} and {it:in} (by
 default the estimation sample) are in {cmd:r(survival)}, {cmd:r(rmst)} and, for competing risks, {cmd:r(incidence)}: the probability of an event of each cause up to each time. After
 {helpb bart_machine} with a censored response the command is {helpb bart_machine_survival##bart_machine_aft_survival:bart_machine_aft_survival}.
 

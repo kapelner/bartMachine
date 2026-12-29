@@ -39,7 +39,7 @@ Draws the figures of the R package, with their content, titles and colors, as St
 {cmd:sigsqs}: histogram of the posterior draws of sigma^2 or, with {opt plot_sigma}, of sigma; option {opt level()}.
 
 {pstd}
-{cmd:investigate_var_importance}, {cmd:interaction_investigator}, {cmd:rmse_by_num_trees}, {cmd:cov_importance_test}, {cmd:var_selection_by_permute}: the last result of {helpb investigate_var_importance##investigate_var_importance:investigate_var_importance}, {helpb investigate_var_importance##interaction_investigator:interaction_investigator} (with {opt num_replicates()}), {helpb rmse_by_num_trees}, {helpb cov_importance_test} and {helpb var_selection_by_permute##var_selection_by_permute:var_selection_by_permute}; run that command first. Option {opt num_var_plot()} for importance, interactions and select.
+{cmd:investigate_var_importance}, {cmd:interaction_investigator}, {cmd:rmse_by_num_trees}, {cmd:cov_importance_test}, {cmd:var_selection_by_permute}: the last result of {helpb investigate_var_importance}, {helpb investigate_var_importance##interaction_investigator:interaction_investigator} (with {opt num_replicates()}), {helpb rmse_by_num_trees}, {helpb cov_importance_test} and {helpb var_selection_by_permute}; run that command first. Option {opt num_var_plot()} for importance, interactions and select.
 
 {pstd}
 {helpb bart_machine_convergence##plot_convergence_diagnostics:plot_convergence_diagnostics}, {helpb plot_y_vs_yhat}, {helpb pd_plot} and {helpb check_assumption} draw their graphs themselves, in the same way.

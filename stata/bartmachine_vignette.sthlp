@@ -806,7 +806,7 @@ We illustrate with the Friedman function (equation (6) below) with n = 500 and p
 {pstd}
 R's {cmd:bart_machine_convergence_diagnostics} computes the same for the number of leaves of the sum of trees in each iteration and for the posterior
 draws of f(x) at 50 evenly spaced training rows, and for each quantity the largest Geweke |z| over the chains, a within-chain test that compares the
-mean of the first 10% of a chain's draws with the mean of its last 50%. In Stata, {helpb bart_machine_convergence##bart_machine_convergence:bart_machine_convergence} after a
+mean of the first 10% of a chain's draws with the mean of its last 50%. In Stata, {helpb bart_machine_convergence} after a
 fit prints the same text as R. In R's vignette the R̂ of the number of leaves is 1.288, and that of f(x) up to 1.790.{p_end}
 
 
@@ -935,7 +935,7 @@ depend on them.{p_end}
 {pstd}
 {bf:Variable importance.} Which variables are most important? The {it:inclusion proportion} of a predictor is the share of the splitting rules, among all those of the posterior
 draws of the trees, that split on it. It varies from model to model, so R's {cmd:investigate_var_importance} averages it over 20 models (here with 20
-trees each and the other settings of the cross-validated model). {helpb investigate_var_importance##investigate_var_importance:investigate_var_importance} builds those models,
+trees each and the other settings of the cross-validated model). {helpb investigate_var_importance} builds those models,
 and {cmd:bartmachine_graph investigate_var_importance} draws the averages with 95% confidence intervals. The commands that fit models again need the
 estimation sample, so the model is fitted again on these data (the same seed gives the same model):{p_end}
 
@@ -1366,7 +1366,7 @@ exceeds the 1 - α quantile of its own null distribution, the {it:global max} on
 proportions, and the {it:global SE} one by a threshold from the mean and standard deviation of its null proportions with a multiplier shared by all
 predictors. The local rule is the least strict and the global max rule the strictest. All these models have uniform split probabilities, whatever the
 prior of the model: the sparse prior, on by default since bartMachine 2.3.0, piles the splits of every model, the null ones included, onto a few
-predictors, which raises the cutoffs until hardly anything is selected. {helpb var_selection_by_permute##var_selection_by_permute:var_selection_by_permute} applies them, and
+predictors, which raises the cutoffs until hardly anything is selected. {helpb var_selection_by_permute} applies them, and
 {cmd:bartmachine_graph var_selection_by_permute} draws the proportions and the cutoffs of the three rules. The models on permuted responses have one
 chain, as in R:{p_end}
 
@@ -1786,7 +1786,7 @@ The RMSE is lower than the 1.218 of the single model, at ten times the cost.{p_e
 This section saves a model and reads it back, also in another language, and gets the same results again.{p_end}
 
 {pstd}
-{bf:Model persistence across sessions and languages.} A model is written to a file ({helpb bart_machine_save##bart_machine_save:bart_machine_save}) in the engine's own format, which the packages for every language read
+{bf:Model persistence across sessions and languages.} A model is written to a file ({helpb bart_machine_save}) in the engine's own format, which the packages for every language read
 alike: R reads it with {cmd:bart_machine_load()}, and a model built here predicts the same in R, Python or Julia.
 {helpb bart_machine_save##bart_machine_load:bart_machine_load} loads a model and makes it the current one. The training data are not in the file; {cmd:bart_machine_save}
 writes the classes and the roles of the variables in a JSON file beside it. R's example fits {cmd:bartMachine(X, y, seed = 1)} to the Friedman data above
@@ -2220,7 +2220,7 @@ are drawn with the trees. The package fits it by an option of {helpb bart_machin
 {pstd}
 bartMachine 2.3.0 builds several models from the same forests: causal effects of a binary treatment, survival times, competing risks, recurrent events
 and responses with many zeros. Each derives data from the user's, fits one or more ordinary BART models to them and summarizes their posterior draws,
-all in the C++ engine. In Stata they are {helpb bart_machine_causal}, {helpb bart_machine_survival##bart_machine_survival:bart_machine_survival},
+all in the C++ engine. In Stata they are {helpb bart_machine_causal}, {helpb bart_machine_survival},
 {helpb bart_machine_survival##bart_machine_competing_risks:bart_machine_competing_risks} and {helpb bart_machine_hurdle}, with {cmd:predict} after them;
 they take the options of {helpb bart_machine} ({cmd:num_trees()}, {cmd:num_samples()}, {cmd:seed()}, ...) for every forest, and {cmd:num_chains(4)}
 stands for R's 4 cores. R draws the data of its examples with its random numbers; the repository has them as CSV files.{p_end}

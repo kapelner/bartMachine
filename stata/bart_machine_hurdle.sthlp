@@ -41,7 +41,7 @@ Options that are not given keep the engine's defaults.{p_end}
 
 {pstd}
 The engine computes everything; the model is the one that R and the packages for other languages fit for the same data, settings and seed,
-and {helpb bart_machine_save##bart_machine_save:bart_machine_save} writes the file that they read. {helpb bart_machine_save##bart_machine_load:bart_machine_load} loads it again.
+and {helpb bart_machine_save} writes the file that they read. {helpb bart_machine_save##bart_machine_load:bart_machine_load} loads it again.
 
 {pstd}
 The output ends with what R's {cmd:print()} shows of the model, line for line, from the engine; {helpb bart_machine_save##bart_machine_load:bart_machine_load} shows it for a model from a file.{p_end}
@@ -98,4 +98,4 @@ The output ends with what R's {cmd:print()} shows of the model, line for line, f
 {title:Also see}
 
 {pstd}
-{help bartmachine}, {helpb bart_machine_save##bart_machine_save:bart_machine_save}, {helpb bart_machine_save##bart_machine_load:bart_machine_load}
+{help bartmachine}, {helpb bart_machine_save}, {helpb bart_machine_save##bart_machine_load:bart_machine_load}

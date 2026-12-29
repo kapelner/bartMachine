@@ -60,7 +60,7 @@ For more than one type of event see {helpb bart_machine_survival##bart_machine_c
 
 {pstd}
 The engine computes everything; the model is the one that R and the packages for other languages fit for the same data, settings and seed,
-and {helpb bart_machine_save##bart_machine_save:bart_machine_save} writes the file that they read. {helpb bart_machine_save##bart_machine_load:bart_machine_load} loads it again.
+and {helpb bart_machine_save} writes the file that they read. {helpb bart_machine_save##bart_machine_load:bart_machine_load} loads it again.
 
 {pstd}
 The output ends with what R's {cmd:print()} shows of the model, line for line, from the engine; {helpb bart_machine_save##bart_machine_load:bart_machine_load} shows it for a model from a file.{p_end}
@@ -157,7 +157,7 @@ Options that are not given keep the engine's defaults.{p_end}
 
 {pstd}
 The engine computes everything; the model is the one that R and the packages for other languages fit for the same data, settings and seed,
-and {helpb bart_machine_save##bart_machine_save:bart_machine_save} writes the file that they read. {helpb bart_machine_save##bart_machine_load:bart_machine_load} loads it again.
+and {helpb bart_machine_save} writes the file that they read. {helpb bart_machine_save##bart_machine_load:bart_machine_load} loads it again.
 
 {pstd}
 The output ends with what R's {cmd:print()} shows of the model, line for line, from the engine; {helpb bart_machine_save##bart_machine_load:bart_machine_load} shows it for a model from a file.{p_end}
@@ -435,10 +435,10 @@ With {opt draws}, also {it:stub}_median{it:d} and {it:stub}_rmst{it:d} for every
 {title:Also see}
 
 {pstd}
-{help bartmachine}, {helpb bart_machine_save##bart_machine_save:bart_machine_save}, {helpb bart_machine_save##bart_machine_load:bart_machine_load}
+{help bartmachine}, {helpb bart_machine_save}, {helpb bart_machine_save##bart_machine_load:bart_machine_load}
 
 {pstd}
-{help bartmachine}, {helpb bart_machine_save##bart_machine_save:bart_machine_save}, {helpb bart_machine_save##bart_machine_load:bart_machine_load}
+{help bartmachine}, {helpb bart_machine_save}, {helpb bart_machine_save##bart_machine_load:bart_machine_load}
 
 {pstd}
 {help bartmachine}, where the methods, the references and how to cite are.{p_end}

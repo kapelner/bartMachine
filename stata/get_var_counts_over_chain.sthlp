@@ -100,7 +100,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 
 {pstd}
 Shows the share of all splits of the fitted model that are on each feature (also in {cmd:e(inclusion)}) or, with {cmd:type(trees)}, in the counts of the trees that use the
-features, as R's {cmd:get_var_props_over_chain()}. No model is fitted; {helpb investigate_var_importance##investigate_var_importance:investigate_var_importance} averages the shares over several models.
+features, as R's {cmd:get_var_props_over_chain()}. No model is fitted; {helpb investigate_var_importance} averages the shares over several models.
 
 {pstd}
 {opt splitprobs} adds the column split_prob, R's fit$split_probs: an error for a model fitted with {opt nosparse} and for one loaded with {helpb bart_machine_save##bart_machine_load:bart_machine_load}, which does not keep

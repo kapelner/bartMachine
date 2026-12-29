@@ -70,7 +70,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt dispersed_starts}}start the chains from trees drawn from the prior{p_end}
 {synopt:{opt num_warm_start(#)}}so many burn-in iterations build every tree anew from its root{p_end}
-{synopt:{opt keep_leaf_y_avg}}the kept trees also hold the average response in every leaf, for {helpb extract_raw_node_data##extract_raw_node_data:extract_raw_node_data}; changes no draw{p_end}
+{synopt:{opt keep_leaf_y_avg}}the kept trees also hold the average response in every leaf, for {helpb extract_raw_node_data}; changes no draw{p_end}
 {synopt:{opt mh_prob_steps(# # #)}}how often the sampler tries to grow, prune and change a tree: three weights{p_end}
 {synopt:{opt change_any_node}}the change step may alter any split and not only the lowest ones{p_end}
 
@@ -133,7 +133,7 @@ other data, or in another language: the levels are matched by their text.
 
 {pstd}
 {bf:Where the model is.} The fitted model lives in the memory of the plugin under the name of {opt name()}, and {cmd:e(model_name)} holds that name.
-It outlives {cmd:clear all} and {cmd:discard}, and is lost by {helpb bart_machine_save##bartmachine_drop:bartmachine_drop} and when Stata exits; {helpb bart_machine_save##bart_machine_save:bart_machine_save} keeps it in a file.
+It outlives {cmd:clear all} and {cmd:discard}, and is lost by {helpb bart_machine_save##bartmachine_drop:bartmachine_drop} and when Stata exits; {helpb bart_machine_save} keeps it in a file.
 {cmd:estimates store} and {cmd:estimates restore} work as long as the model of that name is still in memory. Fit two models under two names to
 keep both.
 
@@ -160,7 +160,7 @@ has no in-sample information, as in R.{p_end}
 With {opt classification} and three or more values of {depvar}, the model is one of three or more classes, as R's {cmd:bartMachine()} makes for a
 factor of more than two levels: {opt multiclass_method(probit_independent)} (the default, as in R), {opt multiclass_method(sequential)} (with {opt class_order()}) or
 {opt multiclass_method(probit)} (with {opt reference_class()}), or multinomial logistic regression, {opt multiclass_method(logit)} (Murray 2021). {cmd:predict} {it:newvar1 newvar2 ...}{cmd:, pr} then makes a variable per class with its
-probability, and {cmd:predict} {newvar}{cmd:, class} the most probable class. The file that {helpb bart_machine_save##bart_machine_save:bart_machine_save} writes holds the classes.
+probability, and {cmd:predict} {newvar}{cmd:, class} the most probable class. The file that {helpb bart_machine_save} writes holds the classes.
 
 {pstd}
 {opt linear_covariates()}, {opt random_intercepts()}, {opt censored()} or {opt y_upper()}, {opt heteroskedastic} and {opt ordinal} are R's {cmd:linear_covariates},
@@ -168,7 +168,7 @@ probability, and {cmd:predict} {newvar}{cmd:, class} the most probable class. Th
 need a regression, and the cloglog link takes neither of the first two. Name the variables of the first two among the predictors too. {cmd:predict} then gives the whole model's
 predictions (see {helpb bartmachine_p}), {cmd:get_linear_part} the draws of the linear part and the intercepts, {cmd:get_cutpoints} those of the cutpoints (both: {helpb bartmachine_draws}), and
 {helpb bart_machine_survival##bart_machine_aft_survival:bart_machine_aft_survival} the survival curves of a censored time. {helpb get_var_counts_over_chain##get_var_props_over_chain:get_var_props_over_chain}, {helpb investigate_var_importance##interaction_investigator:interaction_investigator} and
-{helpb get_var_counts_over_chain##get_var_counts_over_chain:get_var_counts_over_chain} describe their trees; the commands that fit models again
+{helpb get_var_counts_over_chain} describe their trees; the commands that fit models again
 do not take them.
 
 {pstd}
