@@ -231,6 +231,24 @@ public class ExtendedTests
         Assert.Equal(want["tuned.mean"], tuned.Model.Predict(Table(Enumerable.Range(0, 9).ToArray())).Vector("mean"));
         Assert.True(tuned.Model.IsLogResponse);
         Assert.Equal(folds, tuned.Folds);
+
+        CrossValidation hetero = Bart.KFoldCv(All(), time, options, new Grid(), folds, 2, lossFunction: CvLoss.LogDensity, heteroskedastic: true, numVarianceTrees: 5);
+        Assert.Equal(want["cv_hetero.y_hat"], Flat(hetero.Predictions));
+        Assert.Equal(want["cv_hetero.L1_err"], hetero.L1Err);
+        Assert.Equal(want["cv_hetero.L2_err"], hetero.L2Err);
+        Assert.Equal(want["cv_hetero.rmse"], hetero.Rmse);
+        Assert.Equal(want["cv_hetero.PseudoRsq"], hetero.PseudoRsq);
+        Assert.Equal(want["cv_hetero.log_density"], hetero.LogDensity);
+        Assert.Equal(want["cv_hetero.pointwise_log_density"], Flat(hetero.PointwiseLogDensity!));
+        CvOptions noise = grid with { HeteroskedasticCvs = [false, true], NumVarianceTrees = 5 };
+        using CvFit<ExtendedModel> best = Bart.BartMachineExtendedCV(All(), time, options, noise, 2);
+        Assert.Equal(want["tuned_hetero.stats"],
+            new[] { "k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic" }.SelectMany(best.CvStats.Vector));
+        Assert.Equal(want["tuned_hetero.mean"], best.Model.Predict(Table(Enumerable.Range(0, 9).ToArray())).Vector("mean"));
+        Assert.True(best.Model.IsLogResponse);
+        Assert.Equal(best.CvStats.Vector("heteroskedastic")[0] == 1, best.Model.IsHeteroskedastic);
+        using CvFit<BartModel> same = Bart.BartMachineCV(All(), time, options, noise, 2);
+        Assert.True(same.Model is null && same.Extended!.IsLogResponse);
     }
 
     [Fact]

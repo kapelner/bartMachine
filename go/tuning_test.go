@@ -148,6 +148,79 @@ func studyGrid(regression bool) *CVOptions {
 	return cv
 }
 
+// noiseOfFive are the extended options of a heteroskedastic regression with 5 trees for its variance.
+func noiseOfFive() *ExtendedOptions {
+	e := DefaultExtendedOptions()
+	e.Heteroskedastic, e.NumVarianceTrees = true, 5
+	return e
+}
+
+// studyNoise compares the cross-validations by the log density and of heteroskedastic models, whose chosen model is of one of two kinds.
+func studyNoise(t *testing.T, r *studyReference, x, first *Table, y Response, opts *Options) {
+	t.Helper()
+	density := must(KFoldCvWith(background, x, y, opts, nil, Folds{KFolds: 5}, LogDensityLoss, 0.5))(t)
+	hetero := must(KFoldCvExtended(background, x, y, opts, noiseOfFive(), nil, Folds{KFolds: 5}, LogDensityLoss))(t)
+	for name, cv := range map[string]*CrossValidation{"k_fold_density": density, "k_fold_hetero": hetero} {
+		e := cv.RegressionErrors[0]
+		r.same(name+".y_hat", cv.Data...)
+		r.same(name+".folds", from1(cv.Folds)...)
+		r.same(name+".L1_err", e.L1)
+		r.same(name+".L2_err", e.L2)
+		r.same(name+".rmse", e.RMSE)
+		r.same(name+".PseudoRsq", e.PseudoRsq)
+		r.same(name+".log_density", cv.LogDensity...)
+		r.same(name+".pointwise_log_density", cv.PointwiseLogDensity.Data...)
+		if cv.OOSError[0] != -cv.LogDensity[0] {
+			t.Error(name, cv.OOSError, cv.LogDensity)
+		}
+	}
+	plain := must(KFoldCvExtended(background, x, y, opts, nil, nil, Folds{KFolds: 5}, DefaultLoss))(t)
+	r.same("k_fold.y_hat", plain.Data...)
+	if plain.LogDensity != nil || plain.PointwiseLogDensity != nil {
+		t.Error("log densities without their loss")
+	}
+
+	both := func(cv *CVOptions) { cv.HeteroskedasticCVs, cv.NumVarianceTrees = []bool{false, true}, 5 }
+	for _, c := range []struct {
+		name   string
+		change func(cv *CVOptions)
+	}{
+		{"cv_density", func(cv *CVOptions) { cv.LossFunction = LogDensityLoss }},
+		{"density_bayesopt", func(cv *CVOptions) { cv.LossFunction, cv.Search, cv.SearchBudget = LogDensityLoss, BayesoptSearch, 6 }},
+		{"cv_hetero", both},
+		{"hetero_random", func(cv *CVOptions) {
+			both(cv)
+			cv.LossFunction, cv.Search, cv.SearchBudget = RMSELoss, RandomSearch, 2
+		}},
+		{"cv_all_hetero", func(cv *CVOptions) { cv.Heteroskedastic, cv.NumVarianceTrees = true, 5 }},
+	} {
+		cv := studyGrid(true)
+		c.change(cv)
+		fit := must(BartMachineCV(background, x, y, opts, cv))(t)
+		chosen := fit.CVStats.Values("heteroskedastic")
+		heteroskedastic := c.name == "cv_all_hetero" || chosen != nil && chosen[0] == 1
+		if (fit.Extended != nil) != heteroskedastic || (fit.Model != nil) == heteroskedastic {
+			t.Fatal(c.name, fit.Model, fit.Extended, chosen)
+		}
+		if heteroskedastic {
+			r.cv(c.name, fit.CVResults, must(fit.Extended.Predict(background, first, 0.95, false))(t).Values("mean"))
+			fit.Extended.Close()
+		} else {
+			r.cv(c.name, fit.CVResults, must(fit.Model.Predict(background, first))(t))
+			fit.Model.Close()
+		}
+		if c.name == "cv_all_hetero" {
+			all := must(BartMachineExtendedCV(background, x, y, opts, cv))(t)
+			r.cv(c.name, all.CVResults, must(all.Model.Predict(background, first, 0.95, false))(t).Values("mean"))
+			all.Model.Close()
+		}
+	}
+	cv := studyGrid(true)
+	both(cv)
+	_, err := BartMachineExtendedCV(background, x, y, opts, cv)
+	wantError(t, err, "plain one")
+}
+
 func testStudy(t *testing.T, kind string) {
 	regression := kind == "regression"
 	r, texts := studiesOf(t, kind), studyTexts(t)
@@ -240,6 +313,9 @@ func testStudy(t *testing.T, kind string) {
 		}
 		fit.Model.Close()
 	}
+	if regression {
+		studyNoise(t, r, x, first, y, opts)
+	}
 	refused := func(part string, change func(cv *CVOptions)) {
 		t.Helper()
 		cv := DefaultCVOptions()
@@ -250,8 +326,19 @@ func testStudy(t *testing.T, kind string) {
 	refused("search_budget", func(cv *CVOptions) { cv.SearchBudget = 3 })
 	refused("num_folds", func(cv *CVOptions) { cv.Folds.KFolds = 1 })
 	refused("one fold per row", func(cv *CVOptions) { cv.Folds.FoldsVec = []int32{0, 1} })
-	if !regression {
+	if regression {
+		refused("not both", func(cv *CVOptions) { cv.HeteroskedasticCVs, cv.Heteroskedastic = []bool{false, true}, true })
+	} else {
 		refused("regression only", func(cv *CVOptions) { cv.NuQCVs = [][2]float64{{3, 0.9}} })
+		refused("for regression", func(cv *CVOptions) { cv.HeteroskedasticCVs = []bool{false, true} })
+		refused("for regression", func(cv *CVOptions) { cv.Heteroskedastic = true })
+		for _, loss := range []Loss{RMSELoss, LogDensityLoss} {
+			refused("for regression", func(cv *CVOptions) { cv.LossFunction = loss })
+			_, err := KFoldCvWith(background, x, y, opts, nil, Folds{KFolds: 3}, loss, 0.5)
+			wantError(t, err, "for regression")
+		}
+		_, err := KFoldCvExtended(background, x, y, opts, noiseOfFive(), nil, Folds{KFolds: 3}, DefaultLoss)
+		wantError(t, err, "numeric response")
 	}
 	enough := errors.New("enough")
 	stop := with(func(o *Options) { o.Progress = func(float64) error { return enough } })
@@ -377,6 +464,9 @@ func testStudy(t *testing.T, kind string) {
 			fit, err := BartMachineCV(background, x, y, with(func(o *Options) { o.Verbose = verbose }), cv)
 			if err == nil {
 				chosenCV = fit.CVStats
+				if fit.Extended != nil {
+					return fit.Extended.Close()
+				}
 				fit.Model.Close()
 			}
 			return err
@@ -390,6 +480,16 @@ func testStudy(t *testing.T, kind string) {
 		cv.Search, cv.SearchBudget = RandomSearch, 3
 	}))
 	sameText(t, "cv_random", out, withFit(texts[kind+".cv_random"]))
+	if regression {
+		noise := func(cv *CVOptions) { cv.HeteroskedasticCVs, cv.NumVarianceTrees = []bool{false, true}, 5 }
+		out, _ = said(t, tune(true, noise))
+		sameText(t, "cv_hetero", out, withFit(texts[kind+".cv_hetero"]))
+		out, _ = said(t, tune(true, func(cv *CVOptions) {
+			noise(cv)
+			cv.NumCutsCVs, cv.Search, cv.LossFunction = []int{0, 20}, RandomSearch, RMSELoss
+		}))
+		sameText(t, "hetero_random", out, withFit(texts[kind+".hetero_random"]))
+	}
 
 	_, columns := readColumns(t, kind, "data.csv")
 	new3 := NewTable().Numbers("x1", floats(t, columns["x1"][:3])).Numbers("x2", floats(t, columns["x2"][:3])).

@@ -86,6 +86,11 @@ try (CvFit<BartModel> tuned = Bart.bartMachineCV(x, Response.numeric(y), options
 }
 ```
 
+`CvOptions` also has `alphaCvs`, `numCutsCvs`, `sampleKCvs`, `sparseCvs` and `heteroskedasticCvs`. For regression the RMSE decides or, with
+`lossFunction(Loss.LOG_DENSITY)`, minus the mean log predictive density of the held-out responses, which judges the noise too, not only the mean.
+`heteroskedasticCvs(false, true)` compares models with a constant variance of the noise with heteroskedastic ones, by that density unless another loss is given. If a
+heteroskedastic model is chosen, it is `tuned.extended()`, an `ExtendedModel`, and `tuned.model()` is null; `Bart.bartMachineClassesCV` gives either kind as its `model()`.
+
 `Bart.kFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.varSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `RunOptions.withVerbose(true)` prints R's messages and warnings; without it nothing is printed.
 `RunOptions.withPrintTreeIllustrations(true)` draws the trees of a new model to PNG files in the working directory, one per posterior

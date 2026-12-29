@@ -39,6 +39,11 @@ out, err := bartmachine.KFoldCv(ctx, x, bartmachine.Values(price), opts, grid, b
 fmt.Println(out.OOSError, out.Best)                                           // R's k_fold_cv() of every point: predictions, errors, the best
 ```
 
+`CVOptions` also has `NuQCVs`, `AlphaCVs`, `NumCutsCVs`, `SampleKCVs`, `SparseCVs` and `HeteroskedasticCVs`. For regression the RMSE decides or, with
+`LossFunction: LogDensityLoss`, minus the mean log predictive density of the held-out responses, which judges the noise too, not only the mean.
+`HeteroskedasticCVs: []bool{false, true}` compares models with a constant variance of the noise with heteroskedastic ones, by that density unless another loss is given; if
+one of these is chosen, `tuned.Extended`, an `*ExtendedModel`, has it and `tuned.Model` is nil. `KFoldCvWith` takes the loss, `KFoldCvExtended` heteroskedastic models.
+
 `Options.PrintTreeIllustrations` draws the trees of a new model to PNG files in the working directory, one per posterior sample.
 
 ## Causal effects, survival, competing risks, recurrent events, hurdles, counts

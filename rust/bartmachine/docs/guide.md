@@ -319,7 +319,9 @@ assert_eq!(out.best, Some(3));
 Out of sample the error is about 0.5, against 0.19 on the training data: always judge a model by rows it has not seen.
 
 [`Options::bart_machine_cv`](crate::Options::bart_machine_cv) also builds the model of all rows with the best setting, as R's `bartMachineCV()`; besides trying a grid it
-can [`Search`](crate::Search) between the values.
+can [`Search`](crate::Search) between the values. For regression the RMSE decides, or with [`Loss::LogDensity`](crate::Loss::LogDensity) minus the mean log predictive
+density of the held-out responses, which judges the whole predictive distribution, not only the mean;
+[`Options::bart_machine_regression_cv`](crate::Options::bart_machine_regression_cv) also tries models whose noise depends on the predictors.
 
 # Partial dependence
 

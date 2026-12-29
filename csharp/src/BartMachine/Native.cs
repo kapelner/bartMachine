@@ -103,6 +103,8 @@ internal static unsafe partial class Native
         public int NumSampleKCvs;
         public nint SparseCvs;
         public int NumSparseCvs;
+        public nint HeteroskedasticCvs;
+        public int NumHeteroskedasticCvs;
     }
 
     /// <summary>bart_extended_options</summary>
@@ -360,6 +362,8 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_fit_extended(TableHandle data, double* y, byte** labels, Options* options, ExtendedOptions* extendedOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
     [LibraryImport(Library)] internal static partial int bart_fit_ordinal(TableHandle data, int* level, byte** labels, int numLabels, Options* options, ExtendedOptions* extendedOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model);
     [LibraryImport(Library)] internal static partial int bart_fit_extended_cv(TableHandle data, double* y, Options* options, CvOptions* cvOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model, nint* stats);
+    [LibraryImport(Library)] internal static partial int bart_fit_regression_cv(TableHandle data, double* y, Options* options, ExtendedOptions* extendedOptions, CvOptions* cvOptions, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* model, nint* extended, nint* stats);
+    [LibraryImport(Library)] internal static partial int bart_regression_k_fold_cv(TableHandle data, double* y, Options* options, ExtendedOptions* extendedOptions, NativeGrid* grid, int* fold, int numFolds, int loss, int numThreads, delegate* unmanaged[Cdecl]<double, nint, int> progress, nint user, nint* results);
     [LibraryImport(Library)] internal static partial void bart_extended_free(nint model);
     [LibraryImport(Library)] internal static partial int bart_extended_serialize(ExtendedHandle model, byte* buffer, nuint* size);
     [LibraryImport(Library)] internal static partial int bart_extended_deserialize(byte* buffer, nuint size, nint* model);

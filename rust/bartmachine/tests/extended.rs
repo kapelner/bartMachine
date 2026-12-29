@@ -299,6 +299,25 @@ fn models_of_the_logarithm_of_the_response() {
     expected.same("tuned.stats", &stats);
     expected.same("tuned.mean", &tuned.model.predict(&data.first(9), 0.95, false).unwrap()["mean"].values);
     assert_eq!(tuned.model.kind(), Kind::LogResponse);
+
+    let noise = ExtendedOptions::new().heteroskedastic(true).num_variance_trees(5);
+    let cv = of_log(2).k_fold_cv_extended(&x, &time, &noise, &Grid::new(), &grid.folds, Loss::LogDensity).unwrap();
+    let errors = &cv.regression_errors[0];
+    expected.same("cv_hetero.y_hat", cv.predictions.as_slice());
+    expected.same("cv_hetero.L1_err", &[errors.l1]);
+    expected.same("cv_hetero.L2_err", &[errors.l2]);
+    expected.same("cv_hetero.rmse", &[errors.rmse]);
+    expected.same("cv_hetero.PseudoRsq", &[errors.pseudo_rsq]);
+    expected.same("cv_hetero.log_density", &cv.log_density);
+    expected.same("cv_hetero.pointwise_log_density", cv.pointwise_log_density.as_ref().unwrap().as_slice());
+    let compared = grid.clone().heteroskedastic_cvs([false, true]).num_variance_trees(5);
+    let tuned = of_log(2).bart_machine_extended_cv(&x, &time, &compared).unwrap();
+    let columns = ["k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic"];
+    let stats: Vec<f64> = columns.iter().flat_map(|name| tuned.cv_stats[name].values.clone()).collect();
+    expected.same("tuned_hetero.stats", &stats);
+    expected.same("tuned_hetero.mean", &tuned.model.predict(&data.first(9), 0.95, false).unwrap()["mean"].values);
+    assert_eq!(tuned.model.kind(), Kind::LogResponse);
+    assert_eq!(tuned.model.is_heteroskedastic(), tuned.cv_stats["heteroskedastic"].values[0] == 1.0);
     expected.nothing_is_left();
 
     let parts = ExtendedOptions::new;
