@@ -1,0 +1,99 @@
+"situation","check","rejected","reps"
+"regression, right","calibration location",0,60
+"regression, right","calibration spread",0,60
+"regression, right","calibration skewness",0,60
+"regression, right","calibration omnibus",0,60
+"regression, right","in_sample variance",0,60
+"regression, right","in_sample skewness",0.0166666666666667,60
+"regression, right","in_sample min",0.0166666666666667,60
+"regression, right","in_sample max",0.0333333333333333,60
+"regression, right","out_of_fold variance",0,60
+"regression, right","out_of_fold skewness",0.0166666666666667,60
+"regression, right","out_of_fold min",0.0333333333333333,60
+"regression, right","out_of_fold max",0.05,60
+"regression, right","error_regions smallest p",0,60
+"regression, exponential errors","calibration location",0.8,60
+"regression, exponential errors","calibration spread",0.633333333333333,60
+"regression, exponential errors","calibration skewness",1,60
+"regression, exponential errors","calibration omnibus",1,60
+"regression, exponential errors","in_sample variance",0,60
+"regression, exponential errors","in_sample skewness",0.95,60
+"regression, exponential errors","in_sample min",0.516666666666667,60
+"regression, exponential errors","in_sample max",0.733333333333333,60
+"regression, exponential errors","out_of_fold variance",0,60
+"regression, exponential errors","out_of_fold skewness",0.966666666666667,60
+"regression, exponential errors","out_of_fold min",0.583333333333333,60
+"regression, exponential errors","out_of_fold max",0.7,60
+"regression, exponential errors","error_regions smallest p",0.05,60
+"regression, noise grows with x1","calibration location",0,60
+"regression, noise grows with x1","calibration spread",0.816666666666667,60
+"regression, noise grows with x1","calibration skewness",0.0166666666666667,60
+"regression, noise grows with x1","calibration omnibus",0.416666666666667,60
+"regression, noise grows with x1","in_sample variance",0,60
+"regression, noise grows with x1","in_sample skewness",0.983333333333333,60
+"regression, noise grows with x1","in_sample min",0.1,60
+"regression, noise grows with x1","in_sample max",0.266666666666667,60
+"regression, noise grows with x1","out_of_fold variance",0,60
+"regression, noise grows with x1","out_of_fold skewness",0.983333333333333,60
+"regression, noise grows with x1","out_of_fold min",0.116666666666667,60
+"regression, noise grows with x1","out_of_fold max",0.233333333333333,60
+"regression, noise grows with x1","error_regions smallest p",0,60
+"regression without x1","calibration location",0,60
+"regression without x1","calibration spread",0.0166666666666667,60
+"regression without x1","calibration skewness",0.05,60
+"regression without x1","calibration omnibus",0,60
+"regression without x1","in_sample variance",0,60
+"regression without x1","in_sample skewness",0.0166666666666667,60
+"regression without x1","in_sample min",0.0333333333333333,60
+"regression without x1","in_sample max",0.05,60
+"regression without x1","out_of_fold variance",0,60
+"regression without x1","out_of_fold skewness",0.0166666666666667,60
+"regression without x1","out_of_fold min",0.0333333333333333,60
+"regression without x1","out_of_fold max",0.0833333333333333,60
+"regression without x1","error_regions smallest p",0.0166666666666667,60
+"classification, right","calibration location",0,60
+"classification, right","calibration spread",0,60
+"classification, right","error_regions smallest p",0.133333333333333,60
+"Poisson, right","calibration location",0,60
+"Poisson, right","calibration spread",0.05,60
+"Poisson, right","calibration skewness",0.0666666666666667,60
+"Poisson, right","calibration omnibus",0.0333333333333333,60
+"Poisson, right","in_sample share_zeros",0,60
+"Poisson, right","in_sample variance",0.0166666666666667,60
+"Poisson, right","in_sample skewness",0.1,60
+"Poisson, right","in_sample max",0.0166666666666667,60
+"Poisson, right","out_of_fold share_zeros",0.0166666666666667,60
+"Poisson, right","out_of_fold variance",0.05,60
+"Poisson, right","out_of_fold skewness",0.15,60
+"Poisson, right","out_of_fold max",0.0333333333333333,60
+"Poisson, right","error_regions smallest p",0,60
+"Poisson for counts with kappa = 2","calibration location",0.533333333333333,60
+"Poisson for counts with kappa = 2","calibration spread",1,60
+"Poisson for counts with kappa = 2","calibration skewness",0.266666666666667,60
+"Poisson for counts with kappa = 2","calibration omnibus",1,60
+"Poisson for counts with kappa = 2","in_sample share_zeros",0.983333333333333,60
+"Poisson for counts with kappa = 2","in_sample variance",1,60
+"Poisson for counts with kappa = 2","in_sample skewness",0.283333333333333,60
+"Poisson for counts with kappa = 2","in_sample max",0.283333333333333,60
+"Poisson for counts with kappa = 2","out_of_fold share_zeros",1,60
+"Poisson for counts with kappa = 2","out_of_fold variance",1,60
+"Poisson for counts with kappa = 2","out_of_fold skewness",0.216666666666667,60
+"Poisson for counts with kappa = 2","out_of_fold max",0.25,60
+"Poisson for counts with kappa = 2","error_regions smallest p",0.0333333333333333,60
+"negative binomial, right","calibration location",0,60
+"negative binomial, right","calibration spread",0,60
+"negative binomial, right","calibration skewness",0.05,60
+"negative binomial, right","calibration omnibus",0.0333333333333333,60
+"negative binomial, right","in_sample share_zeros",0,60
+"negative binomial, right","in_sample variance",0,60
+"negative binomial, right","in_sample skewness",0.0166666666666667,60
+"negative binomial, right","in_sample max",0,60
+"negative binomial, right","out_of_fold share_zeros",0,60
+"negative binomial, right","out_of_fold variance",0,60
+"negative binomial, right","out_of_fold skewness",0.0333333333333333,60
+"negative binomial, right","out_of_fold max",0.0166666666666667,60
+"negative binomial, right","error_regions smallest p",0.1,60
+"survival, right (z of all subjects)","group 1",0,60
+"survival, right (z of all subjects)","group 2",0,60
+"survival, right (z of all subjects)","group 3",0.0166666666666667,60
+"survival, right (z of all subjects)","all",0,60

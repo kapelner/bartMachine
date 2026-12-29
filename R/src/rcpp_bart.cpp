@@ -1,9 +1,11 @@
 #include "bart_core.h"
 
 #include "bart_augment.h"
+#include "bart_checks.h"
 #include "bart_quantile.h"
 #include "bart_diagnostics.h"
 #include "bart_gpu.h"
+#include "bart_held_out.h"
 #include "bart_heteroskedasticity.h"
 #include "bart_independence.h"
 #include "bart_kernels.h"
@@ -2478,4 +2480,321 @@ Rcpp::NumericMatrix bart_intervals_of_draws_cpp(Rcpp::NumericMatrix draws, Rcpp:
   }
   bart::prediction_intervals(rows, n, num_draws, s.begin(), coverage, num_samples, seed_or_fresh(seed), num_cores, intervals.begin());
   return intervals;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Checks of what a model predicts (bart_checks.h), and its predictions of the folds of its training data (bart_held_out.h)
+
+namespace {
+
+Rcpp::NumericVector test_to_r(const bart::CheckTest& t) {
+  return Rcpp::NumericVector::create(Rcpp::Named("statistic") = t.statistic, Rcpp::Named("df") = t.df, Rcpp::Named("p_value") = t.p_value);
+}
+
+Rcpp::List scores_to_r(const bart::PredictiveScores& s) {
+  return Rcpp::List::create(Rcpp::Named("below") = s.below, Rcpp::Named("at_most") = s.at_most, Rcpp::Named("ln_density") = s.ln_density);
+}
+
+Rcpp::List held_out_to_r(const bart::HeldOut& h, int n, int num_times) {
+  return Rcpp::List::create(Rcpp::Named("scores") = scores_to_r(h.scores), Rcpp::Named("mean") = h.mean,
+                            Rcpp::Named("replicates") = matrix(h.replicates, n, h.num_replicates), Rcpp::Named("survival") = matrix(h.survival, n, num_times),
+                            Rcpp::Named("hazard") = h.cumulative_hazard, Rcpp::Named("hazard_variance") = h.hazard_variance);
+}
+
+bart::HeldOutOptions held_out_options(const std::vector<int>& fold, int num_folds, int num_replicates, int seed, const std::vector<double>& times) {
+  bart::HeldOutOptions o;
+  o.fold = fold;
+  o.num_folds = num_folds;
+  o.num_replicates = num_replicates;
+  o.seed = seed;
+  o.times = times;
+  return o;
+}
+
+}  // namespace
+
+// The calibration of the probabilities of outcomes (0 or 1): groups, calibration error and tests
+// [[Rcpp::export]]
+Rcpp::List bart_probability_calibration_cpp(Rcpp::NumericVector prob, Rcpp::NumericVector outcome, int num_bins, double conf) {
+  if (prob.size() != outcome.size()) {
+    Rcpp::stop("there must be one probability per outcome");
+  }
+  const bart::ProbabilityCalibration c = bart::probability_calibration(prob.begin(), outcome.begin(), static_cast<int>(prob.size()), num_bins, conf);
+  return Rcpp::List::create(Rcpp::Named("bins") = Rcpp::DataFrame::create(Rcpp::Named("predicted") = c.predicted, Rcpp::Named("observed") = c.observed,
+                                                                           Rcpp::Named("lower") = c.lower, Rcpp::Named("upper") = c.upper, Rcpp::Named("n") = c.count),
+                            Rcpp::Named("error") = c.error, Rcpp::Named("location") = test_to_r(c.location), Rcpp::Named("spread") = test_to_r(c.spread));
+}
+
+// The predictive distributions at the responses: mixtures of normals (variances: n x G, or 1 x G for one per draw; upper: of censored responses, or none)
+// [[Rcpp::export]]
+Rcpp::List bart_normal_scores_cpp(Rcpp::NumericMatrix means, Rcpp::NumericMatrix variances, std::vector<double> y, std::vector<double> upper, int num_cores) {
+  return scores_to_r(bart::normal_scores(to_vector(means), to_vector(variances), y, upper, means.ncol(), num_cores));
+}
+
+// with nonparametric errors
+// [[Rcpp::export]]
+Rcpp::List bart_error_scores_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix means, std::vector<double> y, int num_cores) {
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  return scores_to_r(bart::error_mixture_scores(fit.errors, to_vector(means), y, fit.scale.y_max - fit.scale.y_min, num_cores));
+}
+
+// of counts (dispersion: one per draw, or none for Poisson)
+// [[Rcpp::export]]
+Rcpp::List bart_count_scores_cpp(Rcpp::NumericMatrix means, std::vector<double> dispersion, std::vector<double> y, int num_cores) {
+  return scores_to_r(bart::count_scores(to_vector(means), dispersion, y, means.ncol(), num_cores));
+}
+
+// and of the two-part model
+// [[Rcpp::export]]
+Rcpp::List bart_hurdle_scores_cpp(Rcpp::List zero_model, Rcpp::List positive_model, bool log_transform, Rcpp::CharacterVector features, Rcpp::List columns,
+                                  int n, std::vector<double> y, int num_cores) {
+  const RModel zero(zero_model), positive(positive_model);
+  return scores_to_r(bart::hurdle_scores_at(zero.view, positive.view, log_transform, utf8(features), data_columns(columns, n), n, y, num_cores));
+}
+
+// Out-of-fold predictions of a regression or binary classification model. augment: as for bart_build_augmented_cpp, or an empty list; soft_bandwidth: NA for hard splits;
+// num_replicates: 0 for none; times: of survival, or none
+// [[Rcpp::export]]
+Rcpp::List bart_held_out_cpp(Rcpp::NumericMatrix x, std::vector<double> y, Rcpp::List settings, Rcpp::List prior, bool variance_only, Rcpp::List augment,
+                             bool log_response, double soft_bandwidth, std::vector<int> fold, int num_folds, int num_replicates, int seed, std::vector<double> times,
+                             bool log_time, int num_cores, bool verbose) {
+  bart::HeldOutData data;
+  data.x = predictors(x, num_cores);
+  data.y = y;
+  data.prior_variance = prior_variance(prior);
+  data.variance_only = variance_only;
+  data.parts = *augmentation(augment);
+  data.log_response = log_response;
+  data.soft_bandwidth = ISNAN(soft_bandwidth) ? bart::NaN : soft_bandwidth;
+  bart::HeldOutOptions o = held_out_options(fold, num_folds, num_replicates, seed, times);
+  o.log_time = log_time;
+  return held_out_to_r(bart::held_out(model_spec(settings), data, o, num_cores, dots(verbose)), x.nrow(), static_cast<int>(times.size()));
+}
+
+// of a multiclass model: the class probabilities, n x K
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_multiclass_held_out_cpp(Rcpp::NumericMatrix x, std::vector<int> y, Rcpp::List settings, int num_classes, std::string method,
+                                                 std::vector<int> class_order, int reference_class, std::vector<int> fold, int num_mc, int num_cores) {
+  const auto between_slices = [](const std::vector<int>&) { Rcpp::checkUserInterrupt(); };
+  return matrix(bart::multiclass_held_out(multiclass_spec(settings, num_classes, method, class_order, reference_class), x.begin(), x.nrow(), x.ncol(), y, fold,
+                                          num_mc, num_cores, between_slices), x.nrow(), num_classes);
+}
+
+// of a count model; the arguments of the model are those of bart_count_fit_cpp
+// [[Rcpp::export]]
+Rcpp::List bart_held_out_counts_cpp(Rcpp::List columns, int n, Rcpp::NumericVector y, std::vector<double> exposure, Rcpp::List options, bool negative_binomial,
+                                    double prior_sd, std::vector<double> dispersion_prior, std::vector<int> fold, int num_folds, int num_replicates, int seed,
+                                    int num_cores, bool verbose) {
+  if (y.size() != n || dispersion_prior.size() != 2) {
+    Rcpp::stop("y must have a value per row, and the prior of the dispersion two");
+  }
+  bart::CountOptions m = wrapper_options<bart::CountOptions>(options, Rcpp::List::create(Rcpp::Named("s_sq_y") = "var", Rcpp::Named("impute") = true));
+  m.negative_binomial = negative_binomial;
+  m.exposure = exposure;
+  m.prior_sd = prior_sd;
+  m.dispersion_a = dispersion_prior[0];
+  m.dispersion_b = dispersion_prior[1];
+  return held_out_to_r(bart::held_out_counts(data_columns(columns, n), n, y.begin(), m, held_out_options(fold, num_folds, num_replicates, seed, {}), num_cores,
+                                             dots(verbose)), n, 0);
+}
+
+// of a hurdle model
+// [[Rcpp::export]]
+Rcpp::List bart_held_out_hurdle_cpp(Rcpp::List columns, int n, Rcpp::NumericVector y, Rcpp::List options, Rcpp::List prior, bool log_transform, std::vector<int> fold,
+                                    int num_folds, int num_replicates, int seed, int num_cores, bool verbose) {
+  if (y.size() != n) {
+    Rcpp::stop("y must have a value per row");
+  }
+  bart::HurdleOptions m = wrapper_options<bart::HurdleOptions>(options, prior);
+  m.log_transform = log_transform;
+  return held_out_to_r(bart::held_out_hurdle(data_columns(columns, n), n, y.begin(), m, held_out_options(fold, num_folds, num_replicates, seed, {}), num_cores,
+                                             dots(verbose)), n, 0);
+}
+
+// and of a discrete-time survival model with this grid, at the given times
+// [[Rcpp::export]]
+Rcpp::List bart_held_out_survival_cpp(Rcpp::List columns, int n, Rcpp::NumericVector time, Rcpp::IntegerVector event, Rcpp::List options, Rcpp::List prior,
+                                      std::vector<double> grid, std::vector<int> fold, int num_folds, int seed, std::vector<double> times, int num_cores, bool verbose) {
+  if (time.size() != n || event.size() != n) {
+    Rcpp::stop("time and event must have a value per subject");
+  }
+  return held_out_to_r(bart::held_out_survival(data_columns(columns, n), n, time.begin(), event.begin(), wrapper_options<bart::EventOptions>(options, prior), grid,
+                                               held_out_options(fold, num_folds, 0, seed, times), num_cores, dots(verbose)), n, static_cast<int>(times.size()));
+}
+
+// The integral transforms from the distribution functions below and at the responses, the tests of their uniformity, their histogram and the coverage at the levels
+// [[Rcpp::export]]
+Rcpp::List bart_integral_transforms_cpp(std::vector<double> below, std::vector<double> at_most, int seed, int num_bins, std::vector<double> levels, double conf) {
+  const std::vector<double> u = bart::integral_transforms(below, at_most, seed);
+  const bart::UniformityTests t = bart::uniformity_tests(u);
+  const bart::CoverageCurve c = bart::coverage_curve(u, levels, conf);
+  const bart::Histogram h = bart::uniform_histogram(u, num_bins, conf);
+  return Rcpp::List::create(
+      Rcpp::Named("pit") = u, Rcpp::Named("location") = test_to_r(t.location), Rcpp::Named("spread") = test_to_r(t.spread),
+      Rcpp::Named("skewness") = test_to_r(t.skewness), Rcpp::Named("omnibus") = test_to_r(t.omnibus), Rcpp::Named("density") = h.density,
+      Rcpp::Named("density_lower") = h.lower, Rcpp::Named("density_upper") = h.upper,
+      Rcpp::Named("coverage") = Rcpp::DataFrame::create(Rcpp::Named("level") = levels, Rcpp::Named("coverage") = c.coverage, Rcpp::Named("lower") = c.lower,
+                                                        Rcpp::Named("upper") = c.upper));
+}
+
+// The sum of log densities, its standard error and their mean
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_log_score_cpp(std::vector<double> ln_density) {
+  const bart::LogScore s = bart::log_score(ln_density);
+  return Rcpp::NumericVector::create(Rcpp::Named("sum") = s.sum, Rcpp::Named("se") = s.se, Rcpp::Named("mean") = s.mean);
+}
+
+// New responses at the rows of the draws, a column for each of num_replicates evenly spaced draws (see the scores above for the arguments)
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_normal_replicates_cpp(Rcpp::NumericMatrix means, Rcpp::NumericMatrix variances, bool log_response, int num_replicates, int seed) {
+  return matrix(bart::normal_replicates(to_vector(means), to_vector(variances), means.nrow(), means.ncol(), log_response, num_replicates, seed), means.nrow(),
+                std::min(means.ncol(), num_replicates));
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_error_replicates_cpp(Rcpp::List forest, Rcpp::List augmented, Rcpp::NumericMatrix means, int num_replicates, int seed) {
+  const bart::AugmentedFit fit = augmented_fit(forest, augmented);
+  return matrix(bart::error_mixture_replicates(fit.errors, to_vector(means), means.nrow(), fit.scale.y_max - fit.scale.y_min, num_replicates, seed), means.nrow(),
+                std::min(means.ncol(), num_replicates));
+}
+
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_count_replicates_cpp(Rcpp::NumericMatrix means, std::vector<double> dispersion, int num_replicates, int seed) {
+  return matrix(bart::count_replicates(to_vector(means), dispersion, means.nrow(), means.ncol(), num_replicates, seed), means.nrow(),
+                std::min(means.ncol(), num_replicates));
+}
+
+// Evenly spaced columns of a matrix of draws
+// [[Rcpp::export]]
+Rcpp::NumericMatrix bart_some_draws_cpp(Rcpp::NumericMatrix draws, int num_replicates) {
+  return matrix(bart::some_draws(to_vector(draws), draws.nrow(), draws.ncol(), num_replicates), draws.nrow(), std::min(draws.ncol(), num_replicates));
+}
+
+// A statistic of every column: 0 mean, 1 variance, 2 skewness, 3 min, 4 max, 5 the share of zeros
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_column_statistics_cpp(Rcpp::NumericMatrix x, int statistic) {
+  if (statistic < 0 || statistic > 5) {
+    Rcpp::stop("there is no such statistic");
+  }
+  return Rcpp::wrap(bart::statistic_of_columns(x.begin(), x.nrow(), x.ncol(), static_cast<bart::SampleStatistic>(statistic)));
+}
+
+// The statistic of the data against those of the replicates
+// [[Rcpp::export]]
+Rcpp::NumericVector bart_predictive_check_cpp(double observed, std::vector<double> replicated, double conf) {
+  const bart::PredictiveCheck c = bart::predictive_check(observed, replicated, conf);
+  return Rcpp::NumericVector::create(Rcpp::Named("mean") = c.mean, Rcpp::Named("lower") = c.lower, Rcpp::Named("upper") = c.upper, Rcpp::Named("p_value") = c.p_value);
+}
+
+// The times at which survival is compared by default (grid: that of a discrete-time model, or none), and what a discrete-time model predicts for new subjects from its
+// curves (n x grid)
+// [[Rcpp::export]]
+std::vector<double> bart_times_to_check_cpp(std::vector<double> grid, std::vector<double> time, std::vector<int> event) {
+  return bart::times_to_check(grid, time, event);
+}
+
+// [[Rcpp::export]]
+Rcpp::List bart_discrete_survival_cpp(Rcpp::NumericMatrix curves, std::vector<double> grid, std::vector<double> time, std::vector<double> at) {
+  return held_out_to_r(bart::discrete_survival(to_vector(curves), grid, time, at), curves.nrow(), static_cast<int>(at.size()));
+}
+
+// The checks of predicted survival (bart_checks.h: survival_checks)
+// [[Rcpp::export]]
+Rcpp::List bart_survival_checks_cpp(Rcpp::NumericMatrix survival, std::vector<double> at, std::vector<double> time, std::vector<int> event,
+                                    std::vector<double> cumulative_hazard, std::vector<double> variance, int num_groups, double conf) {
+  const bart::SurvivalChecks s = bart::survival_checks(to_vector(survival), at, time, event, cumulative_hazard, variance, num_groups, conf);
+  const auto statistics = [](const bart::ObservedExpected& e) {
+    std::vector<double> z, p;
+    for (const bart::CheckTest& t : e.test) {
+      z.push_back(t.statistic);
+      p.push_back(t.p_value);
+    }
+    return Rcpp::DataFrame::create(Rcpp::Named("n") = e.size, Rcpp::Named("observed") = e.observed, Rcpp::Named("expected") = e.expected,
+                                   Rcpp::Named("statistic") = z, Rcpp::Named("p_value") = p);
+  };
+  return Rcpp::List::create(
+      Rcpp::Named("concordance") = Rcpp::NumericVector::create(s.concordance.estimate, s.concordance.lower, s.concordance.upper),
+      Rcpp::Named("brier") = Rcpp::DataFrame::create(Rcpp::Named("time") = at, Rcpp::Named("brier") = s.brier.score, Rcpp::Named("brier_km") = s.brier.reference,
+                                                     Rcpp::Named("scaled_brier") = s.brier.scaled),
+      Rcpp::Named("integrated") = Rcpp::NumericVector::create(s.brier.integrated, s.brier.integrated_reference, s.brier.integrated_scaled),
+      Rcpp::Named("group") = s.group, Rcpp::Named("by_group") = statistics(s.by_group), Rcpp::Named("all") = statistics(s.all),
+      Rcpp::Named("curves") = Rcpp::DataFrame::create(Rcpp::Named("predicted") = s.predicted, Rcpp::Named("observed") = s.kaplan_meier.survival,
+                                                      Rcpp::Named("lower") = s.kaplan_meier.lower, Rcpp::Named("upper") = s.kaplan_meier.upper,
+                                                      Rcpp::Named("at_risk") = s.kaplan_meier.at_risk));
+}
+
+// The checks of a treatment effect: estimand 0 ATE, 1 ATT, 2 ATC; data_column: the covariate behind each column of x; effects: the posterior draws of the
+// average effects, a column each
+// [[Rcpp::export]]
+Rcpp::List bart_causal_checks_cpp(Rcpp::NumericMatrix x, std::vector<int> data_column, std::vector<double> treatment, std::vector<double> propensity,
+                                  std::vector<double> y, int estimand, Rcpp::NumericMatrix effects, double conf, int num_cores) {
+  const bart::Columns columns(x.begin(), x.nrow(), x.ncol());
+  const std::vector<double> w = bart::balancing_weights(propensity, treatment, static_cast<bart::Estimand>(estimand));
+  const bart::CovariateBalance b = bart::covariate_balance(columns, treatment, w);
+  const bart::Overlap o = bart::propensity_overlap(propensity, treatment);
+  const bart::ConfounderBenchmarks c = bart::confounder_benchmarks(columns, data_column, treatment, y, num_cores);
+  const auto arm = [](const bart::ArmOverlap& a, double effective) {
+    return Rcpp::NumericVector::create(Rcpp::Named("n") = a.size, Rcpp::Named("effective_n") = effective, Rcpp::Named("min") = a.min,
+                                       Rcpp::Named("median") = a.median, Rcpp::Named("max") = a.max, Rcpp::Named("outside") = a.outside);
+  };
+  Rcpp::NumericMatrix sensitivity(effects.ncol(), 7);
+  for (int e = 0; e < effects.ncol(); e++) {
+    const Rcpp::NumericMatrix::Column draws = effects.column(e);
+    const bart::Sensitivity s = bart::confounding_sensitivity(std::vector<double>(draws.begin(), draws.end()), c.sd_y, conf);
+    const double row[] = {s.estimate, s.lower, s.upper, s.bias_estimate, s.bias_interval, s.strength_estimate, s.strength_interval};
+    for (int k = 0; k < 7; k++) {
+      sensitivity(e, k) = row[k];
+    }
+  }
+  return Rcpp::List::create(
+      Rcpp::Named("weights") = w, Rcpp::Named("treated") = arm(o.treated, b.effective_treated), Rcpp::Named("control") = arm(o.control, b.effective_control),
+      Rcpp::Named("balance") = Rcpp::DataFrame::create(
+          Rcpp::Named("mean_treated") = b.mean_treated, Rcpp::Named("mean_control") = b.mean_control, Rcpp::Named("difference") = b.difference,
+          Rcpp::Named("weighted_difference") = b.weighted_difference, Rcpp::Named("variance_ratio") = b.variance_ratio,
+          Rcpp::Named("weighted_variance_ratio") = b.weighted_variance_ratio),
+      Rcpp::Named("benchmarks") = Rcpp::DataFrame::create(Rcpp::Named("difference") = c.difference, Rcpp::Named("effect") = c.effect, Rcpp::Named("bias") = c.bias),
+      Rcpp::Named("sensitivity") = sensitivity, Rcpp::Named("sd_y") = c.sd_y);
+}
+
+// The regions of the errors (bart_checks.h: error_regions), the first with the most evidence; region_of_record is from 1
+// [[Rcpp::export]]
+Rcpp::List bart_error_regions_cpp(Rcpp::NumericMatrix x, Rcpp::CharacterVector names, std::vector<double> errors, int max_depth, int min_size, int num_sign_flips,
+                                  double conf, int seed, int num_cores) {
+  const bart::Columns columns(x.begin(), x.nrow(), x.ncol());
+  bart::ErrorRegions r = bart::error_regions(columns, errors, max_depth, min_size, num_sign_flips, conf, seed, num_cores);
+  std::vector<double> statistic, p_value;
+  for (const bart::CheckTest& t : r.test) {
+    statistic.push_back(t.statistic);
+    p_value.push_back(t.p_value);
+  }
+  for (int& leaf : r.tree.leaf_of_record) {
+    leaf++;
+  }
+  return Rcpp::List::create(Rcpp::Named("region") = to_r(bart::region_names(r.tree, columns, utf8(names))), Rcpp::Named("n") = r.size,
+                            Rcpp::Named("mean_error") = r.mean, Rcpp::Named("lower") = r.lower, Rcpp::Named("upper") = r.upper,
+                            Rcpp::Named("statistic") = statistic, Rcpp::Named("p_value") = p_value, Rcpp::Named("share_of_mse") = r.share,
+                            Rcpp::Named("region_of_record") = r.tree.leaf_of_record);
+}
+
+// How far the rows of x are from the training data (bart_checks.h: dissimilarity); nearest: the training row, from 1 (NA: none); flagged: NA if not known
+// [[Rcpp::export]]
+Rcpp::List bart_dissimilarity_cpp(Rcpp::NumericMatrix training, Rcpp::NumericMatrix x, std::vector<double> weights, int num_cores) {
+  const bart::Dissimilarity d = bart::dissimilarity(bart::Columns(training.begin(), training.nrow(), training.ncol()), bart::Columns(x.begin(), x.nrow(), x.ncol()),
+                                                    weights, num_cores);
+  Rcpp::IntegerVector nearest(x.nrow());
+  Rcpp::LogicalVector flagged(x.nrow());
+  for (int i = 0; i < x.nrow(); i++) {
+    nearest[i] = d.nearest[i] < 0 ? NA_INTEGER : d.nearest[i] + 1;
+    flagged[i] = d.flagged[i] < 0 ? NA_LOGICAL : d.flagged[i];
+  }
+  return Rcpp::List::create(Rcpp::Named("index") = d.index, Rcpp::Named("flagged") = flagged, Rcpp::Named("nearest") = nearest,
+                            Rcpp::Named("training") = d.training, Rcpp::Named("threshold") = d.threshold);
+}
+
+// Which values of x are outside of the range of their column in the training data
+// [[Rcpp::export]]
+Rcpp::LogicalMatrix bart_outside_range_cpp(Rcpp::NumericMatrix training, Rcpp::NumericMatrix x) {
+  const std::vector<int> outside =
+      bart::outside_range(bart::Columns(training.begin(), training.nrow(), training.ncol()), bart::Columns(x.begin(), x.nrow(), x.ncol()));
+  return Rcpp::LogicalMatrix(x.nrow(), x.ncol(), outside.begin());
 }
