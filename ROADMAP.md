@@ -198,8 +198,9 @@ serves all 14 languages, and models are still fitted on the CPU.
 - [ ] Run `test_gpu "[real]"` on an AMD GPU (`scripts/gpu/amd/`). The first kernels compile to AMD's machine code, but no AMD GPU was available to run them.
 - [ ] Time the features on a GPU made for computing. The Quadro T2000 computes in double precision at 1/32 of its speed in single, so such a GPU should gain
       more. Causal effects and projection weights, which gain only 2x on the T2000, depend most on it.
-- [ ] Publish the prebuilt GPU libraries (`gpu-libraries.yml`): the three packages pass on GitHub, and those for Linux and Windows on the T2000. Needs the maintainer: NVIDIA's
-      license, the tag `gpu-v2.3.0` and the draft release. Name no download in the documents before that. Not run: a Mac that is not virtual.
+- [ ] Publish the prebuilt GPU libraries (`gpu-libraries.yml`), once the engine of 2.4.0 is final: push the tag `gpu-v2.4.0`, which makes the draft release; run `test_gpu "[real]"` on the T2000
+      with the draft's packages for Linux and Windows after `get_nvidia_files`; publish. The packages contain no file of NVIDIA's (FINISHED.md, 2.5.0). Name no download in the documents before that.
+      Not run: a Mac that is not virtual.
 - [ ] Stata's `net install` takes at most 100 files, and the package has 99, so one more command fits only without a help file of its own. Before the next command: a second package
       for the do-files and the vignette (3 files), or for a group of commands. `help bart_machine_gpu_status` and `help bart_machine_gpu_devices` find nothing now: they
       are described in `help set_bart_machine_gpu`.
