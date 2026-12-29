@@ -2546,7 +2546,7 @@ static Tuned tune_plain(const Table& data, const double* y, const FitOptions& op
 }
 
 CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
-  require(std::find(cv.heteroskedastic_cvs.begin(), cv.heteroskedastic_cvs.end(), 1) == cv.heteroskedastic_cvs.end(),
+  require(options.classification || std::find(cv.heteroskedastic_cvs.begin(), cv.heteroskedastic_cvs.end(), 1) == cv.heteroskedastic_cvs.end(),
           "heteroskedastic_cvs needs the function for a regression whose chosen model may have a variance forest (bart_fit_regression_cv)");
   Tuned best = tune_plain(data, y, options, cv, 0, false, num_threads, progress);
   FitOptions chosen = options;
@@ -3160,6 +3160,7 @@ Results ordinal_k_fold_cv(const Table& data, const std::int32_t* level, const Ex
   require(data.num_rows > 0, "the data are empty");
   require(grid.num_points >= 1, "the grid has no points");
   require(grid.nu.empty() && grid.q.empty(), "an ordinal model has no nu and q");
+  require(loss != CvLoss::rmse && loss != CvLoss::log_density, "the RMSE and the log density are losses for regression");
   CvOptions cv;
   cv.folds = fold;
   cv.num_folds = num_folds;

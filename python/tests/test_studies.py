@@ -154,6 +154,44 @@ def test_fit_cv_is_rs(case, name):
         assert again.to_bytes() == fit.model.to_bytes()
 
 
+NOISE = {"heteroskedastic_cvs": [False, True], "num_variance_trees": 5}
+NOISE_CASES = {"cv_density": {"loss_function": "log_density"}, "density_bayesopt": {"loss_function": "log_density", "search": "bayesopt", "search_budget": 6},
+               "cv_hetero": NOISE, "hetero_random": {**NOISE, "search": "random", "search_budget": 2, "loss_function": "rmse"},
+               "cv_all_hetero": {"heteroskedastic": True, "num_variance_trees": 5}}
+
+
+@pytest.mark.parametrize("name", NOISE_CASES)
+def test_the_noise_in_cross_validation_is_rs(case, name):
+    if case.classification:
+        return
+    given = NOISE_CASES[name]
+    fit = bartmachine.bart_machine_cv(case.X, case.y, **case.grid, **given, **case.options)
+    heteroskedastic = name == "cv_all_hetero" or fit.cv_stats.get("heteroskedastic", [0])[0] == 1
+    assert isinstance(fit.model, bartmachine.ExtendedModel if heteroskedastic else bartmachine.BartMachine)
+    for key in case.expected.names(name + "."):
+        what = key.split(".")[1]
+        if what == "prediction":
+            actual = fit.model.predict(first(case.X, 9))
+            actual = actual["mean"] if heteroskedastic else actual
+        else:
+            actual = fit.folds + 1 if what == "folds" else fit.cv_trials[what.removeprefix("trial_")] if what.startswith("trial_") else fit.cv_stats[what]
+        case.expected.check(key, actual)
+
+
+def test_log_densities_in_k_fold_cv_are_rs(case):
+    if case.classification:
+        return
+    for name, given in (("k_fold_density", {}), ("k_fold_hetero", {"heteroskedastic": True, "num_variance_trees": 5})):
+        cv = bartmachine.k_fold_cv(case.X, case.y, k_folds=5, loss_function="log_density", num_trees=10, **given, **case.options)
+        case.expected.check(f"{name}.y_hat", cv.predictions)
+        case.expected.check(f"{name}.folds", cv.folds + 1)
+        case.expected.check(f"{name}.pointwise_log_density", cv.pointwise_log_density)
+        assert set(cv.errors) == {"L1_err", "L2_err", "rmse", "PseudoRsq", "log_density"} and same(cv.oos_error, (-cv.errors["log_density"]).tolist())
+        for error, values in cv.errors.items():
+            case.expected.check(f"{name}.{error}", values)
+    assert bartmachine.k_fold_cv(case.X, case.y, num_trees=5, **case.options).pointwise_log_density is None
+
+
 def test_fit_cv_refusals(case):
     def refused(error, match, **given):
         with pytest.raises(error, match=match):
@@ -162,7 +200,10 @@ def test_fit_cv_refusals(case):
     refused(ValueError, "search_budget", search_budget=3)
     refused(ValueError, "folds", k_folds=1)
     refused(ValueError, "search must be one of", search="genetic")
-    refused(ValueError, "loss must be one of", loss_function="rmse")
+    refused(ValueError, "loss must be one of", loss_function="RMSE")
+    refused(ValueError, "for ordinal responses", loss_function="rps")
+    refused(TypeError, "not both", heteroskedastic=True, heteroskedastic_cvs=[False, True])
+    refused(ValueError, "heteroskedastic_cvs", heteroskedastic_cvs=[True, True])
     refused(ValueError, "k_cvs is empty", k_cvs=[])
     refused(ValueError, "fold must be", folds_vec=[5] * len(case.y))
     refused(TypeError, "num_trees_cvs", num_trees=5)
@@ -171,6 +212,14 @@ def test_fit_cv_refusals(case):
     refused(TypeError, "search_budget has a value", search="random", search_budget="many")
     if case.classification:
         refused(ValueError, "regression only", nu_q_cvs=[(3, 0.9)])
+        for loss in ("rmse", "log_density"):
+            refused(ValueError, "for regression", loss_function=loss)
+            with pytest.raises(ValueError, match="for regression"):
+                bartmachine.k_fold_cv(case.X, case.y, loss_function=loss, classification=True, **case.options)
+        refused(ValueError, "for regression", heteroskedastic_cvs=[False, True])
+        refused(ValueError, "for regression", heteroskedastic=True)
+        with pytest.raises(ValueError, match="numeric response"):
+            bartmachine.k_fold_cv(case.X, case.y, heteroskedastic=True, classification=True, **case.options)
     refused(bartmachine.Interrupted, "interrupted", progress=lambda share: False, **case.grid)
     calls = []
 
@@ -302,6 +351,11 @@ def test_messages_of_fit_cv_are_rs(case, capsys):
         bartmachine.bart_machine_cv(case.X, case.y, verbose=True, **case.grid, **given, **without_flags(options))
         expected = TEXTS[f"{case.kind}.{name}"]
         assert lines(capsys.readouterr().out)[: len(expected)] == expected
+    if not case.classification:
+        for name, given in (("cv_hetero", NOISE), ("hetero_random", {**NOISE, "num_cuts_cvs": [None, 20], "search": "random", "loss_function": "rmse"})):
+            bartmachine.bart_machine_cv(case.X, case.y, verbose=True, **case.grid, **given, **options)
+            expected = TEXTS[f"{case.kind}.{name}"]
+            assert lines(capsys.readouterr().out)[: len(expected)] == expected
     for name, given in (("cv", {}), ("cv_random", {**MORE, "search": "random", "search_budget": 3})):
         tuned = bartmachine.bart_machine_cv(case.X, case.y, verbose=True, **case.grid, **given, **options)
         said, expected = lines(capsys.readouterr().out), TEXTS[f"{case.kind}.{name}"]

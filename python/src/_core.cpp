@@ -353,7 +353,7 @@ bart::Grid grid_of(const py::dict& grid, int num_points) {
 }
 
 bart::CvLoss loss_of(int code) {
-  if (code < 0 || code > 3) {
+  if (code < 0 || code > static_cast<int>(bart::CvLoss::log_density)) {
     throw std::invalid_argument("there is no such loss");
   }
   return static_cast<bart::CvLoss>(code);
@@ -380,6 +380,7 @@ bart::CvOptions cv_options(const py::dict& given) {
   set("num_cuts_cvs", o.num_cuts_cvs);
   set("sample_k_cvs", o.sample_k_cvs);
   set("sparse_cvs", o.sparse_cvs);
+  set("heteroskedastic_cvs", o.heteroskedastic_cvs);
   set("folds", o.folds);
   set("num_folds", o.num_folds);
   int search = static_cast<int>(o.search), loss = static_cast<int>(o.loss);
@@ -903,6 +904,32 @@ PYBIND11_MODULE(_core, m) {
     bart::ExtendedCvModel r = run([&] { return bart::fit_extended_cv(data.table, response, o, cv, num_threads, report); });
     const std::string said = bart::cv_win_message(o, cv, r.stats) + bart::fit_messages(data.table, r.options, "1", false);
     return py::make_tuple(std::move(r.model), results(r.stats), said);
+  });
+  // The same for a regression whose models may be heteroskedastic: the model is the first or the second of the tuple, the other one is None
+  m.def("fit_regression_cv", [](const py::list& columns, const Numbers& y, const py::dict& given, const py::dict& extended, const py::dict& cv_given, int num_threads,
+                                const py::object& progress, bool integer_response) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::ExtendedFitOptions o = extended_options(given, extended, false);
+    const bart::CvOptions cv = cv_options(cv_given);
+    const double* response = y.data();
+    const bart::ShareDone report = with_lock(progress);
+    bart::RegressionCvModel r = run([&] { return bart::fit_regression_cv(data.table, response, o, cv, num_threads, report); });
+    const std::string said = bart::cv_win_message(o, cv, r.stats) + bart::fit_messages(data.table, r.options, "1", integer_response && !o.log_response);
+    return py::make_tuple(r.model ? py::cast(std::move(*r.model)) : py::object(py::none()), r.extended ? py::cast(std::move(*r.extended)) : py::object(py::none()),
+                          results(r.stats), said);
+  });
+  // and k_fold_cv() of a regression that may be heteroskedastic
+  m.def("regression_k_fold_cv", [](const py::list& columns, const Numbers& y, const py::dict& given, const py::dict& extended, const py::dict& grid, int num_points,
+                                   const std::vector<int>& fold, int num_folds, int loss, int num_threads, const py::object& progress) {
+    check_length(y, static_cast<int>(y.size()));
+    const Data data(columns, static_cast<int>(y.size()));
+    const bart::ExtendedFitOptions o = extended_options(given, extended, false);
+    const bart::Grid g = grid_of(grid, num_points);
+    const double* response = y.data();
+    const bart::CvLoss by = loss_of(loss);
+    const bart::ShareDone report = with_lock(progress);
+    return results(run([&] { return bart::regression_k_fold_cv(data.table, response, o, g, fold, num_folds, by, num_threads, report); }));
   });
   m.def("cv_try_messages", [](bool classification, const py::dict& given, const py::dict& cv_given) {
     return bart::cv_try_messages(options(given, classification), cv_options(cv_given));
