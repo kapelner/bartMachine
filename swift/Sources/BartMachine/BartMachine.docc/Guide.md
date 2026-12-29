@@ -357,6 +357,23 @@ RMSE 1.704 with 50 trees
 For classification the Brier score chooses, as in R, unless `lossFunction` names another error. `Bart.varSelectionByPermuteCv` chooses among the three rules of
 variable selection by cross-validation.
 
+## Checking a fitted model
+
+The RMSE says how large the errors are, not whether the intervals and probabilities are right. The checks of R 2.4.0 answer that and more, for every kind of model they make sense for.
+`checkCalibration` predicts each fold of the training data by a model of the others, and tests whether the responses are spread as the predictive distributions say: large p-values and a
+flat histogram speak for the model. The README lists all seven checks.
+
+```swift
+let calibration = try model.checkCalibration(training: x, kFolds: 5, seed: 1)
+print(calibration, terminator: "")
+let covered = try calibration.coverage!.numbers("coverage")          // of the intervals of 1%, 2%, ..., 99%
+print(String(format: "%.3f of the responses are in their 95%% intervals", covered[94]))
+let histogram = try calibration.figure!.png(width: 800, height: 700)   // the histogram and the coverage
+```
+
+```text
+```
+
 ## Partial dependence
 
 How does the prediction depend on one predictor, averaged over the others? `pdPlot` sets the feature to each of some values in
