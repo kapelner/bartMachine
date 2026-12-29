@@ -410,10 +410,8 @@ std::int32_t seed_or_fresh(const ModelSpec& spec) { return spec.has_seed ? spec.
 
 }  // namespace multiclass_detail
 
-std::vector<MulticlassErrors> multiclass_cross_validate(const MulticlassSpec& spec, const std::vector<ModelSpec>& settings, const double* x,
-                                                        int n, int p, const std::vector<int>& y, const std::vector<int>& folds, int num_mc,
-                                                        int num_threads,
-                                                        const std::function<void(const std::vector<int>&)>& between_slices) {
+std::vector<double> multiclass_held_out(const MulticlassSpec& spec, const double* x, int n, int p, const std::vector<int>& y, const std::vector<int>& folds,
+                                        int num_mc, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {
   using namespace multiclass_detail;
   check_classes(y, n, spec.num_classes);
   if (static_cast<int>(folds.size()) != n) {
@@ -424,41 +422,50 @@ std::vector<MulticlassErrors> multiclass_cross_validate(const MulticlassSpec& sp
     throw std::invalid_argument("the folds must be numbered 1, ..., F with F at least 2");
   }
   const int k_all = spec.num_classes;
-  std::vector<MulticlassErrors> out;
-  for (const ModelSpec& setting : settings) {
-    const std::int32_t seed = seed_or_fresh(setting);
-    std::vector<double> oof(static_cast<std::size_t>(n) * k_all, NaN);
-    for (int f = 1; f <= num_folds; f++) {
-      std::vector<int> train, test;
-      for (int i = 0; i < n; i++) {
-        (folds[i] == f ? test : train).push_back(i);
-      }
-      if (test.empty()) {
-        continue;
-      }
-      std::vector<int> y_train;
-      for (int i : train) {
-        y_train.push_back(y[i]);
-      }
-      std::vector<int> present(k_all, 0);
-      for (int c : y_train) {
-        present[c] = 1;
-      }
-      if (std::find(present.begin(), present.end(), 0) != present.end()) {
-        throw std::invalid_argument("a class has no records outside fold " + std::to_string(f) + ": use fewer folds");
-      }
-      MulticlassSpec s = spec;
-      s.model = seeded(setting, derive_seed(seed, f));
-      const std::vector<double> x_train = rows_of_matrix(x, n, p, train), x_test = rows_of_matrix(x, n, p, test);
-      const MulticlassModel model = build_multiclass(s, x_train.data(), static_cast<int>(train.size()), p, y_train, num_threads, between_slices);
-      const std::vector<double> mean = mean_probabilities(model, x_test.data(), static_cast<int>(test.size()), num_mc, num_threads);
-      for (int k = 0; k < k_all; k++) {
-        for (std::size_t i = 0; i < test.size(); i++) {
-          oof[test[i] + static_cast<std::size_t>(n) * k] = mean[i + test.size() * k];
-        }
+  const std::int32_t seed = seed_or_fresh(spec.model);
+  std::vector<double> oof(static_cast<std::size_t>(n) * k_all, NaN);
+  for (int f = 1; f <= num_folds; f++) {
+    std::vector<int> train, test;
+    for (int i = 0; i < n; i++) {
+      (folds[i] == f ? test : train).push_back(i);
+    }
+    if (test.empty()) {
+      continue;
+    }
+    std::vector<int> y_train;
+    for (int i : train) {
+      y_train.push_back(y[i]);
+    }
+    std::vector<int> present(k_all, 0);
+    for (int c : y_train) {
+      present[c] = 1;
+    }
+    if (std::find(present.begin(), present.end(), 0) != present.end()) {
+      throw std::invalid_argument("a class has no records outside fold " + std::to_string(f) + ": use fewer folds");
+    }
+    MulticlassSpec s = spec;
+    s.model = seeded(spec.model, derive_seed(seed, f));
+    const std::vector<double> x_train = rows_of_matrix(x, n, p, train), x_test = rows_of_matrix(x, n, p, test);
+    const MulticlassModel model = build_multiclass(s, x_train.data(), static_cast<int>(train.size()), p, y_train, num_threads, between_slices);
+    const std::vector<double> mean = mean_probabilities(model, x_test.data(), static_cast<int>(test.size()), num_mc, num_threads);
+    for (int k = 0; k < k_all; k++) {
+      for (std::size_t i = 0; i < test.size(); i++) {
+        oof[test[i] + static_cast<std::size_t>(n) * k] = mean[i + test.size() * k];
       }
     }
-    out.push_back(multiclass_errors(y.data(), oof.data(), n, k_all));
+  }
+  return oof;
+}
+
+std::vector<MulticlassErrors> multiclass_cross_validate(const MulticlassSpec& spec, const std::vector<ModelSpec>& settings, const double* x,
+                                                        int n, int p, const std::vector<int>& y, const std::vector<int>& folds, int num_mc,
+                                                        int num_threads,
+                                                        const std::function<void(const std::vector<int>&)>& between_slices) {
+  std::vector<MulticlassErrors> out;
+  for (const ModelSpec& setting : settings) {
+    MulticlassSpec s = spec;
+    s.model = setting;
+    out.push_back(multiclass_errors(y.data(), multiclass_held_out(s, x, n, p, y, folds, num_mc, num_threads, between_slices).data(), n, spec.num_classes));
   }
   return out;
 }

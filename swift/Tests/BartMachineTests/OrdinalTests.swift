@@ -42,6 +42,7 @@ final class OrdinalTests: XCTestCase {
         switch what {
         case "cv_more": (cv.cvChainShare, cv.lossFunction) = (0.5, .log)
         case "cv_random": (cv.search, cv.searchBudget) = (.random, 3)
+        case "cv_flags": (cv.sparseCvs, cv.sampleKCvs) = ([true, false], name == "cloglog" ? nil : [false, true])
         case "random": (cv.search, cv.searchBudget) = (.random, 4)
         case "halving": (cv.search, cv.searchBudget) = (.halving, 4)
         case "bayesopt": (cv.search, cv.searchBudget) = (.bayesopt, 4)
@@ -90,7 +91,7 @@ final class OrdinalTests: XCTestCase {
         same("k_fold.phat", r.probabilities[1].values)
         XCTAssertEqual(r.oosError, r.logLoss)
 
-        for what in ["cv", "cv_more", "random", "halving", "bayesopt"] {
+        for what in ["cv", "cv_more", "random", "halving", "bayesopt", "cv_flags"] {
             let fit = try Bart.bartMachineCV(x, response, labels: labels, options: options, extendedOptions: e, cvOptions: tuning(name, what), run: two)
             XCTAssertEqual(fit.model.kind, .ordinal)
             same("\(what).prediction", try fit.model.predict(try first(9), threads: 2).vector("class_probs"))
@@ -101,7 +102,7 @@ final class OrdinalTests: XCTestCase {
             XCTAssertEqual(fit.cvTrials == nil, what.hasPrefix("cv"))
         }
         let texts = StudiesTests.textsOf(Self.folder.appendingPathComponent("messages.txt"))
-        for what in ["cv", "cv_random"] {
+        for what in ["cv", "cv_random", "cv_flags"] {
             let said = try StudiesTests.printed {
                 _ = try Bart.bartMachineCV(x, response, labels: labels, options: options, extendedOptions: e, cvOptions: tuning(name, what),
                                            run: RunOptions(threads: 2, verbose: true))

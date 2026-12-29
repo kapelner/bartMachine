@@ -284,6 +284,9 @@ type CVOptions struct {
 	// AlphaCVs are the values of Alpha to try, and NumCutsCVs those of NumCuts, 0 being the values of the data; empty: that of the Options
 	AlphaCVs   []float64
 	NumCutsCVs []int
+	// SampleKCVs {false, true} compares a K that is drawn with the trees with the fixed values of K, one more setting for each combination of the others, and
+	// SparseCVs {true, false} models with and without the sparse prior, twice the grid; empty: that of the Options. Not for multiclass models
+	SampleKCVs, SparseCVs []bool
 	// Folds are 5 random ones by default.
 	Folds Folds
 	// LossFunction is what a classification minimizes, and ProbRuleClass the probability above which a class is predicted, for MisclassificationLoss (R's
@@ -332,6 +335,17 @@ func (s *session) cvOptions(cv *CVOptions, rows int) (*C.bart_cv_options, error)
 	if c.num_cuts_cvs, c.num_num_cuts_cvs, err = integers("NumCutsCVs", cv.NumCutsCVs); err != nil {
 		return nil, err
 	}
+	flags := func(values []bool) (*C.int32_t, C.int32_t) {
+		out := make([]int32, len(values))
+		for i, v := range values {
+			if v {
+				out[i] = 1
+			}
+		}
+		return s.integers(out), C.int32_t(len(out))
+	}
+	c.sample_k_cvs, c.num_sample_k_cvs = flags(cv.SampleKCVs)
+	c.sparse_cvs, c.num_sparse_cvs = flags(cv.SparseCVs)
 	if c.search_budget, err = int32Of("SearchBudget", cv.SearchBudget); err != nil {
 		return nil, err
 	}
@@ -351,7 +365,7 @@ func (s *session) cvOptions(cv *CVOptions, rows int) (*C.bart_cv_options, error)
 type CVResults struct {
 	// CVStats are the settings tried, best first, the first being the model's (R's cv_stats): k, nu, q, num_trees, oos_error, percent_diff (the
 	// difference with the lowest error in percent), alpha, num_cuts (NaN: the values of the data) and share (of the length of the chains that the
-	// error is from). For a multiclass model: k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error, percent_diff.
+	// error is from), and with two values of SampleKCVs or SparseCVs also sample_k or sparse (1 or 0). For a multiclass model: k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error, percent_diff.
 	CVStats Results
 	// Folds has the fold of every row, from 0.
 	Folds []int32

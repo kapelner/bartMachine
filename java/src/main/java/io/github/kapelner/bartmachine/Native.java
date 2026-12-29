@@ -85,7 +85,9 @@ final class Native {
             ADDRESS.withName("num_cuts_cvs"), JAVA_INT.withName("num_num_cuts_cvs"), MemoryLayout.paddingLayout(4),
             ADDRESS.withName("folds"), JAVA_INT.withName("num_folds"), JAVA_INT.withName("search"), JAVA_INT.withName("search_budget"),
             JAVA_INT.withName("loss"), JAVA_DOUBLE.withName("prob_rule"), JAVA_DOUBLE.withName("cv_chain_share"),
-            JAVA_INT.withName("share_models"), MemoryLayout.paddingLayout(4));
+            JAVA_INT.withName("share_models"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("sample_k_cvs"), JAVA_INT.withName("num_sample_k_cvs"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("sparse_cvs"), JAVA_INT.withName("num_sparse_cvs"), MemoryLayout.paddingLayout(4));
 
     /** bart_extended_options */
     static final MemoryLayout EXTENDED_OPTIONS = MemoryLayout.structLayout(

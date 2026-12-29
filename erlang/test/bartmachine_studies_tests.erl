@@ -144,6 +144,8 @@ k_fold(Kind) ->
 grid("regression") -> #{num_trees_cvs => [5, 10], k_cvs => [2, 3], k_folds => 3, nu_q_cvs => [{3, 0.9}, {10, 0.75}]};
 grid("classification") -> #{num_trees_cvs => [5, 10], k_cvs => [2, 3], k_folds => 3}.
 
+flags() -> #{sample_k_cvs => [false, true], sparse_cvs => [true, false]}.
+
 more() -> #{alpha_cvs => [0.95, 0.5], num_cuts_cvs => [0, 20]}.
 
 found_by(#{cv_stats := Stats, folds := Folds, cv_trials := Trials}, Prediction) ->
@@ -169,7 +171,8 @@ fit_cv(Kind) ->
          ?assertMatch({ok, #{num_trees := T}} when T == Trees, bartmachine:info(Model))
      end || {Name, Given} <- [{<<"cv">>, #{}}, {<<"cv_more">>, (more())#{cv_chain_share => 0.5, loss_function => Loss}},
                               {<<"random">>, #{search => random, search_budget => 6}}, {<<"halving">>, #{search => halving, search_budget => 6}},
-                              {<<"bayesopt">>, #{search => bayesopt, search_budget => 6}}]],
+                              {<<"bayesopt">>, #{search => bayesopt, search_budget => 6}},
+                              {<<"cv_flags">>, flags()}, {<<"flags_random">>, (flags())#{search => random, search_budget => 2}}]],
     %% the folds given are the folds used
     {ok, #{folds := Folds}} = bartmachine:bart_machine_cv(X, Y, O),
     {ok, #{model := Again} = Cv2} = bartmachine:bart_machine_cv(X, Y, (maps:remove(k_folds, O))#{folds_vec => Folds}),
@@ -184,7 +187,9 @@ fit_cv(Kind) ->
              bartmachine:bart_machine(X, Y, (options(Kind))#{num_trees => round(Best), num_cuts => case Cuts of nan -> 0; _ -> round(Cuts) end, verbose => true})
          end),
          same_text(<<K/binary, Name/binary>>, without_end(Lines, Fitted))
-     end || {Name, Of} <- [{<<".cv">>, O}, {<<".cv_random">>, (maps:merge(O, more()))#{search => random, search_budget => 3}}]],
+     end || {Name, Of} <- [{<<".cv">>, O}, {<<".cv_random">>, (maps:merge(O, more()))#{search => random, search_budget => 3}},
+                            {<<".cv_flags">>, maps:merge(O, flags())},
+                            {<<".flags_random">>, (maps:merge(O, flags()))#{num_cuts_cvs => [0, 20], search => random}}]],
 
     Base = options(Kind),
     Has = fun({error, {invalid, Message}}, Part) -> ?assertNotEqual({Part, nomatch}, {Part, string:find(Message, Part)}) end,

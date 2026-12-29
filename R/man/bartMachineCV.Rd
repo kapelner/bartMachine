@@ -26,7 +26,9 @@ bartMachineCV(
   search_budget = NULL,
   cv_chain_share = 1,
   share_models = TRUE,
-  num_cuts_cvs = list(NULL)
+  num_cuts_cvs = list(NULL),
+  sample_k_cvs = NULL,
+  sparse_cvs = NULL
 )
 
 build_bart_machine_cv(
@@ -50,7 +52,9 @@ build_bart_machine_cv(
   search_budget = NULL,
   cv_chain_share = 1,
   share_models = TRUE,
-  num_cuts_cvs = list(NULL)
+  num_cuts_cvs = list(NULL),
+  sample_k_cvs = NULL,
+  sparse_cvs = NULL
 )
 }
 \arguments{
@@ -138,12 +142,23 @@ other data sets. As
 search with its whole \code{search_budget}) is run once per value, on the same folds. A tie in the out-of-fold error goes to the
 earlier value. If \code{num_cuts_cvs} is \code{NULL} or not given and \code{num_cuts} is given through \code{\dots}, that
 \code{num_cuts} is used by every model (as before \code{num_cuts_cvs} existed); giving both is an error.}
+
+\item{sample_k_cvs}{Optional: \code{c(FALSE, TRUE)} compares models whose \code{k} is drawn along with the trees (\code{sample_k = TRUE}, see \code{\link{bartMachine}})
+with those of the fixed values in \code{k_cvs}. A drawn \code{k} is one more setting for each combination of the others, not one per value of \code{k_cvs}, as
+\code{k} is then only where the draws start (2). Default is \code{NULL}: \code{sample_k} is not cross-validated. One value is the same as giving \code{sample_k}
+through \code{\dots}; giving both is an error. Not for multiclass models.}
+
+\item{sparse_cvs}{Optional: \code{c(TRUE, FALSE)} compares models with and without the sparse prior on the split probabilities (\code{sparse}, see
+\code{\link{bartMachine}}), which doubles the grid. Default is \code{NULL}: every model has the default of \code{sparse}, or the one given through \code{\dots};
+giving both is an error. As with \code{num_cuts_cvs}, a \code{search} is run with its whole budget for each combination of \code{num_cuts}, \code{sample_k} and
+\code{sparse}, and a tie goes to the earlier value. Not for multiclass models.}
 }
 \value{
 Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''
 which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried
 (its column \code{alpha} is the tree prior's \code{alpha} of that set; when \code{num_cuts_cvs} is not the default, a last column
-\code{num_cuts} gives the set's \code{num_cuts}, \code{NA} for the nodes' distinct values; \code{cv_trials} then has it too),
+\code{num_cuts} gives the set's \code{num_cuts}, \code{NA} for the nodes' distinct values, and with two values of \code{sample_k_cvs} or \code{sparse_cvs}
+columns \code{sample_k} and \code{sparse}, 1 or 0, follow; \code{cv_trials} then has them too),
 ``cv_trials'' (for a \code{search} other than \code{"grid"} only), a data frame with every trial in the order in which they were made: the hyperparameters, the
 \code{share} of the chain length that was used, the error and the round,
 ``cv_loss_function'' which names that error, and ``folds'' which gives the fold in which each observation fell across the k-folds.

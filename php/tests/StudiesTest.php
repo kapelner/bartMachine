@@ -180,6 +180,8 @@ final class StudiesTest extends TestCase
         return ['numTreesCvs' => [5, 10], 'kCvs' => [2, 3], 'nuQCvs' => $regression ? [[3, 0.9], [10, 0.75]] : null, 'kFolds' => 3];
     }
 
+    private const FLAGS = ['sampleKCvs' => [false, true], 'sparseCvs' => [true, false]];
+
     private const MORE = ['alphaCvs' => [0.95, 0.5], 'numCutsCvs' => [0, 20]];
 
     public static function kinds(): array
@@ -225,6 +227,8 @@ final class StudiesTest extends TestCase
             'random' => [...$grid, 'search' => 'random', 'searchBudget' => 6],
             'halving' => [...$grid, 'search' => 'halving', 'searchBudget' => 6],
             'bayesopt' => [...$grid, 'search' => 'bayesopt', 'searchBudget' => 6],
+            'cv_flags' => [...$grid, ...self::FLAGS],
+            'flags_random' => [...$grid, ...self::FLAGS, 'search' => 'random', 'searchBudget' => 2],
         ];
         foreach ($cases as $name => $settings) {
             $shares = [];
@@ -323,6 +327,8 @@ final class StudiesTest extends TestCase
         self::cvText($r, new CvOptions(...$grid), "$kind.cv");
         $random = new CvOptions(...$grid, ...self::MORE, search: 'random', searchBudget: 3);
         self::cvText($r, $random, "$kind.cv_random");
+        self::cvText($r, new CvOptions(...$grid, ...self::FLAGS), "$kind.cv_flags");
+        self::cvText($r, new CvOptions(...$grid, ...self::FLAGS, numCutsCvs: [0, 20], search: 'random'), "$kind.flags_random");
         self::assertSame(['', []], self::printed(static function () use ($r, $grid): void {
             Bart::bartMachine($r->data, $r->response, $r->options, 2);
             Bart::bartMachineCV($r->data, $r->response, $r->options, new CvOptions(...$grid), 2);

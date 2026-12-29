@@ -56,6 +56,8 @@ tuning(Name, What) ->
         cv -> #{};
         cv_more -> More#{cv_chain_share => 0.5, loss_function => log};
         cv_random -> More#{search => random, search_budget => 3};
+        cv_flags when Name =:= cloglog -> #{sparse_cvs => [true, false]};
+        cv_flags -> #{sparse_cvs => [true, false], sample_k_cvs => [false, true]};
         Search -> #{search => Search, search_budget => 4}
     end).
 
@@ -88,9 +90,9 @@ check(Name) ->
         Same([Prefix, ".prediction"], P),
         Same([Prefix, ".folds"], Folds),
         [Same(Key, Values) || Column := Values <- Stats, Key <- [iolist_to_binary([Prefix, ".", atom_to_list(Column)])], is_map_key(Key, Want)],
-        ?assertEqual(lists:member(What, [cv, cv_more]), Trials =:= undefined),
+        ?assertEqual(lists:member(What, [cv, cv_more, cv_flags]), Trials =:= undefined),
         [Same(Key, Values) || Trials =/= undefined, Column := Values <- Trials, Key <- [iolist_to_binary([Prefix, ".trial_", atom_to_list(Column)])], is_map_key(Key, Want)]
-    end, [cv, cv_more, random, halving, bayesopt]),
+    end, [cv, cv_more, random, halving, bayesopt, cv_flags]),
 
     Tests = [{"x1", [x1], 5, #{}}, {"all", [], 5, #{}}, {"stop", case Name of mixed -> [x1]; _ -> [x1, x2] end, 19, #{stop_alpha => 0.15}}]
         ++ [Test || Name =:= mixed, Test <- [{"linear", [x2], 5, #{}}, {"groups", [g], 5, #{}}]],

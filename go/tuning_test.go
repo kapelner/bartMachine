@@ -205,6 +205,7 @@ func testStudy(t *testing.T, kind string) {
 
 	// bartMachineCV() and its searches
 	more := func(cv *CVOptions) { cv.AlphaCVs, cv.NumCutsCVs = []float64{0.95, 0.5}, []int{0, 20} }
+	flags := func(cv *CVOptions) { cv.SampleKCVs, cv.SparseCVs = []bool{false, true}, []bool{true, false} }
 	search := func(search Search) func(cv *CVOptions) {
 		return func(cv *CVOptions) { cv.Search, cv.SearchBudget = search, 6 }
 	}
@@ -217,7 +218,11 @@ func testStudy(t *testing.T, kind string) {
 				cv.LossFunction = LogLoss
 			}
 		},
-		"random": search(RandomSearch), "halving": search(HalvingSearch), "bayesopt": search(BayesoptSearch),
+		"random": search(RandomSearch), "halving": search(HalvingSearch), "bayesopt": search(BayesoptSearch), "cv_flags": flags,
+		"flags_random": func(cv *CVOptions) {
+			flags(cv)
+			cv.Search, cv.SearchBudget = RandomSearch, 2
+		},
 	} {
 		cv := studyGrid(regression)
 		change(cv)

@@ -4,7 +4,7 @@ function [model, cv] = bartMachineCV(X, y, varargin)
 %   the model of all rows with the best one, a bartmachine.BartModel like any other. X and y are as for bartmachine.bartMachine. cv has
 %     CvStats   the settings tried in the order of their errors, the chosen one first (R's cv_stats), a table in MATLAB and a struct of columns in
 %               Octave: k, nu, q, num_trees, oos_error, percent_diff (from the lowest), alpha, num_cuts (NaN: the values of the data) and share (of
-%               the length of the chains that the error is from)
+%               the length of the chains that the error is from), and with two values of SampleKCvs or SparseCvs also sample_k or sparse (1 or 0)
 %     Folds     the fold of every row
 %     CvTrials  the trials of a search in their order, in the same form ([] for a grid)
 %
@@ -13,6 +13,8 @@ function [model, cv] = bartMachineCV(X, y, varargin)
 %     'KCvs'          the values of K ([2 3 5]; [0.5 1 2] for classification, [1 2 3.5] for logit, or only 2 if K is sampled; [0.5 1 2] for an ordinal response)
 %     'NuQCvs'        pairs of Nu and Q, a row each (regression; [3 0.9; 3 0.99; 10 0.75])
 %     'AlphaCvs', 'NumCutsCvs'  the values of Alpha and NumCuts (0: splits at the values of the data), by default those of the options
+%     'SampleKCvs'    [false true] compares a K that is drawn with the trees with the fixed values of K, one more setting for each combination of the others
+%     'SparseCvs'     [true false] compares models with and without the sparse prior, twice the grid. Neither is for more than two unordered classes
 %     'KFolds'        5; 'FoldsVec': the fold, 1, 2, ..., of every row, by default at random
 %     'LossFunction'  for classification: 'brier' (the default), 'log' or 'misclassification', which predicts the class above 'ProbRuleClass' (0.5);
 %                     for an ordinal response also 'rps', the ranked probability score, its default
@@ -35,7 +37,7 @@ function [model, cv] = bartMachineCV(X, y, varargin)
 %       [model, cv] = bartmachine.bartMachineCV(X, y, 'Search', 'bayesopt', 'SearchBudget', 10, 'Seed', 1, 'NumChains', 4);
 %
 %   See also bartmachine.kFoldCv, bartmachine.bartMachine.
-own = struct('NumTreesCvs', [], 'KCvs', [], 'NuQCvs', [], 'AlphaCvs', [], 'NumCutsCvs', [], 'KFolds', [], 'FoldsVec', [], 'LossFunction', [], 'ProbRuleClass', [], ...
+own = struct('NumTreesCvs', [], 'KCvs', [], 'NuQCvs', [], 'AlphaCvs', [], 'NumCutsCvs', [], 'SampleKCvs', [], 'SparseCvs', [], 'KFolds', [], 'FoldsVec', [], 'LossFunction', [], 'ProbRuleClass', [], ...
              'Search', [], 'SearchBudget', [], 'CvChainShare', [], 'ShareModels', [], 'PrintTreeIllustrations', false);
 ordinal = bartmachine.internal.isOrdinal(y, varargin);
 if ordinal
@@ -101,7 +103,7 @@ end
 
 function o = cvOptions(call)
 % The options of the cross-validation under the names of the engine; those that are not given are left out
-names = struct('NumTreesCvs', 'num_trees_cvs', 'KCvs', 'k_cvs', 'AlphaCvs', 'alpha_cvs', 'NumCutsCvs', 'num_cuts_cvs', 'KFolds', 'num_folds', ...
+names = struct('NumTreesCvs', 'num_trees_cvs', 'KCvs', 'k_cvs', 'AlphaCvs', 'alpha_cvs', 'NumCutsCvs', 'num_cuts_cvs', 'SampleKCvs', 'sample_k_cvs', 'SparseCvs', 'sparse_cvs', 'KFolds', 'num_folds', ...
                'FoldsVec', 'folds', 'ProbRuleClass', 'prob_rule', 'SearchBudget', 'search_budget', 'CvChainShare', 'cv_chain_share', 'ShareModels', 'share_models');
 o = struct();
 keys = fieldnames(names);

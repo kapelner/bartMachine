@@ -5,6 +5,19 @@
 * The R package is now in the folder `R/` of the repository, as the packages for the other languages are in `python/`, `julia/`, ... To install it from GitHub, give `subdir = "R"`:
   `remotes::install_github("kapelner/bartMachine", subdir = "R")`. For 2.3.0 and older versions (`ref = "v2.3.0"`) it is still `subdir = "bartMachine"`. The package keeps its name, and installing it from CRAN or R-universe does not change.
 
+## New functions and options
+
+* `check_calibration()` checks a model's predictions on records it was not fitted to (out of fold, or new data). For binary, multiclass and ordinal models it plots the observed shares against the predicted probabilities; for
+  regression, count and hurdle models it shows where the responses fall in their predictive distributions (the probability integral transform) and the coverage of the central intervals of every level, so one plot says
+  whether the intervals are too narrow, too wide or skewed. It takes heteroskedastic, nonparametric, logarithmic, censored and random-intercept models too.
+* `check_posterior_predictive()` compares simulated responses with the data on the share of zeros, the variance, the skewness, the maximum or a function of your own. A Poisson model of overdispersed counts shows too few zeros and too small a variance.
+* `check_survival_predictions()` gives the concordance index, the Brier score over time with censoring weights, and predicted against Kaplan-Meier survival by risk group, for `bart_machine_survival()` and for models with `censored`.
+* `check_causal_assumptions()` checks a model of `bart_machine_causal()`: a plot of the overlap of the propensity scores, the balance of the covariates before and after weighting, and how strong an unmeasured confounder would have to be to
+  explain the effect away (VanderWeele and Arah 2011), with the observed covariates for comparison.
+* `check_systematic_error_regions()` looks for regions of the predictors with systematic held-out errors, with a small tree and a test by random signs that allows for the search. `check_extrapolation()` flags new rows far from the
+  training data (the dissimilarity index of Meyer and Pebesma 2021), where the predictions and intervals of trees cannot be trusted.
+* `log_predictive_density()` scores a model by the out-of-fold log density of the responses, which compares models that differ in their noise, such as Poisson and negative binomial.
+
 ## Corrections
 
 * A package compiled without OpenMP, as on macOS without extra steps, works on one core, but `summary()` and `print()` named the number that `set_bart_machine_num_cores()` had set, e.g. "built in 2.1 secs on 12 cores". They say "1 core" now, with the number of chains, `num_cores` of `summary()`'s

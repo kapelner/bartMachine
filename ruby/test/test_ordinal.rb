@@ -53,6 +53,7 @@ class TestOrdinal < Minitest::Test
       want = self.class.expected(name)
       grid = { num_trees_cvs: [5, 10], k_folds: 3, num_threads: 2, **(name == "cloglog" ? {} : { k_cvs: [1, 2] }) }
       cases = { "cv" => {}, "cv_more" => { **MORE, cv_chain_share: 0.5, loss_function: "log" } }
+      cases["cv_flags"] = flags = { sparse_cvs: [true, false], **(name == "cloglog" ? {} : { sample_k_cvs: [false, true] }) }
       %w[random halving bayesopt].each { |search| cases[search] = { search: search, search_budget: 4 } }
       cases.each do |what, extra|
         r = BartMachine.bart_machine_cv(X, Y, **grid, **extra, **given)
@@ -65,7 +66,7 @@ class TestOrdinal < Minitest::Test
         end
         assert_equal what.start_with?("cv"), r.cv_trials.nil?
       end
-      { "cv" => {}, "cv_random" => { **MORE, search: "random", search_budget: 3 } }.each do |what, extra|
+      { "cv" => {}, "cv_random" => { **MORE, search: "random", search_budget: 3 }, "cv_flags" => flags }.each do |what, extra|
         said, = capture_io { BartMachine.bart_machine_cv(X, Y, verbose: true, **grid, **extra, **given) }
         assert_equal TEXTS["#{name}.#{what}"].lines(chomp: true), said.lines(chomp: true).grep(/\A  bartMachine CV/)
       end

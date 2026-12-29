@@ -180,6 +180,10 @@ final class StudiesTests: XCTestCase {
                 "random": grid(regression) { ($0.search, $0.searchBudget) = (.random, 6) },
                 "halving": grid(regression) { ($0.search, $0.searchBudget) = (.halving, 6) },
                 "bayesopt": grid(regression) { ($0.search, $0.searchBudget) = (.bayesopt, 6) },
+                "cv_flags": grid(regression) { ($0.sampleKCvs, $0.sparseCvs) = ([false, true], [true, false]) },
+                "flags_random": grid(regression) {
+                    ($0.sampleKCvs, $0.sparseCvs, $0.search, $0.searchBudget) = ([false, true], [true, false], .random, 2)
+                },
             ]
             for (name, cvOptions) in cases {
                 var shares: [Double] = []
@@ -279,6 +283,9 @@ final class StudiesTests: XCTestCase {
             try cvText(r, grid(regression), "\(kind).cv")
             let random = grid(regression, more: true) { ($0.search, $0.searchBudget) = (.random, 3) }
             try cvText(r, random, "\(kind).cv_random")
+            try cvText(r, grid(regression) { ($0.sampleKCvs, $0.sparseCvs) = ([false, true], [true, false]) }, "\(kind).cv_flags")
+            let flags = grid(regression) { ($0.sampleKCvs, $0.sparseCvs, $0.numCutsCvs, $0.search) = ([false, true], [true, false], [0, 20], .random) }
+            try cvText(r, flags, "\(kind).flags_random")
             let quiet = try printed {
                 _ = try Bart.bartMachine(r.data, r.response, options: r.options, run: two)
                 _ = try Bart.bartMachineCV(r.data, r.response, options: r.options, cvOptions: grid(regression), run: two)

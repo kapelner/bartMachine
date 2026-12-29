@@ -32,7 +32,7 @@ work).
 |---|---|---|---|---|
 | 2.4.0 | CRAN release: the first 2.x version there (2.0.0 to 2.3.0 are not submitted), with notes to the maintainers; bartMachineJARs is archived afterwards | Yes | Days, plus two weeks of notice | Low |
 | 2.4.0 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
-| 2.4.0 | Model diagnostics: calibration, posterior predictive, survival and causal checks, and where the model fails | Yes, no engine change expected | Not estimated | Not assessed |
+| 2.4.0 | The model diagnostics (in R: FINISHED.md, 2.4.0) in the 13 other languages | Yes, no engine change expected | Not estimated | Not assessed |
 | 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, publishing the prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
@@ -83,6 +83,10 @@ nonparametric errors and the log-linear models, which R got last, are in every l
 
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
+
+- [ ] (2.4.0) The checks of models in every language: `check_calibration`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation`, `log_predictive_density` and `print.bartMachine_check`. The numerics are
+      in the engine (`bart_checks.h`, and `bart_held_out.h` for the fits to the folds); the C and C++ interfaces, the packages and their plots are missing.
+- [ ] (Optional, no version planned.) `check_survival_predictions()` for competing risks (a cause-specific Brier score and Aalen-Johansen curves).
 
 ### The MCP server without R or a clone of the repository
 
@@ -194,26 +198,6 @@ better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.4
 - [ ] (Optional, no version planned.) Keep the sparse prior for the covariates but exempt the treatment from it (a fixed share of the splits, or a weight outside the
       Dirichlet distribution), which could have the accuracy of the sparse prior with many noise covariates without shrinking small average effects. To be compared
       with both settings by `calibration/causal/small_effects/run_study.R`.
-
-## 2.4.0: model diagnostics
-
-The package checks convergence and the assumptions of regression about the noise well. The largest gap is whether the predictive distribution is right,
-most of all for classification, survival and count models. In order of priority:
-
-- [ ] **Calibration check for classification.** Plot the out-of-fold predicted probability against the observed frequency, for binary, multiclass and ordinal models.
-      `check_assumption_error_normality()` and `plot_y_vs_yhat()` both refuse classification models, and `k_fold_cv()` already returns the probabilities needed.
-- [ ] **Predictive calibration for regression.** A histogram of where each held-out y falls in its predictive distribution (the probability integral transform, PIT), and the coverage at
-      every level instead of only 95%. One plot shows whether the intervals are too wide, too narrow or skewed. It also works for models with heteroskedastic
-      or nonparametric errors, where the normality test does not apply.
-- [ ] **Posterior predictive checks.** Compare simulated responses with the data on a chosen statistic, such as the share of zeros, the maximum, the variance or the
-      skewness. They matter most for count and hurdle models (excess zeros, overdispersion).
-- [ ] **Survival checks.** The concordance index, the time-dependent Brier score with censoring weights, and predicted against Kaplan-Meier survival by risk group.
-- [ ] **Causal checks.** Add to the overlap flags a plot of the propensity scores' overlap, covariate balance before and after weighting, and a sensitivity
-      analysis for unmeasured confounding. SAMTx does the last of these ("Not planned" lists it among the applications served by their own packages, which is to be reconsidered here).
-- [ ] **Where the model fails.** Fit a small BART model or a tree to the held-out residuals to find regions of X with systematic error, and flag new rows far from
-      the training data.
-- [ ] (Lower priority.) PSIS-LOO and WAIC. Users of Stan know them and they help to compare models, but BART's flexible fits can make the importance
-      weights unstable. As `k_fold_cv()` exists, the out-of-fold log predictive density is probably safer.
 
 ## 2.5.0: GPU backend
 

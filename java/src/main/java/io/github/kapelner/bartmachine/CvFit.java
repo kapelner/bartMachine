@@ -8,7 +8,7 @@ package io.github.kapelner.bartmachine;
  * @param cvStats the settings tried, the chosen one first and the others in the order of their errors (R's {@code cv_stats}), an array per column:
  *     {@code k}, {@code nu}, {@code q}, {@code num_trees}, {@code oos_error}, {@code percent_diff} (from the lowest error), {@code alpha},
  *     {@code num_cuts} (NaN: the values of the data) and {@code share} (of the length of the chains that the error is from; only settings with 1 are
- *     chosen). Of a {@link MulticlassModel}: {@code k}, {@code num_trees}, {@code alpha}, {@code brier_score}, {@code log_loss},
+ *     chosen), and with two values of {@code sampleKCvs} or {@code sparseCvs} also {@code sample_k} or {@code sparse} (1 or 0). Of a {@link MulticlassModel}: {@code k}, {@code num_trees}, {@code alpha}, {@code brier_score}, {@code log_loss},
  *     {@code misclassification_error}, {@code oos_error}, {@code percent_diff}
  * @param folds the fold of every row, from 0
  * @param cvTrials what a search tried, in its order (R's {@code cv_trials}): {@code k}, {@code nu}, {@code q}, {@code alpha}, {@code num_trees},

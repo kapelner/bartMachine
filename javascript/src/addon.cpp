@@ -1485,6 +1485,8 @@ bart::CvOptions cv_options_of(const Napi::Value& v) {
   if (given.Has("q_cvs")) o.q_cvs = numbers_of<double>(given.Get("q_cvs"));
   if (given.Has("alpha_cvs")) o.alpha_cvs = numbers_of<double>(given.Get("alpha_cvs"));
   if (given.Has("num_cuts_cvs")) o.num_cuts_cvs = numbers_of<std::int32_t>(given.Get("num_cuts_cvs"));
+  if (given.Has("sample_k_cvs")) o.sample_k_cvs = numbers_of<std::int32_t>(given.Get("sample_k_cvs"));
+  if (given.Has("sparse_cvs")) o.sparse_cvs = numbers_of<std::int32_t>(given.Get("sparse_cvs"));
   if (given.Has("folds")) o.folds = numbers_of<std::int32_t>(given.Get("folds"));
   if (given.Has("search")) o.search = static_cast<bart::CvSearch>(integer(given.Get("search")));
   if (given.Has("loss")) o.loss = static_cast<bart::CvLoss>(integer(given.Get("loss")));

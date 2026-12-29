@@ -18,6 +18,7 @@ module BartMachine
   #
   # `cv_stats`: R's table of the settings tried, best first, as columns: "k", "nu", "q", "num_trees", "oos_error", "percent_diff" (the difference with
   # the lowest error in percent), "alpha", "num_cuts" (nil: the values of the data) and "share" (of the length of the chains that the error is from).
+  # With two values of sample_k_cvs or sparse_cvs also "sample_k" or "sparse" (1 or 0).
   # Those of a multiclass model are "k", "num_trees", "alpha", "brier_score", "log_loss", "misclassification_error", "oos_error" and "percent_diff".
   #
   # `folds`: the fold of every row, from 0; `cv_trials`: of a search, its trials in their order, as columns: "k", "nu", "q", "alpha", "num_trees", "share",
@@ -87,6 +88,9 @@ module BartMachine
     # @param nu_q_cvs [Array<Array(Numeric, Numeric)>, nil] pairs of nu and q, for regression only ([3, 0.9], [3, 0.99], [10, 0.75])
     # @param alpha_cvs [Array<Float>, nil] the values of alpha (that of the options)
     # @param num_cuts_cvs [Array<Integer, nil>, nil] the values of num_cuts; nil (or 0) in it: the values of the data
+    # @param sample_k_cvs [Array<Boolean>, nil] [false, true] compares a k that is drawn with the trees with the fixed values of k: one more setting for each
+    #   combination of the others (sample_k is that of the options). Not for multiclass models; nor is sparse_cvs
+    # @param sparse_cvs [Array<Boolean>, nil] [true, false] compares models with and without the sparse prior, twice the grid (sparse is that of the options)
     # @param k_folds [Integer, nil] 5 by default
     # @param folds_vec [Array<Integer>, nil] the fold, 0, ..., k_folds - 1, of every row; by default at random, following from the seed
     # @param loss_function [String, Symbol, nil] what a classification minimizes: "brier" (the default), "log" or "misclassification"; a regression the RMSE;
@@ -101,8 +105,8 @@ module BartMachine
     # @param print_tree_illustrations [Boolean] draw the trees of the model that is built, as in {bart_machine}
     # @param options those of {bart_machine}
     # @return [FitCV] the model with the table of the settings. With `response_transform: "log"` it is an {ExtendedModel}, and the errors are those of log(y), as in R
-    def bart_machine_cv(x, y, num_trees_cvs: nil, k_cvs: nil, nu_q_cvs: nil, alpha_cvs: nil, num_cuts_cvs: nil, k_folds: nil, folds_vec: nil, loss_function: nil,
-               prob_rule_class: nil, search: nil, search_budget: nil, cv_chain_share: nil, share_models: nil, classification: nil, positive_class: nil,
+    def bart_machine_cv(x, y, num_trees_cvs: nil, k_cvs: nil, nu_q_cvs: nil, alpha_cvs: nil, num_cuts_cvs: nil, sample_k_cvs: nil, sparse_cvs: nil, k_folds: nil, folds_vec: nil,
+               loss_function: nil, prob_rule_class: nil, search: nil, search_budget: nil, cv_chain_share: nil, share_models: nil, classification: nil, positive_class: nil,
                num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false, **options)
       raise ArgumentError, "nu_q_cvs must be pairs of nu and q" if nu_q_cvs && !nu_q_cvs.all? { |pair| pair.is_a?(Array) && pair.size == 2 }
 
@@ -113,6 +117,7 @@ module BartMachine
         "num_trees_cvs" => integers(num_trees_cvs, "num_trees_cvs"), "k_cvs" => floats(k_cvs, "k_cvs"),
         "nu_cvs" => floats(nu_q_cvs&.map(&:first), "nu_q_cvs"), "q_cvs" => floats(nu_q_cvs&.map(&:last), "nu_q_cvs"),
         "alpha_cvs" => floats(alpha_cvs, "alpha_cvs"), "num_cuts_cvs" => integers(num_cuts_cvs&.map { |v| v.nil? ? 0 : v }, "num_cuts_cvs"),
+        "sample_k_cvs" => flags(sample_k_cvs, "sample_k_cvs"), "sparse_cvs" => flags(sparse_cvs, "sparse_cvs"),
         "folds" => folds_vec && engine_folds(folds_vec, k_folds || 5), "num_folds" => k_folds, "loss" => loss,
         "prob_rule" => prob_rule_class, "search" => search && code_of(search, SEARCHES, "search"), "search_budget" => search_budget,
         "cv_chain_share" => cv_chain_share, "share_models" => share_models
@@ -237,6 +242,13 @@ module BartMachine
       raise TypeError, "#{name} must be whole numbers" unless given_values(values, name).all?(Integer)
 
       values.to_a.pack("l*")
+    end
+
+    def flags(values, name)
+      return nil if values.nil?
+      raise TypeError, "#{name} must be true or false values" unless given_values(values, name).all? { |v| [true, false].include?(v) }
+
+      values.to_a.map { |v| v ? 1 : 0 }.pack("l*")
     end
 
     def given_values(values, name)

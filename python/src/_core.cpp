@@ -378,6 +378,8 @@ bart::CvOptions cv_options(const py::dict& given) {
   set("q_cvs", o.q_cvs);
   set("alpha_cvs", o.alpha_cvs);
   set("num_cuts_cvs", o.num_cuts_cvs);
+  set("sample_k_cvs", o.sample_k_cvs);
+  set("sparse_cvs", o.sparse_cvs);
   set("folds", o.folds);
   set("num_folds", o.num_folds);
   int search = static_cast<int>(o.search), loss = static_cast<int>(o.loss);

@@ -42,9 +42,17 @@ All that R's bartMachine exports but what the next section lists:
 ## What only R has
 
 <!-- generated from parity.csv by scripts/check_parity.py --write: only-r -->
+- `check_calibration`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_posterior_predictive`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_survival_predictions`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_causal_assumptions`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_systematic_error_regions`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_extrapolation`: not yet in the other languages. Planned (ROADMAP.md).
+- `log_predictive_density`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_progress`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_stop`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_wait`: not yet in the other languages. Planned (ROADMAP.md).
+- `print.bartMachine_check`: not yet in the other languages. Planned (ROADMAP.md).
 - `print.bartMachineBuild`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.

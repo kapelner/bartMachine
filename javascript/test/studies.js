@@ -58,6 +58,7 @@ function expectedOf(kind) {
   };
 }
 
+const FLAGS = { sampleKCvs: [false, true], sparseCvs: [true, false] };
 const MORE = { alphaCvs: [0.95, 0.5], numCutsCvs: [null, 20] };
 const fromOne = (folds) => folds.map((f) => f + 1);
 
@@ -97,6 +98,7 @@ export function studiesSuite(name, bart, { threaded }) {
       const cases = {
         cv: {}, cv_more: { ...MORE, cvChainShare: 0.5, ...(regression ? {} : { lossFunction: "log" }) }, random: { search: "random", searchBudget: 6 },
         halving: { search: "halving", searchBudget: 6 }, bayesopt: { search: "bayesopt", searchBudget: 6 },
+        cv_flags: FLAGS, flags_random: { ...FLAGS, search: "random", searchBudget: 2 },
       };
       for (const [prefix, given] of Object.entries(cases)) {
         test(`bartMachineCV: ${prefix}`, async () => {

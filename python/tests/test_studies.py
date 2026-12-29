@@ -64,6 +64,7 @@ def case(request):
 
 
 MORE = {"alpha_cvs": [0.95, 0.5], "num_cuts_cvs": [None, 20]}
+FLAGS = {"sample_k_cvs": [False, True], "sparse_cvs": [True, False]}
 
 
 @pytest.fixture(scope="module")
@@ -111,7 +112,19 @@ def test_the_best_point_of_cross_validate(data):
 
 
 CASES = {"cv": {}, "cv_more": {**MORE, "cv_chain_share": 0.5}, "random": {"search": "random", "search_budget": 6},
-         "halving": {"search": "halving", "search_budget": 6}, "bayesopt": {"search": "bayesopt", "search_budget": 6}}
+         "halving": {"search": "halving", "search_budget": 6}, "bayesopt": {"search": "bayesopt", "search_budget": 6},
+         "cv_flags": FLAGS, "flags_random": {**FLAGS, "search": "random", "search_budget": 2}}
+
+
+def without_flags(options):
+    """The options of the reference without sample_k and sparse, which cannot be given together with sample_k_cvs and sparse_cvs"""
+    return {name: value for name, value in options.items() if name not in ("sample_k", "sparse")}
+
+
+def test_a_flag_and_its_values_are_not_given_together(case):
+    for name in ("sample_k", "sparse"):
+        with pytest.raises(TypeError, match="not both"):
+            bartmachine.bart_machine_cv(case.X, case.y, **{name: True, f"{name}_cvs": [True, False]})
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -120,7 +133,8 @@ def test_fit_cv_is_rs(case, name):
     if name == "cv_more" and case.classification:
         given["loss_function"] = "log"
     shares = []
-    fit = bartmachine.bart_machine_cv(case.X, case.y, classification=case.classification, progress=shares.append, **case.grid, **given, **case.options)
+    options = without_flags(case.options) if "flags" in name else case.options
+    fit = bartmachine.bart_machine_cv(case.X, case.y, classification=case.classification, progress=shares.append, **case.grid, **given, **options)
     assert shares and shares == sorted(shares) and 0 <= shares[0] and shares[-1] <= 1
     for key in case.expected.names(name + "."):
         what = key.split(".")[1]
@@ -284,6 +298,10 @@ def test_messages_of_fit_cv_are_rs(case, capsys):
     options = {**case.options, "classification": case.classification}
     bartmachine.bart_machine_cv(case.X, case.y, **case.grid, **options)
     assert capsys.readouterr().out == ""
+    for name, given in (("cv_flags", FLAGS), ("flags_random", {**FLAGS, "num_cuts_cvs": [None, 20], "search": "random"})):
+        bartmachine.bart_machine_cv(case.X, case.y, verbose=True, **case.grid, **given, **without_flags(options))
+        expected = TEXTS[f"{case.kind}.{name}"]
+        assert lines(capsys.readouterr().out)[: len(expected)] == expected
     for name, given in (("cv", {}), ("cv_random", {**MORE, "search": "random", "search_budget": 3})):
         tuned = bartmachine.bart_machine_cv(case.X, case.y, verbose=True, **case.grid, **given, **options)
         said, expected = lines(capsys.readouterr().out), TEXTS[f"{case.kind}.{name}"]

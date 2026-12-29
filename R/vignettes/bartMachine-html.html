@@ -2572,6 +2572,10 @@ the time. For regression it made little difference. Since version 2.3.0 it is th
 binary classification (<code>sample_k = NULL</code> means <code>TRUE</code> there and <code>FALSE</code> for regression and for
 multiclass and ordinal models),
 and <code>bartMachineCV</code> then leaves <span class="math inline">\(k\)</span> out of its grid unless <code>k_cvs</code> is given.</p>
+<p>Since version 2.4.0 <code>bartMachineCV</code> can also compare the two: <code>sample_k_cvs = c(FALSE, TRUE)</code> adds a
+drawn <span class="math inline">\(k\)</span> to the fixed values, one more setting for each combination of the others, and <code>sparse_cvs = c(TRUE, FALSE)</code>
+compares models with and without the sparse prior, which doubles the grid. Neither is in the default grid. In a study on 31 simulated and real problems (<code>calibration/cv_grid_study</code> in the repository), adding them, or <span class="math inline">\(k = 7\)</span>, lowered the
+held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work.</p>
 <p>Predictions are handled with the <code>predict</code> function. Below are fits for the first seven observations.</p>
 <div class="sourceCode" id="cb16" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="fu">predict</span>(bart_machine_cv, X[<span class="dv">1</span><span class="sc">:</span><span class="dv">7</span>, ])</span></code></pre></div>
 <pre><code>[1]  9.487417  9.773217  9.801512 10.050428  9.673369  9.693852  9.908260</code></pre>

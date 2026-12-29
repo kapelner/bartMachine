@@ -195,6 +195,14 @@ public sealed unsafe record CvOptions
     /// <summary>The numbers of split points per feature, 0 for the values of the data (R's NULL); null: that of the <see cref="BartOptions"/>.</summary>
     public IReadOnlyList<int>? NumCutsCvs { get; init; }
 
+    /// <summary>[false, true] compares a k that is drawn with the trees with the fixed values of k: one more setting for each combination of the others; null: that of
+    /// the <see cref="BartOptions"/>. Not for multiclass models.</summary>
+    public IReadOnlyList<bool>? SampleKCvs { get; init; }
+
+    /// <summary>[true, false] compares models with and without the sparse prior, twice the grid; null: that of the <see cref="BartOptions"/>. Not for multiclass
+    /// models.</summary>
+    public IReadOnlyList<bool>? SparseCvs { get; init; }
+
     /// <summary>The number of random folds, which follow from the seed. Ignored with <see cref="FoldsVec"/>.</summary>
     public int KFolds { get => o.NumFolds; init => o.NumFolds = value; }
 
@@ -229,12 +237,13 @@ public sealed unsafe record CvOptions
         static T[]? With<T>(IEnumerable<T>? values) where T : struct => values?.Append(default).ToArray();
         int[]? numTrees = With(NumTreesCvs), numCuts = With(NumCutsCvs), folds = FoldsVec == null ? null : Bart.FoldsFromOne(FoldsVec, rows);
         double[]? k = With(KCvs), nu = With(NuQCvs?.Select(p => p.Nu)), q = With(NuQCvs?.Select(p => p.Q)), alpha = With(AlphaCvs);
+        int[]? drawn = With(SampleKCvs?.Select(v => v ? 1 : 0)), sparse = With(SparseCvs?.Select(v => v ? 1 : 0));
         Native.CvOptions options = o;
         if (!lossGiven && defaultLoss != null)
         {
             options.Loss = (int)defaultLoss;
         }
-        fixed (int* trees = numTrees, cuts = numCuts, fold = folds)
+        fixed (int* trees = numTrees, cuts = numCuts, fold = folds, draws = drawn, sparses = sparse)
         fixed (double* ks = k, nus = nu, qs = q, alphas = alpha)
         {
             (options.NumTreesCvs, options.NumNumTreesCvs) = ((nint)trees, NumTreesCvs?.Count ?? 0);
@@ -242,6 +251,8 @@ public sealed unsafe record CvOptions
             (options.NuCvs, options.QCvs, options.NumNuQCvs) = ((nint)nus, (nint)qs, NuQCvs?.Count ?? 0);
             (options.AlphaCvs, options.NumAlphaCvs) = ((nint)alphas, AlphaCvs?.Count ?? 0);
             (options.NumCutsCvs, options.NumNumCutsCvs) = ((nint)cuts, NumCutsCvs?.Count ?? 0);
+            (options.SampleKCvs, options.NumSampleKCvs) = ((nint)draws, SampleKCvs?.Count ?? 0);
+            (options.SparseCvs, options.NumSparseCvs) = ((nint)sparses, SparseCvs?.Count ?? 0);
             if (folds != null)
             {
                 (options.Folds, options.NumFolds) = ((nint)fold, folds.Max());
@@ -257,7 +268,7 @@ public sealed unsafe record CvOptions
 /// <param name="Model">The model, one like any other.</param>
 /// <param name="CvStats">The settings tried, the chosen one first and the others in the order of their errors (R's cv_stats), an array per column: "k", "nu",
 /// "q", "num_trees", "oos_error", "percent_diff" (from the lowest error), "alpha", "num_cuts" (NaN: the values of the data) and "share" (of the length of the
-/// chains that the error is from; only settings with 1 are chosen). Of a <see cref="MulticlassModel"/>: "k", "num_trees", "alpha", "brier_score", "log_loss",
+/// chains that the error is from; only settings with 1 are chosen), and with two values of SampleKCvs or SparseCvs also "sample_k" or "sparse" (1 or 0). Of a <see cref="MulticlassModel"/>: "k", "num_trees", "alpha", "brier_score", "log_loss",
 /// "misclassification_error", "oos_error", "percent_diff".</param>
 /// <param name="Folds">The fold of every row, from 0.</param>
 /// <param name="CvTrials">What a search tried, in its order (R's cv_trials): "k", "nu", "q", "alpha", "num_trees", "share", "oos_error", "round" (the first is

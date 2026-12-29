@@ -393,6 +393,106 @@ bart_intervals_of_draws_cpp <- function(draws, sigsqs, coverage, num_samples, se
     .Call(`_bartMachine_bart_intervals_of_draws_cpp`, draws, sigsqs, coverage, num_samples, seed, num_cores)
 }
 
+bart_probability_calibration_cpp <- function(prob, outcome, num_bins, conf) {
+    .Call(`_bartMachine_bart_probability_calibration_cpp`, prob, outcome, num_bins, conf)
+}
+
+bart_normal_scores_cpp <- function(means, variances, y, upper, num_cores) {
+    .Call(`_bartMachine_bart_normal_scores_cpp`, means, variances, y, upper, num_cores)
+}
+
+bart_error_scores_cpp <- function(forest, augmented, means, y, num_cores) {
+    .Call(`_bartMachine_bart_error_scores_cpp`, forest, augmented, means, y, num_cores)
+}
+
+bart_count_scores_cpp <- function(means, dispersion, y, num_cores) {
+    .Call(`_bartMachine_bart_count_scores_cpp`, means, dispersion, y, num_cores)
+}
+
+bart_hurdle_scores_cpp <- function(zero_model, positive_model, log_transform, features, columns, n, y, num_cores) {
+    .Call(`_bartMachine_bart_hurdle_scores_cpp`, zero_model, positive_model, log_transform, features, columns, n, y, num_cores)
+}
+
+bart_held_out_cpp <- function(x, y, settings, prior, variance_only, augment, log_response, soft_bandwidth, fold, num_folds, num_replicates, seed, times, log_time, num_cores, verbose) {
+    .Call(`_bartMachine_bart_held_out_cpp`, x, y, settings, prior, variance_only, augment, log_response, soft_bandwidth, fold, num_folds, num_replicates, seed, times, log_time, num_cores, verbose)
+}
+
+bart_multiclass_held_out_cpp <- function(x, y, settings, num_classes, method, class_order, reference_class, fold, num_mc, num_cores) {
+    .Call(`_bartMachine_bart_multiclass_held_out_cpp`, x, y, settings, num_classes, method, class_order, reference_class, fold, num_mc, num_cores)
+}
+
+bart_held_out_counts_cpp <- function(columns, n, y, exposure, options, negative_binomial, prior_sd, dispersion_prior, fold, num_folds, num_replicates, seed, num_cores, verbose) {
+    .Call(`_bartMachine_bart_held_out_counts_cpp`, columns, n, y, exposure, options, negative_binomial, prior_sd, dispersion_prior, fold, num_folds, num_replicates, seed, num_cores, verbose)
+}
+
+bart_held_out_hurdle_cpp <- function(columns, n, y, options, prior, log_transform, fold, num_folds, num_replicates, seed, num_cores, verbose) {
+    .Call(`_bartMachine_bart_held_out_hurdle_cpp`, columns, n, y, options, prior, log_transform, fold, num_folds, num_replicates, seed, num_cores, verbose)
+}
+
+bart_held_out_survival_cpp <- function(columns, n, time, event, options, prior, grid, fold, num_folds, seed, times, num_cores, verbose) {
+    .Call(`_bartMachine_bart_held_out_survival_cpp`, columns, n, time, event, options, prior, grid, fold, num_folds, seed, times, num_cores, verbose)
+}
+
+bart_integral_transforms_cpp <- function(below, at_most, seed, num_bins, levels, conf) {
+    .Call(`_bartMachine_bart_integral_transforms_cpp`, below, at_most, seed, num_bins, levels, conf)
+}
+
+bart_log_score_cpp <- function(ln_density) {
+    .Call(`_bartMachine_bart_log_score_cpp`, ln_density)
+}
+
+bart_normal_replicates_cpp <- function(means, variances, log_response, num_replicates, seed) {
+    .Call(`_bartMachine_bart_normal_replicates_cpp`, means, variances, log_response, num_replicates, seed)
+}
+
+bart_error_replicates_cpp <- function(forest, augmented, means, num_replicates, seed) {
+    .Call(`_bartMachine_bart_error_replicates_cpp`, forest, augmented, means, num_replicates, seed)
+}
+
+bart_count_replicates_cpp <- function(means, dispersion, num_replicates, seed) {
+    .Call(`_bartMachine_bart_count_replicates_cpp`, means, dispersion, num_replicates, seed)
+}
+
+bart_some_draws_cpp <- function(draws, num_replicates) {
+    .Call(`_bartMachine_bart_some_draws_cpp`, draws, num_replicates)
+}
+
+bart_column_statistics_cpp <- function(x, statistic) {
+    .Call(`_bartMachine_bart_column_statistics_cpp`, x, statistic)
+}
+
+bart_predictive_check_cpp <- function(observed, replicated, conf) {
+    .Call(`_bartMachine_bart_predictive_check_cpp`, observed, replicated, conf)
+}
+
+bart_times_to_check_cpp <- function(grid, time, event) {
+    .Call(`_bartMachine_bart_times_to_check_cpp`, grid, time, event)
+}
+
+bart_discrete_survival_cpp <- function(curves, grid, time, at) {
+    .Call(`_bartMachine_bart_discrete_survival_cpp`, curves, grid, time, at)
+}
+
+bart_survival_checks_cpp <- function(survival, at, time, event, cumulative_hazard, variance, num_groups, conf) {
+    .Call(`_bartMachine_bart_survival_checks_cpp`, survival, at, time, event, cumulative_hazard, variance, num_groups, conf)
+}
+
+bart_causal_checks_cpp <- function(x, data_column, treatment, propensity, y, estimand, effects, conf, num_cores) {
+    .Call(`_bartMachine_bart_causal_checks_cpp`, x, data_column, treatment, propensity, y, estimand, effects, conf, num_cores)
+}
+
+bart_error_regions_cpp <- function(x, names, errors, max_depth, min_size, num_sign_flips, conf, seed, num_cores) {
+    .Call(`_bartMachine_bart_error_regions_cpp`, x, names, errors, max_depth, min_size, num_sign_flips, conf, seed, num_cores)
+}
+
+bart_dissimilarity_cpp <- function(training, x, weights, num_cores) {
+    .Call(`_bartMachine_bart_dissimilarity_cpp`, training, x, weights, num_cores)
+}
+
+bart_outside_range_cpp <- function(training, x) {
+    .Call(`_bartMachine_bart_outside_range_cpp`, training, x)
+}
+
 bart_background_start_cpp <- function(x, y, settings, augment, num_cores, in_sample) {
     .Call(`_bartMachine_bart_background_start_cpp`, x, y, settings, augment, num_cores, in_sample)
 }
