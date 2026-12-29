@@ -34,7 +34,7 @@ def cv_options(**given):
     lib.bart_cv_options_default(c.byref(cv), c.c_size_t(c.sizeof(cv)))
     for key, value in given.items():
         if isinstance(value, list):
-            setattr(cv, key, array(i32 if key in ("num_trees_cvs", "num_cuts_cvs", "sample_k_cvs", "sparse_cvs", "folds") else f64, value))
+            setattr(cv, key, array(i32 if key in ("num_trees_cvs", "num_cuts_cvs", "sample_k_cvs", "sparse_cvs", "heteroskedastic_cvs", "folds") else f64, value))
             if key != "folds":
                 setattr(cv, {"nu_cvs": "num_nu_q_cvs", "q_cvs": "num_nu_q_cvs"}.get(key, "num_" + key), len(value))
         else:
@@ -51,6 +51,73 @@ def data_of(kind):
         columns[name] = [math.nan if v == "" else v if factor else float(v) for v in values]
     y = columns.pop("y")
     return columns, y
+
+
+def noise_of_regression(data, first, y, o, grid):
+    """The log density as the loss, and heteroskedastic models"""
+    kind = "regression"
+    noise = ExtendedOptions()
+    lib.bart_extended_options_default(c.byref(noise), c.c_size_t(c.sizeof(noise)))
+    noise.num_variance_trees = 5
+    for name, heteroskedastic in (("k_fold_density", 0), ("k_fold_hetero", 1)):
+        noise.heteroskedastic = heteroskedastic
+        for threads in (1, 3):
+            r = ptr()
+            check(lib.bart_regression_k_fold_cv(data, y, c.byref(o), c.byref(noise), None, None, 5, 5, threads, None, None, c.byref(r)))
+            got = results(r)
+            for (k, key) in expected:
+                if k == kind and key.startswith(name + "."):
+                    same(kind, key, got[key.split(".")[1]])
+            assert got["oos_error"] == [-got["log_density"][0]]
+            lib.bart_results_free(r)
+            if not heteroskedastic:
+                check(lib.bart_k_fold_cv(data, y, c.byref(o), None, None, 5, 5, f64(0.5), threads, None, None, c.byref(r)))
+                assert results(r) == got
+                lib.bart_results_free(r)
+    noise.heteroskedastic = 0
+    both = dict(heteroskedastic_cvs=[0, 1])
+    cases = {"cv_density": dict(loss=5), "density_bayesopt": dict(loss=5, search=3, search_budget=6), "cv_hetero": both,
+             "hetero_random": dict(both, search=1, search_budget=2, loss=4), "cv_all_hetero": dict(heteroskedastic_cvs=[1])}
+    for name, given in cases.items():
+        cv, plain, extended, stats, shares = cv_options(**grid, **given), ptr(), ptr(), ptr(), []
+        check(lib.bart_fit_regression_cv(data, y, c.byref(o), c.byref(noise), c.byref(cv), 2, Progress(lambda share, user: shares.append(share) or 0), None,
+                                         c.byref(plain), c.byref(extended), c.byref(stats)))
+        assert shares == sorted(shares) and 0 <= shares[0] and shares[-1] <= 1, (name, shares)
+        got = results(stats)
+        chosen = given.get("heteroskedastic_cvs") == [1] or got.get("heteroskedastic", [0])[0] == 1
+        assert bool(extended) == chosen and bool(plain) != chosen
+        if chosen:
+            r = ptr()
+            check(lib.bart_extended_predict(extended, first, f64(0.95), 0, 2, c.byref(r)))
+            got["prediction"] = results(r)["mean"]
+            lib.bart_results_free(r)
+        else:
+            prediction = (f64 * 9)()
+            check(lib.bart_predict(plain, first, 2, prediction))
+            got["prediction"] = list(prediction)
+        for (k, key) in expected:
+            if k == kind and key.startswith(name + "."):
+                same(kind, key, got[key.split(".")[1]])
+        lib.bart_free(plain)
+        lib.bart_extended_free(extended)
+        lib.bart_results_free(stats)
+    for name, given in (("cv_hetero", both), ("hetero_random", dict(both, num_cuts_cvs=[0, 20], search=1, loss=4))):
+        cv, plain, extended, stats = cv_options(**grid, **given), ptr(), ptr(), ptr()
+        tried = text_of(lib.bart_cv_messages, c.byref(o), c.byref(cv), None)
+        check(lib.bart_fit_regression_cv(data, y, c.byref(o), c.byref(noise), c.byref(cv), 2, None, None, c.byref(plain), c.byref(extended), c.byref(stats)))
+        same_text(f"{kind}.{name}", tried + text_of(lib.bart_cv_messages, c.byref(o), c.byref(cv), stats))
+        lib.bart_free(plain)
+        lib.bart_extended_free(extended)
+        lib.bart_results_free(stats)
+    # heteroskedastic = 1 is the one value 1
+    noise.heteroskedastic = 1
+    plain, extended, stats = ptr(), ptr(), ptr()
+    check(lib.bart_fit_regression_cv(data, y, c.byref(o), c.byref(noise), c.byref(cv_options(**grid)), 2, None, None, c.byref(plain), c.byref(extended), c.byref(stats)))
+    same(kind, "cv_all_hetero.oos_error", results(stats)["oos_error"])
+    lib.bart_extended_free(extended)
+    lib.bart_results_free(stats)
+    refused(lib.bart_fit_regression_cv(data, y, c.byref(o), c.byref(noise), c.byref(cv_options(**both)), 1, None, None, c.byref(plain), c.byref(extended), None), "not both")
+    refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(**both)), 1, None, None, c.byref(plain), None), "bart_fit_regression_cv")
 
 
 def study(kind):
@@ -94,6 +161,8 @@ def study(kind):
                 same(kind, key, got[key.split(".")[1]])
         lib.bart_free(model)
         lib.bart_results_free(stats)
+    if regression:
+        noise_of_regression(data, first, y, o, grid)
     cv = cv_options(**grid)
     tried = text_of(lib.bart_cv_messages, c.byref(o), c.byref(cv), None)
     model, stats = ptr(), ptr()
@@ -129,6 +198,8 @@ def study(kind):
     refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(search_budget=3)), 1, None, None, c.byref(model), None), "search_budget")
     refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(num_folds=1)), 1, None, None, c.byref(model), None), "num_folds")
     if not regression:
+        for bad in (dict(loss=5), dict(loss=4), dict(heteroskedastic_cvs=[0, 1])):
+            refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(**bad)), 1, None, None, c.byref(model), None), "regression")
         refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(nu_cvs=[3.0], q_cvs=[0.9])), 1, None, None, c.byref(model), None), "regression only")
     assert lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(**grid)), 1, Progress(lambda share, user: 1), None, c.byref(model), None) == 3
 
