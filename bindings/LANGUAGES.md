@@ -60,6 +60,15 @@ All that R's bartMachine exports but what the next section lists:
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
 - `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default. Taking it further, and to the other languages, is not planned: on real data it showed no clear gain over ordinary trees (ROADMAP.md, "Not planned").
 - `bartMachine (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bartMachine (wait multiclass)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bartMachineCV (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_causal (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_bcf (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_survival (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_competing_risks (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_recurrent (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_hurdle (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_count (wait)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->
 
 ## Where the 13 differ

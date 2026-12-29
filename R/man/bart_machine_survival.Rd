@@ -11,7 +11,8 @@ bart_machine_survival(
   event,
   conf_level = 0.95,
   ...,
-  num_time_points = NULL
+  num_time_points = NULL,
+  wait = TRUE
 )
 
 bart_machine_competing_risks(
@@ -20,7 +21,8 @@ bart_machine_competing_risks(
   event,
   conf_level = 0.95,
   ...,
-  num_time_points = NULL
+  num_time_points = NULL,
+  wait = TRUE
 )
 }
 \arguments{
@@ -38,6 +40,8 @@ For \code{bart_machine_competing_risks}: 0 for a censored time and 1, ..., C for
 
 \item{num_time_points}{If given, the grid is this many quantiles of the times instead of all distinct times, which makes the expanded
 data smaller (the number of records is the sum of the subjects' positions in the grid). It must be given by its full name.}
+
+\item{wait}{If \code{FALSE}, the function returns at once and the models are built in the background: see \code{\link{bart_machine_progress}}.}
 }
 \value{
 An object of class \code{bartMachineSurvival}, a list with the engine's models (\code{models}, one per type of event), their

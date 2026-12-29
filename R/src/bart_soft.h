@@ -8,6 +8,7 @@
 #include "bart_model.h"
 #include "bart_rng.h"
 
+#include <atomic>
 #include <functional>
 
 // Soft trees (Linero and Yang 2018), a prototype for regression. A split node with predictor j, cut c and the tree's bandwidth tau sends the share
@@ -62,9 +63,10 @@ struct SoftModelResult {
 // Throws std::invalid_argument for the settings that soft trees do not support
 void check_soft(const Settings& s, const SoftSettings& soft);
 
-// x: n x p, column-major, without missing values
+// x: n x p, column-major, without missing values. stop and built: as for build_model()
 SoftModelResult build_soft_model(const ModelSpec& spec, const SoftSettings& soft, const double* x, int n, int p, std::vector<double> y, bool in_sample,
-                                 int num_threads, const std::function<void(const std::vector<int>&)>& between_slices);
+                                 int num_threads, const std::function<void(const std::vector<int>&)>& between_slices,
+                                 const std::atomic<bool>* stop = nullptr, ModelSpec* built = nullptr);
 
 // As predict() of bart_forest.h: draws (n x num_samples) and mean (n) may each be null
 void predict_soft(const SoftForest& forest, const ResponseScale& scale, const double* x, int n, int num_threads, double* draws, double* mean);
@@ -117,6 +119,7 @@ class SoftChain {
             const SoftSettings& soft, int num_iterations, int num_kept, bool in_sample, const Rng& rng);
   bool advance();  // a few trees; false once all iterations are done
   int iteration() const { return next_tree_ > 0 ? iteration_ - 1 : iteration_; }
+  void end_at(int iteration, int num_kept);  // as Chain::end_at
 
   SoftForest kept;                      // without its unit scale
   std::vector<double> sigsqs, ks, split_prob_sums, concentrations, in_sample_sums;
@@ -161,7 +164,9 @@ class SoftChain {
   int n_, p_;
   Settings s_;
   SoftSettings soft_;
-  int num_iterations_, num_kept_;
+  const int num_iterations_;  // also the size of the results by iteration
+  int num_kept_;              // end_at() lowers it
+  int end_ = num_iterations_;  // the last iteration: end_at()
   bool in_sample_;
   Rng rng_;
   double sigsq_ = 1, sigsq_mu_, leaf_var_rate_, lambda_;

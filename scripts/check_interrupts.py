@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "R" / "src"
-LOOKS = r"check_for_interrupt|parallel_blocks|run_jobs|run_builds"
+LOOKS = r"check_for_interrupt|parallel_blocks|run_jobs|run_builds|run_chains|build_together"
 
 LONG = {
     "bart_independence_cpp": ["durbin_watson", "group_test", "morans_i"],
@@ -131,6 +131,8 @@ FAST = {
     "bart_fresh_id_cpp": "two random numbers",
     "bart_unpacked_trees_cpp": "forgets a few vectors, or counts them",
     "bart_kernels_cpp": "a list of three names",
+    "bart_background_bcf_cpp": "copies the data; the models are fitted on a thread of their own",
+    "bart_background_cv_cpp": "copies the data; the models are fitted on a thread of their own",
     "bart_background_status_cpp": "copies a few numbers",
     "bart_background_stop_cpp": "sets a flag",
     "bart_background_result_cpp": "converts a finished model, as every build does after its sampling",

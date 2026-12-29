@@ -15,7 +15,8 @@ bart_machine_causal(
   overlap_cut = NULL,
   exclude_flagged = FALSE,
   method = "s_learner",
-  ...
+  ...,
+  wait = TRUE
 )
 }
 \arguments{
@@ -56,6 +57,8 @@ above. \code{"bcf"}: the Bayesian causal forest of \code{\link{bart_machine_bcf}
 prior shrinks small average effects towards 0, so that their intervals cover too rarely (\code{sparse = TRUE} is
 more accurate where there is no effect). The models use the cores set by
 \code{\link{set_bart_machine_num_cores}}.}
+
+\item{wait}{If \code{FALSE}, the function returns at once and the models are built in the background: see \code{\link{bart_machine_progress}}.}
 }
 \value{
 An object of class \code{bartMachineCausal}, a list with

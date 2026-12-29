@@ -6,6 +6,7 @@
 #include "bart_forest.h"
 #include "bart_model.h"
 
+#include <atomic>
 #include <functional>
 
 namespace bart {
@@ -40,9 +41,11 @@ struct MultinomialResult {
   std::vector<unsigned char> mh_record;  // (num_iterations + 1) x num_trees x D x num_chains, see Chain::mh_record
 };
 
-// y: the class of every record, 0, ..., num_classes - 1 (with a full covariance the last is the reference class)
+// y: the class of every record, 0, ..., num_classes - 1 (with a full covariance the last is the reference class). stop and built: as for build_model(); a
+// chain has all forests, so they end together
 MultinomialResult build_multinomial(const MultinomialSpec& spec, std::shared_ptr<const Predictors> x, const std::vector<int>& y,
-                                    int num_threads, const std::function<void(const std::vector<int>&)>& between_slices);
+                                    int num_threads, const std::function<void(const std::vector<int>&)>& between_slices,
+                                    const std::atomic<bool>* stop = nullptr, ModelSpec* built = nullptr);
 
 namespace multinomial_detail {
 // Adds the trees of a chain to those of the chains before it; empties from

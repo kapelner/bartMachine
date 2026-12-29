@@ -139,7 +139,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		stop_if_not_for_soft_splits(y, as.list(environment()))
 	}
 	if (!wait){
-		stop_if_not_for_background(y, soft_splits)
+		stop_if_not_for_background()
 	}
 	check_quantile(quantile, y, censored, y_upper, heteroskedastic, response_transform, num_warm_start)
 	y = transform_response(y, response_transform, censored, y_upper) #from here on, the response as it is modelled
@@ -402,9 +402,12 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	if (gibbs_sample){
 		if (soft_splits){
 			fit = bart_soft_build_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, list(bandwidth_mean = 0.1),
-				as.integer(num_cores), run_in_sample, verbose)
+				as.integer(num_cores), run_in_sample, verbose, background = !wait)
+			if (!wait){
+				background = fit$id
+			}
 		} else if (is.null(additions) && !wait){
-			background = bart_background_start_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, NULL,
+			background = start_in_background(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, NULL,
 				as.integer(num_cores), run_in_sample)
 		} else if (is.null(additions)){
 			fit = bart_build_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, as.integer(num_cores), run_in_sample, verbose)
@@ -423,7 +426,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 				fit = bart_build_augmented_cpp(unname(training_matrix), as.double(y_remaining), engine_settings,
 					additions_for_engine(additions, training_matrix, y), as.integer(num_cores), run_in_sample, verbose)
 			} else {
-				background = bart_background_start_cpp(unname(training_matrix), as.double(y_remaining), engine_settings,
+				background = start_in_background(unname(training_matrix), as.double(y_remaining), engine_settings,
 					additions_for_engine(additions, training_matrix, y), as.integer(num_cores), run_in_sample)
 			}
 		}
@@ -687,7 +690,13 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		share_models = TRUE,
 		num_cuts_cvs = list(NULL),
 		sample_k_cvs = NULL,
-		sparse_cvs = NULL){
+		sparse_cvs = NULL,
+		wait = TRUE){
+  assert_flag(wait)
+  if (!wait){
+    caller = parent.frame()
+    return(cross_validate_in_background(lapply(as.list(match.call())[-1], eval, envir = caller), verbose))
+  }
   dots = accept_old_names(list(...), pass_on = TRUE)
 	
   # Validate arguments
@@ -889,7 +898,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		cat(describe(best, "win"))
 	}
 	#now that we've found the best settings, return that bart machine
-	bart_machine_cv = do.call(build_bart_machine, c(list(X, y, num_trees = grid$num_trees[best], k = grid$k[best], nu = grid$nu[best],
+	bart_machine_cv = build_chosen_model(c(list(X, y, num_trees = grid$num_trees[best], k = grid$k[best], nu = grid$nu[best],
 			q = grid$q[best], alpha = grid$alpha[best], verbose = verbose), variants[[grid$variant[best]]]$args))
 
 	#give the user some cv_stats ordered by the best (ie lowest) oosrmse; alpha is the last column so that the columns before it keep

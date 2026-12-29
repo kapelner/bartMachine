@@ -28,7 +28,8 @@ bartMachineCV(
   share_models = TRUE,
   num_cuts_cvs = list(NULL),
   sample_k_cvs = NULL,
-  sparse_cvs = NULL
+  sparse_cvs = NULL,
+  wait = TRUE
 )
 
 build_bart_machine_cv(
@@ -54,7 +55,8 @@ build_bart_machine_cv(
   share_models = TRUE,
   num_cuts_cvs = list(NULL),
   sample_k_cvs = NULL,
-  sparse_cvs = NULL
+  sparse_cvs = NULL,
+  wait = TRUE
 )
 }
 \arguments{
@@ -152,6 +154,9 @@ through \code{\dots}; giving both is an error. Not for multiclass models.}
 \code{\link{bartMachine}}), which doubles the grid. Default is \code{NULL}: every model has the default of \code{sparse}, or the one given through \code{\dots};
 giving both is an error. As with \code{num_cuts_cvs}, a \code{search} is run with its whole budget for each combination of \code{num_cuts}, \code{sample_k} and
 \code{sparse}, and a tie goes to the earlier value. Not for multiclass models.}
+
+\item{wait}{If \code{FALSE}, the function returns at once, and the cross-validation and then the model with the best setting run in the background: see
+\code{\link{bart_machine_progress}}.}
 }
 \value{
 Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''

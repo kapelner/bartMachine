@@ -154,7 +154,9 @@ return the model, as in YARF (branch `async-build`).
 
 - [ ] Every language gets `bartMachine (wait)`, `bart_machine_progress()`, `bart_machine_stop()`, `bart_machine_wait()` and `print.bartMachineBuild()`. Their progress functions and stop flags give a stopped
       fit up instead of keeping its draws, so the C interface needs the early end of `build_model()` first. WebAssembly has no threads to build on, so JavaScript may only get the stop.
-- [ ] (No version planned.) `wait = FALSE` for what it refuses today: multiclass responses, soft trees, cross-validation, and the models built on the fits (`bart_machine_causal()`, `bart_machine_survival()`, ...).
+- [ ] (No version planned.) In every language, after the item above: `bartMachine (wait multiclass)`, `bartMachineCV (wait)`, `bart_machine_causal (wait)`, `bart_machine_bcf (wait)`, `bart_machine_survival (wait)`,
+      `bart_machine_competing_risks (wait)`, `bart_machine_recurrent (wait)`, `bart_machine_hurdle (wait)` and `bart_machine_count (wait)`, which R has. The engine's part (`stop` and `built` of its builds, `build_together()`, `fit_bcf()`,
+      `cross_validate_and_choose()`) is free of R.
 - [ ] (No version planned.) Follow the convergence while a model is built: the draws of sigma^2 so far and their R-hat in `bart_machine_progress()`.
 
 ### A burn-in that ends by itself

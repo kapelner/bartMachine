@@ -24,6 +24,36 @@ ForestView ModelResult::view(const ModelSpec& spec, int p) const {
           forest.value.data(),     forest.left_child.data(), forest.missing_right.data()};
 }
 
+EarlyEnd early_end(const ModelSpec& spec, const std::vector<int>& iterations) {
+  EarlyEnd out;
+  const int furthest = *std::max_element(iterations.begin(), iterations.end());
+  const int burn_in = spec.settings.num_burn_in, thin = spec.settings.thin;
+  // the furthest chain may be within iteration furthest + 1, which it completes
+  const int past = furthest + 1 - burn_in;
+  const int num_kept = past <= 0 ? 0 : std::min(spec.samples_per_chain(), (past - 1) / thin + 1);
+  out.built = spec;
+  out.built.num_samples = 0;
+  out.ends.assign(spec.num_chains, 0);
+  for (int c = 0; num_kept > 0 && c < spec.num_chains; c++) {
+    if (iterations[c] >= 0 && 2LL * (iterations[c] + 1) >= furthest + 1) {
+      out.chains.push_back(c);
+      out.ends[c] = burn_in + thin * num_kept;
+      out.built.num_samples += std::min(num_kept, spec.num_kept(c));
+    }
+  }
+  // the last chain may keep fewer samples than the others (num_samples is not a multiple of the chains), but only so many fewer that a model of these
+  // chains would have it so
+  const int num = static_cast<int>(out.chains.size());
+  if (num > 1 && (out.built.num_samples - 1) / num + 1 != num_kept) {
+    out.built.num_samples = num_kept * (num - 1);
+    out.ends[out.chains.back()] = 0;
+    out.chains.pop_back();
+  }
+  out.built.num_chains = std::max(1, num);
+  out.num_kept = num_kept;
+  return out;
+}
+
 namespace {
 
 // A model whose chains run on any threads
@@ -54,40 +84,16 @@ class Model {
   // Decides where the chains end now that the model is to be stopped. iterations: how many each has completed (-1: not started). Not while chains run
   void stop_at(const std::vector<int>& iterations) {
     stopping_ = true;
-    const int furthest = *std::max_element(iterations.begin(), iterations.end());
-    const int burn_in = spec_.settings.num_burn_in, thin = spec_.settings.thin;
-    // the furthest chain may be within iteration furthest + 1, which it completes
-    const int past = furthest + 1 - burn_in;
-    const int num_kept = past <= 0 ? 0 : std::min(spec_.samples_per_chain(), (past - 1) / thin + 1);
-    stopped_ = spec_;
-    stopped_.num_samples = 0;
-    ends_.assign(spec_.num_chains, 0);
-    for (int c = 0; num_kept > 0 && c < spec_.num_chains; c++) {
-      if (iterations[c] >= 0 && 2LL * (iterations[c] + 1) >= furthest + 1) {
-        chains_.push_back(c);
-        ends_[c] = burn_in + thin * num_kept;
-        stopped_.num_samples += std::min(num_kept, spec_.num_kept(c));
-      }
-    }
-    // the last chain may keep fewer samples than the others (num_samples is not a multiple of the chains), but only so many fewer that a model of these
-    // chains would have it so
-    const int num = static_cast<int>(chains_.size());
-    if (num > 1 && (stopped_.num_samples - 1) / num + 1 != num_kept) {
-      stopped_.num_samples = num_kept * (num - 1);
-      ends_[chains_.back()] = 0;
-      chains_.pop_back();
-    }
-    stopped_.num_chains = static_cast<int>(chains_.size());
-    num_kept_ = num_kept;
+    end_ = early_end(spec_, iterations);
   }
   bool stopping() const { return stopping_; }
-  bool left_out(int c) const { return stopping_ && ends_[c] == 0; }
+  bool left_out(int c) const { return stopping_ && end_.ends[c] == 0; }
   void end_if_stopping(int c, Chain& chain) const {
-    if (stopping_ && chain.end() != ends_[c]) {
-      chain.end_at(ends_[c], num_kept_);
+    if (stopping_ && chain.end() != end_.ends[c]) {
+      chain.end_at(end_.ends[c], end_.num_kept);
     }
   }
-  const ModelSpec& built() const { return stopping_ ? stopped_ : spec_; }
+  const ModelSpec& built() const { return stopping_ ? end_.built : spec_; }
 
   void store(int c, Chain& chain) {
     ChainResult& r = results_[c];
@@ -114,15 +120,15 @@ class Model {
   // Pools the chains, in their order
   ModelResult finish() {
     if (stopping_) {
-      if (chains_.empty()) {
+      if (end_.chains.empty()) {
         return {};
       }
-      for (std::size_t c = 0; c < chains_.size(); c++) {
-        if (static_cast<std::size_t>(chains_[c]) != c) {
-          results_[c] = std::move(results_[chains_[c]]);
+      for (std::size_t c = 0; c < end_.chains.size(); c++) {
+        if (static_cast<std::size_t>(end_.chains[c]) != c) {
+          results_[c] = std::move(results_[end_.chains[c]]);
         }
       }
-      spec_ = stopped_;
+      spec_ = end_.built;
       stopping_ = false;
       for (int c = 0; c < spec_.num_chains; c++) {
         trim(c);
@@ -252,9 +258,7 @@ class Model {
   std::vector<ChainResult> results_;
   // Once the model is to be stopped, see stop_at(): written between the slices of run_jobs() only, when no chain runs
   bool stopping_ = false;
-  std::vector<int> ends_, chains_;  // the last iteration of every chain, 0 for those left out; the others
-  int num_kept_ = 0;
-  ModelSpec stopped_;
+  EarlyEnd end_;
 };
 
 class NothingToDo : public Job {
@@ -319,6 +323,52 @@ ModelResult build_model(const ModelSpec& spec, std::shared_ptr<const Predictors>
     built->num_samples = model->built().num_samples;
   }
   return model->finish();
+}
+
+std::vector<ModelResult> build_together(std::vector<Build> builds, int num_threads, const std::string& noun,
+                                        const std::function<void(const std::vector<int>&)>& between_slices, const std::atomic<bool>* stop, ModelSpec* built) {
+  const ModelSpec spec = builds.at(0).spec;
+  std::vector<std::shared_ptr<Model>> models;
+  for (Build& b : builds) {
+    if (b.spec.num_chains != spec.num_chains || b.spec.num_samples != spec.num_samples || b.spec.settings.num_burn_in != spec.settings.num_burn_in ||
+        b.spec.settings.thin != spec.settings.thin) {
+      throw std::logic_error("models that belong together have different numbers of samples");
+    }
+    models.push_back(std::make_shared<Model>(b.spec, b.x, std::move(b.y), b.in_sample));
+  }
+  builds.clear();
+  run_jobs_in_step(static_cast<int>(models.size()) * spec.num_chains, num_threads, noun,
+                   [&](int job) -> std::unique_ptr<Job> {
+                     const std::shared_ptr<Model>& model = models[job / spec.num_chains];
+                     if (model->left_out(job % spec.num_chains)) {
+                       return std::make_unique<NothingToDo>();
+                     }
+                     return std::make_unique<ChainJob>(model, job % spec.num_chains, [] {});
+                   },
+                   [&](const std::vector<int>& progress) {
+                     if (stop != nullptr && stop->load() && !models[0]->stopping()) {
+                       // the same end for all: the chains are within an iteration of each other, or on their way to the furthest one
+                       const std::vector<int> furthest(spec.num_chains, *std::max_element(progress.begin(), progress.end()));
+                       for (const std::shared_ptr<Model>& model : models) {
+                         model->stop_at(furthest);
+                       }
+                     }
+                     if (between_slices) {
+                       between_slices(progress);
+                     }
+                   },
+                   spec.num_chains);
+  if (built != nullptr) {
+    *built = spec;
+    built->num_chains = models[0]->built().num_chains;
+    built->num_samples = models[0]->built().num_samples;
+  }
+  std::vector<ModelResult> out;
+  for (std::shared_ptr<Model>& model : models) {
+    out.push_back(model->finish());
+    model.reset();
+  }
+  return out;
 }
 
 namespace {

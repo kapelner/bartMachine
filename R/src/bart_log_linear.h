@@ -7,6 +7,7 @@
 #include "bart_model.h"
 #include "bart_multinomial.h"
 
+#include <atomic>
 #include <functional>
 
 namespace bart {
@@ -37,9 +38,10 @@ RateLeafPrior rate_leaf_prior(double sd, int num_trees);
 double logit_prior_sd(double k);
 
 // The multinomial logistic model. model: the settings of classification; y: the class of every record, 0, ..., num_classes - 1. The result has
-// a forest per class and no covariances.
+// a forest per class and no covariances. stop and built: as for build_multinomial()
 MultinomialResult build_logit(const ModelSpec& model, int num_classes, std::shared_ptr<const Predictors> x, const std::vector<int>& y, int num_threads,
-                              const std::function<void(const std::vector<int>&)>& between_slices);
+                              const std::function<void(const std::vector<int>&)>& between_slices,
+                              const std::atomic<bool>* stop = nullptr, ModelSpec* built = nullptr);
 // exp(g[k]) / sum_l exp(g[l])
 void softmax(const double* g, int num_classes, double* p);
 
@@ -59,9 +61,10 @@ struct CountResult {
   std::vector<double> dispersion;        // negative binomial: kappa of every kept sample
   std::vector<double> dispersion_trace;  // and of every iteration, (num_iterations + 1) x num_chains
 };
-// y: whole numbers >= 0, not all 0
+// y: whole numbers >= 0, not all 0. stop and built: as for build_model()
 CountResult build_count(const CountSpec& spec, std::shared_ptr<const Predictors> x, const std::vector<double>& y, int num_threads,
-                        const std::function<void(const std::vector<int>&)>& between_slices);
+                        const std::function<void(const std::vector<int>&)>& between_slices, const std::atomic<bool>* stop = nullptr,
+                        ModelSpec* built = nullptr);
 // The largest |log(y_i / (mu_0 e_i))|, but with at least the mean count in the denominator where y_i is above its expectation (a short exposure does not make a
 // single event a high rate), and with zeros as 1/2 (they do not count where less than 1/2 is expected). At least 0.2.
 double count_log_range(const std::vector<double>& y, const std::vector<double>& exposure);

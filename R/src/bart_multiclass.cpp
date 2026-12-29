@@ -38,7 +38,7 @@ void check_classes(const std::vector<int>& y, int n, int num_classes) {
 }
 
 MulticlassModel build_sequential(const MulticlassSpec& spec, const double* x, int n, int p, const std::vector<int>& y, int num_threads,
-                                 const std::function<void(const std::vector<int>&)>& between_slices) {
+                                 const std::function<void(const std::vector<int>&)>& between_slices, const std::atomic<bool>* stop, ModelSpec& built) {
   const int k_all = spec.num_classes;
   std::vector<int> order = spec.class_order;
   if (order.empty()) {
@@ -69,33 +69,43 @@ MulticlassModel build_sequential(const MulticlassSpec& spec, const double* x, in
   MulticlassModel out;
   out.forests.resize(k_all - 1);
   out.num_leaves.resize(k_all - 1);
-  run_builds(
-      k_all - 1, model.num_chains, num_threads, "Binary model",
-      [&](int b) {
-        // the records of classes order[b], order[b + 1], ...; the response: 1 for order[b]
-        std::vector<int> rows;
-        std::vector<double> is_first;
-        for (int i = 0; i < n; i++) {
-          if (position[y[i]] >= b) {
-            rows.push_back(i);
-            is_first.push_back(y[i] == order[b] ? 1 : 0);
-          }
-        }
-        Build build;
-        build.spec = seeded(model, derive_seed(model.seed, b));
-        build.x = std::make_shared<const Predictors>(*all, rows, columns);
-        build.y = std::move(is_first);
-        build.use = [&out, b](const ModelResult& r) {
-          out.forests[b] = r.forest;
-          out.num_leaves[b] = r.num_leaves;
-        };
-        return build;
-      },
-      [&](int) {
-        if (between_slices) {  // may be empty, as for build_model
-          between_slices(std::vector<int>());
-        }
-      });
+  const auto plan = [&](int b) {
+    // the records of classes order[b], order[b + 1], ...; the response: 1 for order[b]
+    std::vector<int> rows;
+    std::vector<double> is_first;
+    for (int i = 0; i < n; i++) {
+      if (position[y[i]] >= b) {
+        rows.push_back(i);
+        is_first.push_back(y[i] == order[b] ? 1 : 0);
+      }
+    }
+    Build build;
+    build.spec = seeded(model, derive_seed(model.seed, b));
+    build.x = std::make_shared<const Predictors>(*all, rows, columns);
+    build.y = std::move(is_first);
+    build.use = [&out, b](const ModelResult& r) {
+      out.forests[b] = r.forest;
+      out.num_leaves[b] = r.num_leaves;
+    };
+    return build;
+  };
+  if (stop != nullptr) {
+    std::vector<Build> builds;
+    for (int b = 0; b < k_all - 1; b++) {
+      builds.push_back(plan(b));
+    }
+    std::vector<ModelResult> results = build_together(std::move(builds), num_threads, "Binary model", between_slices, stop, &built);
+    for (int b = 0; b < k_all - 1; b++) {
+      out.forests[b] = std::move(results[b].forest);
+      out.num_leaves[b] = std::move(results[b].num_leaves);
+    }
+  } else {
+    run_builds(k_all - 1, model.num_chains, num_threads, "Binary model", plan, [&](int) {
+      if (between_slices) {  // may be empty, as for build_model
+        between_slices(std::vector<int>());
+      }
+    });
+  }
   out.method = MulticlassMethod::sequential;
   out.forest_class.assign(order.begin(), order.end() - 1);
   out.last_class = order.back();
@@ -105,15 +115,16 @@ MulticlassModel build_sequential(const MulticlassSpec& spec, const double* x, in
 }  // namespace multiclass_detail
 
 MulticlassModel build_multiclass(const MulticlassSpec& spec, const double* x, int n, int p, const std::vector<int>& y, int num_threads,
-                                 const std::function<void(const std::vector<int>&)>& between_slices) {
+                                 const std::function<void(const std::vector<int>&)>& between_slices, const std::atomic<bool>* stop, ModelSpec* built_out) {
   using namespace multiclass_detail;
   if (!spec.model.settings.classification) {
     throw std::invalid_argument("a multiclass model needs the settings of classification");
   }
   check_classes(y, n, spec.num_classes);
   MulticlassModel out;
+  ModelSpec built = spec.model;
   if (spec.method == MulticlassMethod::sequential) {
-    out = build_sequential(spec, x, n, p, y, num_threads, between_slices);
+    out = build_sequential(spec, x, n, p, y, num_threads, between_slices, stop, built);
   } else {
     const bool full = spec.method == MulticlassMethod::probit;
     const int k_all = spec.num_classes;
@@ -147,8 +158,8 @@ MulticlassModel build_multiclass(const MulticlassSpec& spec, const double* x, in
     m.phi_df = spec.phi_df;
     m.phi_scale = spec.phi_scale;
     const auto predictors = std::make_shared<const Predictors>(Predictors::without_values(x, n, p, num_threads));
-    MultinomialResult r = spec.method == MulticlassMethod::logit ? build_logit(spec.model, k_all, predictors, y_coded, num_threads, between_slices)
-                                                                 : build_multinomial(m, predictors, y_coded, num_threads, between_slices);
+    MultinomialResult r = spec.method == MulticlassMethod::logit ? build_logit(spec.model, k_all, predictors, y_coded, num_threads, between_slices, stop, &built)
+                                                                 : build_multinomial(m, predictors, y_coded, num_threads, between_slices, stop, &built);
     out.method = spec.method;
     out.forests = std::move(r.forests);
     out.covariances = std::move(r.covariances);
@@ -157,9 +168,9 @@ MulticlassModel build_multiclass(const MulticlassSpec& spec, const double* x, in
     out.forest_class.assign(utility_class.begin(), utility_class.begin() + d);
     out.last_class = full ? reference : -1;
     // r.num_leaves is (num_iterations + 1) x D x num_chains
-    const std::size_t per = static_cast<std::size_t>(spec.model.num_iterations()) + 1;
+    const std::size_t per = static_cast<std::size_t>(built.num_iterations()) + 1;
     out.num_leaves.assign(d, std::vector<int>());
-    for (int c = 0; c < spec.model.num_chains; c++) {
+    for (int c = 0; built.num_samples > 0 && c < built.num_chains; c++) {
       for (int k = 0; k < d; k++) {
         const auto from = r.num_leaves.begin() + static_cast<std::ptrdiff_t>((static_cast<std::size_t>(c) * d + k) * per);
         out.num_leaves[k].insert(out.num_leaves[k].end(), from, from + static_cast<std::ptrdiff_t>(per));
@@ -167,9 +178,14 @@ MulticlassModel build_multiclass(const MulticlassSpec& spec, const double* x, in
     }
   }
   out.num_classes = spec.num_classes;
-  out.num_samples = spec.model.num_samples;
+  out.num_samples = built.num_samples;
   out.num_trees = spec.model.settings.num_trees;
   out.p = p;
+  if (built_out != nullptr) {
+    *built_out = spec.model;
+    built_out->num_chains = built.num_chains;
+    built_out->num_samples = built.num_samples;
+  }
   return out;
 }
 
@@ -460,12 +476,16 @@ std::vector<double> multiclass_held_out(const MulticlassSpec& spec, const double
 std::vector<MulticlassErrors> multiclass_cross_validate(const MulticlassSpec& spec, const std::vector<ModelSpec>& settings, const double* x,
                                                         int n, int p, const std::vector<int>& y, const std::vector<int>& folds, int num_mc,
                                                         int num_threads,
-                                                        const std::function<void(const std::vector<int>&)>& between_slices) {
+                                                        const std::function<void(const std::vector<int>&)>& between_slices,
+                                                        const std::function<void(int)>& after_setting) {
   std::vector<MulticlassErrors> out;
   for (const ModelSpec& setting : settings) {
     MulticlassSpec s = spec;
     s.model = setting;
     out.push_back(multiclass_errors(y.data(), multiclass_held_out(s, x, n, p, y, folds, num_mc, num_threads, between_slices).data(), n, spec.num_classes));
+    if (after_setting) {
+      after_setting(static_cast<int>(out.size()));
+    }
   }
   return out;
 }
