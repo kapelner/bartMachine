@@ -1,7 +1,7 @@
 #!/usr/bin/env Rscript
 # Is a model that takes in its data in chunks, with bart_machine_update(), as accurate as one fitted to all the data at once?
 #
-# Usage: R_LIBS=<library> scripts/dev/run_copy.sh <directory> calibration/model_update/study.R <select|confirm> <reps> <burn-ins, e.g. 10,50,100,250>
+# Usage: R_LIBS=<library> scripts/dev/run_copy.sh <directory> calibration/model_update/study.R <select|confirm|repeat> <reps> <burn-ins, e.g. 10,50,100,250>
 #        (from the top of the repository; writes RUN_DIR/results.csv, a row per fit; analyze.R reads it)
 #
 # The rule, set before the first full run (ROADMAP.md): the burn-in of the update is chosen on the data sets of "select" and confirmed on those of "confirm", which
@@ -12,20 +12,25 @@
 # The chunks in the order of a predictor (drift) are judged by the same rule and reported apart. The RMSE of the true f, known for simulated data, is reported too: it shows
 # differences that the noise of y hides.
 #
+# "repeat" is the same judgement, on the data sets of "confirm" with seeds that were not used before, of the update that starts with equal split probabilities (drift/README.md).
+# Set before it ran: 20 replicates; the burn-in of 50 decides, 25 is reported beside it; the rule is the one above; no data set is left out. The comparison with "equal" is reported
+# apart from the rule.
+#
 # Every replicate fits, with 4 chains and the package's defaults otherwise (250 burn-in iterations, 1,000 draws in all):
 #   full     all the training records at once
 #   chunks   the first chunk, then one update per chunk
 #   first    the first chunk only
 #   short    all the records from scratch with the burn-in of the update: do the old trees help at all?
-#   long     all the records from scratch with a burn-in as long as all the iterations of the chunks before the last draws: what the length of the chain alone does
+#   long     (select, confirm) all the records from scratch with a burn-in as long as all the iterations of 20 chunks before the last draws: what the length of the chain alone does
+#   equal    (repeat) the same for every number of chunks and burn-in. It does not depend on the order of the records, so that of 5 chunks is also the one for the drift
 args <- commandArgs(TRUE)
-phase <- match.arg(args[1], c("select", "confirm"))
+phase <- match.arg(args[1], c("select", "confirm", "repeat"))
 reps <- as.integer(args[2])
 burns <- as.integer(strsplit(args[3], ",")[[1]])
 only <- if (length(args) > 3) strsplit(args[4], ",")[[1]] else NULL
 suppressMessages(library(bartMachine))
 options(bartMachine.verbose = FALSE)
-workers <- as.integer(Sys.getenv("BARTMACHINE_THREADS", "2"))
+threads <- as.integer(Sys.getenv("BARTMACHINE_THREADS", "2")); workers <- min(threads, as.integer(Sys.getenv("WORKERS", threads)))  # WORKERS: fewer, to save memory
 set_bart_machine_num_cores(1, verbose = FALSE)  # a thread per worker: the chains of a model run one after the other. Results do not depend on it
 out <- file.path(Sys.getenv("RUN_DIR", "."), "results.csv")
 parts <- file.path(Sys.getenv("RUN_DIR", "."), "parts"); dir.create(parts, showWarnings = FALSE)
@@ -64,9 +69,9 @@ sets <- list(
     few_of_many = simulated(1000, 200, function(X) 4 * X[, 1] * X[, 2] + 2 * cos(2 * pi * X[, 3])), class_rare = simulated(2000, 10, function(X) (friedman(X) - 24) / 5, classes = TRUE),
     class_steps = simulated(2000, 10, function(X) step(X) / 3, classes = TRUE), class_wide = simulated(600, 50, function(X) (friedman(X) - 14) / 5, classes = TRUE),
     concrete = real("r_concretedata", 1), forestfires = real("r_forestfires", 1), automobile = real("r_automobile", 1), waveform = real("r_waveform", 2), wine_white = real("r_wine_white", 1), triazine = real("r_triazine", 1), parkinsons = real("r_parkinsonsmotor", 1, header = FALSE),
-    german_credit = real("r_german_credit", 1, response = "Class"), ionosphere = real("r_ionosphere", 3, response = "radar")))[[phase]]
+    german_credit = real("r_german_credit", 1, response = "Class"), ionosphere = real("r_ionosphere", 3, response = "radar")))[[if (phase == "repeat") "confirm" else phase]]
 if (!is.null(only)) sets <- sets[only]
-seed_base <- c(select = 1000L, confirm = 600000L)[[phase]]
+seed_base <- c(select = 1000L, confirm = 600000L, `repeat` = 3100000L)[[phase]]
 
 rhat <- function(v, chains) {  # split
   m <- matrix(v, ncol = chains); h <- nrow(m) %/% 2
@@ -122,7 +127,12 @@ one_replicate <- function(name, rep) {
       }
       report(model, "chunks", K, order, burn, u$t, all)
     }
-    if (K == 20) {
+    if (phase == "repeat" && order == "random") for (burn in burns) {
+      kept <- full$model$num_iterations_after_burn_in / 4  # of each chain
+      s <- scratch(seq_len(n), 250 + (K - 1) * (burn + kept))
+      report(s$model, "equal", K, order, burn, s$t, s$t)
+    }
+    if (K == 20 && phase != "repeat") {
       s <- scratch(seq_len(n), 250 + (K - 1) * (250 + 50))
       report(s$model, "long", K, order, 50, s$t, s$t)
     }
@@ -134,11 +144,12 @@ tasks <- tasks[!file.exists(file.path(parts, sprintf("%s_%03d.csv", tasks$name, 
 done <- parallel::mclapply(seq_len(nrow(tasks)), function(i) {
   r <- tryCatch(one_replicate(tasks$name[i], tasks$rep[i]), error = function(e) paste(tasks$name[i], tasks$rep[i], conditionMessage(e)))
   if (is.character(r)) return(r)
-  write.csv(r, file.path(parts, sprintf("%s_%03d.csv", tasks$name[i], tasks$rep[i])), row.names = FALSE)
+  part <- file.path(parts, sprintf("%s_%03d.csv", tasks$name[i], tasks$rep[i]))
+  write.csv(r, paste0(part, "~"), row.names = FALSE); file.rename(paste0(part, "~"), part)
   cat(format(Sys.time(), "%H:%M:%S"), tasks$name[i], tasks$rep[i], "\n")
   TRUE
 }, mc.cores = workers, mc.preschedule = FALSE)
 failed <- done[!vapply(done, isTRUE, NA)]
-files <- list.files(parts, full.names = TRUE)
+files <- list.files(parts, "csv$", full.names = TRUE)
 if (length(files)) write.csv(do.call(rbind, lapply(files, read.csv)), out, row.names = FALSE)
 if (length(failed)) { print(failed); quit(status = 1) }

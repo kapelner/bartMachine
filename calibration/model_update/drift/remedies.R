@@ -1,6 +1,6 @@
 #!/usr/bin/env Rscript
 # When does drift hurt, and what helps? Whole sequences of updates (burn-in 50) with other seeds than mechanism.R; every arm is applied in every update of its sequence.
-# Needs the library with experiment.patch and the data sets in datasets/. Usage: remedies.R <reps> [first seed] [arms, separated by commas]
+# Needs the library with experiment.patch and the data sets in datasets/. Usage: remedies.R <reps> [first seed] [arms, separated by commas] [cases, separated by commas]
 args <- commandArgs(TRUE); base <- if (length(args) > 1) as.integer(args[2]) else 500000L; source(file.path(Sys.getenv("RUN_DIR"), "code", "common.R"))
 arms <- list(as_is = c(), warm_1 = c(DRIFT_WARM = 1), warm_2 = c(DRIFT_WARM = 2), warm_5 = c(DRIFT_WARM = 5), hold_25 = c(DRIFT_HOLD = 25), burn_500 = c(),
   hold_10 = c(DRIFT_HOLD = 10), mix_50 = c(DRIFT_HOLD = 25, DRIFT_MIX = 50), mix_20 = c(DRIFT_HOLD = 25, DRIFT_MIX = 20))
@@ -18,6 +18,7 @@ cases <- list(few_20 = few(20), few_50 = few(50), few_200 = few(200), few_500 = 
   concrete = real("r_concretedata", 1), parkinsons = real("r_parkinsonsmotor", 1, FALSE), wine_white = real("r_wine_white", 1))
 tasks <- rbind(data.frame(case = names(cases), chunks = 5, order = "drift"), data.frame(case = "few_200", chunks = 5, order = "random"),
   data.frame(case = c("few_200", "friedman_10", "friedman_100", "concrete", "parkinsons"), chunks = 20, order = "random"))
+if (length(args) > 3) tasks <- tasks[tasks$case %in% strsplit(args[4], ",")[[1]], ]
 tasks <- tasks[rep(seq_len(nrow(tasks)), as.integer(args[1])), ]; tasks$rep <- rep(seq_len(as.integer(args[1])), each = nrow(tasks) / as.integer(args[1]))
 run_tasks(tasks, function(t) {
   seed <- base + 1000 * match(t$case, names(cases)) + t$rep; d <- cases[[t$case]](seed); by <- if (t$order == "drift" && !is.na(d$by)) d$by
