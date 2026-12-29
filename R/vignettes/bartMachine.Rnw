@@ -854,6 +854,11 @@ binary classification (\code{sample\_k = NULL} means \code{TRUE} there and \code
 multiclass and ordinal models),
 and \code{bartMachineCV} then leaves $k$ out of its grid unless \code{k\_cvs} is given.
 
+Since version 2.4.0 \code{bartMachineCV} can also compare the two: \code{sample\_k\_cvs = c(FALSE, TRUE)} adds a
+drawn $k$ to the fixed values, one more setting for each combination of the others, and \code{sparse\_cvs = c(TRUE, FALSE)}
+compares models with and without the sparse prior, which doubles the grid. Neither is in the default grid. In a study on 31 simulated and real problems (\texttt{calibration/cv\_grid\_study} in the repository), adding them, or $k = 7$, lowered the
+held-out error by at most 0.6\% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work.
+
 \noindent Predictions are handled with the \texttt{predict} function. Below are fits for the first seven observations.
 %
 \begin{CodeChunk}
