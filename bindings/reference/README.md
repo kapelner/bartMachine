@@ -145,3 +145,10 @@ proportions, `cov_importance_test()` and `pd_plot()` of the three multiclass met
 `wrappers/causal.bart` at two levels, and of a causal forest that leaves flagged units out; the lines `errors...` of the first four the held-out errors of `summary(model, new_data = X, new_y = rev(y))`; `messages.txt` what R prints before it fits the models of `extended/`. The time to build is left out. Every number is compared with
 `==`, but the Shapiro-Wilk and t-tests, which R computes with its own `shapiro.test()` and `t.test()`, to 1e-9. `cpp_tests/test_checks.py` does it through the C interface and
 shows the arguments of every case.
+
+## The checks of models (`diagnostics/`)
+
+Written by `make_diagnostics_reference.R`, whose header lists every model and result, in the format of `nodes/`: `calibration.txt` (`check_calibration()`), `density.txt`
+(`log_predictive_density()`), `predictive.txt` (`check_posterior_predictive()`), `survival.txt` (`check_survival()`), `causal.txt` (`check_causal()`), `regions.txt`
+(`check_error_regions()`) and `extrapolation.txt` (`check_extrapolation()`), of every kind of model that they take, out of fold and with new data; `texts.txt` has the names of the
+regions and of the predictors out of range. In R only so far: the numbers come from `bart_checks.h` and `bart_held_out.h`, which every language compiles. The SHA-256 of the files are in `SHA256SUMS`.

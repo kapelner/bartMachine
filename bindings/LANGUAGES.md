@@ -43,8 +43,16 @@ All that R's bartMachine exports but what the next section lists:
 
 <!-- generated from parity.csv by scripts/check_parity.py --write: only-r -->
 - `get_error_density`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_calibration`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_posterior_predictive`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_survival`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_causal`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_error_regions`: not yet in the other languages. Planned (ROADMAP.md).
+- `check_extrapolation`: not yet in the other languages. Planned (ROADMAP.md).
+- `log_predictive_density`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_count`: not yet in the other languages. Planned (ROADMAP.md).
 - `predict.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
+- `print.bartMachine_check`: not yet in the other languages. Planned (ROADMAP.md).
 - `print.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
 - `summary.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
