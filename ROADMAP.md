@@ -84,7 +84,6 @@ nonparametric errors and the log-linear models, which R got last, are in every l
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
 - [ ] (2.4.0) The vignettes of the languages still say that the packages "are to get" these models in version 2.4.0 (`bindings/vignette/vignette.src.md` and the vignettes made from it): say that they have them, and make the vignettes again.
-- [ ] (2.4.0) Decide whether `k` stays optional in the options of Julia, Java, C#, Rust, PHP, Swift, Erlang and Go (nothing, null, NaN, ..., for the default of the model). Code that reads it as a number breaks, but none of these packages is released yet.
 
 ### The MCP server without R or a clone of the repository
 
