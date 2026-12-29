@@ -162,3 +162,8 @@ If only 3 fails, it is an option at most. If 1 or 2 fails, neither. If S meets t
   to be harmless for the predictions (their R-hat as with P), as the likelihood hardly tells such values of tau^2 apart. This is the least certain of the predictions.
 * Two classes and ordinal: P has the defect too, less than in regression as its rate is 1: with 20 groups and tau^2 = 0.1 coverage of 0.3 to 0.7, with 0.5 about 0.93. H about 0.95. Accuracy the same within 2%.
 * Real data: no visible difference, except perhaps in the data with few records per group (Wages, ohio), either way below 1%.
+
+**Rule 3 amended before the main runs, after a trial of the scripts** (12 replicates of 4 designs, 6 of the long chains, one round of cross-validation; none of it enters the results). Long
+chains lower the RMSE by 1.8% with *today's* prior too: that is the slow mixing of the trees after a burn-in of 250, not that of tau^2. As first written, the rule
+would fail every prior. It now asks that the change of the RMSE with chains 20 times as long differs from P's change by less than 1 percentage point. The trial also
+showed what to expect of H's R-hat of tau^2 with 100 groups of 5 and tau^2 = 0.1: above 1.05 in 12 of 12 fits, effective sample size about 17.
