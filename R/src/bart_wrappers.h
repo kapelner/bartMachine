@@ -3,6 +3,7 @@
 
 #include "bart_core.h"
 
+#include "bart_checks.h"
 #include "bart_model.h"
 #include "bart_model_file.h"
 #include "bart_preprocess.h"
@@ -300,6 +301,10 @@ struct HurdlePrediction {
 };
 HurdlePrediction hurdle_at(const ModelView& zero_model, const ModelView& positive_model, bool log_transform, const std::vector<std::string>& features,
                            const std::vector<DataColumn>& covariates, int n, double coverage, std::int32_t seed, bool keep_draws, int num_threads);
+
+// The predictive distribution at the responses y of the rows (bart_checks.h: hurdle_scores)
+PredictiveScores hurdle_scores_at(const ModelView& zero_model, const ModelView& positive_model, bool log_transform, const std::vector<std::string>& features,
+                                  const std::vector<DataColumn>& covariates, int n, const std::vector<double>& y, int num_threads);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Count regression with log-linear BART (Murray 2021; bart_log_linear.h): y_i is Poisson, or negative binomial with the variance mean + mean^2 / kappa,

@@ -88,6 +88,11 @@ void multiclass_intervals(const double* draws, int n, int num_samples, int num_c
 enum class MulticlassLoss { brier = 0, log_loss = 1, misclassification = 2 };
 double loss_of(const MulticlassErrors& errors, MulticlassLoss loss);
 
+// The out-of-fold class probabilities (posterior means, n x K) of one model: every fold is predicted by a model of the others, with the seed
+// derive_seed(spec.model.seed, f)
+std::vector<double> multiclass_held_out(const MulticlassSpec& spec, const double* x, int n, int p, const std::vector<int>& y, const std::vector<int>& folds,
+                                        int num_mc, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices);
+
 // Cross-validation, for bartMachineCV: for each of the settings (complete ModelSpecs, e.g. spec.model with another num_trees, k or
 // alpha), a model is fit to the records of all folds but one and predicts the class probabilities (posterior means) of that fold;
 // the result is the errors of the out-of-fold probabilities of all records, one per setting. folds: the fold of every record, 1, ..., F.
