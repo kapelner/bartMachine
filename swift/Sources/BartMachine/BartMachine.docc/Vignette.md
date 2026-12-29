@@ -1211,7 +1211,7 @@ This section shapes the prior of the model: weights on the predictors, which of 
 Prior information about the predictors can be given as weights, which the engine normalizes into probabilities: covariates believed to matter are then
 proposed more often for splitting rules. We demonstrate with the Friedman (1991) function,
 
-    y = 10 sin(π x1 x2) + 20 (x3 - 0.5)² + 10 x4 + 5 x5 + ε,   ε ~ N(0, σ²)   (8)
+    y = 10 sin(π x1 x2) + 20 (x3 - 0.5)² + 10 x4 + 5 x5 + ε,   ε ~ N(0, σ²)   (7)
 
 with 5 predictors that matter and 95 that do not, and σ = 1: 500 observations for training and 500 for testing (drawn by R with `set.seed(11)`). We
 give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
