@@ -4,7 +4,7 @@
 # alike, and their standard errors are from the variation within settings.
 r <- do.call(rbind, lapply(list.files(commandArgs(TRUE)[1], "^part_.*csv$", full.names = TRUE), read.csv))
 r$err <- r$est - r$truth; r$cov <- r$lower <= r$truth & r$truth <= r$upper; r$found <- r$lower > 0 | r$upper < 0; r$width <- r$upper - r$lower
-arms <- c("sparse", "uniform", "exempt_u", "exempt_0.2", "exempt_u_ps"); r <- r[order(match(r$arm, arms), r$p, r$n, r$effect, r$setting, r$rep), ]
+arms <- c("sparse", "uniform", "exempt_u", "exempt_0.2", "exempt_u_ps"); arms <- arms[arms %in% r$arm]; r <- r[order(match(r$arm, arms), r$p, r$n, r$effect, r$setting, r$rep), ]
 cells <- table(paste(r$setting, r$effect, r$n, r$p), r$arm)
 cat(nrow(r), "fits,", nrow(cells), "settings; data sets per setting and arm:", range(cells), "\n")
 print(aggregate(secs ~ p + n + arm, r, function(v) round(mean(v), 2)), row.names = FALSE)
@@ -19,14 +19,15 @@ tab <- function(d) { u <- d[d$arm == "uniform", ]; cell <- paste(u$setting, u$ef
 show <- function(title, d) { cat("\n==", title, "\n"); print(format(tab(d), digits = 2, nsmall = 3, scientific = FALSE), row.names = FALSE) }
 options(width = 240); old <- r[r$p < 100, ]; many <- r[r$p == 100, ]
 for (e in unique(r$effect)) show(paste("36 settings, effect", e), old[old$effect == e, ])
-show("p = 100, all effects", many)
-for (e in unique(r$effect)) show(paste("p = 100, effect", e), many[many$effect == e, ])
+if (nrow(many)) show("p = 100, all effects", many)
+for (e in unique(many$effect)) show(paste("p = 100, effect", e), many[many$effect == e, ])
 worst <- r[r$setting == "randomized" & r$effect == 0.5 & r$n == 200, ]
-for (p in c(5, 20, 100)) show(paste("randomized, effect 0.5, n = 200, p =", p), worst[worst$p == p, ])
+for (p in unique(r$p)) show(paste("randomized, effect 0.5, n = 200, p =", p), worst[worst$p == p, ])
 for (s in unique(r$setting)) for (e in unique(r$effect)) show(paste("36 settings,", s, "effect", e), old[old$setting == s & old$effect == e, ])
-for (s in unique(r$setting)) for (e in unique(r$effect)) show(paste("p = 100,", s, "effect", e), many[many$setting == s & many$effect == e, ])
+for (s in unique(many$setting)) for (e in unique(r$effect)) show(paste("p = 100,", s, "effect", e), many[many$setting == s & many$effect == e, ])
 for (p in c(5, 20)) for (e in unique(r$effect)) show(paste("p =", p, "effect", e), old[old$p == p & old$effect == e, ])
 
+if (!nrow(many)) quit()   # the runs without the propensity score have no part in the rule
 cat("\n== The rule\n")
 t <- lapply(split(old, old$effect), tab); h <- tab(many[many$effect == 0.5, ]); all_many <- tab(many); w <- tab(worst[worst$p == 20, ])
 of <- function(x, a) x[x$arm == a, ]

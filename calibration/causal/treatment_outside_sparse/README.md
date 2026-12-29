@@ -62,3 +62,9 @@ An exempt arm A counts as **better than both present settings** if all of these 
 
 With no effect, `sparse` is expected to stay the most accurate, as it shrinks to the truth; that is reported and not required, and rule 4 bounds the loss
 against today's default. If 1 to 5 hold, A is a candidate for the default. If 1 to 3 hold but not 4 or 5, it is worth an option, off by default. Otherwise neither.
+
+### Added after the first results were seen
+
+On the first 100 data sets per setting `exempt_u_ps` meets all five rules, but rule 2 only just (coverage 0.922, standard error 0.011, for a bound of 0.92), and it is the one
+of three arms that does. So the study is repeated with 100 fresh data sets per setting (replicates 101 to 200), the same arms and the same rule. **The repetition was decided after
+seeing the first results; its own results were not known when this was written.** An arm is recommended only if it meets the rule there too.
