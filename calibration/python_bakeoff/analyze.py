@@ -123,6 +123,9 @@ def main():
     if summary:
         with open(summary, "a") as f:
             f.write("\n".join(out) + "\n")
+    for p in LABELS:
+        if n := int((d.metric == f"error_{p}").sum()):
+            print(f"::warning title=Python comparison::{n} fits of {LABELS[p]} failed")
     ours = [m for m in ("error_bartmachine", "error_bartmachinematched") if (d.metric == m).any()]
     if ours:
         print("::error title=Python comparison::fits of bartmachine failed")
