@@ -3750,6 +3750,10 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
       itself. Tests: `test-unpacked-trees.R`; `bit-identity` has no difference.
 - [x] The credible intervals of extreme quantiles: the correction of Yang, Wang and He (2016) does not repair them, so there is no option (`calibration/quantile_bart/interval_correction/`). With 1,000 draws it covers 1.00 with intervals 4 to 13 times too wide at the 0.95 quantile, from Monte Carlo
       noise; without the noise it covers 0.60 to 0.77, and with 20,000 draws 0.95 to 0.97 for 500 records but 0.62 to 0.69 for 2,000, where the uncorrected intervals cover 0.75 to 0.87. The caution in `?bartMachine` stays. Not tried: a fixed scale of the errors, as in the paper.
+- [x] Quantile BART: intervals of extreme quantiles by the bootstrap (`calibration/quantile_bart/bootstrap/`; no code of the package changed). With 100 full refits to resampled records, 40 replicates, the estimate +- 1.96 standard deviations of the refits covers the 0.95 quantile with 0.80 and 0.85 (500 records, skewed
+      and normal noise) and 0.88 and 0.92 (2,000), where the credible intervals cover 0.71, 0.81, 0.74 and 0.81 and the true sampling variance would give 0.91, 0.90, 0.94 and 0.93. The rest is bias, which neither the basic interval nor a bias correction removes. At the median and the 0.05 quantile it covers 0.98 to 0.99
+      and gains nothing. 50 refits are enough, at the time of 50 fits. The copies of records in a resample distort the refits (they overfit). Closed without an option
+      (the maintainer, 2026-12-29). The README keeps a proposal for `calc_bootstrap_intervals()` and what shorter refits and refits to half of the rows cost and save; the latter did best, on 10 replicates only.
 - [x] Tests of the merge of these items (5f5dd227): `checks`, and the R suite with 5,097 passed, 0 failed and 1 skipped (the package posterior is older here than that test needs).
 
 ### The default method for multiclass responses

@@ -163,14 +163,6 @@ better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.4
       forest, multiclass, ordinal, random intercepts, linear part); and explain why the 95% intervals of individual causal effects cover only 0.80 to 0.84,
       against 0.93 to 0.95 with today's default. It also takes two to three times as long.
 
-### Quantile BART: intervals of extreme quantiles by the bootstrap
-
-- [ ] (Optional, no version planned.) The 95% credible intervals of extreme quantiles cover too little: 0.73 to 0.82 for the 0.95 quantile with 1,000 draws. The correction of
-      Yang, Wang and He (2016) does not repair that (`calibration/quantile_bart/interval_correction/`). Study the bootstrap instead: fit the model again to resampled records, and take the
-      spread of these fits. It needs no covariances of posterior draws, which is where the correction fails, but many fits. With the true sampling variance the intervals would cover 0.83 to 0.93 there,
-      so it cannot be expected to reach 0.95 everywhere: the rest is bias. Compare coverage, width and time with today's intervals at the 0.05, 0.5 and 0.95 quantiles, 500 and
-      2,000 records. If it is worth its time, it becomes an option that is off by default.
-
 ### The treatment and the sparse prior in `bart_machine_causal()`
 
 - [ ] (Optional, no version planned.) Keep the sparse prior for the covariates but exempt the treatment from it (a fixed share of the splits, or a weight outside the
