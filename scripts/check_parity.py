@@ -310,11 +310,25 @@ STATA_WORDS = {"multiclass": r"three or more\s+(?:classes|values|categories)", "
 STATA_KINDS = ("causal", "bcf", "survival", "competing_risks", "recurrent", "hurdle", "count")
 
 
-def stata_help_has(help_file, command, words, options):
-    """Whether a help file documents all these subcommands of a command, and all these options: {opt name}, {opth name}, or after a comma in {cmd:...}"""
-    if not (ROOT / "stata" / (help_file + ".sthlp")).is_file():
+def stata_help_of(command):
+    """The text of a command's help: its file, or its part of the topic that it shares with others, as Stata installs at most 100 files of a package. The part goes from
+    {marker <command>} to the marker of the next command; without a marker it is the whole of the file whose syntax begins with the command. None: there is no help"""
+    folder = ROOT / "stata"
+    own, marker = folder / (command + ".sthlp"), "{marker " + command + "}"
+    texts = [text_of("stata", p.name) for p in ([own] if own.is_file() else files("stata", "*.sthlp"))]
+    text = next((x for x in texts if marker in x), None)
+    if text is None:
+        return texts[0] if own.is_file() else next((x for x in texts if re.search(r"^\{p 8 20 2\}\n\{cmd:%s\}" % command, x, re.M)), None)
+    part = text[text.index(marker) + len(marker):]
+    ends = [m.start() for m in re.finditer(r"\{marker (\w+)\}", part) if (folder / (m[1] + ".ado")).is_file()]
+    return part[:ends[0]] if ends else part
+
+
+def stata_help_has(help_of, command, words, options):
+    """Whether the help of help_of documents all these subcommands of a command, and all these options: {opt name}, {opth name}, or after a comma in {cmd:...}"""
+    text = stata_help_of(help_of)
+    if text is None:
         return False
-    text = text_of("stata", help_file + ".sthlp")
     documented = {(m[0] + m[1]).lower() for m in re.findall(r"\{opth? (\w+)(?::(\w+))?", text)}  # {opt tr:ees(#)} is the option trees()
     documented |= {o for part in re.findall(r"\{cmd:[^{}]*?,\s*([\w ()#]+)\}", text) for o in re.findall(r"[a-z]\w*", part)}
     subcommands = {w for part in re.findall(r"\{cmd:([^{}]*)\}", text) for w in re.findall(r"\w+", part)}
@@ -382,8 +396,8 @@ class Package:
             of = re.search(r" \((\w+)\)$", name)
             if of:  # a command for a kind of model, which its help must speak of
                 command = re.split(r"[\s,]", name)[0]
-                help_file = ("bartmachine_p" if command == "predict" else command) + ".sthlp"
-                return self.has(name[:of.start()], of_kind) and (ROOT / "stata" / help_file).is_file() and re.search(STATA_WORDS[of[1]], text_of("stata", help_file), re.I) is not None
+                text = stata_help_of("bartmachine_p" if command == "predict" else command)
+                return self.has(name[:of.start()], of_kind) and text is not None and re.search(STATA_WORDS[of[1]], text, re.I) is not None
             command = re.split(r"[\s,]", name)[0]
             if command not in self.names:
                 return False
