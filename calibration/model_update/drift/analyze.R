@@ -8,7 +8,7 @@ d$log_ratio <- log(d$error_f / full$error_f[match(paste(d$rep, d$sparse), paste(
 d$row <- paste(d$order, ifelse(d$sparse, "sparse", "not sparse"), d$arm)
 show("Mechanism: RMSE of f / that of the full fit, by the burn-in of the last update", with(subset(d, burn %in% c(25, 50, 250, 1000, 4500)), tapply(log_ratio, list(row, burn), interval)))
 show("Fewest splits on the drifting predictor in any of the 4 chains", with(subset(d, burn %in% c(50, 4500)), round(tapply(min_splits_by, list(row, burn), mean), 1)))
-for (file in c("remedies.csv", "remedies_fresh.csv")) {
+for (file in c("remedies.csv", "remedies_fresh.csv", "adopted.csv")) {
   d <- read.csv(file.path("results", file)); d$arm <- factor(d$arm, unique(d$arm)); d$row <- paste(d$case, d$chunks, d$order); key <- paste(d$row, d$rep); full <- d$arm == "full"
   d$log_ratio <- log(d$error / d$error[full][match(key, key[full])]); d$time <- d$seconds / d$seconds[full][match(key, key[full])]; u <- droplevels(subset(d, !(arm %in% c("full", "first"))))
   show(paste0(file, ": error / that of the full fit"), with(u, tapply(log_ratio, list(row, arm), interval)))

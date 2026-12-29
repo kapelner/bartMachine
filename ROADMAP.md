@@ -176,12 +176,12 @@ long burn-in of a fit from scratch. The model given is not changed, and the resu
       update's short burn-in, which shows whether the old trees help at all. Measured: RMSE (or log loss and Brier score), coverage and width of the 95% intervals, R-hat and time.
   - Accuracy must not suffer: over the data sets, the 95% confidence interval of the mean ratio of the error (chunks / full fit, paired by replicate) must lie below 1.01, with no data set clearly worse, and the coverage
     within 0.01 of the full fit's. The default burn-in is the shortest that passes. If none passes in less time than the full fit, the function is not released.
-  - Result: none passes. In random order the mean ratio is 0.989 and the median 1.00, but the upper end of the interval is 1.017 (burn-in 25) and 1.020 (50), as the data sets differ, mostly in favor of the updates. With drift one data set
-    with many irrelevant predictors is clearly worse at a burn-in of 25. One update takes 0.62 to 0.78 of the time of a full fit with 4 chains, 0.84 to 0.97 with one (`calibration/model_update/README.md`).
-- [ ] **Decide whether `bart_machine_update()` is released** although it fails the rule above, and with which default burn-in (50 now, provisionally).
-- [ ] **Decide whether an update starts the sparse prior's split probabilities equal** for the first 10 iterations of its burn-in. Those taken over from the old trees keep out a predictor that hardly varied in the old records and matters in the
-      new ones, for hundreds of iterations: the cause of the loss with drift (`calibration/model_update/drift/`). It happens with 50 predictors or more of which few matter: the error of f is 1.18 to 1.60 times the full fit's, 2.6 if the predictor
-      was constant before. Equal probabilities bring that to 1.02 to 1.05 in the same time, and cost up to 4% where the records come in random order and few predictors matter. A prototype exists (`experiment.patch` there). Then repeat the benchmark above.
+  - Result: none passes, in the first run and in the repeat with the repaired update (20 data sets, 20 replicates). At the burn-in of 50 the mean ratio in random order is 0.990 and the median 1.001, no data set is clearly worse and the coverage is unchanged, but the
+    upper end of the interval is 1.018. One data set makes it wide: `parkinsons` (0.77), where longer chains help. Without it, looked at afterwards, the ratio is 1.004 [1.0005, 1.007]. Against full fits with chains of equal length it is
+    0.998 [0.989, 1.006], with `concrete` clearly worse (1.056). One update takes 0.62 to 0.79 of the time of a full fit with 4 chains, 0.84 to 0.94 with one (`calibration/model_update/README.md`).
+- [x] **With the sparse prior an update starts from equal split probabilities** for the first 10 iterations of its burn-in. Those taken over from the old trees kept out a predictor that hardly varied in the old records and matters in the
+      new ones: with few of 50 or more predictors that matter the error of f was 1.18 to 1.60 times the full fit's, 2.6 if the predictor was constant before. Now it is 1.01 to 1.08 in the same time (`calibration/model_update/drift/`).
+- [ ] **Decide whether `bart_machine_update()` is released** although it fails the rule above, and with which default burn-in (50 now, provisionally; 25 is as accurate).
 
 ### R CMD check on R-devel: the note about `forceSymbols`
 

@@ -3,8 +3,8 @@
 **Cause: the split probabilities of the sparse prior.** `sparse = TRUE` is the default, so it was on in the benchmark. `bart_machine_update()` starts them from the splits of the old trees. A predictor that hardly varied in
 the old records has no splits, so it gets a tiny probability; it is then hardly ever proposed, gets no splits, and its probability stays tiny. Whole chains go without it for hundreds of iterations. The old trees themselves do no harm.
 
-**Simplest remedy: uniform split probabilities for the first 10 iterations of the update's burn-in.** It removes the loss at no cost in time. Not adopted: it is a prototype (`experiment.patch`), and the default behavior of the update is
-the user's decision.
+**Simplest remedy: uniform split probabilities for the first 10 iterations of the update's burn-in.** It removes the loss at no cost in time. **Adopted on 2026-12-29** (44d3771f); the
+text below is the study before that, with a prototype (`experiment.patch`), and "as it is" means the update before the repair.
 
 All ratios are errors (RMSE of the true f; of y for real data) divided by those of a full fit, means of 24 or 32 replicates with 95% intervals. `few_of_many`: 1,000 records, 200 predictors, f = 4 x1 x2 + 2 cos(2 pi x3), chunks in the order of x1.
 
@@ -64,12 +64,24 @@ Ruled out:
 - **A burn-in of 500** helps only in part (1.06 with 3 of 200, 1.85 if x1 was constant) and takes 1.3 to 1.9 times as long as a full fit.
 - **R-hat as a warning** is weak: a chain that never splits on x1 raises it, but if all 4 chains miss x1 they agree.
 
+## The update as adopted (`results/adopted.csv`; 32 replicates, seeds that were not used before)
+
+| | before | prototype | adopted |
+|---|---|---|---|
+| 3 of 50, drift | 1.18 [1.10, 1.27] | 1.02 [1.00, 1.04] | 1.01 [0.99, 1.03] |
+| 3 of 200, drift | 1.43 [1.29, 1.58] | 1.02 [1.00, 1.05] | 1.02 [1.00, 1.03] |
+| 3 of 500, drift | 1.29 [1.19, 1.41] | 1.05 [1.04, 1.07] | 1.06 [1.04, 1.08] |
+| 3 of 200, x1 constant before the last chunk | 2.59 [2.45, 2.74] | 1.05 [1.00, 1.11] | 1.08 [1.03, 1.12] |
+| 3 of 200, random order, 5 / 20 chunks | 1.00 / 1.02 | 1.02 / 1.06 | 1.01 [0.99, 1.03] / 1.05 [1.03, 1.07] |
+
+It does what the prototype did. In a burn-in of 20 or less the probabilities are equal for (burn-in - 1) / 2 iterations, rounded down, so that they are always drawn before the first draw that is kept; the prototype did not do that.
+One replicate of 32 with the constant x1 still has a chain that makes less than one split per draw on it.
+
 ## What is not known
 
 - The four variants with uniform probabilities were compared in one run, so the choice of 10 over 25 has no confirmation of its own; that 25 works was found in `remedies.csv` and confirmed with fresh seeds.
-- Whether the length should follow the burn-in (10 of 50 here), and burn-ins other than 50 in whole sequences.
+- Whether the length should follow the burn-in (10 of 50 here), and burn-ins other than 25 and 50 in whole sequences.
 - Classification has one case only, without the severe loss.
-- The roadmap's benchmark was not repeated with a remedy.
 
 ## Files
 
