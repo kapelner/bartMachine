@@ -627,7 +627,7 @@ ERL_NIF_TERM value_of(ErlNifEnv* env, ERL_NIF_TERM term) {
 // The options of bart_fit_cv(): a map with the names of bart_cv_options, lists as binaries; what it does not have keeps the engine's default
 struct CvOptions {
   bart_cv_options o;
-  Array<int32_t> trees, cuts, folds;
+  Array<int32_t> trees, cuts, drawn, sparse, folds;
   Array<double> k, nu, q, alpha;
 
   bool read(ErlNifEnv* env, ERL_NIF_TERM map, int32_t num_rows) {
@@ -652,6 +652,7 @@ struct CvOptions {
     return list("num_trees_cvs", trees, o.num_trees_cvs, &o.num_num_trees_cvs) && list("k_cvs", k, o.k_cvs, &o.num_k_cvs) &&
            list("nu_cvs", nu, o.nu_cvs, &o.num_nu_q_cvs) && list("q_cvs", q, o.q_cvs, &num_q) && num_q == o.num_nu_q_cvs &&
            list("alpha_cvs", alpha, o.alpha_cvs, &o.num_alpha_cvs) && list("num_cuts_cvs", cuts, o.num_cuts_cvs, &o.num_num_cuts_cvs) &&
+           list("sample_k_cvs", drawn, o.sample_k_cvs, &o.num_sample_k_cvs) && list("sparse_cvs", sparse, o.sparse_cvs, &o.num_sparse_cvs) &&
            list("folds", folds, o.folds, &num_fold) && num_fold == num_rows && (!given("num_folds") || get_int(env, value, &o.num_folds)) &&
            (!given("search") || get_int(env, value, &o.search)) && (!given("search_budget") || get_int(env, value, &o.search_budget)) &&
            (!given("loss") || get_int(env, value, &o.loss)) && (!given("prob_rule") || get_number(env, value, &o.prob_rule)) &&

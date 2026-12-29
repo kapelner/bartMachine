@@ -72,6 +72,7 @@ public class OrdinalTests
             ["random"] = GridOf(name) with { Search = CvSearch.Random, SearchBudget = 4 },
             ["halving"] = GridOf(name) with { Search = CvSearch.Halving, SearchBudget = 4 },
             ["bayesopt"] = GridOf(name) with { Search = CvSearch.Bayesopt, SearchBudget = 4 },
+            ["cv_flags"] = GridOf(name) with { SparseCvs = [true, false], SampleKCvs = name == "cloglog" ? null : [false, true] },
         };
         foreach ((string what, CvOptions options) in cases)
         {
@@ -89,9 +90,9 @@ public class OrdinalTests
             }
             Assert.Equal(what.StartsWith("cv"), fit.CvTrials == null);
         }
-        foreach (string what in new[] { "cv", "cv_random" })
+        foreach (string what in new[] { "cv", "cv_random", "cv_flags" })
         {
-            CvOptions options = what == "cv" ? GridOf(name)
+            CvOptions options = what != "cv_random" ? cases[what]
                 : GridOf(name) with { AlphaCvs = [0.95, 0.5], NumCutsCvs = [0, 20], Search = CvSearch.Random, SearchBudget = 3 };
             string said = StudiesTests.Printed(() => Bart.BartMachineCV(ExtendedTests.All(), Y, Labels, Options, PartsOf(name), options, 2, verbose: true).Dispose()).Out;
             Assert.Equal(Texts[$"{name}.{what}"], said.Split('\n').Where(l => l.StartsWith("  bartMachine CV")).ToArray());

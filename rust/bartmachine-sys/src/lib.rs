@@ -227,6 +227,10 @@ pub struct bart_cv_options {
     pub prob_rule: c_double,
     pub cv_chain_share: c_double,
     pub share_models: i32,
+    pub sample_k_cvs: *const i32,
+    pub num_sample_k_cvs: i32,
+    pub sparse_cvs: *const i32,
+    pub num_sparse_cvs: i32,
 }
 
 /// The parts of a model of `bart_fit_extended()` besides its trees. Always start from [`bart_extended_options_default`].

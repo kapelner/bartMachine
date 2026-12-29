@@ -170,6 +170,8 @@ public class StudiesTests
             ["random"] = Grid(regression) with { Search = CvSearch.Random, SearchBudget = 6 },
             ["halving"] = Grid(regression) with { Search = CvSearch.Halving, SearchBudget = 6 },
             ["bayesopt"] = Grid(regression) with { Search = CvSearch.Bayesopt, SearchBudget = 6 },
+            ["cv_flags"] = Grid(regression) with { SampleKCvs = [false, true], SparseCvs = [true, false] },
+            ["flags_random"] = Grid(regression) with { SampleKCvs = [false, true], SparseCvs = [true, false], Search = CvSearch.Random, SearchBudget = 2 },
         };
         foreach (var (name, options) in cases)
         {

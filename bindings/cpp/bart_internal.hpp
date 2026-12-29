@@ -171,13 +171,16 @@ void refuse_nonparametric_errors(const FitOptions& options);
 
 // R's round(x, 3) (the algorithm of R 4.0.0), of the shares of records misclassified
 double round_share(double x);
-// The settings of a search over a grid with the defaults of bartMachineCV() filled in: num_trees changes fastest, then (nu, q), k, alpha and num_cuts
+// The settings of a search over a grid with the defaults of bartMachineCV() filled in: num_trees changes fastest, then (nu, q), k and alpha. num_cuts,
+// sparse and sample_k are settings of the whole model: each combination of their values, a variant, has the points from starts[v] on (sample_k changes fastest)
 struct CvGrid {
   std::vector<int> num_trees;
   std::vector<double> k, nu, q, alpha;
-  std::vector<int> num_cuts;
-  bool show_alpha = false, show_cuts = false;
+  std::vector<int> num_cuts, sample_k, sparse;
+  std::vector<std::size_t> starts;
+  bool show_alpha = false, show_cuts = false, show_sample_k = false, show_sparse = false;
   std::size_t size() const { return k.size(); }
+  std::size_t size_of(std::size_t variant) const { return (variant + 1 < starts.size() ? starts[variant + 1] : size()) - starts[variant]; }
 };
 CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification, bool k_is_drawn, bool multiclass);
 std::vector<int> cv_folds(const CvOptions& cv, int n, const Options& options);

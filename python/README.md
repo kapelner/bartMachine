@@ -83,7 +83,7 @@ Ctrl+C stops every long call, models can be pickled, and the package has type hi
 at every point of a grid: the out-of-fold predictions, their errors under R's names, the folds and the best point.
 
 ```python
-cv = bartmachine.bart_machine_cv(X, y, k_cvs=[2, 3, 5], num_trees_cvs=[50, 200], seed=1, num_chains=4)   # also nu_q_cvs, alpha_cvs, num_cuts_cvs
+cv = bartmachine.bart_machine_cv(X, y, k_cvs=[2, 3, 5], num_trees_cvs=[50, 200], seed=1, num_chains=4)   # also nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs
 cv.model.predict(X_new)                                                    # a model like any other
 pd.DataFrame(cv.cv_stats)                                                  # the settings tried, best first
 bartmachine.bart_machine_cv(X, y, search="halving", search_budget=8, seed=1).cv_trials   # or "random", "bayesopt": a search between the values

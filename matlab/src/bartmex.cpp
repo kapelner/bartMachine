@@ -528,6 +528,8 @@ bart::CvOptions cv_options_of(const mxArray* given) {
   if (const mxArray* v = field(given, "q_cvs")) o.q_cvs = numbers_of(v);
   if (const mxArray* v = field(given, "alpha_cvs")) o.alpha_cvs = numbers_of(v);
   if (const mxArray* v = field(given, "num_cuts_cvs")) o.num_cuts_cvs = integers_of(v, "NumCutsCvs");
+  if (const mxArray* v = field(given, "sample_k_cvs")) o.sample_k_cvs = integers_of(v, "SampleKCvs");
+  if (const mxArray* v = field(given, "sparse_cvs")) o.sparse_cvs = integers_of(v, "SparseCvs");
   if (const mxArray* v = field(given, "folds")) o.folds = integers_of(v, "Folds");
   if (const mxArray* v = field(given, "num_folds")) o.num_folds = integer_of(v, "KFolds");
   if (const mxArray* v = field(given, "search")) o.search = static_cast<bart::CvSearch>(integer_of(v, "Search"));

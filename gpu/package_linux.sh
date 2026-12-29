@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# gpu/package_linux.sh OUTPUT_DIR: packs the GPU library and everything it needs but the GPU's driver into
-# OUTPUT_DIR/bartmachine-gpu-<version>-linux-x86_64.tar.xz, which works wherever it is unpacked.
+# gpu/package_linux.sh OUTPUT_DIR: packs the GPU library and everything it needs but the GPU's driver and two files of NVIDIA's into
+# OUTPUT_DIR/bartmachine-gpu-<version>-linux-x86_64.tar.xz, which works wherever it is unpacked. For NVIDIA's GPUs the user runs the package's
+# get_nvidia_files.sh, which downloads those two once NVIDIA's license is accepted: bartMachine does not distribute them.
 #
 #   ACPP_DIR   AdaptiveCpp's installation, by gpu/build_adaptivecpp.sh. Its prefix must not be a folder that any user can
 #              create (such as one in /tmp): AdaptiveCpp also looks for backends there
 #   CUDA_DIR   the CUDA toolkit with the libcudart.so that AdaptiveCpp was built with (the same script leaves it)
-#   LICENSES   a folder with AdaptiveCpp.txt, llvm-spirv.txt and NVIDIA-CUDA-EULA.txt, which no package of the system has (from the same script too)
+#   LICENSES   a folder with AdaptiveCpp.txt and llvm-spirv.txt, which no package of the system has (from the same script too)
 #   BACKENDS   default "cuda hip ocl": NVIDIA, AMD and Intel. A release has all three
 #   LLVM_DIR   the LLVM that AdaptiveCpp was built with (default /usr/lib/llvm-21)
 #   SYSROOT    a tree of an older Ubuntu or Debian to take LLVM and the system's libraries from (default: this machine). The package needs the
@@ -40,16 +41,20 @@ cp -L "$a/hipSYCL/ext/llvm-spirv/bin/llvm-spirv" "$h/ext/llvm-spirv/bin/"
 cp -L "$llvm/bin/opt" "$llvm/bin/llc" "$h/ext/llvm/bin/"
 if [ -n "${GPU_LIB:-}" ]; then cp "$GPU_LIB" "$p/libbartmachine_gpu.so"; else ACPP="${ACPP:-$ACPP_DIR/bin/acpp}" "$here/build.sh" "$p"; fi
 
-# 2. NVIDIA's two files, which its license lets applications distribute only unmodified: no strip, no patchelf
-cp "$CUDA_DIR/nvvm/libdevice/libdevice.10.bc" "$h/ext/bitcode/ptx/"
-cudart="$(readlink -f "$CUDA_DIR/lib64/libcudart.so")"; cp "$cudart" "$p/lib/$(readelf -d "$cudart" | sed -n 's/.*SONAME.*\[\(.*\)\]/\1/p')"
+# 2. The script that downloads NVIDIA's two files. They must be those that AdaptiveCpp was built with
+cudart="$(readlink -f "$CUDA_DIR/lib64/libcudart.so")"
+for f in "$cudart" "$CUDA_DIR/nvvm/libdevice/libdevice.10.bc"; do
+  sum="$(sha256sum "$f" | cut -d ' ' -f 1)"
+  grep -qx "[a-z]*_sha256=$sum" "$here/get_nvidia_files.sh" || { echo "gpu/get_nvidia_files.sh downloads another version than $f ($sum)" >&2; exit 1; }
+done
+install -m 755 "$here/get_nvidia_files.sh" "$p/"
 
 # 3. The other libraries that these need, recursively. Not taken: glibc, libstdc++ and libgcc_s, which every Linux system has and a process must
 # have once; the libraries of the GPUs' drivers (libcuda, and ROCm's libamdhip64 and libhiprtc). All but LLVM get names of their own, so that
 # the program that loads the package (R, Python, ...) never gets one of these copies in place of its own zlib, libxml2, ... or the reverse
 system='^(ld-linux-x86-64|libc|libm|libdl|libpthread|librt|libstdc\+\+|libgcc_s|libcuda|libcudart|libamdhip64|libhiprtc|libacpp-.*|libllvm-to-.*)\.so'
 needed() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }
-elves() { find "$p" -type f ! -name '*.bc' ! -name 'libcudart*' ! -path '*/licenses/*' -exec sh -c 'head -c 4 "$1" | grep -q ELF' _ {} \; -print; }
+elves() { find "$p" -type f ! -name '*.bc' ! -path '*/licenses/*' -exec sh -c 'head -c 4 "$1" | grep -q ELF' _ {} \; -print; }
 own_name() { case "$1" in libLLVM*) echo "$1" ;; *) echo "libbartmachine_gpu_${1#lib}" ;; esac; }
 declare -A from=()
 while true; do
@@ -92,7 +97,7 @@ for f in $(elves); do
 done
 
 # 5. Licenses. The files of Debian and Ubuntu refer to the common texts
-for l in AdaptiveCpp llvm-spirv NVIDIA-CUDA-EULA; do cp "$LICENSES/$l.txt" "$p/licenses/"; done
+for l in AdaptiveCpp llvm-spirv; do cp "$LICENSES/$l.txt" "$p/licenses/"; done
 cp "$here/../LICENSE" "$p/licenses/bartMachine.txt"
 {
   echo "Libraries of $(. "$root/etc/os-release"; echo "$PRETTY_NAME"), changed only in their names and search paths, and stripped:"
@@ -119,9 +124,10 @@ for f in $(elves); do
   # LLVM's folder may appear, and /opt/bartmachine-gpu, where the release is built: AdaptiveCpp looks there only for what the package lacks, and only root can create them. The two of /tmp are libedit's own
   if grep -aoE "/tmp/[A-Za-z0-9_./-]{6,}|/home/[A-Za-z0-9_./-]{4,}|/usr/lib/llvm[A-Za-z0-9_./-]*|$ACPP_DIR[A-Za-z0-9_./-]*" "$f" | sort -u | sed "s|^|${f#"$p"/}: |" | tee /dev/stderr | grep -vE ': (/usr/lib/llvm|/opt/bartmachine-gpu|/tmp/histedit\.|/tmp/\.history)' | grep -q .; then bad=1; fi
 done
-newest() { for f in $(elves) "$p"/lib/libcudart*; do objdump -T "$f" | grep -oE "$1_[0-9.]+" || true; done | sort -Vu | tail -1; }
+newest() { for f in $(elves) "$cudart"; do objdump -T "$f" | grep -oE "$1_[0-9.]+" || true; done | sort -Vu | tail -1; }
 glibc="$(newest GLIBC)"; glibcxx="$(newest GLIBCXX)"
 [ "$bad" = 0 ] || { echo "the package is not self-contained" >&2; exit 1; }
+[ -z "$(find "$p" -name 'libcudart*' -o -name 'libdevice*')" ] || { echo "the package has files of NVIDIA's, which must not be distributed with it" >&2; exit 1; }
 
 # 7. The note for users, and the archive
 acpp_version="$(sed -n 's/.*"version-suffix" *: *"+git\.\([0-9a-f]*\).*/\1/p' "$ACPP_DIR/etc/AdaptiveCpp/acpp-core.json")"
@@ -131,6 +137,10 @@ bartMachine's GPU library $version for Linux x86-64
 Unpack this folder anywhere, keep its files together, and name the library before R, Python, Julia, ... starts:
 
     export BARTMACHINE_GPU_LIBRARY=/path/to/$name/libbartmachine_gpu.so
+
+For a GPU by NVIDIA, also run this once. It downloads two files from NVIDIA (about 47 MB) after you have accepted NVIDIA's license:
+
+    /path/to/$name/get_nvidia_files.sh
 
 Every language of bartMachine $version loads the same file. Then turn the GPU on in the language, for example in R:
 
@@ -144,20 +154,22 @@ The other languages have the same three functions with names in their own style.
 
 What the system must have
   $glibc and $glibcxx or later: Ubuntu 20.04, Debian 11, RHEL 9, Fedora 33 or later
-  NVIDIA   the driver (nvidia-smi works), release 580 or later. Not the CUDA toolkit
+  NVIDIA   the driver (nvidia-smi works), release 580 or later, and the two files that get_nvidia_files.sh downloads. Not the CUDA toolkit
   Intel    Intel's OpenCL driver: package intel-opencl-icd. "auto" does not take a GPU that is part of the processor; "intel" does
   AMD      ROCm 7 in /opt/rocm: packages hip-runtime-amd and rocm-device-libs. NEVER TESTED: no AMD GPU was at hand
 
 If a GPU is not found
+  NVIDIA: did you run get_nvidia_files.sh? Without it there is no lib/libcudart.so.13, and AdaptiveCpp warns that librt-backend-cuda.so cannot be loaded.
   export ACPP_DEBUG_LEVEL=3 makes AdaptiveCpp say what it loads. (1 silences its warnings, such as the one about a missing AMD library.)
   ldd lib/hipSYCL/librt-backend-cuda.so (NVIDIA), -ocl.so (Intel) and -hip.so (AMD) show what is missing. One that cannot be loaded does not
   stop the others.
 The first prediction compiles the kernels for the GPU, which takes some seconds; they are kept in ~/.acpp (or \$ACPP_APPDB_DIR).
 
 What is in it
-  AdaptiveCpp 26.10.0${acpp_version:+ (commit $acpp_version)}, LLVM $(basename "$(ls "$p"/lib/libLLVM.so.*)" | sed 's/libLLVM.so.//'), NVIDIA's CUDA runtime $(basename "$cudart" | sed 's/libcudart.so.//') and libdevice, and the libraries that these use.
-  Their licenses are in licenses/. By using NVIDIA's two files (lib/libcudart.so.13 and lib/hipSYCL/ext/bitcode/ptx/libdevice.10.bc) you agree to
-  licenses/NVIDIA-CUDA-EULA.txt. They may be used only with bartMachine and only on systems with NVIDIA GPUs.
+  AdaptiveCpp 26.10.0${acpp_version:+ (commit $acpp_version)}, LLVM $(basename "$(ls "$p"/lib/libLLVM.so.*)" | sed 's/libLLVM.so.//'), and the libraries that these use. Their licenses are in licenses/.
+  It has no file of NVIDIA's. The two files that get_nvidia_files.sh adds (lib/libcudart.so.13, NVIDIA's CUDA runtime $(basename "$cudart" | sed 's/libcudart.so.//'), and
+  lib/hipSYCL/ext/bitcode/ptx/libdevice.10.bc) are under NVIDIA's license, https://docs.nvidia.com/cuda/eula/index.html, which it puts into
+  licenses/NVIDIA-CUDA-EULA.txt. Do not pass this folder on with them in it. bartMachine is not sponsored or endorsed by NVIDIA.
 END
 tar -C "$out" --owner=0 --group=0 --sort=name -c "$name" | xz -T"${OMP_NUM_THREADS:-2}" -9 > "$p.tar.xz"
 (cd "$out" && sha256sum "$name.tar.xz" > "$name.tar.xz.sha256")

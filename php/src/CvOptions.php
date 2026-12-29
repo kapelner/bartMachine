@@ -40,6 +40,9 @@ final class CvOptions
      * @param ?list<array{int|float, int|float}> $nuQCvs the pairs of nu and q; null: [3, 0.9], [3, 0.99] and [10, 0.75]. Regression only
      * @param ?list<int|float> $alphaCvs the values of alpha; null: that of the Options
      * @param ?list<int> $numCutsCvs the numbers of split points per feature, 0 for the values of the data (R's NULL); null: that of the Options
+     * @param ?list<bool> $sampleKCvs [false, true] compares a k that is drawn with the trees with the fixed values of k: one more setting for each combination of the
+     *     others; null: that of the Options. Not for a MulticlassModel; nor is $sparseCvs
+     * @param ?list<bool> $sparseCvs [true, false] compares models with and without the sparse prior, twice the grid; null: that of the Options
      * @param ?int $kFolds the number of random folds, which follow from the seed (5); ignored with $foldsVec
      * @param ?list<int> $foldsVec the fold of every row, from 0 to the number of folds - 1
      */
@@ -57,6 +60,8 @@ final class CvOptions
         ?int $searchBudget = null,
         ?float $cvChainShare = null,
         ?bool $shareModels = null,
+        public readonly ?array $sampleKCvs = null,
+        public readonly ?array $sparseCvs = null,
     ) {
         foreach ($nuQCvs ?? [] as $pair) {
             if (!is_array($pair) || count($pair) !== 2) {
@@ -119,6 +124,9 @@ final class CvOptions
         $set('q_cvs', 'num_nu_q_cvs', $pairs === null ? null : array_column($pairs, 1), false);
         $set('alpha_cvs', 'num_alpha_cvs', $this->alphaCvs, false);
         $set('num_cuts_cvs', 'num_num_cuts_cvs', $this->numCutsCvs, true);
+        $flags = static fn (?array $values): ?array => $values === null ? null : array_map(static fn (bool $v): int => (int) $v, $values);
+        $set('sample_k_cvs', 'num_sample_k_cvs', $flags($this->sampleKCvs), true);
+        $set('sparse_cvs', 'num_sparse_cvs', $flags($this->sparseCvs), true);
         $cv->num_folds = $this->kFolds;
         if ($this->foldsVec !== null) {
             [$fold, $cv->num_folds] = Native::folds($this->foldsVec, $rows);

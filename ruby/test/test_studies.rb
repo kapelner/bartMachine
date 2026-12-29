@@ -58,6 +58,7 @@ class TestStudies < Minitest::Test
     arguments = { classification: ref.classification, **ref.options }
     grid = { num_trees_cvs: [5, 10], k_cvs: [2, 3], k_folds: 3 }
     grid[:nu_q_cvs] = [[3, 0.9], [10, 0.75]] if regression
+    flags = { sample_k_cvs: [false, true], sparse_cvs: [true, false] }
     more = { alpha_cvs: [0.95, 0.5], num_cuts_cvs: [nil, 20] }
 
     define_method("test_the_errors_of_cross_validation_of_#{kind}_are_rs") do
@@ -81,7 +82,8 @@ class TestStudies < Minitest::Test
     end
 
     { "cv" => {}, "cv_more" => { cv_chain_share: 0.5, loss_function: regression ? "brier" : "log", **more }, "random" => { search: "random", search_budget: 6 },
-      "halving" => { search: :halving, search_budget: 6 }, "bayesopt" => { search: "bayesopt", search_budget: 6 } }.each do |name, given|
+      "halving" => { search: :halving, search_budget: 6 }, "bayesopt" => { search: "bayesopt", search_budget: 6 }, "cv_flags" => flags,
+      "flags_random" => { search: "random", search_budget: 2, **flags } }.each do |name, given|
       define_method("test_fit_cv_#{name}_of_#{kind}_is_rs") do
         shares = []
         result = nil
@@ -285,10 +287,10 @@ class TestStudies < Minitest::Test
 
   # The tests above go through the names by prefix; here, that there are no others
   def test_everything_is_compared
-    known = /\A(k_fold|k_fold_one_chain|select|cv|cv_more|random|halving|bayesopt|convergence_\w+)\.|\Aselection\.(error_by_method|best_method|important_vars_cv)\z/
+    known = /\A(k_fold|k_fold_one_chain|select|cv|cv_more|random|halving|bayesopt|cv_flags|flags_random|convergence_\w+)\.|\Aselection\.(error_by_method|best_method|important_vars_cv)\z/
     single = %w[tree_counts tree_shares split_shares split_probs split_concentrations scaled_weights]
     EXPECTED.each_value { |lines| assert_empty(lines.keys.grep_v(known) - single) }
-    assert_empty(TEXTS.keys.grep_v(/\A(regression|classification)\.(fit|fit_all|cv|cv_random|new_data)\z|\Amulticlass\.(cv|fit|convergence_\w+)\z|\Apermutations\./) - ["few_rows.fit"])
+    assert_empty(TEXTS.keys.grep_v(/\A(regression|classification)\.(fit|fit_all|cv|cv_random|cv_flags|flags_random|new_data)\z|\Amulticlass\.(cv|fit|convergence_\w+)\z|\Apermutations\./) - ["few_rows.fit"])
   end
 
   # The models built on the fits: their predictions warn as the others

@@ -184,6 +184,36 @@ public final class CvOptions {
         }
 
         /**
+         * {@code false, true} compares a k that is drawn with the trees with the fixed values of k: one more setting for each combination of the others
+         * (by default, whether it is drawn is that of the {@link BartOptions}). Not for multiclass models.
+         *
+         * @param sampleK the values
+         * @return this builder
+         */
+        public Builder sampleKCvs(boolean... sampleK) {
+            return array("sample_k_cvs", "num_sample_k_cvs", zeroOrOne(sampleK), sampleK.length);
+        }
+
+        /**
+         * {@code true, false} compares models with and without the sparse prior, twice the grid (by default that of the {@link BartOptions}). Not for
+         * multiclass models.
+         *
+         * @param sparse the values
+         * @return this builder
+         */
+        public Builder sparseCvs(boolean... sparse) {
+            return array("sparse_cvs", "num_sparse_cvs", zeroOrOne(sparse), sparse.length);
+        }
+
+        private static int[] zeroOrOne(boolean[] values) {
+            int[] out = new int[values.length];
+            for (int i = 0; i < out.length; i++) {
+                out[i] = values[i] ? 1 : 0;
+            }
+            return out;
+        }
+
+        /**
          * The number of random folds, which follow from the seed (5).
          *
          * @param kFolds at least 2

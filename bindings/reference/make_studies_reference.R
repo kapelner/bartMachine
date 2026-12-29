@@ -8,6 +8,8 @@
 #                         k_folds = 3): the columns of cv_stats, folds, and prediction, that of the chosen model at the first 9 rows
 #   cv_more.<what>        the same with alpha_cvs = c(0.95, 0.5), num_cuts_cvs = list(NULL, 20), cv_chain_share = 0.5 (classification: loss_function = "Log")
 #   <method>.<what>       the same as cv with search = "random", "halving" or "bayesopt" and search_budget = 6: also trial_<column> of cv_trials
+#   cv_flags.<what>       the same as cv with sample_k_cvs = c(FALSE, TRUE), sparse_cvs = c(TRUE, FALSE); flags_random.<what>: with search = "random",
+#                         search_budget = 2 too (its text in messages.txt: with num_cuts_cvs = list(NULL, 20) and no budget)
 #   select.<what>         var_selection_by_permute(model, num_replicates = 2, num_permutations = 39, num_trees = 10): inclusion, chosen (features x 3 rules, 1 or 0),
 #                         local_cutoffs, global_max_cutoff, global_se_cutoffs
 #   selection.<what>      var_selection_by_permute_cv(model, k_folds = 3, num_replicates = 2, num_permutations = 39, num_trees = 10, num_trees_final = 10):
@@ -56,6 +58,8 @@ study = function(name, X, y, options, regression) {
 	for (method in c("random", "halving", "bayesopt")) {
 		lines = c(lines, cv_lines(method, cv(search = method, search_budget = 6), X))
 	}
+	flags = list(sample_k_cvs = c(FALSE, TRUE), sparse_cvs = c(TRUE, FALSE))
+	lines = c(lines, cv_lines("cv_flags", do.call(cv, flags), X), cv_lines("flags_random", do.call(cv, c(flags, search = "random", search_budget = 2)), X))
 	model = call(bartMachine, num_trees = 10, num_chains = 2, verbose = FALSE)
 	features = model$training_data_features_with_missing_features
 	props = bartMachine:::bart_permuted_inclusion_cpp(bartMachine:::training_predictors(model), bartMachine:::engine_response(model),
@@ -94,6 +98,8 @@ study = function(name, X, y, options, regression) {
 	}
 	text(paste0(name, ".cv"), cv_said())
 	text(paste0(name, ".cv_random"), cv_said(alpha_cvs = c(0.95, 0.5), num_cuts_cvs = list(NULL, 20), search = "random", search_budget = 3))
+	text(paste0(name, ".cv_flags"), do.call(cv_said, flags))
+	text(paste0(name, ".flags_random"), do.call(cv_said, c(flags, list(num_cuts_cvs = list(NULL, 20), search = "random"))))
 	writeLines(lines, file.path(here, "studies", paste0(name, ".txt")), useBytes = TRUE)
 	#new data with a column and a level that the training data do not have
 	new = X[1:3, ]

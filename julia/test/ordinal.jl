@@ -33,9 +33,10 @@ const ORDINAL_CASES = (plain = (;), mixed = (; linear_covariates = "x2", random_
     @test grid.oos_error == grid.log_loss
 
     cv = (; num_trees_cvs = [5, 10], k_folds = 3, (name === :cloglog ? (;) : (; k_cvs = [1, 2]))...)
+    flags = (; sparse_cvs = [true, false], (name === :cloglog ? (;) : (; sample_k_cvs = [false, true]))...)
     more = (; alpha_cvs = [0.95, 0.5], num_cuts_cvs = [nothing, 20])
     for (what, extra) in ("cv" => (;), "cv_more" => (; more..., cv_chain_share = 0.5, loss_function = :log), "random" => (; search = :random, search_budget = 4),
-            "halving" => (; search = :halving, search_budget = 4), "bayesopt" => (; search = :bayesopt, search_budget = 4))
+            "halving" => (; search = :halving, search_budget = 4), "bayesopt" => (; search = :bayesopt, search_budget = 4), "cv_flags" => flags)
         r = bart_machine_cv(X, y; cv..., extra..., given...)
         @test kind(r.model) === :ordinal
         same("$what.prediction", class_probabilities(r.model, map(c -> c[1:9], X)))
@@ -45,7 +46,7 @@ const ORDINAL_CASES = (plain = (;), mixed = (; linear_covariates = "x2", random_
         @test length(compared) >= 7
         foreach(k -> same(k, found[k]), compared)
     end
-    for (what, extra) in ("cv" => (;), "cv_random" => (; more..., search = :random, search_budget = 3))
+    for (what, extra) in ("cv" => (;), "cv_random" => (; more..., search = :random, search_budget = 3), "cv_flags" => flags)
         text, _ = printed(() -> bart_machine_cv(X, y; cv..., extra..., given..., verbose = true))
         @test filter(startswith("  bartMachine CV"), split(text, '\n')) == ORDINAL_TEXTS["$name.$what"]
     end

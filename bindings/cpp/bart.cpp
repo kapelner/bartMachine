@@ -1812,6 +1812,18 @@ CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification,
   require(cv.nu_cvs.size() == cv.q_cvs.size(), "nu_cvs and q_cvs are pairs: they must have the same length");
   require(!classification || cv.nu_cvs.empty(), "nu_cvs and q_cvs are for regression only");
   require(!multiclass || cv.num_cuts_cvs.empty(), "num_cuts_cvs is not available for multiclass models: give num_cuts instead");
+  require(!multiclass || (cv.sample_k_cvs.size() < 2 && cv.sparse_cvs.size() < 2),
+          "sample_k_cvs and sparse_cvs are not available for multiclass models: give sample_k or sparse instead");
+  for (const auto& [name, values] : {std::pair<const char*, const std::vector<int>&>{"sample_k_cvs", cv.sample_k_cvs}, {"sparse_cvs", cv.sparse_cvs}}) {
+    require(values.size() <= 2 && std::all_of(values.begin(), values.end(), [](int v) { return v == 0 || v == 1; }) &&
+                (values.size() < 2 || values[0] != values[1]),
+            std::string(name) + " must be 0, 1 or both, none of them twice");
+  }
+  const std::vector<int> draws = or_else(cv.sample_k_cvs, std::vector<int>{options.sample_k});
+  const std::vector<int> sparse = or_else(cv.sparse_cvs, std::vector<int>{options.sparse});
+  if (!cv.sample_k_cvs.empty()) {
+    k_is_drawn = draws.size() == 1 && draws[0] == 1;
+  }
   const std::vector<int> trees = or_else(cv.num_trees_cvs, std::vector<int>{50, 200});
   const std::vector<double> ks = or_else(cv.k_cvs, k_is_drawn ? std::vector<double>{2} : classification ? std::vector<double>{0.5, 1, 2} : std::vector<double>{2, 3, 5});
   // for classification they are not used, and only have to be valid numbers
@@ -1829,9 +1841,13 @@ CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification,
   CvGrid out;
   out.show_alpha = alphas.size() > 1;
   out.show_cuts = cuts.size() > 1 || cuts[0] != 0;
-  for (int c : cuts) {
+  out.show_sample_k = draws.size() > 1;
+  out.show_sparse = sparse.size() > 1;
+  const auto add_variant = [&](int num_cuts, int is_sparse, int sample_k) {
+    out.starts.push_back(out.size());
+    // compared with fixed values, a drawn k is one setting: k is only where it starts
     for (double a : alphas) {
-      for (double k : ks) {
+      for (double k : out.show_sample_k && sample_k == 1 ? std::vector<double>{2} : ks) {
         for (std::size_t j = 0; j < nus.size(); j++) {
           for (int m : trees) {
             Options o = options;
@@ -1840,16 +1856,27 @@ CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification,
             o.nu = nus[j];
             o.q = qs[j];
             o.alpha = a;
-            o.num_cuts = c;
+            o.num_cuts = num_cuts;
+            o.sample_k = sample_k;
+            o.sparse = is_sparse;
             check(o);
             out.num_trees.push_back(m);
             out.k.push_back(k);
             out.nu.push_back(nus[j]);
             out.q.push_back(qs[j]);
             out.alpha.push_back(a);
-            out.num_cuts.push_back(c);
+            out.num_cuts.push_back(num_cuts);
+            out.sample_k.push_back(sample_k);
+            out.sparse.push_back(is_sparse);
           }
         }
+      }
+    }
+  };
+  for (int c : cuts) {
+    for (int s : sparse) {
+      for (int d : draws) {
+        add_variant(c, s, d);
       }
     }
   }
@@ -1871,7 +1898,9 @@ std::vector<int> cv_folds(const CvOptions& cv, int n, const Options& options) {
 std::string cv_setting_text(const CvGrid& grid, std::size_t g, const std::string& what, bool with_nu_q) {
   return "  bartMachine CV " + what + ": k: " + r_text(grid.k[g]) + (with_nu_q ? " nu, q: " + r_text(grid.nu[g]) + ", " + r_text(grid.q[g]) : "") +
          " m: " + std::to_string(grid.num_trees[g]) + (grid.show_alpha ? " alpha: " + r_text(grid.alpha[g]) : "") +
-         (grid.show_cuts ? " num_cuts: " + (grid.num_cuts[g] == 0 ? "none" : std::to_string(grid.num_cuts[g])) : "") + " \n";
+         (grid.show_cuts ? " num_cuts: " + (grid.num_cuts[g] == 0 ? "none" : std::to_string(grid.num_cuts[g])) : "") +
+         (grid.show_sample_k ? std::string(" sample_k: ") + (grid.sample_k[g] == 1 ? "TRUE" : "FALSE") : "") +
+         (grid.show_sparse ? std::string(" sparse: ") + (grid.sparse[g] == 1 ? "TRUE" : "FALSE") : "") + " \n";
 }
 
 std::vector<std::size_t> increasing(const std::vector<double>& errors) {
@@ -2206,7 +2235,7 @@ namespace {
 // What bartMachineCV() chooses, for every kind of model it tunes
 struct Tuned {
   double k, nu, q, alpha;
-  int num_trees, num_cuts;
+  int num_trees, num_cuts, sample_k, sparse;
   Results stats;
   double share_of_cv;  // of the work, the rest being the final model
   template <class O>
@@ -2217,49 +2246,52 @@ struct Tuned {
     options.alpha = alpha;
     options.num_trees = num_trees;
     options.num_cuts = num_cuts;
-    options.sparse = options.sparse != 0;  // resolved: -1, the default of the model, is on for all models that are tuned
+    options.sample_k = sample_k;
+    options.sparse = sparse != 0;  // resolved: -1, the default of the model, is on for all models that are tuned
   }
 };
 
-// num_cuts is a setting of the whole model, so the grid or the search is run once for each of its values, which are count points of the grid from start on.
+// The grid or the search is run once for each variant of the grid (see CvGrid), which is count points of it from start on.
 // errors_of: the out-of-fold errors at these points; trials_of: the trials of a search between them with a budget
 using ErrorsOf = std::function<std::vector<double>(std::size_t start, std::size_t count, const Progress&)>;
-using TrialsOf = std::function<std::vector<Trial>(std::size_t start, int budget, const Progress&)>;
+using TrialsOf = std::function<std::vector<Trial>(std::size_t start, std::size_t count, int budget, const Progress&)>;
+
+int budget_of(const CvOptions& cv, const internal::CvGrid& grid, std::size_t variant) {
+  return cv.search_budget > 0 ? cv.search_budget : static_cast<int>(grid.size_of(variant));
+}
 
 Tuned tune(const CvOptions& cv, const internal::CvGrid& grid, const std::vector<int>& folds, const ShareDone& progress, const ErrorsOf& errors_of,
            const TrialsOf& trials_of) {
   require(cv.cv_chain_share > 0 && cv.cv_chain_share <= 1, "cv_chain_share must be above 0 and at most 1");
   require(cv.search_budget >= 0 && (cv.search != CvSearch::grid || cv.search_budget == 0),
           "search_budget is for a search, not for a grid, which tries every one of its points, and must not be negative");
-  std::vector<std::size_t> starts;
-  for (std::size_t g = 0; g < grid.size(); g++) {
-    if (g == 0 || grid.num_cuts[g] != grid.num_cuts[g - 1]) {
-      starts.push_back(g);
-    }
+  double settings = 0;
+  for (std::size_t v = 0; v < grid.starts.size(); v++) {
+    settings += cv.search == CvSearch::grid ? static_cast<double>(grid.size_of(v)) : budget_of(cv, grid, v);
   }
-  const std::size_t per_cuts = grid.size() / starts.size();
-  const int budget = cv.search_budget > 0 ? cv.search_budget : static_cast<int>(per_cuts);
   // the final model is counted as one more. A search by halving makes about 3 + 1 + 1/3 models per setting of its budget
   const double builds_per_setting = cv.search == CvSearch::halving ? 4.4 : 1;
-  const double total = (cv.search == CvSearch::grid ? static_cast<double>(grid.size()) : builds_per_setting * budget * static_cast<double>(starts.size())) * cv.num_folds + 1;
+  const double total = builds_per_setting * settings * cv.num_folds + 1;
   const Progress done = builds_of_runs(progress ? ShareDone([&](double share) { return progress(std::min(share, (total - 1) / total)); }) : nullptr, total);
 
   struct Tried {
     double k, nu, q, alpha, num_trees, num_cuts, share, error, round;
+    std::size_t start;  // of its variant
   };
   std::vector<Tried> trials, tried;
-  for (std::size_t start : starts) {
+  for (std::size_t v = 0; v < grid.starts.size(); v++) {
+    const std::size_t start = grid.starts[v], count = grid.size_of(v);
     if (cv.search == CvSearch::grid) {
-      const std::vector<double> errors = errors_of(start, per_cuts, done);
-      for (std::size_t g = start; g < start + per_cuts; g++) {
+      const std::vector<double> errors = errors_of(start, count, done);
+      for (std::size_t g = start; g < start + count; g++) {
         tried.push_back({grid.k[g], grid.nu[g], grid.q[g], grid.alpha[g], static_cast<double>(grid.num_trees[g]), static_cast<double>(grid.num_cuts[g]), 1,
-                         errors[g - start], 0});
+                         errors[g - start], 0, start});
       }
       continue;
     }
-    for (const Trial& t : trials_of(start, budget, done)) {
+    for (const Trial& t : trials_of(start, count, budget_of(cv, grid, v), done)) {
       trials.push_back({t.point[0], t.point[1], t.point[2], t.point[3], t.point[4], static_cast<double>(grid.num_cuts[start]), t.share, t.error,
-                        static_cast<double>(t.round)});
+                        static_cast<double>(t.round), start});
     }
   }
   if (cv.search != CvSearch::grid) {
@@ -2268,7 +2300,7 @@ Tuned tune(const CvOptions& cv, const internal::CvGrid& grid, const std::vector<
     std::stable_sort(sorted.begin(), sorted.end(), [](const Tried& a, const Tried& b) { return a.share != b.share ? a.share > b.share : a.round < b.round; });
     for (const Tried& t : sorted) {
       const bool known = std::any_of(tried.begin(), tried.end(), [&](const Tried& u) {
-        return u.k == t.k && u.nu == t.nu && u.q == t.q && u.num_trees == t.num_trees && u.alpha == t.alpha && u.num_cuts == t.num_cuts;
+        return u.k == t.k && u.nu == t.nu && u.q == t.q && u.num_trees == t.num_trees && u.alpha == t.alpha && u.start == t.start;
       });
       if (!known) {
         tried.push_back(t);
@@ -2291,6 +2323,8 @@ Tuned tune(const CvOptions& cv, const internal::CvGrid& grid, const std::vector<
     return cv_vector(name, std::move(v));
   };
   const auto cuts = [](const Tried& t) { return t.num_cuts == 0 ? NaN : t.num_cuts; };
+  const auto draws_k_at = [&](const Tried& t) { return static_cast<double>(grid.sample_k[t.start]); };
+  const auto sparse_at = [&](const Tried& t) { return static_cast<double>(grid.sparse[t.start]); };
   const double lowest = tried[0].error;
   stats.push_back(column(tried, "k", [](const Tried& t) { return t.k; }));
   stats.push_back(column(tried, "nu", [](const Tried& t) { return t.nu; }));
@@ -2300,6 +2334,12 @@ Tuned tune(const CvOptions& cv, const internal::CvGrid& grid, const std::vector<
   stats.push_back(column(tried, "percent_diff", [&](const Tried& t) { return (t.error - lowest) / lowest * 100; }));
   stats.push_back(column(tried, "alpha", [](const Tried& t) { return t.alpha; }));
   stats.push_back(column(tried, "num_cuts", cuts));
+  if (grid.show_sample_k) {
+    stats.push_back(column(tried, "sample_k", draws_k_at));
+  }
+  if (grid.show_sparse) {
+    stats.push_back(column(tried, "sparse", sparse_at));
+  }
   stats.push_back(column(tried, "share", [](const Tried& t) { return t.share; }));
   stats.push_back(cv_vector("folds", cv_doubles(folds)));
   if (cv.search != CvSearch::grid) {
@@ -2312,16 +2352,24 @@ Tuned tune(const CvOptions& cv, const internal::CvGrid& grid, const std::vector<
     stats.push_back(column(trials, "trial_oos_error", [](const Tried& t) { return t.error; }));
     stats.push_back(column(trials, "trial_round", [](const Tried& t) { return t.round; }));
     stats.push_back(column(trials, "trial_num_cuts", cuts));
+    if (grid.show_sample_k) {
+      stats.push_back(column(trials, "trial_sample_k", draws_k_at));
+    }
+    if (grid.show_sparse) {
+      stats.push_back(column(trials, "trial_sparse", sparse_at));
+    }
   }
-  return {tried[0].k, tried[0].nu, tried[0].q, tried[0].alpha, static_cast<int>(tried[0].num_trees), static_cast<int>(tried[0].num_cuts), std::move(stats),
+  return {tried[0].k, tried[0].nu, tried[0].q, tried[0].alpha, static_cast<int>(tried[0].num_trees), static_cast<int>(tried[0].num_cuts),
+          grid.sample_k[tried[0].start], grid.sparse[tried[0].start], std::move(stats),
           (total - 1) / total};
 }
 
-// The ranges of a search: the ends of the values in the grid
-HyperparameterRanges ranges_of(const internal::CvGrid& grid) {
+// The ranges of a search: the ends of the values in the count points of the grid from start on
+HyperparameterRanges ranges_of(const internal::CvGrid& grid, std::size_t start, std::size_t count) {
   using Scale = SearchRange::Scale;
   const auto range = [&](const auto& values, Scale scale, bool whole) {
-    const auto ends = std::minmax_element(values.begin(), values.end());
+    const auto first = values.begin() + static_cast<std::ptrdiff_t>(start);
+    const auto ends = std::minmax_element(first, first + static_cast<std::ptrdiff_t>(count));
     return SearchRange{static_cast<double>(*ends.first), static_cast<double>(*ends.second), scale, whole};
   };
   return {range(grid.k, Scale::log, false), range(grid.nu, Scale::log, false), range(grid.q, Scale::log_complement, false),
@@ -2336,6 +2384,8 @@ SearchMethod method_of(CvSearch search) {
 template <class O>
 O options_at(O options, const internal::CvGrid& grid, std::size_t g) {
   options.num_cuts = grid.num_cuts[g];
+  options.sample_k = grid.sample_k[g];
+  options.sparse = grid.sparse[g];
   options.num_trees = grid.num_trees[g];
   options.k = grid.k[g];
   options.nu = grid.nu[g];
@@ -2376,10 +2426,10 @@ CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, co
       errors.push_back(cv_error(options.classification, cv.loss, y, y_hat.data() + g * n, n, cv.prob_rule));
     }
     return errors;
-  }, [&](std::size_t start, int budget, const Progress& done) {
+  }, [&](std::size_t start, std::size_t count, int budget, const Progress& done) {
     const auto problem = problem_at(start);
     return search_hyperparameters(
-        problem->spec, problem->data, folds, cv.num_folds, ranges_of(grid), method_of(cv.search), budget,
+        problem->spec, problem->data, folds, cv.num_folds, ranges_of(grid, start, count), method_of(cv.search), budget,
         !options.classification ? Loss::rmse : cv.loss == CvLoss::brier ? Loss::brier : cv.loss == CvLoss::log ? Loss::log : Loss::misclassified, cv.prob_rule,
         options.has_seed ? options.seed : fresh_seed(), num_threads, done, least_share);
   });
@@ -2398,11 +2448,26 @@ std::string cv_try_messages(const FitOptions& options, const CvOptions& cv) {
     }
     return out;
   }
-  const std::size_t num_cuts = std::max<std::size_t>(1, cv.num_cuts_cvs.size());
-  const int budget = cv.search_budget > 0 ? cv.search_budget : static_cast<int>(grid.size() / num_cuts);
+  std::vector<int> budgets;
+  for (std::size_t v = 0; v < grid.starts.size(); v++) {
+    const int budget = budget_of(cv, grid, v);
+    if (std::find(budgets.begin(), budgets.end(), budget) == budgets.end()) {
+      budgets.push_back(budget);
+    }
+  }
+  std::string work, compared;
+  for (int budget : budgets) {
+    work += (work.empty() ? "" : " or ") + std::to_string(budget);
+  }
+  int num_compared = 0;
+  for (const auto& [name, shown] : {std::pair<const char*, bool>{"num_cuts", cv.num_cuts_cvs.size() > 1}, {"sample_k", grid.show_sample_k}, {"sparse", grid.show_sparse}}) {
+    if (shown) {
+      compared += (num_compared++ > 0 ? ", " : "") + std::string(name);
+    }
+  }
   static const char* const names[] = {"grid", "random", "halving", "bayesopt"};
-  return std::string("  bartMachine CV searches (") + names[static_cast<int>(cv.search)] + ") with the work of " + std::to_string(budget) + " settings" +
-         (num_cuts > 1 ? " for each of the " + std::to_string(num_cuts) + " values of num_cuts" : "") + "\n";
+  return std::string("  bartMachine CV searches (") + names[static_cast<int>(cv.search)] + ") with the work of " + work + " settings" +
+         (num_compared > 0 ? " for each of the " + std::to_string(grid.starts.size()) + (num_compared == 1 ? " values of " : " combinations of ") + compared : "") + "\n";
 }
 
 std::string cv_win_message(const FitOptions& options, const CvOptions& cv, const Results& stats) {
@@ -2421,6 +2486,10 @@ std::string cv_win_message(const FitOptions& options, const CvOptions& cv, const
   best.num_cuts = {std::isnan(first("num_cuts")) ? 0 : static_cast<int>(first("num_cuts"))};
   best.show_alpha = tried.show_alpha;
   best.show_cuts = tried.show_cuts;
+  best.show_sample_k = tried.show_sample_k;
+  best.show_sparse = tried.show_sparse;
+  best.sample_k = {tried.show_sample_k ? static_cast<int>(first("sample_k")) : 0};
+  best.sparse = {tried.show_sparse ? static_cast<int>(first("sparse")) : 0};
   return internal::cv_setting_text(best, 0, "win", !options.classification);
 }
 
@@ -2970,6 +3039,7 @@ OrdinalLoss ordinal_loss(CvLoss loss) {
 // The grid of bartMachineCV() for an ordinal model: that of a classification, without a k for the cloglog link
 internal::CvGrid ordinal_grid(const CvOptions& cv, const ExtendedFitOptions& options) {
   require(options.ordinal_link != 1 || cv.k_cvs.size() <= 1, "k has no effect with the cloglog link: leave k_cvs out");
+  require(options.ordinal_link != 1 || cv.sample_k_cvs.empty(), "k has no effect with the cloglog link: leave sample_k_cvs out");
   FitOptions o = options;
   o.classification = true;
   return internal::cv_grid(cv, o, true, options.ordinal_link == 1 || options.sample_k == 1, false);
@@ -3079,9 +3149,9 @@ OrdinalCvModel fit_ordinal_cv(const Table& data, const std::int32_t* level, cons
       errors.push_back(loss_of(ordinal_errors(level, prob.data() + g * static_cast<std::size_t>(n) * K, n, K), ordinal_loss(cv.loss)));
     }
     return errors;
-  }, [&](std::size_t start, int budget, const Progress& done) {
+  }, [&](std::size_t start, std::size_t count, int budget, const Progress& done) {
     const auto [problem, spec] = problem_at(start);
-    return ordinal_search_hyperparameters(spec, problem.ordinal(), folds, cv.num_folds, ranges_of(grid), method_of(cv.search), budget, ordinal_loss(cv.loss),
+    return ordinal_search_hyperparameters(spec, problem.ordinal(), folds, cv.num_folds, ranges_of(grid, start, count), method_of(cv.search), budget, ordinal_loss(cv.loss),
                                           options.has_seed ? options.seed : fresh_seed(), num_threads, done);
   });
   ExtendedFitOptions chosen = options;

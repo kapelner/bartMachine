@@ -93,6 +93,8 @@ class OrdinalTest {
         Map<String, CvOptions.Builder> cases = new LinkedHashMap<>();
         cases.put("cv", grid(name));
         cases.put("cv_more", grid(name).alphaCvs(0.95, 0.5).numCutsCvs(0, 20).cvChainShare(0.5).lossFunction(Loss.LOG));
+        CvOptions.Builder flags = grid(name).sparseCvs(true, false);
+        cases.put("cv_flags", name.equals("cloglog") ? flags : flags.sampleKCvs(false, true));
         for (CvOptions.Search search : List.of(CvOptions.Search.RANDOM, CvOptions.Search.HALVING, CvOptions.Search.BAYESOPT)) {
             cases.put(search.name().toLowerCase(java.util.Locale.ROOT), grid(name).search(search).searchBudget(4));
         }
@@ -110,8 +112,8 @@ class OrdinalTest {
                 assertEquals(c.getKey().startsWith("cv"), fit.cvTrials() == null);
             }
         }
-        for (String what : List.of("cv", "cv_random")) {
-            CvOptions options = what.equals("cv") ? grid(name).build()
+        for (String what : List.of("cv", "cv_random", "cv_flags")) {
+            CvOptions options = !what.equals("cv_random") ? cases.get(what).build()
                     : grid(name).alphaCvs(0.95, 0.5).numCutsCvs(0, 20).search(CvOptions.Search.RANDOM).searchBudget(3).build();
             DataTable data = ExtendedTest.all();
             String[] y = response();

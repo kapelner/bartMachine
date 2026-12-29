@@ -37,7 +37,7 @@ func ordinalAdditions(name string) *ExtendedOptions {
 	return e
 }
 
-// ordinalTuning are the settings of the reference cv, cv_more, random, halving, bayesopt or cv_random (that of the messages).
+// ordinalTuning are the settings of the reference cv, cv_more, random, halving, bayesopt, cv_flags or cv_random (that of the messages).
 func ordinalTuning(name, what string) *CVOptions {
 	cv := DefaultCVOptions()
 	cv.NumTreesCVs, cv.Folds = []int{5, 10}, Folds{KFolds: 3}
@@ -52,6 +52,11 @@ func ordinalTuning(name, what string) *CVOptions {
 		cv.CVChainShare, cv.LossFunction = 0.5, LogLoss
 	case "cv_random":
 		cv.Search, cv.SearchBudget = RandomSearch, 3
+	case "cv_flags":
+		cv.SparseCVs = []bool{true, false}
+		if name != "cloglog" {
+			cv.SampleKCVs = []bool{false, true}
+		}
 	case "random":
 		cv.Search, cv.SearchBudget = RandomSearch, 4
 	case "halving":
@@ -111,7 +116,7 @@ func TestOrdinalFunctionsAreRs(t *testing.T) {
 				t.Error(r.OOSError, r.LogLoss)
 			}
 
-			for _, what := range []string{"cv", "cv_more", "random", "halving", "bayesopt"} {
+			for _, what := range []string{"cv", "cv_more", "random", "halving", "bayesopt", "cv_flags"} {
 				fit, err := BartMachineOrdinalCV(background, x, y, levels, smallExtended(2), e, ordinalTuning(name, what))
 				must(err)
 				p, err := fit.Model.Predict(background, nine, 0.95, false)
@@ -124,7 +129,7 @@ func TestOrdinalFunctionsAreRs(t *testing.T) {
 					t.Error(what, fit.Model.Kind(), fit.CVTrials.Names())
 				}
 			}
-			for _, what := range []string{"cv", "cv_random"} {
+			for _, what := range []string{"cv", "cv_random", "cv_flags"} {
 				out, warnings := said(t, func() error {
 					o := smallExtended(2)
 					o.Verbose = true

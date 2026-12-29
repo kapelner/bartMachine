@@ -11,6 +11,7 @@
 #                         probabilities of the chosen model at the first 9 rows
 #   cv_more.<what>        the same with alpha_cvs = c(0.95, 0.5), num_cuts_cvs = list(NULL, 20), cv_chain_share = 0.5, loss_function = "Log"
 #   <method>.<what>       the same as cv with search = "random", "halving" or "bayesopt" and search_budget = 4: also trial_<column> of cv_trials
+#   cv_flags.<what>       the same as cv with sparse_cvs = c(TRUE, FALSE) and, but for cloglog, sample_k_cvs = c(FALSE, TRUE)
 #   test_<what>.<...>     cov_importance_test(model, covariates, num_permutations = 5): fit, permuted_fits, p_value; what: x1, all (no covariates), stop (x1 and x2 for plain and
 #                         cloglog, x1 for mixed, with num_permutations = 19, stop_alpha = 0.15) and, for mixed, linear (x2) and groups (g)
 #   pd.<what>             pd_plot(model, "x1", levs = c(0.1, 0.5, 0.9)): values, averages (values x draws x levels), latent (values x draws);
@@ -54,9 +55,12 @@ study = function(name, ...) {
 	cv_lines("cv", cv())
 	cv_lines("cv_more", cv(alpha_cvs = c(0.95, 0.5), num_cuts_cvs = list(NULL, 20), cv_chain_share = 0.5, loss_function = "Log"))
 	for (method in c("random", "halving", "bayesopt")) cv_lines(method, cv(search = method, search_budget = 4))
+	flags = if (name == "cloglog") list(sparse_cvs = c(TRUE, FALSE)) else list(sample_k_cvs = c(FALSE, TRUE), sparse_cvs = c(TRUE, FALSE))
+	cv_lines("cv_flags", do.call(cv, flags))
 	said = function(...) grep("^  bartMachine CV", capture.output(cv(verbose = TRUE, ...)), value = TRUE)
 	text(paste0(name, ".cv"), said())
 	text(paste0(name, ".cv_random"), said(alpha_cvs = c(0.95, 0.5), num_cuts_cvs = list(NULL, 20), search = "random", search_budget = 3))
+	text(paste0(name, ".cv_flags"), do.call(said, flags))
 
 	model = do.call(bartMachine, c(given, list(num_trees = 10)))
 	features = model$training_data_features_with_missing_features

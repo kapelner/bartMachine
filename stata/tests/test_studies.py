@@ -79,18 +79,26 @@ def check_cv(stata, name, expected):
     return compared
 
 
-@pytest.mark.parametrize("name", ["cv", "cv_more", "random", "halving", "bayesopt"])
+@pytest.mark.parametrize("name", ["cv", "cv_more", "random", "halving", "bayesopt", "cv_flags", "flags_random"])
 def test_fit_cv_is_rs(stata, ref, expected, name):
     stata.set_data(ref.columns)
     extra = "" if name == "cv" else f"search({name}) search_budget(6)"
     if name == "cv_more":
         extra = f"{MORE} cv_chain_share(0.5)" + (" loss_function(log)" if ref.classification else "")
+    if "flags" in name:
+        extra = "sample_k_cvs(0 1) sparse_cvs(1 0)" + (" search(random) search_budget(2)" if name == "flags_random" else "")
     result = fit_cv(stata, ref, extra + " genfolds(fold)")
     compared = check_cv(stata, name, expected)
-    assert result.shown.startswith("Cross-validation: ") and result.macros["has_cv_trials"] == ("1" if name in ("random", "halving", "bayesopt") else "0")
+    assert result.shown.startswith("Cross-validation: ") and result.macros["has_cv_trials"] == ("1" if name in ("random", "halving", "bayesopt", "flags_random") else "0")
     stata.ok("predict", newvars="p", model="bartmachine", options="", clevel="95")
     assert stata.column("p")[:9] == expected[f"{name}.prediction"]
     assert compared == {key for key in expected if key.startswith(name + ".")}
+    if name == "cv_flags":  # the options that ref.options has already are left out, as an option cannot be given twice
+        chosen = result.macros["best_options"].split()
+        assert {"sample_k", "nosample_k"} & set(chosen) and {"sparse", "nosparse"} & set(chosen)
+        others = " ".join(word for word in options_of(ref).split() if word.removeprefix("no") not in ("sample_k", "sparse"))
+        stata.ok("fit", **variables(ref), options=f"{others} {' '.join(chosen)} name(again)")
+        assert host.model("again").to_bytes() == host.model("bartmachine").to_bytes()
     if name == "cv":  # a model like any other, which later commands fit again with the chosen setting
         stata.ok("fit", **variables(ref), options=options_of(ref, f"{result.macros['best_options']} name(again)"))
         assert host.model("again").to_bytes() == host.model("bartmachine").to_bytes()
@@ -279,7 +287,9 @@ def test_messages_of_a_fit_are_rs(stata, ref):
 
 def test_messages_of_fit_cv_are_rs(stata, ref):
     stata.set_data(ref.columns)
-    for name, extra in (("cv", ""), ("cv_random", f"{MORE} search(random) search_budget(3)")):
+    flags = "sample_k_cvs(0 1) sparse_cvs(1 0)"
+    for name, extra in (("cv", ""), ("cv_random", f"{MORE} search(random) search_budget(3)"), ("cv_flags", flags),
+                        ("flags_random", f"{flags} num_cuts_cvs(0 20) search(random)")):
         assert "bartMachine CV" not in fit_cv(stata, ref, extra).shown
         shown = lines(fit_cv(stata, ref, extra + " verbose").shown)
         said = [line for line in shown if not line.startswith("Cross-validation: ")]  # the package's own line

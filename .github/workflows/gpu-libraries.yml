@@ -1,10 +1,11 @@
 # The prebuilt GPU library for Linux (NVIDIA, AMD, Intel), macOS (Apple) and Windows (NVIDIA): one download each, which needs only the GPU's driver and serves
-# all 14 languages (gpu/README.md). On a tag gpu-v<version of the engine> the three go into a draft of a GitHub release, which a person looks at and publishes.
+# all 14 languages (gpu/README.md). NVIDIA's GPUs also need two files that the package's get_nvidia_files downloads from NVIDIA; none of the packages has them. On a tag gpu-v<version of the engine> the three go into a draft of a GitHub release, which a person looks at and publishes.
 # On a push to a branch, or by hand from the Actions tab, they are built and tested the same and are only artifacts of the run:
 #   bartmachine-gpu-linux-x86_64, bartmachine-gpu-macos-aarch64, bartmachine-gpu-windows-x86_64
 #
 # What is tested here: every package is unpacked in another folder and loaded by the libbart of native-libraries.yml in an environment without the paths of the
-# build (gpu/check_package.py). GitHub's Macs have a GPU, so there the predictions are compared with the CPU's too. The Linux and Windows
+# build (gpu/check_package.py), first as it is and then with NVIDIA's two files. To test that download, the workflow accepts NVIDIA's license; the files stay on
+# GitHub's machine and are in no artifact. GitHub's Macs have a GPU, so there the predictions are compared with the CPU's too. The Linux and Windows
 # machines have none: run cpp_tests' test_gpu "[real]" with these two packages on a machine that has one before a release (for Windows it is the artifact
 # test_gpu-windows-x86_64).
 #
@@ -161,7 +162,25 @@ jobs:
             brew install libomp
             options=(--expect apple --with "$(brew --prefix libomp)/lib/libomp.dylib")
           fi
-          python gpu/check_package.py engine/${{ matrix.platform }}/* unpacked/* ${options[@]+"${options[@]}"}
+          python gpu/check_package.py engine/${{ matrix.platform }}/* unpacked/* --nvidia-files no ${options[@]+"${options[@]}"}
+      - name: download NVIDIA's files as a user does, and load it again
+        if: matrix.platform != 'macos-aarch64'
+        env:
+          ACPP_DEBUG_LEVEL: 2
+        run: |
+          cd unpacked/*/
+          if [ "$RUNNER_OS" = Windows ]; then
+            helper=(cmd //c '.\get_nvidia_files.cmd') accept=-AcceptNvidiaLicense
+          else
+            helper=(./get_nvidia_files.sh) accept=--accept-nvidia-license
+          fi
+          if "${helper[@]}" < /dev/null; then echo "::error::it did not wait for the license to be accepted"; exit 1; fi
+          python "$GITHUB_WORKSPACE/gpu/check_package.py" "$GITHUB_WORKSPACE"/engine/${{ matrix.platform }}/* . --nvidia-files no
+          "${helper[@]}" "$accept"
+          "${helper[@]}" "$accept" | grep 'here already'
+          [ -s licenses/NVIDIA-CUDA-EULA.txt ]
+          [ -z "$(find . -name '.nvidia*')" ]
+          python "$GITHUB_WORKSPACE/gpu/check_package.py" "$GITHUB_WORKSPACE"/engine/${{ matrix.platform }}/* . --nvidia-files yes
       - name: compare the GPU's predictions with the CPU's
         if: matrix.platform == 'macos-aarch64'
         run: |
@@ -264,5 +283,7 @@ jobs:
             echo "- Linux x86-64: GPUs by NVIDIA and Intel; AMD's are included but have never been tested"
             echo "- macOS 26 on Apple's processors"
             echo "- Windows x64: GPUs by NVIDIA"
+            echo
+            echo "For a GPU by NVIDIA, run get_nvidia_files.sh (Linux) or get_nvidia_files.cmd (Windows) in the unpacked folder once. It downloads two files of NVIDIA's CUDA toolkit from NVIDIA after you have accepted NVIDIA's license. They are not part of these downloads. bartMachine is not sponsored or endorsed by NVIDIA."
           } > notes.md
           gh release create "$GITHUB_REF_NAME" --draft --latest=false --title "GPU library $version" --notes-file notes.md out/*

@@ -46,10 +46,15 @@ split priors (`cov_prior_vec`).
 
 ## CRAN release of 2.4.0
 
-CRAN has 1.4.4, and gets 2.4.0 as the first 2.x version. Open are the steps that go outside the repository. 2.3.0 was released on GitHub on 2026-12-27
+CRAN has 1.4.4, then gets 1.4.5, and 2.4.0 as the first 2.x version. Open are the steps that go outside the repository. 2.3.0 was released on GitHub on 2026-12-27
 (FINISHED.md, 2.3.0). R-universe builds from `master`, so its users have the development version now, and with it the changes that break bartMan and bartXViz:
 the notes to their maintainers are the most urgent of these steps.
 
+The order (the maintainer's decisions of 2026-12-28 and 29): 1.4.5 goes to CRAN first, as users need its `bart_machine_export()` to convert their saved models. 2.4.0 follows when the model diagnostics are in all 14 languages.
+
+- [ ] Submit 1.4.5 (the tag `v1.4.5`, the last version with the Java engine). It is ready (the maintainer, 2026-12-29); bartMachineJARs 1.2.4, which it needs, is on CRAN.
+- [ ] Once 1.4.5 is on CRAN: the README and the vignette send users who convert saved models to CRAN's 1.4.5 (then to its archive) instead of the tag on GitHub, and `R/cran-comments.md` compares 2.4.0 with 1.4.5.
+- [ ] Finish the model diagnostics in the 13 other languages before the submission of 2.4.0 ("The other languages: what R does that they don't yet").
 - [ ] win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
       come by e-mail to the maintainer).
 - [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. Say in them that installing it from GitHub
@@ -60,7 +65,6 @@ the notes to their maintainers are the most urgent of these steps.
       patched bartMan and bartXViz. tidytreatment, the eighth reverse dependency (`Enhances`), has its part in `scripts/revdep/direct_checks.R` now; its results, with those of
       `epred_draws()`, `predicted_draws()` and `residual_draws()`, are not in `cran-comments.md` yet.
 - [ ] Rewrite `R/cran-comments.md`, which presents 2.3.0, for 2.4.0 and fill in its TODOs (the date of the notes, the remote checks, the repeated reverse-dependency check), then submit.
-      Decide before whether 1.4.5 goes to CRAN first: users need its `bart_machine_export()` to convert their saved models, for which the README and the vignette send them to the tag `v1.4.5`.
 
 ## 2.4.0: the other languages
 
@@ -86,6 +90,7 @@ nonparametric errors and the log-linear models, which R got last, are in every l
 
 - [ ] (2.4.0) The checks of models in every language: `check_calibration`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation`, `log_predictive_density` and `print.bartMachine_check`. The numerics are
       in the engine (`bart_checks.h`, and `bart_held_out.h` for the fits to the folds); the C and C++ interfaces, the packages and their plots are missing.
+- [ ] (2.4.0) The model diagnostics in the vignettes: R's (`R/vignettes/bartMachine.Rnw`) first, then those of the languages (`bindings/vignette/`) when their packages have them.
 - [ ] (Optional, no version planned.) `check_survival_predictions()` for competing risks (a cause-specific Brier score and Aalen-Johansen curves).
 
 ### The MCP server without R or a clone of the repository
@@ -147,6 +152,16 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
 
 No new kind of model is planned. Soft splits, the one that would have changed the core assumption, stay an experiment (see "Not planned").
 
+### Cross-validation of the noise model
+
+`bartMachineCV()` chooses a regression by the out-of-fold RMSE, which sees only the predicted mean, and it refuses heteroskedastic models. So it cannot say whether the noise varies, and it
+compares k and (nu, q), which also set the spread, by the mean alone.
+
+- [ ] (2.4.0) `loss_function = "log_density"` for regression in `bartMachineCV()` and `k_fold_cv()`: the out-of-fold log predictive density of `log_predictive_density()`, and
+      `heteroskedastic_cvs = c(FALSE, TRUE)`, which compares models with one error variance and with a variance forest by it. Off by default, with results unchanged bit for bit; in R, the C and C++
+      interfaces and the 13 languages. Then a study, with its rule fixed beforehand, of what the new loss chooses for k and (nu, q) against the RMSE: error of f, coverage of f and of y, log density.
+      What it cannot do: warn of k = 5 with intervals for f that are too narrow. No score of y sees that (FINISHED.md, "bartMachineCV grid: k = 5 and alpha = 0.3").
+
 ### Random intercepts: the interval of the variance between groups
 
 - [ ] (No version planned.) With 20 groups the 95% interval of the variance between groups covers 0.82 at n = 500 and 0.77 at n = 2,000 (100 replicates, standard error 0.04; `sim-grouped` in `calibration/REPORT-extended.md`). Predictions
@@ -183,8 +198,9 @@ serves all 14 languages, and models are still fitted on the CPU.
 - [ ] Run `test_gpu "[real]"` on an AMD GPU (`scripts/gpu/amd/`). The first kernels compile to AMD's machine code, but no AMD GPU was available to run them.
 - [ ] Time the features on a GPU made for computing. The Quadro T2000 computes in double precision at 1/32 of its speed in single, so such a GPU should gain
       more. Causal effects and projection weights, which gain only 2x on the T2000, depend most on it.
-- [ ] Publish the prebuilt GPU libraries (`gpu-libraries.yml`): the three packages pass on GitHub, and those for Linux and Windows on the T2000. Needs the maintainer: NVIDIA's
-      license, the tag `gpu-v2.3.0` and the draft release. Name no download in the documents before that. Not run: a Mac that is not virtual.
+- [ ] Publish the prebuilt GPU libraries (`gpu-libraries.yml`), once the engine of 2.4.0 is final: push the tag `gpu-v2.4.0`, which makes the draft release; run `test_gpu "[real]"` on the T2000
+      with the draft's packages for Linux and Windows after `get_nvidia_files`; publish. The packages contain no file of NVIDIA's (FINISHED.md, 2.5.0). Name no download in the documents before that.
+      Not run: a Mac that is not virtual.
 - [ ] Stata's `net install` takes at most 100 files, and the package has 99, so one more command fits only without a help file of its own. Before the next command: a second package
       for the do-files and the vignette (3 files), or for a group of commands. `help bart_machine_gpu_status` and `help bart_machine_gpu_devices` find nothing now: they
       are described in `help set_bart_machine_gpu`.

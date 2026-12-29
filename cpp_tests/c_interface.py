@@ -23,7 +23,9 @@ class Options(c.Structure):
 class CvOptions(c.Structure):
     _fields_ = [("size", c.c_size_t), ("num_trees_cvs", ptr), ("num_num_trees_cvs", i32), ("k_cvs", ptr), ("num_k_cvs", i32), ("nu_cvs", ptr), ("q_cvs", ptr),
                 ("num_nu_q_cvs", i32), ("alpha_cvs", ptr), ("num_alpha_cvs", i32), ("num_cuts_cvs", ptr), ("num_num_cuts_cvs", i32), ("folds", ptr),
-                ("num_folds", i32), ("search", i32), ("search_budget", i32), ("loss", i32), ("prob_rule", f64), ("cv_chain_share", f64), ("share_models", i32)]
+                ("num_folds", i32), ("search", i32), ("search_budget", i32), ("loss", i32), ("prob_rule", f64), ("cv_chain_share", f64), ("share_models", i32),
+                # added in 2.4.0
+                ("sample_k_cvs", ptr), ("num_sample_k_cvs", i32), ("sparse_cvs", ptr), ("num_sparse_cvs", i32)]
 
 
 class MulticlassOptions(c.Structure):

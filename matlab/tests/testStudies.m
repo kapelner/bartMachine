@@ -183,7 +183,8 @@ loss = 'log';
 if ~ref.classification, loss = []; end
 cases = {'cv', {}; 'cv_more', {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20], 'CvChainShare', 0.5, 'LossFunction', loss}; ...
          'random', {'Search', 'random', 'SearchBudget', 6}; 'halving', {'Search', 'halving', 'SearchBudget', 6}; ...
-         'bayesopt', {'Search', 'bayesopt', 'SearchBudget', 6}};
+         'bayesopt', {'Search', 'bayesopt', 'SearchBudget', 6}; 'cv_flags', {'SampleKCvs', [false true], 'SparseCvs', [true false]}; ...
+         'flags_random', {'SampleKCvs', [false true], 'SparseCvs', [true false], 'Search', 'random', 'SearchBudget', 2}};
 grid = gridOf(kind);
 for i = 1:size(cases, 1)
     shares('reset');
@@ -193,7 +194,7 @@ for i = 1:size(cases, 1)
     assert(isempty(text) && ~isempty(seen) && issorted(seen) && seen(1) >= 0 && seen(end) <= 1);
     assert(isa(model, 'bartmachine.BartModel') && model.Classification == ref.classification);
     sameAll(kind, cases{i, 1}, foundBy(cv, predictionOf(model, ref.X)));
-    assert(isempty(cv.CvTrials) == (i <= 2) && model.NumTrees == cv.CvStats.num_trees(1));
+    assert(isempty(cv.CvTrials) == ~any(strcmp('Search', cases{i, 2}(1:2:end))) && model.NumTrees == cv.CvStats.num_trees(1));
 end
 % the folds given are the folds used
 [model, cv] = bartmachine.bartMachineCV(ref.X, ref.y, ref.options{:}, grid{:}, 'KFolds', [], 'FoldsVec', cv.Folds);
@@ -203,8 +204,10 @@ end
 function fitCvPrints(kind)
 ref = reference(kind);
 o = [ref.options, gridOf(kind), {'NumThreads', threadsOf(), 'Verbose', true}];
-cases = {'cv', {}; 'cv_random', {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20], 'Search', 'random', 'SearchBudget', 3}};
-for i = 1:2
+cases = {'cv', {}; 'cv_random', {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20], 'Search', 'random', 'SearchBudget', 3}; ...
+         'cv_flags', {'SampleKCvs', [false true], 'SparseCvs', [true false]}; ...
+         'flags_random', {'SampleKCvs', [false true], 'SparseCvs', [true false], 'NumCutsCvs', [0 20], 'Search', 'random'}};
+for i = 1:size(cases, 1)
     cv = [];
     text = evalc('[~, cv] = bartmachine.bartMachineCV(ref.X, ref.y, o{:}, cases{i, 2}{:});');
     % R's lines about the settings, and then what R prints of the model with the chosen one

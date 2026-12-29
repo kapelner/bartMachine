@@ -409,6 +409,7 @@ struct CvOptions {
   std::vector<int> num_trees_cvs;
   std::vector<double> k_cvs, nu_cvs, q_cvs, alpha_cvs;  // nu_cvs and q_cvs are pairs (nu_q_cvs), for regression only
   std::vector<int> num_cuts_cvs;                        // 0: the values of the data
+  std::vector<int> sample_k_cvs, sparse_cvs;            // 0 and 1: compares both; one value is that of the option, none leaves it. With a drawn k only k = 2 is tried
   std::vector<int> folds;                               // 1, ..., num_folds for every row; empty: at random
   int num_folds = 5;                                    // k_folds
   CvSearch search = CvSearch::grid;                     // but for the grid, the values above are the ends of the ranges
@@ -422,7 +423,7 @@ struct CvOptions {
 // The settings tried, in the order of their errors, the chosen one first (R's cv_stats): k, nu, q, num_trees, oos_error, percent_diff ("% diff with
 // lowest"), alpha, num_cuts (NaN: the values of the data), share (of the length of the chains the error is from; 1 for a grid). folds (n). With a search
 // also its trials in their order (R's cv_trials): trial_k, trial_nu, trial_q, trial_alpha, trial_num_trees, trial_share, trial_oos_error, trial_round,
-// trial_num_cuts.
+// trial_num_cuts. With two values of sample_k_cvs or sparse_cvs also sample_k or sparse (1 or 0), and trial_sample_k or trial_sparse.
 struct CvModel;
 CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress = nullptr);
 struct CvModel {

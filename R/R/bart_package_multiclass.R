@@ -492,7 +492,7 @@ convergence_quantities_multiclass = function(bart_machine, rows){
 ##the out-of-fold class probabilities scored by loss_function: the multiclass Brier score, the log loss or the misclassification error),
 ##then the model of the best setting built on all the data
 build_bart_machine_cv_multiclass = function(X, y, dots, num_trees_cvs, k_cvs, nu_q_cvs, k_folds, folds_vec, verbose, loss_function,
-		num_chains, dispersed_starts, thin, alpha_cvs, search, num_cuts_cvs){
+		num_chains, dispersed_starts, thin, alpha_cvs, search, num_cuts_cvs, sample_k_cvs = NULL, sparse_cvs = NULL){
 	if (!is.null(nu_q_cvs)){
 		stop("For classification, \"nu_q_cvs\" must be set to NULL (the default).", call. = FALSE)
 	}
@@ -501,6 +501,9 @@ build_bart_machine_cv_multiclass = function(X, y, dots, num_trees_cvs, k_cvs, nu
 	}
 	if (length(num_cuts_cvs) > 1 || !is.null(num_cuts_cvs[[1]])){
 		stop("num_cuts_cvs is not available for multiclass models: give num_cuts instead.", call. = FALSE)
+	}
+	if (length(sample_k_cvs) > 1 || length(sparse_cvs) > 1){
+		stop("sample_k_cvs and sparse_cvs are not available for multiclass models: give sample_k or sparse instead.", call. = FALSE)
 	}
 	counts = table(y)
 	if (any(counts == 0)){

@@ -199,7 +199,7 @@ print("bartMachine engine \(Bart.engineVersion)")
 ```
 
 ```text
-bartMachine engine 2.3.0
+bartMachine engine 2.4.0
 ```
 
 The class labels of a model (`ClassLabels`) and the order of the levels in `Report.confusion` are explained in the section on classification.
@@ -256,7 +256,7 @@ print(try bartMachine.summary(), terminator: "")
 bartMachine v2.4.0 for regression
 
 training data size: n = 160 and p = 41 
-built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0.1 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.014 
 avg sigsq estimate after burn-in: 0.00756 
@@ -1211,7 +1211,7 @@ This section shapes the prior of the model: weights on the predictors, which of 
 Prior information about the predictors can be given as weights, which the engine normalizes into probabilities: covariates believed to matter are then
 proposed more often for splitting rules. We demonstrate with the Friedman (1991) function,
 
-    y = 10 sin(π x1 x2) + 20 (x3 - 0.5)² + 10 x4 + 5 x5 + ε,   ε ~ N(0, σ²)   (8)
+    y = 10 sin(π x1 x2) + 20 (x3 - 0.5)² + 10 x4 + 5 x5 + ε,   ε ~ N(0, σ²)   (7)
 
 with 5 predictors that matter and 95 that do not, and σ = 1: 500 observations for training and 500 for testing (drawn by R with `set.seed(11)`). We
 give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
@@ -1557,7 +1557,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 1.1 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.6 secs on 1 core, 4 chains, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 
@@ -1605,7 +1605,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.5 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
+built in 0.2 secs on 1 core, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 

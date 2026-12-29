@@ -563,6 +563,8 @@ bart::CvOptions cv_options(VALUE given) {
   take("q_cvs", cv.q_cvs);
   take("alpha_cvs", cv.alpha_cvs);
   take("num_cuts_cvs", cv.num_cuts_cvs);
+  take("sample_k_cvs", cv.sample_k_cvs);
+  take("sparse_cvs", cv.sparse_cvs);
   take("folds", cv.folds);
   take("num_folds", cv.num_folds);
   take("search_budget", cv.search_budget);
