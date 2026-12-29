@@ -11,6 +11,8 @@ use Kapelner\BartMachine\CrossValidation;
 use Kapelner\BartMachine\CvFit;
 use Kapelner\BartMachine\CvOptions;
 use Kapelner\BartMachine\DataTable;
+use Kapelner\BartMachine\ExtendedModel;
+use Kapelner\BartMachine\ExtendedOptions;
 use Kapelner\BartMachine\InterruptedException;
 use Kapelner\BartMachine\Matrix;
 use Kapelner\BartMachine\Model;

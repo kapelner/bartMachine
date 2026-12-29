@@ -1817,14 +1817,14 @@ CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification,
   require(!multiclass || cv.loss != CvLoss::ranked_probability_score, "the ranked probability score is for ordinal responses");
   require((!classification && !multiclass) || (cv.loss != CvLoss::rmse && cv.loss != CvLoss::log_density),
           "the RMSE and the log density are losses for regression: the log loss is the counterpart of the log density for classes");
-  require((!classification && !multiclass) || std::find(cv.heteroskedastic_cvs.begin(), cv.heteroskedastic_cvs.end(), 1) == cv.heteroskedastic_cvs.end(),
-          "heteroskedastic_cvs is for regression: classes have no noise whose variance could depend on the predictors");
   for (const auto& [name, values] : {std::pair<const char*, const std::vector<int>&>{"sample_k_cvs", cv.sample_k_cvs}, {"sparse_cvs", cv.sparse_cvs},
                                      {"heteroskedastic_cvs", cv.heteroskedastic_cvs}}) {
     require(values.size() <= 2 && std::all_of(values.begin(), values.end(), [](int v) { return v == 0 || v == 1; }) &&
                 (values.size() < 2 || values[0] != values[1]),
             std::string(name) + " must be 0, 1 or both, none of them twice");
   }
+  require((!classification && !multiclass) || std::find(cv.heteroskedastic_cvs.begin(), cv.heteroskedastic_cvs.end(), 1) == cv.heteroskedastic_cvs.end(),
+          "heteroskedastic_cvs is for regression: classes have no noise whose variance could depend on the predictors");
   const std::vector<int> draws = or_else(cv.sample_k_cvs, std::vector<int>{options.sample_k});
   const std::vector<int> sparse = or_else(cv.sparse_cvs, std::vector<int>{options.sparse});
   const std::vector<int> kinds = or_else(cv.heteroskedastic_cvs, std::vector<int>{0});

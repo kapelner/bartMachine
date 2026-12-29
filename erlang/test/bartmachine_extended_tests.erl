@@ -259,7 +259,7 @@ log_response_test_() ->
            same('tuned_hetero.stats', Want, lists:append([maps:get(Key, Compared) || Key <- [k, nu, q, num_trees, oos_error, alpha, heteroskedastic]])),
            {ok, #{mean := EitherMean}} = bartmachine:predict(Either, [{Name, lists:sublist(Values, 9)} || {Name, Values} <- X], #{}),
            same('tuned_hetero.mean', Want, EitherMean),
-           #{log_response := true, heteroskedastic := IsHetero} = bartmachine:extended_info(Either),
+           {ok, #{log_response := true, heteroskedastic := IsHetero}} = bartmachine:extended_info(Either),
            ?assertEqual(hd(maps:get(heteroskedastic, Compared)) == 1, IsHetero),
            WithZero = [0 | tl(Time)],
            has(bartmachine:bart_machine(X, WithZero, O(1)), "needs y > 0"),
