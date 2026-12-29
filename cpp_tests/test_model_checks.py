@@ -457,8 +457,11 @@ def of_refusals(discrete, effect):
         same(f"regions/{name}_new.statistic", run(regions, loaded(models[name]), None, num_sign_flips=39, **arguments).numbers["table.statistic"])
     new = run("bart_check_survival_predictions", loaded(discrete), None, num_groups=2, new_data=data, new_time=rev(of["time"]), new_event=rev(event))
     same("survival/new.estimate", new.numbers["summary.estimate"])
-    # as R does (a fault of R's, changes/diagnostics-languages.md): the model itself takes new_y_upper
-    refuse(calibration, loaded(models["censored"]), None, "new_y_upper is for models built with censored or y_upper", **new_arguments("censored"))
+    # a loaded model knows that it is censored, and takes new_y_upper as the model itself does
+    again, arguments = loaded(models["censored"]), new_arguments("censored")
+    for function in (calibration, "bart_log_predictive_density"):
+        first, second = (run(function, m, None, **arguments).numbers for m in (models["censored"], again))
+        assert first and repr(first) == repr(second), function  # repr: NaN equal to NaN, every other number in all its digits
     refuse("bart_check_causal_assumptions", loaded(effect), data, "check_causal_assumptions() " + other)
     refuse(predictive, loaded(models["poisson"]), data, other)
     refuse("bart_check_extrapolation", loaded(models["regression"]), data, "check_extrapolation() " + main, new_data=data)

@@ -1881,7 +1881,7 @@ Figure probability_calibration(const std::vector<std::string>& point_level, cons
     p.layers = {abline(0, 1, true), line(x, y, GRAY60), segments(x, lo, x, hi, BLUE), points(x, y, BLUE)};
     out.panels.push_back(std::move(p));
   }
-  as_facets(out, "Assessment of Calibration\nHeld-out probabilities, with " + percent(conf_level) + "% intervals of the observed shares",
+  as_facets(out, "Assessment of Calibration\nHeld-out probabilities, with " + percent(conf_level) + "% intervals",
             levels.size() == 1 ? "Predicted Probability of \"" + levels[0] + "\"" : "Predicted Probability");
   return out;
 }
@@ -1994,7 +1994,7 @@ Figure risk_groups(const std::vector<std::string>& group, const std::vector<doub
     out.panels.push_back(std::move(p));
     first = last;
   }
-  as_facets(out, "Assessment of Survival Calibration by Risk Group\nPredicted (blue) and Kaplan-Meier survival, with " + percent(conf_level) + "% intervals", "Time");
+  as_facets(out, "Assessment of Survival by Risk Group\nPredicted (blue), Kaplan-Meier with " + percent(conf_level) + "% intervals", "Time");
   return out;
 }
 

@@ -32,16 +32,9 @@ None. One caution: `log()` and `exp()` of another platform may differ from the r
 - `bart_check_text()` wraps at 80 letters like R, but does not cut tables at `max.print`.
 - The folds of a count model have the `prior_sd` that the fit to all the data chose, as R does. So the held-out counts have a small say in the prior of their own predictions.
 
-### Fault in R (confirmed, not fixed)
-`check_calibration(new_y_upper = )` and `log_predictive_density(new_y_upper = )` refuse a censored model loaded from a file:
-
-    m = bartMachine(X, pmin(time, 1), censored = time > 1)
-    f = tempfile(); bart_machine_export(m, f); loaded = bart_machine_import(f)
-    check_calibration(loaded, X, new_y, new_y_upper = upper)   # works with m
-    # Error: new_y_upper is for models built with censored or y_upper, and must not be below new_y.
-
-`check_new_responses()` (`bart_package_calibration.R`) asks for `additions$upper`, the training data's, which a loaded model lacks; `additions$censored` is TRUE there. The C++ layer does the same on purpose
-(`new_responses()` in `bart_model_checks.cpp`, `s.upper.empty()`): change both together, and the line of the test that expects the refusal.
+### Fault in R (fixed: b2cf3d0e)
+`check_calibration(new_y_upper = )` and `log_predictive_density(new_y_upper = )` refused a censored model loaded from a file. R asks for `has_censored_response()` now and the C++ layer for
+`CheckSubject::censored`; `cpp_tests/test_model_checks.py` compares the loaded model with the model itself.
 
 ### Traps
 - The progress function goes on with 0 and stops with anything else.

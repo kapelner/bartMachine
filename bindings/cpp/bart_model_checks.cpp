@@ -189,7 +189,7 @@ std::vector<double> new_responses(const CheckSubject& s, const CheckOptions& o, 
   if (!o.new_y_upper.empty()) {
     upper = o.new_y_upper;
     demand(static_cast<int>(upper.size()) == n, "new_y_upper must have a value for each row of new_data");
-    bool fine = s.kind == CheckKind::regression && !s.upper.empty();
+    bool fine = s.kind == CheckKind::regression && s.censored;
     for (int i = 0; fine && i < n; i++) {
       fine = upper[i] >= y[i];
     }

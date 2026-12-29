@@ -249,7 +249,7 @@ and a user's statistic that does not return one number. The kinds that are refus
 | `check_causal_assumptions` | all but causal models and `bcf` |
 | `check_extrapolation` | counts, hurdle, survival and causal models |
 
-`new_y_upper` with a censored model that was loaded from a file is refused, as in R 2.4.0, though the model knows that it is censored: do not work around it.
+`new_y_upper` is taken by a censored model, also by one that was loaded from a file.
 
 **A user's own statistics** (`statistics` of `check_posterior_predictive`: names, functions, or both, with or without names). The engine never calls back. Give `statistics` a name for a built-in one and NULL for a function, and
 `statistic_names` the user's names or NULL (the engine makes R's names of the rest). If one is NULL, the results are not finished: they have `y`, the responses, and `replicates`, records x sets. Apply each function, in order, to `y`
