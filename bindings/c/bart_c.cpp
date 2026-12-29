@@ -364,6 +364,8 @@ bart::CvOptions cv_given(const bart_cv_options* given, int num_rows) {
   copy(c.q_cvs, c.num_nu_q_cvs, out.q_cvs, "q_cvs");
   copy(c.alpha_cvs, c.num_alpha_cvs, out.alpha_cvs, "alpha_cvs");
   copy(c.num_cuts_cvs, c.num_num_cuts_cvs, out.num_cuts_cvs, "num_cuts_cvs");
+  copy(c.sample_k_cvs, c.num_sample_k_cvs, out.sample_k_cvs, "sample_k_cvs");
+  copy(c.sparse_cvs, c.num_sparse_cvs, out.sparse_cvs, "sparse_cvs");
   out.folds = folds_given(num_rows > 0 ? c.folds : nullptr, num_rows);
   out.num_folds = c.num_folds;
   require(c.search >= BART_SEARCH_GRID && c.search <= BART_SEARCH_BAYESOPT, "search must be BART_SEARCH_GRID, _RANDOM, _HALVING or _BAYESOPT");

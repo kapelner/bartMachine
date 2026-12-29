@@ -645,7 +645,9 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		search_budget = NULL,
 		cv_chain_share = 1,
 		share_models = TRUE,
-		num_cuts_cvs = list(NULL)){
+		num_cuts_cvs = list(NULL),
+		sample_k_cvs = NULL,
+		sparse_cvs = NULL){
   dots = accept_old_names(list(...), pass_on = TRUE)
 	
   # Validate arguments
@@ -687,6 +689,11 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   dots = cuts_resolved$dots
   #num_cuts is shown (describe, cv_stats, cv_trials) only when it is cross-validated or set
   show_cuts = length(num_cuts_cvs) > 1 || !is.null(num_cuts_cvs[[1]])
+  #sample_k and sparse are compared (and shown) only with both values; one value is the argument of bartMachine
+  dots = resolve_flag_cvs("sample_k", sample_k_cvs, dots)
+  dots = resolve_flag_cvs("sparse", sparse_cvs, dots)
+  show_sample_k = length(sample_k_cvs) > 1
+  show_sparse = length(sparse_cvs) > 1
 
 	if ((is.null(X) && is.null(Xy)) || is.null(y) && is.null(Xy)){
 		stop("Give the training data as X (a data frame) and y, or as a data frame Xy whose response is the column named \"y\".", call. = FALSE)
@@ -714,7 +721,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 	#an unordered factor with more than two levels: a multiclass model, cross-validated in the engine (bart_package_multiclass.R)
 	if (is.factor(y) && !is.ordered(y) && nlevels(y) > 2){
 		return(build_bart_machine_cv_multiclass(X, y, dots, num_trees_cvs, k_cvs, nu_q_cvs, k_folds, folds_vec, verbose, loss_function,
-			num_chains, dispersed_starts, thin, alpha_cvs, search, num_cuts_cvs))
+			num_chains, dispersed_starts, thin, alpha_cvs, search, num_cuts_cvs, sample_k_cvs, sparse_cvs))
 	}
 	y_levels = levels(y)
 	if (inherits(y, "numeric") || inherits(y, "integer")){ #if y is numeric, then it's a regression problem
@@ -722,8 +729,8 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 	} else if (is_ordinal){
 		pred_type = "ordinal"
 		if (identical(dots$ordinal_link, "cloglog")){ #its leaves have a gamma prior, which has no k
-			if (length(k_cvs) > 1){
-				stop("k has no effect with ordinal_link = \"cloglog\": leave k_cvs out.", call. = FALSE)
+			if (length(k_cvs) > 1 || show_sample_k){
+				stop("k has no effect with ordinal_link = \"cloglog\": leave k_cvs and sample_k_cvs out.", call. = FALSE)
 			}
 			k_cvs = if (is.null(k_cvs)) 2 else k_cvs
 		}
@@ -734,7 +741,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 	}
 	
 	#every model finds its own k: sample_k = TRUE, or by default (NULL) for classification
-	if (is.null(k_cvs) && (isTRUE(dots$sample_k) || (is.null(dots$sample_k) && pred_type == "classification"))){
+	if (is.null(k_cvs) && !show_sample_k && (isTRUE(dots$sample_k) || (is.null(dots$sample_k) && pred_type == "classification"))){
 		k_cvs = 2
 	}
 	if (pred_type != "regression"){
@@ -766,49 +773,60 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 	describe = function(g, what){ #names alpha only when it is cross-validated
 		paste0("  bartMachine CV ", what, ": k: ", grid$k[g], if (pred_type == "regression") paste0(" nu, q: ", grid$nu[g], ", ", grid$q[g]), " m: ",
 			grid$num_trees[g], if (length(alpha_cvs) > 1) paste0(" alpha: ", grid$alpha[g]),
-			if (show_cuts) paste0(" num_cuts: ", if (is.na(grid$num_cuts[g])) "none" else grid$num_cuts[g]), " \n")
+			if (show_cuts) paste0(" num_cuts: ", if (is.na(grid$num_cuts[g])) "none" else grid$num_cuts[g]),
+			if (show_sample_k) paste0(" sample_k: ", grid$sample_k[g]), if (show_sparse) paste0(" sparse: ", grid$sparse[g]), " \n")
 	}
 	more_args = c(list(use_xoshiro = use_xoshiro, num_chains = num_chains, dispersed_starts = dispersed_starts, thin = thin), dots)
-	#the arguments of the models with num_cuts = cuts (NULL: the nodes' distinct values, nothing added)
-	cut_args = function(cuts) if (is.null(cuts)) more_args else c(more_args, list(num_cuts = cuts))
-	cuts_of = function(cuts) if (is.null(cuts)) NA_integer_ else as.integer(cuts)
-	#num_cuts is a setting of the whole model, not of a grid point, so the grid or the search is run once per value of num_cuts_cvs, with
-	#the same folds and seed; num_cuts is the outermost loop: a tie in the out-of-fold error goes to the earlier value in num_cuts_cvs
+	#num_cuts, sparse and sample_k are settings of the whole model, not of a grid point, so the grid or the search is run once per variant, a
+	#combination of their values, with the same folds and seed. num_cuts is the outermost loop, then sparse, then sample_k: a tie in the
+	#out-of-fold error goes to the earlier value. A NULL is not passed on. Where k is drawn it is only the start, so that one k is tried
 	base_grid = grid
+	drawn_grid = unique(within(base_grid, k <- 2))
+	variants = list()
+	for (cuts in num_cuts_cvs){
+		for (sparse in if (show_sparse) sparse_cvs else list(NULL)){
+			for (sample_k in if (show_sample_k) sample_k_cvs else list(NULL)){
+				variants[[length(variants) + 1]] = list(args = c(more_args, list(num_cuts = cuts)[!is.null(cuts)], list(sparse = sparse)[!is.null(sparse)],
+						list(sample_k = sample_k)[!is.null(sample_k)]), grid = if (isTRUE(sample_k)) drawn_grid else base_grid,
+					shown = data.frame(num_cuts = if (is.null(cuts)) NA_integer_ else as.integer(cuts), sample_k = isTRUE(sample_k), sparse = isTRUE(sparse),
+						variant = length(variants) + 1L))
+			}
+		}
+	}
+	with_variant = function(d, v) cbind(d, v$shown[rep(1, nrow(d)), ], row.names = NULL)
 	trials = NULL
 	if (search != "grid"){ #the values given are the ends of the ranges, and the grid that they would make is the default budget
-		budget = if (is.null(search_budget)) nrow(base_grid) else as.integer(search_budget)
+		budget_of = function(v) if (is.null(search_budget)) nrow(v$grid) else as.integer(search_budget)
 		if (verbose){
-			cat(paste0("  bartMachine CV searches (", search, ") with the work of ", budget, " settings",
-				if (length(num_cuts_cvs) > 1) paste0(" for each of the ", length(num_cuts_cvs), " values of num_cuts"), "\n"))
+			budgets = unique(vapply(variants, budget_of, 0L))
+			compared = c("num_cuts", "sample_k", "sparse")[c(length(num_cuts_cvs) > 1, show_sample_k, show_sparse)]
+			cat(paste0("  bartMachine CV searches (", search, ") with the work of ", paste(budgets, collapse = " or "), " settings",
+				if (length(variants) > 1) paste0(" for each of the ", length(variants), if (length(compared) == 1) " values of " else " combinations of ",
+					paste(compared, collapse = ", ")), "\n"))
 		}
-		trials = do.call(rbind, lapply(num_cuts_cvs, function(cuts){
-			t_cuts = if (pred_type == "ordinal") search_ordinal_hyperparameters(X, y, folds_vec, base_grid, search, budget, loss_function, cut_args(cuts),
-				verbose, cv_chain_share) else search_hyperparameters(X, y, folds_vec, base_grid, search, budget,
-				if (pred_type == "regression") "rmse" else loss_function, cut_args(cuts), verbose, cv_chain_share, share_models)
-			t_cuts$num_cuts = rep(cuts_of(cuts), nrow(t_cuts))
-			t_cuts
+		trials = do.call(rbind, lapply(variants, function(v){
+			with_variant(if (pred_type == "ordinal") search_ordinal_hyperparameters(X, y, folds_vec, v$grid, search, budget_of(v), loss_function, v$args,
+				verbose, cv_chain_share) else search_hyperparameters(X, y, folds_vec, v$grid, search, budget_of(v),
+				if (pred_type == "regression") "rmse" else loss_function, v$args, verbose, cv_chain_share, share_models), v)
 		}))
 		#every setting once, with the error from its longest chains
 		grid = trials[order(-trials$share, trials$round), ]
-		grid = grid[!duplicated(grid[, c("k", "nu", "q", "num_trees", "alpha", "num_cuts")]), ]
+		grid = grid[!duplicated(grid[, c("k", "nu", "q", "num_trees", "alpha", "variant")]), ]
 		oos_errors = grid$oos_error
-		if (!show_cuts){
-			trials$num_cuts = NULL
-		}
+		trials = trials[, setdiff(names(trials), c("variant", "num_cuts"[!show_cuts], "sample_k"[!show_sample_k], "sparse"[!show_sparse]))]
 	} else {
-		grid = do.call(rbind, lapply(num_cuts_cvs, function(cuts) cbind(base_grid, num_cuts = rep(cuts_of(cuts), nrow(base_grid)))))
+		grid = do.call(rbind, lapply(variants, function(v) with_variant(v$grid, v)))
 		if (verbose){
 			cat(paste0(vapply(seq_len(nrow(grid)), describe, "", what = "try"), collapse = ""))
 		}
 		#out-of-fold error: RMSE for regression, the chosen loss_function for classification
-		oos_errors = unlist(lapply(num_cuts_cvs, function(cuts){
+		oos_errors = unlist(lapply(variants, function(v){
 			if (pred_type == "ordinal"){
-				cv = cross_validate_ordinal_grid(X, y, folds_vec, base_grid, cut_args(cuts), verbose, cv_chain_share)
-				return(vapply(seq_len(nrow(base_grid)), function(g) ordinal_errors(y, y_levels, cv$probabilities[, , g])[[loss_function]], 0))
+				cv = cross_validate_ordinal_grid(X, y, folds_vec, v$grid, v$args, verbose, cv_chain_share)
+				return(vapply(seq_len(nrow(v$grid)), function(g) ordinal_errors(y, y_levels, cv$probabilities[, , g])[[loss_function]], 0))
 			}
-			cv = cross_validate_grid(X, y, folds_vec, base_grid, cut_args(cuts), verbose, cv_chain_share, share_models)
-			vapply(seq_len(nrow(base_grid)), function(g){
+			cv = cross_validate_grid(X, y, folds_vec, v$grid, v$args, verbose, cv_chain_share, share_models)
+			vapply(seq_len(nrow(v$grid)), function(g){
 				results = out_of_fold_results(cv$template, y, cv$y_hat[, g], folds_vec)
 				if (pred_type == "regression"){
 					results$rmse
@@ -831,9 +849,8 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		cat(describe(best, "win"))
 	}
 	#now that we've found the best settings, return that bart machine
-	best_cuts = if (is.na(grid$num_cuts[best])) NULL else grid$num_cuts[best]
 	bart_machine_cv = do.call(build_bart_machine, c(list(X, y, num_trees = grid$num_trees[best], k = grid$k[best], nu = grid$nu[best],
-			q = grid$q[best], alpha = grid$alpha[best], verbose = verbose), cut_args(best_cuts)))
+			q = grid$q[best], alpha = grid$alpha[best], verbose = verbose), variants[[grid$variant[best]]]$args))
 
 	#give the user some cv_stats ordered by the best (ie lowest) oosrmse; alpha is the last column so that the columns before it keep
 	#their positions from before alpha_cvs existed
@@ -842,11 +859,34 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 	if (show_cuts){ #after alpha, for the same reason; NA: the nodes' distinct values
 		cv_stats = cbind(cv_stats, num_cuts = grid$num_cuts)
 	}
+	if (show_sample_k){ #1: k is drawn, and the column k is where it starts
+		cv_stats = cbind(cv_stats, sample_k = grid$sample_k)
+	}
+	if (show_sparse){
+		cv_stats = cbind(cv_stats, sparse = grid$sparse)
+	}
 	bart_machine_cv$cv_stats = cv_stats[order(!full_length, oos_errors), , drop = FALSE] #drop = FALSE keeps a one-row grid a matrix
 	bart_machine_cv$cv_trials = trials #NULL for a grid, so not there
 	bart_machine_cv$cv_loss_function = if (pred_type == "regression") "rmse" else loss_function
 	bart_machine_cv$folds = folds_vec
 	bart_machine_cv
+}
+
+##private: the arguments passed on with sample_k or sparse (name) in them if its _cvs argument has one value. Nothing changes if that is NULL, and
+##it is an error to give both arguments
+resolve_flag_cvs = function(name, values, dots){
+	if (is.null(values)){
+		return(dots)
+	}
+	name_cvs = paste0(name, "_cvs")
+	assert_logical(values, any.missing = FALSE, min.len = 1, max.len = 2, unique = TRUE, .var.name = name_cvs)
+	if (!is.null(dots[[name]])){
+		stop("Give \"", name_cvs, "\" or \"", name, "\", not both: bartMachineCV cross-validates ", name, " over ", name_cvs, ".", call. = FALSE)
+	}
+	if (length(values) == 1){
+		dots[[name]] = values
+	}
+	dots
 }
 
 ##private: the num_cuts values build_bart_machine_cv cross-validates over, as a list whose NULL means the nodes' distinct values.

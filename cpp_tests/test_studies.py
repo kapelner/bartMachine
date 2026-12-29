@@ -34,7 +34,7 @@ def cv_options(**given):
     lib.bart_cv_options_default(c.byref(cv), c.c_size_t(c.sizeof(cv)))
     for key, value in given.items():
         if isinstance(value, list):
-            setattr(cv, key, array(i32 if key in ("num_trees_cvs", "num_cuts_cvs", "folds") else f64, value))
+            setattr(cv, key, array(i32 if key in ("num_trees_cvs", "num_cuts_cvs", "sample_k_cvs", "sparse_cvs", "folds") else f64, value))
             if key != "folds":
                 setattr(cv, {"nu_cvs": "num_nu_q_cvs", "q_cvs": "num_nu_q_cvs"}.get(key, "num_" + key), len(value))
         else:
@@ -76,8 +76,10 @@ def study(kind):
     if regression:
         grid.update(nu_cvs=[3.0, 10.0], q_cvs=[0.9, 0.75])
     more = dict(alpha_cvs=[0.95, 0.5], num_cuts_cvs=[0, 20])
+    flags = dict(sample_k_cvs=[0, 1], sparse_cvs=[1, 0])
     cases = {"cv": {}, "cv_more": dict(more, cv_chain_share=0.5, loss=0 if regression else 1), "random": dict(search=1, search_budget=6),
-             "halving": dict(search=2, search_budget=6), "bayesopt": dict(search=3, search_budget=6)}
+             "halving": dict(search=2, search_budget=6), "bayesopt": dict(search=3, search_budget=6), "cv_flags": flags,
+             "flags_random": dict(flags, search=1, search_budget=2)}
     for name, given in cases.items():
         cv = cv_options(**grid, **given)
         model, stats, shares = ptr(), ptr(), []
@@ -105,6 +107,25 @@ def study(kind):
     same_text(kind + ".cv_random", tried + text_of(lib.bart_cv_messages, c.byref(o), c.byref(cv), stats))
     lib.bart_free(model)
     lib.bart_results_free(stats)
+    for name, given in (("cv_flags", flags), ("flags_random", dict(flags, num_cuts_cvs=[0, 20], search=1))):
+        cv = cv_options(**grid, **given)
+        tried = text_of(lib.bart_cv_messages, c.byref(o), c.byref(cv), None)
+        check(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv), 2, None, None, c.byref(model), c.byref(stats)))
+        same_text(f"{kind}.{name}", tried + text_of(lib.bart_cv_messages, c.byref(o), c.byref(cv), stats))
+        lib.bart_free(model)
+        lib.bart_results_free(stats)
+    # one value is the option
+    results_of = []
+    for given, sparse in ((dict(sparse_cvs=[0]), -1), ({}, 0)):
+        other = options_of(kind)
+        other.num_chains, other.sparse = 2, sparse
+        check(lib.bart_fit_cv(data, y, c.byref(other), c.byref(cv_options(**grid, **given)), 2, None, None, c.byref(model), c.byref(stats)))
+        results_of.append(results(stats))
+        lib.bart_free(model)
+        lib.bart_results_free(stats)
+    assert results_of[0] == results_of[1] and "sparse" not in results_of[0]
+    refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(sparse_cvs=[1, 1])), 1, None, None, c.byref(model), None), "sparse_cvs")
+    refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(sample_k_cvs=[2])), 1, None, None, c.byref(model), None), "sample_k_cvs")
     refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(search_budget=3)), 1, None, None, c.byref(model), None), "search_budget")
     refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(num_folds=1)), 1, None, None, c.byref(model), None), "num_folds")
     if not regression:
