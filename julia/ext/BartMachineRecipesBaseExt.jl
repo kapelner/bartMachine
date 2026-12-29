@@ -12,6 +12,12 @@ const SHAPES = Dict("circle" => :circle, "open_circle" => :circle, "cross" => :x
 marker_size(mm) = 1.6 * mm
 line_width(mm) = 2.2 * mm
 
+# the numbers of an axis without their sign
+function absolute(v)
+    v = abs(v)
+    return isinteger(v) ? string(Int(v)) : string(round(v; sigdigits = 6))
+end
+
 numbers(x) = Float64[v === nothing ? NaN : v for v in x]
 field(layer, name, otherwise) = (v = get(layer, name, nothing); v === nothing ? otherwise : v)
 
@@ -28,6 +34,7 @@ end
 @recipe function f(figure::Figure)
     panels = description(figure)["panels"]
     layout := (length(panels), 1)
+    figure.height > 600 && (size --> (600, figure.height))
     for (p, panel) in enumerate(panels)
         layers = panel["layers"]
         xs = reduce(vcat, [vcat(numbers(field(l, "x", [])), numbers(field(l, "x_end", []))) for l in layers]; init = Float64[])
@@ -36,7 +43,8 @@ end
         any(l -> l["type"] == "bars", layers) && push!(ys, 0.0)
         categories = panel["categories"]
         x_limits = isempty(categories) ? limits(panel["x_limits"], xs) : (0.4, length(categories) + 0.6)
-        y_limits = limits(panel["y_limits"], ys)
+        y_categories = get(panel, "y_categories", [])
+        y_limits = isempty(y_categories) ? limits(panel["y_limits"], ys) : (0.4, length(y_categories) + 0.6)
         minimal = panel["theme"] == "minimal"
         legend = panel["legend"]
         shown = legend === nothing ? Set{String}() : Set(String[])
@@ -66,6 +74,8 @@ end
                     xticks := (1:length(categories), categories)
                     xrotation := 90
                 end
+                isempty(y_categories) || (yticks := (1:length(y_categories), y_categories))
+                get(panel, "y_absolute", false) && (yformatter := absolute)
                 legend := legend === nothing ? false : :outerright
                 legendtitle := legend === nothing ? nothing : legend["title"]
                 label := ""
@@ -99,7 +109,7 @@ end
                     linestyle := dashed
                     if legend !== nothing
                         entries = legend["entries"]
-                        found = findfirst(e -> e["color"] == color && !(e["label"] in shown), entries)
+                        found = findfirst(e -> e["color"] == color && get(e, "dashed", false) == (dashed === :dash) && !(e["label"] in shown), entries)
                         if found !== nothing && legend["lines"]
                             push!(shown, entries[found]["label"])
                             label := entries[found]["label"]
@@ -153,6 +163,13 @@ end
                     fillrange := y_end
                     fillcolor := field(layer, "fill", "#595959")
                     fillalpha := alpha
+                    x, y
+                elseif kind == "texts"
+                    seriestype := :scatter
+                    markeralpha := 0
+                    markerstrokewidth := 0
+                    markersize := 0
+                    series_annotations := (String.(layer["labels"]), 8, :bottom, Symbol(color))
                     x, y
                 else
                     error("BartMachine: the figure has a layer of the unknown type $kind")

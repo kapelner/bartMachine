@@ -39,6 +39,12 @@ length(file), size(pixels(figure; width = 400, height = 300))
 | RMSE by number of trees | [`plot_rmse_by_num_trees`](@ref) | `rmse_by_num_trees()` |
 | null distribution of a permutation test | [`plot_cov_importance_test`](@ref) | `cov_importance_test()` |
 | local and global selection procedures | [`plot_var_selection_by_permute`](@ref) | `var_selection_by_permute()` |
+| calibration of the predictions | [`plot_check_calibration`](@ref) | `check_calibration()` |
+| statistics of simulated and observed responses | [`plot_check_posterior_predictive`](@ref) | `check_posterior_predictive()` |
+| Brier score over time, survival by risk group: two figures | [`plot_check_survival_predictions`](@ref) | `check_survival_predictions()` |
+| overlap, balance, sensitivity: three figures | [`plot_check_causal_assumptions`](@ref) | `check_causal_assumptions()` |
+| mean errors of the regions | [`plot_check_systematic_error_regions`](@ref) | `check_systematic_error_regions()` |
+| dissimilarity of new and of training rows | [`plot_check_extrapolation`](@ref) | `check_extrapolation()` |
 
 ```@example plots
 residuals = y .- fitted
@@ -46,7 +52,7 @@ shapiro_wilk(residuals)
 ```
 
 [`check_assumption_error_normality`](@ref) and [`check_assumption_homoskedasticity`](@ref) make the first two of these plots themselves, of the residuals
-that they test, as the `figure` of their result.
+that they test, as the `figure` of their result. So do the checks of a fitted model, such as [`check_calibration`](@ref).
 
 ```@example plots
 inclusion = investigate_var_importance(X, y; num_replicates = 3, options..., num_samples = 200)
