@@ -272,9 +272,6 @@ void Chain::setup() {
   root_predictors_ = std::move(found);
   if (s_.sparse) {
     start_sparse_prior();
-    if (start_) {
-      start_split_probabilities();
-    }
   } else {
     set_split_prior(s_.cov_split_prior);
   }
@@ -442,33 +439,6 @@ bool Chain::fit_rule_to_records(Node* node) {
   node->split_rank = found.first;
   node->split_value = x_->distinct_value(j, found.first);
   return true;
-}
-
-// The sparse prior's split probabilities to start from: their mean given the splits of the trees to start from
-void Chain::start_split_probabilities() {
-  const std::size_t num = root_predictors_.size();
-  if (num == 0) {
-    return;
-  }
-  // within the grid of theta_at, which depends on the number of predictors: it can be another one than that of the old model
-  const double theta = std::isnan(start_->concentration) ? static_cast<double>(num) : std::max(num / 2000.0, std::min(num * 2000.0, start_->concentration));
-  concentrations_[0] = theta;
-  std::vector<double> weights(x_->p(), 0.0);
-  double total = theta;
-  for (std::size_t i = 0; i < num; i++) {
-    weights[root_predictors_[i]] = theta * base_[i];
-  }
-  for (int j : start_->trees.split_attribute) {
-    if (j >= 0 && weights[j] > 0) {
-      weights[j]++;
-      total++;
-    }
-  }
-  for (int j : root_predictors_) {
-    weights[j] /= total;
-    ln_split_probs_[j] = portable_log(weights[j]);
-  }
-  set_split_prior(std::move(weights));
 }
 
 // Gives every leaf at or below the node a slot and writes it for the leaf's records
@@ -1852,9 +1822,12 @@ void Chain::sample_failed_picks(Node* node) {
 // Draws the split probabilities given the trees, which is a Dirichlet distribution with the numbers of splits on the predictors added to its parameters, and then its concentration. In the
 // prior of a tree the predictor of a node is drawn until it can split the node, so the draws before are data too: they are drawn here, as they are not known. During the first half of the
 // burn-in the probabilities stay at their mean, so that the trees find the predictors that matter first (Linero 2018).
+// From given trees they stay there for 10 iterations only. Drawn at once, they would shut out a predictor that these trees do not use because it did not matter in the old records, for
+// hundreds of iterations (calibration/model_update/drift/). In a short burn-in it is less than half of it, so that they are drawn before the first sample that is kept.
 void Chain::sample_split_probabilities() {
   const std::size_t num = root_predictors_.size();
-  if (iteration_ <= (start_ ? 0 : s_.num_burn_in / 2) || num == 0) {  // from given trees, there are splits to learn from at once
+  const int at_mean = start_ ? std::min(10, (s_.num_burn_in - 1) / 2) : s_.num_burn_in / 2;
+  if (iteration_ <= at_mean || num == 0) {
     return;
   }
   picks_.assign(x_->p(), Picks());

@@ -199,12 +199,12 @@ class ChainJob : public Job {
 }  // namespace
 
 std::vector<ChainStart> chain_starts(const ForestView& forest, const ResponseScale& scale, const double* kept_sigsqs, int num_chains, const std::vector<int>& columns,
-                                     const std::vector<double>& ks, const std::vector<double>& concentrations) {
+                                     const std::vector<double>& ks) {
   if (num_chains < 1 || forest.num_samples < 1 || static_cast<int>(columns.size()) != forest.p || (kept_sigsqs == nullptr && !scale.classification)) {
     throw std::invalid_argument("the model to start from is incomplete");
   }
-  if ((!ks.empty() && static_cast<int>(ks.size()) != num_chains) || (!concentrations.empty() && static_cast<int>(concentrations.size()) != num_chains)) {
-    throw std::invalid_argument("there must be one k and one concentration per chain to start from");
+  if (!ks.empty() && static_cast<int>(ks.size()) != num_chains) {
+    throw std::invalid_argument("there must be one k per chain to start from");
   }
   ModelSpec from;
   from.num_chains = num_chains;
@@ -217,7 +217,6 @@ std::vector<ChainStart> chain_starts(const ForestView& forest, const ResponseSca
     s.scale = scale;
     s.sigsq = kept_sigsqs == nullptr ? NaN : kept_sigsqs[last];
     s.k = ks.empty() ? NaN : ks[c];
-    s.concentration = concentrations.empty() ? NaN : concentrations[c];
     const std::size_t first_tree = static_cast<std::size_t>(last) * forest.num_trees;
     const int first = forest.tree_start[first_tree], end = forest.tree_start[first_tree + forest.num_trees];
     s.trees.tree_start.clear();

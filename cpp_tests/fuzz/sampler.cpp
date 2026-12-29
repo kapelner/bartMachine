@@ -59,7 +59,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       start.scale = response->scale;
       start.sigsq = any_number(in);
       start.k = any_number(in);
-      start.concentration = any_number(in);
+      any_number(in);  // not used: the inputs of the corpus have a number here
       for (int m = 0; m < s.num_trees; m++) {
         int nodes = 1;
         for (int i = 0; i < nodes; i++) {

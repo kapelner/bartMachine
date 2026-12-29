@@ -14,6 +14,13 @@
 #' so after many new records, or records from a relationship that has changed, a short burn-in can leave the chains near the old fit: use a larger
 #' \code{num_burn_in} then, or fit the model again, and look at \code{\link{bart_machine_convergence_diagnostics}}.
 #'
+#' \strong{Updates work best when the new records resemble the old ones.} If the relationship has changed much, or a predictor that hardly varied before matters now, a new fit with
+#' \code{\link{bartMachine}} to all the data is the safer choice. The diagnostics need not show the problem, as chains that all miss something agree with each other.
+#'
+#' With \code{sparse = TRUE} (the default of \code{\link{bartMachine}}) the split probabilities of the predictors are not taken over from the old model. They start at their prior means and
+#' are drawn again after 10 iterations of the burn-in (after fewer than half of them if \code{num_burn_in} is 20 or less, so that they are always drawn before the first draw that is kept).
+#' Otherwise a predictor without splits in the old trees would hardly ever be tried.
+#'
 #' In a benchmark on 27 data sets, whose records came in 2, 5 or 20 chunks in random order, the held-out error was on average that of a fit from scratch, with little difference between burn-ins
 #' of 10 and 100. It was worse where the chunks came in the order of an important predictor and nearly all of 200 predictors were irrelevant (the error of the true function was 30\% larger). After many
 #' updates the chains are long, which has the same effect as a long burn-in of a fit from scratch: on smooth functions somewhat larger errors and narrower intervals.
@@ -34,7 +41,7 @@
 #' @param bart_machine	An object of class ``bartMachine'' (regression or binary classification).
 #' @param X_new			A data frame with the new records. It must have the columns of the training data, in any order.
 #' @param y_new			Their responses: numbers for regression, or labels among the two levels of the model's response for classification.
-#' @param num_burn_in	The number of Gibbs iterations of each chain that are discarded before draws are kept.
+#' @param num_burn_in	The number of Gibbs iterations of each chain that are discarded before draws are kept, at least 2.
 #' @param seed			An integer that makes the update reproducible, as in \code{\link{bartMachine}}. The default \code{NULL} draws a fresh one.
 #' @param verbose		If \code{TRUE}, progress is printed.
 #'
@@ -56,7 +63,7 @@
 #' @export
 bart_machine_update = function(bart_machine, X_new, y_new, num_burn_in = 50, seed = NULL, verbose = getOption("bartMachine.verbose", TRUE)){
 	assert_data_frame(X_new)
-	assert_int(num_burn_in, lower = 1)
+	assert_int(num_burn_in, lower = 2) #with 1, the first draw kept would have the split probabilities that the chain starts with
 	assert_int(seed, null.ok = TRUE)
 	assert_flag(verbose)
 	old = training_data_to_update(bart_machine, "bart_machine_update()")
@@ -99,7 +106,7 @@ bart_machine_update = function(bart_machine, X_new, y_new, num_burn_in = 50, see
 }
 
 ##private: the training data of a model that can be updated, with what else an update needs and the model does not hold in this form: the priors as the user
-##gave them, k and the concentration of the sparse prior at the end of every chain, and the burn-in of a fit from scratch. It is what an exported file has
+##gave them, k at the end of every chain, and the burn-in of a fit from scratch. It is what an exported file has
 ##as "training_data" (export_format.md). what: the function, for the errors
 training_data_to_update = function(bart_machine, what){
 	if (!inherits(bart_machine, "bartMachine") || !isTRUE(bart_machine$pred_type %in% c("regression", "classification"))){
@@ -133,7 +140,7 @@ training_data_to_update = function(bart_machine, what){
 		factor_orders = factor_orders,
 		keep_leaf_y_avg = isTRUE(bart_machine$keep_leaf_y_avg),
 		num_burn_in = as.integer(bart_machine$engine_settings$num_burn_in),
-		chain_ends = list(k = last_row(bart_machine$fit$ks), concentration = last_row(bart_machine$fit$split_concentrations))
+		chain_ends = list(k = last_row(bart_machine$fit$ks))
 	)
 }
 
@@ -146,7 +153,7 @@ update_start = function(bart_machine, features){
 			"): fit the model again with all the data.", call. = FALSE)
 	}
 	ends = training_data_to_update(bart_machine, "bart_machine_update()")$chain_ends
-	list(forest = bart_machine$fit$forest, kept_sigsqs = as.numeric(bart_machine$fit$kept_sigsqs), columns = columns - 1L, k = ends$k, concentration = ends$concentration)
+	list(forest = bart_machine$fit$forest, kept_sigsqs = as.numeric(bart_machine$fit$kept_sigsqs), columns = columns - 1L, k = ends$k)
 }
 
 ##private: the training data with the rows of X_new after them

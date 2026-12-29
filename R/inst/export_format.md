@@ -210,7 +210,7 @@ it changes no prediction, so the format version stays 1. Without the option the 
 | `factor_orders` | integer | As given to `bartMachine()` |
 | `keep_leaf_y_avg` | logical | As given to `bartMachine()` |
 | `num_burn_in` | integer | The burn-in of a fit from scratch (`model$num_burn_in` is that of the last update if the model was updated) |
-| `chain_ends` | list | `k` and `concentration` (of the sparse prior), each with one number per chain, at its last iteration; `NULL` if not sampled |
+| `chain_ends` | list | `k`, with one number per chain, at its last iteration; `NULL` if not sampled |
 
 ## Version 2: version 1 with one optional component (2.3.0)
 

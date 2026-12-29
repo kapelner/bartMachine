@@ -133,7 +133,7 @@ test_that("what cannot be updated is refused with a reason", {
   expect_error(bart_machine_update(model, X[new, ], c(NA, y[new][-1])), "missing values")
   expect_error(bart_machine_update(model, X[new, ], as.character(y[new])), "must be numeric")
   expect_error(bart_machine_update(model, transform(X[new, ], a = as.character(a)), y[new]), "column a is numeric")
-  expect_error(bart_machine_update(model, X[new, ], y[new], num_burn_in = 0), "num_burn_in")
+  expect_error(bart_machine_update(model, X[new, ], y[new], num_burn_in = 1), "num_burn_in")
   expect_warning(bart_machine_update(model, data.frame(X[new, ], e = 1), y[new], verbose = FALSE), "ignored: e")
   expect_error(update(fit(linear_covariates = "d")), "additions to the sampler")
   expect_error(update(fit(quantile = 0.5)), "additions to the sampler")
@@ -171,6 +171,32 @@ test_that("an exported file can hold the training data, and the imported model i
   expect_error(bart_machine_export(fit(linear_covariates = "d"), file, include_training_data = TRUE), "additions to the sampler")
   exported$training_data$y = exported$training_data$y[-1]
   expect_error(bart_machine_import(exported), "damaged")
+})
+
+test_that("a predictor that could not matter in the old records is taken up by every chain", {
+  set.seed(12)
+  n = 500
+  p = 100
+  X = as.data.frame(matrix(runif(n * p), n))
+  X$V1[1 : 400] = 0.1
+  y = 4 * X$V1 * X$V2 + 2 * cos(2 * pi * X$V3) + rnorm(n, sd = 0.5)
+  for (seed in 1 : 3){
+    first = bartMachine(X[1 : 400, ], y[1 : 400], num_chains = 4, num_samples = 400, seed = seed, verbose = FALSE)
+    expect_true(all(first$fit$split_probs["V1"] == 0)) #constant: it could not split
+    updated = bart_machine_update(first, X[401 : n, ], y[401 : n], seed = seed + 10, verbose = FALSE)
+    splits = matrix(get_var_counts_over_chain(updated, "splits")[, "V1"], ncol = 4)
+    expect_gt(min(colMeans(splits)), 0.5)
+  }
+})
+
+test_that("a file whose training data still name the concentration of the sparse prior is read", {
+  file = tempfile(fileext = ".rds")
+  model = fit()
+  bart_machine_export(model, file, include_training_data = TRUE)
+  exported = readRDS(file)
+  expect_named(exported$training_data$chain_ends, "k", ignore.order = TRUE)
+  exported$training_data$chain_ends$concentration = c(3, 4)
+  same_draws(update(bart_machine_import(exported)), update(model))
 })
 
 test_that("a long update and a long fit from scratch have the same posterior", {

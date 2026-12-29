@@ -120,7 +120,6 @@ struct ChainStart {
   ResponseScale scale;            // on which their leaf values are. The chain converts them to its own
   double sigsq = NaN;             // on the scale of y (regression)
   double k = NaN;                 // with sample_k (NaN: Settings::k)
-  double concentration = NaN;     // of the sparse prior (NaN: the number of predictors)
 };
 
 enum class Step : unsigned char { none = 0, grow = 1, prune = 2, change = 3 };
@@ -207,7 +206,6 @@ class Chain {
   void grow_from_prior(Node* root);
   void grow_as_in_start(Node* node, int root_at, int at);
   bool fit_rule_to_records(Node* node);
-  void start_split_probabilities();
   bool is_kept(int iteration) const;
   void keep_if_wanted();
   void flatten(const Node* root);

@@ -391,7 +391,7 @@ TEST_CASE("chains that start from another model's: the last kept sample of each,
   s.num_samples = 50;  // 17, 17 and 16
   const bart::ModelResult old = bart::build_model(s, old_x, std::vector<double>(all.y.begin(), all.y.begin() + 100), false, 1, nullptr);
   const bart::ForestView view = old.view(s, 3);
-  const std::vector<bart::ChainStart> starts = bart::chain_starts(view, old.scale, old.kept_sigsqs.data(), 3, {2, 0, 1}, {}, {});
+  const std::vector<bart::ChainStart> starts = bart::chain_starts(view, old.scale, old.kept_sigsqs.data(), 3, {2, 0, 1}, {});
   REQUIRE(starts.size() == 3);
   const int last[] = {16, 33, 49};
   for (int c = 0; c < 3; c++) {
@@ -404,13 +404,13 @@ TEST_CASE("chains that start from another model's: the last kept sample of each,
       CHECK(starts[c].trees.split_attribute[i] == (j < 0 ? -1 : (j + 2) % 3));
     }
   }
-  CHECK_THROWS(bart::chain_starts(view, old.scale, old.kept_sigsqs.data(), 3, {-1, -1, -1}, {}, {}));
-  CHECK_THROWS(bart::chain_starts(view, old.scale, old.kept_sigsqs.data(), 3, {0, 1}, {}, {}));
-  CHECK_THROWS(bart::chain_starts(view, old.scale, old.kept_sigsqs.data(), 3, {0, 1, 2}, {2.0}, {}));
-  CHECK_THROWS(bart::chain_starts(view, old.scale, nullptr, 3, {0, 1, 2}, {}, {}));
+  CHECK_THROWS(bart::chain_starts(view, old.scale, old.kept_sigsqs.data(), 3, {-1, -1, -1}, {}));
+  CHECK_THROWS(bart::chain_starts(view, old.scale, old.kept_sigsqs.data(), 3, {0, 1}, {}));
+  CHECK_THROWS(bart::chain_starts(view, old.scale, old.kept_sigsqs.data(), 3, {0, 1, 2}, {2.0}));
+  CHECK_THROWS(bart::chain_starts(view, old.scale, nullptr, 3, {0, 1, 2}, {}));
   bart::ModelSpec update = s;
   update.settings.num_burn_in = 5;
-  update.starts = std::make_shared<const std::vector<bart::ChainStart>>(bart::chain_starts(view, old.scale, old.kept_sigsqs.data(), 3, {0, 1, 2}, {}, {}));
+  update.starts = std::make_shared<const std::vector<bart::ChainStart>>(bart::chain_starts(view, old.scale, old.kept_sigsqs.data(), 3, {0, 1, 2}, {}));
   const bart::ModelResult one = bart::build_model(update, all.x, all.y, true, 1, nullptr), three = bart::build_model(update, all.x, all.y, true, 3, nullptr);
   CHECK(one.forest.value == three.forest.value);
   CHECK(one.sigsqs == three.sigsqs);

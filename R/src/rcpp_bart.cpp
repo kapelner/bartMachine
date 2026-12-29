@@ -463,7 +463,7 @@ Rcpp::List bart_build_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::Li
 }
 
 // The same with chains that start from the last kept samples of another model's. start: its forest and kept_sigsqs, columns (the 0-based column of x of each
-// of its columns, -1: none), and k and concentration of every chain (NULL: not sampled)
+// of its columns, -1: none), and k of every chain (NULL: not sampled)
 // [[Rcpp::export]]
 Rcpp::List bart_update_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List start, int num_cores,
                            bool in_sample, bool verbose) {
@@ -474,12 +474,10 @@ Rcpp::List bart_update_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::L
   if (sigsqs.size() != f.view().num_samples) {
     Rcpp::stop("there must be one sigma^2 draw per posterior draw");
   }
-  const auto numbers = [&](const char* name) {
-    const Rcpp::RObject v = optional_setting(start, name);
-    return v.isNULL() ? std::vector<double>() : Rcpp::as<std::vector<double>>(v);
-  };
+  const Rcpp::RObject k = optional_setting(start, "k");
+  const std::vector<double> ks = k.isNULL() ? std::vector<double>() : Rcpp::as<std::vector<double>>(k);
   spec.starts = std::make_shared<const std::vector<bart::ChainStart>>(bart::chain_starts(
-      f.view(), response_scale(forest), sigsqs.begin(), spec.num_chains, Rcpp::as<std::vector<int>>(start["columns"]), numbers("k"), numbers("concentration")));
+      f.view(), response_scale(forest), sigsqs.begin(), spec.num_chains, Rcpp::as<std::vector<int>>(start["columns"]), ks));
   return build_to_r(spec, x, y, num_cores, in_sample, verbose);
 }
 

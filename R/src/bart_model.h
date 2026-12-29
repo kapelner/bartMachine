@@ -76,9 +76,9 @@ struct ModelResult {
 
 // Starts for the chains of a model from the last kept samples of the same chains of another one, to update it with new records. columns: the new model's
 // column of each column of the forest (-1: none, an error if a tree to start from splits on it); kept_sigsqs: on the scale of y (null for classification);
-// ks and concentrations: one per chain, or empty
+// ks: one per chain, or empty
 std::vector<ChainStart> chain_starts(const ForestView& forest, const ResponseScale& scale, const double* kept_sigsqs, int num_chains, const std::vector<int>& columns,
-                                     const std::vector<double>& ks, const std::vector<double>& concentrations);
+                                     const std::vector<double>& ks);
 
 // Builds a model, its chains in parallel
 ModelResult build_model(const ModelSpec& spec, std::shared_ptr<const Predictors> x, std::vector<double> y, bool in_sample,

@@ -204,7 +204,6 @@ TEST_CASE("a chain can start from the last sample of a chain on some of the reco
             }
             bart::ChainStart start = last_sample(before, old_response, 5);
             start.k = sampled ? before.ks().back() : bart::NaN;
-            start.concentration = sampled ? before.concentrations().back() : bart::NaN;
             const auto response = std::make_shared<const bart::Response>(all.y, s);
             s.num_burn_in = 5;
             bart::Chain chain(all.predictors(), response, s, 65, 60, bart::Rng(combination));
@@ -221,7 +220,6 @@ TEST_CASE("a chain can start from the last sample of a chain on some of the reco
               }
               if (sampled) {
                 CHECK(chain.ks()[0] == start.k);
-                CHECK(chain.concentrations()[0] == start.concentration);
               }
               if (option == 1) {
                 continue;  // the cuts of the grid moved
@@ -296,17 +294,51 @@ TEST_CASE("trees to start from that do not fit the records are cut back, and dam
   }
   s.sample_k = false;
   s.sparse = true;
-  for (double concentration : {bart::NaN, 0.0, 5e-324, 1e308}) {
-    bart::ChainStart start = good;
-    start.concentration = concentration;
-    const auto sparse = make();
-    sparse->start_from(start);
-    while (sparse->iterate()) {
-      REQUIRE(bart::ChainInspector::check(*sparse) == "");
-    }
-    CHECK(std::isfinite(sparse->concentrations()[0]));
+  const auto sparse = make();
+  sparse->start_from(good);
+  while (sparse->iterate()) {
+    REQUIRE(bart::ChainInspector::check(*sparse) == "");
   }
   s.sparse = false;
   s.dispersed_starts = true;
   CHECK_THROWS(make()->start_from(good));
+}
+
+TEST_CASE("from given trees the sparse prior's split probabilities stay at their means for the first iterations, but no sample is kept with them") {
+  const Problem d = problem(60, 4, false, false, false, 9);
+  for (const std::vector<double>& weights : {std::vector<double>(), std::vector<double>{1, 2, 3, 4}}) {
+    const std::vector<double> mean = weights.empty() ? std::vector<double>(4, 0.25) : std::vector<double>{0.1, 0.2, 0.3, 0.4};
+    // burn-in, and the number of iterations with the means
+    for (const auto& [burn_in, held] : std::vector<std::pair<int, int>>{{50, 10}, {21, 10}, {20, 9}, {5, 2}, {3, 1}, {2, 0}}) {
+      bart::Settings s;
+      s.num_trees = 3;
+      s.num_burn_in = burn_in;
+      s.sparse = true;
+      s.cov_split_prior = weights;
+      const auto response = std::make_shared<const bart::Response>(d.y, s);
+      bart::ChainStart start;
+      start.scale = response->scale;
+      start.sigsq = 0.5;
+      start.trees.tree_start = {0, 3, 4, 5};  // one split, on x0: the old trees do not decide the probabilities
+      start.trees.split_attribute = {0, -1, -1, -1, -1};
+      start.trees.value = {0.5, 0.1, 0.2, 0, 0};
+      start.trees.left_child = {1, -1, -1, -1, -1};
+      start.trees.missing_right = {0, 0, 0, 0, 0};
+      bart::Chain chain(d.predictors(), response, s, burn_in + 5, 5, bart::Rng(3));
+      chain.start_from(start);
+      INFO("burn-in " << burn_in << " weights " << weights.size());
+      for (bool more = true; more;) {
+        more = chain.iterate();
+        const std::vector<double>& now = bart::ChainInspector::split_probabilities(chain);
+        bool at_mean = true;
+        for (int j = 0; j < 4; j++) {
+          at_mean = at_mean && std::fabs(now[j] - mean[j]) < 1e-12;
+        }
+        INFO("iteration " << chain.iteration());
+        REQUIRE(at_mean == (chain.iteration() <= held));
+        // the trees of the next iteration are drawn with these
+        REQUIRE((!at_mean || chain.iteration() + 1 < burn_in));
+      }
+    }
+  }
 }

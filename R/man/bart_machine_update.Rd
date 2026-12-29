@@ -20,7 +20,7 @@ bart_machine_update(
 
 \item{y_new}{Their responses: numbers for regression, or labels among the two levels of the model's response for classification.}
 
-\item{num_burn_in}{The number of Gibbs iterations of each chain that are discarded before draws are kept.}
+\item{num_burn_in}{The number of Gibbs iterations of each chain that are discarded before draws are kept, at least 2.}
 
 \item{seed}{An integer that makes the update reproducible, as in \code{\link{bartMachine}}. The default \code{NULL} draws a fresh one.}
 
@@ -42,6 +42,13 @@ model had, with the same number of chains and the same settings; none of the old
 from all the records, as \code{\link{bartMachine}} makes them. The old trees decide only where the chains start. Trees change slowly, however,
 so after many new records, or records from a relationship that has changed, a short burn-in can leave the chains near the old fit: use a larger
 \code{num_burn_in} then, or fit the model again, and look at \code{\link{bart_machine_convergence_diagnostics}}.
+
+\strong{Updates work best when the new records resemble the old ones.} If the relationship has changed much, or a predictor that hardly varied before matters now, a new fit with
+\code{\link{bartMachine}} to all the data is the safer choice. The diagnostics need not show the problem, as chains that all miss something agree with each other.
+
+With \code{sparse = TRUE} (the default of \code{\link{bartMachine}}) the split probabilities of the predictors are not taken over from the old model. They start at their prior means and
+are drawn again after 10 iterations of the burn-in (after fewer than half of them if \code{num_burn_in} is 20 or less, so that they are always drawn before the first draw that is kept).
+Otherwise a predictor without splits in the old trees would hardly ever be tried.
 
 In a benchmark on 27 data sets, whose records came in 2, 5 or 20 chunks in random order, the held-out error was on average that of a fit from scratch, with little difference between burn-ins
 of 10 and 100. It was worse where the chunks came in the order of an important predictor and nearly all of 200 predictors were irrelevant (the error of the true function was 30\% larger). After many

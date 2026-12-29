@@ -12,6 +12,8 @@
 namespace bart {
 
 struct ChainInspector {
+  // The probabilities with which the predictors are drawn for splits now, by predictor
+  static const std::vector<double>& split_probabilities(const Chain& c) { return c.split_prior_; }
   // An empty string if all is well, else what is wrong
   static std::string check(Chain& c) {
     std::string problem;
