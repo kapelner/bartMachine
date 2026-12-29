@@ -701,6 +701,7 @@ WrapperModel WrapperModel::fit_count(const Table& covariates, const double* y, c
   }
   Data::Fitted fitted;
   fitted.count = o;
+  fitted.count.prior_sd = f.prior_sd;  // as R's checks: the folds have that of the whole data
   fitted.y.assign(y, y + t.n);
   d.fitted = std::make_shared<const Data::Fitted>(std::move(fitted));
   return WrapperModel(shared);

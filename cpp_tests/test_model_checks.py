@@ -518,9 +518,9 @@ effect = of_causal()
 of_regions_and_extrapolation()
 of_refusals(discrete, effect)
 of_figures(discrete, effect)
-one = run("bart_check_calibration", models["mixed"], data, k_folds=3).numbers
+one = repr(run("bart_check_calibration", models["mixed"], data, k_folds=3).numbers)  # as text: a NaN is not equal to itself
 threads = 1
-assert run("bart_check_calibration", models["mixed"], data, k_folds=3).numbers == one
+assert repr(run("bart_check_calibration", models["mixed"], data, k_folds=3).numbers) == one
 left = sorted(set(want) - used) + sorted(set(want_text) - used)
 assert not left, ("not compared", left)
 for name, *found in failures[:25]:

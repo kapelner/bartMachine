@@ -354,7 +354,8 @@ class Canvas {
   }
 
   // a line of the given width, with round ends; dash: lengths of on and off, 0 for a solid line
-  void segment(double x0, double y0, double x1, double y1, double width, std::uint32_t color, double alpha = 1, double dash = 0) {
+  // done: the length of the line before this segment, so that its dashes go on
+  void segment(double x0, double y0, double x1, double y1, double width, std::uint32_t color, double alpha = 1, double dash = 0, double done = 0) {
     if (!std::isfinite(x0 + y0 + x1 + y1)) {
       return;
     }
@@ -366,7 +367,7 @@ class Canvas {
       for (int x = std::max(bx0, static_cast<int>(clip_.x0)); x <= std::min(bx1, static_cast<int>(clip_.x1)); x++) {
         const double px = x + 0.5 - x0, py = y + 0.5 - y0;
         const double t = length > 0 ? std::clamp((px * dx + py * dy) / (length * length), 0.0, 1.0) : 0;
-        if (dash > 0 && std::fmod(t * length, 2 * dash) > dash) {
+        if (dash > 0 && std::fmod(done + t * length, 2 * dash) > dash) {
           continue;
         }
         const double d = std::hypot(px - t * dx, py - t * dy);
@@ -763,6 +764,7 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
   for (const Layer& l : p.layers) {
     const double lw = l.size * mm;
     const double dash = l.dashed ? 4 * s : 0;
+    double done = 0;  // the length of a line so far
     switch (l.kind) {
       case Layer::Kind::points:
         for (std::size_t i = 0; i < l.x.size() && i < l.y.size(); i++) {
@@ -775,7 +777,9 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
         break;
       case Layer::Kind::line:
         for (std::size_t i = 0; i + 1 < l.x.size() && i + 1 < l.y.size(); i++) {
-          c.segment(X(l.x[i]), Y(l.y[i]), X(l.x[i + 1]), Y(l.y[i + 1]), lw, l.color, l.alpha, dash);
+          const double x0 = X(l.x[i]), y0 = Y(l.y[i]), x1 = X(l.x[i + 1]), y1 = Y(l.y[i + 1]);
+          c.segment(x0, y0, x1, y1, lw, l.color, l.alpha, dash, done);
+          done += std::isfinite(x0 + y0 + x1 + y1) ? std::hypot(x1 - x0, y1 - y0) : 0;
         }
         break;
       case Layer::Kind::hlines:
@@ -2149,8 +2153,8 @@ Figure extrapolation(const std::vector<double>& dissimilarity, const std::vector
     const std::uint32_t color = fresh ? BLUE : GRAY50;
     p.layers.push_back(steps(x, share, color));
     p.layers.push_back(points(x, share, color, 0.8));
-    p.legend.labels.push_back(fresh ? "new" : "training");
-    p.legend.colors.push_back(color);
+    p.legend.labels.insert(p.legend.labels.begin(), fresh ? "new" : "training");  // in the order of the alphabet, as R's
+    p.legend.colors.insert(p.legend.colors.begin(), color);
   }
   Layer rule = vlines({threshold}, BLACK);
   rule.dashed = true;
