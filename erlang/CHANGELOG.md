@@ -14,6 +14,10 @@ Also: `k_fold_cv/3` takes a grid as a list of its points (`[#{nu => 3, q => 0.9}
 
 Added since the first draft:
 
+- R's checks of fitted models: `check_calibration/2,3`, `log_predictive_density/2,3`, `check_posterior_predictive/2,3` (with functions of yours as `statistics`),
+  `check_survival_predictions/2,3`, `check_causal_assumptions/2,3`, `check_systematic_error_regions/2,3` and `check_extrapolation/3,4`, of every kind of model that R
+  has them for. The maps they return have R's tables, `text` (what R prints: `print/1`, or `check_text/2` with other digits) and R's plots, which
+  `plot_check_calibration/1` and its relatives draw again.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`check_loss`, `pseudo_r1`, `share_below`); there are credible but no prediction intervals.
