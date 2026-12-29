@@ -194,7 +194,13 @@ remotes::install_github("kapelner/bartMachine", ref = "v2.3.0", subdir = "bartMa
 In versions after 2.3.0 the R package is in the folder `R/`, so the development version needs another `subdir`:
 `remotes::install_github("kapelner/bartMachine", subdir = "R")`.
 
-From a clone of this repository: `R CMD INSTALL R`. By default the same compiler flags are used everywhere, so that results
+From a clone of this repository:
+
+```sh
+R CMD INSTALL R   # R/ is the folder of the R package, bartMachine
+```
+
+By default the same compiler flags are used everywhere, so that results
 agree between machines; `BARTMACHINE_PORTABLE=0 R CMD INSTALL R` tunes the build to your processor (the other settings are at
 the top of [`R/configure`](R/configure), and `bart_machine_build_info()` shows how the installed package was built).
 The [manual](https://github.com/kapelner/bartMachine/blob/master/bartMachine.pdf?raw=true "BART package manual") describes every function.

@@ -3790,8 +3790,8 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
       The references hold no number of cores, which is 1 without OpenMP. Tested with the other two: see "Quantile BART in every language".
 - [x] The log-linear models in every language: `bart_machine_count` (kind 15) and `multiclass_method = "logit"` (kind 23), compared with `bindings/reference/log_linear/` (`make_log_linear_reference.R`) by a test in every package. Together with a quantile or
       nonparametric errors they are refused, as in R, and their default `k` is 2 (`cpp_tests/test_combinations.py`, `python/tests/test_combinations.py`). Tested with the other two: see "Quantile BART in every language".
-- [x] The vignettes of the languages say that the packages have these models (2026-12-29): one paragraph of `bindings/vignette/vignette.src.md`, and the vignettes made from it. R's own vignette still says that they are
-      planned (`R/vignettes/bartMachine.Rnw`), until its next build.
+- [x] The vignettes of the languages say that the packages have these models (2026-12-29): one paragraph of `bindings/vignette/vignette.src.md`, and the vignettes made from it. R's own vignette says it too, and
+      no longer that the languages lack the additions to the sampler and several of R's extras (`R/vignettes/bartMachine.Rnw`, sections "Other Languages" and the outlook; PDF, web page and local site built again).
 
 ### The rows of a split are written twice: tried without, not kept
 

@@ -26042,7 +26042,7 @@ and the model of <code>BART::mbart</code>, the two packages had practically the 
 <strong>pymc-bart</strong> 0.14.0 were fit to the same data, each fit in a process of its own, on <span class="sans-serif">GitHub</span>’s Linux machines with four cores and no GPU (December 28, 2026, commit <code>4415b62</code>;
 16 of the 18 real data sets again the next day, after a correction of the study’s code for <strong>pymc-bart</strong> that changed no result of the other packages). The functions, sizes and settings of the simulations are those of the main study, with 10 data sets per setting
 drawn in <span class="sans-serif">Python</span>; the real data are 12 regression and 6 classification sets of the repository, on 3 to 10 folds.
-<strong>bartz</strong> was given the priors of <strong>bartMachine</strong>. Those of <strong>pymc-bart</strong> cannot all be matched: its leaves vary more or less than ours, depending on the data, and it
+<strong>bartz</strong> was given the priors of <strong>bartMachine</strong>. Those of <strong>pymc-bart</strong> cannot all be matched: it sets the standard deviation of its leaf values itself, during the burn-in, and it
 centers <span class="math inline">\(f\)</span> at the mean of <span class="math inline">\(y\)</span>. It was fit twice, with the trees, chains and iterations of the other packages, and with its own defaults (50 trees, of which a tenth is updated in an iteration, and
 1<span>,</span>000 iterations of burn-in and 1<span>,</span>000 kept in each of four chains).</p>
 <div id="tab-packages_python">
@@ -26218,9 +26218,12 @@ centers <span class="math inline">\(f\)</span> at the mean of <span class="math 
 (Table <a href="#tab-packages_python">14</a>). The largest differences on real data went both ways. On <code>cpu</code> the error of <strong>bartmachine</strong> was 21% higher, as against other packages with a grid of split values
 (Table <a href="#tab-packages">9</a>), and on <code>pole</code> 13% lower. <strong>bartmachine</strong> was faster at every size, but its lead shrinks as the data grow: a fit with 1<span>,</span>000 rows took <strong>bartz</strong> 34 times as long, or 9 times
 once it was compiled, and one with 100<span>,</span>000 rows 2.7 times as long. <strong>bartz</strong> is made for large data on a GPU, which was not tested here.</p>
-<p><strong><strong>pymc-bart</strong></strong> was more accurate where <span class="math inline">\(f\)</span> is linear, with an error 32% below that of <strong>bartmachine</strong> for <span class="math inline">\(n = 1{,}000\)</span>, and in telling one letter from the others in <code>letterrecognition</code>: there the
-Brier score of <strong>bartmachine</strong> was 10 to 26% higher. A likely reason is the prior of the leaves, which for two classes has twice the standard deviation of ours; <strong>bartmachine</strong> at its defaults, which learn it from the data, was better than <strong>pymc-bart</strong>
-on all four letters. In regression <strong>bartmachine</strong> was mostly more accurate, most clearly on the
+<p><strong><strong>pymc-bart</strong></strong> was more accurate where <span class="math inline">\(f\)</span> is linear, with an error 32% below that of <strong>bartmachine</strong> for <span class="math inline">\(n = 1{,}000\)</span> (25% below that of its defaults). The reason is the size of the leaf values: <strong>pymc-bart</strong> reduces
+their standard deviation during the burn-in, here to 0.4 of ours. In a follow-up on the same data, <strong>bartmachine</strong> was as accurate with that standard deviation, which is <span class="math inline">\(k\)</span> of about 5, and <code>sample_k=True</code> closed about 80% of the gap.
+Such a large <span class="math inline">\(k\)</span> is no better default: for <span class="math inline">\(n = 250\)</span> it raised the error by about 20% on the Friedman and step functions. <code>bartMachineCV</code> has <span class="math inline">\(k = 5\)</span> in its grid for regression.
+<strong>pymc-bart</strong> was also more accurate in telling one letter from the others in <code>letterrecognition</code>: there the
+Brier score of <strong>bartmachine</strong> was 10 to 26% higher. The size of the leaf values does not explain this, and we do not know the reason. <strong>bartmachine</strong> at its defaults was better than <strong>pymc-bart</strong> on all four letters.
+In regression <strong>bartmachine</strong> was mostly more accurate, most clearly on the
 real data. With 300 predictors the credible intervals of <span class="math inline">\(f\)</span> of <strong>pymc-bart</strong> covered only 80 to 83% of its values, and 59 to 69% at its defaults. It was also by far the slowest and
 used the most memory. Its strength lies elsewhere, in likelihoods and models that the other packages do not offer. One correction was needed to compare it. Version 0.14.0 starts
 the tree sampler of every chain from the same seed and does not use <strong>PyMC</strong>’s <code>random_seed</code> for it. As installed, the four chains of a classification were copies of one another, so
@@ -27546,8 +27549,11 @@ the browser), <span class="sans-serif">MATLAB</span> (and <span class="sans-seri
 <span class="sans-serif">Swift</span>, besides a <span class="sans-serif">C</span> interface for any other language.
 Each package fits and predicts with the same engine and offers the models of
 Sections <a href="#sec-regression_features">4</a>–<a href="#sec-wrappers">11</a>: regression,
-classification with two or more classes, causal effects, survival times,
-competing risks, recurrent events and hurdle models.</p>
+classification with two or more classes, a linear part and random intercepts,
+censored and ordinal responses, heteroskedastic BART, Bayesian causal forests,
+causal effects, survival times, competing risks, recurrent events and hurdle
+models. Since version 2.4.0 they also offer quantile BART, errors from a
+Dirichlet-process mixture, and log-linear trees for counts and for many classes.</p>
 <p>All of them read and write the model file of <code>bart_machine_save</code>
 (Section <a href="#subsec-persistence">9.1</a>). A model fitted in one language can
 therefore be loaded in any other with nothing lost: the file holds every tree
@@ -27580,15 +27586,11 @@ predictions agree bit for bit when the data agree bit for bit:
 <span class="sans-serif">R</span>, too, from the file; a value rounded across a split point would
 otherwise give a different prediction in every language, <span class="sans-serif">R</span>
 included.)</p>
-<p>One limit remains. The additions to the sampler of
-Sections <a href="#subsec-linear_part">8.1</a>–<a href="#subsec-bcf">11.2</a> (a linear part and random
-intercepts, censored and ordinal responses, heteroskedastic BART and
-Bayesian causal forests) are saved to the file by <span class="sans-serif">R</span>, but the
-other languages cannot fit or use them yet; that is planned
-(Section <a href="#sec-roadmap">14.1</a>), as are several of <span class="sans-serif">R</span>’s extras, such as
-the printed summaries of the models of
-Section <a href="#sec-wrappers">11</a> and the full
-convergence diagnostics. The packages, their documentation and a guide
+<p>Nearly every function of <span class="sans-serif">R</span>’s package has a counterpart in the other
+languages, under the same name in the style of the language. What only
+<span class="sans-serif">R</span> has is listed, with the reasons, in the file
+<code>bindings/LANGUAGES.md</code> of the repository; the one kind of model among it
+is the experimental soft splits. The packages, their documentation and a guide
 like this vignette for each language are in the folders of the
 <span class="sans-serif">GitHub</span> repository named after each language; the vignettes are
 also on the package’s website (<a href="https://kapelner.github.io/bartMachine/" class="uri">https://kapelner.github.io/bartMachine/</a>,
@@ -28779,8 +28781,8 @@ We have no plans for particle Gibbs samplers <span class="citation" data-cites="
 <span class="citation" data-cites="He2019 He2023">(<a href="#ref-He2019" role="doc-biblioref">He, Yalov, and Hahn 2019</a>; <a href="#ref-He2023" role="doc-biblioref">He and Hahn 2023</a>)</span>, runs 80 times as long lowered the RMSE by no more than 5%.</p>
 <p><strong>Other kinds of trees (2.4.0).</strong> Soft splits <span class="citation" data-cites="Linero2018soft">(<a href="#ref-Linero2018soft" role="doc-biblioref">Linero and Yang 2018</a>)</span>, which suit
 smooth functions better, stay an experimental option of <span class="sans-serif">R</span>. Quantile BART,
-errors from a Dirichlet-process mixture and log-linear trees, which only
-<span class="sans-serif">R</span> has so far, are to reach the packages of the other languages.</p>
+errors from a Dirichlet-process mixture and log-linear trees, which version 2.3.0
+had in <span class="sans-serif">R</span> only, are in the packages of the other languages too.</p>
 <p><strong>GPUs of all major vendors (2.3.0 and later).</strong> Prediction passes every
 record down every tree of every posterior draw, which suits a graphics
 processing unit (GPU). Since version 2.3.0 posterior means, posterior draws and
@@ -28809,14 +28811,11 @@ well suited. We measured what a tree update would cost if only its passes over t
 on a GPU, and it was not worthwhile, so models are always built on the CPU. For
 very large data sets a sampler designed for a GPU reports large gains
 <span class="citation" data-cites="Petrillo2024">(<a href="#ref-Petrillo2024" role="doc-biblioref">Petrillo 2024</a>)</span>, and we will examine whether that is worthwhile.</p>
-<p><strong>The other languages (2.5.0).</strong> Their packages offer the models of
-<span class="sans-serif">R</span> except the additions to the sampler of
-Sections <a href="#subsec-linear_part">8.1</a>–<a href="#subsec-bcf">11.2</a>, and a few of
-<span class="sans-serif">R</span>’s extras: printed summaries of the models of
-Section <a href="#sec-wrappers">11</a>, the full convergence diagnostics, the node
-functions and the searches for hyperparameters. Most of these are computed by
-the engine already and need only the interface to each language. The labels
-of a binary classification model will also be stored in the model file.</p>
+<p><strong>The other languages (2.4.0).</strong> Their packages offer the models of
+<span class="sans-serif">R</span> but for soft splits, with its printed summaries, convergence
+diagnostics, node functions and searches for hyperparameters
+(Section <a href="#sec-languages">13.1</a>). With version 2.4.0 they are to be published on the
+registries of Table <a href="#tab-languages">1</a>.</p>
 </section>
 </section>
 <section id="replication" class="level2 unnumbered">

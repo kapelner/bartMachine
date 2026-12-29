@@ -6,6 +6,11 @@
 *.exe
 *.o
 *.so
+# written by R/configure on every install, removed by R/cleanup
+R/src/unity_*.cpp
+R/src/Makevars
+R/src/Makevars.win
+R/src/bartmachine_build_flags.h
 
 # Packages #
 ############
