@@ -108,6 +108,7 @@ class ExtendedModel {
   // In the program that built the model (else empty): in_sample_mean (n) and, ordinal, class_probs (n x K), class (n), misclassification_error;
   // of a quantile model check_loss, PseudoR1 and share_below, as quantile_error_values()
   const Results& fit_results() const;
+  internal::CheckSubject check_subject() const;  // for bart_model_checks.hpp
 
   friend struct ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads,
                                                 const ShareDone& progress);
@@ -210,6 +211,7 @@ class BcfModel {
   Results effects(const Table& covariates, const double* propensity_scores, double conf_level, int num_threads) const;
   std::string summary_text() const;  // R's print()
   std::string new_data_warning(const Table& covariates) const;
+  internal::CausalSubject causal_subject() const;  // for bart_model_checks.hpp
 
   struct Data;
 

@@ -13,7 +13,7 @@
 namespace bart {
 namespace plot {
 
-enum class Shape { circle, open_circle, cross, star };  // R's pch 16, 1, 4 and 8
+enum class Shape { circle, open_circle, cross, star, none };  // R's pch 16, 1, 4 and 8; none: in a legend, a line alone
 
 // One kind of mark. Sizes are ggplot2's: of points in mm (its "size"), of lines in mm (its "linewidth").
 struct Layer {
@@ -26,7 +26,8 @@ struct Layer {
     segments,   // from (x, y) to (x_end, y_end)
     bars,       // centered at x, from 0 to y, bar_width wide (in units of x)
     errorbars,  // at x, from y to y_end, with caps bar_width wide
-    ribbon      // the area between y and y_end over x
+    ribbon,     // the area between y and y_end over x
+    texts       // labels, centered over the points (x, y)
   };
   Kind kind = Kind::points;
   std::vector<double> x, y, x_end, y_end;
@@ -41,6 +42,7 @@ struct Layer {
   double alpha = 1;
   bool dashed = false;
   double bar_width = 0.9;
+  std::vector<std::string> labels = {};  // of the texts
 };
 
 struct Legend {
@@ -49,6 +51,7 @@ struct Legend {
   std::vector<std::uint32_t> colors;
   std::vector<Shape> shapes;
   bool lines = false;  // the keys show a line too
+  std::vector<bool> dashed = {};  // which of them are dashed; empty: none
 };
 
 struct Panel {
@@ -58,6 +61,9 @@ struct Panel {
   double x_min = NaN, x_max = NaN, y_min = NaN, y_max = NaN;
   // a discrete x axis: these labels at x = 1, 2, ..., turned by 90 degrees
   std::vector<std::string> categories;
+  // a discrete y axis: these labels at y = 1, 2, ..., from below; "\n" breaks a line
+  std::vector<std::string> y_categories = {};
+  bool y_absolute = false;  // the y axis shows the numbers without their sign
   std::vector<Layer> layers;
   Legend legend;
 };
@@ -132,6 +138,33 @@ Figure permutation_test(const PermutationTest& test, bool classification, int nu
 
 // var_selection_by_permute(): the local and the global procedures, of the num_plot features of largest inclusion that are above 0
 Figure variable_selection(const SelectedVariables& selection, int num_plot);
+
+// ---- Of the checks of models (bart_model_checks.hpp; check_figure() calls them with its results): the columns of the tables that bart.h lists -------------
+
+// check_calibration() of classes: the points of the levels one after the other, with the level of each; a panel per level of `levels`
+Figure probability_calibration(const std::vector<std::string>& point_level, const std::vector<double>& predicted, const std::vector<double>& observed,
+                               const std::vector<double>& lower, const std::vector<double>& upper, const std::vector<std::string>& levels, double conf_level);
+// and of other models: the density of the PIT in equal parts of (0, 1) with its band, and the coverage of the central intervals
+Figure predictive_calibration(const std::vector<double>& density, double density_lower, double density_upper, const std::vector<double>& level,
+                              const std::vector<double>& coverage, const std::vector<double>& lower, const std::vector<double>& upper, double conf_level);
+// check_posterior_predictive(): replicated, sets x statistics; a panel per statistic
+Figure posterior_predictive(const std::vector<std::string>& statistic, const std::vector<double>& observed, const std::vector<double>& p_value,
+                            const std::vector<double>& replicated);
+// check_survival_predictions()
+Figure brier_scores(const std::vector<double>& time, const std::vector<double>& brier, const std::vector<double>& brier_km);
+Figure risk_groups(const std::vector<std::string>& group, const std::vector<double>& time, const std::vector<double>& predicted, const std::vector<double>& observed,
+                   const std::vector<double>& lower, const std::vector<double>& upper, double conf_level);
+// check_causal_assumptions()
+Figure propensity_overlap(const std::vector<double>& propensity, const std::vector<double>& treatment, const std::string& source);
+Figure covariate_balance(const std::vector<std::string>& covariate, const std::vector<double>& difference, const std::vector<double>& weighted_difference,
+                         const std::string& estimand);
+Figure confounding_sensitivity(const std::string& estimand, double bias_estimate, double bias_interval, double strength_estimate, double sd_y,
+                               const std::vector<std::string>& covariate, const std::vector<double>& difference, const std::vector<double>& effect, const std::vector<double>& bias);
+// check_systematic_error_regions()
+Figure error_regions(const std::vector<std::string>& region, const std::vector<double>& n, const std::vector<double>& mean_error, const std::vector<double>& lower,
+                     const std::vector<double>& upper, const std::vector<double>& p_value, double conf_level);
+// check_extrapolation()
+Figure extrapolation(const std::vector<double>& dissimilarity, const std::vector<double>& flagged, const std::vector<double>& training, double threshold);
 
 // ---- bartMachine(print_tree_illustrations = TRUE): the trees of a posterior sample, side by side ------------------------------------------
 // Not a Figure: boxes, lines and labels at places that follow from the trees, in a picture whose size does too.

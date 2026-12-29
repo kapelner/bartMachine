@@ -176,6 +176,74 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
 Look out for: the numbers of a table are not copied by the C interface, so they must be pinned or kept alive until the table is freed; `bart_last_error()`
 belongs to the thread; no exception may leave a callback into C; matrices are column-major.
 
+## The checks of models
+
+R's seven functions of 2.4.0 that check a fitted model, and `print()` of their results. Everything R decides is in the shared layer (`cpp/bart_model_checks.hpp`, `bart_check_*()` in `c/bart.h`): which
+numbers go with which model, the folds, the defaults, the refusals and R's words for them, the tables, the text and the figures. A language passes the arguments and shapes what comes back; it checks no
+argument itself but what it needs for the conversion, and computes nothing.
+
+| R | C | arguments besides the model, with R's defaults |
+|---|---|---|
+| `check_calibration` | `bart_check_calibration` | `new_data`, `new_y`, `new_exposure`, `new_y_upper`, `k_folds` 5, `folds_vec`, `num_bins` 10, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
+| `log_predictive_density` | `bart_log_predictive_density` | `new_data`, `new_y`, `new_exposure`, `new_y_upper`, `k_folds` 5, `folds_vec`, `seed`, `verbose` false |
+| `check_posterior_predictive` | `bart_check_posterior_predictive`, `bart_finish_posterior_predictive` | `statistics`, `predictions` "in_sample" (or "out_of_fold"), `k_folds` 5, `folds_vec`, `num_draws` 1000, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
+| `check_survival_predictions` | `bart_check_survival_predictions` | `new_data`, `new_time`, `new_event`, `times`, `num_groups` 3, `log_scale` true, `k_folds` 5, `folds_vec`, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
+| `check_causal_assumptions` | `bart_check_causal_assumptions` | `estimand` "ATE" (or "ATT", "ATC"), `propensity` (scores, or "model"), `k_folds` 5, `folds_vec`, `conf_level` that of the model, `seed`, `plot` true |
+| `check_systematic_error_regions` | `bart_check_systematic_error_regions` | `new_data`, `new_y`, `new_exposure`, `search_in`, `max_depth` 2, `min_size`, `num_sign_flips` 199, `k_folds` 5, `folds_vec`, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
+| `check_extrapolation` | `bart_check_extrapolation` | `new_data` (needed), `plot` true |
+| `print.bartMachine_check` | `bart_check_text` | `digits` 3 |
+
+**The call.** All take the same arguments: the kind of the pointer (`BART_OF_MODEL`, ...), the model, the table it was fitted to, one struct `bart_check_options`, the threads, progress, and the results.
+Fill the struct with `bart_check_options_default()` and set only what the user gave, so that the defaults stay the engine's. What each kind of model is refused for comes back as `BART_INVALID` with R's message.
+
+- `training`: the table of the fit, with the linear covariates and the random intercepts (causal, survival, counts, hurdle: the covariates). The model keeps the rest (the response, settings, exposures, censoring).
+  Pass it whenever the package has it. A loaded model has none: pass NULL and leave the refusal to the engine; new data still work with `check_calibration`, `log_predictive_density`,
+  `check_systematic_error_regions` and `check_survival_predictions`.
+- `new_y`: numbers; of a classification 1 for the class whose probability is predicted, else 0; of an ordinal or multiclass model the level's number from 0. Codes come from the labels, as for the held-out errors
+  of `summary`; a label that the model does not have is the language's error, `new_y has levels the model was not trained on: <labels>.`
+- `propensity` = "model" is `model_propensity` 1; scores go into `propensity`. `estimand` is 0, 1, 2 and `predictions` = "out_of_fold" is `out_of_fold` 1; another text is the language's error.
+- `k_folds` may be infinite (leave-one-out). `folds_vec` is of any numbers, one per training row, and `seed` not given leaves `has_seed` 0.
+- `verbose` prints progress: a language gives its progress function, if it has one, or accepts and ignores it.
+- `search_in` is any table with a row per record; its columns need not be the model's.
+
+**The results** are one object per call, with R's names. A result `<table>.<column>` is a column of a table, in R's order; the table called `table` is the data frame that R returns, and the others are R's attributes
+or list elements of that name. So one generic conversion does for all seven: split the names at the first point, take a column of texts where `bart_results_num_texts()` is above 0, make each table what the
+language calls a data frame (or a record of arrays), and keep the rest as vectors and matrices (column-major).
+
+| Function | Tables | Besides |
+|---|---|---|
+| `check_calibration`, classes | `table`: `level`, `test`, `statistic`, `df`, `p_value`, `n`; `bins`: `level`, `predicted`, `observed`, `lower`, `upper`, `n` | `calibration_error` (one per `shown_levels`), `p_hat` (records x `levels`) |
+| `check_calibration`, others | `table`: as above without `level`; `histogram`: `from`, `to`, `density`, `lower`, `upper`; `coverage`: `level`, `coverage`, `lower`, `upper` (99 rows) | `pit` (records) |
+| `log_predictive_density` | `table`: `log_density`, `se`, `mean`, `n` (one row) | `pointwise` (records) |
+| `check_posterior_predictive` | `table`: `statistic`, `observed`, `mean`, `lower`, `upper`, `p_value`, `num_draws` | `replicated` (sets x statistics) |
+| `check_survival_predictions` | `summary`: `measure`, `estimate`, `lower`, `upper`; `risk_groups`: `group`, `n`, `observed`, `expected`, `statistic`, `p_value`; `brier`: `time`, `brier`, `brier_km`, `scaled_brier`; `curves`: `group`, `time`, `predicted`, `observed`, `lower`, `upper`, `at_risk` | `survival` (subjects x times), `title` |
+| `check_causal_assumptions` | `overlap`: `arm`, `n`, `effective_n`, `min`, `median`, `max`, `outside`, `flagged`; `balance`: `covariate`, `mean_treated`, `mean_control`, `difference`, `weighted_difference`, `variance_ratio`, `weighted_variance_ratio`; `sensitivity`: `estimand`, `estimate`, `lower`, `upper`, `bias_estimate`, `bias_interval`, `strength_estimate`, `strength_interval`; `benchmarks`: `covariate`, `difference`, `effect`, `bias` | `propensity`, `weights` (units), `title` |
+| `check_systematic_error_regions` | `table`: `region`, `n`, `mean_error`, `lower`, `upper`, `statistic`, `p_value`, `share_of_mse` | `errors`, `region_of_record` (from 1) |
+| `check_extrapolation` | `table`: `dissimilarity`, `flagged`, `nearest`, `outside` | `threshold`, `training`, `weights` (per name in `features`) |
+
+`folds` (one per training row, from 1) is there where folds were used. NaN is the language's missing value; `flagged` of extrapolation is a truth value or missing. Regions, folds and `nearest` count from 1 in C;
+a language that counts from 0 gives `nearest`, which is an index of a row, in its own way and says so, and leaves the numbers of folds and regions as they are. What else the results have (`check`, `conf_level`, `shown_levels`,
+`treatment`, `sd_y`, `propensity_source`, `estimand`) is for the text and the figures, and need not be offered.
+
+**The result object** has the tables and arrays as members with these names in the language's case style, its text, and its figures.
+- The text is `bart_check_text(results, digits)`, with digits 0 for R's default: for survival and causal checks what `print.bartMachine_check()` prints, for the others the data frame as R prints it. It is what printing or
+  converting the object to text gives, and a method where the language has no such protocol.
+- The figures are `bart_plot_check(results, 0 ...)`, their number `bart_num_check_figures()`; survival `brier`, `risk_groups`; causal `overlap`, `balance`, `sensitivity`, in this order. They are drawn with
+  `plot` on, as items 7 and 16 say: by the language's own graphics from the JSON, or as `figure` (one) or `figures` (by these names) of the result.
+- Both read the C results, so make them before these are freed, or keep the handle in the object and free it with it. The second lets the user ask for other digits or draw later, and is the better one.
+
+**A user's own statistics** (`statistics` of `check_posterior_predictive`: names, functions, or both, with or without names). The engine never calls back. Give `statistics` a name for a built-in one and NULL for a function, and
+`statistic_names` the user's names or NULL (the engine makes R's names of the rest). If one is NULL, the results are not finished: they have `y`, the responses, and `replicates`, records x sets. Apply each function, in order, to `y`
+and to every column of `replicates`, and give the values to `bart_finish_posterior_predictive()`, which makes the results that a call without functions gives. A function that does not return one number is the
+language's error: `The statistic "<name>" must return one number for a vector of responses.` (the names are in `statistics`); a NaN is the engine's.
+
+**Names** by the rule above: `check_calibration`, `checkCalibration`, `CheckCalibration`, and so on, methods or functions like `check_assumption_homoskedasticity`. In Stata they are subcommands of a command, as
+`check_assumption` is, where 32 characters do not hold the name. They are of every kind of model that the table of `bart.h` lists: plain, extended, ordinal, multiclass, count, hurdle, survival, causal and `bcf`
+(R's `bart_machine_causal(method = "bcf")`; its own `bart_machine_bcf()` has no such check).
+
+**Tests.** `reference/diagnostics/` (its script's header says what is in it) against the package's own functions, with `==`: one model of each kind per function and the printed texts are enough, since
+`cpp_tests/test_model_checks.py` compares all of it with the shared layer; copy the arguments from there. Also a loaded model's refusal, and a statistic of the user's (`predictive.functions`).
+
 ## Tests
 
 The package's own test tool runs them. They include: both reference models (`reference/README.md`), bit for bit, with no tolerance; that `model.bart` loads and predicts the same,

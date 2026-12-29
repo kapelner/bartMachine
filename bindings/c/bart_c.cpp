@@ -2,6 +2,7 @@
 
 #include "bart.hpp"
 #include "bart_extended_models.hpp"
+#include "bart_model_checks.hpp"
 #include "bart_plot.hpp"
 #include "bart_wrapper_models.hpp"
 
@@ -2676,6 +2677,180 @@ bart_status bart_plot_multiclass_permutation_test(double fit, const double* perm
     require(title != nullptr, "there is no title");
     return bart::plot::multiclass_permutation_test({fit, vec(permuted_fits, num_permutations), p_value}, title);
   });
+}
+
+// ---- Checks of fitted models
+
+int64_t bart_results_num_texts(const bart_results* r, int32_t i) {
+  const bart::NamedArray* a = result_at(r, i);
+  return a == nullptr ? 0 : static_cast<int64_t>(a->texts.size());
+}
+const char* bart_results_text(const bart_results* r, int32_t i, int64_t j) {
+  const bart::NamedArray* a = result_at(r, i);
+  return a == nullptr || j < 0 || j >= static_cast<int64_t>(a->texts.size()) ? nullptr : a->texts[static_cast<std::size_t>(j)].c_str();
+}
+
+void bart_check_options_default(bart_check_options* o, size_t size) {
+  if (o != nullptr) {
+    const bart::CheckOptions d;
+    bart_check_options all = bart_check_options();
+    all.size = std::min(size, sizeof all);
+    all.k_folds = d.k_folds;
+    all.conf_level = d.conf_level;
+    all.num_bins = d.num_bins;
+    all.num_draws = d.num_draws;
+    all.num_groups = d.num_groups;
+    all.log_scale = d.log_scale ? 1 : 0;
+    all.max_depth = d.max_depth;
+    all.min_size = d.min_size;
+    all.num_sign_flips = d.num_sign_flips;
+    std::memset(o, 0, size);
+    std::memcpy(o, &all, all.size);
+  }
+}
+
+}  // extern "C"
+
+namespace {
+
+constexpr std::size_t FIRST_SIZE_OF_CHECK_OPTIONS = offsetof(bart_check_options, num_sign_flips) + sizeof(int32_t);
+
+bart::CheckOptions check_options(const bart_check_options* given) {
+  bart_check_options c;
+  bart_check_options_default(&c, sizeof c);
+  if (given != nullptr) {
+    require(given->size >= FIRST_SIZE_OF_CHECK_OPTIONS && given->size <= 100000, "the options of the check were not made by bart_check_options_default()");
+    std::memcpy(&c, given, std::min(given->size, sizeof c));
+  }
+  const auto copy = [](const auto* from, int32_t length, auto& to) {
+    require(length >= 0 && (length == 0 || from != nullptr), "an array of the options of the check is missing, or its length is negative");
+    if (from != nullptr) {
+      to.assign(from, from + length);
+    }
+  };
+  bart::CheckOptions o;
+  o.new_data = c.new_data == nullptr ? nullptr : &table(c.new_data);
+  copy(c.new_y, c.num_new_y, o.new_y);
+  copy(c.new_exposure, c.num_new_exposure, o.new_exposure);
+  copy(c.new_y_upper, c.num_new_y_upper, o.new_y_upper);
+  copy(c.new_time, c.num_new_time, o.new_time);
+  copy(c.new_event, c.num_new_event, o.new_event);
+  o.k_folds = c.k_folds;
+  copy(c.folds_vec, c.num_folds_vec, o.folds_vec);
+  o.conf_level = c.conf_level;
+  o.has_seed = c.has_seed != 0;
+  o.seed = c.seed;
+  o.num_bins = c.num_bins;
+  require(c.num_statistics >= 0 && (c.num_statistics == 0 || c.statistics != nullptr), "statistics is missing, or their number is negative");
+  for (int32_t s = 0; s < c.num_statistics; s++) {
+    o.statistics.emplace_back(c.statistics[s] == nullptr ? "" : c.statistics[s]);
+    if (c.statistic_names != nullptr) {
+      o.statistic_names.emplace_back(c.statistic_names[s] == nullptr ? "" : c.statistic_names[s]);
+    }
+  }
+  o.out_of_fold = c.out_of_fold != 0;
+  o.num_draws = c.num_draws;
+  copy(c.times, c.num_times, o.times);
+  o.num_groups = c.num_groups;
+  o.log_scale = c.log_scale != 0;
+  o.estimand = c.estimand;
+  o.model_propensity = c.model_propensity != 0;
+  copy(c.propensity, c.num_propensity, o.propensity);
+  o.search_in = c.search_in == nullptr ? nullptr : &table(c.search_in);
+  o.max_depth = c.max_depth;
+  o.min_size = c.min_size;
+  o.num_sign_flips = c.num_sign_flips;
+  return o;
+}
+
+bart::AnyModel any_model(int32_t type, const void* model) {
+  require(model != nullptr, "there is no model");
+  switch (type) {
+    case BART_OF_MODEL:
+      return static_cast<const bart_model*>(model)->model;
+    case BART_OF_EXTENDED:
+      return static_cast<const bart_extended*>(model)->model;
+    case BART_OF_MULTICLASS:
+      return static_cast<const bart_multiclass*>(model)->model;
+    case BART_OF_WRAPPER:
+      return static_cast<const bart_wrapper*>(model)->model;
+    case BART_OF_BCF:
+      return static_cast<const bart_bcf*>(model)->model;
+    default:
+      throw std::invalid_argument("model_type must be one of BART_OF_MODEL, ..., BART_OF_BCF");
+  }
+}
+
+template <class Check>
+bart_status checked_model(Check check, int32_t type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                          bart_progress progress, void* user, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the results");
+    put_results(check(any_model(type, model), training == nullptr ? nullptr : &table(training), check_options(options), num_threads, share_done(progress, user)), out);
+  });
+}
+
+const bart::Results& check_given(const bart_results* check) {
+  require(check != nullptr, "there are no results of a check");
+  return check->results;
+}
+
+}  // namespace
+
+extern "C" {
+
+bart_status bart_check_calibration(int32_t type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads, bart_progress progress,
+                                   void* user, bart_results** out) {
+  return checked_model(bart::check_calibration, type, model, training, options, num_threads, progress, user, out);
+}
+bart_status bart_log_predictive_density(int32_t type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                                        bart_progress progress, void* user, bart_results** out) {
+  return checked_model(bart::log_predictive_density, type, model, training, options, num_threads, progress, user, out);
+}
+bart_status bart_check_posterior_predictive(int32_t type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                                            bart_progress progress, void* user, bart_results** out) {
+  return checked_model(bart::check_posterior_predictive, type, model, training, options, num_threads, progress, user, out);
+}
+bart_status bart_finish_posterior_predictive(const bart_results* unfinished, const double* observed, const double* replicated, int32_t num_functions, bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr && observed != nullptr && replicated != nullptr && num_functions >= 1, "there are no values of the functions, or nowhere to put the results");
+    const bart::Results& r = check_given(unfinished);
+    const std::size_t sets = static_cast<std::size_t>(bart::find(r, "replicated").dim.at(0)), F = static_cast<std::size_t>(num_functions);
+    put_results(bart::finish_posterior_predictive(r, std::vector<double>(observed, observed + F), std::vector<double>(replicated, replicated + F * sets)), out);
+  });
+}
+bart_status bart_check_survival_predictions(int32_t type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                                            bart_progress progress, void* user, bart_results** out) {
+  return checked_model(bart::check_survival_predictions, type, model, training, options, num_threads, progress, user, out);
+}
+bart_status bart_check_causal_assumptions(int32_t type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                                          bart_progress progress, void* user, bart_results** out) {
+  return checked_model(bart::check_causal_assumptions, type, model, training, options, num_threads, progress, user, out);
+}
+bart_status bart_check_systematic_error_regions(int32_t type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                                                bart_progress progress, void* user, bart_results** out) {
+  return checked_model(bart::check_systematic_error_regions, type, model, training, options, num_threads, progress, user, out);
+}
+bart_status bart_check_extrapolation(int32_t type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads, bart_results** out) {
+  return checked_model([](const bart::AnyModel& m, const bart::Table* t, const bart::CheckOptions& o, int threads, const bart::ShareDone&) {
+    return bart::check_extrapolation(m, t, o, threads);
+  }, type, model, training, options, num_threads, nullptr, nullptr, out);
+}
+bart_status bart_check_text(const bart_results* check, int32_t digits, char* buffer, size_t* size) {
+  return guarded([&] {
+    require(size != nullptr, "there is nowhere to put the size");
+    put_text(bart::check_text(check_given(check), digits), buffer, size);
+  });
+}
+int32_t bart_num_check_figures(const bart_results* check) {
+  int32_t out = -1;
+  guarded([&] { out = bart::num_check_figures(check_given(check)); });
+  return out;
+}
+bart_status bart_plot_check(const bart_results* check, int32_t which, bart_figure** out) {
+  return make_figure(out, [&] { return bart::check_figure(check_given(check), which); });
 }
 
 }  // extern "C"

@@ -77,10 +77,17 @@ struct NamedArray {
   std::string name;
   std::vector<double> values;
   std::vector<int> dim;
+  // of the results of the checks of models only (bart_model_checks.hpp): a column of texts instead of numbers; values is empty then
+  std::vector<std::string> texts = {};
 };
 using Results = std::vector<NamedArray>;
 // The array of that name; throws if there is none
 const NamedArray& find(const Results& results, const std::string& name);
+
+namespace internal {
+struct CheckSubject;   // in bart_internal.hpp: what the checks of bart_model_checks.hpp ask of a model
+struct CausalSubject;
+}  // namespace internal
 
 // What bart_machine_convergence_diagnostics() takes besides the model (R's argument names): the rows of f(x) to check are rows (1-based rows of
 // the training data) or, if rows is empty, num_rows evenly spaced ones, R's unique(round(seq(1, n, length.out = min(num_rows, n))))
@@ -259,6 +266,7 @@ class BartModel {
 
   // R's warning when new data have features that the training data did not (extra columns, or levels of a factor), which predictions ignore; "": none
   std::string new_data_warning(const Table& data) const;
+  internal::CheckSubject check_subject() const;  // for bart_model_checks.hpp
 
  private:
   // convergence_diagnostics() with the draws of f(x) from f_draws, at the rows of the table it gets: rows x num_samples; probabilities: they are pnorm(f(x))

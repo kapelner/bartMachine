@@ -48,6 +48,89 @@ static double unif(unsigned* s) {
   return ((*s >> 8) & 0xFFFFFF) / 16777216.0;
 }
 
+/* The figures of a check of a model, under the names given; frees the results */
+static void save_checks(bart_results* check, const char* const* names, int width, int height) {
+  int32_t k;
+  bart_figure* f;
+  for (k = 0; k < bart_num_check_figures(check); k++) {
+    CHECK(bart_plot_check(check, k, &f));
+    save(f, names[k], width, height);
+  }
+  bart_results_free(check);
+}
+
+/* check_calibration(), check_posterior_predictive(), check_survival_predictions(), check_causal_assumptions(), check_systematic_error_regions() and check_extrapolation() */
+static void checks_of_models(const bart_table* table, const bart_model* model, const bart_model* classifier, const double* x1, const double* x3, const double* y,
+                             const bart_options* o) {
+  static double counts[N], time[N], treatment[N], shifted[N];
+  static int32_t level[N], event[N];
+  const char* const labels[] = {"low", "middle", "high"};
+  const char* const calibration[] = {"check_calibration"};
+  const char* const calibration_of_classes[] = {"check_calibration_classes"};
+  const char* const calibration_of_levels[] = {"check_calibration_levels"};
+  const char* const predictive[] = {"check_posterior_predictive"};
+  const char* const survival[] = {"check_survival_brier", "check_survival_risk_groups"};
+  const char* const causal[] = {"check_causal_overlap", "check_causal_balance", "check_causal_sensitivity"};
+  const char* const regions[] = {"check_systematic_error_regions"};
+  const char* const extrapolation[] = {"check_extrapolation"};
+  unsigned s = 11;
+  int i;
+  bart_check_options c;
+  bart_wrapper* w;
+  bart_extended* ordinal;
+  bart_table* fresh;
+  bart_results* r;
+  for (i = 0; i < N; i++) {
+    level[i] = y[i] < 5 ? 0 : y[i] < 8 ? 1 : 2;
+    counts[i] = unif(&s) < 0.3 ? 0 : floor(4 * unif(&s) * (1 + x1[i]));
+    time[i] = ceil(-20 * log(1 - unif(&s)) * (0.3 + x1[i]) + 1) / 10;
+    event[i] = unif(&s) < 0.7;
+    treatment[i] = unif(&s) < 0.25 + 0.5 * x3[i];
+    shifted[i] = 1.6 * x1[i] - 0.3;
+  }
+  bart_check_options_default(&c, sizeof c);
+  c.has_seed = 1;
+  c.seed = 1;
+  c.k_folds = 3;
+  CHECK(bart_check_calibration(BART_OF_MODEL, model, table, &c, 1, NULL, NULL, &r));
+  save_checks(r, calibration, 700, 700);
+  CHECK(bart_check_calibration(BART_OF_MODEL, classifier, table, &c, 1, NULL, NULL, &r));
+  save_checks(r, calibration_of_classes, 700, 500);
+  CHECK(bart_fit_ordinal(table, level, labels, 3, o, NULL, 1, NULL, NULL, &ordinal));
+  CHECK(bart_check_calibration(BART_OF_EXTENDED, ordinal, table, &c, 1, NULL, NULL, &r));
+  save_checks(r, calibration_of_levels, 700, 900);
+  bart_extended_free(ordinal);
+  CHECK(bart_check_systematic_error_regions(BART_OF_MODEL, model, table, &c, 1, NULL, NULL, &r));
+  save_checks(r, regions, 700, 500);
+  CHECK(bart_fit_count(table, counts, o, NULL, 1, NULL, NULL, &w));
+  CHECK(bart_check_posterior_predictive(BART_OF_WRAPPER, w, table, &c, 1, NULL, NULL, &r));
+  save_checks(r, predictive, 700, 900);
+  bart_wrapper_free(w);
+  CHECK(bart_fit_events(table, time, event, o, NULL, 1, NULL, NULL, &w));
+  CHECK(bart_check_survival_predictions(BART_OF_WRAPPER, w, table, &c, 1, NULL, NULL, &r));
+  save_checks(r, survival, 700, 900);
+  bart_wrapper_free(w);
+  CHECK(bart_fit_causal(table, treatment, y, o, NULL, 1, NULL, NULL, &w));
+  CHECK(bart_check_causal_assumptions(BART_OF_WRAPPER, w, table, &c, 1, NULL, NULL, &r));
+  save_checks(r, causal, 700, 500);
+  bart_wrapper_free(w);
+  fresh = bart_table_new(N);
+  CHECK(bart_table_add_numbers(fresh, "x1", shifted));
+  CHECK(bart_table_add_numbers(fresh, "x2", x1));
+  CHECK(bart_table_add_numbers(fresh, "x3", x3));
+  for (i = 0; i < N; i++) {
+    event[i] = i % 3;
+  }
+  {
+    const char* const groups[] = {"a", "b", "c"};
+    CHECK(bart_table_add_factor(fresh, "group", event, groups, 3));
+  }
+  c.new_data = fresh;
+  CHECK(bart_check_extrapolation(BART_OF_MODEL, model, table, &c, 1, &r));
+  save_checks(r, extrapolation, 700, 500);
+  bart_table_free(fresh);
+}
+
 int main(int argc, char** argv) {
   static double x1[N], x2[N], x3[N], y[N], yc[N], mean[N], ends[2 * N], residual[N];
   int32_t group[N];
@@ -244,6 +327,7 @@ int main(int argc, char** argv) {
       bart_free(m);
     }
   }
+  checks_of_models(table, model, classifier, x1, x3, y, &o);
   printf("figures written to %s\n", dir);
   bart_free(classifier);
   bart_free(model);

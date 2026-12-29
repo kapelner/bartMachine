@@ -3,6 +3,8 @@
 
 #include "bart.hpp"
 
+#include "bart_held_out.h"
+
 #include <functional>
 #include <string>
 #include <vector>
@@ -76,6 +78,75 @@ Results diagnose(const std::vector<Quantity>& quantities, const KeptLayout& layo
                  const ConvergenceOptions& options);
 // R's print() of them. leaves_name: the name of the i-th quantity where that is a number of leaves ("num_leaves"); multiclass: the rows are (row, class) pairs
 std::string diagnostics_text(const Results& diagnostics, int max_rows_shown, const std::function<std::string(std::size_t)>& leaves_name, bool multiclass);
+
+// ---- The checks of models (bart_model_checks.hpp) ----
+
+// What the checks ask of a model of any kind. The functions keep what they need of the model alive. A model has the response and the settings of its fit only in the program
+// that built it, and never its other training data, which the caller gives again.
+struct CheckSubject {
+  enum class Kind { regression, classes, count, hurdle, survival, other };
+  Kind kind = Kind::other;
+  std::string r_class = "bartMachine";  // that of R's object, for the messages
+  std::string pred_type = "regression";  // R's: "classification", "ordinal", "multiclass"
+  std::vector<std::string> levels;      // of kind classes; of a classification the one whose probability is predicted first
+  double quantile = NaN;
+  bool log_response = false, censored = false, use_missing_data = false;
+  bool one_event = true;                // survival: neither competing risks nor recurrent events
+  bool negative_binomial = false;
+
+  bool has_fit = false;                 // built in this program
+  int num_rows = 0;
+  std::vector<double> y;                // as modelled (log(y), the time); of kind classes the number of the level, from 0
+  std::vector<double> upper;            // the upper ends of a censored response
+  std::vector<int> event;               // discrete-time survival
+  std::vector<double> grid;             // its times
+
+  // At new rows. y: as modelled (kind classes: not used); upper: empty, or the upper ends
+  struct AtNew {
+    PredictiveScores scores;
+    std::vector<double> mean;           // the prediction, as modelled
+    std::vector<double> probabilities;  // kind classes: n x levels
+  };
+  std::function<AtNew(const Table& data, const std::vector<double>& y, const std::vector<double>& upper, const double* exposure, int num_threads)> at_new;
+  // From the folds of the training data
+  std::function<HeldOut(const Table& training, const HeldOutOptions& options, int num_threads, const ShareDone& progress)> held_out;
+  std::function<std::vector<double>(const Table& training, const HeldOutOptions& options, int num_threads, const ShareDone& progress)> held_out_probabilities;
+  // Simulated responses of the training rows by the model itself, n x min(num_draws, posterior draws)
+  std::function<std::vector<double>(const Table& training, int num_draws, std::int32_t seed, int num_threads)> replicates;
+  // Survival and cumulative hazards at new rows
+  std::function<HeldOut(const Table& data, const std::vector<double>& time, const std::vector<double>& times, bool log_scale, int num_threads)> survival_at;
+
+  // The predictors as numbers, by columns: those the trees split on, then the linear covariates
+  struct Design {
+    std::vector<double> x;
+    std::vector<std::string> names;
+  };
+  std::function<Design(const Table& data)> design;
+  int num_features = 0;                      // the first columns of it, those of the trees
+  std::vector<double> feature_shares;        // of the splits, for each of them
+  std::vector<std::string> numeric_columns;  // the predictors that are numbers
+};
+
+// The same of a model of a treatment's effects
+struct CausalSubject {
+  bool has_fit = false;
+  std::vector<double> treatment, y, propensity, flagged;  // propensity: empty without
+  bool propensity_given = false;                          // by the user
+  std::vector<std::vector<double>> effect_draws;          // of the ATE, ATT and ATC
+  double conf_level = 0.95;
+  std::vector<TrainingColumn> columns;
+  FitOptions propensity_options;                          // of the models of the folds
+};
+
+// format(x, digits = digits) in R
+std::vector<std::string> r_format(const std::vector<double>& x, int digits);
+// The matrix that R's pre_process_training_data() makes of the columns named (all if empty), with the column of the data behind each column
+struct PlainMatrix {
+  std::vector<double> x;
+  std::vector<std::string> names;
+  std::vector<int> data_column;
+};
+PlainMatrix plain_matrix(const Table& data, const std::vector<TrainingColumn>& columns);
 
 // ---- Texts ----
 

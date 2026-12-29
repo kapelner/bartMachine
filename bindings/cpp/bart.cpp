@@ -414,6 +414,7 @@ struct ModelAssembly {
   static Results summary_values_of_build(const BartModel& model) { return model.data_->summary_values_of_build(); }
   static const std::vector<double>& in_sample(const BartModel& model) { return model.data_->in_sample_; }
   static ForestView view(const BartModel& model) { return model.data_->view(); }
+  static const BartModel::Data& data(const BartModel& model) { return *model.data_; }
   static std::vector<double> encode(const BartModel& model, const Table& data) { return model.data_->encode(data); }
 };
 
@@ -2494,6 +2495,13 @@ struct ExtendedModel::Data {
   bool censored = false, ordinal = false;
   double prob_rule = 0.5;
   Results fit_results;
+  // for models of parts of the training data (check_subject()), only in the program that built the model: what it was fitted with, but the data
+  struct Fitted {
+    ExtendedFitOptions options;
+    std::vector<double> y;
+    std::vector<std::int32_t> level;
+  };
+  std::shared_ptr<const Fitted> fitted;
 
   explicit Data(BartModel t) : trees(std::move(t)) {}
 };
@@ -2932,13 +2940,17 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
 }
 
 ExtendedModel ExtendedModel::fit(const Table& data, const double* y, const ExtendedFitOptions& options, int num_threads, const ShareDone& progress) {
-  return ExtendedModel(std::make_shared<const Data>(fit_extended(data, y, nullptr, options, num_threads, progress)));
+  Data d = fit_extended(data, y, nullptr, options, num_threads, progress);
+  d.fitted = std::make_shared<const Data::Fitted>(Data::Fitted{options, std::vector<double>(y, y + data.num_rows), {}});
+  return ExtendedModel(std::make_shared<const Data>(std::move(d)));
 }
 
 ExtendedModel ExtendedModel::fit_ordinal(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, int num_threads,
                                          const ShareDone& progress) {
   require(level != nullptr, "there is no response");
-  return ExtendedModel(std::make_shared<const Data>(fit_extended(data, nullptr, level, options, num_threads, progress)));
+  Data d = fit_extended(data, nullptr, level, options, num_threads, progress);
+  d.fitted = std::make_shared<const Data::Fitted>(Data::Fitted{options, {}, std::vector<std::int32_t>(level, level + data.num_rows)});
+  return ExtendedModel(std::make_shared<const Data>(std::move(d)));
 }
 
 // ---- Many ordinal models (bart_ordinal.h)
@@ -3430,6 +3442,7 @@ struct BcfModel::Data {
   BartModel mu;                         // the last of its columns is the propensity
   std::unique_ptr<BartModel> propensity;
   Results summary, fit_results;
+  internal::CausalSubject fitted;  // for check_causal_assumptions(), but for the propensity scores and the draws
 
   explicit Data(BartModel m) : mu(std::move(m)) {}
   ForestView effect_view() const { return stored.forest("effect").view(); }
@@ -3564,6 +3577,21 @@ BcfModel BcfModel::fit(const Table& covariates, const double* treatment, const d
   d.fit_results.push_back(cv_vector("sd_counterfactual", f.sd_counterfactual));
   d.fit_results.push_back(cv_vector("flagged", cv_doubles(f.flagged)));
   d.fit_results.push_back(cv_vector("propensity", scores));
+  internal::CausalSubject& fitted = d.fitted;
+  fitted.has_fit = true;
+  fitted.treatment.assign(treatment, treatment + n);
+  fitted.y.assign(y, y + n);
+  fitted.propensity_given = !estimate;
+  fitted.conf_level = options.conf_level;
+  // R passes on to the models of the treatment what its user gave of these; here only a value other than the default can be told apart
+  const BcfFitOptions defaults;
+  const auto given = [](auto value, auto otherwise, auto& to) { to = value != otherwise ? value : to; };
+  given(options.num_trees, defaults.num_trees, fitted.propensity_options.num_trees);
+  given(options.num_burn_in, defaults.num_burn_in, fitted.propensity_options.num_burn_in);
+  given(options.num_samples, defaults.num_samples, fitted.propensity_options.num_samples);
+  fitted.propensity_options.alpha = options.alpha;
+  fitted.propensity_options.beta = options.beta;
+  fitted.propensity_options.k = options.k;
   return BcfModel(std::make_shared<const Data>(std::move(d)));
 }
 
@@ -4168,6 +4196,248 @@ Results BartModel::check_error_normality() const {
   out.erase(out.begin() + 2);  // df: R's data frame has none here
   out.push_back(cv_vector("residuals", std::move(residuals)));
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What the checks of bart_model_checks.cpp ask of a model (its functions hold the model)
+
+internal::PlainMatrix internal::plain_matrix(const Table& data, const std::vector<TrainingColumn>& columns) {
+  Table chosen;
+  chosen.num_rows = data.num_rows;
+  for (const TrainingColumn& c : columns) {
+    chosen.columns.push_back(column_named(data, c.name));
+  }
+  const EngineTable table(columns.empty() ? data : chosen);
+  ModelMatrix m = model_matrix(table.columns, table.n, false, nullptr, 0);
+  return {std::move(m.x), std::move(m.names), std::move(m.data_column)};
+}
+
+// Of a regression or classification that is its trees alone. log_response: they are of log(y)
+static internal::CheckSubject subject_of_trees(const BartModel& model, bool log_response) {
+  using internal::CheckSubject;
+  const BartModel::Data& m = ModelAssembly::data(model);
+  CheckSubject s;
+  const bool classification = m.scale_.classification;
+  s.kind = classification ? CheckSubject::Kind::classes : CheckSubject::Kind::regression;
+  if (classification) {
+    s.pred_type = "classification";
+    s.levels = model.labels().empty() ? std::vector<std::string>{"1", "0"} : model.labels();
+  }
+  s.quantile = m.quantile_;
+  s.log_response = log_response;
+  s.use_missing_data = m.use_missing_data_;
+  s.has_fit = !m.y_.empty();
+  s.num_rows = m.num_rows_;
+  s.y = m.y_;
+  for (double& v : s.y) {
+    v = classification ? 1 - v : v;
+  }
+  s.num_features = static_cast<int>(m.features_.size());
+  s.feature_shares = model.inclusion_shares(false);
+  for (const TrainingColumn& c : m.columns_) {
+    if (!c.is_factor) {
+      s.numeric_columns.push_back(c.name);
+    }
+  }
+  s.design = [model](const Table& data) {
+    const BartModel::Data& d = ModelAssembly::data(model);
+    return CheckSubject::Design{d.encode(data), d.features_};
+  };
+  s.at_new = [model, classification, log_response](const Table& data, const std::vector<double>& y, const std::vector<double>& upper, const double*, int num_threads) {
+    const std::size_t n = static_cast<std::size_t>(data.num_rows);
+    CheckSubject::AtNew out;
+    out.mean.resize(n);
+    model.predict(data, num_threads, out.mean.data());
+    if (classification) {
+      out.probabilities = out.mean;
+      for (const double p : out.mean) {
+        out.probabilities.push_back(1 - p);
+      }
+      return out;
+    }
+    std::vector<double> draws(n * static_cast<std::size_t>(model.num_samples()));
+    model.posterior(data, num_threads, draws.data());
+    out.scores = normal_scores(draws, model.sigsqs(), y, upper, model.num_samples(), num_threads);
+    for (std::size_t i = 0; log_response && i < n; i++) {
+      out.scores.ln_density[i] -= y[i];  // log(y), whose density times 1 / y is that of y
+    }
+    return out;
+  };
+  s.replicates = [model, log_response](const Table& training, int num_draws, std::int32_t seed, int num_threads) {
+    std::vector<double> draws(static_cast<std::size_t>(training.num_rows) * static_cast<std::size_t>(model.num_samples()));
+    model.posterior(training, num_threads, draws.data());
+    return normal_replicates(draws, model.sigsqs(), training.num_rows, model.num_samples(), log_response, num_draws, seed);
+  };
+  s.held_out = [model, log_response](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+    const BartModel::Data& d = ModelAssembly::data(model);
+    ModelSpec spec = d.spec_;
+    if (d.chains_follow_threads_) {
+      spec.num_chains = 1;  // so that the result does not depend on the number of threads
+    }
+    HeldOutData data;
+    data.x = std::make_shared<const Predictors>(d.encode_training(training), d.num_rows_, static_cast<int>(d.features_.size()), num_threads);
+    data.y = d.y_;
+    data.prior_variance = d.prior_variance_;
+    data.variance_only = d.prior_variance_.from == PriorVariance::From::variance;
+    data.log_response = log_response;
+    return held_out(spec, data, o, num_threads, builds_done(progress, o.num_folds));
+  };
+  s.held_out_probabilities = [held = s.held_out](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+    std::vector<double> p = held(training, o, num_threads, progress).mean;
+    const std::size_t n = p.size();
+    for (std::size_t i = 0; i < n; i++) {
+      p.push_back(1 - p[i]);
+    }
+    return p;
+  };
+  return s;
+}
+
+internal::CheckSubject BartModel::check_subject() const {
+  require(data_->whole_, "these are the trees of a model that has other parts too: give the check the whole model");
+  return subject_of_trees(*this, false);
+}
+
+internal::CheckSubject ExtendedModel::check_subject() const {
+  using internal::CheckSubject;
+  const std::shared_ptr<const Data> shared = data_;
+  const Data& d = *shared;
+  const bool trees_alone = d.fit.num_linear == 0 && d.fit.num_groups == 0 && !d.fit.heteroskedastic && !d.fit.errors.any() && !d.censored && !d.ordinal &&
+                           std::isnan(d.fit.quantile);  // a model of log(y)
+  CheckSubject s = subject_of_trees(d.trees, d.fit.log_response);
+  const bool classification = this->classification();
+  s.quantile = d.fit.quantile;
+  s.censored = d.censored;
+  if (d.ordinal || classification) {
+    s.kind = CheckSubject::Kind::classes;
+    s.pred_type = d.ordinal ? "ordinal" : "classification";
+    s.levels = d.labels;
+  }
+  s.numeric_columns.insert(s.numeric_columns.end(), d.linear_names.begin(), d.linear_names.end());
+  s.has_fit = d.fitted != nullptr;
+  if (trees_alone) {
+    return s;
+  }
+  if (s.has_fit) {
+    const Data::Fitted& f = *d.fitted;
+    s.y = d.ordinal ? std::vector<double>(f.level.begin(), f.level.end()) : f.options.log_response ? log_of_response(f.y.data(), static_cast<int>(f.y.size())) : f.y;
+    for (double& v : s.y) {
+      v = classification ? 1 - v : v;
+    }
+    s.upper = f.options.y_upper;
+  }
+  s.design = [shared](const Table& data) {
+    CheckSubject::Design out;
+    out.x = ModelAssembly::encode(shared->trees, without_columns(data, not_of_the_trees(*shared), nullptr));
+    out.names = shared->trees.features();
+    const std::vector<double> linear = linear_columns(data, shared->linear_names);
+    out.x.insert(out.x.end(), linear.begin(), linear.end());
+    out.names.insert(out.names.end(), shared->linear_names.begin(), shared->linear_names.end());
+    return out;
+  };
+  const auto range = [shared] { return shared->fit.scale.y_max - shared->fit.scale.y_min; };
+  s.at_new = [shared, range, classification](const Table& data, const std::vector<double>& y, const std::vector<double>& upper, const double*, int num_threads) {
+    const Data& m = *shared;
+    AugmentedPosterior p = extended_posterior(m, data, false, num_threads);
+    CheckSubject::AtNew out;
+    if (m.ordinal) {
+      out.probabilities = std::move(p.class_probs);
+      return out;
+    }
+    out.mean = reduce_matrix(p.draws.data(), p.n, p.num_samples, true, true, false);
+    if (classification) {
+      out.probabilities = out.mean;
+      for (const double first : out.mean) {
+        out.probabilities.push_back(1 - first);
+      }
+      return out;
+    }
+    out.scores = m.fit.errors.any() ? error_mixture_scores(m.fit.errors, p.draws, y, range(), num_threads)
+                                    : normal_scores(p.draws, p.noise_variance, y, upper, p.num_samples, num_threads);
+    for (std::size_t i = 0; m.fit.log_response && i < y.size(); i++) {
+      out.scores.ln_density[i] -= y[i];
+    }
+    return out;
+  };
+  s.replicates = [shared, range](const Table& training, int num_draws, std::int32_t seed, int num_threads) {
+    const Data& m = *shared;
+    const AugmentedPosterior p = extended_posterior(m, training, false, num_threads);
+    return m.fit.errors.any() ? error_mixture_replicates(m.fit.errors, p.draws, p.n, range(), num_draws, seed)
+                              : normal_replicates(p.draws, p.noise_variance, p.n, p.num_samples, m.fit.log_response, num_draws, seed);
+  };
+  // the settings and parts of the model again, from the training data
+  const auto problem_of = [shared](const Table& training, int num_threads) {
+    const Data::Fitted& f = *shared->fitted;
+    require(training.num_rows == static_cast<int>(f.y.size() + f.level.size()), "the training data must have the rows the model was fitted to");
+    return ExtendedProblem(training, f.level.empty() ? f.y.data() : nullptr, f.level.empty() ? nullptr : f.level.data(), f.options, num_threads);
+  };
+  const auto spec_of = [shared](const ExtendedProblem& problem) {
+    ModelSpec spec = problem.trees->spec;
+    if (shared->fitted->options.num_chains <= 0) {
+      spec.num_chains = 1;
+    }
+    return spec;
+  };
+  s.held_out = [shared, problem_of, spec_of](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+    const ExtendedProblem problem = problem_of(training, num_threads);
+    HeldOutData data;
+    data.x = problem.trees->data.x;
+    data.y = problem.trees->data.y;
+    data.prior_variance = problem.trees->data.prior_variance;
+    data.variance_only = data.prior_variance.from == PriorVariance::From::variance;
+    data.parts = problem.parts;
+    data.log_response = shared->fitted->options.log_response;
+    return held_out(spec_of(problem), data, o, num_threads, builds_done(progress, o.num_folds));
+  };
+  if (d.ordinal) {
+    s.held_out_probabilities = [problem_of, spec_of](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+      const ExtendedProblem problem = problem_of(training, num_threads);
+      const ModelSpec spec = seeded(spec_of(problem), o.seed);
+      return ordinal_cross_validate(spec, problem.ordinal(), o.fold, o.num_folds, {{spec.settings.k, spec.settings.alpha, spec.settings.num_trees}}, num_threads,
+                                    builds_done(progress, o.num_folds));
+    };
+  } else {
+    s.held_out_probabilities = [held = s.held_out](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+      std::vector<double> p = held(training, o, num_threads, progress).mean;
+      const std::size_t n = p.size();
+      for (std::size_t i = 0; i < n; i++) {
+        p.push_back(1 - p[i]);
+      }
+      return p;
+    };
+  }
+  s.survival_at = [shared](const Table& data, const std::vector<double>& time, const std::vector<double>& times, bool log_scale, int num_threads) {
+    const AugmentedPosterior p = extended_posterior(*shared, data, false, num_threads);
+    const int G = p.num_samples, K = static_cast<int>(times.size());
+    const std::vector<double> y = log_scale ? log_of_response(time.data(), p.n) : time;
+    HeldOut out;
+    out.cumulative_hazard = normal_scores(p.draws, p.noise_variance, y, std::vector<double>(time.size(), INF), G, num_threads).ln_density;
+    for (double& h : out.cumulative_hazard) {
+      h = -h;
+    }
+    out.hazard_variance = out.cumulative_hazard;
+    const EventCurves curves = aft_curves(p.draws, p.noise_variance, p.n, G, times, log_scale, NaN, 0.95, num_threads);
+    for (int j = 0; j < K; j++) {
+      for (int i = 0; i < p.n; i++) {
+        out.survival.push_back(curves.survival_mean[static_cast<std::size_t>(i) * K + j]);
+      }
+    }
+    return out;
+  };
+  return s;
+}
+
+internal::CausalSubject BcfModel::causal_subject() const {
+  internal::CausalSubject s = data_->fitted;
+  s.columns = data_->columns;
+  if (s.has_fit) {
+    s.propensity = find(data_->fit_results, "propensity").values;
+    s.flagged = find(data_->fit_results, "flagged").values;
+    for (const char* name : {"averaged_ate_draws", "att_draws", "atc_draws"}) {
+      s.effect_draws.push_back(find(data_->summary, name).values);
+    }
+  }
+  return s;
 }
 
 }  // namespace bart

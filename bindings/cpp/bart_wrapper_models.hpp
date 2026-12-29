@@ -147,6 +147,9 @@ class WrapperModel {
   // Counts: mean, sd, lower, upper of the expected count; pi_lower, pi_upper, the prediction interval of a new count (of its exact predictive distribution);
   // prob_zero; with keep_draws also mean_draws (n x G). exposure: one per row, or null for 1 each
   Results count(const Table& covariates, const double* exposure, double conf_level, bool keep_draws, int num_threads) const;
+  // For bart_model_checks.hpp; the second of a causal model
+  internal::CheckSubject check_subject() const;
+  internal::CausalSubject causal_subject() const;
 
   struct Data;
 
@@ -229,6 +232,7 @@ class Multiclass {
   Results convergence_diagnostics(const Table* training, const ConvergenceOptions& options, int num_threads) const;
   // R's print() of them
   std::string convergence_text(const Results& diagnostics, int max_rows_shown = 10) const;
+  internal::CheckSubject check_subject() const;  // for bart_model_checks.hpp
 
   struct Data;
 
