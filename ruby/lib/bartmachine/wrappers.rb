@@ -7,6 +7,8 @@ module BartMachine
   # Results are Hashes by the engine's names (R's where R has them): a vector is an Array of Floats, a matrix an Array of rows. New data (`x`) are as
   # for {Model}, with `verbose:`. Models do not change, and can be given to Marshal.
   class WrapperModel
+    include ModelCheckable
+
     # The kinds of model of this class
     KINDS = [].freeze
 

@@ -48,6 +48,7 @@ The functions have the names of R's, with R's arguments.
 | `BartMachine.k_fold_cv`, `.var_selection_by_permute_cv`, `.cov_importance_test`, `.var_selection_by_permute`, `.investigate_var_importance`, `.interaction_investigator`, `.rmse_by_num_trees` | many models |
 | `Model#bart_machine_convergence_diagnostics`, `BartMachine.linearity_test`, `.ols_residuals`, `.dummify_data` | R's convergence diagnostics (`puts` prints R's text), linearity test and model matrix |
 | `Model#check_assumption_homoskedasticity`, `#check_assumption_independence`, `#check_assumption_error_normality` | R's tests of the assumptions about the noise; the first and the last also have R's plot, `figure` |
+| `#check_calibration`, `#check_posterior_predictive`, `#log_predictive_density`, `#check_systematic_error_regions`, `#check_extrapolation`, `#check_survival_predictions`, `#check_causal_assumptions` of every kind of model | R's checks of fitted models: `puts check` prints R's text, `check.table` has the numbers, `figure` or `figures` R's plots |
 | `Model#summary_values`, `#tidy`, `#glance`, `CausalModel#tidy`, `#augment`, `BartMachine.bart_machine_build_info` | the numbers of R's `summary()`, and R's `tidy()`, `glance()` and `augment()` |
 | `Model#leaves`, `#node_prediction_training_data_indices`, `#get_projection_weights`, `#extract_raw_node_data` | the nodes of the trees and the training rows they hold |
 | `BartMachine::Plots`, and `figure` of the results | the plots of the R package, as PNG files or pixels |
@@ -154,7 +155,8 @@ Indexes are from 0, as Ruby's: every index the gem takes or returns (posterior s
 number, rows, chains, the folds of `k_fold_cv`). In `extract_raw_node_data` the first tree is 0, the root is node 0 and `split_feature` counts the
 columns of `features` from 0; `leaves` gives the same node numbers. `bart_machine_convergence_diagnostics` takes and returns rows (and `chains_f`) from 0,
 while its printed text numbers rows from 1, as R's does. `depth` is not an index: it counts from 0 at the root. Event codes (1, 2, ... for the
-types of event) are labels, not indexes. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
+types of event) are labels, not indexes. So are the numbers of folds and regions in the results of the checks of fitted models, from 1 as in R; "nearest" of
+`check_extrapolation` is an index of a row, from 0. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
 `times[record_time]` is the time of a record.
 
 ## For AI coding agents
