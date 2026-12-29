@@ -15,6 +15,10 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- R's checks of fitted models: `CheckCalibration`, `LogPredictiveDensity`, `CheckPosteriorPredictive` (with functions of yours, `Statistic`), `CheckSurvivalPredictions`,
+  `CheckCausalAssumptions`, `CheckSystematicErrorRegions` and `CheckExtrapolation`, methods of the kinds of model that each is for, with a struct of options each
+  (`DefaultCalibrationOptions`, ...). The results have R's tables, print as R prints them (`Text(digits)` for other digits) and have R's figures, which
+  `PlotCheckCalibration` and its relatives draw again.
 - Quantile BART, as in R: the option `Quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `K` is then 5 unless it is given. The errors, also of `BartPredictForTestData` and `KFoldCv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.

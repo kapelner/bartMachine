@@ -317,3 +317,30 @@ counts := must(bartmachine.BartMachineCount(ctx, train, claims[:150], opts, own)
 ofTen := must(counts.PredictCount(ctx, test, []float64{10}, 0.95, false)) // of a new count over 10 years: mean, lower, upper, pi_lower, ...
 check(ofTen.Values("mean")[0] <= ofTen.Values("pi_upper")[0])
 ```
+
+## 15. Is the model any good? R's checks of a fitted model
+
+```go
+ofNew := bartmachine.DefaultCalibrationOptions() // without new data: cross-validation
+ofNew.NewData, ofNew.NewY = test, yTest
+calibration := must(fit.CheckCalibration(ctx, train, ofNew))
+fmt.Println(calibration) // R's text; small p-values: the prediction intervals are wrong
+densityOfNew := bartmachine.DefaultLogPredictiveDensityOptions()
+densityOfNew.NewData, densityOfNew.NewY = test, yTest
+fmt.Println(must(fit.LogPredictiveDensity(ctx, train, densityOfNew))) // to compare models: larger is better
+ownStatistics := bartmachine.DefaultPosteriorPredictiveOptions()
+ownStatistics.Statistics = []bartmachine.Statistic{{Statistic: "mean"}, {Name: "largest", Function: func(y []float64) float64 { return slices.Max(y) }}}
+fmt.Println(must(fit.CheckPosteriorPredictive(ctx, train, ownStatistics)))
+where := bartmachine.DefaultSystematicErrorRegionsOptions()
+where.NewData, where.NewY = test, yTest
+fmt.Println(must(fit.CheckSystematicErrorRegions(ctx, train, where)))
+fmt.Println(must(fit.CheckExtrapolation(ctx, train, test, nil)).Table.Dissimilarity) // Flagged: rows unlike the training data
+events := bartmachine.DefaultSurvivalPredictionsOptions()
+events.NewData, events.NewTime, events.NewEvent = all, obsTime, event // better: data not used for the fit
+fmt.Println(must(survival.CheckSurvivalPredictions(ctx, all, events)))
+assumptions := bartmachine.DefaultCausalAssumptionsOptions()
+assumptions.Propensity = "model"
+ofEffects := must(causal.CheckCausalAssumptions(ctx, all, assumptions))
+fmt.Println(ofEffects) // overlap, balance, sensitivity to an unobserved confounder
+check(calibration.Figure != nil && ofEffects.Figures.Balance != nil) // R's plots, as Figure
+```
