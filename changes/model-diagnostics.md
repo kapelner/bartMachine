@@ -12,6 +12,22 @@
   training data (the dissimilarity index of Meyer and Pebesma 2021), where the predictions and intervals of trees cannot be trusted.
 * `log_predictive_density()` scores a model by the out-of-fold log density of the responses, which compares models that differ in their noise, such as Poisson and negative binomial.
 
+## FINISHED: 2.4.0: for CRAN and the registries of the other languages
+- [x] **Checks of models** (2.4.0, branch `model-diagnostics`). All numbers are computed in the engine: `bart_checks.h` (the checks) and `bart_held_out.h` (the fits to the folds, in parallel, for regression with every addition to the
+      sampler, binary classification, counts, hurdle and survival models; `multiclass_held_out()`), so that the other languages only convert and draw. Checked against R's survival package 3.8.12 (concordance with ties, Kaplan-Meier with
+      log(-log) intervals, `survival::brier()`), `rpart` (the first split), `lm()` (the confounder benchmarks) and hand calculations: `cpp_tests/test_checks_of_models.cpp` and `R/tests/testthat/test-check-*.R`. Out-of-fold
+      predictions are those of `bartMachine()` on the other rows. Level and power on 60 data sets of 300 records: `calibration/model_diagnostics/`.
+- [x] **Calibration for classification and regression**: `check_calibration()`, one function for both. The location, spread and skewness of the PIT are the components of Neyman's smooth test; for probabilities they are the
+      calibration in the large and Spiegelhalter's test. Censored, discrete and hurdle responses have randomized PITs. Quantile models are refused, as they have no predictive distribution.
+- [x] **Posterior predictive checks**: `check_posterior_predictive()`, in sample by default (out of fold found the same misfits about equally often and costs `k_folds` fits).
+- [x] **Survival checks**: `check_survival()`, for discrete-time and accelerated failure time models; not for competing risks and recurrent events.
+- [x] **Causal checks**: `check_causal()`. The sensitivity analysis is the bias formula of VanderWeele and Arah (2011), applied to the posterior draws, rather than SAMTx's simulated confounders: one product of two numbers, whose
+      assumptions (the same for all units, no interaction with the treatment) are stated in the help page. The propensity scores are out of fold, as in-sample ones make the weighted balance look too good.
+- [x] **Where the model fails**: `check_error_regions()` and `check_extrapolation()`. The test of the regions flips signs at random: permuting the errors, tried first, keeps their overall mean in every
+      permutation, so a bias everywhere was not found and hid the regions.
+- [x] **Out-of-fold log predictive density**: `log_predictive_density()`, instead of PSIS-LOO and WAIC, whose weights are unstable for BART.
+- [x] **Reference results for the other languages**: `bindings/reference/diagnostics/`, by `make_diagnostics_reference.R`; the same bits with 2 and 5 threads.
+
 ## ROADMAP
 - Remove the section "2.4.0: model diagnostics" and its row in the table of versions: every item is done (FINISHED.md, 2.4.0), PSIS-LOO and WAIC by the out-of-fold log predictive density instead. Add under "The other languages: what R does that they
   don't yet":

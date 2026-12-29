@@ -118,11 +118,14 @@ statistic_of_columns = function(x, statistic, name){
 #' y = rnbinom(300, mu = exp(1 + X$x1), size = 1)
 #'
 #' #the Poisson model has too few zeros and too small a variance
-#' check_posterior_predictive(bart_machine_count(X, y, seed = 1), seed = 1)
-#' check_posterior_predictive(bart_machine_count(X, y, family = "negative_binomial", seed = 1), seed = 1)
+#' poisson = bart_machine_count(X, y, seed = 1)
+#' check_posterior_predictive(poisson, seed = 1)
+#' negative_binomial = bart_machine_count(X, y, family = "negative_binomial", seed = 1)
+#' check_posterior_predictive(negative_binomial, seed = 1)
 #'
 #' #a statistic of one's own
-#' check_posterior_predictive(bart_machine_count(X, y, seed = 1), statistics = list(above_10 = function(y) mean(y > 10)), seed = 1)
+#' above_10 = function(y) mean(y > 10)
+#' check_posterior_predictive(poisson, statistics = list(above_10 = above_10), seed = 1)
 #' }
 #' @export
 check_posterior_predictive = function(bart_machine, statistics = NULL, predictions = "in_sample", k_folds = 5, folds_vec = NULL, num_draws = 1000,
