@@ -6,6 +6,85 @@
 error ratio, chunks / full fit, below 1.01. In the repeat, at the burn-in of 50 that decides, the ratio in random order is 0.990 [0.963, 1.018]. The other two parts of the rule are met: no data set is clearly worse, and the coverage
 changes by -0.002. Whether the function is released is open (ROADMAP.md).
 
+## Is an update worth it?
+
+**Against a fit from scratch at the defaults it saves about a third of the time. Against a fit from scratch with the same short burn-in of 50 it saves nothing**: it takes as long, needs more memory, and is as accurate in most
+cases. What the old trees buy is accuracy where 250 iterations are far too few, which was the case in one or two of the 20 data sets.
+
+| One update, 4 chains (burn-in 50) | against `bartMachine()` at its defaults | against `bartMachine(num_burn_in = 50)` |
+|---|---|---|
+| Time (`cost.R`: 1,000 to 100,000 rows, 10 and 200 predictors) | 0.60 to 0.76 | 0.96 to 1.10 |
+| CPU time | 0.56 to 0.73 | 0.92 to 1.07 |
+| Peak memory of the process, total | 1.00 to 1.12, and 1.29 to 1.38 with 200 predictors and 20,000 or 100,000 rows | the same |
+| Error of y, 20 data sets, random order | 0.990 [0.963, 1.018], median 1.001 | 0.983 [0.939, 1.030], median 0.999; without `parkinsons` 1.005 [0.993, 1.017] |
+| Error of the true f, 11 simulated data sets | 1.012 [0.996, 1.028] | 1.020 [0.990, 1.051] |
+| Coverage of y / of f | -0.002 / -0.006 | -0.010 / -0.013 |
+| Clearly better than it | `parkinsons` 0.77 | `parkinsons` 0.65, `concrete` 0.98 |
+| Worse than it | `ionosphere` 1.02, `automobile` 1.01, `concrete` 1.01 (none clearly) | `forestfires` 1.10, `friedman_correlated` 1.01, `uneven_noise` 1.01 |
+
+- **Worth it**: slow problems such as `parkinsons`, whose chains are far from converged after 250 iterations. There every update goes on from where the chains were. A long burn-in from scratch does the same, but has to be repeated for every batch.
+- **Not worth it**: with one chain (0.84 to 0.94 of the time of a full fit); if the model is needed only at the end, as one refit is then cheaper than all the updates; and where a short burn-in is enough, as in most of these data sets.
+- The comparison with the short fit was made afterwards from the runs below, so it is a description and no test. The stream study has no short fit.
+
+### Cost (`cost.R`, `results/cost/`; 7 repeats, GitHub Actions, 4 cores)
+
+Medians of the elapsed seconds. Every row is one job on one runner, so compare within rows only: the runners had different processors (AMD EPYC and Intel Xeon). No other job of the study ran on them at the time. The spread over the repeats was mostly below 10%.
+
+| rows x predictors | full | short | update, 1% new | 5% | 20% | update / full | update / short | peak memory, MB: full, short, update (5%) |
+|---|---|---|---|---|---|---|---|---|
+| 1,000 x 10 | 0.07 | 0.05 | 0.05 | 0.05 | 0.05 | 0.69 | 1.02 | 97, 97, 103 |
+| 5,000 x 10 | 0.31 | 0.20 | 0.20 | 0.20 | 0.20 | 0.64 | 1.00 | 113, 112, 123 |
+| 20,000 x 10 | 0.77 | 0.48 | 0.48 | 0.49 | 0.48 | 0.64 | 1.03 | 162, 161, 180 |
+| 100,000 x 10 | 7.43 | 4.62 | 4.54 | 4.54 | 4.49 | 0.61 | 0.98 | 472, 475, 486 |
+| 1,000 x 200 | 0.10 | 0.07 | 0.08 | 0.08 | 0.08 | 0.76 | 1.10 | 108, 108, 121 |
+| 5,000 x 200 | 0.33 | 0.22 | 0.23 | 0.23 | 0.23 | 0.71 | 1.06 | 164, 163, 177 |
+| 20,000 x 200 | 0.97 | 0.67 | 0.68 | 0.69 | 0.70 | 0.71 | 1.03 | 303, 302, 397 |
+| 100,000 x 200 | 10.63 | 6.64 | 6.39 | 6.38 | 6.28 | 0.60 | 0.96 | 1250, 1252, 1706 |
+| 1,000 x 10, classes | 0.13 | 0.10 | 0.10 | 0.10 | 0.10 | 0.73 | 1.00 | 104, 103, 112 |
+| 20,000 x 10, classes | 2.01 | 1.41 | 1.41 | 1.41 | 1.40 | 0.70 | 1.00 | 151, 152, 165 |
+
+- **The number of new rows does not matter**, because every iteration goes over all the rows.
+- **Where the time goes**: 70 to 89% of an update are the draws that are kept, 9 to 15% the burn-in (estimated from updates with a burn-in of 300) and 0.4 to 20% the work in R (the model matrix and the prior of sigma^2: most with 200 predictors).
+  An update can therefore not be much faster unless it keeps fewer draws.
+- **Memory**: an update needs more than a refit, as the old model with its rows is held beside the new one. Without that (peak less the memory before the fit) it is up to 33% more, and the same with 100,000 rows of 10 predictors.
+- **The size of the model does not grow with the updates**: after 60 updates to 2,000 rows it has 1.73 MB in R (10 predictors) and 7.60 MB (200), a fit from scratch to the same rows 2.04 and 7.89 MB. The files are no larger either
+  (`saveRDS` 1.44 against 1.58 MB; exported with the training data 1.59 against 1.72, without 1.47 against 1.61).
+- **No memory leak**: 300 updates of the same 2,000 rows in one process level off at 168 MB after about 60, and 300 fits from scratch at 151 to 155 MB. The engine keeps the unpacked trees of one old model (6 MB); the rest was not traced. (The `rss` of
+  `size.csv` grows for another reason too: that process also makes the fits from scratch and the files.)
+
+The stream of 500 to 2,000 rows (seconds, with the first fit):
+
+| predictors | batches of | updates | updated | refitted, defaults | refitted, burn-in 50 | one refit at the end |
+|---|---|---|---|---|---|---|
+| 10 | 500 | 3 | 0.29 | 0.40 | 0.28 | 0.14 |
+| | 100 | 15 | 1.11 | 1.58 | 1.05 | 0.14 |
+| | 25 | 60 | 4.17 | 6.15 | 3.97 | 0.14 |
+| 200 | 500 | 3 | 0.32 | 0.41 | 0.30 | 0.15 |
+| | 100 | 15 | 1.24 | 1.65 | 1.15 | 0.15 |
+| | 25 | 60 | 4.69 | 6.27 | 4.32 | 0.15 |
+
+## No drift: updating along a stationary stream (`stream.R`, `results/stream.csv`)
+
+All rows are independent draws of one process that never changes. A first fit to 500 rows, then updates (burn-in 50) to 2,000 rows; at n = 1,000, 1,500 and 2,000 the updated model is compared with `bartMachine()` on the same rows. 30 replicates of
+each process, set before the run. The figures are the error of the true f, online / refit, with 95% intervals over the replicates. Descriptive: the rule at the top of `study.R` is not applied here.
+
+| at n = 2,000 | 3 updates (of 500 rows) | 15 (of 100) | 60 (of 25) | first model, never updated |
+|---|---|---|---|---|
+| Friedman #1 | 1.061 [1.045, 1.077] | 1.103 [1.082, 1.124] | 1.149 [1.133, 1.166] | 1.654 |
+| linear | 1.020 [1.005, 1.036] | 1.086 [1.071, 1.101] | 1.095 [1.082, 1.109] | 1.542 |
+| 3 of 200 predictors matter | 1.029 [1.013, 1.045] | 1.072 [1.053, 1.092] | 1.098 [1.077, 1.119] | 1.688 |
+| steps | 0.889 [0.847, 0.934] | 0.826 [0.782, 0.873] | 0.793 [0.755, 0.833] | 1.716 |
+| classes (error of the probability) | 1.000 [0.990, 1.010] | 0.997 [0.987, 1.008] | 0.995 [0.984, 1.007] | 1.549 |
+| all five, geometric mean | 0.998 [0.986, 1.010] | 1.011 [0.998, 1.025] | 1.017 [1.007, 1.028] | |
+
+- **The mean over the processes hides opposite effects**: on the smooth functions the updated model is 2 to 15% worse, on steps 11 to 21% better, on classes the same. In the error of a new y, most of which is noise, that is at most 1.9% (Friedman, 60 updates)
+  and below 1% on the other processes.
+- **The gap grows with the number of updates.** With 60 instead of 3 updates the ratio is 1.08 times as large on Friedman, 1.07 on the linear function and 1.07 with 200 predictors. It also grows along the stream on these three, by 2 to 5% from n = 1,000 to 2,000.
+- **It is mostly the length of the chain, not the updating.** Against a fit from scratch with chains as long as all the updates together, the ratio over the five processes is 0.985 [0.973, 0.996], 1.002 [0.990, 1.014] and 1.002 [0.990, 1.014]. Such long fits lose
+  6 to 18% on Friedman and gain 12 to 22% on steps by themselves. The exception is 200 predictors with 60 updates: 1.031 [1.012, 1.050], a small loss due to the updates themselves.
+- **The intervals get too narrow in the same way.** After 60 updates the 95% intervals of f cover 0.914 on Friedman (refit 0.974) and 0.951 on the linear function (0.976); elsewhere 0.978 or more. Those of y cover 0.945 to 0.947 (refit 0.947 to 0.965).
+- The new rows are worth far more than any of this: the first model, never updated, has an error 1.5 to 1.7 times the refit's.
+
 ## The repeat, of the update as it is now (`results/repeat.csv`)
 
 Between the two runs the update changed: with the sparse prior its split probabilities start equal and stay so for 10 iterations ([`drift/`](drift/README.md)). The same 20 data sets, 20 replicates each with seeds that were not used before, 4 chains,

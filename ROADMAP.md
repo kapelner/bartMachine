@@ -181,7 +181,11 @@ long burn-in of a fit from scratch. The model given is not changed, and the resu
     0.998 [0.989, 1.006], with `concrete` clearly worse (1.056). One update takes 0.62 to 0.79 of the time of a full fit with 4 chains, 0.84 to 0.94 with one (`calibration/model_update/README.md`).
 - [x] **With the sparse prior an update starts from equal split probabilities** for the first 10 iterations of its burn-in. Those taken over from the old trees kept out a predictor that hardly varied in the old records and matters in the
       new ones: with few of 50 or more predictors that matter the error of f was 1.18 to 1.60 times the full fit's, 2.6 if the predictor was constant before. Now it is 1.01 to 1.08 in the same time (`calibration/model_update/drift/`).
-- [ ] **Decide whether `bart_machine_update()` is released** although it fails the rule above, and with which default burn-in (50 now, provisionally; 25 is as accurate).
+- [x] **A stationary stream, and what an update costs** (run on GitHub Actions; `calibration/model_update/README.md`, "Is an update worth it?"). An update takes 0.60 to 0.76 of the time of a full fit at the defaults (4 chains), but as long as a fit from
+      scratch with the same burn-in of 50 (0.96 to 1.10), with up to 1.38 times the peak memory, and on most of the 20 data sets it is no more accurate than that. It is where chains converge slowly (`parkinsons`: 0.65 of the short fit's error). With all rows
+      iid, the error of f after 3, 15 and 60 updates is 1.06, 1.10 and 1.15 times a refit's on Friedman #1 and 0.89, 0.83 and 0.79 on a step function: mostly the effect of long chains, which fits of equal length have too.
+- [x] **The monthly calibration on GitHub has updates too**: `sim-update` in `calibration-extended.yml` (`calibration/study_update.R`), with a gate against the loss under drift.
+- [ ] **Decide whether `bart_machine_update()` is released** although it fails the rule above and saves nothing against a fit with the same short burn-in, and with which default burn-in (50 now, provisionally; 25 is as accurate).
 
 ### R CMD check on R-devel: the note about `forceSymbols`
 
