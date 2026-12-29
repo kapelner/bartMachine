@@ -46,10 +46,16 @@ split priors (`cov_prior_vec`).
 
 ## CRAN release of 2.4.0
 
-CRAN has 1.4.4, and gets 2.4.0 as the first 2.x version. Open are the steps that go outside the repository. 2.3.0 was released on GitHub on 2026-12-27
+CRAN has 1.4.4, then gets 1.4.5, and 2.4.0 as the first 2.x version. Open are the steps that go outside the repository. 2.3.0 was released on GitHub on 2026-12-27
 (FINISHED.md, 2.3.0). R-universe builds from `master`, so its users have the development version now, and with it the changes that break bartMan and bartXViz:
 the notes to their maintainers are the most urgent of these steps.
 
+The order (the maintainer's decisions of 2026-12-28 and 29): 1.4.5 goes to CRAN first, as users need its `bart_machine_export()` to convert their saved models. 2.4.0 follows when the model diagnostics are in all 14 languages.
+
+- [ ] Submit 1.4.5 (the tag `v1.4.5`, the last version with the Java engine), from a worktree of its own: fill in the TODOs of its `bartMachine/cran-comments.md` (test environments, results, reverse dependencies) and correct
+      "two days after 1.4.4", check it on R-devel and win-builder, repeat the reverse-dependency check against 1.4.4, and submit. bartMachineJARs 1.2.4, which it needs, is on CRAN.
+- [ ] Once 1.4.5 is on CRAN: the README and the vignette send users who convert saved models to CRAN's 1.4.5 (then to its archive) instead of the tag on GitHub, and `R/cran-comments.md` compares 2.4.0 with 1.4.5.
+- [ ] Finish the model diagnostics in the 13 other languages before the submission of 2.4.0 ("The other languages: what R does that they don't yet").
 - [ ] win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
       come by e-mail to the maintainer).
 - [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. Say in them that installing it from GitHub
@@ -60,7 +66,6 @@ the notes to their maintainers are the most urgent of these steps.
       patched bartMan and bartXViz. tidytreatment, the eighth reverse dependency (`Enhances`), has its part in `scripts/revdep/direct_checks.R` now; its results, with those of
       `epred_draws()`, `predicted_draws()` and `residual_draws()`, are not in `cran-comments.md` yet.
 - [ ] Rewrite `R/cran-comments.md`, which presents 2.3.0, for 2.4.0 and fill in its TODOs (the date of the notes, the remote checks, the repeated reverse-dependency check), then submit.
-      Decide before whether 1.4.5 goes to CRAN first: users need its `bart_machine_export()` to convert their saved models, for which the README and the vignette send them to the tag `v1.4.5`.
 
 ## 2.4.0: the other languages
 
@@ -86,6 +91,7 @@ nonparametric errors and the log-linear models, which R got last, are in every l
 
 - [ ] (2.4.0) The checks of models in every language: `check_calibration`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation`, `log_predictive_density` and `print.bartMachine_check`. The numerics are
       in the engine (`bart_checks.h`, and `bart_held_out.h` for the fits to the folds); the C and C++ interfaces, the packages and their plots are missing.
+- [ ] (2.4.0) The model diagnostics in the vignettes: R's (`R/vignettes/bartMachine.Rnw`) first, then those of the languages (`bindings/vignette/`) when their packages have them.
 - [ ] (Optional, no version planned.) `check_survival_predictions()` for competing risks (a cause-specific Brier score and Aalen-Johansen curves).
 
 ### The MCP server without R or a clone of the repository
