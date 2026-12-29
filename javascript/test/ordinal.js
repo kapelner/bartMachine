@@ -52,7 +52,8 @@ export function ordinalSuite(name, bart) {
 
       test("the search for hyperparameters", async () => {
         const grid = { numTreesCvs: [5, 10], kFolds: 3, ...(kind === "cloglog" ? {} : { kCvs: [1, 2] }) };
-        const cases = { cv: {}, cv_more: { ...MORE, cvChainShare: 0.5, lossFunction: "log" } };
+        const flags = { sparseCvs: [true, false], ...(kind === "cloglog" ? {} : { sampleKCvs: [false, true] }) };
+        const cases = { cv: {}, cv_more: { ...MORE, cvChainShare: 0.5, lossFunction: "log" }, cv_flags: flags };
         for (const search of ["random", "halving", "bayesopt"]) cases[search] = { search, searchBudget: 4 };
         for (const [what, options] of Object.entries(cases)) {
           const r = await bart.bartMachineCV(X, Y, { ...given, ...grid, ...options });
@@ -63,7 +64,7 @@ export function ordinalSuite(name, bart) {
           for (const [name, values] of Object.entries(r.cvTrials ?? {})) if (`${what}.trial_${name}` in want) check(`${what}.trial_${name}`, values);
           assert.equal(r.cvTrials === null, what.startsWith("cv"));
         }
-        for (const [what, options] of Object.entries({ cv: {}, cv_random: { ...MORE, search: "random", searchBudget: 3 } })) {
+        for (const [what, options] of Object.entries({ cv: {}, cv_random: { ...MORE, search: "random", searchBudget: 3 }, cv_flags: flags })) {
           const { said } = await listen(() => bart.bartMachineCV(X, Y, { ...given, ...grid, ...options, verbose: true }));
           assert.deepEqual(said.filter((line) => line.startsWith("  bartMachine CV")), TEXTS[`${kind}.${what}`]);
         }

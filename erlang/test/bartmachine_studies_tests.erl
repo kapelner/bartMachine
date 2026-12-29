@@ -187,7 +187,9 @@ fit_cv(Kind) ->
              bartmachine:bart_machine(X, Y, (options(Kind))#{num_trees => round(Best), num_cuts => case Cuts of nan -> 0; _ -> round(Cuts) end, verbose => true})
          end),
          same_text(<<K/binary, Name/binary>>, without_end(Lines, Fitted))
-     end || {Name, Of} <- [{<<".cv">>, O}, {<<".cv_random">>, (maps:merge(O, more()))#{search => random, search_budget => 3}}]],
+     end || {Name, Of} <- [{<<".cv">>, O}, {<<".cv_random">>, (maps:merge(O, more()))#{search => random, search_budget => 3}},
+                            {<<".cv_flags">>, maps:merge(O, flags())},
+                            {<<".flags_random">>, (maps:merge(O, flags()))#{num_cuts_cvs => [0, 20], search => random}}]],
 
     Base = options(Kind),
     Has = fun({error, {invalid, Message}}, Part) -> ?assertNotEqual({Part, nomatch}, {Part, string:find(Message, Part)}) end,

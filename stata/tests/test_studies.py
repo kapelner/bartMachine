@@ -93,7 +93,13 @@ def test_fit_cv_is_rs(stata, ref, expected, name):
     stata.ok("predict", newvars="p", model="bartmachine", options="", clevel="95")
     assert stata.column("p")[:9] == expected[f"{name}.prediction"]
     assert compared == {key for key in expected if key.startswith(name + ".")}
-    if name in ("cv", "cv_flags"):  # a model like any other, which later commands fit again with the chosen setting
+    if name == "cv_flags":  # the options that ref.options has already are left out, as an option cannot be given twice
+        chosen = result.macros["best_options"].split()
+        assert {"sample_k", "nosample_k"} & set(chosen) and {"sparse", "nosparse"} & set(chosen)
+        others = " ".join(word for word in options_of(ref).split() if word.removeprefix("no") not in ("sample_k", "sparse"))
+        stata.ok("fit", **variables(ref), options=f"{others} {' '.join(chosen)} name(again)")
+        assert host.model("again").to_bytes() == host.model("bartmachine").to_bytes()
+    if name == "cv":  # a model like any other, which later commands fit again with the chosen setting
         stata.ok("fit", **variables(ref), options=options_of(ref, f"{result.macros['best_options']} name(again)"))
         assert host.model("again").to_bytes() == host.model("bartmachine").to_bytes()
         assert float(result.macros["best_loss"]) == expected["cv.oos_error"][0] and int(result.macros["num_settings"]) == len(expected["cv.k"])
@@ -281,7 +287,9 @@ def test_messages_of_a_fit_are_rs(stata, ref):
 
 def test_messages_of_fit_cv_are_rs(stata, ref):
     stata.set_data(ref.columns)
-    for name, extra in (("cv", ""), ("cv_random", f"{MORE} search(random) search_budget(3)")):
+    flags = "sample_k_cvs(0 1) sparse_cvs(1 0)"
+    for name, extra in (("cv", ""), ("cv_random", f"{MORE} search(random) search_budget(3)"), ("cv_flags", flags),
+                        ("flags_random", f"{flags} num_cuts_cvs(0 20) search(random)")):
         assert "bartMachine CV" not in fit_cv(stata, ref, extra).shown
         shown = lines(fit_cv(stata, ref, extra + " verbose").shown)
         said = [line for line in shown if not line.startswith("Cross-validation: ")]  # the package's own line

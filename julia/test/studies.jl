@@ -93,7 +93,8 @@ end
         @test (cv.cv_trials === nothing) == startswith(name, "cv") && num_trees(cv.model) == cv.cv_stats.num_trees[1]
     end
     @testset "what bart_machine_cv prints" begin
-        for (name, given) in ("cv" => (;), "cv_random" => (; more..., search = :random, search_budget = 3))
+        for (name, given) in ("cv" => (;), "cv_random" => (; more..., search = :random, search_budget = 3), "cv_flags" => flags,
+                "flags_random" => (; flags..., num_cuts_cvs = [nothing, 20], search = :random))
             text, cv = printed(() -> bart_machine_cv(X, y; grid..., given..., verbose = true, options...))
             # R's lines about the settings, and then what R prints of the model with the chosen one
             cuts = cv.cv_stats.num_cuts[1]

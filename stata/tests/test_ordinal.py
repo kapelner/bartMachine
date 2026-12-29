@@ -63,8 +63,9 @@ def test_k_fold_cv_is_rs(stata, name):
 @pytest.mark.parametrize("name", CASES)
 def test_bart_machine_cv_is_rs(stata, name):
     want = values_file(FOLDER / f"{name}.txt")
-    for what in ("cv", "cv_more", "random", "halving", "bayesopt"):
-        extra = {"cv": "", "cv_more": f"{MORE} cv_chain_share(0.5) loss_function(log)"}.get(what, f"search({what}) search_budget(4)")
+    flags = "sparse_cvs(1 0)" + ("" if name == "cloglog" else " sample_k_cvs(0 1)")
+    for what in ("cv", "cv_more", "random", "halving", "bayesopt", "cv_flags"):
+        extra = {"cv": "", "cv_flags": flags, "cv_more": f"{MORE} cv_chain_share(0.5) loss_function(log)"}.get(what, f"search({what}) search_budget(4)")
         result = fit_cv(stata, name, extra + " genfolds(fold)")
         assert result.macros["method"] == "ordinal"
         compared = check_cv(stata, what, want)
@@ -76,7 +77,7 @@ def test_bart_machine_cv_is_rs(stata, name):
             stata.set_data(DATA, LABELS)
             stata.ok("fit", **VARIABLES, options=f"{CASES[name]} {result.macros['best_options']} {SAMPLER} threads(2) name(again)")
             assert host.model("again").to_bytes() == chosen
-    said = {what: fit_cv(stata, name, extra + " verbose").shown for what, extra in (("cv", ""), ("cv_random", f"{MORE} search(random) search_budget(3)"))}
+    said = {what: fit_cv(stata, name, extra + " verbose").shown for what, extra in (("cv", ""), ("cv_random", f"{MORE} search(random) search_budget(3)"), ("cv_flags", flags))}
     for what, shown in said.items():
         assert "\n".join(line for line in shown.split("\n") if line.startswith("  bartMachine CV")) == texts()[f"{name}.{what}"]
 

@@ -327,6 +327,8 @@ final class StudiesTest extends TestCase
         self::cvText($r, new CvOptions(...$grid), "$kind.cv");
         $random = new CvOptions(...$grid, ...self::MORE, search: 'random', searchBudget: 3);
         self::cvText($r, $random, "$kind.cv_random");
+        self::cvText($r, new CvOptions(...$grid, ...self::FLAGS), "$kind.cv_flags");
+        self::cvText($r, new CvOptions(...$grid, ...self::FLAGS, numCutsCvs: [0, 20], search: 'random'), "$kind.flags_random");
         self::assertSame(['', []], self::printed(static function () use ($r, $grid): void {
             Bart::bartMachine($r->data, $r->response, $r->options, 2);
             Bart::bartMachineCV($r->data, $r->response, $r->options, new CvOptions(...$grid), 2);
