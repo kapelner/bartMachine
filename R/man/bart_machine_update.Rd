@@ -54,7 +54,9 @@ In a benchmark on 20 data sets, whose records came in 2, 5 or 20 chunks, the hel
 a predictor, with little difference between burn-ins of 25 and 50. After many
 updates the chains are long, which has the same effect as a long burn-in of a fit from scratch: on smooth functions somewhat larger errors and narrower intervals.
 
-Each iteration goes over all the records, old and new, so an update saves burn-in iterations, not the time of the draws that are kept.
+Each iteration goes over all the records, old and new, so an update saves burn-in iterations, not the time of the draws that are kept. It takes about as long as a fit from scratch
+with the same \code{num_burn_in}, and 0.6 to 0.8 of the time of one with the default 250 (with 4 chains); it holds the old model in memory too. It is of use where the chains need many iterations,
+as each update goes on from where they were; where a short burn-in is enough, \code{bartMachine(num_burn_in = 50)} on all the data does as well.
 
 New levels of a factor and values that are missing for the first time (with \code{use_missing_data = TRUE}) are taken in. The columns of the model matrix
 are matched by their names, and it is an error if one is gone or if the columns change in a model with a \code{cov_prior_vec}: fit those models again.
