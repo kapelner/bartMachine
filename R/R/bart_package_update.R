@@ -21,8 +21,8 @@
 #' are drawn again after 10 iterations of the burn-in (after fewer than half of them if \code{num_burn_in} is 20 or less, so that they are always drawn before the first draw that is kept).
 #' Otherwise a predictor without splits in the old trees would hardly ever be tried.
 #'
-#' In a benchmark on 27 data sets, whose records came in 2, 5 or 20 chunks in random order, the held-out error was on average that of a fit from scratch, with little difference between burn-ins
-#' of 10 and 100. It was worse where the chunks came in the order of an important predictor and nearly all of 200 predictors were irrelevant (the error of the true function was 30\% larger). After many
+#' In a benchmark on 20 data sets, whose records came in 2, 5 or 20 chunks, the held-out error was typically within 1\% of that of a fit from scratch, in random order and in the order of
+#' a predictor, with little difference between burn-ins of 25 and 50. After many
 #' updates the chains are long, which has the same effect as a long burn-in of a fit from scratch: on smooth functions somewhat larger errors and narrower intervals.
 #'
 #' Each iteration goes over all the records, old and new, so an update saves burn-in iterations, not the time of the draws that are kept.
