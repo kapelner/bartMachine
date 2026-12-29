@@ -52,8 +52,7 @@ the notes to their maintainers are the most urgent of these steps.
 
 The order (the maintainer's decisions of 2026-12-28 and 29): 1.4.5 goes to CRAN first, as users need its `bart_machine_export()` to convert their saved models. 2.4.0 follows when the model diagnostics are in all 14 languages.
 
-- [ ] Submit 1.4.5 (the tag `v1.4.5`, the last version with the Java engine), from a worktree of its own: fill in the TODOs of its `bartMachine/cran-comments.md` (test environments, results, reverse dependencies) and correct
-      "two days after 1.4.4", check it on R-devel and win-builder, repeat the reverse-dependency check against 1.4.4, and submit. bartMachineJARs 1.2.4, which it needs, is on CRAN.
+- [ ] Submit 1.4.5 (the tag `v1.4.5`, the last version with the Java engine). It is ready (the maintainer, 2026-12-29); bartMachineJARs 1.2.4, which it needs, is on CRAN.
 - [ ] Once 1.4.5 is on CRAN: the README and the vignette send users who convert saved models to CRAN's 1.4.5 (then to its archive) instead of the tag on GitHub, and `R/cran-comments.md` compares 2.4.0 with 1.4.5.
 - [ ] Finish the model diagnostics in the 13 other languages before the submission of 2.4.0 ("The other languages: what R does that they don't yet").
 - [ ] win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
