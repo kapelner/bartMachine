@@ -186,6 +186,14 @@ void Chain::accumulate_in_sample() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The sweep over the trees
 
+void Chain::end_at(int iteration, int num_kept) {
+  if (iteration > num_iterations_ || iteration < iteration_ || num_kept < num_kept_so_far_) {
+    throw std::logic_error("a chain cannot end there");
+  }
+  end_ = iteration;
+  num_kept_ = std::min(num_kept_, num_kept);
+}
+
 bool Chain::iterate() {
   while (advance() && next_tree_ > 0) {
   }

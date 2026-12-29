@@ -73,9 +73,14 @@ struct ModelResult {
   ForestView view(const ModelSpec& spec, int p) const;
 };
 
-// Builds a model, its chains in parallel
+// Builds a model, its chains in parallel.
+// Once stop is true, the chains end early, after the same number of kept samples m each, and those that are less than half as far as the furthest one are
+// left out: the model is then the one that these chains give with m kept samples each. m is the smallest number that no chain is past, so those behind
+// first catch up. built, if given, becomes spec with the num_chains and num_samples that the model has; num_samples is 0, and the result empty, if
+// no chain was past its burn-in.
 ModelResult build_model(const ModelSpec& spec, std::shared_ptr<const Predictors> x, std::vector<double> y, bool in_sample,
-                        int num_threads, const std::function<void(const std::vector<int>&)>& between_slices);
+                        int num_threads, const std::function<void(const std::vector<int>&)>& between_slices,
+                        const std::atomic<bool>* stop = nullptr, ModelSpec* built = nullptr);
 
 class LeastSquares;
 

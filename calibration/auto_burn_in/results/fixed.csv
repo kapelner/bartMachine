@@ -1,0 +1,41 @@
+"cell","set","what","rmse","coverage","rmse_se"
+"class",1,"reference, all draws",0.54464,0.952,NA
+"class",1,"default fit",0.53827,0.95,0.0037775
+"class",2,"reference, all draws",0.35783,0.988,NA
+"class",2,"default fit",0.3734,0.982,0.0030139
+"class",3,"reference, all draws",0.39443,0.988,NA
+"class",3,"default fit",0.40808,0.97933,0.0074932
+"class",4,"reference, all draws",0.41273,0.968,NA
+"class",4,"default fit",0.42557,0.948,0.0054059
+"dense",1,"reference, all draws",0.58947,0.992,NA
+"dense",1,"default fit",0.55828,0.97867,0.0084105
+"dense",2,"reference, all draws",0.54822,0.98,NA
+"dense",2,"default fit",0.51764,0.97267,0.011144
+"dense",3,"reference, all draws",0.54835,0.976,NA
+"dense",3,"default fit",0.49814,0.98133,0.010171
+"dense",4,"reference, all draws",0.62337,0.976,NA
+"dense",4,"default fit",0.63607,0.95067,0.012725
+"friedman",1,"reference, all draws",0.54999,0.992,NA
+"friedman",1,"default fit",0.51966,0.97067,0.009474
+"friedman",2,"reference, all draws",0.54769,0.988,NA
+"friedman",2,"default fit",0.50121,0.97133,0.0087746
+"friedman",3,"reference, all draws",0.54782,0.976,NA
+"friedman",3,"default fit",0.48991,0.97933,0.0033343
+"friedman",4,"reference, all draws",0.61123,0.984,NA
+"friedman",4,"default fit",0.60619,0.97,0.012752
+"linear",1,"reference, all draws",0.21314,1,NA
+"linear",1,"default fit",0.22206,0.998,0.0021662
+"linear",2,"reference, all draws",0.23596,0.992,NA
+"linear",2,"default fit",0.23979,0.99133,0.0036029
+"linear",3,"reference, all draws",0.21077,0.996,NA
+"linear",3,"default fit",0.2269,0.99267,0.0049403
+"linear",4,"reference, all draws",0.22094,0.988,NA
+"linear",4,"default fit",0.2278,0.982,0.0030934
+"step",1,"reference, all draws",0.31864,0.984,NA
+"step",1,"default fit",0.36344,0.98267,0.0098862
+"step",2,"reference, all draws",0.31617,0.996,NA
+"step",2,"default fit",0.38586,0.97667,0.0058259
+"step",3,"reference, all draws",0.24191,1,NA
+"step",3,"default fit",0.29235,0.98533,0.0072583
+"step",4,"reference, all draws",0.40301,0.988,NA
+"step",4,"default fit",0.4441,0.972,0.015151

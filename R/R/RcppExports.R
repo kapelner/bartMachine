@@ -393,3 +393,23 @@ bart_intervals_of_draws_cpp <- function(draws, sigsqs, coverage, num_samples, se
     .Call(`_bartMachine_bart_intervals_of_draws_cpp`, draws, sigsqs, coverage, num_samples, seed, num_cores)
 }
 
+bart_background_start_cpp <- function(x, y, settings, augment, num_cores, in_sample) {
+    .Call(`_bartMachine_bart_background_start_cpp`, x, y, settings, augment, num_cores, in_sample)
+}
+
+bart_background_status_cpp <- function(id) {
+    .Call(`_bartMachine_bart_background_status_cpp`, id)
+}
+
+bart_background_stop_cpp <- function(id) {
+    invisible(.Call(`_bartMachine_bart_background_stop_cpp`, id))
+}
+
+bart_background_result_cpp <- function(id) {
+    .Call(`_bartMachine_bart_background_result_cpp`, id)
+}
+
+bart_background_forget_cpp <- function(id) {
+    invisible(.Call(`_bartMachine_bart_background_forget_cpp`, id))
+}
+

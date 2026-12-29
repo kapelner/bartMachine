@@ -67,6 +67,9 @@
 #' @export
 k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE){
   args = accept_old_names(list(...), pass_on = TRUE)
+  if (isFALSE(args$wait)){
+    stop("wait = FALSE is only for bartMachine() and build_bart_machine(), not for cross-validation.", call. = FALSE)
+  }
   # Validate arguments
   assert_data_frame(X)
   assert_atomic_vector(y)

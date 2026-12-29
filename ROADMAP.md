@@ -162,6 +162,34 @@ No new kind of model is planned. Soft splits, the one that would have changed th
 
 - [ ] A build without OpenMP says "built in ... on 12 cores" though it uses one thread (seen in Stata for Windows; the macOS builds have no OpenMP either).
 
+### Building models in the background
+
+`bartMachine(..., wait = FALSE)` returns at once, and `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()` follow the build, end it early and
+return the model, as in YARF (branch `async-build`).
+
+- [ ] Every language gets `bartMachine (wait)`, `bart_machine_progress()`, `bart_machine_stop()`, `bart_machine_wait()` and `print.bartMachineBuild()`. Their progress functions and stop flags give a stopped
+      fit up instead of keeping its draws, so the C interface needs the early end of `build_model()` first. WebAssembly has no threads to build on, so JavaScript may only get the stop.
+- [ ] (No version planned.) `wait = FALSE` for what it refuses today: multiclass responses, soft trees, cross-validation, and the models built on the fits (`bart_machine_causal()`, `bart_machine_survival()`, ...).
+- [ ] (No version planned.) Follow the convergence while a model is built: the draws of sigma^2 so far and their R-hat in `bart_machine_progress()`.
+
+### A burn-in that ends by itself
+
+An option, off by default, that burns in until a test finds no more drift and then makes `num_samples` fresh draws, up to a `max_burn_in`; with `wait = TRUE` and `FALSE`. What it can guarantee is the number of draws
+after the test passed, not that the chains have converged: if all are stuck in the same wrong region, no test of the draws alone can tell.
+
+- The test is one of equivalence, so that its null hypothesis is "not converged" and a small p-value is evidence for the end of the drift (in the tests of Geweke and of Heidelberger and Welch the null hypothesis is convergence, which short and noisy
+  chains pass). H0: the mean of f(x) still changes by at least delta (for example 0.1 posterior standard deviations) between two consecutive windows. Each chain gives one difference of its two window means; the chains are independent, so two
+  one-sided t-tests across them need no estimate of the autocorrelation. It is approximate (window means that are about normal, an estimated standard deviation), and needs several chains, probably 8 or more.
+- It must pass for f(x) at about 50 training rows and, for regression, sigma^2; as all must pass, their number needs no correction. The looks do: at doubling checkpoints (250, 500, ..., 16,000 iterations, 7 looks), each at 0.05 / 7. The
+  checkpoints are iterations, not times, so that a seed still gives the same model.
+- The draws returned are made after the decision and play no part in it. (Keeping the window that passed would select draws that look converged.) One last check of them, with R-hat and the effective sample size, is reported and never leads to more sampling. At
+  `max_burn_in` the draws are made all the same, with a warning and `converged = FALSE`.
+- [ ] (No version planned.) First a study, without a change of the engine: how often and when the rule stops, how often too early by comparison with very long reference chains, against rules with R-hat at 1.01, 1.05 and 1.1; for several delta, numbers of
+      chains and schedules; and the RMSE and coverage of the stopped fits. Two results speak for caution: R-hat of f(x) was 1.4 to 2.8 in the flagged fits at 250 and at 2,000 burn-in iterations alike, and a burn-in of 20,000 predicts worse on Friedman #1
+      (see "The posterior predicts worse than an early-stopped chain").
+- [ ] (No version planned.) The option, if the study finds a rule that is worth it.
+- [ ] (No version planned.) A separate option: sample after the burn-in until the effective sample size reaches a target, instead of a fixed `num_samples`.
+
 ### Random intercepts: the interval of the variance between groups
 
 - [ ] (No version planned.) With 20 groups the 95% interval of the variance between groups covers 0.82 at n = 500 and 0.77 at n = 2,000 (100 replicates, standard error 0.04; `sim-grouped` in `calibration/REPORT-extended.md`). Predictions

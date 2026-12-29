@@ -55,6 +55,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		nonparametric_errors = FALSE,
 		error_prior = NULL,
 		soft_splits = FALSE,
+		wait = TRUE,
 		...){
   accept_old_names(list(...))
 
@@ -99,6 +100,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_choice(response_transform, RESPONSE_TRANSFORMS)
   assert_number(quantile, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(soft_splits)
+  assert_flag(wait)
   assert_int(factor_orders, lower = 0)
   assert_int(num_warm_start, lower = 0, upper = num_burn_in)
   assert_choice(multiclass_method, MULTICLASS_METHODS)
@@ -135,6 +137,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	}
 	if (soft_splits){ #a prototype (bart_package_soft_splits.R)
 		stop_if_not_for_soft_splits(y, as.list(environment()))
+	}
+	if (!wait){
+		stop_if_not_for_background(y, soft_splits)
 	}
 	check_quantile(quantile, y, censored, y_upper, heteroskedastic, response_transform, num_warm_start)
 	y = transform_response(y, response_transform, censored, y_upper) #from here on, the response as it is modelled
@@ -393,10 +398,14 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	gibbs_sample = !isTRUE(get0("SKIP_GIBBS_SAMPLING", envir = bartMachine_globals, inherits = FALSE))
 	run_in_sample = run_in_sample && gibbs_sample
 	fit = NULL
+	background = NULL #the identifier of a model that is built in the background
 	if (gibbs_sample){
 		if (soft_splits){
 			fit = bart_soft_build_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, list(bandwidth_mean = 0.1),
 				as.integer(num_cores), run_in_sample, verbose)
+		} else if (is.null(additions) && !wait){
+			background = bart_background_start_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, NULL,
+				as.integer(num_cores), run_in_sample)
 		} else if (is.null(additions)){
 			fit = bart_build_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, as.integer(num_cores), run_in_sample, verbose)
 		} else {
@@ -410,150 +419,181 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			if (isTRUE(additions$nonparametric_errors)){ #the scale of the clusters' means, from the residuals of the regression behind sig_sq_est
 				additions$error_prior$largest_residual = bart_largest_residual_cpp(unname(training_matrix), as.double(y_remaining), impute_for_lm, s_sq_y == "var")
 			}
-			fit = bart_build_augmented_cpp(unname(training_matrix), as.double(y_remaining), engine_settings,
-				additions_for_engine(additions, training_matrix, y), as.integer(num_cores), run_in_sample, verbose)
+			if (wait){
+				fit = bart_build_augmented_cpp(unname(training_matrix), as.double(y_remaining), engine_settings,
+					additions_for_engine(additions, training_matrix, y), as.integer(num_cores), run_in_sample, verbose)
+			} else {
+				background = bart_background_start_cpp(unname(training_matrix), as.double(y_remaining), engine_settings,
+					additions_for_engine(additions, training_matrix, y), as.integer(num_cores), run_in_sample)
+			}
 		}
+	}
+	
+	#the rest needs the draws, so for a model that is built in the background it is done by bart_machine_wait()
+	complete = function(){
 		#identifies the fit in the cache of predictions; a copy or a reloaded model has the same trees and so the same id
-		fit$id = bart_fresh_id_cpp()
-		if (sparse){
-			names(fit$split_probs) = colnames(model_matrix_training_data)[seq_len(p)]
+		if (gibbs_sample){
+			fit$id = bart_fresh_id_cpp()
+			if (sparse){
+				names(fit$split_probs) = colnames(model_matrix_training_data)[seq_len(p)]
+			}
 		}
-	}
+		#now once it's done, let's extract things that are related to diagnosing the build of the BART model
 	
-	#now once it's done, let's extract things that are related to diagnosing the build of the BART model
+		bart_machine = list(
+				fit = fit,
+				engine_settings = engine_settings,
+				training_data_features = colnames(model_matrix_training_data)[1 : ifelse(use_missing_data && missing_indicators, (p / 2), p)],
+				training_data_features_with_missing_features = colnames(model_matrix_training_data)[1 : p], #always return this even if there's no missing features
+				X = X,
+				y = y,
+				y_levels = y_levels,
+				pred_type = pred_type,
+				model_matrix_training_data = model_matrix_training_data,
+				n = nrow(model_matrix_training_data),
+				p = p,
+				data_column = pre_process_obj$data_column, #the number (0-based) of the column of X behind each column of the model matrix
+				num_cores = num_cores,
+				num_chains = num_chains,
+				chains_follow_cores = chains_follow_cores,
+				dispersed_starts = dispersed_starts,
+				thin = as.integer(thin),
+				num_cuts = if (is.null(num_cuts)) NULL else as.integer(num_cuts),
+				change_any_node = change_any_node,
+				sample_k = engine_settings$sample_k, #NULL resolved by the engine: TRUE for classification, FALSE for regression
+				num_warm_start = as.integer(num_warm_start),
+				sparse = sparse,
+				factor_orders = as.integer(factor_orders),
+				num_trees = num_trees,
+				num_burn_in = num_burn_in,
+				num_iterations_after_burn_in = num_samples, 
+				num_gibbs = num_gibbs,
+				alpha = alpha,
+				beta = beta,
+				k = k,
+				q = q,
+				nu = nu,
+				prob_rule_class = prob_rule_class,
+				mh_prob_steps = mh_prob_steps,
+				s_sq_y = s_sq_y,
+				run_in_sample = run_in_sample,
+				sig_sq_est = sig_sq_est,
+				sig_sq_est_given = sig_sq_est_given,
+				time_to_build = time_to_build,
+				cov_prior_vec = cov_prior_vec,
+				interaction_constraints = interaction_constraints,
+				use_missing_data = use_missing_data,
+				use_missing_data_dummies_as_covars = missing_indicators,
+				impute_missingness_with_x_j_bar_for_lm = impute_for_lm,
+				#removed in bartMachine >= 2.0; kept as fields because other packages (bartXViz) read them
+				replace_missing_data_with_x_j_bar = FALSE,
+				impute_missingness_with_rf_impute = FALSE,
+				verbose = verbose,
+				serialize = serialize,
+				mem_cache_for_speed = mem_cache_for_speed,
+				flush_indices_to_save_RAM = flush_indices_to_save_RAM,
+				seed = seed,
+				additions = additions
+		)
+		#the columns that are not predictors of the trees and so not in X: training_data() puts them back
+		columns = c(additions$linear$names, additions$group$name)
+		if (length(columns) > 0){
+			bart_machine$X_additions = X_given[, columns, drop = FALSE]
+		}
+		if (keep_leaf_y_avg){ #absent when off, as in the models of 2.3.0 before the option
+			bart_machine$keep_leaf_y_avg = TRUE
+		}
+		if (response_transform != "none"){ #absent when off, as in the models made before the option
+			bart_machine$response_transform = response_transform
+		}
+		if (soft_splits){ #absent when off
+			bart_machine$soft_splits = TRUE
+		}
+		if (pred_type == "ordinal"){ #for the functions that refit the model: what the trees do not see and X therefore does not have. Absent without them
+			bart_machine$training_linear = linear_values
+			if (!is.null(group_values)){
+				bart_machine$training_groups = group_codes(additions, group_values)
+			}
+		}
+		#if the user used a cov prior vec, pass it back
+		if (!null_cov_prior_vec){
+			bart_machine$cov_prior_vec = cov_prior_vec
+		}
 	
-	bart_machine = list(
-			fit = fit,
-			engine_settings = engine_settings,
-			training_data_features = colnames(model_matrix_training_data)[1 : ifelse(use_missing_data && missing_indicators, (p / 2), p)],
-			training_data_features_with_missing_features = colnames(model_matrix_training_data)[1 : p], #always return this even if there's no missing features
-			X = X,
-			y = y,
-			y_levels = y_levels,
-			pred_type = pred_type,
-			model_matrix_training_data = model_matrix_training_data,
-			n = nrow(model_matrix_training_data),
-			p = p,
-			data_column = pre_process_obj$data_column, #the number (0-based) of the column of X behind each column of the model matrix
-			num_cores = num_cores,
-			num_chains = num_chains,
-			chains_follow_cores = chains_follow_cores,
-			dispersed_starts = dispersed_starts,
-			thin = as.integer(thin),
-			num_cuts = if (is.null(num_cuts)) NULL else as.integer(num_cuts),
-			change_any_node = change_any_node,
-			sample_k = engine_settings$sample_k, #NULL resolved by the engine: TRUE for classification, FALSE for regression
-			num_warm_start = as.integer(num_warm_start),
-			sparse = sparse,
-			factor_orders = as.integer(factor_orders),
-			num_trees = num_trees,
-			num_burn_in = num_burn_in,
-			num_iterations_after_burn_in = num_samples, 
-			num_gibbs = num_gibbs,
-			alpha = alpha,
-			beta = beta,
-			k = k,
-			q = q,
-			nu = nu,
-			prob_rule_class = prob_rule_class,
-			mh_prob_steps = mh_prob_steps,
-			s_sq_y = s_sq_y,
-			run_in_sample = run_in_sample,
-			sig_sq_est = sig_sq_est,
-			sig_sq_est_given = sig_sq_est_given,
-			time_to_build = Sys.time() - t0,
-			cov_prior_vec = cov_prior_vec,
-			interaction_constraints = interaction_constraints,
-			use_missing_data = use_missing_data,
-			use_missing_data_dummies_as_covars = missing_indicators,
-			impute_missingness_with_x_j_bar_for_lm = impute_for_lm,
-			#removed in bartMachine >= 2.0; kept as fields because other packages (bartXViz) read them
-			replace_missing_data_with_x_j_bar = FALSE,
-			impute_missingness_with_rf_impute = FALSE,
-			verbose = verbose,
-			serialize = serialize,
-			mem_cache_for_speed = mem_cache_for_speed,
-			flush_indices_to_save_RAM = flush_indices_to_save_RAM,
-			seed = seed,
-			additions = additions
-	)
-	#the columns that are not predictors of the trees and so not in X: training_data() puts them back
-	columns = c(additions$linear$names, additions$group$name)
-	if (length(columns) > 0){
-		bart_machine$X_additions = X_given[, columns, drop = FALSE]
-	}
-	if (keep_leaf_y_avg){ #absent when off, as in the models of 2.3.0 before the option
-		bart_machine$keep_leaf_y_avg = TRUE
-	}
-	if (response_transform != "none"){ #absent when off, as in the models made before the option
-		bart_machine$response_transform = response_transform
-	}
-	if (soft_splits){ #absent when off
-		bart_machine$soft_splits = TRUE
-	}
-	if (pred_type == "ordinal"){ #for the functions that refit the model: what the trees do not see and X therefore does not have. Absent without them
-		bart_machine$training_linear = linear_values
-		if (!is.null(group_values)){
-			bart_machine$training_groups = group_codes(additions, group_values)
-		}
-	}
-	#if the user used a cov prior vec, pass it back
-	if (!null_cov_prior_vec){
-		bart_machine$cov_prior_vec = cov_prior_vec
-	}
-	
-	#once its done gibbs sampling, see how the training data does if user wants
-	bart_machine$fit$in_sample_mean = NULL #it is y_hat_train or p_hat_train below
-	if (run_in_sample){
-		if (verbose){
-			cat("evaluating in sample data...")
-		}
-		#the posterior mean of the in-sample predictions, computed during the Gibbs sampling
-		in_sample_posterior_mean = fit$in_sample_mean
-		if (pred_type == "regression"){
-			#to get y_hat.. just take straight mean of posterior samples
-			y_hat_train = in_sample_posterior_mean
-			#return a bunch more stuff
-			bart_machine$y_hat_train = y_hat_train
-			bart_machine$residuals = y_remaining - bart_machine$y_hat_train
-		}
-		if (pred_type == "regression" && !is.null(quantile)){ #the check loss instead of squared errors
-			bart_machine = with_quantile_in_sample(bart_machine, y_remaining)
-		} else if (pred_type == "regression"){
-			errors = bart_errors_cpp(y_remaining, y_hat_train, FALSE, prob_rule_class)
-			bart_machine$L1_err_train = errors$L1_err
-			bart_machine$L2_err_train = errors$L2_err
-			bart_machine$PseudoRsq = errors$PseudoRsq
-			bart_machine$rmse_train = errors$rmse
-		} else if (pred_type == "classification"){
-			#to get y_hat.. just take straight mean of posterior samples
-			p_hat_train = in_sample_posterior_mean
-			y_hat_train = labels_to_y_levels(bart_machine, p_hat_train > prob_rule_class)
-			#return a bunch more stuff
-			bart_machine$p_hat_train = p_hat_train
-			bart_machine$y_hat_train = y_hat_train
+		#once its done gibbs sampling, see how the training data does if user wants
+		bart_machine$fit$in_sample_mean = NULL #it is y_hat_train or p_hat_train below
+		if (run_in_sample){
+			if (verbose){
+				cat("evaluating in sample data...")
+			}
+			#the posterior mean of the in-sample predictions, computed during the Gibbs sampling
+			in_sample_posterior_mean = fit$in_sample_mean
+			if (pred_type == "regression"){
+				#to get y_hat.. just take straight mean of posterior samples
+				y_hat_train = in_sample_posterior_mean
+				#return a bunch more stuff
+				bart_machine$y_hat_train = y_hat_train
+				bart_machine$residuals = y_remaining - bart_machine$y_hat_train
+			}
+			if (pred_type == "regression" && !is.null(quantile)){ #the check loss instead of squared errors
+				bart_machine = with_quantile_in_sample(bart_machine, y_remaining)
+			} else if (pred_type == "regression"){
+				errors = bart_errors_cpp(y_remaining, y_hat_train, FALSE, prob_rule_class)
+				bart_machine$L1_err_train = errors$L1_err
+				bart_machine$L2_err_train = errors$L2_err
+				bart_machine$PseudoRsq = errors$PseudoRsq
+				bart_machine$rmse_train = errors$rmse
+			} else if (pred_type == "classification"){
+				#to get y_hat.. just take straight mean of posterior samples
+				p_hat_train = in_sample_posterior_mean
+				y_hat_train = labels_to_y_levels(bart_machine, p_hat_train > prob_rule_class)
+				#return a bunch more stuff
+				bart_machine$p_hat_train = p_hat_train
+				bart_machine$y_hat_train = y_hat_train
 			
-			bart_machine$confusion_matrix = as.data.frame(confusion_matrix(bart_errors_cpp(y_remaining, p_hat_train, TRUE, prob_rule_class)$counts, y_levels))
-			bart_machine$misclassification_error = bart_machine$confusion_matrix[3, 3]
+				bart_machine$confusion_matrix = as.data.frame(confusion_matrix(bart_errors_cpp(y_remaining, p_hat_train, TRUE, prob_rule_class)$counts, y_levels))
+				bart_machine$misclassification_error = bart_machine$confusion_matrix[3, 3]
+			}
+			if (pred_type == "ordinal"){
+				p_hat_train = predict_ordinal(structure(bart_machine, class = "bartMachine"), X_given, "prob")
+				bart_machine$p_hat_train = p_hat_train
+				bart_machine$y_hat_train = factor(y_levels[max.col(p_hat_train, ties.method = "first")], levels = y_levels, ordered = TRUE)
+				bart_machine$misclassification_error = sum(as.character(bart_machine$y_hat_train) != as.character(y)) / length(y) #same bits: a count of logicals (an integer) divided once
+			}
+			if (verbose){
+				cat("done\n")
+			}
 		}
-		if (pred_type == "ordinal"){
-			p_hat_train = predict_ordinal(structure(bart_machine, class = "bartMachine"), X_given, "prob")
-			bart_machine$p_hat_train = p_hat_train
-			bart_machine$y_hat_train = factor(y_levels[max.col(p_hat_train, ties.method = "first")], levels = y_levels, ordered = TRUE)
-			bart_machine$misclassification_error = sum(as.character(bart_machine$y_hat_train) != as.character(y)) / length(y) #same bits: a count of logicals (an integer) divided once
-		}
-		if (verbose){
-			cat("done\n")
-		}
-	}
 	
 	
-	#use R's S3 object orientation
-	class(bart_machine) = "bartMachine"
-	if (print_tree_illustrations && gibbs_sample){
-		print_tree_illustrations_to_files(bart_machine, verbose = verbose)
+		#use R's S3 object orientation
+		class(bart_machine) = "bartMachine"
+		if (print_tree_illustrations && gibbs_sample){
+			print_tree_illustrations_to_files(bart_machine, verbose = verbose)
+		}
+		bart_machine
 	}
-	bart_machine
+	if (is.null(background)){
+		time_to_build = Sys.time() - t0
+		return(complete())
+	}
+	num_samples_asked = num_samples
+	new_background_build(background, num_burn_in = num_burn_in, num_samples = num_samples, num_chains = num_chains, thin = thin,
+		complete = function(result, seconds){
+			fit <<- result$fit
+			time_to_build <<- seconds
+			stopped_early = result$num_samples < num_samples_asked
+			if (stopped_early){ #the model is one with the chains and the draws that there are
+				num_samples <<- engine_settings$num_samples <<- result$num_samples
+				num_chains <<- engine_settings$num_chains <<- result$num_chains
+				num_gibbs <<- num_burn_in + num_samples
+			}
+			model = complete()
+			if (stopped_early){ #absent otherwise
+				model$stopped_early = TRUE
+			}
+			model
+		})
 }
 
 ##private: build_bart_machine(...) with everything set up (the preprocessing of the data, the estimate of sigma^2 and

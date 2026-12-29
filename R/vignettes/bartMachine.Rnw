@@ -194,6 +194,7 @@ This vignette was first published as \citet{bartMachine}, describing version 1.2
 \item \textbf{Corrected tests.} The omnibus test of \code{cov\_importance\_test} for regression, and \code{linearity\_test}, which uses it, rejected always in versions 1.4.2 to 2.0.0. Results of these two from those versions should be recomputed (Section~\ref{subsec:variable_effects}). Version 2.1.0 also corrects the tests of several covariates, which are now permuted as a unit, the covariate tests for classification, the counts and standard errors of \code{interaction\_investigator}, and, for data with factors, which predictors \code{interaction\_constraints} applies to.
 \item \textbf{Renamed arguments.} In version 2.1.0, arguments that mean the same got the same name in every function, e.g., \code{conf\_level}, \code{num\_replicates}, \code{num\_permutations}, \code{new\_data} and \code{num\_samples} (the number of posterior draws kept, formerly \code{num\_iterations\_after\_burn\_in}). The old names still work with a warning and will be errors in version 4.0.0.
 \item \textbf{Several MCMC chains and convergence diagnostics.} The number of chains, \code{num\_chains}, no longer has to equal the number of cores, and chains can start from trees drawn from the prior (\code{dispersed\_starts = TRUE}). The new function \code{bart\_machine\_convergence\_diagnostics} reports the split $\hat{R}$, the bulk and tail effective sample sizes \citep{Vehtari2021} and Geweke's \citeyearpar{Geweke1992} $z$-scores, and \code{print} and \code{summary} show the $\hat{R}$ of $\sigsq$ (Section~\ref{subsec:chains}).
+\item \textbf{Building in the background.} With \code{wait = FALSE}, \code{bartMachine} returns at once while the chains run; the model can be followed, stopped early and then used (Section~\ref{subsec:background}).
 \item \textbf{Reproducibility.} The \code{seed} argument makes a model reproducible on any number of cores, and since version 2.1.0 also everything that is computed with it, such as the folds of cross-validation and the permutations of the tests. Each chain has its own random number generator, and normal and gamma variates are drawn directly instead of from tables pre-drawn in \proglang{R} (so seeded results differ between versions; Section~\ref{subsec:reproducibility}).
 \item \textbf{Interaction constraints.} \code{interaction\_constraints} restricts which predictors may interact, along the whole path from the root of a tree to a leaf in \pkg{bartMachine} $\geq 2.0$ (Section~\ref{subsec:interaction_constraints}).
 \item \textbf{New priors and starts.} Since version 2.2.0: \code{sparse = TRUE} learns which predictors to split on (Section~\ref{subsec:cov_prior}), \code{sample\_k = TRUE} draws $k$ along with the trees (Section~\ref{subsec:model_building}); since version 2.3.0 both are defaults, \code{sample\_k} for binary classification only (multiclass and ordinal models keep $k$ fixed unless it is given), which changes every seeded result. Off by default: \code{num\_warm\_start} starts the chains from good trees (Section~\ref{subsec:chains}), and \code{factor\_orders} lets a split separate sets of levels of a factor (Section~\ref{subsec:cov_prior}).
@@ -623,6 +624,7 @@ evaluating in sample data...done
 The progress of the individual iterations
 of the Gibbs sampler of Equation~\ref{eq:gibbs_sampler} is printed while the
 flag \texttt{verbose} is \code{TRUE} by default (set it to \code{FALSE} to build silently).
+A model that takes long can be built in the background (Section~\ref{subsec:background}).
 
 Below we inspect the model object to query its in-sample performance
 and to be reminded of the input data and model hyperparameters.
@@ -1422,6 +1424,151 @@ as much as thousands more or beyond that: on a data set with 1,000 predictors, o
 matter, the RMSE fell from 7.1 to 1.3, against 5.3 with 2,000 burn-in iterations. The element
 \code{converged} of the returned object is \code{TRUE} when no
 $\hat{R}$ exceeds the threshold, which is convenient in scripts.
+
+
+\subsection{Building in the Background}\label{subsec:background}
+
+Long chains on a large data set can take minutes or hours. The engine can run
+them on threads of its own, so \proglang{R} need not wait for the model: you can
+see how far it is, end it early once there are enough draws, or do something else in the
+meantime. These are the functions for it, in the order in which you may need
+them:
+%
+\begin{itemize}
+\item \code{bartMachine(..., wait = FALSE)} starts the chains and returns at once.
+\item \code{bart\_machine\_progress} tells how many draws there are and how long the rest will take.
+\item \code{bart\_machine\_stop} ends the chains early and keeps their draws.
+\item \code{bart\_machine\_wait} waits for the end and returns the model.
+\end{itemize}
+%
+We build the same model of the automobile data twice: once we let it end by
+itself, and once we stop it by hand. With \code{thin = 100} each chain runs for 100,250
+iterations, which gives us some seconds to watch.
+
+\subsubsection{A natural end}
+
+The call returns after a moment, long before the draws are made:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> start <- function() bartMachine(X, y, num_samples = 4000, thin = 100,
++    num_chains = 4, seed = 1, verbose = FALSE, wait = FALSE)
+R> system.time(natural <- start())[["elapsed"]] < 1
+\end{CodeInput}
+\begin{CodeOutput}
+[1] TRUE
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent \code{bart\_machine\_progress} can be called at any time. It prints a message and
+also returns the numbers. Here we look every two seconds until the chains are
+done:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> repeat {
++    Sys.sleep(2)   # ... do something else ...
++    if (bart_machine_progress(natural)$done) break
++  }
+\end{CodeInput}
+\begin{CodeOutput}
+640 / 4000 draws after the burn-in, 16.2% of the iterations in 2 seconds.
+Estimated time until completion: 10 seconds.
+1302 / 4000 draws after the burn-in, 32.8% of the iterations in 4 seconds.
+Estimated time until completion: 8 seconds.
+1966 / 4000 draws after the burn-in, 49.3% of the iterations in 6 seconds.
+Estimated time until completion: 6 seconds.
+2623 / 4000 draws after the burn-in, 65.7% of the iterations in 8 seconds.
+Estimated time until completion: 4 seconds.
+3279 / 4000 draws after the burn-in, 82.1% of the iterations in 10 seconds.
+Estimated time until completion: 2 seconds.
+3949 / 4000 draws after the burn-in, 98.7% of the iterations in 12 seconds.
+Estimated time until completion: 0 seconds.
+4000 / 4000 draws after the burn-in, 100% of the iterations in 12 seconds (done).
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent What \code{wait = FALSE} returns is not yet a model: the fitted values and
+errors are calculated from all the draws, so there is nothing to predict with before
+\code{bart\_machine\_wait} returns it. Assign its result. Instead of looking again and
+again, we could have called it at once. If you interrupt it, only the waiting
+ends: the model is still being built.
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> natural <- bart_machine_wait(natural)
+\end{CodeInput}
+\end{CodeChunk}
+
+\subsubsection{A manual stop}
+
+The same model again, but now we do not have the patience:
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> manual <- start()
+R> Sys.sleep(2)
+R> bart_machine_progress(manual)
+R> bart_machine_stop(manual)
+R> manual <- bart_machine_wait(manual)
+\end{CodeInput}
+\begin{CodeOutput}
+628 / 4000 draws after the burn-in, 15.9% of the iterations in 2 seconds.
+Estimated time until completion: 11 seconds.
+Stopping: bart_machine_wait() returns the model with the draws that there are.
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent The draws made after the burn-in stay, the same number from every chain: those
+that are a little behind first catch up with the furthest one. Chains that are less
+than half as far, such as those still waiting for a free core, are left out. A model that is stopped during
+the burn-in has no draws, so \code{bart\_machine\_wait} then gives an error.
+
+\subsubsection{The two models}
+
+\begin{CodeChunk}
+\begin{CodeInput}
+R> sigsq <- function(model) bart_machine_convergence_diagnostics(model,
++    verbose = FALSE)$diagnostics[1, c("rhat", "ess_bulk")]
+R> data.frame(model = c("natural end", "manual stop"),
++    draws = c(natural$num_iterations_after_burn_in,
++      manual$num_iterations_after_burn_in),
++    round(rbind(sigsq(natural), sigsq(manual)), 2),
++    rmse_train = round(c(natural$rmse_train, manual$rmse_train), 3))
+\end{CodeInput}
+\begin{CodeOutput}
+        model draws rhat ess_bulk rmse_train
+1 natural end  4000 1.00  1080.22      0.059
+2 manual stop   676 1.01   291.91      0.059
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent The one that we stopped has about a sixth of the draws, and the same error in the
+training data. Its effective sample size is smaller, so its intervals are a little less precise.
+
+How many draws there are at a manual stop depends on how fast the computer is and
+on when you stop. But a stopped model is not lost to reproducibility: it is exactly the one that a run with that many draws
+gives.
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> again <- bartMachine(X, y,
++    num_samples = manual$num_iterations_after_burn_in, thin = 100,
++    num_chains = 4, seed = 1, verbose = FALSE)
+R> identical(predict(again, X), predict(manual, X))
+\end{CodeInput}
+\begin{CodeOutput}
+[1] TRUE
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent Three more things are good to know:
+%
+\begin{itemize}
+\item A model can be saved when \code{bart\_machine\_wait} has returned it, not while it is built. The chains end with the \proglang{R} session.
+\item The threads of the chains are those of \code{set\_bart\_machine\_num\_cores}. Leave one or two cores free if you want to go on working in the meantime.
+\item Responses with more than two unordered classes, \code{soft\_splits = TRUE}, cross-validation and the models of Section~\ref{sec:wrappers} cannot be built in the background yet.
+\end{itemize}
 
 
 \subsection{Credible Intervals and Prediction Intervals}\label{subsec:credible_and_prediction_intervals}

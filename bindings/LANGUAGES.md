@@ -44,8 +44,12 @@ All that R's bartMachine exports but what the next section lists:
 <!-- generated from parity.csv by scripts/check_parity.py --write: only-r -->
 - `get_error_density`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_count`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_progress`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_stop`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_wait`: not yet in the other languages. Planned (ROADMAP.md).
 - `predict.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
 - `print.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
+- `print.bartMachineBuild`: not yet in the other languages. Planned (ROADMAP.md).
 - `summary.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
@@ -53,6 +57,7 @@ All that R's bartMachine exports but what the next section lists:
 - `bartMachine (quantile)`: not yet in the other languages. Planned (ROADMAP.md).
 - `k_fold_cv (quantile)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default. Taking it further, and to the other languages, is not planned: on real data it showed no clear gain over ordinary trees (ROADMAP.md, "Not planned").
+- `bartMachine (wait)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bartMachine (nonparametric_errors)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bartMachine (multiclass_method logit)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->

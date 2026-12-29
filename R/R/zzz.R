@@ -7,3 +7,7 @@
 		packageStartupMessage("Welcome to bartMachine v", packageVersion("bartMachine"), "!")
 	}
 }
+
+.onUnload = function(libpath){
+	bart_background_forget_cpp("") #no thread may run the engine's code once it is gone
+}
