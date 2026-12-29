@@ -779,6 +779,7 @@ def bart_machine(
     progress: Progress | None = None,
     verbose: bool = False,
     print_tree_illustrations: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
 ) -> Any:
     """Fits a BART model: a :class:`BartMachine` or, if y has more than two classes, a :class:`MulticlassModel` (as :func:`bart_machine_multiclass`, whose
@@ -800,13 +801,18 @@ def bart_machine(
     :param print_tree_illustrations: also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by side:
         ``BART_sample_00001.png``, ``BART_sample_00002.png``, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
         there are as many files as samples: use it with few trees and samples. Not for three or more classes, as in R.
+    :param wait: False returns at once, a :class:`BartMachineBuild`, while the model is built in the background: its ``bart_machine_progress()`` tells how
+        far it is, ``bart_machine_stop()`` ends it early and ``bart_machine_wait()`` returns the model. Not for three or more classes that are not ordered, and without
+        ``progress``.
     :param options: see :class:`Options`.
 
     Ctrl+C stops the fit, as every long call of this package, with KeyboardInterrupt. The same data, options, ``seed`` and ``num_chains`` give the same model
     on every machine and for any number of threads."""
+    from ._background import BartMachineBuild, refuse_in_background
     from ._extended import EXTENDED_OPTIONS, bart_machine_extended, bart_machine_ordinal, ordered_levels
     from ._multiclass import MULTICLASS_OPTIONS, bart_machine_multiclass, is_multiclass
 
+    refuse_in_background(wait, progress)
     given: dict[str, Any] = dict(options)
     extended = {name: given.pop(name) for name in EXTENDED_OPTIONS if name in given}
     extended = {name: value for name, value in extended.items() if value is not None and value is not False}
@@ -815,15 +821,17 @@ def bart_machine(
             if name not in ("linear_covariates", "random_intercepts", "ordinal_link"):
                 raise TypeError(f"{name} is for regressions, and y is ordinal")
         return bart_machine_ordinal(X, y, num_threads=num_threads, progress=progress, verbose=verbose,
-                                    print_tree_illustrations=print_tree_illustrations, **extended, **given)
+                                    print_tree_illustrations=print_tree_illustrations, wait=wait, **extended, **given)
     several = is_multiclass(y, classification, positive_class)  # first, as in R: the engine refuses what is for a regression in R's words
+    if several and not wait:
+        raise ValueError("wait = FALSE does not go with a response of more than two unordered classes.")
     if extended or not several and (given.get("response_transform") == "log" or given.get("quantile") is not None or given.get("nonparametric_errors")):
         if "ordinal_link" in extended:
             raise TypeError("ordinal_link is for an ordinal response, an ordered pandas categorical: for others use bart_machine_ordinal")
         if several:
             raise ValueError("Multiclass models do not support linear_covariates, random_intercepts, censoring or heteroskedastic = TRUE.")
         return bart_machine_extended(X, y, classification=classification, positive_class=positive_class, num_threads=num_threads, progress=progress, verbose=verbose,
-                            print_tree_illustrations=print_tree_illustrations, **extended, **given)
+                            print_tree_illustrations=print_tree_illustrations, wait=wait, **extended, **given)
     if several:
         if print_tree_illustrations:
             raise ValueError(NO_ILLUSTRATIONS)
@@ -835,9 +843,15 @@ def bart_machine(
     problem = _Problem(X, y, classification, positive_class, given)
     if verbose:
         _say(problem.messages())
-    core = _core.BartModel.fit(*problem.args, _threads(num_threads), progress)
-    _illustrate(core, print_tree_illustrations, verbose)
-    return BartMachine(core, problem.classes)
+    classes = problem.classes
+
+    def complete(core: _core.BartModel) -> BartMachine:
+        _illustrate(core, print_tree_illustrations, verbose)
+        return BartMachine(core, classes)
+
+    if not wait:
+        return BartMachineBuild(_core.ModelBuild.fit(*problem.args, _threads(num_threads)), complete)
+    return complete(_core.BartModel.fit(*problem.args, _threads(num_threads), progress))
 
 
 def bart_machine_arr(

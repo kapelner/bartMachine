@@ -39,6 +39,18 @@
 
 `Interrupted` is raised when a `progress` function stopped the work by returning `False`.
 
+## Building in the background
+
+R's `wait = FALSE`, with `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()`.
+
+```{eval-rst}
+.. autoclass:: bartmachine.BartMachineBuild
+   :members:
+.. autoclass:: bartmachine.BuildProgress
+   :members:
+   :undoc-members:
+```
+
 ## More than two classes
 
 ```{eval-rst}

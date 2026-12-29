@@ -1,5 +1,6 @@
 // The compiled part of the package: the engine's C++ interface (bart.hpp) for the Python code beside it, which has checked and converted the
 // arguments. A table is a list with a tuple per column: (name, float64 array), or (name, int32 array of codes, list of levels).
+#include "bart_build.hpp"
 #include "bart_extended_models.hpp"
 #include "bart_option_names.hpp"
 #include "bart_plot.hpp"
@@ -1376,6 +1377,38 @@ PYBIND11_MODULE(_core, m) {
         const Data data(columns, num_rows);
         return results(run([&] { return model.partial_dependence(data.table, feature, values, num_threads); }));
       });
+
+  // ---- Models that are built in the background (bart_build.hpp). Their thread never uses Python, and what starts one has copied the data when it returns
+  py::class_<bart::ModelBuild>(m, "ModelBuild")
+      .def_static("fit",
+                  [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, int num_threads) {
+                    check_length(y, static_cast<int>(y.size()));
+                    const Data data(columns, static_cast<int>(y.size()));
+                    const bart::FitOptions o = options(given, classification);
+                    const double* response = y.data();
+                    return run([&] { return bart::ModelBuild::fit(data.table, response, o, num_threads); });
+                  })
+      .def_static("fit_extended",
+                  [](const py::list& columns, const Numbers& y, bool classification, const py::dict& given, const py::dict& extended, int num_threads) {
+                    check_length(y, static_cast<int>(y.size()));
+                    const Data data(columns, static_cast<int>(y.size()));
+                    const bart::ExtendedFitOptions o = extended_options(given, extended, classification);
+                    const double* response = y.data();
+                    return run([&] { return bart::ModelBuild::fit_extended(data.table, response, o, num_threads); });
+                  })
+      .def_static("fit_ordinal",
+                  [](const py::list& columns, const Codes& level, const py::dict& given, const py::dict& extended, int num_threads) {
+                    const Data data(columns, static_cast<int>(level.size()));
+                    const bart::ExtendedFitOptions o = extended_options(given, extended, false);
+                    const std::int32_t* codes = level.data();
+                    return run([&] { return bart::ModelBuild::fit_ordinal(data.table, codes, o, num_threads); });
+                  })
+      .def("progress", [](const bart::ModelBuild& build) { return results(build.progress()); })
+      .def("stop", &bart::ModelBuild::stop)
+      .def("wait", [](const bart::ModelBuild& build) { run([&] { return build.wait(-1); }); })
+      .def("model", [](const bart::ModelBuild& build) { return build.is_extended() ? py::cast(build.extended_model()) : py::cast(build.model()); });
+  m.def("build_text", [](const py::list& progress, bool whole) { return bart::ModelBuild::text(results_of(progress), whole); });
+  m.def("build_stop_text", &bart::ModelBuild::stop_text);
 
   // ---- Many ordinal models. Each function begins with the columns, the levels and the two sets of options, as ExtendedModel.fit_ordinal
 

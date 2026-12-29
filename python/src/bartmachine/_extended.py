@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Unpack
 
@@ -14,6 +14,7 @@ from numpy.typing import NDArray
 
 from . import _core
 from . import plots as _plots
+from ._background import BartMachineBuild, refuse_in_background
 from ._checks import AssumptionCheck, draw_or_warn, error_normality, glance_of, summary_values_of
 from ._data import Table, _is_frame, _pandas, new_table, training_table
 from ._model import (BartMachine, ConvergenceDiagnostics, Options, PartialDependence, Progress, _both_given, _codes_of_two_classes, _column_number, _diagnose,
@@ -395,6 +396,14 @@ def _parts(linear_covariates: Sequence[str] | str | None, random_intercepts: str
     return out
 
 
+def _completion(classes: Sequence[Any] | None, names: Sequence[str], illustrations: bool, verbose: bool) -> Callable[[_core.ExtendedModel], ExtendedModel]:
+    """What makes the model of what the engine built"""
+    def complete(core: _core.ExtendedModel) -> ExtendedModel:
+        _illustrate(core.trees(), illustrations, verbose)
+        return ExtendedModel(core, classes, names)
+    return complete
+
+
 def bart_machine_extended(
     X: Any,
     y: Any,
@@ -412,8 +421,9 @@ def bart_machine_extended(
     progress: Progress | None = None,
     verbose: bool = False,
     print_tree_illustrations: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
-) -> ExtendedModel:
+) -> Any:
     """R's ``bartMachine()`` with a linear part, random intercepts, a censored response or heteroskedastic noise. The parts can be combined, but censoring
     and heteroskedastic noise need a regression. :func:`bartmachine.bart_machine` calls it when it is given one of these options; an ordinal response is
     :func:`bart_machine_ordinal`'s. At least one part must be given, or ``response_transform="log"``, which combines with all but censoring, or
@@ -428,8 +438,10 @@ def bart_machine_extended(
     :param prob_rule_class: for two classes: the probability above which the class is predicted in the confusion matrix of the summary (0.5).
     :param verbose: print what R's ``bartMachine(verbose = TRUE)`` prints before the sampler starts.
     :param print_tree_illustrations: as for :func:`bartmachine.bart_machine`: the trees of f(x), without the other parts of the model.
+    :param wait: as for :func:`bartmachine.bart_machine`: False returns a :class:`BartMachineBuild` at once.
     :param options: those of :func:`bartmachine.bart_machine`. ``cov_prior_vec`` and ``interaction_constraints`` are on all columns of X; the constraints must not
         name one that the trees do not split on."""
+    refuse_in_background(wait, progress)
     problem = _Problem(X, y, classification, positive_class, options)
     extended = _parts(linear_covariates, random_intercepts, problem.names)
     if censored is not None:
@@ -453,9 +465,10 @@ def bart_machine_extended(
         table, y_values, classes, given = problem.args
         _say(_core.ExtendedModel.fit_messages(table, len(y_values), classes, given, extended, False, problem.target_level,
                                               problem.integer_response and given.get("response_transform") != "log"))
-    core = _core.ExtendedModel.fit(*problem.args, extended, _threads(num_threads), progress)
-    _illustrate(core.trees(), print_tree_illustrations, verbose)
-    return ExtendedModel(core, problem.classes, problem.names)
+    complete = _completion(problem.classes, problem.names, print_tree_illustrations, verbose)
+    if not wait:
+        return BartMachineBuild(_core.ModelBuild.fit_extended(*problem.args, extended, _threads(num_threads)), complete)
+    return complete(_core.ExtendedModel.fit(*problem.args, extended, _threads(num_threads), progress))
 
 
 class _OrdinalProblem:
@@ -519,8 +532,9 @@ def bart_machine_ordinal(
     progress: Progress | None = None,
     verbose: bool = False,
     print_tree_illustrations: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
-) -> ExtendedModel:
+) -> Any:
     """A model of an ordinal response with three or more levels (R's ``bartMachine()`` with an ordered factor). :func:`bartmachine.bart_machine` calls it when y is an
     ordered pandas categorical.
 
@@ -530,13 +544,16 @@ def bart_machine_ordinal(
     :param random_intercepts: as for :func:`bart_machine_extended`.
     :param verbose: as for :func:`bart_machine_extended`.
     :param print_tree_illustrations: as for :func:`bart_machine_extended`.
+    :param wait: as for :func:`bart_machine_extended`.
     :param options: those of :func:`bartmachine.bart_machine`."""
+    refuse_in_background(wait, progress)
     problem = _OrdinalProblem(X, y, levels, ordinal_link, linear_covariates, random_intercepts, options)
     if verbose:
         _say(_core.ExtendedModel.fit_messages(problem.table, len(problem.codes), False, problem.options, problem.extended, True, "1", False))
-    core = _core.ExtendedModel.fit_ordinal(*problem.args, _threads(num_threads), progress)
-    _illustrate(core.trees(), print_tree_illustrations, verbose)
-    return ExtendedModel(core, problem.labels, problem.names)
+    complete = _completion(problem.labels, problem.names, print_tree_illustrations, verbose)
+    if not wait:
+        return BartMachineBuild(_core.ModelBuild.fit_ordinal(*problem.args, _threads(num_threads)), complete)
+    return complete(_core.ExtendedModel.fit_ordinal(*problem.args, _threads(num_threads), progress))
 
 
 class BcfModel:

@@ -64,6 +64,7 @@ from ._wrappers import (
     bart_machine_survival,
 )
 from ._extended import BcfModel, ExtendedModel, bart_machine_bcf, bart_machine_extended, bart_machine_ordinal
+from ._background import BartMachineBuild, BuildProgress
 from ._checks import AssumptionCheck
 from ._multiclass import MulticlassImportance, MulticlassModel, bart_machine_multiclass
 from .plots import Figure
@@ -106,6 +107,8 @@ def bart_machine_gpu_devices() -> list[dict[str, str | bool | int]]:
 __all__ = [
     "AssumptionCheck",
     "BartMachine",
+    "BartMachineBuild",
+    "BuildProgress",
     "BcfModel",
     "CausalModel",
     "ExtendedModel",
