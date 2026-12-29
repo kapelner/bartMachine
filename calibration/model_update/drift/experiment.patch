@@ -1,0 +1,71 @@
+--- a/R/src/bart_chain.cpp
++++ b/R/src/bart_chain.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "bart_core.h"
+ #include "bart_chain.h"
+ 
+@@ -178,6 +179,14 @@
+ 
+ Chain::~Chain() = default;
+ 
++// Experiment (calibration/model_update/drift/): switches of the start of an update, read from the environment; -1 or 0 leaves the update as it is.
++// DRIFT_HOLD=h: the split probabilities start uniform and stay so for h iterations; DRIFT_STUMPS=1: the old trees only give the split probabilities;
++// DRIFT_MIX=m, with DRIFT_HOLD: instead of uniform they are m % uniform and otherwise those of the old trees; DRIFT_WARM=w: the first w iterations draw every tree from its root down
++static int experiment(const char* name, int otherwise) {
++  const char* value = std::getenv(name);
++  return value == nullptr || *value == 0 ? otherwise : std::atoi(value);
++}
++
+ void Chain::accumulate_in_sample() {
+   in_sample_ = true;
+   in_sample_hi_.assign(n_, 0.0);
+@@ -272,7 +281,7 @@
+   root_predictors_ = std::move(found);
+   if (s_.sparse) {
+     start_sparse_prior();
+-    if (start_) {
++    if (start_ && (experiment("DRIFT_HOLD", -1) < 0 || experiment("DRIFT_MIX", 100) < 100)) {
+       start_split_probabilities();
+     }
+   } else {
+@@ -373,7 +382,7 @@
+   node->split_attribute = f.split_attribute[i];
+   node->split_value = f.value[i];
+   node->missing_right = f.missing_right[i] != 0;
+-  if (fit_rule_to_records(node)) {
++  if (experiment("DRIFT_STUMPS", 0) == 0 && fit_rule_to_records(node)) {
+     node->is_leaf = false;
+     node->left = new_node(node);
+     node->right = new_node(node);
+@@ -464,8 +473,10 @@
+       total++;
+     }
+   }
+-  for (int j : root_predictors_) {
+-    weights[j] /= total;
++  const double uniform = experiment("DRIFT_HOLD", -1) < 0 ? 0 : experiment("DRIFT_MIX", 100) / 100.0;
++  for (std::size_t i = 0; i < num; i++) {
++    const int j = root_predictors_[i];
++    weights[j] = (1 - uniform) * weights[j] / total + uniform * base_[i];
+     ln_split_probs_[j] = portable_log(weights[j]);
+   }
+   set_split_prior(std::move(weights));
+@@ -663,7 +674,7 @@
+   Node* root = tree.root;
+   set_sums(root, with_sums);
+ 
+-  if (iteration_ <= std::min(s_.num_warm_start, s_.num_burn_in)) {
++  if (iteration_ <= std::min(s_.num_warm_start, s_.num_burn_in) || (start_ && iteration_ <= experiment("DRIFT_WARM", 0))) {
+     grow_from_root(tree);
+     return;
+   }
+@@ -1854,7 +1865,7 @@
+ // burn-in the probabilities stay at their mean, so that the trees find the predictors that matter first (Linero 2018).
+ void Chain::sample_split_probabilities() {
+   const std::size_t num = root_predictors_.size();
+-  if (iteration_ <= (start_ ? 0 : s_.num_burn_in / 2) || num == 0) {  // from given trees, there are splits to learn from at once
++  if (iteration_ <= (start_ ? std::max(0, experiment("DRIFT_HOLD", -1)) : s_.num_burn_in / 2) || num == 0) {  // from given trees, there are splits to learn from at once
+     return;
+   }
+   picks_.assign(x_->p(), Picks());

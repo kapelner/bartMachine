@@ -27,7 +27,9 @@ the data sets differ, mostly in favor of the updates (`parkinsons` 0.79, `automo
   updates together loses more, 1.060, and on the same data sets (1.12). So this is the known loss of long chains on smooth functions (`../stationary_prior/`), not an effect of the updates.
   The coverage of the 95% intervals of f falls with it, from 0.980 to 0.965 (0.958 with the long chain).
 - **Drift can hurt.** `few_of_many` has 200 predictors, 3 of which matter. With the chunks in the order of one of the three, the error of f is 36% larger than the full fit's at a burn-in of 25 and 30% at 50 (the RMSE of y 3.7% and
-  2.8%). Probably the sparse prior: in the first chunk that predictor hardly varies, so its split probability is small when the later chunks come. Not checked.
+  2.8%). The cause is the sparse prior (the default): in the first chunk that
+  predictor hardly varies, so the trees do not split on it, and the split probabilities that the update takes over from them keep it out. With uniform probabilities in the first 10 iterations of an update the loss is gone, at no cost in
+  time; that is a prototype and not adopted ([`drift/`](drift/README.md)).
 
 ## Time (`results/time.csv`)
 

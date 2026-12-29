@@ -179,8 +179,9 @@ long burn-in of a fit from scratch. The model given is not changed, and the resu
   - Result: none passes. In random order the mean ratio is 0.989 and the median 1.00, but the upper end of the interval is 1.017 (burn-in 25) and 1.020 (50), as the data sets differ, mostly in favor of the updates. With drift one data set
     with many irrelevant predictors is clearly worse at a burn-in of 25. One update takes 0.62 to 0.78 of the time of a full fit with 4 chains, 0.84 to 0.97 with one (`calibration/model_update/README.md`).
 - [ ] **Decide whether `bart_machine_update()` is released** although it fails the rule above, and with which default burn-in (50 now, provisionally).
-- [ ] (Optional.) Drift with the sparse prior: find out whether the split probabilities taken over from the old trees keep a predictor out that matters only in the new records (`few_of_many` in the benchmark: the error of f is 30 to 36% larger), and whether
-      starting them equal repairs it.
+- [ ] **Decide whether an update starts the sparse prior's split probabilities equal** for the first 10 iterations of its burn-in. Those taken over from the old trees keep out a predictor that hardly varied in the old records and matters in the
+      new ones, for hundreds of iterations: the cause of the loss with drift (`calibration/model_update/drift/`). It happens with 50 predictors or more of which few matter: the error of f is 1.18 to 1.60 times the full fit's, 2.6 if the predictor
+      was constant before. Equal probabilities bring that to 1.02 to 1.05 in the same time, and cost up to 4% where the records come in random order and few predictors matter. A prototype exists (`experiment.patch` there). Then repeat the benchmark above.
 
 ### R CMD check on R-devel: the note about `forceSymbols`
 
