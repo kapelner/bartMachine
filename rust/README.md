@@ -123,6 +123,25 @@ let used = model.tidy(CountType::Splits)?;                                      
 
 `summary_values` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy` and `augment`.
 
+## The checks of a fitted model
+
+R's `check_calibration()`, `log_predictive_density()`, `check_posterior_predictive()`, `check_survival_predictions()`, `check_causal_assumptions()`,
+`check_systematic_error_regions()` and `check_extrapolation()`, methods of the kinds of model that each is for. Printed, a result is what R prints; `figure` (or `figures`) is R's plot.
+
+```rust
+let calibration = model.check_calibration(&x, &CalibrationOptions::new().seed(1))?;    // by cross-validation; or new_data(&test).new_y(&y_test)
+println!("{calibration}");                                                             // calibration.table.p_value, .pit, .coverage, ...
+let density = model.log_predictive_density(&x, &LogPredictiveDensityOptions::new().seed(1))?;    // to compare models: larger is better
+let range = Statistic::function("range", |y| y.iter().copied().fold(f64::MIN, f64::max) - y.iter().copied().fold(f64::MAX, f64::min));
+let simulated = model.check_posterior_predictive(&x, &PosteriorPredictiveOptions::new().statistics(["mean".into(), range]))?;
+let regions = model.check_systematic_error_regions(&x, &SystematicErrorRegionsOptions::new().seed(1))?;
+let far = model.check_extrapolation(&x, &new_homes, &ExtrapolationOptions::new())?;    // far.table.flagged
+let of_survival = survival.check_survival_predictions(&covariates, &SurvivalPredictionsOptions::new().k_folds(5))?;
+let of_effects = causal.check_causal_assumptions(&covariates, &CausalAssumptionsOptions::new())?;
+```
+
+A loaded model does not have its training data: it can check its predictions of new data (`None` for the training data), and refuses the rest.
+
 ## Indexing
 
 Every index the crate takes or returns counts from 0, as Rust does: posterior samples, trees, nodes (0 is the root) and their `left` daughters,
@@ -130,7 +149,8 @@ Every index the crate takes or returns counts from 0, as Rust does: posterior sa
 of the convergence diagnostics (`ConvergenceOptions::rows`, and `row`, `rows`, `chains_f` in its results), and `record_time` of the person-time
 records of `WrapperModel::fit_results` and `WrapperModel::recurrent` (the position in the grid `times` of `WrapperModel::summary`). Where R or
 the C interface counts from 1 the crate converts. The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a leaf, is NaN. The
-printed text of the convergence diagnostics is R's, so it numbers rows from 1.
+printed text of the convergence diagnostics is R's, so it numbers rows from 1. In the checks of a fitted model `nearest` of `check_extrapolation` is a row from 0, while the
+numbers of folds and regions (`folds`, `region_of_record`) are R's, from 1.
 
 ## For AI coding agents
 

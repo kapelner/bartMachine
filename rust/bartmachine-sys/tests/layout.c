@@ -314,6 +314,18 @@ static int32_t (*check_independence_)(const bart_model*, const double*, const in
                                       bart_results**) = bart_check_independence;
 static int32_t (*check_error_normality_)(const bart_model*, bart_results**) = bart_check_error_normality;
 
+static int64_t (*num_texts)(const bart_results*, int32_t) = bart_results_num_texts;
+static const char* (*result_text)(const bart_results*, int32_t, int64_t) = bart_results_text;
+static void (*check_options_default)(bart_check_options*, size_t) = bart_check_options_default;
+static int32_t (*checks_of_models[])(int32_t, const void*, const bart_table*, const bart_check_options*, int32_t, int (*)(double, void*), void*, bart_results**) = {
+    bart_check_calibration,        bart_log_predictive_density,        bart_check_posterior_predictive, bart_check_survival_predictions,
+    bart_check_causal_assumptions, bart_check_systematic_error_regions};
+static int32_t (*check_extrapolation)(int32_t, const void*, const bart_table*, const bart_check_options*, int32_t, bart_results**) = bart_check_extrapolation;
+static int32_t (*finish_predictive)(const bart_results*, const double*, const double*, int32_t, bart_results**) = bart_finish_posterior_predictive;
+static int32_t (*check_text)(const bart_results*, int32_t, char*, size_t*) = bart_check_text;
+static int32_t (*num_check_figures)(const bart_results*) = bart_num_check_figures;
+static int32_t (*plot_check)(const bart_results*, int32_t, bart_figure**) = bart_plot_check;
+
 #define FIELD(type, name) printf("%s.%s %zu %zu\n", #type, #name, offsetof(type, name), sizeof(((type*)0)->name))
 #define OPTION(name) FIELD(bart_options, name)
 #define GRID(name) FIELD(bart_grid, name)
@@ -445,6 +457,44 @@ int main(void) {
   FIELD(bart_bcf_options, overlap_cut);
   FIELD(bart_bcf_options, exclude_flagged);
   FIELD(bart_bcf_options, conf_level);
+  printf("bart_check_options %zu\n", sizeof(bart_check_options));
+  FIELD(bart_check_options, size);
+  FIELD(bart_check_options, new_data);
+  FIELD(bart_check_options, new_y);
+  FIELD(bart_check_options, num_new_y);
+  FIELD(bart_check_options, new_exposure);
+  FIELD(bart_check_options, num_new_exposure);
+  FIELD(bart_check_options, new_y_upper);
+  FIELD(bart_check_options, num_new_y_upper);
+  FIELD(bart_check_options, new_time);
+  FIELD(bart_check_options, num_new_time);
+  FIELD(bart_check_options, new_event);
+  FIELD(bart_check_options, num_new_event);
+  FIELD(bart_check_options, k_folds);
+  FIELD(bart_check_options, folds_vec);
+  FIELD(bart_check_options, num_folds_vec);
+  FIELD(bart_check_options, conf_level);
+  FIELD(bart_check_options, has_seed);
+  FIELD(bart_check_options, seed);
+  FIELD(bart_check_options, num_bins);
+  FIELD(bart_check_options, statistics);
+  FIELD(bart_check_options, statistic_names);
+  FIELD(bart_check_options, num_statistics);
+  FIELD(bart_check_options, out_of_fold);
+  FIELD(bart_check_options, num_draws);
+  FIELD(bart_check_options, times);
+  FIELD(bart_check_options, num_times);
+  FIELD(bart_check_options, num_groups);
+  FIELD(bart_check_options, log_scale);
+  FIELD(bart_check_options, estimand);
+  FIELD(bart_check_options, model_propensity);
+  FIELD(bart_check_options, propensity);
+  FIELD(bart_check_options, num_propensity);
+  FIELD(bart_check_options, search_in);
+  FIELD(bart_check_options, max_depth);
+  FIELD(bart_check_options, min_size);
+  FIELD(bart_check_options, num_sign_flips);
+  printf("of %d %d %d %d %d\n", BART_OF_MODEL, BART_OF_EXTENDED, BART_OF_MULTICLASS, BART_OF_WRAPPER, BART_OF_BCF);
   printf("extended %d %d %d %d %d %d %d %d %d %d %d\n", BART_KIND_LINEAR_PART, BART_KIND_RANDOM_INTERCEPTS, BART_KIND_ORDINAL, BART_KIND_HETEROSKEDASTIC,
          BART_KIND_BCF, BART_KIND_CENSORED, BART_KIND_LOG_RESPONSE, BART_KIND_QUANTILE, BART_KIND_NONPARAMETRIC_ERRORS, BART_TRANSFORM_NONE, BART_TRANSFORM_LOG);
   printf("tests %d %d %d %d %d %d %d %d %d %d %d %d\n", BART_TEST_BREUSCH_PAGAN, BART_TEST_WHITE, BART_TEST_BART, BART_TEST_LJUNG_BOX,

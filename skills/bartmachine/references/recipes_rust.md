@@ -248,3 +248,21 @@ let counts = options.bart_machine_count(&train, &claims[..150], &own)?;
 let prediction = counts.predict_count(&test, Some(&[10.0]), 0.95, false)?;       // of a new count over 10 years: mean, lower, upper, pi_lower, ...
 assert!(prediction["mean"].values.iter().zip(&prediction["pi_upper"].values).all(|(mean, upper)| mean <= upper));
 ```
+
+## 15. Is the model any good? R's checks of a fitted model
+
+```rust
+let calibration = fit.check_calibration(&train, &CalibrationOptions::new().new_data(&test).new_y(y_test))?;    // without new data: cross-validation
+println!("{calibration}");                                                  // R's text; small p-values: the prediction intervals are wrong
+let density = fit.log_predictive_density(&train, &LogPredictiveDensityOptions::new().new_data(&test).new_y(y_test))?;    // larger is better
+let largest = Statistic::function("largest", |y| y.iter().copied().fold(f64::MIN, f64::max));                   // a statistic of your own
+let simulated = fit.check_posterior_predictive(&train, &PosteriorPredictiveOptions::new().statistics(["mean".into(), largest]).num_draws(200))?;
+let regions = fit.check_systematic_error_regions(&train, &SystematicErrorRegionsOptions::new().new_data(&test).new_y(y_test))?;
+let far = fit.check_extrapolation(&train, &test, &ExtrapolationOptions::new())?;                 // far.table.flagged: rows unlike the training data
+println!("{density}\n{simulated}\n{regions}\n{:?}", far.table.flagged);
+let new = SurvivalPredictionsOptions::new().new_data(&all).new_time(obs_time.clone()).new_event(event.clone());    // better: data not used for the fit
+println!("{}", survival.check_survival_predictions(&all, &new)?);                                // Brier score, risk groups, curves
+let of_effects = causal.check_causal_assumptions(&all, &CausalAssumptionsOptions::new().propensity(CheckedPropensity::Model))?;
+println!("{of_effects}");                                                   // overlap, balance, sensitivity to an unobserved confounder
+assert!(calibration.figure.is_some() && of_effects.figures.is_some());      // R's plots, as Figure
+```

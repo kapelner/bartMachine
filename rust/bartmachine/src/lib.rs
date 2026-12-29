@@ -42,6 +42,7 @@
 //! | convergence | [`Model::bart_machine_convergence_diagnostics`], [`MulticlassModel::bart_machine_convergence_diagnostics`], [`ExtendedModel::bart_machine_convergence_diagnostics`], [`ConvergenceDiagnostics`], [`Model::convergence`] |
 //! | a multiclass model's features | [`MulticlassModel::pd_plot`], [`MulticlassModel::investigate_var_importance`], [`Options::cov_importance_test_multiclass`] |
 //! | the assumptions about the noise | [`Model::check_assumption_homoskedasticity`], [`Model::check_assumption_independence`], [`Model::check_assumption_error_normality`] |
+//! | the checks of a fitted model | [`Model::check_calibration`], [`Model::log_predictive_density`], [`Model::check_posterior_predictive`], [`Model::check_systematic_error_regions`], [`Model::check_extrapolation`], [`WrapperModel::check_survival_predictions`], [`WrapperModel::check_causal_assumptions`] |
 //! | a model as numbers | [`Model::summary_values`], [`Model::glance`], [`Model::tidy`], [`WrapperModel::tidy`], [`WrapperModel::augment`] |
 //! | the trees' nodes | [`Model::extract_raw_node_data`], [`Model::leaves`], [`Model::node_prediction_training_data_indices`], [`Model::get_projection_weights`], [`dummify_data`], [`ols_residuals`] |
 //! | errors at new data | [`Model::bart_predict_for_test_data`], [`MulticlassModel::bart_predict_for_test_data`] |
@@ -70,6 +71,7 @@ mod extended;
 mod held_out;
 mod matrix;
 mod model;
+mod model_checks;
 mod multiclass;
 mod options;
 mod ordinal;
@@ -91,6 +93,13 @@ pub use extended::{BcfModel, BcfOptions, ExtendedModel, ExtendedOptions, Ordinal
 pub use held_out::HeldOutSummary;
 pub use matrix::{mean, reduce, Matrix, Over};
 pub use model::{predict_bart_machine_arr, Convergence, CountType, Interval, Model, PartialDependence, TestPredictions, TrainingColumn};
+pub use model_checks::{
+    CalibrationBins, CalibrationCheck, CalibrationCoverage, CalibrationHistogram, CalibrationOptions, CalibrationTests, CausalAssumptionsCheck, CausalAssumptionsFigures,
+    CausalAssumptionsOptions, CausalBalance, CausalBenchmarks, CausalOverlap, CausalSensitivity, CheckProgress, CheckedPropensity, ErrorRegionsTable, Estimand,
+    ExtrapolationCheck, ExtrapolationOptions, ExtrapolationTable, LogDensityTable, LogPredictiveDensity, LogPredictiveDensityOptions, PosteriorPredictiveCheck,
+    PosteriorPredictiveOptions, PosteriorPredictiveTable, Predictions, RiskGroups, Statistic, SurvivalBrier, SurvivalCurves, SurvivalPredictionsCheck,
+    SurvivalPredictionsFigures, SurvivalPredictionsOptions, SurvivalSummary, SystematicErrorRegions, SystematicErrorRegionsOptions,
+};
 pub use multiclass::{MulticlassImportance, MulticlassMethod, MulticlassModel, MulticlassOptions, MulticlassPartialDependence, MulticlassTestPredictions};
 pub use options::{ErrorPrior, Options, ResponseTransform, VarianceEstimate};
 pub use ordinal::{OrdinalCrossValidation, OrdinalPartialDependence};
