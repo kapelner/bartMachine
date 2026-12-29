@@ -663,7 +663,7 @@ public final class WrapperModel implements SavedModel {
         return "WrapperModel[" + kind.label() + ", forests " + roles + ", " + numDraws + " draws, " + features.size() + " features]";
     }
 
-    private <T> T use(Function<MemorySegment, T> call) {
+    <T> T use(Function<MemorySegment, T> call) {
         handle.enter();
         try {
             return call.apply(handle.model);
