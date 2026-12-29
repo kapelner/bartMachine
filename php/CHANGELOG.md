@@ -8,6 +8,9 @@ version.
 
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor.
 
+- R's checks of fitted models, as methods of every class of models (the trait `ModelChecks`): `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive` (its `statistics` may be
+  functions), `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation`. A `ModelCheck` has R's tables as lists of rows, R's text (`echo $check`,
+  `text($digits)`) and R's plots (`figure` or `figures`, and `plot()`).
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bartPredictForTestData` and `kFoldCv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.

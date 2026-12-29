@@ -181,6 +181,22 @@ On data like these the level of sigma^2 also keeps falling as the chains run lon
 R's bartMachine just the same: it is the sampler's behaviour, not this package's. So check the diagnostics before you rely on intervals. The
 section "Length of the burn-in" of the help of R's `bartMachine()` has more about this.
 
+### Is the model right?
+
+R's checks of fitted models are methods of every class of models. They predict every row by a model of the other folds (`kFolds`), or predict new data. `checkCalibration()` asks whether the
+responses are where their predictive distributions have them; small p-values speak against it. `checkPosteriorPredictive()` compares statistics of the responses, also functions of yours, with
+those of responses that the model simulates. `checkSystematicErrorRegions()` looks for regions where the predictions are too low or too high on average, `checkExtrapolation()` for new rows
+that are unlike the training data, and `logPredictiveDensity()` compares models. `checkSurvivalPredictions()` and `checkCausalAssumptions()` are for models of survival and of causal effects.
+`echo` prints a check as R does; its tables are lists of rows, and `figure` is R's plot.
+
+```php
+echo $model->checkCalibration($x, seed: 1, numThreads: 4);
+$spread = static fn (array $y): float => max($y) - min($y);
+foreach ($model->checkPosteriorPredictive($x, ['skewness', 'spread' => $spread], seed: 1, numThreads: 4)->table as $row) {
+    printf("%s: %.2f, simulated %.2f to %.2f\n", $row['statistic'], $row['observed'], $row['lower'], $row['upper']);
+}
+```
+
 ## Classification
 
 A response with two classes makes a classification model. Its predictions are the probability of the second class in sorted order, or of

@@ -14,6 +14,8 @@ use FFI\CData;
  */
 final class MulticlassModel
 {
+    use ModelChecks;
+
     private const METHODS = ['sequential', 'probit_independent', 'probit', 'logit'];
 
     private ?CData $model;
@@ -487,6 +489,12 @@ final class MulticlassModel
     {
         $this->model = null;
         throw new \LogicException('a model cannot be cloned: use unserialize(serialize($model))');
+    }
+
+    /** @return array{int, CData, ?list<string>} for ModelChecks: BART_OF_MULTICLASS of bart.h, the model and the labels by their codes */
+    private function checked(): array
+    {
+        return [2, $this->handle(), $this->classLabels];
     }
 
     /** @internal */
