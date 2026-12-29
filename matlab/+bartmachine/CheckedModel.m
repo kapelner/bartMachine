@@ -50,8 +50,8 @@ classdef (Abstract) CheckedModel < handle
             %   check = CHECKPOSTERIORPREDICTIVE(model, X) compares statistics of both, for regressions, counts and hurdle models: check.Table has a row per statistic,
             %   check.Replicated the values of the simulated sets. The model must have been fitted, not loaded. Options, besides those of bartmachine.CheckedModel:
             %     'Statistics'   of 'mean', 'variance', 'skewness', 'min', 'max' and 'share_zeros', and function handles of your own, which take a column of responses
-            %                    and return one number: one, a cell of them, or a struct whose fields are your names of them, such as
-            %                    struct('range', @(y) max(y) - min(y), 'top', 'max'). By default those that R chooses for the kind of model
+            %                    and return one number: one, a cell of them, which may have {name, statistic} for one under a name of yours, or a struct whose
+            %                    fields are your names, such as struct('range', @(y) max(y) - min(y), 'top', 'max'). By default those that R chooses for the kind of model
             %     'Predictions'  'in_sample' (the default), or 'out_of_fold': every row is simulated from a model of the other folds
             %     'NumDraws'     the number of simulated sets (1000)
             [X, call] = checkCall(varargin, {'Statistics', [], 'Predictions', 'in_sample', 'KFolds', [], 'FoldsVec', [], 'NumDraws', [], 'ConfLevel', [], 'Seed', [], ...
@@ -154,6 +154,10 @@ if isempty(names), names = repmat({''}, numel(given), 1); end
 of = cell(numel(given), 1);
 functions = {};
 for i = 1:numel(given)
+    if iscell(given{i}) && numel(given{i}) == 2   % {name, statistic}
+        names{i} = char(given{i}{1});
+        given{i} = given{i}{2};
+    end
     if isa(given{i}, 'function_handle')
         of{i} = '';
         functions{end + 1} = given{i}; %#ok<AGROW>
