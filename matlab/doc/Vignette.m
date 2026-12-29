@@ -47,7 +47,7 @@
 % BART can be considered a sum-of-trees ensemble, with a novel estimation approach relying on a fully Bayesian probability model.
 % Specifically, the BART model can be expressed as:
 %
-% $$\begin{array}{rcl} \mathbf{Y}= f(\mathbf{X}) + \mathbf{\mathcal{E}}\approx \mathcal{T}_{1}^{\mathcal{M}}(\mathbf{X}) + \mathcal{T}_{2}^{\mathcal{M}}(\mathbf{X}) + \ldots + \mathcal{T}_{m}^{\mathcal{M}}(\mathbf{X}) + \mathbf{\mathcal{E}}, \quad\quad \mathbf{\mathcal{E}}\sim \mathcal{N}_{n}\left(\mathbf{0},\,\sigma^2\mathbf{I}_n\right), \end{array} \qquad (3)$$
+% $$\begin{array}{rcl} \mathbf{Y}= f(\mathbf{X}) + \mathbf{\mathcal{E}}\approx \mathcal{T}_{1}^{\mathcal{M}}(\mathbf{X}) + \mathcal{T}_{2}^{\mathcal{M}}(\mathbf{X}) + \ldots + \mathcal{T}_{m}^{\mathcal{M}}(\mathbf{X}) + \mathbf{\mathcal{E}}, \quad\quad \mathbf{\mathcal{E}}\sim \mathcal{N}_{n}\left(\mathbf{0},\,\sigma^2\mathbf{I}_n\right), \end{array} \qquad (1)$$
 %
 % where $\mathbf{Y}$ is the $n \times 1$ vector of responses, $\mathbf{X}$ is the $n \times p$ design matrix (the predictors column-joined)
 % and $\mathbf{\mathcal{E}}$ is the $n \times 1$ vector of noise. Here we have $m$ distinct regression trees, each composed of a tree
@@ -128,11 +128,11 @@
 % BART is to employ a form of "Bayesian backfitting" (Hastie and Tibshirani 2000) where the $j$th tree is fit iteratively, holding all other
 % $m-1$ trees constant by exposing only the residual response that remains unfitted:
 %
-% $$\begin{array}{rcl} \mathbf{R}_{-j} := \mathbf{y}- \sum_{t \neq j} \mathcal{T}_{t}^{\mathcal{M}}(\mathbf{X}). \end{array} \qquad (4)$$
+% $$\begin{array}{rcl} \mathbf{R}_{-j} := \mathbf{y}- \sum_{t \neq j} \mathcal{T}_{t}^{\mathcal{M}}(\mathbf{X}). \end{array} \qquad (2)$$
 %
 % The sampler,
 %
-% $$\begin{array}{rcl} 1: && \mathcal{T}_{1} ~|~ \mathbf{R}_{-1}, \sigma^2\\ \nonumber 2: && \mathcal{M}_1 ~|~ \mathcal{T}_{1}, \mathbf{R}_{-1}, \sigma^2\\ \nonumber 3: && \mathcal{T}_{2} ~|~ \mathbf{R}_{-2}, \sigma^2\\ \nonumber 4: && \mathcal{M}_2 ~|~ \mathcal{T}_{2}, \mathbf{R}_{-2}, \sigma^2\\  \nonumber \vdots &&  \\\nonumber 2m -1: && \mathcal{T}_{m} ~|~ \mathbf{R}_{-m}, \sigma^2\\\nonumber 2m: && \mathcal{M}_m ~|~ \mathcal{T}_{m}, \mathbf{R}_{-m}, \sigma^2\\ \nonumber 2m + 1: && ~\,\sigma^2~|~ \mathcal{T}_{1}, \mathcal{M}_1, \ldots, \mathcal{T}_{m}, \mathcal{M}_m, \mathbf{\mathcal{E}}, \nonumber \end{array} \qquad (5)$$
+% $$\begin{array}{rcl} 1: && \mathcal{T}_{1} ~|~ \mathbf{R}_{-1}, \sigma^2\\ \nonumber 2: && \mathcal{M}_1 ~|~ \mathcal{T}_{1}, \mathbf{R}_{-1}, \sigma^2\\ \nonumber 3: && \mathcal{T}_{2} ~|~ \mathbf{R}_{-2}, \sigma^2\\ \nonumber 4: && \mathcal{M}_2 ~|~ \mathcal{T}_{2}, \mathbf{R}_{-2}, \sigma^2\\  \nonumber \vdots &&  \\\nonumber 2m -1: && \mathcal{T}_{m} ~|~ \mathbf{R}_{-m}, \sigma^2\\\nonumber 2m: && \mathcal{M}_m ~|~ \mathcal{T}_{m}, \mathbf{R}_{-m}, \sigma^2\\ \nonumber 2m + 1: && ~\,\sigma^2~|~ \mathcal{T}_{1}, \mathcal{M}_1, \ldots, \mathcal{T}_{m}, \mathcal{M}_m, \mathbf{\mathcal{E}}, \nonumber \end{array} \qquad (3)$$
 %
 % proceeds by first proposing a change to the first tree's structure $\mathcal{T}_{}$ which is accepted or rejected via a Metropolis-Hastings
 % step. Note that sampling from the posterior of the tree structure does not depend on the leaf parameters, as they can be analytically
@@ -144,10 +144,10 @@
 %
 % Within a given terminal node, since both the prior and likelihood are normally distributed, the posterior of each of the leaf parameters in
 % $\mathcal{M}$ is conjugate normal with its mean being a weighted combination of the likelihood and prior parameters (lines $2,~4, \ldots,
-% 2m$ in Equation set (5)). Due to the normal-inverse-gamma conjugacy, the posterior of $\sigma^2$ is inverse gamma as well (line $2m+1$ in
-% Equation set (5)). The complete expressions for these posteriors can be found in Gelman et al. (2004).
+% 2m$ in Equation set (3)). Due to the normal-inverse-gamma conjugacy, the posterior of $\sigma^2$ is inverse gamma as well (line $2m+1$ in
+% Equation set (3)). The complete expressions for these posteriors can be found in Gelman et al. (2004).
 %
-% Lines $1,~3,\ldots,~2m-1$ in Equation set (5) rely on Metropolis-Hastings draws from the posterior of the tree distributions. These involve
+% Lines $1,~3,\ldots,~2m-1$ in Equation set (3) rely on Metropolis-Hastings draws from the posterior of the tree distributions. These involve
 % introducing small perturbations to the tree structure: growing a terminal node by adding two child nodes, pruning two child nodes (rendering
 % their parent node terminal), or changing a split rule. We denote the three possible tree alterations as: GROW, PRUNE, and CHANGE.[^1] The
 % mathematics associated with the Metropolis-Hastings step are tedious. Appendix _Sampling to Modify Tree Structure_ contains the explicit
@@ -165,7 +165,8 @@
 % (the default package setting is 250). See Section _Assumption Checking_ for the use of convergence diagnostics. An additional 1,000
 % iterations are usually sufficient to serve as draws from the posterior for $f(\mathbf{x})$. A single predicted value $\hat{f}(\mathbf{x})$
 % can be obtained by taking the average of the posterior values and a quantile estimate can be obtained by computing the appropriate quantile
-% of the posterior values. Additional features of the posterior distribution will be discussed in Section _sec:regression_features_.
+% of the posterior values. Additional features of the posterior distribution will be discussed in Section _Fitting and Checking a Regression
+% Model_.
 
 %% BART for Classification
 % BART can easily be modified to handle classification problems for categorical response variables. In Chipman, George, and McCulloch (2010),
@@ -189,7 +190,7 @@
 %
 % $$\begin{array}{rcl} Z_i~|~y_i=1 &\sim& \mbox{max}\left\{N\left(\sum_t \mathcal{T}_{t}^{\mathcal{M}}\left(\mathbf{X}\right),1\right), \,0\right\} ~~\mbox{and}~~\\ Z_i~|~y_i = 0  &\sim& \mbox{min}\left\{N\left(\sum_t \mathcal{T}_{t}^{\mathcal{M}}\left(\mathbf{X}\right),1\right), \,0\right\}. \end{array}$$
 %
-% Next, $\mathbf{Z}$ is used as the response vector instead of $\mathbf{y}$ in all steps of Equation (5).
+% Next, $\mathbf{Z}$ is used as the response vector instead of $\mathbf{y}$ in all steps of Equation (3).
 %
 % Upon obtaining a sufficient number of samples from the posterior, inferences can be made using the posterior distribution of conditional
 % probabilities and classification can be undertaken by applying a threshold to the averages (or another summary) of these posterior
@@ -272,10 +273,10 @@ showSummary(bart_machine, 631);
 %%
 % Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to build
 % the model, the threads ("cores") and the settings. Line 6 is the mean squared error of a linear regression, on which the prior of $\sigma^2$ is based,
-% line 7 the model's estimate of $\sigma^2$, the average of its draws, and line 8 the split $\hat{R}$ of those draws across the four chains: values
-% above 1.01 suggest that the chains have not converged to the same distribution (see _Multiple chains_ below). Then come in-sample statistics and tests
-% of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for caution with what
-% relies on the normality of the noise, such as prediction intervals.
+% line 7 the model's estimate of $\sigma^2$, the average of its draws, and line 8 the largest split $\hat{R}$ of $f(x)$ at 50 training rows across the
+% four chains: values above 1.01 suggest that the chains have not converged to the same distribution (see _Multiple chains_ below). Then come in-sample
+% statistics and tests of the normality and of the zero mean of the residuals; normality is rejected at the 5% level here. Non-normal residuals call for
+% caution with what relies on the normality of the noise, such as prediction intervals.
 %
 % Out-of-sample statistics show how much a model overfits. |bartmachine.kFoldCv| gives the out-of-fold predictions of $k$-fold cross-validation, for
 % every point of a grid of hyperparameters (here one point, the defaults); R's |k_fold_cv| adds the errors, which |errorsOf| computes as R does. The
@@ -529,8 +530,8 @@ check(1286, 'f_x_max_rhat', max(frResults.rhat(frResults.quantity == 3)));
 
 %%
 % Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
-% above 1.01 at the default chain lengths. A longer burn-in and longer chains are the remedy. The plot of the draws of $\sigma^2$ shows their slow
-% descent in the first chain:
+% above 1.01 at the default chain lengths. A longer burn-in and longer chains lower it, but need not lower the error, so compare settings by their error
+% on held-out data. The plot of the draws of $\sigma^2$ shows their slow descent in the first chain:
 
 plotConvergenceDiagnostics(bart_machine_fr);
 
@@ -843,7 +844,7 @@ bartmachine.plot(vs, 'NumVarPlot', 30);
 % Prior information about the predictors can be given as weights (|'CovPriorVec'|), which the engine normalizes into probabilities: covariates believed
 % to matter are then proposed more often for splitting rules. We demonstrate with the Friedman (1991) function,
 %
-% $$y = 10 \sin(\pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \qquad \varepsilon \sim \mathcal{N}_n(\mathbf{0}, \sigma^2 \mathbf{I}), \qquad (6)$$
+% $$y = 10 \sin(\pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \qquad \varepsilon \sim \mathcal{N}_n(\mathbf{0}, \sigma^2 \mathbf{I}), \qquad (7)$$
 %
 % with 5 predictors that matter and 95 that do not, and $\sigma = 1$: 500 observations for training and 500 for testing (drawn by R with
 % |set.seed(11)|). We give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
@@ -962,9 +963,9 @@ check(2809, 'rmse', rmseArr);
 %% Model persistence across sessions and languages
 % A model is written to a file (|bartMachineSave(model, path)|), or turned into bytes (|toBytes|, read back by |bartmachine.fromBytes|), in the engine's
 % own format, which the packages for every language read alike: R reads it with |bart_machine_load()|, and a model built here predicts the same in R,
-% Python or Julia. For the same data, options and seed every language writes the same bytes. The file has the labels of
-% the two classes of a classification model, but not the training data. In MATLAB a model can also be stored in a MAT-file with the
-% built-in |save|.
+% Python or Julia. For the same data, options and seed every language writes the same bytes. The training data are not in the file, nor the labels of
+% the two classes of a classification model (give them to |bartmachine.bartMachineLoad|). In MATLAB a model can also be stored in a MAT-file with the
+% built-in |save|, which keeps the labels of the classes.
 
 bart_machine = bartmachine.bartMachine(X, y, 'Seed', 1, 'NumChains', 4);   % R's bartMachine(X, y, seed = 1), on the Friedman data above
 modelFile = [tempname() '.bart'];
@@ -1022,8 +1023,8 @@ fprintf('the winner: k = %g, m = %d\n', best.K, best.NumTrees);
 check(3060, 'k', best.K); check(3060, 'num_trees', best.NumTrees);
 
 %%
-% R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
-% training data, with the error rates of the rows and of the columns:
+% R's summary of a classification model gives the largest split $\hat{R}$ of $f(x)$ at 50 training rows and the confusion matrix of the training data,
+% with the error rates of the rows and of the columns:
 
 showSummary(bart_machine_cv, 3071);
 
@@ -1364,14 +1365,14 @@ end
 
 % BEGIN THEORY appendix (made by doc/make_vignette.py from bindings/vignette/theory.md: do not edit)
 %% Appendix: Sampling to Modify Tree Structure
-% This section provides details on the implementation of Equation (5) (steps 1, 3, ..., $2m-1$), the Metropolis-Hastings step for sampling new
+% This section provides details on the implementation of Equation (3) (steps 1, 3, ..., $2m-1$), the Metropolis-Hastings step for sampling new
 % trees. Recall from Section _Posterior Distribution and Prediction_ that trees can be altered via growing new child nodes from an existing
 % terminal node, pruning two terminal nodes such that their parent becomes terminal, or changing the splitting rule in a node.
 %
 % Below is the Metropolis ratio (Gelman et al. 2004, 291) where the parameter sampled is the tree and the data are the responses unexplained
 % by other trees denoted by $\mathbf{R}$. We denote the new, proposal tree with an asterisk and the original tree without the asterisk.
 %
-% $$\begin{array}{rcl} r = \frac{\mathrm{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathrm{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)} \frac{\mathrm{P}\left(\mathcal{T}_{*}~|~\mathbf{R}, \sigma^2\right)}{\mathrm{P}\left(\mathcal{T}_{}~|~\mathbf{R}, \sigma^2\right)}. \end{array} \qquad (9)$$
+% $$\begin{array}{rcl} r = \frac{\mathrm{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathrm{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)} \frac{\mathrm{P}\left(\mathcal{T}_{*}~|~\mathbf{R}, \sigma^2\right)}{\mathrm{P}\left(\mathcal{T}_{}~|~\mathbf{R}, \sigma^2\right)}. \end{array} \qquad (8)$$
 %
 % We accept a draw from the posterior distribution of trees if a draw from a standard uniform distribution is less than the value of $r$.
 % Immediately we note that it is difficult (if not impossible) to calculate the posterior probabilities for the trees themselves. Instead, we
@@ -1379,7 +1380,7 @@ end
 %
 % $$\begin{array}{rcl} \mathrm{P}\left(\mathcal{T}_{}~|~\mathbf{R}, \sigma^2\right) = \frac{\mathrm{P}\left(\mathbf{R}~|~\mathcal{T}_{}, \sigma^2\right) \mathrm{P}\left(\mathcal{T}_{}~|~\sigma^2\right)}{\mathrm{P}\left(\mathbf{R}~|~\sigma^2\right)}, \end{array}$$
 %
-% and plug the result into Equation (9) to obtain:
+% and plug the result into Equation (8) to obtain:
 %
 % $$\begin{array}{rcl} r &=& \underbrace{\frac{\mathrm{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathrm{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)}}_{\mbox{transition ratio}} ~~~\times~~~ \underbrace{\frac{\mathrm{P}\left(\mathbf{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathrm{P}\left(\mathbf{R}~|~\mathcal{T}_{}, \sigma^2\right)}}_{\mbox{likelihood ratio}} ~~~\times \underbrace{\frac{\mathrm{P}\left(\mathcal{T}_{*}\right)}{\mathrm{P}\left(\mathcal{T}_{}\right)}}_{\mbox{tree structure ratio}}. \end{array}$$
 %
@@ -1394,7 +1395,7 @@ end
 %
 % Transitioning from the original tree to a new tree involves growing two child nodes from a current terminal node:
 %
-% $$\begin{array}{rcl} \mathrm{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right) &=& \mathrm{P}\left(\mbox{GROW}\right) \mathrm{P}\left(\mbox{selecting $\eta$ to grow from}\right) \times \\ \nonumber && \mathrm{P}\left(\mbox{selecting the $j$th attribute to split on}\right) \times \\ \nonumber && \mathrm{P}\left(\mbox{selecting the $i$th value to split on}\right) \\ \nonumber &=& \mathrm{P}\left(\mbox{GROW}\right) \frac{1}{|\mathcal{G}(\mathcal{T}_{})|} \frac{1}{p_{\mbox{adj}}(\eta)} \frac{1}{n_{j\cdot\mbox{adj}}(\eta)}. \end{array} \qquad (10)$$
+% $$\begin{array}{rcl} \mathrm{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right) &=& \mathrm{P}\left(\mbox{GROW}\right) \mathrm{P}\left(\mbox{selecting $\eta$ to grow from}\right) \times \\ \nonumber && \mathrm{P}\left(\mbox{selecting the $j$th attribute to split on}\right) \times \\ \nonumber && \mathrm{P}\left(\mbox{selecting the $i$th value to split on}\right) \\ \nonumber &=& \mathrm{P}\left(\mbox{GROW}\right) \frac{1}{|\mathcal{G}(\mathcal{T}_{})|} \frac{1}{p_{\mbox{adj}}(\eta)} \frac{1}{n_{j\cdot\mbox{adj}}(\eta)}. \end{array} \qquad (9)$$
 %
 % A terminal node is _growable_ if it has at least two observations and some predictor has two or more distinct values among them; we write
 % $g(\eta) = 1$ if $\eta$ is growable and $g(\eta) = 0$ otherwise, and $\mathcal{G}(\mathcal{T}_{})$ for the set of growable terminal nodes of
@@ -1430,7 +1431,7 @@ end
 %
 % We now find an analytic expression for the node likelihood term. Remember, if the mean in each terminal node, which we denote $\mu_\ell$,
 % was known, then we would have $R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}\,|\, \mu_\ell \sigma^2~~{\buildrel \mbox{iid} \over \sim}~$
-% $\mathcal{N}\left(\mu_\ell,\,\sigma^2\right)$. BART requires $\mu_\ell$ to be integrated out, allowing the Gibbs sampler in Equation (5) to
+% $\mathcal{N}\left(\mu_\ell,\,\sigma^2\right)$. BART requires $\mu_\ell$ to be integrated out, allowing the Gibbs sampler in Equation (3) to
 % avoid dealing with jumping between continuous spaces of varying dimensions (Chipman, George, and McCulloch 2010, 275). Recall that one of
 % the BART model assumptions is a prior on the average value of $\mu \sim \mathcal{N}\left(0,\,\sigma^2_\mu\right)$ and thus,
 %
@@ -1438,7 +1439,7 @@ end
 %
 % which can be shown via completion of the square or convolution to be
 %
-% $$\begin{array}{rcl} \mathrm{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right) &=& \frac{1}{\left(2\pi\sigma^2\right)^{n_\ell / 2}} \sqrt{ \frac{\sigma^2}{\sigma^2+ n_\ell \sigma^2_\mu}}  \times \\ && \mbox{exp}\left(-\frac{1}{2\sigma^2} \left(\sum_{i=1}^{n_\ell} \left(R_{\ell_i} - \bar{R}_\ell\right)^2 - \frac{\bar{R}_\ell^2 n_\ell^2}{n_\ell + \frac{\sigma^2}{\sigma^2_\mu}}+ n_\ell \bar{R}_\ell^2\right)\right), \nonumber \end{array} \qquad (11)$$
+% $$\begin{array}{rcl} \mathrm{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right) &=& \frac{1}{\left(2\pi\sigma^2\right)^{n_\ell / 2}} \sqrt{ \frac{\sigma^2}{\sigma^2+ n_\ell \sigma^2_\mu}}  \times \\ && \mbox{exp}\left(-\frac{1}{2\sigma^2} \left(\sum_{i=1}^{n_\ell} \left(R_{\ell_i} - \bar{R}_\ell\right)^2 - \frac{\bar{R}_\ell^2 n_\ell^2}{n_\ell + \frac{\sigma^2}{\sigma^2_\mu}}+ n_\ell \bar{R}_\ell^2\right)\right), \nonumber \end{array} \qquad (10)$$
 %
 % where $\bar{R}_\ell$ denotes the mean response in the node and $R_{\ell_i}$ denotes the observations $i=1\ldots n_\ell$ in the node.
 %
@@ -1446,9 +1447,9 @@ end
 % node to be grown, denoted by $\ell$, which becomes two children after the GROW step denoted by $\ell_L$ and $\ell_R$. Hence, the likelihood
 % ratio becomes:
 %
-% $$\begin{array}{rcl} && \frac{\mathrm{P}\left(\mathbf{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathrm{P}\left(\mathbf{R}~|~\mathcal{T}_{}, \sigma^2\right)} = \frac{\mathrm{P}\left(R_{\ell_{L,1}}, \ldots, R_{\ell_{L, n_{\ell,L}}}~|~\sigma^2\right) \mathrm{P}\left(R_{\ell_{R,1}}, \ldots, R_{R,\ell_{n_{\ell,R}}}~|~\sigma^2\right)}{\mathrm{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right)}. \end{array} \qquad (12)$$
+% $$\begin{array}{rcl} && \frac{\mathrm{P}\left(\mathbf{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathrm{P}\left(\mathbf{R}~|~\mathcal{T}_{}, \sigma^2\right)} = \frac{\mathrm{P}\left(R_{\ell_{L,1}}, \ldots, R_{\ell_{L, n_{\ell,L}}}~|~\sigma^2\right) \mathrm{P}\left(R_{\ell_{R,1}}, \ldots, R_{R,\ell_{n_{\ell,R}}}~|~\sigma^2\right)}{\mathrm{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right)}. \end{array} \qquad (11)$$
 %
-% Plugging Equation (11) into Equation (12) three times yields the ratio for the GROW step:
+% Plugging Equation (10) into Equation (11) three times yields the ratio for the GROW step:
 %
 % $$\begin{array}{rcl} \sqrt{\frac{\sigma^2\left(\sigma^2+ n_\ell \sigma^2_\mu\right)}{\left(\sigma^2+ n_{\ell_L} \sigma^2_\mu\right)\left(\sigma^2+ n_{\ell_R} \sigma^2_\mu\right)}}~~\mbox{exp}\left(\frac{\sigma^2_\mu}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{\ell_L}} R_{\ell_L, i}\right)^2}{\sigma^2+ n_{\ell_L}\sigma^2_\mu} + \frac{\left(\sum_{i=1}^{n_{\ell_R}} R_{\ell_R, i}\right)^2}{\sigma^2+ n_{\ell_R}\sigma^2_\mu} - \frac{\left(\sum_{i=1}^{n_{\ell}} R_{\ell, i}\right)^2}{\sigma^2+ n_\ell \sigma^2_\mu}\right)\right), \end{array}$$
 %
@@ -1500,7 +1501,7 @@ end
 % $$\begin{array}{rcl} \mathrm{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right) = \mathrm{P}\left(\mbox{PRUNE}\right) \mathrm{P}\left(\mbox{selecting $\eta$ to prune from}\right) =  \mathrm{P}\left(\mbox{PRUNE}\right)\frac{1}{w_2}, \end{array}$$
 %
 % where $w_2$ denotes the number of singly internal parent nodes which have two terminal children (thus no grandchildren). To transition in
-% the opposite direction, we are obligated to grow from node $\eta$. This is similar to Equation (10) with the growable terminal nodes of the
+% the opposite direction, we are obligated to grow from node $\eta$. This is similar to Equation (9) with the growable terminal nodes of the
 % pruned tree: those of the original tree less the child nodes of $\eta$ that are growable, plus $\eta$ itself, which is growable since it has
 % a valid split rule, i.e., $|\mathcal{G}(\mathcal{T}_{*})| = |\mathcal{G}(\mathcal{T}_{})| - g(\eta_L) - g(\eta_R) + 1$:
 %
@@ -1556,7 +1557,7 @@ end
 %
 % where the responses denoted with an asterisk are the responses in the proposal tree's child nodes.
 %
-% Substituting Equation (11) four times and using some algebra, the following expression is obtained for the ratio:
+% Substituting Equation (10) four times and using some algebra, the following expression is obtained for the ratio:
 %
 % $$\begin{array}{rcl} && \sqrt{\frac{\left(\frac{\sigma^2}{\sigma^2_\mu} + n_1\right) \left(\frac{\sigma^2}{\sigma^2_\mu} + n_2\right)}{\left(\frac{\sigma^2}{\sigma^2_\mu} + n_1^*\right) \left(\frac{\sigma^2}{\sigma^2_\mu} + n_2^*\right)}} \times \\ &&  \mbox{exp}\left(\frac{1}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{1^*}} R_{1^*, i}\right)^2}{n_{1^*}+ \frac{\sigma^2}{\sigma^2_\mu}} + \frac{\left(\sum_{i=1}^{n_{2^*}} R_{2^*, i}\right)^2}{n_{2^*}+ \frac{\sigma^2}{\sigma^2_\mu}} - \frac{\left(\sum_{i=1}^{n_{1}} R_{1, i}\right)^2}{n_{1}+ \frac{\sigma^2}{\sigma^2_\mu}} - \frac{\left(\sum_{i=1}^{n_{2}} R_{2, i}\right)^2}{n_{2}+ \frac{\sigma^2}{\sigma^2_\mu}}\right)\right), \end{array}$$
 %
