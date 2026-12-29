@@ -11,6 +11,9 @@
 # Not gated, reported only: misspecified simulations and real data (heteroskedastic or heavy-tailed noise is a real
 # limitation of BART's single sigma, not a bug), credible-interval coverage of f (known to under-cover somewhat),
 # classification calibration, and the approximate SBC ranks.
+# A second gate, of the same form, for bart_machine_update() (component sim-update, setting few-of-200-drift): the error of f of the model updated in chunks, divided by
+# the full fit's of the same replicate, must not be significantly above 1 (one-sided t-test of the mean logarithm, level 0.01) AND above 1.15 on average. It was 1.3 to 1.6 before
+# the update was repaired and is about 1.02 now (calibration/model_update/drift/). The other settings of sim-update are reported only.
 # A fit that errored (metric "error") in a repository dataset or simulation also fails the run, since it usually
 # means a crash or out-of-memory regression; errors in the downloaded collections (ctr23, pmlb) are reported only,
 # since they can be network failures. Exits with status 1 when the run fails.
@@ -689,6 +692,28 @@ if (nrow(sampler_rows)) {
   emit("")
 }
 
+# bart_machine_update() (study_update.R): a table per setting, a column per fit
+updates <- d[d$component == "sim-update" & is.finite(d$value), ]
+if (nrow(updates)) {
+  emit("## Updating a fitted model with new data: `bart_machine_update()`")
+  emit("")
+  emit("The same data fitted at once (`full`) and in 5 or 20 chunks, an update for each after the first (`chunks5`, `chunks20`), or as a stream of 500 rows and 15 updates with 100 each (`online15`), at the default burn-in of an update. `ratio`: the error divided by the ",
+    "full fit's of the same replicate. Regression: errors of the true f and of y, 95% credible intervals of f and prediction intervals of y. Classes: errors of the probability of the first. Mean ± standard error ",
+    "over the replicates. In the settings named `iid` all rows are independent draws of one process that does not change. `few-of-200-drift` has 50 trees and its chunks in the order of a predictor that matters, and is gated below; the rest is reported only. With 20 chunks the credible intervals of f are known to cover about ",
+    "0.014 less, as with one chain of that length.")
+  for (setting in unique(updates$setting)) {
+    sub <- updates[updates$setting == setting, ]
+    sub$fit <- sub(".*_", "", sub$metric); sub$what <- sub("_[^_]*$", "", sub$metric)
+    fits <- intersect(c("full", "chunks5", "chunks20", "online15"), sub$fit)
+    emit(""); emit("### ", setting, ", n = ", sub$n[1], ", ", length(unique(sub$rep)), " replicates"); emit("")
+    emit("| metric | ", paste(fits, collapse = " | "), " |"); emit("|---", strrep("|---", length(fits)), "|")
+    for (what in unique(sub$what)) emit("| ", what, " | ", paste(vapply(fits, function(fit) {
+      mean_se(sub$value[sub$what == what & sub$fit == fit])
+    }, ""), collapse = " | "), " |")
+  }
+  emit("")
+}
+
 # Multiclass classification (calibration/study_multiclass.R): one table per metric, a column per method
 multiclass <- d[d$component %in% c("sim-multiclass", "bench-multiclass", "bench-multiclass-letters") & is.finite(d$value), ]
 if (nrow(multiclass)) {
@@ -751,10 +776,22 @@ emit("")
 emit(if (length(failures)) paste0("**Gate failed** (Bonferroni alpha ", signif(alpha, 3), "): ", paste(failures, collapse = "; "))
   else paste0("Gate passed (Bonferroni alpha ", signif(alpha, 3), ")."))
 
+update_failure <- NULL
+drift <- d$value[d$component == "sim-update" & d$setting == "few-of-200-drift" & d$metric == "ratio_rmse_f_chunks5"]
+if (length(drift) > 1) {
+  p <- t.test(log(drift), mu = 0, alternative = "greater")$p.value; ratio <- exp(mean(log(drift)))
+  if (p < 0.01 && ratio > 1.15) update_failure <- paste0("the error of f is ", fmt(ratio), " times the full fit's")
+  emit(""); emit("## Gate: updates of a fitted model under drift"); emit("")
+  emit("| cell | error of f, chunks / full fit | one-sided p of a ratio above 1 | verdict |"); emit("|---|---|---|---|")
+  emit("| sim-update few-of-200-drift | ", fmt(ratio), " | ", fmt(p, 4), " | ", if (is.null(update_failure)) "ok" else "**FAIL**", " |"); emit("")
+  emit("It fails if the ratio is above 1.15 and significantly above 1 (level 0.01).")
+}
+
 writeLines(lines, report)
 summary_file <- Sys.getenv("GITHUB_STEP_SUMMARY")
 if (nzchar(summary_file)) cat(lines, file = summary_file, sep = "\n", append = TRUE)
 cat(lines, sep = "\n")
 for (f in failures) cat(sprintf("::error title=Calibration gate::prediction-interval under-coverage in %s\n", f))
 for (i in seq_len(nrow(hard_errors))) cat(sprintf("::error title=Calibration fit failed::%s (%s)\n", hard_errors$setting[i], hard_errors$component[i]))
-if (length(failures) || nrow(hard_errors)) quit(status = 1)
+if (!is.null(update_failure)) cat(sprintf("::error title=Calibration gate::bart_machine_update() under drift: %s\n", update_failure))
+if (length(failures) || !is.null(update_failure) || nrow(hard_errors)) quit(status = 1)

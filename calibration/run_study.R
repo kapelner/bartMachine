@@ -68,6 +68,8 @@
 # Models built on the fits (2.3.0): sim-causal, sim-survival, sim-competing-risks, sim-recurrent, sim-hurdle and
 #   bench-hurdle, with their own competitors (bartCause, grf, BART's surv.bart / crisk.bart / pbart); see study_wrappers.R.
 #
+# Updates of a fitted model (bart_machine_update()): sim-update, fitted in chunks against fitted at once; see study_update.R.
+#
 # Other BART packages fitting the same model (calibration/competitors.R): BART, dbarts, BayesTree, stochtree and
 #   flexBART, whichever are installed, are fit on the same data in the simulations (first
 #   --competitor-reps replicates of each n) and in the repository bench-* components (the first 5 folds of bench-small
@@ -133,6 +135,7 @@ CALIBRATION_DIR <- dirname(normalizePath(script_file))  # also where competitors
 source(file.path(CALIBRATION_DIR, "competitors.R"))
 source(file.path(CALIBRATION_DIR, "study_wrappers.R"))  # sim-causal, sim-survival, sim-competing-risks, sim-recurrent, sim-hurdle, bench-hurdle
 source(file.path(CALIBRATION_DIR, "study_sampler.R"))  # the components of the additions to the sampler of 2.3.0
+source(file.path(CALIBRATION_DIR, "study_update.R"))  # sim-update: bart_machine_update(). After study_sampler.R, whose functions it uses
 source(file.path(CALIBRATION_DIR, "study_multiclass.R"))  # sim-multiclass, bench-multiclass, bench-multiclass-letters
 competitors <- if (competitor_arg == "none") character() else if (competitor_arg == "all") COMPETITORS else
   strsplit(competitor_arg, ",")[[1]]
@@ -815,6 +818,7 @@ switch(component,
   else if (startsWith(component, "bench-ctr23-")) bench_ctr23()
   else if (startsWith(component, "bench-pmlb-")) bench_pmlb()
   else if (component %in% SAMPLER_COMPONENTS) run_sampler_component(component)
+  else if (component %in% UPDATE_COMPONENTS) run_update()
   else if (component %in% names(dgps)) run_simulation(dgps[[component]])
   else if (component %in% names(WRAPPER_COMPONENTS)) WRAPPER_COMPONENTS[[component]]() else stop("unknown --component: ", component)
 )

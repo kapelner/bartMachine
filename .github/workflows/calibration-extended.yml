@@ -1,9 +1,10 @@
 # Scheduled calibration study of multiclass classification and the models of 2.3.0 built on the fits or adding to the sampler
 # (survival, causal, hurdle, ordinal, BCF, ...). Scripts: calibration/run_study.R (study_wrappers.R, study_sampler.R,
-# study_multiclass.R) and calibration/analyze_study.R; the steps are in calibration-stage.yml, shared with calibration-study.yml
+# study_update.R, study_multiclass.R) and calibration/analyze_study.R; the steps are in calibration-stage.yml, shared with calibration-study.yml
 # (regression and binary classification), which is a separate workflow: neither waits for the other.
 #
-# Never a required check: it runs monthly and by hand. It goes red on the same rules as calibration-study.yml (see analyze_study.R).
+# Never a required check: it runs monthly and by hand. It goes red on the same rules as calibration-study.yml, and if updates of a fitted model
+# lose accuracy under drift again (see analyze_study.R).
 # The report is on the run's summary page, kept as the calibration-report-extended artifact, and opens a pull request with
 # calibration/REPORT-extended.md.
 on:
@@ -36,6 +37,7 @@ jobs:
       reps: ${{ inputs.reps || '100' }}
       # models built on the fits (2.3.0, calibration/study_wrappers.R)
       # the additions to the sampler and second forests of 2.3.0 (calibration/study_sampler.R)
+      # bart_machine_update(): fitted in chunks against fitted at once (calibration/study_update.R)
       # multiclass classification (calibration/study_multiclass.R): a shard per setting or dataset, the slow ones in parts
       # (-<k>of<n>: every n-th replicate or fold; the parts give the same rows as one shard). Unsplit, they outlasted the 6-hour
       # job limit: BART::mbart2 (single-threaded) takes 9-18 min a fit and mbart 1-9 min, on the first 10 replicates and the
@@ -55,6 +57,7 @@ jobs:
           "sim-heteroskedastic-forest",
           "sim-bcf",
           "bench-forestfires-hetero",
+          "sim-update",
           "sim-multiclass-mnp-indep-3-1of2",
           "sim-multiclass-mnp-indep-3-2of2",
           "sim-multiclass-mnp-corr-3-1of2",
