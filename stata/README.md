@@ -107,7 +107,7 @@ The commands have the names of R's functions, without a prefix; the one that fit
 
 The guide is the help file, `help bartmachine` ([bartmachine.sthlp](bartmachine.sthlp)): the commands, a worked regression with
 intervals and checks of convergence, classification, missing values, importance and selection, cross-validation, partial dependence, saving and
-sharing models, and how to cite. Each command has a help file; that of `bart_machine` has the options of the models. [bartmachine_example.do](bartmachine_example.do) runs every
+sharing models, and how to cite. Every command has its help, some a topic with others (the overview links them all): Stata installs at most 100 files of a package; that of `bart_machine` has the options of the models. [bartmachine_example.do](bartmachine_example.do) runs every
 command on the automobile data. The vignette of R's package, with R's data, settings and seeds, is
 `help bartmachine_vignette` ([bartmachine_vignette.sthlp](bartmachine_vignette.sthlp)) with [bartmachine_vignette.do](bartmachine_vignette.do);
 its outputs come from the plugin run without Stata, and its theory is in [bartmachine_vignette_theory.md](bartmachine_vignette_theory.md).

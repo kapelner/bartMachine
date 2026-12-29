@@ -37,7 +37,7 @@ Draws the fitted against the actual values of a regression, also of one with a l
 shows which of them cover the actual value.
 
 {pstd}
-It uses the data in memory. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_load} there is no estimation
+It uses the data in memory. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_save##bart_machine_load:bart_machine_load} there is no estimation
 sample, and all observations are used. {helpb bartmachine_graph} says how the graphs are made.
 
 

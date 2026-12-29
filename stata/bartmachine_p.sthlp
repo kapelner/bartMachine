@@ -43,7 +43,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 {title:Description}
 
 {pstd}
-{cmd:predict} after {helpb bart_machine} or {helpb bart_machine_load} creates new variables, always as doubles (a storage type before the name is accepted and ignored), for all observations of {it:if} and {it:in}, in or out of the estimation sample. The data in memory must have the predictors of the model under their names; the levels of factors are matched by their text (see {help bartmachine}).
+{cmd:predict} after {helpb bart_machine} or {helpb bart_machine_save##bart_machine_load:bart_machine_load} creates new variables, always as doubles (a storage type before the name is accepted and ignored), for all observations of {it:if} and {it:in}, in or out of the estimation sample. The data in memory must have the predictors of the model under their names; the levels of factors are matched by their text (see {help bartmachine}).
 
 {pstd}
 {bf:After a model with more than trees} ({opt linear_covariates()}, {opt random_intercepts()}, {opt censored()}, {opt y_upper()}, {opt heteroskedastic} or {opt ordinal} of

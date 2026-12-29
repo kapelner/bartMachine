@@ -40,7 +40,7 @@ Bayesian additive regression trees (Chipman, George and McCulloch 2010) model a 
 {pstd}
 Where Stata has a way of its own the package follows it: credible and prediction intervals and posterior draws are options of {helpb bartmachine_p:predict}. Three names of R are too long
 for Stata: {helpb check_assumption} {cmd:error_normality}, {cmd:homoskedasticity} and {cmd:independence} is R's check_assumption_error_normality() and the other two,
-{helpb bart_machine_convergence} is bart_machine_convergence_diagnostics(), and {helpb node_prediction_training_data} is node_prediction_training_data_indices(). Commands for
+{helpb bart_machine_convergence##bart_machine_convergence:bart_machine_convergence} is bart_machine_convergence_diagnostics(), and {helpb extract_raw_node_data##node_prediction_training_data:node_prediction_training_data} is node_prediction_training_data_indices(). Commands for
 which R has no function begin with bartmachine_.
 
 {marker installation}{...}
@@ -62,46 +62,46 @@ commands say so if it is not of their version.
 {synoptline}
 {synopt:{helpb bart_machine}}fits a model, and shows it again; the commands below follow it{p_end}
 {synopt:{helpb bartmachine_p:predict}}posterior means or probabilities, classes, credible and prediction intervals, posterior draws{p_end}
-{synopt:{helpb get_var_props_over_chain}}inclusion proportions of the features in the model{p_end}
-{synopt:{helpb investigate_var_importance}}the same over several models, after which {helpb bartmachine_graph} draws them{p_end}
-{synopt:{helpb interaction_investigator}}how often pairs of features are split on in the same tree{p_end}
+{synopt:{helpb get_var_counts_over_chain##get_var_props_over_chain:get_var_props_over_chain}}inclusion proportions of the features in the model{p_end}
+{synopt:{helpb investigate_var_importance##investigate_var_importance:investigate_var_importance}}the same over several models, after which {helpb bartmachine_graph} draws them{p_end}
+{synopt:{helpb investigate_var_importance##interaction_investigator:interaction_investigator}}how often pairs of features are split on in the same tree{p_end}
 {synopt:{helpb pd_plot}}partial dependence of the prediction on a feature{p_end}
-{synopt:{helpb var_selection_by_permute}}variable selection by permutation (Bleich et al. 2014){p_end}
-{synopt:{helpb var_selection_by_permute_cv}}the same, with the rule chosen by cross-validation{p_end}
+{synopt:{helpb var_selection_by_permute##var_selection_by_permute:var_selection_by_permute}}variable selection by permutation (Bleich et al. 2014){p_end}
+{synopt:{helpb var_selection_by_permute##var_selection_by_permute_cv:var_selection_by_permute_cv}}the same, with the rule chosen by cross-validation{p_end}
 {synopt:{helpb cov_importance_test}}permutation test of whether predictors matter{p_end}
 {synopt:{helpb linearity_test}}test of whether the response is linear in the predictors, by sign flips of the residuals{p_end}
 {synopt:{helpb check_assumption}}tests of the assumptions about the noise: constant variance, independence, normality; with their plots{p_end}
 {synopt:{helpb bartmachine_summary}}the numbers of the summary, as stored results{p_end}
-{synopt:{helpb bart_machine_convergence}}convergence diagnostics of the sampler{p_end}
-{synopt:{helpb extract_raw_node_data}}the nodes of the trees of a posterior sample{p_end}
-{synopt:{helpb node_prediction_training_data}}the leaves that observations reach, and share with the training observations{p_end}
-{synopt:{helpb get_projection_weights}}projection weights of the training observations{p_end}
+{synopt:{helpb bart_machine_convergence##bart_machine_convergence:bart_machine_convergence}}convergence diagnostics of the sampler{p_end}
+{synopt:{helpb extract_raw_node_data##extract_raw_node_data:extract_raw_node_data}}the nodes of the trees of a posterior sample{p_end}
+{synopt:{helpb extract_raw_node_data##node_prediction_training_data:node_prediction_training_data}}the leaves that observations reach, and share with the training observations{p_end}
+{synopt:{helpb extract_raw_node_data##get_projection_weights:get_projection_weights}}projection weights of the training observations{p_end}
 {synopt:{helpb k_fold_cv}}cross-validation over a grid of hyperparameters{p_end}
 {synopt:{helpb bart_machine_cv}}a new model whose hyperparameters cross-validation chooses, over a grid or by a search{p_end}
 {synopt:{helpb bart_machine_arr}}more models of the same data and options, whose predictions {cmd:predict} averages{p_end}
 {synopt:{helpb dummify_data}}the model matrix of predictors (needs no model){p_end}
 {synopt:{helpb rmse_by_num_trees}}out-of-sample RMSE by number of trees{p_end}
 {synopt:{helpb bart_predict_for_test_data}}predictions of test data and their errors, or the errors of given predictions (L1, L2, RMSE, pseudo R-squared; misclassification, Brier score, log loss){p_end}
-{synopt:{helpb plot_convergence_diagnostics}}graphs of how the sampler went{p_end}
+{synopt:{helpb bart_machine_convergence##plot_convergence_diagnostics:plot_convergence_diagnostics}}graphs of how the sampler went{p_end}
 {synopt:{helpb plot_y_vs_yhat}}graph of fitted against actual values{p_end}
 {synopt:{helpb bartmachine_graph}}the graphs of sigma^2 and of the results of the commands above{p_end}
 {synopt:{helpb get_sigsqs}}the posterior draws of sigma^2, as a CSV file{p_end}
-{synopt:{cmd:get_error_density}}(under {helpb get_sigsqs}) the density of the errors of a model with {opt nonparametric_errors}, as a CSV file{p_end}
-{synopt:{helpb get_var_counts_over_chain}}the numbers of splits on each feature in every draw{p_end}
-{synopt:{helpb bartmachine_draws}}the draws of the concentration of the sparse prior, of average effects, or of the dispersion of counts; also {cmd:get_linear_part}, those of the linear part and of the random intercepts, and {cmd:get_cutpoints}, those of the cutpoints of an ordinal model{p_end}
-{synopt:{helpb bart_machine_aft_survival}}survival curves of a censored model{p_end}
+{synopt:{helpb get_sigsqs:get_error_density}}the density of the errors of a model with {opt nonparametric_errors}, as a CSV file{p_end}
+{synopt:{helpb get_var_counts_over_chain##get_var_counts_over_chain:get_var_counts_over_chain}}the numbers of splits on each feature in every draw{p_end}
+{synopt:{helpb bartmachine_draws}}the draws of the concentration of the sparse prior, of average effects, or of the dispersion of counts; also {helpb bartmachine_draws:get_linear_part}, those of the linear part and of the random intercepts, and {helpb bartmachine_draws:get_cutpoints}, those of the cutpoints of an ordinal model{p_end}
+{synopt:{helpb bart_machine_survival##bart_machine_aft_survival:bart_machine_aft_survival}}survival curves of a censored model{p_end}
 {synopt:{helpb bartmachine_curves}}survival curves, cumulative incidences and survival times after survival and competing risks{p_end}
-{synopt:{helpb bart_machine_hazard_ratio}}the hazard ratio of two sets of observations, after survival and competing risks{p_end}
-{synopt:{helpb bart_machine_save}}save the model in a file that every language of bartMachine reads{p_end}
-{synopt:{helpb bart_machine_load}}load a model from such a file{p_end}
-{synopt:{helpb bartmachine_drop}}free models{p_end}
-{synopt:{helpb set_bart_machine_gpu}}whether predictions use a GPU; also {cmd:bart_machine_gpu_status} (what is used, and why) and {cmd:bart_machine_gpu_devices}{p_end}
+{synopt:{helpb bart_machine_survival##bart_machine_hazard_ratio:bart_machine_hazard_ratio}}the hazard ratio of two sets of observations, after survival and competing risks{p_end}
+{synopt:{helpb bart_machine_save##bart_machine_save:bart_machine_save}}save the model in a file that every language of bartMachine reads{p_end}
+{synopt:{helpb bart_machine_save##bart_machine_load:bart_machine_load}}load a model from such a file{p_end}
+{synopt:{helpb bart_machine_save##bartmachine_drop:bartmachine_drop}}free models{p_end}
+{synopt:{helpb set_bart_machine_gpu}}whether predictions use a GPU; also {helpb set_bart_machine_gpu:bart_machine_gpu_status} (what is used, and why) and {helpb set_bart_machine_gpu:bart_machine_gpu_devices}{p_end}
 {synoptline}
 
 {pstd}
-The models built on the fits of bartMachine 2.3.0 are commands of their own, followed by {cmd:predict}, {helpb bart_machine_save},
-{helpb bart_machine_load} and {helpb bartmachine_drop}: {helpb bart_machine_causal} (causal effects of a binary treatment), {helpb bart_machine_survival}
-(survival), {helpb bart_machine_competing_risks} (competing risks), {helpb bart_machine_recurrent} (recurrent events, with {helpb bartmachine_records}),
+The models built on the fits of bartMachine 2.3.0 are commands of their own, followed by {cmd:predict}, {helpb bart_machine_save##bart_machine_save:bart_machine_save},
+{helpb bart_machine_save##bart_machine_load:bart_machine_load} and {helpb bart_machine_save##bartmachine_drop:bartmachine_drop}: {helpb bart_machine_causal} (causal effects of a binary treatment), {helpb bart_machine_survival##bart_machine_survival:bart_machine_survival}
+(survival), {helpb bart_machine_survival##bart_machine_competing_risks:bart_machine_competing_risks} (competing risks), {helpb bart_machine_survival##bart_machine_recurrent:bart_machine_recurrent} (recurrent events, with {helpb bartmachine_records}),
 {helpb bart_machine_hurdle} (a two-part model of a response with zeros) and {helpb bart_machine_count} (Poisson and negative binomial counts). {helpb bart_machine_bcf} fits Bayesian causal forests.
 
 {pstd}

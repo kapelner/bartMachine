@@ -38,7 +38,7 @@ program define bart_machine_load, eclass
         ereturn local predict "bartmachine_p"
         ereturn local cmdline `"bart_machine_load `0'"'
         ereturn local cmd "bart_machine_`bm_kind'"
-        display as text "Model " as result "`bm_name'" as text " (`bm_kind', forests `bm_roles') loaded; see {help bart_machine_load}."
+        display as text "Model " as result "`bm_name'" as text " (`bm_kind', forests `bm_roles') loaded; see {help bart_machine_save##bart_machine_load:bart_machine_load}."
         * what print() of R shows of the model, from the engine
         local bm_model `bm_name'
         local bm_probrule 0.5

@@ -55,7 +55,7 @@ untreated and treated), _sd_factual, _sd_counterfactual and _flagged (the overla
 {cmd:predict} {newvar}{cmd:, cate} (the default) gives the effects at any observations, {cmd:predict} {it:lower upper}{cmd:, credible} their intervals, and {cmd:mu0} and
 {cmd:mu1} the expected responses, {cmd:predict} {it:stub}{cmd:, draws} the posterior draws of the effects, a variable per draw (their average over observations is a draw of the
 average effect of these); a model with {opt propensity()} needs {opt propensity(varname)} there too. {helpb bartmachine_draws} with {opt effects} writes the draws of the
-average effects. {helpb bart_machine_save} writes the file that R and the other languages read; a model from a file has only the draws of the first average.
+average effects. {helpb bart_machine_save##bart_machine_save:bart_machine_save} writes the file that R and the other languages read; a model from a file has only the draws of the first average.
 
 
 

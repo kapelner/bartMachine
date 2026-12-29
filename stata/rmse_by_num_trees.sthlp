@@ -35,7 +35,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 {title:Description}
 
 {pstd}
-Fits regressions with each of several numbers of trees, several times, and gives the root mean squared error of each on observations that were held out at random or, with {opt in_sample}, on the data themselves (R's rmse_by_num_trees()). For regressions only. The models are fitted with the variables and the options of the fit of {helpb bart_machine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_load} there is no estimation sample, and all observations are used.
+Fits regressions with each of several numbers of trees, several times, and gives the root mean squared error of each on observations that were held out at random or, with {opt in_sample}, on the data themselves (R's rmse_by_num_trees()). For regressions only. The models are fitted with the variables and the options of the fit of {helpb bart_machine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_save##bart_machine_load:bart_machine_load} there is no estimation sample, and all observations are used.
 
 {pstd}
 {cmd:bartmachine_graph rmse_by_num_trees} draws the last result.
