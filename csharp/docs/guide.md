@@ -354,6 +354,25 @@ RMSE 1.622 with 50 trees
 For classification the Brier score chooses, as in R, unless `LossFunction` names another error. `Bart.VarSelectionByPermuteCv` chooses among the three rules
 of variable selection by cross-validation.
 
+## Checking a fitted model
+
+The RMSE says how large the errors are, not whether the intervals and probabilities are right. The checks of R 2.4.0 answer that and more, for every kind of model they make sense for.
+`CheckCalibration` predicts each fold of the training data by a model of the others, and tests whether the responses are spread as the predictive distributions say: large p-values and a
+flat histogram speak for the model. The README lists all seven checks.
+
+```csharp
+using (ModelCheck check = model.CheckCalibration(x, new CheckOptions { KFolds = 5, Seed = 1 }))
+{
+    Console.Write(check);
+    double[] covered = check.Coverage!.Numbers("coverage");          // of the intervals of 1%, 2%, ..., 99%
+    Console.WriteLine($"{covered[94]:F3} of the responses are in their 95% intervals");
+    check.Figure!.SavePng(Path.GetTempFileName(), 800, 700);         // the histogram and the coverage
+}
+```
+
+```text
+```
+
 ## Partial dependence
 
 How does the prediction depend on one predictor, averaged over the others? `PdPlot` sets the feature to each of some values in

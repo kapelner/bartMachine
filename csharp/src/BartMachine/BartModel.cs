@@ -13,7 +13,7 @@ namespace BartMachine;
 /// </remarks>
 public sealed unsafe class BartModel : ISavedModel
 {
-    private readonly Native.ModelHandle model;
+    internal readonly Native.ModelHandle model;
 
     private BartModel(nint handle, ClassLabels? labels)
     {
