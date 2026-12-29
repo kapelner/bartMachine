@@ -157,23 +157,23 @@ return the model, as in YARF (branch `async-build`).
 - [ ] (No version planned.) `wait = FALSE` for what it refuses today: multiclass responses, soft trees, cross-validation, and the models built on the fits (`bart_machine_causal()`, `bart_machine_survival()`, ...).
 - [ ] (No version planned.) Follow the convergence while a model is built: the draws of sigma^2 so far and their R-hat in `bart_machine_progress()`.
 
-### A burn-in that ends by itself
+### A build that ends by itself: is the burn-in over, and are there enough draws?
 
-An option, off by default, that burns in until a test finds no more drift and then makes `num_samples` fresh draws, up to a `max_burn_in`; with `wait = TRUE` and `FALSE`. What it can guarantee is the number of draws
-after the test passed, not that the chains have converged: if all are stuck in the same wrong region, no test of the draws alone can tell.
+An option, off by default: `bartMachine(X, y, fit_until_convergence = TRUE, tolerance = 0.001, max_burn_in = , max_samples = )`, with `wait = TRUE` or `FALSE`. It answers the two questions one after the other, in the same
+units as YARF's gap to infinitely many trees: a share of the variance of `y`, for the mean prediction.
 
-- The test is one of equivalence, so that its null hypothesis is "not converged" and a small p-value is evidence for the end of the drift (in the tests of Geweke and of Heidelberger and Welch the null hypothesis is convergence, which short and noisy
-  chains pass). H0: the mean of f(x) still changes by at least delta (for example 0.1 posterior standard deviations) between two consecutive windows. Each chain gives one difference of its two window means; the chains are independent, so two
-  one-sided t-tests across them need no estimate of the autocorrelation. It is approximate (window means that are about normal, an estimated standard deviation), and needs several chains, probably 8 or more.
-- It must pass for f(x) at about 50 training rows and, for regression, sigma^2; as all must pass, their number needs no correction. The looks do: at doubling checkpoints (250, 500, ..., 16,000 iterations, 7 looks), each at 0.05 / 7. The
-  checkpoints are iterations, not times, so that a seed still gives the same model.
-- The draws returned are made after the decision and play no part in it. (Keeping the window that passed would select draws that look converged.) One last check of them, with R-hat and the effective sample size, is reported and never leads to more sampling. At
-  `max_burn_in` the draws are made all the same, with a warning and `converged = FALSE`.
-- [ ] (No version planned.) First a study, without a change of the engine: how often and when the rule stops, how often too early by comparison with very long reference chains, against rules with R-hat at 1.01, 1.05 and 1.1; for several delta, numbers of
-      chains and schedules; and the RMSE and coverage of the stopped fits. Two results speak for caution: R-hat of f(x) was 1.4 to 2.8 in the flagged fits at 250 and at 2,000 burn-in iterations alike, and a burn-in of 20,000 predicts worse on Friedman #1
-      (see "The posterior predicts worse than an early-stopped chain").
-- [ ] (No version planned.) The option, if the study finds a rule that is worth it.
-- [ ] (No version planned.) A separate option: sample after the burn-in until the effective sample size reaches a target, instead of a fixed `num_samples`.
+- **Is the burn-in over?** The drift: the squared change of the mean prediction of all chains between two consecutive windows, averaged over training rows, less the part that is noise. The burn-in is over when an upper confidence limit of it (leaving out one
+  chain at a time) is at most `tolerance`, at doubling checkpoints (250, 500, ... iterations) that share the error rate. So the null hypothesis is "not converged". The draws before are thrown away.
+- **Are there enough draws after it?** The gap: the variance between the chains' mean predictions divided by the number of chains, YARF's V / B, in which slow mixing counts in full. Sampling ends when it is at most `tolerance` at two doubling checkpoints in a row, and never
+  before `num_samples` draws.
+- The model says both, `burn_in_converged` and `enough_draws`; at a maximum the build goes on with a warning and that answer is `FALSE`. `bart_machine_progress()` shows both numbers. Checkpoints are iterations, not times, so that a seed gives the same model.
+  At least 4 chains.
+- What it cannot do: chains that creep, or are all stuck in the same place, can pass; `tolerance` is about the mean prediction, not the ends of intervals; and the end of the burn-in can cost accuracy: on Friedman #1 a burn-in of 16,000 instead of 250 raised the RMSE
+  by 16%, on a step function it lowered it by 9%.
+- An earlier rule failed (`calibration/auto_burn_in/`): an equivalence test for f(x) at each of 50 rows and sigma^2, all of which must pass. With up to 16 chains it never stopped on Friedman #1, and R-hat below 1.1 did not either; the slowest quantity decided.
+- [ ] (No version planned.) A study of the two rules, first on the chains of that study, then on real data (`calibration/auto_stop/`). To pass: at most 5% of the stops too early (a true error above twice the tolerance, by very long chains), and the burn-in declared
+      over in most runs on Friedman #1 and the step function; no loss in RMSE from the second rule against 1,000 draws.
+- [ ] (No version planned.) The option, with the rules that pass. If only the second does, the drift is shown without a yes or no.
 
 ### Random intercepts: the interval of the variance between groups
 
