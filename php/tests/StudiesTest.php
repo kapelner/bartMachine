@@ -85,11 +85,11 @@ final class StudiesTest extends TestCase
     }
 
     /** The settings, the chosen one and then the messages of a fit with it. */
-    private static function cvText(Reference $r, CvOptions $cv, string $name): void
+    private static function cvText(Reference $r, CvOptions $cv, string $name, ?ExtendedOptions $extended = null): void
     {
         $best = $r->options;
-        $text = self::printed(static function () use ($r, $cv, &$best): void {
-            $s = Bart::bartMachineCV($r->data, $r->response, $r->options, $cv, 2, verbose: true)->cvStats;
+        $text = self::printed(static function () use ($r, $cv, $extended, &$best): void {
+            $s = Bart::bartMachineCV($r->data, $r->response, $r->options, $cv, 2, verbose: true, extendedOptions: $extended)->cvStats;
             $cuts = $s['num_cuts'][0];
             $best = $best->with(numTrees: (int) $s['num_trees'][0], k: $s['k'][0], alpha: $s['alpha'][0], numCuts: is_nan($cuts) ? 0 : (int) $cuts);
             if (!$r->response->isClassification()) {
@@ -161,6 +161,8 @@ final class StudiesTest extends TestCase
             'misclassification_error' => $cv->misclassificationError,
             'brier_score' => $cv->brierScore,
             'log_loss' => $cv->logLoss,
+            'log_density' => $cv->logDensity,
+            'pointwise_log_density' => self::flat($cv->pointwiseLogDensity),
         };
     }
 
@@ -181,6 +183,8 @@ final class StudiesTest extends TestCase
     }
 
     private const FLAGS = ['sampleKCvs' => [false, true], 'sparseCvs' => [true, false]];
+
+    private const NOISE = ['heteroskedasticCvs' => [false, true]];
 
     private const MORE = ['alphaCvs' => [0.95, 0.5], 'numCutsCvs' => [0, 20]];
 
@@ -243,6 +247,10 @@ final class StudiesTest extends TestCase
             self::assertNotEmpty($shares);
             self::assertSame($sorted, $shares);
             self::assertTrue($shares[0] >= 0 && end($shares) <= 1);
+        }
+
+        if ($regression) {
+            $this->noiseIsRs($r, $grid, $first);
         }
 
         $plain = Bart::varSelectionByPermute($r->data, $r->response, $r->options, 2, 39, 10, numThreads: 2);
@@ -313,6 +321,34 @@ final class StudiesTest extends TestCase
         $this->nothingLeft();
     }
 
+    /** The log density as the loss, and heteroskedastic models */
+    private function noiseIsRs(Reference $r, array $grid, DataTable $first): void
+    {
+        $forest = new ExtendedOptions(numVarianceTrees: 5);
+        $all = new ExtendedOptions(heteroskedastic: true, numVarianceTrees: 5);
+        $cases = [
+            'cv_density' => [['lossFunction' => 'log_density'], null],
+            'density_bayesopt' => [['lossFunction' => 'log_density', 'search' => 'bayesopt', 'searchBudget' => 6], null],
+            'cv_hetero' => [self::NOISE, $forest],
+            'hetero_random' => [[...self::NOISE, 'search' => 'random', 'searchBudget' => 2, 'lossFunction' => 'rmse'], $forest],
+            'cv_all_hetero' => [[], $all],
+        ];
+        foreach ($cases as $name => [$settings, $extended]) {
+            $fit = Bart::bartMachineCV($r->data, $r->response, $r->options, new CvOptions(...$grid, ...$settings), 2, extendedOptions: $extended);
+            $heteroskedastic = $name === 'cv_all_hetero' || (isset($fit->cvStats['heteroskedastic']) && $fit->cvStats['heteroskedastic'][0] === 1.0);
+            self::assertInstanceOf($heteroskedastic ? ExtendedModel::class : Model::class, $fit->model);
+            $prediction = $fit->model->predict($first);
+            $this->all("$name.", self::ofFit($fit, $heteroskedastic ? $prediction->values('mean') : $prediction));
+        }
+        foreach (['k_fold_density' => null, 'k_fold_hetero' => $all] as $name => $extended) {
+            $cv = Bart::kFoldCv($r->data, $r->response, $r->options, ['k' => [2]], 5, 2, lossFunction: 'log_density', extendedOptions: $extended);
+            $this->all("$name.", self::kFold($cv));
+            self::assertSame([-$cv->logDensity[0]], $cv->oosError);
+        }
+        $cv = Bart::kFoldCv($r->data, $r->response, $r->options, ['k' => [2]], 2, lossFunction: 'rmse');
+        self::assertTrue($cv->logDensity === null && $cv->pointwiseLogDensity === null);
+    }
+
     #[DataProvider('kinds')]
     public function testTheMessagesAreRs(string $kind): void
     {
@@ -328,6 +364,11 @@ final class StudiesTest extends TestCase
         $random = new CvOptions(...$grid, ...self::MORE, search: 'random', searchBudget: 3);
         self::cvText($r, $random, "$kind.cv_random");
         self::cvText($r, new CvOptions(...$grid, ...self::FLAGS), "$kind.cv_flags");
+        if ($regression) {
+            $forest = new ExtendedOptions(numVarianceTrees: 5);
+            self::cvText($r, new CvOptions(...$grid, ...self::NOISE), "$kind.cv_hetero", $forest);
+            self::cvText($r, new CvOptions(...$grid, ...self::NOISE, numCutsCvs: [0, 20], search: 'random', lossFunction: 'rmse'), "$kind.hetero_random", $forest);
+        }
         self::cvText($r, new CvOptions(...$grid, ...self::FLAGS, numCutsCvs: [0, 20], search: 'random'), "$kind.flags_random");
         self::assertSame(['', []], self::printed(static function () use ($r, $grid): void {
             Bart::bartMachine($r->data, $r->response, $r->options, 2);
@@ -438,9 +479,21 @@ final class StudiesTest extends TestCase
         self::refused('regression only', static fn () => Bart::bartMachineCV($c->data, $c->response, $c->options, new CvOptions(nuQCvs: [[3, 0.9]])));
         self::refused('one fold per row', static fn () => $fit(new CvOptions(foldsVec: [0, 1])));
         self::refused('pairs', static fn () => new CvOptions(nuQCvs: [[3]]));
-        self::refused('lossFunction must be', static fn () => new CvOptions(lossFunction: 'rmse'));
+        self::refused('lossFunction must be', static fn () => new CvOptions(lossFunction: 'RMSE'));
         self::refused('search must be', static fn () => new CvOptions(search: 'all'));
-        self::refused('lossFunction must be', static fn () => Bart::kFoldCv($r->data, $r->response, $r->options, ['k' => [2]], lossFunction: 'rmse'));
+        self::refused('lossFunction must be', static fn () => Bart::kFoldCv($r->data, $r->response, $r->options, ['k' => [2]], lossFunction: 'RMSE'));
+        self::refused('for ordinal responses', static fn () => $fit(new CvOptions(lossFunction: 'rps')));
+        $all = new ExtendedOptions(heteroskedastic: true);
+        self::refused('not both', static fn () => $fit(new CvOptions(heteroskedasticCvs: [false, true]), extendedOptions: $all));
+        self::refused('none of them twice', static fn () => $fit(new CvOptions(heteroskedasticCvs: [true, true])));
+        self::refused('linear_covariates', static fn () => $fit(new CvOptions(), extendedOptions: new ExtendedOptions(linearCovariates: ['x1'])));
+        foreach (['rmse', 'log_density'] as $loss) {
+            self::refused('for regression', static fn () => Bart::bartMachineCV($c->data, $c->response, $c->options, new CvOptions(lossFunction: $loss)));
+            self::refused('for regression', static fn () => Bart::kFoldCv($c->data, $c->response, $c->options, ['k' => [2]], lossFunction: $loss));
+        }
+        self::refused('for regression', static fn () => Bart::bartMachineCV($c->data, $c->response, $c->options, new CvOptions(heteroskedasticCvs: [false, true])));
+        self::refused('for regression', static fn () => Bart::bartMachineCV($c->data, $c->response, $c->options, extendedOptions: $all));
+        self::refused('for regression', static fn () => Bart::kFoldCv($c->data, $c->response, $c->options, ['k' => [2]], extendedOptions: $all));
         self::refused('num_folds', static fn () => Bart::varSelectionByPermuteCv($r->data, $r->response, $r->options, 1));
         $small = new CvOptions(...self::grid(true));
         $shares = [];

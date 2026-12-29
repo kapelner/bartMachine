@@ -88,7 +88,7 @@ let shown = try tuned.pdPlot(x, j: "age", values: [30, 50, 70])    // shown.aver
 
 ```swift
 var tries = CvOptions()
-(tries.numTreesCvs, tries.kCvs, tries.kFolds) = ([50, 200], [2, 3, 5], 5)                // or tries.search = .bayesopt
+(tries.numTreesCvs, tries.kCvs, tries.kFolds) = ([50, 200], [2, 3, 5], 5)                // or tries.search = .bayesopt; also sampleKCvs, sparseCvs, heteroskedasticCvs
 let tuned = try Bart.bartMachineCV(x, .numeric(y), options: options, cvOptions: tries, run: RunOptions(verbose: true))
 let errors = try tuned.cvStats.vector("oos_error")                 // of the settings tried, best first
 let mean = try tuned.model.predict(newData)
@@ -96,6 +96,12 @@ let mean = try tuned.model.predict(newData)
 
 `Bart.kFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.varSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `verbose` prints R's messages and warnings; without it nothing is printed.
+
+For regression, the loss `.logDensity` of both chooses by minus the mean log predictive density of the held-out responses, on the scale of the response, which judges the whole
+predictive distribution, not only its mean (`logDensity` and `pointwiseLogDensity` of `kFoldCv`). `CvOptions.heteroskedasticCvs = [false, true]` compares models with a constant
+variance of the noise with heteroskedastic ones, by that loss unless another is given. The chosen model can then be of two kinds, so this is for `Bart.bartMachineClassesCV`, whose
+model is `.bart` or `.extended`. `ExtendedOptions.heteroskedastic` as `extendedOptions:` of `kFoldCv`, `bartMachineClassesCV` or `bartMachineExtendedCV` makes all models
+heteroskedastic.
 `RunOptions(printTreeIllustrations: true)` draws the trees of a new model to PNG files in the working directory, one per posterior
 sample.
 

@@ -141,6 +141,48 @@ k_fold(Kind) ->
         _ -> ok
     end.
 
+noise() -> #{heteroskedastic_cvs => [false, true], num_variance_trees => 5}.
+
+%% the log density as the loss, and heteroskedastic models
+noise_test_() ->
+    {X, Y} = data("regression"),
+    Base = options("regression"),
+    O = maps:merge(Base, grid("regression")),
+    [?T(noise_fit(Name, X, Y, maps:merge(O, Given)))
+     || {Name, Given} <- [{<<"cv_density">>, #{loss_function => log_density}},
+                          {<<"density_bayesopt">>, #{loss_function => log_density, search => bayesopt, search_budget => 6}},
+                          {<<"cv_hetero">>, noise()}, {<<"hetero_random">>, (noise())#{search => random, search_budget => 2, loss_function => rmse}},
+                          {<<"cv_all_hetero">>, #{heteroskedastic => true, num_variance_trees => 5}}]] ++
+    [?T(noise_folds(Name, X, Y, maps:merge(Base#{k_folds => 5, loss_function => log_density}, Given)))
+     || {Name, Given} <- [{<<"k_fold_density">>, #{}}, {<<"k_fold_hetero">>, #{heteroskedastic => true, num_variance_trees => 5}}]] ++
+    [?T(begin
+            {Lines, {ok, #{cv_stats := #{num_trees := [Best | _]}}}} = printed(fun() -> bartmachine:bart_machine_cv(X, Y, Of#{verbose => true}) end),
+            {Fitted, {ok, _}} = printed(fun() -> bartmachine:bart_machine(X, Y, Base#{num_trees => round(Best), verbose => true}) end),
+            About = lists:filter(fun(L) -> string:prefix(L, "  bartMachine CV") =/= nomatch end, binary:split(Lines, <<"\n">>, [global])),
+            same_text(Name, iolist_to_binary(lists:join("\n", About))),
+            ?assertNotEqual(nomatch, string:find(Lines, lists:last(binary:split(string:trim(Fitted), <<"\n">>, [global]))))
+        end) || {Name, Of} <- [{<<"regression.cv_hetero">>, maps:merge(O, noise())},
+                               {<<"regression.hetero_random">>, maps:merge(O, (noise())#{num_cuts_cvs => [0, 20], search => random, loss_function => rmse})}]].
+
+noise_fit(Name, X, Y, Opts) ->
+    {ok, #{model := Model, cv_stats := Stats} = Cv} = bartmachine:bart_machine_cv(X, Y, Opts),
+    Heteroskedastic = Name =:= <<"cv_all_hetero">> orelse hd(maps:get(heteroskedastic, Stats, [0])) == 1,
+    ?assertEqual(case Heteroskedastic of true -> heteroskedastic; false -> regression end, bartmachine:kind(Model)),
+    Prediction = case bartmachine:predict(Model, first(9, X)) of
+                     {ok, #{mean := Mean}} -> Mean;
+                     {ok, Means} -> Means
+                 end,
+    same_all(Name, expected("regression"), found_by(Cv, Prediction)).
+
+noise_folds(Name, X, Y, Opts) ->
+    {ok, #{predictions := [P], folds := Folds, l1 := L1, l2 := L2, rmse := Rmse, pseudo_rsq := Rsq, log_density := [Density], pointwise_log_density := [Pointwise],
+           oos_error := [Error]}} = bartmachine:k_fold_cv(X, Y, Opts),
+    ?assert(Error == -Density),
+    same_all(Name, expected("regression"), #{y_hat => P, folds => Folds, 'L1_err' => L1, 'L2_err' => L2, rmse => Rmse, 'PseudoRsq' => Rsq, log_density => [Density],
+                                             pointwise_log_density => Pointwise}),
+    {ok, Without} = bartmachine:k_fold_cv(X, Y, Opts#{loss_function => rmse}),
+    ?assertNot(is_map_key(log_density, Without) orelse is_map_key(pointwise_log_density, Without)).
+
 grid("regression") -> #{num_trees_cvs => [5, 10], k_cvs => [2, 3], k_folds => 3, nu_q_cvs => [{3, 0.9}, {10, 0.75}]};
 grid("classification") -> #{num_trees_cvs => [5, 10], k_cvs => [2, 3], k_folds => 3}.
 
@@ -201,7 +243,19 @@ fit_cv(Kind) ->
     Has(bartmachine:bart_machine_cv(X, Y, Base#{nu_q_cvs => [3, 10]}), "pairs"),
     Has(bartmachine:bart_machine_cv(X, Y, Base#{verbose => 1}), "verbose must be true or false"),
     Has(bartmachine:bart_machine_cv(X, Y, Base#{no_such_option => 1}), "no option"),
-    Kind =:= "classification" andalso Has(bartmachine:bart_machine_cv(X, Y, Base#{nu_q_cvs => [{3, 0.9}]}), "regression only"),
+    Has(bartmachine:bart_machine_cv(X, Y, Base#{loss_function => rps}), "for ordinal responses"),
+    Has(bartmachine:bart_machine_cv(X, Y, Base#{heteroskedastic => true, heteroskedastic_cvs => [false, true]}), "not both"),
+    Has(bartmachine:bart_machine_cv(X, Y, Base#{heteroskedastic_cvs => [true, true]}), "heteroskedastic_cvs"),
+    Has(bartmachine:bart_machine_cv(X, Y, Base#{heteroskedastic_cvs => [1]}), "list of true and false"),
+    Kind =:= "classification" andalso begin
+        Has(bartmachine:bart_machine_cv(X, Y, Base#{nu_q_cvs => [{3, 0.9}]}), "regression only"),
+        [begin
+             Has(bartmachine:bart_machine_cv(X, Y, Base#{loss_function => L}), "for regression"),
+             Has(bartmachine:k_fold_cv(X, Y, Base#{loss_function => L}), "for regression")
+         end || L <- [rmse, log_density]],
+        Has(bartmachine:bart_machine_cv(X, Y, Base#{heteroskedastic => true}), "for regression"),
+        Has(bartmachine:k_fold_cv(X, Y, Base#{heteroskedastic => true}), "for regression")
+    end,
     Flag = bartmachine:new_stop(),
     bartmachine:stop(Flag),
     ?assertEqual({error, interrupted}, bartmachine:bart_machine_cv(X, Y, O#{stop => Flag})),

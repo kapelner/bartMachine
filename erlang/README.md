@@ -66,8 +66,8 @@ With the option `levels`, the values of an ordinal response from the lowest to t
 
 | R | Here |
 |---|---|
-| `k_fold_cv()` | `k_fold_cv/3` (`grid`, `k_folds`, `folds_vec`, `loss_function`, `prob_rule_class`): out-of-fold predictions, R's errors, the folds and `best` |
-| `bartMachineCV()` | `bart_machine_cv/3` (`num_trees_cvs`, `k_cvs`, `nu_q_cvs`, ..., `search => bayesopt`, `search_budget`): `#{model, cv_stats, folds, cv_trials}` |
+| `k_fold_cv()` | `k_fold_cv/3` (`grid`, `k_folds`, `folds_vec`, `loss_function`, `prob_rule_class`, `heteroskedastic`): out-of-fold predictions, R's errors, the folds and `best` |
+| `bartMachineCV()` | `bart_machine_cv/3` (`num_trees_cvs`, `k_cvs`, `nu_q_cvs`, `sample_k_cvs`, `sparse_cvs`, `heteroskedastic_cvs`, ..., `search => bayesopt`, `search_budget`): `#{model, cv_stats, folds, cv_trials}` |
 | `var_selection_by_permute_cv()` | `var_selection_by_permute_cv/3`: `#{best_method, important_vars_cv, error_by_method, folds, ...}` |
 | `get_var_counts_over_chain(type = "trees")` | `get_var_counts_over_chain(Model, #{type => trees})`, `get_var_props_over_chain(Model, #{type => trees})` |
 | `fit$split_probs`, `fit$split_concentrations` | `split_probabilities/1`, `split_concentrations/1` |

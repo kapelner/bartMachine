@@ -81,7 +81,7 @@ $shown = $tuned->pdPlot($x, 'age', [30, 50, 70]);                               
 `Bart::bartMachineCV()` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
 
 ```php
-$tries = new CvOptions(numTreesCvs: [50, 200], kCvs: [2, 3, 5], kFolds: 5);                      // or search: 'bayesopt'
+$tries = new CvOptions(numTreesCvs: [50, 200], kCvs: [2, 3, 5], kFolds: 5);                      // or search: 'bayesopt'; also sampleKCvs, sparseCvs, heteroskedasticCvs
 $tuned = Bart::bartMachineCV($x, $y, new Options(seed: 1), $tries, numThreads: 4, verbose: true);
 $errors = $tuned->cvStats['oos_error'];                            // of the settings tried, best first
 $mean = $tuned->model->predict($newData);
@@ -91,6 +91,11 @@ $mean = $tuned->model->predict($newData);
 `Bart::varSelectionByPermuteCv()` is `var_selection_by_permute_cv()`. `printTreeIllustrations: true` draws the trees of a new
 model to PNG files in the working directory, one per posterior sample. `verbose: true` prints R's messages and raises its warnings as `E_USER_WARNING`;
 without it nothing is printed.
+
+For regression, `lossFunction: 'log_density'` of both chooses by minus the mean log predictive density of the held-out responses, on the scale of y, which judges the whole
+predictive distribution, not only its mean (`$logDensity`, `$pointwiseLogDensity` of `kFoldCv()`). `heteroskedasticCvs: [false, true]` of `CvOptions` compares models with a
+constant variance of the noise with heteroskedastic ones, by that loss unless another is given, and `extendedOptions: new ExtendedOptions(heteroskedastic: true)` of both functions
+makes all models heteroskedastic. The tuned model is an `ExtendedModel` if the chosen setting is heteroskedastic.
 
 ## The assumptions about the noise, and a model as numbers
 

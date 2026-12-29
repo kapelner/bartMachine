@@ -95,6 +95,9 @@ Added since the first draft:
   in R, instead of one per thread, so such predictions differ from before; with `num_chains` they are the same.
 - `bart_machine_cv/3`: R's `bartMachineCV()`, with a grid or a search (`search => random`, `halving` or `bayesopt`), for regression, two classes and more:
   `#{model, cv_stats, folds, cv_trials}`. `var_selection_by_permute_cv/3`: R's `var_selection_by_permute_cv()`.
+- `loss_function` `rmse` (the default) and `log_density` of regressions in `k_fold_cv/3` and `bart_machine_cv/3`: the latter is minus the mean log predictive density of the held-out
+  responses (`log_density`, `pointwise_log_density`). Both cross-validate heteroskedastic models (`heteroskedastic`, `num_variance_trees`), and `heteroskedastic_cvs => [false, true]` of
+  `bart_machine_cv/3` compares them with the others; its model is then one of `bart_machine_extended/3` if a heteroskedastic setting is chosen.
 - The option `verbose` (`false` by default) prints R's messages (`bart_machine/3`, `bart_machine_arr/3,4`, `bart_machine_multiclass/3`, `bart_machine_cv/3`) and gives R's warnings
   through `logger`: features of new data that the training data did not have (every function that predicts at new data) and too few permutations
   (`var_selection_by_permute/3`, `var_selection_by_permute_cv/3`). `predict_class/3` takes options.

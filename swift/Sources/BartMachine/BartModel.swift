@@ -582,7 +582,8 @@ extension Bart {
         return try BartModel(model!, classLabels: response.classLabels).illustrated(run)
     }
 
-    /// R's `bartMachineCV()`: tries settings by cross-validation and builds the model of all rows with the best one.
+    /// R's `bartMachineCV()`: tries settings by cross-validation and builds the model of all rows with the best one. Where heteroskedastic models are tried
+    /// (``CvOptions/heteroskedasticCvs``), ``bartMachineClassesCV(_:_:options:extendedOptions:cvOptions:run:)`` does it, as the model can then be an ``ExtendedModel``.
     /// - Parameters:
     ///   - data: the predictors
     ///   - response: numbers or two classes, one value per row
@@ -593,6 +594,9 @@ extension Bart {
                              run: RunOptions = RunOptions()) throws -> CvFit<BartModel> {
         if let classes = response.allClasses {
             throw BartError.invalidArgument("the response has \(classes.count) classes: use Bart.bartMachineMulticlassCV() or Bart.bartMachineClassesCV()")
+        }
+        if response.classLabels == nil, cvOptions.triesHeteroskedastic {
+            throw BartError.invalidArgument("the chosen model can be heteroskedastic, which a BartModel is not: use Bart.bartMachineClassesCV()")
         }
         let fit = try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) },
                                      model: { try BartModel($0, classLabels: response.classLabels) })

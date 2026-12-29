@@ -118,13 +118,13 @@ public struct BartOptions: Sendable {
     /// ``BartModel/extractRawNodeData(training:g:)``. It changes no draw, and the model file never holds them. Off by default.
     public var keepLeafYAvg: Bool
     /// `.log`: a regression of the logarithm of the response, for ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, which then needs none of its parts,
-    /// ``Bart/bartMachineExtendedCV(_:_:options:cvOptions:run:)`` and
-    /// ``Bart/kFoldCv(_:_:options:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are on the scale of the response. All other functions
+    /// ``Bart/bartMachineExtendedCV(_:_:options:extendedOptions:cvOptions:run:)`` and
+    /// ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are on the scale of the response. All other functions
     /// refuse it: give them the logarithm as the response.
     public var responseTransform: ResponseTransform
     /// A probability strictly between 0 and 1: a regression of that quantile of the response instead of its mean, such as 0.5 for the median (quantile BART). `nil`: the mean.
     /// For ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, which then needs none of its parts, and
-    /// ``Bart/kFoldCv(_:_:options:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are then the check loss. All other functions refuse it. Not to be
+    /// ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are then the check loss. All other functions refuse it. Not to be
     /// confused with ``q``.
     public var quantile: Double?
     /// R's `nonparametric_errors`: the errors of a regression are not assumed normal. Their distribution, the same at every x, is a Dirichlet-process mixture of normals,
@@ -321,12 +321,12 @@ public struct RunOptions {
     /// Stops the call from elsewhere.
     public var stop: StopFlag?
     /// Whether what R prints with `verbose = TRUE` is printed, line for line: the messages of ``Bart/bartMachineClasses(_:_:options:run:)``,
-    /// ``Bart/bartMachineClassesCV(_:_:options:cvOptions:run:)`` and the functions that fit an ``ExtendedModel`` or a ``BcfModel`` to the standard output, and to the standard error the warning of
+    /// ``Bart/bartMachineClassesCV(_:_:options:extendedOptions:cvOptions:run:)`` and the functions that fit an ``ExtendedModel`` or a ``BcfModel`` to the standard output, and to the standard error the warning of
     /// ``Bart/varSelectionByPermute(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` and its cross-validated relative when the
     /// permutations are too few to select anything. Other calls print nothing, and neither does the building of a ``WrapperModel``.
     public var verbose: Bool
     /// Whether the trees of the model that ``Bart/bartMachine(_:_:options:run:)``, ``Bart/bartMachineCV(_:_:options:cvOptions:run:)``,
-    /// ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, ``Bart/bartMachineExtendedCV(_:_:options:cvOptions:run:)`` or ``Bart/bartMachineOrdinal(_:_:labels:options:extendedOptions:run:)`` builds are also drawn to PNG
+    /// ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, ``Bart/bartMachineExtendedCV(_:_:options:extendedOptions:cvOptions:run:)`` or ``Bart/bartMachineOrdinal(_:_:labels:options:extendedOptions:run:)`` builds are also drawn to PNG
     /// files in the working directory, a file per posterior sample with its trees side by side: `BART_sample_00001.png`, `BART_sample_00002.png`, ... (R's
     /// `print_tree_illustrations`). At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and there are as many files as
     /// samples: use it with few trees and samples. As in R, models of three or more classes and those built on the fits (causal effects, survival, ...)
