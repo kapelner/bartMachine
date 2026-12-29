@@ -30,7 +30,7 @@ cat("replicates per data set:", paste(names(table(unique(d[key])$data)), table(u
 show_table("chunks, by burn-in, the numbers of chunks together", table_of(d[d$arm == "chunks", ], c("order", "burn")))
 show_table("chunks, by number of chunks", table_of(d[d$arm == "chunks", ], c("order", "chunks", "burn")))
 show_table("from scratch with a short burn-in", table_of(d[d$arm == "short", ], c("arm", "burn")))
-show_table("from scratch with a burn-in as long as 20 chunks take", table_of(d[d$arm == "long", ], c("arm", "chunks")))
+if (any(d$arm == "long")) show_table("from scratch with a burn-in as long as 20 chunks take", table_of(d[d$arm == "long", ], c("arm", "chunks")))
 show_table("the first chunk only", table_of(d[d$arm == "first", ], c("arm", "order", "chunks")))
 s <- d[d$arm == "chunks", ]
 s$cell <- paste(s$order, s$burn)
