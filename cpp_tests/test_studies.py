@@ -320,6 +320,8 @@ for threads in (1, 3):
               text_of(lib.bart_multiclass_cv_messages, c.byref(o), None, c.byref(cv), stats))
     lib.bart_multiclass_free(model)
     lib.bart_results_free(stats)
+for bad, says in ((dict(loss=3), "ordinal"), (dict(loss=5), "regression"), (dict(heteroskedastic_cvs=[0, 1]), "regression")):
+    refused(lib.bart_fit_multiclass_cv(data, y, names, 3, c.byref(o), None, c.byref(cv_options(**bad)), 1, None, None, c.byref(model), None), says)
 refused(lib.bart_fit_multiclass_cv(data, y, names, 3, c.byref(o), None, c.byref(cv_options(search=1)), 1, None, None, c.byref(model), None), "grid")
 
 for name in texts:

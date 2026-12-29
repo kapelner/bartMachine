@@ -210,6 +210,8 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachine (response_transform)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
 | `bartMachineCV (response_transform)` | `bart_machine_cv` | `bart_machine_cv` | `response_transform` (option) | `Options::bart_machine_extended_cv` | `response_transform` (option) |
 | `k_fold_cv (response_transform)` | `k_fold_cv` | `k_fold_cv` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
+| `bartMachineCV (heteroskedastic)` | `bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `Options::bart_machine_regression_cv` | `bart_machine_cv` |
+| `k_fold_cv (heteroskedastic)` | `k_fold_cv` | `k_fold_cv` | `k_fold_cv` | `Options::k_fold_cv_extended` | `k_fold_cv` |
 | `bartMachine (nonparametric_errors)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `nonparametric_errors` (option) | `nonparametric_errors` (option) | `nonparametric_errors` (option) |
 | `bartMachine (multiclass_method logit)` | `bart_machine_multiclass` | `bart_machine_multiclass` | `bart_machine_multiclass` | `Options::bart_machine_multiclass` | `bart_machine_multiclass` |
 
@@ -324,6 +326,8 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachine (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
 | `bartMachineCV (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachineCV` | `Bart.bartMachineExtendedCV` | `Bart::bartMachineExtendedCV` | `Bart.bartMachineExtendedCV` |
 | `k_fold_cv (response_transform)` | `responseTransform` (option) | `bartmachine.kFoldCv` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
+| `bartMachineCV (heteroskedastic)` | `bartMachineCV` | `bartmachine.bartMachineCV` | `Bart.bartMachineCV` | `Bart::bartMachineCV` | `Bart.bartMachineClassesCV` |
+| `k_fold_cv (heteroskedastic)` | `kFoldCv` | `bartmachine.kFoldCv` | `Bart.kFoldCv` | `Bart::kFoldCv` | `Bart.kFoldCv` |
 | `bartMachine (nonparametric_errors)` | `nonparametricErrors` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `nonparametricErrors` (option) | `nonparametricErrors` (option) | `nonparametricErrors` (option) |
 | `bartMachine (multiclass_method logit)` | `bartMachineMulticlass` | `bartmachine.bartMachineMulticlass` | `Bart.bartMachineMulticlass` | `Bart::bartMachineMulticlass` | `Bart.bartMachineMulticlass` |
 
@@ -438,6 +442,8 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachine (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `bart_machine, response_transform` |
 | `bartMachineCV (response_transform)` | `Bart.BartMachineExtendedCV` | `BartMachineExtendedCV` | `bart_machine_cv, response_transform` |
 | `k_fold_cv (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `k_fold_cv, response_transform` |
+| `bartMachineCV (heteroskedastic)` | `Bart.BartMachineCV` | `BartMachineCV` | `bart_machine_cv, heteroskedastic` |
+| `k_fold_cv (heteroskedastic)` | `Bart.KFoldCv` | `KFoldCvExtended` | `k_fold_cv, heteroskedastic` |
 | `bartMachine (nonparametric_errors)` | `NonparametricErrors` (option) | `NonparametricErrors` (option) | `bart_machine, nonparametric_errors` |
 | `bartMachine (multiclass_method logit)` | `Bart.BartMachineMulticlass` | `BartMachineMulticlass` | `bart_machine` |
 <!-- end of names -->

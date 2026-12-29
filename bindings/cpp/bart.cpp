@@ -1814,6 +1814,7 @@ CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification,
   require(!multiclass || cv.num_cuts_cvs.empty(), "num_cuts_cvs is not available for multiclass models: give num_cuts instead");
   require(!multiclass || (cv.sample_k_cvs.size() < 2 && cv.sparse_cvs.size() < 2),
           "sample_k_cvs and sparse_cvs are not available for multiclass models: give sample_k or sparse instead");
+  require(!multiclass || cv.loss != CvLoss::ranked_probability_score, "the ranked probability score is for ordinal responses");
   require((!classification && !multiclass) || (cv.loss != CvLoss::rmse && cv.loss != CvLoss::log_density),
           "the RMSE and the log density are losses for regression: the log loss is the counterpart of the log density for classes");
   require((!classification && !multiclass) || std::find(cv.heteroskedastic_cvs.begin(), cv.heteroskedastic_cvs.end(), 1) == cv.heteroskedastic_cvs.end(),
