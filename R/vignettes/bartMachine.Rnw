@@ -4576,8 +4576,11 @@ the browser), \proglang{MATLAB} (and \proglang{Octave}), \proglang{Julia},
 \proglang{Swift}, besides a \proglang{C} interface for any other language.
 Each package fits and predicts with the same engine and offers the models of
 Sections~\ref{sec:regression_features}--\ref{sec:wrappers}: regression,
-classification with two or more classes, causal effects, survival times,
-competing risks, recurrent events and hurdle models.
+classification with two or more classes, a linear part and random intercepts,
+censored and ordinal responses, heteroskedastic BART, Bayesian causal forests,
+causal effects, survival times, competing risks, recurrent events and hurdle
+models. Since version 2.4.0 they also offer quantile BART, errors from a
+Dirichlet-process mixture, and log-linear trees for counts and for many classes.
 
 All of them read and write the model file of \code{bart\_machine\_save}
 (Section~\ref{subsec:persistence}). A model fitted in one language can
@@ -4633,15 +4636,11 @@ predictions agree bit for bit when the data agree bit for bit:
 otherwise give a different prediction in every language, \proglang{R}
 included.)
 
-One limit remains. The additions to the sampler of
-Sections~\ref{subsec:linear_part}--\ref{subsec:bcf} (a linear part and random
-intercepts, censored and ordinal responses, heteroskedastic BART and
-Bayesian causal forests) are saved to the file by \proglang{R}, but the
-other languages cannot fit or use them yet; that is planned
-(Section~\ref{sec:roadmap}), as are several of \proglang{R}'s extras, such as
-the printed summaries of the models of
-Section~\ref{sec:wrappers} and the full
-convergence diagnostics. The packages, their documentation and a guide
+Nearly every function of \proglang{R}'s package has a counterpart in the other
+languages, under the same name in the style of the language. What only
+\proglang{R} has is listed, with the reasons, in the file
+\code{bindings/LANGUAGES.md} of the repository; the one kind of model among it
+is the experimental soft splits. The packages, their documentation and a guide
 like this vignette for each language are in the folders of the
 \proglang{GitHub} repository named after each language; the vignettes are
 also on the package's website (\url{https://kapelner.github.io/bartMachine/},
@@ -4965,8 +4964,8 @@ We have no plans for particle Gibbs samplers \citep{Lakshminarayanan2015}: after
 
 \textbf{Other kinds of trees (2.4.0).} Soft splits \citep{Linero2018soft}, which suit
 smooth functions better, stay an experimental option of \proglang{R}. Quantile BART,
-errors from a Dirichlet-process mixture and log-linear trees, which only
-\proglang{R} has so far, are to reach the packages of the other languages.
+errors from a Dirichlet-process mixture and log-linear trees, which version 2.3.0
+had in \proglang{R} only, are in the packages of the other languages too.
 
 \textbf{GPUs of all major vendors (2.3.0 and later).} Prediction passes every
 record down every tree of every posterior draw, which suits a graphics
@@ -4998,14 +4997,11 @@ on a GPU, and it was not worthwhile, so models are always built on the CPU. For
 very large data sets a sampler designed for a GPU reports large gains
 \citep{Petrillo2024}, and we will examine whether that is worthwhile.
 
-\textbf{The other languages (2.5.0).} Their packages offer the models of
-\proglang{R} except the additions to the sampler of
-Sections~\ref{subsec:linear_part}--\ref{subsec:bcf}, and a few of
-\proglang{R}'s extras: printed summaries of the models of
-Section~\ref{sec:wrappers}, the full convergence diagnostics, the node
-functions and the searches for hyperparameters. Most of these are computed by
-the engine already and need only the interface to each language. The labels
-of a binary classification model will also be stored in the model file.
+\textbf{The other languages (2.4.0).} Their packages offer the models of
+\proglang{R} but for soft splits, with its printed summaries, convergence
+diagnostics, node functions and searches for hyperparameters
+(Section~\ref{sec:languages}). With version 2.4.0 they are to be published on the
+registries of Table~\ref{tab:languages}.
 
 \section*{Replication}
 

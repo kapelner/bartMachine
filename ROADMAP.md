@@ -83,8 +83,6 @@ nonparametric errors and the log-linear models, which R got last, are in every l
 
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
-- [ ] (2.4.0) R's vignette still says that the other languages do not have these models and the additions to the sampler (`R/vignettes/bartMachine.Rnw`: "One limit remains" in the section "Other Languages", and "Other kinds of trees" and
-      "The other languages" in the outlook): correct it, and build its PDF and web page again.
 
 ### The MCP server without R or a clone of the repository
 
