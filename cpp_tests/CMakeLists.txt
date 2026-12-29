@@ -42,6 +42,7 @@ endif()
 file(GLOB CORE_SOURCES CONFIGURE_DEPENDS ${BART_SRC}/bart_*.cpp)
 add_library(core STATIC ${CORE_SOURCES})
 target_link_libraries(core PUBLIC settings ${CMAKE_DL_LIBS})  # dlopen: bart_gpu.cpp
+find_package(Threads REQUIRED)  # bart_background.h, in a test only
 
 # the C interface, from its own directory
 set(BART_CORE_TARGET core)
@@ -59,9 +60,9 @@ target_link_libraries(bench_kernels PRIVATE core)
 add_library(catch2 STATIC third_party/catch2/catch_amalgamated.cpp)
 target_include_directories(catch2 SYSTEM PUBLIC third_party/catch2)
 include(CTest)
-foreach(test math elementary rng kernels data forest chain model refits search preprocess summaries diagnostics wrappers augment quantile dpm model_file multinomial kinds heteroskedasticity independence ordinal log_linear soft checks_of_models)
+foreach(test math elementary rng kernels data forest chain model refits search preprocess summaries diagnostics wrappers augment quantile dpm model_file multinomial kinds heteroskedasticity independence ordinal log_linear soft checks_of_models background)
   add_executable(test_${test} test_${test}.cpp)
-  target_link_libraries(test_${test} PRIVATE core catch2)
+  target_link_libraries(test_${test} PRIVATE core catch2 Threads::Threads)
   target_compile_definitions(test_${test} PRIVATE BART_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")
   add_test(NAME ${test} COMMAND test_${test})
   # the OpenMP library is not instrumented, so what it does inside looks like races to ThreadSanitizer; races in the engine are

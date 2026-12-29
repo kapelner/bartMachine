@@ -493,3 +493,23 @@ bart_outside_range_cpp <- function(training, x) {
     .Call(`_bartMachine_bart_outside_range_cpp`, training, x)
 }
 
+bart_background_start_cpp <- function(x, y, settings, augment, num_cores, in_sample) {
+    .Call(`_bartMachine_bart_background_start_cpp`, x, y, settings, augment, num_cores, in_sample)
+}
+
+bart_background_status_cpp <- function(id) {
+    .Call(`_bartMachine_bart_background_status_cpp`, id)
+}
+
+bart_background_stop_cpp <- function(id) {
+    invisible(.Call(`_bartMachine_bart_background_stop_cpp`, id))
+}
+
+bart_background_result_cpp <- function(id) {
+    .Call(`_bartMachine_bart_background_result_cpp`, id)
+}
+
+bart_background_forget_cpp <- function(id) {
+    invisible(.Call(`_bartMachine_bart_background_forget_cpp`, id))
+}
+

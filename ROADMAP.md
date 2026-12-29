@@ -152,6 +152,34 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
 
 No new kind of model is planned. Soft splits, the one that would have changed the core assumption, stay an experiment (see "Not planned").
 
+### Building models in the background
+
+`bartMachine(..., wait = FALSE)` returns at once, and `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()` follow the build, end it early and
+return the model, as in YARF (branch `async-build`).
+
+- [ ] Every language gets `bartMachine (wait)`, `bart_machine_progress()`, `bart_machine_stop()`, `bart_machine_wait()` and `print.bartMachineBuild()`. Their progress functions and stop flags give a stopped
+      fit up instead of keeping its draws, so the C interface needs the early end of `build_model()` first. WebAssembly has no threads to build on, so JavaScript may only get the stop.
+- [ ] (No version planned.) `wait = FALSE` for what it refuses today: multiclass responses, soft trees, cross-validation, and the models built on the fits (`bart_machine_causal()`, `bart_machine_survival()`, ...).
+- [ ] (No version planned.) Follow the convergence while a model is built: the draws of sigma^2 so far and their R-hat in `bart_machine_progress()`.
+
+### A build that ends by itself: is the burn-in over, and are there enough draws?
+
+An option, off by default: `bartMachine(X, y, fit_until_convergence = TRUE, tolerance = 0.001, max_burn_in = , max_samples = )`, with `wait = TRUE` or `FALSE`. It answers the two questions one after the other, in the same
+units as YARF's gap to infinitely many trees: a share of the variance of `y`, for the mean prediction.
+
+- **Is the burn-in over?** The drift: the squared change of the mean prediction of all chains between two consecutive windows, averaged over training rows, less the part that is noise. The burn-in is over when an upper confidence limit of it (leaving out one
+  chain at a time) is at most `tolerance`, at doubling checkpoints (250, 500, ... iterations) that share the error rate. So the null hypothesis is "not converged". The draws before are thrown away.
+- **Are there enough draws after it?** The gap: the variance between the chains' mean predictions divided by the number of chains, YARF's V / B, in which slow mixing counts in full. Sampling ends when it is at most `tolerance` at two doubling checkpoints in a row, and never
+  before `num_samples` draws.
+- The model says both, `burn_in_converged` and `enough_draws`; at a maximum the build goes on with a warning and that answer is `FALSE`. `bart_machine_progress()` shows both numbers. Checkpoints are iterations, not times, so that a seed gives the same model.
+  At least 4 chains.
+- What it cannot do: chains that creep, or are all stuck in the same place, can pass; `tolerance` is about the mean prediction, not the ends of intervals; and the end of the burn-in can cost accuracy: on Friedman #1 a burn-in of 16,000 instead of 250 raised the RMSE
+  by 16%, on a step function it lowered it by 9%.
+- An earlier rule failed (`calibration/auto_burn_in/`): an equivalence test for f(x) at each of 50 rows and sigma^2, all of which must pass. With up to 16 chains it never stopped on Friedman #1, and R-hat below 1.1 did not either; the slowest quantity decided.
+- [ ] (No version planned.) A study of the two rules, first on the chains of that study, then on real data (`calibration/auto_stop/`). To pass: at most 5% of the stops too early (a true error above twice the tolerance, by very long chains), and the burn-in declared
+      over in most runs on Friedman #1 and the step function; no loss in RMSE from the second rule against 1,000 draws.
+- [ ] (No version planned.) The option, with the rules that pass. If only the second does, the drift is shown without a yes or no.
+
 ### Cross-validation of the noise model
 
 `bartMachineCV()` chooses a regression by the out-of-fold RMSE, which sees only the predicted mean, and it refuses heteroskedastic models. So it cannot say whether the noise varies, and it

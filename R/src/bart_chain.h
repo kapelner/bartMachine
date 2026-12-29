@@ -137,7 +137,11 @@ class Chain {
   bool iterate();
   // Runs a piece of it: the updates of some trees, which take well below a millisecond unless one tree takes longer
   bool advance();
-  bool done() const { return iteration_ >= num_iterations_ && next_tree_ == 0; }
+  bool done() const { return iteration_ >= end_ && next_tree_ == 0; }
+  // Ends the chain after this iteration instead (not one before the current one), with at most num_kept kept samples. What it did until then is what a
+  // chain of that length does. The results by iteration keep their size of num_iterations + 1
+  void end_at(int iteration, int num_kept);
+  int end() const { return end_; }
   int iteration() const { return next_tree_ > 0 ? iteration_ - 1 : iteration_; }  // the last one that is complete
   int num_iterations() const { return num_iterations_; }
 
@@ -285,7 +289,8 @@ class Chain {
   const Settings s_;
   const int n_;
   const int num_iterations_;
-  const int num_kept_;
+  int num_kept_;
+  int end_ = num_iterations_;  // the last iteration: end_at()
   Rng rng_;
 
   double mu_mu_ = 0;

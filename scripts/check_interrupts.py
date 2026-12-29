@@ -11,6 +11,7 @@ LOOKS = r"check_for_interrupt|parallel_blocks|run_jobs|run_builds"
 LONG = {
     "bart_independence_cpp": ["durbin_watson", "group_test", "morans_i"],
     "bart_build_cpp": ["build_model", "Predictors::Predictors"],
+    "bart_background_start_cpp": ["Predictors::Predictors"],
     "bart_build_augmented_cpp": ["build_model", "Predictors::Predictors"],
     "bart_augmented_posterior_cpp": ["predict"],
     "bart_mixture_intervals_cpp": ["mixture_intervals"],
@@ -130,6 +131,10 @@ FAST = {
     "bart_fresh_id_cpp": "two random numbers",
     "bart_unpacked_trees_cpp": "forgets a few vectors, or counts them",
     "bart_kernels_cpp": "a list of three names",
+    "bart_background_status_cpp": "copies a few numbers",
+    "bart_background_stop_cpp": "sets a flag",
+    "bart_background_result_cpp": "converts a finished model, as every build does after its sampling",
+    "bart_background_forget_cpp": "waits for the chains to notice that they are given up, about 0.1 seconds",
     "bart_build_info_cpp": "a list of constants",
     "bart_set_gpu_cpp": "stores the choice",
     "bart_gpu_status_cpp": "looks for the GPUs, once",

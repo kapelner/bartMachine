@@ -1,6 +1,7 @@
 #include "bart_core.h"
 
 #include "bart_augment.h"
+#include "bart_background.h"
 #include "bart_checks.h"
 #include "bart_quantile.h"
 #include "bart_diagnostics.h"
@@ -26,6 +27,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <map>
 #include <memory>
 #include <numeric>
 
@@ -1614,6 +1616,21 @@ bart::AugmentedFit augmented_fit(const Rcpp::List& forest, const Rcpp::List& a) 
   return f;
 }
 
+Rcpp::List augmented_to_r(const bart::ModelSpec& spec, int p, const bart::Augmentation& a, const bart::AugmentedModel& m) {
+  bart::ModelSpec used = spec;
+  used.settings.classification = m.fit.scale.classification;
+  Rcpp::List out = to_r(used, p, m.result);
+  out["augmented"] = augmented_fit_to_r(m.fit);
+  if (a.errors.keep_labels) {
+    out["error_labels"] = m.fit.errors.labels;
+  }
+  if (a.has_second_forest()) {
+    const int trees = a.variance_trees > 0 ? a.variance_trees : a.effect_trees;
+    out["second_forest"] = forest_to_r(m.result.second_forest, trees, p, false, -0.5, 0.5);
+  }
+  return out;
+}
+
 }  // namespace
 
 // augmentation: a list with the parts of bart::Augmentation (see bart_augment.h), on the scales given there (the linear covariates raw). The result is
@@ -1643,18 +1660,7 @@ Rcpp::List bart_build_augmented_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y
   const bart::AugmentedModel m = bart::build_augmented_model(
       spec, *a, std::make_shared<const bart::Predictors>(bart::Predictors::without_values(x.begin(), x.nrow(), x.ncol(), num_cores)), to_vector(y),
       in_sample ? x.begin() : nullptr, num_cores, between_slices);
-  bart::ModelSpec used = spec;
-  used.settings.classification = m.fit.scale.classification;
-  Rcpp::List out = to_r(used, x.ncol(), m.result);
-  out["augmented"] = augmented_fit_to_r(m.fit);
-  if (a->errors.keep_labels) {
-    out["error_labels"] = m.fit.errors.labels;
-  }
-  if (a->has_second_forest()) {
-    const int trees = a->variance_trees > 0 ? a->variance_trees : a->effect_trees;
-    out["second_forest"] = forest_to_r(m.result.second_forest, trees, x.ncol(), false, -0.5, 0.5);
-  }
-  return out;
+  return augmented_to_r(spec, x.ncol(), *a, m);
 }
 
 // How well y_hat predicts the quantile of y: the mean check loss, Koenker and Machado's pseudo-R^1 and the share of the y at most y_hat
@@ -2797,4 +2803,107 @@ Rcpp::LogicalMatrix bart_outside_range_cpp(Rcpp::NumericMatrix training, Rcpp::N
   const std::vector<int> outside =
       bart::outside_range(bart::Columns(training.begin(), training.nrow(), training.ncol()), bart::Columns(x.begin(), x.nrow(), x.ncol()));
   return Rcpp::LogicalMatrix(x.nrow(), x.ncol(), outside.begin());
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Models that are built in the background (wait = FALSE)
+
+namespace {
+
+struct BackgroundBuild {
+  bart::ModelSpec spec, built;  // as asked for, and what became of it
+  int p = 0;
+  std::shared_ptr<const bart::Augmentation> additions;  // null: none
+  std::vector<double> rows;                             // of the training data, where the in-sample predictions need them: R's matrix may be gone
+  bart::AugmentedModel model;                           // written by the thread, read once it has ended
+  std::unique_ptr<bart::Background> background;         // the last member, so that its thread ends before the others go
+};
+
+// By their identifiers. R has these only, so a saved and reloaded handle finds nothing instead of a stale address
+std::map<std::string, std::unique_ptr<BackgroundBuild>> background_builds;
+
+BackgroundBuild& background_build(const std::string& id) {
+  const auto it = background_builds.find(id);
+  if (it == background_builds.end()) {
+    throw std::invalid_argument("this model was being built in another R session, and the build ended with it");
+  }
+  return *it->second;
+}
+
+}  // namespace
+
+// Starts what bart_build_cpp (augment NULL) or bart_build_augmented_cpp does, on a thread of its own, and returns its identifier
+// [[Rcpp::export]]
+std::string bart_background_start_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::Nullable<Rcpp::List> augment,
+                                      int num_cores, bool in_sample) {
+  auto b = std::make_unique<BackgroundBuild>();
+  b->spec = b->built = model_spec(settings);
+  b->p = x.ncol();
+  if (augment.isNotNull()) {
+    b->additions = augmentation(Rcpp::List(augment));
+    if (in_sample) {
+      b->rows.assign(x.begin(), x.end());
+    }
+  }
+  // everything of R is read here, before the thread starts
+  const auto predictors = std::make_shared<const bart::Predictors>(bart::Predictors::without_values(x.begin(), x.nrow(), x.ncol(), num_cores));
+  BackgroundBuild* build = b.get();
+  b->background = std::make_unique<bart::Background>(
+      [build, predictors, response = to_vector(y), num_cores, in_sample](const std::atomic<bool>& stop, const bart::Background::Report& report) {
+        if (build->additions) {
+          build->model = bart::build_augmented_model(build->spec, *build->additions, predictors, response, in_sample ? build->rows.data() : nullptr,
+                                                     num_cores, report, &stop, &build->built);
+        } else {
+          build->model.result = bart::build_model(build->spec, predictors, response, in_sample, num_cores, report, &stop, &build->built);
+        }
+      });
+  const std::string id = bart_fresh_id_cpp();
+  background_builds[id] = std::move(b);
+  return id;
+}
+
+// How far it is: iterations by chain (0 for a chain that has not started)
+// [[Rcpp::export]]
+Rcpp::List bart_background_status_cpp(std::string id) {
+  const BackgroundBuild& b = background_build(id);
+  const bart::Background::Status s = b.background->status();
+  Rcpp::IntegerVector iterations(b.spec.num_chains);
+  for (std::size_t c = 0; c < s.progress.size(); c++) {
+    iterations[c] = std::max(0, s.progress[c]);
+  }
+  return Rcpp::List::create(Rcpp::Named("running") = s.running, Rcpp::Named("iterations") = iterations,
+                            Rcpp::Named("num_iterations") = b.spec.num_iterations(), Rcpp::Named("error") = s.error, Rcpp::Named("seconds") = s.seconds);
+}
+
+// Asks the chains to end early (bart::build_model) and returns at once
+// [[Rcpp::export]]
+void bart_background_stop_cpp(std::string id) { background_build(id).background->stop(); }
+
+// The model, once it is no longer running, as bart_build_cpp returns it: fit, NULL without samples, and the num_chains and num_samples that it has
+// [[Rcpp::export]]
+Rcpp::List bart_background_result_cpp(std::string id) {
+  const BackgroundBuild& b = background_build(id);
+  const bart::Background::Status s = b.background->status();
+  if (s.running) {
+    Rcpp::stop("the model is still being built");
+  }
+  if (!s.error.empty()) {
+    Rcpp::stop(s.error);
+  }
+  Rcpp::RObject fit = R_NilValue;
+  if (b.built.num_samples > 0) {
+    fit = b.additions ? augmented_to_r(b.built, b.p, *b.additions, b.model) : to_r(b.built, b.p, b.model.result);
+  }
+  return Rcpp::List::create(Rcpp::Named("fit") = fit, Rcpp::Named("num_chains") = b.built.num_chains,
+                            Rcpp::Named("num_samples") = b.built.num_samples);
+}
+
+// Gives a build up, if it still runs, and frees it; "" for all of them
+// [[Rcpp::export]]
+void bart_background_forget_cpp(std::string id) {
+  if (id.empty()) {
+    background_builds.clear();
+  } else {
+    background_builds.erase(id);
+  }
 }

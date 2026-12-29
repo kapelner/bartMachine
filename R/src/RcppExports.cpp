@@ -1919,6 +1919,64 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// bart_background_start_cpp
+std::string bart_background_start_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::Nullable<Rcpp::List> augment, int num_cores, bool in_sample);
+RcppExport SEXP _bartMachine_bart_background_start_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP augmentSEXP, SEXP num_coresSEXP, SEXP in_sampleSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type x(xSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    Rcpp::traits::input_parameter< Rcpp::List >::type settings(settingsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::Nullable<Rcpp::List> >::type augment(augmentSEXP);
+    Rcpp::traits::input_parameter< int >::type num_cores(num_coresSEXP);
+    Rcpp::traits::input_parameter< bool >::type in_sample(in_sampleSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_background_start_cpp(x, y, settings, augment, num_cores, in_sample));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_background_status_cpp
+Rcpp::List bart_background_status_cpp(std::string id);
+RcppExport SEXP _bartMachine_bart_background_status_cpp(SEXP idSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< std::string >::type id(idSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_background_status_cpp(id));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_background_stop_cpp
+void bart_background_stop_cpp(std::string id);
+RcppExport SEXP _bartMachine_bart_background_stop_cpp(SEXP idSEXP) {
+BEGIN_RCPP
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< std::string >::type id(idSEXP);
+    bart_background_stop_cpp(id);
+    return R_NilValue;
+END_RCPP
+}
+// bart_background_result_cpp
+Rcpp::List bart_background_result_cpp(std::string id);
+RcppExport SEXP _bartMachine_bart_background_result_cpp(SEXP idSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< std::string >::type id(idSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_background_result_cpp(id));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_background_forget_cpp
+void bart_background_forget_cpp(std::string id);
+RcppExport SEXP _bartMachine_bart_background_forget_cpp(SEXP idSEXP) {
+BEGIN_RCPP
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< std::string >::type id(idSEXP);
+    bart_background_forget_cpp(id);
+    return R_NilValue;
+END_RCPP
+}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_build_info_cpp", (DL_FUNC) &_bartMachine_bart_build_info_cpp, 0},
@@ -2044,6 +2102,11 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_error_regions_cpp", (DL_FUNC) &_bartMachine_bart_error_regions_cpp, 9},
     {"_bartMachine_bart_dissimilarity_cpp", (DL_FUNC) &_bartMachine_bart_dissimilarity_cpp, 4},
     {"_bartMachine_bart_outside_range_cpp", (DL_FUNC) &_bartMachine_bart_outside_range_cpp, 2},
+    {"_bartMachine_bart_background_start_cpp", (DL_FUNC) &_bartMachine_bart_background_start_cpp, 6},
+    {"_bartMachine_bart_background_status_cpp", (DL_FUNC) &_bartMachine_bart_background_status_cpp, 1},
+    {"_bartMachine_bart_background_stop_cpp", (DL_FUNC) &_bartMachine_bart_background_stop_cpp, 1},
+    {"_bartMachine_bart_background_result_cpp", (DL_FUNC) &_bartMachine_bart_background_result_cpp, 1},
+    {"_bartMachine_bart_background_forget_cpp", (DL_FUNC) &_bartMachine_bart_background_forget_cpp, 1},
     {NULL, NULL, 0}
 };
 
