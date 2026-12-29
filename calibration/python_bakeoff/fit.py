@@ -16,8 +16,9 @@ tree prior 0.95 (1 + d)^-2, and the same estimate of sigma for its prior with nu
   bartz               bartz.BART.mc_gbart, with bartMachine's centre (the midrange of y; 0 for two classes), leaf sd, and no minimum size of a leaf
                       (mc_gbart's is 5). Left as they are: the largest depth, 5, and the grid of 100 cuts
   pymcbart            pymc_bart in a PyMC model with a normal (or probit Bernoulli) likelihood and the same prior of sigma^2. All trees are updated in
-                      every iteration, batch=(1, 1), as the other packages do. No argument sets its leaf sd, sd(y) / sqrt(m) (two classes: 3 / sqrt(m)),
-                      its centre, mean(y), or its largest depth
+                      every iteration, batch=(1, 1), as the other packages do. No argument sets its leaf sd (sd(y) / sqrt(m), or 3 / sqrt(m) for two
+                      classes, for the first two trees; from then on, through the burn-in, the running sd of the trees' predictions), its centre,
+                      mean(y), or its largest depth
   pymcbartdefault     pymc_bart as its users get it: 50 trees, a tenth of them updated in an iteration, 1000 tuning and 1000 kept iterations a chain,
                       sigma ~ HalfNormal(sd(y))
 Both runs of pymc_bart have a correction, seed_the_chains(): 0.14.0 with bartrs 0.4.0 starts the tree sampler of every chain from seed 0 (check_seeds.py).

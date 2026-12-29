@@ -4156,7 +4156,7 @@ This comparison was made entirely in \proglang{Python}: \pkg{bartmachine} (the e
 \pkg{pymc-bart} 0.14.0 were fit to the same data, each fit in a process of its own, on \proglang{GitHub}'s Linux machines with four cores and no GPU (December 28, 2026, commit \texttt{4415b62};
 16 of the 18 real data sets again the next day, after a correction of the study's code for \pkg{pymc-bart} that changed no result of the other packages). The functions, sizes and settings of the simulations are those of the main study, with 10 data sets per setting
 drawn in \proglang{Python}; the real data are 12 regression and 6 classification sets of the repository, on 3 to 10 folds.
-\pkg{bartz} was given the priors of \pkg{bartMachine}. Those of \pkg{pymc-bart} cannot all be matched: its leaves vary more or less than ours, depending on the data, and it
+\pkg{bartz} was given the priors of \pkg{bartMachine}. Those of \pkg{pymc-bart} cannot all be matched: it sets the standard deviation of its leaf values itself, during the burn-in, and it
 centers $f$ at the mean of $y$. It was fit twice, with the trees, chains and iterations of the other packages, and with its own defaults (50 trees, of which a tenth is updated in an iteration, and
 1{,}000 iterations of burn-in and 1{,}000 kept in each of four chains).
 %
@@ -4203,9 +4203,12 @@ $n = 100{,}000$ & 25.6 (24.5) & 70.4 (61.9) & not run & not run \\
 (Table~\ref{tab:packages}), and on \texttt{pole} 13\% lower. \pkg{bartmachine} was faster at every size, but its lead shrinks as the data grow: a fit with 1{,}000 rows took \pkg{bartz} 34 times as long, or 9 times
 once it was compiled, and one with 100{,}000 rows 2.7 times as long. \pkg{bartz} is made for large data on a GPU, which was not tested here.
 
-\textbf{\pkg{pymc-bart}} was more accurate where $f$ is linear, with an error 32\% below that of \pkg{bartmachine} for $n = 1{,}000$, and in telling one letter from the others in \texttt{letterrecognition}: there the
-Brier score of \pkg{bartmachine} was 10 to 26\% higher. A likely reason is the prior of the leaves, which for two classes has twice the standard deviation of ours; \pkg{bartmachine} at its defaults, which learn it from the data, was better than \pkg{pymc-bart}
-on all four letters. In regression \pkg{bartmachine} was mostly more accurate, most clearly on the
+\textbf{\pkg{pymc-bart}} was more accurate where $f$ is linear, with an error 32\% below that of \pkg{bartmachine} for $n = 1{,}000$ (25\% below that of its defaults). The reason is the size of the leaf values: \pkg{pymc-bart} reduces
+their standard deviation during the burn-in, here to 0.4 of ours. In a follow-up on the same data, \pkg{bartmachine} was as accurate with that standard deviation, which is $k$ of about 5, and \code{sample\_k=True} closed about 80\% of the gap.
+Such a large $k$ is no better default: for $n = 250$ it raised the error by about 20\% on the Friedman and step functions. \code{bartMachineCV} has $k = 5$ in its grid for regression.
+\pkg{pymc-bart} was also more accurate in telling one letter from the others in \texttt{letterrecognition}: there the
+Brier score of \pkg{bartmachine} was 10 to 26\% higher. The size of the leaf values does not explain this, and we do not know the reason. \pkg{bartmachine} at its defaults was better than \pkg{pymc-bart} on all four letters.
+In regression \pkg{bartmachine} was mostly more accurate, most clearly on the
 real data. With 300 predictors the credible intervals of $f$ of \pkg{pymc-bart} covered only 80 to 83\% of its values, and 59 to 69\% at its defaults. It was also by far the slowest and
 used the most memory. Its strength lies elsewhere, in likelihoods and models that the other packages do not offer. One correction was needed to compare it. Version 0.14.0 starts
 the tree sampler of every chain from the same seed and does not use \pkg{PyMC}'s \code{random\_seed} for it. As installed, the four chains of a classification were copies of one another, so
