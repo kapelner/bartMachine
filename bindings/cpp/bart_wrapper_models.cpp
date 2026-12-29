@@ -1680,17 +1680,17 @@ internal::CheckSubject WrapperModel::check_subject() const {
     const auto means = [model = *this](const Table& data, const double* exposure, int num_threads) { return model.count(data, exposure, 0.95, true, num_threads); };
     s.at_new = [shared, means](const Table& data, const std::vector<double>& y, const std::vector<double>&, const double* exposure, int num_threads) {
       const Results r = means(data, exposure, num_threads);
-      const NamedArray& draws = find(r, "mean_draws");
+      const NamedArray* draws = &find(r, "mean_draws");
       CheckSubject::AtNew out;
       out.mean = find(r, "mean").values;
-      out.scores = count_scores(draws.values, shared->numbers("dispersion"), y, draws.dim[1], num_threads);
+      out.scores = count_scores(draws->values, shared->numbers("dispersion"), y, draws->dim[1], num_threads);
       return out;
     };
     s.replicates = [shared, means](const Table& training, int num_draws, std::int32_t seed, int num_threads) {
       const std::vector<double>& exposure = shared->fitted->count.exposure;
       const Results r = means(training, exposure.empty() ? nullptr : exposure.data(), num_threads);
-      const NamedArray& draws = find(r, "mean_draws");
-      return count_replicates(draws.values, shared->numbers("dispersion"), draws.dim[0], draws.dim[1], num_draws, seed);
+      const NamedArray* draws = &find(r, "mean_draws");
+      return count_replicates(draws->values, shared->numbers("dispersion"), draws->dim[0], draws->dim[1], num_draws, seed);
     };
     s.held_out = [shared, training_table](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
       const auto t = training_table(training);
@@ -1708,8 +1708,8 @@ internal::CheckSubject WrapperModel::check_subject() const {
     };
     s.replicates = [model = *this](const Table& training, int num_draws, std::int32_t seed, int num_threads) {
       const Results r = model.hurdle(training, 0.95, &seed, true, num_threads);
-      const NamedArray& draws = find(r, "predictive_draws");
-      return some_draws(draws.values, draws.dim[0], draws.dim[1], num_draws);
+      const NamedArray* draws = &find(r, "predictive_draws");
+      return some_draws(draws->values, draws->dim[0], draws->dim[1], num_draws);
     };
     s.held_out = [shared, training_table](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
       const auto t = training_table(training);

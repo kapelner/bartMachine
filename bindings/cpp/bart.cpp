@@ -4215,7 +4215,7 @@ internal::PlainMatrix internal::plain_matrix(const Table& data, const std::vecto
 // Of a regression or classification that is its trees alone. log_response: they are of log(y)
 static internal::CheckSubject subject_of_trees(const BartModel& model, bool log_response) {
   using internal::CheckSubject;
-  const BartModel::Data& m = ModelAssembly::data(model);
+  const auto& m = ModelAssembly::data(model);
   CheckSubject s;
   const bool classification = m.scale_.classification;
   s.kind = classification ? CheckSubject::Kind::classes : CheckSubject::Kind::regression;
@@ -4240,7 +4240,7 @@ static internal::CheckSubject subject_of_trees(const BartModel& model, bool log_
     }
   }
   s.design = [model](const Table& data) {
-    const BartModel::Data& d = ModelAssembly::data(model);
+    const auto& d = ModelAssembly::data(model);
     return CheckSubject::Design{d.encode(data), d.features_};
   };
   s.at_new = [model, classification, log_response](const Table& data, const std::vector<double>& y, const std::vector<double>& upper, const double*, int num_threads) {
@@ -4269,7 +4269,7 @@ static internal::CheckSubject subject_of_trees(const BartModel& model, bool log_
     return normal_replicates(draws, model.sigsqs(), training.num_rows, model.num_samples(), log_response, num_draws, seed);
   };
   s.held_out = [model, log_response](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
-    const BartModel::Data& d = ModelAssembly::data(model);
+    const auto& d = ModelAssembly::data(model);
     ModelSpec spec = d.spec_;
     if (d.chains_follow_threads_) {
       spec.num_chains = 1;  // so that the result does not depend on the number of threads

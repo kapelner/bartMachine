@@ -56,7 +56,7 @@ const NamedArray* find_or_null(const Results& r, const std::string& name) {
   }
   return nullptr;
 }
-const std::vector<std::string>& texts_named(const Results& r, const std::string& name) { return find(r, name).texts; }
+const std::vector<std::string>& texts_named(const Results& r, const char* name) { return find(r, name).texts; }
 
 std::string joined(const std::vector<std::string>& parts, const char* between) {
   std::string out;
