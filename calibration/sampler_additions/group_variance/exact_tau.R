@@ -9,10 +9,10 @@ for (e in parse("calibration/stationarity/exact_check.R")) {  # its definitions,
   if (is.call(e) && identical(e[[1]], as.name("<-")) && identical(e[[2]], as.name("ok"))) break
   eval(e)
 }
-compare <- function(shape, rate) {
+compare <- function(shape, rate, half_cauchy = FALSE) {  # half-Cauchy(0, sqrt(rate)) on tau: the shape is not used
   trees <- enumerate(X0, seq_along(y), 0, integer(0), list()); Z <- outer(GROUP, GROUP, "==") * 1
-  lt <- seq(-11, 9, by = 0.1); t2 <- exp(lt)
-  ln_prior <- shape * log(rate) - lgamma(shape) - shape * lt - rate / t2
+  lt <- if (half_cauchy) seq(-26, 12, by = 0.1) else seq(-11, 9, by = 0.1); t2 <- exp(lt)  # the half-Cauchy leaves a posterior with much mass near 0
+  ln_prior <- if (half_cauchy) 0.5 * lt - log(pi) - 0.5 * log(rate) - log1p(t2 / rate) else shape * log(rate) - lgamma(shape) - shape * lt - rate / t2
   key <- vapply(trees, function(t) paste(sort(vapply(t$leaves, paste, "", collapse = ".")), collapse = "|"), "")
   weight <- tapply(vapply(trees, `[[`, 0, "w"), key, sum); leaves <- lapply(trees[match(names(weight), key)], `[[`, "leaves")
   density <- Reduce(`+`, parallel::mclapply(seq_along(leaves), function(i) weight[[i]] * vapply(t2, function(v)
@@ -27,12 +27,13 @@ compare <- function(shape, rate) {
   s["cov_split_prior"] <- list(NULL); s["interaction_groups"] <- list(NULL)
   below <- do.call(rbind, parallel::mclapply(seq_len(runs), function(run) {
     s$seed <- as.integer(Sys.getenv("SEED0", "0")) + run
-    f <- engine$bart_build_augmented_cpp(X0, y, s, list(group = GROUP, num_groups = 3, group_var_shape = shape, group_var_rate = rate), 1L, FALSE, FALSE)
+    f <- engine$bart_build_augmented_cpp(X0, y, s, list(group = GROUP, num_groups = 3, group_var_shape = shape, group_var_rate = rate, group_half_cauchy = as.numeric(half_cauchy)), 1L, FALSE, FALSE)
     t <- log(engine$bart_linear_part_cpp(f$forest, f$augmented)$tau_sq / diff(range(y))^2)
     vapply(at, function(a) mean(t <= a), 0)
   }, mc.cores = CORES))
   se <- apply(below, 2, sd) / sqrt(runs)
-  data.frame(shape, rate, prob = probs, exact_tau_sq = exp(at), share_of_draws_below = colMeans(below), se, z = (colMeans(below) - probs) / se)
+  data.frame(prior = if (half_cauchy) "half-Cauchy" else "inverse gamma", shape = if (half_cauchy) NA else shape, rate, prob = probs, exact_tau_sq = exp(at), share_of_draws_below = colMeans(below), se, z = (colMeans(below) - probs) / se)
 }
-res <- rbind(compare(1.5, 0.1), compare(1, 1))
+res <- if (Sys.getenv("ONLY") == "half-Cauchy") rbind(compare(1, 0.1, TRUE), compare(1, 1, TRUE)) else
+  rbind(compare(1.5, 0.1), compare(1, 1), compare(1, 0.1, TRUE), compare(1, 1, TRUE))
 print(res, digits = 4); write.csv(format(res, digits = 5), out, row.names = FALSE)

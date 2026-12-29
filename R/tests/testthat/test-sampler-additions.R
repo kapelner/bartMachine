@@ -66,6 +66,32 @@ test_that("classification with a linear part works through the latent variables"
 	expect_error(calc_prediction_intervals(bm, d$X[1 : 3, 1 : 3]), "Prediction intervals are for regression")
 })
 
+test_that("the experimental half-Cauchy prior of the random intercepts is off by default and pulls a small variance less upwards", {
+	d = additions_data(400)
+	no_groups = d$f + rnorm(400, 0, 0.3)
+	fit = function(y, prior = NULL){
+		old = options(bartMachine.experimental_group_prior = prior)
+		on.exit(options(old))
+		build_bart_machine(d$X, y, random_intercepts = "g", num_trees = 20, num_burn_in = 200, num_samples = 400, seed = 2, num_chains = 1, verbose = FALSE)
+	}
+	today = fit(no_groups)
+	half_cauchy = fit(no_groups, "half-cauchy")
+	expect_null(today$additions$group$prior)
+	expect_identical(half_cauchy$additions$group$prior, "half-cauchy")
+	expect_null(bartMachine:::additions_for_engine(today$additions, structure(matrix(0, 6, 1), groups = 0 : 5), NULL)$group_half_cauchy)
+	expect_identical(get_linear_part(fit(no_groups))$tau_sq, get_linear_part(today)$tau_sq)
+	expect_lt(median(get_linear_part(half_cauchy)$tau_sq), 0.5 * median(get_linear_part(today)$tau_sq))
+	#large differences between the groups are found with it too, also for two classes and for an ordinal response
+	y = d$f + 3 * d$effects[as.character(d$X$g)]
+	b = get_linear_part(fit(y + rnorm(400, 0, 0.3), "half-cauchy"))$random_intercepts
+	expect_gt(cor(colMeans(b), d$effects[colnames(b)]), 0.98)
+	for (response in list(factor(ifelse(y + rnorm(400) > median(y), "yes", "no"), levels = c("yes", "no")), cut(y + rnorm(400), quantile(y, c(0, 0.3, 0.7, 1)) + c(-9, 0, 0, 9), ordered_result = TRUE))){
+		b = get_linear_part(fit(response, "half-cauchy"))$random_intercepts
+		expect_gt(cor(colMeans(b), d$effects[colnames(b)]), 0.85)
+	}
+	expect_error(fit(no_groups, "half-normal"), "experimental_group_prior")
+})
+
 test_that("the functions that predict at the training rows have the linear covariates and the groups", {
 	d = additions_data(120)
 	models = list(

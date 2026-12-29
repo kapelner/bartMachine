@@ -220,6 +220,47 @@ TEST_CASE("models with additions have the same bits for any number of threads") 
   }
 }
 
+// With weights of 0 the data say nothing, so the draws of tau are from its prior, whose quantiles are known
+TEST_CASE("the prior of the standard deviation of the random intercepts") {
+  const Data d = data(24, 41);
+  const auto x = std::make_shared<const bart::Predictors>(d.x, d.n, d.p);
+  const double pi = 3.14159265358979323846;
+  for (const bool half_cauchy : {true, false}) {
+    for (const double rate : {0.04, 9.0}) {
+      bart::ModelSpec spec;
+      spec.settings.num_trees = 1;
+      spec.settings.num_burn_in = 200;
+      spec.num_samples = 200000;
+      spec.has_seed = true;
+      spec.seed = 17;
+      bart::Augmentation a;
+      a.num_groups = 2;
+      a.group.resize(d.n);
+      for (int i = 0; i < d.n; i++) {
+        a.group[i] = i % 2;
+      }
+      a.weights.assign(d.n, 0.0);
+      a.fixed_sigsq = 1;
+      a.group_var_rate = rate;
+      a.group_half_cauchy = half_cauchy;
+      const bart::AugmentedModel m = bart::build_augmented_model(spec, a, x, d.y, d.x.data(), 1, nullptr);
+      const std::vector<double> tau_sq = bart::linear_part_draws(m.fit).tau_sq;
+      const double range = m.fit.scale.y_max - m.fit.scale.y_min;
+      REQUIRE(tau_sq.size() == 200000);
+      for (const double p : {0.1, 0.25, 0.5, 0.75, 0.9}) {
+        // half-Cauchy: P(tau <= A tan(pi p / 2)) = p, A^2 = rate; InvGamma(1, rate): P(tau^2 <= rate / -ln p) = p
+        const double tan_half = std::tan(pi * p / 2), at = half_cauchy ? rate * tan_half * tan_half : rate / -std::log(p);
+        int below = 0;
+        for (double t : tau_sq) {
+          below += t / (range * range) <= at;
+        }
+        INFO("half-Cauchy " << half_cauchy << " rate " << rate << " p " << p << " share " << below / 200000.0);
+        CHECK(std::fabs(below / 200000.0 - p) < 0.015);
+      }
+    }
+  }
+}
+
 TEST_CASE("additions that do not fit the data are errors") {
   bart::Settings s;
   const auto fails = [&](const std::function<void(bart::Augmentation&)>& set) {

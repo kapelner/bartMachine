@@ -126,3 +126,39 @@ Added after a smoke run of the scripts (12 replicates) and before the full runs:
 coverage near 0.82 to 0.84 and a mean of 1.53. If the prior is the cause, the defect grows as the groups differ less: with tau^2 = 0.1
 the interval should never cover, and the intercepts be shrunk too little, which costs accuracy where groups are small (100 groups of
 5 records), but hardly any with 25 or more records per group.
+
+---
+
+# Part 2: the half-Cauchy prior in the engine
+
+Built as an experimental option, off by default: `options(bartMachine.experimental_group_prior = "half-cauchy")` when the model is built
+(in the engine `Augmentation::group_half_cauchy`). tau ~ half-Cauchy(0, A) by one more draw per sweep: aux | tau^2 ~ InvGamma(1, 1 / A^2 +
+1 / tau^2), then tau^2 | aux, b ~ InvGamma((1 + G) / 2, 1 / aux + sum(b^2) / 2) (Wand et al. 2011). A = sqrt(s0) for a regression, the
+rate of today's prior. For two classes and ordinal responses A = 1, also from today's rate: the noise of the latent variable
+has the standard deviation 1 there, so A is the same thing in both, the scale of the noise.
+
+## The rule, written before the runs
+
+Compared on the same data: P, InvGamma(1, s0), today's; S, InvGamma(0.5, 0.05 s0); H, the half-Cauchy. H is good enough to become the
+default if all of these hold:
+
+1. **tau^2, regression:** in every design with tau^2 > 0 the coverage of the 95% interval plus 2 standard errors is at least 0.93, and no coverage is below 0.90.
+2. **Predictions, simulated regression:** in no design is the RMSE more than 1% above P's (point estimate of the paired difference); the coverage of the prediction intervals is within
+   0.01 of P's; the coverage of the credible intervals of f + b is at least 0.93, or not more than 0.01 below P's.
+3. **Mixing:** where R-hat of tau^2 is above 1.05 in more than 10% of the fits, it must be harmless: the median over the fits of the largest R-hat among 100
+   predictions is at most 0.01 above P's, and chains 20 times as long change the RMSE by less than 1% and the coverage of tau^2 by less than 0.05
+   or 2 standard errors of the paired difference. A bad R-hat of tau^2 that passes this is a matter for the documentation and not for the prior.
+4. **Two classes and ordinal responses:** the RMSE of the probabilities is at most 1% above P's in every design, and the coverage of tau^2 is not
+   more than 0.03 below P's.
+5. **Real data:** on no data set is the RMSE or the log loss worse than P's by more than 1% and by more than 2 standard errors of the paired difference.
+
+If only 3 fails, it is an option at most. If 1 or 2 fails, neither. If S meets the rule and H does not, S is what to propose.
+
+## Predictions, written before the runs
+
+* Regression: H covers 0.93 to 0.96 everywhere, also with tau^2 = 0.1; P covers 0 with 0.1 and about 0.40 to 0.60 with 5 groups and tau^2 = 1; S about 0.91 with 5 groups and 0.1. RMSE of
+  H as S: 5% below P's with 100 groups of 5 and tau^2 = 0.1, no difference with tau^2 of 1 and 4. With no differences at all (tau^2 = 0) H is best.
+* Mixing: H is as slow as S or slower with 100 groups of 5 and tau^2 = 0.1: R-hat of tau^2 above 1.05 in 70 to 90% of the fits, ESS about 40. I expect it
+  to be harmless for the predictions (their R-hat as with P), as the likelihood hardly tells such values of tau^2 apart. This is the least certain of the predictions.
+* Two classes and ordinal: P has the defect too, less than in regression as its rate is 1: with 20 groups and tau^2 = 0.1 coverage of 0.3 to 0.7, with 0.5 about 0.93. H about 0.95. Accuracy the same within 2%.
+* Real data: no visible difference, except perhaps in the data with few records per group (Wages, ohio), either way below 1%.

@@ -574,7 +574,14 @@ class Additions : public ChainExtension {
         b_[g] = rng.normal(sums[g] * variance, variance);
         squares += b_[g] * b_[g];
       }
-      tau2_ = rng.inverse_gamma(a_->group_var_shape + 0.5 * g_count, 1 / (group_rate_ + 0.5 * squares));
+      if (a_->group_half_cauchy) {
+        // tau ~ half-Cauchy(0, A), A^2 = group_rate_, is tau^2 | aux ~ InvGamma(1/2, 1 / aux) with aux ~ InvGamma(1/2, 1 / A^2) (Wand et al. 2011).
+        // aux given tau^2 does not depend on the intercepts, so the old tau^2 is all the state that this needs
+        const double aux = rng.inverse_gamma(1, 1 / (1 / group_rate_ + 1 / tau2_));
+        tau2_ = rng.inverse_gamma(0.5 + 0.5 * g_count, 1 / (1 / aux + 0.5 * squares));
+      } else {
+        tau2_ = rng.inverse_gamma(a_->group_var_shape + 0.5 * g_count, 1 / (group_rate_ + 0.5 * squares));
+      }
     }
     for (int i = 0; i < n_; i++) {
       offset_[i] = linear[i] + (a_->num_groups > 0 ? b_[a_->group[i]] : 0);
