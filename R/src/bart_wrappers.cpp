@@ -175,13 +175,14 @@ ModelMatrix select_rows(const ModelMatrix& m, const std::vector<int>& rows) {
 
 // One model of a wrapper on the matrix m, whose first p columns are the covariates' (from C columns of data)
 FittedModel fit_one(const Options& user, int p, int C, const ModelMatrix& m, std::vector<double> y, bool classification, int k, bool in_sample,
-                    int num_threads, const BetweenSlices& between_slices) {
+                    int num_threads, const BetweenSlices& between_slices, std::vector<double> fixed_split_probs = {}) {
   const ModelColumns columns = model_columns(user, m, p, C);
   const Options& options = columns.options;
   FittedModel out;
   out.spec = model_spec(options, m, classification, num_threads);
   out.spec.num_samples = num_samples_of(options, false);  // the same for every model, as their draws are combined
   out.spec.settings.interaction_groups = columns.groups;
+  out.spec.settings.fixed_split_probs = std::move(fixed_split_probs);
   if (out.spec.has_seed && k > 0) {
     out.spec.seed = derive_seed(options.seed, k);
   }
@@ -447,6 +448,11 @@ CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const dou
   check_argument(o.overlap_rule == OverlapRule::sd ? cut >= 0 : cut > 0 && cut < 1,
                  "overlap_cut must be at least 0 for the sd rule and in (0, 1) for the chisq rule");
 
+  check_argument(o.treatment_share >= 0 && o.propensity_share >= 0 && o.treatment_share + o.propensity_share < 1,
+                 "the fixed shares of the splits must not be negative and their sum must be below 1");
+  check_argument((o.treatment_share == 0 && o.propensity_share == 0) || o.sparse == 1, "fixed shares of the splits need sparse = TRUE");
+  check_argument(o.propensity_share == 0 || !o.propensity.empty() || o.estimate_propensity, "a share for the propensity score needs a propensity score");
+
   const ModelMatrix m = covariate_matrix(covariates, n, o);
   const int p = static_cast<int>(m.names.size()), D = static_cast<int>(covariates.size());
   check_column_options(o, p, D, o.propensity.empty() && !o.estimate_propensity ? 1 : 2);
@@ -473,7 +479,15 @@ CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const dou
   if (!out.propensity.empty()) {
     append_column(design, "propensity_score", out.propensity);
   }
-  out.outcome = fit_one(o, p, D, design, std::vector<double>(y, y + n), o.binary, 0, false, num_threads, between_slices);
+  std::vector<double> fixed_split_probs;
+  if (o.treatment_share > 0 || o.propensity_share > 0) {
+    fixed_split_probs.assign(design.names.size(), 0.0);
+    fixed_split_probs[p] = o.treatment_share;
+    if (!out.propensity.empty()) {
+      fixed_split_probs[p + 1] = o.propensity_share;
+    }
+  }
+  out.outcome = fit_one(o, p, D, design, std::vector<double>(y, y + n), o.binary, 0, false, num_threads, between_slices, std::move(fixed_split_probs));
   out.effects = effects_on(view_of(out.outcome), m, out.propensity, o.coverage, num_threads);
   causal_summaries(out, z, n, out.outcome.view().num_samples, o, cut);
   return out;

@@ -153,3 +153,21 @@ test_that("the sparse prior is off by default here, in both models, and on in th
 	same_as_sparse(bart_machine_hurdle, X_causal, pmax(0, y_causal))
 	same_as_sparse(bart_machine_recurrent, X_causal, lapply(time, function(t) seq_len(t - 1)), time)
 })
+
+test_that("experimental: columns exempt from the sparse prior keep their fixed share of the splits", {
+	exempt = function(...) causal_fit(sparse = TRUE, .fixed_split_shares = c(...))
+	on = causal_fit(sparse = TRUE)
+	expect_identical(exempt(treatment = 0)$cate_draws, on$cate_draws)
+	expect_null(on$outcome_model$settings$fixed_split_probs)
+	one = exempt(treatment = 0.2)
+	expect_identical(one$propensity, on$propensity) #the propensity model has no treatment
+	expect_false(identical(one$cate_draws, on$cate_draws))
+	expect_equal(one$outcome_model$split_probs[3], 0.2)
+	expect_equal(sum(one$outcome_model$split_probs), 1)
+	both = exempt(propensity_score = 0.1, treatment = 0.3)
+	expect_equal(both$outcome_model$split_probs[3:4], c(0.3, 0.1))
+	expect_error(causal_fit(.fixed_split_shares = c(treatment = 0.2)), "sparse = TRUE")
+	expect_error(exempt(treatment = 0.6, propensity_score = 0.4), "below 1")
+	expect_error(exempt(x1 = 0.2), "fixed_split_shares")
+	expect_error(causal_fit(sparse = TRUE, propensity = FALSE, .fixed_split_shares = c(propensity_score = 0.2)), "needs a propensity score")
+})

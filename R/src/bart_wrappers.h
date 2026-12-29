@@ -93,6 +93,9 @@ struct CausalOptions : WrapperOptions {
   double overlap_cut = NaN;         // NaN: 1 for sd, 0.05 for chisq
   bool exclude_flagged = false;     // leave the flagged units out of the averages
   double coverage = 0.95;           // of the credible intervals
+  // Experimental, with sparse = 1 only: fixed shares of the splits of the outcome model for the columns "treatment" and "propensity_score", which are then exempt from the
+  // sparse Dirichlet prior of the covariates (Settings::fixed_split_probs). 0: not exempt
+  double treatment_share = 0, propensity_share = 0;
 };
 
 // The individual effects at some rows

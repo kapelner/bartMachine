@@ -136,7 +136,10 @@ bart_machine_causal = function(X, treatment, y, propensity = TRUE, event_level =
 	if (method == "bcf"){
 		return(causal_bcf(X, treatment, y, propensity, event_level, conf_level, overlap_rule, overlap_cut, exclude_flagged, list(...)))
 	}
-	settings = wrapper_settings(list(...), X, if (isFALSE(propensity)) "treatment" else c("treatment", "propensity_score"),
+	dots = list(...)
+	shares = causal_split_shares(dots$.fixed_split_shares) #experimental, see there
+	dots$.fixed_split_shares = NULL
+	settings = wrapper_settings(dots, X, if (isFALSE(propensity)) "treatment" else c("treatment", "propensity_score"),
 		own_defaults = list(sparse = FALSE)) #the sparse prior shrinks small average effects (calibration/causal/small_effects)
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)
 	n = nrow(X)
@@ -154,7 +157,8 @@ bart_machine_causal = function(X, treatment, y, propensity = TRUE, event_level =
 	}
 	fit = bart_causal_fit_cpp(columns, n, as.numeric(z), response$y, settings$options, settings$prior,
 		list(binary = response$outcome == "binary", estimate_propensity = isTRUE(propensity), propensity = given, overlap_rule = overlap_rule,
-			overlap_cut = if (is.null(overlap_cut)) NA_real_ else overlap_cut, exclude_flagged = exclude_flagged, coverage = conf_level),
+			overlap_cut = if (is.null(overlap_cut)) NA_real_ else overlap_cut, exclude_flagged = exclude_flagged, coverage = conf_level,
+			fixed_split_shares = shares),
 		as.integer(bart_machine_num_cores()))
 	estimates = data.frame(estimand = c("ATE", "ATT", "ATC"), estimate = fit$estimates[, 1], sd = fit$estimates[, 2], lower = fit$estimates[, 3],
 		upper = fit$estimates[, 4], n = fit$num_averaged)
@@ -211,6 +215,20 @@ causal_bcf = function(X, treatment, y, propensity, event_level, conf_level, over
 		overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) (if (overlap_rule == "sd") 1 else 0.05) else overlap_cut,
 		exclude_flagged = exclude_flagged, num_units = n, num_treated = sum(z), settings = c(list(use_missing_data = FALSE), dots), method = "bcf"), #same bits: a count of 0/1 values
 		class = "bartMachineCausal")
+}
+
+##private, experimental (calibration/causal/treatment_outside_sparse/): .fixed_split_shares, an argument in ... of bart_machine_causal that is not
+##documented for users and may change or go: c(treatment = , propensity_score = ), the fixed shares of the splits of the columns that are exempt from
+##the sparse prior of the covariates (sparse = TRUE). One left out or 0 is not exempt. NULL, the default, or both numbers for the engine
+causal_split_shares = function(shares){
+	if (is.null(shares)){
+		return(NULL)
+	}
+	assert_numeric(shares, lower = 0, upper = 1, any.missing = FALSE, min.len = 1, names = "unique", .var.name = ".fixed_split_shares")
+	assert_subset(names(shares), c("treatment", "propensity_score"), .var.name = "names(.fixed_split_shares)")
+	both = c(treatment = 0, propensity_score = 0)
+	both[names(shares)] = shares
+	as.numeric(both)
 }
 
 ##private: the treatment as 0 and 1
