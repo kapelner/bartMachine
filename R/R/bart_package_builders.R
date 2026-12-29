@@ -563,7 +563,11 @@ build_bart_machine_without_gibbs_sampling = function(...){
 	assign("SKIP_GIBBS_SAMPLING", TRUE, bartMachine_globals)
 	on.exit(assign("SKIP_GIBBS_SAMPLING", FALSE, bartMachine_globals))
 	template = build_bart_machine(...)
-	stop_if_sampler_additions(template, "Cross-validation", ordinal_ok = TRUE)
+	stop_if_quantile(template, "Cross-validation")
+	if (!supports_k_fold_cv(template)){
+		stop("Cross-validation does not support models with linear_covariates, random_intercepts, censoring or nonparametric_errors = TRUE, unless the response is ordinal.",
+			call. = FALSE)
+	}
 	template
 }
 
@@ -647,7 +651,8 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		share_models = TRUE,
 		num_cuts_cvs = list(NULL),
 		sample_k_cvs = NULL,
-		sparse_cvs = NULL){
+		sparse_cvs = NULL,
+		heteroskedastic_cvs = NULL){
   dots = accept_old_names(list(...), pass_on = TRUE)
 	
   # Validate arguments
@@ -662,7 +667,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   assert_flag(use_xoshiro)
   assert_flag(verbose)
   loss_given = !missing(loss_function)
-  assert_choice(loss_function, c("Brier", "Log", "misclassification", "RPS"))
+  assert_choice(loss_function, c("Brier", "Log", "misclassification", "RPS", REGRESSION_LOSSES))
   assert_int(num_chains, lower = 1, null.ok = TRUE)
   assert_flag(dispersed_starts)
   assert_count(thin, positive = TRUE)
@@ -689,11 +694,13 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
   dots = cuts_resolved$dots
   #num_cuts is shown (describe, cv_stats, cv_trials) only when it is cross-validated or set
   show_cuts = length(num_cuts_cvs) > 1 || !is.null(num_cuts_cvs[[1]])
-  #sample_k and sparse are compared (and shown) only with both values; one value is the argument of bartMachine
+  #sample_k, sparse and heteroskedastic are compared (and shown) only with both values; one value is the argument of bartMachine
   dots = resolve_flag_cvs("sample_k", sample_k_cvs, dots)
   dots = resolve_flag_cvs("sparse", sparse_cvs, dots)
   show_sample_k = length(sample_k_cvs) > 1
   show_sparse = length(sparse_cvs) > 1
+  dots = resolve_flag_cvs("heteroskedastic", heteroskedastic_cvs, dots)
+  show_heteroskedastic = length(heteroskedastic_cvs) > 1
 
 	if ((is.null(X) && is.null(Xy)) || is.null(y) && is.null(Xy)){
 		stop("Give the training data as X (a data frame) and y, or as a data frame Xy whose response is the column named \"y\".", call. = FALSE)
@@ -711,6 +718,15 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		stop("folds_vec must give the fold of each row: a vector of integers, one per row of X.", call. = FALSE)  
 	}
 	
+	if (!is.numeric(y)){
+		if (loss_given && loss_function %in% REGRESSION_LOSSES){
+			stop("loss_function = \"", loss_function, "\" is for regression", if (loss_function == "log_density") ": the log loss (\"Log\") is its counterpart for a factor", ".",
+				call. = FALSE)
+		}
+		if (show_heteroskedastic){
+			stop("heteroskedastic_cvs is for regression: a factor has no noise whose variance could depend on the predictors.", call. = FALSE)
+		}
+	}
 	is_ordinal = is.ordered(y) && nlevels(y) > 2
 	if (is_ordinal && !loss_given){ #the Brier score of binary classification, for ordered levels
 		loss_function = "RPS"
@@ -753,6 +769,8 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 			k_cvs = c(0.5, 1, 2)
 		}
 	} else { #i.e. regression...
+		#the RMSE sees the mean only, so it cannot tell whether the noise varies. The losses of classification mean nothing here and count as not given
+		loss_function = if (loss_given && loss_function %in% REGRESSION_LOSSES) loss_function else if (show_heteroskedastic) "log_density" else "rmse"
 		if (is.null(k_cvs)){
 			k_cvs = c(2, 3, 5)
 		}
@@ -774,22 +792,36 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		paste0("  bartMachine CV ", what, ": k: ", grid$k[g], if (pred_type == "regression") paste0(" nu, q: ", grid$nu[g], ", ", grid$q[g]), " m: ",
 			grid$num_trees[g], if (length(alpha_cvs) > 1) paste0(" alpha: ", grid$alpha[g]),
 			if (show_cuts) paste0(" num_cuts: ", if (is.na(grid$num_cuts[g])) "none" else grid$num_cuts[g]),
-			if (show_sample_k) paste0(" sample_k: ", grid$sample_k[g]), if (show_sparse) paste0(" sparse: ", grid$sparse[g]), " \n")
+			if (show_sample_k) paste0(" sample_k: ", grid$sample_k[g]), if (show_sparse) paste0(" sparse: ", grid$sparse[g]),
+			if (show_heteroskedastic) paste0(" heteroskedastic: ", grid$heteroskedastic[g]), " \n")
 	}
 	more_args = c(list(use_xoshiro = use_xoshiro, num_chains = num_chains, dispersed_starts = dispersed_starts, thin = thin), dots)
-	#num_cuts, sparse and sample_k are settings of the whole model, not of a grid point, so the grid or the search is run once per variant, a
-	#combination of their values, with the same folds and seed. num_cuts is the outermost loop, then sparse, then sample_k: a tie in the
-	#out-of-fold error goes to the earlier value. A NULL is not passed on. Where k is drawn it is only the start, so that one k is tried
-	base_grid = grid
-	drawn_grid = unique(within(base_grid, k <- 2))
+	#num_cuts, sparse, sample_k and heteroskedastic are settings of the whole model, not of a grid point, so the grid or the search is run once per variant, a
+	#combination of their values, with the same folds and seed. num_cuts is the outermost loop, then sparse, sample_k and heteroskedastic: a tie in the
+	#out-of-fold error goes to the earlier value. A NULL is not passed on. Where k is drawn it is only the start, so that one k is tried; a variance forest takes
+	#the place of sigma^2 and its prior, so that one pair of nu and q is tried, the first
+	grid_of = function(sample_k, heteroskedastic){
+		if (isTRUE(sample_k)){
+			grid$k = 2
+		}
+		if (isTRUE(heteroskedastic)){
+			grid$nu_q = 1L
+			grid$nu = nu_q_cvs[[1]][1]
+			grid$q = nu_q_cvs[[1]][2]
+		}
+		if (isTRUE(sample_k) || isTRUE(heteroskedastic)) unique(grid) else grid
+	}
 	variants = list()
 	for (cuts in num_cuts_cvs){
 		for (sparse in if (show_sparse) sparse_cvs else list(NULL)){
 			for (sample_k in if (show_sample_k) sample_k_cvs else list(NULL)){
-				variants[[length(variants) + 1]] = list(args = c(more_args, list(num_cuts = cuts)[!is.null(cuts)], list(sparse = sparse)[!is.null(sparse)],
-						list(sample_k = sample_k)[!is.null(sample_k)]), grid = if (isTRUE(sample_k)) drawn_grid else base_grid,
-					shown = data.frame(num_cuts = if (is.null(cuts)) NA_integer_ else as.integer(cuts), sample_k = isTRUE(sample_k), sparse = isTRUE(sparse),
-						variant = length(variants) + 1L))
+				for (heteroskedastic in if (show_heteroskedastic) heteroskedastic_cvs else list(NULL)){
+					variants[[length(variants) + 1]] = list(args = c(more_args, list(num_cuts = cuts)[!is.null(cuts)], list(sparse = sparse)[!is.null(sparse)],
+							list(sample_k = sample_k)[!is.null(sample_k)], list(heteroskedastic = heteroskedastic)[!is.null(heteroskedastic)]),
+						grid = grid_of(sample_k, if (show_heteroskedastic) heteroskedastic else dots$heteroskedastic),
+						shown = data.frame(num_cuts = if (is.null(cuts)) NA_integer_ else as.integer(cuts), sample_k = isTRUE(sample_k), sparse = isTRUE(sparse),
+							heteroskedastic = isTRUE(heteroskedastic), variant = length(variants) + 1L))
+				}
 			}
 		}
 	}
@@ -799,7 +831,7 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		budget_of = function(v) if (is.null(search_budget)) nrow(v$grid) else as.integer(search_budget)
 		if (verbose){
 			budgets = unique(vapply(variants, budget_of, 0L))
-			compared = c("num_cuts", "sample_k", "sparse")[c(length(num_cuts_cvs) > 1, show_sample_k, show_sparse)]
+			compared = c("num_cuts", "sample_k", "sparse", "heteroskedastic")[c(length(num_cuts_cvs) > 1, show_sample_k, show_sparse, show_heteroskedastic)]
 			cat(paste0("  bartMachine CV searches (", search, ") with the work of ", paste(budgets, collapse = " or "), " settings",
 				if (length(variants) > 1) paste0(" for each of the ", length(variants), if (length(compared) == 1) " values of " else " combinations of ",
 					paste(compared, collapse = ", ")), "\n"))
@@ -807,26 +839,31 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		trials = do.call(rbind, lapply(variants, function(v){
 			with_variant(if (pred_type == "ordinal") search_ordinal_hyperparameters(X, y, folds_vec, v$grid, search, budget_of(v), loss_function, v$args,
 				verbose, cv_chain_share) else search_hyperparameters(X, y, folds_vec, v$grid, search, budget_of(v),
-				if (pred_type == "regression") "rmse" else loss_function, v$args, verbose, cv_chain_share, share_models), v)
+				loss_function, v$args, verbose, cv_chain_share, share_models), v)
 		}))
 		#every setting once, with the error from its longest chains
 		grid = trials[order(-trials$share, trials$round), ]
 		grid = grid[!duplicated(grid[, c("k", "nu", "q", "num_trees", "alpha", "variant")]), ]
 		oos_errors = grid$oos_error
-		trials = trials[, setdiff(names(trials), c("variant", "num_cuts"[!show_cuts], "sample_k"[!show_sample_k], "sparse"[!show_sparse]))]
+		trials = trials[, setdiff(names(trials), c("variant", "num_cuts"[!show_cuts], "sample_k"[!show_sample_k], "sparse"[!show_sparse],
+			"heteroskedastic"[!show_heteroskedastic]))]
 	} else {
 		grid = do.call(rbind, lapply(variants, function(v) with_variant(v$grid, v)))
 		if (verbose){
 			cat(paste0(vapply(seq_len(nrow(grid)), describe, "", what = "try"), collapse = ""))
 		}
-		#out-of-fold error: RMSE for regression, the chosen loss_function for classification
+		#out-of-fold error: the chosen loss_function; for "log_density", which is better the larger it is, its negative
+		density = loss_function == "log_density"
 		oos_errors = unlist(lapply(variants, function(v){
 			if (pred_type == "ordinal"){
 				cv = cross_validate_ordinal_grid(X, y, folds_vec, v$grid, v$args, verbose, cv_chain_share)
 				return(vapply(seq_len(nrow(v$grid)), function(g) ordinal_errors(y, y_levels, cv$probabilities[, , g])[[loss_function]], 0))
 			}
-			cv = cross_validate_grid(X, y, folds_vec, v$grid, v$args, verbose, cv_chain_share, share_models)
+			cv = cross_validate_grid(X, y, folds_vec, v$grid, v$args, verbose, cv_chain_share, share_models, density)
 			vapply(seq_len(nrow(v$grid)), function(g){
+				if (density){
+					return(-bart_log_score_cpp(cv$ln_density[, g])[["mean"]])
+				}
 				results = out_of_fold_results(cv$template, y, cv$y_hat[, g], folds_vec)
 				if (pred_type == "regression"){
 					results$rmse
@@ -852,10 +889,13 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 	bart_machine_cv = do.call(build_bart_machine, c(list(X, y, num_trees = grid$num_trees[best], k = grid$k[best], nu = grid$nu[best],
 			q = grid$q[best], alpha = grid$alpha[best], verbose = verbose), variants[[grid$variant[best]]]$args))
 
-	#give the user some cv_stats ordered by the best (ie lowest) oosrmse; alpha is the last column so that the columns before it keep
-	#their positions from before alpha_cvs existed
+	#give the user some cv_stats ordered by the best (ie lowest) out-of-fold error; alpha is the last column so that the columns before it keep
+	#their positions from before alpha_cvs existed. The negated log density can be of any sign, so the percentage is that of its exponential, which is on the scale
+	#of y as the RMSE is: how much larger the density of a held-out response is, as a geometric mean, with the best settings
+	percent_diff = if (loss_function == "log_density") (bart_exp_cpp(oos_errors - oos_errors[best]) - 1) * 100 else
+		(oos_errors - oos_errors[best]) / oos_errors[best] * 100
 	cv_stats = cbind(k = grid$k, nu = grid$nu, q = grid$q, num_trees = grid$num_trees, oos_error = oos_errors,
-		"% diff with lowest" = (oos_errors - oos_errors[best]) / oos_errors[best] * 100, alpha = grid$alpha)
+		"% diff with lowest" = percent_diff, alpha = grid$alpha)
 	if (show_cuts){ #after alpha, for the same reason; NA: the nodes' distinct values
 		cv_stats = cbind(cv_stats, num_cuts = grid$num_cuts)
 	}
@@ -865,14 +905,17 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 	if (show_sparse){
 		cv_stats = cbind(cv_stats, sparse = grid$sparse)
 	}
+	if (show_heteroskedastic){ #1: nu and q are those of the model, on which they have no effect
+		cv_stats = cbind(cv_stats, heteroskedastic = grid$heteroskedastic)
+	}
 	bart_machine_cv$cv_stats = cv_stats[order(!full_length, oos_errors), , drop = FALSE] #drop = FALSE keeps a one-row grid a matrix
 	bart_machine_cv$cv_trials = trials #NULL for a grid, so not there
-	bart_machine_cv$cv_loss_function = if (pred_type == "regression") "rmse" else loss_function
+	bart_machine_cv$cv_loss_function = loss_function
 	bart_machine_cv$folds = folds_vec
 	bart_machine_cv
 }
 
-##private: the arguments passed on with sample_k or sparse (name) in them if its _cvs argument has one value. Nothing changes if that is NULL, and
+##private: the arguments passed on with sample_k, sparse or heteroskedastic (name) in them if its _cvs argument has one value. Nothing changes if that is NULL, and
 ##it is an error to give both arguments
 resolve_flag_cvs = function(name, values, dots){
 	if (is.null(values)){

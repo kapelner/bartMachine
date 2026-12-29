@@ -144,7 +144,8 @@ test_that("without test data one line says how to get the held-out error", {
   expect_match(hint(m), "summary(model, new_data = , new_y = ), or k_fold_cv()", fixed = TRUE)
   expect_false(any(grepl("held_out", names(summary(m, verbose = FALSE)))))
   #what k_fold_cv() does not support
-  expect_no_match(hint(cov_fit(s$X, s$y, heteroskedastic = TRUE)), "k_fold_cv")
+  expect_no_match(hint(cov_fit(s$X, s$y, linear_covariates = names(s$X)[1])), "k_fold_cv")
+  expect_match(hint(cov_fit(s$X, s$y, heteroskedastic = TRUE)), "k_fold_cv")
 })
 
 test_that("bad or unusable test data are errors", {
@@ -220,13 +221,13 @@ test_that("the diagnostics name k_fold_cv() only for models that it supports", {
   test_data_only <- list(advice = "  compare settings by their held-out error (test data), not by R-hat.", k_fold_cv = FALSE)
   expect_identical(said(s$X, s$y, linear_covariates = names(s$X)[1]), test_data_only)
   expect_identical(said(group, s$y, random_intercepts = "g"), test_data_only)
-  expect_identical(said(s$X, s$y, heteroskedastic = TRUE), test_data_only)
-  expect_error(k_fold_cv(s$X, s$y, heteroskedastic = TRUE), "Cross-validation does not support")
+  expect_error(k_fold_cv(group, s$y, random_intercepts = "g"), "Cross-validation does not support")
   level <- cut(s$y, 3, labels = c("low", "mid", "high"), ordered_result = TRUE)
   both <- list(advice = "  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.", k_fold_cv = TRUE)
   for (y in list(s$y, level)) {
     expect_identical(said(s$X, y), both)
   }
+  expect_identical(said(s$X, s$y, heteroskedastic = TRUE), both)
   #k_fold_cv() takes ordinal models with these additions
   expect_identical(said(group, level, linear_covariates = names(s$X)[1], random_intercepts = "g"), both)
 })

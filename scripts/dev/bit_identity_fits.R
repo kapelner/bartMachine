@@ -50,6 +50,18 @@ if (exists("bart_machine_causal")) { # 2.3.0: the models built on the fits; spar
   res$hurdle <- predict(wrapper(bart_machine_hurdle, X, pmax(0, y - 5)), X)$summary
   res$bcf <- wrapper(bart_machine_bcf, X, z, y, verbose = FALSE)$ate_draws
 }
+if (packageVersion("bartMachine") >= "2.3.0") { # cross-validation
+  cv <- list(num_burn_in = 50, num_samples = 200, num_chains = 1, seed = 7, sparse = FALSE, verbose = FALSE)
+  for (kind in c("regression", "classification")) {
+    response <- if (kind == "regression") y else y_class
+    folds <- do.call(k_fold_cv, c(list(X, response, num_trees = 20), cv))
+    res[[paste0("k_fold_cv_", kind)]] <- if (is.null(folds$phat)) folds$y_hat else folds$phat
+    for (search in c("grid", "halving", "bayesopt")) {
+      tuned <- do.call(bartMachineCV, c(list(X, response, num_trees_cvs = c(5, 10), k_cvs = c(2, 3), search = search), cv))
+      res[[paste("cv", search, kind, sep = "_")]] <- list(tuned$cv_stats, tuned$cv_trials, predict(tuned, X))
+    }
+  }
+}
 res <- res[!vapply(res, is.null, TRUE)]
 saveRDS(res, out)
 cat("saved", length(res), "results to", out, "\n")

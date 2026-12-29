@@ -858,17 +858,24 @@ Rcpp::NumericVector bart_ols_leverages_cpp(Rcpp::NumericMatrix x) {
   return Rcpp::wrap(bart::LeastSquares({x.begin(), x.nrow(), x.ncol()}, false).leverages());
 }
 
-// grid: a matrix with the columns k, nu, the quantile of the prior of sigma^2, alpha and the number of trees
+// grid: a matrix with the columns k, nu, the quantile of the prior of sigma^2, alpha and the number of trees. variance_trees: 0, or of heteroskedastic models.
+// density: the result has the log predictive densities too, as its attribute ln_density; log_response: y is the logarithm of the response, whose density they are of
 // [[Rcpp::export]]
 Rcpp::NumericMatrix bart_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
                                             std::vector<int> fold, int num_folds, Rcpp::NumericMatrix grid, bool share_models,
-                                            int num_cores, bool verbose) {
+                                            int num_cores, bool verbose, int variance_trees = 0, bool log_response = false, bool density = false) {
   std::vector<bart::GridPoint> points;
   for (int g = 0; g < grid.nrow(); g++) {
     points.push_back({grid(g, 0), grid(g, 1), grid(g, 2), grid(g, 3), static_cast<int>(grid(g, 4))});
   }
-  return matrix(bart::cross_validate(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, points, num_cores,
-                                     dots(verbose), share_models ? bart::LEAST_SHARE : 2), x.nrow(), grid.nrow());
+  std::vector<double> ln_density;
+  Rcpp::NumericMatrix y_hat = matrix(bart::cross_validate(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, points, num_cores,
+                                                          dots(verbose), share_models ? bart::LEAST_SHARE : 2, {variance_trees, log_response},
+                                                          density ? &ln_density : nullptr), x.nrow(), grid.nrow());
+  if (density) {
+    y_hat.attr("ln_density") = matrix(ln_density, x.nrow(), grid.nrow());
+  }
+  return y_hat;
 }
 
 namespace {
@@ -907,12 +914,12 @@ Rcpp::NumericMatrix trials_to_r(const std::vector<bart::Trial>& trials) {
 Rcpp::NumericMatrix bart_search_hyperparameters_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
                                                     std::vector<int> fold, int num_folds, Rcpp::NumericMatrix ranges, std::string method,
                                                     int budget, std::string loss, double prob_rule, int seed, bool share_models, int num_cores,
-                                                    bool verbose) {
+                                                    bool verbose, int variance_trees = 0, bool log_response = false) {
   return trials_to_r(bart::search_hyperparameters(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, hyperparameter_ranges(ranges),
                                                   search_method(method), budget,
-                                                  loss == "rmse" ? bart::Loss::rmse : loss == "Brier" ? bart::Loss::brier : loss == "Log" ? bart::Loss::log
-                                                                                                                      : bart::Loss::misclassified,
-                                                  prob_rule, seed, num_cores, dots(verbose), share_models ? bart::LEAST_SHARE : 2));
+                                                  loss == "rmse" ? bart::Loss::rmse : loss == "log_density" ? bart::Loss::log_density : loss == "Brier" ? bart::Loss::brier
+                                                  : loss == "Log" ? bart::Loss::log : bart::Loss::misclassified,
+                                                  prob_rule, seed, num_cores, dots(verbose), share_models ? bart::LEAST_SHARE : 2, {variance_trees, log_response}));
 }
 
 // [[Rcpp::export]]
