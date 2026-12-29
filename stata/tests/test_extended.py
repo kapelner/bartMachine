@@ -169,7 +169,7 @@ def test_the_models_are_rs(stata, name, tmp_path):
         assert abs(sum(v[0] for v in stata.matrix("m_importance")[0]) - 1) < 1e-12
         again = ordinal and model == "bartmachine"  # an ordinal model of this session, whose link is known, can be fitted again (test_ordinal.py)
         assert stata.call("importance", model=model, options="num_replicates(2)").rc == (0 if again else 198)
-        if name != "of_log":  # which k_fold_cv can fit again
+        if name not in ("of_log", "heteroskedastic"):  # which k_fold_cv can fit again
             assert stata.call("cv", model=model, options="k_folds(2)").rc == (0 if again else 198)
 
 
@@ -200,6 +200,23 @@ def test_models_of_the_logarithm_of_the_response(stata, tmp_path):
     assert [row[names.index(name)] for name in ("k", "nu", "q", "num_trees", "oos_error", "alpha") for row in stats] == want["tuned.stats"]
     stata.set_data({name: values[:9] for name, values in DATA.items()})
     assert predicted(stata, "bartmachine", "mean") == want["tuned.mean"]
+    # with noise that depends on the predictors
+    stata.set_data(with_folds)
+    noise = "heteroskedastic num_variance_trees(5) loss_function(log_density)"
+    stata.ok("cv", model="plain", options=f"folds_vec(fold) generate(oof) pointwise_log_density(ld) response_transform(log) {noise} nolog")
+    assert stata.column("oof1") == want["cv_hetero.y_hat"] and stata.column("ld1") == want["cv_hetero.pointwise_log_density"]
+    errors, _, names = stata.matrix("m_errors")
+    assert {f"cv_hetero.{name}": [value] for name, value in zip(names, errors[0])} == {
+        key: v for key, v in want.items() if key.startswith("cv_hetero.") and key not in ("cv_hetero.y_hat", "cv_hetero.pointwise_log_density")}
+    result = stata.ok("fit_cv", depvar="time", indepvars="x1 x2 g", factorvars="g",
+                      options="num_trees_cvs(5 10) k_cvs(2 3) nu_q_cvs(3 0.9) heteroskedastic_cvs(0 1) num_variance_trees(5) folds_vec(fold) response_transform(log) "
+                              "num_burn_in(50) num_samples(100) num_chains(2) seed(7) nolog")
+    stats, _, names = stata.matrix("m_cv_stats")
+    columns = ("k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic")
+    assert [row[names.index(name)] for name in columns for row in stats] == want["tuned_hetero.stats"]
+    assert ("heteroskedastic" in result.macros["best_options"].split()) == (want["tuned_hetero.stats"][6 * len(stats)] == 1)
+    stata.set_data({name: values[:9] for name, values in DATA.items()})
+    assert predicted(stata, "bartmachine", "mean") == want["tuned_hetero.mean"]
 
     # the residuals are those of the logarithm, and the check still sees that the data changed
     stata.set_data(DATA)

@@ -145,6 +145,7 @@ struct Fitted {
   std::vector<std::string> linear;
   std::string group;
   int ordinal_link = -1;
+  int num_variance_trees = -1;  // of a heteroskedastic model of this session, likewise: num_variance_trees()
   double conf_level = 0.95;  // of a causal forest: that of the fit, which its results do not say
   std::map<std::string, MakeFigure> figures;
 
@@ -155,6 +156,7 @@ struct Fitted {
     return extended != nullptr ? bart_extended_is_classification(extended.get()) != 0 : model != nullptr && bart_is_classification(model.get()) != 0;
   }
   bool of_log() const { return extended != nullptr && bart_extended_is_log_response(extended.get()) != 0; }  // response_transform(log)
+  bool heteroskedastic() const { return extended != nullptr && bart_extended_is_heteroskedastic(extended.get()) != 0; }
   double quantile() const { return extended == nullptr ? std::numeric_limits<double>::quiet_NaN() : bart_extended_quantile(extended.get()); }  // NaN: not a model of one
   bool use_missing() const { return options["use_missing_data"].truth(); }
   std::vector<std::string> features() const;

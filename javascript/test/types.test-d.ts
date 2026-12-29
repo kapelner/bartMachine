@@ -103,6 +103,10 @@ async function studies(): Promise<void> {
   });
   const sigsqs: Float64Array = chosen.model.getSigsqs();
   const trials: Float64Array | undefined = chosen.cvTrials?.round;
+  const noise = await bart.bartMachineCV(x, [1, 2, 3], { heteroskedasticCvs: [false, true], numVarianceTrees: 5, lossFunction: "log_density" });
+  const varies: boolean = noise.model instanceof bart.ExtendedModel ? noise.model.heteroskedastic : noise.model.numTrees > 0;
+  const allVary: boolean = (await bart.bartMachineCV(x, [1, 2, 3], { heteroskedastic: true })).model.heteroskedastic;
+  const densities: number | undefined = (await kFoldCv(x, [1, 2, 3], {}, { lossFunction: "log_density", heteroskedastic: true, numVarianceTrees: 5 })).pointwiseLogDensity?.get(0, 0);
   const several = await bart.bartMachineCV(x, ["x", "y", "z"], { multiclassMethod: "sequential", kCvs: [1, 2] });
   if (several.model instanceof bart.MulticlassModel) await several.model.bartMachineConvergenceDiagnostics(x, { numRows: 2 });
   const selected = await bart.varSelectionByPermuteCv(x, [1, 2, 3], { kFolds: 3, numTreesFinal: 10, model: { seed: 1 }, verbose: true });
@@ -115,7 +119,7 @@ async function studies(): Promise<void> {
   await bart.bartMachineCV(x, [1, 2, 3], { numTrees: 5 });
   // @ts-expect-error there is no such search
   await bart.bartMachineCV(x, [1, 2, 3], { search: "genetic" });
-  void [best, wrong, sigsqs, trials, names, share, model.getVarCountsOverChain({ type: "trees" })];
+  void [best, wrong, varies, allVary, densities, sigsqs, trials, names, share, model.getVarCountsOverChain({ type: "trees" })];
 }
 
 async function extended(): Promise<void> {

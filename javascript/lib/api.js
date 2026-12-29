@@ -146,9 +146,11 @@ const warn = (text) => {
   if (text !== "") console.warn(text);
 };
 
-// What the choice among classification models minimizes, the searches and the rules of the selection, by the engine's numbers
-const LOSSES = ["brier", "log", "misclassification"];
-const ORDINAL_LOSSES = [...LOSSES, "rps"];
+// What the choice among models minimizes, by the engine's numbers. The engine refuses the last two for classes
+const LOSS_CODES = ["brier", "log", "misclassification", "rps", "rmse", "log_density"];
+const LOSSES = LOSS_CODES.filter((loss) => loss !== "rps");
+const ORDINAL_LOSSES = LOSS_CODES.slice(0, 4);
+// The searches and the rules of the selection, likewise
 const SEARCHES = ["grid", "random", "halving", "bayesopt"];
 const RULES = ["local", "globalMax", "globalSe"];
 
@@ -158,6 +160,11 @@ const byTrees = (type) => oneOf(type, ["splits", "trees"], "type") === 1;
 function oneOf(value, known, name) {
   if (!known.includes(value)) throw invalid(`${name} must be one of ${known.join(", ")}`);
   return known.indexOf(value);
+}
+
+function lossOf(value, known) {
+  oneOf(value, known, "lossFunction");
+  return LOSS_CODES.indexOf(value);
 }
 
 // The folds, given from 0, as the core numbers them, from 1; none: at random
@@ -1844,9 +1851,21 @@ export function createApi(core, io) {
     return [Int32Array.from(folds, (f) => f - 1), rest];
   };
 
+  // The options heteroskedastic and numVarianceTrees of kFoldCv() and bartMachineCV() as the core takes them
+  function varianceForest(options) {
+    const forest = {};
+    for (const [name, key, type] of [["heteroskedastic", "heteroskedastic", "boolean"], ["numVarianceTrees", "num_variance_trees", "number"]]) {
+      if (!isGiven(options[name])) continue;
+      if (typeof options[name] !== type) throw new TypeError(`${name} must be a ${type}`);
+      forest[key] = options[name];
+    }
+    return forest;
+  }
+
   async function kFoldCv(x, y, grid = {}, options = {}) {
-    const own = ["kFolds", "foldsVec", "lossFunction", "probRuleClass"];
-    const ordinal = isOrdinal(options);
+    const own = ["kFolds", "foldsVec", "lossFunction", "probRuleClass", "heteroskedastic", "numVarianceTrees"];
+    const ordinal = isOrdinal(options), forest = varianceForest(options);
+    if (ordinal && forest.heteroskedastic) throw invalid("heteroskedastic needs a numeric response");
     let names, points;
     if (Array.isArray(grid)) {
       // a list of points, e.g. to pair nu and q as R's nu_q_cvs
@@ -1867,7 +1886,7 @@ export function createApi(core, io) {
     const columns = Object.fromEntries(names.map((name) => [snake(name), (name === "numTrees" ? Int32Array : Float64Array).from(points, (point) => point[name])]));
     const kFolds = options.kFolds ?? 5;
     if (ordinal) {
-      const args = { num_points: points.length, folds: foldsOf(options.foldsVec, kFolds), num_folds: kFolds, loss: oneOf(options.lossFunction ?? "rps", ORDINAL_LOSSES, "lossFunction") };
+      const args = { num_points: points.length, folds: foldsOf(options.foldsVec, kFolds), num_folds: kFolds, loss: lossOf(options.lossFunction ?? "rps", ORDINAL_LOSSES) };
       for (const [name, values] of Object.entries(columns)) args[`grid_${name}`] = values;
       const { p, entries } = await ordinalFunction(x, y, options, own, "k_fold_cv", args);
       const [folds, r] = withoutFolds(entries);
@@ -1881,12 +1900,17 @@ export function createApi(core, io) {
         best: Number.isNaN(r.best[0]) ? null : r.best[0],
         confusionMatrices: points.map((_, i) => new Matrix(r.confusion_matrix.data.slice(cells * i, cells * (i + 1)), K + 1, K + 1)),
         confusionLabels: [...p.levels],
+        pointwiseLogDensity: null,
       };
     }
     const p = problem(x, y, options, [...ORDINAL_OPTIONS, ...own]);
-    const given = [foldsOf(options.foldsVec, kFolds), kFolds, oneOf(options.lossFunction ?? "brier", LOSSES, "lossFunction"), Number(options.probRuleClass ?? 0.5)];
-    const [folds, r] = withoutFolds(await run(options, (report) => core.k_fold_cv(...p.args, report, columns, points.length, ...given)));
+    if (forest.heteroskedastic && p.classes !== null) throw invalid("heteroskedastic needs a numeric response");
+    const given = [columns, points.length, foldsOf(options.foldsVec, kFolds), kFolds, lossOf(options.lossFunction ?? "brier", LOSSES)];
+    const [folds, r] = withoutFolds(await run(options, (report) => (forest.heteroskedastic
+      ? core.regression_k_fold_cv(...p.args, report, forest, ...given)
+      : core.k_fold_cv(...p.args, report, ...given, Number(options.probRuleClass ?? 0.5)))));
     const kinds = "check_loss" in r ? ["check_loss", "PseudoR1", "share_below"] : p.classes === null ? ["L1_err", "L2_err", "rmse", "PseudoRsq"] : ["misclassification_error", "brier_score", "log_loss"];
+    if ("log_density" in r) kinds.push("log_density");
     return {
       points,
       predictions: r.y_hat,
@@ -1896,11 +1920,12 @@ export function createApi(core, io) {
       best: Number.isNaN(r.best[0]) ? null : r.best[0],
       confusionMatrices: p.classes === null ? null : points.map((_, i) => new Matrix(r.confusion_matrix.data.slice(9 * i, 9 * (i + 1)), 3, 3)),
       confusionLabels: p.classes === null ? null : [p.classes[1], p.classes[0]],
+      pointwiseLogDensity: r.pointwise_log_density ?? null,
     };
   }
 
-  const CV_OPTIONS = ["numTreesCvs", "kCvs", "nuQCvs", "alphaCvs", "numCutsCvs", "sampleKCvs", "sparseCvs", "kFolds", "foldsVec", "lossFunction", "probRuleClass", "search", "searchBudget",
-    "cvChainShare", "shareModels"];
+  const CV_OPTIONS = ["numTreesCvs", "kCvs", "nuQCvs", "alphaCvs", "numCutsCvs", "sampleKCvs", "sparseCvs", "heteroskedasticCvs", "kFolds", "foldsVec", "lossFunction", "probRuleClass", "search",
+    "searchBudget", "cvChainShare", "shareModels", "heteroskedastic", "numVarianceTrees"];
 
   // The options of R's bartMachineCV() besides those of the model as the core takes them; one that is not given has the engine's default
   function cvOptions(options, ordinal) {
@@ -1915,19 +1940,23 @@ export function createApi(core, io) {
     if (given("kCvs")) list("kCvs", "k_cvs", Array.from(options.kCvs), false);
     if (given("alphaCvs")) list("alphaCvs", "alpha_cvs", Array.from(options.alphaCvs), false);
     if (given("numCutsCvs")) list("numCutsCvs", "num_cuts_cvs", Array.from(options.numCutsCvs, (v) => v ?? 0), true);
-    for (const [name, key] of [["sampleKCvs", "sample_k_cvs"], ["sparseCvs", "sparse_cvs"]]) {
+    for (const [name, key] of [["sampleKCvs", "sample_k_cvs"], ["sparseCvs", "sparse_cvs"], ["heteroskedasticCvs", "heteroskedastic_cvs"]]) {
       if (!given(name)) continue;
       const flags = Array.from(options[name]);
       if (!flags.every((v) => typeof v === "boolean")) throw invalid(`${name} must be true or false values`);
       list(name, key, flags.map(Number), true);
+    }
+    if (given("heteroskedastic")) {
+      if (given("heteroskedasticCvs")) throw invalid("give heteroskedasticCvs or heteroskedastic, not both");
+      if (options.heteroskedastic === true) cv.heteroskedastic_cvs = Int32Array.of(1);
     }
     if (given("nuQCvs")) {
       list("nuQCvs", "nu_cvs", Array.from(options.nuQCvs, (pair) => pair[0]), false);
       list("nuQCvs", "q_cvs", Array.from(options.nuQCvs, (pair) => pair[1]), false);
     }
     if (given("foldsVec")) cv.folds = foldsOf(options.foldsVec, options.kFolds ?? 5);
-    if (ordinal) cv.loss = oneOf(options.lossFunction ?? "rps", ORDINAL_LOSSES, "lossFunction");
-    else if (given("lossFunction")) cv.loss = oneOf(options.lossFunction, LOSSES, "lossFunction");
+    if (ordinal) cv.loss = lossOf(options.lossFunction ?? "rps", ORDINAL_LOSSES);
+    else if (given("lossFunction")) cv.loss = lossOf(options.lossFunction, LOSSES);
     if (given("search")) cv.search = oneOf(options.search, SEARCHES, "search");
     const keys = { kFolds: "num_folds", searchBudget: "search_budget", probRuleClass: "prob_rule", cvChainShare: "cv_chain_share", shareModels: "share_models" };
     for (const [name, key] of Object.entries(keys)) {
@@ -1945,6 +1974,7 @@ export function createApi(core, io) {
       if (options[name] !== undefined && options[name] !== null) throw new TypeError(`${name} is chosen by the cross-validation: give its values as ${instead}`);
     }
     const ordinal = isOrdinal(options);
+    const { num_variance_trees: numVarianceTrees } = varianceForest(options);
     const cv = cvOptions(options, ordinal);
     const several = !ordinal && multiclassLabels(y, options.classification, options.positiveClass), drawn = illustrationsAsked(options, several);
     let tried, fitted, make;
@@ -1962,7 +1992,11 @@ export function createApi(core, io) {
       refuseMulticlassOptions(options);
       const p = problem(x, y, options, [...CV_OPTIONS, "printTreeIllustrations", ...ORDINAL_OPTIONS, ...Object.keys(MULTICLASS_OPTIONS)]);
       tried = () => core.cv_try_messages(p.args[2], p.engine, cv);
-      if (options.responseTransform === "log") {
+      if (p.classes === null && cv.heteroskedastic_cvs?.includes(1)) { // the chosen model is then of one of two kinds
+        const forest = numVarianceTrees === undefined ? {} : { num_variance_trees: numVarianceTrees };
+        fitted = (report) => core.fit_regression_cv(...p.args, report, forest, cv, p.whole);
+        make = (model, extended) => (extended ? new ExtendedModel(model, null, p.names) : new BartMachine(model, null));
+      } else if (options.responseTransform === "log") {
         fitted = (report) => core.fit_extended_cv(...p.args, report, cv);
         make = (model) => new ExtendedModel(model, null, p.names);
       } else {
@@ -1971,9 +2005,9 @@ export function createApi(core, io) {
       }
     }
     if (options.verbose) say(guardedCore(tried));
-    const [coreModel, entries, said] = await run(options, fitted);
+    const [coreModel, entries, said, extended] = await run(options, fitted);
     if (options.verbose) say(said);
-    const model = make(coreModel);
+    const model = make(coreModel, extended);
     if (drawn) await illustrate(model instanceof ExtendedModel ? model.trees() : model, options);
     const [folds, all] = withoutFolds(entries);
     const isTrial = ([name]) => name.startsWith("trial_");

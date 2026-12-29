@@ -273,6 +273,17 @@ same(name, want, 'tuned_stats', stats);
 assert(isa(tuned, 'bartmachine.ExtendedModel') && tuned.LogResponse);
 r = tuned.predict(rowsOf(d.X, 1:9));
 same(name, want, 'tuned_mean', r.mean);
+forest = {'NumVarianceTrees', 5, 'KFolds', 3, 'FoldsVec', folds, 'ResponseTransform', 'log'};
+cv = bartmachine.kFoldCv(d.X, d.time, [], 'Heteroskedastic', true, 'LossFunction', 'log_density', forest{:}, o{:});
+same(name, want, 'cv_hetero_y_hat', cv.Predictions);
+for field = {'L1_err', 'L2_err', 'rmse', 'PseudoRsq', 'log_density', 'pointwise_log_density'}, same(name, want, ['cv_hetero_' field{1}], cv.(field{1})); end
+[tuned, found] = bartmachine.bartMachineCV(d.X, d.time, 'NumTreesCvs', [5 10], 'KCvs', [2 3], 'NuQCvs', [3 0.9], 'HeteroskedasticCvs', [false true], forest{:}, o{3:end});
+stats = [];
+for field = {'k', 'nu', 'q', 'num_trees', 'oos_error', 'alpha', 'heteroskedastic'}, stats = [stats; reshape(found.CvStats.(field{1}), [], 1)]; end %#ok<AGROW>
+same(name, want, 'tuned_hetero_stats', stats);
+assert(tuned.LogResponse && tuned.Heteroskedastic == (found.CvStats.heteroskedastic(1) == 1));
+r = tuned.predict(rowsOf(d.X, 1:9));
+same(name, want, 'tuned_hetero_mean', r.mean);
 
 plain = bartmachine.bartMachine(d.X, log(d.time), o{:});
 f = plain.bartMachineGetPosterior(d.X);
