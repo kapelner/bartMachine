@@ -167,3 +167,10 @@ exposures, Poisson with missing values, `poisson.bart`, `negative_binomial.bart`
 `multiclass/`), what R gives for each (`<name>.txt`: predictions with and without exposures, `summary()`, for logit also the importance, the covariate test, partial dependence, the held-out
 errors, the convergence diagnostics and `bartMachineCV()`), and what R prints (`messages.txt`). `data.csv` holds the counts and the exposures. `cpp_tests/test_log_linear.py` compares them
 through the C interface. Every number is compared with `==`, and every saved file byte for byte.
+
+## The checks of models (`diagnostics/`)
+
+Written by `make_diagnostics_reference.R`, whose header lists every model and result, in the format of `nodes/`: `calibration.txt` (`check_calibration()`), `density.txt`
+(`log_predictive_density()`), `predictive.txt` (`check_posterior_predictive()`), `survival.txt` (`check_survival_predictions()`), `causal.txt` (`check_causal_assumptions()`), `regions.txt`
+(`check_systematic_error_regions()`) and `extrapolation.txt` (`check_extrapolation()`), of every kind of model that they take, out of fold and with new data; `texts.txt` has the names of the
+regions and of the predictors out of range. In R only so far: the numbers come from `bart_checks.h` and `bart_held_out.h`, which every language compiles. The SHA-256 of the files are in `SHA256SUMS`.
