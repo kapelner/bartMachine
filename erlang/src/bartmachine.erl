@@ -50,6 +50,11 @@ Models are freed by the garbage collector.
 -export([default_bcf_options/0, bart_machine_bcf/4, bcf_info/1, bcf_fit_results/1, bcf_effects/3]).
 -export([check_assumption_homoskedasticity/2, check_assumption_homoskedasticity/3, check_assumption_independence/2, check_assumption_error_normality/1,
          check_assumption_error_normality/2, glance/1, tidy/1, tidy/2, augment/2, bart_machine_build_info/0]).
+-export([check_calibration/2, check_calibration/3, log_predictive_density/2, log_predictive_density/3, check_posterior_predictive/2,
+         check_posterior_predictive/3, check_survival_predictions/2, check_survival_predictions/3, check_causal_assumptions/2, check_causal_assumptions/3,
+         check_systematic_error_regions/2, check_systematic_error_regions/3, check_extrapolation/3, check_extrapolation/4, check_text/2]).
+-export([plot_check_calibration/1, plot_check_posterior_predictive/1, plot_check_survival_predictions/1, plot_check_causal_assumptions/1,
+         plot_check_systematic_error_regions/1, plot_check_extrapolation/1]).
 -export([set_bart_machine_gpu/0, set_bart_machine_gpu/1, bart_machine_gpu_status/0, bart_machine_gpu_devices/0]).
 -export([k_fold_cv/3, bart_machine_cv/3, cov_importance_test/3, var_selection_by_permute/3, var_selection_by_permute_cv/3,
          investigate_var_importance/1, investigate_var_importance/2, investigate_var_importance/3, interaction_investigator/3, rmse_by_num_trees/3]).
@@ -60,7 +65,7 @@ Models are freed by the garbage collector.
          plot_sigsqs_histogram/2, plot_investigate_var_importance/2, plot_interaction_investigator/2, plot_rmse_by_num_trees/1, plot_cov_importance_test/2,
          plot_var_selection_by_permute/2, figure_png/2, figure_rgba/2, figure_json/1, shapiro_wilk/1]).
 
--export_type([extended/0, bcf/0, multiclass/0, wrapper/0, results/0, model/0, table/0, response/0, options/0, reason/0, stop/0, figure/0, number_or_missing/0]).
+-export_type([check/0, extended/0, bcf/0, multiclass/0, wrapper/0, results/0, model/0, table/0, response/0, options/0, reason/0, stop/0, figure/0, number_or_missing/0]).
 
 -opaque model() :: {bartmachine_model, reference(), undefined | {term(), term()}, pos_integer()}.
 -opaque multiclass() :: {bartmachine_multiclass, reference(), pos_integer()}.
@@ -70,6 +75,7 @@ Models are freed by the garbage collector.
 -type results() :: #{atom() => [number_or_missing()] | [[number_or_missing()]]}.
 -opaque stop() :: {bartmachine_stop, reference()}.
 -opaque figure() :: {bartmachine_figure, reference()}.
+-opaque check() :: {bartmachine_check, atom(), reference()}.
 -type name() :: binary() | atom().
 -type missing() :: nan | nil | undefined | null.
 -type number_or_missing() :: number() | nan | infinity | neg_infinity.
@@ -804,8 +810,9 @@ held_out_model({bartmachine_extended, Ref, Threads} = Model) ->
     {ok, #{labels := Labels, classification := Classification}} = extended_info(Model),
     {Ref, Threads, case {Classification, Labels} of {true, _} -> lists:reverse(Labels); {_, []} -> undefined; _ -> Labels end}.
 
--doc "Prints R's `summary()` of the model (`summary/1`), as R's `print()` does.".
--spec print(model() | wrapper() | multiclass() | extended() | bcf()) -> ok | {error, term()}.
+-doc "Prints R's `summary()` of the model (`summary/1`), or the results of a check of a model, such as `check_calibration/3`, as R's `print()` does.".
+-spec print(model() | wrapper() | multiclass() | extended() | bcf() | #{check := check(), text := binary(), _ => _}) -> ok | {error, term()}.
+print(#{check := {bartmachine_check, _, _}, text := Text}) -> io:put_chars(Text);
 print(Model) ->
     case summary(Model, #{}) of
         {ok, Text} -> io:format("~ts", [Text]);
@@ -3108,6 +3115,320 @@ check({bartmachine_model, Ref, _, Threads}, What, Opts) ->
         Error -> Error
     end;
 check(_, _, _) -> invalid("this is not a model of bart_machine/3").
+
+%% ---- the checks of fitted models (bartMachine 2.4.0) -------------------------------------------------------------------------------------------
+
+-define(CHECK, [k_folds, folds_vec, seed, progress, stop]).
+-define(NEW, [new_data, new_y, new_exposure]).
+
+-doc #{equiv => check_calibration(Model, Training, #{})}.
+-spec check_calibration(model() | multiclass() | extended() | wrapper(), table() | undefined) -> result(map()).
+check_calibration(Model, Training) -> check_calibration(Model, Training, #{}).
+
+-doc """
+R's `check_calibration()`: whether the predicted distributions (or the probabilities of classes) are those of the responses, by tests, a histogram or bins, and
+the coverage of prediction intervals. `Training`: the data the model was fitted to, each fold of which is predicted by a model of the others; with the option
+`new_data` it may be `undefined`, and a model from a file, which has no training data, needs new data. Not for quantile, survival and causal models.
+
+Options, with R's defaults: `new_data` and `new_y`, data that the model was not fitted to (`new_y`: numbers, or the classes or levels by their names); `new_exposure` of a count
+model, a number per row or `[Number]` for all; `new_y_upper` of a model with censored responses, their upper ends, `infinity` for a right-censored one (all observed);
+`num_bins` (10); `conf_level` (0.95); `k_folds` (5; `infinity` for leave-one-out) or `folds_vec`, any integers, equal for the training rows of a fold; `seed`; `plot`
+(`true`); `progress`, `stop`.
+
+Returns a map. As all these checks it has `text`, what R prints (`print/1` prints it, `check_text/2` gives it with other digits), `check`, from which the plots can be drawn
+again, and its tables as maps of columns by R's names, which are themselves tables of this module. Here:
+
+- `table`: `test`, `statistic`, `df` (`nan`: the test has none), `p_value` (a small one speaks against the calibration), `n` and, of classes, `level`;
+- of classes `bins` (`level`, `predicted`, `observed`, `lower`, `upper`, `n`), `calibration_error` (one per level in `table`), `p_hat` (a list of rows) and `levels`, the names of its columns;
+- of others `pit`, the probability integral transform of every response, uniform for a calibrated model, `histogram` (`from`, `to`, `density`, `lower`, `upper`) and `coverage`
+  (`level`, `coverage`, `lower`, `upper`), the share of the responses in the prediction intervals of the levels 0.01 to 0.99;
+- `folds`, the fold of every training row, from 1, unless there are new data; and `figure`, R's plot, for `figure_png/2`, unless `plot` is `false`.
+""".
+-spec check_calibration(model() | multiclass() | extended() | wrapper(), table() | undefined, options()) -> result(map()).
+check_calibration(Model, Training, Opts) ->
+    check_model(?FUNCTION_NAME, Model, Training, Opts, ?NEW ++ [new_y_upper, num_bins, conf_level, plot]).
+
+-doc #{equiv => log_predictive_density(Model, Training, #{})}.
+-spec log_predictive_density(model() | multiclass() | extended() | wrapper(), table() | undefined) -> result(map()).
+log_predictive_density(Model, Training) -> log_predictive_density(Model, Training, #{}).
+
+-doc """
+R's `log_predictive_density()`: the logarithm of the predicted density (or probability) of every response, by which models of the same data can be compared: larger is
+better. The models, `Training` and the options are as those of `check_calibration/3`, without `num_bins`, `conf_level` and `plot`.
+
+Returns `#{table, pointwise, folds, text, check}`: `table` has one row of `log_density` (the sum), `se` (its standard error), `mean` and `n`; `pointwise` is of every record.
+""".
+-spec log_predictive_density(model() | multiclass() | extended() | wrapper(), table() | undefined, options()) -> result(map()).
+log_predictive_density(Model, Training, Opts) -> check_model(?FUNCTION_NAME, Model, Training, Opts, ?NEW ++ [new_y_upper]).
+
+-doc #{equiv => check_posterior_predictive(Model, Training, #{})}.
+-spec check_posterior_predictive(model() | extended() | wrapper(), table()) -> result(map()).
+check_posterior_predictive(Model, Training) -> check_posterior_predictive(Model, Training, #{}).
+
+-doc """
+R's `check_posterior_predictive()`: whether statistics of the responses are like those of responses that the model simulates. `Training`: the data the model was
+fitted to. Not for a model from a file, nor for classes, censored responses, quantile, survival and causal models.
+
+Options, with R's defaults: `statistics`, a list of R's names `mean`, `variance`, `skewness`, `min`, `max` and `share_zeros`, of functions of yours, which take a list of
+responses and return a number, and of `{Name, One of these}` (R's choice); `predictions`, `in_sample` or `out_of_fold` (the sets are simulated by the models of a cross-validation,
+with `k_folds` or `folds_vec`); `num_draws`, the number of simulated sets (1000); `conf_level` (0.95); `seed`; `plot` (`true`); `progress`, `stop`.
+
+Returns `#{table, replicated, text, check, figure}`, and `folds` if there were any (`check_calibration/3` says what they are): `table` has `statistic`, `observed`, `mean`, `lower`,
+`upper`, `p_value` and `num_draws`; `replicated` the statistics of every simulated set, a list of rows.
+""".
+-spec check_posterior_predictive(model() | extended() | wrapper(), table(), options()) -> result(map()).
+check_posterior_predictive(Model, Training, Opts) ->
+    Allowed = [statistics, predictions, num_draws, conf_level, plot],
+    case is_map(Opts) andalso maps:get(statistics, Opts, []) of
+        Statistics when is_list(Statistics) ->
+            case [F || S <- Statistics, F <- [case S of {_, G} -> G; _ -> S end], is_function(F, 1)] of
+                [] -> check_model(?FUNCTION_NAME, Model, Training, Opts, Allowed);
+                Functions ->
+                    case guarded(fun() -> check_items(?FUNCTION_NAME, Model, Training, Opts, Allowed) end) of
+                        {ok, {Ref, Items}} -> with_statistics(Ref, Items, Functions, maps:get(plot, Opts, true));
+                        Error -> Error
+                    end
+            end;
+        false -> {error, {invalid, <<"the options must be a map">>}};
+        _ -> {error, {invalid, <<"statistics must be a list">>}}
+    end.
+
+%% The engine simulated the sets, and takes the values of the functions. These run outside of guarded/1, so that their errors stay theirs.
+with_statistics(Ref, Items, Functions, Plot) ->
+    {_, Dims, Sets} = lists:keyfind(<<"replicates">>, 1, Items),
+    {_, _, Observed} = lists:keyfind(<<"y">>, 1, Items),
+    {_, _, IsFunction} = lists:keyfind(<<"is_function">>, 1, Items),
+    {_, AllNames} = lists:keyfind(<<"statistics">>, 1, Items),
+    Names = [Name || {Name, Is} <- lists:zip(AllNames, floats(IsFunction)), Is == 1],
+    Y = floats(Observed),
+    Replicates = chunks(floats(Sets), hd(Dims)),
+    Values = [{Name, [F(V) || V <- [Y | Replicates]]} || {Name, F} <- lists:zip(Names, Functions)],
+    guarded(fun() ->
+        [lists:all(fun(V) -> is_number(V) orelse V =:= nan orelse V =:= infinity orelse V =:= neg_infinity end, Of)
+            orelse invalid(["The statistic \"", Name, "\" must return one number for a vector of responses."]) || {Name, Of} <- Values],
+        case bartmachine_nif:check_finish(Ref, doubles(statistics, [hd(Of) || {_, Of} <- Values]), doubles(statistics, lists:append([tl(Of) || {_, Of} <- Values]))) of
+            {ok, {Finished, Found}} -> check_result(check_posterior_predictive, Finished, Found, Plot);
+            Error -> Error
+        end
+    end).
+
+-doc #{equiv => check_survival_predictions(Model, Training, #{})}.
+-spec check_survival_predictions(wrapper() | extended(), table() | undefined) -> result(map()).
+check_survival_predictions(Model, Training) -> check_survival_predictions(Model, Training, #{}).
+
+-doc """
+R's `check_survival_predictions()`: the Brier score, observed and expected events, and the Kaplan-Meier curves of groups of the predicted risk. For models of
+`bart_machine_survival/4` and regressions of times with right-censored ones (`censored` of `bart_machine_extended/3`). `Training` as for `check_calibration/3`.
+
+Options, with R's defaults: `new_data` with `new_time` and `new_event` (1, or 0 for a censored time), data that the model was not fitted to; `times` at which to compare,
+increasing (chosen from the data); `num_groups` of the predicted risk (3); `log_scale` (`true`: a regression is of the logarithm of the time); `k_folds`, `folds_vec`,
+`conf_level`, `seed`, `plot`, `progress`, `stop`.
+
+Returns `#{title, summary, risk_groups, brier, curves, survival, folds, text, check, figures}` (`check_calibration/3` says what they have in common): `summary` has `measure`,
+`estimate`, `lower`, `upper`; `risk_groups` has `group`, `n`, `observed`, `expected`, `statistic`, `p_value`; `brier` has `time`, `brier`, `brier_km` (that of the Kaplan-Meier
+curve), `scaled_brier`; `curves` has `group`, `time`, `predicted`, `observed`, `lower`, `upper`, `at_risk`; `survival` is a list per subject of the predicted survival at the times of
+`brier`. `figures` is a map of `brier` and `risk_groups`.
+""".
+-spec check_survival_predictions(wrapper() | extended(), table() | undefined, options()) -> result(map()).
+check_survival_predictions(Model, Training, Opts) ->
+    check_model(?FUNCTION_NAME, Model, Training, Opts, [new_data, new_time, new_event, times, num_groups, log_scale, conf_level, plot]).
+
+-doc #{equiv => check_causal_assumptions(Model, Training, #{})}.
+-spec check_causal_assumptions(wrapper() | bcf(), table()) -> result(map()).
+check_causal_assumptions(Model, Training) -> check_causal_assumptions(Model, Training, #{}).
+
+-doc """
+R's `check_causal_assumptions()`: the overlap of the arms, the balance of the covariates, and how strong an unobserved confounder would have to be to change the
+conclusion. For models of `bart_machine_causal/4` and `bart_machine_bcf/4` that were fitted in this node; `Training`: their covariates.
+
+Options, with R's defaults: `estimand`, `ate`, `att` or `atc`; `propensity`, a list of scores, one per training row, or `model` for those of the model's own forest
+(scores predicted by cross-validation, or those that the model was given); `conf_level` (that of the model); `k_folds`, `folds_vec`, `seed`, `plot`, `progress`, `stop`.
+
+Returns `#{title, overlap, balance, sensitivity, benchmarks, propensity, weights, folds, text, check, figures}` (`check_calibration/3` says what they have in common): `overlap`
+has `arm`, `n`, `effective_n`, `min`, `median`, `max`, `outside`, `flagged`; `balance` has `covariate`, `mean_treated`, `mean_control`, `difference`, `weighted_difference`,
+`variance_ratio`, `weighted_variance_ratio`; `sensitivity` has `estimand`, `estimate`, `lower`, `upper`, `bias_estimate`, `bias_interval`, `strength_estimate`, `strength_interval`;
+`benchmarks` has `covariate`, `difference`, `effect`, `bias`; `propensity` and `weights` are of every unit. `figures` is a map of `overlap`, `balance` and `sensitivity`.
+""".
+-spec check_causal_assumptions(wrapper() | bcf(), table(), options()) -> result(map()).
+check_causal_assumptions(Model, Training, Opts) -> check_model(?FUNCTION_NAME, Model, Training, Opts, [estimand, propensity, conf_level, plot]).
+
+-doc #{equiv => check_systematic_error_regions(Model, Training, #{})}.
+-spec check_systematic_error_regions(model() | extended() | wrapper(), table() | undefined) -> result(map()).
+check_systematic_error_regions(Model, Training) -> check_systematic_error_regions(Model, Training, #{}).
+
+-doc """
+R's `check_systematic_error_regions()`: a tree finds the regions of the data where the model errs most in one direction, with p-values. `Training` as for
+`check_calibration/3`. Not for ordinal, multiclass, quantile, survival and causal models.
+
+Options, with R's defaults: `new_data`, `new_y`, `new_exposure`; `search_in`, a table of other columns to search in, a row per record; `max_depth` (2); `min_size`, the fewest
+records of a region (the larger of 10 and 5% of them); `num_sign_flips` (199); `conf_level` (0.95); `k_folds`, `folds_vec`, `seed`, `plot`, `progress`, `stop`.
+
+Returns `#{table, errors, region_of_record, folds, text, check, figure}` (`check_calibration/3` says what they have in common): `table` has `region`, `n`, `mean_error`, `lower`,
+`upper`, `statistic`, `p_value`, `share_of_mse`; `errors` are of every record, and `region_of_record` is the row of `table`, from 1, that it is in.
+""".
+-spec check_systematic_error_regions(model() | extended() | wrapper(), table() | undefined, options()) -> result(map()).
+check_systematic_error_regions(Model, Training, Opts) ->
+    check_model(?FUNCTION_NAME, Model, Training, Opts, ?NEW ++ [search_in, max_depth, min_size, num_sign_flips, conf_level, plot]).
+
+-doc #{equiv => check_extrapolation(Model, Training, NewData, #{})}.
+-spec check_extrapolation(model() | extended() | multiclass(), table(), table()) -> result(map()).
+check_extrapolation(Model, Training, NewData) -> check_extrapolation(Model, Training, NewData, #{}).
+
+-doc """
+R's `check_extrapolation()`: which rows of `NewData` are unlike the data the model was fitted to (`Training`), in the features that it uses. For models of `bart_machine/3`,
+`bart_machine_extended/3`, `bart_machine_ordinal/4` and `bart_machine_multiclass/3` that were fitted in this node. Options: `plot` (`true`), `stop`.
+
+Returns `#{table, threshold, training, features, weights, text, check, figure}` (`check_calibration/3` says what they have in common): `table` has `dissimilarity`, `flagged` (whether
+it is above the `threshold`; `undefined` if that is not known), `nearest`, the most similar training row, from 1, and `outside`, the names of the columns whose values are
+outside of those of the training data, with ", " between them; `training` is the dissimilarity of every training row, and `weights` say how much each of the `features` counts.
+""".
+-spec check_extrapolation(model() | extended() | multiclass(), table(), table(), options()) -> result(map()).
+check_extrapolation(Model, Training, NewData, Opts) ->
+    guarded(fun() ->
+        check_keys(Opts, [plot, stop]),
+        NewData =:= undefined andalso invalid("new_data are needed"),
+        {ok, {Ref, Items}} = check_items(?FUNCTION_NAME, Model, Training, Opts#{new_data => NewData}, [new_data, plot]),
+        check_result(?FUNCTION_NAME, Ref, Items, maps:get(plot, Opts, true))
+    end).
+
+-doc "What R prints of the results of a check of a model, such as `check_calibration/3`, with so many significant digits; 0 for R's default (R's `print(digits = )`).".
+-spec check_text(#{check := check(), _ => _}, non_neg_integer()) -> result(binary()).
+check_text(#{check := {bartmachine_check, _, Ref}}, Digits) -> guarded(fun() -> bartmachine_nif:check_text(Ref, int(digits, Digits)) end).
+
+-doc "R's plot of the results of `check_calibration/3`, which has it as `figure`, unless `plot` was `false`.".
+-spec plot_check_calibration(map()) -> result(figure()).
+plot_check_calibration(Check) -> check_figure(check_calibration, Check).
+
+-doc "R's plot of the results of `check_posterior_predictive/3`.".
+-spec plot_check_posterior_predictive(map()) -> result(figure()).
+plot_check_posterior_predictive(Check) -> check_figure(check_posterior_predictive, Check).
+
+-doc "R's plots of the results of `check_survival_predictions/3`: a map of `brier` and `risk_groups`.".
+-spec plot_check_survival_predictions(map()) -> result(#{atom() => figure()}).
+plot_check_survival_predictions(Check) -> check_figure(check_survival_predictions, Check).
+
+-doc "R's plots of the results of `check_causal_assumptions/3`: a map of `overlap`, `balance` and `sensitivity`.".
+-spec plot_check_causal_assumptions(map()) -> result(#{atom() => figure()}).
+plot_check_causal_assumptions(Check) -> check_figure(check_causal_assumptions, Check).
+
+-doc "R's plot of the results of `check_systematic_error_regions/3`.".
+-spec plot_check_systematic_error_regions(map()) -> result(figure()).
+plot_check_systematic_error_regions(Check) -> check_figure(check_systematic_error_regions, Check).
+
+-doc "R's plot of the results of `check_extrapolation/4`.".
+-spec plot_check_extrapolation(map()) -> result(figure()).
+plot_check_extrapolation(Check) -> check_figure(check_extrapolation, Check).
+
+check_figure(What, #{check := {bartmachine_check, What, Ref}}) -> guarded(fun() -> {ok, check_figures(What, Ref)} end);
+check_figure(What, _) -> {error, {invalid, iolist_to_binary(io_lib:format("these are not results of ~s", [What]))}}.
+
+%% a figure, or a map of them
+check_figures(What, Ref) ->
+    Draw = fun(Which) -> {ok, Figure} = bartmachine_nif:check_figure(Ref, Which), {bartmachine_figure, Figure} end,
+    case What of
+        check_survival_predictions -> #{brier => Draw(0), risk_groups => Draw(1)};
+        check_causal_assumptions -> #{overlap => Draw(0), balance => Draw(1), sensitivity => Draw(2)};
+        _ -> Draw(0)
+    end.
+
+check_model(What, Model, Training, Opts, Allowed) ->
+    guarded(fun() ->
+        {ok, {Ref, Items}} = check_items(What, Model, Training, Opts, Allowed),
+        check_result(What, Ref, Items, maps:get(plot, Opts, true))
+    end).
+
+%% the engine's results of a check, and their numbers and texts
+check_items(What, Model, Training, Opts, Allowed) ->
+    check_keys(Opts, case What of check_extrapolation -> [stop]; _ -> ?CHECK end ++ Allowed),
+    flag(plot, Opts, true),
+    {Ref, Threads} = checked_ref(Model),
+    Table = case Training of undefined -> undefined; _ -> checked_table(Model, Training) end,
+    Given = maps:from_list(lists:append([check_option(Name, Value, Model) || Name := Value <- maps:without([plot, progress, stop], Opts), Value =/= undefined])),
+    bartmachine_nif:check_model(Ref, What, Table, Given, Threads, progress(Opts), caller_flag(), user_flag(Opts)).
+
+checked_ref({bartmachine_model, Ref, _, Threads}) -> {Ref, Threads};
+checked_ref({Kind, Ref, Threads}) when Kind =:= bartmachine_extended; Kind =:= bartmachine_multiclass; Kind =:= bartmachine_wrapper; Kind =:= bartmachine_bcf -> {Ref, Threads};
+checked_ref(_) -> invalid("this is not a model").
+
+checked_table(Model, X) ->
+    {Columns, N, _} = case Model of
+                          {bartmachine_model, _, _, _} -> table_for(Model, X);
+                          {bartmachine_multiclass, _, _} -> {ok, #{columns := Training}} = multiclass_info(Model), table_for_columns(Training, X);
+                          _ -> table(X)
+                      end,
+    {Columns, N}.
+
+%% an option as the NIF takes it
+check_option(new_data, X, Model) -> [{new_data, checked_table(Model, X)}];
+check_option(search_in, X, _) -> {Columns, N, _} = table(X), [{search_in, {Columns, N}}];
+check_option(new_y, Y, Model) -> [{new_y, doubles(new_y, checked_responses(Y, checked_classes(Model)))}];
+check_option(Name, Values, _) when Name =:= new_exposure; Name =:= new_y_upper; Name =:= new_time; Name =:= times -> [{Name, doubles(Name, Values)}];
+check_option(Name, Values, _) when Name =:= new_event; Name =:= folds_vec -> [{Name, int32s(Name, Values)}];
+check_option(Name, V, _) when Name =:= k_folds; Name =:= conf_level -> [{Name, double(Name, V)}];
+check_option(log_scale, V, _) -> [{log_scale, case flag(log_scale, #{log_scale => V}, true) of true -> 1; false -> 0 end}];
+check_option(estimand, V, _) -> [{estimand, choice(estimand, V, [ate, att, atc])}];
+check_option(predictions, V, _) -> [{out_of_fold, choice(predictions, V, [in_sample, out_of_fold])}];
+check_option(propensity, model, _) -> [{model_propensity, 1}];
+check_option(propensity, [_ | _] = Scores, _) -> [{propensity, doubles(propensity, Scores)}];
+check_option(propensity, _, _) -> invalid("propensity must be model or a list of scores");
+check_option(statistics, Statistics, _) ->
+    Of = fun(S) when is_function(S, 1) -> undefined;
+            (S) when is_atom(S); is_binary(S) -> text(S);
+            (_) -> invalid("statistics must be names of statistics, functions of one argument, or {Name, one of these}")
+         end,
+    Both = [case S of {Name, What} -> {text(Name), Of(What)}; _ -> {undefined, Of(S)} end || S <- Statistics],
+    [{statistic_names, [Name || {Name, _} <- Both]}, {statistics, [What || {_, What} <- Both]}];
+check_option(Name, V, _) -> [{Name, int(Name, V)}].
+
+%% the names of the classes in the order of their codes; undefined: a regression, or a classification from a file without the names, which takes 1 and 0
+checked_classes({bartmachine_model, _, undefined, _}) -> undefined;
+checked_classes({bartmachine_model, _, _, _} = Model) -> element(3, held_out_model(Model));
+checked_classes({Kind, _, _} = Model) when Kind =:= bartmachine_multiclass; Kind =:= bartmachine_extended -> element(3, held_out_model(Model));
+checked_classes(_) -> undefined.
+
+checked_responses(Y, undefined) -> Y;
+checked_responses(Y, Classes) ->
+    is_list(Y) andalso lists:all(fun(V) -> (is_binary(V) orelse is_atom(V)) andalso not ?MISSING(V) end, Y)
+        orelse invalid("new_y must be classes, binaries or atoms without missing values"),
+    Names = [text(V) || V <- Y],
+    case lists:uniq(Names) -- Classes of
+        [] -> [index_of(Name, Classes) || Name <- Names];
+        Others -> invalid(["new_y has levels the model was not trained on: ", lists:join(", ", Others), "."])
+    end.
+
+%% The map that a check returns: "<table>.<column>" of the engine is a column of a table
+check_result(What, Ref, Items, Plot) ->
+    {ok, Text} = bartmachine_nif:check_text(Ref, 0),
+    Unsaid = [<<"check">>, <<"conf_level">>, <<"shown_levels">>, <<"treatment">>, <<"sd_y">>, <<"propensity_source">>, <<"estimand">>],
+    Add = fun(Item, Map) ->
+        Name = element(1, Item),
+        Value = check_value(What, Item),
+        case binary:split(Name, <<".">>) of
+            [Table, Column] ->
+                Key = binary_to_atom(Table),
+                Map#{Key => (maps:get(Key, Map, #{}))#{binary_to_atom(Column) => Value}};
+            [_] -> case lists:member(Name, Unsaid) of true -> Map; false -> Map#{binary_to_atom(Name) => Value} end
+        end
+    end,
+    Result = lists:foldl(Add, #{text => Text, check => {bartmachine_check, What, Ref}}, Items),
+    {ok, case Plot andalso What =/= log_predictive_density of
+             false -> Result;
+             true ->
+                 Figures = check_figures(What, Ref),
+                 Result#{case is_map(Figures) of true -> figures; false -> figure end => Figures}
+         end}.
+
+check_value(_, {<<"title">>, [Title]}) -> Title;
+check_value(_, {_, Texts}) -> Texts;
+check_value(_, {<<"threshold">>, _, Bin}) -> hd(floats(Bin));
+check_value(check_extrapolation, {<<"table.flagged">>, _, Bin}) -> [case V of nan -> undefined; _ -> V /= 0 end || V <- floats(Bin)];
+check_value(_, {Name, Dims, Bin}) ->
+    Whole = [<<"table.n">>, <<"bins.n">>, <<"risk_groups.n">>, <<"overlap.n">>, <<"overlap.outside">>, <<"overlap.flagged">>, <<"table.num_draws">>, <<"curves.at_risk">>,
+             <<"table.nearest">>, <<"folds">>, <<"region_of_record">>],
+    case lists:member(Name, Whole) of
+        true -> [round(V) || V <- floats(Bin)];
+        false -> result_value(Dims, Bin)
+    end.
 
 -doc #{equiv => summary_values(Model, #{})}.
 -spec summary_values(model() | wrapper() | multiclass() | extended() | bcf()) -> result(map()).
