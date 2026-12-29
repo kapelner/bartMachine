@@ -10,6 +10,7 @@
       an `ExtendedModel` in every language. Its intervals are `response_intervals()`; what R refuses is refused, in R's words (a bad part is `error_prior: nu` where R says `error_prior$nu`). Reference: `bindings/reference/dpm/` (four models of `make_dpm_reference.R`), compared with `==` (the p-value of R's own t-test to 1e-9), the files' bytes
       included, by `cpp_tests/test_nonparametric_errors.py` and a test in each package. Stata installs at most 100 files of a package, and `stata/bartmachine.pkg` now names 98 (with the
       licences file that the release adds and the user's plugin, 100): a further command needs a file less.
+      The references hold no number of cores, which is 1 without OpenMP. Tested with the other two: see "Quantile BART in every language".
 
 ## ROADMAP
 - Tick "Nonparametric errors in every language" under 2.4.0.
