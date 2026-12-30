@@ -37,11 +37,11 @@ func readDiagnostics(t *testing.T, parts ...string) *diagnostics {
 		}
 	}
 	for file, prefix := range map[string]string{"texts": "", "more_texts": "", "printed": "print/"} {
-		for _, block := range strings.Split("\n"+string(referenceFile(t, "diagnostics", file+".txt")), "\n== ")[1:] {
+		for _, block := range strings.Split("\n"+strings.TrimSuffix(string(referenceFile(t, "diagnostics", file+".txt")), "\n"), "\n== ")[1:] {
 			name, text, _ := strings.Cut(block, "\n")
 			if part, _, _ := strings.Cut(name, "."); slices.Contains(parts, part) {
 				r.names = append(r.names, prefix+name)
-				r.texts[prefix+name] = strings.TrimSuffix(text, "\n")
+				r.texts[prefix+name] = text
 			}
 		}
 	}
@@ -429,15 +429,12 @@ func TestPosteriorPredictiveChecksAreRs(t *testing.T) {
 		}
 		c := must(m.(simulating).CheckPosteriorPredictive(background, x, o))(t)
 		r.predictive(name, c)
-		if c.Folds != nil || c.Table.Statistic[5] != "share_zeros" {
-			t.Error(name, c.Folds, c.Table.Statistic)
+		if c.Table.Statistic[5] != "share_zeros" {
+			t.Error(name, c.Table.Statistic)
 		}
 		o.Predictions = "out_of_fold"
 		c = must(m.(simulating).CheckPosteriorPredictive(background, x, o))(t)
 		r.predictive(name+"_folds", c)
-		if len(c.Folds) != 80 {
-			t.Error(name, c.Folds)
-		}
 	}
 	for name, kind := range map[string]string{"log_parts": "log_parts", "poisson_default": "poisson"} {
 		m, x := r.model(kind)
@@ -552,7 +549,8 @@ func TestSurvivalChecksAreRs(t *testing.T) {
 		drawn(t, s.Figures.Brier, s.Figures.RiskGroups)
 		if c.name == "new" {
 			again := must(check(loaded(t, discrete), c.o))(t)
-			if !reflect.DeepEqual(again.Summary, s.Summary) || !reflect.DeepEqual(again.Curves, s.Curves) {
+			// as texts, in which NaN is equal to NaN and other numbers are written so that they are read back exactly
+			if fmt.Sprint(again.Summary, again.Curves) != fmt.Sprint(s.Summary, s.Curves) {
 				t.Error("a model from a file differs")
 			}
 		}
@@ -832,7 +830,8 @@ func TestChecksStopDrawAndDoNotDependOnTheThreads(t *testing.T) {
 	m := model.(*ExtendedModel)
 	ctx, cancel := context.WithCancel(background)
 	o := DefaultCalibrationOptions()
-	o.Progress = func(float64) error { cancel(); return nil }
+	// the engine asks every 0.1 seconds whether to stop, and with 5 folds this small check can be done before that: leave one out
+	o.KFolds, o.Progress = math.Inf(1), func(float64) error { cancel(); return nil }
 	if _, err := m.CheckCalibration(ctx, x, o); !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}

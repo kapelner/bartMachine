@@ -366,8 +366,6 @@ type PosteriorPredictiveCheck struct {
 	Table PosteriorPredictiveTable
 	// Replicated are the statistics of the simulated sets, sets x statistics.
 	Replicated *Matrix[float64]
-	// Folds has the fold of every training row, from 1 as in R; nil with in_sample.
-	Folds []int
 	// Figure is R's plot, unless the option Plot is false.
 	Figure *Figure
 }
@@ -452,8 +450,6 @@ type CausalAssumptionsCheck struct {
 	Benchmarks  CausalBenchmarks
 	// Propensity and Weights are those of every unit.
 	Propensity, Weights []float64
-	// Folds has the fold of every training row, from 1 as in R; nil if there were none.
-	Folds []int
 	// Figures are R's plots, unless the option Plot is false.
 	Figures *CausalAssumptionsFigures
 }
@@ -789,7 +785,7 @@ func checkPosteriorPredictive(ctx context.Context, m checkedModel, training *Tab
 	if err != nil {
 		return nil, err
 	}
-	c := &PosteriorPredictiveCheck{checkResults: r, Replicated: r.matrix("replicated"), Folds: r.integers("folds"),
+	c := &PosteriorPredictiveCheck{checkResults: r, Replicated: r.matrix("replicated"),
 		Table: PosteriorPredictiveTable{Statistic: r.texts("table.statistic"), Observed: r.numbers("table.observed"), Mean: r.numbers("table.mean"),
 			Lower: r.numbers("table.lower"), Upper: r.numbers("table.upper"), PValue: r.numbers("table.p_value"), NumDraws: r.integers("table.num_draws")}}
 	if opts.Plot {
@@ -889,7 +885,7 @@ func checkCausalAssumptions(ctx context.Context, m checkedModel, training *Table
 	if err != nil {
 		return nil, err
 	}
-	c := &CausalAssumptionsCheck{checkResults: r, Title: r.title(), Propensity: r.numbers("propensity"), Weights: r.numbers("weights"), Folds: r.integers("folds"),
+	c := &CausalAssumptionsCheck{checkResults: r, Title: r.title(), Propensity: r.numbers("propensity"), Weights: r.numbers("weights"),
 		Overlap: CausalOverlap{Arm: r.texts("overlap.arm"), N: r.integers("overlap.n"), EffectiveN: r.numbers("overlap.effective_n"), Min: r.numbers("overlap.min"),
 			Median: r.numbers("overlap.median"), Max: r.numbers("overlap.max"), Outside: r.integers("overlap.outside"), Flagged: r.integers("overlap.flagged")},
 		Balance: CausalBalance{Covariate: r.texts("balance.covariate"), MeanTreated: r.numbers("balance.mean_treated"), MeanControl: r.numbers("balance.mean_control"),
