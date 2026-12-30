@@ -109,10 +109,10 @@ def after_line(block, encoded):
     if line.startswith("bart_predict_for_test_data"):
         STATE["errors"] = snapshot("r", R_NAMES)
         STATE["last_rmse"] = STATE["errors"]["rmse"]
-        if block == "1120":
+        if block == "1145":
             STATE["held_out_rmse"] = STATE.get("held_out_rmse", []) + [STATE["errors"]["rmse"]]
         STATE["brier"], STATE["logloss"] = STATE["errors"]["brier_score"], STATE["errors"]["log_loss"]
-    if line.startswith("cov_importance_test") and block == "1740":
+    if line.startswith("cov_importance_test") and block == "2093":
         STATE["permtest_p"] = STATE.get("permtest_p", []) + [returned("r", "p")]
     if line.startswith("predict lo_m hi_m"):
         lo, hi = variable("lo_m"), variable("hi_m")
