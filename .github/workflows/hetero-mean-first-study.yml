@@ -40,7 +40,7 @@ jobs:
         with:
           working-directory: R
           dependencies: '"hard"'
-      - if: startsWith(matrix.s.problems, 'real')
+      - if: contains(matrix.s.problems, 'real')
         run: Rscript datasets/download_data.R
       - name: Install
         run: |

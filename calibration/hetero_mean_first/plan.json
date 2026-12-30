@@ -1,1 +1,50 @@
-[{"set":"pilot","problems":"^sim-jump4-250$","from":901,"to":902},{"set":"pilot","problems":"^real-r_boston$","from":901,"to":901}]
+[
+ {
+  "set": "pilot",
+  "problems": "^sim-jump4-",
+  "from": 901,
+  "to": 920
+ },
+ {
+  "set": "pilot",
+  "problems": "^sim-jump10-",
+  "from": 901,
+  "to": 920
+ },
+ {
+  "set": "pilot",
+  "problems": "^sim-noise4-",
+  "from": 901,
+  "to": 920
+ },
+ {
+  "set": "pilot",
+  "problems": "^sim-hetero_step-",
+  "from": 901,
+  "to": 920
+ },
+ {
+  "set": "pilot",
+  "problems": "^sim-hetero_smooth-",
+  "from": 901,
+  "to": 920
+ },
+ {
+  "set": "pilot",
+  "problems": "^sim-constant_friedman-",
+  "from": 901,
+  "to": 920
+ },
+ {
+  "set": "pilot",
+  "problems": "^real-r_boston$",
+  "from": 901,
+  "to": 920
+ },
+ {
+  "set": "pilot",
+  "problems": "^real-r_parkinsonstotal$",
+  "from": 901,
+  "to": 920
+ }
+]
