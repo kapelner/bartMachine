@@ -27,7 +27,7 @@ compare <- function(shape, rate, half_cauchy = FALSE) {  # half-Cauchy(0, sqrt(r
   s["cov_split_prior"] <- list(NULL); s["interaction_groups"] <- list(NULL)
   below <- do.call(rbind, parallel::mclapply(seq_len(runs), function(run) {
     s$seed <- as.integer(Sys.getenv("SEED0", "0")) + run
-    f <- engine$bart_build_augmented_cpp(X0, y, s, list(group = GROUP, num_groups = 3, group_var_shape = shape, group_var_rate = rate, group_half_cauchy = as.numeric(half_cauchy)), 1L, FALSE, FALSE)
+    f <- engine$bart_build_augmented_cpp(X0, y, s, list(group = GROUP, num_groups = 3, group_var_shape = shape, group_var_rate = rate, group_half_cauchy = as.numeric(half_cauchy), group_rescaling = as.numeric(Sys.getenv("RESCALING", "1"))), 1L, FALSE, FALSE)
     t <- log(engine$bart_linear_part_cpp(f$forest, f$augmented)$tau_sq / diff(range(y))^2)
     vapply(at, function(a) mean(t <= a), 0)
   }, mc.cores = CORES))

@@ -579,6 +579,9 @@ class Additions : public ChainExtension {
         // aux given tau^2 does not depend on the intercepts, so the old tau^2 is all the state that this needs
         const double aux = rng.inverse_gamma(1, 1 / (1 / group_rate_ + 1 / tau2_));
         tau2_ = rng.inverse_gamma(0.5 + 0.5 * g_count, 1 / (1 / aux + 0.5 * squares));
+        if (a_->group_rescaling) {
+          rescale_intercepts(rng, precisions, sums);
+        }
       } else {
         tau2_ = rng.inverse_gamma(a_->group_var_shape + 0.5 * g_count, 1 / (group_rate_ + 0.5 * squares));
       }
@@ -586,6 +589,24 @@ class Additions : public ChainExtension {
     for (int i = 0; i < n_; i++) {
       offset_[i] = linear[i] + (a_->num_groups > 0 ? b_[a_->group[i]] : 0);
     }
+  }
+
+  // Interweaving (Yu and Meng 2011): tau again, now given eta_g = b_g / tau instead of the b_g, so that tau and the intercepts are multiplied by one factor. A small tau
+  // moves little given the b_g but freely given the eta_g, a large one the other way round. The half-Cauchy tau is |xi| with xi ~ N(0, A^2 w), w ~ InvGamma(1/2, 1/2), and
+  // y* less everything else is xi eta_g plus normal noise, so xi given the eta_g and w is normal; its sign goes to the intercepts. In terms of the factor r = xi / tau:
+  // precision sum_g P_g b_g^2 + tau^2 / (A^2 w), mean sum_g S_g b_g over it, with P_g the precisions of group g's records and S_g their residuals times these (as above)
+  void rescale_intercepts(Rng& rng, const std::vector<double>& precisions, const std::vector<double>& sums) {
+    const double relative = tau2_ / group_rate_, w = rng.inverse_gamma(1, 1 / (0.5 + 0.5 * relative));
+    double q = relative / w, s = 0;
+    for (std::size_t g = 0; g < b_.size(); g++) {
+      q += precisions[g] * b_[g] * b_[g];
+      s += sums[g] * b_[g];
+    }
+    const double r = rng.normal(s / q, 1 / q);
+    for (double& b : b_) {
+      b *= r;
+    }
+    tau2_ *= r * r;
   }
 
   // c_1 = 0 and c_k = c_(k-1) + exp(ln_gaps[k])

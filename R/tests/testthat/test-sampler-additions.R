@@ -77,6 +77,10 @@ test_that("the experimental half-Cauchy prior of the random intercepts is off by
 	today = fit(no_groups)
 	half_cauchy = fit(no_groups, "half-cauchy")
 	expect_null(today$additions$group$prior)
+	#without the step that rescales the standard deviation and the intercepts together: other draws of the same posterior
+	plain = fit(no_groups, "half-cauchy-plain")
+	expect_false(identical(get_linear_part(plain)$tau_sq, get_linear_part(half_cauchy)$tau_sq))
+	expect_lt(median(get_linear_part(plain)$tau_sq), 0.5 * median(get_linear_part(today)$tau_sq))
 	expect_identical(half_cauchy$additions$group$prior, "half-cauchy")
 	expect_null(bartMachine:::additions_for_engine(today$additions, structure(matrix(0, 6, 1), groups = 0 : 5), NULL)$group_half_cauchy)
 	expect_identical(get_linear_part(fit(no_groups))$tau_sq, get_linear_part(today)$tau_sq)

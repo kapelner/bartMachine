@@ -8,6 +8,8 @@
 
 #include "catch_amalgamated.hpp"
 
+#include <algorithm>
+
 // The additions to the sampler of 2.3.0 (bart_augment.h)
 
 namespace {
@@ -225,7 +227,8 @@ TEST_CASE("the prior of the standard deviation of the random intercepts") {
   const Data d = data(24, 41);
   const auto x = std::make_shared<const bart::Predictors>(d.x, d.n, d.p);
   const double pi = 3.14159265358979323846;
-  for (const bool half_cauchy : {true, false}) {
+  for (const int prior : {0, 1, 2}) {  // the default; half-Cauchy; half-Cauchy without the step that rescales tau and the intercepts
+    const bool half_cauchy = prior > 0;
     for (const double rate : {0.04, 9.0}) {
       bart::ModelSpec spec;
       spec.settings.num_trees = 1;
@@ -243,6 +246,7 @@ TEST_CASE("the prior of the standard deviation of the random intercepts") {
       a.fixed_sigsq = 1;
       a.group_var_rate = rate;
       a.group_half_cauchy = half_cauchy;
+      a.group_rescaling = prior == 1;
       const bart::AugmentedModel m = bart::build_augmented_model(spec, a, x, d.y, d.x.data(), 1, nullptr);
       const std::vector<double> tau_sq = bart::linear_part_draws(m.fit).tau_sq;
       const double range = m.fit.scale.y_max - m.fit.scale.y_min;
@@ -254,9 +258,85 @@ TEST_CASE("the prior of the standard deviation of the random intercepts") {
         for (double t : tau_sq) {
           below += t / (range * range) <= at;
         }
-        INFO("half-Cauchy " << half_cauchy << " rate " << rate << " p " << p << " share " << below / 200000.0);
+        INFO("prior " << prior << " rate " << rate << " p " << p << " share " << below / 200000.0);
         CHECK(std::fabs(below / 200000.0 - p) < 0.015);
       }
+    }
+  }
+}
+
+// The step that rescales tau and the intercepts must leave the posterior as it is, with everything else that a model with random intercepts can have
+TEST_CASE("rescaling the random intercepts does not change the posterior of their standard deviation") {
+  const char* const names[] = {"weights, linear part", "censored", "variance forest", "treatment forest", "two classes, linear part", "ordinal", "quantile"};
+  for (int mode = 0; mode < 7; mode++) {
+    const Data d = data(48, 60 + mode);
+    const auto x = std::make_shared<const bart::Predictors>(d.x, d.n, d.p);
+    std::vector<double> y = d.y;
+    bart::ModelSpec spec;
+    spec.settings.num_trees = 3;
+    spec.settings.num_burn_in = 1000;
+    spec.num_samples = 60000;
+    spec.has_seed = true;
+    spec.seed = 5;
+    bart::Augmentation a;
+    a.num_groups = 4;
+    a.group = d.group;
+    a.group_half_cauchy = true;
+    if (mode == 0 || mode == 4) {
+      a.num_linear = 1;
+      a.linear_x = d.linear;
+    }
+    if (mode == 0) {
+      a.weights.resize(d.n);
+      for (int i = 0; i < d.n; i++) {
+        a.weights[i] = i % 7 == 0 ? 0 : 0.5 + d.x[i];
+      }
+      a.fixed_sigsq = 0.02;  // the draw of sigma^2 does not know the weights
+    } else if (mode == 1) {
+      a.upper = d.upper;
+    } else if (mode == 2) {
+      a.variance_trees = 3;
+    } else if (mode == 3) {
+      a.treatment = d.treatment;
+    } else if (mode == 4 || mode == 5) {
+      spec.settings.classification = true;
+      for (int i = 0; i < d.n; i++) {
+        y[i] = mode == 4 ? d.y[i] > 1 : d.level[i] > 0;
+      }
+      if (mode == 5) {
+        a.num_levels = 4;
+        a.level = d.level;
+      }
+    } else if (mode == 6) {
+      a.quantile = 0.25;
+    }
+    std::vector<double> tau_sq[2];
+    for (const int rescaling : {0, 1}) {
+      a.group_rescaling = rescaling == 1;
+      tau_sq[rescaling] = bart::linear_part_draws(bart::build_augmented_model(spec, a, x, y, d.x.data(), 1, nullptr).fit).tau_sq;
+    }
+    CHECK(tau_sq[0] != tau_sq[1]);
+    std::vector<double> sorted = tau_sq[0];
+    std::sort(sorted.begin(), sorted.end());
+    for (const double p : {0.1, 0.5, 0.9}) {
+      const double at = sorted[static_cast<std::size_t>(p * sorted.size())];
+      // the shares of the draws below, with their standard errors from 30 batches of successive draws
+      double share[2], variance = 0;
+      const int batches = 30, size = 60000 / batches;
+      for (const int rescaling : {0, 1}) {
+        double sum = 0, squares = 0;
+        for (int b = 0; b < batches; b++) {
+          const auto from = tau_sq[rescaling].begin() + b * size;
+          const double v = std::count_if(from, from + size, [&](double t) { return t <= at; }) / static_cast<double>(size);
+          sum += v;
+          squares += v * v;
+        }
+        share[rescaling] = sum / batches;
+        variance += (squares / batches - share[rescaling] * share[rescaling]) / (batches - 1);
+      }
+      INFO(names[mode] << ", p " << p << " shares " << share[0] << " " << share[1] << " standard error " << std::sqrt(variance));
+      CHECK(std::sqrt(variance) < 0.03);
+      CHECK(std::fabs(share[1] - share[0]) < 4 * std::sqrt(variance));
     }
   }
 }

@@ -19,7 +19,7 @@ assignInNamespace("additions_for_engine", function(...) c(original(...), change)
 one <- function(i) {
   k <- (i - 1) %% 10 + 1; r <- (i - 1) %/% 10 + 1; set.seed(r); te <- which(sample(rep(1 : 10, length.out = n)) == k); tr <- setdiff(seq_len(n), te)
   do.call(rbind, lapply(c("package", "small", "half-cauchy"), function(prior) {
-    change <<- NULL; options(bartMachine.experimental_group_prior = if (prior == "half-cauchy") prior)
+    change <<- NULL; options(bartMachine.experimental_group_prior = if (prior == "half-cauchy") "half-cauchy-plain")
     fit <- function() bartMachine(X[tr, ], y[tr], num_trees = 200, num_samples = 1000, num_chains = 4, seed = i, verbose = FALSE, random_intercepts = d$g)
     if (prior == "small") {
       s0 <- 1

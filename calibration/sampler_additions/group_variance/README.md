@@ -293,3 +293,71 @@ same in all 13 languages; the model must keep it, so that refits have it too, as
 
 Gelman, A. (2006). Prior distributions for variance parameters in hierarchical models. Bayesian Analysis 1(3), 515-534.
 Wand, M. P., Ormerod, J. T., Padoan, S. A. and Frühwirth, R. (2011). Mean field variational Bayes for elaborate distributions. Bayesian Analysis 6(4), 847-900.
+
+---
+
+# Part 3: a second step for the half-Cauchy prior, so that tau^2 mixes
+
+## First, without BART (`interweaving.R`, 200 data sets a design, y - f and the noise variance known)
+
+Median effective sample size of tau^2 of 1,000 draws (4 chains), and in brackets the share of the runs with R-hat above 1.05:
+
+| groups x records, tau^2 | part 2's sweep | parameter expansion | non-centred alone | **interwoven** |
+|---|---|---|---|---|
+| 100 x 5, 0.1 | 40 (0.70) | 289 (0.03) | 238 (0.02) | **310 (0.00)** |
+| 100 x 5, 0 | 7 (0.99) | 247 (0.01) | 228 (0.03) | **247 (0.01)** |
+| 100 x 5, 1 | 531 (0.00) | 904 (0.00) | 170 (0.04) | **930 (0.00)** |
+| 100 of 1 to 17, 0.1 | 50 (0.66) | 342 (0.00) | 264 (0.00) | **360 (0.00)** |
+| 20 x 25, 0.1 | 303 (0.07) | 535 (0.00) | 247 (0.02) | **737 (0.00)** |
+| 20 x 25, 0.01 | 16 (0.88) | 385 (0.00) | 321 (0.00) | **397 (0.00)** |
+| 5 x 100, 0.1 | 404 (0.05) | 123 (0.25) | 73 (0.49) | **578 (0.00)** |
+| 5 x 100, 0 | 48 (0.67) | 590 (0.00) | 505 (0.00) | **667 (0.00)** |
+| 5 x 100, 1 | 667 (0.01) | 58 (0.53) | 10 (0.98) | **705 (0.00)** |
+| 5 x 100, 4 | 827 (0.00) | 207 (0.28) | 6 (1.00) | **846 (0.00)** |
+
+Interweaving is as good as the best of the others or better in every design, so it is what is built. All of them have the same posterior medians. Today's default prior, InvGamma(1, s0), does not need it: a
+step of this kind (Metropolis-Hastings there) leaves its effective sample size within 7% in 9 designs and raises it from 596 to 879 in one (100 x 5, tau^2 = 1), as that prior keeps tau^2 away from 0.
+
+## The step
+
+Everything else fixed, y*_i less the trees, the linear part and a second forest's effect is b_g + e_i, e_i normal with the variance 1 / p_i. The sweep of part 2 draws the b_g given tau, then tau given the b_g.
+A small tau hardly moves given the b_g. The added step (interweaving: Yu and Meng 2011) draws tau again, given eta_g = b_g / tau. With the half-Cauchy as tau = |xi|, xi | w ~ N(0, A^2 w), w ~
+InvGamma(1/2, 1/2), and eta_g ~ N(0, 1) independent of xi, the model is y*_i - ... = xi eta_g + e_i, a regression through the origin:
+
+* w | xi ~ InvGamma(1, 1/2 + xi^2 / (2 A^2));
+* xi | eta, w ~ N(M / Q, 1 / Q), Q = sum_g P_g eta_g^2 + 1 / (A^2 w), M = sum_g S_g eta_g, with P_g = sum p_i and S_g = sum p_i (y*_i - ...) over the records of group g.
+
+(tau, b) are the same for (xi, eta) and (-xi, -eta), which have the same density, so starting from xi = tau > 0 is right, and a negative draw is taken as it is. With r = xi_new / tau the step is: b_g becomes r b_g, tau^2 becomes r^2 tau^2, r ~ N(m, 1 / q),
+q = sum_g P_g b_g^2 + tau^2 / (A^2 w), m = sum_g S_g b_g / q. Nothing is divided by a small tau. P_g and S_g are there already from the draw of the b_g, so the step costs two random numbers and a pass over the *groups*, none over the records.
+
+What the model has beyond a plain random-intercept model:
+
+* **Trees, linear part, second forests**: held fixed in the step, as in the draw of the b_g.
+* **Weights, heteroskedastic noise**: in p_i. **Censored, two classes, ordinal**: y* is the latent response, drawn before; the noise of the latent response is 1. **Quantile models**: y* and p_i given the latent weights v_i, as for the b_g. In all of them the step
+  uses exactly the conditional normal model that the draw of the b_g uses, so it is valid wherever that is. Each is tested against long chains without the step (`additions_check.R`, and in `cpp_tests/test_augment.cpp`, with the treatment forest). The cloglog
+  link and nonparametric errors have no random intercepts. **Found on the way:** with fixed case weights (`Augmentation::weights`) and a sigma^2 that is drawn, the two samplers give different posteriors. The reason is not the step:
+  `Chain::sample_sigsq()` takes the plain sum of the squared residuals, not the weighted one, while everything else uses the variance sigma^2 / w_i, so there is no joint posterior that all draws belong to. `exact_check.R` has weights with a fixed sigma^2 only, which
+  is right. No function of R or of the bindings sets these weights, so no user's result is wrong; it should be repaired or refused before anything does.
+* **The mean of the intercepts against the level of the trees**: not touched. The step moves all b_g by one factor with the trees fixed; the slow exchange of a constant between the trees and few large intercepts stays as it is.
+
+On only with the half-Cauchy (`options(bartMachine.experimental_group_prior = "half-cauchy")`); `"half-cauchy-plain"` is the prior without the step, for comparisons.
+
+## The rule for part 3, written before the runs
+
+H+ is the half-Cauchy with the step, H without it (part 2), P today's default. The same data sets and seeds as in part 2. H+ is good enough to become the default if all of these hold:
+
+1. **tau^2, regression**: as in part 2: coverage plus 2 standard errors at least 0.93, none below 0.90.
+2. **Predictions, regression**: as in part 2, against P.
+3. **Mixing**: the clause of part 2 as amended there, not loosened: where R-hat of tau^2 is above 1.05 in more than 10% of the fits, the median over the fits of the largest R-hat of 100 predictions is at most 0.01 above P's, and chains 20 times as long
+   change the RMSE by less than 1 percentage point more or less than P's and the coverage by less than 0.05 or 2 standard errors. *Added*: in the first design (100 groups of 5, tau^2 = 0.1) the lower end of the interval must be within a factor 1.25 of that of the long chains on average.
+4. **Two classes and ordinal, corrected**: the RMSE of the probabilities at most 1% above P's; the coverage of tau^2 as in 1 (it was "not more than 0.03 below P's", which punished H for covering 0.95 where P covers 0.985).
+5. **No loss against H**: in no design is the RMSE more than 0.5% above H's or the coverage lower by more than 2 standard errors of the paired difference and 0.02.
+6. **Cost**: at most 2% of the time of a sweep.
+
+Real data are not run again: H+ has H's posterior.
+
+To make clause 3 less a matter of chance, the designs with 200 replicates in which it could apply (100 groups, tau^2 = 0; 5 groups, tau^2 = 1 and 4) get 400, with P on the new ones.
+
+**Predictions.** 100 groups of 5, tau^2 = 0.1: effective sample size from 14 to about 50 to 150 (less than the 310 without BART: the trees move slowly too), R-hat above 1.05 in 5 to 40% of the fits instead of 95%. tau^2 = 0: from 7 to 60 to 150. 20 groups, 0.1: from 88 to
+about 250. 5 groups with tau^2 of 1 and 4: hardly any change, as the level of the trees is what is slow there; if a clause fails it is clause 3 with 5 groups and tau^2 = 1. The lower end of the interval right to 10%. Coverage and
+RMSE as H's. Cost not measurable.

@@ -36,6 +36,7 @@ struct Augmentation {
   double group_var_shape = 1, group_var_rate = NaN;
   // experimental, off by default: tau ~ half-Cauchy(0, sqrt(group_var_rate)) instead (the same rate if NaN; the shape is then not used)
   bool group_half_cauchy = false;
+  bool group_rescaling = true;  // with it: the second step of the sweep, which multiplies tau and the intercepts by one factor (false: for comparisons only)
   // censored regression: the response of record i lies between y_i and upper_i, on the scale of y (upper_i == y_i: observed exactly; INF: right
   // censored). Empty: all are observed.
   std::vector<double> upper;
