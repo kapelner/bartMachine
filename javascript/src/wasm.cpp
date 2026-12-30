@@ -5,6 +5,7 @@
 #include "bart_ordinal_call.hpp"
 #include "bart_plot.hpp"
 #include "bart_wrapper_models.hpp"
+#include "check_call.hpp"
 
 #include <emscripten/bind.h>
 #include <emscripten/val.h>
@@ -237,10 +238,41 @@ void set_check_options(Options& o, const val& given) {
   set("num_trees", o.num_trees, given["num_trees"]);
 }
 
+// (name, training table or null, rows, threads, onProgress, { new_data, new_rows, search_in, search_rows, and what check_call.hpp takes }): one of R's checks of fitted models
+template <class M>
+val check_of(const M& model, const std::string& name, const val& training, int rows, int threads, const val& on_progress, const val& given) {
+  return guarded([&] {
+    const auto table = [&](const char* data, const char* n) { return given.hasOwnProperty(data) ? optional_data(given[data], given[n].as<int>()) : nullptr; };
+    const auto old_data = optional_data(training, rows), new_data = table("new_data", "new_rows"), search_in = table("search_in", "search_rows");
+    bart::CheckOptions o;
+    take_check_options(o, [&](const char* option, auto& to) {
+      if (!given.hasOwnProperty(option)) {
+        return;
+      }
+      using T = std::decay_t<decltype(to)>;
+      if constexpr (std::is_same_v<T, std::vector<std::string>>) {
+        to = emscripten::vecFromJSArray<std::string>(given[option]);
+      } else if constexpr (std::is_same_v<T, std::vector<double>>) {
+        to = numbers_of<double>(given[option]);
+      } else if constexpr (std::is_same_v<T, std::vector<int>>) {
+        to = numbers_of<int>(given[option]);
+      } else {
+        set(option, to, given[option]);
+      }
+    });
+    o.new_data = new_data ? &new_data->table : nullptr;
+    o.search_in = search_in ? &search_in->table : nullptr;
+    return results_of(check_by_name(name, model, old_data ? &old_data->table : nullptr, o, threads, report_to(on_progress)));
+  });
+}
+
 class Model {
  public:
   explicit Model(bart::BartModel model) : m_(std::move(model)) {}
 
+  val check(const std::string& name, const val& training, int rows, int threads, const val& on_progress, const val& given) const {
+    return check_of(m_, name, training, rows, threads, on_progress, given);
+  }
   val info() const {
     val out = val::object();
     out.set("classification", m_.classification());
@@ -491,7 +523,7 @@ val results_of(const bart::Results& r) {
     val entry = val::array();
     entry.call<void>("push", a.name);
     entry.call<void>("push", array_of(std::vector<int>(a.dim.begin(), a.dim.end())));
-    entry.call<void>("push", array_of(a.values));
+    entry.call<void>("push", a.texts.empty() ? array_of(a.values) : val::array(a.texts));
     out.call<void>("push", entry);
   }
   return out;
@@ -588,6 +620,9 @@ class Wrapper {
  public:
   explicit Wrapper(bart::WrapperModel model) : m_(std::move(model)) {}
 
+  val check(const std::string& name, const val& training, int rows, int threads, const val& on_progress, const val& given) const {
+    return check_of(m_, name, training, rows, threads, on_progress, given);
+  }
   val info() const {
     val out = val::object();
     out.set("kind", m_.kind());
@@ -782,6 +817,9 @@ bart::MulticlassFitOptions multiclass_options_of(const val& given, const val& m)
 class MulticlassModel {
  public:
   explicit MulticlassModel(bart::Multiclass model) : m_(std::move(model)) {}
+  val check(const std::string& name, const val& training, int rows, int threads, const val& on_progress, const val& given) const {
+    return check_of(m_, name, training, rows, threads, on_progress, given);
+  }
   val info() const {
     val out = val::object();
     out.set("kind", m_.kind());
@@ -956,6 +994,9 @@ bart::BcfFitOptions bcf_options_of(const val& given, const val& bcf) {
 class Extended {
  public:
   explicit Extended(bart::ExtendedModel model) : m_(std::move(model)) {}
+  val check(const std::string& name, const val& training, int rows, int threads, const val& on_progress, const val& given) const {
+    return check_of(m_, name, training, rows, threads, on_progress, given);
+  }
   val info() const {
     val out = val::object();
     out.set("kind_name", bart::kind_name(m_.kind()));
@@ -1023,6 +1064,9 @@ class Extended {
 class Bcf {
  public:
   explicit Bcf(bart::BcfModel model) : m_(std::move(model)) {}
+  val check(const std::string& name, const val& training, int rows, int threads, const val& on_progress, const val& given) const {
+    return check_of(m_, name, training, rows, threads, on_progress, given);
+  }
   val info() const {
     val out = val::object();
     out.set("num_samples", m_.num_samples());
@@ -1519,10 +1563,34 @@ bart::Results results_from(const val& given) {
     a.name = entry[0].as<std::string>();
     const std::vector<int> dim = numbers_of<int>(entry[1]);
     a.dim.assign(dim.begin(), dim.end());
-    a.values = numbers_of<double>(entry[2]);
+    if (entry[2].isArray()) {
+      a.texts = emscripten::vecFromJSArray<std::string>(entry[2]);
+    } else {
+      a.values = numbers_of<double>(entry[2]);
+    }
     r.push_back(std::move(a));
   }
   return r;
+}
+
+// check_text(results, digits (0: R's default)): R's print() of a check of a model
+val check_text(const val& given, int digits) {
+  return guarded([&] { return val(bart::check_text(results_from(given), digits)); });
+}
+// check_figures(results): the plots that R draws of a check
+val check_figures(const val& given) {
+  return guarded([&] {
+    const bart::Results check = results_from(given);
+    val out = val::array();
+    for (int which = 0; which < bart::num_check_figures(check); which++) {
+      out.call<void>("push", Figure(bart::check_figure(check, which)));
+    }
+    return out;
+  });
+}
+// finish_posterior_predictive(results, observed, replicated): the results, with the values of the user's functions
+val finish_posterior_predictive(const val& given, const val& observed, const val& replicated) {
+  return guarded([&] { return results_of(bart::finish_posterior_predictive(results_from(given), numbers_of<double>(observed), numbers_of<double>(replicated))); });
 }
 
 // convergence_text(results, max_rows_shown): R's print() of convergence diagnostics
@@ -1613,6 +1681,7 @@ val png_of(const val& given, int width, int height) {
 
 EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::class_<Model>("Model")
+      .function("check", &Model::check)
       .smart_ptr<std::shared_ptr<Model>>("ModelPointer")
       .function("info", &Model::info)
       .function("serialize", &Model::serialize)
@@ -1680,6 +1749,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("linearity_test", &linearity_test);
   emscripten::function("select_variables", &select_variables);
   emscripten::class_<Wrapper>("Wrapper")
+      .function("check", &Wrapper::check)
       .smart_ptr<std::shared_ptr<Wrapper>>("WrapperPointer")
       .function("info", &Wrapper::info)
       .function("serialize", &Wrapper::serialize)
@@ -1702,6 +1772,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("deserialize_wrapper", &deserialize_wrapper);
   emscripten::function("kind_of", &kind_of);
   emscripten::class_<MulticlassModel>("Multiclass")
+      .function("check", &MulticlassModel::check)
       .smart_ptr<std::shared_ptr<MulticlassModel>>("MulticlassPointer")
       .function("info", &MulticlassModel::info)
       .function("serialize", &MulticlassModel::serialize)
@@ -1720,6 +1791,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("fit_multiclass", &fit_multiclass);
   emscripten::function("deserialize_multiclass", &deserialize_multiclass);
   emscripten::class_<Extended>("Extended")
+      .function("check", &Extended::check)
       .smart_ptr<std::shared_ptr<Extended>>("ExtendedPointer")
       .function("info", &Extended::info)
       .function("serialize", &Extended::serialize)
@@ -1737,6 +1809,7 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
       .function("held_out_errors", &Extended::held_out_errors)
       .function("new_data_warning", &Extended::new_data_warning);
   emscripten::class_<Bcf>("Bcf")
+      .function("check", &Bcf::check)
       .smart_ptr<std::shared_ptr<Bcf>>("BcfPointer")
       .function("info", &Bcf::info)
       .function("serialize", &Bcf::serialize)
@@ -1755,6 +1828,9 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("deserialize_bcf", &deserialize_bcf);
   emscripten::function("multiclass_permutation_test", &multiclass_permutation_test);
   emscripten::function("multiclass_errors", &multiclass_errors);
+  emscripten::function("check_text", &check_text);
+  emscripten::function("check_figures", &check_figures);
+  emscripten::function("finish_posterior_predictive", &finish_posterior_predictive);
   emscripten::function("convergence_text", &convergence_text);
   emscripten::function("summary_with_held_out", &summary_with_held_out);
   emscripten::function("ols_residuals", &ols_residuals);

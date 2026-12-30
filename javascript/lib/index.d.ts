@@ -537,6 +537,229 @@ interface CheckOptions extends CallOptions {
   /** Of the random numbers of the check */
   seed?: number;
 }
+/** What the checks of a fitted model take besides their own options ({@link ModelChecks}) */
+export interface ModelCheckOptions extends CallOptions {
+  /** The share of the work that is done; returning false stops the check */
+  onProgress?: (share: number) => boolean | void;
+  /**
+   * The folds of the training data, each of which is predicted by a model of the others: their number (5), or `Infinity` to leave out one row at a time. Without effect where
+   * new data are given.
+   */
+  kFolds?: number;
+  /** The fold of every training row, any whole numbers, instead of random ones */
+  foldsVec?: ArrayLike<number>;
+  /** Of the folds, the models of the folds and the simulated numbers; by default a fresh one */
+  seed?: number;
+}
+interface PlotCheckOptions extends ModelCheckOptions {
+  /** Of the intervals: 0.95, but of `checkCausalAssumptions` that of the model */
+  confLevel?: number;
+  /** Whether the result has R's plot, as `figure` or `figures` (true) */
+  plot?: boolean;
+}
+/** Data that the model was not fitted to, instead of the folds of the training data */
+export interface HeldOutRows {
+  newData?: Data;
+  /** The response of each row of newData; of a classification, ordinal or multiclass model the labels */
+  newY?: ArrayLike<Label | null>;
+  /** Count models: the exposure of each row, or one for all */
+  newExposure?: ArrayLike<number> | number;
+}
+interface CensoredRows extends HeldOutRows {
+  /** Models with censored responses: the upper end of each, `Infinity` for a right-censored one. By default all are observed. */
+  newYUpper?: ArrayLike<number>;
+}
+/** Of {@link ModelChecks.checkCalibration} */
+export interface CalibrationOptions extends PlotCheckOptions, CensoredRows {
+  /** The bins of the histogram, or the points of each class (10) */
+  numBins?: number;
+}
+/** Of {@link ModelChecks.logPredictiveDensity} */
+export interface LogDensityOptions extends ModelCheckOptions, CensoredRows {}
+/** A statistic that the engine has, or a function of the responses that gives a number */
+export type Statistic = "mean" | "variance" | "skewness" | "min" | "max" | "share_zeros" | ((y: Float64Array) => number);
+/** Of {@link ModelChecks.checkPosteriorPredictive} */
+export interface PosteriorPredictiveOptions extends PlotCheckOptions {
+  /** One or more statistics; an object gives them names, as `{ above: (y) => y.filter((v) => v > 2).length }`. By default R's choice for the kind of model. */
+  statistics?: Statistic | Record<string, Statistic> | (Statistic | Record<string, Statistic>)[];
+  /** Whether the responses are simulated from the model itself (the default) or, for each fold, from a model of the others */
+  predictions?: "in_sample" | "out_of_fold";
+  /** The sets of simulated responses (1000) */
+  numDraws?: number;
+}
+/** Of {@link ModelChecks.checkSurvivalPredictions} */
+export interface SurvivalCheckOptions extends PlotCheckOptions {
+  /** Subjects that the model was not fitted to, with their times and whether each is of an event (1) or censored (0): all three or none */
+  newData?: Data;
+  newTime?: ArrayLike<number>;
+  newEvent?: ArrayLike<number | boolean>;
+  /** Increasing times at which the survival is compared; by default chosen from the data */
+  times?: ArrayLike<number> | number;
+  /** The groups of predicted risk (3) */
+  numGroups?: number;
+  /** Whether a regression with censored responses is of the logarithm of the time (true) */
+  logScale?: boolean;
+}
+/** Of {@link ModelChecks.checkCausalAssumptions} */
+export interface CausalCheckOptions extends PlotCheckOptions {
+  /** The effect whose weights are used (`ATE`) */
+  estimand?: "ATE" | "ATT" | "ATC";
+  /** The propensity scores of the training rows, or `"model"` for those of the model's own; by default those given to the model, or else out of fold */
+  propensity?: ArrayLike<number> | "model";
+}
+/** Of {@link ModelChecks.checkSystematicErrorRegions} */
+export interface ErrorRegionOptions extends PlotCheckOptions, HeldOutRows {
+  /** Other columns to search in, a row for each record; by default the columns of the model */
+  searchIn?: Data;
+  /** The splits that define a region, at most (2) */
+  maxDepth?: number;
+  /** The records of a region, at least; by default the larger of 10 and 5% of the records */
+  minSize?: number;
+  /** The sign flips of the test (199) */
+  numSignFlips?: number;
+}
+
+/**
+ * The result of a check of a fitted model ({@link ModelChecks}). Its tables are arrays of records, e.g. for `console.table()`, whose columns have R's names. NaN is R's NA. `String(check)`
+ * (and `console.log` in Node) is what R prints of it.
+ */
+export class ModelCheck {
+  protected constructor();
+  /** The fold of each training row, from 1 as in R; only where folds were used */
+  readonly folds?: Float64Array;
+  /** What R prints, line for line, with `digits` significant digits (R's default: 3 of the checks of survival and causal models, 7 of the others) */
+  text(digits?: number): string;
+  toString(): string;
+}
+interface OneFigure {
+  /** R's plot; null with `plot: false` */
+  readonly figure: Figure | null;
+  /** The same, also of a check that was made with `plot: false` */
+  plot(): Figure;
+}
+interface CalibrationRow {
+  test: string;
+  statistic: number;
+  /** NaN if the test has none */
+  df: number;
+  p_value: number;
+  n: number;
+}
+/** Of a regression, a count or a hurdle model: whether the responses look like draws from their predictive distributions */
+export interface CalibrationCheck extends ModelCheck, OneFigure {
+  /** The tests; `level`: only of classes, the label that the row is of */
+  readonly table: (CalibrationRow & { level?: string })[];
+  /** The probability integral transform of each record: uniform for a calibrated model. This and the next two are not there for classes. */
+  readonly pit?: Float64Array;
+  /** Its histogram, with the interval in which a bin of a calibrated model is */
+  readonly histogram?: { from: number; to: number; density: number; lower: number; upper: number }[];
+  /** The share of the responses in their central prediction intervals, for the levels 0.01, ..., 0.99 */
+  readonly coverage?: { level: number; coverage: number; lower: number; upper: number }[];
+  /** Classes only: the points of the plot, mean predicted probability against observed share */
+  readonly bins?: { level: string; predicted: number; observed: number; lower: number; upper: number; n: number }[];
+  /** Classes only: for each label that is checked, the mean distance of the points from the diagonal */
+  readonly calibrationError?: Record<string, number>;
+  /** Classes only: the held-out probabilities, records x `levels` */
+  readonly pHat?: Matrix;
+  /** Classes only: the labels, the class whose probability is predicted first or those of an ordinal model from the lowest */
+  readonly levels?: string[];
+}
+export interface LogPredictiveDensity extends ModelCheck {
+  /** One record: the sum of the log densities of the held-out responses, its standard error, their mean and number */
+  readonly table: { log_density: number; se: number; mean: number; n: number }[];
+  readonly pointwise: Float64Array;
+}
+export interface PosteriorPredictiveCheck extends ModelCheck, OneFigure {
+  /** A record per statistic: of the data, and of the simulated sets their mean and central interval */
+  readonly table: { statistic: string; observed: number; mean: number; lower: number; upper: number; p_value: number; num_draws: number }[];
+  /** Simulated sets x statistics */
+  readonly replicated: Matrix;
+}
+export interface SurvivalCheck extends ModelCheck {
+  readonly title: string;
+  readonly summary: { measure: string; estimate: number; lower: number; upper: number }[];
+  readonly riskGroups: { group: string | number; n: number; observed: number; expected: number; statistic: number; p_value: number }[];
+  readonly brier: { time: number; brier: number; brier_km: number; scaled_brier: number }[];
+  /** Predicted survival and that of Kaplan and Meier (`observed`), by group of risk and time */
+  readonly curves: { group: string | number; time: number; predicted: number; observed: number; lower: number; upper: number; at_risk: number }[];
+  /** The held-out survival, subjects x the times of `brier` */
+  readonly survival: Matrix;
+  /** null with `plot: false` */
+  readonly figures: { brier: Figure; riskGroups: Figure } | null;
+  plot(): { brier: Figure; riskGroups: Figure };
+}
+export interface CausalCheck extends ModelCheck {
+  readonly title: string;
+  /** The propensity scores of each arm; `outside`: beyond those of the other arm, `flagged`: left out by the model's rule of overlap */
+  readonly overlap: { arm: string; n: number; effective_n: number; min: number; median: number; max: number; outside: number; flagged: number }[];
+  readonly balance: {
+    covariate: string; mean_treated: number; mean_control: number; difference: number; weighted_difference: number; variance_ratio: number; weighted_variance_ratio: number;
+  }[];
+  /** How strong an unmeasured confounder would have to be to explain the effect away */
+  readonly sensitivity: {
+    estimand: string; estimate: number; lower: number; upper: number; bias_estimate: number; bias_interval: number; strength_estimate: number; strength_interval: number;
+  }[];
+  readonly benchmarks: { covariate: string; difference: number; effect: number; bias: number }[];
+  /** The score and the weight of each unit */
+  readonly propensity: Float64Array;
+  readonly weights: Float64Array;
+  /** null with `plot: false` */
+  readonly figures: { overlap: Figure; balance: Figure; sensitivity: Figure } | null;
+  plot(): { overlap: Figure; balance: Figure; sensitivity: Figure };
+}
+export interface ErrorRegionCheck extends ModelCheck, OneFigure {
+  readonly table: { region: string; n: number; mean_error: number; lower: number; upper: number; statistic: number; p_value: number; share_of_mse: number }[];
+  /** The held-out error of each record */
+  readonly errors: Float64Array;
+  /** The region of each record: the row of `table`, from 1 as in R */
+  readonly regionOfRecord: Float64Array;
+}
+export interface ExtrapolationCheck extends ModelCheck, OneFigure {
+  /**
+   * A record per new row: `flagged`, whether its dissimilarity is above the threshold (null: not known), `nearest`, the training row that is most like it, from 0 as JavaScript counts
+   * (the printed text counts from 1, as R's), and `outside`, the columns whose values the training data do not reach
+   */
+  readonly table: { dissimilarity: number; flagged: boolean | null; nearest: number; outside: string }[];
+  readonly threshold: number;
+  /** The dissimilarity of each training row from the others */
+  readonly training: Float64Array;
+  /** The weight of each feature in the dissimilarity, its share of the splits */
+  readonly weights: Record<string, number>;
+}
+
+/**
+ * R's checks of a fitted model, which every class of models has: what a check does not support is a {@link BartError} that says why. `x` is the training data, which a model does not keep. It can
+ * be null where new data are given. A loaded model does not know its response, so it can only be checked at new data (`checkCalibration`, `logPredictiveDensity`, `checkSystematicErrorRegions` and
+ * `checkSurvivalPredictions`). All give R's numbers for the same seed. The rows are predicted out of fold, by models of the other folds, so a check takes about as long as `kFolds` fits.
+ */
+export interface ModelChecks {
+  /**
+   * R's `check_calibration()`: whether the predicted probabilities of classes, ordinal or not, are the shares that occur, or the predictive distributions of a regression, count or hurdle model
+   * have the responses where they should. Small p-values speak against it.
+   */
+  checkCalibration(x: Data | null, options?: CalibrationOptions): Promise<CalibrationCheck>;
+  /** R's `log_predictive_density()`: the log density (or probability) of the held-out responses, to compare models of the same response. Larger is better. */
+  logPredictiveDensity(x: Data | null, options?: LogDensityOptions): Promise<LogPredictiveDensity>;
+  /** R's `check_posterior_predictive()` of a regression, count or hurdle model: statistics of the responses against those of responses that the model simulates. */
+  checkPosteriorPredictive(x: Data, options?: PosteriorPredictiveOptions): Promise<PosteriorPredictiveCheck>;
+  /**
+   * R's `check_survival_predictions()` of a survival model, or of a regression with right-censored times (of their logarithm unless `logScale` is false): discrimination, Brier score, and the
+   * predicted against the observed survival in groups of risk.
+   */
+  checkSurvivalPredictions(x: Data | null, options?: SurvivalCheckOptions): Promise<SurvivalCheck>;
+  /** R's `check_causal_assumptions()` of a causal model or a causal forest: overlap, balance of the covariates, sensitivity to an unmeasured confounder. x: the covariates */
+  checkCausalAssumptions(x: Data, options?: CausalCheckOptions): Promise<CausalCheck>;
+  /** R's `check_systematic_error_regions()`: regions of the covariates where the model predicts too low or too high on average */
+  checkSystematicErrorRegions(x: Data | null, options?: ErrorRegionOptions): Promise<ErrorRegionCheck>;
+  /** R's `check_extrapolation()`: which rows of newData are unlike the training data, so that their predictions are extrapolations */
+  checkExtrapolation(x: Data, newData: Data, options?: { plot?: boolean } & CallOptions): Promise<ExtrapolationCheck>;
+}
+export interface BartMachine extends ModelChecks {}
+export interface MulticlassModel extends ModelChecks {}
+export interface ExtendedModel extends ModelChecks {}
+export interface WrapperModel extends ModelChecks {}
+export interface BcfModel extends ModelChecks {}
+
 export type HomoskedasticityTest = "breusch_pagan" | "white" | "bart";
 /** Of {@link BartMachine.checkAssumptionHomoskedasticity} */
 export interface HomoskedasticityOptions extends CheckOptions {
@@ -1117,7 +1340,7 @@ export interface Image {
 export interface ImageSize {
   /** 800 by default; 50 to 20000 */
   width?: number;
-  /** 600 by default */
+  /** 600 by default, more for a check of a model with many panels */
   height?: number;
   /** Enlarges texts, marks and lines: 2 for screens of high density */
   scale?: number;

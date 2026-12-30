@@ -1,6 +1,7 @@
 // The compiled part of the gem: the engine's C++ interface (bart.hpp) for the Ruby code in lib/, which has checked and converted the arguments.
 // Numbers travel as binary strings (Array#pack). A table is an Array with [name, levels or nil, numbers ("d*") or codes ("l*")] per column.
 #include "bart_extended_models.hpp"
+#include "bart_model_checks.hpp"
 #include "bart_ordinal_call.hpp"
 #include "bart_option_names.hpp"
 #include "bart_plot.hpp"
@@ -16,6 +17,7 @@
 #include <exception>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <type_traits>
 
@@ -487,7 +489,12 @@ bart::Results results_of(VALUE entries) {
     bart::NamedArray a;
     a.name = bytes_of(rb_ary_entry(entry, 0));
     a.dim = unpacked<int>(rb_ary_entry(entry, 1));
-    a.values = unpacked<double>(rb_ary_entry(entry, 2));
+    VALUE values = rb_ary_entry(entry, 2);
+    if (RB_TYPE_P(values, T_ARRAY)) {
+      a.texts = texts(values);
+    } else {
+      a.values = unpacked<double>(values);
+    }
     r.push_back(std::move(a));
   }
   return r;
@@ -1092,7 +1099,7 @@ VALUE results(const bart::Results& r) {
     protect(rb_ary_push, out, entry);
     protect(rb_ary_push, entry, text(a.name));
     protect(rb_ary_push, entry, packed(a.dim));
-    protect(rb_ary_push, entry, packed(a.values));
+    protect(rb_ary_push, entry, a.texts.empty() ? packed(a.values) : texts(a.texts));  // texts: of the checks of models only
   }
   RB_GC_GUARD(out);
   return out;
@@ -1652,6 +1659,101 @@ VALUE assumption_tests() {
   return texts(out);
 }
 
+// ---- The checks of fitted models (bart_model_checks.hpp)
+
+// The table of [columns, number of rows], or null for nil
+std::unique_ptr<Data> optional_data(VALUE v) {
+  return NIL_P(v) ? nullptr : std::make_unique<Data>(rb_ary_entry(v, 0), integer(rb_ary_entry(v, 1)));
+}
+
+// The options by their names in bart_check_options; those that are not given keep R's defaults
+bart::CheckOptions check_options(VALUE given) {
+  bart::CheckOptions o;
+  const auto take = [&](const char* name, auto& to) {
+    VALUE v = look_up(given, name);
+    if (NIL_P(v)) {
+      return;
+    }
+    using T = std::decay_t<decltype(to)>;
+    if constexpr (std::is_same_v<T, std::vector<std::string>>) {
+      to = texts(v);
+    } else if constexpr (std::is_same_v<T, std::vector<double>>) {
+      to = unpacked<double>(v);
+    } else if constexpr (std::is_same_v<T, std::vector<int>>) {
+      to = unpacked<int>(v);
+    } else {
+      set(to, v);
+    }
+  };
+  take("new_y", o.new_y);
+  take("new_exposure", o.new_exposure);
+  take("new_y_upper", o.new_y_upper);
+  take("new_time", o.new_time);
+  take("new_event", o.new_event);
+  take("k_folds", o.k_folds);
+  take("folds_vec", o.folds_vec);
+  take("conf_level", o.conf_level);
+  take("num_bins", o.num_bins);
+  take("statistics", o.statistics);
+  take("statistic_names", o.statistic_names);
+  take("out_of_fold", o.out_of_fold);
+  take("num_draws", o.num_draws);
+  take("times", o.times);
+  take("num_groups", o.num_groups);
+  take("log_scale", o.log_scale);
+  take("estimand", o.estimand);
+  take("model_propensity", o.model_propensity);
+  take("propensity", o.propensity);
+  take("max_depth", o.max_depth);
+  take("min_size", o.min_size);
+  take("num_sign_flips", o.num_sign_flips);
+  set_seed(o, look_up(given, "seed"));
+  return o;
+}
+
+// name: R's, such as "check_calibration"; training: [columns, number of rows] or nil
+template <class M>
+VALUE check_model(const M& model, const std::string& name, VALUE training, VALUE given, int num_threads, VALUE progress) {
+  const auto old_data = optional_data(training), new_data = optional_data(look_up(given, "new_data")), search_in = optional_data(look_up(given, "search_in"));
+  bart::CheckOptions o = check_options(given);
+  o.new_data = new_data ? &new_data->table : nullptr;
+  o.search_in = search_in ? &search_in->table : nullptr;
+  const bart::Table* table = old_data ? &old_data->table : nullptr;
+  bart::Results r;
+  if (name == "check_extrapolation") {
+    run([&] { r = bart::check_extrapolation(model, table, o, num_threads); });
+    return results(r);
+  }
+  const auto f = name == "check_calibration"              ? bart::check_calibration
+                 : name == "log_predictive_density"         ? bart::log_predictive_density
+                 : name == "check_posterior_predictive"     ? bart::check_posterior_predictive
+                 : name == "check_survival_predictions"     ? bart::check_survival_predictions
+                 : name == "check_causal_assumptions"       ? bart::check_causal_assumptions
+                 : name == "check_systematic_error_regions" ? bart::check_systematic_error_regions
+                                                            : nullptr;
+  if (f == nullptr) {
+    throw std::invalid_argument("there is no check " + name);
+  }
+  run_with_progress(progress, [&](const bart::ShareDone& report) { r = f(model, table, o, num_threads, report); });
+  return results(r);
+}
+
+// digits: 0 for R's default
+VALUE check_text(VALUE entries, int digits) { return text(bart::check_text(results_of(entries), digits)); }
+
+VALUE check_figures(VALUE entries) {
+  const bart::Results check = results_of(entries);
+  Rice::Array out;
+  for (int which = 0; which < bart::num_check_figures(check); which++) {
+    out.push(bart::check_figure(check, which));
+  }
+  return out.value();
+}
+
+VALUE finish_posterior_predictive(VALUE entries, VALUE observed, VALUE replicated) {
+  return results(bart::finish_posterior_predictive(results_of(entries), unpacked<double>(observed), unpacked<double>(replicated)));
+}
+
 // draws: rows x num_draws, column-major; rows x 4: mean, sd, lower, upper
 VALUE summarize_draws(VALUE draws, int rows, int num_draws, double conf_level) {
   const std::vector<double> x = unpacked<double>(draws);
@@ -1788,6 +1890,9 @@ void Init_bartmachine() {
                                    Rice::Arg("num_permutations"), Rice::Arg("num_threads"), given("progress"), Rice::Arg("stop_after"));
     core.define_singleton_function("permutation_stop_after", &bart::permutation_stop_after, Rice::Arg("stop_alpha"), Rice::Arg("num_permutations"));
     core.define_singleton_function("convergence_text", &convergence_text, value, given("entries"), Rice::Arg("max_rows_shown"));
+    core.define_singleton_function("check_text", &check_text, value, given("entries"), Rice::Arg("digits"));
+    core.define_singleton_function("check_figures", &check_figures, value, given("entries"));
+    core.define_singleton_function("finish_posterior_predictive", &finish_posterior_predictive, value, given("entries"), given("observed"), given("replicated"));
     core.define_singleton_function("summary_with_held_out", &summary_with_held_out, value, Rice::Arg("summary"), given("entries"));
     core.define_singleton_function("ols_residuals", &ols_residuals, value, given("columns"), given("y"));
     core.define_singleton_function("model_matrix", &model_matrix, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("classification"),
@@ -1851,6 +1956,7 @@ void Init_bartmachine() {
     core.define_singleton_function("kind_of", &kind_of, given("bytes"));
     core.define_singleton_function("kind_name", &kind_name, value, Rice::Arg("kind"));
     Rice::define_class_under<Wrapper>(core, "Wrapper")
+        .define_method("check", &check_model<Wrapper>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit_causal", &fit_causal, given("columns"), given("treatment"), given("y"), given("options"), given("wrapper"),
                                    Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit_events", &fit_events, given("columns"), given("time"), given("event"), given("options"), given("wrapper"),
@@ -1898,6 +2004,7 @@ void Init_bartmachine() {
     core.define_singleton_function("gpu_status", &gpu_status, value);
     core.define_singleton_function("gpu_devices", &gpu_devices, value);
     Rice::define_class_under<Extended>(core, "Extended")
+        .define_method("check", &check_model<Extended>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit", &fit_extended, given("columns"), given("y"), Rice::Arg("classification"), given("options"), given("extended"),
                                    Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit_ordinal", &fit_ordinal, given("columns"), given("level"), given("options"), given("extended"),
@@ -1936,6 +2043,7 @@ void Init_bartmachine() {
         .define_method("aft_survival", &aft_survival, value, given("columns"), Rice::Arg("num_rows"), given("times"), Rice::Arg("log_scale"),
                        Rice::Arg("horizon"), Rice::Arg("conf_level"), Rice::Arg("keep_draws"), Rice::Arg("num_threads"));
     Rice::define_class_under<Bcf>(core, "Bcf")
+        .define_method("check", &check_model<Bcf>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit", &fit_bcf, given("columns"), given("treatment"), given("y"), given("options"), given("bcf"), Rice::Arg("num_threads"),
                                    given("progress"))
         .define_singleton_function("deserialize", &deserialized<Bcf>, given("bytes"))
@@ -1953,6 +2061,7 @@ void Init_bartmachine() {
                        Rice::Arg("num_threads"));
     core.define_singleton_function("multiclass_errors", &multiclass_errors, value, given("y"), given("prob"), Rice::Arg("num_classes"));
     Rice::define_class_under<Multi>(core, "Multiclass")
+        .define_method("check", &check_model<Multi>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit", &fit_multiclass, given("columns"), given("y"), given("labels"), given("options"), given("multiclass"),
                                    Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("deserialize", &multiclass_deserialize, given("bytes"))
@@ -1985,6 +2094,7 @@ void Init_bartmachine() {
         .define_method("credible_intervals", &multiclass_intervals, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("conf_level"),
                        Rice::Arg("num_threads"));
     Rice::define_class_under<Model>(core, "Model")
+        .define_method("check", &check_model<Model>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit", &fit, given("columns"), given("y"), Rice::Arg("classification"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("replicates", &replicates, value, given("columns"), given("y"), Rice::Arg("classification"), given("options"),
                                    Rice::Arg("num_models"), Rice::Arg("num_threads"), given("progress"))

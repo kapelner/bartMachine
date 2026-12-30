@@ -109,6 +109,23 @@ $rmse = $model->bartPredictForTestData($newData, $newY)->regressionErrors->rmse;
 
 `summaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy()` and `augment()`.
 
+## Is the model right?
+
+R's checks of fitted models are methods of every class of models. They predict each row by models of the other folds, or predict new data (`newData:`, `newY:`), and give R's numbers for the same
+seed. `echo $check` prints what R prints; its tables are lists of rows (`$check->table`), and `figure`, or `figures`, has R's plots.
+
+| Method | What it shows |
+|---|---|
+| `checkCalibration($x)` | whether predicted probabilities are the shares that occur, or the responses are where their predictive distributions have them |
+| `logPredictiveDensity($x)` | the log density of held-out responses, to compare models |
+| `checkPosteriorPredictive($x, $statistics)` | statistics of the responses, your own functions too, against those of responses that the model simulates |
+| `checkSystematicErrorRegions($x)` | regions of the predictors where the predictions are too low or too high on average |
+| `checkExtrapolation($x, $newData)` | which new rows are unlike the training data |
+| `checkSurvivalPredictions($x)` | discrimination, Brier score and calibration of a survival model |
+| `checkCausalAssumptions($x)` | overlap, balance and sensitivity of a causal model |
+
+`$x` is the training data, which a model does not keep; it can be null where new data are given. A model that a check does not support is an `InvalidArgumentException` that says why.
+
 ## Indexing
 
 Every index this package takes or returns counts from 0, as PHP's lists do: rows (the `rows` of `Model::bartMachineConvergenceDiagnostics()` and the
@@ -116,7 +133,8 @@ Every index this package takes or returns counts from 0, as PHP's lists do: rows
 nodes, daughters, features (`extractRawNodeData()`'s `tree`, `node`, `left`, `split_feature`; the leaves of `leaves()`) and points of a grid. The
 depth of a node is a count, 0 at the root. `record_time` of the person-time records (`WrapperModel::fitResults()`,
 `WrapperModel::predictRecurrent()`) is the position in the grid of times from 0, as every other index. R's printed texts
-(`ConvergenceDiagnostics::$text`) keep R's row numbers, from 1. Event types are codes (1, 2, ...), not indexes.
+(`ConvergenceDiagnostics::$text`) keep R's row numbers, from 1. Event types are codes (1, 2, ...), not indexes. So are the numbers of folds
+and regions in the results of the checks of fitted models, from 1 as in R; `nearest` of `checkExtrapolation()` is an index of a row, from 0.
 
 ## Requirements and installing
 

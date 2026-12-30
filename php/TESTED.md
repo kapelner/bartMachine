@@ -1,12 +1,20 @@
 # What was tested
 
-Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing here was run on macOS, Windows or ARM.
+Last run: 2026-12-30, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing here was run on macOS, Windows or ARM.
 
 | | Version |
 |---|---|
 | Engine | bartMachine 2.2.0, built from the working tree of that day with g++ 15.2.0 and CMake (`python3 bindings/vendor.py --check`), with OpenMP |
 | PHP | 8.5.4 (cli, NTS), with ext-ffi and OPcache; `ffi.enable=preload`, PHP's default |
 | Tests | PHPUnit 12.5.50, installed by Composer 2.9.5 |
+
+## The checks of fitted models, 2026-12-30
+
+`scripts/dev/run test-lang php` (a copy of the tree of branch `diagnostics-scripting`, PHP 8.5.4, PHPUnit 12.5.52, g++ 15 with OpenMP): **ok**, 202 tests with 13849 assertions, and the program of
+`skills/bartmachine/references/recipes_php.md` ran to its end. New: `tests/ModelChecksTest.php` compares the seven checks (`checkCalibration()` ... `logPredictiveDensity()`) of the kinds of models
+that they are for with `bindings/reference/diagnostics` (what R gives): every number with `==`, and R's printed texts line for line (of the multiclass model with its labels as the numbers 0, 1 and
+2, because the package sorts labels). Also statistics that are functions of PHP, models that were loaded, refusals, stopping by `$progress` and by a time limit, one thread against two, and the
+figures. `python3 docs/run_guide.py` ran all 24 blocks of the guide; its outputs are what that run gave.
 
 ## Many ordinal models, 2026-12-23
 
