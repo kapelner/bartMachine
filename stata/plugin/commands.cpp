@@ -49,6 +49,7 @@ const std::map<std::string, EngineOption> ENGINE_OPTIONS = {
     {"sample_k", {"sample_k", "flag"}},
     {"sparse", {"sparse", "flag"}},
     {"num_warm_start", {"num_warm_start", "int"}},
+    {"constant_variance_share", {"constant_variance_share", "real"}},
     {"factor_orders", {"factor_orders", "int"}},
     {"use_missing_data", {"use_missing_data", "flag"}},
     {"missing_indicators", {"missing_indicators", "flag"}},

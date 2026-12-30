@@ -112,6 +112,8 @@ typedef struct {
   /* with nonparametric_errors: the parts of R's error_prior. NaN (default): not given, which is as nu 10, q 0.95, mean_scale 10, max_clusters a tenth of the
    * number of rows (rounded down, at least 2), power 0.5, and a concentration that is sampled (else it is fixed at the value) */
   double error_prior_nu, error_prior_q, error_prior_mean_scale, error_prior_max_clusters, error_prior_power, error_prior_concentration;
+  double constant_variance_share; /* of a heteroskedastic regression: the share of the burn-in, at least 0 and below 1, in which the trees of the mean are fitted at a
+                                     constant variance, before the variance forest gives the weights. 0 (default): none; an error for models of constant variance */
 } bart_options;
 
 BART_API void bart_options_default(bart_options* options, size_t size);

@@ -52,7 +52,7 @@ final class Native {
             JAVA_DOUBLE.withName("quantile"), JAVA_INT.withName("nonparametric_errors"), MemoryLayout.paddingLayout(4),
             JAVA_DOUBLE.withName("error_prior_nu"), JAVA_DOUBLE.withName("error_prior_q"), JAVA_DOUBLE.withName("error_prior_mean_scale"),
             JAVA_DOUBLE.withName("error_prior_max_clusters"), JAVA_DOUBLE.withName("error_prior_power"),
-            JAVA_DOUBLE.withName("error_prior_concentration"));
+            JAVA_DOUBLE.withName("error_prior_concentration"), JAVA_DOUBLE.withName("constant_variance_share"));
 
     /** bart_grid */
     static final MemoryLayout GRID = MemoryLayout.structLayout(

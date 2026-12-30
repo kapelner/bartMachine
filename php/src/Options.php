@@ -72,6 +72,9 @@ final class Options
     public readonly bool $nonparametricErrors;
     /** The prior of nonparametric errors, only with nonparametricErrors; null: none of its parts is given */
     public readonly ?ErrorPrior $errorPrior;
+    /** Of a heteroskedastic model (heteroskedastic of ExtendedOptions): the share of the burn-in, at least 0 and below 1, in which the trees of the mean are fitted at a
+     * constant variance, before the variance forest gives the weights. 0 (the default): none. Models of constant variance refuse it. */
+    public readonly float $constantVarianceShare;
     /** From what the rough estimate of the error variance is computed. Regression only. */
     public readonly VarianceEstimate $varianceEstimate;
     /** The rough estimate of the error variance, on the scale of the response squared; null: it is computed. Regression only. */
@@ -113,6 +116,7 @@ final class Options
         ?float $quantile = null,
         ?bool $nonparametricErrors = null,
         ?ErrorPrior $errorPrior = null,
+        ?float $constantVarianceShare = null,
     ) {
         $d = self::defaults();
         $this->numTrees = $numTrees ?? $d->num_trees;
@@ -151,6 +155,7 @@ final class Options
         $this->quantile = $quantile;
         $this->nonparametricErrors = $nonparametricErrors ?? $d->nonparametric_errors !== 0;
         $this->errorPrior = $errorPrior;
+        $this->constantVarianceShare = $constantVarianceShare ?? $d->constant_variance_share;
     }
 
     /**
@@ -249,6 +254,7 @@ final class Options
         $o->response_transform = $this->responseTransform->value;
         $o->quantile = $this->quantile ?? NAN;
         $o->nonparametric_errors = (int) $this->nonparametricErrors;
+        $o->constant_variance_share = $this->constantVarianceShare;
         $o->error_prior_nu = $this->errorPrior?->nu ?? NAN;
         $o->error_prior_q = $this->errorPrior?->q ?? NAN;
         $o->error_prior_mean_scale = $this->errorPrior?->meanScale ?? NAN;

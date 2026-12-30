@@ -208,6 +208,10 @@ def test_models_of_the_logarithm_of_the_response(stata, tmp_path):
     errors, _, names = stata.matrix("m_errors")
     assert {f"cv_hetero.{name}": [value] for name, value in zip(names, errors[0])} == {
         key: v for key, v in want.items() if key.startswith("cv_hetero.") and key not in ("cv_hetero.y_hat", "cv_hetero.pointwise_log_density")}
+    stata.set_data(with_folds)
+    stata.ok("cv", model="plain", options=f"folds_vec(fold) pointwise_log_density(ls) response_transform(log) {noise} constant_variance_share(0.5) nolog")
+    assert stata.column("ls1") == want["cv_share.pointwise_log_density"]
+    stata.set_data(with_folds)
     result = stata.ok("fit_cv", depvar="time", indepvars="x1 x2 g", factorvars="g",
                       options="num_trees_cvs(5 10) k_cvs(2 3) nu_q_cvs(3 0.9) heteroskedastic_cvs(0 1) num_variance_trees(5) folds_vec(fold) response_transform(log) "
                               "num_burn_in(50) num_samples(100) num_chains(2) seed(7) nolog")

@@ -238,7 +238,7 @@ struct Options {
 #define FLAG(member) (get(#member) && get_flag(env, value, &o.member))
     if (!(FLAG(classification) && INT(num_trees) && INT(num_burn_in) && INT(num_samples) && NUMBER(alpha) && NUMBER(beta) && NUMBER(q) &&
           NUMBER(nu) && INT(num_chains) && INT(thin) && INT(num_cuts) && FLAG(dispersed_starts) && FLAG(change_any_node) &&
-          INT(num_warm_start) && INT(factor_orders) && FLAG(use_missing_data) && FLAG(missing_indicators))) {
+          INT(num_warm_start) && INT(factor_orders) && FLAG(use_missing_data) && FLAG(missing_indicators) && NUMBER(constant_variance_share))) {
       return false;
     }
 #undef INT
@@ -518,6 +518,7 @@ ERL_NIF_TERM options_map(ErlNifEnv* env, const bart_options& o) {
   put("sample_k", o.sample_k < 0 ? atom(env, "undefined") : flag(o.sample_k));
   put("sparse", o.sparse < 0 ? atom(env, "undefined") : flag(o.sparse));
   put("num_warm_start", enif_make_int(env, o.num_warm_start));
+  put("constant_variance_share", enif_make_double(env, o.constant_variance_share));
   put("factor_orders", enif_make_int(env, o.factor_orders));
   put("use_missing_data", flag(o.use_missing_data));
   put("missing_indicators", flag(o.missing_indicators));

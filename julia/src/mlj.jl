@@ -43,9 +43,9 @@ const MLJ_MULTICLASS = (
     (:phi_scale, Union{Nothing, Float64}, "nothing", "`:probit`: the prior of the covariance; `nothing`: the engine's default"),
     (:num_mc, Int, "500", "probit: the normal vectors of the simulated probabilities of predictions"),
 )
-# The options that the types do not have: regression of log(y), of a quantile or with nonparametric errors is a model of another kind (BartExtendedModel), and a classification has no variance of the errors
-const MLJ_LEFT_OUT = (BartRegressor = (:response_transform, :quantile, :nonparametric_errors, :error_prior),
-                      BartClassifier = (:response_transform, :quantile, :nonparametric_errors, :error_prior, first.(MLJ_REGRESSION)...))
+# The options that the types do not have: regression of log(y), of a quantile, with nonparametric errors or with a variance forest is a model of another kind (BartExtendedModel), and a classification has no variance of the errors
+const MLJ_LEFT_OUT = (BartRegressor = (:response_transform, :quantile, :nonparametric_errors, :error_prior, :constant_variance_share),
+                      BartClassifier = (:response_transform, :quantile, :nonparametric_errors, :error_prior, :constant_variance_share, first.(MLJ_REGRESSION)...))
 
 for (name, hyperparameters) in ((:BartRegressor, (MLJ_SHARED..., MLJ_REGRESSION...)), (:BartClassifier, (MLJ_SHARED..., MLJ_MULTICLASS...)))
     @eval begin

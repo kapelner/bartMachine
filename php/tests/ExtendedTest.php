@@ -262,6 +262,11 @@ final class ExtendedTest extends TestCase
             'log_density' => $cv->logDensity, 'pointwise_log_density' => StudiesTest::flat($cv->pointwiseLogDensity)] as $name => $values) {
             NodesTest::same($want, "cv_hetero.$name", $values);
         }
+        $start = $options->with(constantVarianceShare: 0.5);
+        $cv = Bart::kFoldCv(self::everyRow(), $time, $start, [], numThreads: 2, lossFunction: 'log_density', foldsVec: $folds,
+            extendedOptions: new ExtendedOptions(heteroskedastic: true, numVarianceTrees: 5));
+        NodesTest::same($want, 'cv_share.pointwise_log_density', StudiesTest::flat($cv->pointwiseLogDensity));
+        StudiesTest::refused('constant_variance_share is for heteroskedastic', static fn () => Bart::kFoldCv(self::everyRow(), $time, $start, [], numThreads: 2));
         $grid = new CvOptions(numTreesCvs: [5, 10], kCvs: [2, 3], nuQCvs: [[3, 0.9]], foldsVec: $folds, heteroskedasticCvs: [false, true]);
         $forest = new ExtendedOptions(numVarianceTrees: 5);
         $tuned = Bart::bartMachineExtendedCV(self::everyRow(), $time, $options, $grid, 2, extendedOptions: $forest);

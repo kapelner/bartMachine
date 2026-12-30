@@ -141,7 +141,7 @@ end
     buffer = zeros(UInt8, 1024)
     ccall(BartMachine.sym(:bart_options_default), Cvoid, (Ptr{UInt8}, Csize_t), buffer, length(buffer))
     @test reinterpret(Csize_t, buffer[1:sizeof(Csize_t)])[1] == sizeof(BartMachine.COptions)
-    @test fieldoffset(BartMachine.COptions, fieldcount(BartMachine.COptions)) + sizeof(Cdouble) == sizeof(BartMachine.COptions)  # error_prior_concentration, the last, ends the struct
+    @test fieldoffset(BartMachine.COptions, fieldcount(BartMachine.COptions)) + sizeof(Cdouble) == sizeof(BartMachine.COptions)  # constant_variance_share, the last, ends the struct
 end
 
 @testset "a model and what is in it" begin

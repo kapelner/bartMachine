@@ -179,6 +179,9 @@ end
             "pointwise_log_density" => cv.pointwise_log_density)
         @test same_values(values, want["cv_hetero.$name"])
     end
+    cv = k_fold_cv(X, time; heteroskedastic = true, loss_function = :log_density, constant_variance_share = 0.5, forest..., EX_OPTIONS...)
+    @test same_values(cv.pointwise_log_density, want["cv_share.pointwise_log_density"])
+    @test occursin("constant_variance_share is for heteroskedastic", message(() -> bart_machine(X, time; constant_variance_share = 0.5, EX_OPTIONS...)))
     tuned = bart_machine_cv(X, time; num_trees_cvs = [5, 10], k_cvs = [2, 3], nu_q_cvs = [(3, 0.9)], heteroskedastic_cvs = [false, true], forest..., others...)
     s = tuned.cv_stats
     @test same_values([s.k; s.nu; s.q; s.num_trees; s.oos_error; s.alpha; s.heteroskedastic], want["tuned_hetero.stats"])

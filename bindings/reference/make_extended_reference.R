@@ -22,7 +22,7 @@
 # extended/of_log_cv.txt: k_fold_cv() of the model of_log in the folds 1, 2, 3, 1, ... (cv.<what>), and bartMachineCV() with num_trees_cvs = c(5, 10), k_cvs = c(2, 3),
 #   nu_q_cvs = list(c(3, 0.9)) in the same folds: tuned.stats (cv_stats without "% diff with lowest", column-major) and tuned.mean, predict() at the 9 rows;
 #   cv_hetero.<what>, the same k_fold_cv() with heteroskedastic = TRUE, num_variance_trees = 5 and loss_function = "log_density", and tuned_hetero.<what>, the same
-#   bartMachineCV() with heteroskedastic_cvs = c(FALSE, TRUE), num_variance_trees = 5
+#   bartMachineCV() with heteroskedastic_cvs = c(FALSE, TRUE), num_variance_trees = 5; cv_share.pointwise_log_density, that of cv_hetero with constant_variance_share = 0.5
 # extended/censored_response.txt: the response of censored, a line "log_time" and its numbers: the tests read it, as the log() of other platforms and languages
 #   can differ from R's here in the last bit, and then the model does too
 # extended/messages.txt: summary() or print() of every model, fitted and loaded, each after a line "== <name>.fit" or "== <name>.loaded" (the build time is masked)
@@ -105,7 +105,8 @@ tuned_lines = function(name, tuned) c(line(paste0(name, ".stats"), tuned$cv_stat
 	line(paste0(name, ".mean"), predict(tuned, X[1:9, ])))
 writeLines(c(fold_lines("cv", cv_of_log()), tuned_lines("tuned", tuned_of_log()),
 	fold_lines("cv_hetero", cv_of_log(heteroskedastic = TRUE, num_variance_trees = 5, loss_function = "log_density")),
-	tuned_lines("tuned_hetero", tuned_of_log(heteroskedastic_cvs = c(FALSE, TRUE), num_variance_trees = 5))),
+	tuned_lines("tuned_hetero", tuned_of_log(heteroskedastic_cvs = c(FALSE, TRUE), num_variance_trees = 5)),
+	line("cv_share.pointwise_log_density", cv_of_log(heteroskedastic = TRUE, num_variance_trees = 5, loss_function = "log_density", constant_variance_share = 0.5)$pointwise_log_density)),
 	file.path(here, "extended", "of_log_cv.txt"), useBytes = TRUE)
 build_bcf = function(name, propensity, new_propensity) {
 	settings = list(num_trees = 10, num_effect_trees = 5, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7)

@@ -128,6 +128,12 @@ func TestModelsOfLogYAreRs(t *testing.T) {
 	r.same("cv_hetero.PseudoRsq", cv.RegressionErrors[0].PseudoRsq)
 	r.same("cv_hetero.log_density", cv.LogDensity...)
 	r.same("cv_hetero.pointwise_log_density", cv.PointwiseLogDensity.Data...)
+	start := log(2)
+	start.ConstantVarianceShare = 0.5
+	cv = must(KFoldCvExtended(background, x, Values(y), start, noiseOfFive(), nil, Folds{FoldsVec: fold, KFolds: 3}, LogDensityLoss))(t)
+	r.same("cv_share.pointwise_log_density", cv.PointwiseLogDensity.Data...)
+	_, err := KFoldCv(background, x, Values(y), start, nil, Folds{FoldsVec: fold, KFolds: 3})
+	wantError(t, err, "constant_variance_share is for heteroskedastic")
 	noise := *grid
 	noise.HeteroskedasticCVs, noise.NumVarianceTrees = []bool{false, true}, 5
 	best := must(BartMachineExtendedCV(background, x, Values(y), log(2), &noise))(t)

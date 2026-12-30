@@ -263,7 +263,29 @@ got = call(lambda r: lib.bart_regression_k_fold_cv(data, times, c.byref(o), c.by
 for key in ("y_hat", "L1_err", "L2_err", "rmse", "PseudoRsq", "log_density", "pointwise_log_density"):
     same(want, "cv_hetero." + key, got[key])
 assert got["oos_error"] == [-got["log_density"][0]]
+# the start of the chains at a constant variance; a comparison takes it for the heteroskedastic models, and models of constant variance refuse it
+o.constant_variance_share = 0.5
+got = call(lambda r: lib.bart_regression_k_fold_cv(data, times, c.byref(o), c.byref(noise), None, folds, 3, 5, 2, None, None, r))
+same(want, "cv_share.pointwise_log_density", got["pointwise_log_density"])
+assert got["pointwise_log_density"] != want["cv_hetero.pointwise_log_density"]
+refused(lib.bart_k_fold_cv(data, times, c.byref(o), None, folds, 3, 0, f64(0.5), 1, None, None, c.byref(ptr())), "constant_variance_share is for heteroskedastic")
+o.response_transform = 0
+refused(lib.bart_fit(data, times, c.byref(o), 1, None, None, c.byref(ptr())), "constant_variance_share is for heteroskedastic")
+plain_y = array(f64, y)
+shared = call(lambda r: lib.bart_regression_k_fold_cv(data, plain_y, c.byref(o), c.byref(noise), None, folds, 3, 5, 2, None, None, r))
 cv.heteroskedastic_cvs, cv.num_heteroskedastic_cvs, noise.heteroskedastic = c.cast(array(i32, [0, 1]), ptr), 2, 0
+plain = ptr()
+check(lib.bart_fit_regression_cv(data, plain_y, c.byref(o), c.byref(noise), c.byref(cv), 2, None, None, c.byref(plain), c.byref(model), c.byref(stats)))
+assert bool(plain) != bool(model)
+lib.bart_results_free(stats)
+lib.bart_extended_free(model)
+lib.bart_free(plain)
+model, stats, noise.heteroskedastic = ptr(), ptr(), 1
+o.constant_variance_share = 1
+refused(lib.bart_fit_extended(data, plain_y, None, c.byref(o), c.byref(noise), 1, None, None, c.byref(model)), "below 1")
+o.constant_variance_share = 0
+assert shared["y_hat"] != call(lambda r: lib.bart_regression_k_fold_cv(data, plain_y, c.byref(o), c.byref(noise), None, folds, 3, 5, 2, None, None, r))["y_hat"]
+o.response_transform, noise.heteroskedastic = 1, 0
 plain = ptr()
 check(lib.bart_fit_regression_cv(data, times, c.byref(o), c.byref(noise), c.byref(cv), 2, None, None, c.byref(plain), c.byref(model), c.byref(stats)))
 got = results(stats)

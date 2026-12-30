@@ -169,6 +169,9 @@ export function extendedSuite(name, bart, { threaded }) {
       same(varying.predictions, want["cv_hetero.y_hat"], "cv_hetero.y_hat");
       same(varying.pointwiseLogDensity, want["cv_hetero.pointwise_log_density"], "cv_hetero.pointwise_log_density");
       for (const [key, values] of Object.entries(varying.errors)) same(values, want[`cv_hetero.${key}`], `cv_hetero.${key}`);
+      const started = await bart.kFoldCv(X, time, {}, { heteroskedastic: true, lossFunction: "log_density", constantVarianceShare: 0.5, ...forest, ...OPTIONS });
+      same(started.pointwiseLogDensity, want["cv_share.pointwise_log_density"], "cv_share.pointwise_log_density");
+      await refused(bart.bartMachine(X, time, { constantVarianceShare: 0.5, ...OPTIONS }), /constant_variance_share is for heteroskedastic/);
       const either = await bart.bartMachineCV(X, time, { numTreesCvs: [5, 10], kCvs: [2, 3], nuQCvs: [[3, 0.9]], heteroskedasticCvs: [false, true], ...forest, ...others });
       const columns = ["k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic"];
       same(columns.flatMap((key) => Array.from(either.cvStats[key])), want["tuned_hetero.stats"], "tuned_hetero.stats");

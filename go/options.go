@@ -124,6 +124,9 @@ type Options struct {
 	NonparametricErrors bool
 	// ErrorPrior is the prior of nonparametric errors; set the fields that DefaultOptions leaves as NaN.
 	ErrorPrior ErrorPrior
+	// ConstantVarianceShare (R's constant_variance_share), for a model with ExtendedOptions.Heteroskedastic: the share of the burn-in, at least 0 and below 1, in which the
+	// trees of the mean are fitted at a constant variance, before the variance forest gives the weights. 0, the default: none. Models of constant variance refuse it.
+	ConstantVarianceShare float64
 	// Verbose prints what R prints with verbose = TRUE: the messages of BartMachine, BartMachineMulticlass (FitMessages), BartMachineExtended, BartMachineOrdinal, BartMachineBcf and BartMachineCV to the standard output, and
 	// R's warnings to the standard error: when variables cannot be selected with so few permutations, and, by predictions of the models made with it,
 	// of features of new data that the training data did not have, which are ignored. Off by default. Progress reports what R prints of the
@@ -165,6 +168,7 @@ func optionsOf(c *C.bart_options) *Options {
 		SSqY: VarianceEstimate(c.s_sq_y), SigSqEst: float64(c.sig_sq_est),
 		NumThreads: runtime.GOMAXPROCS(0), KeepLeafYAvg: c.keep_leaf_y_avg != 0, ResponseTransform: ResponseTransform(c.response_transform),
 		Quantile:            float64(c.quantile),
+		ConstantVarianceShare: float64(c.constant_variance_share),
 		NonparametricErrors: c.nonparametric_errors != 0, ErrorPrior: DefaultErrorPrior(),
 	}
 	for i, p := range c.mh_prob_steps {
@@ -216,6 +220,7 @@ func (s *session) optionsAdding(o *Options, t *Table, classification bool, added
 	}
 	c.alpha, c.beta, c.k, c.q, c.nu = C.double(o.Alpha), C.double(o.Beta), C.double(o.K), C.double(o.Q), C.double(o.Nu)
 	c.quantile = C.double(o.Quantile)
+	c.constant_variance_share = C.double(o.ConstantVarianceShare)
 	for i, p := range o.MHProbSteps {
 		c.mh_prob_steps[i] = C.double(p)
 	}

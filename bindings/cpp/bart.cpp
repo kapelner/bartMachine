@@ -124,7 +124,8 @@ struct Problem {
   TrainingData data;
   ModelSpec spec;
 
-  Problem(const Table& t, const double* y, const FitOptions& o, int num_threads) : table(t) {
+  // heteroskedastic: whether the model, or one of those it is compared with, has a variance forest
+  Problem(const Table& t, const double* y, const FitOptions& o, int num_threads, bool heteroskedastic = false) : table(t) {
     for (const DataColumn& c : table.columns) {
       require(!c.is_factor || !c.levels.empty(), "the factor \"" + c.name + "\" has no levels");
     }
@@ -132,6 +133,9 @@ struct Problem {
     require(!o.log_response, "response_transform = \"log\" is for a regression by bart_machine_extended, k_fold_cv, and bart_machine_extended_cv or, where there is none, bart_machine_cv: here, give log(y) as the response");
     internal::refuse_quantile(o);
     internal::refuse_nonparametric_errors(o);
+    if (!heteroskedastic) {
+      internal::refuse_constant_variance_share(o);
+    }
     data.y.assign(y, y + table.n);
     for (double v : data.y) {
       require(std::isfinite(v), "the response has missing or infinite values");
@@ -1550,7 +1554,7 @@ std::string BartModel::convergence_text(const Results& r, int max_rows_shown) {
 
 std::vector<double> cross_validate(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold,
                                    int num_folds, int num_threads, const ShareDone& progress, int num_variance_trees, std::vector<double>* ln_density) {
-  const Problem problem(data, y, options, num_threads);
+  const Problem problem(data, y, options, num_threads, num_variance_trees > 0);
   const int n = data.num_rows;
   require(num_folds >= 2 && num_folds <= n, "num_folds must be at least 2 and at most the number of rows");
   require(fold.empty() || static_cast<int>(fold.size()) == n, "there must be one fold per row");
@@ -2513,7 +2517,9 @@ static Tuned tune_plain(const Table& data, const double* y, const FitOptions& op
   const int n = data.num_rows;
   const double least_share = cv.share_models ? LEAST_SHARE : 2;
   const auto problem_at = [&](std::size_t start) {
-    auto problem = std::make_unique<Problem>(data, y, options_at(options_of_folds(options), grid, start), num_threads);
+    // in a comparison of both kinds of noise, constant_variance_share is for the heteroskedastic models, and the others ignore it
+    auto problem = std::make_unique<Problem>(data, y, options_at(options_of_folds(options), grid, start), num_threads,
+                                             grid.show_heteroskedastic || grid.heteroskedastic[start] == 1);
     shorten(problem->spec, cv.cv_chain_share);
     return problem;
   };
@@ -2986,7 +2992,7 @@ ExtendedProblem::ExtendedProblem(const Table& data, const double* y, const std::
   a.variance_trees = given.heteroskedastic ? given.num_variance_trees : 0;
 
   const Table of_trees = without_columns(data, not_of_trees, &o);
-  trees = std::make_unique<const Problem>(of_trees, response.data(), o, num_threads);
+  trees = std::make_unique<const Problem>(of_trees, response.data(), o, num_threads, given.heteroskedastic);
   if (given.nonparametric_errors) {
     const ErrorPriorParts& e = given.error_prior;
     const auto set = [](double& part, double value) { part = std::isnan(value) ? part : value; };
@@ -3657,6 +3663,7 @@ RegressionCvModel fit_regression_cv(const Table& data, const double* y, const Ex
     out.extended = std::make_unique<ExtendedModel>(ExtendedModel::fit(data, y, out.options, num_threads, rest_of(progress, best.share_of_cv)));
   } else {
     best.set(modelled);
+    modelled.constant_variance_share = out.options.constant_variance_share = 0;  // the chosen model has a constant variance throughout
     BartModel model = BartModel::fit(data, response.data(), modelled, num_threads, rest_of(progress, best.share_of_cv));
     if (options.log_response) {
       ExtendedModel::Data d = model_of_log(std::move(model), modelled, options.prob_rule, options.num_variance_trees);
@@ -4074,6 +4081,10 @@ void internal::refuse_nonparametric_errors(const FitOptions& options) {
   require(!options.nonparametric_errors, "nonparametric_errors = TRUE is for one regression by bart_machine or, where the kind of the model must be known, "
                                          "bart_machine_extended: other kinds of model and the functions that fit many models do not support it");
   require(!options.error_prior.any(), "error_prior is only used with nonparametric_errors = TRUE.");
+}
+
+void internal::refuse_constant_variance_share(const FitOptions& options) {
+  require(options.constant_variance_share == 0, "constant_variance_share is for heteroskedastic = TRUE: other models have a constant variance throughout.");
 }
 
 std::string internal::held_out_hint(bool with_cv) {

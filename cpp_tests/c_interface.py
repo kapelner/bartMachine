@@ -17,7 +17,8 @@ class Options(c.Structure):
                 ("num_interaction_groups", i32), ("interaction_group_starts", ptr), ("interaction_columns", ptr), ("keep_leaf_y_avg", i32), ("response_transform", i32),
                 # added in 2.4.0
                 ("quantile", f64), ("nonparametric_errors", i32), ("error_prior_nu", f64), ("error_prior_q", f64), ("error_prior_mean_scale", f64),
-                ("error_prior_max_clusters", f64), ("error_prior_power", f64), ("error_prior_concentration", f64)]
+                ("error_prior_max_clusters", f64), ("error_prior_power", f64), ("error_prior_concentration", f64),
+                ("constant_variance_share", f64)]
 
 
 class CvOptions(c.Structure):

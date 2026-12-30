@@ -35,6 +35,8 @@ function model = bartMachine(X, y, varargin)
 %     'Sparse'              learn which predictors to split on (Linero's sparse prior), for many predictors of which few matter: 1 (true), 0 (false), or
 %                           -1 (the default): on, but off for bartMachineCausal, whose small average effects it shrinks
 %     'NumWarmStart'        so many burn-in iterations build every tree anew from its root
+%     'ConstantVarianceShare'  of a 'Heteroskedastic' model: the share of the burn-in, at least 0 and below 1, in which the trees of the mean are fitted at a constant
+%                           variance, before the variance forest gives the weights; 0 (the default): none
 %     'FactorOrders'        split a factor of many levels by so many random orders of its levels; 0: an indicator per level
 %     'UseMissingData'      let the trees send missing values left or right; without it they are an error
 %     'MissingIndicators'   with UseMissingData, also add a feature that says where each feature is missing

@@ -310,6 +310,10 @@ fn models_of_the_logarithm_of_the_response() {
     expected.same("cv_hetero.PseudoRsq", &[errors.pseudo_rsq]);
     expected.same("cv_hetero.log_density", &cv.log_density);
     expected.same("cv_hetero.pointwise_log_density", cv.pointwise_log_density.as_ref().unwrap().as_slice());
+    let start = of_log(2).constant_variance_share(0.5);
+    let cv = start.k_fold_cv_extended(&x, &time, &noise, &Grid::new(), &grid.folds, Loss::LogDensity).unwrap();
+    expected.same("cv_share.pointwise_log_density", cv.pointwise_log_density.as_ref().unwrap().as_slice());
+    assert!(message(start.k_fold_cv(&x, &time, &Grid::new(), &grid.folds)).contains("constant_variance_share is for heteroskedastic"));
     let compared = grid.clone().heteroskedastic_cvs([false, true]).num_variance_trees(5);
     let tuned = of_log(2).bart_machine_extended_cv(&x, &time, &compared).unwrap();
     let columns = ["k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic"];

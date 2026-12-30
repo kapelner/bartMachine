@@ -278,6 +278,11 @@ class ExtendedTest {
         assertArrayEquals(want.get("cv_hetero.PseudoRsq"), hetero.pseudoRsq());
         assertArrayEquals(want.get("cv_hetero.log_density"), hetero.logDensity());
         assertArrayEquals(want.get("cv_hetero.pointwise_log_density"), hetero.pointwiseLogDensity().toArray());
+        BartOptions start = LOG.toBuilder().constantVarianceShare(0.5).build();
+        assertEquals(0.5, start.constantVarianceShare());
+        assertArrayEquals(want.get("cv_share.pointwise_log_density"), Bart.kFoldCv(all(), time, start, ExtendedOptions.builder().heteroskedastic(true).numVarianceTrees(5).build(),
+                Grid.builder().build(), folds, CvOptions.Loss.LOG_DENSITY, TWO).pointwiseLogDensity().toArray());
+        assertMessage("constant_variance_share is for heteroskedastic", () -> Bart.bartMachine(all(), time, OPTIONS.toBuilder().constantVarianceShare(0.5).build(), TWO));
         CvOptions noise = CvOptions.builder().numTreesCvs(5, 10).kCvs(2, 3).nuQCvs(new double[] {3, 0.9}).foldsVec(folds).heteroskedasticCvs(false, true)
                 .numVarianceTrees(5).build();
         try (CvFit<ExtendedModel> tuned = Bart.bartMachineExtendedCV(all(), time, LOG, noise, TWO);

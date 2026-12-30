@@ -220,6 +220,15 @@ public final class BartOptions {
     }
 
     /**
+     * Of a heteroskedastic model, the share of the burn-in in which the trees of the mean are fitted at a constant variance.
+     *
+     * @return at least 0 and below 1; 0 for none
+     */
+    public double constantVarianceShare() {
+        return number("constant_variance_share");
+    }
+
+    /**
      * With a number such as 30, a factor with more than two levels becomes that many numeric features, each with its levels in a random order,
      * instead of an indicator per level. Helps when there are many levels.
      *
@@ -527,6 +536,17 @@ public final class BartOptions {
          */
         public Builder numWarmStart(int numWarmStart) {
             return set("num_warm_start", numWarmStart);
+        }
+
+        /**
+         * Of a heteroskedastic model ({@code heteroskedastic} of {@link ExtendedOptions}), the share of the burn-in in which the trees of the mean are fitted at a
+         * constant variance, before the variance forest gives the weights. Models of constant variance refuse it.
+         *
+         * @param constantVarianceShare at least 0 and below 1; 0, the default, for none
+         * @return this builder
+         */
+        public Builder constantVarianceShare(double constantVarianceShare) {
+            return set("constant_variance_share", constantVarianceShare);
         }
 
         /**

@@ -379,6 +379,7 @@ int main(void) {
   OPTION(error_prior_max_clusters);
   OPTION(error_prior_power);
   OPTION(error_prior_concentration);
+  OPTION(constant_variance_share);
   GRID(num_points);
   GRID(k);
   GRID(q);

@@ -133,6 +133,9 @@ public struct BartOptions: Sendable {
     public var nonparametricErrors: Bool
     /// The prior of nonparametric errors, only with ``nonparametricErrors``.
     public var errorPrior = ErrorPrior()
+    /// Of a heteroskedastic model (`heteroskedastic` of ``ExtendedOptions``): the share of the burn-in, at least 0 and below 1, in which the trees of the mean are fitted at a
+    /// constant variance, before the variance forest gives the weights. 0 (the default): none. Models of constant variance refuse it.
+    public var constantVarianceShare: Double
     /// From what the rough estimate of the error variance is computed. Regression only.
     public var varianceEstimate: VarianceEstimate
     /// The rough estimate of the error variance, on the scale of the response squared. `nil`: it is computed. Regression only.
@@ -177,6 +180,7 @@ public struct BartOptions: Sendable {
         responseTransform = ResponseTransform(rawValue: o.response_transform) ?? .none
         quantile = o.quantile.isNaN ? nil : o.quantile
         nonparametricErrors = o.nonparametric_errors != 0
+        constantVarianceShare = o.constant_variance_share
         varianceEstimate = VarianceEstimate(rawValue: o.s_sq_y) ?? .ols
         sigSqEst = o.sig_sq_est.isNaN ? nil : o.sig_sq_est
         covPriorVec = nil
@@ -236,6 +240,7 @@ public struct BartOptions: Sendable {
         if let quantile, quantile.isNaN { throw BartError.invalidArgument("quantile must be strictly between 0 and 1.") } // NaN is C's "none"
         o.quantile = quantile ?? .nan
         o.nonparametric_errors = nonparametricErrors ? 1 : 0
+        o.constant_variance_share = constantVarianceShare
         try errorPrior.set(&o)
         o.s_sq_y = varianceEstimate.rawValue
         o.sig_sq_est = sigSqEst ?? .nan

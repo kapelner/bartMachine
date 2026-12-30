@@ -167,6 +167,9 @@ void refuse_quantile(const FitOptions& options);
 // Refuses the options of nonparametric errors, for all but ExtendedModel::fit()
 void refuse_nonparametric_errors(const FitOptions& options);
 
+// Refuses constant_variance_share, for all but heteroskedastic models
+void refuse_constant_variance_share(const FitOptions& options);
+
 // ---- Cross-validation ----
 
 // R's round(x, 3) (the algorithm of R 4.0.0), of the shares of records misclassified

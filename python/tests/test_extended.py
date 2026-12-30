@@ -336,6 +336,10 @@ def test_models_of_log_y():
     assert same(cv.predictions, want["cv_hetero.y_hat"]) and same(cv.pointwise_log_density, want["cv_hetero.pointwise_log_density"])
     for name, values in cv.errors.items():
         assert same(values, want[f"cv_hetero.{name}"])
+    cv = bartmachine.k_fold_cv(X, time, heteroskedastic=True, loss_function="log_density", constant_variance_share=0.5, **forest, **OPTIONS)
+    assert same(cv.pointwise_log_density, want["cv_share.pointwise_log_density"])
+    with pytest.raises(ValueError, match="constant_variance_share is for heteroskedastic"):
+        bartmachine.bart_machine(X, time, constant_variance_share=0.5, **OPTIONS)
     tuned = bartmachine.bart_machine_cv(X, time, num_trees_cvs=[5, 10], k_cvs=[2, 3], nu_q_cvs=[(3, 0.9)], heteroskedastic_cvs=[False, True], **forest, **given)
     columns = ("k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic")
     assert same(np.concatenate([tuned.cv_stats[name] for name in columns]), want["tuned_hetero.stats"])

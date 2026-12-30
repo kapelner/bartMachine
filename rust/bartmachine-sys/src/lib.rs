@@ -89,6 +89,7 @@ pub struct bart_options {
     pub error_prior_max_clusters: c_double,
     pub error_prior_power: c_double,
     pub error_prior_concentration: c_double,
+    pub constant_variance_share: c_double,
 }
 
 #[repr(C)]

@@ -169,6 +169,10 @@ class TestExtended < Minitest::Test
     same(want, "cv_hetero.y_hat", cv.predictions)
     same(want, "cv_hetero.pointwise_log_density", cv.pointwise_log_density)
     %w[L1_err L2_err rmse PseudoRsq log_density].each { |what| same(want, "cv_hetero.#{what}", cv.errors[what]) }
+    cv = BartMachine.k_fold_cv(X, time, heteroskedastic: true, loss_function: "log_density", constant_variance_share: 0.5, **forest, **OPTIONS)
+    same(want, "cv_share.pointwise_log_density", cv.pointwise_log_density)
+    error = assert_raises(ArgumentError) { BartMachine.bart_machine(X, time, constant_variance_share: 0.5, **OPTIONS) }
+    assert_match(/constant_variance_share is for heteroskedastic/, error.message)
     tuned = BartMachine.bart_machine_cv(X, time, num_trees_cvs: [5, 10], k_cvs: [2, 3], nu_q_cvs: [[3, 0.9]], heteroskedastic_cvs: [false, true], **forest,
                                                  **OPTIONS.except(:num_trees))
     same(want, "tuned_hetero.stats", tuned.cv_stats.values_at("k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic").flatten.map(&:to_f))

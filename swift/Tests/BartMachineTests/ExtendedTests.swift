@@ -226,6 +226,11 @@ final class ExtendedTests: XCTestCase {
         for (name, errors) in [("L1_err", cv.l1Err), ("L2_err", cv.l2Err), ("rmse", cv.rmse), ("PseudoRsq", cv.pseudoRsq), ("log_density", cv.logDensity)] {
             assertSame(want, "cv_hetero.\(name)", try XCTUnwrap(errors))
         }
+        var start = logOptions
+        start.constantVarianceShare = 0.5
+        let started = try Bart.kFoldCv(every, .numeric(time), options: start, extendedOptions: all, grid: Grid(), foldsVec: folds, lossFunction: .logDensity, run: two)
+        assertSame(want, "cv_share.pointwise_log_density", try XCTUnwrap(started.pointwiseLogDensity).values)
+        refused("constant_variance_share is for heteroskedastic") { [start] in _ = try Bart.kFoldCv(every, .numeric(time), options: start, grid: Grid(), run: two) }
         var compared = tries
         compared.heteroskedasticCvs = [false, true]
         let either = try Bart.bartMachineExtendedCV(every, .numeric(time), options: logOptions, extendedOptions: forest, cvOptions: compared, run: two)

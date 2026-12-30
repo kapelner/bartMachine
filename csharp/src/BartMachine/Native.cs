@@ -33,6 +33,7 @@ internal static unsafe partial class Native
         public double Quantile;
         public int NonparametricErrors;
         public double ErrorPriorNu, ErrorPriorQ, ErrorPriorMeanScale, ErrorPriorMaxClusters, ErrorPriorPower, ErrorPriorConcentration;
+        public double ConstantVarianceShare;
     }
 
     /// <summary>bart_grid</summary>

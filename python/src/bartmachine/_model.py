@@ -47,6 +47,9 @@ class Options(TypedDict, total=False):
     #: on, but off in :func:`bart_machine_causal`, whose small average effects it shrinks
     sparse: int | bool | None
     num_warm_start: int | None  #: so many burn-in iterations build every tree anew from its root, to start from good trees
+    #: of a ``heteroskedastic`` model: the share of the burn-in, at least 0 and below 1, in which the trees of the mean are fitted at a constant variance, before the
+    #: variance forest gives the weights; 0, the default: none
+    constant_variance_share: float | None
     factor_orders: int | None  #: split a factor of many levels by so many random orders of its levels; 0: an indicator per level
     use_missing_data: bool | None  #: let the trees send missing values left or right; without it they are an error
     missing_indicators: bool | None  #: with use_missing_data, also add a column that says where each column is missing

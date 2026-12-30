@@ -240,6 +240,10 @@ public class ExtendedTests
         Assert.Equal(want["cv_hetero.PseudoRsq"], hetero.PseudoRsq);
         Assert.Equal(want["cv_hetero.log_density"], hetero.LogDensity);
         Assert.Equal(want["cv_hetero.pointwise_log_density"], Flat(hetero.PointwiseLogDensity!));
+        BartOptions start = options with { ConstantVarianceShare = 0.5 };
+        Assert.Equal(want["cv_share.pointwise_log_density"],
+            Flat(Bart.KFoldCv(All(), time, start, new Grid(), folds, 2, lossFunction: CvLoss.LogDensity, heteroskedastic: true, numVarianceTrees: 5).PointwiseLogDensity!));
+        Assert.Contains("constant_variance_share is for heteroskedastic", Assert.ThrowsAny<Exception>(() => Bart.BartMachine(All(), time, start with { ResponseTransform = ResponseTransform.None }, 2)).Message);
         CvOptions noise = grid with { HeteroskedasticCvs = [false, true], NumVarianceTrees = 5 };
         using CvFit<ExtendedModel> best = Bart.BartMachineExtendedCV(All(), time, options, noise, 2);
         Assert.Equal(want["tuned_hetero.stats"],

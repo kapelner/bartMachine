@@ -53,6 +53,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {synopt:{opth y_upper(varname)}}the response lies between {depvar} and this variable: equal where it is observed exactly, missing where it is right censored (regression){p_end}
 {synopt:{opt heteroskedastic}}the standard deviation of the noise depends on the predictors, by a forest of its own (regression){p_end}
 {synopt:{opt num_variance_trees(#)}}the trees of that forest; default 50{p_end}
+{synopt:{opt constant_variance_share(#)}}with {opt heteroskedastic}: the share of the burn-in, at least 0 and below 1, in which the trees of the mean are fitted at a constant variance, before that forest gives the weights; default 0, none{p_end}
 {synopt:{opt response_transform(name)}}{cmd:none} (the default), or {cmd:log}: a regression of the logarithm of {depvar}, which must be above 0, that predicts on the scale of {depvar}{p_end}
 {synopt:{opt quantile(#)}}a probability strictly between 0 and 1: a regression of that quantile of {depvar} instead of its mean, such as 0.5 for the median; not to be confused with {opt q()}{p_end}
 {synopt:{opt nonparametric_errors}}the errors are a mixture of normals of any shape, estimated with the trees, instead of normal (regression){p_end}

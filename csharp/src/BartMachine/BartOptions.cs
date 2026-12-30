@@ -150,6 +150,10 @@ public sealed unsafe record BartOptions
     /// <summary>How many of the first burn-in iterations grow every tree anew from its root, which helps with many predictors or strong signals.</summary>
     public int NumWarmStart { get => o.NumWarmStart; init => o.NumWarmStart = value; }
 
+    /// <summary>Of a heteroskedastic model (<see cref="ExtendedOptions.Heteroskedastic"/>): the share of the burn-in, at least 0 and below 1, in which the trees of the mean are
+    /// fitted at a constant variance, before the variance forest gives the weights. 0 (the default): none. Models of constant variance refuse it.</summary>
+    public double ConstantVarianceShare { get => o.ConstantVarianceShare; init => o.ConstantVarianceShare = value; }
+
     /// <summary>
     /// With a number such as 30, a factor with more than two levels becomes that many numeric features, each with its levels in a random order, instead of an
     /// indicator per level. Helps when there are many levels. 0: indicators.

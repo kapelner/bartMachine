@@ -40,6 +40,7 @@ struct COptions
     error_prior_max_clusters::Cdouble
     error_prior_power::Cdouble
     error_prior_concentration::Cdouble
+    constant_variance_share::Cdouble
 end
 
 function c_defaults()
@@ -50,7 +51,7 @@ end
 
 const FLAGS = (:dispersed_starts, :change_any_node, :keep_leaf_y_avg, :use_missing_data, :missing_indicators)
 const ERROR_PRIOR = (:nu, :q, :mean_scale, :max_clusters, :power, :concentration)
-const NUMBERS = (:num_trees, :num_burn_in, :num_samples, :alpha, :beta, :q, :nu, :num_chains, :thin, :num_cuts, :num_warm_start, :factor_orders)
+const NUMBERS = (:num_trees, :num_burn_in, :num_samples, :alpha, :beta, :q, :nu, :num_chains, :thin, :num_cuts, :num_warm_start, :factor_orders, :constant_variance_share)
 
 """
     default_options()
@@ -87,6 +88,7 @@ The options of a model with their defaults, which are the engine's. Every functi
 | `quantile` | a probability strictly between 0 and 1: a regression of that quantile of y instead of its mean, such as 0.5 for the median (quantile BART); `nothing`: the mean. For [`bart_machine`](@ref), [`bart_machine_extended`](@ref) and [`k_fold_cv`](@ref), whose errors are then the check loss, and an error elsewhere. Not to be confused with `q` |
 | `nonparametric_errors` | the errors of a regression are a Dirichlet-process mixture of normals, estimated with the trees, instead of normal; for [`bart_machine`](@ref) and [`bart_machine_extended`](@ref), with `linear_covariates` or without, and an error elsewhere; see [`get_error_density`](@ref) |
 | `error_prior` | with `nonparametric_errors`, any of the parts of its prior, such as `(nu = 3, q = 0.9)`: `nu` (10, above 2), `q` (0.95), `mean_scale` (10), `max_clusters` (a tenth of the number of rows, rounded down, at least 2), `power` (0.5) and `concentration` (sampled unless it is given); `nothing`: those defaults |
+| `constant_variance_share` | of a `heteroskedastic` model: the share of the burn-in, at least 0 and below 1, in which the trees of the mean are fitted at a constant variance, before the variance forest gives the weights; 0 (the default): none. An error for models of constant variance |
 | `num_threads` | the threads to use; by default all of the machine (`Sys.CPU_THREADS`). They are the engine's own, not Julia's. |
 
 The names are those of the R package bartMachine, whose help says more.

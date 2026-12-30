@@ -158,6 +158,9 @@ pub struct Options {
     pub nonparametric_errors: bool,
     /// The prior of nonparametric errors, only with [`nonparametric_errors`](Options#structfield.nonparametric_errors)
     pub error_prior: ErrorPrior,
+    /// Of a heteroskedastic model (`heteroskedastic` of [`ExtendedOptions`](crate::ExtendedOptions)): the share of the burn-in, at least 0 and below 1, in which the trees
+    /// of the mean are fitted at a constant variance, before the variance forest gives the weights. 0 (the default): none. Models of constant variance refuse it.
+    pub constant_variance_share: f64,
     /// Print what R prints with `verbose = TRUE`: the messages of fitting a [`Model`](crate::Model) or a [`MulticlassModel`](crate::MulticlassModel)
     /// ([`Options::fit_messages`]) and of [`Options::bart_machine_cv`] to the standard output, and R's warnings to the standard error: when variables cannot be
     /// selected with so few permutations, and, by predictions of the models made with it, of features of new data that the training data did not have,
@@ -218,6 +221,7 @@ impl Options {
             quantile: Some(o.quantile).filter(|v| !v.is_nan()),
             nonparametric_errors: o.nonparametric_errors != 0,
             error_prior: ErrorPrior::default(),
+            constant_variance_share: o.constant_variance_share,
             verbose: false,
             print_tree_illustrations: false,
         }
@@ -255,7 +259,7 @@ impl Options {
         num_trees: usize, num_burn_in: usize, num_samples: usize, alpha: f64, beta: f64, q: f64, nu: f64, mh_prob_steps: [f64; 3],
         num_chains: usize, thin: usize, num_cuts: usize, dispersed_starts: bool, change_any_node: bool,
         num_warm_start: usize, factor_orders: usize, use_missing_data: bool, missing_indicators: bool, s_sq_y: VarianceEstimate, num_threads: usize,
-        keep_leaf_y_avg: bool, response_transform: ResponseTransform, nonparametric_errors: bool, error_prior: ErrorPrior, verbose: bool, print_tree_illustrations: bool,
+        keep_leaf_y_avg: bool, response_transform: ResponseTransform, nonparametric_errors: bool, error_prior: ErrorPrior, constant_variance_share: f64, verbose: bool, print_tree_illustrations: bool,
     );
 
     /// Sets [`sig_sq_est`](Options#structfield.sig_sq_est).
@@ -377,6 +381,7 @@ impl<'o> RawOptions<'o> {
             v => v.unwrap_or(f64::NAN),
         };
         c.nonparametric_errors = o.nonparametric_errors.into();
+        c.constant_variance_share = o.constant_variance_share;
         let prior = &o.error_prior;
         for (to, part) in [
             (&mut c.error_prior_nu, prior.nu),

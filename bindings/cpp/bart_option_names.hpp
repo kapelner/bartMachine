@@ -28,6 +28,7 @@ void for_each_simple_option(bart::FitOptions& o, F&& f) {
   f("factor_orders", o.factor_orders);
   f("use_missing_data", o.use_missing_data);
   f("missing_indicators", o.missing_indicators);
+  f("constant_variance_share", o.constant_variance_share);
 }
 
 // response_transform as R names its values

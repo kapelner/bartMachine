@@ -86,6 +86,11 @@ export interface ModelOptions {
   sparse?: number | boolean | null;
   /** So many burn-in iterations build every tree anew from its root, to start from good trees */
   numWarmStart?: number | null;
+  /**
+   * Of a `heteroskedastic` model: the share of the burn-in, at least 0 and below 1, in which the trees of the mean are fitted at a constant variance, before the variance
+   * forest gives the weights. 0 (the default): none; an error for models of constant variance
+   */
+  constantVarianceShare?: number | null;
   /** Split a factor of many levels by so many random orders of its levels; 0: an indicator per level */
   factorOrders?: number | null;
   /** Let the trees send missing values left or right; without it they are an error */

@@ -113,6 +113,7 @@ void wrapper_options(const WrapperFitOptions& o, const WrapperTable& t, int A, W
   wrapper_require(!o.log_response, "response_transform = \"log\" is not possible for this kind of model; a hurdle model has log_transform");
   wrapper_require(std::isnan(o.quantile), "quantile is not possible for this kind of model");
   internal::refuse_nonparametric_errors(o);
+  internal::refuse_constant_variance_share(o);
   wrapper_require(o.factor_orders == 0, "the wrappers do not take factor_orders");
   wrapper_require(o.conf_level > 0 && o.conf_level < 1, "conf_level must be between 0 and 1");
   static_cast<Options&>(out) = o;
@@ -1125,6 +1126,7 @@ MulticlassProblem::MulticlassProblem(const Table& data, const std::int32_t* y, c
   wrapper_require(!options.log_response, "response_transform = \"log\" is for regression: y must be numeric");
   wrapper_require(std::isnan(options.quantile), "quantile is for regression: y must be numeric.");
   internal::refuse_nonparametric_errors(options);
+  internal::refuse_constant_variance_share(options);
   if (options.method == MulticlassType::logit) {
     refuse_log_linear_settings(options, "multiclass_method = \"logit\"");
   }

@@ -152,6 +152,7 @@ bart::FitOptions options(const bart_options* given, int num_columns) {
   out.nonparametric_errors = o->nonparametric_errors != 0;
   out.error_prior = {o->error_prior_nu, o->error_prior_q, o->error_prior_mean_scale, o->error_prior_max_clusters, o->error_prior_power, o->error_prior_concentration};
   out.num_warm_start = o->num_warm_start;
+  out.constant_variance_share = o->constant_variance_share;
   require(o->factor_orders >= 0, "factor_orders must not be negative");
   out.factor_orders = o->factor_orders;
   out.use_missing_data = o->use_missing_data != 0;

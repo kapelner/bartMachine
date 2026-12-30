@@ -63,7 +63,8 @@ fn structs_and_functions_are_those_of_the_header() {
     fields!(of_rust, bart_options: size classification num_trees num_burn_in num_samples alpha beta k q nu mh_prob_steps num_chains thin num_cuts
         dispersed_starts change_any_node sample_k sparse num_warm_start factor_orders use_missing_data missing_indicators s_sq_y sig_sq_est has_seed seed
         cov_prior_vec num_interaction_groups interaction_group_starts interaction_columns keep_leaf_y_avg response_transform
-        quantile nonparametric_errors error_prior_nu error_prior_q error_prior_mean_scale error_prior_max_clusters error_prior_power error_prior_concentration);
+        quantile nonparametric_errors error_prior_nu error_prior_q error_prior_mean_scale error_prior_max_clusters error_prior_power error_prior_concentration
+        constant_variance_share);
     fields!(of_rust, bart_grid: num_points k q nu alpha num_trees);
     of_rust.push(format!("bart_wrapper_options {}", size_of::<bart_wrapper_options>()));
     fields!(of_rust, bart_wrapper_options: size conf_level added_weights num_added_weights binary propensity propensity_scores overlap_chisq overlap_cut

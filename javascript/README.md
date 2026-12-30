@@ -131,6 +131,7 @@ console.log(bart.defaultOptions());
   factorOrders: 0,
   useMissingData: false,
   missingIndicators: false,
+  constantVarianceShare: 0,
   mhProbSteps: [ 2.5, 2.5, 4 ],
   keepLeafYAvg: false,
   sSqY: 'mse',
