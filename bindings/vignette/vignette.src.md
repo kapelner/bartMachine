@@ -5777,7 +5777,12 @@ fmt.Println(Must(bartMachineCV.Model.CheckCalibration(ctx, x, checking)))
 
 <!-- end only -->
 <!-- only erlang -->
-<!-- TODO erlang calibration_automobile: R 1769 -->
+```erlang
+{ok, CVCalibration} = bartmachine:check_calibration(CVModel, X, #{seed => 1}),
+ok = bartmachine:print(CVCalibration).
+```
+<!-- output -->
+<!-- R: 1769 -->
 
 <!-- end only -->
 <!-- only ruby -->
@@ -5842,7 +5847,19 @@ SavePNG("calibration_negative_binomial.png", Must(negativeBinomial.CheckCalibrat
 
 <!-- end only -->
 <!-- only erlang -->
-<!-- TODO erlang calibration_counts: R 1790 -->
+```erlang
+CountData = ReadCSV(filename:join(Data, "counts.csv")),
+{XCount, YCount} = {Without([<<"y">>], CountData), Column(<<"y">>, CountData)},
+{ok, Poisson} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 4, #{})),
+{ok, NegativeBinomial} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 4, #{family => negative_binomial})),
+{ok, #{figure := PoissonPlot} = PoissonCalibration} = bartmachine:check_calibration(Poisson, XCount, #{seed => 1}),
+{ok, #{figure := NegativeBinomialPlot}} = bartmachine:check_calibration(NegativeBinomial, XCount, #{seed => 1}),
+ok = bartmachine:print(PoissonCalibration),
+Save("calibration_poisson.png", {ok, PoissonPlot}, 800, 600),
+Save("calibration_negative_binomial.png", {ok, NegativeBinomialPlot}, 800, 600).
+```
+<!-- output -->
+<!-- R: 1790 -->
 
 <!-- end only -->
 <!-- only ruby -->
@@ -5931,7 +5948,12 @@ fmt.Println(Must(poisson.CheckPosteriorPredictive(ctx, xCount, simulating)))
 
 <!-- end only -->
 <!-- only erlang -->
-<!-- TODO erlang posterior_predictive: R 1848 -->
+```erlang
+{ok, PoissonPredictive} = bartmachine:check_posterior_predictive(Poisson, XCount, #{seed => 1}),
+ok = bartmachine:print(PoissonPredictive).
+```
+<!-- output -->
+<!-- R: 1848 -->
 
 <!-- end only -->
 <!-- only ruby -->
@@ -5991,7 +6013,14 @@ for _, model := range []*bartmachine.WrapperModel{poisson, negativeBinomial} {
 
 <!-- end only -->
 <!-- only erlang -->
-<!-- TODO erlang log_density: R 1868 -->
+```erlang
+{ok, PoissonDensity} = bartmachine:log_predictive_density(Poisson, XCount, #{seed => 1}),
+{ok, NegativeBinomialDensity} = bartmachine:log_predictive_density(NegativeBinomial, XCount, #{seed => 1}),
+ok = bartmachine:print(PoissonDensity),
+ok = bartmachine:print(NegativeBinomialDensity).
+```
+<!-- output -->
+<!-- R: 1868 -->
 
 <!-- end only -->
 <!-- only ruby -->
@@ -6064,7 +6093,19 @@ for i, region := range regions.Region {
 
 <!-- end only -->
 <!-- only erlang -->
-<!-- TODO erlang error_regions: R 1890 -->
+```erlang
+RegionData = ReadCSV(filename:join(Data, "error_regions.csv")),
+XRegion = Without([<<"x2">>, <<"x3">>, <<"y">>], RegionData),
+{ok, WithoutX2X3} = bartmachine:bart_machine(XRegion, Column(<<"y">>, RegionData), Options(1, 4, #{})),
+{ok, #{table := #{region := Regions, n := RegionSizes, mean_error := RegionErrors, p_value := RegionPValues}}} =
+    bartmachine:check_systematic_error_regions(WithoutX2X3, XRegion, #{search_in => Without([<<"y">>], RegionData), seed => 1}),
+io:format("~27s ~3s ~10s ~7s~n", ["region", "n", "mean_error", "p_value"]),
+[io:format("~27s ~3b ~10s ~7s~n", [Region, Size, Error, P])
+ || {{Region, Size}, {Error, P}} <- lists:zip(lists:zip(Regions, RegionSizes), lists:zip(TestColumn(RegionErrors), TestColumn(RegionPValues)))],
+ok.
+```
+<!-- output -->
+<!-- R: 1890 -->
 
 <!-- end only -->
 <!-- only ruby -->
@@ -6130,7 +6171,14 @@ fmt.Println(Must(bartMachineCV.Model.CheckExtrapolation(ctx, x, newCars.Table(),
 
 <!-- end only -->
 <!-- only erlang -->
-<!-- TODO erlang extrapolation: R 1921 -->
+```erlang
+WithHorsepower = lists:keyreplace(<<"horsepower">>, 1, Rows([1, 2, 3], X), {<<"horsepower">>, [100, 200, 600]}),
+NewCars = lists:keyreplace(<<"width">>, 1, WithHorsepower, {<<"width">>, [66, 66, 90]}),
+{ok, Extrapolation} = bartmachine:check_extrapolation(CVModel, X, NewCars),
+ok = bartmachine:print(Extrapolation).
+```
+<!-- output -->
+<!-- R: 1921 -->
 
 <!-- end only -->
 <!-- only ruby -->
@@ -11595,7 +11643,13 @@ SavePNG("calibration_pima.png", calibration.Figure, nil, 800, 600)
 
 <!-- end only -->
 <!-- only erlang -->
-<!-- TODO erlang calibration_pima: R 3648 -->
+```erlang
+{ok, #{figure := PimaPlot} = PimaCalibration} = bartmachine:check_calibration(PimaModel, XP, #{seed => 1}),
+ok = bartmachine:print(PimaCalibration),
+Save("calibration_pima.png", {ok, PimaPlot}, 800, 600).
+```
+<!-- output -->
+<!-- R: 3648 -->
 
 <!-- end only -->
 <!-- only ruby -->
@@ -12309,7 +12363,26 @@ SavePNG("causal_sensitivity.png", assumptions.Figures.Sensitivity, nil, 800, 600
 
 <!-- end only -->
 <!-- only erlang -->
-<!-- TODO erlang causal_assumptions: R 3953 3962 3970 -->
+```erlang
+{ok, #{balance := Balance, sensitivity := Sensitivity, benchmarks := Benchmarks, figures := #{sensitivity := SensitivityPlot}}} =
+    bartmachine:check_causal_assumptions(Causal, Without([<<"z">>, <<"y">>], CausalData), #{seed => 1}),
+#{covariate := Balanced, difference := Differences, weighted_difference := WeightedDifferences} = Balance,
+io:format("~9s ~12s ~19s~n", ["covariate", "difference", "weighted_difference"]),
+[io:format("~9s ~12s ~19s~n", [Name, Difference, Weighted])
+ || {Name, Difference, Weighted} <- lists:zip3(Balanced, TestColumn(Differences), TestColumn(WeightedDifferences))],
+%% the first row is the average effect of all units (ATE)
+Ate = [Show(R7(hd(maps:get(Key, Sensitivity)))) || Key <- [estimate, lower, strength_estimate, strength_interval]],
+io:format("~n~8s ~8s ~17s ~17s~n", ["estimate", "lower", "strength_estimate", "strength_interval"]),
+io:format("~8s ~8s ~17s ~17s~n~n", Ate),
+#{covariate := Observed, difference := ObservedDifferences, effect := Effects, bias := Biases} = Benchmarks,
+io:format("~9s ~11s ~9s ~11s~n", ["covariate", "difference", "effect", "bias"]),
+[io:format("~9s ~11s ~9s ~11s~n", [Name, Difference, Effect, Bias])
+ || {{Name, Difference}, {Effect, Bias}} <- lists:zip(lists:zip(Observed, TestColumn(ObservedDifferences)),
+                                                      lists:zip(TestColumn(Effects), TestColumn(Biases)))],
+Save("causal_sensitivity.png", {ok, SensitivityPlot}, 800, 600).
+```
+<!-- output -->
+<!-- R: 3953 3962 3970 -->
 
 <!-- end only -->
 <!-- only ruby -->
@@ -13243,7 +13316,12 @@ fmt.Println(Must(surv.CheckSurvivalPredictions(ctx, lung.Without("time", "status
 
 <!-- end only -->
 <!-- only erlang -->
-<!-- TODO erlang survival_predictions: R 4134 -->
+```erlang
+{ok, SurvivalCheck} = bartmachine:check_survival_predictions(Surv, XLung, #{seed => 1}),
+ok = bartmachine:print(SurvivalCheck).
+```
+<!-- output -->
+<!-- R: 4134 -->
 
 <!-- end only -->
 <!-- only ruby -->
