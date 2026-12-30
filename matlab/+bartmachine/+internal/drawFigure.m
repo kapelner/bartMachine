@@ -100,9 +100,7 @@ for i = 1:numel(layers)
         case 'texts'
             ok = isfinite(x) & isfinite(y);
             words = asTexts(L.labels);
-            for r = find(ok)'
-                text(x(r), y(r), words{r}, 'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', 'FontSize', 8, 'Color', color, 'Interpreter', 'none', 'Parent', ax);
-            end
+            later{end + 1} = {'t', {x(ok), y(ok), words(ok)}, color, width, style}; %#ok<AGROW>
             xRange = grow(xRange, x(ok)); yRange = grow(yRange, y(ok));
         otherwise
             error('bartmachine:internal', 'this version does not know the layer %s: update the toolbox', L.type);
@@ -133,6 +131,11 @@ for i = 1:numel(later)
             for value = v(isfinite(v))', line([value value], yLimits, 'Color', color, 'LineWidth', width, 'LineStyle', style, 'Parent', ax); end
         case 'a'
             line(xLimits, v(1) + v(2) * xLimits, 'Color', color, 'LineWidth', width, 'LineStyle', style, 'Parent', ax);
+        case 't'   % a little above the marks
+            for r = 1:numel(v{1})
+                text(v{1}(r), v{2}(r) + 0.015 * diff(yLimits), v{3}{r}, 'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', 'FontSize', 8, 'Color', color, ...
+                     'Interpreter', 'none', 'Parent', ax);
+            end
         case 's'
             for r = 1:size(v, 1), line(v(r, [1 3]), [v(r, 2) yLimits(2)], 'Color', color, 'LineWidth', width, 'Parent', ax); end
     end
@@ -193,7 +196,7 @@ if isstruct(panel.legend)
         style = 'none';
         if panel.legend.lines, style = '-'; end
         if isfield(entries{i}, 'dashed') && ~isempty(entries{i}.dashed) && entries{i}.dashed, style = '--'; end
-        keys(i) = double(line(NaN, NaN, 'LineStyle', style, 'Marker', marker, 'Color', c, 'MarkerFaceColor', face, 'Parent', ax));
+        keys(i) = double(line(NaN, NaN, 'LineStyle', style, 'Marker', marker, 'Color', c, 'MarkerFaceColor', face, 'LineWidth', 1.5, 'Parent', ax));
         labels{i} = entries{i}.label;
     end
     box = legend(ax, keys, labels, 'Location', 'eastoutside', 'Interpreter', 'none');
