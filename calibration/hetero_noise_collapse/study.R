@@ -43,6 +43,8 @@ stopifnot(length(ctr23) == 35, same %in% ctr23)
 jobs <- rbind(expand.grid(rep = seq_len(reps), n = c(250, 1000), problem = names(sims), kind = "sim", stringsAsFactors = FALSE),
   expand.grid(rep = seq_len(reps), n = NA, problem = c(ten, setdiff(ctr23, same)), kind = "real", stringsAsFactors = FALSE))
 jobs$id <- ifelse(jobs$kind == "sim", paste0("sim-", jobs$problem, "-", jobs$n), paste0("real-", jobs$problem))
+# r_baseballsalary's server gives GitHub's machines a page instead of the data (2026-12-30): run here, the others there. ONLY, WITHOUT: regular expressions of the problems
+jobs <- jobs[grepl(Sys.getenv("ONLY", "."), jobs$id) & !grepl(Sys.getenv("WITHOUT", "^$"), jobs$id), ]
 jobs <- jobs[seq(shard, nrow(jobs), by = shards), ]
 
 make_data <- function(job) {  # the real splits are those of variance_prior_sd/study.R
