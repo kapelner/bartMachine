@@ -124,7 +124,8 @@ def test_the_models_are_rs(stata, name, tmp_path):
     want = values_file(FOLDER / f"{name}.txt")
     result = fit(stata, name)
     ordinal, binary = name.startswith("ordinal"), name == "mixed_class"
-    kind = {"mixed": "random_intercepts", "mixed_class": "random_intercepts", "interval": "linear_part", "of_log": "log_response", "of_log_mixed": "log_response"}.get(name, "ordinal" if ordinal else name)
+    kind = {"mixed": "random_intercepts", "mixed_class": "random_intercepts", "interval": "linear_part", "heteroskedastic_prior": "heteroskedastic", "of_log": "log_response",
+            "of_log_mixed": "log_response"}.get(name, "ordinal" if ordinal else name)
     assert result.macros["method"] == kind and result.macros["num_classes"] == ("3" if ordinal else "2" if binary else ".")
     stata.ok("save", model="bartmachine", file=str(tmp_path / "m.bart"), options="")
     assert (tmp_path / "m.bart").read_bytes() == (FOLDER / f"{name}.bart").read_bytes()

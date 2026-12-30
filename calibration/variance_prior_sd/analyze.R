@@ -25,6 +25,7 @@
 args <- commandArgs(trailingOnly = TRUE)
 reps_sim <- if (length(args) > 1) as.integer(args[2]) else 20L; reps_real <- if (length(args) > 2) as.integer(args[3]) else 10L
 files <- list.files(args[1], "-rep[0-9]+[.]rds$", full.names = TRUE, recursive = TRUE)
+if (!length(files)) stop("there are no records")
 if (anyDuplicated(basename(files))) stop("there are several records of the same problem and replicate: the shards did more than their part")
 r <- do.call(rbind, lapply(files, readRDS))
 VALUES <- c(0.3, 0.5, 0.75, 1, 1.5, 2)

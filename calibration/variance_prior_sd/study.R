@@ -70,7 +70,7 @@ make_data <- function(job) {
   if (job$kind == "sim") {
     s <- sims[[job$part]][[job$problem]]; n <- job$n + 1000
     x <- matrix(runif(n * 10), ncol = 10); f <- s[[2]](x); sd <- s[[3]](x)
-    return(list(group = s[[1]], x = x, y = f + sd * rnorm(n), f = f, sd = sd, train = seq_len(job$n)))
+    return(list(group = s[[1]], x = x, y = f + sd * rnorm(n), truth = f, noise_sd = sd, train = seq_len(job$n)))
   }
   if (job$part == "choice") {
     d <- read.csv(file.path("datasets", paste0(job$problem, ".csv")), header = TRUE, stringsAsFactors = TRUE)
@@ -104,8 +104,8 @@ evaluate <- function(d, s, seed) {
   ends <- engine$bart_mixture_intervals_cpp(f, v, 0.95, 1L); inside <- ends[, 1] <= y & y <= ends[, 2]
   out <- data.frame(s, secs = secs, rmse = sqrt(mean((pred - y)^2)), ln = 100 * mean(ln), cover_y = 100 * mean(inside), width_y = mean(ends[, 2] - ends[, 1]),
     rmse_f = NA_real_, cover_f = NA_real_, rmse_ln_s = NA_real_, low = NA_real_, mid = NA_real_, high = NA_real_, ln_true = NA_real_, cv_ln = NA_real_, cv_rmse = NA_real_)
-  if (!is.null(d$f)) {
-    truth <- d$f[test]; sd <- d$sd[test]; ci <- engine$bart_credible_intervals_cpp(f, 0.95, 1L)
+  if (!is.null(d[["truth"]])) {  # [[: d$ would also take a name that only begins like this
+    truth <- d[["truth"]][test]; sd <- d[["noise_sd"]][test]; ci <- do.call(cbind, engine$bart_summarize_rows_cpp(f, 0.95, 1L)[c("lower", "upper")])
     out$rmse_f <- sqrt(mean((pred - truth)^2)); out$cover_f <- 100 * mean(ci[, 1] <= truth & truth <= ci[, 2])
     out$rmse_ln_s <- sqrt(mean((log(sd_hat) - log(sd))^2)); out$ln_true <- 100 * mean(dnorm(y, truth, sd, log = TRUE))
     if (length(unique(sd)) > 1) {
