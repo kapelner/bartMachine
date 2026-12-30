@@ -152,7 +152,7 @@ No new kind of model is planned. Soft splits, the one that would have changed th
 ### Building models in the background
 
 `bartMachine(..., wait = FALSE)` returns at once, and `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()` follow the build, end it early and
-return the model, as in YARF. This is in R for `bartMachine()` (FINISHED.md, 2.4.0); open is:
+return the model, as in YARF (FINISHED.md, 2.4.0). Open is:
 
 - [ ] (No version planned.) In every language, which have `wait = FALSE` for the kinds of `bartMachine()` with one forest: `bart_machine_watch()`, `bartMachine (wait multiclass)`, `bartMachineCV (wait)`, `bart_machine_causal (wait)`, `bart_machine_bcf (wait)`, `bart_machine_survival (wait)`,
       `bart_machine_competing_risks (wait)`, `bart_machine_recurrent (wait)`, `bart_machine_hurdle (wait)` and `bart_machine_count (wait)`, which R has. The engine's part (`stop` and `built` of its builds, `build_together()`, `fit_bcf()`,
@@ -262,12 +262,14 @@ to re-implement them here.
 
 ### A build that ends by itself (`fit_until_convergence`, as in YARF)
 
-Studied in December 2026 and dropped: two rules for the end of the burn-in and one for the number of draws, each with its conditions fixed beforehand.
+Studied in December 2026 and dropped: four rules for the end of the burn-in and one for the number of draws, each with its conditions fixed beforehand. Without new evidence, no more rules that only look at the draws.
 
 - **Is the burn-in over? An equivalence test for every quantity** (`calibration/auto_burn_in/`): f(x) at 50 rows and sigma^2 must all have a drift below a share of a posterior standard deviation. With up to 16 chains it never stopped on Friedman #1 (it would take about 270 for
   0.1 standard deviations): the chains mix so slowly that their window means are too noisy. R-hat below 1.1 was not reached there either.
 - **Is the burn-in over? One pooled drift of the mean prediction** (`calibration/auto_stop/`), in shares of the variance of `y`: it passed in 0, 0 and 38% of the runs on Friedman #1 with 4, 8 and 16 chains, and 0, 16 and 70% on a step function. The true drift is below the tolerance almost from the
   start, so it waits for the noise to fall; and the drift was only about 17% of the bias that was left.
+- **Is the burn-in over? Chains from two starts that must agree, and a decay fitted to sigma^2 and the number of leaves** (`calibration/two_starts/`): all starts are off in the same direction, so agreement says little; the fitted decay levels off too soon and stopped too early in 13 to 29% of its stops. Left as
+  research: coupled chains (Biswas, Jacob and Vanetti 2019), which bound the distance, and a start from the other side, which the engine does not have.
 - **Are there enough draws?** (`calibration/auto_stop/`): the estimate is right (within about 6% of the true sampling error), but it does not see the bias of the burn-in: by the distance from the posterior 10, 23 and 49% of its stops were too early with 4, 8 and 16 chains. With 4 chains it cost 12 times the
   work of the default for 2% less error. So the number is shown, and decides nothing.
 - A longer burn-in is no safe way out: on Friedman #1 16,000 iterations instead of 250 raised the RMSE by 16%, on the step function they lowered it by 9%. More chains did better than all rules there: 8 instead of 4, with the same draws, 4% less error for 1.5 times the work; on more real data the gain was smaller (`calibration/num_chains/`).

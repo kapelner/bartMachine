@@ -3778,7 +3778,13 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
 
 - [x] Large data are not kept between predictions (asked for by the maintainer, 2026-12-28): `MAX_KEPT_ROWS` and `forget_large_prediction_data()` in `R/R/bart_package_predicts.R`; tests in `test-prediction-cache.R`.
 - [x] Models of `bartMachine()` are built in the background with `wait = FALSE`, in R: `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()` (branch `async-build`, merged on 2026-12-30). A stopped model with a seed is the model of a
-      run with as many draws and chains. The other languages and other kinds of models are open in ROADMAP.md.
+      run with as many draws and chains. Only the last chains can be left out of it; until 9ba83820 one in the middle could be, and the seed then gave another model.
+- [x] The same in the 13 languages, for the kinds of `bartMachine()` with one forest: `bart::ModelBuild` (`bindings/cpp/bart_build.hpp`), `bart_fit_start()`, `bart_fit_extended_start()`, `bart_fit_ordinal_start()` and `bart_build_*()` in `bindings/c/bart.h`,
+      tested by `cpp_tests/test_c_background.c` (also under the address and thread sanitizers) and a file of tests in every package. All 46 jobs of languages.yml passed on 7c21301b (run 52795688200); the WebAssembly build, which has no threads and refuses it, passed its 262 tests on the maintainer's machine.
+- [x] In R also for multiclass models, soft trees, the causal, survival, recurrent, hurdle and count models and `bartMachineCV()`: `early_end()`, `build_together()`, `run_jobs_in_step()` and `cross_validate_and_choose()` in `R/src`; `test-background-models.R` and `test-background-cv.R` compare every kind with
+      `wait = TRUE` and with the shorter run, bit for bit. `k_fold_cv()` refuses it, as a part of the folds has no use.
+- [x] What a build shows: R-hat and effective sample size in `bart_machine_progress()`, the plot of `bart_machine_watch()` (`R/src/bart_watch.h`), and in `summary()` too the sampling error of the mean prediction (`sampling_error_of_mean()` in `R/src/bart_diagnostics.h`).
+- [x] `bartMachineCV()` of a multiclass response cross-validates the kind of model that it returns (`k` fixed; found on the way). Its seeded results change, those of all other fits of `bit_identity_fits.R` do not. 6,337 R tests, 48 C++ tests and both sanitizers passed.
 - [x] **BART packages of other languages.** Only Python has maintained and released ones with an engine of their own: bartz 0.15.0 and pymc-bart 0.14.0. `calibration/python_bakeoff/` compares them with `bartmachine` in Python
       (`calibration-python.yml`, called by `calibration-study.yml`; run 52371861287, and 52405148934 for 16 of the 18 real data sets). bartz has the same model and gives the same accuracy. pymc-bart 0.14.0 with bartrs 0.4.0 gives
       every chain seed 0 (`check_seeds.py`), which the study corrects.
@@ -3794,14 +3800,17 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
     - *Many updates act like one very long chain.* On Friedman #1 the error of f is 1.15 times a refit's after 60 updates, and the 95% intervals of f cover 0.914 against 0.974.
     - *Found and repaired on the way:* with data that drift, the sparse prior's old split probabilities raised the error of f to 1.43 times a full fit's (2.59 for a predictor that had been constant). Equal probabilities for the first 10 iterations bring that to 1.02 and 1.08.
     - With new data, fit the model again, with a shorter `num_burn_in` if time matters. ROADMAP.md, "Not planned", says when to look at it again.
-- [x] **Rules for a build that ends by itself: neither passes as designed** (2026-12-30; `calibration/auto_stop/REPORT.md`, which comes with the branch `async-final`; simulations and 7 real data sets, tolerance 0.001 of the variance of `y`, the conditions fixed beforehand). The rule before
+- [x] **Rules for a build that ends by itself: neither passes as designed** (2026-12-30; `calibration/auto_stop/REPORT.md`; simulations and 7 real data sets, tolerance 0.001 of the variance of `y`, the conditions fixed beforehand). The rule before
       them, an equivalence test for every quantity, had failed too (`calibration/auto_burn_in/REPORT.md`).
     - *Is the burn-in over?* (the drift of the mean prediction between two windows). It never stopped too early, but on Friedman #1 it passed in only 0, 0 and 38% of the runs with 4, 8 and 16 chains, and on a step function in 0, 16 and 70%. It measures the wrong thing: the drift is only about 17% of the bias
       that is left, and is below the tolerance almost from the start.
     - *Are there enough draws?* (the variance between the chains' means). The number is right, within about 5% of the true sampling error, but it does not see what is left of the burn-in: by the distance from the posterior 10, 23 and 49% of the stops were too early with 4, 8 and 16 chains. With 4 chains it cost 12 times
       the work of the default for 2% less error.
-    - What came of it: the number is to be shown as the sampling error of the mean prediction, never as a sign of convergence (branch `async-final`). Two more rules for the end of the burn-in are being studied (branch `burn-in-two-starts`).
-- [x] **The default number of chains stays one per core** (2026-12-30; `calibration/num_chains/REPORT.md`, which comes with the branch `async-final`; 12 simulated functions and 77 real data sets, the rule fixed beforehand). With the same number of draws, the error against 1 chain:
+    - What came of it: the number is shown as the sampling error of the mean prediction, never as a sign of convergence.
+    - *Two more rules for the end of the burn-in* (`calibration/two_starts/REPORT.md`; 29 data sets, tolerance 0.25 posterior standard deviations). Chains from two different starts that must agree: every start that R offers (`num_warm_start`, `dispersed_starts`) is off in the same direction as the stumps, so
+      agreement says little, and it stopped in 0, 0 and 20% of the runs on Friedman #1 with 4, 8 and 16 chains. A decay fitted to sigma^2 and the number of leaves: 13, 21 and 29% of its stops were too early (5% allowed), as the approach is slower than exponential. As a warning only they are no use either: the
+      first warns for every fit, the second for half of those that a longer burn-in does not help.
+- [x] **The default number of chains stays one per core** (2026-12-30; `calibration/num_chains/REPORT.md`; 12 simulated functions and 77 real data sets, the rule fixed beforehand). With the same number of draws, the error against 1 chain:
 
       | | simulated | real | real regression | real classification |
       |---|---|---|---|---|
