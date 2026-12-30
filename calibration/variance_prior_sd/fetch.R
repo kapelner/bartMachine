@@ -9,7 +9,17 @@ for (e in as.list(parse("calibration/run_study.R"))) {  # its definitions, not i
 }
 options(timeout = 300)
 engine <- loadNamespace("bartMachine")
-json <- function(what, id) with_retries(jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/%s/%s", what, id)), tries = 6)
+json <- function(what, id) {  # the server answers now and then with a page that is not JSON
+  url <- sprintf("https://www.openml.org/api/v1/json/%s/%s", what, id)
+  for (attempt in 1:8) {
+    text <- tryCatch(paste(readLines(url, warn = FALSE), collapse = "\n"), error = conditionMessage)
+    out <- tryCatch(jsonlite::parse_json(text, simplifyVector = TRUE), error = function(e) NULL)
+    if (!is.null(out)) return(out)
+    cat("attempt", attempt, "at", url, "gave:", substr(gsub("[[:space:]]+", " ", text), 1, 300), "\n")
+    Sys.sleep(15 * attempt)
+  }
+  stop("no answer from ", url)
+}
 tasks <- sort(as.integer(json("study", CTR23_STUDY)$study$tasks$task_id))
 for (task_id in tasks) {
   task <- json("task", task_id)$task
