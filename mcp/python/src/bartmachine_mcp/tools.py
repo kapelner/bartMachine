@@ -79,6 +79,7 @@ class Fitted:
     ordinal: dict[str, Any] = field(default_factory=dict)  # the levels of an ordinal model and its options besides the settings
     conf_level: float = 0.95  # of the intervals of a Bayesian causal forest
     log: bool = False  # a model of log(y); y is the response as it was given
+    y_upper: Any = None  # of a censored regression: the upper ends of y, infinite where it is right-censored
 
     @property
     def extended(self) -> bool:
@@ -615,7 +616,8 @@ class Session:
 
     def _fit_plain(self, X: Table, y: Any, kind: str, labels: list[str], rule: float, settings: dict[str, Any], a: Arguments,
                    parts: dict[str, Any], log: bool = False) -> Fitted:
-        fitted = Fitted(None, kind, labels, rule, X, self._array(y), settings, log=log)
+        upper = [math.inf if c else v for c, v in zip(parts["censored"], y)] if "censored" in parts else parts.get("y_upper")
+        fitted = Fitted(None, kind, labels, rule, X, self._array(y), settings, log=log, y_upper=upper)
         if a.get("tune"):
             settings |= self._tune(fitted, a.get("k_folds", 5))
         if parts or log:
@@ -746,7 +748,7 @@ class Session:
         y = numbers_of(table, a["response"], "response")
         X = predictors_of(table, a.get("predictors"), [a["response"]])
         given = {"log_transform": a["log_transform"]} if "log_transform" in a else {}
-        return self._add(Fitted(bm.bart_machine_hurdle(X, y, conf_level=conf_level_of(a), **given, **bart_settings(a), **self.threads), "hurdle", X=X))
+        return self._add(Fitted(bm.bart_machine_hurdle(X, y, conf_level=conf_level_of(a), **given, **bart_settings(a), **self.threads), "hurdle", X=X, y=y))
 
     def fit_count(self, a: Arguments) -> Any:
         table = self._frame(a)
@@ -755,7 +757,7 @@ class Session:
         given = {name: a[name] for name in ("family", "prior_sd", "dispersion_prior") if name in a}
         if "exposure_column" in a:
             given["exposure"] = numbers_of(table, a["exposure_column"], "exposure_column")
-        return self._add(Fitted(bm.bart_machine_count(X, y, conf_level=conf_level_of(a), **given, **bart_settings(a), **self.threads), "count", X=X))
+        return self._add(Fitted(bm.bart_machine_count(X, y, conf_level=conf_level_of(a), **given, **bart_settings(a), **self.threads), "count", X=X, y=y))
 
     # ---- Predictions
 
@@ -1115,8 +1117,19 @@ class Session:
             answer = {"tests": tests, "coverage": coverage, "pit_histogram": table_rows(**check.histogram), "note": CALIBRATED_INTERVALS}
         return with_plots(a, {**answer, **extra}, check, max(600, 230 * (len(shown) if "bins" in check.results else 2)))
 
+    @staticmethod
+    def _same_responses(one: Fitted, other: Fitted) -> None:
+        """The densities of two models are compared row by row, so their training rows must be the same, in the same order"""
+        if len(one.y) != len(other.y):
+            raise ToolError(f"compare_with: the models are of {len(one.y)} and {len(other.y)} rows; both must be of the same rows and response")
+        ends = [f.y if f.y_upper is None else f.y_upper for f in (one, other)]
+        if any(text(v) != text(w) for v, w in [*zip(one.y, other.y), *zip(*ends)]):
+            raise ToolError("compare_with: the models have different responses, or the same in another order; both must be of the same rows and response")
+
     def log_predictive_density(self, a: Arguments) -> Any:
         fits = [self._get({"model_id": a[name]}) for name in ("model_id", "compare_with") if name in a]
+        if len(fits) == 2 and "data" not in a and "data_csv_path" not in a and all(f.y is not None for f in fits):
+            self._same_responses(*fits)
         found, answer = [], {}
         for f in fits:
             rows, extra = self._checked_rows(f, a)
@@ -1124,10 +1137,7 @@ class Session:
             answer |= extra
         answer |= table_rows(**found[0].table)[0]
         if len(found) == 2:
-            one, other = (check.pointwise for check in found)
-            if len(one) != len(other):
-                raise ToolError(f"compare_with: the models are of {len(one)} and {len(other)} rows; both must be of the same rows and response")
-            by_row = one - other
+            by_row = found[0].pointwise - found[1].pointwise
             answer |= {"compared_with": table_rows(**found[1].table), "difference": float(by_row.sum()),
                        "difference_se": math.sqrt(len(by_row)) * float(by_row.std(ddof=1)) if len(by_row) > 1 else None}
         return {**answer, "note": DENSITIES}

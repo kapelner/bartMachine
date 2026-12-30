@@ -536,6 +536,7 @@ export class Session {
   async #fitPlain(f, a, parts) {
     if (a.tune) Object.assign(f.settings, await this.#tune(f, a.k_folds ?? 5));
     const options = { ...this.#response(f), ...f.settings };
+    f.yUpper = parts.censored ? parts.censored.map((c, i) => (c ? Infinity : f.y[i])) : parts.yUpper; // of a censored regression
     if (f.log || Object.keys(parts).length) {
       const more = { ...(f.log ? { responseTransform: "log" } : {}), ...(f.kind === "classification" ? { probRuleClass: f.probRule } : {}) };
       f.model = await bm.bartMachineExtended(f.X, f.y, { ...options, ...parts, ...more });
@@ -665,7 +666,7 @@ export class Session {
     const y = numbersOf(table, a.response, "response");
     const X = predictorsOf(table, a.predictors, [a.response]);
     const model = await bm.bartMachineHurdle(X, y, { confLevel: confLevelOf(a), ...defined({ logTransform: a.log_transform }), ...bartSettings(a) });
-    return this.#add({ model, kind: "hurdle", X });
+    return this.#add({ model, kind: "hurdle", X, y });
   }
 
   async fit_count(a) {
@@ -674,7 +675,7 @@ export class Session {
     const X = predictorsOf(table, a.predictors, [a.response, a.exposure_column]);
     const exposure = a.exposure_column === undefined ? undefined : numbersOf(table, a.exposure_column, "exposure_column");
     const given = defined({ family: a.family, exposure, priorSd: a.prior_sd, dispersionPrior: a.dispersion_prior });
-    return this.#add({ model: await bm.bartMachineCount(X, y, { confLevel: confLevelOf(a), ...given, ...bartSettings(a) }), kind: "count", X });
+    return this.#add({ model: await bm.bartMachineCount(X, y, { confLevel: confLevelOf(a), ...given, ...bartSettings(a) }), kind: "count", X, y });
   }
 
   // ---- Predictions
@@ -1045,8 +1046,20 @@ export class Session {
     return withPlots(a, { ...answer, ...extra }, check, Math.max(600, 230 * panels));
   }
 
+  // The densities of two models are compared row by row, so their training rows must be the same, in the same order
+  #sameResponses(one, other) {
+    if (one.y.length !== other.y.length) {
+      throw new ToolError(`compare_with: the models are of ${one.y.length} and ${other.y.length} rows; both must be of the same rows and response`);
+    }
+    const differ = (v, w) => v.some((value, i) => text(value) !== text(w[i]));
+    if (differ(one.y, other.y) || differ(one.yUpper ?? one.y, other.yUpper ?? other.y)) {
+      throw new ToolError("compare_with: the models have different responses, or the same in another order; both must be of the same rows and response");
+    }
+  }
+
   async log_predictive_density(a) {
     const fits = [a.model_id, a.compare_with].filter((id) => id !== undefined).map((id) => this.#get({ model_id: id }));
+    if (fits.length === 2 && a.data === undefined && a.data_csv_path === undefined && fits.every((f) => f.y)) this.#sameResponses(...fits);
     const found = [], answer = {};
     for (const f of fits) {
       const [rows, extra] = this.#checkedRows(f, a);
@@ -1056,9 +1069,6 @@ export class Session {
     Object.assign(answer, found[0].table[0]);
     if (found.length === 2) {
       const [one, other] = found.map((check) => Array.from(check.pointwise));
-      if (one.length !== other.length) {
-        throw new ToolError(`compare_with: the models are of ${one.length} and ${other.length} rows; both must be of the same rows and response`);
-      }
       const byRow = one.map((v, i) => v - other[i]), spread = sd(byRow);
       Object.assign(answer, { compared_with: found[1].table, difference: sum(byRow), difference_se: spread === null ? null : Math.sqrt(byRow.length) * spread });
     }

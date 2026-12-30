@@ -752,6 +752,21 @@ one_model = checked("log_predictive_density", lambda d: d["n"] == 60 and abs(d["
 pair = checked("log_predictive_density of two models", lambda d: d["log_density"] == one_model["log_density"] and d["difference_se"] > 0
                and abs(d["log_density"] - d["compared_with"][0]["log_density"] - d["difference"]) < 1e-5, "log_predictive_density", model_id=fit["model_id"],
                compare_with=tool("fit_model", data=regression, response="y", heteroskedastic=True, **SMALL)[1]["model_id"])
+paired = tool("fit_model", data=regression, response="y", heteroskedastic=True, **SMALL)[1]["model_id"]
+two = checked("log_predictive_density of two models with data", lambda d: d["n"] == 20 and abs(d["log_density"] - d["compared_with"][0]["log_density"] - d["difference"]) < 1e-5,
+              "log_predictive_density", model_id=fit["model_id"], compare_with=paired, data=regression[:20], response="y")
+# the same from the densities of single rows: the difference and its standard error are those of pairs
+single = [tool("log_predictive_density", model_id=fit["model_id"], compare_with=paired, data=[r], response="y")[1] for r in regression[:20]]
+by_row = [d["difference"] for d in single]
+middle = sum(by_row) / 20
+check(abs(sum(by_row) - two["difference"]) < 1e-4 and abs((20 / 19 * sum((v - middle) ** 2 for v in by_row)) ** 0.5 - two["difference_se"]) < 1e-4
+      and single[0].get("difference_se") is None, "difference and difference_se are of the pairs of log densities")
+for what, rows in (("fewer", regression[1:]), ("other", regression[::-1])):
+    other = tool("fit_model", data=rows, response="y", **SMALL)[1]["model_id"]
+    says(f"a second model of {what} rows", "both must be of the same rows and response", "log_predictive_density", model_id=fit["model_id"], compare_with=other)
+of_log = tool("fit_model", data=[{**r, "y": r["y"] + 100} for r in regression], response="y", **SMALL)[1]["model_id"]
+checked("a model of y and one of log(y) are compared", lambda d: d["difference_se"] > 0, "log_predictive_density", model_id=of_log,
+        compare_with=tool("fit_model", data=[{**r, "y": r["y"] + 100} for r in regression], response="y", response_transform="log", **SMALL)[1]["model_id"])
 says("an unknown second model", "unknown model_id", "log_predictive_density", model_id=fit["model_id"], compare_with="m999")
 checked("check_posterior_predictive of counts", lambda c: c["statistics"][0]["statistic"] == "share_zeros" and probabilities(c["statistics"]), "check_posterior_predictive", model_id=ct["model_id"])
 says("an unknown statistic", "share_zeros", "check_posterior_predictive", model_id=fit["model_id"], statistics=["median"])

@@ -339,6 +339,20 @@ checked_rows <- function(fit, a) {
   out
 }
 
+# The densities of two models are compared row by row, so their training rows must be the same, in the same order.
+same_responses <- function(one, other) {
+  texts <- function(fit, y) { # the model of log(y) keeps log(y)
+    if (is.numeric(y)) as.character(signif(if (identical(fit$response_transform, "log")) exp(y) else y, 10)) else as.character(y)
+  }
+  ends <- function(fit) texts(fit, if (is.null(fit$additions$upper)) fit$y else fit$additions$upper)
+  if (length(one$y) != length(other$y)) {
+    stop("compare_with: the models are of ", length(one$y), " and ", length(other$y), " rows; both must be of the same rows and response")
+  }
+  if (!identical(texts(one, one$y), texts(other, other$y)) || !identical(ends(one), ends(other))) {
+    stop("compare_with: the models have different responses, or the same in another order; both must be of the same rows and response")
+  }
+}
+
 folds_args <- function(a) list(k_folds = as.integer(a$k_folds %||% 5L), seed = as.integer(a$seed %||% 1L))
 
 # The data frame of a check, without what bartMachine keeps in its attributes.
@@ -961,10 +975,10 @@ TOOLS <- list(
            seed = list(type = "integer", description = "Default 1."))),
     run = function(a) {
       fits <- lapply(c(a$model_id, a$compare_with), get_model)
+      if (length(fits) == 2 && !has_rows(a) && !is.null(fits[[1]]$y) && !is.null(fits[[2]]$y)) same_responses(fits[[1]], fits[[2]])
       found <- lapply(fits, function(fit) quietly(do.call(log_predictive_density, c(list(fit), checked_rows(fit, a), folds_args(a)))))
       answer <- as.list(plain_table(found[[1]]))
       if (length(found) == 2) {
-        if (found[[1]]$n != found[[2]]$n) stop("compare_with: the models are of ", found[[1]]$n, " and ", found[[2]]$n, " rows; both must be of the same rows and response")
         by_row <- attr(found[[1]], "pointwise") - attr(found[[2]], "pointwise")
         answer <- c(answer, list(compared_with = plain_table(found[[2]]), difference = sum(by_row), difference_se = sqrt(length(by_row)) * stats::sd(by_row)))
       }
