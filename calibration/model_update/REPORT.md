@@ -114,6 +114,26 @@ A cost that depends on the new rows and not on all of them, or far fewer new dra
 
 Slowly converging data alone are not enough of a reason: a longer burn-in does the same.
 
+## Has somebody solved this? The literature (searched on 2026-12-30)
+
+**We found no published streaming or online algorithm for BART's sum of trees**, that is, one that takes in new rows at a cost that does not grow with the old ones. A web search is not a systematic review, so one may exist. The closest work:
+
+- **One tree, online: solved.** Dynamic trees (Taddy, Gramacy and Polson 2011, JASA; [arXiv 0912.1586](https://arxiv.org/abs/0912.1586); R package dynaTree) update a cloud of single trees by particle learning as rows arrive. Anagnostopoulos and Gramacy (2013,
+  Entropy; [arXiv 1201.5568](https://arxiv.org/abs/1201.5568)) make memory and time per row constant: rows that leave a fixed-size pool are absorbed into the priors of the leaves, and old information can be discounted under drift. They warn that
+  absorbed rows can no longer support a new split. It is one tree per particle, not a sum of trees.
+- **Reweighting BART's draws: for removing rows.** Pratola, George and McCulloch ([arXiv 2203.14102](https://arxiv.org/abs/2203.14102)) reweight the draws to take out an influential observation without a refit. Weights on whole draws of the ensemble work
+  badly, so they weight by terminal node. What we read covers removing rows, not adding them.
+- **Particle methods for BART: batch.** Particle Gibbs for BART (Lakshminarayanan, Roy and Teh 2015; [arXiv 1502.04622](https://arxiv.org/abs/1502.04622)) uses sequential Monte Carlo to propose trees within an ordinary fit to fixed data.
+- **BART used online: refitted.** BFTS, Thompson sampling with BART (Deng et al., ICML 2026; [arXiv 2602.07767](https://arxiv.org/abs/2602.07767)), calls a full chain at every round "computationally prohibitive" and refits from a cold start, at chosen
+  rounds only.
+- **Parts of the data combined: for large data, not streams.** LISA ([arXiv 1605.02113](https://arxiv.org/abs/1605.02113)) and sharded BART ([arXiv 2306.00361](https://arxiv.org/abs/2306.00361)).
+- **Restarting from old trees, as we did.** this is possible in other software already. stochtree's `bart()` continues from a saved forest (`previous_model_json`), and dbarts has samplers whose data can be replaced
+  (`setData()`). Their help pages do not say that the number of rows may change, but it may: in one try (Friedman #1, a fit to 500 rows continued on 1,000) dbarts 0.9.34 kept all its 134 leaves, and one iteration later the RMSE of f was 0.94 with
+  dbarts and 0.89 with stochtree 0.4.5, which chains that start from stumps cannot reach at once. Each iteration goes over all the rows there too, so the reasons above should apply to them. We found no study of what this gains with new rows.
+
+The obstacle fits what we saw. With one tree, the leaves have closed-form posteriors given the tree, so a row can be absorbed into them. In a sum of trees each tree is fitted to what the others leave over: when one changes, the residuals of all
+rows change for the rest, so the old rows are needed again. This explanation is ours. The direct route to a real online BART would be to join the two ideas, a pool of recent rows with the older ones absorbed approximately; it is open research.
+
 ## Limits of the evidence
 
 - Regression and binary classification, up to 100,000 rows and 200 predictors, with the default priors and 50 trees.
