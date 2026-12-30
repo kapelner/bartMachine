@@ -5781,7 +5781,11 @@ fmt.Println(Must(bartMachineCV.Model.CheckCalibration(ctx, x, checking)))
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby calibration_automobile: R 1769 -->
+```ruby
+calibration = bart_machine_cv.check_calibration(x, seed: 1, plot: false, num_threads: THREADS)
+check(1769, table: table_rows(calibration))
+puts calibration
+```
 
 <!-- end only -->
 <!-- only javascript -->
@@ -5851,7 +5855,17 @@ SavePNG("calibration_negative_binomial.png", Must(negativeBinomial.CheckCalibrat
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby calibration_counts: R 1790 -->
+```ruby
+count_data = read("counts.csv")
+x_count, y_count = without(count_data, "y"), count_data["y"]
+poisson = BartMachine.bart_machine_count(x_count, y_count, seed: 1, num_chains: 4, num_threads: THREADS)
+negative_binomial = BartMachine.bart_machine_count(x_count, y_count, family: "negative_binomial", seed: 1, num_chains: 4, num_threads: THREADS)
+calibration = poisson.check_calibration(x_count, seed: 1, num_threads: THREADS)
+check(1790, table: table_rows(calibration))
+puts calibration
+picture(calibration.figure, "calibration_poisson", width: 800, height: 600)
+picture(negative_binomial.check_calibration(x_count, seed: 1, num_threads: THREADS).figure, "calibration_negative_binomial", width: 800, height: 600)
+```
 
 <!-- end only -->
 <!-- only javascript -->
@@ -5950,7 +5964,11 @@ fmt.Println(Must(poisson.CheckPosteriorPredictive(ctx, xCount, simulating)))
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby posterior_predictive: R 1848 -->
+```ruby
+predictive = poisson.check_posterior_predictive(x_count, seed: 1, plot: false, num_threads: THREADS)
+check(1848, table: predictive.table.values_at("observed", "mean", "lower", "upper", "p_value", "num_draws").transpose)
+puts predictive
+```
 
 <!-- end only -->
 <!-- only javascript -->
@@ -6015,7 +6033,11 @@ for _, model := range []*bartmachine.WrapperModel{poisson, negativeBinomial} {
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby log_density: R 1868 -->
+```ruby
+densities = [poisson, negative_binomial].map { |model| model.log_predictive_density(x_count, seed: 1, num_threads: THREADS) }
+check(1868, table: densities.map { |density| density.table.values_at("log_density", "se", "mean", "n") })
+puts densities
+```
 
 <!-- end only -->
 <!-- only javascript -->
@@ -6094,7 +6116,29 @@ for i, region := range regions.Region {
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby error_regions: R 1890 -->
+<!-- helper -->
+```ruby
+# columns (by name) as R prints them: each number with the decimals that 7 significant digits of all the numbers of its column need
+def show_columns(columns)
+  cells = columns.map do |name, values|
+    next [name, *values] if values.first.is_a?(String)
+
+    decimals = values.map { |v| v.zero? ? 0 : format("%.*f", [6 - Math.log10(v.abs).floor, 0].max, v)[/\.(\d*?)0*\z/, 1].to_s.size }.max
+    [name, *values.map { |v| format("%.*f", decimals, v) }]
+  end
+  widths = cells.map { |column| column.map(&:size).max }
+  cells.transpose.each { |row| puts row.zip(widths).map { |cell, width| cell.rjust(width) }.join(" ") }
+end
+```
+
+```ruby
+region_data = read("error_regions.csv")
+x_region = region_data.slice("x1")
+without_x2_x3 = BartMachine.bart_machine(x_region, region_data["y"], seed: 1, num_chains: 4, num_threads: THREADS)
+regions = without_x2_x3.check_systematic_error_regions(x_region, search_in: without(region_data, "y"), seed: 1, plot: false, num_threads: THREADS).table
+check(1890, table: regions.values_at("n", "mean_error", "p_value").transpose)
+show_columns(regions.slice("region", "n", "mean_error", "p_value"))
+```
 
 <!-- end only -->
 <!-- only javascript -->
@@ -6180,7 +6224,13 @@ fmt.Println(Must(bartMachineCV.Model.CheckExtrapolation(ctx, x, newCars.Table(),
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby extrapolation: R 1921 -->
+```ruby
+new_cars = rows(x, 0...3).merge("horsepower" => [100, 200, 600], "width" => [66, 66, 90])
+extrapolation = bart_machine_cv.check_extrapolation(x, new_cars, plot: false, num_threads: THREADS)
+nearest = extrapolation.table["nearest"].map { |row| row + 1 }   # R counts rows from 1
+check(1921, table: extrapolation.table["dissimilarity"].zip(nearest))
+puts extrapolation
+```
 
 <!-- end only -->
 <!-- only javascript -->
@@ -11651,7 +11701,12 @@ SavePNG("calibration_pima.png", calibration.Figure, nil, 800, 600)
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby calibration_pima: R 3648 -->
+```ruby
+calibration = bart_machine_cv.check_calibration(x, seed: 1, num_threads: THREADS)
+check(3648, table: table_rows(calibration))
+puts calibration
+picture(calibration.figure, "calibration_pima", width: 800, height: 600)
+```
 
 <!-- end only -->
 <!-- only javascript -->
@@ -12370,7 +12425,20 @@ SavePNG("causal_sensitivity.png", assumptions.Figures.Sensitivity, nil, 800, 600
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby causal_assumptions: R 3953 3962 3970 -->
+```ruby
+assumptions = causal.check_causal_assumptions(causal_data.slice("x1", "x2"), seed: 1, num_threads: THREADS)
+balance, benchmarks = assumptions.balance, assumptions.benchmarks
+ate = assumptions.sensitivity.slice("estimate", "lower", "strength_estimate", "strength_interval").transform_values { |v| v.first(1) }   # its first row
+check(3953, balance: balance.values_at("difference", "weighted_difference").transpose)
+check(3962, sensitivity: ate.values)
+check(3970, benchmarks: benchmarks.values_at("difference", "effect", "bias").transpose)
+show_columns(balance.slice("covariate", "difference", "weighted_difference"))
+puts
+show_columns(ate)
+puts
+show_columns(benchmarks.slice("covariate", "difference", "effect", "bias"))
+picture(assumptions.figures["sensitivity"], "causal_sensitivity", width: 800, height: 600)
+```
 
 <!-- end only -->
 <!-- only javascript -->
@@ -13324,7 +13392,13 @@ fmt.Println(Must(surv.CheckSurvivalPredictions(ctx, lung.Without("time", "status
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby survival_predictions: R 4134 -->
+```ruby
+followed = surv.check_survival_predictions(x, seed: 1, plot: false, num_threads: THREADS)
+measures = followed.summary
+check(4134, concordance: measures.values_at("estimate", "lower", "upper").map(&:first), brier: measures["estimate"].drop(1),
+            risk_groups: followed.risk_groups.values_at("n", "observed", "expected", "statistic", "p_value").transpose)
+puts followed
+```
 
 <!-- end only -->
 <!-- only javascript -->
