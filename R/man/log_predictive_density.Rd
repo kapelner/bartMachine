@@ -45,7 +45,7 @@ distributions that are both centered at the responses and as narrow as they can 
 negative binomial model of the same counts, or constant and changing variance, which the errors of \code{\link{k_fold_cv}} cannot tell apart.
 }
 \details{
-Each fold of the training data is scored by a model with the settings of \code{bart_machine} (and one chain) fitted to the others; with \code{new_data} and \code{new_y} the model itself is
+Each fold of the training data is scored by a model with the settings of \code{bart_machine} (and one chain, unless \code{num_chains} was set) fitted to the others; with \code{new_data} and \code{new_y} the model itself is
 scored on these data. The density is that of the posterior predictive distribution, averaged over the posterior draws, on the original scale of the response (also with \code{response_transform = "log"}).
 For classification it is the predicted probability of the observed level, at least \eqn{10^{-15}}{1e-15}, so the mean is minus the log loss.
 For a censored response it is the probability of the interval that the response is known to lie in.

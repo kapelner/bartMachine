@@ -17116,7 +17116,7 @@ one chain, prediction intervals also covered somewhat too little (92% and
 the predictions can be trusted: whether the intervals of every level contain what they should, whether data simulated from the model look like the real data,
 where the model is wrong on average, and which new rows it knows nothing about. They are new in version 2.4.0. Unless new data are given, the first and the third
 judge a model on rows it was not fitted to: the training data are divided into folds, and each fold is predicted by a model with the same settings (and one
-chain) fitted to the others. In-sample predictions would look too good.</p>
+chain, unless <code>num_chains</code> was set) fitted to the others. In-sample predictions would look too good.</p>
 <section id="subsubsec-calibration_check" class="level4">
 <h4>4.7.1 Calibration</h4>
 <p>If the predictive distribution is right, a central interval of <em>every</em> level contains the share of the responses that it states, not only the one of 95%. Then the

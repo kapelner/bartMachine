@@ -61,6 +61,7 @@
 * The help of some of Stata's commands is a part of the page of a related one (`help bartmachine` links them all), as Stata installs at most 100 files of a package.
 * Plots by the packages themselves: Python draws the points over the lines, Octave every line of a title or label, and Julia (Plots.jl) the variables that were not selected as open marks.
 * Go stops at once when a progress function cancels the context, not only when the engine next looks.
+* The vignettes of the 13 other languages have R's section on checking the predictions, and the checks in the sections on classification, causal effects and survival times. Every number that they print is compared with R's.
 
 ## Other
 

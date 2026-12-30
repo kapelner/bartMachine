@@ -196,7 +196,7 @@ the observation in the dataset ({cmd:_n}); the text shown has, as R's, its numbe
 
 {pstd}
 {bf:Without an outcome} a check is about the estimation sample, which must still be in memory in the same order. The predictions of a model at its own data look better than they are, so each of {opt k_folds()} folds is
-predicted by a model with the same settings (and one chain) fitted to the others. {bf:With an outcome} it is about new data: the observations chosen by {it:if} and {it:in}, which the model itself predicts, as in
+predicted by a model with the same settings (and one chain, unless {opt num_chains()} was set) fitted to the others. {bf:With an outcome} it is about new data: the observations chosen by {it:if} and {it:in}, which the model itself predicts, as in
 {cmd:check_calibration y if !train}. They must not be those of the fit. Observations with a missing outcome, or a missing predictor that the model cannot handle, are left out. A model from a file
 ({helpb bart_machine_save##bart_machine_load:bart_machine_load}) has no estimation sample and takes new data only.
 After {helpb bart_machine##bart_machine_wait:bart_machine_wait} all observations are taken, so those of the fit, and no others, must be in memory.

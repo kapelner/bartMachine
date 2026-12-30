@@ -611,8 +611,8 @@ plotYVsYhat(bart_machine_fr, rowsOf(X_test, 1:500), y_test(1:500), 'Intervals', 
 % trusted: whether the intervals of every level contain what they should, whether data simulated from the model look like the real data, where the model
 % is wrong on average, and which new rows it knows nothing about. They are new in version 2.4.0. Unless new data are given, the first and the third
 % judge a model on rows it was not fitted to: the training data are divided into folds, and each fold is predicted by a model with the same settings
-% (and one chain) fitted to the others. In-sample predictions would look too good. A model does not keep its training data, so the checks take them
-% again. A result has R's tables, R's text, which is what it prints, and R's plot.
+% (and one chain, unless the number of chains was set) fitted to the others. In-sample predictions would look too good. A model does not keep its
+% training data, so the checks take them again. A result has R's tables, R's text, which is what it prints, and R's plot.
 
 %% Calibration
 % If the predictive distribution is right, a central interval of _every_ level contains the share of the responses that it states, not only the one of
