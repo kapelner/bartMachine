@@ -46,6 +46,13 @@ LOG_SCALE = "log(y): these numbers are about the model of log(y), so they do not
 NO_PREDICTION_INTERVALS = ("intervals: a quantile model has no prediction intervals; for an interval that contains a new y with probability 0.9, fit two models, "
                            "with quantile 0.05 and 0.95, and take their predictions")
 ORDINAL_DEPENDENCE = "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels"
+CALIBRATED_CLASSES = ("bins has groups of rows with similar probabilities: observed is the share with the level, with its interval; calibration_error is the mean distance of "
+                      "observed from predicted. location: is the level as frequent as predicted; spread: positive for probabilities too close to 0 and 1, negative for too cautious ones")
+CALIBRATED_INTERVALS = ("coverage: the share of the responses in the central prediction interval of each level, with its interval. location: positive for responses above their "
+                        "predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: all together")
+DENSITIES = ("log_density is a sum over the rows; compare it only between models of the same rows and response, with the same seed and k_folds. A difference within about 2 of its "
+             "difference_se of 0 decides nothing")
+SHOWN_LEVELS = (0.5, 0.8, 0.9, 0.95)  # of the coverage of the prediction intervals in an answer
 PD_QUANTILES = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 #: The quantities of the convergence diagnostics by the package's codes, under R's names; 3 is f(x) at a training row
 QUANTITIES = ("sigsq", "k", "num_leaves")
@@ -64,7 +71,7 @@ class Fitted:
     kind: str
     labels: list[str] = field(default_factory=list)  # classification: the class whose probability is predicted, and the other
     prob_rule: float = 0.5
-    X: Table | None = None
+    X: Table | None = None  # the data of the fit without the response, of the kinds whose tools need them
     y: Any = None
     settings: dict[str, Any] = field(default_factory=dict)
     fit_errors: dict[str, Any] = field(default_factory=dict)  # of the training data
@@ -72,6 +79,7 @@ class Fitted:
     ordinal: dict[str, Any] = field(default_factory=dict)  # the levels of an ordinal model and its options besides the settings
     conf_level: float = 0.95  # of the intervals of a Bayesian causal forest
     log: bool = False  # a model of log(y); y is the response as it was given
+    y_upper: Any = None  # of a censored regression: the upper ends of y, infinite where it is right-censored
 
     @property
     def extended(self) -> bool:
@@ -131,13 +139,14 @@ def undrawn(make: Callable[[], Any]) -> Any:
 
 
 class Stacked:
-    """Figures one above the other, as one picture"""
+    """Figures one above the other, as one picture. heights: in pixels; by default all have the same share of the picture"""
 
-    def __init__(self, *figures: bm.Figure) -> None:
-        self.figures = figures
+    def __init__(self, *figures: bm.Figure, heights: list[int] | None = None) -> None:
+        self.figures, self.heights = figures, heights
 
     def png(self, width: int, height: int) -> bytes:
-        pixels = np.concatenate([figure.pixels(width, height // len(self.figures)) for figure in self.figures])
+        heights = self.heights or [height // len(self.figures)] * len(self.figures)
+        pixels = np.concatenate([figure.pixels(width, h) for figure, h in zip(self.figures, heights)])
         rows = np.concatenate([np.zeros((len(pixels), 1), dtype=np.uint8), pixels.reshape(len(pixels), -1)], axis=1)  # a filter byte before every row: none
 
         def chunk(kind: bytes, data: bytes) -> bytes:
@@ -145,6 +154,11 @@ class Stacked:
 
         header = struct.pack(">IIBBBBB", width, len(pixels), 8, 6, 0, 0, 0)  # 8 bits per channel, RGBA
         return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows.tobytes(), 9)) + chunk(b"IEND", b"")
+
+
+def with_plots(a: Arguments, answer: Any, check: bm.ModelCheck, *heights: int) -> Any:
+    """The answer with the plots of a check of a model, of these heights, if the call asks for them"""
+    return with_plot(a, answer, lambda: Stacked(*check.figures.values(), heights=list(heights)))
 
 
 def with_scale(f: Fitted, answer: dict[str, Any]) -> dict[str, Any]:
@@ -537,10 +551,7 @@ class Session:
         if "censored_column" in a and "upper_column" in a:
             raise ToolError("give censored_column or upper_column, not both")
         if "censored_column" in a:
-            flags = column_of(table, a["censored_column"], "censored_column")
-            if any(is_missing(v) for v in flags):
-                raise ToolError("censored_column: the column has missing values: drop those rows first")
-            out["censored"] = [v in TRUE_TEXTS if isinstance(v, str) else v != 0 for v in flags]
+            out["censored"] = Session._censored(table, a["censored_column"])
         if "upper_column" in a:
             out["y_upper"] = numbers_of(table, a["upper_column"], "upper_column")
         if a.get("heteroskedastic"):
@@ -605,7 +616,8 @@ class Session:
 
     def _fit_plain(self, X: Table, y: Any, kind: str, labels: list[str], rule: float, settings: dict[str, Any], a: Arguments,
                    parts: dict[str, Any], log: bool = False) -> Fitted:
-        fitted = Fitted(None, kind, labels, rule, X, self._array(y), settings, log=log)
+        upper = [math.inf if c else v for c, v in zip(parts["censored"], y)] if "censored" in parts else parts.get("y_upper")
+        fitted = Fitted(None, kind, labels, rule, X, self._array(y), settings, log=log, y_upper=upper)
         if a.get("tune"):
             settings |= self._tune(fitted, a.get("k_folds", 5))
         if parts or log:
@@ -693,7 +705,7 @@ class Session:
                 raise ToolError("event_level is only for a text or boolean response")
             y = column
         model = bm.bart_machine_causal(X, [float(v == groups[1]) for v in treated], y, conf_level=conf_level_of(a), **given, **bart_settings(a), **self.threads)
-        return self._add(Fitted(model, "causal"))
+        return self._add(Fitted(model, "causal", X=X))
 
     def _fit_bcf(self, a: Arguments, X: Table, treated: list[float], y: Any) -> Any:
         if is_text(y) or "event_level" in a:
@@ -706,7 +718,7 @@ class Session:
         level = conf_level_of(a)
         given = {"exclude_flagged": a["exclude_flagged"]} if "exclude_flagged" in a else {}
         model = bm.bart_machine_bcf(X, treated, y, conf_level=level, **given, **bart_settings(a), **self.threads)
-        return self._add(Fitted(model, "causal", conf_level=level))
+        return self._add(Fitted(model, "causal", X=X, conf_level=level))
 
     def _grid(self, a: Arguments) -> dict[str, Any]:
         points = {"num_time_points": a["num_time_points"]} if "num_time_points" in a else {}
@@ -722,7 +734,7 @@ class Session:
         X = predictors_of(table, a.get("predictors"), [a["time"], a["event"]])
         competing = max(event) > 1  # type: ignore[type-var, operator]
         fit = bm.bart_machine_competing_risks if competing else bm.bart_machine_survival
-        return self._add(Fitted(fit(X, time, [int(v) for v in event], **self._grid(a)), "competing_risks" if competing else "survival"))  # type: ignore[arg-type]
+        return self._add(Fitted(fit(X, time, [int(v) for v in event], **self._grid(a)), "competing_risks" if competing else "survival", X=X))  # type: ignore[arg-type]
 
     def fit_recurrent(self, a: Arguments) -> Any:
         table = self._frame(a)
@@ -736,7 +748,7 @@ class Session:
         y = numbers_of(table, a["response"], "response")
         X = predictors_of(table, a.get("predictors"), [a["response"]])
         given = {"log_transform": a["log_transform"]} if "log_transform" in a else {}
-        return self._add(Fitted(bm.bart_machine_hurdle(X, y, conf_level=conf_level_of(a), **given, **bart_settings(a), **self.threads), "hurdle"))
+        return self._add(Fitted(bm.bart_machine_hurdle(X, y, conf_level=conf_level_of(a), **given, **bart_settings(a), **self.threads), "hurdle", X=X, y=y))
 
     def fit_count(self, a: Arguments) -> Any:
         table = self._frame(a)
@@ -745,7 +757,7 @@ class Session:
         given = {name: a[name] for name in ("family", "prior_sd", "dispersion_prior") if name in a}
         if "exposure_column" in a:
             given["exposure"] = numbers_of(table, a["exposure_column"], "exposure_column")
-        return self._add(Fitted(bm.bart_machine_count(X, y, conf_level=conf_level_of(a), **given, **bart_settings(a), **self.threads), "count"))
+        return self._add(Fitted(bm.bart_machine_count(X, y, conf_level=conf_level_of(a), **given, **bart_settings(a), **self.threads), "count", X=X, y=y))
 
     # ---- Predictions
 
@@ -1056,6 +1068,140 @@ class Session:
         check = f.trees.check_assumption_independence(**structures, max_lag=a.get("max_lag"), k_neighbors=neighbors, seed=a.get("seed", 1), **self.threads)
         return with_scale(f, {"tests": table_rows(**check.table), "note": "a small p_value: the noise is not independent along that structure"})
 
+    # ---- The checks of fitted models: the engine says what a check cannot do
+
+    @staticmethod
+    def _censored(table: Table, name: str) -> list[bool]:
+        """Whether each row of a column of the data is right-censored"""
+        flags = column_of(table, name, "censored_column")
+        if any(is_missing(v) for v in flags):
+            raise ToolError("censored_column: the column has missing values: drop those rows first")
+        return [v in TRUE_TEXTS if isinstance(v, str) else v != 0 for v in flags]
+
+    def _checked_rows(self, f: Fitted, a: Arguments) -> tuple[dict[str, Any], dict[str, Any]]:
+        """The data that a check shall predict, as the package takes them (none: the folds of the training data), and what is to be said of them"""
+        if "data" not in a and "data_csv_path" not in a:
+            idle = [name for name in ("response", "exposure_column", "censored_column", "upper_column") if name in a]
+            if idle:
+                raise ToolError(f"{', '.join(idle)}: only with data")
+            return {}, {}
+        if "response" not in a:
+            raise ToolError("response: with data, the column of the responses")
+        if "censored_column" in a and "upper_column" in a:
+            raise ToolError("give censored_column or upper_column, not both")
+        table = self._frame(a)
+        X, warnings = new_predictors(f.model.columns, table)
+        y = column_of(table, a["response"], "response")
+        out: dict[str, Any] = {"new_data": X, "new_y": [None if is_missing(v) else text(v) for v in y] if f.kind in ("classification", "multiclass", "ordinal") else y}
+        if "exposure_column" in a:
+            out["new_exposure"] = numbers_of(table, a["exposure_column"], "exposure_column")
+        if "censored_column" in a:
+            out["new_y_upper"] = [math.inf if c else v for c, v in zip(self._censored(table, a["censored_column"]), y)]
+        if "upper_column" in a:
+            out["new_y_upper"] = numbers_of(table, a["upper_column"], "upper_column")
+        return out, {"warnings": warnings} if warnings else {}
+
+    def _settings_of_check(self, a: Arguments, plot: bool = True) -> dict[str, Any]:
+        return {"k_folds": a.get("k_folds", 5), "seed": a.get("seed", 1), **({"plot": False, "conf_level": a.get("conf_level", 0.95)} if plot else {}), **self.threads}
+
+    def check_calibration(self, a: Arguments) -> Any:
+        f = self._get(a)
+        rows, extra = self._checked_rows(f, a)
+        check = f.model.check_calibration(f.X, **rows, **self._settings_of_check(a))
+        tests = table_rows(**check.table)
+        if "bins" in check.results:
+            shown = check.shown_levels
+            answer = {"tests": tests, "bins": table_rows(**check.bins), "calibration_error": dict(zip(shown, check.calibration_error.tolist())), "note": CALIBRATED_CLASSES}
+        else:
+            coverage = [row for row in table_rows(**check.coverage) if row["level"] in SHOWN_LEVELS]
+            answer = {"tests": tests, "coverage": coverage, "pit_histogram": table_rows(**check.histogram), "note": CALIBRATED_INTERVALS}
+        return with_plots(a, {**answer, **extra}, check, max(600, 230 * (len(shown) if "bins" in check.results else 2)))
+
+    @staticmethod
+    def _same_responses(one: Fitted, other: Fitted) -> None:
+        """The densities of two models are compared row by row, so their training rows must be the same, in the same order"""
+        if len(one.y) != len(other.y):
+            raise ToolError(f"compare_with: the models are of {len(one.y)} and {len(other.y)} rows; both must be of the same rows and response")
+        ends = [f.y if f.y_upper is None else f.y_upper for f in (one, other)]
+        if any(text(v) != text(w) for v, w in [*zip(one.y, other.y), *zip(*ends)]):
+            raise ToolError("compare_with: the models have different responses, or the same in another order; both must be of the same rows and response")
+
+    def log_predictive_density(self, a: Arguments) -> Any:
+        fits = [self._get({"model_id": a[name]}) for name in ("model_id", "compare_with") if name in a]
+        if len(fits) == 2 and "data" not in a and "data_csv_path" not in a and all(f.y is not None for f in fits):
+            self._same_responses(*fits)
+        found, answer = [], {}
+        for f in fits:
+            rows, extra = self._checked_rows(f, a)
+            found.append(f.model.log_predictive_density(f.X, **rows, **self._settings_of_check(a, plot=False)))
+            answer |= extra
+        answer |= table_rows(**found[0].table)[0]
+        if len(found) == 2:
+            by_row = found[0].pointwise - found[1].pointwise
+            answer |= {"compared_with": table_rows(**found[1].table), "difference": float(by_row.sum()),
+                       "difference_se": math.sqrt(len(by_row)) * float(by_row.std(ddof=1)) if len(by_row) > 1 else None}
+        return {**answer, "note": DENSITIES}
+
+    def check_posterior_predictive(self, a: Arguments) -> Any:
+        f = self._get(a)
+        check = f.model.check_posterior_predictive(f.X, statistics=a.get("statistics") or None, conf_level=a.get("conf_level", 0.95), seed=a.get("seed", 1), plot=False,
+                                                   **self.threads)
+        answer = {"statistics": table_rows(**check.table), "note": "mean, lower and upper are of the simulated responses; a small p_value: the observed value is unusual among them"}
+        return with_plots(a, answer, check, max(600, 230 * len(answer["statistics"])))
+
+    def check_survival_predictions(self, a: Arguments) -> Any:
+        f = self._get(a)
+        given: dict[str, Any] = {name: a[name] for name in ("times", "num_groups", "log_scale") if name in a}
+        extra: dict[str, Any] = {}
+        if "data" in a or "data_csv_path" in a:
+            if "time" not in a or "event" not in a:
+                raise ToolError("time and event: with data, the columns of the times and of the events")
+            table = self._frame(a)
+            X, warnings = new_predictors(f.model.columns, table)
+            events = [{"TRUE": 1.0, "FALSE": 0.0}.get(v, math.nan) if isinstance(v, str) else v for v in column_of(table, a["event"], "event")]
+            given |= {"new_data": X, "new_time": numbers_of(table, a["time"], "time"), "new_event": events}
+            extra = {"warnings": warnings} if warnings else {}
+        elif "time" in a or "event" in a:
+            raise ToolError("time and event are for data")
+        check = f.model.check_survival_predictions(f.X, **given, **self._settings_of_check(a))
+        answer = {name: table_rows(**check.results[name]) for name in ("summary", "risk_groups", "brier")}
+        note = ("a scaled_brier of 0 or less: no better than the Kaplan-Meier curve; observed and expected are numbers of events by group of predicted risk, and a small p_value says "
+                "that they disagree")
+        return with_plots(a, {**answer, "note": note, **extra}, check, 350, max(300, 230 * len(set(check.curves["group"]))))
+
+    def check_causal_assumptions(self, a: Arguments) -> Any:
+        f = self._get(a, "check_causal_assumptions", ("causal",))
+        check = f.model.check_causal_assumptions(f.X, estimand=a.get("estimand", "ATE"), **{**self._settings_of_check(a), "conf_level": a.get("conf_level")})
+        answer = {name: table_rows(**check.results[name]) for name in ("overlap", "balance", "sensitivity", "benchmarks")}
+        note = ("bias_estimate and bias_interval: the bias that would move the estimate, or the end of its interval, to 0 (0: the interval contains it); compare them with the bias "
+                "that leaving out each covariate would give (benchmarks)")
+        return with_plots(a, {**answer, "note": note}, check, 350, max(350, 100 + 25 * len(answer["balance"])), 350)
+
+    def check_systematic_error_regions(self, a: Arguments) -> Any:
+        f = self._get(a)
+        given, extra = self._checked_rows(f, a)
+        if a.get("search_in"):
+            table = self._frame(a) if given else f.X or {}
+            unknown = [name for name in a["search_in"] if name not in table]
+            if unknown and table:  # of a loaded model without data the engine says what is missing
+                raise ToolError(f"search_in: no column(s) {', '.join(unknown)}")
+            given["search_in"] = {name: table[name] for name in a["search_in"]} if table else None
+        check = f.model.check_systematic_error_regions(f.X, **given, max_depth=a.get("max_depth", 2), **self._settings_of_check(a))
+        answer = {"regions": table_rows(**check.table), "note": "mean_error is response minus prediction: positive where the model predicts too low"}
+        return with_plots(a, with_scale(f, {**answer, **extra}), check, max(600, 100 + 80 * len(answer["regions"])))
+
+    def check_extrapolation(self, a: Arguments) -> Any:
+        f = self._get(a)
+        X, warnings = new_predictors(f.model.columns, self._frame(a))
+        check = f.model.check_extrapolation(f.X, X, plot=False, **self.threads)
+        t = check.table
+        rows = [{"row": i + 1, "dissimilarity": d, "flagged": flagged, "nearest_training_row": nearest + 1, "outside": outside}
+                for i, (d, flagged, nearest, outside) in enumerate(zip(t["dissimilarity"], t["flagged"], t["nearest"], t["outside"])) if flagged or outside]
+        answer = {"n": len(t["flagged"]), "num_flagged": sum(v is True for v in t["flagged"]), "num_outside": sum(v != "" for v in t["outside"]), "threshold": check.threshold,
+                  "rows": rows, "note": "rows has the rows that are flagged (dissimilarity above threshold) or have predictors outside their training range (outside), numbered from 1 "
+                                        "like the training rows", **({"warnings": warnings} if warnings else {})}
+        return with_plots(a, answer, check, 600)
+
     def convergence_diagnostics(self, a: Arguments) -> Any:
         f = self._get(a, "convergence_diagnostics", ("regression", "classification", "ordinal"))
         if f.X is None:
@@ -1124,7 +1270,10 @@ class Session:
         folds = a.get("k_folds", 5)
         self._check_folds(folds, len(column))
         settings = {"num_trees": 50, **bart_settings(a)}
+        noise = [name for name in ("heteroskedastic", "log_density") if a.get(name)]
         if "ordered_levels" in a:
+            if noise:
+                raise ToolError(f"{', '.join(noise)}: only for a regression")
             wants_quantile(a, False)
             wants_log(a, column, False)
             y, ordinal = self._ordered(column, a, self._parts(a, table, X))
@@ -1138,6 +1287,11 @@ class Session:
         labelled = self._labelled(a, column)
         quantile = wants_quantile(a, not labelled)
         given = {"response_transform": "log"} if wants_log(a, column, not labelled) else {}
+        if noise and labelled:
+            raise ToolError(f"{', '.join(noise)}: only for a regression")
+        if quantile and noise:
+            raise ToolError(f"quantile does not take {', '.join(noise)}: a quantile model is not one of the distribution of the response")
+        more: dict[str, Any] = {**({"heteroskedastic": True} if "heteroskedastic" in noise else {}), **({"loss_function": "log_density"} if "log_density" in noise else {})}
         if labelled:
             y, classes = self._classification(column)
             if len(classes) > 2:
@@ -1145,11 +1299,12 @@ class Session:
             f = Fitted(None, "classification", self._labels(classes), X=X, y=self._array([text(v) for v in y]), settings=settings)
         else:
             f = Fitted(None, "regression", X=X, y=self._array(column), settings=settings)
-        cv = bm.k_fold_cv(f.X, f.y, k_folds=folds, **self._response(f), **settings, **given, **quantile, **self.threads)
+        cv = bm.k_fold_cv(f.X, f.y, k_folds=folds, **self._response(f), **settings, **given, **quantile, **more, **self.threads)
         if quantile:
             return {"task": f.kind, **{name: float(cv.errors[name][0]) for name in QUANTILE_ERRORS}, **quantile}
         said = {**given, "scale": "y: the errors of predictions of y, which compare with those of a model of y"} if given else {}
-        return {"task": f.kind, **self._errors(f, f.y, cv.predictions[:, 0]), **said}
+        density = {"log_density": float(cv.errors["log_density"][0])} if "log_density" in noise else {}
+        return {"task": f.kind, **self._errors(f, f.y, cv.predictions[:, 0]), **density, **said}
 
     def linearity_test(self, a: Arguments) -> Any:
         table = self._frame(a)

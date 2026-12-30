@@ -252,10 +252,10 @@ has_censored_response = function(bart_machine){
 	!is.null(bart_machine$additions$upper) || isTRUE(bart_machine$additions$censored)
 }
 
-##private: whether k_fold_cv() supports models like this one, as stop_if_sampler_additions(ordinal_ok = TRUE) decides there
+##private: whether k_fold_cv() supports models like this one, as build_bart_machine_without_gibbs_sampling() decides there
 supports_k_fold_cv = function(bart_machine){
 	a = bart_machine$additions
-	identical(bart_machine$pred_type, "ordinal") || is.null(a$linear) && is.null(a$group) && !isTRUE(a$heteroskedastic) && !isTRUE(a$nonparametric_errors) && !has_censored_response(bart_machine)
+	identical(bart_machine$pred_type, "ordinal") || is.null(a$linear) && is.null(a$group) && !isTRUE(a$nonparametric_errors) && !has_censored_response(bart_machine)
 }
 
 ##private: the errors of the model at test data, as summary() returns them; NULL without test data

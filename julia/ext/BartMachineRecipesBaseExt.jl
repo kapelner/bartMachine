@@ -12,6 +12,12 @@ const SHAPES = Dict("circle" => :circle, "open_circle" => :circle, "cross" => :x
 marker_size(mm) = 1.6 * mm
 line_width(mm) = 2.2 * mm
 
+# the numbers of an axis without their sign
+function absolute(v)
+    v = abs(v)
+    return isinteger(v) ? string(Int(v)) : string(round(v; sigdigits = 6))
+end
+
 numbers(x) = Float64[v === nothing ? NaN : v for v in x]
 field(layer, name, otherwise) = (v = get(layer, name, nothing); v === nothing ? otherwise : v)
 
@@ -28,6 +34,9 @@ end
 @recipe function f(figure::Figure)
     panels = description(figure)["panels"]
     layout := (length(panels), 1)
+    # panels above each other are too low for a label of two lines, unless the figure is higher and its letters are smaller
+    long_labels = length(panels) > 1 && any(panel -> occursin('\n', panel["y_label"]), panels)
+    (figure.height > 600 || long_labels) && (size --> (600, figure.height))
     for (p, panel) in enumerate(panels)
         layers = panel["layers"]
         xs = reduce(vcat, [vcat(numbers(field(l, "x", [])), numbers(field(l, "x_end", []))) for l in layers]; init = Float64[])
@@ -36,7 +45,8 @@ end
         any(l -> l["type"] == "bars", layers) && push!(ys, 0.0)
         categories = panel["categories"]
         x_limits = isempty(categories) ? limits(panel["x_limits"], xs) : (0.4, length(categories) + 0.6)
-        y_limits = limits(panel["y_limits"], ys)
+        y_categories = get(panel, "y_categories", [])
+        y_limits = isempty(y_categories) ? limits(panel["y_limits"], ys) : (0.4, length(y_categories) + 0.6)
         minimal = panel["theme"] == "minimal"
         legend = panel["legend"]
         shown = legend === nothing ? Set{String}() : Set(String[])
@@ -54,6 +64,7 @@ end
                 titlefontsize := 11
                 xguide := panel["x_label"]
                 yguide := panel["y_label"]
+                long_labels && (yguidefontsize := 8)
                 xlims := x_limits
                 ylims := y_limits
                 background_color_inside := minimal ? "#FFFFFF" : "#EBEBEB"
@@ -66,25 +77,33 @@ end
                     xticks := (1:length(categories), categories)
                     xrotation := 90
                 end
+                isempty(y_categories) || (yticks := (1:length(y_categories), y_categories))
+                get(panel, "y_absolute", false) && (yformatter := absolute)
                 legend := legend === nothing ? false : :outerright
-                legendtitle := legend === nothing ? nothing : legend["title"]
+                legendtitle := legend === nothing || isempty(legend["title"]) ? nothing : legend["title"]
                 label := ""
                 if kind == "points"
                     seriestype := :scatter
                     colors, shapes = field(layer, "colors", []), field(layer, "shapes", [])
                     shape = field(layer, "shape", "circle")
-                    open = isempty(shapes) ? shape == "open_circle" : false
+                    background = minimal ? "#FFFFFF" : "#EBEBEB"
+                    # which marks are open: all, none or, where the points have shapes of their own (variables that were not selected), some
+                    open = isempty(shapes) ? shape == "open_circle" : any(==("open_circle"), shapes)
                     markershape := isempty(shapes) ? SHAPES[shape] : [SHAPES[s] for s in shapes]
                     markersize := marker_size(size)
-                    markercolor := open ? :white : isempty(colors) ? color : colors
-                    markeralpha := open ? 0 : alpha
+                    markercolor := if isempty(shapes)
+                        open ? background : isempty(colors) ? color : colors
+                    else
+                        [s == "open_circle" ? background : isempty(colors) ? color : colors[i] for (i, s) in enumerate(shapes)]
+                    end
+                    markeralpha := alpha  # of an open one too: GR draws the outline with it
                     markerstrokecolor := isempty(colors) ? color : colors
                     markerstrokewidth := open || shape in ("cross", "star") ? 1 : 0
                     markerstrokealpha := alpha
                     if legend !== nothing && isempty(colors)
                         # the entry of the legend that this layer is
                         entries = legend["entries"]
-                        found = findfirst(e -> e["color"] == color && e["shape"] == shape && !(e["label"] in shown), entries)
+                        found = findfirst(e -> e["color"] == color && e["shape"] == shape && !get(e, "dashed", false) && !(e["label"] in shown), entries)
                         if found !== nothing
                             push!(shown, entries[found]["label"])
                             label := entries[found]["label"]
@@ -99,7 +118,7 @@ end
                     linestyle := dashed
                     if legend !== nothing
                         entries = legend["entries"]
-                        found = findfirst(e -> e["color"] == color && !(e["label"] in shown), entries)
+                        found = findfirst(e -> e["color"] == color && get(e, "dashed", false) == (dashed === :dash) && !(e["label"] in shown), entries)
                         if found !== nothing && legend["lines"]
                             push!(shown, entries[found]["label"])
                             label := entries[found]["label"]
@@ -139,6 +158,14 @@ end
                     fillcolor := field(layer, "fill", "#595959")
                     linecolor := field(layer, "outline", false) ? color : field(layer, "fill", "#595959")
                     linewidth := field(layer, "outline", false) ? line_width(size) : 0
+                    if legend !== nothing
+                        entries = legend["entries"]
+                        found = findfirst(e -> e["color"] == field(layer, "fill", "#595959") && !(e["label"] in shown), entries)
+                        if found !== nothing
+                            push!(shown, entries[found]["label"])
+                            label := entries[found]["label"]
+                        end
+                    end
                     x, y
                 elseif kind == "errorbars"
                     seriestype := :path
@@ -153,6 +180,13 @@ end
                     fillrange := y_end
                     fillcolor := field(layer, "fill", "#595959")
                     fillalpha := alpha
+                    x, y
+                elseif kind == "texts"
+                    seriestype := :scatter
+                    markeralpha := 0
+                    markerstrokewidth := 0
+                    markersize := 0
+                    series_annotations := [(String(text), 8, :bottom, Symbol(color)) for text in layer["labels"]]
                     x, y
                 else
                     error("BartMachine: the figure has a layer of the unknown type $kind")

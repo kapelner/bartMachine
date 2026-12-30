@@ -181,6 +181,32 @@ On data like these the level of sigma^2 also keeps falling as the chains run lon
 R's bartMachine just the same: it is the sampler's behaviour, not this package's. So check the diagnostics before you rely on intervals. The
 section "Length of the burn-in" of the help of R's `bartMachine()` has more about this.
 
+### Is the model right?
+
+R's checks of fitted models are methods of every class of models. They predict every row by a model of the other folds (`kFolds`), or predict new data. `checkCalibration()` asks whether the
+responses are where their predictive distributions have them; small p-values speak against it. `checkPosteriorPredictive()` compares statistics of the responses, also functions of yours, with
+those of responses that the model simulates. `checkSystematicErrorRegions()` looks for regions where the predictions are too low or too high on average, `checkExtrapolation()` for new rows
+that are unlike the training data, and `logPredictiveDensity()` compares models. `checkSurvivalPredictions()` and `checkCausalAssumptions()` are for models of survival and of causal effects.
+`echo` prints a check as R does; its tables are lists of rows, and `figure` is R's plot.
+
+```php
+echo $model->checkCalibration($x, seed: 1, numThreads: 4);
+$spread = static fn (array $y): float => max($y) - min($y);
+foreach ($model->checkPosteriorPredictive($x, ['skewness', 'spread' => $spread], seed: 1, numThreads: 4)->table as $row) {
+    printf("%s: %.2f, simulated %.2f to %.2f\n", $row['statistic'], $row['observed'], $row['lower'], $row['upper']);
+}
+```
+
+```text
+      test   statistic df   p_value   n
+1 location -0.06808145 NA 0.9457208 200
+2   spread -0.58396414 NA 0.5592444 200
+3 skewness  0.36635143 NA 0.7141029 200
+4  omnibus  0.47986257  3 0.9232927 200
+skewness: -0.18, simulated -0.31 to -0.03
+spread: 23.43, simulated 21.40 to 25.67
+```
+
 ## Classification
 
 A response with two classes makes a classification model. Its predictions are the probability of the second class in sorted order, or of
@@ -278,8 +304,8 @@ echo 'global max: ', implode(', ', $selection->globalMax), "\n";
 
 ```text
 local:      x1, x2, x3, x4
-global SE:  x1, x2, x4
-global max: x1, x2, x4
+global SE:  x1, x2, x3, x4
+global max: x1, x2, x3, x4
 ```
 
 `Bart::covImportanceTest()` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the

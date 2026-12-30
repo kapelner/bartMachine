@@ -117,12 +117,12 @@ bart_ols_leverages_cpp <- function(x) {
     .Call(`_bartMachine_bart_ols_leverages_cpp`, x)
 }
 
-bart_cross_validate_cpp <- function(x, y, settings, prior, fold, num_folds, grid, share_models, num_cores, verbose) {
-    .Call(`_bartMachine_bart_cross_validate_cpp`, x, y, settings, prior, fold, num_folds, grid, share_models, num_cores, verbose)
+bart_cross_validate_cpp <- function(x, y, settings, prior, fold, num_folds, grid, share_models, num_cores, verbose, variance_trees = 0L, log_response = FALSE, density = FALSE) {
+    .Call(`_bartMachine_bart_cross_validate_cpp`, x, y, settings, prior, fold, num_folds, grid, share_models, num_cores, verbose, variance_trees, log_response, density)
 }
 
-bart_search_hyperparameters_cpp <- function(x, y, settings, prior, fold, num_folds, ranges, method, budget, loss, prob_rule, seed, share_models, num_cores, verbose) {
-    .Call(`_bartMachine_bart_search_hyperparameters_cpp`, x, y, settings, prior, fold, num_folds, ranges, method, budget, loss, prob_rule, seed, share_models, num_cores, verbose)
+bart_search_hyperparameters_cpp <- function(x, y, settings, prior, fold, num_folds, ranges, method, budget, loss, prob_rule, seed, share_models, num_cores, verbose, variance_trees = 0L, log_response = FALSE) {
+    .Call(`_bartMachine_bart_search_hyperparameters_cpp`, x, y, settings, prior, fold, num_folds, ranges, method, budget, loss, prob_rule, seed, share_models, num_cores, verbose, variance_trees, log_response)
 }
 
 bart_select_variables_cpp <- function(proportions, alpha) {

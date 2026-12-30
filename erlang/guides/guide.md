@@ -233,6 +233,24 @@ There are `plot_check_assumption_error_normality/1`, `plot_check_assumption_homo
 `plot_sigsqs_histogram/2`, `plot_investigate_var_importance/2`, `plot_interaction_investigator/2`,
 `plot_rmse_by_num_trees/1`, `plot_cov_importance_test/2` and `plot_var_selection_by_permute/2`. In Livebook, `Kino.Image.new(png, :png)` shows a figure.
 
+## Is the model any good? The checks
+
+The checks of R's bartMachine 2.4 say whether a model can be trusted beyond its errors. Each takes the model, the data that it was fitted to, and a map of options:
+`check_calibration/3` (are the prediction intervals, or the probabilities, right?), `log_predictive_density/3` (which of several models of the same data predicts
+best?), `check_posterior_predictive/3` (do simulated responses look like the real ones?), `check_systematic_error_regions/3` (where does the model err in one
+direction?), `check_extrapolation/4` (which new rows are unlike the training data?), `check_survival_predictions/3` and `check_causal_assumptions/3`.
+
+```erlang
+{ok, Calibration} = bartmachine:check_calibration(Model, X, #{k_folds => 3, seed => 1}),   % each fold is predicted by a model of the others
+bartmachine:print(Calibration),                                                            % what R prints; a small p-value speaks against the calibration
+#{table := #{p_value := _}, coverage := #{level := _}, figure := _} = Calibration,         % tables are maps of columns
+Statistics = [mean, {largest, fun lists:max/1}],                                           % R's, and a function of your own
+{ok, Simulated} = bartmachine:check_posterior_predictive(Model, X, #{statistics => Statistics, num_draws => 100, seed => 1}),
+#{table := #{statistic := [<<"mean">>, <<"largest">>]}} = Simulated.
+```
+
+With the options `new_data` and `new_y` the checks are of new data, and the training data may be `undefined`, as for a model from a file, which has none.
+
 ## Saving, and sharing with other languages
 
 ```erlang

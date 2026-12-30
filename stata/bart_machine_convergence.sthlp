@@ -5,6 +5,21 @@
 report what fails, and what works, at
 {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
+{title:Commands of this topic}
+
+{pstd}
+This file is about has the sampler converged? diagnostics and graphs. Each command has its own part:{p_end}
+
+{synoptset 32}{...}
+{synoptline}
+{synopt:{help bart_machine_convergence##bart_machine_convergence:bart_machine_convergence}}convergence diagnostics of the sampler (R's bart_machine_convergence_diagnostics()){p_end}
+{synopt:{help bart_machine_convergence##plot_convergence_diagnostics:plot_convergence_diagnostics}}how the sampler went (R's plot_convergence_diagnostics()){p_end}
+{synoptline}
+
+
+{hline}
+
+{marker bart_machine_convergence}{...}
 {title:Title}
 
 {p2colset 5 30 32 2}{...}
@@ -20,7 +35,7 @@ report what fails, and what works, at
 {synoptset 30}{...}
 {synopthdr}
 {synoptline}
-{synopt:{opt num_rows(#)}}check f(x) at so many evenly spaced observations of the training data; default 50 (0 after {helpb bart_machine_load}){p_end}
+{synopt:{opt num_rows(#)}}check f(x) at so many evenly spaced observations of the training data; default 50 (0 after {helpb bart_machine_save##bart_machine_load:bart_machine_load}){p_end}
 {synopt:{opt rows(numlist)}}check f(x) at these observations instead, numbered from 1 within the training data{p_end}
 {synopt:{opt rhat_threshold(#)}}R-hat above which a quantity is flagged; default 1.01{p_end}
 {synopt:{opt geweke_frac1(#)}}share of the draws of a chain at its start that Geweke's test compares; default 0.1{p_end}
@@ -40,7 +55,7 @@ leaves and f(x) at observations of the training data (for a classification on th
 
 {pstd}
 The training data are the estimation sample or, if {it:if} or {it:in} is given, those observations, which must be as many as those of the fit.
-After {helpb bart_machine_load} there are no training data and f(x) is not checked; as in R, a loaded model has only its kept draws.
+After {helpb bart_machine_save##bart_machine_load:bart_machine_load} there are no training data and f(x) is not checked; as in R, a loaded model has only its kept draws.
 
 {pstd}
 Of a model with a linear part, random intercepts, a censored or ordinal response, unequal variances or {opt response_transform(log)}, f(x) is that of the whole model, with the linear part and
@@ -72,6 +87,49 @@ loaded has no record of its chains, which is an error.
 {synopt:{cmd:r(rows)}}the observations whose f(x) was checked{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
 {synopt:{cmd:r(diagnostics)}}a row per quantity: quantity (0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 4 the probability of a class), row, rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag and, of three or more classes, class (its number, from 1, in {cmd:e(classes)}) (not stored if there are more than 800 rows){p_end}
+
+
+{hline}
+
+{marker plot_convergence_diagnostics}{...}
+{title:Title}
+
+{p2colset 5 34 36 2}{...}
+{p2col:{cmd:plot_convergence_diagnostics} {hline 2}}how the sampler went (R's plot_convergence_diagnostics()){p_end}
+{p2colreset}{...}
+
+
+{title:Syntax}
+
+{p 8 20 2}
+{cmd:plot_convergence_diagnostics} [{cmd:,} {opt plots(names)} {opt name(name)}]
+
+{synoptset 30}{...}
+{synopthdr}
+{synoptline}
+{synopt:{opt plots(names)}}R's plots: any of {cmd:sigsqs mh_acceptance num_nodes tree_depths}; default all{p_end}
+{synopt:{opt name(name)}}name of the graph; default {cmd:bartmachine}{p_end}
+{synoptline}
+{p 4 6 2}
+Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
+
+
+{title:Description}
+
+{pstd}
+Draws sigma^2 by iteration (regression), the share of the trees whose proposals were accepted, and the numbers of nodes and the depths of the trees, one graph with a panel for each. Not
+for a model that was loaded from a file, which has no record of its sampler.
+
+{pstd}
+{helpb bart_machine_convergence##bart_machine_convergence:bart_machine_convergence} gives the diagnostics as numbers, and {helpb bartmachine_graph} says how the graphs are made.
+
+
+{title:Examples}
+
+{phang2}{cmd:. plot_convergence_diagnostics}{p_end}
+{phang2}{cmd:. plot_convergence_diagnostics, plots(sigsqs) name(sigma)}{p_end}
+{phang2}{cmd:. graph export convergence.png, name(bartmachine) replace}{p_end}
+
 
 {title:Also see}
 

@@ -82,7 +82,7 @@ public sealed unsafe record MulticlassOptions
 /// </summary>
 public sealed unsafe class MulticlassModel : ISavedModel
 {
-    private readonly Native.MulticlassHandle model;
+    internal readonly Native.MulticlassHandle model;
     private readonly string[] labels;
 
     private MulticlassModel(nint handle)

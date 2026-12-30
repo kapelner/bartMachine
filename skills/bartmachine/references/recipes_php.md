@@ -119,6 +119,22 @@ printf("ljung_box p = %.3f\n", $chains->checkAssumptionIndependence(order: $time
 $check($chains->checkAssumptionErrorNormality()->test('shapiro_wilk')->pValue <= 1);
 ```
 
+Is the model right? R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`newData:`, `newY:`, with `null` for the training data):
+
+```php
+$calibration = $chains->checkCalibration($train, kFolds: 3, seed: 1, numThreads: 2);    // small p-values speak against the predictive distributions
+echo $calibration;                                                                      // R's text; ->table has the rows, ->figure R's plot
+$largest = fn (array $y): float => max($y);                                             // a statistic of your own
+foreach ($chains->checkPosteriorPredictive($train, ['variance', 'largest' => $largest], seed: 1, numThreads: 2)->table as $row) {
+    printf("%s: %.2f, simulated %.2f to %.2f\n", $row['statistic'], $row['observed'], $row['lower'], $row['upper']);
+}
+echo $chains->checkSystematicErrorRegions($train, kFolds: 3, seed: 1, numThreads: 2);   // where the predictions are too low or too high
+$unlike = array_filter($chains->checkExtrapolation($train, $test)->table, fn (array $row): bool => $row['flagged'] === true);    // new rows unlike the training data
+echo count($unlike), ' ', $chains->logPredictiveDensity(null, $test, $yTest)->table[0]['mean'], "\n";
+// checkSurvivalPredictions() and checkCausalAssumptions() are for those models
+$check($calibration->table[0]['p_value'] >= 0 && $calibration->figure !== null);
+```
+
 ## 6. Partial dependence
 
 ```php

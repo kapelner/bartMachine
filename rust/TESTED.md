@@ -1,5 +1,15 @@
 # What was run
 
+## The checks of fitted models, 2026-12-30
+
+On GitHub (run 52673896434, commit 464a5661, all features): **passed** on Linux, Windows and macOS, on Linux 254 passed, 0 failed. New: `bartmachine/tests/model_checks.rs` compares every number, text and
+printed table of `bindings/reference/diagnostics` (what R gives; not those of soft splits, which the crate does not have) with `==`, for each of the seven functions and kind of model; a test fails if a
+value of the reference was not compared. The reference sorts the classes as low, mid, high and the crate by their names, so the tests call `high` `nigh` and replace it in the printed text. Also: functions of the user as
+statistics, models from files with new data, R's refusals, a progress function that stops and a `Stop`, one thread against two, and the figures (valid, not looked at).
+
+The program of `skills/bartmachine/references/recipes_rust.md` ran to its end (cargo 1.93.1, Linux), and the tests of the checks also passed with `BARTMACHINE_LIBRARY` naming a shared library of the engine.
+`scripts/dev/run test-lang rust` did not run to its end here.
+
 ## Many ordinal models, 2026-12-24
 
 `scripts/dev/run test-lang rust` (a copy of the tree of branch `integration-230`, cargo 1.93.1, all features): **ok**, 118 passed, 0 failed, and the program of `skills/bartmachine/references/recipes_rust.md` ran to its end. `rust/bartmachine/tests/ordinal.rs` compares cross-validation, the grid and the
@@ -253,7 +263,7 @@ of five given rows with other thresholds and of three loaded files, every number
   architectures, clang.
 - An older Rust: `rust-version = "1.77"` is declared from the features used (C string literals are not used; `offset_of!` is, in a test) and was not
   checked with 1.77.
-- `BARTMACHINE_LIBRARY` (linking a library instead of compiling): the code is there, it was not exercised in the end. The layout test skips itself
+- `BARTMACHINE_LIBRARY` (linking a library instead of compiling): only the tests of the checks of fitted models ran so, on Linux. The layout test skips itself
   in that mode if there is no `engine/`.
 - `cargo publish` itself, docs.rs, `cargo clippy` and `rustfmt` (neither is installed here; the code was formatted by hand to 160 columns).
 - The pictures were checked to be valid and not empty, not looked at.

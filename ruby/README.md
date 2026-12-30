@@ -48,6 +48,7 @@ The functions have the names of R's, with R's arguments.
 | `BartMachine.k_fold_cv`, `.var_selection_by_permute_cv`, `.cov_importance_test`, `.var_selection_by_permute`, `.investigate_var_importance`, `.interaction_investigator`, `.rmse_by_num_trees` | many models |
 | `Model#bart_machine_convergence_diagnostics`, `BartMachine.linearity_test`, `.ols_residuals`, `.dummify_data` | R's convergence diagnostics (`puts` prints R's text), linearity test and model matrix |
 | `Model#check_assumption_homoskedasticity`, `#check_assumption_independence`, `#check_assumption_error_normality` | R's tests of the assumptions about the noise; the first and the last also have R's plot, `figure` |
+| `#check_calibration`, `#check_posterior_predictive`, `#log_predictive_density`, `#check_systematic_error_regions`, `#check_extrapolation`, `#check_survival_predictions`, `#check_causal_assumptions` of every kind of model | R's checks of fitted models: `puts check` prints R's text, `check.table` has the numbers, `figure` or `figures` R's plots |
 | `Model#summary_values`, `#tidy`, `#glance`, `CausalModel#tidy`, `#augment`, `BartMachine.bart_machine_build_info` | the numbers of R's `summary()`, and R's `tidy()`, `glance()` and `augment()` |
 | `Model#leaves`, `#node_prediction_training_data_indices`, `#get_projection_weights`, `#extract_raw_node_data` | the nodes of the trees and the training rows they hold |
 | `BartMachine::Plots`, and `figure` of the results | the plots of the R package, as PNG files or pixels |
@@ -65,13 +66,17 @@ its message; a `progress` function that returns `false` raises `BartMachine::Int
 ### Tuning, and R's messages
 
 ```ruby
-tuned = BartMachine.bart_machine_cv(x, y, num_trees_cvs: [50, 200], k_cvs: [2, 3, 5], seed: 1, verbose: true)   # also search: "random", "halving", "bayesopt"
+tuned = BartMachine.bart_machine_cv(x, y, num_trees_cvs: [50, 200], k_cvs: [2, 3, 5], seed: 1, verbose: true)   # also search: "random", "halving", "bayesopt"; sample_k_cvs, sparse_cvs, heteroskedastic_cvs
 tuned.model.predict(x_new)                                    # a model of all rows, like any other
 tuned.cv_stats                                                # the settings tried, best first, with their errors
 
 cv = BartMachine.k_fold_cv(x, y, { k: [2, 3, 5] }, seed: 1)
 cv.errors["rmse"]                                             # R's errors of the out-of-fold predictions; cv.best is the best point's number
 ```
+
+For regression, `loss_function: "log_density"` of both chooses by minus the mean log predictive density of the held-out responses, on the scale of y, which judges the whole predictive
+distribution, not only its mean; `cv.errors["log_density"]` and `cv.pointwise_log_density` have the densities. `heteroskedastic_cvs: [false, true]` compares models with a constant
+variance of the noise with heteroskedastic ones, by that loss unless another is given, and `tuned.model` is an `ExtendedModel` if the latter win.
 
 `verbose: true` (off by default) prints what R prints before a model is built, or of the settings that `bart_machine_cv` tries, to `$stdout`; the predictions and
 the variable selection then give R's warnings with `warn`: of columns and levels that the training data did not have, and of too few permutations.
@@ -154,7 +159,8 @@ Indexes are from 0, as Ruby's: every index the gem takes or returns (posterior s
 number, rows, chains, the folds of `k_fold_cv`). In `extract_raw_node_data` the first tree is 0, the root is node 0 and `split_feature` counts the
 columns of `features` from 0; `leaves` gives the same node numbers. `bart_machine_convergence_diagnostics` takes and returns rows (and `chains_f`) from 0,
 while its printed text numbers rows from 1, as R's does. `depth` is not an index: it counts from 0 at the root. Event codes (1, 2, ... for the
-types of event) are labels, not indexes. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
+types of event) are labels, not indexes. So are the numbers of folds and regions in the results of the checks of fitted models, from 1 as in R; "nearest" of
+`check_extrapolation` is an index of a row, from 0. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
 `times[record_time]` is the time of a record.
 
 ## For AI coding agents

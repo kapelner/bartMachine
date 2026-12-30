@@ -218,3 +218,20 @@ bart_machine_count claims x1 x2 x3 g if train, exposure(years) family(negative_b
 predict nlower nupper if !train, prediction exposure(10)                       // the prediction interval of a new count over 10 years
 assert nlower <= nupper if !train
 ```
+
+## 14. Checks of a fitted model
+
+Without an outcome a check refits the model to the folds of its own data; with one it is about new data. `help check_calibration` has all seven.
+
+```stata
+quietly bart_machine y x1 x2 x3 g if train, seed(1) num_chains(2) name(checked) nolog
+check_calibration y if !train, noplot nolog                             // are the predictive distributions right? r(table) has the tests, r(coverage) the intervals
+log_predictive_density, k_folds(3) seed(1) nolog                          // larger is better; the same seed() gives other models the same folds
+display "log density " r(log_density) ", standard error " r(se)
+check_posterior_predictive, statistics(skewness max) seed(1) noplot nolog    // do simulated responses look like the observed ones?
+check_systematic_error_regions, k_folds(3) seed(1) noplot nolog            // where are the predictions too low (mean_error > 0) or too high?
+check_extrapolation if !train, generate(far) noplot nolog                  // far_flagged: observations unlike those of the fit
+count if far_flagged == 1
+quietly bart_machine_survival obstime event x1 x2, num_time_points(8) seed(1) num_chains(2) name(times) nolog
+check_survival_predictions, k_folds(3) seed(1) noplot nolog               // concordance, Brier score, observed and expected events by group of risk
+```

@@ -269,6 +269,26 @@ class ExtendedTest {
             assertTrue(tuned.model().isLogResponse());
             assertArrayEquals(folds, tuned.folds());
         }
+        CrossValidation hetero = Bart.kFoldCv(all(), time, LOG, ExtendedOptions.builder().heteroskedastic(true).numVarianceTrees(5).build(), Grid.builder().build(), folds,
+                CvOptions.Loss.LOG_DENSITY, TWO);
+        assertArrayEquals(want.get("cv_hetero.y_hat"), hetero.predictions().toArray());
+        assertArrayEquals(want.get("cv_hetero.L1_err"), hetero.l1Err());
+        assertArrayEquals(want.get("cv_hetero.L2_err"), hetero.l2Err());
+        assertArrayEquals(want.get("cv_hetero.rmse"), hetero.rmse());
+        assertArrayEquals(want.get("cv_hetero.PseudoRsq"), hetero.pseudoRsq());
+        assertArrayEquals(want.get("cv_hetero.log_density"), hetero.logDensity());
+        assertArrayEquals(want.get("cv_hetero.pointwise_log_density"), hetero.pointwiseLogDensity().toArray());
+        CvOptions noise = CvOptions.builder().numTreesCvs(5, 10).kCvs(2, 3).nuQCvs(new double[] {3, 0.9}).foldsVec(folds).heteroskedasticCvs(false, true)
+                .numVarianceTrees(5).build();
+        try (CvFit<ExtendedModel> tuned = Bart.bartMachineExtendedCV(all(), time, LOG, noise, TWO);
+                CvFit<BartModel> same = Bart.bartMachineCV(all(), time, LOG, noise, TWO)) {
+            assertArrayEquals(want.get("tuned_hetero.stats"), java.util.stream.Stream.of("k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic")
+                    .flatMapToDouble(name -> Arrays.stream(tuned.cvStats().get(name))).toArray());
+            assertArrayEquals(want.get("tuned_hetero.mean"), tuned.model().predict(table(IntStream.range(0, 9).toArray()), 0.95, false, TWO).get("mean"));
+            assertTrue(tuned.model().isLogResponse());
+            assertEquals(tuned.cvStats().get("heteroskedastic")[0] == 1, tuned.model().isHeteroskedastic());
+            assertTrue(same.model() == null && same.extended().isLogResponse());
+        }
     }
 
     @Test

@@ -87,7 +87,8 @@ final class Native {
             JAVA_INT.withName("loss"), JAVA_DOUBLE.withName("prob_rule"), JAVA_DOUBLE.withName("cv_chain_share"),
             JAVA_INT.withName("share_models"), MemoryLayout.paddingLayout(4),
             ADDRESS.withName("sample_k_cvs"), JAVA_INT.withName("num_sample_k_cvs"), MemoryLayout.paddingLayout(4),
-            ADDRESS.withName("sparse_cvs"), JAVA_INT.withName("num_sparse_cvs"), MemoryLayout.paddingLayout(4));
+            ADDRESS.withName("sparse_cvs"), JAVA_INT.withName("num_sparse_cvs"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("heteroskedastic_cvs"), JAVA_INT.withName("num_heteroskedastic_cvs"), MemoryLayout.paddingLayout(4));
 
     /** bart_extended_options */
     static final MemoryLayout EXTENDED_OPTIONS = MemoryLayout.structLayout(
@@ -101,6 +102,22 @@ final class Native {
             JAVA_DOUBLE.withName("effect_beta"), JAVA_DOUBLE.withName("effect_k"), ADDRESS.withName("propensity_scores"),
             JAVA_INT.withName("overlap_chisq"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("overlap_cut"),
             JAVA_INT.withName("exclude_flagged"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("conf_level"));
+
+    /** bart_check_options */
+    static final MemoryLayout CHECK_OPTIONS = MemoryLayout.structLayout(
+            JAVA_LONG.withName("size"), ADDRESS.withName("new_data"), ADDRESS.withName("new_y"), JAVA_INT.withName("num_new_y"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("new_exposure"), JAVA_INT.withName("num_new_exposure"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("new_y_upper"), JAVA_INT.withName("num_new_y_upper"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("new_time"), JAVA_INT.withName("num_new_time"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("new_event"), JAVA_INT.withName("num_new_event"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("k_folds"),
+            ADDRESS.withName("folds_vec"), JAVA_INT.withName("num_folds_vec"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("conf_level"),
+            JAVA_INT.withName("has_seed"), JAVA_INT.withName("seed"), JAVA_INT.withName("num_bins"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("statistics"), ADDRESS.withName("statistic_names"), JAVA_INT.withName("num_statistics"), JAVA_INT.withName("out_of_fold"),
+            JAVA_INT.withName("num_draws"), MemoryLayout.paddingLayout(4), ADDRESS.withName("times"), JAVA_INT.withName("num_times"),
+            JAVA_INT.withName("num_groups"), JAVA_INT.withName("log_scale"), JAVA_INT.withName("estimand"), JAVA_INT.withName("model_propensity"),
+            MemoryLayout.paddingLayout(4), ADDRESS.withName("propensity"), JAVA_INT.withName("num_propensity"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("search_in"), JAVA_INT.withName("max_depth"), JAVA_INT.withName("min_size"), JAVA_INT.withName("num_sign_flips"),
+            MemoryLayout.paddingLayout(4));
 
     private static final Linker LINKER = Linker.nativeLinker();
     private static final SymbolLookup LIBRARY = findLibrary();
@@ -327,6 +344,10 @@ final class Native {
     static final MethodHandle FIT_ORDINAL = returnsInt("bart_fit_ordinal", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS,
             ADDRESS, ADDRESS);
     static final MethodHandle FIT_EXTENDED_CV = returnsInt("bart_fit_extended_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle FIT_REGRESSION_CV = returnsInt("bart_fit_regression_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS,
+            ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle REGRESSION_K_FOLD_CV = returnsInt("bart_regression_k_fold_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT,
+            JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle EXTENDED_FREE = function("bart_extended_free", FunctionDescriptor.ofVoid(ADDRESS));
     static final MethodHandle EXTENDED_SERIALIZE = returnsInt("bart_extended_serialize", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle EXTENDED_DESERIALIZE = returnsInt("bart_extended_deserialize", ADDRESS, JAVA_LONG, ADDRESS);
@@ -398,6 +419,20 @@ final class Native {
     static final MethodHandle CHECK_INDEPENDENCE = returnsInt("bart_check_independence", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT,
             JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle CHECK_ERROR_NORMALITY = returnsInt("bart_check_error_normality", ADDRESS, ADDRESS);
+    static final MethodHandle RESULTS_NUM_TEXTS = function("bart_results_num_texts", FunctionDescriptor.of(JAVA_LONG, ADDRESS, JAVA_INT));
+    static final MethodHandle RESULTS_TEXT = function("bart_results_text", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_INT, JAVA_LONG));
+    static final MethodHandle CHECK_OPTIONS_DEFAULT = function("bart_check_options_default", FunctionDescriptor.ofVoid(ADDRESS, JAVA_LONG));
+    static final MethodHandle CHECK_CALIBRATION = modelCheck("bart_check_calibration");
+    static final MethodHandle LOG_PREDICTIVE_DENSITY = modelCheck("bart_log_predictive_density");
+    static final MethodHandle CHECK_POSTERIOR_PREDICTIVE = modelCheck("bart_check_posterior_predictive");
+    static final MethodHandle FINISH_POSTERIOR_PREDICTIVE = returnsInt("bart_finish_posterior_predictive", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle CHECK_SURVIVAL_PREDICTIONS = modelCheck("bart_check_survival_predictions");
+    static final MethodHandle CHECK_CAUSAL_ASSUMPTIONS = modelCheck("bart_check_causal_assumptions");
+    static final MethodHandle CHECK_SYSTEMATIC_ERROR_REGIONS = modelCheck("bart_check_systematic_error_regions");
+    static final MethodHandle CHECK_EXTRAPOLATION = returnsInt("bart_check_extrapolation", JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
+    static final MethodHandle CHECK_TEXT = returnsInt("bart_check_text", ADDRESS, JAVA_INT, ADDRESS, ADDRESS);
+    static final MethodHandle NUM_CHECK_FIGURES = returnsInt("bart_num_check_figures", ADDRESS);
+    static final MethodHandle PLOT_CHECK = returnsInt("bart_plot_check", ADDRESS, JAVA_INT, ADDRESS);
 
     static final MethodHandle MULTICLASS_PARTIAL_DEPENDENCE = returnsInt("bart_multiclass_partial_dependence", ADDRESS, ADDRESS, JAVA_INT, ADDRESS,
             JAVA_INT, JAVA_INT, ADDRESS);
@@ -594,6 +629,11 @@ final class Native {
         } catch (ReflectiveOperationException e) {
             throw new AssertionError(e);
         }
+    }
+
+    /** The checks of fitted models that build models take the same arguments. */
+    private static MethodHandle modelCheck(String name) {
+        return returnsInt(name, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
     }
 
     private static MethodHandle returnsInt(String name, MemoryLayout... arguments) {

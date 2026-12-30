@@ -71,7 +71,7 @@ new_background_fit = function(started, complete, ...){
 ##called twice with the CROSS_VALIDATION of bartMachine_globals set, an environment: before the start, to learn what the engine is to do (cross_validate_by_engine() and
 ##build_chosen_model() note it, without doing it), and in bart_machine_wait(), where they return what the engine did.
 
-##private: calls a routine of the engine that cross-validates. template: the model whose settings the last one has too, but for those that are tried
+##private: calls a routine of the engine that cross-validates. template: the model whose settings and additions the last one has too, but for those that are tried
 cross_validate_by_engine = function(routine, template, ...){
 	step = get0("CROSS_VALIDATION", envir = bartMachine_globals, inherits = FALSE)
 	if (is.null(step)){
@@ -83,11 +83,12 @@ cross_validate_by_engine = function(routine, template, ...){
 	}
 	args = list(...)
 	names(args) = names(formals(match.fun(routine)))[seq_along(args)]
-	step$plans[[step$at]] = list(routine = routine, args = args, settings = template$engine_settings)
+	step$plans[[step$at]] = list(routine = routine, args = args, settings = template$engine_settings,
+		augment = if (!is.null(template$additions)) ordinal_parts(template))
 	step$prob_rule_class = template$prob_rule_class
 	#any valid result, to see how it goes on
 	switch(routine,
-		bart_cross_validate_cpp = matrix(0.5, nrow(args$x), nrow(args$grid)),
+		bart_cross_validate_cpp = structure(matrix(0.5, nrow(args$x), nrow(args$grid)), ln_density = if (args$density) matrix(0, nrow(args$x), nrow(args$grid))),
 		bart_ordinal_cross_validate_cpp = array(1 / args$augment$num_levels, c(nrow(args$x), args$augment$num_levels, nrow(args$grid))),
 		bart_multiclass_cross_validate_cpp = matrix(0, length(args$settings), 3, dimnames = list(NULL, c("brier_score", "log_loss", "misclassification_error"))),
 		matrix(c(args$ranges[1, ], share = 1, error = 1, round = 1), 1))
@@ -105,10 +106,11 @@ build_chosen_model = function(arguments){
 		stop(structure(class = c("bartMachine_planned", "error", "condition"), list(message = "planned", call = NULL)))
 	}
 	#the engine chose too: it must have been this
-	settings = step$plans[[step$result$chosen]]$settings
+	chosen = step$plans[[step$result$chosen]]
+	settings = chosen$settings
 	tried = c("num_trees", "k", "alpha", if (!settings$classification) c("nu", "chisq_quantile"))
 	settings[tried] = step$result$setting[tried]
-	if (!identical(settings, plan$inputs$settings)){
+	if (!identical(settings, plan$inputs$settings) || !identical(chosen$augment, plan$inputs$augment)){
 		stop("Internal error: the engine built a model with other settings than those that the cross-validation chose. Please report this.", call. = FALSE)
 	}
 	plan$complete(list(fit = step$result$fit, num_chains = step$num_chains, num_samples = step$num_samples), as.difftime(step$result$seconds, units = "secs"))
@@ -128,9 +130,6 @@ cross_validate_in_background = function(arguments, verbose){
 	step$plans = list()
 	tryCatch(with_step(step), bartMachine_planned = function(condition) NULL)
 	multiclass = !is.null(step$final$num_classes)
-	if (multiclass){ #here the models of the folds and the last one can differ in more than what is tried
-		step$plans[[1]]$settings = step$final$settings
-	}
 	#the folds are drawn only once, and a model has a chain per core if num_chains is not given
 	drawn = step$plans[[1]]$args[[if (multiclass) "folds" else "fold"]]
 	if (is.null(arguments$folds_vec)){
@@ -140,7 +139,8 @@ cross_validate_in_background = function(arguments, verbose){
 	n = nrow(step$final$x)
 	loss = if (is.null(arguments$loss_function)) (if (is.null(step$final$augment$num_levels)) "Brier" else "RPS") else arguments$loss_function
 	if (!step$final$settings$classification){
-		loss = "rmse"
+		first = step$plans[[1]]$args #the loss that build_bart_machine_cv() settled on: a grid has the densities if it is theirs, a search is given it
+		loss = if (isTRUE(first$density) || identical(first$loss, "log_density")) "log_density" else "rmse"
 	}
 	started = bart_background_cv_cpp(step$plans, loss, step$prob_rule_class, round((0 : n) / n, 3), step$final, as.integer(num_cores))
 	if (verbose){

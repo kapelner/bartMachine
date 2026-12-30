@@ -1,4 +1,4 @@
-classdef BcfModel < handle
+classdef BcfModel < bartmachine.CheckedModel
     %bartmachine.BcfModel A Bayesian causal forest (Hahn, Murray and Carvalho 2020; R: bart_machine_bcf): y = mu(x, propensity) + b(x) treatment + noise.
     %   Made by bartmachine.bartMachineBcf, bartmachine.bartMachineLoad and bartmachine.fromBytes. New data are as for bartmachine.BartModel. A model is a handle; DELETE
     %   gives its memory back.
@@ -16,6 +16,7 @@ classdef BcfModel < handle
     %     summaryValues            - num_units, num_treated, ate_draws, ...
     %     summary                  - R's print() text of the model (disp shows it)
     %     fitResults               - the effects at the training rows (empty after loading)
+    %     checkCalibration, logPredictiveDensity, ... - R's checks of a fitted model, for the models that they take: help bartmachine.CheckedModel
     %     toBytes, bartMachineSave - the model for a file, which R and every language read
 
     properties (SetAccess = private)

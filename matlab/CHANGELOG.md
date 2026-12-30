@@ -17,6 +17,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary(model, 'NewData', X, 'NewY', y)` and `summaryValues` with these options: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
+- The noise in cross-validation, as in R: the losses `'rmse'` and `'log_density'` of `kFoldCv` and `bartMachineCV` for regression, `'Heteroskedastic'` and `'NumVarianceTrees'` of both, and
+  `'HeteroskedasticCvs'` of `bartMachineCV`, whose model is an `ExtendedModel` when the chosen one is heteroskedastic.
 - `'PrintTreeIllustrations', true` of `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` and `bartMachineCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
@@ -24,6 +26,10 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   `kFoldCv`, `bartMachineCV`, `covImportanceTest`, `investigateVarImportance`, `interactionInvestigator`, `varSelectionByPermute` and `varSelectionByPermuteCv`, with
   `'OrdinalLink'`, `'LinearCovariates'` and `'RandomIntercepts'`; `pdPlot` of an `ExtendedModel`. The loss is
   the ranked probability score, `'LossFunction', 'rps'`, unless another is given.
+- The checks of a fitted model, R's functions of 2.4.0 with R's numbers and texts, as methods of every model: `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive` (also with
+  function handles of your own as statistics), `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation`. They return a `bartmachine.ModelCheck` with R's
+  tables, whose `disp` and `text(check, 'Digits', n)` are what R prints, and draw R's figures (`'Plot', false`: none; `plot(check)` later).
+- In Octave with gnuplot, titles and labels of several lines are drawn whole, and the names of variables keep their underscores.
 - The assumptions about the noise: `checkAssumptionHomoskedasticity(model, X)`, `checkAssumptionIndependence(model, 'Order', ..., 'Groups', ..., 'Coordinates', ...)` and
   `checkAssumptionErrorNormality(model)` of a fitted regression (R's `check_assumption_*()`). The checks of the variance and of normality
   draw R's plots of the residuals (`'Plot', false`: they do not).

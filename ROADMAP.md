@@ -88,8 +88,6 @@ nonparametric errors and the log-linear models, which R got last, are in every l
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
 
-- [ ] (2.4.0) The checks of models in every language: `check_calibration`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation`, `log_predictive_density` and `print.bartMachine_check`. The numerics are
-      in the engine (`bart_checks.h`, and `bart_held_out.h` for the fits to the folds); the C and C++ interfaces, the packages and their plots are missing.
 - [ ] (2.4.0) The model diagnostics in the vignettes: R's (`R/vignettes/bartMachine.Rnw`) first, then those of the languages (`bindings/vignette/`) when their packages have them.
 - [ ] (Optional, no version planned.) `check_survival_predictions()` for competing risks (a cause-specific Brier score and Aalen-Johansen curves).
 
@@ -169,16 +167,6 @@ return the model, as in YARF (branch `async-build`).
       (`sampling_error_of_mean()` in `R/src/bart_diagnostics.h`); the C interface and the printed summaries of `bindings/reference/` need it. Never as a sign of convergence: it does not see what is left of the burn-in.
 - [ ] (No version planned.) The default number of chains stays one per core: by the rule fixed beforehand neither 8 nor 4 chains passed against one (`calibration/num_chains/`; error ratio 0.979, SE 0.013, and 0.983, SE 0.011, on 77 real data sets;
       regression gains 5 to 7%, classification nothing). To confirm on data that this study did not use: 4 chains with 2,000 draws in all, or 2 with 2,500, which had 3 to 4% less error on the real data sets for about twice the time, but were noticed after the results.
-
-### Cross-validation of the noise model
-
-`bartMachineCV()` chooses a regression by the out-of-fold RMSE, which sees only the predicted mean, and it refuses heteroskedastic models. So it cannot say whether the noise varies, and it
-compares k and (nu, q), which also set the spread, by the mean alone.
-
-- [ ] (2.4.0) `loss_function = "log_density"` for regression in `bartMachineCV()` and `k_fold_cv()`: the out-of-fold log predictive density of `log_predictive_density()`, and
-      `heteroskedastic_cvs = c(FALSE, TRUE)`, which compares models with one error variance and with a variance forest by it. Off by default, with results unchanged bit for bit; in R, the C and C++
-      interfaces and the 13 languages. Then a study, with its rule fixed beforehand, of what the new loss chooses for k and (nu, q) against the RMSE: error of f, coverage of f and of y, log density.
-      What it cannot do: warn of k = 5 with intervals for f that are too narrow. No score of y sees that (FINISHED.md, "bartMachineCV grid: k = 5 and alpha = 0.3").
 
 ### Random intercepts: the interval of the variance between groups
 

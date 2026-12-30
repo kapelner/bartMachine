@@ -264,3 +264,19 @@ let counts = try Bart.bartMachineCount(train, y: claims, options: options, wrapp
 let c = try counts.predictCount(test, exposure: [10])       // of a new count over 10 years: mean, lower, upper, pi_lower, pi_upper, prob_zero
 check(try zip(c.vector("mean"), c.vector("pi_upper")).allSatisfy { $0 <= $1 })
 ```
+
+## 15. Is the fitted model right? Calibration, posterior predictive checks, extrapolation
+
+Every model has `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive`, `checkSurvivalPredictions`, `checkCausalAssumptions`,
+`checkSystematicErrorRegions` and `checkExtrapolation`; those that a check is not for are refused with R's reason. A loaded model has no training data: give new data.
+
+```swift
+let calibration = try model.checkCalibration(training: train, kFolds: 3, seed: 1, run: run)   // or newData: test, newY: yTest instead of folds
+print(calibration)                                             // R's table: small p-values speak against the model
+check(calibration.coverage?.rowCount == 99 && calibration.figure != nil)         // also pit, histogram; R's plot
+let aboveTen = Statistic(name: "above_10") { v in Double(v.filter { $0 > 10 }.count) }
+let predictive = try model.checkPosteriorPredictive(training: train, statistics: ["mean", "max", aboveTen], seed: 1, run: run)
+print(try predictive.table!.texts("statistic"), try predictive.table!.numbers("p_value"))
+let far = try model.checkExtrapolation(training: train, newData: test, run: run).table!.truths("flagged")   // rows unlike the training data
+check(far.count == test.rowCount)
+```

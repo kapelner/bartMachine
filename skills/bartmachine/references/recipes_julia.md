@@ -200,3 +200,22 @@ counts = bart_machine_count(Xtr, claims[train]; exposure = years[train], family 
 cp = predict(counts, Xte; exposure = 10)      # of a new count over 10 years: mean, lower, upper, pi_lower, pi_upper, prob_zero
 @assert all(cp.pi_lower .<= cp.mean .<= cp.pi_upper)
 ```
+
+## 15. Checking a fitted model
+
+R's checks of 2.4.0. `X` is the training data, which a model does not keep; with `new_data` and `new_y` it is not needed.
+
+```julia
+model = bart_machine(Xtr, y[train]; seed = 1, num_trees = 50)
+calibration = check_calibration(model, Xtr; seed = 1)              # are the predictive distributions right? small p-values: no
+println(calibration)                                               # one line; summary(calibration) is the text that R prints
+print(summary(calibration))
+println(log_predictive_density(model; new_data = Xte, new_y = y[test]).table)   # to compare models: more is better
+simulated = check_posterior_predictive(model, Xtr; statistics = [:max, "range" => v -> maximum(v) - minimum(v)], seed = 1)
+@assert simulated.table.statistic == ["max", "range"]
+regions = check_systematic_error_regions(model, Xtr; seed = 1)     # where the model errs in one direction
+write("regions.png", png_bytes(regions.figure))
+@assert length(check_extrapolation(model, Xtr, Xte).table.flagged) == length(test)   # new rows unlike the training data
+print(summary(check_causal_assumptions(bart_machine_causal(X, z, y_obs; seed = 1, num_trees = 50), X; seed = 1)))    # overlap, balance, sensitivity
+print(summary(check_survival_predictions(bart_machine_survival(X, obs_time, event; seed = 1, num_trees = 50, num_time_points = 10), X; seed = 1)))
+```

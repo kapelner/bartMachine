@@ -200,6 +200,23 @@ puts model.check_assumption_error_normality
 puts model.glance
 ```
 
+### Is the model right?
+
+R's checks of fitted models are methods of every kind of model. They predict every row by a model of the other folds (`k_folds:`), or predict new data (`new_data:`, `new_y:`), and give R's numbers for
+the same seed. `check_calibration` asks whether the responses are where their predictive distributions have them (or, of a classification, whether the predicted probabilities are the shares
+that occur); small p-values speak against it. `check_posterior_predictive` compares statistics of the responses, also functions of yours, with those of responses that the model simulates.
+`check_systematic_error_regions` looks for regions where the predictions are too low or too high on average, `check_extrapolation` for new rows that are unlike the training data, and
+`log_predictive_density` compares models. `check_survival_predictions` and `check_causal_assumptions` are for models of survival and of causal effects.
+
+`puts` prints a check as R does. `table` has the numbers, a Hash with an Array per column, and `figure` is R's plot.
+
+```ruby
+puts model.check_calibration(x_train, seed: 1)
+spread = ->(values) { values.max - values.min }
+check = model.check_posterior_predictive(x_train, statistics: ["skewness", { spread: spread }], seed: 1)
+check.table.values_at("statistic", "observed", "lower", "upper").transpose.each { |name, *numbers| puts "#{name}: %.2f, simulated %.2f to %.2f" % numbers }
+```
+
 ## Classification
 
 A response with two labels makes a classification. Strings, Symbols and `true`/`false` are labels; numbers are with `classification: true`.

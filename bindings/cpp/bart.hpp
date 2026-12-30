@@ -77,10 +77,17 @@ struct NamedArray {
   std::string name;
   std::vector<double> values;
   std::vector<int> dim;
+  // of the results of the checks of models only (bart_model_checks.hpp): a column of texts instead of numbers; values is empty then
+  std::vector<std::string> texts = {};
 };
 using Results = std::vector<NamedArray>;
 // The array of that name; throws if there is none
 const NamedArray& find(const Results& results, const std::string& name);
+
+namespace internal {
+struct CheckSubject;   // in bart_internal.hpp: what the checks of bart_model_checks.hpp ask of a model
+struct CausalSubject;
+}  // namespace internal
 
 // What bart_machine_convergence_diagnostics() takes besides the model (R's argument names): the rows of f(x) to check are rows (1-based rows of
 // the training data) or, if rows is empty, num_rows evenly spaced ones, R's unique(round(seq(1, n, length.out = min(num_rows, n))))
@@ -259,6 +266,7 @@ class BartModel {
 
   // R's warning when new data have features that the training data did not (extra columns, or levels of a factor), which predictions ignore; "": none
   std::string new_data_warning(const Table& data) const;
+  internal::CheckSubject check_subject() const;  // for bart_model_checks.hpp
 
  private:
   // convergence_diagnostics() with the draws of f(x) from f_draws, at the rows of the table it gets: rows x num_samples; probabilities: they are pnorm(f(x))
@@ -280,9 +288,11 @@ struct Grid {
   std::vector<double> k, q, nu, alpha;
   std::vector<int> num_trees;
 };
-// num_rows x num_points: out-of-fold predictions. fold: 1, ..., num_folds for every row; empty: at random.
+// num_rows x num_points: out-of-fold predictions. fold: 1, ..., num_folds for every row; empty: at random. For regression: num_variance_trees above 0 for
+// heteroskedastic models, and ln_density for the log predictive densities of y, like the result, by models with other seeds (see bart_refits.h)
 std::vector<double> cross_validate(const Table& data, const double* y, const FitOptions& options, const Grid& grid,
-                                   const std::vector<int>& fold, int num_folds, int num_threads, const ShareDone& progress = nullptr);
+                                   const std::vector<int>& fold, int num_folds, int num_threads, const ShareDone& progress = nullptr,
+                                   int num_variance_trees = 0, std::vector<double>* ln_density = nullptr);
 
 // Permutation test of columns of the table, whose rows are permuted together; none: of all, by permuting the response
 struct PermutationTest {
@@ -379,14 +389,16 @@ std::string gpu_devices_text();
 // R's warning when no variable can be selected with so few permutations at this alpha; "": there are enough
 std::string permutations_warning(int num_permutations, double alpha);
 
-// What cross-validation of a classification model minimizes (R's loss_function); regression always takes the RMSE. ranked_probability_score is for ordinal
-// responses only, whose default it is (bart_extended_models.hpp)
-enum class CvLoss { brier = 0, log = 1, misclassification = 2, ranked_probability_score = 3 };
+// What cross-validation minimizes (R's loss_function). brier, log and misclassification are for classification; ranked_probability_score is for ordinal
+// responses only, whose default it is (bart_extended_models.hpp). rmse and log_density, minus the mean log predictive density of the held-out responses, are for
+// regression, where the first three mean none given: then it is the RMSE, or log_density where heteroskedastic models are compared with others
+enum class CvLoss { brier = 0, log = 1, misclassification = 2, ranked_probability_score = 3, rmse = 4, log_density = 5 };
 
 // R's k_fold_cv() at every point of a grid (P in all): the out-of-fold predictions and their errors. As there, a fold's model of a regression has one
 // chain unless options.num_chains says otherwise, and the folds follow from the seed. The results: folds (n; from 1), y_hat (n x P; for
 // classification, probabilities), the hyperparameters k, nu, q, alpha, num_trees (P each), and by point
-//   regression      L1_err, L2_err, rmse, PseudoRsq
+//   regression      L1_err, L2_err, rmse, PseudoRsq; with CvLoss::log_density also log_density, the mean log predictive density of the responses, and
+//                   pointwise_log_density (n x P), that of each, by models whose seeds are not those of the other losses (as in R)
 //   classification  confusion_matrix (3 x 3P, the points' matrices side by side: actual classes in rows, predicted in columns, the class coded 1 first,
 //                   and the shares of errors in the margins, rounded to 3 decimals as in R), misclassification_error (rounded likewise), brier_score, log_loss
 // and oos_error (P), the error that loss names, and best, the point (from 0) with the smallest (the first of ties; NaN if none is defined).
@@ -402,6 +414,7 @@ struct CvOptions {
   std::vector<double> k_cvs, nu_cvs, q_cvs, alpha_cvs;  // nu_cvs and q_cvs are pairs (nu_q_cvs), for regression only
   std::vector<int> num_cuts_cvs;                        // 0: the values of the data
   std::vector<int> sample_k_cvs, sparse_cvs;            // 0 and 1: compares both; one value is that of the option, none leaves it. With a drawn k only k = 2 is tried
+  std::vector<int> heteroskedastic_cvs;                 // likewise, for fit_regression_cv() (bart_extended_models.hpp); with a variance forest only the first (nu, q) is tried
   std::vector<int> folds;                               // 1, ..., num_folds for every row; empty: at random
   int num_folds = 5;                                    // k_folds
   CvSearch search = CvSearch::grid;                     // but for the grid, the values above are the ends of the ranges
@@ -413,9 +426,9 @@ struct CvOptions {
 };
 
 // The settings tried, in the order of their errors, the chosen one first (R's cv_stats): k, nu, q, num_trees, oos_error, percent_diff ("% diff with
-// lowest"), alpha, num_cuts (NaN: the values of the data), share (of the length of the chains the error is from; 1 for a grid). folds (n). With a search
+// lowest"; for CvLoss::log_density, whose errors can have any sign, that of their exponentials), alpha, num_cuts (NaN: the values of the data), share (of the length of the chains the error is from; 1 for a grid). folds (n). With a search
 // also its trials in their order (R's cv_trials): trial_k, trial_nu, trial_q, trial_alpha, trial_num_trees, trial_share, trial_oos_error, trial_round,
-// trial_num_cuts. With two values of sample_k_cvs or sparse_cvs also sample_k or sparse (1 or 0), and trial_sample_k or trial_sparse.
+// trial_num_cuts. With two values of sample_k_cvs, sparse_cvs or heteroskedastic_cvs also sample_k, sparse or heteroskedastic (1 or 0), and trial_sample_k, ...
 struct CvModel;
 CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress = nullptr);
 struct CvModel {

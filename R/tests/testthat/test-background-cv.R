@@ -9,6 +9,9 @@ levels_of = c("a", "b", "c")
 unordered = cut(y + rnorm(n), c(-Inf, 1.5, 3.5, Inf), labels = levels_of)
 ordered_y = factor(unordered, ordered = TRUE)
 LONG = 2e5
+#noise whose standard deviation depends on a predictor, much, and a positive response with it
+varying = 5 * X[, 1] + rnorm(n) * ifelse(X[, 2] > 0.5, 3, 0.1)
+positive = exp(varying / 5)
 
 #a grid of two or more settings and short chains, unless told otherwise
 cv = function(y_, ...) do.call(bartMachineCV, c(list(X, y_), modifyList(list(num_trees_cvs = c(4, 8), k_folds = 3, num_burn_in = 20, num_samples = 30, seed = 3), list(...))))
@@ -49,6 +52,30 @@ test_that("a cross-validation in the background gives what one that R waits for 
 		expect_equal(progress$cross_validated, 1)
 		expect_equal(progress$num_samples_completed, 30)
 	}
+})
+
+test_that("so does one of the density of a regression and of the variance of its noise", {
+	chosen = logical(0)
+	for (args in list(
+			list(y, loss_function = "log_density"), list(y, loss_function = "log_density", share_models = FALSE, k_cvs = 2, cv_chain_share = 0.5),
+			list(y, loss_function = "rmse", k_cvs = 2), list(y, search = "random", search_budget = 3, loss_function = "log_density"),
+			list(y, heteroskedastic_cvs = c(FALSE, TRUE), k_cvs = 2), list(varying, heteroskedastic_cvs = c(FALSE, TRUE), k_cvs = 2, num_samples = 60),
+			list(varying, heteroskedastic_cvs = c(TRUE, FALSE), k_cvs = 2, loss_function = "rmse", num_chains = 2),
+			list(varying, heteroskedastic_cvs = TRUE, num_variance_trees = 7), list(varying, heteroskedastic = TRUE, loss_function = "log_density", k_cvs = c(1, 2)),
+			list(varying, heteroskedastic_cvs = c(FALSE, TRUE), sparse_cvs = c(TRUE, FALSE), sample_k_cvs = c(FALSE, TRUE), num_cuts_cvs = list(NULL, 5), num_trees_cvs = 4),
+			list(varying, heteroskedastic_cvs = c(FALSE, TRUE), search = "random", search_budget = 3, k_cvs = c(1, 3)),
+			list(varying, heteroskedastic_cvs = c(FALSE, TRUE), search = "halving", search_budget = 3, k_cvs = c(1, 3)),
+			list(varying, heteroskedastic_cvs = c(FALSE, TRUE), search = "bayesopt", search_budget = 4, k_cvs = c(1, 3)),
+			list(positive, response_transform = "log", loss_function = "log_density", k_cvs = 2),
+			list(positive, response_transform = "log", heteroskedastic_cvs = c(FALSE, TRUE), k_cvs = 2))){
+		build = do.call(cv, c(args, wait = FALSE))
+		model = bart_machine_wait(build)
+		expect_null(model$stopped_early)
+		expect_same_cv(model, do.call(cv, args))
+		expect_equal(quiet_progress(build)$progress, 1)
+		chosen = c(chosen, isTRUE(model$additions$heteroskedastic))
+	}
+	expect_true(any(chosen) && !all(chosen)) #models of both kinds were chosen
 })
 
 test_that("the folds that R draws are the same, and are drawn only once", {
@@ -94,10 +121,39 @@ test_that("a stop during the cross-validation is an error, one after it keeps it
 	expect_same_cv(model, shorter)
 })
 
+test_that("a stop leaves a model with a variance forest that is that of a shorter run", {
+	num_cores = bart_machine_num_cores()
+	on.exit(set_bart_machine_num_cores(num_cores, verbose = FALSE))
+	set_bart_machine_num_cores(2, verbose = FALSE) #so that both chains run
+	for (num_chains in 1 : 2){ #integers, as the engine counts them
+		args = list(X, varying, num_trees_cvs = 4, k_cvs = c(1, 2), nu_q_cvs = list(c(3, 0.9)), k_folds = 2, num_burn_in = 20, seed = 3, num_chains = num_chains,
+			num_variance_trees = 5, heteroskedastic_cvs = c(FALSE, TRUE))
+		build = do.call(bartMachineCV, c(args, num_samples = LONG, cv_chain_share = 0.001, wait = FALSE))
+		until(build, function(p) p$num_samples_completed >= 5)
+		bart_machine_stop(build, verbose = FALSE)
+		model = bart_machine_wait(build)
+		expect_true(model$stopped_early)
+		expect_true(model$additions$heteroskedastic)
+		expect_equal(model$cv_loss_function, "log_density")
+		expect_equal(nrow(model$cv_stats), 4)
+		expect_equal(model$num_chains, num_chains) #without the second, the variance forest would have other random numbers, see ?bart_machine_progress
+		shorter = bartMachine(X, varying, num_trees = 4, k = model$k, nu = 3, q = 0.9, alpha = 0.95, num_burn_in = 20, seed = 3, num_chains = num_chains,
+			num_variance_trees = 5, heteroskedastic = TRUE, num_samples = model$num_iterations_after_burn_in, verbose = FALSE)
+		model[c("cv_stats", "cv_loss_function", "folds")] = NULL
+		expect_same_cv(model, shorter)
+	}
+	build = cv(varying, num_samples = LONG, heteroskedastic_cvs = c(FALSE, TRUE), wait = FALSE)
+	bart_machine_stop(build, verbose = FALSE)
+	expect_error(bart_machine_wait(build), "during the cross-validation")
+})
+
 test_that("mistakes in a cross-validation are found at once, and leave nothing behind", {
 	expect_error(cv(y, k_cvs = -1, wait = FALSE))
 	expect_error(cv(unordered, search = "random", wait = FALSE), "grid only")
 	expect_error(cv(y, wait = NA))
+	expect_error(cv(binary, loss_function = "log_density", wait = FALSE), "is for regression")
+	expect_error(cv(binary, heteroskedastic_cvs = c(FALSE, TRUE), wait = FALSE), "is for regression")
+	expect_error(linearity_test(X = X, y = y, wait = FALSE), "has to wait")
 	expect_s3_class(cv(y), "bartMachine") #no trace of the plans
 	expect_error(k_fold_cv(X, y, k_folds = 2, wait = FALSE), "returns errors, not a model")
 })

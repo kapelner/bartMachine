@@ -251,3 +251,20 @@ WrapperModel counts = Bart.bartMachineCount(train, claims, options,
 Results c = counts.predictCount(test, new double[] {10}, 0.95, false, 2);             // of a new count over 10 years: mean, lower, upper, pi_lower, ...
 assert IntStream.range(0, test.rows()).allMatch(i -> c.get("pi_lower")[i] <= c.get("mean")[i] && c.get("mean")[i] <= c.get("pi_upper")[i]);
 ```
+
+## 15. Is the fitted model right? Calibration, posterior predictive checks, extrapolation
+
+Every model has `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive`, `checkSurvivalPredictions`, `checkCausalAssumptions`,
+`checkSystematicErrorRegions` and `checkExtrapolation`; those that a check is not for are refused with R's reason. The first argument is the training data (null for a loaded model, with new data).
+
+```java
+CheckOptions outOfFold = CheckOptions.builder().kFolds(3).seed(1).build();                       // or newData(test).newY(yTest) instead of folds
+ModelCheck calibration = model.checkCalibration(train, outOfFold, run);
+System.out.print(calibration);                                                                   // R's table: small p-values speak against the model
+assert calibration.coverage().rows() == 99 && calibration.figure() != null;                      // also .pit(), .histogram(); R's plot
+ModelCheck ownStatistic = model.checkPosteriorPredictive(train,
+        CheckOptions.builder().statistics("mean", "max").statistic("above_10", v -> Arrays.stream(v).filter(a -> a > 10).count()).seed(1).build(), run);
+System.out.println(ownStatistic.table().texts("statistic") + " " + Arrays.toString(ownStatistic.table().numbers("p_value")));
+Boolean[] far = model.checkExtrapolation(train, test).table().truths("flagged");                 // rows unlike the training data
+assert far.length == test.rows();
+```

@@ -573,6 +573,13 @@ end
         end
     end
     @test length(description(last(figures)[2])["panels"]) == 2
+    # the variables that were not selected are open marks for Plots.jl too
+    let figure = last(figures)[2]
+        layers = [layer for panel in description(figure)["panels"] for layer in panel["layers"]]
+        series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), figure)
+        marked = [(l["shapes"], s.plotattributes[:markercolor]) for (l, s) in zip(layers, series) if !isempty(something(get(l, "shapes", nothing), []))]
+        @test !isempty(marked) && all(((shapes, colors),) -> [c in ("#FFFFFF", "#EBEBEB") for c in colors] == [s == "open_circle" for s in shapes], marked)
+    end
     # the reader of the descriptions
     @test BartMachine.parse_json("{\"a\": [1, -2.5e3, null, true, false, \"x\\n\\u00e9\\\"\"], \"b\": {}, \"c\": []}") ==
         Dict("a" => Any[1.0, -2500.0, nothing, true, false, "x\né\""], "b" => Dict{String, Any}(), "c" => Any[])
@@ -590,6 +597,7 @@ include("quantile.jl")
 include("nonparametric_errors.jl")
 include("ordinal.jl")
 include("checks.jl")
+include("model_checks.jl")
 include("mlj.jl")
 
 @testset "Ctrl+C" begin

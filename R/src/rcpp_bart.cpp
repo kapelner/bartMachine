@@ -918,18 +918,32 @@ std::vector<bart::GridPoint> grid_points(const Rcpp::NumericMatrix& grid) {
 }
 
 bart::Loss loss_named(const std::string& loss) {
-  return loss == "rmse" ? bart::Loss::rmse : loss == "Brier" ? bart::Loss::brier : loss == "Log" ? bart::Loss::log : bart::Loss::misclassified;
+  return loss == "rmse" ? bart::Loss::rmse : loss == "log_density" ? bart::Loss::log_density : loss == "Brier" ? bart::Loss::brier
+         : loss == "Log" ? bart::Loss::log : bart::Loss::misclassified;
+}
+
+// What bart_cross_validate_cpp returns
+Rcpp::NumericMatrix out_of_fold_to_r(const std::vector<double>& y_hat, const std::vector<double>* ln_density, int n, int num_points) {
+  Rcpp::NumericMatrix out = matrix(y_hat, n, num_points);
+  if (ln_density != nullptr) {
+    out.attr("ln_density") = matrix(*ln_density, n, num_points);
+  }
+  return out;
 }
 
 }  // namespace
 
-// grid: a matrix with the columns k, nu, the quantile of the prior of sigma^2, alpha and the number of trees
+// grid: a matrix with the columns k, nu, the quantile of the prior of sigma^2, alpha and the number of trees. variance_trees: 0, or of heteroskedastic models.
+// density: the result has the log predictive densities too, as its attribute ln_density; log_response: y is the logarithm of the response, whose density they are of
 // [[Rcpp::export]]
 Rcpp::NumericMatrix bart_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
                                             std::vector<int> fold, int num_folds, Rcpp::NumericMatrix grid, bool share_models,
-                                            int num_cores, bool verbose) {
-  return matrix(bart::cross_validate(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, grid_points(grid), num_cores,
-                                     dots(verbose), share_models ? bart::LEAST_SHARE : 2), x.nrow(), grid.nrow());
+                                            int num_cores, bool verbose, int variance_trees = 0, bool log_response = false, bool density = false) {
+  std::vector<double> ln_density;
+  const std::vector<double> y_hat = bart::cross_validate(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, grid_points(grid), num_cores,
+                                                         dots(verbose), share_models ? bart::LEAST_SHARE : 2, {variance_trees, log_response},
+                                                         density ? &ln_density : nullptr);
+  return out_of_fold_to_r(y_hat, density ? &ln_density : nullptr, x.nrow(), grid.nrow());
 }
 
 namespace {
@@ -968,9 +982,10 @@ Rcpp::NumericMatrix trials_to_r(const std::vector<bart::Trial>& trials) {
 Rcpp::NumericMatrix bart_search_hyperparameters_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
                                                     std::vector<int> fold, int num_folds, Rcpp::NumericMatrix ranges, std::string method,
                                                     int budget, std::string loss, double prob_rule, int seed, bool share_models, int num_cores,
-                                                    bool verbose) {
+                                                    bool verbose, int variance_trees = 0, bool log_response = false) {
   return trials_to_r(bart::search_hyperparameters(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, hyperparameter_ranges(ranges),
-                                                  search_method(method), budget, loss_named(loss), prob_rule, seed, num_cores, dots(verbose), share_models ? bart::LEAST_SHARE : 2));
+                                                  search_method(method), budget, loss_named(loss), prob_rule, seed, num_cores, dots(verbose),
+                                                  share_models ? bart::LEAST_SHARE : 2, {variance_trees, log_response}));
 }
 
 // [[Rcpp::export]]
@@ -3148,6 +3163,7 @@ struct CvInBackground {
   bart::CrossValidation cv;
   std::function<Rcpp::RObject()> to_r;
   bart::ModelSpec final;  // the model with the best setting, but for this setting
+  std::shared_ptr<const bart::Augmentation> additions;  // of this model, as with a variance forest; null: none
 };
 
 // losses_of_counts: what R compares for the misclassification error of a grid, which it rounds: by the number of errors, 0, ..., n
@@ -3156,6 +3172,10 @@ CvInBackground cv_in_background(const Rcpp::List& plan, const std::string& loss,
   const Rcpp::List a = plan["args"];
   CvInBackground out;
   out.final = model_spec(plan["settings"]);
+  const Rcpp::RObject augment = optional_setting(plan, "augment");
+  if (!augment.isNULL()) {
+    out.additions = augmentation(Rcpp::List(augment));
+  }
   const bool classification = out.final.settings.classification;
   if (routine == "bart_multiclass_cross_validate_cpp") {
     const Rcpp::NumericMatrix x = a["x"];
@@ -3199,6 +3219,11 @@ CvInBackground cv_in_background(const Rcpp::List& plan, const std::string& loss,
     data = std::make_shared<const bart::TrainingData>(training_data(a["x"], a["y"], a["prior"], num_cores));
   }
   const double least_share = !ordinal && Rcpp::as<bool>(a["share_models"]) ? bart::LEAST_SHARE : 2;
+  bart::CvNoise noise;
+  if (!ordinal) {
+    noise.variance_trees = a["variance_trees"];
+    noise.log_response = a["log_response"];
+  }
   if (routine == "bart_cross_validate_cpp" || routine == "bart_ordinal_cross_validate_cpp") {
     std::vector<bart::GridPoint> points;
     const Rcpp::NumericMatrix grid = a["grid"];
@@ -3209,7 +3234,8 @@ CvInBackground cv_in_background(const Rcpp::List& plan, const std::string& loss,
     } else {
       points = grid_points(grid);
     }
-    const auto predictions = std::make_shared<std::vector<double>>();
+    const auto predictions = std::make_shared<std::vector<double>>(), ln_density = std::make_shared<std::vector<double>>();
+    const bool density = !ordinal && Rcpp::as<bool>(a["density"]);
     out.cv.evaluate = [=](const bart::Progress& progress) {
       std::vector<bart::Candidate> candidates;
       if (ordinal) {
@@ -3225,9 +3251,14 @@ CvInBackground cv_in_background(const Rcpp::List& plan, const std::string& loss,
         }
         return candidates;
       }
-      *predictions = bart::cross_validate(spec, *data, fold, num_folds, points, num_cores, progress, least_share);
+      *predictions = bart::cross_validate(spec, *data, fold, num_folds, points, num_cores, progress, least_share, noise, density ? ln_density.get() : nullptr);
       const int n = data->x->n();
       for (std::size_t g = 0; g < points.size(); g++) {
+        if (loss_named(loss) == bart::Loss::log_density) {
+          const auto first = ln_density->begin() + static_cast<std::ptrdiff_t>(g) * n;
+          candidates.push_back({points[g], -bart::log_score(std::vector<double>(first, first + n)).mean});
+          continue;
+        }
         double error = bart::loss_of(loss_named(loss), data->y.data(), predictions->data() + g * n, n, prob_rule);
         if (loss_named(loss) == bart::Loss::misclassified && !std::isnan(error)) {
           error = losses_of_counts.at(static_cast<std::size_t>(std::lround(error * n)));
@@ -3236,12 +3267,12 @@ CvInBackground cv_in_background(const Rcpp::List& plan, const std::string& loss,
       }
       return candidates;
     };
-    const int num_models = bart::num_models_of_grid(points, num_folds, ordinal || classification, least_share);
+    const int num_models = bart::num_models_of_grid(points, num_folds, ordinal || classification || noise.variance_trees > 0, least_share);
     out.cv.share_done = [num_models](int num_done) { return num_done / static_cast<double>(num_models); };
     out.cv.work = num_models * work_of_fold;
     out.to_r = [=, num = static_cast<int>(points.size())] {
       return ordinal ? Rcpp::RObject(array_to_r(*predictions, ordinal_x->x->n(), ordinal_x->parts.num_levels, num))
-                     : Rcpp::RObject(matrix(*predictions, data->x->n(), num));
+                     : Rcpp::RObject(out_of_fold_to_r(*predictions, density ? ln_density.get() : nullptr, data->x->n(), num));
     };
     return out;
   }
@@ -3252,7 +3283,7 @@ CvInBackground cv_in_background(const Rcpp::List& plan, const std::string& loss,
   out.cv.evaluate = [=, final = out.final](const bart::Progress& progress) {
     *trials = ordinal ? bart::ordinal_search_hyperparameters(spec, *ordinal_x, fold, num_folds, ranges, method, budget, ordinal_loss(loss), seed, num_cores, progress)
                       : bart::search_hyperparameters(spec, *data, fold, num_folds, ranges, method, budget, loss_named(loss), prob_rule, seed, num_cores, progress,
-                                                     least_share);
+                                                     least_share, noise);
     std::vector<bart::Candidate> candidates;
     for (const bart::Trial& t : *trials) {
       const double quantile = classification ? final.settings.chisq_quantile : bart::sigsq_prior_quantile(t.point[1], t.point[2]);
@@ -3269,8 +3300,8 @@ CvInBackground cv_in_background(const Rcpp::List& plan, const std::string& loss,
 }  // namespace
 
 // Starts cross-validations and then the model with the best setting among all of them. plans: a list for each cross-validation with routine (the name of the one that does it
-// for wait = TRUE), args (its arguments) and settings (of a model of all records, with any of the settings tried); loss and prob_rule: what they are compared by;
-// losses_of_counts: see cv_in_background(); final: what the last model is fitted to (x, y, augment and in_sample, or for a multiclass model x, y, num_classes,
+// for wait = TRUE), args (its arguments), settings (of a model of all records, with any of the settings tried) and augment (its additions, NULL without); loss and prob_rule: what they are compared by;
+// losses_of_counts: see cv_in_background(); final: what the last model is fitted to (x, y and in_sample, or for a multiclass model x, y, num_classes,
 // method, class_order and reference_class). The result has cross_validations (what the routines return), and unless no error is defined chosen (from 1), setting,
 // seconds (that the model took) and fit (the model as the routine for its kind returns it)
 // [[Rcpp::export]]
@@ -3280,7 +3311,6 @@ Rcpp::List bart_background_cv_cpp(Rcpp::List plans, std::string loss, double pro
     bart::Choice choice;
     double seconds = 0;
     std::vector<double> x, y;
-    std::shared_ptr<const bart::Augmentation> additions;
     bart::MulticlassSpec multiclass;
     bart::AugmentedModel model;
     bart::MulticlassModel multiclass_model;
@@ -3304,10 +3334,6 @@ Rcpp::List bart_background_cv_cpp(Rcpp::List plans, std::string loss, double pro
                                         final["method"], final["class_order"], final["reference_class"]);
   } else {
     in_sample = final["in_sample"];
-    const Rcpp::RObject augment = final["augment"];
-    if (!augment.isNULL()) {
-      state->additions = augmentation(Rcpp::List(augment));
-    }
   }
   const bart::ModelSpec first = state->all.at(0).final;
   const bool sequential = multiclass && state->multiclass.method == bart::MulticlassMethod::sequential;
@@ -3345,8 +3371,9 @@ Rcpp::List bart_background_cv_cpp(Rcpp::List plans, std::string loss, double pro
       state->multiclass_model = bart::build_multiclass(state->multiclass, state->x.data(), n, p, classes, num_cores, of_final, &stop, &built);
     } else {
       const auto predictors = std::make_shared<const bart::Predictors>(bart::Predictors::without_values(state->x.data(), n, p, num_cores));
-      if (state->additions) {
-        state->model = bart::build_augmented_model(spec, *state->additions, predictors, state->y, in_sample ? state->x.data() : nullptr, num_cores, of_final, &stop, &built);
+      const std::shared_ptr<const bart::Augmentation>& additions = state->all[state->choice.cross_validation].additions;
+      if (additions) {
+        state->model = bart::build_augmented_model(spec, *additions, predictors, state->y, in_sample ? state->x.data() : nullptr, num_cores, of_final, &stop, &built);
       } else {
         state->model.result = bart::build_model(spec, predictors, state->y, in_sample, num_cores, of_final, &stop, &built);
       }
@@ -3365,8 +3392,9 @@ Rcpp::List bart_background_cv_cpp(Rcpp::List plans, std::string loss, double pro
       out["setting"] = Rcpp::List::create(Rcpp::Named("num_trees") = best.num_trees, Rcpp::Named("k") = best.k, Rcpp::Named("alpha") = best.alpha,
                                           Rcpp::Named("nu") = best.nu, Rcpp::Named("chisq_quantile") = best.chisq_quantile);
       out["seconds"] = state->seconds;
+      const std::shared_ptr<const bart::Augmentation>& additions = state->all[state->choice.cross_validation].additions;
       out["fit"] = multiclass ? multiclass_to_r(built, state->multiclass_model)
-                   : state->additions ? augmented_to_r(built, p, *state->additions, state->model) : to_r(built, p, state->model.result);
+                   : additions ? augmented_to_r(built, p, *additions, state->model) : to_r(built, p, state->model.result);
     }
     return Rcpp::RObject(out);
   };

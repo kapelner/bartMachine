@@ -14,6 +14,7 @@ from numpy.typing import NDArray
 
 from . import _core
 from ._data import Table, _is_frame, new_table, training_table
+from ._model_checks import ModelChecks
 from ._model import Options, Progress, _options, _threads, _warn_of_new_data
 
 Floats = NDArray[np.float64]
@@ -68,7 +69,7 @@ def _wrapper(**given: Any) -> dict[str, Any]:
 W = TypeVar("W", bound="WrapperModel")
 
 
-class WrapperModel:
+class WrapperModel(ModelChecks):
     """What the models built on the existing fits have in common. Made by the ``bart_machine_...`` functions, :func:`bartmachine.bart_machine_load` or
     :func:`bartmachine.from_bytes`; it cannot be changed, and can be pickled and copied. New data, ``X`` in the methods, are as for
     :class:`bartmachine.BartMachine`: the columns of the training data by name or, for a matrix, in their order; ``verbose`` of the predictions

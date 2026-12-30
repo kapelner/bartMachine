@@ -10,7 +10,7 @@ public struct ConfusionMatrix: Sendable, Equatable {
     public let values: Matrix
 }
 
-/// The result of ``Bart/kFoldCv(_:_:options:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``: the out-of-fold predictions and the errors of R's `k_fold_cv()` at
+/// The result of ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``: the out-of-fold predictions and the errors of R's `k_fold_cv()` at
 /// every point of the grid, computed by the engine. The errors of regression are `nil` for classification, and those of classification for
 /// regression.
 public struct CrossValidation: Sendable {
@@ -36,7 +36,12 @@ public struct CrossValidation: Sendable {
     public let brierScore: [Double]?
     /// Classification: the mean negative log likelihood.
     public let logLoss: [Double]?
-    /// The error that decides at every point: the RMSE, the check loss of a quantile or, for classification, what `loss` names (the Brier score by default).
+    /// Regression with the loss ``CvOptions/Loss/logDensity``: the mean log predictive density of the responses at every point (larger is better).
+    public let logDensity: [Double]?
+    /// Regression with this loss: the log predictive density of every response (rows) at every point (columns), on the scale of the response.
+    public let pointwiseLogDensity: Matrix?
+    /// The error that decides at every point: the RMSE, the check loss of a quantile or what `lossFunction` names (for classification the Brier score by default;
+    /// minus ``logDensity``).
     public let oosError: [Double]
     /// The point with the smallest ``oosError``, from 0; -1 if none is defined.
     public let best: Int
@@ -67,6 +72,8 @@ public struct CrossValidation: Sendable {
         misclassificationError = r["misclassification_error"]?.values
         brierScore = r["brier_score"]?.values
         logLoss = r["log_loss"]?.values
+        logDensity = r["log_density"]?.values
+        pointwiseLogDensity = try r["pointwise_log_density"].map { _ in try r.matrix("pointwise_log_density") }
         oosError = try r.vector("oos_error")
         let point = try r.scalar("best")
         best = point.isNaN ? -1 : Int(point)
@@ -74,10 +81,10 @@ public struct CrossValidation: Sendable {
     }
 }
 
-/// The settings of ``Bart/bartMachineClassesCV(_:_:options:cvOptions:run:)``, R's arguments of `bartMachineCV()` besides those of the model. The defaults are the
+/// The settings of ``Bart/bartMachineClassesCV(_:_:options:extendedOptions:cvOptions:run:)``, R's arguments of `bartMachineCV()` besides those of the model. The defaults are the
 /// engine's, which are R's; the engine checks the settings.
 public struct CvOptions: Sendable {
-    /// The error that a choice among classification models minimizes (R's `loss_function`); for regression it is always the RMSE.
+    /// The error that a choice among settings minimizes (R's `loss_function`). The first three are for classification; for regression they mean none given.
     public enum Loss: Int32, Sendable {
         /// The Brier score (the default).
         case brier = 0
@@ -87,6 +94,11 @@ public struct CvOptions: Sendable {
         case misclassification = 2
         /// Of ordinal responses only, whose default it is: the ranked probability score, the sum over the cutpoints of the Brier scores of P(y <= label).
         case rankedProbability = 3
+        /// Of regression only, whose default it is: the root mean squared error.
+        case rmse = 4
+        /// Of regression only: minus the mean log predictive density of the held-out responses, on the scale of the response. It judges the whole predictive distribution, not
+        /// only its mean. It can have any sign, so `percent_diff` of ``CvFit/cvStats`` is that of the exponentials.
+        case logDensity = 5
     }
 
     /// How the settings are found.
@@ -116,11 +128,17 @@ public struct CvOptions: Sendable {
     public var sampleKCvs: [Bool]?
     /// `[true, false]` compares models with and without the sparse prior, twice the grid; `nil`: that of the ``BartOptions``. Not for multiclass models.
     public var sparseCvs: [Bool]?
+    /// Regression only: `[false, true]` compares models with a constant variance of the noise with those of ``ExtendedOptions/heteroskedastic``, by ``Loss/logDensity`` unless
+    /// ``lossFunction`` says otherwise. nu and q have no effect on the latter, so only the first pair of ``nuQCvs`` is tried with them. For
+    /// ``Bart/bartMachineClassesCV(_:_:options:extendedOptions:cvOptions:run:)`` and
+    /// ``Bart/bartMachineExtendedCV(_:_:options:extendedOptions:cvOptions:run:)``; `nil`: `false`, unless the ``ExtendedOptions`` are heteroskedastic.
+    public var heteroskedasticCvs: [Bool]?
     /// The number of random folds, which follow from the seed; ignored with ``foldsVec``.
     public var kFolds: Int
     /// The fold of every row, from 0 to the number of folds - 1; `nil`: random folds.
     public var foldsVec: [Int]?
-    /// The error to minimize, for classification; `nil`: R's for the kind of response, the Brier score or, for an ordinal one, the ranked probability score.
+    /// The error to minimize; `nil`: R's for the kind of response, the Brier score, for an ordinal one the ranked probability score, or for numbers the RMSE, but
+    /// ``Loss/logDensity`` if ``heteroskedasticCvs`` has both values.
     public var lossFunction: Loss?
     /// The probability above which the positive class is predicted, for the misclassification error.
     public var probRuleClass: Double
@@ -132,6 +150,9 @@ public struct CvOptions: Sendable {
     public var cvChainShare: Double
     /// Whether settings that differ in nu and q only share their models where that is accurate.
     public var shareModels: Bool
+
+    /// Whether a heteroskedastic model is to be tried.
+    var triesHeteroskedastic: Bool { heteroskedasticCvs?.contains(true) ?? false }
 
     private static func defaults() -> bart_cv_options {
         var cv = bart_cv_options()
@@ -168,12 +189,14 @@ public struct CvOptions: Sendable {
         cv.num_num_cuts_cvs = Int32(numCutsCvs?.count ?? 0)
         cv.num_sample_k_cvs = Int32(sampleKCvs?.count ?? 0)
         cv.num_sparse_cvs = Int32(sparseCvs?.count ?? 0)
+        cv.num_heteroskedastic_cvs = Int32(heteroskedasticCvs?.count ?? 0)
         let drawn: [Int32] = (sampleKCvs ?? []).map { $0 ? 1 : 0 }, sparse: [Int32] = (sparseCvs ?? []).map { $0 ? 1 : 0 }
+        let noise: [Int32] = (heteroskedasticCvs ?? []).map { $0 ? 1 : 0 }
         // one array of each type, with a number more so that every part has an address
         let trees = (numTreesCvs ?? []).map { Int32(clamping: $0) }, cuts = (numCutsCvs ?? []).map { Int32(clamping: $0) }
         let k = kCvs ?? [], nu = (nuQCvs ?? []).map(\.nu), q = (nuQCvs ?? []).map(\.q), alpha = alphaCvs ?? []
         let has = (trees: numTreesCvs != nil, cuts: numCutsCvs != nil, k: kCvs != nil, nuQ: nuQCvs != nil, alpha: alphaCvs != nil, folds: fold != nil)
-        let whole: [Int32] = [trees, cuts, drawn, sparse, fold ?? [], [0]].flatMap { $0 }
+        let whole: [Int32] = [trees, cuts, drawn, sparse, noise, fold ?? [], [0]].flatMap { $0 }
         let real: [Double] = [k, nu, q, alpha, [0]].flatMap { $0 }
         return try whole.withUnsafeBufferPointer { integers in
             try real.withUnsafeBufferPointer { numbers in
@@ -183,7 +206,8 @@ public struct CvOptions: Sendable {
                 let flags = i + trees.count + cuts.count
                 cv.sample_k_cvs = sampleKCvs != nil ? flags : nil
                 cv.sparse_cvs = sparseCvs != nil ? flags + drawn.count : nil
-                cv.folds = has.folds ? flags + drawn.count + sparse.count : nil
+                cv.heteroskedastic_cvs = heteroskedasticCvs != nil ? flags + drawn.count + sparse.count : nil
+                cv.folds = has.folds ? flags + drawn.count + sparse.count + noise.count : nil
                 cv.k_cvs = has.k ? d : nil
                 cv.nu_cvs = has.nuQ ? d + k.count : nil
                 cv.q_cvs = has.nuQ ? d + k.count + nu.count : nil
@@ -204,14 +228,15 @@ func foldsForC(_ kFolds: Int, _ foldsVec: [Int]?, rows: Int) throws -> ([Int32]?
     return (fold.map { Int32($0 + 1) }, Int32((fold.max() ?? -1) + 1))
 }
 
-/// The result of ``Bart/bartMachineClassesCV(_:_:options:cvOptions:run:)``, R's `bartMachineCV()`: the model of all rows with the best setting, and what the
+/// The result of ``Bart/bartMachineClassesCV(_:_:options:extendedOptions:cvOptions:run:)``, R's `bartMachineCV()`: the model of all rows with the best setting, and what the
 /// cross-validation found.
 public struct CvFit<Model> {
     /// The model, one like any other.
     public let model: Model
     /// The settings tried, the chosen one first and the others in the order of their errors (R's `cv_stats`), an array per column: `k`, `nu`, `q`,
-    /// `num_trees`, `oos_error`, `percent_diff` (from the lowest error), `alpha`, `num_cuts` (NaN: the values of the data) and `share` (of the
-    /// length of the chains that the error is from; only settings with 1 are chosen). Of a ``MulticlassModel``: `k`, `num_trees`, `alpha`,
+    /// `num_trees`, `oos_error`, `percent_diff` (from the lowest error; for ``CvOptions/Loss/logDensity`` that of the exponentials), `alpha`, `num_cuts` (NaN: the
+    /// values of the data) and `share` (of the length of the chains that the error is from; only settings with 1 are chosen), and with two values of
+    /// ``CvOptions/sampleKCvs``, ``CvOptions/sparseCvs`` or ``CvOptions/heteroskedasticCvs`` also `sample_k`, `sparse` or `heteroskedastic` (1 or 0). Of a ``MulticlassModel``: `k`, `num_trees`, `alpha`,
     /// `brier_score`, `log_loss`, `misclassification_error`, `oos_error`, `percent_diff`.
     public let cvStats: Results
     /// The fold of every row, from 0.
@@ -290,57 +315,114 @@ extension Bart {
     ///   - data: the predictors
     ///   - response: what to predict
     ///   - options: the settings that the grid does not change
+    ///   - extendedOptions: for regression: with ``ExtendedOptions/heteroskedastic`` the models have a noise whose standard deviation depends on the predictors, by a forest of
+    ///     ``ExtendedOptions/numVarianceTrees`` trees; nu and q have no effect on them. The other parts are not cross-validated
     ///   - grid: the settings to compare
     ///   - kFolds: the number of random folds, which follow from the seed
     ///   - foldsVec: the fold of every row, from 0, in place of random ones
-    ///   - lossFunction: for classification, the error that ``CrossValidation/oosError`` has and ``CrossValidation/best`` minimizes
+    ///   - lossFunction: the error that ``CrossValidation/oosError`` has and ``CrossValidation/best`` minimizes; the default is for regression the RMSE. With
+    ///     ``CvOptions/Loss/logDensity`` the models of the folds have other seeds, as in R
     ///   - probRuleClass: the probability above which the positive class is predicted
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func kFoldCv(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), grid: Grid, kFolds: Int = 5, foldsVec: [Int]? = nil,
-                                     lossFunction: CvOptions.Loss = .brier, probRuleClass: Double = 0.5, run: RunOptions = RunOptions()) throws -> CrossValidation {
+    public static func kFoldCv(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), extendedOptions: ExtendedOptions? = nil, grid: Grid,
+                                     kFolds: Int = 5, foldsVec: [Int]? = nil, lossFunction: CvOptions.Loss = .brier, probRuleClass: Double = 0.5,
+                                     run: RunOptions = RunOptions()) throws -> CrossValidation {
+        let regression = response.classLabels == nil && response.allClasses == nil
+        if !regression { try refuseHeteroskedastic(extendedOptions) }
         let points = grid.points(from: options)
         guard !points.isEmpty else { throw BartError.invalidArgument("the grid has no points") }
         let (fold, numFolds) = try foldsForC(kFolds, foldsVec, rows: data.rowCount)
         let (k, q, nu, alpha) = (points.map(\.k), points.map(\.q), points.map(\.nu), points.map(\.alpha))
         let trees = points.map { Int32(clamping: $0.numTrees) }
         var out: OpaquePointer?
-        try build(data, response, options, run) { table, y, o, progress, user in
-            let threads = try run.threadCount()
-            try k.map { $0 ?? .nan }.withUnsafeBufferPointer { k in
-                try q.withUnsafeBufferPointer { q in
-                    try nu.withUnsafeBufferPointer { nu in
-                        try alpha.withUnsafeBufferPointer { alpha in
-                            try trees.withUnsafeBufferPointer { trees in
-                                var g = bart_grid(num_points: Int32(points.count), k: k.baseAddress, q: q.baseAddress, nu: nu.baseAddress,
-                                                  alpha: alpha.baseAddress, num_trees: trees.baseAddress)
-                                try check(bart_k_fold_cv(table, y, o, &g, fold, numFolds, lossFunction.rawValue, probRuleClass, threads, progress, user, &out))
+        func predictFolds(_ e: UnsafePointer<bart_extended_options>?) throws {
+            try build(data, response, options, run) { table, y, o, progress, user in
+                let threads = try run.threadCount()
+                try k.map { $0 ?? .nan }.withUnsafeBufferPointer { k in
+                    try q.withUnsafeBufferPointer { q in
+                        try nu.withUnsafeBufferPointer { nu in
+                            try alpha.withUnsafeBufferPointer { alpha in
+                                try trees.withUnsafeBufferPointer { trees in
+                                    var g = bart_grid(num_points: Int32(points.count), k: k.baseAddress, q: q.baseAddress, nu: nu.baseAddress,
+                                                      alpha: alpha.baseAddress, num_trees: trees.baseAddress)
+                                    if let e {
+                                        try check(bart_regression_k_fold_cv(table, y, o, e, &g, fold, numFolds, lossFunction.rawValue, threads, progress, user, &out))
+                                    } else {
+                                        try check(bart_k_fold_cv(table, y, o, &g, fold, numFolds, lossFunction.rawValue, probRuleClass, threads, progress, user, &out))
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        if regression, let extendedOptions {
+            try extendedOptions.withCOptions(y: response.values, rows: data.rowCount) { try predictFolds($0) }
+        } else {
+            try predictFolds(nil)
+        }
         return try CrossValidation(Results(taking: out!), classLabels: response.classLabels, points: points)
     }
 
     /// R's `bartMachineCV()`: tries settings by cross-validation and builds the model of all rows with the best one, of the type that the response asks for: a ``BartModel`` for numbers or two
-    /// classes, a ``MulticlassModel`` (with the default method) for three or more classes.
+    /// classes, a ``MulticlassModel`` (with the default method) for three or more classes. For numbers it is an ``ExtendedModel`` if the chosen setting is heteroskedastic
+    /// (``CvOptions/heteroskedasticCvs``), and also with ``BartOptions/responseTransform`` where heteroskedastic models are tried.
     /// ``Bart/bartMachineCV(_:_:options:cvOptions:run:)`` and ``Bart/bartMachineMulticlassCV(_:_:options:multiclassOptions:cvOptions:run:)`` do the same for one
     /// kind.
     /// - Parameters:
     ///   - data: the predictors
     ///   - response: what to predict, one value per row
     ///   - options: the settings that the cross-validation does not choose
+    ///   - extendedOptions: for regression: with ``ExtendedOptions/heteroskedastic`` all models are heteroskedastic; ``ExtendedOptions/numVarianceTrees`` is the size of the forest
+    ///     of the variance, also with ``CvOptions/heteroskedasticCvs``. The other parts are not cross-validated
     ///   - cvOptions: the settings to try, the folds, the loss and the search
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func bartMachineClassesCV(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), cvOptions: CvOptions = CvOptions(),
-                             run: RunOptions = RunOptions()) throws -> CvFit<SavedModel> {
+    public static func bartMachineClassesCV(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), extendedOptions: ExtendedOptions? = nil,
+                             cvOptions: CvOptions = CvOptions(), run: RunOptions = RunOptions()) throws -> CvFit<SavedModel> {
+        if response.classLabels != nil || response.allClasses != nil {
+            try refuseHeteroskedastic(extendedOptions)
+        } else if extendedOptions != nil || cvOptions.triesHeteroskedastic {
+            return try regressionCrossValidated(data, response, options, extendedOptions ?? ExtendedOptions(), cvOptions, run)
+        }
         if response.allClasses != nil {
             let fit = try Bart.bartMachineMulticlassCV(data, response, options: options, cvOptions: cvOptions, run: run)
             return fit.with(.multiclass(fit.model))
         }
         let fit = try Bart.bartMachineCV(data, response, options: options, cvOptions: cvOptions, run: run)
         return fit.with(.bart(fit.model))
+    }
+
+    static func refuseHeteroskedastic(_ extendedOptions: ExtendedOptions?) throws {
+        guard extendedOptions?.heteroskedastic != true else { throw BartError.invalidArgument("heteroskedastic is for regression: it needs a numeric response") }
+    }
+
+    /// `bartMachineCV()` of a regression whose models may be heteroskedastic: the model is a `BartModel` or an `ExtendedModel`.
+    static func regressionCrossValidated(_ data: DataTable, _ response: Response, _ options: BartOptions, _ extendedOptions: ExtendedOptions, _ cvOptions: CvOptions,
+                                         _ run: RunOptions) throws -> CvFit<SavedModel> {
+        var parts = extendedOptions, tries = cvOptions
+        if parts.heteroskedastic {
+            guard tries.heteroskedasticCvs == nil else { throw BartError.invalidArgument("give heteroskedasticCvs or heteroskedastic, not both") }
+            (parts.heteroskedastic, tries.heteroskedasticCvs) = (false, [true])  // where the messages look for it too
+        }
+        return try parts.withCOptions(y: response.values, rows: data.rowCount) { e in
+            var isExtended = false
+            let fit: CvFit<SavedModel> = try crossValidated(data, response, options, tries, run, fit: { table, y, o, cv, threads, progress, user, handle, stats in
+                var plain: OpaquePointer?, extended: OpaquePointer?  // the engine sets one of them
+                let status = bart_fit_regression_cv(table, y, o, e, cv, threads, progress, user, &plain, &extended, &stats)
+                isExtended = extended != nil
+                handle = extended ?? plain
+                return status
+            }, model: { isExtended ? .extended(try ExtendedModel($0)) : .bart(try BartModel($0, classLabels: nil)) })
+            if run.printTreeIllustrations {
+                switch fit.model {
+                case .bart(let model): _ = try model.illustrated(run)
+                case .extended(let model): _ = try model.trees().illustrated(run)
+                default: break
+                }
+            }
+            return fit
+        }
     }
 
     /// R's `var_selection_by_permute_cv()`: which of the three rules of

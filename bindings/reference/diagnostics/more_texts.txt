@@ -1,0 +1,74 @@
+== predictive.functions
+above
+max
+statistic_3
+max.1
+max.2
+== predictive.log_parts
+variance
+skewness
+min
+max
+== predictive.poisson_default
+share_zeros
+variance
+skewness
+max
+== regions.mixed
+x2 > 0.8976
+x2 <= 0.8976 & x1 > 0.7506
+x2 <= 0.8976 & x1 <= 0.7506
+== regions.incomplete
+(x1 <= 0.2831 or missing) & g_b = 1
+x1 > 0.2831 & (g_a = 0 or missing)
+(x1 <= 0.2831 or missing) & (g_b = 0 or missing)
+x1 > 0.2831 & g_a = 1
+== regions.negative_binomial_new
+x2 > 0.8592
+x2 <= 0.7498 & g_c = 0
+x2 > 0.7498 & x2 <= 0.8592
+x2 <= 0.7498 & g_c = 1
+== regions.hurdle_new
+x2 > 0.7498 & x1 > 0.4634
+x2 <= 0.7498 & g_c = 0
+x2 <= 0.7498 & g_c = 1
+x2 > 0.7498 & x1 <= 0.4634
+== regions.class_new
+x2 > 0.1205 & x2 <= 0.4413
+x2 <= 0.1205
+x2 > 0.4413
+== regions.censored_new
+x2 <= 0.3097 & x1 > 0.4968
+x2 <= 0.3097 & x1 <= 0.4968
+x2 > 0.3097 & x2 <= 0.4687
+x2 > 0.4687
+== extrapolation.heteroskedastic
+x1
+
+x2
+x1, x2
+
+== extrapolation.class_parts
+x1
+
+x2
+x1, x2
+
+== extrapolation.ordinal
+x1
+
+x2
+x1, x2
+
+== extrapolation.quantile
+x1
+
+x2
+x1, x2
+
+== extrapolation.incomplete
+
+
+
+
+

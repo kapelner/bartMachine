@@ -19,6 +19,7 @@ from ._data import _missing, new_table, training_table
 from ._model import (
     ConvergenceDiagnostics, Options, PartialDependence, Progress, _both_given, _diagnose, _known_labels, _one_of, _options, _pd_plot, _say, _threads, _warn_of_new_data,
 )
+from ._model_checks import ModelChecks
 
 Floats = NDArray[np.float64]
 Results = dict[str, Floats]
@@ -94,7 +95,7 @@ class MulticlassImportance:
         return self.figure(num_var_plot).draw(ax)
 
 
-class MulticlassModel:
+class MulticlassModel(ModelChecks):
     """A model of three or more classes, made by :func:`bart_machine_multiclass`, :func:`bartmachine.bart_machine` (with more than two classes in y),
     :func:`bartmachine.bart_machine_load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied. The file holds the labels of the
     classes as texts, so a loaded model has them. New data are as for :class:`bartmachine.BartMachine`."""
@@ -108,6 +109,9 @@ class MulticlassModel:
 
     def __str__(self) -> str:
         return self.summary()
+
+    def _labels_of_checks(self) -> Sequence[Any] | None:
+        return self._labels
 
     def _codes(self, y: Any) -> NDArray[np.int32]:
         index = {label: k for k, label in enumerate(self._labels)}

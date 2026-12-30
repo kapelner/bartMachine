@@ -53,6 +53,13 @@ public sealed unsafe record ExtendedOptions
     /// <summary>The probability above which the confusion matrix of <see cref="ExtendedModel.Summary"/> predicts the positive class. Classification only.</summary>
     public double ProbRuleClass { get => o.ProbRule; init => o.ProbRule = value; }
 
+    /// <summary>Those of a regression whose only part may be the forest of the variance, with this number of trees or, if null, the engine's.</summary>
+    internal static ExtendedOptions OfNoise(bool heteroskedastic, int? numVarianceTrees)
+    {
+        var options = new ExtendedOptions { Heteroskedastic = heteroskedastic };
+        return numVarianceTrees is int trees ? options with { NumVarianceTrees = trees } : options;
+    }
+
     internal delegate void Use(Native.ExtendedOptions* options);
 
     /// <summary>Makes the struct for a call with this response, null if it is not one of a regression.</summary>
@@ -104,7 +111,7 @@ public sealed unsafe record ExtendedOptions
 /// version 3 of the model file, which R reads. A number of threads of 0 means one per processor.</remarks>
 public sealed unsafe class ExtendedModel : ISavedModel
 {
-    private readonly Native.ExtendedHandle model;
+    internal readonly Native.ExtendedHandle model;
 
     internal ExtendedModel(nint handle)
     {
@@ -199,6 +206,14 @@ public sealed unsafe class ExtendedModel : ISavedModel
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(response);
         ArgumentNullException.ThrowIfNull(options);
+        if (cvOptions?.NoiseKinds is { } kinds && kinds.Contains(true) && response.Labels == null && response.ManyClasses == null)
+        {
+            if (options.ResponseTransform != ResponseTransform.Log && kinds.Contains(false))
+            {
+                throw new ArgumentException("the best model may be a plain one: use Bart.BartMachineCV() or Bart.BartMachineClassesCV()");
+            }
+            return BartModel.FitCv(data, response, options, cvOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations).OfExtended();
+        }
         nint handle = 0, stats = 0;
         CvFit<ExtendedModel>? result = null;
         Bart.Call(data, response, options, progress, cancellationToken, (table, y, o, run) => (cvOptions ?? new CvOptions()).ForCall(data.Rows, cv =>
@@ -576,8 +591,11 @@ public sealed unsafe class ExtendedModel : ISavedModel
         return test == null ? text : HeldOut(test, text, numThreads).Text;
     }
 
+    /// <summary>The classes in the order of their codes; null for a regression.</summary>
+    internal IReadOnlyList<string>? CodedClasses => Kind == ModelKind.Ordinal ? Labels : IsClassification ? [Labels[1], Labels[0]] : null;
+
     private (NamedArrays Errors, string Text) HeldOut(HeldOutData test, string text, int numThreads) =>
-        test.Of(text, Kind == ModelKind.Ordinal ? Labels : IsClassification ? [Labels[1], Labels[0]] : null,
+        test.Of(text, CodedClasses,
             (table, y, _, results) => Native.bart_extended_held_out_errors(model, table, y, Bart.Threads(numThreads), results));
 
     /// <summary>The list that R's summary() returns, unrounded. An ordinal model has "misclassification_error", but no "rhat".</summary>

@@ -233,3 +233,19 @@ using WrapperModel counts = Bart.BartMachineCount(train, claims, options, new Wr
 NamedArrays c = counts.PredictCount(test, exposure: [10]);                     // of a new count over 10 years: mean, lower, upper, pi_lower, ...
 Check(c.Vector("mean").Zip(c.Vector("pi_upper")).All(p => p.First <= p.Second));
 ```
+
+## 15. Is the fitted model right? Calibration, posterior predictive checks, extrapolation
+
+Every model has `CheckCalibration`, `LogPredictiveDensity`, `CheckPosteriorPredictive`, `CheckSurvivalPredictions`, `CheckCausalAssumptions`,
+`CheckSystematicErrorRegions` and `CheckExtrapolation`; those that a check is not for are refused with R's reason. The first argument is the training data (null for a loaded model, with new data).
+
+```csharp
+using ModelCheck calibration = model.CheckCalibration(train, new CheckOptions { KFolds = 3, Seed = 1 }, numThreads: 2);   // or NewData = test, NewY = yTest instead of folds
+Console.Write(calibration);                                          // R's table: small p-values speak against the model
+Check(calibration.Coverage!.Rows == 99 && calibration.Figure != null);   // also Pit, Histogram; R's plot
+using ModelCheck ownStatistic = model.CheckPosteriorPredictive(train,
+    new CheckOptions { Statistics = ["mean", "max", new Statistic("above_10", v => v.Count(a => a > 10))], Seed = 1 }, numThreads: 2);
+Console.WriteLine(string.Join(", ", ownStatistic.Table!.Texts("statistic").Zip(ownStatistic.Table.Numbers("p_value"))));
+bool?[] far = model.CheckExtrapolation(train, test).Table!.Truths("flagged");   // rows unlike the training data
+Check(far.Length == test.Rows);
+```

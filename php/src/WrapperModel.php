@@ -18,6 +18,8 @@ use FFI\CData;
  */
 final class WrapperModel
 {
+    use ModelChecks;
+
     private ?CData $model;
     /** Kept so that the library outlives the model at the end of the script */
     private readonly FFI $ffi;
@@ -377,6 +379,12 @@ final class WrapperModel
     {
         $this->model = null; // it is the other object's
         throw new \LogicException('a model cannot be cloned: use unserialize(serialize($model))');
+    }
+
+    /** @return array{int, CData, ?list<string>} for ModelChecks: BART_OF_WRAPPER of bart.h, the model and the labels by their codes */
+    private function checked(): array
+    {
+        return [3, $this->handle(), null];
     }
 
     /** @internal */
