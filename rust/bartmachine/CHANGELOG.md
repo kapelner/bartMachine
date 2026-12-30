@@ -12,6 +12,10 @@ functions and a flag to stop long calls.
 
 Added since the first draft:
 
+- R's checks of fitted models: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (with functions of yours, `Statistic::function`),
+  `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, methods of the kinds of model that each is for, with a
+  struct of options each (`CalibrationOptions`, ...). The results have R's tables, print as R prints them (`text(digits)` for other digits) and have R's figures, which
+  `plot::check_calibration` and its relatives draw again. The training data are `&table`, or `None` where the options have new data.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.

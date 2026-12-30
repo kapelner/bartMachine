@@ -122,6 +122,26 @@ use, err := model.Tidy(bartmachine.CountSplits)                                 
 
 `SummaryValues` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `Tidy` and `Augment`.
 
+## The checks of a fitted model
+
+R's `check_calibration()`, `log_predictive_density()`, `check_posterior_predictive()`, `check_survival_predictions()`, `check_causal_assumptions()`,
+`check_systematic_error_regions()` and `check_extrapolation()`, methods of the kinds of model that each is for. Printed, a result is what R prints; `Figure` (or `Figures`) is R's plot.
+
+```go
+calibration, err := model.CheckCalibration(ctx, x, nil)                        // by cross-validation; or NewData and NewY in the options
+fmt.Println(calibration)                                                       // calibration.Table.PValue, .Pit, .Coverage, ...
+density, err := model.LogPredictiveDensity(ctx, x, nil)                        // to compare models: larger is better
+own := bartmachine.DefaultPosteriorPredictiveOptions()
+own.Statistics = []bartmachine.Statistic{{Statistic: "mean"}, {Name: "largest", Function: func(y []float64) float64 { return slices.Max(y) }}}
+simulated, err := model.CheckPosteriorPredictive(ctx, x, own)
+regions, err := model.CheckSystematicErrorRegions(ctx, x, nil)
+far, err := model.CheckExtrapolation(ctx, x, newHomes, nil)                    // far.Table.Flagged
+ofSurvival, err := survival.CheckSurvivalPredictions(ctx, covariates, nil)
+ofEffects, err := causal.CheckCausalAssumptions(ctx, covariates, nil)
+```
+
+A model from a file does not have its training data: it can check its predictions of new data (nil for the training data), and refuses the rest.
+
 ## Indexing
 
 Every index the package takes or returns counts from 0, as Go does: posterior samples, trees, nodes (0 is the root) and their `left` daughters,
@@ -130,7 +150,8 @@ Every index the package takes or returns counts from 0, as Go does: posterior sa
 `WrapperModel.FitResults` and `WrapperModel.PredictRecurrent` (the position in the grid `times` of `WrapperModel.SummaryValues`). Where R or the C interface
 counts from 1 the package converts.
 The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a leaf, is NaN. The printed text of
-the convergence diagnostics is R's, so it numbers rows from 1.
+the convergence diagnostics is R's, so it numbers rows from 1. In the checks of a fitted model `Nearest` of `CheckExtrapolation` is a row from 0, while the numbers of
+folds and regions (`Folds`, `RegionOfRecord`) are R's, from 1.
 
 ## For AI coding agents
 

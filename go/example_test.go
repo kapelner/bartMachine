@@ -604,6 +604,42 @@ func ExampleModel_BartMachineConvergenceDiagnostics() {
 	// converged: false; largest R-hat of f(x): 1.814
 }
 
+// Is the model any good? The tests of its calibration (a small p-value speaks against it), a posterior predictive check with a function of one's own, and rows
+// that are unlike the training data.
+func ExampleModel_CheckCalibration() {
+	ctx := context.Background()
+	d := exampleData()
+	x := d.table()
+	model, err := bartmachine.BartMachine(ctx, x, bartmachine.Values(d.y), exampleOptions())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer model.Close()
+	opts := bartmachine.DefaultCalibrationOptions() // each fold of the training data is predicted by a model of the others; or NewData and NewY
+	opts.KFolds, opts.Seed = 3, bartmachine.Seed(1)
+	calibration, err := model.CheckCalibration(ctx, x, opts)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println(calibration.Table.Test, len(calibration.Coverage.Level)) // fmt.Println(calibration) prints what R prints
+
+	own := bartmachine.DefaultPosteriorPredictiveOptions()
+	own.Statistics = []bartmachine.Statistic{{Statistic: "mean"}, {Name: "largest", Function: func(y []float64) float64 { return slices.Max(y) }}}
+	simulated, _ := model.CheckPosteriorPredictive(ctx, x, own)
+	fmt.Println(simulated.Table.Statistic, simulated.Table.NumDraws)
+
+	far := bartmachine.NewTable().Numbers("x1", []float64{0.5, 9}).Numbers("x2", []float64{0.5, 0.5}).Numbers("x3", []float64{0.5, 0.5}).
+		Numbers("x4", []float64{0.5, 0.5}).Factor("region", []string{"south", "south"})
+	unlike, _ := model.CheckExtrapolation(ctx, x, far, nil)
+	fmt.Printf("%q\n", unlike.Table.Outside)
+	// Output:
+	// [location spread skewness omnibus] 99
+	// [mean largest] [1000 1000]
+	// ["" "x1"]
+}
+
 // A permutation test can stop early, as R's stop_alpha lets it: once so many permuted models fit at least as well as the model that its p-value
 // must be above stop_alpha. LinearityTest is R's linearity_test(): a model of the residuals of a linear model, whose fit is better than that of
 // its null draws (sign flips of the residuals, not permutations) if the response is not linear in the data.
