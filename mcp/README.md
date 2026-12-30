@@ -41,7 +41,7 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `check_extrapolation` | New rows that are unlike the training data, whose predictions are extrapolations |
 | `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves and f(x) at training rows (for models fit with `num_chains` >= 2; f(x) with the linear part and the random intercepts, if the model has them) |
 | `partial_dependence` | The average prediction across quantiles of one predictor, with a band; of an ordinal model the average probability of every level, and the latent mean |
-| `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y; with `quantile` the check loss of a quantile model; with `ordered_levels` that of an ordinal model, also with a linear part and random intercepts |
+| `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y; with `quantile` the check loss of a quantile model; with `heteroskedastic` that of a model of varying noise, and with `log_density` the mean log predictive density too; with `ordered_levels` that of an ordinal model, also with a linear part and random intercepts |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |
 
 ### Checks of a model

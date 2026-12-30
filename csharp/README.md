@@ -82,6 +82,11 @@ double[] errors = tuned.CvStats.Vector("oos_error");               // of the set
 double[] mean = tuned.Model.Predict(newData);
 ```
 
+`CvOptions` also has `AlphaCvs`, `NumCutsCvs`, `SampleKCvs`, `SparseCvs` and `HeteroskedasticCvs`. For regression the RMSE decides or, with
+`LossFunction = CvLoss.LogDensity`, minus the mean log predictive density of the held-out responses, which judges the noise too, not only the mean.
+`HeteroskedasticCvs = [false, true]` compares models with a constant variance of the noise with heteroskedastic ones, by that density unless another loss is given.
+If a heteroskedastic model is chosen, it is `tuned.Extended`, an `ExtendedModel`, and `tuned.Model` is null; `Bart.BartMachineClassesCV` gives either kind as its `Model`.
+
 `Bart.KFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.VarSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `verbose: true` prints R's messages and warnings; without it nothing is printed.
 `printTreeIllustrations: true` draws the trees of a new model to PNG files in the working directory, one per posterior

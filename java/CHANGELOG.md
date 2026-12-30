@@ -11,6 +11,10 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bartPredictForTestData` and `kFoldCv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.
+- Cross-validation of the noise of a regression, as R's `loss_function = "log_density"` and `heteroskedastic_cvs`: `CvOptions.Loss.RMSE` and `LOG_DENSITY` (minus the mean log
+  predictive density of the held-out responses; `CrossValidation.logDensity()` and `pointwiseLogDensity()`), `heteroskedasticCvs`, `heteroskedastic` and `numVarianceTrees` of
+  `CvOptions`, and forms of `Bart.kFoldCv` with `ExtendedOptions` for a numeric response. A heteroskedastic model that `Bart.bartMachineCV` chooses is `CvFit.extended()`, and
+  `CvFit.model()` is then null; `Bart.bartMachineClassesCV` has either kind as `model()`.
 - `BartOptions.k()` is now an `OptionalDouble`, empty unless it is given: the engine then takes 2, or 5 with a quantile, so models without one are the same as before. Code that reads it as a number has to
   allow for that.
 - Nonparametric errors, as R's `nonparametric_errors` and `error_prior`: `BartOptions.Builder.nonparametricErrors(true)` and `errorPrior(ErrorPrior)` for `Bart.bartMachineExtended`. The

@@ -1213,7 +1213,9 @@ export class Session {
     const numFolds = a.k_folds ?? 5;
     this.#checkFolds(numFolds, column.length);
     const settings = { numTrees: 50, ...bartSettings(a) };
+    const noise = ["heteroskedastic", "log_density"].filter((name) => a[name]);
     if (a.ordered_levels !== undefined) {
+      if (noise.length) throw new ToolError(`${noise.join(", ")}: only for a regression`);
       wantsQuantile(a, false);
       wantsLog(a, column, false);
       const { y, ordinal } = this.#ordered(column, a, this.#parts(a, table, X)), { levels } = ordinal;
@@ -1232,15 +1234,20 @@ export class Session {
     }
     let f = { kind: "regression", labels: [], y: column };
     const labelled = this.#labelled(column), quantile = wantsQuantile(a, !labelled), given = wantsLog(a, column, !labelled) ? { responseTransform: "log" } : {};
+    if (noise.length && labelled) throw new ToolError(`${noise.join(", ")}: only for a regression`);
+    if (noise.length && a.quantile !== undefined) {
+      throw new ToolError(`quantile does not take ${noise.join(", ")}: a quantile model is not one of the distribution of the response`);
+    }
+    const more = { ...(a.heteroskedastic ? { heteroskedastic: true } : {}), ...(a.log_density ? { lossFunction: "log_density" } : {}) };
     if (labelled) {
       const classes = this.#classes(column);
       if (classes.length > 2) return { task: "multiclass", ...(await this.#outOfFold(X, column, classes, settings, numFolds)) };
       f = { kind: "classification", labels: this.#labels(classes), probRule: 0.5, y: column.map(text) };
     }
-    const { predictions, errors } = await bm.kFoldCv(X, f.y, {}, { kFolds: numFolds, ...this.#response(f), ...settings, ...given, ...quantile });
+    const { predictions, errors } = await bm.kFoldCv(X, f.y, {}, { kFolds: numFolds, ...this.#response(f), ...settings, ...given, ...quantile, ...more });
     if (a.quantile !== undefined) return { task: f.kind, ...Object.fromEntries(QUANTILE_ERRORS.map((name) => [name, errors[name][0]])), ...quantile };
     return {
-      task: f.kind, ...this.#errors(f, f.y, predictions.column(0)),
+      task: f.kind, ...this.#errors(f, f.y, predictions.column(0)), ...(a.log_density ? { log_density: errors.log_density[0] } : {}),
       ...(given.responseTransform ? { response_transform: "log", scale: "y: the errors of predictions of y, which compare with those of a model of y" } : {}),
     };
   }

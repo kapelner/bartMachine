@@ -173,6 +173,17 @@ end
     @test same_values([s.k; s.nu; s.q; s.num_trees; s.oos_error; s.alpha], want["tuned.stats"])
     @test tuned.model isa BartExtendedModel && is_log_response(tuned.model) && kind(tuned.model) === :log_response
     @test same_values(predict(tuned.model, map(c -> c[1:9], X)), want["tuned.mean"])
+    forest = (; num_variance_trees = 5, k_folds = 3, folds_vec = folds, response_transform = :log)
+    cv = k_fold_cv(X, time; heteroskedastic = true, loss_function = :log_density, forest..., EX_OPTIONS...)
+    for (name, values) in ("y_hat" => cv.predictions, "L1_err" => cv.L1, "L2_err" => cv.L2, "rmse" => cv.rmse, "PseudoRsq" => cv.pseudo_rsq, "log_density" => cv.log_density,
+            "pointwise_log_density" => cv.pointwise_log_density)
+        @test same_values(values, want["cv_hetero.$name"])
+    end
+    tuned = bart_machine_cv(X, time; num_trees_cvs = [5, 10], k_cvs = [2, 3], nu_q_cvs = [(3, 0.9)], heteroskedastic_cvs = [false, true], forest..., others...)
+    s = tuned.cv_stats
+    @test same_values([s.k; s.nu; s.q; s.num_trees; s.oos_error; s.alpha; s.heteroskedastic], want["tuned_hetero.stats"])
+    @test is_log_response(tuned.model) && is_heteroskedastic(tuned.model) == (s.heteroskedastic[1] == 1)
+    @test same_values(predict(tuned.model, map(c -> c[1:9], X)), want["tuned_hetero.mean"])
     of_log = bart_machine(X, log.(time); EX_OPTIONS...)
     by_hand = exp.(bart_machine_get_posterior(of_log, X) .+ get_sigsqs(of_log)' ./ 2)
     @test isapprox(predict(fit_extended_reference("of_log"), X), vec(sum(by_hand; dims = 2)) ./ size(by_hand, 2); rtol = 1e-10)

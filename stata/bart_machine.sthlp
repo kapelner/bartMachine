@@ -169,13 +169,13 @@ need a regression, and the cloglog link takes neither of the first two. Name the
 predictions (see {helpb bartmachine_p}), {cmd:get_linear_part} the draws of the linear part and the intercepts, {cmd:get_cutpoints} those of the cutpoints (both: {helpb bartmachine_draws}), and
 {helpb bart_machine_survival##bart_machine_aft_survival:bart_machine_aft_survival} the survival curves of a censored time. {helpb get_var_counts_over_chain##get_var_props_over_chain:get_var_props_over_chain}, {helpb investigate_var_importance##interaction_investigator:interaction_investigator} and
 {helpb get_var_counts_over_chain} describe their trees; the commands that fit models again
-do not take them.
+do not take them, but {helpb bart_machine_cv} takes {opt heteroskedastic}, and {helpb k_fold_cv} follows such a model.
 
 {pstd}
 {opt response_transform(log)} is R's {cmd:response_transform = "log"}: the model is fitted to the logarithm of {depvar}, and {cmd:predict} gives the mean of {depvar} itself, exp(f + sigma^2/2) averaged over
 the draws, with its intervals and draws on the scale of {depvar}. All else is on the scale of the logarithm: {cmd:e(sigsq_mean)}, {cmd:predict, sd}, the linear part, the summary and
 {helpb check_assumption}. It can be combined with the options above but {opt censored()}, {opt y_upper()} and {opt ordinal}. {helpb bart_machine_cv} takes it too, and
-{helpb k_fold_cv} follows a model that has none of the other options; the other commands that fit models again do not.
+{helpb k_fold_cv} follows a model that has none of the other options but {opt heteroskedastic}; the other commands that fit models again do not.
 
 {pstd}
 {opt quantile(p)} is R's {cmd:quantile = p}, quantile BART: the errors are asymmetric Laplace, so that {cmd:predict}, its credible intervals and draws are of the {it:p} quantile of {depvar}. It can be

@@ -1270,7 +1270,10 @@ class Session:
         folds = a.get("k_folds", 5)
         self._check_folds(folds, len(column))
         settings = {"num_trees": 50, **bart_settings(a)}
+        noise = [name for name in ("heteroskedastic", "log_density") if a.get(name)]
         if "ordered_levels" in a:
+            if noise:
+                raise ToolError(f"{', '.join(noise)}: only for a regression")
             wants_quantile(a, False)
             wants_log(a, column, False)
             y, ordinal = self._ordered(column, a, self._parts(a, table, X))
@@ -1284,6 +1287,11 @@ class Session:
         labelled = self._labelled(a, column)
         quantile = wants_quantile(a, not labelled)
         given = {"response_transform": "log"} if wants_log(a, column, not labelled) else {}
+        if noise and labelled:
+            raise ToolError(f"{', '.join(noise)}: only for a regression")
+        if quantile and noise:
+            raise ToolError(f"quantile does not take {', '.join(noise)}: a quantile model is not one of the distribution of the response")
+        more: dict[str, Any] = {**({"heteroskedastic": True} if "heteroskedastic" in noise else {}), **({"loss_function": "log_density"} if "log_density" in noise else {})}
         if labelled:
             y, classes = self._classification(column)
             if len(classes) > 2:
@@ -1291,11 +1299,12 @@ class Session:
             f = Fitted(None, "classification", self._labels(classes), X=X, y=self._array([text(v) for v in y]), settings=settings)
         else:
             f = Fitted(None, "regression", X=X, y=self._array(column), settings=settings)
-        cv = bm.k_fold_cv(f.X, f.y, k_folds=folds, **self._response(f), **settings, **given, **quantile, **self.threads)
+        cv = bm.k_fold_cv(f.X, f.y, k_folds=folds, **self._response(f), **settings, **given, **quantile, **more, **self.threads)
         if quantile:
             return {"task": f.kind, **{name: float(cv.errors[name][0]) for name in QUANTILE_ERRORS}, **quantile}
         said = {**given, "scale": "y: the errors of predictions of y, which compare with those of a model of y"} if given else {}
-        return {"task": f.kind, **self._errors(f, f.y, cv.predictions[:, 0]), **said}
+        density = {"log_density": float(cv.errors["log_density"][0])} if "log_density" in noise else {}
+        return {"task": f.kind, **self._errors(f, f.y, cv.predictions[:, 0]), **density, **said}
 
     def linearity_test(self, a: Arguments) -> Any:
         table = self._frame(a)

@@ -365,8 +365,16 @@ export function createWasmApi(module, io) {
       return { promise: done.promise.then((models) => Array.from(models, (model) => new CoreModel(model))), stop() {} };
     },
     k_fold_cv: (...args) => job(() => module.k_fold_cv(...args)),
+    regression_k_fold_cv: (...args) => job(() => module.regression_k_fold_cv(...args)),
     fit_cv: (...args) => chosen(job(() => module.fit_cv(...args)), CoreModel),
     fit_extended_cv: (...args) => chosen(job(() => module.fit_extended_cv(...args)), CoreExtended),
+    fit_regression_cv(...args) {
+      const done = job(() => module.fit_regression_cv(...args));
+      return {
+        promise: done.promise.then(([model, entries, said, extended]) => [new (extended ? CoreExtended : CoreModel)(model), entries, said, extended]),
+        stop() {},
+      };
+    },
     fit_multiclass_cv: (...args) => chosen(job(() => module.fit_multiclass_cv(...args)), CoreMulticlass),
     select_variables_cv: (...args) => job(() => module.select_variables_cv(...args)),
     fit_messages: (...args) => unwrap(module.fit_messages(...args)),

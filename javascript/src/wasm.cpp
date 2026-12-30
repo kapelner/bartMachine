@@ -1154,21 +1154,36 @@ val deserialize_bcf(const val& given) {
   });
 }
 
+// The columns of a grid by the names of the engine, those that it has
+bart::Grid grid_of(const val& points, int num_points) {
+  bart::Grid grid;
+  grid.num_points = num_points;
+  const auto has = [&](const char* name) { return points.hasOwnProperty(name); };
+  if (has("k")) grid.k = numbers_of<double>(points["k"]);
+  if (has("q")) grid.q = numbers_of<double>(points["q"]);
+  if (has("nu")) grid.nu = numbers_of<double>(points["nu"]);
+  if (has("alpha")) grid.alpha = numbers_of<double>(points["alpha"]);
+  if (has("num_trees")) grid.num_trees = numbers_of<int>(points["num_trees"]);
+  return grid;
+}
+
 // R's k_fold_cv() at every point, as results
 val k_fold_cv(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& points, int num_points,
               const val& fold, int num_folds, int loss, double prob_rule) {
   return guarded([&] {
     const Problem p(table, y, classification, given);
-    bart::Grid grid;
-    grid.num_points = num_points;
-    const auto has = [&](const char* name) { return points.hasOwnProperty(name); };
-    if (has("k")) grid.k = numbers_of<double>(points["k"]);
-    if (has("q")) grid.q = numbers_of<double>(points["q"]);
-    if (has("nu")) grid.nu = numbers_of<double>(points["nu"]);
-    if (has("alpha")) grid.alpha = numbers_of<double>(points["alpha"]);
-    if (has("num_trees")) grid.num_trees = numbers_of<int>(points["num_trees"]);
-    return results_of(bart::k_fold_cv(p.data.table, p.y.data(), p.options, grid, numbers_of<int>(fold), num_folds, static_cast<bart::CvLoss>(loss), prob_rule,
-                                      threads, report_to(on_progress)));
+    return results_of(bart::k_fold_cv(p.data.table, p.y.data(), p.options, grid_of(points, num_points), numbers_of<int>(fold), num_folds,
+                                      static_cast<bart::CvLoss>(loss), prob_rule, threads, report_to(on_progress)));
+  });
+}
+
+// The same for a regression that may be heteroskedastic
+val regression_k_fold_cv(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& extended,
+                         const val& points, int num_points, const val& fold, int num_folds, int loss) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    return results_of(bart::regression_k_fold_cv(p.data.table, p.y.data(), extended_options_of(given, extended, false), grid_of(points, num_points),
+                                                 numbers_of<int>(fold), num_folds, static_cast<bart::CvLoss>(loss), threads, report_to(on_progress)));
   });
 }
 
@@ -1184,6 +1199,7 @@ bart::CvOptions cv_options_of(const val& given) {
   if (has("num_cuts_cvs")) o.num_cuts_cvs = numbers_of<int>(given["num_cuts_cvs"]);
   if (has("sample_k_cvs")) o.sample_k_cvs = numbers_of<int>(given["sample_k_cvs"]);
   if (has("sparse_cvs")) o.sparse_cvs = numbers_of<int>(given["sparse_cvs"]);
+  if (has("heteroskedastic_cvs")) o.heteroskedastic_cvs = numbers_of<int>(given["heteroskedastic_cvs"]);
   if (has("folds")) o.folds = numbers_of<int>(given["folds"]);
   if (has("search")) o.search = static_cast<bart::CvSearch>(given["search"].as<int>());
   if (has("loss")) o.loss = static_cast<bart::CvLoss>(given["loss"].as<int>());
@@ -1224,6 +1240,22 @@ val fit_extended_cv(const val& table, const val& y, bool classification, const v
     bart::ExtendedCvModel r = bart::fit_extended_cv(p.data.table, p.y.data(), p.options, cv, threads, report_to(on_progress));
     const std::string said = bart::cv_win_message(p.options, cv, r.stats) + bart::fit_messages(p.data.table, r.options, "1", false);
     return chosen_model(val(std::make_shared<Extended>(std::move(r.model))), r.stats, said);
+  });
+}
+
+// The same for a regression whose models may be heteroskedastic; a fourth element says whether the model is an extended one
+val fit_regression_cv(const val& table, const val& y, bool classification, const val& given, int threads, const val& on_progress, const val& extended,
+                      const val& cv_given, bool whole) {
+  return guarded([&] {
+    const Problem p(table, y, classification, given);
+    const auto o = extended_options_of(given, extended, false);
+    const bart::CvOptions cv = cv_options_of(cv_given);
+    bart::RegressionCvModel r = bart::fit_regression_cv(p.data.table, p.y.data(), o, cv, threads, report_to(on_progress));
+    const std::string said = bart::cv_win_message(o, cv, r.stats) + bart::fit_messages(p.data.table, r.options, "1", whole);
+    const bool is_extended = r.extended != nullptr;
+    val out = chosen_model(is_extended ? val(std::make_shared<Extended>(std::move(*r.extended))) : val(std::make_shared<Model>(std::move(*r.model))), r.stats, said);
+    out.call<void>("push", is_extended);
+    return out;
   });
 }
 
@@ -1736,8 +1768,10 @@ EMSCRIPTEN_BINDINGS(bartmachine) {
   emscripten::function("deserialize", &deserialize);
   emscripten::function("replicates", &replicates);
   emscripten::function("k_fold_cv", &k_fold_cv);
+  emscripten::function("regression_k_fold_cv", &regression_k_fold_cv);
   emscripten::function("fit_cv", &fit_cv);
   emscripten::function("fit_extended_cv", &fit_extended_cv);
+  emscripten::function("fit_regression_cv", &fit_regression_cv);
   emscripten::function("cv_try_messages", &cv_try_messages);
   emscripten::function("fit_messages", &fit_messages);
   emscripten::function("permutations_warning", &permutations_warning);

@@ -79,7 +79,7 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `extract_raw_node_data`, `node_prediction_training_data`, `get_projection_weights` | the nodes of the trees of a posterior sample, the leaves that observations reach and share, the projection weights of the training observations |
 | `dummify_data predictors, generate(stub)` | the model matrix that the trees split on (R's `dummify_data()`) |
 | `k_fold_cv` | cross-validation over a grid of hyperparameters (R's `k_fold_cv()` at every point) |
-| `bart_machine_cv depvar predictors` | the model with the best hyperparameters, over a grid or by a search (R's `bartMachineCV()`): `e(cv_stats)`, `e(cv_trials)` |
+| `bart_machine_cv depvar predictors` | the model with the best hyperparameters, over a grid or by a search (R's `bartMachineCV()`), also with `sample_k_cvs()`, `sparse_cvs()` and `heteroskedastic_cvs()`: `e(cv_stats)`, `e(cv_trials)` |
 | `rmse_by_num_trees` | RMSE by number of trees |
 | `bart_predict_for_test_data` | predictions of test data and their errors as R computes them, or the errors of given predictions (L1, L2, RMSE, pseudo R²; misclassification, Brier score, log loss) |
 | `plot_convergence_diagnostics`, `plot_y_vs_yhat` | how the sampler went; fitted against actual values |

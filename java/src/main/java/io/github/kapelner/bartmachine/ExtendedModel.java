@@ -81,6 +81,12 @@ public final class ExtendedModel implements SavedModel {
 
     /** {@link Bart#bartMachineExtendedCV}. */
     static CvFit<ExtendedModel> fitCv(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        if (cvOptions.triesHeteroskedastic() && !response.isClassification()) {
+            if (options.responseTransform() != BartOptions.ResponseTransform.LOG && !cvOptions.onlyHeteroskedastic()) {
+                throw new IllegalArgumentException("the best model may be a plain one: use Bart.bartMachineCV() or Bart.bartMachineClassesCV()");
+            }
+            return BartModel.fitCv(data, response, options, cvOptions, run).ofExtended();
+        }
         List<CvFit<ExtendedModel>> result = new ArrayList<>();
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment cv = cvOptions.forCall(data.rows(), arena);

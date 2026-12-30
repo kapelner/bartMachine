@@ -144,6 +144,37 @@ PredictiveScores normal_scores(const std::vector<double>& means, const std::vect
   return out;
 }
 
+std::vector<double> normal_ln_density(const std::vector<double>& means, const std::vector<double>& variances, const std::vector<double>& y,
+                                      const std::vector<double>& weights, int num_threads) {
+  const int n = static_cast<int>(y.size()), G = static_cast<int>(variances.size());
+  check_that(G >= 1 && means.size() == static_cast<std::size_t>(n) * G && (weights.empty() || weights.size() == variances.size()),
+             "predictive scores: the sizes of the draws and the responses do not agree");
+  std::vector<double> sd(G), ln_sd(G), out(n);
+  for (int g = 0; g < G; g++) {
+    sd[g] = std::sqrt(variances[g]);
+    ln_sd[g] = portable_log(sd[g]);
+  }
+  parallel_blocks(n, num_threads, [&]() {
+    return [&, ln = std::vector<double>(G)](int i) mutable {
+      for (int g = 0; g < G; g++) {
+        const double z = (y[i] - means[static_cast<std::size_t>(g) * n + i]) / sd[g];
+        ln[g] = -0.5 * (CHECKS_LN_2PI + z * z) - ln_sd[g];
+      }
+      if (weights.empty()) {
+        out[i] = ln_mean_exp(ln);
+        return;
+      }
+      const double largest = *std::max_element(ln.begin(), ln.end());
+      double sum = 0;
+      for (int g = 0; g < G; g++) {
+        sum += weights[g] * portable_exp(ln[g] - largest);
+      }
+      out[i] = std::isfinite(largest) ? largest + portable_log(sum) : largest;
+    };
+  });
+  return out;
+}
+
 PredictiveScores count_scores(const std::vector<double>& means, const std::vector<double>& dispersion, const std::vector<double>& y, int G, int num_threads) {
   const int n = static_cast<int>(y.size());
   check_that(G >= 1 && means.size() == static_cast<std::size_t>(n) * G && (dispersion.empty() || dispersion.size() == static_cast<std::size_t>(G)),

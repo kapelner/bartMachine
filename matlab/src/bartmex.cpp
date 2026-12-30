@@ -531,6 +531,7 @@ bart::CvOptions cv_options_of(const mxArray* given) {
   if (const mxArray* v = field(given, "num_cuts_cvs")) o.num_cuts_cvs = integers_of(v, "NumCutsCvs");
   if (const mxArray* v = field(given, "sample_k_cvs")) o.sample_k_cvs = integers_of(v, "SampleKCvs");
   if (const mxArray* v = field(given, "sparse_cvs")) o.sparse_cvs = integers_of(v, "SparseCvs");
+  if (const mxArray* v = field(given, "heteroskedastic_cvs")) o.heteroskedastic_cvs = integers_of(v, "HeteroskedasticCvs");
   if (const mxArray* v = field(given, "folds")) o.folds = integers_of(v, "Folds");
   if (const mxArray* v = field(given, "num_folds")) o.num_folds = integer_of(v, "KFolds");
   if (const mxArray* v = field(given, "search")) o.search = static_cast<bart::CvSearch>(integer_of(v, "Search"));
@@ -1374,6 +1375,20 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       out[0] = keep_extended(std::move(m.model));
       out[1] = results_of(m.stats);
     });
+  } else if (command == "xfit_regression_cv") {
+    // (data, y, options, extended options, options of the cross-validation): the model of a regression that may be heteroskedastic, the results, and
+    // whether the model is an extended one
+    arguments(5);
+    const Problem p(in[1], in[2], in[3]);
+    const bart::ExtendedFitOptions o = extended_options_of(p.call.options, in[4], p.data.table.num_rows);
+    const bart::CvOptions cv = cv_options_of(in[5]);
+    watched(p.call.progress, [&](const bart::ShareDone& report) {
+      bart::RegressionCvModel m = bart::fit_regression_cv(p.data.table, p.y.data(), o, cv, p.call.num_threads, report);
+      const bool extended = m.extended != nullptr;
+      out[0] = extended ? keep_extended(std::move(*m.extended)) : keep(std::move(*m.model));
+      out[1] = results_of(m.stats);
+      out[2] = mxCreateLogicalScalar(extended);
+    });
   } else if (command == "cv_messages") {  // (options, options of the cross-validation, [] or its results): what R prints of the settings
     arguments(3);
     const Call c = call_of(in[1]);
@@ -1396,7 +1411,9 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       out[0] = results_of(bart::select_variables_cv(p.data.table, p.y.data(), p.call.options, o, p.call.num_threads, report));
       out[1] = features_of(p);
     });
-  } else if (command == "cv") {  // (data, y, options, grid, folds, number of folds, loss, prob rule): R's k_fold_cv() at every point of the grid
+  } else if (command == "cv" || command == "xcv") {
+    // (data, y, options, grid, folds, number of folds, loss, prob rule): R's k_fold_cv() at every point of the grid; xcv: that of a regression that may be
+    // heteroskedastic, with the extended options instead of the prob rule
     arguments(8);
     const Problem p(in[1], in[2], in[3]);
     require(mxIsStruct(in[4]), "the grid must be a struct");
@@ -1418,9 +1435,12 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     const std::vector<int> fold = integers_of(in[5], "Folds");
     const int num_folds = integer_of(in[6], "KFolds");
     const auto loss = static_cast<bart::CvLoss>(integer_of(in[7], "Loss"));
-    const double prob_rule = scalar_of(in[8]);
+    const bool may_vary = command == "xcv";
+    const bart::ExtendedFitOptions o = may_vary ? extended_options_of(p.call.options, in[8], p.data.table.num_rows) : bart::ExtendedFitOptions();
+    const double prob_rule = may_vary ? 0.5 : scalar_of(in[8]);
     watched(p.call.progress, [&](const bart::ShareDone& report) {
-      out[0] = results_of(bart::k_fold_cv(p.data.table, p.y.data(), p.call.options, grid, fold, num_folds, loss, prob_rule, p.call.num_threads, report));
+      out[0] = results_of(may_vary ? bart::regression_k_fold_cv(p.data.table, p.y.data(), o, grid, fold, num_folds, loss, p.call.num_threads, report)
+                                   : bart::k_fold_cv(p.data.table, p.y.data(), p.call.options, grid, fold, num_folds, loss, prob_rule, p.call.num_threads, report));
     });
   } else if (command == "permutation") {  // (data, y, options, columns, permutations, stop_after: 0 for none)
     arguments(6);

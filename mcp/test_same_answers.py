@@ -252,6 +252,8 @@ with tempfile.TemporaryDirectory() as folder:
 compare("cross_validate regression", [server.tool("cross_validate", data=data("y"), response="y", num_trees=10) for server in servers])
 for name in ("label", "b"):
     compare(f"cross_validate {name}", [server.tool("cross_validate", data=data(name), response=name, num_trees=10) for server in servers])
+compare("cross_validate, heteroskedastic", [server.tool("cross_validate", data=data("y"), response="y", num_trees=10, heteroskedastic=True, log_density=True) for server in servers])
+compare("log, cross_validate, log density", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log", log_density=True) for server in servers])
 compare("log, cross_validate", [server.tool("cross_validate", data=data("pay"), response="pay", num_trees=10, response_transform="log") for server in servers])
 for name, more in (("quantile, cross_validate", {}), ("quantile, cross_validate, median", dict(k_folds=3))):
     compare(name, [server.tool("cross_validate", data=data("y"), response="y", num_trees=10, quantile=0.5 if more else 0.8, **more) for server in servers])

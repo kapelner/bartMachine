@@ -35,7 +35,7 @@
 //! | errors that are not normal | [`Options::nonparametric_errors`], [`ErrorPrior`], [`ExtendedModel::get_error_density`] |
 //! | Bayesian causal forests | [`Options::bart_machine_bcf`], [`Options::for_bcf`], [`BcfOptions`], [`BcfModel`] |
 //! | any model file | [`bart_machine_load`], [`from_bytes`], [`Kind`] |
-//! | tuning | [`Options::k_fold_cv`], [`Options::bart_machine_cv`], [`Options::bart_machine_multiclass_cv`], [`Options::bart_machine_extended_cv`], [`CvOptions`], [`Search`] |
+//! | tuning | [`Options::k_fold_cv`], [`Options::k_fold_cv_extended`], [`Options::bart_machine_cv`], [`Options::bart_machine_regression_cv`], [`Options::bart_machine_multiclass_cv`], [`Options::bart_machine_extended_cv`], [`CvOptions`], [`Search`] |
 //! | tests and selection | [`Options::cov_importance_test`], [`Options::linearity_test`], [`Options::var_selection_by_permute`], [`Options::var_selection_by_permute_cv`] |
 //! | R's messages and warnings | [`Options::verbose`], [`Options::fit_messages`], [`Model::new_data_warning`] |
 //! | what the trees use | [`Model::get_var_props_over_chain`], [`Model::get_var_counts_over_chain`], [`CountType`], [`Model::split_probabilities`] |

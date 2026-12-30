@@ -211,6 +211,10 @@ static int32_t (*fit_ordinal_)(const bart_table*, const int32_t*, const char* co
                                const bart_extended_options*, int32_t, int (*)(double, void*), void*, bart_extended**) = bart_fit_ordinal;
 static int32_t (*fit_extended_cv_)(const bart_table*, const double*, const bart_options*, const bart_cv_options*, int32_t, int (*)(double, void*),
                                    void*, bart_extended**, bart_results**) = bart_fit_extended_cv;
+static int32_t (*fit_regression_cv_)(const bart_table*, const double*, const bart_options*, const bart_extended_options*, const bart_cv_options*, int32_t,
+                                     int (*)(double, void*), void*, bart_model**, bart_extended**, bart_results**) = bart_fit_regression_cv;
+static int32_t (*regression_k_fold_cv_)(const bart_table*, const double*, const bart_options*, const bart_extended_options*, const bart_grid*, const int32_t*,
+                                        int32_t, int32_t, int32_t, int (*)(double, void*), void*, bart_results**) = bart_regression_k_fold_cv;
 static int32_t (*ordinal_k_fold_cv_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_extended_options*, const
                                bart_grid*, const int32_t*, int32_t, int32_t, int32_t, int (*)(double, void*), void*, bart_results**) = bart_ordinal_k_fold_cv;
 static int32_t (*fit_ordinal_cv_)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_extended_options*, const
@@ -434,6 +438,9 @@ int main(void) {
   CVOPTION(num_sample_k_cvs);
   CVOPTION(sparse_cvs);
   CVOPTION(num_sparse_cvs);
+  CVOPTION(heteroskedastic_cvs);
+  CVOPTION(num_heteroskedastic_cvs);
+  printf("losses %d %d %d\n", BART_LOSS_RPS, BART_LOSS_RMSE, BART_LOSS_LOG_DENSITY);
   printf("cv %d %d %d %d %d %d %d\n", BART_LOSS_BRIER, BART_LOSS_LOG, BART_LOSS_MISCLASSIFICATION, BART_SEARCH_GRID, BART_SEARCH_RANDOM,
          BART_SEARCH_HALVING, BART_SEARCH_BAYESOPT);
   printf("bart_extended_options %zu\n", sizeof(bart_extended_options));

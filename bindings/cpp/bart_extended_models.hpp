@@ -75,6 +75,8 @@ class ExtendedModel {
   //   ordinal: class_probs (n x K), and class (n), the most probable level from 0 (the first of ties)
   // and with keep_draws: draws (n x num_samples), sd_draws (regression, the same shape), class_draws (ordinal, n x (num_samples K), level after level)
   Results predict(const Table& data, double conf_level, bool keep_draws, int num_threads) const;
+  // Regression, but of a quantile, without censoring or nonparametric errors: the log predictive densities of the responses y at the rows of data, on the scale of y
+  std::vector<double> log_density(const Table& data, const double* y, int num_threads) const;
   // R's bart_machine_convergence_diagnostics() of the model: BartModel::convergence_diagnostics() with f(x) of the whole model, the linear part and the
   // random intercepts included (training needs their columns too): the latent mean of an ordinal model, on the logarithmic scale for a model of log(y), on
   // the probit scale for classification. One more result: log_response (1 or 0). BartModel::convergence_text() prints it
@@ -110,8 +112,8 @@ class ExtendedModel {
   const Results& fit_results() const;
   internal::CheckSubject check_subject() const;  // for bart_model_checks.hpp
 
-  friend struct ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads,
-                                                const ShareDone& progress);
+  friend struct RegressionCvModel fit_regression_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const CvOptions& cv, int num_threads,
+                                                    const ShareDone& progress);
 
   struct Data;
 
@@ -120,8 +122,8 @@ class ExtendedModel {
   std::shared_ptr<const Data> data_;
 };
 
-// fit_cv() (R's bartMachineCV()) of a model of log(y), options.log_response; the other parts of an extended model are not cross-validated, as in R. The
-// errors in stats are on the logarithmic scale
+// fit_cv() (R's bartMachineCV()) of a model of log(y), options.log_response. The errors in stats are on the logarithmic scale, but for CvLoss::log_density,
+// which is of the density of y
 struct ExtendedCvModel {
   ExtendedModel model;
   FitOptions options;
@@ -129,6 +131,21 @@ struct ExtendedCvModel {
 };
 ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads,
                                 const ShareDone& progress = nullptr);
+
+// R's bartMachineCV() of a regression whatever the kind of its models: options.log_response, options.heteroskedastic (or cv.heteroskedastic_cvs = {1}) or both
+// values of cv.heteroskedastic_cvs, or none of them. One of the two models is there: model as BartModel::fit() makes it, or extended if the chosen model has a
+// variance forest or is one of log(y). stats: those of fit_cv()
+struct RegressionCvModel {
+  std::unique_ptr<BartModel> model;
+  std::unique_ptr<ExtendedModel> extended;
+  ExtendedFitOptions options;
+  Results stats;
+};
+RegressionCvModel fit_regression_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const CvOptions& cv, int num_threads,
+                                    const ShareDone& progress = nullptr);
+// k_fold_cv() of a regression that may have a variance forest (options.heteroskedastic), on which nu and q have no effect
+Results regression_k_fold_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
+                             CvLoss loss, int num_threads, const ShareDone& progress = nullptr);
 
 // ---- What R's functions do with many ordinal models of the same data. data, level, options: as for ExtendedModel::fit_ordinal() (options may have a linear part and
 // random intercepts). The loss is the ranked probability score unless said otherwise: the sum over the cutpoints of the Brier scores of P(y <= level k).

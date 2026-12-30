@@ -368,7 +368,10 @@ Now building bartMachine for regression...
 RMSE 1.528 with 50 trees
 ```
 
-For classification the Brier score chooses, as in R, unless `lossFunction` names another error. `Bart.varSelectionByPermuteCv` chooses among the three rules
+For classification the Brier score chooses, as in R, unless `lossFunction` names another error. For regression the RMSE does, or `Loss.LOG_DENSITY`,
+minus the mean log predictive density of the held-out responses on the scale of y, which judges the whole predictive distribution, not only the mean.
+`heteroskedasticCvs(false, true)` also tries models whose noise depends on the predictors, by that density unless another loss is given; if one of them is
+chosen, `tuned.extended()` has it and `tuned.model()` is null. `Bart.varSelectionByPermuteCv` chooses among the three rules
 of variable selection by cross-validation.
 
 ## Checking a fitted model

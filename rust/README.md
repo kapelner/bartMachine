@@ -39,6 +39,12 @@ let cv = options.k_fold_cv(&table, &price, &Grid::new().k([2.0, 3.0, 5.0]), &Fol
 println!("{:?} {:?}", cv.oos_error, cv.best);                // R's k_fold_cv() of every point: predictions, errors, the best
 ```
 
+`CvOptions` also has `nu_q_cvs`, `alpha_cvs`, `num_cuts_cvs`, `sample_k_cvs`, `sparse_cvs` and `heteroskedastic_cvs`. For regression the RMSE decides or, with
+`loss_function(Loss::LogDensity)`, minus the mean log predictive density of the held-out responses, which judges the noise too, not only the mean.
+`heteroskedastic_cvs([false, true])` compares models with a constant variance of the noise with heteroskedastic ones, by that density unless another loss is given. As
+the best model can then be of either kind, `bart_machine_regression_cv` takes it, whose model is an `AnyModel::Plain` or an `AnyModel::Extended`. `k_fold_cv_with` takes
+the loss, `k_fold_cv_extended` heteroskedastic models.
+
 `Options::print_tree_illustrations(true)` draws the trees of a new model to PNG files in the working directory, one per posterior sample.
 
 ## Causal effects, survival, competing risks, recurrent events, hurdles, counts

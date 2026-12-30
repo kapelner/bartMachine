@@ -66,13 +66,17 @@ its message; a `progress` function that returns `false` raises `BartMachine::Int
 ### Tuning, and R's messages
 
 ```ruby
-tuned = BartMachine.bart_machine_cv(x, y, num_trees_cvs: [50, 200], k_cvs: [2, 3, 5], seed: 1, verbose: true)   # also search: "random", "halving", "bayesopt"
+tuned = BartMachine.bart_machine_cv(x, y, num_trees_cvs: [50, 200], k_cvs: [2, 3, 5], seed: 1, verbose: true)   # also search: "random", "halving", "bayesopt"; sample_k_cvs, sparse_cvs, heteroskedastic_cvs
 tuned.model.predict(x_new)                                    # a model of all rows, like any other
 tuned.cv_stats                                                # the settings tried, best first, with their errors
 
 cv = BartMachine.k_fold_cv(x, y, { k: [2, 3, 5] }, seed: 1)
 cv.errors["rmse"]                                             # R's errors of the out-of-fold predictions; cv.best is the best point's number
 ```
+
+For regression, `loss_function: "log_density"` of both chooses by minus the mean log predictive density of the held-out responses, on the scale of y, which judges the whole predictive
+distribution, not only its mean; `cv.errors["log_density"]` and `cv.pointwise_log_density` have the densities. `heteroskedastic_cvs: [false, true]` compares models with a constant
+variance of the noise with heteroskedastic ones, by that loss unless another is given, and `tuned.model` is an `ExtendedModel` if the latter win.
 
 `verbose: true` (off by default) prints what R prints before a model is built, or of the settings that `bart_machine_cv` tries, to `$stdout`; the predictions and
 the variable selection then give R's warnings with `warn`: of columns and levels that the training data did not have, and of too few permutations.

@@ -54,6 +54,9 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
 - Both are saved in the model file that R reads, and `Bart::bartMachineLoad` recognizes them (`ModelKind` has six new kinds).
 - `Bart::bartMachineCV` with `verbose` also prints the messages of the model it builds, after the chosen setting, as R does.
   The functions that fit a `WrapperModel` take `$verbose` like the others; as in R, they print nothing.
+- The losses `'rmse'` (the default) and `'log_density'` for regressions in `Bart::kFoldCv` and `Bart::bartMachineCV`: the latter is minus the mean log predictive density of the
+  held-out responses (`CrossValidation::$logDensity`, `$pointwiseLogDensity`). Both cross-validate heteroskedastic models, with `$heteroskedastic` and `$numVarianceTrees` of their
+  `extendedOptions`, and `CvOptions::$heteroskedasticCvs` compares them with the others; the model of the `CvFit` is then an `ExtendedModel` if a heteroskedastic setting is chosen.
 - **`Bart::kFoldCv()` is R's `k_fold_cv()` now, and its default loss for classification is the Brier score**, as in R: `$best` and `$errors` were by
   the misclassification error, which `lossFunction: 'misclassification'` still gives. The engine computes the errors and the best point: `$l1Err`, `$l2Err`, `$rmse`,
   `$pseudoRsq`, or `$confusionMatrix` (`ConfusionMatrix`), `$misclassificationError`, `$brierScore`, `$logLoss`; `$oosError` (`$errors` is the same),

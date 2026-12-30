@@ -73,7 +73,8 @@ fn structs_and_functions_are_those_of_the_header() {
     of_rust.push(format!("bart_cv_options {}", size_of::<bart_cv_options>()));
     fields!(of_rust, bart_cv_options: size num_trees_cvs num_num_trees_cvs k_cvs num_k_cvs nu_cvs q_cvs num_nu_q_cvs alpha_cvs num_alpha_cvs num_cuts_cvs
         num_num_cuts_cvs folds num_folds search search_budget loss prob_rule cv_chain_share share_models
-        sample_k_cvs num_sample_k_cvs sparse_cvs num_sparse_cvs);
+        sample_k_cvs num_sample_k_cvs sparse_cvs num_sparse_cvs heteroskedastic_cvs num_heteroskedastic_cvs);
+    of_rust.push(format!("losses {BART_LOSS_RPS} {BART_LOSS_RMSE} {BART_LOSS_LOG_DENSITY}"));
     of_rust.push(format!(
         "cv {BART_LOSS_BRIER} {BART_LOSS_LOG} {BART_LOSS_MISCLASSIFICATION} {BART_SEARCH_GRID} {BART_SEARCH_RANDOM} {BART_SEARCH_HALVING} \
          {BART_SEARCH_BAYESOPT}"

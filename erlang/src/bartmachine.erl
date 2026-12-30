@@ -87,9 +87,9 @@ Models are freed by the garbage collector.
 -type result(T) :: {ok, T} | {error, reason()}.
 
 -define(MISSING(V), (V =:= nan orelse V =:= nil orelse V =:= undefined orelse V =:= null)).
--define(LOSSES, [brier, log, misclassification, rps]).  % in the order of BART_LOSS_...
--define(CV_OPTIONS, [num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search, search_budget, cv_chain_share,
-                     share_models]).
+-define(LOSSES, [brier, log, misclassification, rps, rmse, log_density]).  % in the order of BART_LOSS_...; the engine checks which of them the response allows
+-define(CV_OPTIONS, [num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, heteroskedastic_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search,
+                     search_budget, cv_chain_share, share_models, heteroskedastic, num_variance_trees]).
 -define(CALL, [progress, stop, verbose]).
 -define(HELD_OUT, [new_data, new_y, stop]).
 
@@ -1018,8 +1018,14 @@ the target), `points` (as maps), `folds` (the fold of every row) and the errors,
 - classification: `confusion_matrix` (three rows: the actual classes in rows, the predicted ones in columns, in the order of `classes`, the target
   first, and the shares of errors in the margins), `misclassification_error` (rounded to 3 decimals as in R), `brier_score` and `log_loss`; a row is
   predicted to be of the target class when its probability is above the option `prob_rule_class` (0.5);
-- `oos_error`, the one to compare: the RMSE, the check loss or, for classification, what the option `loss_function` names (`brier`, the default, `log` or
-  `misclassification`), and `best`, the number of the point with the smallest, from 1 (`undefined` if no error is defined).
+- regression with the `loss_function` `log_density`: also `log_density`, the mean log predictive density of the responses on the scale of `Y` (larger is better), and
+  `pointwise_log_density`, that of every response, for every point a list with one per row;
+- `oos_error`, the one to compare: the check loss or what the option `loss_function` names, for classification `brier` (the default), `log` or
+  `misclassification`, for regression `rmse` (the default) or `log_density`, minus that density, which judges the whole predictive distribution, not only its mean (the
+  models of the folds then have other seeds, as in R); and `best`, the number of the point with the smallest, from 1 (`undefined` if no error is defined).
+
+With `heteroskedastic => true` the models of a regression have a noise whose standard deviation depends on the predictors, by a forest of `num_variance_trees` (50) trees, as those of
+`bart_machine_extended/3`; `nu` and `q` have no effect on them.
 
 `bart_machine_cv/3` also builds the model with the best setting.
 
@@ -1032,7 +1038,9 @@ With the option `levels`, the values of an ordinal `Y` from the lowest to the hi
 k_fold_cv(X, Y, #{levels := Levels} = Opts) -> ordinal_k_fold_cv(X, Y, Levels, Opts);
 k_fold_cv(X, Y, Opts) ->
     guarded(fun() ->
-        {{_, N, _}, {_, _, Classes}, _} = Problem = problem(X, Y, Opts, [target, grid, k_folds, folds_vec, loss_function, prob_rule_class]),
+        {{_, N, _}, {_, _, Classes}, _} = Problem = problem(X, Y, Opts, [target, grid, k_folds, folds_vec, loss_function, prob_rule_class, heteroskedastic, num_variance_trees]),
+        Heteroskedastic = flag(heteroskedastic, Opts, false),
+        Heteroskedastic andalso Classes =/= undefined andalso invalid("heteroskedastic is for regression: the response must be numbers"),
         Grid = maps:get(grid, Opts, #{}),
         Settings = [k, q, nu, alpha, num_trees],
         Points = points_of(Grid, Settings),
@@ -1040,9 +1048,14 @@ k_fold_cv(X, Y, Opts) ->
         Folds = folds_given(Opts, N),
         What = {cross_validate, length(Points), doubles(k, Of(k)), doubles(q, Of(q)), doubles(nu, Of(nu)), doubles(alpha, Of(alpha)),
                 int32s(num_trees, Of(num_trees)), Folds, choice(loss_function, maps:get(loss_function, Opts, brier), ?LOSSES), number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5))},
-        case study(What, Problem, Opts) of
+        case study(case Heteroskedastic of true -> erlang:append_element(What, num_variance_trees(Opts)); false -> What end, Problem, Opts) of
             {ok, Items} ->
                 R = results_of(Items),
+                Densities = case R of
+                                #{log_density := Density, pointwise_log_density := Pointwise} ->
+                                    #{log_density => Density, pointwise_log_density => transpose(Pointwise)};
+                                _ -> #{}
+                            end,
                 Errors = case Classes of
                              undefined when is_map_key(check_loss, R) ->
                                  #{check_loss => maps:get(check_loss, R), pseudo_r1 => maps:get('PseudoR1', R), share_below => maps:get(share_below, R)};
@@ -1054,11 +1067,15 @@ k_fold_cv(X, Y, Opts) ->
                                  (maps:with([misclassification_error, brier_score, log_loss], R))#{confusion_matrix => Matrices, classes => [Target, Other]}
                          end,
                 Best = case maps:get(best, R) of [B] when is_number(B) -> round(B) + 1; _ -> undefined end,  % the engine numbers the points from 0
-                {ok, Errors#{predictions => transpose(maps:get(y_hat, R)), points => Points, folds => whole(maps:get(folds, R)),
+                {ok, (maps:merge(Errors, Densities))#{predictions => transpose(maps:get(y_hat, R)), points => Points, folds => whole(maps:get(folds, R)),
                              oos_error => maps:get(oos_error, R), best => Best}};
             Error -> Error
         end
     end).
+
+%% As the NIF takes it: undefined for the engine's default
+num_variance_trees(#{num_variance_trees := Trees}) -> int(num_variance_trees, Trees);
+num_variance_trees(_) -> undefined.
 
 %% The points of a grid of these settings
 points_of(Grid, Settings) ->
@@ -1109,8 +1126,13 @@ what is not given has R's default:
 - `sample_k_cvs`: `[false, true]` compares a `k` that is drawn with the trees with the fixed values of `k`, one more setting for each combination of the others;
 - `sparse_cvs`: `[true, false]` compares models with and without the sparse prior, twice the grid. By default both are those of the options, and neither is for
   multiclass models;
+- `heteroskedastic_cvs`: for regression, `[false, true]` compares models with a constant variance of the noise with those of `heteroskedastic`, by `log_density` unless
+  `loss_function` says otherwise. `nu` and `q` have no effect on the latter, so only the first pair of `nu_q_cvs` is tried with them;
+- `heteroskedastic`: `true` for a regression whose models all have a noise whose standard deviation depends on the predictors, as those of `bart_machine_extended/3`, by a
+  forest of `num_variance_trees` (50) trees;
 - `k_folds` (5), or `folds_vec`, the fold of every row: 1, 2, ...;
-- `loss_function`: for classification `brier` (the default), `log` or `misclassification` (with the cut-off `prob_rule_class`, 0.5); for regression it is the RMSE;
+- `loss_function`: for classification `brier` (the default), `log` or `misclassification` (with the cut-off `prob_rule_class`, 0.5); for regression `rmse` (the
+  default) or `log_density`, minus the mean log predictive density of the held-out responses on the scale of `Y`, which judges the whole predictive distribution, not only its mean;
 - `search`: `grid` (the default) tries every combination; `random`, `halving` and `bayesopt` search between the smallest and the largest of the
   values, with the work of `search_budget` settings (by default the size of the grid);
 - `cv_chain_share`: the share of the burn-in and the samples that the models of the folds have (1);
@@ -1119,15 +1141,17 @@ what is not given has R's default:
 - `print_tree_illustrations`: draw the trees of the model that is built, as in `bart_machine/3`.
 
 Returns `#{model, cv_stats, folds, cv_trials}`: the model, like any other; the settings tried as a map of columns (lists), in the order of their errors,
-the chosen one first: `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (from the lowest), `alpha`, `num_cuts` (`nan`: the values of the data) and
-`share` (of the length of the chains that the error is from), and with two values of `sample_k_cvs` or `sparse_cvs` also `sample_k` or `sparse` (1 or 0); the fold of every row; and the trials of a search in their order, a map of columns too
+the chosen one first: `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (from the lowest; for `log_density`, whose errors can have any sign, that of their exponentials), `alpha`, `num_cuts` (`nan`: the values of the data) and
+`share` (of the length of the chains that the error is from), and with two values of `sample_k_cvs`, `sparse_cvs` or `heteroskedastic_cvs` also `sample_k`, `sparse` or
+`heteroskedastic` (1 or 0); the fold of every row; and the trials of a search in their order, a map of columns too
 (`undefined` for a grid).
 
 A response of more than two classes gives a multiclass model, from a grid of `num_trees_cvs`, `k_cvs` and `alpha_cvs` only; the options of
 `default_multiclass_options/0` may be given too, and `cv_stats` has `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`,
 `oos_error` and `percent_diff`.
 
-With `response_transform => log` the model is that of `bart_machine_extended/3`, and as in R the errors are on the logarithmic scale.
+With `response_transform => log` the model is that of `bart_machine_extended/3`, and as in R the errors are on the logarithmic scale, but `log_density` is of the density of
+`Y`. If the chosen setting is heteroskedastic, the model is one of `bart_machine_extended/3` too: `kind/1` tells which it is.
 
 With the option `levels`, the values of an ordinal `Y` from the lowest to the highest, the models are those of `bart_machine_ordinal/4`, compared by the ranked probability score (`rps`) unless `loss_function` names another. There are
 no `nu_q_cvs`, and with the link `cloglog`, whose prior has no `k`, `k_cvs` has at most one value. The options `ordinal_link`, `linear_covariates` and
@@ -1157,11 +1181,17 @@ bart_machine_cv(X, Y, Opts) ->
                                fit_messages(setelement(3, Problem, Best), Y, Opts)
                            end,
                 Threads = maps:get(num_threads, Options),
-                Model = case is_log(Opts) of
-                            true -> fun(Ref) -> {bartmachine_extended, Ref, Threads} end;
-                            false -> fun(Ref) -> give_classes(Ref, Classes), {bartmachine_model, Ref, Classes, Threads} end
-                        end,
-                case cv_result(study({fit_cv, Cv}, Problem, Opts), Model, Opts, Messages) of
+                Plain = fun(Ref) -> give_classes(Ref, Classes), {bartmachine_model, Ref, Classes, Threads} end,
+                Extended = fun(Ref) -> {bartmachine_extended, Ref, Threads} end,
+                OfNoise = Classes =:= undefined andalso
+                              (flag(heteroskedastic, Opts, false) orelse lists:member(true, maps:get(heteroskedastic_cvs, Opts, []))),
+                {What, Model} = case is_log(Opts) of
+                                    _ when OfNoise ->
+                                        {{fit_cv, Cv, num_variance_trees(Opts)}, fun({model, Ref}) -> Plain(Ref); ({extended, Ref}) -> Extended(Ref) end};
+                                    true -> {{fit_cv, Cv}, Extended};
+                                    false -> {{fit_cv, Cv}, Plain}
+                                end,
+                case cv_result(study(What, Problem, Opts), Model, Opts, Messages) of
                     {ok, #{model := Built}} = Fit ->
                         Draw andalso case Built of
                                          {bartmachine_extended, Ref, _} -> illustrate_extended(Ref, Threads, Opts);
@@ -1201,10 +1231,15 @@ cv_options(Opts, N) ->
                 #{k_folds := K} -> [{num_folds, int(k_folds, K)}];
                 _ -> []
             end,
+    Noise = case flag(heteroskedastic, Opts, false) of
+                true when is_map_key(heteroskedastic_cvs, Opts) -> invalid("give heteroskedastic_cvs or heteroskedastic, not both");
+                true -> [{heteroskedastic_cvs, flags(heteroskedastic, [true])}];
+                false -> Values(heteroskedastic_cvs, fun flags/2)
+            end,
     maps:from_list(lists:append([
         [{nu_cvs, doubles(nu_q_cvs, [Nu || {Nu, _} <- Pairs])} || Pairs =/= []], [{q_cvs, doubles(nu_q_cvs, [Q || {_, Q} <- Pairs])} || Pairs =/= []],
         Values(num_trees_cvs, fun int32s/2), Values(k_cvs, fun doubles/2), Values(alpha_cvs, fun doubles/2), Values(num_cuts_cvs, fun int32s/2),
-        Values(sample_k_cvs, fun flags/2), Values(sparse_cvs, fun flags/2),
+        Values(sample_k_cvs, fun flags/2), Values(sparse_cvs, fun flags/2), Noise,
         Folds, Values(search_budget, fun int/2), As(prob_rule, prob_rule_class, fun number/2), Values(cv_chain_share, fun number/2),
         Values(share_models, fun(Name, _) -> flag(Name, Opts, true) end),
         Values(search, fun(Name, V) -> choice(Name, V, [grid, random, halving, bayesopt]) end),

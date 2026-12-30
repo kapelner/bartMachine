@@ -260,7 +260,6 @@ heteroskedastic.geweke_frac 0.10000000000000001 0.5
 heteroskedastic.geweke_z_threshold 1.96
 heteroskedastic.dispersed_starts 0
 heteroskedastic.classification 0
-heteroskedastic.k_fold_cv 0
 heteroskedastic.log_response 0
 of_log.quantity 0 2 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3
 of_log.row nan nan 1 3 4 6 7 9 11 12 14 16 17 19 20 22 24 25 27 28 30 32 33 35 36 38 40 41 43 45 46 48 49 51 53 54 56 57 59 61 62 64 65 67 69 70 72 74 75 77 78 80

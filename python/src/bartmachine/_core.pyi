@@ -113,6 +113,14 @@ def fit_cv(
 def fit_extended_cv(
     columns: Table, y: Floats, classification: bool, given: dict[str, Any], cv: dict[str, Any], num_threads: int, progress: Progress, /,
 ) -> tuple[ExtendedModel, list[tuple[str, Floats]], str]: ...
+def fit_regression_cv(
+    columns: Table, y: Floats, given: dict[str, Any], extended: dict[str, Any], cv: dict[str, Any], num_threads: int, progress: Progress,
+    integer_response: bool, /,
+) -> tuple[BartModel | None, ExtendedModel | None, list[tuple[str, Floats]], str]: ...
+def regression_k_fold_cv(
+    columns: Table, y: Floats, given: dict[str, Any], extended: dict[str, Any], grid: dict[str, Any], num_points: int, fold: Sequence[int],
+    num_folds: int, loss: int, num_threads: int, progress: Progress, /,
+) -> list[tuple[str, Floats]]: ...
 def cv_try_messages(classification: bool, given: dict[str, Any], cv: dict[str, Any], /) -> str: ...
 def select_variables_cv(
     columns: Table, y: Floats, classification: bool, given: dict[str, Any], folds: Sequence[int], num_folds: int, num_replicates: int,

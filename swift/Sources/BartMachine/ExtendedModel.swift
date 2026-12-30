@@ -393,16 +393,29 @@ extension Bart {
         return built
     }
 
-    /// ``bartMachineCV(_:_:options:cvOptions:run:)`` of a model of the logarithm of the response, which needs ``BartOptions/responseTransform``. As in R the errors
-    /// in ``CvFit/cvStats`` are on the logarithmic scale.
+    /// ``bartMachineCV(_:_:options:cvOptions:run:)`` of a model of the logarithm of the response, which needs ``BartOptions/responseTransform``, or of
+    /// models that are all heteroskedastic. As in R the errors in ``CvFit/cvStats`` are on the logarithmic scale of such a response, but
+    /// ``CvOptions/Loss/logDensity`` is of the density of the response itself.
     /// - Parameters:
     ///   - data: the predictors
-    ///   - response: numbers above 0, one per row
+    ///   - response: numbers, above 0 for a model of their logarithm, one per row
     ///   - options: the settings that the cross-validation does not choose
-    ///   - cvOptions: the settings to try, the folds and the search
+    ///   - extendedOptions: as for ``bartMachineClassesCV(_:_:options:extendedOptions:cvOptions:run:)``
+    ///   - cvOptions: the settings to try, the folds, the loss and the search
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func bartMachineExtendedCV(_ data: DataTable, _ response: Response, options: BartOptions, cvOptions: CvOptions = CvOptions(),
-                                             run: RunOptions = RunOptions()) throws -> CvFit<ExtendedModel> {
+    public static func bartMachineExtendedCV(_ data: DataTable, _ response: Response, options: BartOptions, extendedOptions: ExtendedOptions? = nil,
+                                             cvOptions: CvOptions = CvOptions(), run: RunOptions = RunOptions()) throws -> CvFit<ExtendedModel> {
+        if response.classLabels != nil || response.allClasses != nil {
+            try refuseHeteroskedastic(extendedOptions)
+        } else if extendedOptions != nil || cvOptions.triesHeteroskedastic {
+            let all = extendedOptions?.heteroskedastic == true || cvOptions.heteroskedasticCvs == [true]
+            guard options.responseTransform == .log || all else {
+                throw BartError.invalidArgument("without responseTransform = .log the chosen model can be a BartModel: use Bart.bartMachineClassesCV()")
+            }
+            let fit = try regressionCrossValidated(data, response, options, extendedOptions ?? ExtendedOptions(), cvOptions, run)
+            guard case .extended(let model) = fit.model else { throw BartError.invalidArgument("the chosen model is no ExtendedModel") }
+            return fit.with(model)
+        }
         let fit = try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_extended_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) }, model: ExtendedModel.init)
         if run.printTreeIllustrations { _ = try fit.model.trees().illustrated(run) }
         return fit

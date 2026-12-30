@@ -87,7 +87,8 @@ final class Native {
             JAVA_INT.withName("loss"), JAVA_DOUBLE.withName("prob_rule"), JAVA_DOUBLE.withName("cv_chain_share"),
             JAVA_INT.withName("share_models"), MemoryLayout.paddingLayout(4),
             ADDRESS.withName("sample_k_cvs"), JAVA_INT.withName("num_sample_k_cvs"), MemoryLayout.paddingLayout(4),
-            ADDRESS.withName("sparse_cvs"), JAVA_INT.withName("num_sparse_cvs"), MemoryLayout.paddingLayout(4));
+            ADDRESS.withName("sparse_cvs"), JAVA_INT.withName("num_sparse_cvs"), MemoryLayout.paddingLayout(4),
+            ADDRESS.withName("heteroskedastic_cvs"), JAVA_INT.withName("num_heteroskedastic_cvs"), MemoryLayout.paddingLayout(4));
 
     /** bart_extended_options */
     static final MemoryLayout EXTENDED_OPTIONS = MemoryLayout.structLayout(
@@ -343,6 +344,10 @@ final class Native {
     static final MethodHandle FIT_ORDINAL = returnsInt("bart_fit_ordinal", ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS,
             ADDRESS, ADDRESS);
     static final MethodHandle FIT_EXTENDED_CV = returnsInt("bart_fit_extended_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle FIT_REGRESSION_CV = returnsInt("bart_fit_regression_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, ADDRESS,
+            ADDRESS, ADDRESS, ADDRESS);
+    static final MethodHandle REGRESSION_K_FOLD_CV = returnsInt("bart_regression_k_fold_cv", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT,
+            JAVA_INT, JAVA_INT, ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle EXTENDED_FREE = function("bart_extended_free", FunctionDescriptor.ofVoid(ADDRESS));
     static final MethodHandle EXTENDED_SERIALIZE = returnsInt("bart_extended_serialize", ADDRESS, ADDRESS, ADDRESS);
     static final MethodHandle EXTENDED_DESERIALIZE = returnsInt("bart_extended_deserialize", ADDRESS, JAVA_LONG, ADDRESS);

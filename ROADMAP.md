@@ -178,16 +178,6 @@ units as YARF's gap to infinitely many trees: a share of the variance of `y`, fo
       over in most runs on Friedman #1 and the step function; no loss in RMSE from the second rule against 1,000 draws.
 - [ ] (No version planned.) The option, with the rules that pass. If only the second does, the drift is shown without a yes or no.
 
-### Cross-validation of the noise model
-
-`bartMachineCV()` chooses a regression by the out-of-fold RMSE, which sees only the predicted mean, and it refuses heteroskedastic models. So it cannot say whether the noise varies, and it
-compares k and (nu, q), which also set the spread, by the mean alone.
-
-- [ ] (2.4.0) `loss_function = "log_density"` for regression in `bartMachineCV()` and `k_fold_cv()`: the out-of-fold log predictive density of `log_predictive_density()`, and
-      `heteroskedastic_cvs = c(FALSE, TRUE)`, which compares models with one error variance and with a variance forest by it. Off by default, with results unchanged bit for bit; in R, the C and C++
-      interfaces and the 13 languages. Then a study, with its rule fixed beforehand, of what the new loss chooses for k and (nu, q) against the RMSE: error of f, coverage of f and of y, log density.
-      What it cannot do: warn of k = 5 with intervals for f that are too narrow. No score of y sees that (FINISHED.md, "bartMachineCV grid: k = 5 and alpha = 0.3").
-
 ### Random intercepts: the interval of the variance between groups
 
 - [ ] (No version planned.) With 20 groups the 95% interval of the variance between groups covers 0.82 at n = 500 and 0.77 at n = 2,000 (100 replicates, standard error 0.04; `sim-grouped` in `calibration/REPORT-extended.md`). Predictions
