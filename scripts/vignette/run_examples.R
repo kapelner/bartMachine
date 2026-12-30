@@ -4,7 +4,7 @@
 #
 #   Rscript scripts/vignette/run_examples.R <output file> [library]
 #
-# The vignette shortens some outputs, so it is not edited here. Skipped: q("no") and the examples with files of old versions.
+# The vignette shortens some outputs, so it is not edited here. Skipped: q("no"), the examples with files of old versions and the installation of an old version.
 a <- commandArgs(trailingOnly = TRUE)
 if (length(a) > 1) .libPaths(c(a[2], .libPaths()))
 root <- normalizePath(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])), "..", ".."))
@@ -25,7 +25,7 @@ skip <- Sys.getenv("SKIP")
 source(file.path(root, "scripts", "vignette", "patch_bartman.R"))
 for (b in seq_along(starts)) {
   code <- lines[seq(starts[b] + 1, ends[b] - 1)]
-  if (any(grepl("old_model|portable\\.rds", code))) next
+  if (any(grepl("old_model|portable\\.rds|install_github", code))) next
   if (nzchar(skip) && any(grepl(skip, code))) next
   if (!grepl("^R> ", code[1])) next  # code of another language (Python, Ruby, ...)
   code <- sub("^(R> |\\+)", "", code)

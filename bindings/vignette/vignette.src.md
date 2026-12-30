@@ -484,7 +484,7 @@ R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its m
 {{matlab: gives; the models that R's functions build with one chain (the models of the folds of cross-validation for regression, and the models of
 permuted responses for variable selection) get `'NumChains', 1`.}} {{stata: gives; the models that R's functions build with one chain (the models of
 the folds of cross-validation for a regression, the models of permuted responses of variable selection) get `num_chains(1)`.}} The models whose summary is
-printed instead have a chain per thread on four threads {{go: (`onFourThreads`),}} {{rust: (`num_threads(4)`),}} {{java: (`run`),}} {{csharp: (`threads` below),}} {{php: (`$threads`),}} {{erlang: (`num_threads => 4`),}} {{ruby: (`num_threads: 4`),}} {{javascript: (`numThreads: 4`),}} {{swift: (`perThread`),}} {{python: (`num_threads=4`),}} {{matlab: (`'NumThreads', 4`),}} {{stata: (`threads(4)`),}} which is the same model, as R's summary mentions the chains only when they were set. {{go: `options` makes the options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:}} {{rust: The number of threads is otherwise whatever the machine allows:}} {{php: The first block sets the number of threads and defines two small helpers used below: `Frame`, a data frame read from the CSV files of `bindings/vignette/data`, and `Report`, which prints numbers the way R's `print()` does.}} {{erlang: `Options` makes the options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:}}
+printed, and those whose predictions are checked with models of folds, instead have a chain per thread on four threads {{go: (`onFourThreads`),}} {{rust: (`num_threads(4)`),}} {{java: (`run`),}} {{csharp: (`threads` below),}} {{php: (`$threads`),}} {{erlang: (`num_threads => 4`),}} {{ruby: (`num_threads: 4`),}} {{javascript: (`numThreads: 4`),}} {{swift: (`perThread`),}} {{python: (`num_threads=4`),}} {{matlab: (`'NumThreads', 4`),}} {{stata: (`threads(4)`),}} which is the same model, as R's summary mentions the chains only when they were set, and the models of the folds have one chain only when they were not. {{go: `options` makes the options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:}} {{rust: The number of threads is otherwise whatever the machine allows:}} {{php: The first block sets the number of threads and defines two small helpers used below: `Frame`, a data frame read from the CSV files of `bindings/vignette/data`, and `Report`, which prints numbers the way R's `print()` does.}} {{erlang: `Options` makes the options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:}}
 
 <!-- only stata -->
 The Break key stops a fit. A machine that runs several programs with bartMachine at once should give each of them a thread or two.
@@ -1418,7 +1418,7 @@ drop nmiss
 ds log_price, not
 local predictors `r(varlist)'
 ```
-<!-- R: 580 -->
+<!-- R: 582 -->
 <!-- end only -->
 <!-- only matlab -->
 <!-- helper -->
@@ -1702,7 +1702,7 @@ bart_machine log_price `predictors', seed(1) threads(4) nolog
 local features_complete `e(features)'
 estimates store default
 ```
-<!-- R: 612 -->
+<!-- R: 614 -->
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
@@ -1818,7 +1818,7 @@ bart_machine
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
-showSummary(bart_machine, 631);
+showSummary(bart_machine, 634);
 ```
 <!-- end only -->
 <!-- only javascript -->
@@ -1833,7 +1833,7 @@ function summary(model, line, probRuleClass = 0.5) {
 ```
 
 ```js
-summary(bartMachine, 631);
+summary(bartMachine, 634);
 ```
 <!-- end only -->
 <!-- only ruby -->
@@ -1848,7 +1848,7 @@ end
 ```
 
 ```ruby
-summary(bart_machine, 631)
+summary(bart_machine, 634)
 ```
 <!-- end only -->
 <!-- only erlang -->
@@ -1929,7 +1929,7 @@ def summary(model, line, prob_rule_class=0.5):
 ```
 
 ```python
-summary(bart_machine, 631)
+summary(bart_machine, 634)
 ```
 <!-- end only -->
 <!-- only go -->
@@ -1941,7 +1941,7 @@ fmt.Println(Must(bartMachine.Summary()))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 631 -->
+<!-- R: 634 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -1998,15 +1998,15 @@ cv = bartmachine.kFoldCv(X, y, struct(), 'KFolds', 10, 'Seed', 1, 'NumChains', 1
 oos = errorsOf(y, cv.Predictions(:, 1));
 fprintf('%.6f ', cv.Predictions(1:7, 1)); fprintf('...\n');
 fprintf('L1_err %.7g, L2_err %.7g, rmse %.7g, PseudoRsq %.7g\n', oos.L1_err, oos.L2_err, oos.rmse, oos.PseudoRsq);
-check(683, 'y_hat', cv.Predictions(:, 1)); check(683, 'L1_err', oos.L1_err); check(683, 'L2_err', oos.L2_err);
-check(683, 'rmse', oos.rmse); check(683, 'PseudoRsq', oos.PseudoRsq);
+check(686, 'y_hat', cv.Predictions(:, 1)); check(686, 'L1_err', oos.L1_err); check(686, 'L2_err', oos.L2_err);
+check(686, 'rmse', oos.rmse); check(686, 'PseudoRsq', oos.PseudoRsq);
 ```
 <!-- end only -->
 <!-- only python -->
 ```python
 cv = bm.k_fold_cv(X, y, k_folds=10, seed=1, num_chains=1)
 oos = bm.regression_errors(y, cv.predictions[:, 0])   # L1, L2, RMSE and pseudo-R^2, by the engine as R's
-check(683, y_hat=cv.predictions[:, 0], **oos)
+check(686, y_hat=cv.predictions[:, 0], **oos)
 print(cv.predictions[:7, 0].round(6))
 {name: round(float(value), 7) for name, value in oos.items()}
 ```
@@ -2021,7 +2021,7 @@ const errors = (y, yHat) => bm.regressionErrors(y, yHat);
 ```js
 let cv = await bm.kFoldCv(X, y, {}, { kFolds: 10, seed: 1, numChains: 1 });
 let oos = errors(y, cv.predictions.column(0));
-check(683, { y_hat: cv.predictions.column(0), ...oos });
+check(686, { y_hat: cv.predictions.column(0), ...oos });
 console.log(round(cv.predictions.column(0).slice(0, 7), 6));
 console.log(Object.fromEntries(Object.entries(oos).map(([name, v]) => [name, round(v, 7)])));
 ```
@@ -2037,7 +2037,7 @@ def errors(y, y_hat) = BartMachine.regression_errors(y, y_hat).transform_keys(&:
 cv = BartMachine.k_fold_cv(x, y, k_folds: 10, seed: 1, num_chains: 1, num_threads: THREADS)
 y_hat = cv.predictions.map(&:first)
 oos = errors(y, y_hat)
-check(683, y_hat: y_hat, **oos)
+check(686, y_hat: y_hat, **oos)
 p y_hat.first(7).map { |v| v.round(6) }
 p oos.transform_values { |v| v.round(7) }
 ```
@@ -2093,7 +2093,7 @@ fmt.Println(KFoldCV(ctx, x, y, options(1, 1), 10))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 683 -->
+<!-- R: 686 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -2163,7 +2163,7 @@ is}} the same {{python: function, `bm.rmse_by_num_trees`; below}} {{matlab: func
 rmse_by_num_trees, nolog
 bartmachine_graph rmse_by_num_trees
 ```
-<!-- R: 722 -->
+<!-- R: 725 -->
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
@@ -2320,7 +2320,7 @@ estimates store cv
 ```matlab
 [bart_machine_cv, best, cvStats] = cvModel(X, y);
 fprintf('the winner: k = %g, nu = %g, q = %g, m = %d\n', best.K, best.Nu, best.Q, best.NumTrees);
-check(769, 'k', best.K); check(769, 'nu', best.Nu); check(769, 'q', best.Q); check(769, 'num_trees', best.NumTrees);
+check(772, 'k', best.K); check(772, 'nu', best.Nu); check(772, 'q', best.Q); check(772, 'num_trees', best.NumTrees);
 ```
 <!-- end only -->
 <!-- only python -->
@@ -2335,13 +2335,13 @@ def cv_model(X, y, k_cvs=(2, 3, 5), num_trees_cvs=(50, 200), alpha_cvs=(0.95,), 
     rmse = np.array([bm.regression_errors(y, column)["rmse"] for column in cv.predictions.T])
     best = int(np.argmin(rmse))
     cv_stats = pd.DataFrame(points).assign(oos_error=rmse).sort_values("oos_error", kind="stable")
-    model = bm.bart_machine(X, y, seed=seed, num_chains=4, **points[best], **options)
+    model = bm.bart_machine(X, y, seed=seed, num_threads=4, **points[best], **options)
     return model, points[best], cv_stats
 ```
 
 ```python
 bart_machine_cv, best, cv_stats = cv_model(X, y)
-check(769, k=best["k"], nu=best["nu"], q=best["q"], num_trees=best["num_trees"])
+check(772, k=best["k"], nu=best["nu"], q=best["q"], num_trees=best["num_trees"])
 best
 ```
 <!-- end only -->
@@ -2356,14 +2356,14 @@ async function cvModel(X, y, { kCvs = [2, 3, 5], numTreesCvs = [50, 200], alphaC
   const oosErrors = points.map((_, j) => rmse(cv.predictions.column(j), y));
   const best = oosErrors.indexOf(Math.min(...oosErrors));
   const cvStats = points.map((point, j) => ({ ...point, oosError: oosErrors[j] })).sort((a, b) => a.oosError - b.oosError);
-  const model = await bm.bartMachine(X, y, { seed, numChains: 4, ...points[best], ...options });
+  const model = await bm.bartMachine(X, y, { seed, numThreads: 4, ...points[best], ...options });
   return { model, best: points[best], cvStats };
 }
 ```
 
 ```js
 let { model: bartMachineCv, best } = await cvModel(X, y);
-check(769, { k: best.k, nu: best.nu, q: best.q, num_trees: best.numTrees });
+check(772, { k: best.k, nu: best.nu, q: best.q, num_trees: best.numTrees });
 console.log(best);
 ```
 <!-- end only -->
@@ -2378,14 +2378,14 @@ def cv_model(x, y, k_cvs: [2, 3, 5], num_trees_cvs: [50, 200], alpha_cvs: [0.95]
   rmse = points.each_index.map { |j| BartMachine.regression_errors(y, cv.predictions.map { |row| row[j] })["rmse"] }
   best = rmse.each_index.min_by { |j| [rmse[j], j] }
   cv_stats = points.each_with_index.map { |point, j| point.merge(oos_error: rmse[j]) }.sort_by.with_index { |s, j| [s[:oos_error], j] }
-  model = BartMachine.bart_machine(x, y, seed: seed, num_chains: 4, num_threads: THREADS, **points[best], **options)
+  model = BartMachine.bart_machine(x, y, seed: seed, num_threads: 4, **points[best], **options)
   [model, points[best], cv_stats]
 end
 ```
 
 ```ruby
 bart_machine_cv, best, cv_stats = cv_model(x, y)
-check(769, k: best[:k], nu: best[:nu], q: best[:q], num_trees: best[:num_trees])
+check(772, k: best[:k], nu: best[:nu], q: best[:q], num_trees: best[:num_trees])
 p best
 ```
 <!-- end only -->
@@ -2398,7 +2398,7 @@ BartMachineCV = fun(X0, Y0, Seed, AlphaCVs) ->
     {ok, #{predictions := Predictions}} = bartmachine:k_fold_cv(X0, Y0, Options(Seed, 1, #{grid => Grid})),
     OOSError = [element(3, Errors(Y0, P)) || P <- Predictions],
     Best = lists:nth(ArgMin(OOSError), Grid),
-    {ok, Model} = bartmachine:bart_machine(X0, Y0, Options(Seed, 4, Best)),
+    {ok, Model} = bartmachine:bart_machine(X0, Y0, Options(Seed, 0, Best#{num_threads => 4})),
     #{model => Model, best => Best, grid => Grid, oos_error => OOSError}
 end,
 #{model := CVModel, best := Best} = BartMachineCV(X, Y, 1, [0.95]),
@@ -2428,7 +2428,7 @@ fn fit_cv(options: &Options, x: &Table, y: &[f64], alpha_cvs: &[f64]) -> bartmac
     let cv = options.clone().num_chains(1).k_fold_cv(x, y, &Grid::from_points(grid.clone()), &Folds::KFolds(5))?;
     let oos_error: Vec<f64> = (0..grid.len()).map(|g| bartmachine::regression_errors(y, cv.column(g)).map(|e| e.rmse)).collect::<bartmachine::Result<_>>()?;
     let best = grid[(0..grid.len()).fold(0, |b, g| if oos_error[g] < oos_error[b] { g } else { b })];
-    let o = options.clone().num_chains(4).k(best.k.unwrap()).nu(best.nu.unwrap()).q(best.q.unwrap());
+    let o = options.clone().num_threads(4).k(best.k.unwrap()).nu(best.nu.unwrap()).q(best.q.unwrap());
     let model = o.alpha(best.alpha.unwrap()).num_trees(best.num_trees.unwrap()).bart_machine(x, y)?;
     Ok(Cv { model, best, grid, oos_error })
 }
@@ -2472,7 +2472,8 @@ func BartMachineCV(ctx context.Context, x *bartmachine.Table, y []float64, o fun
 		}
 	}
 	out.Best = grid[best]
-	final := o(4)
+	final := o(0) // four chains on four threads, as R's default on four cores
+	final.NumThreads = 4
 	final.K, final.Nu, final.Q, final.Alpha, final.NumTrees = out.Best.K, out.Best.Nu, out.Best.Q, out.Best.Alpha, out.Best.NumTrees
 	out.Model = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), final))
 	return out
@@ -2494,7 +2495,7 @@ fmt.Printf("bartMachine CV win: k: %v nu, q: %v, %v m: %v\n", best.K, best.Nu, b
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 769 -->
+<!-- R: 772 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -2506,7 +2507,9 @@ let regressionGrid = Grid.concat([
 let cv = try Bart.kFoldCv(x, .numeric(y), options: oneChain, grid: regressionGrid, kFolds: 5, run: run)
 var cvOptions = cv.points[cv.best]
 cvOptions.numChains = 4
-let bartMachineCv = try Bart.bartMachine(x, .numeric(y), options: cvOptions, run: run)
+var cvPerThread = cvOptions
+cvPerThread.numChains = 0
+let bartMachineCv = try Bart.bartMachine(x, .numeric(y), options: cvPerThread, run: run)
 print("  bartMachine CV win: k: \(Report.round(cvOptions.k!, 2)) nu, q: \(Report.round(cvOptions.nu, 2)), \(Report.round(cvOptions.q, 2)) m: \(cvOptions.numTrees)")
 ```
 <!-- end only -->
@@ -2519,7 +2522,7 @@ $regressionGrid = [
 ];
 $cv = Bart::kFoldCv($x, $y, new Options(numChains: 1, seed: 1), $regressionGrid, 5, $threads);
 $cvOptions = $cv->points[$cv->best]->with(numChains: 4);
-$bartMachineCv = Bart::bartMachine($x, $y, $cvOptions, $threads);
+$bartMachineCv = Bart::bartMachine($x, $y, $cvOptions->with(numChains: 0), $threads);
 printf("  bartMachine CV win: k: %s nu, q: %s, %s m: %d\n", Report::round($cvOptions->k, 2), Report::round($cvOptions->nu, 2),
     Report::round($cvOptions->q, 2), $cvOptions->numTrees);
 ```
@@ -2532,7 +2535,7 @@ Grid regressionGrid = Grid.Concat(
     new Grid { K = [2, 3, 5], Nu = [10], Q = [0.75], NumTrees = [50, 200] });
 CrossValidation cv = Bart.KFoldCv(x, y, new BartOptions { NumChains = 1, Seed = 1 }, regressionGrid, 5, threads);
 BartOptions cvOptions = regressionGrid.At(cv.Best, new BartOptions { NumChains = 4, Seed = 1 });
-BartModel bartMachineCv = Bart.BartMachine(x, y, cvOptions, threads);
+BartModel bartMachineCv = Bart.BartMachine(x, y, cvOptions with { NumChains = 0 }, threads);
 Console.WriteLine($"  bartMachine CV win: k: {cvOptions.K} nu, q: {cvOptions.Nu}, {cvOptions.Q} m: {cvOptions.NumTrees}");
 ```
 <!-- end only -->
@@ -2544,7 +2547,7 @@ Grid regressionGrid = Grid.concat(
         Grid.builder().k(2, 3, 5).nu(10).q(0.75).numTrees(50, 200).build());
 CrossValidation cv = Bart.kFoldCv(x, Response.numeric(y), BartOptions.builder().numChains(1).seed(1).build(), regressionGrid, 5, run);
 BartOptions cvOptions = regressionGrid.at(cv.best(), BartOptions.builder().numChains(4).seed(1).build());
-BartModel bartMachineCv = Bart.bartMachine(x, Response.numeric(y), cvOptions, run);
+BartModel bartMachineCv = Bart.bartMachine(x, Response.numeric(y), cvOptions.toBuilder().numChains(0).build(), run);
 System.out.printf("  bartMachine CV win: k: %s nu, q: %s, %s m: %d%n", Report.round(cvOptions.k().getAsDouble(), 2), Report.round(cvOptions.nu(), 2),
         Report.round(cvOptions.q(), 2), cvOptions.numTrees());
 ```
@@ -2575,13 +2578,13 @@ display "L1_err = " %9.5f r(L1_err) "   L2_err = " %9.6f r(L2_err) "   rmse = " 
 cv = bartmachine.kFoldCv(X, y, struct(), 'KFolds', 10, 'Seed', 1, 'NumChains', 1, 'K', 2, 'Nu', 3, 'Q', 0.99, 'NumTrees', 200);
 oos = errorsOf(y, cv.Predictions(:, 1));
 fprintf('L1_err %.7g, L2_err %.7g, rmse %.7g, PseudoRsq %.7g\n', oos.L1_err, oos.L2_err, oos.rmse, oos.PseudoRsq);
-check(793, 'L1_err', oos.L1_err); check(793, 'L2_err', oos.L2_err); check(793, 'rmse', oos.rmse); check(793, 'PseudoRsq', oos.PseudoRsq);
+check(796, 'L1_err', oos.L1_err); check(796, 'L2_err', oos.L2_err); check(796, 'rmse', oos.rmse); check(796, 'PseudoRsq', oos.PseudoRsq);
 ```
 <!-- end only -->
 <!-- only python -->
 ```python
 cv = bm.k_fold_cv(X, y, k_folds=10, seed=1, num_chains=1, k=2, nu=3, q=0.99, num_trees=200)
-check(793, **bm.regression_errors(y, cv.predictions[:, 0]))
+check(796, **bm.regression_errors(y, cv.predictions[:, 0]))
 {name: round(float(value), 7) for name, value in bm.regression_errors(y, cv.predictions[:, 0]).items()}
 ```
 <!-- end only -->
@@ -2594,7 +2597,7 @@ print("in sample: L1 \(Report.round(inSample[0], 2)), L2 \(Report.round(inSample
 <!-- only javascript -->
 ```js
 cv = await bm.kFoldCv(X, y, {}, { kFolds: 10, seed: 1, numChains: 1, k: 2, nu: 3, q: 0.99, numTrees: 200 });
-check(793, errors(y, cv.predictions.column(0)));
+check(796, errors(y, cv.predictions.column(0)));
 console.log(Object.fromEntries(Object.entries(errors(y, cv.predictions.column(0))).map(([name, v]) => [name, round(v, 7)])));
 ```
 <!-- end only -->
@@ -2602,7 +2605,7 @@ console.log(Object.fromEntries(Object.entries(errors(y, cv.predictions.column(0)
 ```ruby
 cv = BartMachine.k_fold_cv(x, y, k_folds: 10, seed: 1, num_chains: 1, k: 2, nu: 3, q: 0.99, num_trees: 200, num_threads: THREADS)
 oos = errors(y, cv.predictions.map(&:first))
-check(793, **oos)
+check(796, **oos)
 p oos.transform_values { |v| v.round(7) }
 ```
 <!-- end only -->
@@ -2656,7 +2659,7 @@ fmt.Println(KFoldCV(ctx, x, y, options(1, 1, cvSettings), 10))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 793 -->
+<!-- R: 796 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -2711,7 +2714,7 @@ $\nu$, $q$, $m$, $\alpha$ and the RMSE) shows that the default wins:
 [~, ~, cvStatsAlpha] = cvModel(X, y, [0.5 0.95]);
 minima = [min(cvStatsAlpha(cvStatsAlpha(:, 5) == 0.5, 6)), min(cvStatsAlpha(cvStatsAlpha(:, 5) == 0.95, 6))];
 fprintf('alpha 0.5: %.7f   alpha 0.95: %.7f\n', minima);
-check(808, 'min_oos_error', minima);
+check(811, 'min_oos_error', minima);
 ```
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python -->
@@ -2736,7 +2739,7 @@ display "alpha 0.95: " %9.7f r(best_loss)
 <!-- only python -->
 ```python
 _, _, cv_stats_alpha = cv_model(X, y, alpha_cvs=(0.5, 0.95))
-check(808, min_oos_error=cv_stats_alpha.groupby("alpha")["oos_error"].min())
+check(811, min_oos_error=cv_stats_alpha.groupby("alpha")["oos_error"].min())
 print(cv_stats_alpha.groupby("alpha")["oos_error"].min().to_string(float_format="%.7f"))
 ```
 <!-- end only -->
@@ -2744,7 +2747,7 @@ print(cv_stats_alpha.groupby("alpha")["oos_error"].min().to_string(float_format=
 ```js
 const { cvStats: cvStatsAlpha } = await cvModel(X, y, { alphaCvs: [0.5, 0.95] });
 const lowest = [0.5, 0.95].map((alpha) => Math.min(...cvStatsAlpha.filter((s) => s.alpha === alpha).map((s) => s.oosError)));
-check(808, { min_oos_error: lowest });
+check(811, { min_oos_error: lowest });
 console.log({ "0.5": round(lowest[0], 7), "0.95": round(lowest[1], 7) });
 ```
 <!-- end only -->
@@ -2752,7 +2755,7 @@ console.log({ "0.5": round(lowest[0], 7), "0.95": round(lowest[1], 7) });
 ```ruby
 _, _, cv_stats_alpha = cv_model(x, y, alpha_cvs: [0.5, 0.95])
 lowest = cv_stats_alpha.group_by { |s| s[:alpha] }.sort.to_h.transform_values { |stats| stats.map { |s| s[:oos_error] }.min }
-check(808, min_oos_error: lowest.values)
+check(811, min_oos_error: lowest.values)
 p lowest.transform_values { |v| v.round(7) }
 ```
 <!-- end only -->
@@ -2811,7 +2814,7 @@ fmt.Printf("      0.5      0.95\n%s\n", RVector([]float64{lowest[0.5], lowest[0.
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 808 -->
+<!-- R: 811 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -2908,12 +2911,12 @@ list yhat_cv in 1/7
 ```matlab
 yHat = predict(bart_machine_cv, rowsOf(X, 1:7));
 fprintf('%.6f ', yHat); fprintf('\n');
-check(860, 'y_hat', yHat);
+check(882, 'y_hat', yHat);
 ```
 <!-- end only -->
 <!-- only python -->
 ```python
-check(860, y_hat=bart_machine_cv.predict(X.iloc[:7]))
+check(882, y_hat=bart_machine_cv.predict(X.iloc[:7]))
 bart_machine_cv.predict(X.iloc[:7]).round(6)
 ```
 <!-- end only -->
@@ -2954,14 +2957,14 @@ func RVector(values []float64) string {
 <!-- only javascript -->
 ```js
 const first7 = await bartMachineCv.predict(rows(X, range(0, 7)));
-check(860, { y_hat: first7 });
+check(882, { y_hat: first7 });
 console.log(round(first7, 6));
 ```
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
 first7 = bart_machine_cv.predict(rows(x, 0...7), num_threads: THREADS)
-check(860, y_hat: first7)
+check(882, y_hat: first7)
 p first7.map { |v| v.round(6) }
 ```
 <!-- end only -->
@@ -2975,7 +2978,7 @@ fmt.Println(RVector(Must(bartMachineCV.Model.Predict(ctx, firstSeven))))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 860 -->
+<!-- R: 882 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -3103,7 +3106,7 @@ PrintTests(normality)
 SavePNG("residuals_qq.png", normality.Figure, nil, 800, 600)
 ```
 <!-- output -->
-<!-- R: 891 -->
+<!-- R: 913 -->
 <!-- end only -->
 <!-- only rust -->
 <!-- helper -->
@@ -3142,7 +3145,7 @@ println!("{}", tests_table(&normality));
 std::fs::write("residuals_qq.png", normality.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
 ```
 <!-- output -->
-<!-- R: 891 -->
+<!-- R: 913 -->
 <!-- end only -->
 <!-- only java -->
 <!-- helper -->
@@ -3175,7 +3178,7 @@ class Tests {
 }
 ```
 
-<!-- R: 891 -->
+<!-- R: 913 -->
 ```java
 AssumptionChecks normality = bartMachineCv.checkAssumptionErrorNormality();
 Tests.print(normality);
@@ -3215,7 +3218,7 @@ static class Tests
 }
 ```
 
-<!-- R: 891 -->
+<!-- R: 913 -->
 ```csharp
 AssumptionChecks normality = bartMachineCv.CheckAssumptionErrorNormality();
 Tests.Print(normality);
@@ -3253,7 +3256,7 @@ final class Tests
 }
 ```
 
-<!-- R: 891 -->
+<!-- R: 913 -->
 ```php
 $normality = $bartMachineCv->checkAssumptionErrorNormality();
 Tests::print($normality);
@@ -3296,7 +3299,7 @@ PrintTests(Normality),
 Save("residuals_qq.png", {ok, QQPlot}, 800, 600).
 ```
 <!-- output -->
-<!-- R: 891 -->
+<!-- R: 913 -->
 <!-- end only -->
 <!-- only ruby -->
 <!-- helper -->
@@ -3307,7 +3310,7 @@ def table_rows(checked) = checked.table.values_at("statistic", "df", "p_value", 
 
 ```ruby
 normality = bart_machine_cv.check_assumption_error_normality
-check(891, table: table_rows(normality))
+check(913, table: table_rows(normality))
 puts normality
 picture(normality.figure, "residuals_qq", width: 800, height: 600)
 ```
@@ -3323,7 +3326,7 @@ const showTests = (checked) => console.table(checked.table.map((t) => ({ ...t, s
 
 ```js
 const normality = bartMachineCv.checkAssumptionErrorNormality();
-check(891, { table: tableRows(normality) });
+check(913, { table: tableRows(normality) });
 showTests(normality);
 await normality.figure.save("images/residuals_qq.png", { width: 800, height: 600 });
 ```
@@ -3356,7 +3359,7 @@ func printTests(_ checks: AssumptionChecks) {
 }
 ```
 
-<!-- R: 891 -->
+<!-- R: 913 -->
 ```swift
 let normality = try bartMachineCv.checkAssumptionErrorNormality()
 printTests(normality)
@@ -3375,10 +3378,10 @@ def table_rows(checked):
 
 ```python
 normality = bart_machine_cv.check_assumption_error_normality()
-check(891, table=table_rows(normality))
+check(913, table=table_rows(normality))
 print(normality)
 ```
-<!-- R: 891 -->
+<!-- R: 913 -->
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
@@ -3386,15 +3389,15 @@ normality = checkAssumptionErrorNormality(bart_machine_cv);
 t = normality.Table;
 disp(t);
 tableRows = @(byColumn) byColumn(~isnan(byColumn))';   % row by row, without the degrees of freedom of the tests that have none
-check(891, 'table', tableRows([t.statistic, t.p_value, t.n]'));
+check(913, 'table', tableRows([t.statistic, t.p_value, t.n]'));
 ```
-<!-- R: 891 -->
+<!-- R: 913 -->
 <!-- end only -->
 <!-- only stata -->
 ```stata
 check_assumption error_normality, name(normality)
 ```
-<!-- R: 891 -->
+<!-- R: 913 -->
 <!-- end only -->
 
 <!-- only go rust erlang -->
@@ -3438,7 +3441,7 @@ PrintTests(variance)
 SavePNG("residuals.png", variance.Figure, nil, 800, 600)
 ```
 <!-- output -->
-<!-- R: 951 -->
+<!-- R: 973 -->
 <!-- end only -->
 <!-- only rust -->
 ```rust
@@ -3447,10 +3450,10 @@ println!("{}", tests_table(&variance));
 std::fs::write("residuals.png", variance.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
 ```
 <!-- output -->
-<!-- R: 951 -->
+<!-- R: 973 -->
 <!-- end only -->
 <!-- only java -->
-<!-- R: 951 -->
+<!-- R: 973 -->
 ```java
 AssumptionChecks variance = bartMachineCv.checkAssumptionHomoskedasticity(x, HomoskedasticityOptions.defaults().withSeed(1), run);
 Tests.print(variance);
@@ -3459,7 +3462,7 @@ variance.figure().savePng(figures.resolve("residuals_vs_fitted.png"), 600, 450);
 <!-- output -->
 <!-- end only -->
 <!-- only csharp -->
-<!-- R: 951 -->
+<!-- R: 973 -->
 ```csharp
 AssumptionChecks variance = bartMachineCv.CheckAssumptionHomoskedasticity(x, new HomoskedasticityOptions { Seed = 1 }, threads);
 Tests.Print(variance);
@@ -3468,7 +3471,7 @@ variance.Figure!.SavePng(Path.Combine(figures, "residuals_vs_fitted.png"), 600, 
 <!-- output -->
 <!-- end only -->
 <!-- only php -->
-<!-- R: 951 -->
+<!-- R: 973 -->
 ```php
 $variance = $bartMachineCv->checkAssumptionHomoskedasticity($x, seed: 1, numThreads: $threads);
 Tests::print($variance);
@@ -3483,12 +3486,12 @@ PrintTests(Variance),
 Save("residuals.png", {ok, ResidualPlot}, 800, 600).
 ```
 <!-- output -->
-<!-- R: 951 -->
+<!-- R: 973 -->
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
 variance = bart_machine_cv.check_assumption_homoskedasticity(x, seed: 1, num_threads: THREADS)
-check(951, table: table_rows(variance))
+check(973, table: table_rows(variance))
 puts variance
 picture(variance.figure, "residuals_vs_fitted", width: 800, height: 600)
 ```
@@ -3496,13 +3499,13 @@ picture(variance.figure, "residuals_vs_fitted", width: 800, height: 600)
 <!-- only javascript -->
 ```js
 const variance = await bartMachineCv.checkAssumptionHomoskedasticity(X, { seed: 1 });
-check(951, { table: tableRows(variance) });
+check(973, { table: tableRows(variance) });
 showTests(variance);
 await variance.figure.save("images/residuals_vs_fitted.png", { width: 800, height: 600 });
 ```
 <!-- end only -->
 <!-- only swift -->
-<!-- R: 951 -->
+<!-- R: 973 -->
 ```swift
 let variance = try bartMachineCv.checkAssumptionHomoskedasticity(training: x, seed: 1, run: run)
 printTests(variance)
@@ -3513,25 +3516,25 @@ try Report.save(variance.figure!, "residuals_vs_fitted.png", 600, 450)
 <!-- only python -->
 ```python
 variance = bart_machine_cv.check_assumption_homoskedasticity(X, seed=1)
-check(951, table=table_rows(variance))
+check(973, table=table_rows(variance))
 print(variance)
 ```
-<!-- R: 951 -->
+<!-- R: 973 -->
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
 variance = checkAssumptionHomoskedasticity(bart_machine_cv, X, 'Seed', 1);
 t = variance.Table;
 disp(t);
-check(951, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+check(973, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
 ```
-<!-- R: 951 -->
+<!-- R: 973 -->
 <!-- end only -->
 <!-- only stata -->
 ```stata
 check_assumption homoskedasticity, seed(1) name(variance) threads(`threads') nolog
 ```
-<!-- R: 951 -->
+<!-- R: 973 -->
 <!-- end only -->
 
 <!-- only go rust erlang -->
@@ -3643,7 +3646,7 @@ byBodyStyle.Groups, byBodyStyle.Seed = automobile.Rows(complete).Column("body_st
 PrintTests(Must(bartMachineCV.Model.CheckAssumptionIndependence(ctx, byBodyStyle)))
 ```
 <!-- output -->
-<!-- R: 1084 -->
+<!-- R: 1111 -->
 <!-- end only -->
 <!-- only rust -->
 ```rust
@@ -3651,10 +3654,10 @@ let by_body_style = bartmachine::IndependenceOptions::new().groups(automobile.ro
 println!("{}", tests_table(&bart_machine_cv.model.check_assumption_independence(&by_body_style)?));
 ```
 <!-- output -->
-<!-- R: 1084 -->
+<!-- R: 1111 -->
 <!-- end only -->
 <!-- only java -->
-<!-- R: 1084 -->
+<!-- R: 1111 -->
 ```java
 IndependenceOptions byBodyStyle = IndependenceOptions.defaults().withGroups(Arrays.asList(automobile.texts("body_style"))).withSeed(1);
 Tests.print(bartMachineCv.checkAssumptionIndependence(byBodyStyle, run));
@@ -3662,7 +3665,7 @@ Tests.print(bartMachineCv.checkAssumptionIndependence(byBodyStyle, run));
 <!-- output -->
 <!-- end only -->
 <!-- only csharp -->
-<!-- R: 1084 -->
+<!-- R: 1111 -->
 ```csharp
 var byBodyStyle = new IndependenceOptions { Groups = automobile.Texts("body_style")!, Seed = 1 };
 Tests.Print(bartMachineCv.CheckAssumptionIndependence(byBodyStyle, threads));
@@ -3670,7 +3673,7 @@ Tests.Print(bartMachineCv.CheckAssumptionIndependence(byBodyStyle, threads));
 <!-- output -->
 <!-- end only -->
 <!-- only php -->
-<!-- R: 1084 -->
+<!-- R: 1111 -->
 ```php
 Tests::print($bartMachineCv->checkAssumptionIndependence(groups: $automobile->texts('body_style'), seed: 1, numThreads: $threads));
 ```
@@ -3681,24 +3684,24 @@ Tests::print($bartMachineCv->checkAssumptionIndependence(groups: $automobile->te
 PrintTests(bartmachine:check_assumption_independence(CVModel, #{groups => Column(<<"body_style">>, X), seed => 1})).
 ```
 <!-- output -->
-<!-- R: 1084 -->
+<!-- R: 1111 -->
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
 by_body_style = bart_machine_cv.check_assumption_independence(groups: x["body_style"], seed: 1, num_threads: THREADS)
-check(1084, table: table_rows(by_body_style))
+check(1111, table: table_rows(by_body_style))
 puts by_body_style
 ```
 <!-- end only -->
 <!-- only javascript -->
 ```js
 const byBodyStyle = await bartMachineCv.checkAssumptionIndependence({ groups: X.body_style, seed: 1 });
-check(1084, { table: tableRows(byBodyStyle) });
+check(1111, { table: tableRows(byBodyStyle) });
 showTests(byBodyStyle);
 ```
 <!-- end only -->
 <!-- only swift -->
-<!-- R: 1084 -->
+<!-- R: 1111 -->
 ```swift
 printTests(try bartMachineCv.checkAssumptionIndependence(groups: automobile.texts("body_style").map { $0! }, seed: 1, run: run))
 ```
@@ -3707,25 +3710,25 @@ printTests(try bartMachineCv.checkAssumptionIndependence(groups: automobile.text
 <!-- only python -->
 ```python
 by_body_style = bart_machine_cv.check_assumption_independence(groups=X["body_style"], seed=1)
-check(1084, table=table_rows(by_body_style))
+check(1111, table=table_rows(by_body_style))
 print(by_body_style)
 ```
-<!-- R: 1084 -->
+<!-- R: 1111 -->
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
 byBodyStyle = checkAssumptionIndependence(bart_machine_cv, 'Groups', X.body_style, 'Seed', 1);
 t = byBodyStyle.Table;
 disp(t);
-check(1084, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+check(1111, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
 ```
-<!-- R: 1084 -->
+<!-- R: 1111 -->
 <!-- end only -->
 <!-- only stata -->
 ```stata
 check_assumption independence, groups(body_style) seed(1) threads(`threads') nolog
 ```
-<!-- R: 1084 -->
+<!-- R: 1111 -->
 <!-- end only -->
 
 There is no evidence of it. A group need not be a predictor: the next data are the scores of 300 students of 30 schools, simulated with a deviation
@@ -3741,7 +3744,7 @@ bySchool.Groups, bySchool.Seed = schools.Column("school").Labels, bartmachine.Se
 PrintTests(Must(students.CheckAssumptionIndependence(ctx, bySchool)))
 ```
 <!-- output -->
-<!-- R: 1098 -->
+<!-- R: 1125 -->
 <!-- end only -->
 <!-- only rust -->
 ```rust
@@ -3752,10 +3755,10 @@ let by_school = bartmachine::IndependenceOptions::new().groups(schools.labels("s
 println!("{}", tests_table(&students.check_assumption_independence(&by_school)?));
 ```
 <!-- output -->
-<!-- R: 1098 -->
+<!-- R: 1125 -->
 <!-- end only -->
 <!-- only java -->
-<!-- R: 1098 -->
+<!-- R: 1125 -->
 ```java
 Frame schools = Frame.read(data.resolve("independence_groups.csv"));
 BartOptions studentOptions = BartOptions.builder().numChains(1).seed(7).build();
@@ -3766,7 +3769,7 @@ Tests.print(students.checkAssumptionIndependence(bySchool, run));
 <!-- output -->
 <!-- end only -->
 <!-- only csharp -->
-<!-- R: 1098 -->
+<!-- R: 1125 -->
 ```csharp
 Frame schools = Frame.Read(Path.Combine(data, "independence_groups.csv"));
 var studentOptions = new BartOptions { NumChains = 1, Seed = 7 };
@@ -3776,7 +3779,7 @@ Tests.Print(students.CheckAssumptionIndependence(new IndependenceOptions { Group
 <!-- output -->
 <!-- end only -->
 <!-- only php -->
-<!-- R: 1098 -->
+<!-- R: 1125 -->
 ```php
 $schools = Frame::read("$data/independence_groups.csv");
 $studentOptions = new Options(numChains: 1, seed: 7);
@@ -3793,7 +3796,7 @@ XStudents = Without([<<"school">>, <<"score">>], Schools),
 PrintTests(bartmachine:check_assumption_independence(Students, #{groups => Column(<<"school">>, Schools), seed => 7})).
 ```
 <!-- output -->
-<!-- R: 1098 -->
+<!-- R: 1125 -->
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
@@ -3801,7 +3804,7 @@ schools = read("independence_groups.csv")
 student_options = { seed: 7, num_chains: 1, num_threads: THREADS }
 students = BartMachine.bart_machine(without(schools, "school", "score"), schools["score"], **student_options)
 by_school = students.check_assumption_independence(groups: schools["school"], seed: 7, num_threads: THREADS)
-check(1098, table: table_rows(by_school))
+check(1125, table: table_rows(by_school))
 puts by_school
 ```
 <!-- end only -->
@@ -3810,12 +3813,12 @@ puts by_school
 const schools = readCsv(`${DATA}/independence_groups.csv`);
 const students = await bm.bartMachine(without(schools, "school", "score"), schools.score, { seed: 7, numChains: 1 });
 const bySchool = await students.checkAssumptionIndependence({ groups: schools.school, seed: 7 });
-check(1098, { table: tableRows(bySchool) });
+check(1125, { table: tableRows(bySchool) });
 showTests(bySchool);
 ```
 <!-- end only -->
 <!-- only swift -->
-<!-- R: 1098 -->
+<!-- R: 1125 -->
 ```swift
 let schools = try Frame.read(data.appendingPathComponent("independence_groups.csv"))
 var studentOptions = options
@@ -3831,10 +3834,10 @@ printTests(try students.checkAssumptionIndependence(groups: schools.texts("schoo
 schools = read("independence_groups.csv")
 students = bm.bart_machine(schools[["hours", "prior"]], schools["score"], seed=7, num_chains=1)
 by_school = students.check_assumption_independence(groups=schools["school"], seed=7)
-check(1098, table=table_rows(by_school))
+check(1125, table=table_rows(by_school))
 print(by_school)
 ```
-<!-- R: 1098 -->
+<!-- R: 1125 -->
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
@@ -3844,9 +3847,9 @@ students = bartmachine.bartMachine(X_students, schools.score, 'Seed', 7, 'NumCha
 bySchool = checkAssumptionIndependence(students, 'Groups', schools.school, 'Seed', 7);
 t = bySchool.Table;
 disp(t);
-check(1098, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+check(1125, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
 ```
-<!-- R: 1098 -->
+<!-- R: 1125 -->
 <!-- end only -->
 <!-- only stata -->
 ```stata
@@ -3855,7 +3858,7 @@ import delimited using "`data'/independence_groups.csv", clear
 bart_machine score hours prior, seed(7) num_chains(1) threads(`threads') name(students) nolog
 check_assumption independence, groups(school) seed(7) threads(`threads') nolog
 ```
-<!-- R: 1098 -->
+<!-- R: 1125 -->
 <!-- end only -->
 
 Both tests reject, each with the smallest $p$ value its permutations allow. The remedy is a random intercept for each school ({{random_intercepts}}),
@@ -3883,7 +3886,7 @@ fmt.Printf("out-of-sample RMSE: plain %.3f, random intercepts %.3f\n", Must(bart
 	Must(bartmachine.ErrorsOfRegression(newScores, interceptMean)).RMSE)
 ```
 <!-- output -->
-<!-- R: 1120 -->
+<!-- R: 1147 -->
 <!-- end only -->
 <!-- only rust -->
 ```rust
@@ -3902,10 +3905,10 @@ println!(
 );
 ```
 <!-- output -->
-<!-- R: 1120 -->
+<!-- R: 1147 -->
 <!-- end only -->
 <!-- only java -->
-<!-- R: 1120 -->
+<!-- R: 1147 -->
 ```java
 Frame training = schools.rows(IntStream.range(0, schools.rows()).filter(i -> i % 5 != 4).toArray());
 Frame newStudents = schools.rows(IntStream.range(0, schools.rows()).filter(i -> i % 5 == 4).toArray());
@@ -3922,7 +3925,7 @@ System.out.printf("out-of-sample RMSE: plain %.3f, random intercepts %.3f%n", Ba
 <!-- output -->
 <!-- end only -->
 <!-- only csharp -->
-<!-- R: 1120 -->
+<!-- R: 1147 -->
 ```csharp
 Frame training = schools.SelectRows(Enumerable.Range(0, schools.Rows).Where(i => i % 5 != 4).ToArray());
 Frame newStudents = schools.SelectRows(Enumerable.Range(0, schools.Rows).Where(i => i % 5 == 4).ToArray());
@@ -3938,7 +3941,7 @@ Console.WriteLine($"out-of-sample RMSE: plain {Bart.RegressionErrors(newScores, 
 <!-- output -->
 <!-- end only -->
 <!-- only php -->
-<!-- R: 1120 -->
+<!-- R: 1147 -->
 ```php
 $training = $schools->selectRows(array_values(array_filter(range(0, 299), static fn (int $i): bool => $i % 5 !== 4)));
 $newStudents = $schools->selectRows(range(4, 299, 5));
@@ -3968,7 +3971,7 @@ printf("out-of-sample RMSE: plain %.3f, random intercepts %.3f\n", Bart::regress
 io:format("out-of-sample RMSE: plain ~s, random intercepts ~s~n", [Fixed(PlainError, 3), Fixed(InterceptError, 3)]).
 ```
 <!-- output -->
-<!-- R: 1120 -->
+<!-- R: 1147 -->
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
@@ -3978,7 +3981,7 @@ plain_s = BartMachine.bart_machine(without(training, "school", "score"), trainin
 intercept_s = BartMachine.bart_machine_extended(without(training, "score"), training["score"], random_intercepts: "school", **student_options)
 means = [plain_s.predict(without(new_students, "school", "score")), intercept_s.predict(without(new_students, "score"))["mean"]]
 held_out_rmse = means.map { |m| BartMachine.regression_errors(new_students["score"], m)["rmse"] }
-check(1120, rmse: held_out_rmse)
+check(1147, rmse: held_out_rmse)
 puts format("out-of-sample RMSE: plain %.3f, random intercepts %.3f", *held_out_rmse)
 ```
 <!-- end only -->
@@ -3991,12 +3994,12 @@ const heldOutRmse = [
   rmse(await plainS.predict(without(newStudents, "school", "score")), newStudents.score),
   rmse((await interceptS.predict(without(newStudents, "score"))).mean, newStudents.score),
 ];
-check(1120, { rmse: heldOutRmse });
+check(1147, { rmse: heldOutRmse });
 console.log(`out-of-sample RMSE: plain ${heldOutRmse[0].toFixed(3)}, random intercepts ${heldOutRmse[1].toFixed(3)}`);
 ```
 <!-- end only -->
 <!-- only swift -->
-<!-- R: 1120 -->
+<!-- R: 1147 -->
 ```swift
 let training = schools.rows((0..<schools.rowCount).filter { $0 % 5 != 4 }), newStudents = schools.rows((0..<schools.rowCount).filter { $0 % 5 == 4 })
 let trainingScores = training.numbers("score"), newScores = newStudents.numbers("score")
@@ -4020,10 +4023,10 @@ plain_s = bm.bart_machine(training[["hours", "prior"]], training["score"], seed=
 intercept_s = bm.bart_machine(training[["hours", "prior", "school"]], training["score"], random_intercepts="school", seed=7, num_chains=1)
 means = [plain_s.predict(new_students[["hours", "prior"]]), intercept_s.predict(new_students[["hours", "prior", "school"]])["mean"]]
 held_out_rmse = [bm.regression_errors(new_students["score"], m)["rmse"] for m in means]
-check(1120, rmse=held_out_rmse)
+check(1147, rmse=held_out_rmse)
 print("out-of-sample RMSE: plain {:.3f}, random intercepts {:.3f}".format(*held_out_rmse))
 ```
-<!-- R: 1120 -->
+<!-- R: 1147 -->
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
@@ -4036,9 +4039,9 @@ plainErrors = errorsOf(newStudents.score, predict(plainS, rowsOf(X_students, ~he
 interceptPrediction = predict(interceptS, rmfield(newStudents, 'score'));
 interceptErrors = errorsOf(newStudents.score, interceptPrediction.mean);
 fprintf('out-of-sample RMSE: plain %.3f, random intercepts %.3f\n', plainErrors.rmse, interceptErrors.rmse);
-check(1120, 'rmse', [plainErrors.rmse, interceptErrors.rmse]);
+check(1147, 'rmse', [plainErrors.rmse, interceptErrors.rmse]);
 ```
-<!-- R: 1120 -->
+<!-- R: 1147 -->
 <!-- end only -->
 <!-- only stata -->
 ```stata
@@ -4052,7 +4055,7 @@ display "out-of-sample RMSE, plain:             " %5.3f r(rmse)
 bart_predict_for_test_data score intercept_mean if held_out == 1
 display "out-of-sample RMSE, random intercepts: " %5.3f r(rmse)
 ```
-<!-- R: 1120 -->
+<!-- R: 1147 -->
 <!-- end only -->
 
 The other two structures are given in the same way. Here the noise of 200 daily readings of ozone is autocorrelated:
@@ -4070,7 +4073,7 @@ for day := range readings.NumRows() {
 PrintTests(Must(dayModel.CheckAssumptionIndependence(ctx, byDay)))
 ```
 <!-- output -->
-<!-- R: 1141 -->
+<!-- R: 1168 -->
 <!-- end only -->
 <!-- only rust -->
 ```rust
@@ -4082,10 +4085,10 @@ let by_day = bartmachine::IndependenceOptions::new().order(day_numbers).seed(8);
 println!("{}", tests_table(&day_model.check_assumption_independence(&by_day)?));
 ```
 <!-- output -->
-<!-- R: 1141 -->
+<!-- R: 1168 -->
 <!-- end only -->
 <!-- only java -->
-<!-- R: 1141 -->
+<!-- R: 1168 -->
 ```java
 Frame readings = Frame.read(data.resolve("independence_order.csv"));
 BartOptions seedEight = BartOptions.builder().numChains(1).seed(8).build();
@@ -4096,7 +4099,7 @@ Tests.print(dayModel.checkAssumptionIndependence(IndependenceOptions.defaults().
 <!-- output -->
 <!-- end only -->
 <!-- only csharp -->
-<!-- R: 1141 -->
+<!-- R: 1168 -->
 ```csharp
 Frame readings = Frame.Read(Path.Combine(data, "independence_order.csv"));
 var seedEight = new BartOptions { NumChains = 1, Seed = 8 };
@@ -4107,7 +4110,7 @@ Tests.Print(dayModel.CheckAssumptionIndependence(new IndependenceOptions { Order
 <!-- output -->
 <!-- end only -->
 <!-- only php -->
-<!-- R: 1141 -->
+<!-- R: 1168 -->
 ```php
 $readings = Frame::read("$data/independence_order.csv");
 $seedEight = new Options(numChains: 1, seed: 8);
@@ -4123,14 +4126,14 @@ Readings = ReadCSV(filename:join(Data, "independence_order.csv")),
 PrintTests(bartmachine:check_assumption_independence(DayModel, #{order => lists:seq(1, 200), seed => 8})).
 ```
 <!-- output -->
-<!-- R: 1141 -->
+<!-- R: 1168 -->
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
 readings = read("independence_order.csv")
 day_model = BartMachine.bart_machine(without(readings, "ozone"), readings["ozone"], seed: 8, num_chains: 1, num_threads: THREADS)
 by_day = day_model.check_assumption_independence(order: (1..200).to_a, seed: 8, num_threads: THREADS)
-check(1141, table: table_rows(by_day))
+check(1168, table: table_rows(by_day))
 puts by_day
 ```
 <!-- end only -->
@@ -4139,12 +4142,12 @@ puts by_day
 const readings = readCsv(`${DATA}/independence_order.csv`);
 const dayModel = await bm.bartMachine(without(readings, "ozone"), readings.ozone, { seed: 8, numChains: 1 });
 const byDay = await dayModel.checkAssumptionIndependence({ order: range(1, 201), seed: 8 });
-check(1141, { table: tableRows(byDay) });
+check(1168, { table: tableRows(byDay) });
 showTests(byDay);
 ```
 <!-- end only -->
 <!-- only swift -->
-<!-- R: 1141 -->
+<!-- R: 1168 -->
 ```swift
 let readings = try Frame.read(data.appendingPathComponent("independence_order.csv"))
 var seedEight = options
@@ -4159,10 +4162,10 @@ printTests(try dayModel.checkAssumptionIndependence(order: (1...readings.rowCoun
 readings = read("independence_order.csv")
 day_model = bm.bart_machine(readings[["temperature", "wind"]], readings["ozone"], seed=8, num_chains=1)
 by_day = day_model.check_assumption_independence(order=np.arange(1, 201), seed=8)
-check(1141, table=table_rows(by_day))
+check(1168, table=table_rows(by_day))
 print(by_day)
 ```
-<!-- R: 1141 -->
+<!-- R: 1168 -->
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
@@ -4171,9 +4174,9 @@ dayModel = bartmachine.bartMachine(X_days, ozone, 'Seed', 8, 'NumChains', 1);
 byDay = checkAssumptionIndependence(dayModel, 'Order', 1:200, 'Seed', 8);
 t = byDay.Table;
 disp(t);
-check(1141, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+check(1168, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
 ```
-<!-- R: 1141 -->
+<!-- R: 1168 -->
 <!-- end only -->
 <!-- only stata -->
 ```stata
@@ -4182,7 +4185,7 @@ generate day = _n
 bart_machine ozone temperature wind, seed(8) num_chains(1) threads(`threads') name(days) nolog
 check_assumption independence, order(day) seed(8) threads(`threads') nolog
 ```
-<!-- R: 1141 -->
+<!-- R: 1168 -->
 <!-- end only -->
 
 And the yields of 200 plots of land share a smooth surface over their places, east and north, that the predictors do not know:
@@ -4199,7 +4202,7 @@ byPlace.Coordinates = &bartmachine.Matrix[float64]{Rows: landPlots.NumRows(), Co
 PrintTests(Must(land.CheckAssumptionIndependence(ctx, byPlace)))
 ```
 <!-- output -->
-<!-- R: 1156 -->
+<!-- R: 1183 -->
 <!-- end only -->
 <!-- only rust -->
 ```rust
@@ -4210,10 +4213,10 @@ let by_place = bartmachine::IndependenceOptions::new().coordinates(place).seed(8
 println!("{}", tests_table(&land.check_assumption_independence(&by_place)?));
 ```
 <!-- output -->
-<!-- R: 1156 -->
+<!-- R: 1183 -->
 <!-- end only -->
 <!-- only java -->
-<!-- R: 1156 -->
+<!-- R: 1183 -->
 ```java
 Frame landPlots = Frame.read(data.resolve("independence_coordinates.csv"));
 BartModel land = Bart.bartMachine(landPlots.without("east", "north", "yield").table(), Response.numeric(landPlots.numbers("yield")), seedEight, run);
@@ -4224,7 +4227,7 @@ Tests.print(land.checkAssumptionIndependence(IndependenceOptions.defaults().with
 <!-- output -->
 <!-- end only -->
 <!-- only csharp -->
-<!-- R: 1156 -->
+<!-- R: 1183 -->
 ```csharp
 Frame landPlots = Frame.Read(Path.Combine(data, "independence_coordinates.csv"));
 BartModel land = Bart.BartMachine(landPlots.Without("east", "north", "yield").Table(), landPlots.Numbers("yield"), seedEight, threads);
@@ -4239,7 +4242,7 @@ Tests.Print(land.CheckAssumptionIndependence(new IndependenceOptions { Coordinat
 <!-- output -->
 <!-- end only -->
 <!-- only php -->
-<!-- R: 1156 -->
+<!-- R: 1183 -->
 ```php
 $landPlots = Frame::read("$data/independence_coordinates.csv");
 $land = Bart::bartMachine($landPlots->without('east', 'north', 'yield')->table(), $landPlots->numbers('yield'), $seedEight, $threads);
@@ -4256,14 +4259,14 @@ Place = [[East, North] || {East, North} <- lists:zip(Column(<<"east">>, LandPlot
 PrintTests(bartmachine:check_assumption_independence(Land, #{coordinates => Place, seed => 8})).
 ```
 <!-- output -->
-<!-- R: 1156 -->
+<!-- R: 1183 -->
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
 land_plots = read("independence_coordinates.csv")
 land = BartMachine.bart_machine(without(land_plots, "east", "north", "yield"), land_plots["yield"], seed: 8, num_chains: 1, num_threads: THREADS)
 by_place = land.check_assumption_independence(coordinates: land_plots["east"].zip(land_plots["north"]), seed: 8, num_threads: THREADS)
-check(1156, table: table_rows(by_place))
+check(1183, table: table_rows(by_place))
 puts by_place
 ```
 <!-- end only -->
@@ -4272,12 +4275,12 @@ puts by_place
 const landPlots = readCsv(`${DATA}/independence_coordinates.csv`);
 const land = await bm.bartMachine(without(landPlots, "east", "north", "yield"), landPlots.yield, { seed: 8, numChains: 1 });
 const byPlace = await land.checkAssumptionIndependence({ coordinates: landPlots.east.map((east, i) => [east, landPlots.north[i]]), seed: 8 });
-check(1156, { table: tableRows(byPlace) });
+check(1183, { table: tableRows(byPlace) });
 showTests(byPlace);
 ```
 <!-- end only -->
 <!-- only swift -->
-<!-- R: 1156 -->
+<!-- R: 1183 -->
 ```swift
 let landPlots = try Frame.read(data.appendingPathComponent("independence_coordinates.csv"))
 let xLand = try landPlots.without("east", "north", "yield").table()
@@ -4292,10 +4295,10 @@ printTests(try land.checkAssumptionIndependence(coordinates: place, seed: 8, run
 land_plots = read("independence_coordinates.csv")
 land = bm.bart_machine(land_plots[["rain", "slope"]], land_plots["yield"], seed=8, num_chains=1)
 by_place = land.check_assumption_independence(coordinates=land_plots[["east", "north"]], seed=8)
-check(1156, table=table_rows(by_place))
+check(1183, table=table_rows(by_place))
 print(by_place)
 ```
-<!-- R: 1156 -->
+<!-- R: 1183 -->
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
@@ -4304,9 +4307,9 @@ land = bartmachine.bartMachine(rmfield(landPlots, {'east', 'north', 'yield'}), l
 byPlace = checkAssumptionIndependence(land, 'Coordinates', [landPlots.east, landPlots.north], 'Seed', 8);
 t = byPlace.Table;
 disp(t);
-check(1156, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+check(1183, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
 ```
-<!-- R: 1156 -->
+<!-- R: 1183 -->
 <!-- end only -->
 <!-- only stata -->
 ```stata
@@ -4316,7 +4319,7 @@ check_assumption independence, coordinates(east north) seed(8) threads(`threads'
 restore
 estimates restore cv
 ```
-<!-- R: 1156 -->
+<!-- R: 1183 -->
 <!-- end only -->
 
 Every test rejects. In R's plots the autocorrelations leave their 95% band at the first lags and fade, the intervals of most schools miss zero, and the
@@ -4350,7 +4353,7 @@ estimates restore cv
 ```
 <!-- end only -->
 <!-- only stata -->
-<!-- R: 1816 -->
+<!-- R: 2171 -->
 <!-- end only -->
 <!-- only stata -->
 
@@ -4392,7 +4395,7 @@ bart_machine_cv.plot_convergence_diagnostics();
 ```
 <!-- end only -->
 <!-- only python stata -->
-<!-- R: 1225 -->
+<!-- R: 1252 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -4530,7 +4533,7 @@ bart_machine_fr = bartmachine.bartMachine(X_fr, y_fr, 'NumChains', 4, 'Dispersed
 c = convergence(bart_machine_fr);
 fprintf('4 chains of %d post burn-in draws each\nsigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f\n', bart_machine_fr.NumSamples / 4, ...
         c.Rhat, c.EssBulk, c.EssTail);
-check(1286, 'sigsq_rhat', c.Rhat); check(1286, 'sigsq_ess_bulk', c.EssBulk); check(1286, 'sigsq_ess_tail', c.EssTail);
+check(1313, 'sigsq_rhat', c.Rhat); check(1313, 'sigsq_ess_bulk', c.EssBulk); check(1313, 'sigsq_ess_tail', c.EssTail);
 ```
 
 <!-- end only -->
@@ -4541,7 +4544,7 @@ y_fr = friedman["y"].to_numpy()
 X_fr = friedman.drop(columns="y")
 bart_machine_fr = bm.bart_machine(X_fr, y_fr, num_chains=4, dispersed_starts=True, seed=1)
 c = bart_machine_fr.convergence()
-check(1286, sigsq_rhat=c.rhat, sigsq_ess_bulk=c.ess_bulk, sigsq_ess_tail=c.ess_tail)
+check(1313, sigsq_rhat=c.rhat, sigsq_ess_bulk=c.ess_bulk, sigsq_ess_tail=c.ess_tail)
 print(f"{bart_machine_fr.num_chains} chains of {bart_machine_fr.num_samples // bart_machine_fr.num_chains} post burn-in draws each")
 print(f"sigsq  R-hat {c.rhat:.3f}  ESS bulk {c.ess_bulk:.0f}  ESS tail {c.ess_tail:.0f}")
 ```
@@ -4552,7 +4555,7 @@ const friedman = readCsv(`${DATA}/friedman_chains.csv`);
 const yFr = friedman.y, XFr = without(friedman, "y");
 const bartMachineFr = await bm.bartMachine(XFr, yFr, { numChains: 4, dispersedStarts: true, seed: 1 });
 let c = bartMachineFr.convergence();
-check(1286, { sigsq_rhat: c.rhat, sigsq_ess_bulk: c.essBulk, sigsq_ess_tail: c.essTail });
+check(1313, { sigsq_rhat: c.rhat, sigsq_ess_bulk: c.essBulk, sigsq_ess_tail: c.essTail });
 console.log(`${bartMachineFr.samplerRecord().numChains} chains of ${bartMachineFr.numSamples / 4} post burn-in draws each`);
 console.log(`sigsq  R-hat ${c.rhat.toFixed(3)}  ESS bulk ${c.essBulk.toFixed(0)}  ESS tail ${c.essTail.toFixed(0)}`);
 ```
@@ -4564,7 +4567,7 @@ y_fr = friedman["y"]
 x_fr = without(friedman, "y")
 bart_machine_fr = BartMachine.bart_machine(x_fr, y_fr, num_chains: 4, dispersed_starts: true, seed: 1, num_threads: THREADS)
 c = bart_machine_fr.convergence
-check(1286, sigsq_rhat: c.rhat, sigsq_ess_bulk: c.ess_bulk, sigsq_ess_tail: c.ess_tail)
+check(1313, sigsq_rhat: c.rhat, sigsq_ess_bulk: c.ess_bulk, sigsq_ess_tail: c.ess_tail)
 puts "#{bart_machine_fr.num_chains} chains of #{bart_machine_fr.num_samples / bart_machine_fr.num_chains} post burn-in draws each"
 puts format("sigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f", c.rhat, c.ess_bulk, c.ess_tail)
 ```
@@ -4602,7 +4605,7 @@ fmt.Printf("sigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f\n", c.RHat, c.ESSBul
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 1286 -->
+<!-- R: 1313 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -4680,8 +4683,8 @@ diagnosticsFr = bartMachineConvergenceDiagnostics(bart_machine_fr, X_fr);
 disp(diagnosticsFr);
 frResults = diagnosticsFr.Results;
 frLeaves = frResults.quantity == 2;
-check(1286, 'num_leaves', [frResults.rhat(frLeaves), frResults.ess_bulk(frLeaves), frResults.ess_tail(frLeaves)]);
-check(1286, 'f_x_max_rhat', max(frResults.rhat(frResults.quantity == 3)));
+check(1313, 'num_leaves', [frResults.rhat(frLeaves), frResults.ess_bulk(frLeaves), frResults.ess_tail(frLeaves)]);
+check(1313, 'f_x_max_rhat', max(frResults.rhat(frResults.quantity == 3)));
 ```
 
 <!-- end only -->
@@ -4689,20 +4692,20 @@ check(1286, 'f_x_max_rhat', max(frResults.rhat(frResults.quantity == 3)));
 ```python
 diagnostics_fr = bart_machine_fr.bart_machine_convergence_diagnostics(X_fr)
 leaves, f_x = diagnostics_fr["quantity"] == 2, diagnostics_fr["quantity"] == 3
-check(1286, num_leaves=[diagnostics_fr["rhat"][leaves], diagnostics_fr["ess_bulk"][leaves], diagnostics_fr["ess_tail"][leaves]],
+check(1313, num_leaves=[diagnostics_fr["rhat"][leaves], diagnostics_fr["ess_bulk"][leaves], diagnostics_fr["ess_tail"][leaves]],
       f_x_max_rhat=diagnostics_fr["rhat"][f_x].max())
 print(diagnostics_fr)
 ```
 <!-- end only -->
 <!-- only python matlab -->
-<!-- R: 1286 -->
+<!-- R: 1313 -->
 <!-- end only -->
 <!-- only javascript -->
 ```js
 const diagnosticsFr = await bartMachineFr.bartMachineConvergenceDiagnostics(XFr);
 const quantityFr = Array.from(diagnosticsFr.results.quantity);
 const leavesFr = quantityFr.indexOf(2);
-check(1286, {
+check(1313, {
   num_leaves: ["rhat", "ess_bulk", "ess_tail"].map((name) => diagnosticsFr.results[name][leavesFr]),
   f_x_max_rhat: Math.max(...quantityFr.flatMap((q, i) => (q === 3 ? [diagnosticsFr.results.rhat[i]] : []))),
 });
@@ -4714,7 +4717,7 @@ console.log(String(diagnosticsFr));
 diagnostics_fr = bart_machine_fr.bart_machine_convergence_diagnostics(x_fr, num_threads: THREADS)
 leaves = diagnostics_fr["quantity"].index(2)
 f_x = diagnostics_fr["quantity"].each_index.select { |i| diagnostics_fr["quantity"][i] == 3 }
-check(1286, num_leaves: %w[rhat ess_bulk ess_tail].map { |name| diagnostics_fr[name][leaves] },
+check(1313, num_leaves: %w[rhat ess_bulk ess_tail].map { |name| diagnostics_fr[name][leaves] },
             f_x_max_rhat: f_x.map { |i| diagnostics_fr["rhat"][i] }.max)
 puts diagnostics_fr
 ```
@@ -4741,7 +4744,7 @@ fmt.Print(diagnosticsFr.Text)
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift -->
-<!-- R: 1286 -->
+<!-- R: 1313 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -4861,7 +4864,7 @@ display "R-hat " %4.2f e(rhat) "   ESS bulk " %6.2f e(ess_bulk) "   ESS tail " %
 bart_machine_thin = bartmachine.bartMachine(X_fr, y_fr, 'NumChains', 4, 'DispersedStarts', true, 'Thin', 20, 'Seed', 1);
 c = convergence(bart_machine_thin);
 fprintf('sigsq: rhat %.2f, ess_bulk %.2f, ess_tail %.2f\n', c.Rhat, c.EssBulk, c.EssTail);
-check(1400, 'sigsq', [c.Rhat, c.EssBulk, c.EssTail]);
+check(1427, 'sigsq', [c.Rhat, c.EssBulk, c.EssTail]);
 ```
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python -->
@@ -4876,7 +4879,7 @@ and the prediction time do not change:
 ```python
 bart_machine_thin = bm.bart_machine(X_fr, y_fr, num_chains=4, dispersed_starts=True, thin=20, seed=1)
 c = bart_machine_thin.convergence()
-check(1400, sigsq=[c.rhat, c.ess_bulk, c.ess_tail])
+check(1427, sigsq=[c.rhat, c.ess_bulk, c.ess_tail])
 pd.DataFrame({"rhat": [c.rhat], "ess_bulk": [c.ess_bulk], "ess_tail": [c.ess_tail]}, index=["sigsq"]).round(2)
 ```
 <!-- end only -->
@@ -4884,7 +4887,7 @@ pd.DataFrame({"rhat": [c.rhat], "ess_bulk": [c.ess_bulk], "ess_tail": [c.ess_tai
 ```js
 const bartMachineThin = await bm.bartMachine(XFr, yFr, { numChains: 4, dispersedStarts: true, thin: 20, seed: 1 });
 c = bartMachineThin.convergence();
-check(1400, { sigsq: [c.rhat, c.essBulk, c.essTail] });
+check(1427, { sigsq: [c.rhat, c.essBulk, c.essTail] });
 console.log({ rhat: round(c.rhat, 2), essBulk: round(c.essBulk, 2), essTail: round(c.essTail, 2) });
 ```
 <!-- end only -->
@@ -4892,7 +4895,7 @@ console.log({ rhat: round(c.rhat, 2), essBulk: round(c.essBulk, 2), essTail: rou
 ```ruby
 bart_machine_thin = BartMachine.bart_machine(x_fr, y_fr, num_chains: 4, dispersed_starts: true, thin: 20, seed: 1, num_threads: THREADS)
 c = bart_machine_thin.convergence
-check(1400, sigsq: [c.rhat, c.ess_bulk, c.ess_tail])
+check(1427, sigsq: [c.rhat, c.ess_bulk, c.ess_tail])
 puts format("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f", c.rhat, c.ess_bulk, c.ess_tail)
 ```
 <!-- end only -->
@@ -4922,7 +4925,7 @@ fmt.Printf("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f\n", c.RHat, c.ESSBulk
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 1400 -->
+<!-- R: 1427 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -4974,24 +4977,24 @@ thinResults = diagnosticsThin.Results;
 fprintf('             rhat ess_bulk ess_tail\n');
 fprintf('sigsq       %5.2f %8.2f %8.2f\n', thinResults.rhat(1), thinResults.ess_bulk(1), thinResults.ess_tail(1));
 fprintf('num_leaves  %5.2f %8.2f %8.2f\n', thinResults.rhat(2), thinResults.ess_bulk(2), thinResults.ess_tail(2));
-check(1400, 'num_leaves', [thinResults.rhat(2), thinResults.ess_bulk(2), thinResults.ess_tail(2)]);
+check(1427, 'num_leaves', [thinResults.rhat(2), thinResults.ess_bulk(2), thinResults.ess_tail(2)]);
 ```
 
 <!-- end only -->
 <!-- only python -->
 ```python
 diagnostics_thin = bart_machine_thin.bart_machine_convergence_diagnostics(X_fr)
-check(1400, num_leaves=[diagnostics_thin["rhat"][1], diagnostics_thin["ess_bulk"][1], diagnostics_thin["ess_tail"][1]])
+check(1427, num_leaves=[diagnostics_thin["rhat"][1], diagnostics_thin["ess_bulk"][1], diagnostics_thin["ess_tail"][1]])
 pd.DataFrame({name: diagnostics_thin[name][:2] for name in ["rhat", "ess_bulk", "ess_tail"]}, index=["sigsq", "num_leaves"]).round(2)
 ```
 <!-- end only -->
 <!-- only python matlab -->
-<!-- R: 1400 -->
+<!-- R: 1427 -->
 <!-- end only -->
 <!-- only javascript -->
 ```js
 const diagnosticsThin = (await bartMachineThin.bartMachineConvergenceDiagnostics(XFr)).results;
-check(1400, { num_leaves: ["rhat", "ess_bulk", "ess_tail"].map((name) => diagnosticsThin[name][1]) });
+check(1427, { num_leaves: ["rhat", "ess_bulk", "ess_tail"].map((name) => diagnosticsThin[name][1]) });
 console.log(["sigsq", "num_leaves"].map((row, i) => ({ row, rhat: round(diagnosticsThin.rhat[i], 2), essBulk: round(diagnosticsThin.ess_bulk[i], 2),
   essTail: round(diagnosticsThin.ess_tail[i], 2) })));
 ```
@@ -4999,7 +5002,7 @@ console.log(["sigsq", "num_leaves"].map((row, i) => ({ row, rhat: round(diagnost
 <!-- only ruby -->
 ```ruby
 diagnostics_thin = bart_machine_thin.bart_machine_convergence_diagnostics(x_fr, num_threads: THREADS)
-check(1400, num_leaves: %w[rhat ess_bulk ess_tail].map { |name| diagnostics_thin[name][1] })
+check(1427, num_leaves: %w[rhat ess_bulk ess_tail].map { |name| diagnostics_thin[name][1] })
 puts "  rhat ess_bulk ess_tail"
 2.times { |i| puts format("%d %.2f %.2f %.2f", i + 1, diagnostics_thin["rhat"][i], diagnostics_thin["ess_bulk"][i], diagnostics_thin["ess_tail"][i]) }
 ```
@@ -5037,7 +5040,7 @@ for i := range 2 {
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift -->
-<!-- R: 1400 -->
+<!-- R: 1427 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -5131,13 +5134,13 @@ list ci_lo ci_hi in 100
 ci = calcCredibleIntervals(bart_machine_cv, rowsOf(X, 100), 'ConfLevel', 0.95);
 pi_ = calcPredictionIntervals(bart_machine_cv, rowsOf(X, 100), 'ConfLevel', 0.95);
 fprintf('credible interval   %.2f %.2f\nprediction interval %.2f %.2f\n', ci, pi_);
-check(1450, 'ci', ci); check(1458, 'pi', pi_);
+check(1622, 'ci', ci); check(1630, 'pi', pi_);
 ```
 <!-- end only -->
 <!-- only python -->
 ```python
-check(1450, ci=bart_machine_cv.calc_credible_intervals(X.iloc[[99]], conf_level=0.95))
-check(1458, pi=bart_machine_cv.calc_prediction_intervals(X.iloc[[99]], conf_level=0.95))
+check(1622, ci=bart_machine_cv.calc_credible_intervals(X.iloc[[99]], conf_level=0.95))
+check(1630, pi=bart_machine_cv.calc_prediction_intervals(X.iloc[[99]], conf_level=0.95))
 print(bart_machine_cv.calc_credible_intervals(X.iloc[[99]], conf_level=0.95).round(2))
 print(bart_machine_cv.calc_prediction_intervals(X.iloc[[99]], conf_level=0.95).round(2))
 ```
@@ -5147,8 +5150,8 @@ print(bart_machine_cv.calc_prediction_intervals(X.iloc[[99]], conf_level=0.95).r
 const row100 = rows(X, [99]);
 const ci100 = await bartMachineCv.calcCredibleIntervals(row100, { confLevel: 0.95 });
 const pi100 = await bartMachineCv.calcPredictionIntervals(row100, { confLevel: 0.95 });
-check(1450, { ci: ci100.row(0) });
-check(1458, { pi: pi100.row(0) });
+check(1622, { ci: ci100.row(0) });
+check(1630, { pi: pi100.row(0) });
 console.log(round(ci100.row(0), 2), round(pi100.row(0), 2));
 ```
 <!-- end only -->
@@ -5156,8 +5159,8 @@ console.log(round(ci100.row(0), 2), round(pi100.row(0), 2));
 ```ruby
 ci = bart_machine_cv.calc_credible_intervals(rows(x, [99]), conf_level: 0.95, num_threads: THREADS)
 pi = bart_machine_cv.calc_prediction_intervals(rows(x, [99]), conf_level: 0.95, num_threads: THREADS)
-check(1450, ci: ci)
-check(1458, pi: pi)
+check(1622, ci: ci)
+check(1630, pi: pi)
 p ci.map { |row| row.map { |v| v.round(2) } }
 p pi.map { |row| row.map { |v| v.round(2) } }
 ```
@@ -5257,7 +5260,7 @@ func Ends(intervals []bartmachine.Interval, digits int) string {
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- R: 1450 1458 -->
+<!-- R: 1622 1630 -->
 <!-- end only -->
 <!-- only go -->
 ```go
@@ -5269,7 +5272,7 @@ fmt.Println(Ends(Must(bartMachineCV.Model.CalcCredibleIntervals(ctx, row100, 0.9
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python stata -->
-<!-- R: 1450 -->
+<!-- R: 1622 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -5332,7 +5335,7 @@ fmt.Println(Ends(Must(bartMachineCV.Model.CalcPredictionIntervals(ctx, row100, 0
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift stata -->
-<!-- R: 1458 -->
+<!-- R: 1630 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -5405,7 +5408,7 @@ ci = calcCredibleIntervals(bart_machine_fr, X_test);
 pred = calcPredictionIntervals(bart_machine_fr, X_test);
 coverage = [mean(ci(:, 1) <= f_test & f_test <= ci(:, 2)), mean(pred(:, 1) <= y_test & y_test <= pred(:, 2))];
 fprintf('credible intervals that contain f(x): %.4f\nprediction intervals that contain y: %.4f\n', coverage);
-check(1496, 'coverage', coverage(1)); check(1503, 'coverage', coverage(2));
+check(1668, 'coverage', coverage(1)); check(1675, 'coverage', coverage(2));
 ```
 <!-- end only -->
 <!-- only python -->
@@ -5417,8 +5420,8 @@ ci = bart_machine_fr.calc_credible_intervals(X_test)
 print(np.mean((ci[:, 0] <= f_test) & (f_test <= ci[:, 1])))
 pred = bart_machine_fr.calc_prediction_intervals(X_test)
 print(np.mean((pred[:, 0] <= y_test) & (y_test <= pred[:, 1])))
-check(1496, coverage=np.mean((ci[:, 0] <= f_test) & (f_test <= ci[:, 1])))
-check(1503, coverage=np.mean((pred[:, 0] <= y_test) & (y_test <= pred[:, 1])))
+check(1668, coverage=np.mean((ci[:, 0] <= f_test) & (f_test <= ci[:, 1])))
+check(1675, coverage=np.mean((pred[:, 0] <= y_test) & (y_test <= pred[:, 1])))
 ```
 <!-- end only -->
 <!-- only javascript -->
@@ -5428,8 +5431,8 @@ const yTest = test.y, fTest = test.f, XTest = without(test, "y", "f");
 const covered = (ends, v) => mean(v.map((x, i) => Number(ends.get(i, 0) <= x && x <= ends.get(i, 1))));
 const coverageCi = covered(await bartMachineFr.calcCredibleIntervals(XTest), fTest);
 const coveragePi = covered(await bartMachineFr.calcPredictionIntervals(XTest), yTest);
-check(1496, { coverage: coverageCi });
-check(1503, { coverage: coveragePi });
+check(1668, { coverage: coverageCi });
+check(1675, { coverage: coveragePi });
 console.log(coverageCi, coveragePi);
 const first500 = rows(XTest, range(0, 500));
 await (await bm.plots.plotYVsYhat(bartMachineFr, first500, fTest.slice(0, 500), { intervals: "credible", inSample: false })).save("images/y_vs_yhat_credible.png");
@@ -5444,8 +5447,8 @@ x_test = without(test, "y", "f")
 covered = ->(ends, truth) { ends.zip(truth).count { |(lo, hi), v| lo <= v && v <= hi }.fdiv(truth.size) }
 ci = bart_machine_fr.calc_credible_intervals(x_test, num_threads: THREADS)
 pred = bart_machine_fr.calc_prediction_intervals(x_test, num_threads: THREADS)
-check(1496, coverage: covered.call(ci, f_test))
-check(1503, coverage: covered.call(pred, y_test))
+check(1668, coverage: covered.call(ci, f_test))
+check(1675, coverage: covered.call(pred, y_test))
 p covered.call(ci, f_test)
 p covered.call(pred, y_test)
 first500 = rows(x_test, 0...500)
@@ -5496,7 +5499,7 @@ fmt.Println(covered(ci, fTest))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python stata -->
-<!-- R: 1496 -->
+<!-- R: 1668 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -5548,7 +5551,7 @@ summarize covered_y
 ```
 <!-- end only -->
 <!-- only matlab -->
-<!-- R: 1496 1503 -->
+<!-- R: 1668 1675 -->
 <!-- end only -->
 <!-- only python -->
 ```python
@@ -5591,7 +5594,7 @@ fmt.Println(covered(pred, yTest))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift stata -->
-<!-- R: 1503 -->
+<!-- R: 1675 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -5639,7 +5642,7 @@ replace y = f
 plot_y_vs_yhat in 1/500, intervals(credible) outofsample
 restore
 ```
-<!-- R: 1510 -->
+<!-- R: 1682 -->
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
@@ -5733,6 +5736,1006 @@ $n = 1{,}000$; with four chains and the same number of draws, 97% for both. In R
 thread. Set {{num_chains}} or more whenever intervals matter; the chains do not need several threads, although they run faster on them.
 
 <!-- only swift -->
+### Checking the predictions
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+## Checking the predictions
+<!-- end only -->
+
+The checks of *Assumption checking* ask whether the noise is as the model assumes. The functions of this section ask whether the predictions can be trusted: whether the intervals of every level contain what they should, whether data simulated from the model look like the real data, where the model is wrong on average, and which new rows it knows nothing about. They are new in version 2.4.0. Unless new data are given, the first and the third judge a model on rows it was not fitted to: the training data are divided into folds, and each fold is predicted by a model with the same settings (and one chain) fitted to the others. In-sample predictions would look too good. {{go rust java csharp php erlang ruby javascript swift python matlab: A model does not keep its training data, so the checks take them again. A result has R's tables, R's text, which is what it prints, and R's plot.}} {{stata: The checks are of the model in memory; they show R's tables, which are then in `r()`, and draw R's plots (`noplot` leaves them out).}}
+
+<!-- only swift -->
+#### Calibration
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+### Calibration
+<!-- end only -->
+
+If the predictive distribution is right, a central interval of *every* level contains the share of the responses that it states, not only the one of 95%. Then the probability integral transform (PIT) of a response, the share of its predictive distribution that lies below it, is uniform between 0 and 1 (Gneiting, Balabdaoui and Raftery 2007). {{check_calibration}} computes the PIT of every row and tests its uniformity. For the cross-validated model of the automobile data:
+
+<!-- only go -->
+```go
+checking := bartmachine.DefaultCalibrationOptions()
+checking.Seed = bartmachine.Seed(1)
+fmt.Println(Must(bartMachineCV.Model.CheckCalibration(ctx, x, checking)))
+```
+<!-- output -->
+<!-- R: 1771 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let checking = bartmachine::CalibrationOptions::new().seed(1);
+println!("{}", bart_machine_cv.model.check_calibration(&x, &checking)?);
+```
+<!-- output -->
+<!-- R: 1771 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 1771 -->
+```java
+CheckOptions checking = CheckOptions.builder().seed(1).build();
+System.out.print(bartMachineCv.checkCalibration(x, checking, run));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 1771 -->
+```csharp
+var checking = new CheckOptions { Seed = 1 };
+Console.Write(bartMachineCv.CheckCalibration(x, checking, threads));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 1771 -->
+```php
+echo $bartMachineCv->checkCalibration($x, seed: 1, numThreads: $threads);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, CVCalibration} = bartmachine:check_calibration(CVModel, X, #{seed => 1}),
+ok = bartmachine:print(CVCalibration).
+```
+<!-- output -->
+<!-- R: 1771 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+calibration = bart_machine_cv.check_calibration(x, seed: 1, plot: false, num_threads: THREADS)
+check(1771, table: table_rows(calibration))
+puts calibration
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const calibrationCv = await bartMachineCv.checkCalibration(X, { seed: 1, plot: false });
+check(1771, { table: tableRows(calibrationCv) });
+console.log(calibrationCv.text().trimEnd());
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 1771 -->
+```swift
+print(try bartMachineCv.checkCalibration(training: x, seed: 1, run: run), terminator: "")
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+calibration = bart_machine_cv.check_calibration(X, seed=1, plot=False)
+check(1771, table=table_rows(calibration))
+print(calibration)
+```
+<!-- R: 1771 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+calibration = checkCalibration(bart_machine_cv, X, 'Seed', 1, 'Plot', false);
+disp(calibration)
+t = calibration.Table;
+check(1771, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+```
+<!-- R: 1771 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/automobile.csv", clear
+egen nmiss = rowmiss(_all)
+drop if nmiss > 0
+drop nmiss
+quietly bart_machine log_price `predictors', `best' seed(1) threads(4) name(cv) nolog
+estimates store cv
+check_calibration, seed(1) threads(`threads') noplot nolog
+```
+<!-- R: 1771 -->
+
+<!-- end only -->
+The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 52.5%, 81.2% and 91.9% of the prices.
+
+The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise, quantiles or nonparametric errors, where a test of normal residuals does not apply, and for counts. We use counts to show a model that fails. {{bart_machine_count}} fits Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in `data/counts.csv`), vary more than a Poisson distribution allows:
+
+<!-- only go -->
+```go
+countData := ReadCSV(filepath.Join(data, "counts.csv"))
+xCount, yCount := countData.Without("y").Table(), countData.Column("y").Numbers
+// NumChains 0 and four threads, as R's default on four cores: four chains, and one chain in the models of the checks' folds
+poisson := Must(bartmachine.BartMachineCount(ctx, xCount, yCount, options(1, 0, onFourThreads), nil))
+overdispersed := bartmachine.DefaultWrapperOptions()
+overdispersed.Family = bartmachine.NegativeBinomial
+negativeBinomial := Must(bartmachine.BartMachineCount(ctx, xCount, yCount, options(1, 0, onFourThreads), overdispersed))
+calibration := Must(poisson.CheckCalibration(ctx, xCount, checking))
+fmt.Println(calibration)
+SavePNG("calibration_poisson.png", calibration.Figure, nil, 800, 600)
+SavePNG("calibration_negative_binomial.png", Must(negativeBinomial.CheckCalibration(ctx, xCount, checking)).Figure, nil, 800, 600)
+```
+<!-- output -->
+<!-- R: 1792 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let count_data = read_csv(&data.join("counts.csv"));
+let (x_count, y_count) = (count_data.without(&["y"]).table()?, count_data.numbers("y"));
+let count_options = options.clone().seed(1).num_threads(4);
+let poisson = count_options.bart_machine_count(&x_count, &y_count, &bartmachine::WrapperOptions::new())?;
+let overdispersed = bartmachine::WrapperOptions::new().family(bartmachine::CountFamily::NegativeBinomial);
+let negative_binomial = count_options.bart_machine_count(&x_count, &y_count, &overdispersed)?;
+let calibration = poisson.check_calibration(&x_count, &checking)?;
+println!("{calibration}");
+std::fs::write("calibration_poisson.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+let calibration = negative_binomial.check_calibration(&x_count, &checking)?;
+std::fs::write("calibration_negative_binomial.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+```
+<!-- output -->
+<!-- R: 1792 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 1792 -->
+```java
+Frame countData = Frame.read(data.resolve("counts.csv"));
+DataTable xCount = countData.without("y").table();
+BartOptions countFits = BartOptions.builder().seed(1).build();
+WrapperModel poisson = Bart.bartMachineCount(xCount, countData.numbers("y"), countFits, WrapperOptions.defaults(), run);
+WrapperModel negativeBinomial = Bart.bartMachineCount(xCount, countData.numbers("y"), countFits,
+        WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).build(), run);
+ModelCheck calibration = poisson.checkCalibration(xCount, checking, run);
+System.out.print(calibration);
+calibration.figure().savePng(figures.resolve("calibration_poisson.png"), 600, 450);
+negativeBinomial.checkCalibration(xCount, checking, run).figure().savePng(figures.resolve("calibration_negative_binomial.png"), 600, 450);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 1792 -->
+```csharp
+Frame countData = Frame.Read(Path.Combine(data, "counts.csv"));
+BartData xCount = countData.Without("y").Table();
+var countFits = new BartOptions { Seed = 1 };
+WrapperModel poisson = Bart.BartMachineCount(xCount, countData.Numbers("y"), countFits, numThreads: threads);
+WrapperModel negativeBinomial = Bart.BartMachineCount(xCount, countData.Numbers("y"), countFits,
+    new WrapperOptions { Family = CountFamily.NegativeBinomial }, threads);
+ModelCheck calibration = poisson.CheckCalibration(xCount, checking, threads);
+Console.Write(calibration);
+calibration.Figure!.SavePng(Path.Combine(figures, "calibration_poisson.png"), 600, 450);
+negativeBinomial.CheckCalibration(xCount, checking, threads).Figure!.SavePng(Path.Combine(figures, "calibration_negative_binomial.png"), 600, 450);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 1792 -->
+```php
+$countData = Frame::read("$data/counts.csv");
+$xCount = $countData->without('y')->table();
+$countFits = new Options(seed: 1);
+$poisson = Bart::bartMachineCount($xCount, $countData->numbers('y'), $countFits, numThreads: $threads);
+$negativeBinomial = Bart::bartMachineCount($xCount, $countData->numbers('y'), $countFits, new WrapperOptions(family: 'negative_binomial'), $threads);
+$calibration = $poisson->checkCalibration($xCount, seed: 1, numThreads: $threads);
+echo $calibration;
+$calibration->figure->savePng("$figures/calibration_poisson.png", 600, 450);
+$calibration = $negativeBinomial->checkCalibration($xCount, seed: 1, numThreads: $threads);
+$calibration->figure->savePng("$figures/calibration_negative_binomial.png", 600, 450);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+CountData = ReadCSV(filename:join(Data, "counts.csv")),
+{XCount, YCount} = {Without([<<"y">>], CountData), Column(<<"y">>, CountData)},
+{ok, Poisson} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 0, #{num_threads => 4})),
+{ok, NegativeBinomial} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 0, #{num_threads => 4, family => negative_binomial})),
+{ok, #{figure := PoissonPlot} = PoissonCalibration} = bartmachine:check_calibration(Poisson, XCount, #{seed => 1}),
+{ok, #{figure := NegativeBinomialPlot}} = bartmachine:check_calibration(NegativeBinomial, XCount, #{seed => 1}),
+ok = bartmachine:print(PoissonCalibration),
+Save("calibration_poisson.png", {ok, PoissonPlot}, 800, 600),
+Save("calibration_negative_binomial.png", {ok, NegativeBinomialPlot}, 800, 600).
+```
+<!-- output -->
+<!-- R: 1792 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+count_data = read("counts.csv")
+x_count, y_count = without(count_data, "y"), count_data["y"]
+poisson = BartMachine.bart_machine_count(x_count, y_count, seed: 1, num_threads: 4)
+negative_binomial = BartMachine.bart_machine_count(x_count, y_count, family: "negative_binomial", seed: 1, num_threads: 4)
+calibration = poisson.check_calibration(x_count, seed: 1, num_threads: THREADS)
+check(1792, table: table_rows(calibration))
+puts calibration
+picture(calibration.figure, "calibration_poisson", width: 800, height: 600)
+picture(negative_binomial.check_calibration(x_count, seed: 1, num_threads: THREADS).figure, "calibration_negative_binomial", width: 800, height: 600)
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const countData = readCsv(`${DATA}/counts.csv`);
+const XCount = without(countData, "y"), yCount = countData.y;
+const poisson = await bm.bartMachineCount(XCount, yCount, { seed: 1, numThreads: 4 });
+const negativeBinomial = await bm.bartMachineCount(XCount, yCount, { family: "negative_binomial", seed: 1, numThreads: 4 });
+const calibrationPoisson = await poisson.checkCalibration(XCount, { seed: 1 });
+const calibrationNegativeBinomial = await negativeBinomial.checkCalibration(XCount, { seed: 1 });
+check(1792, { table: tableRows(calibrationPoisson) });
+console.log(calibrationPoisson.text().trimEnd());
+await calibrationPoisson.figure.save("images/calibration_poisson.png", { width: 800, height: 600 });
+await calibrationNegativeBinomial.figure.save("images/calibration_negative_binomial.png", { width: 800, height: 600 });
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 1792 -->
+```swift
+let countData = try Frame.read(data.appendingPathComponent("counts.csv"))
+let xCount = try countData.without("y").table(), yCount = countData.numbers("y")
+let poisson = try Bart.bartMachineCount(xCount, y: yCount, options: perThread, run: run)
+var overdispersed = WrapperOptions()
+overdispersed.family = .negativeBinomial
+let negativeBinomial = try Bart.bartMachineCount(xCount, y: yCount, options: perThread, wrapperOptions: overdispersed, run: run)
+let poissonCalibration = try poisson.checkCalibration(training: xCount, seed: 1, run: run)
+print(poissonCalibration, terminator: "")
+try Report.save(poissonCalibration.figure!, "calibration_poisson.png", 800, 600)
+try Report.save(try negativeBinomial.checkCalibration(training: xCount, seed: 1, run: run).figure!, "calibration_negative_binomial.png", 800, 600)
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+count_data = pd.read_csv(DATA / "counts.csv")
+X_count, y_count = count_data[["x1", "x2"]], count_data["y"]
+poisson = bm.bart_machine_count(X_count, y_count, seed=1, num_threads=4)
+negative_binomial = bm.bart_machine_count(X_count, y_count, family="negative_binomial", seed=1, num_threads=4)
+calibration = poisson.check_calibration(X_count, seed=1)   # draws the first figure
+check(1792, table=table_rows(calibration))
+print(calibration)
+negative_binomial.check_calibration(X_count, seed=1);      # the second
+```
+<!-- R: 1792 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+[X_count, y_count] = withoutField(readCsv(fullfile(DATA, 'counts.csv')), 'y');
+poisson = bartmachine.bartMachineCount(X_count, y_count, 'Seed', 1, 'NumThreads', 4);
+negativeBinomial = bartmachine.bartMachineCount(X_count, y_count, 'Family', 'negative_binomial', 'Seed', 1, 'NumThreads', 4);
+calibration = checkCalibration(poisson, X_count, 'Seed', 1);
+disp(calibration)
+t = calibration.Table;
+check(1792, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+checkCalibration(negativeBinomial, X_count, 'Seed', 1);
+```
+<!-- R: 1792 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+preserve
+import delimited using "`data'/counts.csv", clear
+quietly bart_machine_count y x1 x2, family(negative_binomial) seed(1) threads(4) name(nb) nolog
+estimates store nb
+quietly check_calibration, seed(1) threads(`threads') name(calibration_nb) nolog
+quietly bart_machine_count y x1 x2, seed(1) threads(4) name(poisson) nolog
+check_calibration, seed(1) threads(`threads') name(calibration_poisson) nolog
+```
+<!-- R: 1792 -->
+
+<!-- end only -->
+The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has $p = 0.90$, and the 95% intervals contain 94%.
+
+<!-- only go rust erlang -->
+![Calibration of the Poisson model](vignette/calibration_poisson.png) ![Calibration of the negative binomial model](vignette/calibration_negative_binomial.png)
+
+<!-- end only -->
+<!-- only java csharp php -->
+![Calibration of the Poisson model](vignette-figures/calibration_poisson.png) ![Calibration of the negative binomial model](vignette-figures/calibration_negative_binomial.png)
+
+<!-- end only -->
+<!-- only swift -->
+![Calibration of the Poisson model](calibration_poisson.png) ![Calibration of the negative binomial model](calibration_negative_binomial.png)
+
+<!-- end only -->
+<!-- only javascript -->
+![Calibration of the Poisson model](images/calibration_poisson.png) ![Calibration of the negative binomial model](images/calibration_negative_binomial.png)
+
+<!-- end only -->
+<!-- only ruby -->
+![Calibration of the Poisson model](images/vignette_calibration_poisson.png) ![Calibration of the negative binomial model](images/vignette_calibration_negative_binomial.png)
+
+<!-- end only -->
+In each figure, the histogram of the PITs should be flat, within the band, and the share of the responses in the central interval of each level should follow the dashed line. The Poisson model's intervals are too narrow at every level.
+
+Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a model with one $\sigma^2$ are when the noise changes with a predictor; the tests of *Constant variance* look for that. In a small simulation in R (60 data sets of 300 rows per model; `calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5% level and found overdispersed counts always.
+
+<!-- only swift -->
+#### Simulated against observed responses
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+### Simulated against observed responses
+<!-- end only -->
+
+A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, {{check_posterior_predictive}} gives:
+
+<!-- only go -->
+```go
+simulating := bartmachine.DefaultPosteriorPredictiveOptions()
+simulating.Seed = bartmachine.Seed(1)
+fmt.Println(Must(poisson.CheckPosteriorPredictive(ctx, xCount, simulating)))
+```
+<!-- output -->
+<!-- R: 1850 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+println!("{}", poisson.check_posterior_predictive(&x_count, &bartmachine::PosteriorPredictiveOptions::new().seed(1))?);
+```
+<!-- output -->
+<!-- R: 1850 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 1850 -->
+```java
+System.out.print(poisson.checkPosteriorPredictive(xCount, checking, run));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 1850 -->
+```csharp
+Console.Write(poisson.CheckPosteriorPredictive(xCount, checking, threads));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 1850 -->
+```php
+echo $poisson->checkPosteriorPredictive($xCount, seed: 1, numThreads: $threads);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, PoissonPredictive} = bartmachine:check_posterior_predictive(Poisson, XCount, #{seed => 1}),
+ok = bartmachine:print(PoissonPredictive).
+```
+<!-- output -->
+<!-- R: 1850 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+predictive = poisson.check_posterior_predictive(x_count, seed: 1, plot: false, num_threads: THREADS)
+check(1850, table: predictive.table.values_at("observed", "mean", "lower", "upper", "p_value", "num_draws").transpose)
+puts predictive
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const predictive = await poisson.checkPosteriorPredictive(XCount, { seed: 1, plot: false });
+check(1850, { table: predictive.table.flatMap((t) => [t.observed, t.mean, t.lower, t.upper, t.p_value, t.num_draws]) });
+console.log(predictive.text().trimEnd());
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 1850 -->
+```swift
+print(try poisson.checkPosteriorPredictive(training: xCount, seed: 1, run: run), terminator: "")
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+predictive = poisson.check_posterior_predictive(X_count, seed=1, plot=False)
+check(1850, table=pd.DataFrame(predictive.table)[["observed", "mean", "lower", "upper", "p_value", "num_draws"]].to_numpy())
+print(predictive)
+```
+<!-- R: 1850 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+predictive = checkPosteriorPredictive(poisson, X_count, 'Seed', 1, 'Plot', false);
+disp(predictive)
+t = predictive.Table;
+check(1850, 'table', [t.observed, t.mean, t.lower, t.upper, t.p_value, t.num_draws]');
+```
+<!-- R: 1850 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+check_posterior_predictive, seed(1) threads(`threads') noplot nolog
+```
+<!-- R: 1850 -->
+
+<!-- end only -->
+The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics (smallest $p$-value 0.79). {{statistics}} takes other {{go rust java csharp php erlang ruby javascript swift python matlab: choices, also a function of yours.}} {{stata: choices.}} By default the simulated responses are in sample, since out-of-fold ones, which need {{k_folds}} fits, found the same faults about equally often in the simulation.
+
+To choose between models that differ in their noise, {{log_predictive_density}} adds up the logarithms of the densities that the models of the other folds give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
+
+<!-- only go -->
+```go
+comparing := bartmachine.DefaultLogPredictiveDensityOptions()
+comparing.Seed = bartmachine.Seed(1)
+poissonDensity := Must(poisson.LogPredictiveDensity(ctx, xCount, comparing)).Table
+negativeBinomialDensity := Must(negativeBinomial.LogPredictiveDensity(ctx, xCount, comparing)).Table
+logDensity := columnOfTests([]float64{poissonDensity.LogDensity[0], negativeBinomialDensity.LogDensity[0]})
+densitySE := columnOfTests([]float64{poissonDensity.SE[0], negativeBinomialDensity.SE[0]})
+meanDensity := columnOfTests([]float64{poissonDensity.Mean[0], negativeBinomialDensity.Mean[0]})
+fmt.Printf("%17s %11s %8s %9s %3s\n", "", "log_density", "se", "mean", "n")
+for i, name := range []string{"poisson", "negative_binomial"} {
+	fmt.Printf("%17s %11s %8s %9s %3d\n", name, logDensity[i], densitySE[i], meanDensity[i], poissonDensity.N[0])
+}
+```
+<!-- output -->
+<!-- R: 1870 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let comparing = bartmachine::LogPredictiveDensityOptions::new().seed(1);
+let densities = [poisson.log_predictive_density(&x_count, &comparing)?.table, negative_binomial.log_predictive_density(&x_count, &comparing)?.table];
+let log_density = test_column(&densities.each_ref().map(|d| d.log_density[0]));
+let se = test_column(&densities.each_ref().map(|d| d.se[0]));
+let mean = test_column(&densities.each_ref().map(|d| d.mean[0]));
+println!("{:>17} {:>11} {:>8} {:>9} {:>3}", "", "log_density", "se", "mean", "n");
+for (i, name) in ["poisson", "negative_binomial"].iter().enumerate() {
+    println!("{name:>17} {:>11} {:>8} {:>9} {:>3}", log_density[i], se[i], mean[i], densities[i].n[0]);
+}
+```
+<!-- output -->
+<!-- R: 1870 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 1870 -->
+```java
+List<CheckTable> densities = Stream.of(poisson, negativeBinomial).map(m -> m.logPredictiveDensity(xCount, checking, run).table()).toList();
+List<String> logDensity = Tests.column(densities.stream().mapToDouble(t -> t.numbers("log_density")[0]));
+List<String> densitySe = Tests.column(densities.stream().mapToDouble(t -> t.numbers("se")[0]));
+List<String> meanDensity = Tests.column(densities.stream().mapToDouble(t -> t.numbers("mean")[0]));
+System.out.printf("%17s %11s %8s %9s %3s%n", "", "log_density", "se", "mean", "n");
+for (int i = 0; i < 2; i++) {
+    System.out.printf("%17s %11s %8s %9s %3.0f%n", List.of("poisson", "negative_binomial").get(i), logDensity.get(i), densitySe.get(i), meanDensity.get(i),
+            densities.get(i).numbers("n")[0]);
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 1870 -->
+```csharp
+Console.WriteLine($"{"",17} {"log_density",11} {"se",8} {"mean",9} {"n",3}");
+foreach ((string family, WrapperModel countModel) in new[] { ("poisson", poisson), ("negative_binomial", negativeBinomial) })
+{
+    CheckTable density = countModel.LogPredictiveDensity(xCount, checking, threads).Table!;
+    Console.WriteLine($"{family,17} {density.Numbers("log_density")[0],11:F3} {density.Numbers("se")[0],8:F5} {density.Numbers("mean")[0],9:F6} "
+        + $"{density.Numbers("n")[0],3}");
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 1870 -->
+```php
+printf("%17s %11s %8s %9s %3s\n", '', 'log_density', 'se', 'mean', 'n');
+foreach (['poisson' => $poisson, 'negative_binomial' => $negativeBinomial] as $family => $countModel) {
+    $density = $countModel->logPredictiveDensity($xCount, seed: 1, numThreads: $threads)->table[0];
+    printf("%17s %11.3f %8.5f %9.6f %3d\n", $family, $density['log_density'], $density['se'], $density['mean'], $density['n']);
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, PoissonDensity} = bartmachine:log_predictive_density(Poisson, XCount, #{seed => 1}),
+{ok, NegativeBinomialDensity} = bartmachine:log_predictive_density(NegativeBinomial, XCount, #{seed => 1}),
+[#{log_density := [PoissonLog], se := [PoissonSe], mean := [PoissonMean], n := [PoissonN]},
+ #{log_density := [NegativeLog], se := [NegativeSe], mean := [NegativeMean], n := [NegativeN]}] = [T || #{table := T} <- [PoissonDensity, NegativeBinomialDensity]],
+io:format("~17s ~11s ~8s ~9s ~3s~n", ["", "log_density", "se", "mean", "n"]),
+[io:format("~17s ~11s ~8s ~9s ~3b~n", [Family, LogDensity, DensitySe, MeanDensity, DensityN])
+ || {{Family, DensityN}, {LogDensity, DensitySe, MeanDensity}} <- lists:zip([{"poisson", PoissonN}, {"negative_binomial", NegativeN}],
+        lists:zip3(TestColumn([PoissonLog, NegativeLog]), TestColumn([PoissonSe, NegativeSe]), TestColumn([PoissonMean, NegativeMean])))],
+ok.
+```
+<!-- output -->
+<!-- R: 1870 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+densities = [poisson, negative_binomial].map { |model| model.log_predictive_density(x_count, seed: 1, num_threads: THREADS) }
+check(1870, table: densities.map { |density| density.table.values_at("log_density", "se", "mean", "n") })
+puts densities
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const densities = [await poisson.logPredictiveDensity(XCount, { seed: 1 }), await negativeBinomial.logPredictiveDensity(XCount, { seed: 1 })];
+check(1870, { table: densities.flatMap(({ table: [t] }) => [t.log_density, t.se, t.mean, t.n]) });
+for (const density of densities) console.log(density.text().trimEnd());
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- helper -->
+```swift
+/// Columns of a data frame as R prints them: texts, or numbers with the decimals that 7 significant digits of all of them need.
+func printColumns(_ columns: [(name: String, cells: [String])]) {
+    let padded = columns.map { column -> [String] in
+        let cells = [column.name] + column.cells, width = cells.map { $0.count }.max()!
+        return cells.map { String(repeating: " ", count: width - $0.count) + $0 }
+    }
+    for i in padded[0].indices { print(padded.map { $0[i] }.joined(separator: " ")) }
+}
+func sevenDigits(_ values: [Double]) -> [String] {
+    let decimals = values.map { Report.signif($0, 7).split(separator: ".").dropFirst().first?.count ?? 0 }.max() ?? 0
+    return values.map { String(format: "%.\(decimals)f", $0) }
+}
+```
+
+<!-- R: 1870 -->
+```swift
+let densities = try [poisson, negativeBinomial].map { try $0.logPredictiveDensity(training: xCount, seed: 1, run: run).table! }
+let densityColumns = try ["log_density", "se", "mean"].map { name in (name: name, cells: sevenDigits(try densities.map { try $0.numbers(name)[0] })) }
+printColumns([(name: "", cells: ["poisson", "negative_binomial"])] + densityColumns
+             + [(name: "n", cells: try densities.map { String(Int(try $0.numbers("n")[0])) })])
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+densities = [model.log_predictive_density(X_count, seed=1) for model in (poisson, negative_binomial)]
+check(1870, table=[[density.table[name][0] for name in ("log_density", "se", "mean", "n")] for density in densities])
+for density in densities:
+    print(density)
+```
+<!-- R: 1870 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+densities = {logPredictiveDensity(poisson, X_count, 'Seed', 1), logPredictiveDensity(negativeBinomial, X_count, 'Seed', 1)};
+for i = 1:2, disp(densities{i}), end
+densityRow = @(t) [t.log_density, t.se, t.mean, t.n];
+check(1870, 'table', [densityRow(densities{1}.Table), densityRow(densities{2}.Table)]);
+```
+<!-- R: 1870 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+log_predictive_density, seed(1) threads(`threads') nolog
+estimates restore nb
+log_predictive_density, seed(1) threads(`threads') nolog
+```
+<!-- R: 1870 -->
+
+<!-- end only -->
+The same seed gives both models the same folds, so the two can be compared row by row: {{go rust java csharp php erlang ruby javascript swift python matlab: {{pointwise}} of a result has the log density of every one.}} {{stata: {{pointwise}} stores the log density of every one.}} The negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling (Vehtari, Gelman and Gabry 2017), whose weights can be unstable for models as flexible as BART.
+
+<!-- only swift -->
+#### Where the model is wrong
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+### Where the model is wrong
+<!-- end only -->
+
+A model can be calibrated on the whole and still predict too low in one part of the data. {{check_systematic_error_regions}} fits a small tree to the held-out errors, which divides the rows into a few regions, and tests whether the mean error of each is more than such a search finds by chance: the same tree is fitted to the errors with random signs. For the automobile data no region stands out (all $p \geq 0.865$). In the next example, the model is given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is $2 x_1$ plus 3 where $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
+
+<!-- only go -->
+```go
+regionData := ReadCSV(filepath.Join(data, "error_regions.csv"))
+xRegion, yRegion := regionData.Without("x2", "x3", "y").Table(), bartmachine.Values(regionData.Column("y").Numbers)
+withoutX2X3 := Must(bartmachine.BartMachine(ctx, xRegion, yRegion, options(1, 0, onFourThreads)))
+searching := bartmachine.DefaultSystematicErrorRegionsOptions()
+searching.SearchIn, searching.Seed = regionData.Without("y").Table(), bartmachine.Seed(1)
+regions := Must(withoutX2X3.CheckSystematicErrorRegions(ctx, xRegion, searching)).Table
+meanErrors, pValues := columnOfTests(regions.MeanError), columnOfTests(regions.PValue)
+fmt.Printf("%27s %3s %10s %7s\n", "region", "n", "mean_error", "p_value")
+for i, region := range regions.Region {
+	fmt.Printf("%27s %3d %10s %7s\n", region, regions.N[i], meanErrors[i], pValues[i])
+}
+```
+<!-- output -->
+<!-- R: 1892 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let region_data = read_csv(&data.join("error_regions.csv"));
+let x_region = region_data.without(&["x2", "x3", "y"]).table()?; // x1 alone
+let without_x2_x3 = options.clone().seed(1).num_threads(4).bart_machine(&x_region, &region_data.numbers("y"))?;
+let search_in = region_data.without(&["y"]).table()?;
+let searching = bartmachine::SystematicErrorRegionsOptions::new().search_in(&search_in).seed(1);
+let regions = without_x2_x3.check_systematic_error_regions(&x_region, &searching)?.table;
+let (mean_error, p_value) = (test_column(&regions.mean_error), test_column(&regions.p_value));
+println!("{:>27} {:>3} {:>10} {:>7}", "region", "n", "mean_error", "p_value");
+for (i, region) in regions.region.iter().enumerate() {
+    println!("{region:>27} {:>3} {:>10} {:>7}", regions.n[i], mean_error[i], p_value[i]);
+}
+```
+<!-- output -->
+<!-- R: 1892 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 1892 -->
+```java
+Frame regionData = Frame.read(data.resolve("error_regions.csv"));
+DataTable xRegion = regionData.without("x2", "x3", "y").table(); // x1 alone
+BartModel withoutX2X3 = Bart.bartMachine(xRegion, Response.numeric(regionData.numbers("y")), BartOptions.builder().seed(1).build(), run);
+CheckOptions searching = CheckOptions.builder().searchIn(regionData.without("y").table()).seed(1).build();
+CheckTable regions = withoutX2X3.checkSystematicErrorRegions(xRegion, searching, run).table();
+List<String> meanError = Tests.column(Arrays.stream(regions.numbers("mean_error"))), pValue = Tests.column(Arrays.stream(regions.numbers("p_value")));
+System.out.printf("%27s %3s %10s %7s%n", "region", "n", "mean_error", "p_value");
+for (int i = 0; i < regions.rows(); i++) {
+    System.out.printf("%27s %3.0f %10s %7s%n", regions.texts("region").get(i), regions.numbers("n")[i], meanError.get(i), pValue.get(i));
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 1892 -->
+```csharp
+Frame regionData = Frame.Read(Path.Combine(data, "error_regions.csv"));
+BartData xRegion = regionData.Without("x2", "x3", "y").Table(); // x1 alone
+BartModel withoutX2X3 = Bart.BartMachine(xRegion, regionData.Numbers("y"), new BartOptions { Seed = 1 }, threads);
+var searching = new CheckOptions { SearchIn = regionData.Without("y").Table(), Seed = 1 };
+CheckTable regions = withoutX2X3.CheckSystematicErrorRegions(xRegion, searching, threads).Table!;
+Console.WriteLine($"{"region",27} {"n",3} {"mean_error",10} {"p_value",7}");
+for (int i = 0; i < regions.Rows; i++)
+{
+    Console.WriteLine($"{regions.Texts("region")[i],27} {regions.Numbers("n")[i],3} {regions.Numbers("mean_error")[i],10:F7} "
+        + $"{regions.Numbers("p_value")[i],7:F3}");
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 1892 -->
+```php
+$regionData = Frame::read("$data/error_regions.csv");
+$xRegion = $regionData->without('x2', 'x3', 'y')->table(); // x1 alone
+$withoutX2X3 = Bart::bartMachine($xRegion, $regionData->numbers('y'), new Options(seed: 1), $threads);
+$regions = $withoutX2X3->checkSystematicErrorRegions($xRegion, searchIn: $regionData->without('y')->table(), seed: 1, numThreads: $threads);
+printf("%27s %3s %10s %7s\n", 'region', 'n', 'mean_error', 'p_value');
+foreach ($regions->table as $region) {
+    printf("%27s %3d %10.7f %7.3f\n", $region['region'], $region['n'], $region['mean_error'], $region['p_value']);
+}
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+RegionData = ReadCSV(filename:join(Data, "error_regions.csv")),
+XRegion = Without([<<"x2">>, <<"x3">>, <<"y">>], RegionData),
+{ok, WithoutX2X3} = bartmachine:bart_machine(XRegion, Column(<<"y">>, RegionData), Options(1, 0, #{num_threads => 4})),
+{ok, #{table := #{region := Regions, n := RegionSizes, mean_error := RegionErrors, p_value := RegionPValues}}} =
+    bartmachine:check_systematic_error_regions(WithoutX2X3, XRegion, #{search_in => Without([<<"y">>], RegionData), seed => 1}),
+io:format("~27s ~3s ~10s ~7s~n", ["region", "n", "mean_error", "p_value"]),
+[io:format("~27s ~3b ~10s ~7s~n", [Region, Size, Error, P])
+ || {{Region, Size}, {Error, P}} <- lists:zip(lists:zip(Regions, RegionSizes), lists:zip(TestColumn(RegionErrors), TestColumn(RegionPValues)))],
+ok.
+```
+<!-- output -->
+<!-- R: 1892 -->
+
+<!-- end only -->
+<!-- only ruby -->
+<!-- helper -->
+```ruby
+# columns (by name) as R prints them: each number with the decimals that 7 significant digits of all the numbers of its column need
+def show_columns(columns)
+  cells = columns.map do |name, values|
+    next [name, *values] if values.first.is_a?(String)
+
+    decimals = values.map { |v| v.zero? ? 0 : format("%.*f", [6 - Math.log10(v.abs).floor, 0].max, v)[/\.(\d*?)0*\z/, 1].to_s.size }.max
+    [name, *values.map { |v| format("%.*f", decimals, v) }]
+  end
+  widths = cells.map { |column| column.map(&:size).max }
+  cells.transpose.each { |row| puts row.zip(widths).map { |cell, width| cell.rjust(width) }.join(" ") }
+end
+```
+
+```ruby
+region_data = read("error_regions.csv")
+x_region = region_data.slice("x1")
+without_x2_x3 = BartMachine.bart_machine(x_region, region_data["y"], seed: 1, num_threads: 4)
+regions = without_x2_x3.check_systematic_error_regions(x_region, search_in: without(region_data, "y"), seed: 1, plot: false, num_threads: THREADS).table
+check(1892, table: regions.values_at("n", "mean_error", "p_value").transpose)
+show_columns(regions.slice("region", "n", "mean_error", "p_value"))
+```
+
+<!-- end only -->
+<!-- only javascript -->
+<!-- helper -->
+```js
+// columns of a table as R prints them: each number with the decimals that 7 significant digits of all the numbers of its column need
+function showColumns(records, names) {
+  const cells = names.map((name) => {
+    const values = records.map((record) => record[name]);
+    if (typeof values[0] === "string") return [name, ...values];
+    const digits = values.map((v) => (v === 0 ? "0" : v.toFixed(Math.max(0, 6 - Math.floor(Math.log10(Math.abs(v)))))));
+    const decimals = Math.max(...digits.map((text) => (text.split(".")[1] ?? "").replace(/0+$/, "").length));
+    return [name, ...values.map((v) => v.toFixed(decimals))];
+  });
+  const widths = cells.map((column) => Math.max(...column.map((cell) => cell.length)));
+  for (const i of range(0, records.length + 1)) console.log(cells.map((column, j) => column[i].padStart(widths[j])).join(" "));
+}
+```
+
+```js
+const regionData = readCsv(`${DATA}/error_regions.csv`);
+const XRegion = { x1: regionData.x1 };
+const withoutX2X3 = await bm.bartMachine(XRegion, regionData.y, { seed: 1, numThreads: 4 });
+const regions = await withoutX2X3.checkSystematicErrorRegions(XRegion, { searchIn: without(regionData, "y"), seed: 1, plot: false });
+check(1892, { table: regions.table.flatMap((t) => [t.n, t.mean_error, t.p_value]) });
+showColumns(regions.table, ["region", "n", "mean_error", "p_value"]);
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 1892 -->
+```swift
+let regionData = try Frame.read(data.appendingPathComponent("error_regions.csv"))
+let xRegion = try regionData.without("x2", "x3", "y").table()
+let withoutX2X3 = try Bart.bartMachine(xRegion, .numeric(regionData.numbers("y")), options: perThread, run: run)
+let regions = try withoutX2X3.checkSystematicErrorRegions(training: xRegion, searchIn: try regionData.without("y").table(), seed: 1, run: run).table!
+printColumns([("region", try regions.texts("region")), ("n", try regions.numbers("n").map { String(Int($0)) }),
+              ("mean_error", sevenDigits(try regions.numbers("mean_error"))), ("p_value", sevenDigits(try regions.numbers("p_value")))])
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+<!-- helper -->
+```python
+def r_table(table, names):
+    # columns of a table as R prints them: each number with the decimals that 7 significant digits of all the numbers of its column need
+    def r_column(values):
+        if isinstance(values[0], str):
+            return values
+        digits = [f"{v:.{max(0, 6 - int(np.floor(np.log10(abs(v)))))}f}" for v in values if v != 0]
+        decimals = max((len(text.partition(".")[2].rstrip("0")) for text in digits), default=0)
+        return [f"{v:.{decimals}f}" for v in values]
+    return pd.DataFrame({name: r_column(table[name]) for name in names}).to_string(index=False)
+```
+
+```python
+region_data = pd.read_csv(DATA / "error_regions.csv")
+without_x2_x3 = bm.bart_machine(region_data[["x1"]], region_data["y"], seed=1, num_threads=4)
+regions = without_x2_x3.check_systematic_error_regions(region_data[["x1"]], search_in=region_data[["x1", "x2", "x3"]], seed=1, plot=False)
+check(1892, table=pd.DataFrame(regions.table)[["n", "mean_error", "p_value"]].to_numpy())
+print(r_table(regions.table, ["region", "n", "mean_error", "p_value"]))
+```
+<!-- R: 1892 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+[X_region, y_region] = withoutField(readCsv(fullfile(DATA, 'error_regions.csv')), 'y');
+x1Only = struct('x1', X_region.x1);
+withoutX2X3 = bartmachine.bartMachine(x1Only, y_region, 'Seed', 1, 'NumThreads', 4);
+regions = checkSystematicErrorRegions(withoutX2X3, x1Only, 'SearchIn', X_region, 'Seed', 1, 'Plot', false);
+t = regions.Table;
+fprintf('%29s %3s %10s %7s\n', 'region', 'n', 'mean_error', 'p_value');
+for i = 1:numel(t.n), fprintf('%29s %3d %10.7f %7.3f\n', t.region{i}, t.n(i), t.mean_error(i), t.p_value(i)); end
+check(1892, 'table', [t.n, t.mean_error, t.p_value]');
+```
+<!-- R: 1892 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+import delimited using "`data'/error_regions.csv", clear
+quietly bart_machine y x1, seed(1) threads(4) name(without_x2_x3) nolog
+check_systematic_error_regions, search_in(x1 x2 x3) seed(1) threads(`threads') noplot nolog
+```
+<!-- R: 1892 -->
+
+<!-- end only -->
+The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. {{check_calibration}} finds nothing wrong with this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. {{search_in}} is what finds the region, as the errors do not depend on the model's own predictor. Give it the variables that were left out, such as a time or a site. The test is exact for errors that are symmetric about 0. For others it is approximate: with a right model, the smallest $p$-value was below 0.05 in 13% of the simulated data sets for a binary response and in 10% for negative binomial counts, so for these take the regions as a hint.
+
+<!-- only swift -->
+#### New rows far from the training data
+<!-- end only -->
+<!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
+### New rows far from the training data
+<!-- end only -->
+
+Beyond the training data the predictions of trees stay constant, and their intervals do not widen as they should, so neither shows that a prediction is an extrapolation. {{check_extrapolation}} computes for each new row the dissimilarity index of Meyer and Pebesma (2021), its distance to the nearest training row relative to the average distance between training rows, in which each predictor counts by its share of the splits. It flags rows whose index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range. Three new cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
+
+<!-- only go -->
+```go
+newCars := automobile.Rows(complete[:3]).Without("log_price")
+copy(newCars.Column("horsepower").Numbers, []float64{100, 200, 600})
+copy(newCars.Column("width").Numbers, []float64{66, 66, 90})
+fmt.Println(Must(bartMachineCV.Model.CheckExtrapolation(ctx, x, newCars.Table(), nil)))
+```
+<!-- output -->
+<!-- R: 1923 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let mut new_cars = automobile.rows(&complete[..3]).without(&["log_price"]);
+for (name, values) in [("horsepower", [100.0, 200.0, 600.0]), ("width", [66.0, 66.0, 90.0])] {
+    let j = new_cars.names.iter().position(|n| n == name).unwrap();
+    new_cars.columns[j] = Column::Numbers(values.to_vec());
+}
+println!("{}", bart_machine_cv.model.check_extrapolation(&x, &new_cars.table()?, &bartmachine::ExtrapolationOptions::new())?);
+```
+<!-- output -->
+<!-- R: 1923 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 1923 -->
+```java
+Frame newCars = xFrame.rows(0, 3);
+System.arraycopy(new String[] {"100", "200", "600"}, 0, newCars.texts("horsepower"), 0, 3);
+System.arraycopy(new String[] {"66", "66", "90"}, 0, newCars.texts("width"), 0, 3);
+System.out.print(bartMachineCv.checkExtrapolation(x, newCars.table(), true, run));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 1923 -->
+```csharp
+Frame newCars = xFrame.SelectRows(0..3);
+new[] { "100", "200", "600" }.CopyTo(newCars.Texts("horsepower"), 0);
+new[] { "66", "66", "90" }.CopyTo(newCars.Texts("width"), 0);
+Console.Write(bartMachineCv.CheckExtrapolation(x, newCars.Table(), numThreads: threads));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 1923 -->
+```php
+$newColumns = ['horsepower' => ['100', '200', '600'], 'width' => ['66', '66', '90']];
+$newCars = new Frame(array_replace($xFrame->selectRows([0, 1, 2])->columns, $newColumns));
+echo $bartMachineCv->checkExtrapolation($x, $newCars->table(), numThreads: $threads);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+WithHorsepower = lists:keyreplace(<<"horsepower">>, 1, Rows([1, 2, 3], X), {<<"horsepower">>, [100, 200, 600]}),
+NewCars = lists:keyreplace(<<"width">>, 1, WithHorsepower, {<<"width">>, [66, 66, 90]}),
+{ok, Extrapolation} = bartmachine:check_extrapolation(CVModel, X, NewCars),
+ok = bartmachine:print(Extrapolation).
+```
+<!-- output -->
+<!-- R: 1923 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+new_cars = rows(x, 0...3).merge("horsepower" => [100, 200, 600], "width" => [66, 66, 90])
+extrapolation = bart_machine_cv.check_extrapolation(x, new_cars, plot: false, num_threads: THREADS)
+nearest = extrapolation.table["nearest"].map { |row| row + 1 }   # R counts rows from 1
+check(1923, table: extrapolation.table["dissimilarity"].zip(nearest))
+puts extrapolation
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const newCars = { ...rows(X, range(0, 3)), horsepower: [100, 200, 600], width: [66, 66, 90] };
+const extrapolation = await bartMachineCv.checkExtrapolation(X, newCars, { plot: false });
+check(1923, { table: extrapolation.table.flatMap((t) => [t.dissimilarity, t.nearest + 1]) });   // R counts rows from 1
+console.log(extrapolation.text().trimEnd());
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 1923 -->
+```swift
+var newCars = xFrame.rows([0, 1, 2])
+newCars.values[newCars.names.firstIndex(of: "horsepower")!] = ["100", "200", "600"]
+newCars.values[newCars.names.firstIndex(of: "width")!] = ["66", "66", "90"]
+print(try bartMachineCv.checkExtrapolation(training: x, newData: try newCars.table(), run: run), terminator: "")
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+new_cars = X.iloc[:3].assign(horsepower=[100, 200, 600], width=[66, 66, 90])
+extrapolation = bart_machine_cv.check_extrapolation(X, new_cars, plot=False)
+check(1923, table=[[d, row + 1] for d, row in zip(extrapolation.table["dissimilarity"], extrapolation.table["nearest"])])   # R counts rows from 1
+print(extrapolation)
+```
+<!-- R: 1923 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+newCars = rowsOf(X, 1:3);
+newCars.horsepower = [100; 200; 600];
+newCars.width = [66; 66; 90];
+extrapolation = checkExtrapolation(bart_machine_cv, X, newCars, 'Plot', false);
+disp(extrapolation)
+t = extrapolation.Table;
+check(1923, 'table', [t.dissimilarity, t.nearest]');
+```
+<!-- R: 1923 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+restore
+estimates restore cv
+set obs 163
+foreach v of varlist `predictors' {
+    replace `v' = `v'[_n - 160] in 161/163
+}
+replace horsepower = cond(_n == 161, 100, cond(_n == 162, 200, 600)) in 161/163
+replace width = cond(_n == 163, 90, 66) in 161/163
+check_extrapolation in 161/163, threads(`threads') noplot nolog
+```
+<!-- R: 1923 -->
+
+<!-- end only -->
+The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however narrow its interval. {{go rust java csharp php ruby javascript swift python: The text counts the training rows from 1, as R does; the table of the result counts them from 0.}}
+
+<!-- only swift -->
 ## Understanding a model
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript python matlab stata -->
@@ -5798,7 +6801,7 @@ importance.plot(num_var_plot=len(importance.features)).set_size_inches(12, 5)
 ```
 <!-- end only -->
 <!-- only python stata -->
-<!-- R: 1601 -->
+<!-- R: 1956 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -5921,7 +6924,7 @@ vi = bartmachine.investigateVarImportance(X, y, 'Type', 'trees', 'NumReplicates'
 for i = 1:5
     fprintf('%-12s %.3f\n', vi.Features{order(i)}, shares(i));
 end
-check(1630, 'props', shares(1:5)); check(1630, 'names', vi.Features(order(1:5)));
+check(1985, 'props', shares(1:5)); check(1985, 'names', vi.Features(order(1:5)));
 ```
 <!-- end only -->
 <!-- only go rust java php erlang ruby javascript python -->
@@ -5944,7 +6947,7 @@ model's own counts are by splits), so the average below is over five new models 
 ```python
 vi = bm.investigate_var_importance(X, y, type="trees", num_replicates=5, **model_options)
 top = pd.Series(vi.mean).sort_values(ascending=False, kind="stable").head(5)
-check(1630, props=top, names=list(top.index))
+check(1985, props=top, names=list(top.index))
 pd.Series(vi.mean).sort_values(ascending=False, kind="stable").head(5).round(3)
 ```
 <!-- end only -->
@@ -5960,7 +6963,7 @@ print(meanByTrees.indices.sorted { meanByTrees[$0] > meanByTrees[$1] }.prefix(5)
 ```js
 const vi = await bm.investigateVarImportance(X, y, { type: "trees", numReplicates: 5, ...modelOptions });
 const top5 = Object.entries(vi.mean).sort((a, b) => b[1] - a[1]).slice(0, 5);
-check(1630, { props: top5.map(([, v]) => v), names: top5.map(([name]) => name) });
+check(1985, { props: top5.map(([, v]) => v), names: top5.map(([name]) => name) });
 console.log(Object.fromEntries(top5.map(([name, v]) => [name, round(v, 3)])));
 ```
 <!-- end only -->
@@ -5968,7 +6971,7 @@ console.log(Object.fromEntries(top5.map(([name, v]) => [name, round(v, 3)])));
 ```ruby
 vi = BartMachine.investigate_var_importance(x, y, type: "trees", num_replicates: 5, **model_options)
 top = vi.mean.sort_by.with_index { |(_, share), j| [-share, j] }.first(5).to_h
-check(1630, props: top.values, names: top.keys)
+check(1985, props: top.values, names: top.keys)
 p top.transform_values { |v| v.round(3) }
 ```
 <!-- end only -->
@@ -6029,7 +7032,7 @@ fmt.Println(strings.Join(shares, " "))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust erlang python matlab stata -->
-<!-- R: 1630 -->
+<!-- R: 1985 -->
 <!-- end only -->
 <!-- only go rust erlang ruby javascript python matlab stata -->
 
@@ -6119,7 +7122,7 @@ for i = 1:4
     pvals(i) = tests{i}.PValue;
     fprintf('%-22s p = %.3f\n', names{i}, pvals(i));
 end
-check(1740, 'pvals', pvals);
+check(2095, 'pvals', pvals);
 ```
 <!-- end only -->
 <!-- only python -->
@@ -6130,7 +7133,7 @@ tests = {"width": bm.cov_importance_test(X, y, "width", **cv_options),
          "body_style": bm.cov_importance_test(X, y, "body_style", **cv_options),
          "the 10 most split-on": bm.cov_importance_test(X, y, top_10, **cv_options),
          "all covariates": bm.cov_importance_test(X, y, **cv_options)}
-check(1740, pvals=[test.p_value for test in tests.values()])
+check(2095, pvals=[test.p_value for test in tests.values()])
 {name: round(float(test.p_value), 3) for name, test in tests.items()}
 ```
 <!-- end only -->
@@ -6144,7 +7147,7 @@ const tests = {
   "the 10 most split-on": await bm.covImportanceTest(X, y, { covariates: top10, ...cvOptions }),
   "all covariates": await bm.covImportanceTest(X, y, cvOptions),
 };
-check(1740, { pvals: Object.values(tests).map((t) => t.pValue) });
+check(2095, { pvals: Object.values(tests).map((t) => t.pValue) });
 console.log(Object.fromEntries(Object.entries(tests).map(([name, t]) => [name, round(t.pValue, 3)])));
 for (const [i, [name, t]] of Object.entries(tests).entries()) await t.figure({ title: name }).save(`images/permutation_test_${i + 1}.png`, { width: 600, height: 450 });
 ```
@@ -6159,7 +7162,7 @@ tests = {
   "the 10 most split-on" => BartMachine.cov_importance_test(x, y, top_10, **cv_options),
   "all covariates" => BartMachine.cov_importance_test(x, y, **cv_options)
 }
-check(1740, pvals: tests.values.map(&:p_value))
+check(2095, pvals: tests.values.map(&:p_value))
 p tests.transform_values { |test| test.p_value.round(3) }
 tests.each_with_index { |(name, test), j| picture(test.figure(title: name), "permutation_test_#{j + 1}", width: 700, height: 500) }
 ```
@@ -6229,7 +7232,7 @@ for _, test := range []*bartmachine.PermutationTest{width, bodyStyle, top10, omn
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 1740 -->
+<!-- R: 2095 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -6409,7 +7412,7 @@ fmt.Println("p_val = ", R7(linearity.PValue))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift -->
-<!-- R: 1816 -->
+<!-- R: 2171 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -6465,31 +7468,31 @@ without it the null models fitted the linear trend that the draws had, and the t
 ```matlab
 linearity = bartmachine.linearityTest(X, y, 'NumPermutations', 100, 'Seed', 1, 'NumChains', 4);
 fprintf('p value: %.8f\n', linearity.PValue);
-check(1816, 'pval', linearity.PValue);
+check(2171, 'pval', linearity.PValue);
 ```
 
 <!-- end only -->
 <!-- only python -->
 ```python
 linearity = bm.linearity_test(X, y, num_permutations=100, seed=1, num_chains=4)
-check(1816, pval=linearity.p_value)
+check(2171, pval=linearity.p_value)
 linearity.p_value
 ```
 <!-- end only -->
 <!-- only python matlab -->
-<!-- R: 1816 -->
+<!-- R: 2171 -->
 <!-- end only -->
 <!-- only javascript -->
 ```js
 const linearity = await bm.linearityTest(X, y, { numPermutations: 100, seed: 1, numChains: 4 });
-check(1816, { pval: linearity.pValue });
+check(2171, { pval: linearity.pValue });
 console.log(linearity.pValue);
 ```
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
 linearity = BartMachine.linearity_test(x, y, num_permutations: 100, seed: 1, num_chains: 4, num_threads: THREADS)
-check(1816, pval: linearity.p_value)
+check(2171, pval: linearity.p_value)
 p linearity.p_value
 ```
 <!-- end only -->
@@ -6542,7 +7545,7 @@ pdPlot(bart_machine_cv, X, 'stroke', unique(quantile7(X.stroke, levels)));
 pd = pdPlot(bart_machine_cv, X, 'horsepower', quantile7(X.horsepower, [0.05 0.95]), 'Plot', false);
 prices = exp(bartmachine.internal.reduce(pd.Averages, 2, true))';
 fprintf('price at the 5%% and 95%% quantiles of horsepower: %.0f and %.0f\n', round(prices / 10) * 10);
-check(1873, 'prices', prices);
+check(2228, 'prices', prices);
 ```
 
 <!-- end only -->
@@ -6554,12 +7557,12 @@ for ax, feature in zip(axes, ["horsepower", "stroke"]):
     bart_machine_cv.pd_plot(X, feature, values, ax=ax)
 horsepower = np.quantile(X["horsepower"], [0.05, 0.95])
 prices = np.exp(reduce(bart_machine_cv.pd_plot(X, "horsepower", horsepower, plot=False).averages, True, True, False))   # the means over the draws, as R's
-check(1873, prices=prices)
+check(2228, prices=prices)
 prices.round(-1)
 ```
 <!-- end only -->
 <!-- only python matlab stata -->
-<!-- R: 1873 -->
+<!-- R: 2228 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -6586,7 +7589,7 @@ for (const feature of ["horsepower", "stroke"]) {
 const horsepower = [0.05, 0.95].map((p) => quantile(X.horsepower, p));
 const pd = (await bartMachineCv.pdPlot(X, "horsepower", horsepower, { plot: false })).averages;
 const prices = Array.from(engineReduce(pd, { ofRows: true, mean: true }), Math.exp); // the means over the draws, as R's (by the engine)
-check(1873, { prices });
+check(2228, { prices });
 console.log(round(prices, -1));
 ```
 <!-- end only -->
@@ -6610,7 +7613,7 @@ horsepower = [0.05, 0.95].map { |p| quantile(x["horsepower"], p) }
 # the means over the draws, as R's (by the engine)
 prices = engine_reduce(bart_machine_cv.pd_plot(x, "horsepower", horsepower, plot: false, num_threads: THREADS).averages, of_rows: true, mean: true)
                     .map { |v| Math.exp(v) }
-check(1873, prices: prices)
+check(2228, prices: prices)
 p prices.map { |v| v.round(-1) }
 ```
 <!-- end only -->
@@ -6815,7 +7818,7 @@ foreach picture of local pictures {
     erase "`picture'"
 }
 ```
-<!-- R: 1925 -->
+<!-- R: 2280 -->
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
@@ -7007,7 +8010,7 @@ bart_machine log_price `predictors', use_missing_data missing_indicators seed(1)
 automobileAll = readCsv(fullfile(DATA, 'automobile.csv'));
 [X, y] = withoutField(automobileAll, 'log_price');
 bart_machine = bartmachine.bartMachine(X, y, 'UseMissingData', true, 'MissingIndicators', true, 'Seed', 1, 'NumThreads', 4);
-showSummary(bart_machine, 1996);
+showSummary(bart_machine, 2351);
 ```
 <!-- end only -->
 <!-- only python -->
@@ -7017,7 +8020,7 @@ y = automobile_all["log_price"].to_numpy()
 X = automobile_all.drop(columns="log_price")
 bart_machine = bm.bart_machine(X, y, use_missing_data=True, missing_indicators=True, seed=1, num_threads=4)
 print(f"Missing data feature ON: n = {len(y)}, p = {len(bart_machine.features)}")
-summary(bart_machine, 1996)
+summary(bart_machine, 2351)
 ```
 <!-- end only -->
 <!-- only swift -->
@@ -7039,7 +8042,7 @@ const automobileAll = readCsv(`${DATA}/automobile.csv`);
 y = automobileAll.log_price;
 X = without(automobileAll, "log_price");
 bartMachine = await bm.bartMachine(X, y, { useMissingData: true, missingIndicators: true, seed: 1, numThreads: 4 });
-summary(bartMachine, 1996);
+summary(bartMachine, 2351);
 ```
 <!-- end only -->
 <!-- only ruby -->
@@ -7049,7 +8052,7 @@ y = automobile_all["log_price"]
 x = without(automobile_all, "log_price")
 bart_machine = BartMachine.bart_machine(x, y, use_missing_data: true, missing_indicators: true, seed: 1, num_threads: 4)
 puts "Missing data feature ON: n = #{y.size}, p = #{bart_machine.features.size}"
-summary(bart_machine, 1996)
+summary(bart_machine, 2351)
 ```
 <!-- end only -->
 <!-- only erlang -->
@@ -7112,7 +8115,7 @@ fmt.Println(Must(bartMachineMissing.Summary()))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 1996 -->
+<!-- R: 2351 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -7159,7 +8162,7 @@ completeModel = bartmachine.bartMachine(Xc, yc, 'NumSamples', 10, 'NumBurnIn', 1
 completeFeatures = completeModel.Features;
 newFeatures = bart_machine.Features(~ismember(bart_machine.Features, completeFeatures));
 disp(newFeatures)
-check(2028, 'names', newFeatures);
+check(2383, 'names', newFeatures);
 ```
 
 <!-- end only -->
@@ -7167,12 +8170,12 @@ check(2028, 'names', newFeatures);
 ```python
 complete_features = bm.bart_machine(complete(automobile_all).drop(columns="log_price"), complete(automobile_all)["log_price"].to_numpy(), num_samples=10, num_burn_in=10, seed=1).features
 new_features = [f for f in bart_machine.features if f not in complete_features]
-check(2028, names=new_features)
+check(2383, names=new_features)
 new_features
 ```
 <!-- end only -->
 <!-- only python matlab stata -->
-<!-- R: 2028 -->
+<!-- R: 2383 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -7184,7 +8187,7 @@ print(bartMachineMissing.featureNames.filter { !bartMachine.featureNames.contain
 const completeFeatures = (await bm.bartMachine(without(complete(automobileAll), "log_price"), complete(automobileAll).log_price,
   { numSamples: 10, numBurnIn: 10, seed: 1 })).features;
 const newFeatures = bartMachine.features.filter((f) => !completeFeatures.includes(f));
-check(2028, { names: newFeatures });
+check(2383, { names: newFeatures });
 console.log(newFeatures);
 ```
 <!-- end only -->
@@ -7193,7 +8196,7 @@ console.log(newFeatures);
 complete_all = complete(automobile_all)
 complete_features = BartMachine.bart_machine(without(complete_all, "log_price"), complete_all["log_price"], num_samples: 10, num_burn_in: 10, seed: 1).features
 new_features = bart_machine.features - complete_features
-check(2028, names: new_features)
+check(2383, names: new_features)
 p new_features
 ```
 <!-- end only -->
@@ -7281,7 +8284,7 @@ x_star.curb_weight = NaN;
 x_star.symboling = NaN;
 after = calcCredibleIntervals(bart_machine, x_star);
 fprintf('%.2f %.2f\n', before, after);
-check(2061, 'ci', before); check(2069, 'ci', after);
+check(2416, 'ci', before); check(2424, 'ci', after);
 ```
 <!-- end only -->
 <!-- only python -->
@@ -7289,10 +8292,10 @@ check(2061, 'ci', before); check(2069, 'ci', after);
 bart_machine = bm.bart_machine(X, y, use_missing_data=True, seed=1, num_chains=4)
 x_star = X.iloc[[19]].copy()
 print(bart_machine.calc_credible_intervals(x_star).round(2))
-check(2061, ci=bart_machine.calc_credible_intervals(x_star))
+check(2416, ci=bart_machine.calc_credible_intervals(x_star))
 x_star[["curb_weight", "symboling"]] = np.nan
 print(bart_machine.calc_credible_intervals(x_star).round(2))
-check(2069, ci=bart_machine.calc_credible_intervals(x_star))
+check(2424, ci=bart_machine.calc_credible_intervals(x_star))
 ```
 <!-- end only -->
 <!-- only javascript -->
@@ -7300,12 +8303,12 @@ check(2069, ci=bart_machine.calc_credible_intervals(x_star))
 bartMachine = await bm.bartMachine(X, y, { useMissingData: true, seed: 1, numChains: 4 });
 const xStar = rows(X, [19]);
 let ciStar = await bartMachine.calcCredibleIntervals(xStar);
-check(2061, { ci: ciStar.row(0) });
+check(2416, { ci: ciStar.row(0) });
 console.log(round(ciStar.row(0), 2));
 xStar.curb_weight = [null];
 xStar.symboling = [null];
 ciStar = await bartMachine.calcCredibleIntervals(xStar);
-check(2069, { ci: ciStar.row(0) });
+check(2424, { ci: ciStar.row(0) });
 console.log(round(ciStar.row(0), 2));
 ```
 <!-- end only -->
@@ -7316,8 +8319,8 @@ x_star = rows(x, [19])
 before = bart_machine.calc_credible_intervals(x_star, num_threads: THREADS)
 x_star = x_star.merge("curb_weight" => [nil], "symboling" => [nil])
 after = bart_machine.calc_credible_intervals(x_star, num_threads: THREADS)
-check(2061, ci: before)
-check(2069, ci: after)
+check(2416, ci: before)
+check(2424, ci: after)
 p before.map { |row| row.map { |v| v.round(2) } }
 p after.map { |row| row.map { |v| v.round(2) } }
 ```
@@ -7349,7 +8352,7 @@ fmt.Println(Ends(Must(bartMachine.CalcCredibleIntervals(ctx, xStar.Table(), 0.95
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python stata -->
-<!-- R: 2061 -->
+<!-- R: 2416 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -7399,7 +8402,7 @@ restore
 ```
 <!-- end only -->
 <!-- only matlab -->
-<!-- R: 2061 2069 -->
+<!-- R: 2416 2424 -->
 <!-- end only -->
 <!-- only erlang -->
 ```erlang
@@ -7438,7 +8441,7 @@ fmt.Println(Ends(Must(bartMachine.CalcCredibleIntervals(ctx, xStar.Table(), 0.95
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift stata -->
-<!-- R: 2069 -->
+<!-- R: 2424 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -7499,7 +8502,7 @@ bartmachine_graph var_selection_by_permute
 ```matlab
 vs = bartmachine.varSelectionByPermute(X, y, 'Model', {'UseMissingData', true, 'Seed', 1, 'NumChains', 1});
 rules = {'Local', 'GlobalMax', 'GlobalSe'};
-ruleLines = [2099 2109 2115];
+ruleLines = [2454 2464 2470];
 for r = 1:3
     chosen = vs.(rules{r});
     [~, which] = ismember(chosen, vs.Features);
@@ -7514,16 +8517,16 @@ end
 ```python
 vs = bm.var_selection_by_permute(X, y, options=dict(use_missing_data=True, seed=1, num_chains=1))
 by_share = lambda names: sorted(names, key=lambda name: -vs.inclusion_proportions[name])
-check(2099, names=by_share(vs.local))
-check(2109, names=by_share(vs.global_max))
-check(2115, names=by_share(vs.global_se))
+check(2454, names=by_share(vs.local))
+check(2464, names=by_share(vs.global_max))
+check(2470, names=by_share(vs.global_se))
 print(by_share(vs.local))
 print(by_share(vs.global_max))
 print(by_share(vs.global_se))
 ```
 <!-- end only -->
 <!-- only python stata -->
-<!-- R: 2099 -->
+<!-- R: 2454 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -7543,9 +8546,9 @@ print("global SE:  \(byInclusion(vs.globalSe))")
 ```js
 const vs = await bm.varSelectionByPermute(X, y, { model: { useMissingData: true, seed: 1, numChains: 1 } });
 const byShare = (names) => [...names].sort((a, b) => vs.inclusionProportions[b] - vs.inclusionProportions[a]);
-check(2099, { names: byShare(vs.local) });
-check(2109, { names: byShare(vs.globalMax) });
-check(2115, { names: byShare(vs.globalSe) });
+check(2454, { names: byShare(vs.local) });
+check(2464, { names: byShare(vs.globalMax) });
+check(2470, { names: byShare(vs.globalSe) });
 console.log(byShare(vs.local));
 console.log(byShare(vs.globalMax));
 console.log(byShare(vs.globalSe));
@@ -7556,9 +8559,9 @@ await vs.figure({ numVarPlot: 30 }).save("images/variable_selection.png", { widt
 ```ruby
 vs = BartMachine.var_selection_by_permute(x, y, num_threads: THREADS, options: { use_missing_data: true, seed: 1, num_chains: 1 })
 by_share = ->(names) { names.sort_by { |name| -vs.inclusion_proportions[name] } }
-check(2099, names: by_share.call(vs.local))
-check(2109, names: by_share.call(vs.global_max))
-check(2115, names: by_share.call(vs.global_se))
+check(2454, names: by_share.call(vs.local))
+check(2464, names: by_share.call(vs.global_max))
+check(2470, names: by_share.call(vs.global_se))
 p by_share.call(vs.local)
 p by_share.call(vs.global_max)
 p by_share.call(vs.global_se)
@@ -7650,7 +8653,7 @@ SavePNG("var_selection.png", figure, err, 1200, 900)
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- R: 2099 2109 2115 -->
+<!-- R: 2454 2464 2470 -->
 <!-- end only -->
 <!-- only python -->
 ```python
@@ -7778,7 +8781,7 @@ rmseOf = @(model, X, y) getfield(bartmachine.regressionErrors(y, predict(model, 
 bart_machine = bartmachine.bartMachine(X, y, 'Sparse', false, 'Seed', 1, 'NumChains', 4);
 bart_machine_informed = bartmachine.bartMachine(X, y, 'CovPriorVec', prior, 'Sparse', false, 'Seed', 1, 'NumChains', 4);
 fprintf('%.6f\n%.6f\n', rmseOf(bart_machine, Xtest, ytest), rmseOf(bart_machine_informed, Xtest, ytest));
-check(2255, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(2264, 'rmse', rmseOf(bart_machine_informed, Xtest, ytest));
+check(2610, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(2619, 'rmse', rmseOf(bart_machine_informed, Xtest, ytest));
 ```
 <!-- end only -->
 <!-- only python -->
@@ -7795,8 +8798,8 @@ bart_machine = bm.bart_machine(X, y, sparse=False, seed=1, num_chains=4)
 bart_machine_informed = bm.bart_machine(X, y, cov_prior_vec=prior, sparse=False, seed=1, num_chains=4)
 print(rmse(bart_machine, Xtest, ytest))
 print(rmse(bart_machine_informed, Xtest, ytest))
-check(2255, rmse=rmse(bart_machine, Xtest, ytest))
-check(2264, rmse=rmse(bart_machine_informed, Xtest, ytest))
+check(2610, rmse=rmse(bart_machine, Xtest, ytest))
+check(2619, rmse=rmse(bart_machine_informed, Xtest, ytest))
 ```
 <!-- end only -->
 <!-- only javascript -->
@@ -7811,8 +8814,8 @@ let yTest2 = testData.y, XTest2 = without(testData, "y");
 bartMachine = await bm.bartMachine(X, y, { sparse: false, seed: 1, numChains: 4 });
 const bartMachineInformed = await bm.bartMachine(X, y, { covPriorVec: prior, sparse: false, seed: 1, numChains: 4 });
 const rmseDefault = rmse(await bartMachine.predict(XTest2), yTest2), rmseInformed = rmse(await bartMachineInformed.predict(XTest2), yTest2);
-check(2255, { rmse: rmseDefault });
-check(2264, { rmse: rmseInformed });
+check(2610, { rmse: rmseDefault });
+check(2619, { rmse: rmseInformed });
 console.log(rmseDefault, rmseInformed);
 ```
 <!-- end only -->
@@ -7828,8 +8831,8 @@ def rmse(model, x, y) = BartMachine.regression_errors(y, model.predict(x, num_th
 
 bart_machine = BartMachine.bart_machine(x, y, sparse: false, seed: 1, num_chains: 4, num_threads: THREADS)
 bart_machine_informed = BartMachine.bart_machine(x, y, cov_prior_vec: prior, sparse: false, seed: 1, num_chains: 4, num_threads: THREADS)
-check(2255, rmse: rmse(bart_machine, xtest, ytest))
-check(2264, rmse: rmse(bart_machine_informed, xtest, ytest))
+check(2610, rmse: rmse(bart_machine, xtest, ytest))
+check(2619, rmse: rmse(bart_machine_informed, xtest, ytest))
 p rmse(bart_machine, xtest, ytest)
 p rmse(bart_machine_informed, xtest, ytest)
 ```
@@ -7849,7 +8852,7 @@ InformedTest = ReadCSV(filename:join(Data, "friedman_informed_test.csv")),
 ```
 <!-- end only -->
 <!-- only java csharp php swift python stata -->
-<!-- R: 2255 -->
+<!-- R: 2610 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -7979,7 +8982,7 @@ fmt.Println(R7(RMSE(Must(bartMachineInformed.Predict(ctx, xTest)), yTest)))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust erlang matlab -->
-<!-- R: 2255 2264 -->
+<!-- R: 2610 2619 -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift matlab -->
 
@@ -7994,19 +8997,19 @@ weights given as above are then their prior means:
 ```js
 const bartMachineSparse = await bm.bartMachine(X, y, { sparse: true, seed: 1, numChains: 4 });
 const rmseSparse = rmse(await bartMachineSparse.predict(XTest2), yTest2);
-check(2282, { rmse: rmseSparse });
+check(2637, { rmse: rmseSparse });
 console.log(rmseSparse);
 ```
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
 bart_machine_sparse = BartMachine.bart_machine(x, y, sparse: true, seed: 1, num_chains: 4, num_threads: THREADS)
-check(2282, rmse: rmse(bart_machine_sparse, xtest, ytest))
+check(2637, rmse: rmse(bart_machine_sparse, xtest, ytest))
 p rmse(bart_machine_sparse, xtest, ytest)
 ```
 <!-- end only -->
 <!-- only java csharp php swift stata -->
-<!-- R: 2264 -->
+<!-- R: 2619 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -8035,7 +9038,7 @@ System.out.println(Report.signif(Report.errors(yInfTest, bartMachineInformed.pre
 ```matlab
 bart_machine_sparse = bartmachine.bartMachine(X, y, 'Sparse', true, 'Seed', 1, 'NumChains', 4);
 fprintf('%.6f\n', rmseOf(bart_machine_sparse, Xtest, ytest));
-check(2282, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
+check(2637, 'rmse', rmseOf(bart_machine_sparse, Xtest, ytest));
 ```
 <!-- end only -->
 <!-- only ruby javascript -->
@@ -8078,7 +9081,7 @@ display "RMSE, sparse prior: " %9.7f r(rmse)
 ```python
 bart_machine_sparse = bm.bart_machine(X, y, sparse=True, seed=1, num_chains=4)
 print(rmse(bart_machine_sparse, Xtest, ytest))
-check(2282, rmse=rmse(bart_machine_sparse, Xtest, ytest))
+check(2637, rmse=rmse(bart_machine_sparse, Xtest, ytest))
 ```
 <!-- end only -->
 <!-- only erlang -->
@@ -8105,7 +9108,7 @@ fmt.Println(R7(RMSE(Must(bartMachineSparse.Predict(ctx, xTest)), yTest)))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 2282 -->
+<!-- R: 2637 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -8222,7 +9225,7 @@ interactions.plot(num_var_plot=10).set_size_inches(12, 5)
 ```
 <!-- end only -->
 <!-- only python stata -->
-<!-- R: 2341 -->
+<!-- R: 2696 -->
 <!-- end only -->
 <!-- only javascript -->
 ```js
@@ -8436,7 +9439,7 @@ display "RMSE, default: " %9.7f r(rmse)
 [Xtest, ytest] = withoutField(readCsv(fullfile(DATA, 'friedman_interactions_test.csv')), 'y');
 bart_machine_constrained = bartmachine.bartMachine(X, y, 'InteractionConstraints', {{'X1', 'X2'}, {'X3'}, {'X4'}, {'X5'}}, 'Seed', 1, 'NumChains', 4);
 fprintf('%.6f\n%.6f\n', rmseOf(bart_machine, Xtest, ytest), rmseOf(bart_machine_constrained, Xtest, ytest));
-check(2404, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(2415, 'rmse', rmseOf(bart_machine_constrained, Xtest, ytest));
+check(2759, 'rmse', rmseOf(bart_machine, Xtest, ytest)); check(2770, 'rmse', rmseOf(bart_machine_constrained, Xtest, ytest));
 ```
 
 <!-- end only -->
@@ -8447,8 +9450,8 @@ ytest, Xtest = test["y"].to_numpy(), test.drop(columns="y")
 bart_machine_constrained = bm.bart_machine(X, y, interaction_constraints=[["X1", "X2"], ["X3"], ["X4"], ["X5"]], seed=1, num_chains=4)
 print(rmse(bart_machine, Xtest, ytest))
 print(rmse(bart_machine_constrained, Xtest, ytest))
-check(2404, rmse=rmse(bart_machine, Xtest, ytest))
-check(2415, rmse=rmse(bart_machine_constrained, Xtest, ytest))
+check(2759, rmse=rmse(bart_machine, Xtest, ytest))
+check(2770, rmse=rmse(bart_machine_constrained, Xtest, ytest))
 ```
 <!-- end only -->
 <!-- only javascript -->
@@ -8457,8 +9460,8 @@ testData = readCsv(`${DATA}/friedman_interactions_test.csv`);
 yTest2 = testData.y; XTest2 = without(testData, "y");
 const bartMachineConstrained = await bm.bartMachine(X, y, { interactionConstraints: [["X1", "X2"], ["X3"], ["X4"], ["X5"]], seed: 1, numChains: 4 });
 const rmseFree = rmse(await bartMachine.predict(XTest2), yTest2), rmseConstrained = rmse(await bartMachineConstrained.predict(XTest2), yTest2);
-check(2404, { rmse: rmseFree });
-check(2415, { rmse: rmseConstrained });
+check(2759, { rmse: rmseFree });
+check(2770, { rmse: rmseConstrained });
 console.log(rmseFree, rmseConstrained);
 ```
 <!-- end only -->
@@ -8468,8 +9471,8 @@ test = read("friedman_interactions_test.csv")
 ytest, xtest = test["y"], without(test, "y")
 bart_machine_constrained = BartMachine.bart_machine(x, y, interaction_constraints: [%w[X1 X2], ["X3"], ["X4"], ["X5"]], seed: 1, num_chains: 4,
                                                  num_threads: THREADS)
-check(2404, rmse: rmse(bart_machine, xtest, ytest))
-check(2415, rmse: rmse(bart_machine_constrained, xtest, ytest))
+check(2759, rmse: rmse(bart_machine, xtest, ytest))
+check(2770, rmse: rmse(bart_machine_constrained, xtest, ytest))
 p rmse(bart_machine, xtest, ytest)
 p rmse(bart_machine_constrained, xtest, ytest)
 ```
@@ -8484,7 +9487,7 @@ Groups = [[<<"X1">>, <<"X2">>], [<<"X3">>], [<<"X4">>], [<<"X5">>]],
 ```
 <!-- end only -->
 <!-- only java csharp php swift python stata -->
-<!-- R: 2404 -->
+<!-- R: 2759 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -8550,7 +9553,7 @@ fmt.Println(R7(RMSE(Must(bartMachineConstrained.Predict(ctx, xTest)), yTest)))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust erlang matlab -->
-<!-- R: 2404 2415 -->
+<!-- R: 2759 2770 -->
 <!-- end only -->
 <!-- only go rust erlang ruby javascript python matlab stata -->
 
@@ -8568,7 +9571,7 @@ display "RMSE, constrained: " %9.7f r(rmse)
 
 <!-- end only -->
 <!-- only java csharp php swift stata -->
-<!-- R: 2415 -->
+<!-- R: 2770 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -8632,7 +9635,7 @@ display "RMSE, default: " %9.5f r(rmse)
 bart_machine_default = bartmachine.bartMachine(Xh, yh, 'Seed', 2, 'NumChains', 4);
 bart_machine_grid = bartmachine.bartMachine(Xh, yh, 'NumCuts', 100, 'Seed', 2, 'NumChains', 4);
 fprintf('%.5f\n%.5f\n', rmseOf(bart_machine_default, Xh_test, yh_test), rmseOf(bart_machine_grid, Xh_test, yh_test));
-check(2441, 'rmse', rmseOf(bart_machine_default, Xh_test, yh_test)); check(2457, 'rmse', rmseOf(bart_machine_grid, Xh_test, yh_test));
+check(2796, 'rmse', rmseOf(bart_machine_default, Xh_test, yh_test)); check(2812, 'rmse', rmseOf(bart_machine_grid, Xh_test, yh_test));
 ```
 
 <!-- end only -->
@@ -8644,8 +9647,8 @@ bart_machine_default = bm.bart_machine(train.drop(columns="y"), train["y"], seed
 bart_machine_grid = bm.bart_machine(train.drop(columns="y"), train["y"], num_cuts=100, seed=2, num_chains=4)
 print(rmse(bart_machine_default, test.drop(columns="y"), test["y"].to_numpy()))
 print(rmse(bart_machine_grid, test.drop(columns="y"), test["y"].to_numpy()))
-check(2441, rmse=rmse(bart_machine_default, test.drop(columns="y"), test["y"].to_numpy()))
-check(2457, rmse=rmse(bart_machine_grid, test.drop(columns="y"), test["y"].to_numpy()))
+check(2796, rmse=rmse(bart_machine_default, test.drop(columns="y"), test["y"].to_numpy()))
+check(2812, rmse=rmse(bart_machine_grid, test.drop(columns="y"), test["y"].to_numpy()))
 ```
 <!-- end only -->
 <!-- only javascript -->
@@ -8655,8 +9658,8 @@ const bartMachineDefault = await bm.bartMachine(without(heavy, "y"), heavy.y, { 
 const bartMachineGrid = await bm.bartMachine(without(heavy, "y"), heavy.y, { numCuts: 100, seed: 2, numChains: 4 });
 const rmseNoGrid = rmse(await bartMachineDefault.predict(without(heavyTest, "y")), heavyTest.y);
 const rmseGrid = rmse(await bartMachineGrid.predict(without(heavyTest, "y")), heavyTest.y);
-check(2441, { rmse: rmseNoGrid });
-check(2457, { rmse: rmseGrid });
+check(2796, { rmse: rmseNoGrid });
+check(2812, { rmse: rmseGrid });
 console.log(rmseNoGrid, rmseGrid);
 ```
 <!-- end only -->
@@ -8666,8 +9669,8 @@ train = read("heavy_tailed_train.csv")
 test = read("heavy_tailed_test.csv")
 bart_machine_default = BartMachine.bart_machine(without(train, "y"), train["y"], seed: 2, num_chains: 4, num_threads: THREADS)
 bart_machine_grid = BartMachine.bart_machine(without(train, "y"), train["y"], num_cuts: 100, seed: 2, num_chains: 4, num_threads: THREADS)
-check(2441, rmse: rmse(bart_machine_default, without(test, "y"), test["y"]))
-check(2457, rmse: rmse(bart_machine_grid, without(test, "y"), test["y"]))
+check(2796, rmse: rmse(bart_machine_default, without(test, "y"), test["y"]))
+check(2812, rmse: rmse(bart_machine_grid, without(test, "y"), test["y"]))
 p rmse(bart_machine_default, without(test, "y"), test["y"])
 p rmse(bart_machine_grid, without(test, "y"), test["y"])
 ```
@@ -8684,7 +9687,7 @@ HeavyTest = ReadCSV(filename:join(Data, "heavy_tailed_test.csv")),
 ```
 <!-- end only -->
 <!-- only java csharp php swift python stata -->
-<!-- R: 2441 -->
+<!-- R: 2796 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -8763,7 +9766,7 @@ fmt.Println(R7(RMSE(Must(bartMachineGrid.Predict(ctx, xHeavyTest)), yHeavyTest))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust erlang matlab -->
-<!-- R: 2441 2457 -->
+<!-- R: 2796 2812 -->
 <!-- end only -->
 <!-- only go rust erlang ruby javascript python matlab stata -->
 
@@ -8781,7 +9784,7 @@ display "RMSE, grid of 100 cuts: " %9.5f r(rmse)
 
 <!-- end only -->
 <!-- only java csharp php swift stata -->
-<!-- R: 2457 -->
+<!-- R: 2812 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -8865,7 +9868,7 @@ bart_machine_arr = bartmachine.bartMachineArr(Xarr, yarr, 10, 'Seed', 1, 'NumCha
 y_hat_arr = bartmachine.predictBartMachineArr(bart_machine_arr, Xarr_test);
 rmseArr = sqrt(mean((y_hat_arr - yarr_test) .^ 2));
 fprintf('%.6f\n', rmseArr);
-check(2809, 'rmse', rmseArr);
+check(3164, 'rmse', rmseArr);
 ```
 
 <!-- end only -->
@@ -8875,7 +9878,7 @@ train = pd.read_csv(DATA / "friedman_interactions_train.csv")
 y, X = train["y"].to_numpy(), train.drop(columns="y")
 bart_machine_arr = bm.bart_machine_arr(X, y, 10, seed=1, num_chains=4)   # R's bartMachineArr(bart_machine, R = 10)
 y_hat_arr = bm.predict_bart_machine_arr(bart_machine_arr, Xtest)
-check(2809, rmse=np.sqrt(np.mean((y_hat_arr - ytest) ** 2)))
+check(3164, rmse=np.sqrt(np.mean((y_hat_arr - ytest) ** 2)))
 np.sqrt(np.mean((y_hat_arr - ytest) ** 2))
 ```
 <!-- end only -->
@@ -8885,7 +9888,7 @@ const arrTrain = readCsv(`${DATA}/friedman_interactions_train.csv`), arrTest = r
 const bartMachineArr = await bm.bartMachineArr(without(arrTrain, "y"), arrTrain.y, 10, { seed: 1, numChains: 4 }); // R's bartMachineArr(bart_machine, R = 10)
 const yHatArr = await bm.predictBartMachineArr(bartMachineArr, without(arrTest, "y"));
 const rmseArr = Math.sqrt(mean(Array.from(yHatArr, (v, i) => (v - arrTest.y[i]) ** 2)));
-check(2809, { rmse: rmseArr });
+check(3164, { rmse: rmseArr });
 console.log(rmseArr);
 ```
 <!-- end only -->
@@ -8898,7 +9901,7 @@ ytest, xtest = test["y"], without(test, "y")
 bart_machine_arr = BartMachine.bart_machine_arr(x, y, 10, seed: 1, num_chains: 4, num_threads: THREADS) # R's bartMachineArr(bart_machine, R = 10)
 y_hat_arr = BartMachine.predict_bart_machine_arr(bart_machine_arr, xtest, num_threads: THREADS)
 rmse_arr = Math.sqrt(mean(y_hat_arr.zip(ytest).map { |a, b| (a - b)**2 }))
-check(2809, rmse: rmse_arr)
+check(3164, rmse: rmse_arr)
 p rmse_arr
 ```
 <!-- end only -->
@@ -8928,7 +9931,7 @@ fmt.Println(R7(RMSE(yHatArr, yTest)))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 2809 -->
+<!-- R: 3164 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -9033,7 +10036,7 @@ yHat = predict(loaded, rowsOf(X, 1:4));
 fileInfo = dir(modelFile);
 sameBits = isequal(yHat, predict(bart_machine, rowsOf(X, 1:4)));
 fprintf('%.6f ', yHat); fprintf('\n%.5f %d\n', fileInfo.bytes / 1e6, sameBits);
-check(2847, 'y_hat', yHat'); check(2924, 'size', fileInfo.bytes / 1e6); check(2924, 'same', double(sameBits));
+check(3202, 'y_hat', yHat'); check(3279, 'size', fileInfo.bytes / 1e6); check(3279, 'same', double(sameBits));
 ```
 <!-- end only -->
 <!-- only python -->
@@ -9044,8 +10047,8 @@ path = Path(tempfile.mkdtemp()) / "bart_demo.bart"
 bart_machine.bart_machine_save(path)                             # R's bart_machine_save(bart_machine, "bart_demo.bart")
 loaded = bm.bart_machine_load(path)                              # R's bart_machine_load("bart_demo.bart"), in this or any other language
 size, same = path.stat().st_size / 1e6, np.array_equal(loaded.predict(X.iloc[:4]), bart_machine.predict(X.iloc[:4]))
-check(2847, y_hat=loaded.predict(X.iloc[:4]))
-check(2924, size=size, same=same)
+check(3202, y_hat=loaded.predict(X.iloc[:4]))
+check(3279, size=size, same=same)
 print(loaded.predict(X.iloc[:4]).round(6))
 print(size, same)
 ```
@@ -9060,8 +10063,8 @@ const first4 = await loaded.predict(rows(X, range(0, 4)));
 const size = statSync(path).size / 1e6;
 const original4 = await bartMachine.predict(rows(X, range(0, 4)));
 const sameBits = first4.every((v, i) => v === original4[i]);
-check(2847, { y_hat: first4 });
-check(2924, { size, same: Number(sameBits) });
+check(3202, { y_hat: first4 });
+check(3279, { size, same: Number(sameBits) });
 console.log(round(first4, 6), size, sameBits);
 ```
 <!-- end only -->
@@ -9106,13 +10109,13 @@ fmt.Println(slices.Equal(Must(Must(bartmachine.BartMachineLoad(demo)).(*bartmach
 <!-- end only -->
 <!-- only go rust erlang -->
 <!-- output -->
-<!-- R: 2924 -->
+<!-- R: 3279 -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift matlab -->
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- R: 2847 2924 -->
+<!-- R: 3202 3279 -->
 <!-- end only -->
 <!-- only javascript -->
 The training data are the Friedman data above ($n = 500$, $p = 10$); the file is that of R, byte for byte, and its size is R's. The file has the
@@ -9128,8 +10131,8 @@ loaded = BartMachine.bart_machine_load(path)        # R's bart_machine_load("bar
 first4 = loaded.predict(rows(x, 0...4), num_threads: THREADS)
 size = File.size(path) / 1e6
 same = first4 == bart_machine.predict(rows(x, 0...4), num_threads: THREADS)
-check(2847, y_hat: first4)
-check(2924, size: size, same: same ? 1 : 0)
+check(3202, y_hat: first4)
+check(3279, size: size, same: same ? 1 : 0)
 p first4.map { |v| v.round(6) }
 p [size, same]
 ```
@@ -9168,7 +10171,7 @@ fmt.Println(RVector(Must(bartMachine.Predict(ctx, firstFour))))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python stata -->
-<!-- R: 2847 -->
+<!-- R: 3202 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -9247,7 +10250,7 @@ whether the loaded model predicts the same:
 
 <!-- end only -->
 <!-- only java csharp php swift stata -->
-<!-- R: 2924 -->
+<!-- R: 3279 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -9348,7 +10351,7 @@ bm4 = bartmachine.bartMachine(X, y, 'NumChains', 4, 'Seed', 1, 'NumThreads', 4);
 bm1 = bartmachine.bartMachine(X, y, 'NumChains', 4, 'Seed', 1, 'NumThreads', 1);
 same = isequal(predict(bm4, X), predict(bm1, X));
 disp(same)
-check(3008, 'same', same);
+check(3363, 'same', same);
 ```
 
 <!-- end only -->
@@ -9356,12 +10359,12 @@ check(3008, 'same', same);
 ```python
 bm4 = bm.bart_machine(X, y, num_chains=4, seed=1, num_threads=4)
 bm1 = bm.bart_machine(X, y, num_chains=4, seed=1, num_threads=1)
-check(3008, same=np.array_equal(bm4.predict(X), bm1.predict(X)))
+check(3363, same=np.array_equal(bm4.predict(X), bm1.predict(X)))
 np.array_equal(bm4.predict(X), bm1.predict(X))
 ```
 <!-- end only -->
 <!-- only python matlab stata -->
-<!-- R: 3008 -->
+<!-- R: 3363 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -9376,7 +10379,7 @@ const bm4 = await bm.bartMachine(X, y, { numChains: 4, seed: 1, numThreads: 4 })
 const bm1 = await bm.bartMachine(X, y, { numChains: 4, seed: 1, numThreads: 1 });
 const p4 = await bm4.predict(X), p1 = await bm1.predict(X);
 const same = p4.every((v, i) => v === p1[i]);
-check(3008, { same });
+check(3363, { same });
 console.log(same);
 ```
 <!-- end only -->
@@ -9384,7 +10387,7 @@ console.log(same);
 ```ruby
 bm4 = BartMachine.bart_machine(x, y, num_chains: 4, seed: 1, num_threads: 4)
 bm1 = BartMachine.bart_machine(x, y, num_chains: 4, seed: 1, num_threads: 1)
-check(3008, same: bm4.predict(x, num_threads: 1) == bm1.predict(x, num_threads: 1))
+check(3363, same: bm4.predict(x, num_threads: 1) == bm1.predict(x, num_threads: 1))
 p bm4.predict(x, num_threads: 1) == bm1.predict(x, num_threads: 1)
 ```
 <!-- end only -->
@@ -9797,7 +10800,7 @@ estimates store pima
 ```matlab
 [bart_machine_cv, best, cvStats] = cvModelClassification(X, y, 'No');
 fprintf('the winner: k = %g, m = %d\n', best.K, best.NumTrees);
-check(3060, 'k', best.K); check(3060, 'num_trees', best.NumTrees);
+check(3415, 'k', best.K); check(3415, 'num_trees', best.NumTrees);
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
@@ -9847,7 +10850,7 @@ def cv_model_classification(X, y, k_cvs=(2,), num_trees_cvs=(50, 200), seed=1, *
 
 ```python
 bart_machine_cv, best, cv_stats = cv_model_classification(X, y, positive_class="No")
-check(3060, k=best["k"], num_trees=best["num_trees"])
+check(3415, k=best["k"], num_trees=best["num_trees"])
 best
 ```
 <!-- end only -->
@@ -9868,7 +10871,7 @@ async function cvModelClassification(X, y, { kCvs = [2], numTreesCvs = [50, 200]
 ```js
 const classification = await cvModelClassification(X, y, { positiveClass: "No" });
 bartMachineCv = classification.model;
-check(3060, { k: classification.best.k, num_trees: classification.best.numTrees });
+check(3415, { k: classification.best.k, num_trees: classification.best.numTrees });
 console.log(classification.best);
 ```
 <!-- end only -->
@@ -9888,7 +10891,7 @@ end
 
 ```ruby
 bart_machine_cv, best, cv_stats = cv_model_classification(x, y, positive_class: "No")
-check(3060, k: best[:k], num_trees: best[:num_trees])
+check(3415, k: best[:k], num_trees: best[:num_trees])
 p best
 ```
 <!-- end only -->
@@ -9961,7 +10964,7 @@ fmt.Printf("bartMachine CV win: k: %v m: %v\n", k, m)
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3060 -->
+<!-- R: 3415 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -10044,7 +11047,7 @@ def confusion_matrix(counts, classes=("No", "Yes")):
 ```
 
 ```python
-summary(bart_machine_cv, 3071)   # R's print(bart_machine_cv): its confusion matrix in the training data
+summary(bart_machine_cv, 3426)   # R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 <!-- end only -->
 <!-- only java csharp php swift -->
@@ -10062,7 +11065,7 @@ ones below):}} {{rust matlab: columns:}} {{erlang: columns. `Confusion` makes th
 <!-- end only -->
 <!-- only matlab -->
 ```matlab
-showSummary(bart_machine_cv, 3071);
+showSummary(bart_machine_cv, 3426);
 ```
 <!-- end only -->
 <!-- only javascript -->
@@ -10084,7 +11087,7 @@ function confusionMatrix(n, classes = ["No", "Yes"]) {
 ```
 
 ```js
-summary(bartMachineCv, 3071); // R's print(bart_machine_cv): its confusion matrix in the training data
+summary(bartMachineCv, 3426); // R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 <!-- end only -->
 <!-- only ruby -->
@@ -10107,7 +11110,7 @@ end
 ```
 
 ```ruby
-summary(bart_machine_cv, 3071) # R's print(bart_machine_cv): its confusion matrix in the training data
+summary(bart_machine_cv, 3426) # R's print(bart_machine_cv): its confusion matrix in the training data
 ```
 <!-- end only -->
 <!-- only erlang -->
@@ -10182,7 +11185,7 @@ fmt.Println(Must(model.Summary()))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3071 -->
+<!-- R: 3426 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -10220,7 +11223,7 @@ out-of-fold ones below). The out-of-fold Brier score of each grid point, from th
 <!-- end only -->
 <!-- only python -->
 ```python
-check(3098, table=cv_stats[["k", "num_trees", "oos_error"]].to_numpy())
+check(3453, table=cv_stats[["k", "num_trees", "oos_error"]].to_numpy())
 cv_stats[["k", "num_trees", "oos_error"]].round(4)
 ```
 <!-- end only -->
@@ -10231,19 +11234,19 @@ The out-of-fold Brier score of each grid point, from the lowest:
 <!-- only matlab -->
 ```matlab
 fprintf('k = %.1f, m = %3d: %.4f\n', cvStats');
-check(3098, 'table', reshape(cvStats', 1, []));
+check(3453, 'table', reshape(cvStats', 1, []));
 ```
 
 <!-- end only -->
 <!-- only javascript -->
 ```js
-check(3098, { table: classification.cvStats.flatMap((s) => [s.k, s.numTrees, s.oosError]) });
+check(3453, { table: classification.cvStats.flatMap((s) => [s.k, s.numTrees, s.oosError]) });
 console.log(classification.cvStats.map((s) => ({ k: s.k, numTrees: s.numTrees, oosError: round(s.oosError, 4) })));
 ```
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
-check(3098, table: cv_stats.map { |s| [s[:k], s[:num_trees], s[:oos_error]] })
+check(3453, table: cv_stats.map { |s| [s[:k], s[:num_trees], s[:oos_error]] })
 cv_stats.each { |s| puts format("k %3.1f  num_trees %3d  oos_error %.4f", s[:k], s[:num_trees], s[:oos_error]) }
 ```
 <!-- end only -->
@@ -10274,7 +11277,7 @@ for _, g := range order {
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab -->
-<!-- R: 3098 -->
+<!-- R: 3453 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -10349,7 +11352,7 @@ booleans {{ruby: with two values}} are classes.
 <!-- only matlab -->
 ```matlab
 bart_machine_07 = bartmachine.bartMachine(X, y, 'PositiveClass', 'No', 'Seed', 1, 'NumThreads', 4);
-showSummary(bart_machine_07, 3138, 0.7);
+showSummary(bart_machine_07, 3493, 0.7);
 ```
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python stata -->
@@ -10382,19 +11385,19 @@ bart_machine, prob_rule_class(0.7)
 <!-- only python -->
 ```python
 bart_machine_07 = bm.bart_machine(X, y, positive_class="No", seed=1, num_threads=4)
-summary(bart_machine_07, 3138, prob_rule_class=0.7)
+summary(bart_machine_07, 3493, prob_rule_class=0.7)
 ```
 <!-- end only -->
 <!-- only javascript -->
 ```js
 const bartMachine07 = await bm.bartMachine(X, y, { positiveClass: "No", seed: 1, numThreads: 4 });
-summary(bartMachine07, 3138, 0.7);
+summary(bartMachine07, 3493, 0.7);
 ```
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
 bart_machine_07 = BartMachine.bart_machine(x, y, positive_class: "No", seed: 1, num_threads: 4)
-summary(bart_machine_07, 3138, prob_rule_class: 0.7)
+summary(bart_machine_07, 3493, prob_rule_class: 0.7)
 ```
 <!-- end only -->
 <!-- only erlang -->
@@ -10421,7 +11424,7 @@ fmt.Println(Must(defaultModel.SummaryWith([]string{other, target}, 0.7)))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3138 -->
+<!-- R: 3493 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -10475,7 +11478,7 @@ confusion = confusionTable(oos.counts, {'No', 'Yes'});
 brier = oos.brier_score;
 logLoss = oos.log_loss;
 fprintf('\nbrier_score %.7f, log_loss %.7f\n', brier, logLoss);
-check(3168, 'table', reshape(confusion', 1, [])); check(3178, 'brier_score', brier); check(3178, 'log_loss', logLoss);
+check(3523, 'table', reshape(confusion', 1, [])); check(3533, 'brier_score', brier); check(3533, 'log_loss', logLoss);
 ```
 
 <!-- end only -->
@@ -10485,8 +11488,8 @@ cv = bm.k_fold_cv(X, y, k_folds=10, seed=1, num_chains=4, positive_class="No")
 p_no = cv.predictions[:, 0]
 oos = bm.classification_errors(y == "No", p_no)   # the counts, Brier score and log loss, by the engine as R's
 print(confusion_matrix(oos["counts"]))
-check(3168, table=confusion_matrix(oos["counts"]).to_numpy())
-check(3178, brier_score=oos["brier_score"], log_loss=oos["log_loss"])
+check(3523, table=confusion_matrix(oos["counts"]).to_numpy())
+check(3533, brier_score=oos["brier_score"], log_loss=oos["log_loss"])
 {"brier_score": round(oos["brier_score"], 7), "log_loss": round(oos["log_loss"], 7)}
 ```
 <!-- end only -->
@@ -10496,10 +11499,10 @@ cv = await bm.kFoldCv(X, y, {}, { kFolds: 10, seed: 1, numChains: 4, positiveCla
 const pNo = Array.from(cv.predictions.column(0));
 const oosErrors = bm.classificationErrors(y.map((v) => v === "No"), pNo); // the counts, Brier score and log loss, by the engine as R's
 const oosTable = confusionMatrix(oosErrors.counts);
-check(3168, { table: oosTable.table.flat() });
+check(3523, { table: oosTable.table.flat() });
 console.log(oosTable.text);
 const { brier_score: brierScore, log_loss: logLoss } = oosErrors;
-check(3178, { brier_score: brierScore, log_loss: logLoss });
+check(3533, { brier_score: brierScore, log_loss: logLoss });
 console.log({ brierScore: round(brierScore, 7), logLoss: round(logLoss, 7) });
 ```
 <!-- end only -->
@@ -10511,8 +11514,8 @@ oos = BartMachine.classification_errors(y.map { |v| v == "No" }, p_no) # the cou
 table = confusion_matrix(oos["counts"])
 show_table(table)
 brier, log_loss = oos.values_at("brier_score", "log_loss")
-check(3168, table: table.map { |row| row.map { |v| v.round(3) } })
-check(3178, brier_score: brier, log_loss: log_loss)
+check(3523, table: table.map { |row| row.map { |v| v.round(3) } })
+check(3533, brier_score: brier, log_loss: log_loss)
 p({ brier_score: brier.round(7), log_loss: log_loss.round(7) })
 ```
 <!-- end only -->
@@ -10524,7 +11527,7 @@ io:format("~s~nbrier_score ~s~nlog_loss ~s~n", [Confusion(OOS, 0.5), Show(R7(OOS
 ```
 <!-- end only -->
 <!-- only java csharp php swift python stata -->
-<!-- R: 3168 -->
+<!-- R: 3523 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -10595,7 +11598,7 @@ fmt.Printf("\nbrier_score %v\nlog_loss %v\n", R7(oosErrors.Brier), R7(oosErrors.
 <!-- output -->
 <!-- end only -->
 <!-- only go rust erlang matlab -->
-<!-- R: 3168 3178 -->
+<!-- R: 3523 3533 -->
 <!-- end only -->
 <!-- only go rust erlang ruby javascript python matlab stata -->
 
@@ -10611,7 +11614,7 @@ display "log_loss = " %9.7f r(log_loss)
 
 <!-- end only -->
 <!-- only java csharp php swift stata -->
-<!-- R: 3178 -->
+<!-- R: 3533 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -10661,23 +11664,23 @@ prob = predict(bart_machine_cv, rowsOf(X, 1:2));
 labels = predictClass(bart_machine_cv, rowsOf(X, 1:2));
 fprintf('%.3f %.3f\n', prob);
 fprintf('%s %s\n', labels{:});
-check(3199, 'prob', prob); check(3205, 'labels', labels);
+check(3554, 'prob', prob); check(3560, 'labels', labels);
 ```
 <!-- end only -->
 <!-- only python -->
 ```python
 print(bart_machine_cv.predict(X.iloc[:2]).round(3))
 print(bart_machine_cv.predict_class(X.iloc[:2]))
-check(3199, prob=bart_machine_cv.predict(X.iloc[:2]))
-check(3205, labels=list(bart_machine_cv.predict_class(X.iloc[:2])))
+check(3554, prob=bart_machine_cv.predict(X.iloc[:2]))
+check(3560, labels=list(bart_machine_cv.predict_class(X.iloc[:2])))
 ```
 <!-- end only -->
 <!-- only javascript -->
 ```js
 const first2 = rows(X, [0, 1]);
 const prob = await bartMachineCv.predict(first2), labels = await bartMachineCv.predictClass(first2);
-check(3199, { prob });
-check(3205, { labels });
+check(3554, { prob });
+check(3560, { labels });
 console.log(round(prob, 3), labels);
 ```
 <!-- end only -->
@@ -10686,8 +11689,8 @@ console.log(round(prob, 3), labels);
 first2 = rows(x, 0...2)
 prob = bart_machine_cv.predict(first2, num_threads: THREADS)
 labels = bart_machine_cv.predict_class(first2, num_threads: THREADS)
-check(3199, prob: prob)
-check(3205, labels: labels)
+check(3554, prob: prob)
+check(3560, labels: labels)
 p prob.map { |v| v.round(3) }
 p labels
 ```
@@ -10720,7 +11723,7 @@ fmt.Println(strings.Join(probabilitiesOfNo, " "))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python stata -->
-<!-- R: 3199 -->
+<!-- R: 3554 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -10750,7 +11753,7 @@ System.out.println(Arrays.stream(bartMachinePima.predict(firstTwo)).mapToObj(v -
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- R: 3199 3205 -->
+<!-- R: 3554 3560 -->
 <!-- end only -->
 <!-- only erlang -->
 ```erlang
@@ -10815,7 +11818,7 @@ bartmachine_graph cov_importance_test
 ageTest = bartmachine.covImportanceTest(X, y, 'Covariates', 'age', 'PositiveClass', 'No', 'K', best.K, 'NumTrees', best.NumTrees, 'Seed', 1, ...
     'NumChains', 4);
 fprintf('p = %.3f\n', ageTest.PValue);
-check(3228, 'pval', ageTest.PValue);
+check(3583, 'pval', ageTest.PValue);
 bartmachine.plot(ageTest);
 ```
 <!-- end only -->
@@ -10834,14 +11837,14 @@ share of samples, again counting the model itself, with a *lower or equal* error
 ```python
 age_test = bm.cov_importance_test(X, y, "age", positive_class="No", **best, seed=1, num_chains=4)
 print(round(age_test.p_value, 3))
-check(3228, pval=age_test.p_value)
+check(3583, pval=age_test.p_value)
 age_test.plot();
 ```
 <!-- end only -->
 <!-- only javascript -->
 ```js
 const ageTest = await bm.covImportanceTest(X, y, { covariates: "age", positiveClass: "No", ...classification.best, seed: 1, numChains: 4 });
-check(3228, { pval: ageTest.pValue });
+check(3583, { pval: ageTest.pValue });
 console.log(round(ageTest.pValue, 3));
 await ageTest.figure().save("images/permutation_test_age.png", { width: 600, height: 450 });
 ```
@@ -10849,7 +11852,7 @@ await ageTest.figure().save("images/permutation_test_age.png", { width: 600, hei
 <!-- only ruby -->
 ```ruby
 age_test = BartMachine.cov_importance_test(x, y, "age", positive_class: "No", **best, seed: 1, num_chains: 4, num_threads: THREADS)
-check(3228, pval: age_test.p_value)
+check(3583, pval: age_test.p_value)
 p age_test.p_value.round(3)
 picture(age_test.figure(title: "age"), "permutation_test_age", width: 700, height: 500)
 ```
@@ -10882,7 +11885,7 @@ SavePNG("cov_test_age.png", figure, err, 800, 600)
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3228 -->
+<!-- R: 3583 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -10960,7 +11963,7 @@ bart_machine_cv.pd_plot(X, "glu", values);
 ```
 <!-- end only -->
 <!-- only python stata -->
-<!-- R: 3250 -->
+<!-- R: 3605 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -11045,27 +12048,27 @@ list lo hi in 1/2
 ```matlab
 ci = calcCredibleIntervals(bart_machine_cv, rowsOf(X, 1:2));
 fprintf('%.3f %.3f\n', ci');
-check(3276, 'ci', ci');
+check(3631, 'ci', ci');
 ```
 
 <!-- end only -->
 <!-- only python -->
 ```python
-check(3276, ci=bart_machine_cv.calc_credible_intervals(X.iloc[:2]))
+check(3631, ci=bart_machine_cv.calc_credible_intervals(X.iloc[:2]))
 bart_machine_cv.calc_credible_intervals(X.iloc[:2]).round(3)
 ```
 <!-- end only -->
 <!-- only javascript -->
 ```js
 const ciPima = await bartMachineCv.calcCredibleIntervals(first2);
-check(3276, { ci: [...ciPima.row(0), ...ciPima.row(1)] });
+check(3631, { ci: [...ciPima.row(0), ...ciPima.row(1)] });
 console.log(ciPima.toArrays().map((r) => round(r, 3)));
 ```
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
 ci = bart_machine_cv.calc_credible_intervals(first2, num_threads: THREADS)
-check(3276, ci: ci)
+check(3631, ci: ci)
 p ci.map { |row| row.map { |v| v.round(3) } }
 ```
 <!-- end only -->
@@ -11089,7 +12092,7 @@ fmt.Println(Ends(Must(model.CalcCredibleIntervals(ctx, firstTwo, 0.95)), 3))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3276 -->
+<!-- R: 3631 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -11139,6 +12142,146 @@ for (int i = 0; i < 2; i++) {
 {{posterior}} returns the draws of the probabilities.
 
 <!-- end only -->
+Whether the probabilities mean what they say is checked by {{check_calibration}} (see *Calibration* above). For classification it compares the predicted probability of the target level with its observed share:
+
+<!-- only go -->
+```go
+calibration = Must(model.CheckCalibration(ctx, x, checking))
+fmt.Println(calibration)
+SavePNG("calibration_pima.png", calibration.Figure, nil, 800, 600)
+```
+<!-- output -->
+<!-- R: 3650 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let calibration = model.check_calibration(&x, &checking)?;
+println!("{calibration}");
+std::fs::write("calibration_pima.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+```
+<!-- output -->
+<!-- R: 3650 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3650 -->
+```java
+ModelCheck pimaCalibration = bartMachinePima.checkCalibration(xPima, checking, run);
+System.out.print(pimaCalibration);
+pimaCalibration.figure().savePng(figures.resolve("calibration_pima.png"), 600, 450);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3650 -->
+```csharp
+ModelCheck pimaCalibration = bartMachinePima.CheckCalibration(xPima, checking, threads);
+Console.Write(pimaCalibration);
+pimaCalibration.Figure!.SavePng(Path.Combine(figures, "calibration_pima.png"), 600, 450);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3650 -->
+```php
+$calibration = $bartMachinePima->checkCalibration($xPima, seed: 1, numThreads: $threads);
+echo $calibration;
+$calibration->figure->savePng("$figures/calibration_pima.png", 600, 450);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{figure := PimaPlot} = PimaCalibration} = bartmachine:check_calibration(PimaModel, XP, #{seed => 1}),
+ok = bartmachine:print(PimaCalibration),
+Save("calibration_pima.png", {ok, PimaPlot}, 800, 600).
+```
+<!-- output -->
+<!-- R: 3650 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+calibration = bart_machine_cv.check_calibration(x, seed: 1, num_threads: THREADS)
+check(3650, table: table_rows(calibration))
+puts calibration
+picture(calibration.figure, "calibration_pima", width: 800, height: 600)
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const calibrationPima = await bartMachineCv.checkCalibration(X, { seed: 1 });
+check(3650, { table: tableRows(calibrationPima) });
+console.log(calibrationPima.text().trimEnd());
+await calibrationPima.figure.save("images/calibration_pima.png", { width: 800, height: 600 });
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3650 -->
+```swift
+let pimaCalibration = try bartMachinePima.checkCalibration(training: xPima, seed: 1, run: run)
+print(pimaCalibration, terminator: "")
+try Report.save(pimaCalibration.figure!, "calibration_pima.png", 800, 600)
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+calibration = bart_machine_cv.check_calibration(X, seed=1)
+check(3650, table=table_rows(calibration))
+print(calibration)
+```
+<!-- R: 3650 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+calibration = checkCalibration(bart_machine_cv, X, 'Seed', 1);
+disp(calibration)
+t = calibration.Table;
+check(3650, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+```
+<!-- R: 3650 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+check_calibration, seed(1) threads(`threads') name(calibration_pima) nolog
+```
+<!-- R: 3650 -->
+
+<!-- end only -->
+`location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass and ordinal models there is a panel, and a pair of tests, for each level.
+
+<!-- only go rust erlang -->
+![Calibration of the classification model](vignette/calibration_pima.png)
+
+<!-- end only -->
+<!-- only java csharp php -->
+![Calibration of the classification model](vignette-figures/calibration_pima.png)
+
+<!-- end only -->
+<!-- only swift -->
+![Calibration of the classification model](calibration_pima.png)
+
+<!-- end only -->
+<!-- only javascript -->
+![Calibration of the classification model](images/calibration_pima.png)
+
+<!-- end only -->
+<!-- only ruby -->
+![Calibration of the classification model](images/vignette_calibration_pima.png)
+
+<!-- end only -->
+The figure has the observed share of "No" in ten groups of subjects with similar out-of-fold probabilities, with 95% intervals. A calibrated model follows the dashed line.
+
 <!-- only swift -->
 ### More than two classes
 <!-- end only -->
@@ -11364,7 +12507,7 @@ fprintf('overlap rule "sd" flags %d units\n', s.num_flagged);
 estimates = [s.estimates, s.num_averaged(:)];   % ATE, ATT, ATC: estimate, sd, lower, upper, n
 names = {'ATE', 'ATT', 'ATC'};
 for i = 1:3, fprintf('%s %8.3f %8.4f %8.3f %8.3f %4d\n', names{i}, estimates(i, :)); end
-check(3501, 'estimates', reshape(estimates', 1, [])); check(3501, 'treated', s.num_treated); check(3501, 'flagged', s.num_flagged);
+check(3881, 'estimates', reshape(estimates', 1, [])); check(3881, 'treated', s.num_treated); check(3881, 'flagged', s.num_flagged);
 ```
 
 <!-- end only -->
@@ -11377,7 +12520,7 @@ s = causal.summary_values()
 print(f"n = {int(s['num_units'][0])} ({int(s['num_treated'][0])} treated), propensity score as covariate: estimated")
 print(f"overlap rule \"sd\" flags {int(s['num_flagged'][0])} units")
 estimates = pd.DataFrame(causal.estimates)
-check(3501, estimates=estimates[["estimate", "sd", "lower", "upper", "n"]].to_numpy(), treated=s["num_treated"], flagged=s["num_flagged"])
+check(3881, estimates=estimates[["estimate", "sd", "lower", "upper", "n"]].to_numpy(), treated=s["num_treated"], flagged=s["num_flagged"])
 estimates.round({"estimate": 3, "sd": 4, "lower": 3, "upper": 3})
 ```
 <!-- end only -->
@@ -11390,7 +12533,7 @@ console.log(`n = ${causalSummary.num_units[0]} (${causalSummary.num_treated[0]} 
 console.log(`overlap rule "sd" flags ${causalSummary.num_flagged[0]} units`);
 const estimateRows = (e) => e.estimand.map((_, i) => [e.estimate[i], e.sd[i], e.lower[i], e.upper[i], e.n[i]]);
 let causalEstimates = estimateRows(causal.estimates());
-check(3501, { estimates: causalEstimates.flat(), treated: causalSummary.num_treated, flagged: causalSummary.num_flagged });
+check(3881, { estimates: causalEstimates.flat(), treated: causalSummary.num_treated, flagged: causalSummary.num_flagged });
 console.table(Object.fromEntries(["ATE", "ATT", "ATC"].map((name, i) => [name,
   { estimate: round(causalEstimates[i][0], 3), sd: round(causalEstimates[i][1], 4), lower: round(causalEstimates[i][2], 3),
     upper: round(causalEstimates[i][3], 3), n: causalEstimates[i][4] }])));
@@ -11406,7 +12549,7 @@ puts "n = #{s["num_units"][0].to_i} (#{s["num_treated"][0].to_i} treated), prope
 puts "overlap rule \"sd\" flags #{s["num_flagged"][0].to_i} units"
 e = causal.estimates
 estimates = e["estimand"].each_index.map { |i| %w[estimate sd lower upper n].map { |k| e[k][i] } }
-check(3501, estimates: estimates.flatten, treated: s["num_treated"], flagged: s["num_flagged"])
+check(3881, estimates: estimates.flatten, treated: s["num_treated"], flagged: s["num_flagged"])
 puts format("%-8s %8s %8s %8s %8s %4s", "estimand", "estimate", "sd", "lower", "upper", "n")
 e["estimand"].each_with_index { |name, i| puts format("%-8s %8.3f %8.4f %8.3f %8.3f %4d", name, *estimates[i]) }
 ```
@@ -11472,7 +12615,7 @@ fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(estimates.Col(0
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3501 -->
+<!-- R: 3881 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -11578,7 +12721,7 @@ The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy
 ```matlab
 fprintf('%-4s %10s %10s %10s %10s %4s\n', 'term', 'estimate', 'std.error', 'conf.low', 'conf.high', 'n');
 for i = 1:3, fprintf('%-4s %10.7g %10.7g %10.7g %10.7g %4d\n', names{i}, estimates(i, :)); end
-check(3534, 'tidy', reshape(estimates', 1, []));
+check(3914, 'tidy', reshape(estimates', 1, []));
 ```
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift python stata -->
@@ -11595,20 +12738,20 @@ matrix list e(estimates), format(%10.7f)
 <!-- only python -->
 ```python
 tidy = estimates.rename(columns={"estimand": "term", "sd": "std.error", "lower": "conf.low", "upper": "conf.high"})
-check(3534, tidy=tidy[["estimate", "std.error", "conf.low", "conf.high", "n"]].to_numpy())
+check(3914, tidy=tidy[["estimate", "std.error", "conf.low", "conf.high", "n"]].to_numpy())
 tidy
 ```
 <!-- end only -->
 <!-- only javascript -->
 ```js
-check(3534, { tidy: causalEstimates.flat() });
+check(3914, { tidy: causalEstimates.flat() });
 console.table(["ATE", "ATT", "ATC"].map((term, i) => ({ term, estimate: causalEstimates[i][0], "std.error": causalEstimates[i][1],
   "conf.low": causalEstimates[i][2], "conf.high": causalEstimates[i][3], n: causalEstimates[i][4] })));
 ```
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
-check(3534, tidy: estimates.flatten)
+check(3914, tidy: estimates.flatten)
 puts format("%-4s %10s %10s %10s %10s %4s", "term", "estimate", "std.error", "conf.low", "conf.high", "n")
 e["estimand"].each_with_index { |name, i| puts format("%-4s %10.7g %10.7g %10.7g %10.7g %4d", name, *estimates[i]) }
 ```
@@ -11644,7 +12787,7 @@ fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(estimates.Col(0
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3534 -->
+<!-- R: 3914 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -11758,6 +12901,337 @@ that interval excludes 0 (for no effect, that is an error). Each row is an avera
 engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (`calibration/causal/small_effects/` in the
 repository).
 
+**Checking the assumptions.** An effect estimated from data that were not randomized rests on three things: units of both kinds that can be compared, covariates that the adjustment balances, and no unmeasured confounder. {{check_causal_assumptions}} looks at the first two, and says for the third, which no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average effect (ATE), and the observed covariates as benchmarks:
+
+<!-- only go -->
+```go
+assuming := bartmachine.DefaultCausalAssumptionsOptions()
+assuming.Seed = bartmachine.Seed(1)
+assumptions := Must(causal.CheckCausalAssumptions(ctx, causalData.Without("z", "y").Table(), assuming))
+difference, weighted := columnOfTests(assumptions.Balance.Difference), columnOfTests(assumptions.Balance.WeightedDifference)
+fmt.Printf("%9s %12s %19s\n", "covariate", "difference", "weighted_difference")
+for i, covariate := range assumptions.Balance.Covariate {
+	fmt.Printf("%9s %12s %19s\n", covariate, difference[i], weighted[i])
+}
+ate := assumptions.Sensitivity // its first row
+fmt.Println("\nestimate    lower strength_estimate strength_interval")
+fmt.Printf("%v %v %17v %17v\n\n", R7(ate.Estimate[0]), R7(ate.Lower[0]), R7(ate.StrengthEstimate[0]), R7(ate.StrengthInterval[0]))
+b := assumptions.Benchmarks
+difference, effect, bias := columnOfTests(b.Difference), columnOfTests(b.Effect), columnOfTests(b.Bias)
+fmt.Printf("%9s %11s %9s %11s\n", "covariate", "difference", "effect", "bias")
+for i, covariate := range b.Covariate {
+	fmt.Printf("%9s %11s %9s %11s\n", covariate, difference[i], effect[i], bias[i])
+}
+SavePNG("causal_sensitivity.png", assumptions.Figures.Sensitivity, nil, 800, 600)
+```
+<!-- output -->
+<!-- R: 3955 3964 3972 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+let assumptions = causal.check_causal_assumptions(&x, &bartmachine::CausalAssumptionsOptions::new().seed(1))?;
+let balance = &assumptions.balance;
+let (difference, weighted) = (test_column(&balance.difference), test_column(&balance.weighted_difference));
+println!("{:>9} {:>12} {:>19}", "covariate", "difference", "weighted_difference");
+for (i, covariate) in balance.covariate.iter().enumerate() {
+    println!("{covariate:>9} {:>12} {:>19}", difference[i], weighted[i]);
+}
+let ate = &assumptions.sensitivity; // its first row
+println!("\nestimate    lower strength_estimate strength_interval");
+println!("{} {} {:>17} {:>17}\n", r7(ate.estimate[0]), r7(ate.lower[0]), r7(ate.strength_estimate[0]), r7(ate.strength_interval[0]));
+let benchmarks = &assumptions.benchmarks;
+let (difference, effect, bias) = (test_column(&benchmarks.difference), test_column(&benchmarks.effect), test_column(&benchmarks.bias));
+println!("{:>9} {:>11} {:>9} {:>11}", "covariate", "difference", "effect", "bias");
+for (i, covariate) in benchmarks.covariate.iter().enumerate() {
+    println!("{covariate:>9} {:>11} {:>9} {:>11}", difference[i], effect[i], bias[i]);
+}
+std::fs::write("causal_sensitivity.png", assumptions.figures.as_ref().unwrap().sensitivity.png(800, 600, 1.0)?)?;
+```
+<!-- output -->
+<!-- R: 3955 3964 3972 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 3955 -->
+```java
+ModelCheck assumptions = causal.checkCausalAssumptions(causalData.without("z", "y").table(), checking, run);
+CheckTable balance = assumptions.balance();
+List<String> difference = Tests.column(Arrays.stream(balance.numbers("difference")));
+List<String> weightedDifference = Tests.column(Arrays.stream(balance.numbers("weighted_difference")));
+System.out.printf("%9s %12s %19s%n", "covariate", "difference", "weighted_difference");
+for (int i = 0; i < balance.rows(); i++) {
+    System.out.printf("%9s %12s %19s%n", balance.texts("covariate").get(i), difference.get(i), weightedDifference.get(i));
+}
+```
+<!-- output -->
+
+<!-- R: 3964 -->
+```java
+CheckTable sensitivity = assumptions.sensitivity(); // its first row is the ATE
+for (String column : List.of("estimate", "lower", "strength_estimate", "strength_interval")) {
+    System.out.printf("%17s %s%n", column, Report.signif(sensitivity.numbers(column)[0], 7));
+}
+```
+<!-- output -->
+
+<!-- R: 3972 -->
+```java
+CheckTable benchmarks = assumptions.benchmarks();
+List<List<String>> strengths = Stream.of("difference", "effect", "bias").map(c -> Tests.column(Arrays.stream(benchmarks.numbers(c)))).toList();
+System.out.printf("%9s %11s %9s %11s%n", "covariate", "difference", "effect", "bias");
+for (int i = 0; i < benchmarks.rows(); i++) {
+    System.out.printf("%9s %11s %9s %11s%n", benchmarks.texts("covariate").get(i), strengths.get(0).get(i), strengths.get(1).get(i), strengths.get(2).get(i));
+}
+assumptions.figures().get("sensitivity").savePng(figures.resolve("causal_sensitivity.png"), 600, 450);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 3955 -->
+```csharp
+ModelCheck assumptions = causal.CheckCausalAssumptions(causalData.Without("z", "y").Table(), checking, threads);
+CheckTable balance = assumptions.Balance!;
+Console.WriteLine($"{"covariate",9} {"difference",12} {"weighted_difference",19}");
+for (int i = 0; i < balance.Rows; i++)
+{
+    Console.WriteLine($"{balance.Texts("covariate")[i],9} {balance.Numbers("difference")[i],12:F9} {balance.Numbers("weighted_difference")[i],19:F9}");
+}
+```
+<!-- output -->
+
+<!-- R: 3964 -->
+```csharp
+CheckTable sensitivity = assumptions.Sensitivity!; // its first row is the ATE
+foreach (string column in new[] { "estimate", "lower", "strength_estimate", "strength_interval" })
+{
+    Console.WriteLine($"{column,17} {Report.Signif(sensitivity.Numbers(column)[0], 7)}");
+}
+```
+<!-- output -->
+
+<!-- R: 3972 -->
+```csharp
+CheckTable benchmarks = assumptions.Benchmarks!;
+Console.WriteLine($"{"covariate",9} {"difference",11} {"effect",9} {"bias",11}");
+for (int i = 0; i < benchmarks.Rows; i++)
+{
+    Console.WriteLine($"{benchmarks.Texts("covariate")[i],9} {benchmarks.Numbers("difference")[i],11:F8} {benchmarks.Numbers("effect")[i],9:F7} "
+        + $"{benchmarks.Numbers("bias")[i],11:F8}");
+}
+assumptions.Figures["sensitivity"].SavePng(Path.Combine(figures, "causal_sensitivity.png"), 600, 450);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 3955 -->
+```php
+$assumptions = $causal->checkCausalAssumptions($causalData->without('z', 'y')->table(), seed: 1, numThreads: $threads);
+printf("%9s %12s %19s\n", 'covariate', 'difference', 'weighted_difference');
+foreach ($assumptions->balance as $row) {
+    printf("%9s %12.9f %19.9f\n", $row['covariate'], $row['difference'], $row['weighted_difference']);
+}
+```
+<!-- output -->
+
+<!-- R: 3964 -->
+```php
+$ate = $assumptions->sensitivity[0];
+foreach (['estimate', 'lower', 'strength_estimate', 'strength_interval'] as $column) {
+    printf("%17s %s\n", $column, Report::signif($ate[$column], 7));
+}
+```
+<!-- output -->
+
+<!-- R: 3972 -->
+```php
+printf("%9s %11s %9s %11s\n", 'covariate', 'difference', 'effect', 'bias');
+foreach ($assumptions->benchmarks as $row) {
+    printf("%9s %11.8f %9.7f %11.8f\n", $row['covariate'], $row['difference'], $row['effect'], $row['bias']);
+}
+$assumptions->figures['sensitivity']->savePng("$figures/causal_sensitivity.png", 600, 450);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, #{balance := Balance, sensitivity := Sensitivity, benchmarks := Benchmarks, figures := #{sensitivity := SensitivityPlot}}} =
+    bartmachine:check_causal_assumptions(Causal, Without([<<"z">>, <<"y">>], CausalData), #{seed => 1}),
+#{covariate := Balanced, difference := Differences, weighted_difference := WeightedDifferences} = Balance,
+io:format("~9s ~12s ~19s~n", ["covariate", "difference", "weighted_difference"]),
+[io:format("~9s ~12s ~19s~n", [Name, Difference, Weighted])
+ || {Name, Difference, Weighted} <- lists:zip3(Balanced, TestColumn(Differences), TestColumn(WeightedDifferences))],
+%% the first row is the average effect of all units (ATE)
+Ate = [Show(R7(hd(maps:get(Key, Sensitivity)))) || Key <- [estimate, lower, strength_estimate, strength_interval]],
+io:format("~n~8s ~8s ~17s ~17s~n", ["estimate", "lower", "strength_estimate", "strength_interval"]),
+io:format("~8s ~8s ~17s ~17s~n~n", Ate),
+#{covariate := Observed, difference := ObservedDifferences, effect := Effects, bias := Biases} = Benchmarks,
+io:format("~9s ~11s ~9s ~11s~n", ["covariate", "difference", "effect", "bias"]),
+[io:format("~9s ~11s ~9s ~11s~n", [Name, Difference, Effect, Bias])
+ || {{Name, Difference}, {Effect, Bias}} <- lists:zip(lists:zip(Observed, TestColumn(ObservedDifferences)),
+                                                      lists:zip(TestColumn(Effects), TestColumn(Biases)))],
+Save("causal_sensitivity.png", {ok, SensitivityPlot}, 800, 600).
+```
+<!-- output -->
+<!-- R: 3955 3964 3972 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+assumptions = causal.check_causal_assumptions(causal_data.slice("x1", "x2"), seed: 1, num_threads: THREADS)
+balance, benchmarks = assumptions.balance, assumptions.benchmarks
+ate = assumptions.sensitivity.slice("estimate", "lower", "strength_estimate", "strength_interval").transform_values { |v| v.first(1) }   # its first row
+check(3955, balance: balance.values_at("difference", "weighted_difference").transpose)
+check(3964, sensitivity: ate.values)
+check(3972, benchmarks: benchmarks.values_at("difference", "effect", "bias").transpose)
+show_columns(balance.slice("covariate", "difference", "weighted_difference"))
+puts
+show_columns(ate)
+puts
+show_columns(benchmarks.slice("covariate", "difference", "effect", "bias"))
+picture(assumptions.figures["sensitivity"], "causal_sensitivity", width: 800, height: 600)
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const assumptions = await causal.checkCausalAssumptions({ x1: causalData.x1, x2: causalData.x2 }, { seed: 1 });
+const ate = assumptions.sensitivity[0];
+check(3955, { balance: assumptions.balance.flatMap((t) => [t.difference, t.weighted_difference]) });
+check(3964, { sensitivity: [ate.estimate, ate.lower, ate.strength_estimate, ate.strength_interval] });
+check(3972, { benchmarks: assumptions.benchmarks.flatMap((t) => [t.difference, t.effect, t.bias]) });
+showColumns(assumptions.balance, ["covariate", "difference", "weighted_difference"]);
+console.log("");
+showColumns([ate], ["estimate", "lower", "strength_estimate", "strength_interval"]);
+console.log("");
+showColumns(assumptions.benchmarks, ["covariate", "difference", "effect", "bias"]);
+await assumptions.figures.sensitivity.save("images/causal_sensitivity.png", { width: 800, height: 600 });
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 3955 -->
+```swift
+let assumptions = try causal.checkCausalAssumptions(training: try causalData.without("z", "y").table(), seed: 1, run: run)
+let balance = assumptions.balance!
+printColumns([("covariate", try balance.texts("covariate")), ("difference", sevenDigits(try balance.numbers("difference"))),
+              ("weighted_difference", sevenDigits(try balance.numbers("weighted_difference")))])
+```
+<!-- output -->
+
+<!-- R: 3964 -->
+```swift
+// the first row: the average effect of all units (ATE)
+printColumns(try ["estimate", "lower", "strength_estimate", "strength_interval"].map { ($0, sevenDigits([try assumptions.sensitivity!.numbers($0)[0]])) })
+```
+<!-- output -->
+
+<!-- R: 3972 -->
+```swift
+let benchmarks = assumptions.benchmarks!
+printColumns([("covariate", try benchmarks.texts("covariate"))]
+             + (try ["difference", "effect", "bias"].map { ($0, sevenDigits(try benchmarks.numbers($0))) }))
+try Report.save(assumptions.figures["sensitivity"]!, "causal_sensitivity.png", 800, 600)
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+assumptions = causal.check_causal_assumptions(X, seed=1, plot=False)
+check(3955, balance=pd.DataFrame(assumptions.balance)[["difference", "weighted_difference"]].to_numpy())
+print(r_table(assumptions.balance, ["covariate", "difference", "weighted_difference"]))
+```
+<!-- R: 3955 -->
+
+```python
+ate = {name: values[:1] for name, values in assumptions.sensitivity.items()}   # the first row: the average effect
+strength = ["estimate", "lower", "strength_estimate", "strength_interval"]
+check(3964, sensitivity=[ate[name][0] for name in strength])
+print(r_table(ate, strength))
+```
+<!-- R: 3964 -->
+
+```python
+check(3972, benchmarks=pd.DataFrame(assumptions.benchmarks)[["difference", "effect", "bias"]].to_numpy())
+print(r_table(assumptions.benchmarks, ["covariate", "difference", "effect", "bias"]))
+assumptions.figures["sensitivity"].draw();
+```
+<!-- R: 3972 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+assumptions = checkCausalAssumptions(causal, struct('x1', causalData.x1, 'x2', causalData.x2), 'Seed', 1, 'Plot', false);
+b = assumptions.Balance;
+fprintf('%9s %12s %19s\n', 'covariate', 'difference', 'weighted_difference');
+for i = 1:2, fprintf('%9s %12.9f %19.9f\n', b.covariate{i}, b.difference(i), b.weighted_difference(i)); end
+check(3955, 'balance', [b.difference, b.weighted_difference]');
+
+s = assumptions.Sensitivity;
+ate = [s.estimate(1), s.lower(1), s.strength_estimate(1), s.strength_interval(1)];   % the first row: ATE
+fprintf('\n%8s %8s %17s %17s\n', 'estimate', 'lower', 'strength_estimate', 'strength_interval');
+fprintf('%8.7g %8.7g %17.7g %17.7g\n', ate);
+check(3964, 'sensitivity', ate);
+
+b = assumptions.Benchmarks;
+fprintf('\n%9s %11s %9s %11s\n', 'covariate', 'difference', 'effect', 'bias');
+for i = 1:2, fprintf('%9s %11.8f %9.7f %11.8f\n', b.covariate{i}, b.difference(i), b.effect(i), b.bias(i)); end
+check(3972, 'benchmarks', [b.difference, b.effect, b.bias]');
+plot(assumptions, 'sensitivity');
+```
+<!-- R: 3955 3964 3972 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+quietly check_causal_assumptions, seed(1) threads(`threads') name(causal) nolog
+matrix BALANCE = r(balance)
+matrix BALANCE = BALANCE[1..., 3..4]
+matrix list BALANCE, format(%12.9f)
+```
+<!-- R: 3955 -->
+
+```stata
+matrix S = r(sensitivity)
+display "estimate = " %8.6f S[1,1] "   lower = " %8.6f S[1,2]
+display "strength_estimate = " %9.7f S[1,6] "   strength_interval = " %8.6f S[1,7]
+```
+<!-- R: 3964 -->
+
+```stata
+matrix list r(benchmarks), format(%11.8f)
+```
+<!-- R: 3972 -->
+
+<!-- end only -->
+The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than it is. Before weighting, the means of $x_1$ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves 0.07, below the 0.1 that is commonly taken as balanced (Austin 2009). (The estimates of the model do not use these weights: the balance shows how much its response model has to adjust for, and whether the propensity scores capture it.) The sensitivity analysis uses the bias formula of VanderWeele and Arah (2011). To bring the interval of the average effect to 0, a confounder would have to differ between the arms by 0.75 standard deviations *and* change the response by 0.75 standard deviations for each of its own. The observed $x_1$ has 0.61 and 0.53, so a confounder stronger than the strongest observed covariate would be needed. The formula assumes that the confounder acts alike on all units, treated or not.
+
+<!-- only go rust erlang -->
+![Sensitivity of the average effect to an unmeasured confounder](vignette/causal_sensitivity.png)
+
+<!-- end only -->
+<!-- only java csharp php -->
+![Sensitivity of the average effect to an unmeasured confounder](vignette-figures/causal_sensitivity.png)
+
+<!-- end only -->
+<!-- only swift -->
+![Sensitivity of the average effect to an unmeasured confounder](causal_sensitivity.png)
+
+<!-- end only -->
+<!-- only javascript -->
+![Sensitivity of the average effect to an unmeasured confounder](images/causal_sensitivity.png)
+
+<!-- end only -->
+<!-- only ruby -->
+![Sensitivity of the average effect to an unmeasured confounder](images/vignette_causal_sensitivity.png)
+
+<!-- end only -->
+In the figure, a confounder on the solid curve would explain the estimate away, and one on the dashed curve would bring its 95% interval to 0. The points are the observed covariates.
+
 <!-- only swift -->
 ### Bayesian causal forests
 <!-- end only -->
@@ -11808,7 +13282,7 @@ egen nmiss = rowmiss(_all)
 drop if nmiss > 0
 drop nmiss
 generate died = status == 2
-bart_machine_survival time died age sex phecog, num_time_points(20) seed(1) num_chains(4) threads(`threads') name(surv) nolog
+bart_machine_survival time died age sex phecog, num_time_points(20) seed(1) threads(4) name(surv) nolog
 matrix list e(times)
 preserve
 drop if _n > 2
@@ -11829,11 +13303,11 @@ list s1 s2 s3 s4 s5 s6
 lung = loadLung(DATA);
 keep = ~isnan(lung.time) & ~isnan(lung.status) & ~isnan(lung.age) & ~isnan(lung.sex) & ~isnan(lung.ph_ecog);
 lungX = struct('age', lung.age(keep), 'sex', lung.sex(keep), 'ph_ecog', lung.ph_ecog(keep));
-surv = bartmachine.bartMachineSurvival(lungX, lung.time(keep), double(lung.status(keep) == 2), 'NumTimePoints', 20, 'Seed', 1, 'NumChains', 4);
+surv = bartmachine.bartMachineSurvival(lungX, lung.time(keep), double(lung.status(keep) == 2), 'NumTimePoints', 20, 'Seed', 1, 'NumThreads', 4);
 curves = predict(surv, struct('age', [62; 62], 'sex', [1; 2], 'ph_ecog', [1; 1]), 'RmstHorizon', 365);
 fprintf('%7g', curves.times(1:6)); fprintf('\n');
 fprintf('%7.3f%7.3f%7.3f%7.3f%7.3f%7.3f\n', curves.survival_mean(1:6, :));
-check(3651, 'times', curves.times(1:6)); check(3651, 'survival', reshape(curves.survival_mean(1:6, :), 1, []));
+check(4081, 'times', curves.times(1:6)); check(4081, 'survival', reshape(curves.survival_mean(1:6, :), 1, []));
 ```
 <!-- end only -->
 <!-- only python -->
@@ -11854,11 +13328,11 @@ lung = lung[["time", "status", "age", "sex", "ph.ecog"]].dropna().reset_index(dr
 
 ```python
 X = lung[["age", "sex", "ph.ecog"]]
-surv = bm.bart_machine_survival(X, lung["time"], (lung["status"] == 2).astype(int), num_time_points=20, seed=1, num_chains=4)
+surv = bm.bart_machine_survival(X, lung["time"], (lung["status"] == 2).astype(int), num_time_points=20, seed=1, num_threads=4)
 new = pd.DataFrame({"age": [62, 62], "sex": [1, 2], "ph.ecog": [1, 1]})
 curves = surv.predict(new, rmst_horizon=365)
 survival = pd.DataFrame(curves["survival_mean"][:6].T, columns=[f"{t:g}" for t in curves["times"][:6]])
-check(3651, times=curves["times"][:6], survival=curves["survival_mean"][:6].T)
+check(4081, times=curves["times"][:6], survival=curves["survival_mean"][:6].T)
 survival.round(3)
 ```
 <!-- end only -->
@@ -11882,11 +13356,11 @@ const lung = complete({ time: lungAll.time, status: lungAll.status, age: lungAll
 
 ```js
 const lungX = { age: lung.age, sex: lung.sex, "ph.ecog": lung["ph.ecog"] };
-const surv = await bm.bartMachineSurvival(lungX, lung.time, lung.status.map((v) => Number(v === 2)), { numTimePoints: 20, seed: 1, numChains: 4 });
+const surv = await bm.bartMachineSurvival(lungX, lung.time, lung.status.map((v) => Number(v === 2)), { numTimePoints: 20, seed: 1, numThreads: 4 });
 const curves = await surv.predict({ age: [62, 62], sex: [1, 2], "ph.ecog": [1, 1] }, { rmstHorizon: 365 });
 const firstTimes = Array.from(curves.times.slice(0, 6));
 const survivalRows = [0, 1].map((r) => range(0, 6).map((j) => curves.survival_mean.get(j, r)));
-check(3651, { times: firstTimes, survival: survivalRows.flat() });
+check(4081, { times: firstTimes, survival: survivalRows.flat() });
 console.log(firstTimes.join(" "));
 for (const row of survivalRows) console.log(round(row, 3).join(" "));
 ```
@@ -11909,13 +13383,12 @@ lung = rows(lung, lung["time"].each_index.select { |i| lung.values.all? { |colum
 
 ```ruby
 x = lung.slice("age", "sex", "ph.ecog")
-surv = BartMachine.bart_machine_survival(x, lung["time"], lung["status"].map { |v| v == 2 ? 1 : 0 }, num_time_points: 20, seed: 1, num_chains: 4,
-                                num_threads: THREADS)
+surv = BartMachine.bart_machine_survival(x, lung["time"], lung["status"].map { |v| v == 2 ? 1 : 0 }, num_time_points: 20, seed: 1, num_threads: 4)
 new = { "age" => [62, 62], "sex" => [1, 2], "ph.ecog" => [1, 1] }
 curves = surv.predict(new, rmst_horizon: 365, num_threads: THREADS)
 times = curves["times"].first(6)
 survival = [0, 1].map { |row| curves["survival_mean"].first(6).map { |time_row| time_row[row] } }
-check(3651, times: times, survival: survival.flatten)
+check(4081, times: times, survival: survival.flatten)
 puts times.map { |t| format("%7g", t) }.join
 survival.each { |row| puts row.map { |v| format("%7.3f", v) }.join }
 ```
@@ -11939,7 +13412,7 @@ LungComplete = [I || I <- lists:seq(1, length(Column(<<"time">>, LungAll))),
 Lung = Rows(LungComplete, LungAll),
 XLung = Without([<<"time">>, <<"status">>], Lung),
 {ok, Surv} = bartmachine:bart_machine_survival(XLung, Column(<<"time">>, Lung), [case S of 2.0 -> 1; _ -> 0 end || S <- Column(<<"status">>, Lung)],
-                                      Options(1, 4, #{num_time_points => 20})),
+                                      Options(1, 0, #{num_threads => 4, num_time_points => 20})),
 NewPatients = [{<<"age">>, [62, 62]}, {<<"sex">>, [1, 2]}, {<<"ph.ecog">>, [1, 1]}],
 {ok, Curves} = bartmachine:predict(Surv, NewPatients, #{rmst_horizon => 365}),
 #{times := Times, survival_mean := SurvivalRows} = Curves,
@@ -11975,7 +13448,7 @@ fn lung(data: &Path) -> Frame {
 let lung_data = lung(&data);
 let x = lung_data.without(&["time", "status"]).table()?;
 let event: Vec<i32> = lung_data.numbers("status").iter().map(|&s| i32::from(s == 2.0)).collect();
-let surv = options.clone().seed(1).num_chains(4).bart_machine_survival(&x, &lung_data.numbers("time"), &event, &wrapper.clone().num_time_points(20))?;
+let surv = options.clone().seed(1).num_threads(4).bart_machine_survival(&x, &lung_data.numbers("time"), &event, &wrapper.clone().num_time_points(20))?;
 let new = Table::new().numbers("age", vec![62.0, 62.0])?.numbers("sex", vec![1.0, 2.0])?.numbers("ph.ecog", vec![1.0, 1.0])?;
 let curves = surv.predict_survival(&new, Some(365.0), 0.95)?;
 let times = &curves["times"].values;
@@ -12036,7 +13509,8 @@ for i, s := range lung.Column("status").Numbers {
 }
 grid20 := bartmachine.DefaultWrapperOptions()
 grid20.NumTimePoints = 20
-surv := Must(bartmachine.BartMachineSurvival(ctx, lung.Without("time", "status").Table(), lung.Column("time").Numbers, event, options(1, 4), grid20))
+surv := Must(bartmachine.BartMachineSurvival(ctx, lung.Without("time", "status").Table(), lung.Column("time").Numbers, event,
+	options(1, 0, onFourThreads), grid20))
 patients := bartmachine.NewTable().Numbers("age", []float64{62, 62}).Numbers("sex", []float64{1, 2}).Numbers("ph.ecog", []float64{1, 1})
 curves := Must(surv.PredictSurvival(ctx, patients, 365, 0.95))
 times := curves.Values("times")
@@ -12153,7 +13627,7 @@ let lung = Frame(names: lungColumns, values: lungColumns.map { lungAll.texts($0)
 
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3651 -->
+<!-- R: 4081 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -12161,7 +13635,7 @@ let lungX = try lung.without("time", "status").table()
 var survivalOptions = WrapperOptions()
 survivalOptions.numTimePoints = 20
 let surv = try Bart.bartMachineSurvival(lungX, time: lung.numbers("time"), event: lung.numbers("status").map { $0 == 2 ? 1 : 0 },
-                                        options: wrapperFits, wrapperOptions: survivalOptions, run: run)
+                                        options: perThread, wrapperOptions: survivalOptions, run: run)
 var newPatients = DataTable()
 try newPatients.append("age", numbers: [62, 62])
 try newPatients.append("sex", numbers: [1, 2])
@@ -12179,7 +13653,7 @@ for i in 0..<2 {
 ```php
 $lungX = $lung->without('time', 'status')->table();
 $died = array_map(static fn (float $s): int => $s === 2.0 ? 1 : 0, $lung->numbers('status'));
-$surv = Bart::bartMachineSurvival($lungX, $lung->numbers('time'), $died, $wrapperFits, new WrapperOptions(numTimePoints: 20), $threads);
+$surv = Bart::bartMachineSurvival($lungX, $lung->numbers('time'), $died, $wrapperFits->with(numChains: 0), new WrapperOptions(numTimePoints: 20), $threads);
 $newPatients = DataTable::fromColumns(['age' => [62.0, 62.0], 'sex' => [1.0, 2.0], 'ph.ecog' => [1.0, 1.0]]);
 $curves = $surv->predictSurvival($newPatients, 365.0, 0.95, $threads);
 $grid = $curves['times'];
@@ -12194,7 +13668,7 @@ for ($i = 0; $i < 2; $i++) {
 ```csharp
 BartData lungX = lung.Without("time", "status").Table();
 int[] died = lung.Numbers("status").Select(s => s == 2 ? 1 : 0).ToArray();
-WrapperModel surv = Bart.BartMachineSurvival(lungX, lung.Numbers("time"), died, wrapperFits, new WrapperOptions { NumTimePoints = 20 }, threads);
+WrapperModel surv = Bart.BartMachineSurvival(lungX, lung.Numbers("time"), died, wrapperFits with { NumChains = 0 }, new WrapperOptions { NumTimePoints = 20 }, threads);
 var newPatients = new BartData { { "age", new double[] { 62, 62 } }, { "sex", new double[] { 1, 2 } }, { "ph.ecog", new double[] { 1, 1 } } };
 NamedArrays curves = surv.PredictSurvival(newPatients, rmstHorizon: 365, numThreads: threads);
 double[] grid = curves.Vector("times");
@@ -12210,7 +13684,8 @@ for (int i = 0; i < 2; i++)
 ```java
 DataTable lungX = lung.without("time", "status").table();
 int[] died = Arrays.stream(lung.numbers("status")).mapToInt(s -> s == 2 ? 1 : 0).toArray();
-WrapperModel surv = Bart.bartMachineSurvival(lungX, lung.numbers("time"), died, wrapperFits, WrapperOptions.builder().numTimePoints(20).build(), run);
+WrapperModel surv = Bart.bartMachineSurvival(lungX, lung.numbers("time"), died, wrapperFits.toBuilder().numChains(0).build(),
+        WrapperOptions.builder().numTimePoints(20).build(), run);
 DataTable newPatients = DataTable.builder().numbers("age", new double[] {62, 62}).numbers("sex", new double[] {1, 2})
         .numbers("ph.ecog", new double[] {1, 1}).build();
 Results curves = surv.predictSurvival(newPatients, 365, 0.95, run.numThreads());
@@ -12230,7 +13705,7 @@ for (int i = 0; i < 2; i++) {
 <!-- only python -->
 ```python
 median_survival = pd.DataFrame({"estimate": curves["median_estimate"], "lower": curves["median_lower"], "upper": curves["median_upper"]})
-check(3666, median=median_survival.to_numpy())
+check(4096, median=median_survival.to_numpy())
 median_survival
 ```
 <!-- end only -->
@@ -12253,21 +13728,21 @@ list median
 ```matlab
 medianSurvival = [curves.median_estimate, curves.median_lower, curves.median_upper];
 disp(medianSurvival)
-check(3666, 'median', reshape(medianSurvival', 1, []));
+check(4096, 'median', reshape(medianSurvival', 1, []));
 ```
 
 <!-- end only -->
 <!-- only javascript -->
 ```js
 const medianRows = [0, 1].map((i) => [curves.median_estimate[i], curves.median_lower[i], curves.median_upper[i]]);
-check(3666, { median: medianRows.flat() });
+check(4096, { median: medianRows.flat() });
 console.log(medianRows);
 ```
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
 median = [0, 1].map { |i| %w[median_estimate median_lower median_upper].map { |k| curves[k][i] } }
-check(3666, median: median.flatten)
+check(4096, median: median.flatten)
 median.each { |row| p row }
 ```
 <!-- end only -->
@@ -12301,7 +13776,7 @@ fmt.Println(TableText([]string{"1", "2"}, NamedColumn{"estimate", Format(curves.
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3666 -->
+<!-- R: 4096 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -12346,7 +13821,7 @@ for (int i = 0; i < 2; i++) {
 <!-- only python -->
 ```python
 rmst = pd.DataFrame({"estimate": curves["rmst_mean"], "sd": curves["rmst_sd"], "lower": curves["rmst_lower"], "upper": curves["rmst_upper"]})
-check(3674, rmst=rmst.to_numpy())
+check(4104, rmst=rmst.to_numpy())
 rmst.round(1)
 ```
 <!-- end only -->
@@ -12369,21 +13844,21 @@ list rmst rmst_lo rmst_hi
 ```matlab
 rmst = [curves.rmst_mean, curves.rmst_sd, curves.rmst_lower, curves.rmst_upper];
 disp(round(10 * rmst) / 10)
-check(3674, 'rmst', reshape(rmst', 1, []));
+check(4104, 'rmst', reshape(rmst', 1, []));
 ```
 
 <!-- end only -->
 <!-- only javascript -->
 ```js
 const rmstRows = [0, 1].map((i) => [curves.rmst_mean[i], curves.rmst_sd[i], curves.rmst_lower[i], curves.rmst_upper[i]]);
-check(3674, { rmst: rmstRows.flat() });
+check(4104, { rmst: rmstRows.flat() });
 console.log(rmstRows.map((r) => round(r, 1)));
 ```
 <!-- end only -->
 <!-- only ruby -->
 ```ruby
 rmst = [0, 1].map { |i| %w[rmst_mean rmst_sd rmst_lower rmst_upper].map { |k| curves[k][i] } }
-check(3674, rmst: rmst.flatten)
+check(4104, rmst: rmst.flatten)
 rmst.each { |row| p row.map { |v| v.round(1) } }
 ```
 <!-- end only -->
@@ -12418,7 +13893,7 @@ fmt.Println(TableText([]string{"1", "2"}, NamedColumn{"estimate", RColumn(curves
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3674 -->
+<!-- R: 4104 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -12477,7 +13952,7 @@ men = lungX; men.sex(:) = 1;
 hr = bartMachineHazardRatio(surv, women, men);
 average = [hr.mean(end), hr.median(end), hr.lower(end), hr.upper(end)];
 disp(average)
-check(3693, 'average', average);
+check(4123, 'average', average);
 ```
 <!-- end only -->
 <!-- only go rust java csharp php erlang ruby javascript swift -->
@@ -12498,7 +13973,7 @@ grid; `surv.bart_machine_hazard_ratio` gives both, and below is the ratio over t
 ```python
 hr = surv.bart_machine_hazard_ratio(X.assign(sex=2), X.assign(sex=1))
 average = {name: hr[name][-1] for name in ("mean", "median", "lower", "upper")}
-check(3693, average=list(average.values()))
+check(4123, average=list(average.values()))
 average
 ```
 <!-- end only -->
@@ -12506,7 +13981,7 @@ average
 ```js
 const hr = await surv.bartMachineHazardRatio({ ...lungX, sex: lungX.sex.map(() => 2) }, { ...lungX, sex: lungX.sex.map(() => 1) });
 const average = ["mean", "median", "lower", "upper"].map((name) => hr[name].at(-1));
-check(3693, { average });
+check(4123, { average });
 console.log(average);
 ```
 <!-- end only -->
@@ -12514,7 +13989,7 @@ console.log(average);
 ```ruby
 hr = surv.bart_machine_hazard_ratio(x.merge("sex" => [2] * x["sex"].size), x.merge("sex" => [1] * x["sex"].size), num_threads: THREADS)
 average = %w[mean median lower upper].map { |k| hr[k].last }
-check(3693, average: average)
+check(4123, average: average)
 p average
 ```
 <!-- end only -->
@@ -12554,7 +14029,7 @@ fmt.Println(len(times)+1, "average", last("mean"), last("median"), last("lower")
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab -->
-<!-- R: 3693 -->
+<!-- R: 4123 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -12612,6 +14087,123 @@ System.out.printf("average %s %s %s %s%n", Report.signif(hr.get("mean")[last], 7
 Women die at about two thirds of the rate of men.
 
 <!-- end only -->
+**Checking the predictions.** {{check_survival_predictions}} predicts every patient out of fold and compares with what happened:
+
+<!-- only go -->
+```go
+following := bartmachine.DefaultSurvivalPredictionsOptions()
+following.Seed = bartmachine.Seed(1)
+fmt.Println(Must(surv.CheckSurvivalPredictions(ctx, lung.Without("time", "status").Table(), following)))
+```
+<!-- output -->
+<!-- R: 4136 -->
+
+<!-- end only -->
+<!-- only rust -->
+```rust
+println!("{}", surv.check_survival_predictions(&x, &bartmachine::SurvivalPredictionsOptions::new().seed(1))?);
+```
+<!-- output -->
+<!-- R: 4136 -->
+
+<!-- end only -->
+<!-- only java -->
+<!-- R: 4136 -->
+```java
+System.out.print(surv.checkSurvivalPredictions(lungX, checking, run));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only csharp -->
+<!-- R: 4136 -->
+```csharp
+Console.Write(surv.CheckSurvivalPredictions(lungX, checking, threads));
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only php -->
+<!-- R: 4136 -->
+```php
+echo $surv->checkSurvivalPredictions($lungX, seed: 1, numThreads: $threads);
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only erlang -->
+```erlang
+{ok, SurvivalCheck} = bartmachine:check_survival_predictions(Surv, XLung, #{seed => 1}),
+ok = bartmachine:print(SurvivalCheck).
+```
+<!-- output -->
+<!-- R: 4136 -->
+
+<!-- end only -->
+<!-- only ruby -->
+```ruby
+followed = surv.check_survival_predictions(x, seed: 1, plot: false, num_threads: THREADS)
+measures = followed.summary
+check(4136, concordance: measures.values_at("estimate", "lower", "upper").map(&:first), brier: measures["estimate"].drop(1),
+            risk_groups: followed.risk_groups.values_at("n", "observed", "expected", "statistic", "p_value").transpose)
+puts followed
+```
+
+<!-- end only -->
+<!-- only javascript -->
+```js
+const followed = await surv.checkSurvivalPredictions(lungX, { seed: 1, plot: false });
+const [concordance, ...brier] = followed.summary;
+check(4136, {
+  concordance: [concordance.estimate, concordance.lower, concordance.upper],
+  brier: brier.map((t) => t.estimate),
+  risk_groups: followed.riskGroups.flatMap((t) => [t.n, t.observed, t.expected, t.statistic, t.p_value]),
+});
+console.log(followed.text().trimEnd());
+```
+
+<!-- end only -->
+<!-- only swift -->
+<!-- R: 4136 -->
+```swift
+print(try surv.checkSurvivalPredictions(training: lungX, seed: 1, run: run), terminator: "")
+```
+<!-- output -->
+
+<!-- end only -->
+<!-- only python -->
+```python
+followed = surv.check_survival_predictions(X, seed=1, plot=False)
+measures, risk_groups = pd.DataFrame(followed.summary), pd.DataFrame(followed.risk_groups)
+check(4136, concordance=measures.loc[0, ["estimate", "lower", "upper"]], brier=measures["estimate"][1:],
+      risk_groups=risk_groups[["n", "observed", "expected", "statistic", "p_value"]].to_numpy())
+print(followed)
+```
+<!-- R: 4136 -->
+
+<!-- end only -->
+<!-- only matlab -->
+```matlab
+survivalCheck = checkSurvivalPredictions(surv, lungX, 'Seed', 1, 'Plot', false);
+disp(survivalCheck)
+s = survivalCheck.Summary;   % the concordance, the Brier score, that of the Kaplan-Meier curve, and the scaled one
+check(4136, 'concordance', [s.estimate(1), s.lower(1), s.upper(1)]); check(4136, 'brier', s.estimate(2:4));
+g = survivalCheck.RiskGroups;
+check(4136, 'risk_groups', [g.n, g.observed, g.expected, g.statistic, g.p_value]');
+```
+<!-- R: 4136 -->
+
+<!-- end only -->
+<!-- only stata -->
+```stata
+restore, preserve
+check_survival_predictions, seed(1) threads(`threads') noplot nolog
+```
+<!-- R: 4136 -->
+
+<!-- end only -->
+The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model separates the risk groups somewhat too much: fewer deaths than expected at the highest risk and more in the middle. A plot shows the predicted curves of the groups with their Kaplan-Meier curves. The function also takes regression models with right-censored times, but not competing risks or recurrent events.
+
 <!-- only swift -->
 ### Competing risks and recurrent events
 <!-- end only -->
@@ -12666,7 +14258,7 @@ event1 = pred.incidence_mean(at, 1:2)';   % rows of the new data x grid times
 event2 = pred.incidence_mean(at, 3:4)';
 fprintf('event_1\n'); disp(round(1000 * event1) / 1000)
 fprintf('event_2\n'); disp(round(1000 * event2) / 1000)
-check(3715, 'times', pred.times(at)); check(3715, 'event_1', reshape(event1', 1, [])); check(3715, 'event_2', reshape(event2', 1, []));
+check(4175, 'times', pred.times(at)); check(4175, 'event_1', reshape(event1', 1, [])); check(4175, 'event_2', reshape(event2', 1, []));
 ```
 
 <!-- end only -->
@@ -12678,7 +14270,7 @@ pred = risks.predict(pd.DataFrame({"x1": [0.9, 0.1], "x2": [0.1, 0.9]}))
 at = [4, 9, 14]
 incidence = {f"event_{c + 1}": pd.DataFrame(pred["incidence_mean"][at, 2 * c:2 * c + 2].T, columns=[f"{t:.7g}" for t in pred["times"][at]])
              for c in range(2)}
-check(3715, times=pred["times"][at], event_1=incidence["event_1"].to_numpy(), event_2=incidence["event_2"].to_numpy())
+check(4175, times=pred["times"][at], event_1=incidence["event_1"].to_numpy(), event_2=incidence["event_2"].to_numpy())
 for name, table in incidence.items():
     print(name); print(table.round(3)); print()
 ```
@@ -12690,7 +14282,7 @@ const risks = await bm.bartMachineCompetingRisks({ x1: risksData.x1, x2: risksDa
 const risksPred = await risks.predict({ x1: [0.9, 0.1], x2: [0.1, 0.9] });
 const at = [4, 9, 14];
 const incidence = [0, 1].map((c) => [0, 1].map((r) => at.map((j) => risksPred.incidence_mean.get(j, 2 * c + r))));
-check(3715, { times: at.map((j) => risksPred.times[j]), event_1: incidence[0].flat(), event_2: incidence[1].flat() });
+check(4175, { times: at.map((j) => risksPred.times[j]), event_1: incidence[0].flat(), event_2: incidence[1].flat() });
 incidence.forEach((table, c) => console.log(`event_${c + 1}`, at.map((j) => risksPred.times[j]), table.map((row) => round(row, 3))));
 ```
 <!-- end only -->
@@ -12702,7 +14294,7 @@ risks = BartMachine.bart_machine_competing_risks(risks_data.slice("x1", "x2"), r
 pred = risks.predict({ "x1" => [0.9, 0.1], "x2" => [0.1, 0.9] }, num_threads: THREADS)
 at = [4, 9, 14]
 incidence = (0...2).map { |c| (0...2).map { |row| at.map { |j| pred["incidence_mean"][j][(2 * c) + row] } } }
-check(3715, times: at.map { |j| pred["times"][j] }, event_1: incidence[0].flatten, event_2: incidence[1].flatten)
+check(4175, times: at.map { |j| pred["times"][j] }, event_1: incidence[0].flatten, event_2: incidence[1].flatten)
 incidence.each_with_index do |table, c|
   puts "event_#{c + 1}", at.map { |j| format("%11.7g", pred["times"][j]) }.join
   table.each { |row| puts row.map { |v| format("%11.3f", v) }.join }
@@ -12775,7 +14367,7 @@ for c := range 2 {
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3715 -->
+<!-- R: 4175 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -12903,7 +14495,7 @@ observed = cellfun(@numel, eventTimes);
 recurrentTable = [subjects.x(1:3), subjects.end_time(1:3), observed(1:3), expected.expected_mean(1:3), expected.expected_sd(1:3), ...
     expected.expected_lower(1:3), expected.expected_upper(1:3)];
 disp(round(1000 * recurrentTable) / 1000)
-check(3752, 'table', reshape(recurrentTable', 1, []));
+check(4212, 'table', reshape(recurrentTable', 1, []));
 ```
 
 <!-- end only -->
@@ -12918,7 +14510,7 @@ expected = recurrent.predict(X, event_times, subjects["end_time"])
 table = pd.DataFrame({"x": subjects["x"], "end_time": subjects["end_time"], "observed": [len(t) for t in event_times],
                       "estimate": expected["expected_mean"], "sd": expected["expected_sd"], "lower": expected["expected_lower"],
                       "upper": expected["expected_upper"]}).head(3)
-check(3752, table=table.to_numpy())
+check(4212, table=table.to_numpy())
 table.round(3)
 ```
 <!-- end only -->
@@ -12932,7 +14524,7 @@ const recurrent = await bm.bartMachineRecurrent({ x: subjects.x }, eventTimes, s
 const expected = await recurrent.predict({ x: subjects.x }, eventTimes, subjects.end_time);
 const recurrentRows = [0, 1, 2].map((i) => [subjects.x[i], subjects.end_time[i], eventTimes[i].length, expected.expected_mean[i], expected.expected_sd[i],
   expected.expected_lower[i], expected.expected_upper[i]]);
-check(3752, { table: recurrentRows.flat() });
+check(4212, { table: recurrentRows.flat() });
 console.log(recurrentRows.map((r) => round(r, 3)));
 ```
 <!-- end only -->
@@ -12947,7 +14539,7 @@ expected = recurrent.predict(subjects.slice("x"), event_times, subjects["end_tim
 table = (0...3).map do |i|
   [subjects["x"][i], subjects["end_time"][i], event_times[i].size, *%w[expected_mean expected_sd expected_lower expected_upper].map { |k| expected[k][i] }]
 end
-check(3752, table: table.flatten)
+check(4212, table: table.flatten)
 table.each { |row| p row.map { |v| v.round(3) } }
 ```
 <!-- end only -->
@@ -13020,7 +14612,7 @@ fmt.Println(TableText([]string{"1", "2", "3"}, NamedColumn{"x", RColumn(subjects
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab -->
-<!-- R: 3752 -->
+<!-- R: 4212 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -13164,7 +14756,7 @@ h = predict(hurdle, struct('x1', [0.1; 0.9], 'x2', [0.5; 0.5]));
 hurdleTable = [h.mean, h.lower, h.upper, h.pi_lower, h.pi_upper, h.prob_zero, h.positive_mean];
 fprintf('y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean\n');
 disp(round(1000 * hurdleTable) / 1000)
-check(3786, 'summary', reshape(hurdleTable', 1, []));
+check(4246, 'summary', reshape(hurdleTable', 1, []));
 fprintf(['y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for ' ...
          'both rows, which have a zero with probability %.3f and %.3f.\n'], h.prob_zero);
 ```
@@ -13177,7 +14769,7 @@ hurdle = bm.bart_machine_hurdle(hurdle_data[["x1", "x2"]], hurdle_data["y"], see
 h = hurdle.predict(pd.DataFrame({"x1": [0.1, 0.9], "x2": [0.5, 0.5]}))
 summary = pd.DataFrame({"y_hat": h["mean"], "ci_lower": h["lower"], "ci_upper": h["upper"], "pi_lower": h["pi_lower"], "pi_upper": h["pi_upper"],
                         "prob_zero": h["prob_zero"], "positive_mean": h["positive_mean"]})
-check(3786, summary=summary.to_numpy())
+check(4246, summary=summary.to_numpy())
 summary.round(3)
 ```
 <!-- end only -->
@@ -13187,7 +14779,7 @@ const hurdleData = readCsv(`${DATA}/hurdle.csv`);
 const hurdle = await bm.bartMachineHurdle({ x1: hurdleData.x1, x2: hurdleData.x2 }, hurdleData.y, { seed: 1, numChains: 4 });
 const h = await hurdle.predict({ x1: [0.1, 0.9], x2: [0.5, 0.5] });
 const hurdleRows = [0, 1].map((i) => ["mean", "lower", "upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"].map((k) => h[k][i]));
-check(3786, { summary: hurdleRows.flat() });
+check(4246, { summary: hurdleRows.flat() });
 console.table(hurdleRows.map((r) => Object.fromEntries(["y_hat", "ci_lower", "ci_upper", "pi_lower", "pi_upper", "prob_zero", "positive_mean"].map((k, j) => [k, round(r[j], 3)]))));
 console.log(`y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both rows, which have a zero with probability ${h.prob_zero[0].toFixed(3)} and ${h.prob_zero[1].toFixed(3)}.`);
 ```
@@ -13199,7 +14791,7 @@ hurdle = BartMachine.bart_machine_hurdle(hurdle_data.slice("x1", "x2"), hurdle_d
 h = hurdle.predict({ "x1" => [0.1, 0.9], "x2" => [0.5, 0.5] }, num_threads: THREADS)
 names = %w[mean lower upper pi_lower pi_upper prob_zero positive_mean]
 summary = [0, 1].map { |i| names.map { |k| h[k][i] } }
-check(3786, summary: summary.flatten)
+check(4246, summary: summary.flatten)
 puts %w[y_hat ci_lower ci_upper pi_lower pi_upper prob_zero positive_mean].join(" ")
 summary.each { |row| puts row.map { |v| format("%.3f", v) }.join(" ") }
 puts "y_hat is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero for both " \
@@ -13245,7 +14837,7 @@ fmt.Println(TableText([]string{"1", "2"}, hurdleColumns...))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python matlab stata -->
-<!-- R: 3786 -->
+<!-- R: 4246 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -13376,10 +14968,10 @@ causal = bartmachine.bartMachineCausal(struct('x1', optionsData.x1, 'x2', option
 s = summaryValues(causal);
 estimates = [s.estimates, s.num_averaged(:)];
 disp(estimates)
-check(3829, 'estimates', reshape(estimates', 1, []));
+check(4289, 'estimates', reshape(estimates', 1, []));
 f = fitResults(causal);
 fprintf('%.7g %.7g\n', min(f.cate_mean), max(f.cate_mean));
-check(3847, 'range', [min(f.cate_mean), max(f.cate_mean)]);
+check(4307, 'range', [min(f.cate_mean), max(f.cate_mean)]);
 ```
 <!-- end only -->
 <!-- only python -->
@@ -13388,7 +14980,7 @@ options_data = pd.read_csv(DATA / "wrapper_options.csv")
 causal = bm.bart_machine_causal(options_data[["x1", "x2"]], options_data["z"], options_data["y"], seed=1, num_chains=4, use_missing_data=True,
                        interaction_constraints=[["x1", "x2", "propensity_score"], ["treatment"]])
 estimates = pd.DataFrame(causal.estimates)
-check(3829, estimates=estimates[["estimate", "sd", "lower", "upper", "n"]].to_numpy())
+check(4289, estimates=estimates[["estimate", "sd", "lower", "upper", "n"]].to_numpy())
 estimates
 ```
 <!-- end only -->
@@ -13398,10 +14990,10 @@ const optionsData = readCsv(`${DATA}/wrapper_options.csv`);
 causal = await bm.bartMachineCausal({ x1: optionsData.x1, x2: optionsData.x2 }, optionsData.z, optionsData.y,
   { seed: 1, numChains: 4, useMissingData: true, interactionConstraints: [["x1", "x2", "propensity_score"], ["treatment"]] });
 causalEstimates = estimateRows(causal.estimates());
-check(3829, { estimates: causalEstimates.flat() });
+check(4289, { estimates: causalEstimates.flat() });
 console.log(causalEstimates);
 const cateMean = Array.from(causal.fitResults().cate_mean);
-check(3847, { range: [Math.min(...cateMean), Math.max(...cateMean)] });
+check(4307, { range: [Math.min(...cateMean), Math.max(...cateMean)] });
 console.log(Math.min(...cateMean), Math.max(...cateMean));
 ```
 <!-- end only -->
@@ -13412,10 +15004,10 @@ causal = BartMachine.bart_machine_causal(options_data.slice("x1", "x2"), options
                                 use_missing_data: true, interaction_constraints: [%w[x1 x2 propensity_score], %w[treatment]])
 e = causal.estimates
 estimates = e["estimand"].each_index.map { |i| %w[estimate sd lower upper n].map { |k| e[k][i] } }
-check(3829, estimates: estimates.flatten)
+check(4289, estimates: estimates.flatten)
 e["estimand"].each_with_index { |name, i| puts format("%-4s %10.7g %10.7g %10.7g %10.7g %4d", name, *estimates[i]) }
 cate = causal.fit_results["cate_mean"]
-check(3847, range: cate.minmax)
+check(4307, range: cate.minmax)
 p cate.minmax
 ```
 <!-- end only -->
@@ -13481,7 +15073,7 @@ fmt.Println(TableText([]string{"1 ATE", "2 ATT", "3 ATC"}, NamedColumn{"estimate
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift python stata -->
-<!-- R: 3829 -->
+<!-- R: 4289 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -13560,15 +15152,15 @@ for (int i = 0; i < 3; i++) {
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- R: 3829 3847 -->
+<!-- R: 4289 4307 -->
 <!-- end only -->
 <!-- only python -->
 ```python
 cate = causal.fit_results()["cate_mean"]
-check(3847, range=[cate.min(), cate.max()])
+check(4307, range=[cate.min(), cate.max()])
 cate.min(), cate.max()
 ```
-<!-- R: 3847 -->
+<!-- R: 4307 -->
 <!-- end only -->
 <!-- only ruby -->
 The individual effects are all the same (the last line, their smallest and largest).
@@ -13614,7 +15206,7 @@ fmt.Println(R7(slices.Min(cate)), R7(slices.Max(cate)))
 <!-- output -->
 <!-- end only -->
 <!-- only go rust java csharp php erlang swift stata -->
-<!-- R: 3847 -->
+<!-- R: 4307 -->
 <!-- end only -->
 <!-- only swift -->
 ```swift
@@ -13728,7 +15320,7 @@ fmt.Println(RVector(Must(bartMachine.Predict(ctx, ReadCSV(xNew).Table()))))
 <!-- end only -->
 <!-- only go rust erlang -->
 <!-- output -->
-<!-- R: 4525 -->
+<!-- R: 5063 -->
 <!-- end only -->
 <!-- only go rust erlang -->
 
@@ -13747,7 +15339,7 @@ fclose(out);
 demo = bartmachine.bartMachineLoad(modelFile);   % the file of bart_machine_save, from R or any other language
 yNew = predict(demo, readCsv(csvFile));
 fprintf('%.6f ', yNew); fprintf('\n');
-check(4525, 'y_hat', yNew');
+check(5063, 'y_hat', yNew');
 delete(csvFile); delete(modelFile);
 ```
 <!-- end only -->
@@ -13760,12 +15352,12 @@ friedman = pd.read_csv(DATA / "friedman_interactions_train.csv").drop(columns="y
 csv = Path(tempfile.mkdtemp()) / "x_new.csv"
 friedman.iloc[:4].to_csv(csv, index=False, float_format="%.15g")   # R's write.csv(bart_machine$X[1:4, ], "x_new.csv", row.names = FALSE)
 model = bm.bart_machine_load(path)                                              # the file of bart_machine_save, from R or any other language
-check(4525, y_hat=model.predict(pd.read_csv(csv)))
+check(5063, y_hat=model.predict(pd.read_csv(csv)))
 model.predict(pd.read_csv(csv)).round(6)
 ```
 <!-- end only -->
 <!-- only python matlab -->
-<!-- R: 4525 -->
+<!-- R: 5063 -->
 <!-- end only -->
 <!-- only javascript -->
 ```js
@@ -13776,7 +15368,7 @@ const columnNames = Object.keys(friedmanX);
 writeFileSync(csvPath, [columnNames.join(","), ...range(0, 4).map((i) => columnNames.map((n) => Number(friedmanX[n][i].toPrecision(15))).join(","))].join("\n") + "\n");
 const demo = await bm.bartMachineLoad(path); // the file of bart_machine_save, from R or any other language
 const yNew = await demo.predict(readCsv(csvPath));
-check(4525, { y_hat: yNew });
+check(5063, { y_hat: yNew });
 console.log(round(yNew, 6));
 ```
 <!-- end only -->
@@ -13792,7 +15384,7 @@ end
 model = BartMachine.bart_machine_load(path) # the file of bart_machine_save, from R or any other language
 x_new = CSV.read(csv, headers: true).then { |t| t.headers.to_h { |name| [name, t[name].map { |v| Float(v) }] } }
 y_new = model.predict(x_new, num_threads: THREADS)
-check(4525, y_hat: y_new)
+check(5063, y_hat: y_new)
 p y_new.map { |v| v.round(6) }
 ```
 <!-- end only -->
