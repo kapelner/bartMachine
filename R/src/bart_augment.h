@@ -14,6 +14,10 @@
 
 namespace bart {
 
+// Augmentation::variance_prior_sd
+constexpr double DEFAULT_VARIANCE_PRIOR_SD = 1.5, SMALLEST_VARIANCE_PRIOR_SD = 0.01, LARGEST_VARIANCE_PRIOR_SD = 10;
+inline bool variance_prior_sd_in_range(double d) { return d >= SMALLEST_VARIANCE_PRIOR_SD && d <= LARGEST_VARIANCE_PRIOR_SD; }  // false for NaN
+
 // The additions to the sampler of version 2.3.0: Gibbs steps besides the trees, and a second forest. Each is off while its data are empty, and a
 // model without any of them runs exactly as before (it has no extension). On the scale of the transformed response (or of the latent variable of
 // probit models) the model is
@@ -49,10 +53,13 @@ struct Augmentation {
   int ordinal_link = 0;
   double cloglog_prior_sd = 1.5;
   // heteroskedastic BART: the number of trees of the variance forest (0: none). Each exp(leaf value) ~ InvGamma(m / d^2 + 1/2, m / d^2), d =
-  // variance_prior_sd, so that log s^2(x) has the prior mean about log sigma_0^2 and the standard deviation about d (as stochtree's variance forest).
+  // variance_prior_sd, so that log s^2(x) has the prior mean about log sigma_0^2 and the standard deviation about d (as stochtree's variance forest) for any
+  // number of trees m (within 2% if m >= 2 d^2, else less than d: for m = 1 and d = 1.5 it is 1.34). s(x) is then a priori with a probability of about 95% between
+  // sigma_0 / exp(d) and sigma_0 exp(d): as log s(x) has the standard deviation d / 2, two of them are d. d must be in the range below: with smaller values the
+  // likelihoods of the leaves lose their digits (and the variance is constant in effect), larger ones are no prior.
   // sigma_0^2: variance_base, NaN: the prior estimate of sigma^2 (Response::sample_var_y)
   int variance_trees = 0;
-  double variance_prior_sd = 1.5;
+  double variance_prior_sd = DEFAULT_VARIANCE_PRIOR_SD;
   double variance_base = NaN;
   // Bayesian causal forests (regression): the treatment of every record (empty: none), and the settings of the forest h
   std::vector<double> treatment;
