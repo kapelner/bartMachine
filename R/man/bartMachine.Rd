@@ -61,6 +61,7 @@ bartMachine(
   error_prior = NULL,
   soft_splits = FALSE,
   wait = TRUE,
+  constant_variance_share = 0,
   ...,
   num_iterations_after_burn_in
 )
@@ -121,6 +122,7 @@ build_bart_machine(
   error_prior = NULL,
   soft_splits = FALSE,
   wait = TRUE,
+  constant_variance_share = 0,
   ...
 )
 }
@@ -394,6 +396,15 @@ that soft splits do not support, stop with an error. Default is \code{FALSE}.}
 \item{wait}{If \code{TRUE}, the default, the function returns the model once it is built. If \code{FALSE}, it returns at once and the model is built in the background:
 see \code{\link{bart_machine_progress}} for how to follow it, stop it early and get the model. Not for responses with more than two unordered classes or
 \code{soft_splits = TRUE}.}
+
+\item{constant_variance_share}{With \code{heteroskedastic = TRUE}: the share of the burn-in, at least 0 and below 1, in which the mean forest is fitted at a constant
+variance, as without \code{heteroskedastic}, before the variance forest gives the weights. Where a few rows have responses far from the rest, chains can take them for
+noise and stay there, as the mean then gives these rows little weight; with 0.5 they start from the mean instead. In simulations with a jump of the mean in 4 to 10\% of the rows this halved the
+held-out RMSE. It changes only where the chains start, not the posterior, so it helps only chains that have not converged, and \code{\link{bart_machine_convergence_diagnostics}} may not show that they have not: all can
+agree on the noise. On a small data set with a few extreme responses it made the predictive density worse, so compare both, for instance by \code{\link{log_predictive_density}} on new data; the sign that
+it may help is a model of constant variance with a clearly smaller held-out RMSE. With few rows, combine it with a longer burn-in. It has at least as many iterations as \code{num_warm_start}, which a
+heteroskedastic model takes only with this option and which ends with this part. \code{\link{bartMachineCV}} and \code{\link{k_fold_cv}} pass it on; in a comparison by \code{heteroskedastic_cvs} it is that of the heteroskedastic
+models. Default 0: the variance forest gives the weights from the start.}
 
 \item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 
