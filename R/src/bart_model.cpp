@@ -51,6 +51,44 @@ class Model {
     return chain;
   }
 
+  // Decides where the chains end now that the model is to be stopped. iterations: how many each has completed (-1: not started). Not while chains run
+  void stop_at(const std::vector<int>& iterations) {
+    stopping_ = true;
+    const int furthest = *std::max_element(iterations.begin(), iterations.end());
+    const int burn_in = spec_.settings.num_burn_in, thin = spec_.settings.thin;
+    // the furthest chain may be within iteration furthest + 1, which it completes
+    const int past = furthest + 1 - burn_in;
+    const int num_kept = past <= 0 ? 0 : std::min(spec_.samples_per_chain(), (past - 1) / thin + 1);
+    stopped_ = spec_;
+    stopped_.num_samples = 0;
+    ends_.assign(spec_.num_chains, 0);
+    for (int c = 0; num_kept > 0 && c < spec_.num_chains; c++) {
+      if (iterations[c] >= 0 && 2LL * (iterations[c] + 1) >= furthest + 1) {
+        chains_.push_back(c);
+        ends_[c] = burn_in + thin * num_kept;
+        stopped_.num_samples += std::min(num_kept, spec_.num_kept(c));
+      }
+    }
+    // the last chain may keep fewer samples than the others (num_samples is not a multiple of the chains), but only so many fewer that a model of these
+    // chains would have it so
+    const int num = static_cast<int>(chains_.size());
+    if (num > 1 && (stopped_.num_samples - 1) / num + 1 != num_kept) {
+      stopped_.num_samples = num_kept * (num - 1);
+      ends_[chains_.back()] = 0;
+      chains_.pop_back();
+    }
+    stopped_.num_chains = static_cast<int>(chains_.size());
+    num_kept_ = num_kept;
+  }
+  bool stopping() const { return stopping_; }
+  bool left_out(int c) const { return stopping_ && ends_[c] == 0; }
+  void end_if_stopping(int c, Chain& chain) const {
+    if (stopping_ && chain.end() != ends_[c]) {
+      chain.end_at(ends_[c], num_kept_);
+    }
+  }
+  const ModelSpec& built() const { return stopping_ ? stopped_ : spec_; }
+
   void store(int c, Chain& chain) {
     ChainResult& r = results_[c];
     r.forest = std::move(chain.kept());
@@ -75,6 +113,21 @@ class Model {
 
   // Pools the chains, in their order
   ModelResult finish() {
+    if (stopping_) {
+      if (chains_.empty()) {
+        return {};
+      }
+      for (std::size_t c = 0; c < chains_.size(); c++) {
+        if (static_cast<std::size_t>(chains_[c]) != c) {
+          results_[c] = std::move(results_[chains_[c]]);
+        }
+      }
+      spec_ = stopped_;
+      stopping_ = false;
+      for (int c = 0; c < spec_.num_chains; c++) {
+        trim(c);
+      }
+    }
     ModelResult out;
     out.scale = y_->scale;
     std::size_t num_nodes = 0;
@@ -146,6 +199,37 @@ class Model {
   }
 
  private:
+  // What a stopped chain has beyond the iterations of the model: room for those it did not do, and perhaps a sample of the second forest, which can be
+  // ahead of the first
+  void trim(int c) {
+    ChainResult& r = results_[c];
+    const std::size_t rows = static_cast<std::size_t>(spec_.num_iterations()) + 1, all = r.num_leaves.size();
+    for (std::vector<double>* v : {&r.sigsqs, &r.ks, &r.concentrations}) {
+      v->resize(std::min(v->size(), rows));
+    }
+    if (rows < all) {
+      r.num_leaves.resize(rows);
+      for (int m = 1; m < spec_.settings.num_trees; m++) {
+        std::copy_n(r.mh_record.begin() + static_cast<std::ptrdiff_t>(m * all), rows, r.mh_record.begin() + static_cast<std::ptrdiff_t>(m * rows));
+      }
+      r.mh_record.resize(rows * spec_.settings.num_trees);
+    }
+    ForestArrays& g = r.second_forest;
+    if (g.tree_start.size() > 1) {
+      const Augmentation& a = *spec_.augmentation;
+      const std::size_t trees = static_cast<std::size_t>(spec_.num_kept(c)) * (a.variance_trees > 0 ? a.variance_trees : a.effect_trees);
+      if (g.tree_start.size() > trees + 1) {
+        g.tree_start.resize(trees + 1);
+        const std::size_t nodes = static_cast<std::size_t>(g.tree_start.back());
+        g.split_attribute.resize(nodes);
+        g.value.resize(nodes);
+        g.left_child.resize(nodes);
+        g.missing_right.resize(nodes);
+        g.leaf_y_avg.resize(std::min(g.leaf_y_avg.size(), nodes));
+      }
+    }
+  }
+
   struct ChainResult {
     ForestArrays forest;
     std::vector<double> sigsqs, ks, split_prob_sums, concentrations;
@@ -166,6 +250,15 @@ class Model {
   std::shared_ptr<const Response> y_;
   bool in_sample_;
   std::vector<ChainResult> results_;
+  // Once the model is to be stopped, see stop_at(): written between the slices of run_jobs() only, when no chain runs
+  bool stopping_ = false;
+  std::vector<int> ends_, chains_;  // the last iteration of every chain, 0 for those left out; the others
+  int num_kept_ = 0;
+  ModelSpec stopped_;
+};
+
+class NothingToDo : public Job {
+  bool advance() override { return false; }
 };
 
 // Runs one chain; then calls done
@@ -174,6 +267,12 @@ class ChainJob : public Job {
   ChainJob(std::shared_ptr<Model> model, int c, std::function<void()> done)
       : model_(std::move(model)), c_(c), done_(std::move(done)), chain_(model_->make_chain(c)) {}
   bool advance() override {
+    if (model_->left_out(c_)) {
+      iterations_ = chain_->iteration();
+      chain_.reset();
+      return false;
+    }
+    model_->end_if_stopping(c_, *chain_);
     if (chain_->advance()) {
       return true;
     }
@@ -196,10 +295,29 @@ class ChainJob : public Job {
 }  // namespace
 
 ModelResult build_model(const ModelSpec& spec, std::shared_ptr<const Predictors> x, std::vector<double> y, bool in_sample,
-                        int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {
+                        int num_threads, const std::function<void(const std::vector<int>&)>& between_slices, const std::atomic<bool>* stop,
+                        ModelSpec* built) {
   const auto model = std::make_shared<Model>(spec, std::move(x), std::move(y), in_sample);
   run_jobs(spec.num_chains, num_threads, "Gibbs chain",
-           [&](int c) -> std::unique_ptr<Job> { return std::make_unique<ChainJob>(model, c, [] {}); }, between_slices);
+           [&](int c) -> std::unique_ptr<Job> {
+             if (model->left_out(c)) {
+               return std::make_unique<NothingToDo>();
+             }
+             return std::make_unique<ChainJob>(model, c, [] {});
+           },
+           [&](const std::vector<int>& progress) {
+             if (stop != nullptr && stop->load() && !model->stopping()) {
+               model->stop_at(progress);
+             }
+             if (between_slices) {
+               between_slices(progress);
+             }
+           });
+  if (built != nullptr) {
+    *built = spec;
+    built->num_chains = model->built().num_chains;
+    built->num_samples = model->built().num_samples;
+  }
   return model->finish();
 }
 
@@ -286,9 +404,6 @@ ModelSpec seeded(const ModelSpec& spec, std::int32_t seed) {
 
 void run_builds(int num_builds, int num_chains, int num_threads, const std::string& noun, const std::function<Build(int)>& plan,
                 const std::function<void(int)>& between_slices, const std::atomic<bool>* stop) {
-  class NothingToDo : public Job {
-    bool advance() override { return false; }
-  };
   // A model is made by the first of its chains that starts and is used, and gone, when the last one ends. The chains of a model are
   // neighbors in the queue, so few models are in memory at a time.
   struct Running {

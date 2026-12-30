@@ -60,6 +60,7 @@ bartMachine(
   nonparametric_errors = FALSE,
   error_prior = NULL,
   soft_splits = FALSE,
+  wait = TRUE,
   ...,
   num_iterations_after_burn_in
 )
@@ -119,6 +120,7 @@ build_bart_machine(
   nonparametric_errors = FALSE,
   error_prior = NULL,
   soft_splits = FALSE,
+  wait = TRUE,
   ...
 )
 }
@@ -388,6 +390,10 @@ bandwidth) that every tree learns. The fitted function is then smooth. Only \cod
 \code{\link{bart_machine_get_posterior}}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}},
 \code{\link{bart_predict_for_test_data}}, \code{\link{get_sigsqs}}, \code{print} and \code{summary} work with such a model; other functions, and settings
 that soft splits do not support, stop with an error. Default is \code{FALSE}.}
+
+\item{wait}{If \code{TRUE}, the default, the function returns the model once it is built. If \code{FALSE}, it returns at once and the model is built in the background:
+see \code{\link{bart_machine_progress}} for how to follow it, stop it early and get the model. Not for responses with more than two unordered classes or
+\code{soft_splits = TRUE}.}
 
 \item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 

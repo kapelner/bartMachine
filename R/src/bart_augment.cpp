@@ -777,13 +777,23 @@ AugmentedFit AugmentedPlan::fit_of(const ModelResult& result) const {
 }
 
 AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation augmentation, std::shared_ptr<const Predictors> x, std::vector<double> y,
-                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {
+                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices,
+                                     const std::atomic<bool>* stop, ModelSpec* built) {
   const int n = x->n();
-  const AugmentedPlan plan = plan_augmented_model(spec_in, std::move(augmentation), n, std::move(y));
-  const ModelSpec& spec = plan.spec;
-  const Augmentation& a = *spec.augmentation;
+  AugmentedPlan plan = plan_augmented_model(spec_in, std::move(augmentation), n, std::move(y));
   AugmentedModel out;
-  out.result = build_model(spec, x, plan.y, false, num_threads, between_slices);
+  ModelSpec spec;  // of the model as it was built
+  out.result = build_model(plan.spec, x, plan.y, false, num_threads, between_slices, stop, &spec);
+  if (built != nullptr) {
+    *built = spec_in;
+    built->num_chains = spec.num_chains;
+    built->num_samples = spec.num_samples;
+  }
+  if (spec.num_samples == 0) {
+    return out;
+  }
+  plan.fit.num_samples = spec.num_samples;
+  const Augmentation& a = *spec.augmentation;
   out.fit = plan.fit_of(out.result);
   const AugmentedFit& fit = out.fit;
   if (in_sample_rows != nullptr) {

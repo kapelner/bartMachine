@@ -142,8 +142,10 @@ AugmentedPlan plan_augmented_model(const ModelSpec& spec, Augmentation a, int n,
 // Builds a model with additions: standardizes the linear covariates, sets sigma_0^2 of a variance forest to the prior estimate of sigma^2 if it is not
 // given, makes the 0 / 1 response of an ordinal model from its levels, and samples. With in_sample_rows (the training rows, n x p column-major, as the
 // Predictors may not keep their values), result.in_sample_mean is the posterior mean of augmented_posterior there (groups as given).
+// stop and built: as for build_model(); a model without samples has an empty result and no fit.
 AugmentedModel build_augmented_model(const ModelSpec& spec, Augmentation a, std::shared_ptr<const Predictors> x, std::vector<double> y,
-                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices);
+                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices,
+                                     const std::atomic<bool>* stop = nullptr, ModelSpec* built = nullptr);
 
 // The posterior at n rows of a model with additions
 struct AugmentedPosterior {
