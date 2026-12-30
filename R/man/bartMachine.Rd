@@ -338,7 +338,8 @@ posterior is returned by \code{\link{bart_machine_get_sd_posterior}}. Regression
 deviation of \eqn{\log s^2(x)}{log s^2(x)}, whatever the number of variance trees, so that before seeing the data \eqn{s(x)} lies with a probability of about 95\% within a
 factor of \code{exp(variance_prior_sd)} of the prior estimate of \eqn{\sigma}, above or below: 4.5 for the default 1.5, 2.1 for 0.75 and 1.35 for 0.3. A smaller value
 pulls \eqn{s(x)} towards a constant. That can predict the mean better where a small group of rows has responses far from the rest, which the model may otherwise take for
-noise, but the intervals follow a noise that does vary less well. From 0.01 to 10.}
+noise, but the intervals follow a noise that does vary less well. In a study on 78 problems (\code{calibration/variance_prior_sd} in the package's repository) the held-out RMSE at
+0.75 was 5\% lower than at 1.5 on average, and the 95\% prediction intervals covered 92.8\% instead of 94\% where the noise was highest. From 0.01 to 10.}
 
 \item{ordinal_link}{The link of an ordinal model (an ordered factor \code{y} with three or more levels): \code{"probit"} (the default) or
 \code{"cloglog"}, the cumulative complementary log-log model \eqn{P(y \le k) = 1 - \exp(-\exp(c_k - f(x)))} (since 2.3.0), sampled with latent
