@@ -127,3 +127,5 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
 - The file of a classification of two classes holds the names of its classes, as text, so a loaded model has them. `Bart::bartMachineLoad($file, $classLabels)` and `fromBytes()` take names for files without
   them, such as those of bartMachine 2.2; names that contradict the file, also the same two in the other order, are an error. The version of the file is by default
   the one that holds all of the model (3 for a classification with names, else 2); versions 1 and 2 have no names.
+- `constantVarianceShare`, R's `constant_variance_share`, for heteroskedastic models: the share of the burn-in in which the mean is fitted at a constant variance, before the variance forest gives
+  the weights. It helps chains that would take a small group of rows with a mean of its own for noise. 0, the default, is as before.

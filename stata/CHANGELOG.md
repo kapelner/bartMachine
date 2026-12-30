@@ -124,3 +124,5 @@ macOS (see `TESTED.md`). Reports of what fails and what works are welcome at htt
 - The file of a classification of two classes holds the names of its classes (the value labels of the response, else its values), so a model of another language is
   loaded with them. `bart_machine_load` needs `classes()` only for names that are not numbers, and for files of bartMachine 2.2, which have none; values that contradict the
   file, also in the other order, are an error.
+- `constant_variance_share()`, R's `constant_variance_share`, for heteroskedastic models: the share of the burn-in in which the mean is fitted at a constant variance, before the variance forest gives
+  the weights. It helps chains that would take a small group of rows with a mean of its own for noise. 0, the default, is as before.
