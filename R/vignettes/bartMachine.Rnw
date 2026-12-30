@@ -644,6 +644,8 @@ avg sigsq estimate after burn-in: 0.00756
 split R-hat for f(x), largest of 50 training rows: 1.401 (4 chains)  > 1.01,
 common for BART: see bart_machine_convergence_diagnostics() and the held-out
 error 
+sampling error of the mean prediction: 0.00075 of the variance of y (4
+chains) 
 
 in-sample statistics:
  L1 = 7.99 
@@ -668,10 +670,12 @@ displays the \pkg{bartMachine} model's estimate of $\sigsq_e$ (the
 average of the $\sigsq$ draws that go with the kept trees). Line 8 gives the largest split $\hat{R}$ of $f(\x)$ at 50 training rows
 across the four chains (one per core here); values above 1.01 suggest
 that the chains have not converged to the same distribution, which is
-common for BART (Section~\ref{subsec:chains}). The last line says how to get
+common for BART (Section~\ref{subsec:chains}). Line 9 gives the sampling error of the mean prediction: how far, on average over the same rows, the posterior means are
+from those of infinitely many such chains, as a squared difference and a share of the variance of $\y$. It is estimated from the variance between the chains, and
+falls as chains or draws are added. It is not a sign of convergence, as it does not see what is left of the burn-in. The last line says how to get
 the error at held-out data. We are then given in-sample statistics
-on error in lines 11--14. The pseudo-$R^2$ is calculated via $1 - SSE/SST$. Also provided are outputs from tests of the error
-distribution being normal (line 15) and mean centered (line 16). Here
+on error in lines 12--15. The pseudo-$R^2$ is calculated via $1 - SSE/SST$. Also provided are outputs from tests of the error
+distribution being normal (line 16) and mean centered (line 17). Here
 normality is rejected at the 5\% level; Section~\ref{subsec:assumption_checking} looks at it
 more closely, for a better model. Just as when interpreting the results from a linear model, non-normal residuals would imply that we
 should be circumspect concerning \pkg{bartMachine} output that relies on
@@ -1488,20 +1492,25 @@ R> repeat {
 +  }
 \end{CodeInput}
 \begin{CodeOutput}
-902 / 4000 draws after the burn-in, 22.8% of the iterations in 2 seconds.
-Estimated time until completion: 7 seconds.
-Split R-hat (ESS): f(x) 1.021 (212), sigma^2 1.006 (356); 4 chains of 221 draws.
-1968 / 4000 draws after the burn-in, 49.4% of the iterations in 4 seconds.
+961 / 4000 draws after the burn-in, 24.3% of the iterations in 2 seconds.
+Estimated time until completion: 6 seconds.
+Split R-hat (ESS): f(x) 1.027 (181), sigma^2 1.011 (308); 4 chains of 244 draws.
+Sampling error of the mean prediction: 0.00004 of the variance of y (4 chains).
+1969 / 4000 draws after the burn-in, 49.4% of the iterations in 4 seconds.
 Estimated time until completion: 4 seconds.
-Split R-hat (ESS): f(x) 1.010 (499), sigma^2 1.006 (666); 4 chains of 482 draws.
-2958 / 4000 draws after the burn-in, 74.1% of the iterations in 6 seconds.
-Estimated time until completion: 2 seconds.
-Split R-hat (ESS): f(x) 1.008 (617), sigma^2 1.005 (769); 4 chains of 733 draws.
-3987 / 4000 draws after the burn-in, 99.7% of the iterations in 8 seconds.
-Estimated time until completion: 0 seconds.
-Split R-hat (ESS): f(x) 1.004 (881), sigma^2 1.002 (1076); 4 chains of 993 draws.
-4000 / 4000 draws after the burn-in, 100% of the iterations in 8 seconds (done).
+Split R-hat (ESS): f(x) 1.011 (498), sigma^2 1.006 (666); 4 chains of 480 draws.
+Sampling error of the mean prediction: 0.000026 of the variance of y (4 chains).
+2808 / 4000 draws after the burn-in, 70.3% of the iterations in 6 seconds.
+Estimated time until completion: 3 seconds.
+Split R-hat (ESS): f(x) 1.007 (587), sigma^2 1.004 (720); 4 chains of 688 draws.
+Sampling error of the mean prediction: 0.000019 of the variance of y (4 chains).
+3394 / 4000 draws after the burn-in, 84.9% of the iterations in 8 seconds.
+Estimated time until completion: 1 seconds.
+Split R-hat (ESS): f(x) 1.006 (704), sigma^2 1.004 (895); 4 chains of 835 draws.
+Sampling error of the mean prediction: 0.000015 of the variance of y (4 chains).
+4000 / 4000 draws after the burn-in, 100% of the iterations in 10 seconds (done).
 Split R-hat (ESS): f(x) 1.004 (891), sigma^2 1.002 (1080); 4 chains of 1000 draws.
+Sampling error of the mean prediction: 0.000011 of the variance of y (4 chains).
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1519,17 +1528,19 @@ R> natural <- bart_machine_wait(natural)
 
 \subsubsection{Convergence in the meantime}
 
-The last line of each message is about the draws made after the burn-in so far. It gives the split $\hat{R}$ and
+The last two lines of each message are about the draws made after the burn-in so far. The first gives the split $\hat{R}$ and
 the effective sample size (ESS) of Section~\ref{subsec:chains}, with the same number of draws from every chain: for $f(\x)$ at 50
-training rows, of which it shows the largest $\hat{R}$ and the smallest ESS, and for $\sigsq$. When
-the build is done, as in the last message above, the $\hat{R}$ of $f(\x)$ is the one that \code{summary} reports. (While a long build runs, at most 20,000 of its draws are compared.)
+training rows, of which it shows the largest $\hat{R}$ and the smallest ESS, and for $\sigsq$.
+The second is the sampling error of the mean prediction (Section~\ref{subsec:model_building}). When
+the build is done, as in the last message above, the $\hat{R}$ of $f(\x)$ and the sampling error are those that \code{summary} reports. (While a long build runs, $\hat{R}$ is of at most 20,000 of its draws.)
 %
 \begin{CodeChunk}
 \begin{CodeInput}
-R> summary(natural, verbose = FALSE)$rhat
+R> unlist(summary(natural, verbose = FALSE)[c("rhat", "sampling_error")])
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 1.004165
+          rhat sampling_error 
+  1.004165e+00   1.112519e-05 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1537,7 +1548,7 @@ R> summary(natural, verbose = FALSE)$rhat
 every iteration so far, for your own plots. \code{bart\_machine\_watch(build)} makes such a plot
 and renews it every five seconds. Interrupting it ends the watching, not the build.
 
-These numbers only inform; nothing stops by itself. A small $\hat{R}$ does not prove convergence, and a large one, which is
+These numbers only inform; nothing stops by itself. The sampling error does not see what is left of the burn-in. A small $\hat{R}$ does not prove convergence, and a large one, which is
 common for BART, does not mean that the model predicts badly. In our study, rules that ended the burn-in by the convergence
 of the chains hardly ever ended it except where the chains were already good after 250 iterations, and where they did not, the longer burn-in made the
 predictions worse for one function and better for another. If you stop when $\hat{R}$ looks good, that is optional stopping: the
@@ -1556,9 +1567,10 @@ R> bart_machine_stop(manual)
 R> manual <- bart_machine_wait(manual)
 \end{CodeInput}
 \begin{CodeOutput}
-1041 / 4000 draws after the burn-in, 26.3% of the iterations in 2 seconds.
-Estimated time until completion: 6 seconds.
-Split R-hat (ESS): f(x) 1.027 (175), sigma^2 1.006 (384); 4 chains of 254 draws.
+634 / 4000 draws after the burn-in, 16.1% of the iterations in 2 seconds.
+Estimated time until completion: 11 seconds.
+Split R-hat (ESS): f(x) 1.025 (159), sigma^2 1.013 (276); 4 chains of 156 draws.
+Sampling error of the mean prediction: 0.000061 of the variance of y (4 chains).
 Stopping: bart_machine_wait() returns the model with the draws that there are.
 \end{CodeOutput}
 \end{CodeChunk}
@@ -1582,12 +1594,12 @@ R> data.frame(model = c("natural end", "manual stop"),
 \end{CodeInput}
 \begin{CodeOutput}
         model draws rhat ess_bulk rmse_train
-1 natural end  4000    1  1080.22      0.059
-2 manual stop  1120    1   442.62      0.059
+1 natural end  4000 1.00  1080.22      0.059
+2 manual stop   680 1.01   294.91      0.059
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent The one that we stopped has a little more than a quarter of the draws, and the same error in the
+\noindent The one that we stopped has about a sixth of the draws, and the same error in the
 training data. Its effective sample size is smaller, so its intervals are a little less precise.
 
 How many draws there are at a manual stop depends on how fast the computer is and
@@ -2200,6 +2212,8 @@ avg sigsq estimate after burn-in: 0.00879
 split R-hat for f(x), largest of 50 training rows: 1.524 (4 chains)  > 1.01,
 common for BART: see bart_machine_convergence_diagnostics() and the held-out
 error 
+sampling error of the mean prediction: 0.00071 of the variance of y (4
+chains) 
 
 in-sample statistics:
  L1 = 10.9 
@@ -3273,6 +3287,8 @@ built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples
 split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01,
 common for BART: see bart_machine_convergence_diagnostics() and the held-out
 error
+sampling error of the mean prediction: 0.00018 of the variance of y (4
+chains)
 
 confusion matrix:
 
@@ -3340,6 +3356,8 @@ built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples
 split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01,
 common for BART: see bart_machine_convergence_diagnostics() and the held-out
 error
+sampling error of the mean prediction: 0.00044 of the variance of y (4
+chains)
 
 confusion matrix:
 

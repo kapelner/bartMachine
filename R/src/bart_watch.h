@@ -34,8 +34,13 @@ class Watch {
     Convergence f;                      // the largest R-hat and the smallest effective sizes of the rows
     bool has_sigsq = false;             // not for classification, nor if the variance depends on x
     Convergence sigsq;
+    // sampling_error_of_mean() at the rows, of all num_draws draws; NaN for an ordinal response, whose levels have no variance to compare it with, for a censored one,
+    // whose variance is not known, and for one chain
+    double sampling_error = NaN;
+    bool ordinal = false, censored = false;
   };
-  Seen convergence() const;
+  // num_threads: for a complete model; while the chains run, the cores are theirs
+  Seen convergence(int num_threads = 1) const;
 
   // Every iteration so far, from 0 (the start of the chain), the burn-in included, chain after chain (0-based)
   struct Draws {
@@ -46,7 +51,7 @@ class Watch {
 
  private:
   struct ChainDraws {
-    std::vector<double> sigsqs, f;  // f: by kept sample, the rows of one after those of another, on the scale of the predictions or, for classification, the probit scale
+    std::vector<double> sigsqs, f;  // f: by kept sample, the rows of one after those of another, on the scale of the predictions (ordinal: the latent scale)
     std::vector<int> num_leaves;
     std::size_t clusters = 0;       // numbers of ErrorDraws::clusters that are done
   };
@@ -55,6 +60,7 @@ class Watch {
   ModelSpec spec_;
   std::shared_ptr<const Response> y_;
   bool has_sigsq_ = false, done_ = false;
+  double var_y_ = NaN;
   std::vector<ChainDraws> chains_;
 };
 

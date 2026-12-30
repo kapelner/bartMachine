@@ -32,7 +32,7 @@ bart_machine_wait(build)
 
 \item{verbose}{Whether to print a message. The default is \code{getOption("bartMachine.verbose", TRUE)}.}
 
-\item{convergence}{Whether to calculate the convergence. The default is \code{TRUE}. It takes a second or two when there are many draws
+\item{convergence}{Whether to calculate the convergence and the sampling error. The default is \code{TRUE}. It takes a second or two when there are many draws
 and, like \code{\link{summary.bartMachine}}, longer once a build with many more than 20,000 is done.}
 
 \item{draws}{Whether to return the draws so far too, for your own plots. The default is \code{FALSE}.}
@@ -53,7 +53,8 @@ and, like \code{\link{summary.bartMachine}}, longer once a build with many more 
   \code{iterations} and \code{num_samples_completed} are then those of the last model, which starts after it.
   With \code{convergence = TRUE} also \code{convergence} (\code{NULL} for a kind of model that does
   not show its draws), a list with \code{diagnostics} (a data frame with the columns \code{quantity}, \code{rhat}, \code{ess_bulk} and \code{ess_tail}), \code{num_rows} (of
-  the training data, for \eqn{f(x)}), \code{num_chains} and \code{num_draws_per_chain} (what was compared), \code{every} (if more than 1, only 1 of every so many of these draws was used) and \code{reason} (why there are no numbers, else \code{NA}).
+  the training data, for \eqn{f(x)}), \code{num_chains} and \code{num_draws_per_chain} (what was compared), \code{every} (if more than 1, only 1 of every so many of these draws was used) and \code{reason} (why there are no numbers, else \code{NA}),
+  and \code{sampling_error}, that of the mean prediction as a share of the variance of \eqn{y} (absent for ordinal models).
   With \code{draws = TRUE} also \code{draws}, a data frame with a row for every iteration of every chain so far, the burn-in included: \code{chain}, \code{iteration} (0
   is the start), \code{sigsq} (if the model has a single \eqn{\sigma^2}) and \code{num_leaves}, the number of leaves of all trees.
 
@@ -92,6 +93,13 @@ predicts badly. In a study of the package (calibration/auto_burn_in/ in its repo
 chains were already good after the default 250 iterations. Where they never did, the longer burn-in made the predictions worse for one function and better for another,
 which \eqn{\hat{R}}{R-hat} did not tell apart. To stop when \eqn{\hat{R}}{R-hat} looks good is optional stopping: the \eqn{\hat{R}}{R-hat} of the stopped
 model is then too optimistic.
+}
+
+\section{Sampling error while the model is built}{
+
+The last line of the message is the sampling error of the mean prediction so far, as a share of the variance of \eqn{y}, of all draws after the burn-in, the same number from every
+chain. When the build is done it is the one of \code{\link{summary.bartMachine}}, which explains it: it falls as chains or draws are added, and is not a sign of
+convergence, as it does not see what is left of the burn-in. It needs two chains or more. Ordinal models have none.
 }
 
 \section{Stopping}{

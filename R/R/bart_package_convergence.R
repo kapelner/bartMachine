@@ -390,7 +390,7 @@ fmt_num = function(v, digits){
 
 ##private: the diagnostics of some quantities, given as iterations x chains matrices, whose chains are the chain_ids of the num_chains of the model
 diagnose_draws = function(draws, chain_ids, num_chains, geweke_frac1 = 0.1, geweke_frac2 = 0.5, probit = FALSE){
-	d = bart_convergence_cpp(lapply(draws, function(x) x + 0), geweke_frac1, geweke_frac2, probit)
+	d = bart_convergence_cpp(lapply(draws, function(x) x + 0), geweke_frac1, geweke_frac2, probit, as.integer(bart_machine_num_cores()))
 	z = matrix(NA_real_, length(draws), num_chains)
 	z[, chain_ids] = t(d[-(1 : 3), , drop = FALSE])
 	list(stats = t(d[1 : 3, , drop = FALSE]), geweke_z = z)
@@ -401,12 +401,32 @@ convergence_rows = function(n, num_rows = 50){
 	if (num_rows == 0) integer(0) else as.integer(unique(round(seq(1, n, length.out = min(num_rows, n)))))
 }
 
-##private: the diagnostics of f(x) at rows of the training data, for bart_machine_convergence_diagnostics() and summary()
-diagnose_f = function(bart_machine, rows, layout = kept_draws_chain_layout(bart_machine), geweke_frac1 = 0.1, geweke_frac2 = 0.5){
+##private: the diagnostics of f(x) at rows of the training data, for bart_machine_convergence_diagnostics() and summary(). sampling_error: that of the mean prediction too
+diagnose_f = function(bart_machine, rows, layout = kept_draws_chain_layout(bart_machine), geweke_frac1 = 0.1, geweke_frac2 = 0.5, sampling_error = FALSE){
 	f_draws = bart_machine_get_posterior(on_modelled_scale(bart_machine), training_data(bart_machine)[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
 	#for classification on the probit scale, taken by the engine (bart_diagnostics.h: probit_scale), as in every language
-	diagnose_draws(lapply(seq_along(rows), function(k) kept_draws_to_chains(f_draws[k, ], layout)), layout$chains,
+	found = diagnose_draws(lapply(seq_along(rows), function(k) kept_draws_to_chains(f_draws[k, ], layout)), layout$chains,
 		bart_machine_get_num_chains(bart_machine), geweke_frac1, geweke_frac2, probit = bart_machine$pred_type == "classification")
+	if (sampling_error && bart_machine$pred_type %in% c("regression", "classification") && !has_censored_response(bart_machine)){
+		y = as.double(if (bart_machine$pred_type == "classification") bart_machine$y == bart_machine$y_levels[1] else bart_machine$y)
+		found$sampling_error = bart_sampling_error_cpp(f_draws, layout$chains, layout$share, layout$length, y)
+	}
+	found
+}
+
+##private: the sampling error of the mean prediction (value; NA with a reason) and the number of chains that it comes from
+sampling_error_stats = function(value, num_chains, censored, reason = NA_character_){
+	value = if (is.null(value) || !is.na(reason)) NA_real_ else value
+	if (is.na(value) && is.na(reason)){
+		reason = if (censored) "the variance of a censored response is not known" else if (num_chains < 2) "one chain cannot show it: see num_chains" else "y does not vary"
+	}
+	list(value = value, num_chains = num_chains, reason = reason)
+}
+
+##private: the line of it in summary() and bart_machine_progress(), without its end
+sampling_error_line = function(stats){
+	paste0("sampling error of the mean prediction: ", if (is.na(stats$value)) paste0("NA (", stats$reason, ")") else
+		paste0(format(signif(stats$value, 2), scientific = FALSE), " of the variance of y (", stats$num_chains, " chains)"))
 }
 
 ##private: why f(x) cannot be computed at the training rows; NULL if it can
@@ -418,9 +438,9 @@ no_f_at_training_rows = function(bart_machine){
 }
 
 ##private: what summary() reports of the chains: the largest split R-hat of f(x) at the training rows that bart_machine_convergence_diagnostics() checks by
-##default (rhat; NA with a reason if there is none), the number of these rows and that of the chains compared
+##default (rhat; NA with a reason if there is none), the number of these rows and that of the chains compared, and sampling_error_stats() of the same draws
 convergence_summary_stats = function(bart_machine){
-	unavailable = function(reason) list(name = "f(x)", rhat = NA_real_, reason = reason)
+	unavailable = function(reason) list(name = "f(x)", rhat = NA_real_, reason = reason, sampling_error = sampling_error_stats(NULL, 0, FALSE, reason))
 	reason = no_f_at_training_rows(bart_machine)
 	if (!is.null(reason)){
 		return(unavailable(reason))
@@ -428,11 +448,13 @@ convergence_summary_stats = function(bart_machine){
 	tryCatch({
 		rows = convergence_rows(bart_machine$n)
 		layout = kept_draws_chain_layout(bart_machine)
-		rhat = keeping_prediction_cache(diagnose_f(bart_machine, rows, layout))$stats[, 1]
+		found = keeping_prediction_cache(diagnose_f(bart_machine, rows, layout, sampling_error = TRUE))
+		rhat = found$stats[, 1]
 		if (all(is.na(rhat))){
 			return(unavailable("too few draws per chain"))
 		}
-		list(name = "f(x)", rhat = max(rhat, na.rm = TRUE), num_rows = length(rows), num_chains = length(layout$chains))
+		list(name = "f(x)", rhat = max(rhat, na.rm = TRUE), num_rows = length(rows), num_chains = length(layout$chains),
+			sampling_error = sampling_error_stats(found$sampling_error, length(layout$chains), has_censored_response(bart_machine)))
 	}, error = function(e) unavailable(conditionMessage(e)))
 }
 

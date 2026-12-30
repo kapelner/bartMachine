@@ -153,8 +153,12 @@ bart_sigsq_prior_quantiles_cpp <- function(nu, q) {
     .Call(`_bartMachine_bart_sigsq_prior_quantiles_cpp`, nu, q)
 }
 
-bart_convergence_cpp <- function(draws, geweke_first, geweke_last, probit = FALSE) {
-    .Call(`_bartMachine_bart_convergence_cpp`, draws, geweke_first, geweke_last, probit)
+bart_convergence_cpp <- function(draws, geweke_first, geweke_last, probit = FALSE, num_threads = 1L) {
+    .Call(`_bartMachine_bart_convergence_cpp`, draws, geweke_first, geweke_last, probit, num_threads)
+}
+
+bart_sampling_error_cpp <- function(draws, chains, share, num_draws, y) {
+    .Call(`_bartMachine_bart_sampling_error_cpp`, draws, chains, share, num_draws, y)
 }
 
 bart_heteroskedasticity_cpp <- function(z, residuals, fitted, num_threads) {
@@ -509,8 +513,8 @@ bart_background_status_cpp <- function(id) {
     .Call(`_bartMachine_bart_background_status_cpp`, id)
 }
 
-bart_background_convergence_cpp <- function(id) {
-    .Call(`_bartMachine_bart_background_convergence_cpp`, id)
+bart_background_convergence_cpp <- function(id, num_threads) {
+    .Call(`_bartMachine_bart_background_convergence_cpp`, id, num_threads)
 }
 
 bart_background_draws_cpp <- function(id) {

@@ -577,8 +577,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_convergence_cpp
-Rcpp::NumericMatrix bart_convergence_cpp(Rcpp::List draws, double geweke_first, double geweke_last, bool probit);
-RcppExport SEXP _bartMachine_bart_convergence_cpp(SEXP drawsSEXP, SEXP geweke_firstSEXP, SEXP geweke_lastSEXP, SEXP probitSEXP) {
+Rcpp::NumericMatrix bart_convergence_cpp(Rcpp::List draws, double geweke_first, double geweke_last, bool probit, int num_threads);
+RcppExport SEXP _bartMachine_bart_convergence_cpp(SEXP drawsSEXP, SEXP geweke_firstSEXP, SEXP geweke_lastSEXP, SEXP probitSEXP, SEXP num_threadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -586,7 +586,23 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< double >::type geweke_first(geweke_firstSEXP);
     Rcpp::traits::input_parameter< double >::type geweke_last(geweke_lastSEXP);
     Rcpp::traits::input_parameter< bool >::type probit(probitSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_convergence_cpp(draws, geweke_first, geweke_last, probit));
+    Rcpp::traits::input_parameter< int >::type num_threads(num_threadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_convergence_cpp(draws, geweke_first, geweke_last, probit, num_threads));
+    return rcpp_result_gen;
+END_RCPP
+}
+// bart_sampling_error_cpp
+double bart_sampling_error_cpp(Rcpp::NumericMatrix draws, std::vector<int> chains, int share, int num_draws, Rcpp::NumericVector y);
+RcppExport SEXP _bartMachine_bart_sampling_error_cpp(SEXP drawsSEXP, SEXP chainsSEXP, SEXP shareSEXP, SEXP num_drawsSEXP, SEXP ySEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< Rcpp::NumericMatrix >::type draws(drawsSEXP);
+    Rcpp::traits::input_parameter< std::vector<int> >::type chains(chainsSEXP);
+    Rcpp::traits::input_parameter< int >::type share(shareSEXP);
+    Rcpp::traits::input_parameter< int >::type num_draws(num_drawsSEXP);
+    Rcpp::traits::input_parameter< Rcpp::NumericVector >::type y(ySEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_sampling_error_cpp(draws, chains, share, num_draws, y));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -1989,13 +2005,14 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_background_convergence_cpp
-Rcpp::RObject bart_background_convergence_cpp(std::string id);
-RcppExport SEXP _bartMachine_bart_background_convergence_cpp(SEXP idSEXP) {
+Rcpp::RObject bart_background_convergence_cpp(std::string id, int num_threads);
+RcppExport SEXP _bartMachine_bart_background_convergence_cpp(SEXP idSEXP, SEXP num_threadsSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< std::string >::type id(idSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_background_convergence_cpp(id));
+    Rcpp::traits::input_parameter< int >::type num_threads(num_threadsSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_background_convergence_cpp(id, num_threads));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -2081,7 +2098,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_largest_residual_cpp", (DL_FUNC) &_bartMachine_bart_largest_residual_cpp, 4},
     {"_bartMachine_bart_settings_cpp", (DL_FUNC) &_bartMachine_bart_settings_cpp, 5},
     {"_bartMachine_bart_sigsq_prior_quantiles_cpp", (DL_FUNC) &_bartMachine_bart_sigsq_prior_quantiles_cpp, 2},
-    {"_bartMachine_bart_convergence_cpp", (DL_FUNC) &_bartMachine_bart_convergence_cpp, 4},
+    {"_bartMachine_bart_convergence_cpp", (DL_FUNC) &_bartMachine_bart_convergence_cpp, 5},
+    {"_bartMachine_bart_sampling_error_cpp", (DL_FUNC) &_bartMachine_bart_sampling_error_cpp, 5},
     {"_bartMachine_bart_heteroskedasticity_cpp", (DL_FUNC) &_bartMachine_bart_heteroskedasticity_cpp, 4},
     {"_bartMachine_bart_independence_cpp", (DL_FUNC) &_bartMachine_bart_independence_cpp, 8},
     {"_bartMachine_bart_errors_cpp", (DL_FUNC) &_bartMachine_bart_errors_cpp, 4},
@@ -2170,7 +2188,7 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_background_bcf_cpp", (DL_FUNC) &_bartMachine_bart_background_bcf_cpp, 8},
     {"_bartMachine_bart_background_cv_cpp", (DL_FUNC) &_bartMachine_bart_background_cv_cpp, 6},
     {"_bartMachine_bart_background_status_cpp", (DL_FUNC) &_bartMachine_bart_background_status_cpp, 1},
-    {"_bartMachine_bart_background_convergence_cpp", (DL_FUNC) &_bartMachine_bart_background_convergence_cpp, 1},
+    {"_bartMachine_bart_background_convergence_cpp", (DL_FUNC) &_bartMachine_bart_background_convergence_cpp, 2},
     {"_bartMachine_bart_background_draws_cpp", (DL_FUNC) &_bartMachine_bart_background_draws_cpp, 1},
     {"_bartMachine_bart_background_stop_cpp", (DL_FUNC) &_bartMachine_bart_background_stop_cpp, 1},
     {"_bartMachine_bart_background_result_cpp", (DL_FUNC) &_bartMachine_bart_background_result_cpp, 1},

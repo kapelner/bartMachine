@@ -28,7 +28,7 @@ ci <- calc_credible_intervals(fit, X[test, ], conf_level = 0.95)    # for f(x): 
 pi <- calc_prediction_intervals(fit, X[test, ], conf_level = 0.95)  # for a new y: columns pi_lower, pi_upper
 sqrt(mean((yhat - y[test])^2))               # test RMSE
 mean(y[test] >= pi[, "pi_lower"] & y[test] <= pi[, "pi_upper"])   # coverage of the prediction intervals
-s <- summary(fit, verbose = FALSE)            # 2.3.0: the printed numbers as a list (rmse, PseudoRsq, sigsq_mean, rhat of f(x), ...)
+s <- summary(fit, verbose = FALSE)            # 2.3.0: the printed numbers as a list (rmse, PseudoRsq, sigsq_mean, rhat of f(x), ...; 2.4.0: sampling_error of the mean prediction)
 if (packageVersion("bartMachine") >= "2.3.0" && requireNamespace("generics", quietly = TRUE)) {
   print(generics::glance(fit))                # one row: size, fit, R-hat (broom style)
   print(head(generics::tidy(fit)))            # a row per predictor: share of the splits

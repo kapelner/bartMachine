@@ -279,6 +279,40 @@ Convergence convergence(const double* draws, int num_draws, int num_chains) {
   return out;
 }
 
+double sampling_error_of_mean(const std::vector<const double*>& chains, int num_draws, int num_rows, double var_y) {
+  const int num_chains = static_cast<int>(chains.size());
+  if (num_chains < 2 || num_draws < 1 || num_rows < 1 || !(var_y > 0)) {
+    return NaN;
+  }
+  std::vector<double> means(static_cast<std::size_t>(num_rows) * num_chains, 0.0);
+  for (int c = 0; c < num_chains; c++) {
+    double* __restrict sums = means.data() + static_cast<std::size_t>(c) * num_rows;
+    for (int s = 0; s < num_draws; s++) {
+      const double* draw = chains[c] + static_cast<std::size_t>(s) * num_rows;
+      for (int i = 0; i < num_rows; i++) {
+        sums[i] += draw[i];
+      }
+    }
+    for (int i = 0; i < num_rows; i++) {
+      sums[i] /= num_draws;
+    }
+  }
+  double total = 0;
+  for (int i = 0; i < num_rows; i++) {
+    double mean = 0, squares = 0;
+    for (int c = 0; c < num_chains; c++) {
+      mean += means[static_cast<std::size_t>(c) * num_rows + i];
+    }
+    mean /= num_chains;
+    for (int c = 0; c < num_chains; c++) {
+      const double d = means[static_cast<std::size_t>(c) * num_rows + i] - mean;
+      squares += d * d;
+    }
+    total += squares / (num_chains - 1) / num_chains;
+  }
+  return total / num_rows / var_y;
+}
+
 double geweke_z(const double* draws, int num_draws, double first, double last) {
   const std::vector<double> x(draws, draws + num_draws);
   if (num_draws < 4 || undefined(x)) {
