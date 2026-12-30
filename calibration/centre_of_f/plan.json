@@ -1,0 +1,4 @@
+[{"id": "check", "cmd": "Rscript $H/check.R $LIB && scripts/dev/run bit-identity HEAD tree"},
+ {"id": "tryA", "cmd": "Rscript $H/run.R $LIB A 1 100 901:1000 && Rscript $H/count.R A"},
+ {"id": "tryS", "cmd": "Rscript $H/run.R $LIB S 3 27 901:902 && Rscript $H/count.R S"},
+ {"id": "tryR", "cmd": "Rscript $H/run.R $LIB R 5 9 901 && Rscript $H/count.R R"}]
