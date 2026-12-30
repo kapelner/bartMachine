@@ -83,6 +83,7 @@
 #'   prior shrinks small average effects towards 0, so that their intervals cover too rarely (\code{sparse = TRUE} is
 #'   more accurate where there is no effect). The models use the cores set by
 #'   \code{\link{set_bart_machine_num_cores}}.
+#' @param wait If \code{FALSE}, the function returns at once and the models are built in the background: see \code{\link{bart_machine_progress}}.
 #'
 #' @return An object of class \code{bartMachineCausal}, a list with
 #'   \item{estimates}{A data frame with a row for each of ATE, ATT and ATC: the posterior mean, the posterior standard deviation, the
@@ -127,14 +128,15 @@
 #' }
 #' @export
 bart_machine_causal = function(X, treatment, y, propensity = TRUE, event_level = NULL, conf_level = 0.95,
-		overlap_rule = "sd", overlap_cut = NULL, exclude_flagged = FALSE, method = "s_learner", ...){
+		overlap_rule = "sd", overlap_cut = NULL, exclude_flagged = FALSE, method = "s_learner", ..., wait = TRUE){
+	assert_flag(wait)
 	assert_number(conf_level, lower = 0, upper = 1)
 	assert_choice(overlap_rule, c("sd", "chisq"))
 	assert_number(overlap_cut, lower = 0, null.ok = TRUE)
 	assert_flag(exclude_flagged)
 	assert_choice(method, c("s_learner", "bcf"))
 	if (method == "bcf"){
-		return(causal_bcf(X, treatment, y, propensity, event_level, conf_level, overlap_rule, overlap_cut, exclude_flagged, list(...)))
+		return(causal_bcf(X, treatment, y, propensity, event_level, conf_level, overlap_rule, overlap_cut, exclude_flagged, list(...), wait))
 	}
 	settings = wrapper_settings(list(...), X, if (isFALSE(propensity)) "treatment" else c("treatment", "propensity_score"),
 		own_defaults = list(sparse = FALSE)) #the sparse prior shrinks small average effects (calibration/causal/small_effects)
@@ -155,17 +157,20 @@ bart_machine_causal = function(X, treatment, y, propensity = TRUE, event_level =
 	fit = bart_causal_fit_cpp(columns, n, as.numeric(z), response$y, settings$options, settings$prior,
 		list(binary = response$outcome == "binary", estimate_propensity = isTRUE(propensity), propensity = given, overlap_rule = overlap_rule,
 			overlap_cut = if (is.null(overlap_cut)) NA_real_ else overlap_cut, exclude_flagged = exclude_flagged, coverage = conf_level),
-		as.integer(bart_machine_num_cores()))
-	estimates = data.frame(estimand = c("ATE", "ATT", "ATC"), estimate = fit$estimates[, 1], sd = fit$estimates[, 2], lower = fit$estimates[, 3],
-		upper = fit$estimates[, 4], n = fit$num_averaged)
-	cate = data.frame(summary_frame(fit$effects$cate), sd_factual = fit$sd_factual, sd_counterfactual = fit$sd_counterfactual, flagged = as.logical(fit$flagged))
-	structure(list(estimates = estimates, ate_draws = fit$average_draws[, 1], att_draws = fit$average_draws[, 2], atc_draws = fit$average_draws[, 3],
-		cate = cate, cate_draws = fit$effects$cate_draws, mu_0 = fit$effects$mu_0, mu_1 = fit$effects$mu_1, num_flagged = fit$num_flagged,
-		outcome_model = fit$outcome, propensity_model = fit$propensity_model, propensity = fit$propensity, features = fit$features,
-		X = X, treatment = z, y = y, outcome = response$outcome, event_level = response$event_level, conf_level = conf_level,
-		overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) (if (overlap_rule == "sd") 1 else 0.05) else overlap_cut,
-		exclude_flagged = exclude_flagged, num_units = n, num_treated = sum(z), settings = settings$arguments, method = "s_learner"), #same bits: a count of 0/1 values
-		class = "bartMachineCausal")
+		as.integer(bart_machine_num_cores()), background = !wait)
+	complete = function(fit, built){
+		estimates = data.frame(estimand = c("ATE", "ATT", "ATC"), estimate = fit$estimates[, 1], sd = fit$estimates[, 2], lower = fit$estimates[, 3],
+			upper = fit$estimates[, 4], n = fit$num_averaged)
+		cate = data.frame(summary_frame(fit$effects$cate), sd_factual = fit$sd_factual, sd_counterfactual = fit$sd_counterfactual, flagged = as.logical(fit$flagged))
+		structure(list(estimates = estimates, ate_draws = fit$average_draws[, 1], att_draws = fit$average_draws[, 2], atc_draws = fit$average_draws[, 3],
+			cate = cate, cate_draws = fit$effects$cate_draws, mu_0 = fit$effects$mu_0, mu_1 = fit$effects$mu_1, num_flagged = fit$num_flagged,
+			outcome_model = fit$outcome, propensity_model = fit$propensity_model, propensity = fit$propensity, features = fit$features,
+			X = X, treatment = z, y = y, outcome = response$outcome, event_level = response$event_level, conf_level = conf_level,
+			overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) (if (overlap_rule == "sd") 1 else 0.05) else overlap_cut,
+			exclude_flagged = exclude_flagged, num_units = n, num_treated = sum(z), settings = settings_as_built(settings$arguments, built), method = "s_learner"), #same bits: a count of 0/1 values
+			class = "bartMachineCausal")
+	}
+	complete_or_background(wait, fit, complete, models = if (isTRUE(propensity)) c("propensity", "outcome"), counted = if (isTRUE(propensity)) 2 else 1)
 }
 
 ##the arguments of bart_machine_bcf that bart_machine_causal(method = "bcf") takes in ...
@@ -174,7 +179,7 @@ BCF_ARGUMENTS = c("num_trees", "num_effect_trees", "num_burn_in", "num_samples",
 
 ##private: bart_machine_causal with the Bayesian causal forest: the model of bart_machine_bcf (the engine's second forest), and the effects,
 ##overlap flags and averages of the engine (bart::causal_from_bcf), with f(x, 0) = mu(x) and f(x, 1) = mu(x) + b(x)
-causal_bcf = function(X, treatment, y, propensity, event_level, conf_level, overlap_rule, overlap_cut, exclude_flagged, dots){
+causal_bcf = function(X, treatment, y, propensity, event_level, conf_level, overlap_rule, overlap_cut, exclude_flagged, dots, wait){
 	unknown = setdiff(names(dots), BCF_ARGUMENTS)
 	if (length(unknown) || (length(dots) && any(names(dots) == ""))){
 		stop("With method = \"bcf\", ... takes the arguments of bart_machine_bcf(): ", paste(BCF_ARGUMENTS, collapse = ", "), ".", call. = FALSE)
@@ -195,22 +200,37 @@ causal_bcf = function(X, treatment, y, propensity, event_level, conf_level, over
 	} else {
 		assert_flag(propensity)
 	}
-	bcf = do.call(bart_machine_bcf, c(list(X = X, treatment = z, y = y, propensity = given, verbose = FALSE), dots))
-	x = pre_process_training_data(bcf$X)$data
-	storage.mode(x) = "double"
-	fit = bart_causal_bcf_cpp(list(forest = bcf$fit$forest, kept_sigsqs = bcf$fit$kept_sigsqs), bcf$fit$second_forest, unname(x), as.numeric(z),
-		list(overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) NA_real_ else overlap_cut, exclude_flagged = exclude_flagged,
-			coverage = conf_level), as.integer(bart_machine_num_cores()))
-	estimates = data.frame(estimand = c("ATE", "ATT", "ATC"), estimate = fit$estimates[, 1], sd = fit$estimates[, 2], lower = fit$estimates[, 3],
-		upper = fit$estimates[, 4], n = fit$num_averaged)
-	cate = data.frame(summary_frame(fit$effects$cate), sd_factual = fit$sd_factual, sd_counterfactual = fit$sd_counterfactual, flagged = as.logical(fit$flagged))
-	structure(list(estimates = estimates, ate_draws = fit$average_draws[, 1], att_draws = fit$average_draws[, 2], atc_draws = fit$average_draws[, 3],
-		cate = cate, cate_draws = fit$effects$cate_draws, mu_0 = fit$effects$mu_0, mu_1 = fit$effects$mu_1, num_flagged = fit$num_flagged,
-		outcome_model = NULL, propensity_model = bcf$propensity_model, propensity = bcf$propensity, features = colnames(X), bcf = bcf,
-		X = X, treatment = z, y = y, outcome = "continuous", event_level = NULL, conf_level = conf_level,
-		overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) (if (overlap_rule == "sd") 1 else 0.05) else overlap_cut,
-		exclude_flagged = exclude_flagged, num_units = n, num_treated = sum(z), settings = c(list(use_missing_data = FALSE), dots), method = "bcf"), #same bits: a count of 0/1 values
-		class = "bartMachineCausal")
+	bcf = do.call(bart_machine_bcf, c(list(X = X, treatment = z, y = y, propensity = given, verbose = FALSE, wait = wait), dots))
+	complete = function(bcf){
+		x = pre_process_training_data(bcf$X)$data
+		storage.mode(x) = "double"
+		fit = bart_causal_bcf_cpp(list(forest = bcf$fit$forest, kept_sigsqs = bcf$fit$kept_sigsqs), bcf$fit$second_forest, unname(x), as.numeric(z),
+			list(overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) NA_real_ else overlap_cut, exclude_flagged = exclude_flagged,
+				coverage = conf_level), as.integer(bart_machine_num_cores()))
+		estimates = data.frame(estimand = c("ATE", "ATT", "ATC"), estimate = fit$estimates[, 1], sd = fit$estimates[, 2], lower = fit$estimates[, 3],
+			upper = fit$estimates[, 4], n = fit$num_averaged)
+		cate = data.frame(summary_frame(fit$effects$cate), sd_factual = fit$sd_factual, sd_counterfactual = fit$sd_counterfactual, flagged = as.logical(fit$flagged))
+		structure(list(estimates = estimates, ate_draws = fit$average_draws[, 1], att_draws = fit$average_draws[, 2], atc_draws = fit$average_draws[, 3],
+			cate = cate, cate_draws = fit$effects$cate_draws, mu_0 = fit$effects$mu_0, mu_1 = fit$effects$mu_1, num_flagged = fit$num_flagged,
+			outcome_model = NULL, propensity_model = bcf$propensity_model, propensity = bcf$propensity, features = colnames(X), bcf = bcf,
+			X = X, treatment = z, y = y, outcome = "continuous", event_level = NULL, conf_level = conf_level,
+			overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) (if (overlap_rule == "sd") 1 else 0.05) else overlap_cut,
+			exclude_flagged = exclude_flagged, num_units = n, num_treated = sum(z), settings = c(list(use_missing_data = FALSE), if (is.null(bcf$stopped_early)) dots else settings_as_built(dots, bcf$engine_settings)), method = "bcf"), #same bits: a count of 0/1 values
+			class = "bartMachineCausal")
+	}
+	if (wait){
+		return(complete(bcf))
+	}
+	#the same build with one step more at its end
+	complete_bcf = bcf$complete
+	bcf$complete = function(result, seconds){
+		model = complete_bcf(result, seconds)
+		stopped_early = model$stopped_early
+		model = complete(model)
+		model$stopped_early = stopped_early #NULL, and so absent, unless it was
+		model
+	}
+	bcf
 }
 
 ##private: the treatment as 0 and 1

@@ -177,39 +177,59 @@ build_bart_machine_multiclass = function(X, y, method, class_order, reference_cl
 	}
 	args_template = args
 	args_template$verbose = FALSE
+	args_template$wait = TRUE #nothing is sampled for the template
 	if (is.null(args_template$sample_k)){ #the default draws k for binary classification only (the engine's multiclass_options)
 		args_template$sample_k = FALSE
 	}
 	model = do.call(build_bart_machine_without_gibbs_sampling,
 		c(list(X = X, y = factor(ifelse(y == y_levels[1], 1, 0), levels = c(1, 0))), args_template))
-	p = model$p
-	fit = bart_multiclass_build_cpp(unname(model$model_matrix_training_data[, seq_len(p), drop = FALSE]), as.integer(y) - 1L,
-		model$engine_settings, K, method, if (is.null(class_order)) integer(0) else match(class_order, y_levels) - 1L,
-		if (is.null(reference_class)) -1L else match(reference_class, y_levels) - 1L, list(), as.integer(bart_machine_num_cores()), verbose)
-	fit$id = bart_fresh_id_cpp()
-	if (!is.null(fit$covariances)){
-		utility_classes = y_levels[fit$forest_class + 1L]
-		dimnames(fit$covariances) = list(utility_classes, utility_classes, NULL)
+	inputs = list(x = training_predictors(model), y = as.integer(y) - 1L, settings = model$engine_settings, num_classes = K, method = method,
+		class_order = if (is.null(class_order)) integer(0) else match(class_order, y_levels) - 1L,
+		reference_class = if (is.null(reference_class)) -1L else match(reference_class, y_levels) - 1L)
+	fit = if (planning_build()) list(id = inputs, num_samples = inputs$settings$num_samples) else
+		do.call(bart_multiclass_build_cpp, c(inputs, list(prior = list(), num_cores = as.integer(bart_machine_num_cores()), verbose = verbose, background = isFALSE(args$wait))))
+	#the rest needs the draws. built: the chains and draws of a model that was stopped early
+	complete = function(fit, built = NULL){
+		if (!is.null(built)){
+			model$num_chains = model$engine_settings$num_chains = built$num_chains
+			model$num_iterations_after_burn_in = model$engine_settings$num_samples = built$num_samples
+			model$num_gibbs = model$num_burn_in + built$num_samples
+		}
+		fit$id = bart_fresh_id_cpp()
+		if (!is.null(fit$covariances)){
+			utility_classes = y_levels[fit$forest_class + 1L]
+			dimnames(fit$covariances) = list(utility_classes, utility_classes, NULL)
+		}
+		model$fit = fit
+		model$y = y
+		model$y_levels = y_levels
+		model$pred_type = "multiclass"
+		model$multiclass_method = method
+		model$class_order = class_order
+		model$reference_class = reference_class
+		model$probit_num_mc = PROBIT_NUM_MC_DEFAULT
+		model$run_in_sample = args$run_in_sample
+		model$confusion_matrix = NULL
+		model$misclassification_error = NULL
+		if (args$run_in_sample){
+			p_hat_train = multiclass_posterior(model, X, with_draws = FALSE)$y_hat
+			model$p_hat_train = p_hat_train
+			model$y_hat_train = multiclass_labels(model, p_hat_train)
+			errors = multiclass_errors(model, y, p_hat_train)
+			model$confusion_matrix = errors$confusion_matrix
+			model$misclassification_error = errors$misclassification_error
+		}
+		model
 	}
-	model$fit = fit
-	model$y = y
-	model$y_levels = y_levels
-	model$pred_type = "multiclass"
-	model$multiclass_method = method
-	model$class_order = class_order
-	model$reference_class = reference_class
-	model$probit_num_mc = PROBIT_NUM_MC_DEFAULT
-	model$run_in_sample = args$run_in_sample
-	model$confusion_matrix = NULL
-	model$misclassification_error = NULL
-	if (args$run_in_sample){
-		p_hat_train = multiclass_posterior(model, X, with_draws = FALSE)$y_hat
-		model$p_hat_train = p_hat_train
-		model$y_hat_train = multiclass_labels(model, p_hat_train)
-		errors = multiclass_errors(model, y, p_hat_train)
-		model$confusion_matrix = errors$confusion_matrix
-		model$misclassification_error = errors$misclassification_error
+	if (isFALSE(args$wait)){
+		sizes = if (method == "sequential") rev(cumsum(rev(as.numeric(counts[class_order]))))[-K] #same bits: a sum of counts, exact. The records of each binary model
+		return(new_background_fit(fit, function(fit, built, seconds){
+			model = complete(fit, built)
+			model$time_to_build = seconds
+			model
+		}, models = if (method == "sequential") paste(class_order[-K], "vs later"), work = if (is.null(sizes)) 1 else sizes))
 	}
+	model = complete(fit)
 	model$time_to_build = Sys.time() - t0
 	model
 }
@@ -540,7 +560,7 @@ build_bart_machine_cv_multiclass = function(X, y, dots, num_trees_cvs, k_cvs, nu
 	if (verbose){
 		cat("  bartMachine CV (multiclass, ", method, "): ", nrow(grid), " settings x ", length(unique(folds_vec)), " folds\n", sep = "")
 	}
-	errors = bart_multiclass_cross_validate_cpp(unname(template$model_matrix_training_data[, seq_len(template$p), drop = FALSE]), as.integer(y) - 1L,
+	errors = cross_validate_by_engine("bart_multiclass_cross_validate_cpp", template, unname(template$model_matrix_training_data[, seq_len(template$p), drop = FALSE]), as.integer(y) - 1L,
 		settings, length(y_levels), method, if (is.null(class_order)) integer(0) else match(class_order, y_levels) - 1L,
 		if (is.null(reference_class)) -1L else match(reference_class, y_levels) - 1L, as.integer(folds_vec), PROBIT_NUM_MC_DEFAULT,
 		as.integer(bart_machine_num_cores()))
@@ -550,7 +570,7 @@ build_bart_machine_cv_multiclass = function(X, y, dots, num_trees_cvs, k_cvs, nu
 	if (verbose){
 		cat("  bartMachine CV win: k: ", grid$k[best], " m: ", grid$num_trees[best], if (length(alpha_cvs) > 1) paste0(" alpha: ", grid$alpha[best]), "\n", sep = "")
 	}
-	model = do.call(build_bart_machine, c(list(X = X, y = y, num_trees = grid$num_trees[best], k = grid$k[best], alpha = grid$alpha[best],
+	model = build_chosen_model(c(list(X = X, y = y, num_trees = grid$num_trees[best], k = grid$k[best], alpha = grid$alpha[best],
 		verbose = verbose), common, mc))
 	cv_stats = cbind(k = grid$k, num_trees = grid$num_trees, alpha = grid$alpha, errors, oos_error = oos_errors,
 		`% diff with lowest` = (oos_errors - oos_errors[best]) / oos_errors[best] * 100)

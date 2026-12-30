@@ -25,7 +25,8 @@ bart_machine_bcf(
   num_chains = NULL,
   seed = NULL,
   verbose = getOption("bartMachine.verbose", TRUE),
-  keep_leaf_y_avg = FALSE
+  keep_leaf_y_avg = FALSE,
+  wait = TRUE
 )
 
 \method{print}{bartMachineBCF}(x, ...)
@@ -45,6 +46,8 @@ bart_machine_bcf(
 \item{num_effect_trees, effect_alpha, effect_beta, effect_k}{The same for the treatment effect \eqn{b(x)}.}
 
 \item{num_burn_in, num_samples, q, nu, num_chains, seed, verbose, keep_leaf_y_avg}{As in \code{\link{build_bart_machine}}.}
+
+\item{wait}{If \code{FALSE}, the function returns at once and the models are built in the background: see \code{\link{bart_machine_progress}}.}
 
 \item{x}{An object of class ``bartMachineBCF''.}
 

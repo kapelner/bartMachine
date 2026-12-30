@@ -136,11 +136,8 @@ test_that("a build cannot be used in a fork or in another session", {
 })
 
 test_that("what cannot be built in the background is refused", {
-	expect_error(bartMachine(X, factor(rep(c("a", "b", "c"), length.out = n)), verbose = FALSE, wait = FALSE), "unordered classes")
-	expect_error(fit(soft_splits = TRUE, wait = FALSE), "soft_splits")
-	expect_error(bartMachineCV(X, y, verbose = FALSE, wait = FALSE), "cross-validation")
-	expect_error(k_fold_cv(X, y, k_folds = 2, wait = FALSE), "cross-validation")
-	expect_error(k_fold_cv(X, y, k_folds = 2, quantile = 0.5, wait = FALSE), "cross-validation")
+	expect_error(k_fold_cv(X, y, k_folds = 2, wait = FALSE), "returns errors, not a model")
+	expect_error(k_fold_cv(X, y, k_folds = 2, quantile = 0.5, wait = FALSE), "returns errors, not a model")
 	expect_error(fit(wait = NA))
 	expect_error(bart_machine_wait(fit(num_samples = 10)), "complete already")
 	expect_error(bart_machine_progress(1), "build must be")

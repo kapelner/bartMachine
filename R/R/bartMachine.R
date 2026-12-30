@@ -220,8 +220,7 @@
 #'   \code{\link{bart_predict_for_test_data}}, \code{\link{get_sigsqs}}, \code{print} and \code{summary} work with such a model; other functions, and settings
 #'   that soft splits do not support, stop with an error. Default is \code{FALSE}.
 #' @param wait If \code{TRUE}, the default, the function returns the model once it is built. If \code{FALSE}, it returns at once and the model is built in the background:
-#'   see \code{\link{bart_machine_progress}} for how to follow it, stop it early and get the model. Not for responses with more than two unordered classes or
-#'   \code{soft_splits = TRUE}.
+#'   see \code{\link{bart_machine_progress}} for how to follow it, stop it early and get the model.
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #' @param num_iterations_after_burn_in The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.
 #'
@@ -715,6 +714,8 @@ bartMachine = function(
 #'   \code{\link{bartMachine}}), which doubles the grid. Default is \code{NULL}: every model has the default of \code{sparse}, or the one given through \code{\dots};
 #'   giving both is an error. As with \code{num_cuts_cvs}, a \code{search} is run with its whole budget for each combination of \code{num_cuts}, \code{sample_k} and
 #'   \code{sparse}, and a tie goes to the earlier value. Not for multiclass models.
+#' @param wait If \code{FALSE}, the function returns at once, and the cross-validation and then the model with the best setting run in the background: see
+#'   \code{\link{bart_machine_progress}}.
 #' @param \dots Additional arguments to be passed to \code{bartMachine}.
 #'
 #' @section The default grids:
@@ -825,12 +826,13 @@ bartMachineCV = function(X = NULL, y = NULL, Xy = NULL,
    share_models = TRUE,
    num_cuts_cvs = list(NULL),
    sample_k_cvs = NULL,
-   sparse_cvs = NULL){
+   sparse_cvs = NULL,
+   wait = TRUE){
   more = accept_old_names(list(...), pass_on = TRUE)
   do.call(build_bart_machine_cv, c(list(X = X, y = y, Xy = Xy, num_trees_cvs = num_trees_cvs, k_cvs = k_cvs, nu_q_cvs = nu_q_cvs,
 	   k_folds = k_folds, folds_vec = folds_vec, use_xoshiro = use_xoshiro, verbose = verbose,
 	   num_chains = num_chains, dispersed_starts = dispersed_starts, thin = thin, search = search, search_budget = search_budget,
-	   cv_chain_share = cv_chain_share, share_models = share_models, sample_k_cvs = sample_k_cvs, sparse_cvs = sparse_cvs),
+	   cv_chain_share = cv_chain_share, share_models = share_models, sample_k_cvs = sample_k_cvs, sparse_cvs = sparse_cvs, wait = wait),
 	   #not given: an alpha given through ... is then used (see resolve_alpha_cvs)
 	   if (missing(alpha_cvs)) list(alpha_cvs = NULL) else list(alpha_cvs = alpha_cvs),
 	   #likewise num_cuts (see resolve_num_cuts_cvs)

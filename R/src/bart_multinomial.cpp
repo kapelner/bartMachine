@@ -119,7 +119,7 @@ class MultinomialChain {
  public:
   MultinomialChain(const MultinomialSpec& spec, std::shared_ptr<const Predictors> x, const std::vector<std::shared_ptr<const Response>>& responses,
                    const std::vector<int>& y, int c)
-      : spec_(spec), y_(y), n_(x->n()), d_(spec.num_utilities()), num_kept_(spec.model.num_kept(c)) {
+      : spec_(spec), y_(y), n_(x->n()), d_(spec.num_utilities()), num_iterations_(spec.model.num_iterations()), num_kept_(spec.model.num_kept(c)) {
     const std::int64_t seed = derive_seed(spec.model.seed, c);
     for (int k = 0; k < d_; k++) {
       chains_.push_back(std::make_unique<Chain>(x, responses[k], spec.model.settings, spec.model.num_iterations(), num_kept_, Rng(seed, k)));
@@ -149,8 +149,7 @@ class MultinomialChain {
 
   // One forest (or the setup of all) per call; false once done
   bool advance() {
-    const int num_iterations = spec_.model.num_iterations();
-    if (iteration_ > num_iterations) {
+    if (iteration_ > num_iterations_) {
       return false;
     }
     if (iteration_ == 0) {
@@ -159,7 +158,7 @@ class MultinomialChain {
         fit_of(k);
       }
       end_of_iteration();
-      return iteration_ <= num_iterations;
+      return iteration_ <= num_iterations_;
     }
     update_utility(next_);
     chains_[next_]->set_working_response(z_);
@@ -174,9 +173,16 @@ class MultinomialChain {
       sample_sigma();
     }
     end_of_iteration();
-    return iteration_ <= num_iterations;
+    return iteration_ <= num_iterations_;
   }
   int iteration() const { return iteration_ - 1; }
+  void end_at(int iteration, int num_kept) {  // as Chain::end_at
+    for (std::unique_ptr<Chain>& chain : chains_) {
+      chain->end_at(iteration, num_kept);
+    }
+    num_iterations_ = iteration;
+    num_kept_ = std::min(num_kept_, num_kept);
+  }
   Chain& chain(int k) { return *chains_[k]; }
   const std::vector<double>& kept_sigmas() const { return kept_sigmas_; }
   const std::vector<double>& sigma22() const { return sigma22_; }
@@ -313,7 +319,8 @@ class MultinomialChain {
 
   const MultinomialSpec& spec_;
   const std::vector<int>& y_;
-  const int n_, d_, num_kept_;
+  const int n_, d_;
+  int num_iterations_, num_kept_;  // the last iteration, and the samples to keep: end_at() lowers them
   std::vector<std::unique_ptr<Chain>> chains_;
   std::unique_ptr<Rng> rng_;
   std::vector<double> w_, g_;  // the utilities and their means, n x D
@@ -339,6 +346,7 @@ class MultinomialJob : public Job {
     return false;
   }
   int progress() const override { return chain_ ? chain_->iteration() : iterations_; }
+  void end_at(int iteration, int num_kept) override { chain_->end_at(iteration, num_kept); }
 
  private:
   std::unique_ptr<MultinomialChain> chain_;
@@ -384,7 +392,8 @@ std::vector<double> cholesky(const double* a, int d) {
 }
 
 MultinomialResult build_multinomial(const MultinomialSpec& spec_in, std::shared_ptr<const Predictors> x, const std::vector<int>& y,
-                                    int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {
+                                    int num_threads, const std::function<void(const std::vector<int>&)>& between_slices,
+                                    const std::atomic<bool>* stop, ModelSpec* built) {
   using namespace multinomial_detail;
   MultinomialSpec spec = spec_in;
   if (!spec.model.settings.classification) {
@@ -414,33 +423,38 @@ MultinomialResult build_multinomial(const MultinomialSpec& spec_in, std::shared_
     }
     responses.push_back(std::make_shared<const Response>(std::move(is_k), spec.model.settings));
   }
-  const int num_chains = spec.model.num_chains;
   struct ChainOut {
     std::vector<ForestArrays> forests;
     std::vector<double> sigmas, sigma22;
     std::vector<std::vector<int>> num_leaves;
     std::vector<std::vector<unsigned char>> mh_record;
   };
-  std::vector<ChainOut> outs(num_chains);
-  run_jobs(num_chains, num_threads, "Gibbs chain",
-           [&](int c) -> std::unique_ptr<Job> {
-             return std::make_unique<MultinomialJob>(spec, x, responses, y, c, [&outs, c, d](MultinomialChain& chain) {
-               ChainOut& o = outs[c];
-               for (int k = 0; k < d; k++) {
-                 o.forests.push_back(std::move(chain.chain(k).kept()));
-                 o.num_leaves.push_back(chain.chain(k).num_leaves());
-                 o.mh_record.push_back(chain.chain(k).mh_record());
-               }
-               o.sigmas = chain.kept_sigmas();
-               o.sigma22 = chain.sigma22();
-             });
-           },
-           between_slices);
+  std::vector<ChainOut> outs(spec.model.num_chains);
+  const EarlyEnd end = run_chains(
+      spec.model, num_threads,
+      [&](int c) -> std::unique_ptr<Job> {
+        return std::make_unique<MultinomialJob>(spec, x, responses, y, c, [&outs, c, d](MultinomialChain& chain) {
+          ChainOut& o = outs[c];
+          for (int k = 0; k < d; k++) {
+            o.forests.push_back(std::move(chain.chain(k).kept()));
+            o.num_leaves.push_back(chain.chain(k).num_leaves());
+            o.mh_record.push_back(chain.chain(k).mh_record());
+          }
+          o.sigmas = chain.kept_sigmas();
+          o.sigma22 = chain.sigma22();
+        });
+      },
+      between_slices, stop, true);
+  tell_built(built, spec_in.model, end);
   MultinomialResult out;
   out.forests.resize(d);
-  for (int c = 0; c < num_chains; c++) {
+  const std::size_t rows = static_cast<std::size_t>(end.built.num_iterations()) + 1;
+  for (int c : end.chains) {
     ChainOut& o = outs[c];
+    keep_rows(o.sigma22, rows);
     for (int k = 0; k < d; k++) {
+      keep_rows(o.num_leaves[k], rows);
+      keep_rows(o.mh_record[k], rows, spec.model.settings.num_trees);
       append_forest(out.forests[k], o.forests[k]);
       out.num_leaves.insert(out.num_leaves.end(), o.num_leaves[k].begin(), o.num_leaves[k].end());
       out.mh_record.insert(out.mh_record.end(), o.mh_record[k].begin(), o.mh_record[k].end());

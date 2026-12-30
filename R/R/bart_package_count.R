@@ -47,6 +47,7 @@ COUNT_FAMILIES = c("poisson", "negative_binomial")
 #'   \code{k}, \code{mh_prob_steps}, \code{num_chains}, \code{thin}, \code{num_cuts}, \code{change_any_node}, \code{sparse},
 #'   \code{mem_cache_for_speed}, \code{seed}, \code{cov_prior_vec}, \code{interaction_constraints}, \code{use_missing_data},
 #'   \code{missing_indicators} and \code{keep_leaf_y_avg}.
+#' @param wait If \code{FALSE}, the function returns at once and the model is built in the background: see \code{\link{bart_machine_progress}}.
 #'
 #' @return An object of class \code{bartMachineCount}: a list with the engine's \code{model} (its \code{forest} gives \eqn{\log f(x)}), its
 #'   \code{features}, \code{base_rate} (\eqn{\mu_0}{mu_0}), \code{prior_sd} as used, \code{dispersion} (negative binomial: the posterior draws of
@@ -72,7 +73,9 @@ COUNT_FAMILIES = c("poisson", "negative_binomial")
 #' summary(model)
 #' }
 #' @export
-bart_machine_count = function(X, y, family = "poisson", exposure = NULL, prior_sd = NULL, dispersion_prior = c(5, 3), conf_level = 0.95, ...){
+bart_machine_count = function(X, y, family = "poisson", exposure = NULL, prior_sd = NULL, dispersion_prior = c(5, 3), conf_level = 0.95, ...,
+		wait = TRUE){
+	assert_flag(wait)
 	dots = list(...)
 	no_effect = intersect(names(dots), c("q", "nu", "s_sq_y", "sig_sq_est", "impute_for_lm"))
 	if (length(no_effect)){
@@ -93,11 +96,12 @@ bart_machine_count = function(X, y, family = "poisson", exposure = NULL, prior_s
 	assert_numeric(dispersion_prior, lower = .Machine$double.eps, finite = TRUE, any.missing = FALSE, len = 2)
 	assert_number(conf_level, lower = 0, upper = 1)
 	fit = bart_count_fit_cpp(columns, nrow(X), as.numeric(y), count_exposure(exposure, nrow(X)), settings$options, family == "negative_binomial",
-		if (is.null(prior_sd)) NaN else prior_sd, as.numeric(dispersion_prior), as.integer(bart_machine_num_cores()))
-	structure(list(model = fit$model, features = fit$features, family = family, base_rate = bart_exp_cpp(fit$ln_base_rate), ln_base_rate = fit$ln_base_rate,
+		if (is.null(prior_sd)) NaN else prior_sd, as.numeric(dispersion_prior), as.integer(bart_machine_num_cores()), background = !wait)
+	complete = function(fit, built) structure(list(model = fit$model, features = fit$features, family = family, base_rate = bart_exp_cpp(fit$ln_base_rate), ln_base_rate = fit$ln_base_rate,
 		prior_sd = fit$prior_sd, dispersion = if (family == "poisson") NULL else fit$dispersion, dispersion_trace = fit$dispersion_trace,
-		dispersion_prior = dispersion_prior, X = X, y = y, exposure = exposure, conf_level = conf_level, settings = settings$arguments,
+		dispersion_prior = dispersion_prior, X = X, y = y, exposure = exposure, conf_level = conf_level, settings = settings_as_built(settings$arguments, built),
 		num_rows = length(y)), class = "bartMachineCount")
+	complete_or_background(wait, fit, complete)
 }
 
 ##private: the exposures as the engine takes them: none, or a positive number per row

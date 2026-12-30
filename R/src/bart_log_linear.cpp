@@ -39,7 +39,7 @@ struct LogLinearModel {
 
 class LogLinearChain {
  public:
-  LogLinearChain(const LogLinearModel& m, int c) : m_(m), n_(m.x->n()), d_(static_cast<int>(m.counts.size())), num_kept_(m.spec.num_kept(c)) {
+  LogLinearChain(const LogLinearModel& m, int c) : m_(m), n_(m.x->n()), d_(static_cast<int>(m.counts.size())), num_iterations_(m.spec.num_iterations()), num_kept_(m.spec.num_kept(c)) {
     const std::int64_t seed = derive_seed(m.spec.seed, c);
     for (int k = 0; k < d_; k++) {
       chains_.push_back(std::make_unique<Chain>(m.x, m.response, m.spec.settings, m.spec.num_iterations(), num_kept_, Rng(seed, k)));
@@ -57,8 +57,7 @@ class LogLinearChain {
 
   // Some trees of one forest (or the set-up of all) per call; false once done
   bool advance() {
-    const int num_iterations = m_.spec.num_iterations();
-    if (iteration_ > num_iterations) {
+    if (iteration_ > num_iterations_) {
       return false;
     }
     if (iteration_ == 0) {
@@ -72,7 +71,7 @@ class LogLinearChain {
         chains_[0]->set_working_response(work_);
       }
       end_of_iteration();
-      return iteration_ <= num_iterations;
+      return iteration_ <= num_iterations_;
     }
     if (!latent_drawn_) {
       if (m_.logit) {
@@ -97,9 +96,16 @@ class LogLinearChain {
     next_ = 0;
     latent_drawn_ = false;
     end_of_iteration();
-    return iteration_ <= num_iterations;
+    return iteration_ <= num_iterations_;
   }
   int iteration() const { return iteration_ - 1; }
+  void end_at(int iteration, int num_kept) {  // as Chain::end_at
+    for (std::unique_ptr<Chain>& chain : chains_) {
+      chain->end_at(iteration, num_kept);
+    }
+    num_iterations_ = iteration;
+    num_kept_ = std::min(num_kept_, num_kept);
+  }
   Chain& chain(int k) { return *chains_[k]; }
   const std::vector<double>& kept_dispersion() const { return kept_dispersion_; }
   const std::vector<double>& dispersion_trace() const { return dispersion_trace_; }
@@ -186,7 +192,8 @@ class LogLinearChain {
   }
 
   const LogLinearModel& m_;
-  const int n_, d_, num_kept_;
+  const int n_, d_;
+  int num_iterations_, num_kept_;  // the last iteration, and the samples to keep: end_at() lowers them
   std::vector<std::unique_ptr<Chain>> chains_;
   std::unique_ptr<Rng> rng_;
   std::vector<double> log_f_;  // the sums of the trees, n x D
@@ -211,6 +218,7 @@ class LogLinearJob : public Job {
     return false;
   }
   int progress() const override { return chain_ ? chain_->iteration() : iterations_; }
+  void end_at(int iteration, int num_kept) override { chain_->end_at(iteration, num_kept); }
 
  private:
   std::unique_ptr<LogLinearChain> chain_;
@@ -270,7 +278,8 @@ void softmax(const double* g, int num_classes, double* p) {
 }
 
 MultinomialResult build_logit(const ModelSpec& model, int num_classes, std::shared_ptr<const Predictors> x, const std::vector<int>& y, int num_threads,
-                              const std::function<void(const std::vector<int>&)>& between_slices) {
+                              const std::function<void(const std::vector<int>&)>& between_slices,
+                              const std::atomic<bool>* stop, ModelSpec* built) {
   using namespace log_linear_detail;
   LogLinearModel m;
   m.spec = model;
@@ -296,21 +305,27 @@ MultinomialResult build_logit(const ModelSpec& model, int num_classes, std::shar
     std::vector<std::vector<unsigned char>> mh_record;
   };
   std::vector<ChainOut> outs(m.spec.num_chains);
-  run_jobs(m.spec.num_chains, num_threads, "Gibbs chain",
-           [&](int c) -> std::unique_ptr<Job> {
-             return std::make_unique<LogLinearJob>(m, c, [&outs, c, num_classes](LogLinearChain& chain) {
-               for (int k = 0; k < num_classes; k++) {
-                 outs[c].forests.push_back(std::move(chain.chain(k).kept()));
-                 outs[c].num_leaves.push_back(chain.chain(k).num_leaves());
-                 outs[c].mh_record.push_back(chain.chain(k).mh_record());
-               }
-             });
-           },
-           between_slices);
+  const EarlyEnd end = run_chains(
+      m.spec, num_threads,
+      [&](int c) -> std::unique_ptr<Job> {
+        return std::make_unique<LogLinearJob>(m, c, [&outs, c, num_classes](LogLinearChain& chain) {
+          for (int k = 0; k < num_classes; k++) {
+            outs[c].forests.push_back(std::move(chain.chain(k).kept()));
+            outs[c].num_leaves.push_back(chain.chain(k).num_leaves());
+            outs[c].mh_record.push_back(chain.chain(k).mh_record());
+          }
+        });
+      },
+      between_slices, stop, true);
+  tell_built(built, model, end);
   MultinomialResult out;
   out.forests.resize(num_classes);
-  for (ChainOut& o : outs) {
+  const std::size_t rows = static_cast<std::size_t>(end.built.num_iterations()) + 1;
+  for (int c : end.chains) {
+    ChainOut& o = outs[c];
     for (int k = 0; k < num_classes; k++) {
+      keep_rows(o.num_leaves[k], rows);
+      keep_rows(o.mh_record[k], rows, m.spec.settings.num_trees);
       multinomial_detail::append_forest(out.forests[k], o.forests[k]);
       out.num_leaves.insert(out.num_leaves.end(), o.num_leaves[k].begin(), o.num_leaves[k].end());
       out.mh_record.insert(out.mh_record.end(), o.mh_record[k].begin(), o.mh_record[k].end());
@@ -339,7 +354,7 @@ double count_log_range(const std::vector<double>& y, const std::vector<double>& 
 }
 
 CountResult build_count(const CountSpec& spec, std::shared_ptr<const Predictors> x, const std::vector<double>& y, int num_threads,
-                        const std::function<void(const std::vector<int>&)>& between_slices) {
+                        const std::function<void(const std::vector<int>&)>& between_slices, const std::atomic<bool>* stop, ModelSpec* built) {
   using namespace log_linear_detail;
   LogLinearModel m;
   m.spec = spec.model;
@@ -390,21 +405,29 @@ CountResult build_count(const CountSpec& spec, std::shared_ptr<const Predictors>
     std::vector<double> split_prob_sums, concentrations, dispersion, dispersion_trace;
   };
   std::vector<ChainOut> outs(m.spec.num_chains);
-  run_jobs(m.spec.num_chains, num_threads, "Gibbs chain",
-           [&](int c) -> std::unique_ptr<Job> {
-             return std::make_unique<LogLinearJob>(m, c, [&outs, c](LogLinearChain& chain) {
-               Chain& trees = chain.chain(0);
-               outs[c] = {std::move(trees.kept()), trees.num_leaves(), trees.mh_record(), trees.split_prob_sums(), trees.concentrations(),
-                          chain.kept_dispersion(), chain.dispersion_trace()};
-             });
-           },
-           between_slices);
+  const EarlyEnd end = run_chains(
+      m.spec, num_threads,
+      [&](int c) -> std::unique_ptr<Job> {
+        return std::make_unique<LogLinearJob>(m, c, [&outs, c](LogLinearChain& chain) {
+          Chain& trees = chain.chain(0);
+          outs[c] = {std::move(trees.kept()), trees.num_leaves(), trees.mh_record(), trees.split_prob_sums(), trees.concentrations(),
+                     chain.kept_dispersion(), chain.dispersion_trace()};
+        });
+      },
+      between_slices, stop);
+  tell_built(built, spec.model, end);
   ModelResult& r = out.model;
   r.scale.classification = false;  // the sum of the trees itself
   r.scale.y_min = -0.5;
   r.scale.y_max = 0.5;
   const auto append = [](auto& to, const auto& from) { to.insert(to.end(), from.begin(), from.end()); };
-  for (ChainOut& o : outs) {
+  const std::size_t rows = static_cast<std::size_t>(end.built.num_iterations()) + 1;
+  for (int c : end.chains) {
+    ChainOut& o = outs[c];
+    keep_rows(o.num_leaves, rows);
+    keep_rows(o.mh_record, rows, m.spec.settings.num_trees);
+    keep_rows(o.concentrations, rows);
+    keep_rows(o.dispersion_trace, rows);
     multinomial_detail::append_forest(r.forest, o.forest);
     append(r.num_leaves, o.num_leaves);
     append(r.mh_record, o.mh_record);
@@ -413,7 +436,7 @@ CountResult build_count(const CountSpec& spec, std::shared_ptr<const Predictors>
     append(out.dispersion_trace, o.dispersion_trace);
     r.split_probs.resize(o.split_prob_sums.size(), 0.0);
     for (std::size_t j = 0; j < o.split_prob_sums.size(); j++) {
-      r.split_probs[j] += o.split_prob_sums[j] / m.spec.num_samples;
+      r.split_probs[j] += o.split_prob_sums[j] / end.built.num_samples;
     }
   }
   return out;

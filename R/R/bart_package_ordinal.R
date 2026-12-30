@@ -44,7 +44,7 @@ cross_validate_ordinal_grid = function(X, y, folds_vec, grid, args, verbose, cha
 	if (is.null(grid)){
 		grid = as.data.frame(setup$template[c("num_trees", "k", "alpha")])
 	}
-	probabilities = bart_ordinal_cross_validate_cpp(setup$x, setup$settings, setup$parts, setup$fold, setup$num_folds,
+	probabilities = cross_validate_by_engine("bart_ordinal_cross_validate_cpp", setup$template, setup$x, setup$settings, setup$parts, setup$fold, setup$num_folds,
 		cbind(grid$k, grid$alpha, grid$num_trees), as.integer(bart_machine_num_cores()), verbose)
 	dimnames(probabilities) = list(NULL, setup$template$y_levels, NULL)
 	list(probabilities = probabilities, template = setup$template)
@@ -53,7 +53,7 @@ cross_validate_ordinal_grid = function(X, y, folds_vec, grid, args, verbose, cha
 ##private: search_hyperparameters() for an ordinal response
 search_ordinal_hyperparameters = function(X, y, folds_vec, grid, method, budget, loss, args, verbose, chain_share = 1){
 	setup = ordinal_cv_setup(X, y, folds_vec, as.list(grid[1, c("num_trees", "k", "alpha")]), args, chain_share)
-	trials_data_frame(bart_ordinal_search_cpp(setup$x, setup$settings, setup$parts, setup$fold, setup$num_folds, search_ranges(grid), method, budget, loss,
+	trials_data_frame(cross_validate_by_engine("bart_ordinal_search_cpp", setup$template, setup$x, setup$settings, setup$parts, setup$fold, setup$num_folds, search_ranges(grid), method, budget, loss,
 		setup$settings$seed, as.integer(bart_machine_num_cores()), verbose))
 }
 

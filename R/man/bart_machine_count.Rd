@@ -12,7 +12,8 @@ bart_machine_count(
   prior_sd = NULL,
   dispersion_prior = c(5, 3),
   conf_level = 0.95,
-  ...
+  ...,
+  wait = TRUE
 )
 }
 \arguments{
@@ -34,6 +35,8 @@ bart_machine_count(
 \code{k}, \code{mh_prob_steps}, \code{num_chains}, \code{thin}, \code{num_cuts}, \code{change_any_node}, \code{sparse},
 \code{mem_cache_for_speed}, \code{seed}, \code{cov_prior_vec}, \code{interaction_constraints}, \code{use_missing_data},
 \code{missing_indicators} and \code{keep_leaf_y_avg}.}
+
+\item{wait}{If \code{FALSE}, the function returns at once and the model is built in the background: see \code{\link{bart_machine_progress}}.}
 }
 \value{
 An object of class \code{bartMachineCount}: a list with the engine's \code{model} (its \code{forest} gives \eqn{\log f(x)}), its
