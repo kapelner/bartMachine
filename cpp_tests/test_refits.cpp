@@ -367,7 +367,7 @@ TEST_CASE("the log densities of cross-validation are those of held_out") {
                                              {3, 3, bart::chisq_quantile(0.1, 3), 0.95, 5}};
   for (const int variance_trees : {0, 5}) {
     for (const bool log_response : {false, true}) {
-      const bart::CvNoise noise{variance_trees, log_response};
+      const bart::CvNoise noise{variance_trees, log_response, log_response ? 0.5 : 1.5};
       std::vector<double> own, again, shared;
       const std::vector<double> y_hat = bart::cross_validate(s, d, fold, 4, grid, 1, SILENT, 2, noise, &own);
       CHECK(y_hat == bart::cross_validate(s, d, fold, 4, grid, 3, SILENT, 2, noise, &again));
@@ -378,6 +378,7 @@ TEST_CASE("the log densities of cross-validation are those of held_out") {
         h.y = d.y;
         h.prior_variance = d.prior_variance;
         h.parts.variance_trees = variance_trees;
+        h.parts.variance_prior_sd = noise.variance_prior_sd;
         h.log_response = log_response;
         bart::HeldOutOptions o;
         o.fold = fold;

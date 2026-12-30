@@ -912,6 +912,9 @@ void cv_results(const Options& options, const Results& stats, Json& of_model, co
     if (options.has("num_variance_trees")) {
       chosen.push_back("num_variance_trees(" + std::to_string(options.integer("num_variance_trees", 0)) + ")");
     }
+    if (options.has("variance_prior_sd")) {
+      chosen.push_back("variance_prior_sd(" + shortest(options.number("variance_prior_sd", 0)) + ")");
+    }
   }
   s.set("best_options", join(chosen));
   s.set("best_loss", stats["oos_error"].at(0));
@@ -1056,8 +1059,10 @@ bool is_extended(const Options& options) {
       return true;
     }
   }
-  if (options.has("num_variance_trees") && !options.has("heteroskedastic_cvs")) {
-    throw Fail(198, "option num_variance_trees() needs option heteroskedastic");
+  for (const char* of_forest : {"num_variance_trees", "variance_prior_sd"}) {
+    if (options.has(of_forest) && !options.has("heteroskedastic_cvs")) {
+      throw Fail(198, std::string("option ") + of_forest + "() needs option heteroskedastic");
+    }
   }
   if (options.has("ordinal_link")) {
     throw Fail(198, "option ordinal_link() needs option ordinal");
@@ -1091,8 +1096,10 @@ void check_extended(const Options& options, const Texts& indepvars) {
       throw Fail(198, std::string("option ") + other + "() is not allowed with a model of this kind");
     }
   }
-  if (options.has("num_variance_trees") && !options.has("heteroskedastic") && !options.has("heteroskedastic_cvs")) {
-    throw Fail(198, "option num_variance_trees() needs option heteroskedastic");
+  for (const char* of_forest : {"num_variance_trees", "variance_prior_sd"}) {
+    if (options.has(of_forest) && !options.has("heteroskedastic") && !options.has("heteroskedastic_cvs")) {
+      throw Fail(198, std::string("option ") + of_forest + "() needs option heteroskedastic");
+    }
   }
   if (options.has("ordinal_link") && !options.has("ordinal")) {
     throw Fail(198, "option ordinal_link() needs option ordinal");
@@ -1203,6 +1210,7 @@ void fit_extended(const Options& options, bool by_cv, const std::string& name, c
   e.y_upper = upper.empty() ? nullptr : upper.data();
   e.heteroskedastic = options.has("heteroskedastic") ? 1 : 0;
   e.num_variance_trees = options.integer("num_variance_trees", e.num_variance_trees);
+  e.variance_prior_sd = options.number("variance_prior_sd", e.variance_prior_sd);
   const std::string link = options.word("ordinal_link", "probit");
   if (link != "probit" && link != "cloglog") {
     throw Fail(198, "option ordinal_link() must be probit or cloglog");
@@ -1302,7 +1310,7 @@ void fit_model(bool by_cv) {
                     {"random_intercepts", "word"}}, COMMON);
   if (by_cv) {
     own = with(own, {{"num_trees_cvs", "ints"}, {"k_cvs", "reals"}, {"nu_q_cvs", "reals"}, {"alpha_cvs", "reals"}, {"num_cuts_cvs", "ints"}, {"sample_k_cvs", "ints"}, {"sparse_cvs", "ints"},
-                     {"heteroskedastic_cvs", "ints"}, {"heteroskedastic", "flag"}, {"num_variance_trees", "int"}, {"k_folds", "int"},
+                     {"heteroskedastic_cvs", "ints"}, {"heteroskedastic", "flag"}, {"num_variance_trees", "int"}, {"variance_prior_sd", "real"}, {"k_folds", "int"},
                      {"folds_vec", "word"}, {"genfolds", "word"}, {"loss_function", "word"}, {"prob_rule_class", "real"}, {"search", "word"}, {"search_budget", "int"},
                      {"cv_chain_share", "real"}, {"noshare_models", "flag"}});
   } else {
@@ -1310,6 +1318,7 @@ void fit_model(bool by_cv) {
     own["y_upper"] = "word";
     own["heteroskedastic"] = "flag";
     own["num_variance_trees"] = "int";
+    own["variance_prior_sd"] = "real";
   }
   const Options options = read_options(own);
   const std::string name = new_model_name(options);
@@ -1404,6 +1413,11 @@ void fit_model(bool by_cv) {
     bart_extended_options e;
     bart_extended_options_default(&e, sizeof e);
     e.num_variance_trees = options.integer("num_variance_trees", e.num_variance_trees);
+    if (cv.heteroskedastic()) {
+      e.variance_prior_sd = options.number("variance_prior_sd", e.variance_prior_sd);
+    } else if (options.has("variance_prior_sd")) {
+      throw Fail(198, "option variance_prior_sd() needs option heteroskedastic");
+    }
     bart_results* tried = nullptr;
     {
       Progress progress(options.log());
@@ -3833,13 +3847,14 @@ struct Grid {
 };
 
 // k_fold_cv [if] [in] [, k_cvs() q_cvs() nu_cvs() nu_q_cvs() alpha_cvs() num_trees_cvs() k_folds(#) folds_vec(varname) genfolds(newvar) loss_function() prob_rule_class(#)
-// generate(stub) pointwise_log_density(stub) heteroskedastic num_variance_trees(#) options]: R's k_fold_cv() at every point
+// generate(stub) pointwise_log_density(stub) heteroskedastic num_variance_trees(#) variance_prior_sd(#) options]: R's k_fold_cv() at every point
 void cv() {
   Session& s = session();
   const Fitted& fitted = current(true).ordinal() ? current(true) : current_or_log();
   const std::vector<std::pair<std::string, std::string>> in_grid = {{"k", "k"}, {"q", "q"}, {"nu", "nu"}, {"alpha", "alpha"}, {"num_trees", "num_trees"}};  // Stata's, the engine's
   Kinds own = with({{"nu_q_cvs", "reals"}, {"k_folds", "int"}, {"folds_vec", "word"}, {"genfolds", "word"}, {"generate", "word"}, {"loss_function", "word"},
-                    {"prob_rule_class", "real"}, {"pointwise_log_density", "word"}, {"heteroskedastic", "flag"}, {"num_variance_trees", "int"}}, COMMON);
+                    {"prob_rule_class", "real"}, {"pointwise_log_density", "word"}, {"heteroskedastic", "flag"}, {"num_variance_trees", "int"},
+                    {"variance_prior_sd", "real"}}, COMMON);
   for (const auto& g : in_grid) {
     own[g.first + "_cvs"] = g.first == "num_trees" ? "ints" : "reals";
   }
@@ -3889,8 +3904,10 @@ void cv() {
     throw Fail(198, "option heteroskedastic is for regressions");
   }
   const bool heteroskedastic = options.has("heteroskedastic") || fitted.heteroskedastic();
-  if (options.has("num_variance_trees") && !heteroskedastic) {
-    throw Fail(198, "option num_variance_trees() needs option heteroskedastic");
+  for (const char* of_forest : {"num_variance_trees", "variance_prior_sd"}) {
+    if (options.has(of_forest) && !heteroskedastic) {
+      throw Fail(198, std::string("option ") + of_forest + "() needs option heteroskedastic");
+    }
   }
   if (fitted.heteroskedastic() && fitted.num_variance_trees < 0 && !options.has("num_variance_trees")) {
     throw Fail(198, "the file of the model does not say how many trees its variance has: give the option num_variance_trees()");
@@ -3899,6 +3916,15 @@ void cv() {
   bart_extended_options_default(&e, sizeof e);
   e.heteroskedastic = 1;
   e.num_variance_trees = options.integer("num_variance_trees", fitted.num_variance_trees < 0 ? e.num_variance_trees : fitted.num_variance_trees);
+  if (fitted.heteroskedastic()) {  // its own prior, which its summary has if it is not the default
+    bart_results* values = nullptr;
+    check(bart_extended_summary_values(fitted.extended.get(), &values));
+    const Results of_model(values);
+    if (bart_results_index(of_model.get(), "variance_prior_sd") >= 0) {
+      e.variance_prior_sd = of_model["variance_prior_sd"].at(0);
+    }
+  }
+  e.variance_prior_sd = options.number("variance_prior_sd", e.variance_prior_sd);
   const std::string foldvar = options.word("folds_vec", ""), stub = options.word("generate", ""), density_stub = options.word("pointwise_log_density", "");
   if (!density_stub.empty() && !of_density) {
     throw Fail(198, "option pointwise_log_density() needs loss_function(log_density)");
@@ -5966,7 +5992,7 @@ void summary_values() {
                                        : bart_summary_values(fitted.model.get(), options.number("prob_rule_class", 0.5), &out));
   const Results r(out);
   const auto value = [&](const char* name) { return !causal && bart_results_index(r.get(), name) >= 0 ? r[name].at(0) : NONE; };
-  for (const char* name : {"n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build", "use_missing_data", "rhat", "sig_sq_est", "sigsq_mean", "num_clusters_mean", "L1_err", "L2_err", "rmse", "PseudoRsq", "normality_p_val", "zero_mean_p_val", "misclassification_error", "quantile", "prior_k", "check_loss", "PseudoR1", "share_below"}) {
+  for (const char* name : {"n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "num_cores", "thin", "time_to_build", "use_missing_data", "rhat", "sig_sq_est", "sigsq_mean", "num_clusters_mean", "variance_prior_sd", "L1_err", "L2_err", "rmse", "PseudoRsq", "normality_p_val", "zero_mean_p_val", "misclassification_error", "quantile", "prior_k", "check_loss", "PseudoR1", "share_below"}) {
     s.set(name, value(name));
   }
   for (const auto& [name, result] : HELD_OUT) {

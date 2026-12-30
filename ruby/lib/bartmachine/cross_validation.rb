@@ -68,22 +68,25 @@ module BartMachine
     # @param heteroskedastic [Boolean] for regression: the models have a noise whose standard deviation depends on the predictors, as in {bart_machine_extended}; `nu` and `q` have no
     #   effect on them
     # @param num_variance_trees [Integer, nil] the trees of the forest of that standard deviation (50)
+    # @param variance_prior_sd [Float, nil] the prior of that forest, as in {bart_machine_extended} (1.5)
     # @param prob_rule_class [Float] a class is predicted where its probability is above this
     # @return [CrossValidation]
     def k_fold_cv(x, y, grid = {}, k_folds: 5, folds_vec: nil, loss_function: nil, prob_rule_class: 0.5, heteroskedastic: false, num_variance_trees: nil,
-                  classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
+                  variance_prior_sd: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
       ordinal = ordinal_problem(x, y, options, classification, positive_class)
       points, columns = grid_points(grid)
-      raise ArgumentError, "heteroskedastic needs a numeric response" if heteroskedastic && ordinal
+      of_noise = heteroskedastic || !variance_prior_sd.nil? # the engine refuses the prior without heteroskedastic models
+      raise ArgumentError, "heteroskedastic needs a numeric response" if of_noise && ordinal
       return ordinal_k_fold_cv(ordinal, points, columns, k_folds, folds_vec, loss_function, num_threads, progress) if ordinal
 
       arguments, classes = problem(x, y, classification, positive_class, without_ordinal(options))
       points_and_folds = [columns, points.size, engine_folds(folds_vec, k_folds), k_folds, code_of(loss_function || "brier", LOSSES, "loss_function")]
-      if heteroskedastic
+      if of_noise
         raise ArgumentError, "heteroskedastic needs a numeric response" if classes
 
         table, response, _, given = arguments
-        entries = Core.regression_k_fold_cv(table, response, given, variance_forest(true, num_variance_trees), *points_and_folds, threads(num_threads), progress)
+        entries = Core.regression_k_fold_cv(table, response, given, variance_forest(heteroskedastic, num_variance_trees, variance_prior_sd), *points_and_folds, threads(num_threads),
+                                            progress)
       else
         entries = Core.k_fold_cv(*arguments, *points_and_folds, Float(prob_rule_class), threads(num_threads), progress)
       end
@@ -128,13 +131,14 @@ module BartMachine
     # @param share_models [Boolean, nil] let settings that differ in nu and q only share their models where that is accurate (true)
     # @param heteroskedastic [Boolean] for regression: all models have a noise whose standard deviation depends on the predictors, as in {bart_machine_extended}
     # @param num_variance_trees [Integer, nil] the trees of the forest of that standard deviation (50)
+    # @param variance_prior_sd [Float, nil] the prior of that forest, as in {bart_machine_extended} (1.5)
     # @param verbose [Boolean] print R's lines: the settings before they are tried, the one that was chosen, and the messages of the model that is built with it
     # @param print_tree_illustrations [Boolean] draw the trees of the model that is built, as in {bart_machine}
     # @param options those of {bart_machine}
     # @return [FitCV] the model with the table of the settings. With `response_transform: "log"` it is an {ExtendedModel}, and the errors are those of log(y), as in R, but
     #   "log_density" is of the density of y. It is one too if the chosen setting is heteroskedastic
     def bart_machine_cv(x, y, num_trees_cvs: nil, k_cvs: nil, nu_q_cvs: nil, alpha_cvs: nil, num_cuts_cvs: nil, sample_k_cvs: nil, sparse_cvs: nil, heteroskedastic_cvs: nil,
-               k_folds: nil, folds_vec: nil, heteroskedastic: false, num_variance_trees: nil, loss_function: nil, prob_rule_class: nil, search: nil, search_budget: nil,
+               k_folds: nil, folds_vec: nil, heteroskedastic: false, num_variance_trees: nil, variance_prior_sd: nil, loss_function: nil, prob_rule_class: nil, search: nil, search_budget: nil,
                cv_chain_share: nil, share_models: nil, classification: nil, positive_class: nil,
                num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false, **options)
       raise ArgumentError, "nu_q_cvs must be pairs of nu and q" if nu_q_cvs && !nu_q_cvs.all? { |pair| pair.is_a?(Array) && pair.size == 2 }
@@ -171,11 +175,13 @@ module BartMachine
         kind = MulticlassModel
       else
         arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
+        raise ArgumentError, "variance_prior_sd needs a numeric response" if variance_prior_sd && classes
+
         messages = ->(stats) { Core.cv_messages(*arguments[2..], cv, stats) }
         fitted = lambda do
-          if !classes && heteroskedastic_cvs&.include?(true)
+          if !classes && (variance_prior_sd || heteroskedastic_cvs&.include?(true)) # the engine refuses the prior without heteroskedastic models
             table, response, _, given = arguments
-            Core.fit_regression_cv(table, response, given, variance_forest(false, num_variance_trees), cv, threads(num_threads), progress)
+            Core.fit_regression_cv(table, response, given, variance_forest(false, num_variance_trees, variance_prior_sd), cv, threads(num_threads), progress)
           else
             Core.public_send(of_log?(options) ? :fit_extended_cv : :fit_cv, *arguments, cv, threads(num_threads), progress)
           end
@@ -275,7 +281,9 @@ module BartMachine
       names.index(value.to_s) || raise(ArgumentError, "#{what} must be one of #{names.join(", ")}")
     end
 
-    def variance_forest(heteroskedastic, num_variance_trees) = extended_options(nil, nil, heteroskedastic: heteroskedastic, num_variance_trees: num_variance_trees)
+    def variance_forest(heteroskedastic, num_variance_trees, variance_prior_sd)
+      extended_options(nil, nil, heteroskedastic: heteroskedastic, num_variance_trees: num_variance_trees, variance_prior_sd: variance_prior_sd && Float(variance_prior_sd))
+    end
 
     def floats(values, name) = values && given_values(values, name).map { |v| Float(v) }.pack("d*")
 

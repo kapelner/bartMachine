@@ -36,9 +36,10 @@ local interval y x1 x2 g, linear_covariates(x2) y_upper(upper)
 local ordinal level x1 x2 g, ordinal linear_covariates(x2)
 local ordinal_cloglog level x1 x2 g, ordinal ordinal_link(cloglog)
 local heteroskedastic y x1 x2 g, heteroskedastic num_variance_trees(5)
+local heteroskedastic_prior y x1 x2 g, heteroskedastic num_variance_trees(5) variance_prior_sd(0.5)
 local of_log time x1 x2 g, response_transform(log)
 local of_log_mixed time x1 x2 g, response_transform(log) linear_covariates(x2) random_intercepts(g) heteroskedastic num_variance_trees(5)
-foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog heteroskedastic of_log of_log_mixed {
+foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog heteroskedastic heteroskedastic_prior of_log of_log_mixed {
     use extended_data, clear
     log using "fit_`name'.txt", text replace name(said)
     bart_machine ``name'' `options'

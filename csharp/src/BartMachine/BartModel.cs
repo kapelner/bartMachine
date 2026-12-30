@@ -137,7 +137,13 @@ public sealed unsafe class BartModel : ISavedModel
             throw new ArgumentException($"the response has {response.ManyClasses.Length} classes: use Bart.BartMachineMulticlassCV() or Bart.BartMachineClassesCV()");
         }
         CvOptions tries = cvOptions ?? new CvOptions();
-        ExtendedOptions? noise = response.Labels == null && tries.NoiseKinds?.Contains(true) == true ? ExtendedOptions.OfNoise(false, tries.NumVarianceTrees) : null;
+        if (tries.VariancePriorSd != null && response.Labels != null)
+        {
+            throw new ArgumentException("VariancePriorSd needs a numeric response");
+        }
+        // the engine refuses the prior without heteroskedastic models
+        ExtendedOptions? noise = response.Labels == null && (tries.NoiseKinds?.Contains(true) == true || tries.VariancePriorSd != null)
+            ? ExtendedOptions.OfNoise(false, tries.NumVarianceTrees, tries.VariancePriorSd) : null;
         nint handle = 0, other = 0, stats = 0; // one of the first two is a model
         CvFit<BartModel>? result = null;
         Bart.Call(data, response, options, progress, cancellationToken, (table, y, o, run) => tries.ForCall(data.Rows, cv =>

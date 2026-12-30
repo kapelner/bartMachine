@@ -1,8 +1,8 @@
 # Functions that build many models
 
 """
-    k_fold_cv(X, y; grid = (;), k_folds = 5, folds_vec = nothing, loss_function, prob_rule_class = 0.5, heteroskedastic = false, num_variance_trees, target, progress,
-              stop, options...)
+    k_fold_cv(X, y; grid = (;), k_folds = 5, folds_vec = nothing, loss_function, prob_rule_class = 0.5, heteroskedastic = false, num_variance_trees,
+              variance_prior_sd, target, progress, stop, options...)
 
 Cross-validation as R's `k_fold_cv()`, at every point of a grid. `grid` has values to try for some of `k`, `q`, `nu`, `alpha` and `num_trees`, for example
 `(k = [2, 3, 5], num_trees = [50, 200])`; every combination is a model. A vector of named tuples is a list of the points themselves, such as
@@ -22,7 +22,7 @@ for classification, probabilities of the target), the points as named tuples, th
   whole predictive distribution (the models of the folds then have other seeds, as in R); for classification `:brier` (the default), `:log` or `:misclassification`; and `best`, the
   position of the point with the smallest (`nothing` if no error is defined).
 
-`heteroskedastic = true` is for regressions with a noise whose standard deviation depends on the predictors, by a forest of `num_variance_trees` (50) trees, as in
+`heteroskedastic = true` is for regressions with a noise whose standard deviation depends on the predictors, by a forest of `num_variance_trees` (50) trees with the prior `variance_prior_sd` (1.5), as in
 [`bart_machine_extended`](@ref); `nu` and `q` have no effect on them.
 
 An ordinal response is one given with its `levels`, from the lowest to the highest; the keywords `ordinal_link`, `linear_covariates` and `random_intercepts` of
@@ -33,7 +33,7 @@ An ordinal response is one given with its `levels`, from the lowest to the highe
 [`bart_machine_cv`](@ref) also builds the model with the best setting.
 """
 function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, loss_function::Union{Symbol, Nothing} = nothing, prob_rule_class::Real = 0.5,
-        heteroskedastic::Bool = false, num_variance_trees = nothing, target = nothing, progress = nothing, stop = nothing, options...)
+        heteroskedastic::Bool = false, num_variance_trees = nothing, variance_prior_sd = nothing, target = nothing, progress = nothing, stop = nothing, options...)
     ordinal, options = ordinal_part(options)
     if grid isa AbstractVector  # the points themselves
         isempty(grid) && throw(ArgumentError("the grid has no points"))
@@ -51,14 +51,15 @@ function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, 
     doubles(name) = name in names ? Float64[p[name] for p in points] : Float64[]
     k, q, nu, alpha = doubles(:k), doubles(:q), doubles(:nu), doubles(:alpha)
     trees = :num_trees in names ? Int32[int32(:num_trees, p.num_trees) for p in points] : Int32[]
+    of_noise = heteroskedastic || variance_prior_sd !== nothing  # the engine refuses the prior without heteroskedastic models
     if ordinal !== nothing
         no_target(target)
-        heteroskedastic && throw(ArgumentError("heteroskedastic needs a numeric response"))
+        of_noise && throw(ArgumentError("heteroskedastic needs a numeric response"))
         return ordinal_k_fold_cv(X, y, ordinal, options; points, k, q, nu, alpha, trees, k_folds, folds_vec, loss_function, progress, stop)
     end
     o = merged(options)
     data, response = problem(X, y, target)
-    heteroskedastic && response.classes !== nothing && throw(ArgumentError("heteroskedastic needs a numeric response"))
+    of_noise && response.classes !== nothing && throw(ArgumentError("heteroskedastic needs a numeric response"))
     fold, num_folds = folds_of(folds_vec, k_folds, data.num_rows)
     chosen_loss = code_of(:loss_function, LOSSES, something(loss_function, :brier))
     out = Ref{Ptr{Cvoid}}(C_NULL)
@@ -66,8 +67,8 @@ function k_fold_cv(X, y; grid = (;), k_folds::Integer = 5, folds_vec = nothing, 
         # bart_grid
         c_grid = Ref((Int32(length(points)), address(k), address(q), address(nu), address(alpha), address(trees)))
         with_problem(data, response, o) do table, y, c, threads
-            if heteroskedastic
-                with_extended_options(; linear_covariates = String[], random_intercepts = nothing, heteroskedastic, num_variance_trees) do e
+            if of_noise
+                with_extended_options(; linear_covariates = String[], random_intercepts = nothing, heteroskedastic, num_variance_trees, variance_prior_sd) do e
                     engine(; progress, stop) do progress, user
                         ccall(sym(:bart_regression_k_fold_cv), Int32,
                             (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CExtendedOptions}, Ptr{Cvoid}, Ptr{Int32}, Int32, Int32, Int32, Ptr{Cvoid}, Ptr{Cvoid},

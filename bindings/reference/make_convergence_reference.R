@@ -78,6 +78,7 @@ add("interval", build(w$y, y_upper = w$y + ifelse(seq_along(w$y) %% 3 == 1, 0.5,
 add("ordinal", build(level, linear_covariates = "x2"))
 add("ordinal_cloglog", build(level, ordinal_link = "cloglog"))
 add("heteroskedastic", build(w$y, heteroskedastic = TRUE, num_variance_trees = 5))
+add("heteroskedastic_prior", build(w$y, heteroskedastic = TRUE, num_variance_trees = 5, variance_prior_sd = 0.5))
 add("of_log", build(w$time, response_transform = "log"))
 add("of_log_mixed", build(w$time, response_transform = "log", linear_covariates = "x2", random_intercepts = "g", heteroskedastic = TRUE, num_variance_trees = 5))
 for (name in c("mixed", "ordinal", "of_log")) add(paste0(name, "_loaded"), bart_machine_load(file.path(here, "extended", paste0(name, ".bart"))), num_rows = 0)

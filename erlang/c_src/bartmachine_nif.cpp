@@ -960,11 +960,14 @@ ERL_NIF_TERM nif_average_prediction(ErlNifEnv* env, int, const ERL_NIF_TERM argv
   });
 }
 
-// The extended options of a cross-validation of a regression; term: the number of trees of the variance forest, undefined for the engine's default
-bool noise_options(ErlNifEnv* env, ERL_NIF_TERM term, bool heteroskedastic, bart_extended_options* e) {
+// The extended options of a cross-validation of a regression; term: {Heteroskedastic, NumVarianceTrees, VariancePriorSd}, the last two undefined for the engine's default
+bool noise_options(ErlNifEnv* env, ERL_NIF_TERM term, bart_extended_options* e) {
+  const ERL_NIF_TERM* parts;
+  int arity;
   bart_extended_options_default(e, sizeof *e);
-  e->heteroskedastic = heteroskedastic ? 1 : 0;
-  return is_atom(env, term, "undefined") || get_int(env, term, &e->num_variance_trees);
+  return enif_get_tuple(env, term, &arity, &parts) && arity == 3 && get_flag(env, parts[0], &e->heteroskedastic) &&
+         (is_atom(env, parts[1], "undefined") || get_int(env, parts[1], &e->num_variance_trees)) &&
+         (is_atom(env, parts[2], "undefined") || get_number(env, parts[2], &e->variance_prior_sd));
 }
 
 // study(What, Columns, NumRows, Y, Options, Progress, CallerFlag, UserFlag): what builds many models, or needs the data and the options
@@ -1011,7 +1014,7 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       result = binary_of(env, names.data(), size);
     } else if (is("cross_validate", 10) || is("cross_validate", 11)) {
       // {cross_validate, NumPoints, K, Q, Nu, Alpha, NumTrees, {Fold, NumFolds}, Loss, ProbRule}: binaries, empty for what the grid does not vary;
-      // -> {ok, Items}. An element more, NumVarianceTrees, for heteroskedastic regressions
+      // -> {ok, Items}. An element more, that of noise_options(), for regressions that may be heteroskedastic
       Array<double> k, q, nu, alpha;
       Array<int32_t> trees, fold;
       int32_t points, num_folds, loss;
@@ -1024,9 +1027,9 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
           !get_number(env, parts[9], &prob_rule)) {
         return enif_make_badarg(env);
       }
-      const bool heteroskedastic = arity == 11;
+      const bool of_noise = arity == 11;
       bart_extended_options noise;
-      if (heteroskedastic && !noise_options(env, parts[10], true, &noise)) {
+      if (of_noise && !noise_options(env, parts[10], &noise)) {
         return enif_make_badarg(env);
       }
       const std::size_t np = points;
@@ -1041,7 +1044,7 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       const bart_grid grid = {points, k.or_null(), q.or_null(), nu.or_null(), alpha.or_null(), trees.or_null()};
       Results out;
       status = on_thread(env, flags, &message, [&] {
-        return heteroskedastic
+        return of_noise
                    ? bart_regression_k_fold_cv(t, y.data, o, &noise, &grid, fold.or_null(), num_folds, loss, threads, progress.function(), &progress, &out.r)
                    : bart_k_fold_cv(t, y.data, o, &grid, fold.or_null(), num_folds, loss, prob_rule, threads, progress.function(), &progress, &out.r);
       });
@@ -1055,7 +1058,7 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       return text_term(env, [&](char* buffer, std::size_t* size) { return bart_fit_messages(t, o, target.c_str(), whole, buffer, size); });
     } else if (is("cv_messages", 2) || is("fit_cv", 2) || is("fit_cv", 3)) {
       // {cv_messages, CvOptions} -> {ok, Text}, before the settings are tried; {fit_cv, CvOptions} -> {ok, {Model, Items, Text of the choice}},
-      // the model an extended one with response_transform log; {fit_cv, CvOptions, NumVarianceTrees} for a regression whose models may be heteroskedastic
+      // the model an extended one with response_transform log; {fit_cv, CvOptions, that of noise_options()} for a regression whose models may be heteroskedastic
       // -> {ok, {{model | extended, Model}, Items, Text of the choice}}
       CvOptions cv;
       if (!cv.read(env, parts[1], table.num_rows)) {
@@ -1068,7 +1071,7 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       bart_extended* extended = nullptr;
       const bool of_log = o->response_transform == BART_TRANSFORM_LOG, of_noise = arity == 3;
       bart_extended_options noise;
-      if (of_noise && !noise_options(env, parts[2], false, &noise)) {
+      if (of_noise && !noise_options(env, parts[2], &noise)) {
         return enif_make_badarg(env);
       }
       Results stats;
@@ -2541,7 +2544,7 @@ ERL_NIF_TERM ordinal_study(ErlNifEnv* env, ERL_NIF_TERM study, const Table& tabl
 // fit_extended(What, Columns, NumRows, Y, Options, ExtendedOptions, Progress, CallerFlag, UserFlag). What: extended (Y: doubles) or ordinal (Y: int32
 // levels from 0), or {fit_messages, extended | ordinal, TargetLevel, IntegerResponse} -> {ok, Text}, what R prints before it fits,
 // or {ordinal, Study}: see ordinal_study(). ExtendedOptions: a map with linear_covariates (names), random_intercepts (a name), y_upper (doubles), heteroskedastic,
-// num_variance_trees, ordinal_link, labels and prob_rule; what it does not have keeps the engine's default.
+// num_variance_trees, variance_prior_sd, ordinal_link, labels and prob_rule; what it does not have keeps the engine's default.
 ERL_NIF_TERM nif_fit_extended(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
     Table table;
@@ -2569,7 +2572,7 @@ ERL_NIF_TERM nif_fit_extended(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
     if ((given("linear_covariates") && !get_texts(env, value, &linear, &linear_names)) || (given("labels") && !get_texts(env, value, &labels, &label_names)) ||
         (given("heteroskedastic") && !get_flag(env, value, &e.heteroskedastic)) ||
         (given("num_variance_trees") && !get_int(env, value, &e.num_variance_trees)) || (given("ordinal_link") && !get_int(env, value, &e.ordinal_link)) ||
-        (given("prob_rule") && !get_number(env, value, &e.prob_rule))) {
+        (given("prob_rule") && !get_number(env, value, &e.prob_rule)) || (given("variance_prior_sd") && !get_number(env, value, &e.variance_prior_sd))) {
       return enif_make_badarg(env);
     }
     if (given("random_intercepts")) {

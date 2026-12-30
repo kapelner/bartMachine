@@ -95,6 +95,7 @@ final class ExtendedTest extends TestCase
             'ordinal' => $ordinal(new ExtendedOptions(linearCovariates: ['x2'])),
             'ordinal_cloglog' => $ordinal(new ExtendedOptions(ordinalLink: 'cloglog')),
             'heteroskedastic' => $of(self::$y, new ExtendedOptions(heteroskedastic: true, numVarianceTrees: 5)),
+            'heteroskedastic_prior' => $of(self::$y, new ExtendedOptions(heteroskedastic: true, numVarianceTrees: 5, variancePriorSd: 0.5)),
             'of_log' => $of(self::numbers('time'), new ExtendedOptions(), ResponseTransform::Log),
             'of_log_mixed' => $of(self::numbers('time'), new ExtendedOptions(linearCovariates: ['x2'], randomIntercepts: 'g', heteroskedastic: true, numVarianceTrees: 5),
                 ResponseTransform::Log),
@@ -111,7 +112,31 @@ final class ExtendedTest extends TestCase
     {
         return [['mixed', ModelKind::RandomIntercepts], ['mixed_class', ModelKind::RandomIntercepts], ['censored', ModelKind::Censored],
             ['interval', ModelKind::LinearPart], ['ordinal', ModelKind::Ordinal], ['ordinal_cloglog', ModelKind::Ordinal],
-            ['heteroskedastic', ModelKind::Heteroskedastic], ['of_log', ModelKind::LogResponse], ['of_log_mixed', ModelKind::LogResponse]];
+            ['heteroskedastic', ModelKind::Heteroskedastic], ['heteroskedastic_prior', ModelKind::Heteroskedastic], ['of_log', ModelKind::LogResponse], ['of_log_mixed', ModelKind::LogResponse]];
+    }
+
+    public function testThePriorOfTheVarianceForest(): void
+    {
+        $of = static fn (float $sd): ExtendedModel => Bart::bartMachineExtended(self::everyRow(), self::$y, self::$options,
+            new ExtendedOptions(heteroskedastic: true, numVarianceTrees: 5, variancePriorSd: $sd), 2);
+        self::assertSame(1.5, (new ExtendedOptions())->variancePriorSd);
+        self::assertTrue($of(1.5)->toBytes() === file_get_contents(self::$folder . '/heteroskedastic.bart'));
+        self::assertStringNotContainsString('Prior of the noise', $of(1.5)->summary());
+        self::assertStringContainsString('Prior of the noise: standard deviation of log s^2(x) = 0.5', $of(0.5)->summary());
+        $prior = new ExtendedOptions(randomIntercepts: 'g', variancePriorSd: 0.5);
+        $alone = new ExtendedOptions(variancePriorSd: 0.5);
+        $cases = [...array_map(static fn (float $sd): array => ['between 0.01 and 10', static fn () => $of($sd)], [0.0, 0.001, 11.0, NAN]),
+            ['needs heteroskedastic', static fn () => Bart::bartMachineExtended(self::everyRow(), self::$y, self::$options, $prior)],
+            ['needs heteroskedastic', static fn () => Bart::kFoldCv(self::everyRow(), self::$y, self::$options, [], 3, extendedOptions: $alone)],
+            ['needs heteroskedastic', static fn () => Bart::bartMachineCV(self::everyRow(), self::$y, self::$options, extendedOptions: $alone)]];
+        foreach ($cases as [$says, $call]) {
+            try {
+                $call();
+                self::fail("no error: $says");
+            } catch (\InvalidArgumentException $e) {
+                self::assertStringContainsString($says, $e->getMessage());
+            }
+        }
     }
 
     private static function sameDiagnostics(string $name, ConvergenceDiagnostics $d): void
@@ -167,7 +192,7 @@ final class ExtendedTest extends TestCase
         foreach (['fit' => $fitted, 'loaded' => $loaded] as $state => $m) {
             self::assertTrue($m->toBytes() === $file);
             self::assertSame([$kind, 100, $name === 'mixed_class'], [$m->kind, $m->numDraws, $m->isClassification]);
-            self::assertSame([$name === 'censored' || $name === 'interval', $name === 'heteroskedastic' || $name === 'of_log_mixed', $ofLog],
+            self::assertSame([$name === 'censored' || $name === 'interval', $kind === ModelKind::Heteroskedastic || $name === 'of_log_mixed', $ofLog],
                 [$m->isCensored, $m->isHeteroskedastic, $m->isLogResponse]);
             self::assertSame($kind === ModelKind::Ordinal ? self::LABELS : ($m->isClassification ? ['1', '0'] : []), $m->labels);
             self::assertSame($mixed ? 'g' : null, $m->randomIntercepts);

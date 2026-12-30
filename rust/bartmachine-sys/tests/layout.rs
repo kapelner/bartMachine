@@ -80,7 +80,8 @@ fn structs_and_functions_are_those_of_the_header() {
          {BART_SEARCH_BAYESOPT}"
     ));
     of_rust.push(format!("bart_extended_options {}", size_of::<bart_extended_options>()));
-    fields!(of_rust, bart_extended_options: size linear_covariates num_linear_covariates random_intercepts y_upper heteroskedastic num_variance_trees ordinal_link prob_rule);
+    fields!(of_rust, bart_extended_options: size linear_covariates num_linear_covariates random_intercepts y_upper heteroskedastic num_variance_trees ordinal_link prob_rule
+        variance_prior_sd);
     of_rust.push(format!("bart_bcf_options {}", size_of::<bart_bcf_options>()));
     fields!(of_rust, bart_bcf_options: size num_effect_trees effect_alpha effect_beta effect_k propensity_scores overlap_chisq overlap_cut exclude_flagged conf_level);
     of_rust.push(format!("bart_check_options {}", size_of::<bart_check_options>()));

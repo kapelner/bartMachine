@@ -42,6 +42,7 @@ MODELS = {
     "ordinal": ("level", "ordinal linear_covariates(x2)"),
     "ordinal_cloglog": ("level", "ordinal ordinal_link(cloglog)"),
     "heteroskedastic": ("y", "heteroskedastic num_variance_trees(5)"),
+    "heteroskedastic_prior": ("y", "heteroskedastic num_variance_trees(5) variance_prior_sd(0.5)"),
     "of_log": ("time", "response_transform(log)"),
     "of_log_mixed": ("time", "response_transform(log) linear_covariates(x2) random_intercepts(g) heteroskedastic num_variance_trees(5)"),
 }
@@ -169,7 +170,7 @@ def test_the_models_are_rs(stata, name, tmp_path):
         assert abs(sum(v[0] for v in stata.matrix("m_importance")[0]) - 1) < 1e-12
         again = ordinal and model == "bartmachine"  # an ordinal model of this session, whose link is known, can be fitted again (test_ordinal.py)
         assert stata.call("importance", model=model, options="num_replicates(2)").rc == (0 if again else 198)
-        if name not in ("of_log", "heteroskedastic"):  # which k_fold_cv can fit again
+        if name not in ("of_log", "heteroskedastic", "heteroskedastic_prior"):  # which k_fold_cv can fit again
             assert stata.call("cv", model=model, options="k_folds(2)").rc == (0 if again else 198)
 
 
@@ -290,6 +291,8 @@ def test_refusals_and_stopping(stata):
     refused("ordinal ordinal_link(cloglog) linear_covariates(x2)", "", depvar="level")
     refused("ordinal_link(probit)", "needs option ordinal")
     refused("num_variance_trees(5)", "needs option heteroskedastic")
+    refused("variance_prior_sd(0.5)", "needs option heteroskedastic")
+    refused("heteroskedastic variance_prior_sd(11)", "between 0.01 and 10")
     refused("heteroskedastic array(2)", "not allowed")
     assert host.model_names() == set()
     stata.state.polls, stata.state.break_at_poll = 0, 3

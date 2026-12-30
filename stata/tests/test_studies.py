@@ -108,7 +108,8 @@ def test_fit_cv_is_rs(stata, ref, expected, name):
 
 
 NOISE_CASES = {"cv_density": "loss_function(log_density)", "density_bayesopt": "loss_function(log_density) search(bayesopt) search_budget(6)", "cv_hetero": NOISE,
-               "hetero_random": f"{NOISE} search(random) search_budget(2) loss_function(rmse)", "cv_all_hetero": "heteroskedastic num_variance_trees(5)"}
+               "hetero_random": f"{NOISE} search(random) search_budget(2) loss_function(rmse)", "cv_all_hetero": "heteroskedastic num_variance_trees(5)",
+               "cv_hetero_prior": f"{NOISE} variance_prior_sd(0.5)"}
 
 
 @pytest.mark.parametrize("name", NOISE_CASES)
@@ -120,7 +121,7 @@ def test_the_noise_in_fit_cv_is_rs(stata, ref, expected, name, tmp_path):
     compared = check_cv(stata, name, expected)
     heteroskedastic = name == "cv_all_hetero" or expected.get(f"{name}.heteroskedastic", [0])[0] == 1
     assert (result.macros["method"] == "heteroskedastic") == heteroskedastic
-    assert result.macros["best_options"].endswith(" heteroskedastic num_variance_trees(5)") == heteroskedastic
+    assert result.macros["best_options"].endswith(" heteroskedastic num_variance_trees(5)" + (" variance_prior_sd(0.5)" if name == "cv_hetero_prior" else "")) == heteroskedastic
     stata.ok("predict", newvars="p", model="bartmachine", options="", clevel="95")
     assert stata.column("p")[:9] == expected[f"{name}.prediction"]
     assert compared == {key for key in expected if key.startswith(name + ".")}
@@ -136,7 +137,8 @@ def test_refusals_of_fit_cv(stata, ref):
     for bad, message in (("num_trees(5)", "num_trees_cvs()"), ("k(2)", "k_cvs()"), ("q(0.9)", "nu_q_cvs()"), ("search(genetic)", "search() must be"), ("loss_function(l2)", "loss_function() must be"),
                          ("search_budget(3)", "search_budget"), ("k_folds(1)", "num_folds"), ("array(2)", "array() not allowed"), ("nu_q_cvs(3)", "pairs"),
                          ("folds_vec(x1)", "must hold the fold"), ("genfolds(1a)", "invalid name"),
-                         ("heteroskedastic heteroskedastic_cvs(0 1)", "not both"), ("num_variance_trees(5)", "needs option heteroskedastic")):
+                         ("heteroskedastic heteroskedastic_cvs(0 1)", "not both"), ("num_variance_trees(5)", "needs option heteroskedastic"),
+                         ("variance_prior_sd(0.5)", "needs option heteroskedastic")):
         result = stata.call("fit_cv", **variables(ref), options=options_of(ref, bad))
         assert result.rc == 198 and message in result.error, (bad, result.error)
     if ref.classification:
@@ -186,7 +188,9 @@ def test_log_densities_in_cv_are_rs(stata, ref, expected):
             assert result.rc == 198 and message in result.error
         return
     fit(stata, ref, "heteroskedastic num_variance_trees(5) name(varying)")
-    for name, model, more in (("k_fold_density", "bartmachine", ""), ("k_fold_hetero", "bartmachine", "heteroskedastic num_variance_trees(5)"), ("k_fold_hetero", "varying", "")):
+    fit(stata, ref, "heteroskedastic num_variance_trees(5) variance_prior_sd(0.5) name(prior)")
+    for name, model, more in (("k_fold_density", "bartmachine", ""), ("k_fold_hetero", "bartmachine", "heteroskedastic num_variance_trees(5)"), ("k_fold_hetero", "varying", ""),
+                              ("k_fold_hetero_prior", "varying", "variance_prior_sd(0.5)"), ("k_fold_hetero_prior", "prior", "")):
         stata.set_data(ref.columns)
         result = stata.ok("cv", model=model, options=f"loss_function(log_density) generate(oof) genfolds(fold) pointwise_log_density(ld) {more} {common}")
         values, _, cols = stata.matrix("m_errors")

@@ -1436,6 +1436,8 @@ bart::ExtendedFitOptions extended_options(VALUE given, VALUE extended, bool clas
   if (!NIL_P(v)) set(o.heteroskedastic, v);
   v = look_up(extended, "num_variance_trees");
   if (!NIL_P(v)) set(o.num_variance_trees, v);
+  v = look_up(extended, "variance_prior_sd");
+  if (!NIL_P(v)) set(o.variance_prior_sd, v);
   v = look_up(extended, "ordinal_link");
   if (!NIL_P(v)) set(o.ordinal_link, v);
   v = look_up(extended, "labels");

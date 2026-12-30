@@ -53,6 +53,7 @@ Typed without arguments, {cmd:bart_machine} shows the last model again.
 {synopt:{opth y_upper(varname)}}the response lies between {depvar} and this variable: equal where it is observed exactly, missing where it is right censored (regression){p_end}
 {synopt:{opt heteroskedastic}}the standard deviation of the noise depends on the predictors, by a forest of its own (regression){p_end}
 {synopt:{opt num_variance_trees(#)}}the trees of that forest; default 50{p_end}
+{synopt:{opt variance_prior_sd(#)}}its prior: the standard deviation of log s(x)^2, from 0.01 to 10; default 1.5{p_end}
 {synopt:{opt response_transform(name)}}{cmd:none} (the default), or {cmd:log}: a regression of the logarithm of {depvar}, which must be above 0, that predicts on the scale of {depvar}{p_end}
 {synopt:{opt quantile(#)}}a probability strictly between 0 and 1: a regression of that quantile of {depvar} instead of its mean, such as 0.5 for the median; not to be confused with {opt q()}{p_end}
 {synopt:{opt nonparametric_errors}}the errors are a mixture of normals of any shape, estimated with the trees, instead of normal (regression){p_end}
@@ -170,6 +171,10 @@ predictions (see {helpb bartmachine_p}), {cmd:get_linear_part} the draws of the 
 {helpb bart_machine_survival##bart_machine_aft_survival:bart_machine_aft_survival} the survival curves of a censored time. {helpb get_var_counts_over_chain##get_var_props_over_chain:get_var_props_over_chain}, {helpb investigate_var_importance##interaction_investigator:interaction_investigator} and
 {helpb get_var_counts_over_chain} describe their trees; the commands that fit models again
 do not take them, but {helpb bart_machine_cv} takes {opt heteroskedastic}, and {helpb k_fold_cv} follows such a model.
+
+{pstd}
+{opt variance_prior_sd(#)} says how much the standard deviation s(x) of the noise may vary a priori: with a probability of about 95% it is within a factor of exp(#) of the prior
+estimate of sigma, 4.5 for 1.5 and 2.1 for 0.75.
 
 {pstd}
 {opt response_transform(log)} is R's {cmd:response_transform = "log"}: the model is fitted to the logarithm of {depvar}, and {cmd:predict} gives the mean of {depvar} itself, exp(f + sigma^2/2) averaged over

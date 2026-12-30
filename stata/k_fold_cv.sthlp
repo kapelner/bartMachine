@@ -15,7 +15,7 @@ report what fails, and what works, at
 {title:Syntax}
 
 {p 8 20 2}
-{cmd:k_fold_cv} {ifin} [{cmd:,} {opth k_cvs(numlist)} {opth q_cvs(numlist)} {opth nu_cvs(numlist)} {opth nu_q_cvs(numlist)} {opth alpha_cvs(numlist)} {opth num_trees_cvs(numlist)} {opt k_folds(#)} {opth folds_vec(varname)} {opth genfolds(newvar)} {opt loss_function(name)} {opt prob_rule_class(#)} {opt generate(stub)} {opt pointwise_log_density(stub)} {opt heteroskedastic} {opt num_variance_trees(#)} {it:options}]
+{cmd:k_fold_cv} {ifin} [{cmd:,} {opth k_cvs(numlist)} {opth q_cvs(numlist)} {opth nu_cvs(numlist)} {opth nu_q_cvs(numlist)} {opth alpha_cvs(numlist)} {opth num_trees_cvs(numlist)} {opt k_folds(#)} {opth folds_vec(varname)} {opth genfolds(newvar)} {opt loss_function(name)} {opt prob_rule_class(#)} {opt generate(stub)} {opt pointwise_log_density(stub)} {opt heteroskedastic} {opt num_variance_trees(#)} {opt variance_prior_sd(#)} {it:options}]
 
 {synoptset 30}{...}
 {synopthdr}
@@ -35,6 +35,7 @@ report what fails, and what works, at
 {synopt:{opt pointwise_log_density(stub)}}with {cmd:loss_function(log_density)}: keep the log predictive density of every observation at point j in the new variable {it:stub}j{p_end}
 {synopt:{opt heteroskedastic}}for a regression: the standard deviation of the noise depends on the predictors, as for {helpb bart_machine}; after a heteroskedastic model it always does{p_end}
 {synopt:{opt num_variance_trees(#)}}the trees of the forest of that standard deviation; default that of the model or 50{p_end}
+{synopt:{opt variance_prior_sd(#)}}the prior of that forest, as for {helpb bart_machine}; default that of the model or 1.5{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt nolog}}do not show the progress{p_end}
 {synopt:{it:options of the models}}any option of {helpb bart_machine} for the sampler, the prior and the splits, to change those of the fit{p_end}

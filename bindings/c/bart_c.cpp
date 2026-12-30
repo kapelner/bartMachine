@@ -445,6 +445,7 @@ bart::ExtendedFitOptions extended_given(const bart_options* o, const bart_extend
   }
   out.heteroskedastic = e.heteroskedastic != 0;
   out.num_variance_trees = e.num_variance_trees;
+  out.variance_prior_sd = e.variance_prior_sd;
   out.ordinal_link = e.ordinal_link;
   out.prob_rule = e.prob_rule;
   if (labels != nullptr) {
@@ -1991,6 +1992,7 @@ void bart_extended_options_default(bart_extended_options* o, size_t size) {
     bart_extended_options all = bart_extended_options();
     all.size = std::min(size, sizeof all);
     all.num_variance_trees = d.num_variance_trees;
+    all.variance_prior_sd = d.variance_prior_sd;
     all.prob_rule = d.prob_rule;
     std::memset(o, 0, size);
     std::memcpy(o, &all, all.size);

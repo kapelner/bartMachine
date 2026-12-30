@@ -26,6 +26,9 @@ struct ExtendedFitOptions : FitOptions {
   std::vector<double> y_upper;
   bool heteroskedastic = false;                // regression: the standard deviation of the noise depends on the predictors, by a forest of its own
   int num_variance_trees = 50;
+  // heteroskedastic: the prior standard deviation of log s^2(x), from 0.01 to 10, so that s(x) is a priori within a factor of exp(variance_prior_sd) of the
+  // prior estimate of sigma with a probability of about 95%. Another value than 1.5 needs heteroskedastic models
+  double variance_prior_sd = 1.5;
   int ordinal_link = 0;                        // 0: probit; 1: cumulative cloglog (without a linear part or random intercepts)
   std::vector<std::string> labels;             // of the levels: ordinal, from the lowest; classification, that of the class coded 1 first (empty: "1", "0")
   double prob_rule = 0.5;                      // classification: R's prob_rule_class, for the summary

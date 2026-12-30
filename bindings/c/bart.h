@@ -837,6 +837,9 @@ typedef struct {
   int32_t num_variance_trees;           /* 50: of its forest */
   int32_t ordinal_link;                 /* 0: probit, 1: cumulative cloglog */
   double prob_rule;                     /* 0.5: classification, for the confusion matrix of the summary */
+  double variance_prior_sd;             /* 1.5; heteroskedastic models (added in 2.4.0): the prior standard deviation of log s^2(x), from 0.01 to 10, for any
+                                           number of variance trees. s(x) is a priori within a factor of exp(variance_prior_sd) of the prior estimate of sigma
+                                           with a probability of about 95%. Another value than 1.5 is an error if no model is heteroskedastic */
 } bart_extended_options;
 BART_API void bart_extended_options_default(bart_extended_options* options, size_t size);
 
@@ -854,7 +857,7 @@ BART_API bart_status bart_fit_ordinal(const bart_table* data, const int32_t* lev
 BART_API bart_status bart_fit_extended_cv(const bart_table* data, const double* y, const bart_options* options, const bart_cv_options* cv_options,
                                           int32_t num_threads, bart_progress progress, void* user, bart_extended** out, bart_results** stats);
 /* Added in 2.4.0: R's bartMachineCV() of a regression whose models may be heteroskedastic: heteroskedastic_cvs of cv_options compares them with others, and
- * heteroskedastic = 1 in extended_options (with num_variance_trees; may be NULL; no other part is cross-validated) or one value, 1, of heteroskedastic_cvs
+ * heteroskedastic = 1 in extended_options (with num_variance_trees and variance_prior_sd; may be NULL; no other part is cross-validated) or one value, 1, of heteroskedastic_cvs
  * tries only them. The chosen model is of one of two kinds, so one of *model and *extended is set and the other NULL: *extended for a heteroskedastic model or one
  * of log(y) (response_transform), else *model, the same as that of bart_fit_cv(). stats as there. bart_cv_messages() gives the messages: give it
  * the one value 1 in heteroskedastic_cvs where extended_options has heteroskedastic = 1 */
@@ -1050,7 +1053,7 @@ BART_API bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart
  * num_burn_in, num_samples, num_chains, num_cores, thin, time_to_build (seconds), use_missing_data (1 or 0) and rhat (that of the line of the summary, R's
  * rhat_of = "f(x)": the largest split R-hat of f(x) at the 50 training rows that bart_convergence_diagnostics() checks with num_rows 50, for which a fitted
  * model keeps these rows; of a bart_extended the whole f(x), as bart_extended_convergence_diagnostics() has it; NaN: too few draws or a loaded model); k (3 numbers:
- * posterior mean and 95% interval) if it was sampled. Regression:
+ * posterior mean and 95% interval) if it was sampled; variance_prior_sd of a heteroskedastic model that has another than the default 1.5. Regression:
  * sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val; of a quantile model quantile, prior_k (its k), check_loss, PseudoR1
  * and share_below in the place of all from L1_err on; with nonparametric errors num_clusters_mean after sigsq_mean, and no normality_p_val. Classification: confusion_matrix (3 x 3: actual classes in
  * rows, predicted in columns, the class coded 1 first, the shares of errors in the margins), misclassification_error (both rounded to 3 decimals as in R).

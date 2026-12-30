@@ -80,7 +80,8 @@ end
             end
             @test occursin("numeric response", message(() -> k_fold_cv(X, y; heteroskedastic = true, options...)))
         else
-            for (name, given) in ("k_fold_density" => (;), "k_fold_hetero" => (; heteroskedastic = true, num_variance_trees = 5))
+            for (name, given) in ("k_fold_density" => (;), "k_fold_hetero" => (; heteroskedastic = true, num_variance_trees = 5),
+                    "k_fold_hetero_prior" => (; heteroskedastic = true, num_variance_trees = 5, variance_prior_sd = 0.5))
                 cv = k_fold_cv(X, y; k_folds = 5, loss_function = :log_density, options..., given...)
                 same_study(kind, expected, name, Dict("y_hat" => cv.predictions, "folds" => cv.folds, "L1_err" => cv.L1, "L2_err" => cv.L2, "rmse" => cv.rmse, "PseudoRsq" => cv.pseudo_rsq,
                                                       "log_density" => cv.log_density, "pointwise_log_density" => cv.pointwise_log_density))
@@ -107,7 +108,8 @@ end
     noise = (; heteroskedastic_cvs = [false, true], num_variance_trees = 5)
     regression && @testset "the noise in bart_machine_cv: $name" for (name, given) in ("cv_density" => (; loss_function = :log_density),
             "density_bayesopt" => (; loss_function = :log_density, search = :bayesopt, search_budget = 6), "cv_hetero" => noise,
-            "hetero_random" => (; noise..., search = :random, search_budget = 2, loss_function = :rmse), "cv_all_hetero" => (; heteroskedastic = true, num_variance_trees = 5))
+            "hetero_random" => (; noise..., search = :random, search_budget = 2, loss_function = :rmse), "cv_all_hetero" => (; heteroskedastic = true, num_variance_trees = 5),
+            "cv_hetero_prior" => (; noise..., variance_prior_sd = 0.5))
         cv = bart_machine_cv(X, y; grid..., given..., options...)
         heteroskedastic = name == "cv_all_hetero" || (haskey(cv.cv_stats, :heteroskedastic) && cv.cv_stats.heteroskedastic[1] == 1)
         @test cv.model isa (heteroskedastic ? BartExtendedModel : BartModel) && (!heteroskedastic || is_heteroskedastic(cv.model))

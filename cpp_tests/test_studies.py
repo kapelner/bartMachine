@@ -59,8 +59,8 @@ def noise_of_regression(data, first, y, o, grid):
     noise = ExtendedOptions()
     lib.bart_extended_options_default(c.byref(noise), c.c_size_t(c.sizeof(noise)))
     noise.num_variance_trees = 5
-    for name, heteroskedastic in (("k_fold_density", 0), ("k_fold_hetero", 1)):
-        noise.heteroskedastic = heteroskedastic
+    for name, heteroskedastic, prior in (("k_fold_density", 0, 1.5), ("k_fold_hetero", 1, 1.5), ("k_fold_hetero_prior", 1, 0.5)):
+        noise.heteroskedastic, noise.variance_prior_sd = heteroskedastic, prior
         for threads in (1, 3):
             r = ptr()
             check(lib.bart_regression_k_fold_cv(data, y, c.byref(o), c.byref(noise), None, None, 5, 5, threads, None, None, c.byref(r)))
@@ -77,9 +77,10 @@ def noise_of_regression(data, first, y, o, grid):
     noise.heteroskedastic = 0
     both = dict(heteroskedastic_cvs=[0, 1])
     cases = {"cv_density": dict(loss=5), "density_bayesopt": dict(loss=5, search=3, search_budget=6), "cv_hetero": both,
-             "hetero_random": dict(both, search=1, search_budget=2, loss=4), "cv_all_hetero": dict(heteroskedastic_cvs=[1])}
+             "cv_hetero_prior": both, "hetero_random": dict(both, search=1, search_budget=2, loss=4), "cv_all_hetero": dict(heteroskedastic_cvs=[1])}
     for name, given in cases.items():
         cv, plain, extended, stats, shares = cv_options(**grid, **given), ptr(), ptr(), ptr(), []
+        noise.variance_prior_sd = 0.5 if name == "cv_hetero_prior" else 1.5
         check(lib.bart_fit_regression_cv(data, y, c.byref(o), c.byref(noise), c.byref(cv), 2, Progress(lambda share, user: shares.append(share) or 0), None,
                                          c.byref(plain), c.byref(extended), c.byref(stats)))
         assert shares == sorted(shares) and 0 <= shares[0] and shares[-1] <= 1, (name, shares)
@@ -117,6 +118,9 @@ def noise_of_regression(data, first, y, o, grid):
     lib.bart_extended_free(extended)
     lib.bart_results_free(stats)
     refused(lib.bart_fit_regression_cv(data, y, c.byref(o), c.byref(noise), c.byref(cv_options(**both)), 1, None, None, c.byref(plain), c.byref(extended), None), "not both")
+    noise.heteroskedastic, noise.variance_prior_sd = 0, 0.5  # the prior of a forest that no model has
+    refused(lib.bart_fit_regression_cv(data, y, c.byref(o), c.byref(noise), c.byref(cv_options(**grid)), 1, None, None, c.byref(plain), c.byref(extended), None), "needs heteroskedastic")
+    refused(lib.bart_regression_k_fold_cv(data, y, c.byref(o), c.byref(noise), None, None, 5, 0, 1, None, None, c.byref(ptr())), "needs heteroskedastic")
     refused(lib.bart_fit_cv(data, y, c.byref(o), c.byref(cv_options(**both)), 1, None, None, c.byref(plain), None), "bart_fit_regression_cv")
 
 

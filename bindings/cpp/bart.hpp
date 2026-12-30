@@ -289,10 +289,10 @@ struct Grid {
   std::vector<int> num_trees;
 };
 // num_rows x num_points: out-of-fold predictions. fold: 1, ..., num_folds for every row; empty: at random. For regression: num_variance_trees above 0 for
-// heteroskedastic models, and ln_density for the log predictive densities of y, like the result, by models with other seeds (see bart_refits.h)
+// heteroskedastic models (variance_prior_sd: the prior of their variance forest), and ln_density for the log predictive densities of y, like the result, by models with other seeds (see bart_refits.h)
 std::vector<double> cross_validate(const Table& data, const double* y, const FitOptions& options, const Grid& grid,
                                    const std::vector<int>& fold, int num_folds, int num_threads, const ShareDone& progress = nullptr,
-                                   int num_variance_trees = 0, std::vector<double>* ln_density = nullptr);
+                                   int num_variance_trees = 0, std::vector<double>* ln_density = nullptr, double variance_prior_sd = 1.5);
 
 // Permutation test of columns of the table, whose rows are permuted together; none: of all, by permuting the response
 struct PermutationTest {

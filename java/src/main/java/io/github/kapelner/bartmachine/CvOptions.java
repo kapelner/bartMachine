@@ -55,6 +55,7 @@ public final class CvOptions {
     private final int[] folds;
     private final boolean lossGiven;
     private final ExtendedOptions noise;
+    private final boolean variancePriorGiven;
 
     private CvOptions(Builder b) {
         values = Arena.ofAuto().allocate(Native.CV_OPTIONS);
@@ -63,6 +64,7 @@ public final class CvOptions {
         folds = b.folds;
         lossGiven = b.lossGiven;
         noise = b.noise.build();
+        variancePriorGiven = b.variancePriorGiven;
         if (b.heteroskedastic != null) {
             if (arrays.containsKey(HETEROSKEDASTIC)) {
                 throw new IllegalArgumentException("give heteroskedasticCvs or heteroskedastic, not both");
@@ -77,6 +79,11 @@ public final class CvOptions {
     /** Whether some of the models to try are heteroskedastic, and whether all are. */
     boolean triesHeteroskedastic() {
         return arrays.get(HETEROSKEDASTIC) instanceof int[] kinds && Arrays.stream(kinds).anyMatch(v -> v == 1);
+    }
+
+    /** Whether the prior of the variance was given, which the engine refuses without heteroskedastic models. */
+    boolean variancePriorGiven() {
+        return variancePriorGiven;
     }
 
     boolean onlyHeteroskedastic() {
@@ -144,6 +151,7 @@ public final class CvOptions {
         private final Map<String, Object> arrays = new LinkedHashMap<>();
         private final ExtendedOptions.Builder noise = ExtendedOptions.builder();
         private Boolean heteroskedastic;
+        private boolean variancePriorGiven;
         private boolean lossGiven;
         private int[] folds;
 
@@ -272,6 +280,18 @@ public final class CvOptions {
          */
         public Builder numVarianceTrees(int numVarianceTrees) {
             noise.numVarianceTrees(numVarianceTrees);
+            return this;
+        }
+
+        /**
+         * The prior of that forest, {@link ExtendedOptions.Builder#variancePriorSd} (1.5). Only if some of the models to try are heteroskedastic.
+         *
+         * @param variancePriorSd from 0.01 to 10
+         * @return this builder
+         */
+        public Builder variancePriorSd(double variancePriorSd) {
+            noise.variancePriorSd(variancePriorSd);
+            variancePriorGiven = true;
             return this;
         }
 

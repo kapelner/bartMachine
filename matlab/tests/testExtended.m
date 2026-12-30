@@ -2,7 +2,7 @@ function tests = testExtended()
 %TESTEXTENDED The models with additions to the sampler and Bayesian causal forests against bindings/reference/extended (what R gives:
 %make_extended_reference.R): the same model files (of bcf the MD5 sum), numbers (isequaln) and texts, fitted and loaded. The arguments are those of
 %cpp_tests/test_extended.py.
-tests = {@mixed, @mixedClass, @censored, @interval, @ordinal, @ordinalCloglog, @heteroskedastic, @ofLog, @ofLogMixed, @convergence, @modelsOfLog, @whatAModelHas, @extendedRefusals, @ordinalLevels, ...
+tests = {@mixed, @mixedClass, @censored, @interval, @ordinal, @ordinalCloglog, @heteroskedastic, @heteroskedasticPrior, @priorOfTheVarianceForest, @ofLog, @ofLogMixed, @convergence, @modelsOfLog, @whatAModelHas, @extendedRefusals, @ordinalLevels, ...
          @causalForest, @causalForestWithScores, @causalForestRefusals, @everythingWasCompared};
 end
 
@@ -13,6 +13,7 @@ function interval(), extended('interval', 'linear_part'); end
 function ordinal(), extended('ordinal', 'ordinal'); end
 function ordinalCloglog(), extended('ordinal_cloglog', 'ordinal'); end
 function heteroskedastic(), extended('heteroskedastic', 'heteroskedastic'); end
+function heteroskedasticPrior(), extended('heteroskedastic_prior', 'heteroskedastic'); end
 function ofLog(), extended('of_log', 'log_response'); end
 function ofLogMixed(), extended('of_log_mixed', 'log_response'); end
 function causalForest(), forest('bcf'); end
@@ -125,6 +126,8 @@ switch name
         model = bartmachine.bartMachineExtended(d.X, d.y, 'YUpper', upper, 'LinearCovariates', {'x2'}, o{:});
     case 'ordinal', model = bartmachine.bartMachineOrdinal(d.X, d.level, 'Levels', {'low', 'mid', 'high'}, 'LinearCovariates', {'x2'}, o{:});
     case 'ordinal_cloglog', model = bartmachine.bartMachineOrdinal(d.X, d.level, 'Levels', {'low', 'mid', 'high'}, 'OrdinalLink', 'cloglog', o{:});
+    case 'heteroskedastic_prior'
+        model = bartmachine.bartMachineExtended(d.X, d.y, 'Heteroskedastic', true, 'NumVarianceTrees', 5, 'VariancePriorSd', 0.5, o{:});
     case 'of_log', model = bartmachine.bartMachine(d.X, d.time, 'ResponseTransform', 'log', o{:});
     case 'of_log_mixed'
         model = bartmachine.bartMachineExtended(d.X, d.time, 'ResponseTransform', 'log', 'LinearCovariates', 'x2', 'RandomIntercepts', 'g', ...
@@ -204,7 +207,7 @@ for s = 1:2
     else
         expectError(@() m.bartMachineGetSdPosterior(new), 'not built with', 'bartmachine:invalid');
     end
-    assert(m.Censored == any(strcmp(name, {'censored', 'interval'})) && m.Heteroskedastic == any(strcmp(name, {'heteroskedastic', 'of_log_mixed'})));
+    assert(m.Censored == any(strcmp(name, {'censored', 'interval'})) && m.Heteroskedastic == any(strcmp(name, {'heteroskedastic', 'heteroskedastic_prior', 'of_log_mixed'})));
     assert(m.LogResponse == strncmp(name, 'of_log', 6));
     sameText([name '.' states{s}], m.summary());
     assert(strcmp(evalc('disp(m)'), m.summary()));
@@ -225,11 +228,26 @@ if model.Ordinal, assert(isequal(results.class, inSample.class)); end
 assert(isempty(fieldnames(loaded.fitResults())));
 end
 
+function priorOfTheVarianceForest()
+d = data();
+same = fitted('heteroskedastic', 2, 'VariancePriorSd', 1.5);
+other = fitted('heteroskedastic', 2, 'VariancePriorSd', 0.5);
+assert(isequal(same.toBytes(), fileBytes('heteroskedastic')));
+assert(~isfield(same.summaryValues(), 'variance_prior_sd') && other.summaryValues().variance_prior_sd == 0.5);
+for wrong = [0 0.001 11 NaN]
+    expectError(@() fitted('heteroskedastic', 2, 'VariancePriorSd', wrong), 'between 0.01 and 10', 'bartmachine:invalid');
+end
+few = {'NumBurnIn', 5, 'NumSamples', 10, 'NumChains', 1, 'Seed', 1, 'VariancePriorSd', 0.5};
+expectError(@() bartmachine.bartMachineExtended(d.X, d.y, 'RandomIntercepts', 'g', few{:}), 'needs heteroskedastic', 'bartmachine:invalid');
+expectError(@() bartmachine.kFoldCv(d.X, d.y, [], few{:}), 'needs heteroskedastic', 'bartmachine:invalid');
+expectError(@() bartmachine.bartMachineCV(d.X, d.y, 'NumTreesCvs', 5, 'KCvs', 2, few{:}), 'needs heteroskedastic', 'bartmachine:invalid');
+end
+
 function convergence()
 % f(x) of the whole model, as R's (extended/convergence.txt and convergence_messages.txt)
 d = data();
 want = numbersOf('convergence');
-for name = {'mixed', 'mixed_class', 'censored', 'interval', 'ordinal', 'ordinal_cloglog', 'heteroskedastic', 'of_log', 'of_log_mixed'}
+for name = {'mixed', 'mixed_class', 'censored', 'interval', 'ordinal', 'ordinal_cloglog', 'heteroskedastic', 'heteroskedastic_prior', 'of_log', 'of_log_mixed'}
     m = fitted(name{1}, 2);
     sameDiagnostics(want, name{1}, m.bartMachineConvergenceDiagnostics(d.X, 'NumThreads', 2), 10);
     if strcmp(name{1}, 'mixed')
@@ -437,7 +455,7 @@ end
 function everythingWasCompared()
 % runs last: every line of the numbers of the reference was compared by the tests above
 want = {};
-for name = {'mixed', 'mixed_class', 'censored', 'interval', 'ordinal', 'ordinal_cloglog', 'heteroskedastic', 'of_log', 'of_log_mixed', 'of_log_cv', 'bcf', 'bcf_given'}
+for name = {'mixed', 'mixed_class', 'censored', 'interval', 'ordinal', 'ordinal_cloglog', 'heteroskedastic', 'heteroskedastic_prior', 'of_log', 'of_log_mixed', 'of_log_cv', 'bcf', 'bcf_given'}
     want = [want, cellfun(@(field) [name{1} '/' field], fieldnames(numbersOf(name{1}))', 'UniformOutput', false)]; %#ok<AGROW>
 end
 left = setdiff(want, compared());

@@ -232,6 +232,9 @@ func TestExtendedModelsAreRs(t *testing.T) {
 		{"ordinal", KindOrdinal, levels, ordinal(func(e *ExtendedOptions) { e.LinearCovariates = x2 })},
 		{"ordinal_cloglog", KindOrdinal, levels, ordinal(func(e *ExtendedOptions) { e.OrdinalLink = CloglogLink })},
 		{"heteroskedastic", KindHeteroskedastic, nil, extended(Values(y), func(e *ExtendedOptions) { e.Heteroskedastic, e.NumVarianceTrees = true, 5 })},
+		{"heteroskedastic_prior", KindHeteroskedastic, nil, extended(Values(y), func(e *ExtendedOptions) {
+			e.Heteroskedastic, e.NumVarianceTrees, e.VariancePriorSD = true, 5, 0.5
+		})},
 		{"of_log", KindLogResponse, nil, ofLog(extended(Values(floats(t, d["time"])), func(*ExtendedOptions) {}))},
 		{"of_log_mixed", KindLogResponse, nil, ofLog(extended(Values(floats(t, d["time"])), func(e *ExtendedOptions) {
 			e.LinearCovariates, e.RandomIntercepts, e.Heteroskedastic, e.NumVarianceTrees = x2, "g", true, 5
@@ -280,7 +283,7 @@ func TestExtendedModelsAreRs(t *testing.T) {
 					t.Error("there are draws that were not asked for")
 				}
 				sd, err := m.BartMachineGetSdPosterior(background, rows)
-				heteroskedastic := c.name == "heteroskedastic" || c.name == "of_log_mixed"
+				heteroskedastic := c.kind == KindHeteroskedastic || c.name == "of_log_mixed"
 				if heteroskedastic {
 					r.same("sd_draws", must(sd, err)(t).Data...)
 				} else {

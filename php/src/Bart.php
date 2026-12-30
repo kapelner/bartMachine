@@ -263,7 +263,7 @@ final class Bart
      * @param ?list<string|int> $labels for an ordinal response, whose $response has the label of every row: the labels from the lowest to the highest, as in
      *     bartMachineOrdinal()
      * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal(). For regression, with $heteroskedastic all models have a noise whose
-     *     standard deviation depends on the predictors, by a forest of $numVarianceTrees trees, which is also that of the heteroskedastic models that
+     *     standard deviation depends on the predictors, by a forest of $numVarianceTrees trees with the prior $variancePriorSd, which is also that of the heteroskedastic models that
      *     CvOptions::$heteroskedasticCvs compares with others; the other parts are not cross-validated. If the chosen setting is heteroskedastic, the model is an ExtendedModel.
      */
     public static function bartMachineCV(
@@ -820,7 +820,7 @@ final class Bart
      * @param ?list<string|int> $labels for an ordinal response, whose $response has the label of every row: the labels from the lowest to the highest, as in
      *     bartMachineOrdinal()
      * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal(). For regression, with $heteroskedastic the models have a noise whose standard
-     *     deviation depends on the predictors, by a forest of $numVarianceTrees trees; nu and q have no effect on them. The other parts are not cross-validated
+     *     deviation depends on the predictors, by a forest of $numVarianceTrees trees with the prior $variancePriorSd; nu and q have no effect on them. The other parts are not cross-validated
      */
     public static function kFoldCv(
         DataTable $data,

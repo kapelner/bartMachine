@@ -102,7 +102,8 @@ export function studiesSuite(name, bart, { threaded }) {
           await refused(call({ heteroskedastic: true }), /numeric response/);
           return;
         }
-        for (const [prefix, given] of [["k_fold_density", {}], ["k_fold_hetero", { heteroskedastic: true, numVarianceTrees: 5 }]]) {
+        for (const [prefix, given] of [["k_fold_density", {}], ["k_fold_hetero", { heteroskedastic: true, numVarianceTrees: 5 }],
+          ["k_fold_hetero_prior", { heteroskedastic: true, numVarianceTrees: 5, variancePriorSd: 0.5 }]]) {
           const cv = await call({ numChains: 2, lossFunction: "log_density", ...given });
           expected.check(`${prefix}.y_hat`, cv.predictions);
           expected.check(`${prefix}.folds`, fromOne(cv.folds));
@@ -118,7 +119,7 @@ export function studiesSuite(name, bart, { threaded }) {
       const noiseCases = {
         cv_density: { lossFunction: "log_density" }, density_bayesopt: { lossFunction: "log_density", search: "bayesopt", searchBudget: 6 },
         cv_hetero: NOISE, hetero_random: { ...NOISE, search: "random", searchBudget: 2, lossFunction: "rmse" },
-        cv_all_hetero: { heteroskedastic: true, numVarianceTrees: 5 },
+        cv_all_hetero: { heteroskedastic: true, numVarianceTrees: 5 }, cv_hetero_prior: { ...NOISE, variancePriorSd: 0.5 },
       };
       const cases = {
         cv: {}, cv_more: { ...MORE, cvChainShare: 0.5, ...(regression ? {} : { lossFunction: "log" }) }, random: { search: "random", searchBudget: 6 },
