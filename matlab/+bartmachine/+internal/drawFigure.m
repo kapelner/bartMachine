@@ -146,7 +146,7 @@ if ~isempty(below)
     if exist('OCTAVE_VERSION', 'builtin')   % MATLAB makes room for long labels itself
         longest = max(cellfun(@numel, regexp(strjoin(below(:)', '\n'), '\n', 'split')));
         at = get(ax, 'Position');
-        left = min(0.5, 0.03 + 0.012 * longest);   % of the width of a figure of the usual size
+        left = min(0.5, 0.03 + 0.014 * longest);   % of the width of a figure of the usual size
         if left > at(1), set(ax, 'Position', [left, at(2), at(1) + at(3) - left, at(4)]); end
     end
 elseif isfield(panel, 'y_absolute') && panel.y_absolute
