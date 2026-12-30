@@ -17,6 +17,7 @@ from . import plots as _plots
 from ._checks import (HOMOSKEDASTICITY_TESTS, INDEPENDENCE_TESTS, AssumptionCheck, check_of, codes_of_groups, codes_of_tests, draw_or_warn, error_normality, glance_of,
                       summary_values_of, with_hetero_plot)
 from ._data import Table, given_table, new_table, response, training_table
+from ._model_checks import ModelChecks
 
 Floats = NDArray[np.float64]
 Ints = NDArray[np.int32]
@@ -149,8 +150,7 @@ def _warn_of_few_permutations(num_permutations: int, alpha: float) -> None:
 
 
 #: What the choice among classification models minimizes (R's ``loss_function``), and the searches, by the engine's numbers
-LOSSES = ("brier", "log", "misclassification")
-ORDINAL_LOSSES = (*LOSSES, "rps")
+LOSSES = ("brier", "log", "misclassification", "rps", "rmse", "log_density")  # which of them y allows is checked by the engine
 SEARCHES = ("grid", "random", "halving", "bayesopt")
 
 
@@ -271,7 +271,7 @@ class ConvergenceDiagnostics:
         return self.results[name]
 
 
-class BartMachine:
+class BartMachine(ModelChecks):
     """A fitted model, made by :func:`bart_machine`, :func:`bart_machine_load` or :func:`from_bytes`.
 
     It cannot be changed and can be used by several threads at once. New data, ``X`` in the methods, are a DataFrame or a dict with the columns of
@@ -626,6 +626,11 @@ class BartMachine:
             _warn_of_new_data(self._core, X)
         return table
 
+    def _labels_of_checks(self) -> Sequence[Any] | None:
+        if not self.classification:
+            return None
+        return (0, 1) if self._classes is None else self._classes
+
     def predict(self, X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
         """The posterior mean at each row: of the response or, for classification, of the probability of ``classes[1]``.
 
@@ -913,15 +918,17 @@ class CrossValidation:
     predictions: Floats
     folds: Ints  #: the fold of every row, from 0
     #: per point, by R's names: ``L1_err``, ``L2_err``, ``rmse``, ``PseudoRsq`` or, for classification, ``misclassification_error`` (rounded to 3
-    #: decimals, as in R), ``brier_score``, ``log_loss``; ordinal also ``ranked_probability_score``; with ``quantile`` only ``check_loss``, ``PseudoR1``, ``share_below``
+    #: decimals, as in R), ``brier_score``, ``log_loss``; ordinal also ``ranked_probability_score``; with ``quantile`` only ``check_loss``, ``PseudoR1``, ``share_below``;
+    #: with ``loss_function="log_density"`` also ``log_density``, the mean log predictive density of the responses (larger is better)
     errors: dict[str, Floats]
-    oos_error: Floats  #: per point, the error that ``best`` minimizes: the RMSE, the check loss with ``quantile`` or, for classification, that of ``loss_function``
+    oos_error: Floats  #: per point, the error that ``best`` minimizes: the RMSE, the check loss with ``quantile`` or that of ``loss_function`` (minus ``log_density``)
     best: int | None  #: the point (from 0) with the smallest ``oos_error``, the first of ties; None if it is defined for none
     #: classification: points x 3 x 3, as R prints it: the actual classes in rows and the predicted in columns, in the order of ``confusion_labels``,
     #: and the shares of errors in the margins; None for a regression
     #: ordinal: points x (levels + 1) x (levels + 1), in the order of the levels
     confusion_matrix: Floats | None = None
     confusion_labels: tuple[Any, ...] | None = None  #: the class whose probability is predicted, then the other; ordinal: the levels from the lowest
+    pointwise_log_density: Floats | None = None  #: with ``loss_function="log_density"``, rows x points: the log predictive density of every response, on the scale of y
 
 
 def k_fold_cv(
@@ -933,6 +940,8 @@ def k_fold_cv(
     folds_vec: Sequence[int] | NDArray[Any] | None = None,
     loss_function: str | None = None,
     prob_rule_class: float = 0.5,
+    heteroskedastic: bool = False,
+    num_variance_trees: int | None = None,
     classification: bool | None = None,
     positive_class: Any = None,
     num_threads: int | None = None,
@@ -948,6 +957,11 @@ def k_fold_cv(
     :param folds_vec: the fold, 0, ..., ``k_folds`` - 1, of every row; by default at random.
     :param loss_function: for classification, the error that decides which point is the best: ``"brier"`` (the default), ``"log"`` or ``"misclassification"``; for an
         ordinal response also ``"rps"``, the ranked probability score, which is then the default: the sum over the cutpoints of the Brier scores of P(y <= level).
+        For regression ``"rmse"`` (the default) or ``"log_density"``, minus the mean log predictive density of the responses, which judges the whole predictive
+        distribution; the models of the folds then have other seeds, as in R.
+    :param heteroskedastic: for regression: the models have a noise whose standard deviation depends on the predictors, as in :func:`bart_machine_extended`; ``nu`` and
+        ``q`` have no effect on them.
+    :param num_variance_trees: the trees of that forest (50).
     :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix and the misclassification error (not
         of an ordinal response, whose most probable level is predicted).
     :param options: those of the models. An ordinal response (an ordered pandas categorical with three or more categories, or any labels with ``levels``) takes those of
@@ -974,32 +988,49 @@ def k_fold_cv(
             raise ValueError(f"{name!r} cannot be in the grid: it can have k, q, nu, alpha and num_trees")
     columns = {name: [p[name] for p in points] for name in names}
     if ordinal is not None:
+        if heteroskedastic:
+            raise ValueError("heteroskedastic needs a numeric response")
         r = dict(_core.ordinal_k_fold_cv(*ordinal.args, columns, len(points), _folds(folds_vec, k_folds), k_folds,
-                                         _one_of("rps" if loss_function is None else loss_function, ORDINAL_LOSSES, "loss"), _threads(num_threads), progress))
+                                         _one_of("rps" if loss_function is None else loss_function, LOSSES, "loss"), _threads(num_threads), progress))
         return CrossValidation(points, r["phat"].reshape((len(ordinal.codes), len(ordinal.labels), len(points)), order="F"), _folds_of(r),
                                {name: r[name] for name in ("misclassification_error", "ranked_probability_score", "brier_score", "log_loss")}, r["oos_error"],
                                None if math.isnan(r["best"][0]) else int(r["best"][0]), np.stack(np.split(r["confusion_matrix"], len(points), axis=1)),
                                tuple(ordinal.labels))
     problem = _Problem(X, y, classification, positive_class, settings)
-    results = dict(_core.k_fold_cv(*problem.args, columns, len(points), _folds(folds_vec, k_folds), k_folds, _one_of("brier" if loss_function is None else loss_function, LOSSES, "loss"),
-                                   float(prob_rule_class), _threads(num_threads), progress))
+    loss = _one_of("brier" if loss_function is None else loss_function, LOSSES, "loss")
+    if heteroskedastic:
+        if problem.classes is not None:
+            raise ValueError("heteroskedastic needs a numeric response")
+        table, response, _, model_options = problem.args
+        results = dict(_core.regression_k_fold_cv(table, response, model_options, _variance_forest(True, num_variance_trees), columns, len(points), _folds(folds_vec, k_folds),
+                                                  k_folds, loss, _threads(num_threads), progress))
+    else:
+        results = dict(_core.k_fold_cv(*problem.args, columns, len(points), _folds(folds_vec, k_folds), k_folds, loss, float(prob_rule_class), _threads(num_threads),
+                                       progress))
     best = float(results["best"][0])
     of_kind = (("misclassification_error", "brier_score", "log_loss") if problem.classes is not None
                else ("L1_err", "L2_err", "rmse", "PseudoRsq") if problem.options.get("quantile") is None else ("check_loss", "PseudoR1", "share_below"))
+    if "log_density" in results:
+        of_kind = (*of_kind, "log_density")
     confusion = None if problem.classes is None else np.stack(np.split(results["confusion_matrix"], len(points), axis=1))
     return CrossValidation(points, results["y_hat"], _folds_of(results), {name: results[name] for name in of_kind}, results["oos_error"],
-                           None if math.isnan(best) else int(best), confusion, None if problem.classes is None else (problem.classes[1], problem.classes[0]))
+                           None if math.isnan(best) else int(best), confusion, None if problem.classes is None else (problem.classes[1], problem.classes[0]),
+                           results.get("pointwise_log_density"))
+
+
+def _variance_forest(heteroskedastic: bool, num_variance_trees: int | None) -> dict[str, Any]:
+    return {"heteroskedastic": heteroskedastic, **({} if num_variance_trees is None else {"num_variance_trees": int(num_variance_trees)})}
 
 
 @dataclass(frozen=True)
 class CvFit:
     """What :func:`bart_machine_cv` gives: the model, and how its setting was chosen."""
 
-    model: Any  #: of all rows with the best setting: a :class:`BartMachine`, a :class:`MulticlassModel` for three or more classes, or an :class:`ExtendedModel` of an ordinal y or of log(y)
+    model: Any  #: of all rows with the best setting: a :class:`BartMachine`, a :class:`MulticlassModel` for three or more classes, or an :class:`ExtendedModel` of an ordinal y, of log(y) or with ``heteroskedastic`` noise
     #: the settings tried, in the order of their errors, the chosen one first (R's ``cv_stats``), as columns: ``k``, ``nu``, ``q``, ``num_trees``,
-    #: ``oos_error``, ``percent_diff`` (from the lowest), ``alpha``, ``num_cuts`` (NaN: the values of the data), ``share`` (of the length of the chains
-    #: that the error is from; only settings with 1 are chosen), and with two values of ``sample_k_cvs`` or ``sparse_cvs`` also ``sample_k`` or
-    #: ``sparse`` (1 or 0). Of several classes: ``k``, ``num_trees``, ``alpha``, ``brier_score``, ``log_loss``,
+    #: ``oos_error``, ``percent_diff`` (from the lowest; for ``"log_density"`` that of the exponentials), ``alpha``, ``num_cuts`` (NaN: the values of the data), ``share`` (of the length of the chains
+    #: that the error is from; only settings with 1 are chosen), and with two values of ``sample_k_cvs``, ``sparse_cvs`` or ``heteroskedastic_cvs`` also ``sample_k``,
+    #: ``sparse`` or ``heteroskedastic`` (1 or 0). Of several classes: ``k``, ``num_trees``, ``alpha``, ``brier_score``, ``log_loss``,
     #: ``misclassification_error``, ``oos_error``, ``percent_diff``
     cv_stats: dict[str, Floats]
     folds: Ints  #: the fold of every row, from 0
@@ -1025,6 +1056,7 @@ def bart_machine_cv(
     num_cuts_cvs: Sequence[int | None] | None = None,
     sample_k_cvs: Sequence[bool] | None = None,
     sparse_cvs: Sequence[bool] | None = None,
+    heteroskedastic_cvs: Sequence[bool] | None = None,
     k_folds: int | None = None,
     folds_vec: Sequence[int] | NDArray[Any] | None = None,
     loss_function: str | None = None,
@@ -1033,6 +1065,8 @@ def bart_machine_cv(
     search_budget: int | None = None,
     cv_chain_share: float | None = None,
     share_models: bool | None = None,
+    heteroskedastic: bool | None = None,
+    num_variance_trees: int | None = None,
     classification: bool | None = None,
     positive_class: Any = None,
     num_threads: int | None = None,
@@ -1052,23 +1086,27 @@ def bart_machine_cv(
     :param sample_k_cvs: ``[False, True]`` compares a k that is drawn with the trees with the fixed values of k; it is one more setting for each
         combination of the others. By default ``sample_k`` is that of the options. Not for more than two unordered classes; nor is the next.
     :param sparse_cvs: ``[True, False]`` compares models with and without the sparse prior, twice the grid. By default ``sparse`` is that of the options.
+    :param heteroskedastic_cvs: ``[False, True]`` compares regressions with a constant variance of the noise with those of ``heteroskedastic``, by ``"log_density"`` unless
+        ``loss_function`` says otherwise. The latter have no prior on sigma^2, so only the first pair of ``nu_q_cvs`` is tried with them.
     :param k_folds: 5 by default.
     :param folds_vec: the fold, 0, ..., ``k_folds`` - 1, of every row; by default at random, from the seed.
-    :param loss_function: what classification minimizes: ``"brier"`` (the default), ``"log"`` or ``"misclassification"``; regression takes the RMSE.
-        For an ordinal response also ``"rps"``, the ranked probability score, which is then the default.
+    :param loss_function: what classification minimizes: ``"brier"`` (the default), ``"log"`` or ``"misclassification"``. For regression ``"rmse"`` (the default) or
+        ``"log_density"``, minus the mean log predictive density of the held-out responses, which also judges the noise. For an ordinal response also ``"rps"``, the ranked probability score, which is then the default.
     :param prob_rule_class: the probability above which the class is predicted, for the misclassification loss (0.5).
     :param search: ``"grid"`` (the default) tries every combination; ``"random"``, ``"halving"`` and ``"bayesopt"`` search between the smallest and
         the largest of the values.
     :param search_budget: the work of a search, in settings; by default the size of the grid.
     :param cv_chain_share: the share of the burn-in and the samples that the models of the folds have (1).
     :param share_models: settings that differ in (nu, q) only share their models where that is accurate (True).
+    :param heteroskedastic: True for a regression whose models all have a noise whose standard deviation depends on the predictors (:func:`bart_machine_extended`).
+    :param num_variance_trees: the trees of the forest of that standard deviation (50).
     :param progress: as in :func:`bart_machine`, for the folds and the final model together.
     :param verbose: print what R's ``bartMachineCV(verbose = TRUE)`` prints of the settings and of the final model.
     :param print_tree_illustrations: as in :func:`bart_machine`, for the final model.
     :param options: as in :func:`bart_machine`, but for ``num_trees``, ``k``, ``nu`` and ``q``, which are chosen here.
 
     A y of three or more classes gives a multiclass model (whose options it then takes too), with a grid of ``num_trees_cvs``, ``k_cvs`` and
-    ``alpha_cvs`` only. With ``response_transform="log"`` the model is an :class:`ExtendedModel`, and the errors are those of log(y), as in R. An ordinal response (an ordered pandas categorical with three or more categories, or any labels with ``levels``) gives an
+    ``alpha_cvs`` only. With ``response_transform="log"`` the model is an :class:`ExtendedModel`, and the errors are those of log(y), as in R, but ``"log_density"`` is of the density of y. A heteroskedastic model is an :class:`ExtendedModel` too. An ordinal response (an ordered pandas categorical with three or more categories, or any labels with ``levels``) gives an
     :class:`ExtendedModel`, takes the options of :func:`bart_machine_ordinal` and every search, and has no ``nu_q_cvs``."""
     from ._extended import ExtendedModel, ordinal_problem
     from ._multiclass import MULTICLASS_OPTIONS, MulticlassModel, _MulticlassProblem, is_multiclass
@@ -1094,6 +1132,12 @@ def bart_machine_cv(
             if given.get(flag) is not None:
                 raise TypeError(f"give {flag}_cvs or {flag}, not both")
             cv[f"{flag}_cvs"] = [int(v) for v in values_of_flag]
+    if heteroskedastic_cvs is not None:
+        if heteroskedastic is not None:
+            raise TypeError("give heteroskedastic_cvs or heteroskedastic, not both")
+        cv["heteroskedastic_cvs"] = [int(v) for v in heteroskedastic_cvs]
+    elif heteroskedastic:
+        cv["heteroskedastic_cvs"] = [1]
     for name, values in cv.items():
         if not values:  # which the engine would take for its default
             raise ValueError(f"{name} is empty")
@@ -1102,7 +1146,7 @@ def bart_machine_cv(
     if folds_vec is not None:
         cv["folds"] = _folds(folds_vec, 5 if k_folds is None else int(k_folds))
     if ordinal is not None:
-        cv["loss"] = _one_of("rps" if loss_function is None else loss_function, ORDINAL_LOSSES, "loss")
+        cv["loss"] = _one_of("rps" if loss_function is None else loss_function, LOSSES, "loss")
     elif loss_function is not None:
         cv["loss"] = _one_of(loss_function, LOSSES, "loss")
     if search is not None:
@@ -1132,7 +1176,12 @@ def bart_machine_cv(
         of_log = given.get("response_transform") == "log"
         if verbose:
             _say(_core.cv_try_messages(problem.classes is not None, problem.options, cv))
-        if of_log:
+        if 1 in cv.get("heteroskedastic_cvs", ()) and problem.classes is None:
+            table, response, _, model_options = problem.args
+            plain, other, results, said = _core.fit_regression_cv(table, response, model_options, _variance_forest(False, num_variance_trees), cv, _threads(num_threads),
+                                                                  progress, problem.integer_response)
+            model = BartMachine(plain, None) if plain is not None else ExtendedModel(other, None, problem.names)  # type: ignore[arg-type]
+        elif of_log:
             log_core, results, said = _core.fit_extended_cv(*problem.args, cv, _threads(num_threads), progress)
             model = ExtendedModel(log_core, None, problem.names)
         else:

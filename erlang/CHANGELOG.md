@@ -14,6 +14,10 @@ Also: `k_fold_cv/3` takes a grid as a list of its points (`[#{nu => 3, q => 0.9}
 
 Added since the first draft:
 
+- R's checks of fitted models: `check_calibration/2,3`, `log_predictive_density/2,3`, `check_posterior_predictive/2,3` (with functions of yours as `statistics`),
+  `check_survival_predictions/2,3`, `check_causal_assumptions/2,3`, `check_systematic_error_regions/2,3` and `check_extrapolation/3,4`, of every kind of model that R
+  has them for. The maps they return have R's tables, `text` (what R prints: `print/1`, or `check_text/2` with other digits) and R's plots, which
+  `plot_check_calibration/1` and its relatives draw again.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`check_loss`, `pseudo_r1`, `share_below`); there are credible but no prediction intervals.
@@ -95,6 +99,9 @@ Added since the first draft:
   in R, instead of one per thread, so such predictions differ from before; with `num_chains` they are the same.
 - `bart_machine_cv/3`: R's `bartMachineCV()`, with a grid or a search (`search => random`, `halving` or `bayesopt`), for regression, two classes and more:
   `#{model, cv_stats, folds, cv_trials}`. `var_selection_by_permute_cv/3`: R's `var_selection_by_permute_cv()`.
+- `loss_function` `rmse` (the default) and `log_density` of regressions in `k_fold_cv/3` and `bart_machine_cv/3`: the latter is minus the mean log predictive density of the held-out
+  responses (`log_density`, `pointwise_log_density`). Both cross-validate heteroskedastic models (`heteroskedastic`, `num_variance_trees`), and `heteroskedastic_cvs => [false, true]` of
+  `bart_machine_cv/3` compares them with the others; its model is then one of `bart_machine_extended/3` if a heteroskedastic setting is chosen.
 - The option `verbose` (`false` by default) prints R's messages (`bart_machine/3`, `bart_machine_arr/3,4`, `bart_machine_multiclass/3`, `bart_machine_cv/3`) and gives R's warnings
   through `logger`: features of new data that the training data did not have (every function that predicts at new data) and too few permutations
   (`var_selection_by_permute/3`, `var_selection_by_permute_cv/3`). `predict_class/3` takes options.

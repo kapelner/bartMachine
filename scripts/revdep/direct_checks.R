@@ -226,6 +226,7 @@ if (have("bartXViz")) {
 			fx = num_part("pred", v$fx, mu_test[1:10]),
 			mean_shapley = num_part("info", sapply(v$phis, function(phi) mean(rowMeans(phi))))
 		))
+	set.seed(SEED) #the same data for both versions, as for evalITR below
 	survey = data.frame(
 		state = factor(sample(c("A", "B", "C"), n_train, replace = TRUE)),
 		age = factor(sample(c("young", "middle", "old"), n_train, replace = TRUE)),

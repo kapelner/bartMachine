@@ -227,3 +227,21 @@ Claims = [math:floor(T * math:exp(A + B) + rand:uniform()) || {T, A, B} <- lists
 {ok, #{mean := MeanCounts, pi_upper := Most}} = bartmachine:predict(Counts, Xte, #{exposure => 10}),   % of a new count over 10 years
 true = lists:all(fun({M, U}) -> M =< U end, lists:zip(MeanCounts, Most)).
 ```
+
+## 15. Is the model any good? R's checks of a fitted model
+
+```erlang
+OfNew = #{new_data => Xte, new_y => Yte, seed => 1},                                   % without new data: cross-validation
+{ok, Calibration} = bartmachine:check_calibration(Model, Xtr, OfNew),
+bartmachine:print(Calibration),                                                        % R's text; small p-values: the prediction intervals are wrong
+{ok, #{table := #{log_density := [_]}}} = bartmachine:log_predictive_density(Model, Xtr, OfNew),    % to compare models: larger is better
+Statistics = [mean, {largest, fun lists:max/1}],                                       % R's, and a function of your own
+{ok, Simulated} = bartmachine:check_posterior_predictive(Model, Xtr, #{statistics => Statistics, num_draws => 200, seed => 1}),
+{ok, Regions} = bartmachine:check_systematic_error_regions(Model, Xtr, OfNew),
+{ok, #{table := #{flagged := Unlike}}} = bartmachine:check_extrapolation(Model, Xtr, Xte),    % rows unlike the training data
+io:format("~ts~n~ts~n~p~n", [maps:get(text, Simulated), maps:get(text, Regions), Unlike]),
+{ok, OfSurvival} = bartmachine:check_survival_predictions(Survival, X, #{new_data => X, new_time => ObservedTime, new_event => Event}),    % better: other data
+{ok, OfEffects} = bartmachine:check_causal_assumptions(Causal, X, #{propensity => model}),
+bartmachine:print(OfSurvival), bartmachine:print(OfEffects),                           % overlap, balance, sensitivity to an unobserved confounder
+{ok, _} = bartmachine:figure_png(maps:get(balance, maps:get(figures, OfEffects)), #{}).
+```

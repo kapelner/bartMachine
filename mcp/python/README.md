@@ -37,7 +37,8 @@ an ordinal model, which fits models with one chain per thread, as R does.
 
 `fit_model`, `fit_causal`, `fit_survival`, `fit_recurrent`, `fit_hurdle`, `fit_count`, `predict`, `hazard_ratio`, `summarize_model`, `variable_importance`,
 `variable_selection`, `importance_test`, `linearity_test`, `error_assumptions`, `error_density`, `check_assumption_homoskedasticity`,
-`check_assumption_independence`, `convergence_diagnostics`, `partial_dependence`, `cross_validate`, `save_model`, `load_model`, `list_models`: [what each does](https://github.com/kapelner/bartMachine/tree/master/mcp#tools). Data are given inline or as the path
+`check_assumption_independence`, `check_calibration`, `log_predictive_density`, `check_posterior_predictive`, `check_survival_predictions`,
+`check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation`, `convergence_diagnostics`, `partial_dependence`, `cross_validate`, `save_model`, `load_model`, `list_models`: [what each does](https://github.com/kapelner/bartMachine/tree/master/mcp#tools). Data are given inline or as the path
 of a CSV file. The server reads and writes the files that the assistant names, with your permissions.
 The tools that have a plot return it as an image too when asked to (`plot: true`).
 

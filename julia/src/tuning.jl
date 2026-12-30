@@ -26,6 +26,8 @@ struct CCvOptions
     num_sample_k_cvs::Int32
     sparse_cvs::Ptr{Int32}
     num_sparse_cvs::Int32
+    heteroskedastic_cvs::Ptr{Int32}
+    num_heteroskedastic_cvs::Int32
 end
 
 function c_cv_defaults()
@@ -37,8 +39,8 @@ end
 const SEARCHES = (grid = 0, random = 1, halving = 2, bayesopt = 3)  # BART_SEARCH_...
 
 "Calls `f(cv_options)` with the options of C. What is `nothing` has the engine's default."
-function with_cv_options(f, num_rows; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search, search_budget,
-        cv_chain_share, share_models, losses = LOSSES)
+function with_cv_options(f, num_rows; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, heteroskedastic_cvs, k_folds, folds_vec, loss_function, prob_rule_class,
+        search, search_budget, cv_chain_share, share_models, losses = LOSSES)
     d = c_cv_defaults()
     list(name, values) = values === nothing ? () : isempty(values) ? throw(ArgumentError("$name is empty")) : values
     trees = Int32[int32(:num_trees_cvs, t) for t in list(:num_trees_cvs, num_trees_cvs)]
@@ -48,21 +50,22 @@ function with_cv_options(f, num_rows; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs,
     nu, q = Float64[first(p) for p in pairs], Float64[last(p) for p in pairs]
     cuts = Int32[c === nothing ? Int32(0) : int32(:num_cuts_cvs, c) for c in list(:num_cuts_cvs, num_cuts_cvs)]
     drawn, sparse = Int32[Bool(v) for v in list(:sample_k_cvs, sample_k_cvs)], Int32[Bool(v) for v in list(:sparse_cvs, sparse_cvs)]
+    heteroskedastic = Int32[Bool(v) for v in list(:heteroskedastic_cvs, heteroskedastic_cvs)]
     fold, count = folds_of(folds_vec, something(k_folds, d.num_folds), num_rows)
-    GC.@preserve trees k alpha nu q cuts drawn sparse fold begin
+    GC.@preserve trees k alpha nu q cuts drawn sparse heteroskedastic fold begin
         f(Ref(CCvOptions(
             d.size, address(trees), length(trees), address(k), length(k), address(nu), address(q), length(nu), address(alpha), length(alpha),
             address(cuts), length(cuts), address(fold), count, code_of(:search, SEARCHES, search),
             search_budget === nothing ? d.search_budget : int32(:search_budget, search_budget), code_of(:loss_function, losses, something(loss_function, :brier)),
             something(prob_rule_class, d.prob_rule), something(cv_chain_share, d.cv_chain_share), something(share_models, d.share_models != 0),
-            address(drawn), length(drawn), address(sparse), length(sparse),
+            address(drawn), length(drawn), address(sparse), length(sparse), address(heteroskedastic), length(heteroskedastic),
         )))
     end
 end
 
 """
-    bart_machine_cv(X, y; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search = :grid, search_budget,
-           cv_chain_share, share_models, target, progress, stop, verbose = false, print_tree_illustrations = false, options...)
+    bart_machine_cv(X, y; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, heteroskedastic_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search = :grid,
+           search_budget, cv_chain_share, share_models, heteroskedastic, num_variance_trees, target, progress, stop, verbose = false, print_tree_illustrations = false, options...)
 
 R's `bartMachineCV()`: tries settings by cross-validation and builds the model of all rows with the best one. What is not given has R's default.
 
@@ -74,8 +77,10 @@ R's `bartMachineCV()`: tries settings by cross-validation and builds the model o
 | `alpha_cvs`, `num_cuts_cvs` | the values of `alpha` and `num_cuts` (0 or `nothing`: splits at the values of the data): those of the options |
 | `sample_k_cvs` | `[false, true]` compares a `k` that is drawn with the trees with the fixed values of `k`, one more setting for each combination of the others (`sample_k` is that of the options). Not for multiclass models; nor is the next |
 | `sparse_cvs` | `[true, false]` compares models with and without the sparse prior, twice the grid (`sparse` is that of the options) |
+| `heteroskedastic_cvs` | `[false, true]` compares regressions with a constant variance of the noise with heteroskedastic ones, by `:log_density` unless `loss_function` says otherwise. `nu` and `q` have no effect on the latter, so only the first pair of `nu_q_cvs` is tried with them |
+| `heteroskedastic`, `num_variance_trees` | `true` for a regression whose models are all heteroskedastic (then without `heteroskedastic_cvs`), and the trees of the forest of the noise (50), as in [`bart_machine_extended`](@ref) |
 | `k_folds`, `folds_vec` | the number of random folds (5), or the fold of every row, 1, 2, ... |
-| `loss_function`, `prob_rule_class` | what is minimized for classification: `:brier` (the default), `:log` or `:misclassification` (with the cut-off `prob_rule_class`); for an ordinal response also `:rps`, the ranked probability score, its default; for regression it is the RMSE |
+| `loss_function`, `prob_rule_class` | what is minimized for classification: `:brier` (the default), `:log` or `:misclassification` (with the cut-off `prob_rule_class`); for an ordinal response also `:rps`, the ranked probability score, its default. For regression `:rmse` (the default) or `:log_density`, minus the mean log predictive density of the held-out responses on the scale of y, which judges the whole predictive distribution and not only the mean |
 | `search`, `search_budget` | `:grid` tries every combination; `:random`, `:halving` and `:bayesopt` search between the smallest and the largest of the values, with the work of `search_budget` settings (the size of the grid) |
 | `cv_chain_share` | the share of the burn-in and the samples that the models of the folds have (1) |
 | `share_models` | whether settings that differ in `nu` and `q` only share their models where that is accurate (`true`) |
@@ -89,15 +94,19 @@ An ordinal response is one given with its `levels`, from the lowest to the highe
 [`bart_machine_ordinal`](@ref) can then be given too. The model is then a [`BartExtendedModel`](@ref), chosen by every `search` and without `nu_q_cvs`.
 
 Returns `(; model, cv_stats, folds, cv_trials)`: the model, like any other; the settings tried as a table (a named tuple of columns), in the order of
-their errors, the chosen one first: `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (from the lowest), `alpha`, `num_cuts` (`NaN`: the values of the
-data) and `share` (of the length of the chains that the error is from), and with two values of `sample_k_cvs` or `sparse_cvs` also `sample_k` or `sparse` (1 or 0); the fold of every row; and the trials of a search in their order, a table
+their errors, the chosen one first: `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (from the lowest; for `:log_density`, whose errors can have any sign, that of the exponentials), `alpha`, `num_cuts` (`NaN`: the values of the
+data) and `share` (of the length of the chains that the error is from), and with two values of `sample_k_cvs`, `sparse_cvs` or `heteroskedastic_cvs` also `sample_k`, `sparse` or `heteroskedastic` (1 or 0); the fold of every row; and the trials of a search in their order, a table
 too (`nothing` for a grid). The `cv_stats` of a multiclass model are `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`,
-`oos_error` and `percent_diff`. With `response_transform = :log` the model is a [`BartExtendedModel`](@ref), and the errors are those of log(y), as in R.
+`oos_error` and `percent_diff`. With `response_transform = :log` the model is a [`BartExtendedModel`](@ref), and the errors are those of log(y), as in R,
+but `:log_density` is of the density of y. A chosen model that is heteroskedastic is a `BartExtendedModel` too ([`is_heteroskedastic`](@ref)).
 """
-function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cvs = nothing, alpha_cvs = nothing, num_cuts_cvs = nothing, sample_k_cvs = nothing, sparse_cvs = nothing, k_folds = nothing,
-        folds_vec = nothing, loss_function::Union{Symbol, Nothing} = nothing, prob_rule_class = nothing, search::Symbol = :grid, search_budget = nothing, cv_chain_share = nothing,
-        share_models = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, print_tree_illustrations::Bool = false, options...)
-    cv = (; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search, search_budget, cv_chain_share, share_models)
+function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cvs = nothing, alpha_cvs = nothing, num_cuts_cvs = nothing, sample_k_cvs = nothing, sparse_cvs = nothing,
+        heteroskedastic_cvs = nothing, k_folds = nothing, folds_vec = nothing, loss_function::Union{Symbol, Nothing} = nothing, prob_rule_class = nothing, search::Symbol = :grid, search_budget = nothing, cv_chain_share = nothing,
+        share_models = nothing, heteroskedastic::Union{Bool, Nothing} = nothing, num_variance_trees = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, print_tree_illustrations::Bool = false, options...)
+    heteroskedastic === nothing || heteroskedastic_cvs === nothing || throw(ArgumentError("give heteroskedastic_cvs or heteroskedastic, not both"))
+    heteroskedastic === true && (heteroskedastic_cvs = [true])
+    cv = (; num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, heteroskedastic_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search, search_budget,
+        cv_chain_share, share_models)
     ordinal, options = ordinal_part(options)
     if ordinal !== nothing
         no_target(target)
@@ -109,18 +118,32 @@ function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cv
     of_log = o.response_transform === :log
     whole_numbers = !of_log && nonmissingtype(eltype(y)) <: Integer
     data, response = problem(X, y, target)
-    out, stats = Ref{Ptr{Cvoid}}(C_NULL), Ref{Ptr{Cvoid}}(C_NULL)
+    # the chosen model is then of one of two kinds; for classes the engine refuses heteroskedastic_cvs
+    either_kind = response.classes === nothing && heteroskedastic_cvs !== nothing && any(Bool, heteroskedastic_cvs)
+    plain, extended, stats = Ref{Ptr{Cvoid}}(C_NULL), Ref{Ptr{Cvoid}}(C_NULL), Ref{Ptr{Cvoid}}(C_NULL)
     with_problem(data, response, o) do table, y, c, threads
         with_cv_options(data.num_rows; cv...) do c_cv
             messages(r) = verbose && show_message(engine_text((buffer, size) -> ccall(sym(:bart_cv_messages), Int32,
                 (Ref{COptions}, Ref{CCvOptions}, Ptr{Cvoid}, Ptr{UInt8}, Ref{Csize_t}), c, c_cv, r, buffer, size)))
             messages(C_NULL)
-            engine(; progress, stop) do progress, user
-                ccall(sym(of_log ? :bart_fit_extended_cv : :bart_fit_cv), Int32,
-                    (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CCvOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}),
-                    table, y, c, c_cv, threads, progress, user, out, stats)
+            if either_kind
+                with_extended_options(; linear_covariates = String[], random_intercepts = nothing, num_variance_trees) do e
+                    engine(; progress, stop) do progress, user
+                        ccall(sym(:bart_fit_regression_cv), Int32,
+                            (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CExtendedOptions}, Ref{CCvOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}},
+                             Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}),
+                            table, y, c, e, c_cv, threads, progress, user, plain, extended, stats)
+                    end
+                end
+            else
+                engine(; progress, stop) do progress, user
+                    ccall(sym(of_log ? :bart_fit_extended_cv : :bart_fit_cv), Int32,
+                        (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Ref{CCvOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}, Ref{Ptr{Cvoid}}),
+                        table, y, c, c_cv, threads, progress, user, of_log ? extended : plain, stats)
+                end
             end
-            result = cv_result(of_log ? BartExtendedModel(out[], threads) : BartModel(out[], response.classes, threads), first(results_after(messages, stats[])))
+            model = extended[] == C_NULL ? BartModel(plain[], response.classes, threads) : BartExtendedModel(extended[], threads)
+            result = cv_result(model, first(results_after(messages, stats[])))
             if verbose  # then what R prints of the model that is built with the chosen setting
                 cuts = result.cv_stats.num_cuts[1]
                 best = merge(o, (; num_trees = Int(result.cv_stats.num_trees[1]), num_cuts = isnan(cuts) ? 0 : Int(cuts)))
@@ -128,7 +151,7 @@ function bart_machine_cv(X, y; num_trees_cvs = nothing, k_cvs = nothing, nu_q_cv
                     show_message(fit_messages(table, chosen, response.classes, whole_numbers))
                 end
             end
-            print_tree_illustrations && illustrate(of_log ? tree_model(result.model) : result.model, stop, verbose)
+            print_tree_illustrations && illustrate(result.model isa BartExtendedModel ? tree_model(result.model) : result.model, stop, verbose)
             result
         end
     end

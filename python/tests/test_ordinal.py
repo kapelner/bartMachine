@@ -144,7 +144,7 @@ def test_errors():
         bartmachine.k_fold_cv(X, LEVEL, levels=LEVELS, classification=True, **options)
     with pytest.raises(ValueError, match="nu and q"):
         bartmachine.k_fold_cv(X, LEVEL, {"nu": [3]}, levels=LEVELS, **options)
-    with pytest.raises(ValueError, match="loss"):
+    with pytest.raises(ValueError, match="for ordinal responses"):
         bartmachine.k_fold_cv(X, LEVEL == "low", loss_function="rps", **options)
     with pytest.raises(ValueError, match="k has no effect"):
         bartmachine.bart_machine_cv(X, LEVEL, levels=LEVELS, ordinal_link="cloglog", k_cvs=[1, 2], **SMALL)

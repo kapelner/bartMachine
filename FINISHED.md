@@ -3764,6 +3764,8 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
 
 ### Model diagnostics
 
+- [x] **R's vignette has the model diagnostics**: the section "Checking the Predictions" (calibration, replicated data, error regions, extrapolation), and paragraphs in the sections on classification, causal effects and
+      survival, with four figures and ten references. The eleven new examples were run as printed: their output is the vignette's.
 - [x] **Checks of models** (2.4.0, branch `model-diagnostics`). All numbers are computed in the engine: `bart_checks.h` (the checks) and `bart_held_out.h` (the fits to the folds, in parallel, for regression with every addition to the
       sampler, binary classification, counts, hurdle and survival models; `multiclass_held_out()`), so that the other languages only convert and draw. Checked against R's survival package 3.8.12 (concordance with ties, Kaplan-Meier with
       log(-log) intervals, `survival::brier()`), `rpart` (the first split), `lm()` (the confounder benchmarks) and hand calculations: `cpp_tests/test_checks_of_models.cpp` and `R/tests/testthat/test-check-*.R`. Out-of-fold
@@ -3778,6 +3780,20 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
       permutation, so a bias everywhere was not found and hid the regions.
 - [x] **Out-of-fold log predictive density**: `log_predictive_density()`, instead of PSIS-LOO and WAIC, whose weights are unstable for BART.
 - [x] **Reference results for the other languages**: `bindings/reference/diagnostics/`, by `make_diagnostics_reference.R`; an earlier, longer version had the same bits with 2 and 5 threads.
+
+### The checks of models in every language
+
+- [x] `check_calibration`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation`, `log_predictive_density` and
+      `print.bartMachine_check` in all 13 packages and the three MCP servers (2026-12-30, branch `diagnostics-languages`). The C++ and C interfaces (`bindings/cpp/bart_model_checks.*`, `bart_check_*()`) decide everything:
+      which numbers go with which model, folds, defaults, refusals, texts and figures; a language passes arguments and shapes results (`bindings/CONTRACT.md`, "The checks of models").
+  - *Evidence.* 1168 comparisons of the C interface with R (`bindings/reference/diagnostics/`), all with `==`; the same files in a test of every package. On GitHub at 977ef609: `languages` (52681730057), `release-mcp`
+    (52681807142, the three servers give the same answers), `cpp-checks` (52681811495), `language-vignettes` (52681822676), `parity` (52681818121). Here: Stata's tests in StataNow 19.5, the recipes of every language.
+  - *GitHub showed what this machine did not:* Visual C++ takes no more than 128 else-ifs in a chain (MATLAB's `bartmex.cpp`, now in two functions); a test of MATLAB that only Octave took; two tests of Go that depended on the
+    speed of the machine and on fused multiply-adds of arm64.
+  - *Choices.* For a causal forest C cannot tell which settings the user gave: `num_trees`, `num_burn_in` and `num_samples` equal to its defaults count as not given for the propensity models. The folds of a count model keep the
+    `prior_sd` chosen from all counts, as in R. Panels that R puts side by side are one above the other. Where R's refusal comes from checkmate, the message is our own. `verbose` follows the older calls of each package.
+  - *Stata's 100 files.* 12 help files are now parts of related topics, found by `{marker <command>}`: 94 entries with the checks, and room for the three commands of the builds in the background.
+- [x] Language tests run on GitHub: `languages.yml` by hand for any branch, for all languages or some (AGENTS.md, "Tests"); by itself only on `master` and `v*`.
 
 ### Quantile BART, nonparametric errors and the log-linear models in every language
 

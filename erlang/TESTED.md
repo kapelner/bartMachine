@@ -1,5 +1,13 @@
 # What was run
 
+## The checks of fitted models, 2026-12-30
+
+`scripts/dev/run test-lang erlang` (a copy of the tree of branch `diagnostics-systems`): **all 147 tests passed**, and the 18 blocks of `skills/bartmachine/references/recipes_erlang.md` ran.
+New: `test/bartmachine_model_checks_tests.erl` compares every number, text and printed table of `bindings/reference/diagnostics` (what R gives; not those of soft splits, which the package does not
+have) with `==`, for each of the seven functions and kind of model; a test fails if a value of the reference was not compared. The reference sorts the classes as low, mid, high and the package by their names, so the
+tests call `high` `nigh` and replace it in the printed text. Also: functions of the user as statistics, models from files with new data, R's refusals, a raised stop flag, progress, one thread
+against two, and the figures (valid, not looked at). Not tested: that `verbose => true` prints nothing.
+
 ## The trees drawn to files, 2026-12-23
 
 **The trees drawn to files** (`print_tree_illustrations`, 2026-12-23), `scripts/dev/run test-lang erlang` (all tests passed): `bartmachine_checks_tests` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that

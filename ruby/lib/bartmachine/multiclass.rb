@@ -12,6 +12,7 @@ module BartMachine
   # Strings), so a loaded model has them. New data (`x`) are as for {Model}. Models do not change, and can be given to Marshal.
   class MulticlassModel
     include Diagnosable
+    include ModelCheckable
 
     # The methods, by their codes
     METHODS = %w[sequential probit_independent probit logit].freeze
@@ -199,6 +200,8 @@ module BartMachine
 
       @core.held_out_errors(*table(new_data), codes(new_y).pack("l*"), BartMachine.threads(num_threads))
     end
+
+    def labels_by_code = classes
 
     def table(x, verbose = false)
       data = Data.new_data(x, @core.columns)

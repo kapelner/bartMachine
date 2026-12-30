@@ -66,13 +66,16 @@ With the option `levels`, the values of an ordinal response from the lowest to t
 
 | R | Here |
 |---|---|
-| `k_fold_cv()` | `k_fold_cv/3` (`grid`, `k_folds`, `folds_vec`, `loss_function`, `prob_rule_class`): out-of-fold predictions, R's errors, the folds and `best` |
-| `bartMachineCV()` | `bart_machine_cv/3` (`num_trees_cvs`, `k_cvs`, `nu_q_cvs`, ..., `search => bayesopt`, `search_budget`): `#{model, cv_stats, folds, cv_trials}` |
+| `k_fold_cv()` | `k_fold_cv/3` (`grid`, `k_folds`, `folds_vec`, `loss_function`, `prob_rule_class`, `heteroskedastic`): out-of-fold predictions, R's errors, the folds and `best` |
+| `bartMachineCV()` | `bart_machine_cv/3` (`num_trees_cvs`, `k_cvs`, `nu_q_cvs`, `sample_k_cvs`, `sparse_cvs`, `heteroskedastic_cvs`, ..., `search => bayesopt`, `search_budget`): `#{model, cv_stats, folds, cv_trials}` |
 | `var_selection_by_permute_cv()` | `var_selection_by_permute_cv/3`: `#{best_method, important_vars_cv, error_by_method, folds, ...}` |
 | `get_var_counts_over_chain(type = "trees")` | `get_var_counts_over_chain(Model, #{type => trees})`, `get_var_props_over_chain(Model, #{type => trees})` |
 | `fit$split_probs`, `fit$split_concentrations` | `split_probabilities/1`, `split_concentrations/1` |
 | `get_projection_weights(regression_kludge = TRUE)` | `get_projection_weights(Model, X, New, #{regression_kludge => true, y => Y})` |
 | `check_assumption_homoskedasticity()`, `check_assumption_independence()`, `check_assumption_error_normality()` | `check_assumption_homoskedasticity/3`, `check_assumption_independence/2` (`order`, `groups`, `coordinates`), `check_assumption_error_normality/2` (also of `bart_machine_extended/3`); the first and the last give R's plot as `figure`, unless `plot => false` |
+| `check_calibration()`, `log_predictive_density()`, `check_posterior_predictive()`, `check_systematic_error_regions()`, `check_extrapolation()` | `check_calibration/3`, `log_predictive_density/3`, `check_posterior_predictive/3` (`statistics`: names, or functions of yours), `check_systematic_error_regions/3`, `check_extrapolation/4` |
+| `check_survival_predictions()`, `check_causal_assumptions()` | `check_survival_predictions/3`, `check_causal_assumptions/3` |
+| `print()` of these checks, and their plots | `print/1`, `check_text/2`; `figure` or `figures` of the map, `plot_check_calibration/1`, ... |
 | the list of `summary()`, `glance()`, `tidy()`, `augment()` | `summary_values/1`, `glance/1`, `tidy/2`, `augment/2` |
 | of a multiclass model: `pd_plot()`, `investigate_var_importance()`, `cov_importance_test()` | `pd_plot/5`, `investigate_var_importance/2`, `cov_importance_test/3`, and `plot_investigate_var_importance/2`, `plot_cov_importance_test/2` (`multiclass => true`) |
 | `bart_predict_for_test_data()`, `bart_machine_get_sd_posterior()` | `bart_predict_for_test_data/4`, `bart_machine_get_sd_posterior/2` of a heteroskedastic model |

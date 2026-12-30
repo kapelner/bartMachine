@@ -122,6 +122,16 @@ check_assumption homoskedasticity, seed(1)
 check_assumption independence, order(mpg) groups(foreign) coordinates(weight length) seed(1)
 check_assumption error_normality, generate(residual)
 matrix list r(tests)
+* ---- Checks of the model: its predictive distribution, out of fold; simulated prices; regions of systematic errors, also in variables that it was not given
+check_calibration, seed(1) name(calibration)
+matrix list r(table)
+log_predictive_density, seed(1)
+check_posterior_predictive, statistics(skewness max) num_draws(200) seed(1) name(predictive)
+check_systematic_error_regions, search_in(headroom trunk) seed(1) name(regions)
+quietly bart_machine price mpg weight length in 1/50, seed(1) num_chains(4) name(first50) nolog
+check_calibration price in 51/74, seed(1) noplot
+check_extrapolation in 51/74, generate(far) name(far)
+quietly bart_machine price mpg weight length turn i.foreign, seed(1) num_chains(4) nolog
 bartmachine_summary
 display r(rmse) "  " r(PseudoRsq)
 
@@ -161,6 +171,8 @@ bart_machine_causal price_k treated mpg weight i.foreign, seed(1) num_chains(4) 
 matrix list e(estimates)
 predict cate, cate
 predict cate_low cate_high, credible
+check_causal_assumptions, seed(1) name(causes)
+matrix list r(balance)
 
 * Bayesian causal forests give the effect a forest of its own
 bart_machine_bcf price_k treated mpg weight i.foreign, num_trees(50) num_burn_in(100) num_samples(200) seed(1) num_chains(2) name(bcf) generate(b)
@@ -175,6 +187,8 @@ predict s3, survival(3)
 bartmachine_curves, generate(c)
 matrix list r(survival)
 drop c_*
+check_survival_predictions, num_groups(2) seed(1) name(times)
+matrix list r(summary)
 generate cause = died * (1 + (runiform() < 0.5))
 bart_machine_competing_risks time cause mpg weight, num_time_points(10) seed(1) num_chains(4) name(risks)
 predict i3, incidence(3) cause(2)

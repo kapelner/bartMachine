@@ -73,7 +73,8 @@ fn structs_and_functions_are_those_of_the_header() {
     of_rust.push(format!("bart_cv_options {}", size_of::<bart_cv_options>()));
     fields!(of_rust, bart_cv_options: size num_trees_cvs num_num_trees_cvs k_cvs num_k_cvs nu_cvs q_cvs num_nu_q_cvs alpha_cvs num_alpha_cvs num_cuts_cvs
         num_num_cuts_cvs folds num_folds search search_budget loss prob_rule cv_chain_share share_models
-        sample_k_cvs num_sample_k_cvs sparse_cvs num_sparse_cvs);
+        sample_k_cvs num_sample_k_cvs sparse_cvs num_sparse_cvs heteroskedastic_cvs num_heteroskedastic_cvs);
+    of_rust.push(format!("losses {BART_LOSS_RPS} {BART_LOSS_RMSE} {BART_LOSS_LOG_DENSITY}"));
     of_rust.push(format!(
         "cv {BART_LOSS_BRIER} {BART_LOSS_LOG} {BART_LOSS_MISCLASSIFICATION} {BART_SEARCH_GRID} {BART_SEARCH_RANDOM} {BART_SEARCH_HALVING} \
          {BART_SEARCH_BAYESOPT}"
@@ -82,6 +83,12 @@ fn structs_and_functions_are_those_of_the_header() {
     fields!(of_rust, bart_extended_options: size linear_covariates num_linear_covariates random_intercepts y_upper heteroskedastic num_variance_trees ordinal_link prob_rule);
     of_rust.push(format!("bart_bcf_options {}", size_of::<bart_bcf_options>()));
     fields!(of_rust, bart_bcf_options: size num_effect_trees effect_alpha effect_beta effect_k propensity_scores overlap_chisq overlap_cut exclude_flagged conf_level);
+    of_rust.push(format!("bart_check_options {}", size_of::<bart_check_options>()));
+    fields!(of_rust, bart_check_options: size new_data new_y num_new_y new_exposure num_new_exposure new_y_upper num_new_y_upper new_time num_new_time new_event
+        num_new_event k_folds folds_vec num_folds_vec conf_level has_seed seed num_bins statistics statistic_names num_statistics
+        out_of_fold num_draws times num_times num_groups log_scale estimand model_propensity propensity num_propensity search_in
+        max_depth min_size num_sign_flips);
+    of_rust.push(format!("of {BART_OF_MODEL} {BART_OF_EXTENDED} {BART_OF_MULTICLASS} {BART_OF_WRAPPER} {BART_OF_BCF}"));
     of_rust.push(format!(
         "extended {BART_KIND_LINEAR_PART} {BART_KIND_RANDOM_INTERCEPTS} {BART_KIND_ORDINAL} \
          {BART_KIND_HETEROSKEDASTIC} {BART_KIND_BCF} {BART_KIND_CENSORED} {BART_KIND_LOG_RESPONSE} {BART_KIND_QUANTILE} {BART_KIND_NONPARAMETRIC_ERRORS} {BART_TRANSFORM_NONE} {BART_TRANSFORM_LOG}"

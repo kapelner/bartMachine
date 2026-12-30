@@ -2,7 +2,11 @@
 # swift/ and the C interface bindings/c) on Linux, macOS and Windows, each built against the engine of the commit, and compares every one with
 # the reference models of bindings/reference: all 60 predictions of the regression model must equal predictions.csv in the last bit.
 #
-#   changes     which languages a push or pull request touched (its folder, bindings/, the engine); workflow_dispatch runs all of them
+# On pushes to master and the version branches, on pull requests, and by hand for any other branch, for all languages or some:
+#   gh workflow run languages.yml --ref BRANCH                                   all of them
+#   gh workflow run languages.yml --ref BRANCH -f languages="python go"          these (c is the C interface)
+#
+#   changes     which languages a push or pull request touched (its folder, bindings/, the engine), or those asked for by hand
 #   engine      first `sha256sum -c` of the reference models, then the headers that bindings/vendor.py needs (Eigen, Boost.Random,
 #               xoshiro.h), taken from the R packages RcppEigen, BH and dqrng once, here, so that no other job needs R. Each job then runs
 #               `python bindings/vendor.py <package>/engine` itself with BART_INCLUDE_DIRS set to them (this job checks that this gives the
@@ -26,7 +30,7 @@ name: languages
 
 on:
   push:
-    branches: ['**']
+    branches: [master, 'v[0-9]*']
     paths: &paths
       - 'python/**'
       - 'javascript/**'
@@ -50,13 +54,18 @@ on:
   pull_request:
     paths: *paths
   workflow_dispatch:
+    inputs:
+      languages:
+        description: 'all, or some of: python javascript matlab julia java ruby csharp rust go php stata erlang swift c'
+        type: string
+        default: all
 
 permissions:
   contents: read
   pull-requests: read   # dorny/paths-filter reads the files of a pull request
 
 concurrency:
-  group: languages-${{ github.ref }}
+  group: languages-${{ github.ref }}-${{ inputs.languages }}  # runs by hand for other languages go on beside each other
   cancel-in-progress: true
 
 defaults:
@@ -72,22 +81,35 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       any: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.changes != '[]' }}
-      python: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.python == 'true' }}
-      javascript: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.javascript == 'true' }}
-      matlab: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.matlab == 'true' }}
-      julia: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.julia == 'true' }}
-      java: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.java == 'true' }}
-      ruby: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.ruby == 'true' }}
-      csharp: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.csharp == 'true' }}
-      rust: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.rust == 'true' }}
-      go: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.go == 'true' }}
-      php: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.php == 'true' }}
-      stata: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.stata == 'true' }}
-      erlang: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.erlang == 'true' }}
-      swift: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.swift == 'true' }}
-      c: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.c == 'true' }}
+      python: ${{ steps.asked.outputs.python == 'true' || steps.filter.outputs.python == 'true' }}
+      javascript: ${{ steps.asked.outputs.javascript == 'true' || steps.filter.outputs.javascript == 'true' }}
+      matlab: ${{ steps.asked.outputs.matlab == 'true' || steps.filter.outputs.matlab == 'true' }}
+      julia: ${{ steps.asked.outputs.julia == 'true' || steps.filter.outputs.julia == 'true' }}
+      java: ${{ steps.asked.outputs.java == 'true' || steps.filter.outputs.java == 'true' }}
+      ruby: ${{ steps.asked.outputs.ruby == 'true' || steps.filter.outputs.ruby == 'true' }}
+      csharp: ${{ steps.asked.outputs.csharp == 'true' || steps.filter.outputs.csharp == 'true' }}
+      rust: ${{ steps.asked.outputs.rust == 'true' || steps.filter.outputs.rust == 'true' }}
+      go: ${{ steps.asked.outputs.go == 'true' || steps.filter.outputs.go == 'true' }}
+      php: ${{ steps.asked.outputs.php == 'true' || steps.filter.outputs.php == 'true' }}
+      stata: ${{ steps.asked.outputs.stata == 'true' || steps.filter.outputs.stata == 'true' }}
+      erlang: ${{ steps.asked.outputs.erlang == 'true' || steps.filter.outputs.erlang == 'true' }}
+      swift: ${{ steps.asked.outputs.swift == 'true' || steps.filter.outputs.swift == 'true' }}
+      c: ${{ steps.asked.outputs.c == 'true' || steps.filter.outputs.c == 'true' }}
     steps:
       - uses: actions/checkout@v7
+      - name: the languages asked for by hand
+        id: asked
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          LANGUAGES: ${{ inputs.languages }}
+        run: |
+          known="python javascript matlab julia java ruby csharp rust go php stata erlang swift c"
+          read -ra asked <<< "${LANGUAGES//,/ }"
+          [ ${#asked[@]} -gt 0 ] && [ "${asked[*]}" != all ] || read -ra asked <<< "$known"
+          for language in "${asked[@]}"; do
+            [[ " $known " == *" $language "* ]] || { echo "::error::no language $language: all, or some of $known"; exit 1; }
+            echo "$language=true" >> "$GITHUB_OUTPUT"
+          done
       - uses: dorny/paths-filter@v3
         id: filter
         if: github.event_name != 'workflow_dispatch'

@@ -1082,6 +1082,363 @@
  }
 },
 {
+ "name": "check_calibration",
+ "description": "Check whether a model's predictions mean what they say, on rows it did not see (check_calibration). Classification, multiclass and ordinal: whether an event predicted with probability 0.3 happens 30% of the time. Regression, count and hurdle models: whether the prediction intervals of every level contain the share of the responses that they state. Small p_values in tests: not calibrated. Not for quantile, survival and causal models. The first check to make before probabilities or intervals are reported.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "data": {
+    "description": "Rows that the model was not fitted to, with their responses, in the form of fit_model's data. Default: cross-validation of the training data, which refits the model k_folds times.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "response": {
+    "type": "string",
+    "description": "With data: the column of responses."
+   },
+   "exposure_column": {
+    "type": "string",
+    "description": "With data, count models: the column of exposures (default: 1 each)."
+   },
+   "censored_column": {
+    "type": "string",
+    "description": "With data, censored regression: a column, true (or 1) where the response is right-censored."
+   },
+   "upper_column": {
+    "type": "string",
+    "description": "With data, censored regression: the column of the upper ends of the intervals."
+   },
+   "k_folds": {
+    "type": "integer",
+    "description": "Without data: the number of folds (default 5)."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the intervals, default 0.95."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the plot of observed against predicted as a PNG image, after the numbers (default false)."
+   }
+  }
+ }
+},
+{
+ "name": "log_predictive_density",
+ "description": "Score a model by the log density (for classes and counts the log probability) that it gives to responses it did not see (log_predictive_density); larger is better. For comparing models of the same rows and response that differ in their distribution, such as Poisson and negative binomial or constant and heteroskedastic noise, which cross_validate cannot tell apart: compare_with gives the difference with its standard error. Not for quantile, survival and causal models.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "compare_with": {
+    "type": "string",
+    "description": "The model_id of a second model of the same rows and response: also give the difference (this model minus that one)."
+   },
+   "data": {
+    "description": "Rows that the model was not fitted to, with their responses, in the form of fit_model's data. Default: cross-validation of the training data, which refits the model k_folds times.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "response": {
+    "type": "string",
+    "description": "With data: the column of responses."
+   },
+   "exposure_column": {
+    "type": "string",
+    "description": "With data, count models: the column of exposures (default: 1 each)."
+   },
+   "censored_column": {
+    "type": "string",
+    "description": "With data, censored regression: a column, true (or 1) where the response is right-censored."
+   },
+   "upper_column": {
+    "type": "string",
+    "description": "With data, censored regression: the column of the upper ends of the intervals."
+   },
+   "k_folds": {
+    "type": "integer",
+    "description": "Without data: the number of folds (default 5)."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1."
+   }
+  }
+ }
+},
+{
+ "name": "check_posterior_predictive",
+ "description": "Check whether responses simulated from a model look like the observed ones (check_posterior_predictive), by statistics such as the variance, the largest value or the share of zeros. A small p_value: the model does not reproduce that statistic, so its kind (its noise, its family) does not fit the data. For regression, count and hurdle models fitted in this session, not quantile or censored ones.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "statistics": {
+    "type": "array",
+    "items": {
+     "type": "string",
+     "enum": [
+      "mean",
+      "variance",
+      "skewness",
+      "min",
+      "max",
+      "share_zeros"
+     ]
+    },
+    "description": "Default: those that the kind of model does not fit by itself."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the intervals, default 0.95."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the histograms of the simulated statistics with the observed values as a PNG image, after the numbers (default false)."
+   }
+  }
+ }
+},
+{
+ "name": "check_survival_predictions",
+ "description": "Check the survival curves of a survival model (fit_survival with one type of event) or of a censored regression on subjects it did not see (check_survival_predictions): concordance (0.5: no better than chance), the integrated Brier score against that of the Kaplan-Meier curve, which knows no predictors (scaled_brier: the share of the error removed), and observed against expected events by group of predicted risk.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "data": {
+    "description": "Subjects that the model was not fitted to, with their times and events, in the form of fit_model's data. Default: cross-validation of the training data, which refits the model k_folds times.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "time": {
+    "type": "string",
+    "description": "With data: the column of event or censoring times."
+   },
+   "event": {
+    "type": "string",
+    "description": "With data: the event column, 1 (or true) for an event and 0 for censored."
+   },
+   "times": {
+    "type": "array",
+    "items": {
+     "type": "number"
+    },
+    "description": "The times at which the predictions are checked, increasing. Default: chosen from the data."
+   },
+   "num_groups": {
+    "type": "integer",
+    "description": "The number of risk groups (default 3)."
+   },
+   "log_scale": {
+    "type": "boolean",
+    "description": "Censored regression: true (default) if the response is the log of the time."
+   },
+   "k_folds": {
+    "type": "integer",
+    "description": "Without data: the number of folds (default 5)."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the intervals, default 0.95."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the Brier score over time and the predicted against the Kaplan-Meier curves as a PNG image, after the numbers (default false)."
+   }
+  }
+ }
+},
+{
+ "name": "check_causal_assumptions",
+ "description": "Check what the effects of a causal model (fit_causal) rest on (check_causal_assumptions): overlap of the propensity scores of the treated and control units, balance of the covariates before and after weighting (a weighted_difference beyond 0.1 deserves a look), and sensitivity: how strong an unmeasured confounder would have to be to explain the effect away, with the covariates as benchmarks. To make before an effect is reported. Not for loaded models.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "estimand": {
+    "type": "string",
+    "enum": [
+     "ATE",
+     "ATT",
+     "ATC"
+    ],
+    "description": "The average effect that the weights are for (default ATE)."
+   },
+   "k_folds": {
+    "type": "integer",
+    "description": "The folds of the models of the propensity score (default 5)."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the intervals; default that of the model."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the plots of overlap, balance and sensitivity as a PNG image, after the numbers (default false)."
+   }
+  }
+ }
+},
+{
+ "name": "check_systematic_error_regions",
+ "description": "Find regions of the predictors in which a model predicts too low or too high on average, at rows it did not see (check_systematic_error_regions): the rule of each region, its mean error (response minus prediction) and a p_value that allows for the search. Small p_values: something is missing in the model there. For regression, binary classification, count and hurdle models, not quantile ones.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "data": {
+    "description": "Rows that the model was not fitted to, with their responses, in the form of fit_model's data. Default: cross-validation of the training data, which refits the model k_folds times.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "response": {
+    "type": "string",
+    "description": "With data: the column of responses."
+   },
+   "exposure_column": {
+    "type": "string",
+    "description": "With data, count models: the column of exposures (default: 1 each)."
+   },
+   "search_in": {
+    "type": "array",
+    "items": {
+     "type": "string"
+    },
+    "description": "The columns to look for regions in: of the data if they are given, also ones that the model does not have, else predictors. Default: all predictors."
+   },
+   "max_depth": {
+    "type": "integer",
+    "description": "The most splits that make a region (default 2)."
+   },
+   "k_folds": {
+    "type": "integer",
+    "description": "Without data: the number of folds (default 5)."
+   },
+   "seed": {
+    "type": "integer",
+    "description": "Default 1."
+   },
+   "conf_level": {
+    "type": "number",
+    "description": "Level of the intervals, default 0.95."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the mean errors of the regions as a PNG image, after the numbers (default false)."
+   }
+  }
+ }
+},
+{
+ "name": "check_extrapolation",
+ "description": "Find new rows that are unlike the training data, so that their predictions are extrapolations not to be trusted (check_extrapolation): those more dissimilar than training rows are from each other, and those with a predictor outside its training range. To make before predict on new data. For models of fit_model fitted in this session.",
+ "inputSchema": {
+  "type": "object",
+  "required": [
+   "model_id"
+  ],
+  "properties": {
+   "model_id": {
+    "type": "string",
+    "description": "An id returned by a fit tool or load_model."
+   },
+   "data": {
+    "description": "The data inline: an array of row objects ([{\"x1\": 1, \"y\": 2}, ...]) or an object of columns ({\"x1\": [...], ...}). Missing values as null.",
+    "type": [
+     "array",
+     "object"
+    ]
+   },
+   "data_csv_path": {
+    "type": "string",
+    "description": "Instead of data: the path of a CSV file with a header row."
+   },
+   "plot": {
+    "type": "boolean",
+    "description": "Also return the dissimilarity of the new and of the training rows as a PNG image, after the numbers (default false)."
+   }
+  }
+ }
+},
+{
  "name": "convergence_diagnostics",
  "description": "Convergence of the MCMC: split R-hat across chains, effective sample sizes and Geweke's z of sigma^2 (regression), k (if sampled), the number of leaves and f(x) at up to 50 training rows. converged and max_rhat are over all of them; diagnostics has the first 20. Needs a model fit with num_chains >= 2.",
  "inputSchema": {
@@ -1165,6 +1522,14 @@
    "quantile": {
     "type": "number",
     "description": "Regression: cross-validates the quantile model of fit_model, for this probability. The error is the check loss, which compares only with that of the same quantile."
+   },
+   "heteroskedastic": {
+    "type": "boolean",
+    "description": "Regression: cross-validates the model with heteroskedastic noise of fit_model. The RMSE hardly tells it from others: compare log_density."
+   },
+   "log_density": {
+    "type": "boolean",
+    "description": "Regression: also the mean log predictive density of the left-out responses (log_density; larger is better), which judges the whole predictive distribution, the noise included. The models of the folds then have other seeds."
    },
    "ordered_levels": {
     "type": "array",

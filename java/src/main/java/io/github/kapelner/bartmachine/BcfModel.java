@@ -19,7 +19,7 @@ import java.util.Map;
  * <p>Results are {@link Results}, named as those of a causal {@link WrapperModel}. The model is saved as version 3 of the model file, which R reads.
  */
 public final class BcfModel implements SavedModel {
-    private final ModelHandle handle;
+    final ModelHandle handle;
     private final int numDraws;
     private final int numTrees;
     private final int numEffectTrees;

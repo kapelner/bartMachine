@@ -1,4 +1,4 @@
-# bartMachine recipes (2.1.0 and later; recipes 10-13, quiet mode, summary()'s list and tidy()/glance() need 2.3.0, recipe 14 and multiclass_method = "logit" 2.4.0)
+# bartMachine recipes (2.1.0 and later; recipes 10-13, quiet mode, summary()'s list and tidy()/glance() need 2.3.0, recipes 14-16 and multiclass_method = "logit" 2.4.0)
 
 Each block runs as written, in order, in one R session. `scripts/dev/check_skill_recipes.R` runs them all, so they can't go
 out of date without someone noticing. The data are small so that each block takes seconds. Real analyses use the defaults
@@ -219,4 +219,29 @@ counts <- bart_machine_count(X[train, ], claims[train], exposure = years[train],
 summary(counts)                                           # the overall rate, and kappa: the variance is mean + mean^2 / kappa (family = "poisson", the default: the mean)
 cp <- predict(counts, X[test, ], exposure = 10)           # of a new count over 10 years; without exposure, 1: the rates
 head(cp$summary)                                          # y_hat, ci_* (of the expected count), pi_* (of the count), prob_zero per row
+```
+
+## 16. Checking a model before its numbers are reported (2.4.0)
+
+Each check judges the model by rows it did not see: 5 folds of the training data, for which it is refitted (each check takes about 5 fits), or
+`new_data` with `new_y`. Small p-values speak against the model; the plots (`plot = TRUE`, the default) show how much it matters.
+
+```r
+fit <- bartMachine(X[train, ], y[train], seed = 1)
+calibration <- check_calibration(fit, seed = 1, plot = FALSE)     # do prediction intervals (of classes: the probabilities) contain the share that they state?
+calibration                                               # spread: positive for intervals that are too narrow, negative for too wide
+subset(attr(calibration, "coverage"), level %in% c(0.5, 0.8, 0.95))   # the coverage of the central intervals, with an interval of its own
+check_calibration(fit, new_data = X[test, ], new_y = y[test], seed = 1, plot = FALSE)      # with held-out rows nothing is refitted
+regions <- check_systematic_error_regions(fit, seed = 1, plot = FALSE)   # where are the predictions too low (mean_error > 0) or too high?
+regions
+beyond <- check_extrapolation(fit, new_data = transform(X[test, ], x1 = x1 + 1), plot = FALSE)   # which new rows are unlike the training data?
+table(beyond$flagged)                                     # do not trust the predictions of the flagged ones
+poisson <- bart_machine_count(X[train, ], claims[train], exposure = years[train], num_trees = 50, seed = 1)
+check_posterior_predictive(poisson, seed = 1, plot = FALSE)       # do simulated counts have the zeros, the variance and the largest value of the data?
+a <- log_predictive_density(counts, seed = 1)             # which of two models of the same response predicts better? Larger is better; the same seed: the same folds
+b <- log_predictive_density(poisson, seed = 1)
+difference <- attr(a, "pointwise") - attr(b, "pointwise")
+c(difference = sum(difference), se = sqrt(length(difference)) * sd(difference))    # within about 2 se of 0: no difference to speak of
+check_survival_predictions(surv, seed = 1, plot = FALSE)  # concordance, Brier score against that of Kaplan-Meier, observed and expected events by risk group
+check_causal_assumptions(causal, seed = 1, plot = FALSE)  # overlap, balance of the covariates, and how strong a confounder would explain the effect away
 ```

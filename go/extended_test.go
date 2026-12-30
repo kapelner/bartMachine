@@ -120,6 +120,26 @@ func TestModelsOfLogYAreRs(t *testing.T) {
 	if !tuned.Model.IsLogResponse() || !slices.Equal(tuned.Folds, fold) {
 		t.Error(tuned.Model.Kind(), tuned.Folds)
 	}
+	cv := must(KFoldCvExtended(background, x, Values(y), log(2), noiseOfFive(), nil, Folds{FoldsVec: fold, KFolds: 3}, LogDensityLoss))(t)
+	r.same("cv_hetero.y_hat", cv.Data...)
+	r.same("cv_hetero.L1_err", cv.RegressionErrors[0].L1)
+	r.same("cv_hetero.L2_err", cv.RegressionErrors[0].L2)
+	r.same("cv_hetero.rmse", cv.RegressionErrors[0].RMSE)
+	r.same("cv_hetero.PseudoRsq", cv.RegressionErrors[0].PseudoRsq)
+	r.same("cv_hetero.log_density", cv.LogDensity...)
+	r.same("cv_hetero.pointwise_log_density", cv.PointwiseLogDensity.Data...)
+	noise := *grid
+	noise.HeteroskedasticCVs, noise.NumVarianceTrees = []bool{false, true}, 5
+	best := must(BartMachineExtendedCV(background, x, Values(y), log(2), &noise))(t)
+	stats = nil
+	for _, name := range []string{"k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic"} {
+		stats = append(stats, best.CVStats.Values(name)...)
+	}
+	r.same("tuned_hetero.stats", stats...)
+	r.same("tuned_hetero.mean", must(best.Model.Predict(background, firstOf(t, d, 9), 0.95, false))(t).Values("mean")...)
+	if !best.Model.IsLogResponse() || best.Model.IsHeteroskedastic() != (best.CVStats.Values("heteroskedastic")[0] == 1) {
+		t.Error(best.Model.Kind(), best.CVStats)
+	}
 	r.nothingIsLeft()
 
 	refused := func(part string, y Response, change func(e *ExtendedOptions)) {

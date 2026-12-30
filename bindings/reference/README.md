@@ -173,4 +173,6 @@ through the C interface. Every number is compared with `==`, and every saved fil
 Written by `make_diagnostics_reference.R`, whose header lists every model and result, in the format of `nodes/`: `calibration.txt` (`check_calibration()`), `density.txt`
 (`log_predictive_density()`), `predictive.txt` (`check_posterior_predictive()`), `survival.txt` (`check_survival_predictions()`), `causal.txt` (`check_causal_assumptions()`), `regions.txt`
 (`check_systematic_error_regions()`) and `extrapolation.txt` (`check_extrapolation()`), of every kind of model that they take, out of fold and with new data; `texts.txt` has the names of the
-regions and of the predictors out of range. In R only so far: the numbers come from `bart_checks.h` and `bart_held_out.h`, which every language compiles. The SHA-256 of the files are in `SHA256SUMS`.
+regions and of the predictors out of range. `more_<name>.txt` have the combinations that these leave out (parts of extended models together, missing values, exposures and new data of every kind, all multiclass
+methods, `folds_vec`, leave-one-out, a user's statistics, Bayesian causal forests), and `printed.txt` what R prints of some of the results. `cpp_tests/test_model_checks.py` compares all of it with the C interface with `==`, but
+the models with soft splits, which only R has. The SHA-256 of the files are in `SHA256SUMS`.

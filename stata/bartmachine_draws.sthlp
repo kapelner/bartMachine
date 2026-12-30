@@ -59,7 +59,7 @@ editions of Stata is too small for them.
 {pstd}
 {opt concentrations} writes the draws of the concentration of the Dirichlet distribution of the split probabilities (R's fit$split_concentrations) after every
 iteration of every chain, the burn-in included: a row per iteration, from 0 for the start, and a column per chain. It is an error for a model fitted with
-{opt nosparse} and for one loaded with {helpb bart_machine_load}, which does not keep them.
+{opt nosparse} and for one loaded with {helpb bart_machine_save##bart_machine_load:bart_machine_load}, which does not keep them.
 
 {pstd}
 The draws of the regression function at the observations are made by {cmd:predict} {it:stub}{cmd:, draws}.

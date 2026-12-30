@@ -765,7 +765,7 @@ public final class MulticlassModel implements SavedModel {
         return "MulticlassModel[" + kind.label() + ", classes " + classLabels + ", " + numTrees + " trees, " + numDraws + " draws]";
     }
 
-    private <T> T use(Function<MemorySegment, T> call) {
+    <T> T use(Function<MemorySegment, T> call) {
         handle.enter();
         try {
             return call.apply(handle.model);

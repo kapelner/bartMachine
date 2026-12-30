@@ -108,6 +108,29 @@ diagnostics = bart_machine_convergence_diagnostics(model, X; num_rows = 20)
 diagnostics.results.rhat[1:3]    # sigma^2, the number of leaves, the first row
 ```
 
+### Are the predictions right?
+
+The functions of R's bartMachine that check a fitted model have R's names, numbers and texts. They predict each fold of the training data by models of the others, so they take the
+training data again; with `new_data` and `new_y`, rows that the model has not seen, they need no folds.
+
+```@example guide
+calibration = check_calibration(model, X; seed = 1)
+```
+
+Small p-values say that the responses are not spread as the predictive distributions say. The result is a [`BartCheck`](@ref): its tables are properties, and its plot is `calibration.figure`.
+
+```@example guide
+calibration.table.p_value
+```
+
+[`check_posterior_predictive`](@ref) compares statistics of the responses, also functions of your own, with those of simulated responses; [`check_systematic_error_regions`](@ref) looks for regions in which
+the model errs in one direction; [`check_extrapolation`](@ref) says which new rows are unlike the training data; [`log_predictive_density`](@ref) compares models. Of survival models there is
+[`check_survival_predictions`](@ref), of causal effects [`check_causal_assumptions`](@ref).
+
+```@example guide
+check_extrapolation(model, X, X_new).table.flagged
+```
+
 ## Classification
 
 A response that is not numbers has classes, of which there must be two. The model predicts the probability of one of them: by default of the second

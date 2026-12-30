@@ -88,9 +88,7 @@ nonparametric errors and the log-linear models, which R got last, are in every l
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
 
-- [ ] (2.4.0) The checks of models in every language: `check_calibration`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation`, `log_predictive_density` and `print.bartMachine_check`. The numerics are
-      in the engine (`bart_checks.h`, and `bart_held_out.h` for the fits to the folds); the C and C++ interfaces, the packages and their plots are missing.
-- [ ] (2.4.0) The model diagnostics in the vignettes: R's (`R/vignettes/bartMachine.Rnw`) first, then those of the languages (`bindings/vignette/`) when their packages have them.
+- [ ] (2.4.0) The model diagnostics in the vignettes of the languages (`bindings/vignette/`), after R's section "Checking the Predictions" and the paragraphs on them in the sections on classification, causal effects and survival.
 - [ ] (Optional, no version planned.) `check_survival_predictions()` for competing risks (a cause-specific Brier score and Aalen-Johansen curves).
 
 ### The MCP server without R or a clone of the repository
@@ -157,7 +155,7 @@ No new kind of model is planned. Soft splits, the one that would have changed th
 `bartMachine(..., wait = FALSE)` returns at once, and `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()` follow the build, end it early and
 return the model, as in YARF (branch `async-build`).
 
-- [ ] Every language gets `bartMachine (wait)`, `bart_machine_progress()`, `bart_machine_stop()`, `bart_machine_wait()` and `print.bartMachineBuild()`. Their progress functions and stop flags give a stopped
+- [ ] (2.4.0, the maintainer's decision of 2026-12-30; written on the branch `async-languages`, not merged) Every language gets `bartMachine (wait)`, `bart_machine_progress()`, `bart_machine_stop()`, `bart_machine_wait()` and `print.bartMachineBuild()`. Their progress functions and stop flags give a stopped
       fit up instead of keeping its draws, so the C interface needs the early end of `build_model()` first. WebAssembly has no threads to build on, so JavaScript may only get the stop.
 - [ ] (No version planned.) `wait = FALSE` for what it refuses today: multiclass responses, soft trees, cross-validation, and the models built on the fits (`bart_machine_causal()`, `bart_machine_survival()`, ...).
 - [ ] (No version planned.) Follow the convergence while a model is built: the draws of sigma^2 so far and their R-hat in `bart_machine_progress()`.
@@ -179,16 +177,6 @@ units as YARF's gap to infinitely many trees: a share of the variance of `y`, fo
 - [ ] (No version planned.) A study of the two rules, first on the chains of that study, then on real data (`calibration/auto_stop/`). To pass: at most 5% of the stops too early (a true error above twice the tolerance, by very long chains), and the burn-in declared
       over in most runs on Friedman #1 and the step function; no loss in RMSE from the second rule against 1,000 draws.
 - [ ] (No version planned.) The option, with the rules that pass. If only the second does, the drift is shown without a yes or no.
-
-### Cross-validation of the noise model
-
-`bartMachineCV()` chooses a regression by the out-of-fold RMSE, which sees only the predicted mean, and it refuses heteroskedastic models. So it cannot say whether the noise varies, and it
-compares k and (nu, q), which also set the spread, by the mean alone.
-
-- [ ] (2.4.0) `loss_function = "log_density"` for regression in `bartMachineCV()` and `k_fold_cv()`: the out-of-fold log predictive density of `log_predictive_density()`, and
-      `heteroskedastic_cvs = c(FALSE, TRUE)`, which compares models with one error variance and with a variance forest by it. Off by default, with results unchanged bit for bit; in R, the C and C++
-      interfaces and the 13 languages. Then a study, with its rule fixed beforehand, of what the new loss chooses for k and (nu, q) against the RMSE: error of f, coverage of f and of y, log density.
-      What it cannot do: warn of k = 5 with intervals for f that are too narrow. No score of y sees that (FINISHED.md, "bartMachineCV grid: k = 5 and alpha = 0.3").
 
 ### Random intercepts: the interval of the variance between groups
 

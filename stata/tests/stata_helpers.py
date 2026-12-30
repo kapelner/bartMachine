@@ -198,10 +198,10 @@ def same_leaf_equals(kind, sample, tree):
     check(right and len(want) == 18 * trees * len(got[0]), f"r(same_leaf) of sample {sample} and tree {tree} is R's")
 
 
-def message(folder, name):
-    """The lines of the text `name` of <folder>/messages.txt, the time of a build masked"""
+def message(folder, name, file="messages.txt"):
+    """The lines of the text `name` of <folder>/<file>, the time of a build masked"""
     out, inside = [], False
-    for line in (REFERENCE / folder / "messages.txt").read_text(encoding="utf-8").splitlines():
+    for line in (REFERENCE / folder / file).read_text(encoding="utf-8").splitlines():
         if line.startswith("== "):
             inside = line == f"== {name}"
         elif inside:
@@ -211,12 +211,12 @@ def message(folder, name):
     return out
 
 
-def lines_in_log(log, name, folder="studies"):
-    """The text `name` of <folder>/messages.txt is in the log, line for line (the time of a build masked)"""
-    want = message(folder, name)
+def lines_in_log(log, name, folder="studies", file="messages.txt"):
+    """The text `name` of <folder>/<file> is in the log, line for line (the time of a build masked)"""
+    want = [line.rstrip() for line in message(folder, name, file)]
     shown = [masked(line.rstrip()) for line in Path(log).read_text(encoding="utf-8").splitlines()]
     found = any(shown[i:i + len(want)] == want for i in range(len(shown)))
-    check(bool(want) and found, f"{log} has the text {name} of {folder}/messages.txt")
+    check(bool(want) and found, f"{log} has the text {name} of {folder}/{file}")
 
 
 def has_md5(file, folder, name):

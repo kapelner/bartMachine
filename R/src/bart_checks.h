@@ -48,6 +48,9 @@ struct PredictiveScores {
 // of a censored response (y itself: observed; INF: right-censored)
 PredictiveScores normal_scores(const std::vector<double>& means, const std::vector<double>& variances, const std::vector<double>& y,
                                const std::vector<double>& upper, int G, int num_threads);
+// ln_density of normal_scores() alone, to the bit, for one variance per draw (G) and without censoring. weights: empty, or of every draw (they sum to 1)
+std::vector<double> normal_ln_density(const std::vector<double>& means, const std::vector<double>& variances, const std::vector<double>& y,
+                                      const std::vector<double>& weights, int num_threads);
 // Of Poisson, or with dispersion (kappa of every draw) negative binomial counts with these means
 PredictiveScores count_scores(const std::vector<double>& means, const std::vector<double>& dispersion, const std::vector<double>& y, int G, int num_threads);
 // Of the two-part model (see hurdle_draws in bart_wrappers.h). The density of y > 0 has the probability of a positive response as a factor

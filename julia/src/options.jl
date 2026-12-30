@@ -176,3 +176,16 @@ function with_options(f, o::NamedTuple, data::Data, classification::Bool; added 
         f(Ref(c), int32(:num_threads, o.num_threads))
     end
 end
+
+# bart_extended_options of bart.h (extended.jl), here because the types of a ccall must be known where it is written. The test compares its size with the library's.
+struct CExtendedOptions
+    size::Csize_t
+    linear_covariates::Ptr{Ptr{UInt8}}
+    num_linear_covariates::Int32
+    random_intercepts::Ptr{UInt8}
+    y_upper::Ptr{Cdouble}
+    heteroskedastic::Int32
+    num_variance_trees::Int32
+    ordinal_link::Int32
+    prob_rule::Cdouble
+end

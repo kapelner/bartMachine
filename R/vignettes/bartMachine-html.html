@@ -2586,6 +2586,9 @@ and <code>bartMachineCV</code> then leaves <span class="math inline">\(k\)</span
 drawn <span class="math inline">\(k\)</span> to the fixed values, one more setting for each combination of the others, and <code>sparse_cvs = c(TRUE, FALSE)</code>
 compares models with and without the sparse prior, which doubles the grid. Neither is in the default grid. In a study on 31 simulated and real problems (<code>calibration/cv_grid_study</code> in the repository), adding them, or <span class="math inline">\(k = 7\)</span>, lowered the
 held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work.</p>
+<p>By default <code>bartMachineCV</code> judges a regression by the out-of-fold RMSE, which sees only the predicted mean. With <code>loss_function = "log_density"</code> (since version 2.4.0) it
+judges the whole predictive distribution instead, by the mean log predictive density of the held-out responses. On 29 simulated and real problems (<code>calibration/cv_log_density</code>)
+this chose models whose held-out density was 5% higher on average, with a standard error as large, so the RMSE remains the default. Neither loss can see credible intervals for <span class="math inline">\(f(\mathbfit{x})\)</span> that are too narrow.</p>
 <p>Predictions are handled with the <code>predict</code> function. Below are fits for the first seven observations.</p>
 <div class="sourceCode" id="cb16" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="fu">predict</span>(bart_machine_cv, X[<span class="dv">1</span><span class="sc">:</span><span class="dv">7</span>, ])</span></code></pre></div>
 <pre><code>[1]  9.487417  9.773217  9.801512 10.050428  9.673369  9.693852  9.908260</code></pre>
@@ -3571,7 +3574,10 @@ constant variance and 100 for each design and <span class="math inline">\(n\)</s
 <p>Choosing <code>heteroskedastic = TRUE</code> because a test rejects uses the data twice, once to choose and once to fit, and a test can miss a
 moderate heteroskedasticity when <span class="math inline">\(n\)</span> is small. Since the heteroskedastic model contains the model with one <span class="math inline">\(\sigma^2\)</span>, fitting it whenever
 prediction intervals matter is a simpler rule, at the cost of its longer run time; the tests and the residual plot then serve to see why the
-two models’ intervals differ. For a positive, right-skewed response, a model of its logarithm is another remedy (Section <a href="#subsec-log_response">8.4</a>).</p>
+two models’ intervals differ. Since version 2.4.0 cross-validation can make the choice: <code>bartMachineCV(X, y, heteroskedastic_cvs = c(FALSE, TRUE))</code> compares both kinds of models by their
+out-of-fold log predictive density. In a study on simulated and real data (<code>calibration/cv_log_density</code> in the repository) it took the heteroskedastic model in every replicate where the noise varied clearly, in 25% where it varied little and in 1% where it was
+constant, and the 95% prediction intervals covered 93% of the responses in the third of the rows with the most noise, against 85% with one <span class="math inline">\(\sigma^2\)</span>. The price can be a worse mean: on 3 of 10 real data
+sets the held-out RMSE of the chosen model was 23% to 31% higher than with the default choice, so keep the RMSE when only the predicted mean matters. For a positive, right-skewed response, a model of its logarithm is another remedy (Section <a href="#subsec-log_response">8.4</a>).</p>
 </section>
 <section id="subsubsec-independence" class="level4">
 <h4>4.3.3 Independence of the rows</h4>

@@ -221,3 +221,22 @@ counts = bartmachine.bartMachineCount(Xtr, claims(train), 'Exposure', years(trai
 c = predict(counts, Xte, 'Exposure', 10);                      % of a new count over 10 years: mean, lower, upper, pi_lower, pi_upper, prob_zero
 assert(all(c.pi_lower <= c.mean & c.mean <= c.pi_upper))
 ```
+
+## 15. Checking a fitted model
+
+R's checks of 2.4.0. `X` is the training data, which a model does not keep; with `'NewData'` and `'NewY'` it is not needed.
+
+```matlab
+model = bartmachine.bartMachine(Xtr, y(train), 'Seed', 1, 'NumTrees', 50);
+calibration = checkCalibration(model, Xtr, 'Seed', 1, 'Plot', false);        % are the predictive distributions right? small p-values: no
+disp(calibration)                                                            % what R prints; plot(calibration) draws R's figure
+density = logPredictiveDensity(model, 'NewData', Xte, 'NewY', y(test));      % to compare models: more is better
+disp(density.Table.log_density)
+simulated = checkPosteriorPredictive(model, Xtr, 'Statistics', struct('top', 'max', 'range', @(v) max(v) - min(v)), 'Seed', 1, 'Plot', false);
+assert(isequal(simulated.Table.statistic, {'top'; 'range'}))
+disp(checkSystematicErrorRegions(model, Xtr, 'Seed', 1, 'Plot', false))      % where the model errs in one direction
+new = checkExtrapolation(model, Xtr, Xte, 'Plot', false);                    % new rows unlike the training data
+assert(numel(new.Table.flagged) == numel(test))
+disp(checkCausalAssumptions(causal, X, 'Seed', 1, 'Plot', false))            % overlap, balance, sensitivity
+disp(checkSurvivalPredictions(survival, X, 'Seed', 1, 'Plot', false))
+```

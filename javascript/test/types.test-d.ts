@@ -1,5 +1,5 @@
 // Checked by `npm run test:types`: the declarations accept what the guide shows and refuse what is wrong
-import bart, { bartMachine, bartMachineLoad, fromBytes, kFoldCv, covImportanceTest, varSelectionByPermute, defaultOptions, Matrix, BartError, type AssumptionCheck, type BartMachine, type HurdleModel, type Results } from "../lib/index.js";
+import bart, { bartMachine, bartMachineLoad, fromBytes, kFoldCv, covImportanceTest, varSelectionByPermute, defaultOptions, Matrix, BartError, type AssumptionCheck, ModelCheck, type BartMachine, type HurdleModel, type Results } from "../lib/index.js";
 
 async function uses(): Promise<void> {
   const controller = new AbortController();
@@ -103,6 +103,10 @@ async function studies(): Promise<void> {
   });
   const sigsqs: Float64Array = chosen.model.getSigsqs();
   const trials: Float64Array | undefined = chosen.cvTrials?.round;
+  const noise = await bart.bartMachineCV(x, [1, 2, 3], { heteroskedasticCvs: [false, true], numVarianceTrees: 5, lossFunction: "log_density" });
+  const varies: boolean = noise.model instanceof bart.ExtendedModel ? noise.model.heteroskedastic : noise.model.numTrees > 0;
+  const allVary: boolean = (await bart.bartMachineCV(x, [1, 2, 3], { heteroskedastic: true })).model.heteroskedastic;
+  const densities: number | undefined = (await kFoldCv(x, [1, 2, 3], {}, { lossFunction: "log_density", heteroskedastic: true, numVarianceTrees: 5 })).pointwiseLogDensity?.get(0, 0);
   const several = await bart.bartMachineCV(x, ["x", "y", "z"], { multiclassMethod: "sequential", kCvs: [1, 2] });
   if (several.model instanceof bart.MulticlassModel) await several.model.bartMachineConvergenceDiagnostics(x, { numRows: 2 });
   const selected = await bart.varSelectionByPermuteCv(x, [1, 2, 3], { kFolds: 3, numTreesFinal: 10, model: { seed: 1 }, verbose: true });
@@ -115,7 +119,7 @@ async function studies(): Promise<void> {
   await bart.bartMachineCV(x, [1, 2, 3], { numTrees: 5 });
   // @ts-expect-error there is no such search
   await bart.bartMachineCV(x, [1, 2, 3], { search: "genetic" });
-  void [best, wrong, sigsqs, trials, names, share, model.getVarCountsOverChain({ type: "trees" })];
+  void [best, wrong, varies, allVary, densities, sigsqs, trials, names, share, model.getVarCountsOverChain({ type: "trees" })];
 }
 
 async function extended(): Promise<void> {
@@ -219,4 +223,27 @@ async function ordinal() {
   void [dims, cutpoints, latent, pd.averages.dims, pValue, share, pairs, local, best];
 }
 
-void [uses, diagnostics, studies, extended, checks, ordinal, refused];
+async function modelChecks() {
+  const x = [[1], [2]], call = { kFolds: Infinity, seed: 1, numThreads: 1, onProgress: (share: number) => share < 2 };
+  const model = await bartMachine(x, [1, 2]) as BartMachine;
+  const calibration = await model.checkCalibration(x, { ...call, numBins: 5, foldsVec: [1, 2], plot: false });
+  const pit: Float64Array | undefined = calibration.pit, png: Uint8Array | undefined = calibration.figure?.png(), later: Uint8Array = calibration.plot().png();
+  const density: number = (await model.logPredictiveDensity(null, { newData: x, newY: [1, null] })).table[0].log_density;
+  const predictive = await model.checkPosteriorPredictive(x, { statistics: ["mean", (y) => y.length, { above: (y) => y[0] }], predictions: "out_of_fold" });
+  const several = await bart.bartMachineMulticlass(x, ["a", "b"]);
+  const errors: Record<string, number> | undefined = (await several.checkCalibration(x, { newData: x, newY: ["a", "b"] })).calibrationError;
+  const survival = await (await bart.bartMachineSurvival(x, [1, 2], [0, 1])).checkSurvivalPredictions(x, { newData: x, newTime: [1, 2], newEvent: [true, 0], times: 1 });
+  const causal = await (await bart.bartMachineBcf(x, [0, 1], [1, 2])).checkCausalAssumptions(x, { propensity: "model", estimand: "ATT" });
+  const regions = await (await bart.bartMachineCount(x, [0, 1])).checkSystematicErrorRegions(x, { newExposure: 2, searchIn: { when: [1, 2] }, minSize: 5 });
+  const flagged: boolean | null = (await model.checkExtrapolation(x, [[9]], { plot: true })).table[0].flagged;
+  const check: ModelCheck = causal;
+  // @ts-expect-error there is no such statistic
+  await model.checkPosteriorPredictive(x, { statistics: "median" });
+  // @ts-expect-error there is no such estimand
+  await model.checkCausalAssumptions(x, { estimand: "LATE" });
+  // @ts-expect-error the new data are needed
+  await model.checkExtrapolation(x);
+  void [pit, png, later, density, predictive.replicated.rows, errors, survival.riskGroups[0].observed, survival.figures?.brier, causal.plot().balance, regions.regionOfRecord, flagged, check.text(5)];
+}
+
+void [uses, diagnostics, modelChecks, studies, extended, checks, ordinal, refused];

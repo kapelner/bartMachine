@@ -23,7 +23,7 @@ import java.util.OptionalDouble;
  * it. The model is saved as version 3 of the model file, which R reads.
  */
 public final class ExtendedModel implements SavedModel {
-    private final ModelHandle handle;
+    final ModelHandle handle;
     private final ModelKind kind;
     private final boolean classification;
     private final boolean censored;
@@ -81,6 +81,12 @@ public final class ExtendedModel implements SavedModel {
 
     /** {@link Bart#bartMachineExtendedCV}. */
     static CvFit<ExtendedModel> fitCv(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        if (cvOptions.triesHeteroskedastic() && !response.isClassification()) {
+            if (options.responseTransform() != BartOptions.ResponseTransform.LOG && !cvOptions.onlyHeteroskedastic()) {
+                throw new IllegalArgumentException("the best model may be a plain one: use Bart.bartMachineCV() or Bart.bartMachineClassesCV()");
+            }
+            return BartModel.fitCv(data, response, options, cvOptions, run).ofExtended();
+        }
         List<CvFit<ExtendedModel>> result = new ArrayList<>();
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment cv = cvOptions.forCall(data.rows(), arena);
@@ -593,7 +599,7 @@ public final class ExtendedModel implements SavedModel {
     }
 
     /** The classes in the order of their codes; null for a regression. */
-    private List<String> codedClasses() {
+    List<String> codedClasses() {
         return kind == ModelKind.ORDINAL ? labels : classification ? List.of(labels.get(1), labels.get(0)) : null;
     }
 

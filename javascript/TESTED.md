@@ -1,8 +1,15 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-24.
+Nothing here is called tested that was not run. Last run: 2026-12-30.
 
 ## Run
+
+**The checks of fitted models (2026-12-30).** `scripts/dev/run test-lang javascript` (a copy of the tree of branch `diagnostics-scripting`, the Node addon, Node 22.22.1): **ok**, 255 tests, 0 failures, and the program of
+`skills/bartmachine/references/recipes_javascript.md` ran to its end. The WebAssembly build (`npm run build:wasm`, Emscripten 3.1.69; `node --test test/wasm.test.js`): 254 tests, 254 passed. `test/model_checks.js` compares the
+seven checks (`checkCalibration` ... `logPredictiveDensity`) of the kinds of models that they are for with `bindings/reference/diagnostics` (what R gives): every number with `==`, and R's printed texts line for line (of the
+multiclass model with its labels as the numbers 0, 1 and 2, because the package sorts labels). Also statistics that are JavaScript functions, loaded models, refusals, stopping by `onProgress` and by a signal, one thread
+against two (the addon), and the figures. `tsc -p test/tsconfig.json` accepted the declarations, and `node scripts/build_readme.mjs` ran all 32 blocks of the README, whose outputs are what that run gave.
+One earlier run of the addon's suite the same day failed in an older test, `bartMachineCV: random` of `test/studies.js`, in its assertion on the shares that `onProgress` gets; it did not come back in later runs.
 
 **Many ordinal models (2026-12-24).** `scripts/dev/run test-lang javascript` (a copy of the tree of branch `integration-230`, the Node addon, Node 22.22.1): **ok**, 169 tests, 0 failures, and the program of `skills/bartmachine/references/recipes_javascript.md` ran to its end. `javascript/test/ordinal.js` compares cross-validation, the grid and the
 three searches, the covariate test, partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without

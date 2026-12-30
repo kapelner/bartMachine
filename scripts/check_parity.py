@@ -92,12 +92,12 @@ def class_members(lines, indent):
     """The classes of JavaScript or a .d.ts whose declarations are indented by `indent`, with their members; and their bases"""
     names, bases, scope = set(), {}, None
     for line in lines:
-        top = re.match(indent + r"(?:export )?(?:declare )?(function|async function|class|const) (\w+)(?:<.*?>)?(?: extends (\w+))?", line)
+        top = re.match(indent + r"(?:export )?(?:declare )?(function|async function|class|interface|const) (\w+)(?:<.*?>)?(?: extends (\w+))?", line)
         if top:
             names.add(top[2])
             scope = None if "function" in top[1] else top[2]
             if top[3]:
-                bases[top[2]] = [top[3]]
+                bases.setdefault(top[2], []).append(top[3])  # a class of a .d.ts can have more by an interface of its name
         elif re.match(indent + r"\S", line):
             scope = None
         elif scope:
@@ -200,7 +200,7 @@ def without_comments(source, language):
 TYPES = {"java": r"\b(?:class|interface|enum|record)\s+(\w+)", "csharp": r"\b(?:class|struct|interface|enum|record)\s+(?:struct\s+)?(\w+)",
          "php": r"\b(?:class|interface|trait|enum)\s+(\w+)", "swift": r"\b(?:class|struct|enum|extension|protocol|actor)\s+(\w+)",
          "rust": r"\b(?:struct|enum|trait|impl(?:<[^{]*?>)?(?:\s+[^{]*?\bfor)?)\s+(?:\w+::)*(\w+)"}
-MEMBERS = {"java": r"\bpublic\s+(?:(?:static|final|abstract|synchronized|default)\s+)*(?:<[^>(]*>\s*)?[\w.<>\[\], ?]+?\s+(\w+)\s*\(",
+MEMBERS = {"java": r"\b(?:public|default)\s+(?:(?:static|final|abstract|synchronized|default)\s+)*(?:<[^>(]*>\s*)?[\w.<>\[\], ?]+?\s+(\w+)\s*\(",
            "csharp": r"\bpublic\s+(?:(?:static|override|virtual|sealed|abstract|async|readonly|required|partial|new|const)\s+)*(?:\([^()]*\)|[\w.<>\[\],? ]+?)\s+(\w+)\s*(?:<\w+>)?\s*(?:\(|=>|$|=)",
            "php": r"\bpublic\s+(?:(?:static|final|abstract|readonly)\s+)*(?:function\s+&?(\w+)|[\w|?\\]+\s+\$(\w+))",
            "swift": r"\bpublic\s+(?:(?:static|final|override|mutating|private\(set\)|internal\(set\))\s+)*(?:func|let|var)\s+(\w+)",
@@ -255,6 +255,17 @@ def braces(language, paths):
 
 def rust_names():
     names = braces("rust", files("rust/bartmachine/src", "*.rs"))
+    # methods by a macro: an arm ($model:ident: <word> ...) => {impl $model {...}} for each word, and lines <macro>!(<Type>: <word> <word>);
+    for path in files("rust/bartmachine/src", "*.rs"):
+        source = without_comments(path.read_text(encoding="utf-8"), "rust")
+        for macro, body in re.findall(r"^macro_rules! (\w+) \{\n(.*?)^\}", source, re.M | re.S):
+            arms = dict(re.findall(r"^    \(\$model:ident: (\w+)[^\n]*=> \{\n(.*?)^    \};?", body, re.M | re.S))
+            for model, words in re.findall(r"^" + macro + r"!\((\w+): ([\w ]+)\);", source, re.M):
+                names |= {f"{model}.{f}" for w in words.split() for f in re.findall(r"^            pub fn (\w+)", arms.get(w, ""), re.M)}
+            # and types by a macro, <macro>! { <Type> { ... } }, with the functions of its impl $name {...}
+            functions = [f for part in re.findall(r"^        impl \$name \{\n(.*?)^        \}", body, re.M | re.S) for f in re.findall(r"^            pub fn (\w+)", part, re.M)]
+            for block in re.findall(r"^" + macro + r"! \{\n(.*?)^\}$", source, re.M | re.S):
+                names |= {f"{kind}.{f}" for kind in re.findall(r"^([A-Z]\w*) \{", block, re.M) for f in functions}
     root = text_of("rust/bartmachine/src/lib.rs")
     exported = {n.strip() for group in re.findall(r"^pub use [\w:]+::(\{[^}]*\}|\w+);", root, re.M) for n in group.strip("{}").split(",") if n.strip()}
     in_modules = set()
@@ -265,18 +276,21 @@ def rust_names():
 
 
 def go_names():
-    names = set()
+    names, promoted, embeds = set(), {}, []  # methods of types that are not exported belong to the types that embed these
     for path in files("go", "*.go"):
         if path.name.endswith("_test.go"):
             continue
         source = path.read_text(encoding="utf-8")
         names |= {f"{kind}.{name}" for kind, name in re.findall(r"^func \(\w*\s*\*?([A-Z]\w*)(?:\[\w+\])?\) ([A-Z]\w*)\(", source, re.M)}
+        for kind, name in re.findall(r"^func \(\w*\s*\*?([a-z]\w*)\) ([A-Z]\w*)\(", source, re.M):
+            promoted.setdefault(kind, set()).add(name)
         names |= set(re.findall(r"^func ([A-Z]\w*)[(\[]", source, re.M)) | set(re.findall(r"^type ([A-Z]\w*)", source, re.M))
         for kind, body in re.findall(r"^type ([A-Z]\w*) struct \{\n(.*?)^\}", source, re.M | re.S):
+            embeds += [(kind, e) for e in re.findall(r"^\t\*?([a-z]\w*)$", body, re.M)]
             for line in body.splitlines():
                 field = re.match(r"\t([A-Z]\w*(?:, [A-Z]\w*)*)\s", line)
                 names |= {f"{kind}.{n}" for n in field[1].split(", ")} if field else {f"{kind}.{n}" for n in re.findall(r"^\t([A-Z]\w*)$", line)}
-    return names
+    return names | {f"{kind}.{name}" for kind, embedded in embeds for name in promoted.get(embedded, ())}
 
 
 def erlang_names():
@@ -310,11 +324,25 @@ STATA_WORDS = {"multiclass": r"three or more\s+(?:classes|values|categories)", "
 STATA_KINDS = ("causal", "bcf", "survival", "competing_risks", "recurrent", "hurdle", "count")
 
 
-def stata_help_has(help_file, command, words, options):
-    """Whether a help file documents all these subcommands of a command, and all these options: {opt name}, {opth name}, or after a comma in {cmd:...}"""
-    if not (ROOT / "stata" / (help_file + ".sthlp")).is_file():
+def stata_help_of(command):
+    """The text of a command's help: its file, or its part of the topic that it shares with others, as Stata installs at most 100 files of a package. The part goes from
+    {marker <command>} to the marker of the next command; without a marker it is the whole of the file whose syntax begins with the command. None: there is no help"""
+    folder = ROOT / "stata"
+    own, marker = folder / (command + ".sthlp"), "{marker " + command + "}"
+    texts = [text_of("stata", p.name) for p in ([own] if own.is_file() else files("stata", "*.sthlp"))]
+    text = next((x for x in texts if marker in x), None)
+    if text is None:
+        return texts[0] if own.is_file() else next((x for x in texts if re.search(r"^\{p 8 20 2\}\n\{cmd:%s\}" % command, x, re.M)), None)
+    part = text[text.index(marker) + len(marker):]
+    ends = [m.start() for m in re.finditer(r"\{marker (\w+)\}", part) if (folder / (m[1] + ".ado")).is_file()]
+    return part[:ends[0]] if ends else part
+
+
+def stata_help_has(help_of, command, words, options):
+    """Whether the help of help_of documents all these subcommands of a command, and all these options: {opt name}, {opth name}, or after a comma in {cmd:...}"""
+    text = stata_help_of(help_of)
+    if text is None:
         return False
-    text = text_of("stata", help_file + ".sthlp")
     documented = {(m[0] + m[1]).lower() for m in re.findall(r"\{opth? (\w+)(?::(\w+))?", text)}  # {opt tr:ees(#)} is the option trees()
     documented |= {o for part in re.findall(r"\{cmd:[^{}]*?,\s*([\w ()#]+)\}", text) for o in re.findall(r"[a-z]\w*", part)}
     subcommands = {w for part in re.findall(r"\{cmd:([^{}]*)\}", text) for w in re.findall(r"\w+", part)}
@@ -382,8 +410,8 @@ class Package:
             of = re.search(r" \((\w+)\)$", name)
             if of:  # a command for a kind of model, which its help must speak of
                 command = re.split(r"[\s,]", name)[0]
-                help_file = ("bartmachine_p" if command == "predict" else command) + ".sthlp"
-                return self.has(name[:of.start()], of_kind) and (ROOT / "stata" / help_file).is_file() and re.search(STATA_WORDS[of[1]], text_of("stata", help_file), re.I) is not None
+                text = stata_help_of("bartmachine_p" if command == "predict" else command)
+                return self.has(name[:of.start()], of_kind) and text is not None and re.search(STATA_WORDS[of[1]], text, re.I) is not None
             command = re.split(r"[\s,]", name)[0]
             if command not in self.names:
                 return False

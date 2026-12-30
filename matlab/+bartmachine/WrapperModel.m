@@ -1,4 +1,4 @@
-classdef WrapperModel < handle
+classdef WrapperModel < bartmachine.CheckedModel
     %bartmachine.WrapperModel A model built on the existing fits: causal effects, survival, competing risks, recurrent events, a hurdle model or counts.
     %   Made by bartmachine.bartMachineCausal, bartMachineSurvival, bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, bartMachineCount, bartmachine.bartMachineLoad and bartmachine.fromBytes (R:
     %   bart_machine_causal, bart_machine_survival, bart_machine_competing_risks, bart_machine_recurrent, bart_machine_hurdle, bart_machine_count). The engine computes
@@ -21,6 +21,7 @@ classdef WrapperModel < handle
     %     summaryValues            - what the file holds besides the forests
     %     summary                  - R's print() text of the model (disp shows it)
     %     fitResults               - what only fitting gives (empty after loading)
+    %     checkCalibration, logPredictiveDensity, ... - R's checks of a fitted model, for the models that they take: help bartmachine.CheckedModel
     %     toBytes, bartMachineSave - the model for a file, which R and every language read
     %
     %   See also bartmachine.bartMachineCausal, bartmachine.bartMachineSurvival, bartmachine.bartMachineLoad.

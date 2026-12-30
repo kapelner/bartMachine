@@ -255,6 +255,23 @@ final class ExtendedTest extends TestCase
         self::assertTrue($tuned->model->isLogResponse);
         self::assertSame($folds, $tuned->folds);
         NodesTest::same($want, 'tuned.mean', $tuned->model->predict(self::table(range(0, 8)))->values('mean'));
+
+        $cv = Bart::kFoldCv(self::everyRow(), $time, $options, [], numThreads: 2, lossFunction: 'log_density', foldsVec: $folds,
+            extendedOptions: new ExtendedOptions(heteroskedastic: true, numVarianceTrees: 5));
+        foreach (['y_hat' => StudiesTest::flat($cv->predictions), 'L1_err' => $cv->l1Err, 'L2_err' => $cv->l2Err, 'rmse' => $cv->rmse, 'PseudoRsq' => $cv->pseudoRsq,
+            'log_density' => $cv->logDensity, 'pointwise_log_density' => StudiesTest::flat($cv->pointwiseLogDensity)] as $name => $values) {
+            NodesTest::same($want, "cv_hetero.$name", $values);
+        }
+        $grid = new CvOptions(numTreesCvs: [5, 10], kCvs: [2, 3], nuQCvs: [[3, 0.9]], foldsVec: $folds, heteroskedasticCvs: [false, true]);
+        $forest = new ExtendedOptions(numVarianceTrees: 5);
+        $tuned = Bart::bartMachineExtendedCV(self::everyRow(), $time, $options, $grid, 2, extendedOptions: $forest);
+        NodesTest::same($want, 'tuned_hetero.stats',
+            array_merge(...array_map($tuned->cvStats->values(...), ['k', 'nu', 'q', 'num_trees', 'oos_error', 'alpha', 'heteroskedastic'])));
+        self::assertTrue($tuned->model->isLogResponse);
+        self::assertSame($tuned->cvStats['heteroskedastic'][0] === 1.0, $tuned->model->isHeteroskedastic);
+        NodesTest::same($want, 'tuned_hetero.mean', $tuned->model->predict(self::table(range(0, 8)))->values('mean'));
+        $same = Bart::bartMachineCV(self::everyRow(), $time, $options, $grid, 2, extendedOptions: $forest);
+        self::assertSame($tuned->model->toBytes(), $same->model->toBytes());
     }
 
     public function testWhatALogResponseCannotDo(): void
