@@ -539,7 +539,9 @@ build_bart_machine_cv_multiclass = function(X, y, dots, num_trees_cvs, k_cvs, nu
 	assert_choice(method, MULTICLASS_METHODS)
 	if (method == "logit"){
 		stop_log_linear_settings(common, "multiclass_method = \"logit\"")
-		common$sample_k = FALSE #the template is a binary model, whose default draws k
+	}
+	if (is.null(common$sample_k)){ #the template is a binary model, whose default draws k; the model that is built in the end, and so those of the folds, keep it fixed
+		common$sample_k = FALSE
 	}
 	template = do.call(build_bart_machine_without_gibbs_sampling,
 		c(list(X = X, y = factor(ifelse(y == y_levels[1], 1, 0), levels = c(1, 0)), verbose = FALSE), common))

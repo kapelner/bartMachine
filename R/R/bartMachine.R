@@ -74,7 +74,7 @@
 #'   burn-in and samples depend only on \code{num_chains} and its index, so with a \code{seed} and \code{num_chains} the model
 #'   is the same for any number of cores. More chains than cores take longer (every chain repeats the burn-in), fewer chains than
 #'   cores leave cores idle during model construction. For large training sets, see the section
-#'   ``Number of chains for large training sets'' below.
+#'   ``Number of chains'' below.
 #' @param dispersed_starts If \code{TRUE}, each MCMC (Gibbs) chain starts from trees drawn from the tree prior instead of from
 #'   stumps, so that the chains start in different places. Each starting tree grows from its root: a node at depth \eqn{d} splits
 #'   with probability \eqn{\alpha (1 + d)^{-\beta}} (where \eqn{\alpha} and \eqn{\beta} are \code{alpha} and \code{beta}), provided it has at least two observations and a predictor with
@@ -339,7 +339,7 @@
 #' diagnostics show the variance of the errors where they show \eqn{\sigma^2} for normal errors. The added time per iteration is proportional to the number of records times
 #' the number of clusters.
 #'
-#' @section Number of chains for large training sets:
+#' @section Number of chains:
 #' The BART sampler can take many iterations to reach the region of high posterior probability, and Tan et al. (2024)
 #' show, for a slightly modified version of the sampler, that the number of iterations it needs grows with the
 #' number of training observations \eqn{n}. So a fixed number of draws from one chain can approximate the posterior
@@ -354,7 +354,15 @@
 #' \code{num_chains} also makes the model the same for any number of cores when a \code{seed} is set. The cost is
 #' burn-in: every chain repeats the \code{num_burn_in} burn-in iterations, and chains beyond the number of cores
 #' (see \code{\link{set_bart_machine_num_cores}}) run after the first ones finish, so more chains than cores take
-#' longer to build. To compare the chains, see
+#' longer to build.
+#'
+#' \bold{Recommendation:} give \code{num_chains}, 8 for example, instead of leaving it to the number of cores. In the package's own study (\code{calibration/auto_stop} in the
+#' repository), 8 chains with the default burn-in of 250 and the same 1,000 draws in all had about 4\% less error of \eqn{f(x)} than 4 chains in simulations and 3\% less error of prediction on seven
+#' real data sets, for 1.5 times the iterations, and 16 chains 6\% and 5\% less, for 2.5 times. That was more than longer chains or a longer burn-in gained. The price: as the
+#' chains have not mixed after so short a burn-in, their pooled credible intervals for \eqn{f(x)} get wider and cover too much (up to 0.996 instead of 0.95, with 16 chains on
+#' Friedman's function).
+#'
+#' To compare the chains, see
 #' \code{\link{plot_convergence_diagnostics}} and \code{\link{bart_machine_convergence_diagnostics}}. The defaults are
 #' unchanged.
 #'
@@ -654,7 +662,8 @@ bartMachine = function(
 #'   simulations) while the prediction intervals for new \eqn{y} stay calibrated. The chosen \code{k} is in the
 #'   returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.
 #'   With \code{sample_k = TRUE} (passed on to \code{\link{bartMachine}}), \code{k} is not cross-validated unless \code{k_cvs} is given. Since version 2.3.0
-#'   that is the default for classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}.
+#'   that is the default for binary classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}. Multiclass models
+#'   keep \code{k} fixed by default, so theirs is always used.
 #' @param nu_q_cvs Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.
 #' @param k_folds Number of folds for cross-validation
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
