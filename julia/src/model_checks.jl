@@ -279,12 +279,12 @@ without these, models of the other folds predict each fold of the training data.
 const CHECK_KEYWORDS = """
 - `k_folds`: the number of folds (`Inf`: leave-one-out), or `folds_vec`: the fold of every training row, any integers.
 - `seed`: of the folds and of the models fitted to them, and of random numbers.
-- `progress` and `stop`: as for [`bart_machine`](@ref). `verbose` is accepted, as in R, and ignored: give a `progress` function.
+- `progress` and `stop`: as for [`bart_machine`](@ref). They take the place of R's `verbose`.
 """
 
 """
     check_calibration(model, X = nothing; new_data = nothing, new_y = nothing, new_exposure = nothing, new_y_upper = nothing, k_folds = 5, folds_vec = nothing, num_bins = 10,
-                      conf_level = 0.95, seed = nothing, plot = true, verbose = false, progress = nothing, stop = nothing)
+                      conf_level = 0.95, seed = nothing, plot = true, progress = nothing, stop = nothing)
 
 R's `check_calibration()`: whether the predictions mean what they say. Of classes (two, ordinal or more), whether events with a predicted probability of 30% happen 30% of the time;
 of a regression, counts or a hurdle model, whether the responses are spread as the predictive distributions say. Small p-values say that they are not. Not for quantile, survival and causal models.
@@ -297,7 +297,7 @@ Returns a [`BartCheck`](@ref). Of classes: `table` (`level`, `test`, `statistic`
 (without `level`), `histogram`, `coverage` (of the intervals of 99 levels) and `pit`, the predictive probability of a response at most the observed one. `folds`, if folds were used, and `figure`.
 """
 function check_calibration(model::CheckedModel, X = nothing; new_data = nothing, new_y = nothing, new_exposure = nothing, new_y_upper = nothing, k_folds::Real = 5, folds_vec = nothing,
-        num_bins::Integer = 10, conf_level::Real = 0.95, seed = nothing, plot::Bool = true, verbose::Bool = false, progress = nothing, stop = nothing)
+        num_bins::Integer = 10, conf_level::Real = 0.95, seed = nothing, plot::Bool = true, progress = nothing, stop = nothing)
     r = call_check(:bart_check_calibration, model, X; new_data, seed, progress, stop, num_bins = int32(:num_bins, num_bins), conf_level = Float64(conf_level),
         new_responses(model, new_y, new_exposure, new_y_upper)..., folds_of_check(k_folds, folds_vec)...)
     return with_figures(BartCheck(r), plot)
@@ -305,7 +305,7 @@ end
 
 """
     log_predictive_density(model, X = nothing; new_data = nothing, new_y = nothing, new_exposure = nothing, new_y_upper = nothing, k_folds = 5, folds_vec = nothing, seed = nothing,
-                           verbose = false, progress = nothing, stop = nothing)
+                           progress = nothing, stop = nothing)
 
 R's `log_predictive_density()`: the logarithm of the predictive density (or probability) of responses that the model has not seen, by which models of the same responses can be compared:
 more is better. For the models of [`check_calibration`](@ref), with its arguments.
@@ -313,7 +313,7 @@ more is better. For the models of [`check_calibration`](@ref), with its argument
 Returns a [`BartCheck`](@ref) with `table` (one row: `log_density`, the sum, `se`, `mean` and `n`), `pointwise`, the value of every row, and `folds`, if folds were used. It has no plot.
 """
 function log_predictive_density(model::CheckedModel, X = nothing; new_data = nothing, new_y = nothing, new_exposure = nothing, new_y_upper = nothing, k_folds::Real = 5, folds_vec = nothing,
-        seed = nothing, verbose::Bool = false, progress = nothing, stop = nothing)
+        seed = nothing, progress = nothing, stop = nothing)
     return BartCheck(call_check(:bart_log_predictive_density, model, X; new_data, seed, progress, stop, new_responses(model, new_y, new_exposure, new_y_upper)...,
         folds_of_check(k_folds, folds_vec)...))
 end
@@ -343,7 +343,7 @@ end
 
 """
     check_posterior_predictive(model, X; statistics = nothing, predictions = :in_sample, k_folds = 5, folds_vec = nothing, num_draws = 1000, conf_level = 0.95, seed = nothing,
-                               plot = true, verbose = false, progress = nothing, stop = nothing)
+                               plot = true, progress = nothing, stop = nothing)
 
 R's `check_posterior_predictive()`: whether responses simulated from the model look like the observed ones, by statistics of both. For regressions, counts and hurdle models. `X` is the training
 data; the model must have been fitted, not read from a file.
@@ -358,7 +358,7 @@ Returns a [`BartCheck`](@ref) with `table` (`statistic`, `observed`, `mean`, `lo
 folds were used, and `figure`.
 """
 function check_posterior_predictive(model::CheckedModel, X = nothing; statistics = nothing, predictions::Union{Symbol, AbstractString} = :in_sample, k_folds::Real = 5, folds_vec = nothing,
-        num_draws::Integer = 1000, conf_level::Real = 0.95, seed = nothing, plot::Bool = true, verbose::Bool = false, progress = nothing, stop = nothing)
+        num_draws::Integer = 1000, conf_level::Real = 0.95, seed = nothing, plot::Bool = true, progress = nothing, stop = nothing)
     out_of_fold = Int32(code_of(:predictions, (in_sample = 0, out_of_fold = 1), Symbol(predictions)))
     of, names, functions = statistics === nothing ? (nothing, nothing, Any[]) : statistics_of(statistics)
     r = call_check(:bart_check_posterior_predictive, model, X; seed, progress, stop, statistics = of, statistic_names = names, out_of_fold, num_draws = int32(:num_draws, num_draws),
@@ -389,7 +389,7 @@ end
 
 """
     check_survival_predictions(model, X = nothing; new_data = nothing, new_time = nothing, new_event = nothing, times = nothing, num_groups = 3, log_scale = true, k_folds = 5,
-                               folds_vec = nothing, conf_level = 0.95, seed = nothing, plot = true, verbose = false, progress = nothing, stop = nothing)
+                               folds_vec = nothing, conf_level = 0.95, seed = nothing, plot = true, progress = nothing, stop = nothing)
 
 R's `check_survival_predictions()`: how well a model of [`bart_machine_survival`](@ref), or a regression of times with right-censored ones ([`bart_machine_extended`](@ref)), predicts survival:
 whether it ranks the subjects (concordance), the Brier score over time, and the predicted against the Kaplan-Meier survival of groups of like risk.
@@ -404,7 +404,7 @@ Returns a [`BartCheck`](@ref) with the tables `summary` (`measure`, `estimate`, 
 used, and `figures`: `brier` and `risk_groups`.
 """
 function check_survival_predictions(model::CheckedModel, X = nothing; new_data = nothing, new_time = nothing, new_event = nothing, times = nothing, num_groups::Integer = 3,
-        log_scale::Bool = true, k_folds::Real = 5, folds_vec = nothing, conf_level::Real = 0.95, seed = nothing, plot::Bool = true, verbose::Bool = false, progress = nothing, stop = nothing)
+        log_scale::Bool = true, k_folds::Real = 5, folds_vec = nothing, conf_level::Real = 0.95, seed = nothing, plot::Bool = true, progress = nothing, stop = nothing)
     # what is neither 0 nor 1 is for the engine to refuse
     event = new_event === nothing ? nothing : Int32[v === missing || !(v == 0 || v == 1) ? -1 : v for v in new_event]
     r = call_check(:bart_check_survival_predictions, model, X; new_data, new_time = real_vector(new_time), new_event = event, times = real_vector(times),
@@ -428,7 +428,7 @@ Returns a [`BartCheck`](@ref) with the tables `overlap`, `balance`, `sensitivity
 `balance` and `sensitivity`.
 """
 function check_causal_assumptions(model::CheckedModel, X = nothing; estimand::Union{Symbol, AbstractString} = :ATE, propensity = nothing, k_folds::Real = 5, folds_vec = nothing, conf_level = nothing,
-        seed = nothing, plot::Bool = true, verbose::Bool = false, progress = nothing, stop = nothing)
+        seed = nothing, plot::Bool = true, progress = nothing, stop = nothing)
     from_model = propensity isa Union{Symbol, AbstractString}
     from_model && Symbol(propensity) !== :model && throw(ArgumentError("propensity must be :model, or a score for each training row; it is $(repr(propensity))"))
     r = call_check(:bart_check_causal_assumptions, model, X; estimand = Int32(code_of(:estimand, (ATE = 0, ATT = 1, ATC = 2), Symbol(estimand))), model_propensity = Int32(from_model),
@@ -439,7 +439,7 @@ end
 
 """
     check_systematic_error_regions(model, X = nothing; new_data = nothing, new_y = nothing, new_exposure = nothing, search_in = nothing, max_depth = 2, min_size = nothing,
-                                   num_sign_flips = 199, k_folds = 5, folds_vec = nothing, conf_level = 0.95, seed = nothing, plot = true, verbose = false, progress = nothing, stop = nothing)
+                                   num_sign_flips = 199, k_folds = 5, folds_vec = nothing, conf_level = 0.95, seed = nothing, plot = true, progress = nothing, stop = nothing)
 
 R's `check_systematic_error_regions()`: regions of the predictors in which the model errs in one direction, found by a tree of the errors and tested by flipping their signs. For regressions,
 classifications of two classes, counts and hurdle models.
@@ -455,7 +455,7 @@ row of `table`), `folds`, if folds were used, and `figure`.
 """
 function check_systematic_error_regions(model::CheckedModel, X = nothing; new_data = nothing, new_y = nothing, new_exposure = nothing, search_in = nothing, max_depth::Integer = 2,
         min_size::Union{Integer, Nothing} = nothing, num_sign_flips::Integer = 199, k_folds::Real = 5, folds_vec = nothing, conf_level::Real = 0.95, seed = nothing, plot::Bool = true,
-        verbose::Bool = false, progress = nothing, stop = nothing)
+        progress = nothing, stop = nothing)
     r = call_check(:bart_check_systematic_error_regions, model, X; new_data, search_in, max_depth = int32(:max_depth, max_depth),
         min_size = min_size === nothing ? nothing : int32(:min_size, min_size), num_sign_flips = int32(:num_sign_flips, num_sign_flips), conf_level = Float64(conf_level), seed, progress, stop,
         new_responses(model, new_y, new_exposure)..., folds_of_check(k_folds, folds_vec)...)

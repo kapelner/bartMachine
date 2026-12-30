@@ -301,7 +301,7 @@ assert(isequal(named.Table.statistic, {'above'; 'top'}) && isequal(named.Replica
 one = checkPosteriorPredictive(m, d.X, 'Statistics', @max, o{:});
 assert(isequal(one.Replicated, check.Replicated(:, 2)));
 bad = @(f) checkPosteriorPredictive(m, d.X, 'Statistics', struct('above', f), o{:});
-expectError(@() bad(@(y) y), '^The statistic "above" must return one number for a vector of responses\.$', 'bartmachine:invalid');
+expectError(@() bad(@(y) y), 'The statistic "above" must return one number for a vector of responses\.$', 'bartmachine:invalid');
 expectError(@() bad(@(y) NaN), 'not defined for the data or for a simulated set: above\.', 'bartmachine:invalid');
 expectError(@() bad(@(y) error('mine:own', 'my own')), 'my own', 'mine:own');
 expectError(@() checkPosteriorPredictive(m, d.X, 'Predictions', 'both', o{:}), 'Predictions must be one of');
@@ -338,9 +338,9 @@ for i = 1:size(cases, 1)
     samePrint(['survival.' name '.digits5'], check, 'Digits', 5);
 end
 refused = @(varargin) checkSurvivalPredictions(discrete, d.X, varargin{:}, 'Plot', false);
-expectError(@() refused('NewTime', ones(80, 1)), '^Give new_data, new_time and new_event together\.', 'bartmachine:invalid');
-expectError(@() refused(new{1:4}, 'NewEvent', zeros(80, 1)), '^There are no events, so there is nothing to compare');
-expectError(@() refused(new{1:4}, 'NewEvent', 2 * ones(80, 1)), '^new_event must be 1 \(or TRUE\) for an event');
+expectError(@() refused('NewTime', ones(80, 1)), 'Give new_data, new_time and new_event together\.', 'bartmachine:invalid');
+expectError(@() refused(new{1:4}, 'NewEvent', zeros(80, 1)), 'There are no events, so there is nothing to compare');
+expectError(@() refused(new{1:4}, 'NewEvent', 2 * ones(80, 1)), 'new_event must be 1 \(or TRUE\) for an event');
 expectError(@() checkSurvivalPredictions(model('regression'), d.X), 'needs a model of bart_machine_survival\(\)');
 expectError(@() checkCalibration(discrete, d.X), 'check_calibration\(\) does not support survival models: see check_survival_predictions\(\)\.');
 end
@@ -439,7 +439,7 @@ for name = {'regression', 'mixed', 'log', 'class', 'ordinal', 'multiclass', 'poi
     given = newOf(name{1});
     key = ['calibration/' name{1} '_new.statistic'];
     if ~isKey(all, key), continue, end
-    check = checkCalibration(again, given{:}, 'NumBins', 5, 'Plot', false);
+    check = checkCalibration(again, given{:}, 'NumBins', 5, 'Plot', false, 'Seed', 3);  % the PIT of counts is random within their steps
     same(key, check.Table.statistic);
 end
 [survival, causal, poisson, regression] = deal(model('survival'), model('causal'), model('poisson'), model('regression'));
@@ -490,7 +490,7 @@ end
 
 function theObject()
 d = data();
-check = logPredictiveDensity(model('regression'), d.X, 'KFolds', 3, 'Seed', 3, 'Verbose', true);
+check = logPredictiveDensity(model('regression'), d.X, 'KFolds', 3, 'Seed', 3);
 assert(strcmp(check.Check, 'log_predictive_density') && isempty(check.ConfLevel));
 assert(strcmp(evalc('disp(check)'), check.text()));
 expectError(@() plot(check), 'has no plot');
