@@ -3844,6 +3844,8 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
     `prior_sd` chosen from all counts, as in R. Panels that R puts side by side are one above the other. Where R's refusal comes from checkmate, the message is our own. `verbose` follows the older calls of each package.
   - *Stata's 100 files.* 12 help files are now parts of related topics, found by `{marker <command>}`: 94 entries with the checks, and room for the three commands of the builds in the background.
 - [x] Language tests run on GitHub: `languages.yml` by hand for any branch, for all languages or some (AGENTS.md, "Tests"); by itself only on `master` and `v*`.
+- [x] The model diagnostics in the vignettes of the 13 languages. Runs on GitHub at c1f79671: `language-vignettes` 52821369857 (12 languages) and `julia-docs` 52821364757, all passed, numbers equal to R's; Stata's also in StataNow 19.5 (`run_in_stata.py vignette model_checks`, 2 of 2). The models that are checked leave `num_chains` at its default on four threads, as R's: with 4 given, the models of the folds have four chains too, and other numbers.
+- [x] R's vignette, the help of the four checks with folds and the languages' vignettes say that the models of the folds have one chain unless the number of chains was set.
 
 ### Quantile BART, nonparametric errors and the log-linear models in every language
 
