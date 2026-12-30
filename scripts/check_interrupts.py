@@ -135,6 +135,7 @@ FAST = {
     "bart_background_bcf_cpp": "copies the data; the models are fitted on a thread of their own",
     "bart_background_cv_cpp": "copies the data; the models are fitted on a thread of their own",
     "bart_background_status_cpp": "copies a few numbers",
+    "bart_sampling_error_cpp": "adds up the draws of at most 50 rows",
     "bart_background_draws_cpp": "copies a few numbers per iteration",
     "bart_background_stop_cpp": "sets a flag",
     "bart_background_result_cpp": "converts a finished model, as every build does after its sampling",

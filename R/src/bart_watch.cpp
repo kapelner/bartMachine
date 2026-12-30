@@ -4,6 +4,7 @@
 #include "bart_augment.h"
 #include "bart_diagnostics.h"
 #include "bart_kernels.h"
+#include "bart_math.h"
 #include "bart_parallel.h"
 
 #include <algorithm>
@@ -24,6 +25,7 @@ void Watch::start(const ModelSpec& spec, std::shared_ptr<const Response> y) {
   spec_.watch = nullptr;  // this object, which would then own itself
   y_ = std::move(y);
   has_sigsq_ = !spec.settings.classification && !(spec.augmentation && spec.augmentation->variance_trees > 0);
+  var_y_ = sample_variance(y_->y.data(), static_cast<int>(y_->y.size()));
   done_ = false;
   chains_.assign(spec.num_chains, {});
 }
@@ -67,11 +69,8 @@ void Watch::add(int c, Chain& chain) {
       for (std::size_t r = 0; r < num_rows; r++) {
         f[r] = y_->scale.to_response(f[r]);
       }
-    } else if (a == nullptr || a->num_levels == 0) {  // there and back, as the diagnostics of the finished model start from the probabilities
+    } else if (a == nullptr || a->num_levels == 0) {
       kernels().normal_cdfs(f, f, static_cast<int>(num_rows));
-      for (std::size_t r = 0; r < num_rows; r++) {
-        f[r] = probit_scale(f[r]);
-      }
     }
     to.f.insert(to.f.end(), f, f + num_rows);
   }
@@ -98,17 +97,24 @@ void Watch::finish(const ModelSpec& built, const std::vector<int>& chains) {
   chains_ = std::move(kept);
 }
 
-Watch::Seen Watch::convergence() const {
+Watch::Seen Watch::convergence(int num_threads) const {
   Seen out;
   std::vector<std::vector<double>> f;  // by row
   std::vector<double> sigsqs;
   int f_per_chain = 0, sigsqs_per_chain = 0;
+  bool probabilities = false;
   {
     const std::lock_guard<std::mutex> lock(mutex_);
     if (chains_.empty() || rows_.empty()) {
       return out;
     }
     out.has_sigsq = has_sigsq_;
+    out.ordinal = spec_.augmentation && spec_.augmentation->num_levels > 0;
+    out.censored = spec_.augmentation && !spec_.augmentation->upper.empty();
+    probabilities = y_->scale.classification && !out.ordinal;
+    if (!done_) {
+      num_threads = 1;
+    }
     // the chains and the draws of each that the finished model is judged by (R: kept_draws_chain_layout())
     int most = spec_.samples_per_chain(), num_chains = 0;
     while (num_chains < spec_.num_chains && spec_.num_kept(num_chains) > 0) {
@@ -147,6 +153,13 @@ Watch::Seen Watch::convergence() const {
       out.every = std::max(1, static_cast<int>((static_cast<long long>(fewest) * num_chains - 1) / MOST_WHILE_BUILDING + 1));
     }
     f_per_chain = fewest / out.every;
+    if (!out.ordinal && !out.censored) {  // sums, which are fast enough for all draws
+      std::vector<const double*> draws;
+      for (int c = 0; c < num_chains; c++) {
+        draws.push_back(chains_[c].f.data());
+      }
+      out.sampling_error = sampling_error_of_mean(draws, fewest, static_cast<int>(rows_.size()), var_y_);
+    }
     f.resize(rows_.size());
     for (std::size_t r = 0; r < rows_.size(); r++) {
       for (int c = 0; c < num_chains; c++) {
@@ -166,9 +179,16 @@ Watch::Seen Watch::convergence() const {
     }
   }
   // the slow part, while the chains can go on
-  for (const std::vector<double>& draws : f) {
-    check_for_interrupt();
-    const Convergence one = bart::convergence(draws.data(), f_per_chain, out.num_chains);
+  std::vector<Convergence> by_row(f.size());
+  parallel_blocks(static_cast<int>(f.size()), num_threads, [&]() {
+    return [&](int r) {
+      if (probabilities) {
+        std::transform(f[r].begin(), f[r].end(), f[r].begin(), probit_scale);
+      }
+      by_row[r] = bart::convergence(f[r].data(), f_per_chain, out.num_chains);
+    };
+  });
+  for (const Convergence& one : by_row) {
     // NaN (draws that do not vary) counts only if all are, as in the summary of a finished model
     out.f.rhat = std::fmax(out.f.rhat, one.rhat);
     out.f.ess_bulk = std::fmin(out.f.ess_bulk, one.ess_bulk);

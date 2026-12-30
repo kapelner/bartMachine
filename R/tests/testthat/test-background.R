@@ -136,7 +136,11 @@ test_that("the convergence during a build ends with that of the model", {
 		has_sigsq = model$pred_type == "regression" && is.null(args$heteroskedastic)
 		expect_equal(found$quantity, c("f(x)", if (has_sigsq) "sigma^2"))
 		if (has_sigsq) expect_equal(unlist(found[2, -1], use.names = FALSE), expected$sigsq, tolerance = 1e-12)
-		if (model$pred_type != "ordinal"){
+		if (model$pred_type == "ordinal"){
+			expect_null(before$sampling_error)
+		} else {
+			expect_equal(before$sampling_error, summary(model, verbose = FALSE)$sampling_error, tolerance = 1e-10)
+			expect_equal(is.na(before$sampling_error), before$convergence$num_chains == 1)
 			expect_equal(found$rhat[1], summary(model, verbose = FALSE)$rhat, tolerance = tolerance)
 		}
 		expect_equal(after, before, tolerance = tolerance)
@@ -158,17 +162,20 @@ test_that("the convergence is not told while a chain has too few draws", {
 	until_samples(build, 50)
 	convergence = bart_machine_progress(build, verbose = FALSE)$convergence
 	expect_match(convergence$reason, "chain 2")
+	expect_true(is.na(bart_machine_progress(build, verbose = FALSE)$sampling_error))
 	expect_true(all(is.na(convergence$diagnostics[, -1])))
 	quiet_stop(build)
 	model = bart_machine_wait(build) #the second chain is left out
 	expect_equal(bart_machine_progress(build, verbose = FALSE)$convergence$num_chains, 1)
-	expect_output(bart_machine_progress(build, verbose = TRUE), "halves of 1 chain")
+	expect_output(bart_machine_progress(build, verbose = TRUE), "halves of 1 chain.*Sampling error of the mean prediction: NA \\(one chain cannot show it")
 })
 
 test_that("a build can be watched, which changes nothing in it", {
 	build = fit(num_chains = 2, num_samples = 20000, wait = FALSE)
 	pdf(NULL)
 	on.exit(dev.off())
+	until_samples(build, 100)
+	expect_output(progress <- bart_machine_progress(build, verbose = TRUE), "Sampling error of the mean prediction")
 	watched = bart_machine_watch(build, time_delay_in_seconds = 0.1, verbose = FALSE)
 	expect_true(watched$done)
 	expect_equal(nrow(watched$draws), 2 * (20 + 10000 + 1))
@@ -229,4 +236,15 @@ test_that("what cannot be built in the background is refused", {
 test_that("times are told in seconds or minutes", {
 	expect_equal(bartMachine:::duration_text(0.05), "3 seconds")
 	expect_equal(bartMachine:::duration_text(12.34), "12.3 minutes")
+})
+
+test_that("a stopped build has the sampling error of its model", {
+	build = fit(num_chains = 2, num_samples = LONG, wait = FALSE)
+	until_samples(build, 100)
+	quiet_stop(build)
+	wait_until_done(build)
+	before = bart_machine_progress(build, verbose = FALSE)
+	model = bart_machine_wait(build)
+	expect_equal(before$sampling_error, summary(model, verbose = FALSE)$sampling_error)
+	expect_equal(is.na(before$sampling_error), model$num_chains == 1)
 })

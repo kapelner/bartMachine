@@ -165,8 +165,8 @@ return the model, as in YARF (branch `async-build`).
 
 ### Convergence: what a build shows, and the number of chains
 
-- [ ] (2.4.0) The sampling error of the mean prediction, as a share of the variance of `y`: the variance between the chains' mean predictions divided by the number of chains, averaged over training rows (YARF's gap, V / B). In
-      `bart_machine_progress()` and `summary()`, for models with two or more chains, and never as a sign of convergence: it does not see what is left of the burn-in.
+- [ ] (2.4.0) The sampling error of the mean prediction, which R's `summary()` and `bart_machine_progress()` show, in the summaries of every language: `summary.bartMachine (sampling_error)`. The engine has it
+      (`sampling_error_of_mean()` in `R/src/bart_diagnostics.h`); the C interface and the printed summaries of `bindings/reference/` need it. Never as a sign of convergence: it does not see what is left of the burn-in.
 - [ ] (No version planned.) Whether 8 chains should be the default instead of one per core (`calibration/num_chains/`): error, coverage of f(x), time and memory, on simulated and real data. A change of the default changes every seeded result
       without a given `num_chains`.
 

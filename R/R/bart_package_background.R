@@ -176,7 +176,7 @@ background_convergence = function(build, done){
 	seen = build$convergence #of the complete model
 	if (is.null(seen)){
 		#after bart_machine_wait() the engine's draws are gone, but the model has them
-		seen = if (is.null(build$model)) bart_background_convergence_cpp(build$id) else convergence_of_model(build$model)
+		seen = if (is.null(build$model)) bart_background_convergence_cpp(build$id, as.integer(bart_machine_num_cores())) else convergence_of_model(build$model)
 		if (is.null(seen)){
 			return(NULL)
 		}
@@ -190,19 +190,22 @@ background_convergence = function(build, done){
 		behind = paste("chain", seen$behind, "has far fewer draws than another"))
 	quantities = rbind("f(x)" = seen$f, "sigma^2" = seen$sigsq)
 	list(diagnostics = data.frame(quantity = rownames(quantities), quantities, row.names = NULL), num_rows = seen$num_rows, num_chains = seen$num_chains,
-		num_draws_per_chain = seen$num_draws, every = seen$every, reason = reason)
+		num_draws_per_chain = seen$num_draws, every = seen$every, reason = reason,
+		sampling_error = if (seen$response != "ordinal") sampling_error_stats(seen$sampling_error, seen$num_chains, seen$response == "censored", if (seen$state == "known") NA_character_ else reason))
 }
 
 ##private: the same from a complete model, in the form of bart_background_convergence_cpp()
 convergence_of_model = function(bart_machine){
 	rows = convergence_rows(bart_machine$n)
 	layout = kept_draws_chain_layout(bart_machine)
-	stats = keeping_prediction_cache(diagnose_f(bart_machine, rows, layout))$stats
+	found = keeping_prediction_cache(diagnose_f(bart_machine, rows, layout, sampling_error = TRUE))
+	stats = found$stats
 	extreme = function(v, f) if (all(is.na(v))) NA_real_ else f(v, na.rm = TRUE)
 	has_sigsq = bart_machine$pred_type == "regression" && !isTRUE(bart_machine$additions$heteroskedastic)
 	list(state = if (layout$length < 4) "too few" else "known", num_chains = length(layout$chains), num_draws = layout$length, every = 1L, num_rows = length(rows),
 		f = c(rhat = extreme(stats[, 1], max), ess_bulk = extreme(stats[, 2], min), ess_tail = extreme(stats[, 3], min)),
-		sigsq = if (has_sigsq) convergence_stats(get_sigsqs_by_chain(bart_machine)))
+		sigsq = if (has_sigsq) convergence_stats(get_sigsqs_by_chain(bart_machine)), sampling_error = found$sampling_error,
+		response = if (bart_machine$pred_type == "ordinal") "ordinal" else if (has_censored_response(bart_machine)) "censored" else "")
 }
 
 ##private: the line of it, without its end. It judges nothing: a limit for R-hat would look like a rule for when to stop
@@ -259,6 +262,11 @@ background_draws = function(build){
 #' which \eqn{\hat{R}}{R-hat} did not tell apart. To stop when \eqn{\hat{R}}{R-hat} looks good is optional stopping: the \eqn{\hat{R}}{R-hat} of the stopped
 #' model is then too optimistic.
 #'
+#' @section Sampling error while the model is built:
+#' The last line of the message is the sampling error of the mean prediction so far, as a share of the variance of \eqn{y}, of all draws after the burn-in, the same number from every
+#' chain. When the build is done it is the one of \code{\link{summary.bartMachine}}, which explains it: it falls as chains or draws are added, and is not a sign of
+#' convergence, as it does not see what is left of the burn-in. It needs two chains or more. Ordinal models have none.
+#'
 #' @section Stopping:
 #' A stopped model has the draws that were made after the burn-in, the same number from every chain: the chains that are behind the furthest one first catch
 #' up with it, so \code{bart_machine_wait} can still take a moment. Chains that are less than half as far as the furthest one, such as those waiting for a
@@ -290,7 +298,7 @@ background_draws = function(build){
 #'
 #' @param build What \code{\link{bartMachine}} or \code{build_bart_machine} returned with \code{wait = FALSE}.
 #' @param verbose Whether to print a message. The default is \code{getOption("bartMachine.verbose", TRUE)}.
-#' @param convergence Whether to calculate the convergence. The default is \code{TRUE}. It takes a second or two when there are many draws
+#' @param convergence Whether to calculate the convergence and the sampling error. The default is \code{TRUE}. It takes a second or two when there are many draws
 #'   and, like \code{\link{summary.bartMachine}}, longer once a build with many more than 20,000 is done.
 #' @param draws Whether to return the draws so far too, for your own plots. The default is \code{FALSE}.
 #' @param time_delay_in_seconds The time between two plots. The default is \code{5} seconds and the minimum 0.1. \code{NULL} plots once and returns.
@@ -306,7 +314,8 @@ background_draws = function(build){
 #'   \code{iterations} and \code{num_samples_completed} are then those of the last model, which starts after it.
 #'   With \code{convergence = TRUE} also \code{convergence} (\code{NULL} for a kind of model that does
 #'   not show its draws), a list with \code{diagnostics} (a data frame with the columns \code{quantity}, \code{rhat}, \code{ess_bulk} and \code{ess_tail}), \code{num_rows} (of
-#'   the training data, for \eqn{f(x)}), \code{num_chains} and \code{num_draws_per_chain} (what was compared), \code{every} (if more than 1, only 1 of every so many of these draws was used) and \code{reason} (why there are no numbers, else \code{NA}).
+#'   the training data, for \eqn{f(x)}), \code{num_chains} and \code{num_draws_per_chain} (what was compared), \code{every} (if more than 1, only 1 of every so many of these draws was used) and \code{reason} (why there are no numbers, else \code{NA}),
+#'   and \code{sampling_error}, that of the mean prediction as a share of the variance of \eqn{y} (absent for ordinal models).
 #'   With \code{draws = TRUE} also \code{draws}, a data frame with a row for every iteration of every chain so far, the burn-in included: \code{chain}, \code{iteration} (0
 #'   is the start), \code{sigsq} (if the model has a single \eqn{\sigma^2}) and \code{num_leaves}, the number of leaves of all trees.
 #'
@@ -362,7 +371,10 @@ bart_machine_progress = function(build, verbose = getOption("bartMachine.verbose
 		result$draws = background_draws(build)
 	}
 	if (convergence && build$watched){
-		result$convergence = background_convergence(build, done = !status$running)
+		seen = background_convergence(build, done = !status$running)
+		sampling_error = seen$sampling_error #apart from the convergence, of which it is no sign
+		result$convergence = seen[names(seen) != "sampling_error"]
+		result$sampling_error = sampling_error$value
 	}
 	if (nzchar(status$error)){
 		warning("The build failed: ", status$error, call. = FALSE)
@@ -374,6 +386,9 @@ bart_machine_progress = function(build, verbose = getOption("bartMachine.verbose
 		}
 		if (!is.null(result$convergence)){
 			cat(background_convergence_line(result$convergence), ".\n", sep = "")
+			if (!is.null(sampling_error)){
+				cat(sub("^s", "S", sampling_error_line(sampling_error)), ".\n", sep = "")
+			}
 		}
 	}
 	invisible(result)

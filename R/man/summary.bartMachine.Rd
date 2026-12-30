@@ -22,7 +22,7 @@ Invisibly, a list of what is printed (since 2.3.0; before, the model): \code{ver
 \code{p}, \code{num_trees}, \code{num_burn_in}, \code{num_samples}, \code{num_chains}, \code{num_cores}, \code{thin},
 \code{time_to_build} (seconds; \code{NA} for a model loaded from a file), \code{use_missing_data}, \code{k} (the posterior mean and 95\%
 interval of \eqn{k}, if it was sampled), \code{rhat} and \code{rhat_of} (the split \eqn{\hat{R}}{R-hat} of the summary line and what it
-is of, \code{"f(x)"}). For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
+is of, \code{"f(x)"}) and \code{sampling_error} (that of the mean prediction, as a share of the variance of \eqn{y}; both not for ordinal models). For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
 and with in-sample statistics \code{L1_err}, \code{L2_err}, \code{rmse}, \code{PseudoRsq}, \code{normality_p_val} and
 \code{zero_mean_p_val} (for a quantile model instead \code{quantile}, \code{prior_k} (the \code{k} it was built with), \code{check_loss}, \code{PseudoR1} and \code{share_below}, and \eqn{\sigma^2} is the
 variance of its working errors; see \code{\link{bartMachine}}); for classification \code{confusion_matrix} and \code{misclassification_error}. A multiclass model returns
@@ -49,6 +49,14 @@ That is common for BART at the default chain lengths and no reason by itself for
 2.2.0 it was the \eqn{\hat{R}}{R-hat} of \eqn{\sigma^2} or of the number of leaves. With \code{linear_covariates} or \code{random_intercepts},
 \eqn{f(x)} includes them. It is \code{NA}, with the reason in the printed line, for a model loaded from a file, which has no training data, and
 with fewer than 4 draws per chain.
+
+The sampling error of the mean prediction tells how much the posterior means still depend on the finite number of chains and draws: it is the average squared difference from the mean of infinitely many such chains, as a share of the variance of \eqn{y}, so its square root is a share of
+the standard deviation. It is estimated from the variance between the chains' mean predictions, divided by the number of chains, on average over the same 50 rows. For classification
+the predictions are the probabilities and \eqn{y} is 0 or 1; with \code{response_transform = "log"} both are on the logarithmic scale; for a quantile model the prediction is the
+quantile. It falls as chains or draws are added. It is not a sign of convergence: chains with the same burn-in can all be off in the same direction, which it does not
+see, nor does it say how precise the ends of intervals are. With few chains it is itself uncertain (4 chains leave 3 degrees of freedom per row, and the rows are
+correlated). It is \code{NA}, with the reason in the printed line, with one chain, which cannot show it, with a censored response, whose variance is not known, and where
+\eqn{\hat{R}}{R-hat} is.
 
 A fitted model has no held-out data. Given \code{new_data} and \code{new_y}, rows that the model was not fitted to (this is not checked),
 \code{summary} and \code{print} also give the errors of \code{\link{bart_predict_for_test_data}} there: for regression the RMSE and the share of

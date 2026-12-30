@@ -226,7 +226,7 @@ cores, at most one chain per core at a time. Each chain has its own burn-in of \
 burn-in and samples depend only on \code{num_chains} and its index, so with a \code{seed} and \code{num_chains} the model
 is the same for any number of cores. More chains than cores take longer (every chain repeats the burn-in), fewer chains than
 cores leave cores idle during model construction. For large training sets, see the section
-``Number of chains for large training sets'' below.}
+``Number of chains'' below.}
 
 \item{dispersed_starts}{If \code{TRUE}, each MCMC (Gibbs) chain starts from trees drawn from the tree prior instead of from
 stumps, so that the chains start in different places. Each starting tree grows from its root: a node at depth \eqn{d} splits
@@ -476,7 +476,7 @@ diagnostics show the variance of the errors where they show \eqn{\sigma^2} for n
 the number of clusters.
 }
 
-\section{Number of chains for large training sets}{
+\section{Number of chains}{
 
 The BART sampler can take many iterations to reach the region of high posterior probability, and Tan et al. (2024)
 show, for a slightly modified version of the sampler, that the number of iterations it needs grows with the
@@ -492,7 +492,15 @@ By default there is one chain per core, so a machine with one or two cores runs 
 \code{num_chains} also makes the model the same for any number of cores when a \code{seed} is set. The cost is
 burn-in: every chain repeats the \code{num_burn_in} burn-in iterations, and chains beyond the number of cores
 (see \code{\link{set_bart_machine_num_cores}}) run after the first ones finish, so more chains than cores take
-longer to build. To compare the chains, see
+longer to build.
+
+\bold{Recommendation:} give \code{num_chains}, 8 for example, instead of leaving it to the number of cores. In the package's own study (\code{calibration/auto_stop} in the
+repository), 8 chains with the default burn-in of 250 and the same 1,000 draws in all had about 4\% less error of \eqn{f(x)} than 4 chains in simulations and 3\% less error of prediction on seven
+real data sets, for 1.5 times the iterations, and 16 chains 6\% and 5\% less, for 2.5 times. That was more than longer chains or a longer burn-in gained. The price: as the
+chains have not mixed after so short a burn-in, their pooled credible intervals for \eqn{f(x)} get wider and cover too much (up to 0.996 instead of 0.95, with 16 chains on
+Friedman's function).
+
+To compare the chains, see
 \code{\link{plot_convergence_diagnostics}} and \code{\link{bart_machine_convergence_diagnostics}}. The defaults are
 unchanged.
 }

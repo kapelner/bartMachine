@@ -4,6 +4,7 @@
 #include "bart_background.h"
 #include "bart_log_linear.h"
 #include "bart_diagnostics.h"
+#include "bart_math.h"
 #include "bart_model.h"
 #include "bart_multiclass.h"
 #include "bart_refits.h"
@@ -504,6 +505,22 @@ TEST_CASE("a watched model is the same, and its convergence that of the finished
   CHECK(seen.num_draws == 90 / num_chains);
   std::vector<double> draws(static_cast<std::size_t>(n) * 90);
   bart::predict(plain.view(s, 3), plain.scale, values(n, 3).data(), n, 1, draws.data(), nullptr);
+  // the sampling error, of the predictions themselves
+  std::vector<double> at_rows;
+  for (int k = 0; k < 90; k++) {
+    for (int row : ROWS) {
+      at_rows.push_back(draws[static_cast<std::size_t>(k) * n + row]);
+    }
+  }
+  std::vector<const double*> of_chains;
+  for (int c = 0; c < num_chains; c++) {
+    of_chains.push_back(at_rows.data() + static_cast<std::size_t>(c) * (90 / num_chains) * ROWS.size());
+  }
+  const double error = bart::sampling_error_of_mean(of_chains, 90 / num_chains, static_cast<int>(ROWS.size()), bart::sample_variance(d.y.data(), n));
+  CHECK(std::isnan(error) == (num_chains == 1));
+  CHECK((seen.sampling_error == error || num_chains == 1));
+  CHECK(std::isnan(seen.sampling_error) == (num_chains == 1));
+  check_same(seen.f, s.watch->convergence(3).f);  // for any number of threads
   if (classification) {
     std::transform(draws.begin(), draws.end(), draws.begin(), bart::probit_scale);
   }
@@ -624,6 +641,7 @@ TEST_CASE("a look at a long run compares some of its draws until it is complete"
       continue;
     }
     CHECK(one.every == (2 * one.num_draws - 1) / 20000 + 1);
+    CHECK(one.sampling_error > 0);
     // sigma^2 of the same draws of the finished model: the last of every so many
     std::vector<double> sigsqs;
     for (int c = 0; c < 2; c++) {

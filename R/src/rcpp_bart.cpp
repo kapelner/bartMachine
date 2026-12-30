@@ -1061,34 +1061,62 @@ Rcpp::NumericVector bart_sigsq_prior_quantiles_cpp(std::vector<double> nu, std::
 // Geweke's z-score of every chain, in the rows of a matrix with a column per quantity. probit: the draws are probabilities, taken on the probit
 // scale (bart::probit_scale)
 // [[Rcpp::export]]
-Rcpp::NumericMatrix bart_convergence_cpp(Rcpp::List draws, double geweke_first, double geweke_last, bool probit = false) {
-  Rcpp::NumericMatrix out;
+Rcpp::NumericMatrix bart_convergence_cpp(Rcpp::List draws, double geweke_first, double geweke_last, bool probit = false, int num_threads = 1) {
+  std::vector<Rcpp::NumericMatrix> given;
+  std::vector<const double*> values;
   for (R_xlen_t q = 0; q < draws.size(); q++) {
-    const Rcpp::NumericMatrix given = draws[q];
-    Rcpp::NumericMatrix d = probit ? Rcpp::clone(given) : given;
-    if (probit) {
-      for (double& v : d) {
-        v = bart::probit_scale(v);
-      }
-    }
-    if (q == 0) {
-      out = Rcpp::NumericMatrix(3 + d.ncol(), draws.size());
-    }
-    if (d.ncol() + 3 != out.nrow()) {
+    given.push_back(draws[q]);
+    values.push_back(given.back().begin());
+    if (given.back().ncol() != given[0].ncol()) {
       Rcpp::stop("the quantities must have the same chains");
     }
-    const bart::Convergence c = bart::convergence(d.begin(), d.nrow(), d.ncol());
-    out(0, q) = c.rhat;
-    out(1, q) = c.ess_bulk;
-    out(2, q) = c.ess_tail;
-    for (int chain = 0; chain < d.ncol(); chain++) {
-      out(3 + chain, q) = bart::geweke_z(d.begin() + static_cast<R_xlen_t>(chain) * d.nrow(), d.nrow(), geweke_first, geweke_last);
-    }
   }
+  if (given.empty()) {
+    return Rcpp::NumericMatrix();
+  }
+  const int num_chains = given[0].ncol();
+  std::vector<int> num_draws;
+  for (const Rcpp::NumericMatrix& d : given) {
+    num_draws.push_back(d.nrow());
+  }
+  Rcpp::NumericMatrix out(3 + num_chains, draws.size());
+  double* results = out.begin();
+  bart::parallel_blocks(static_cast<int>(values.size()), num_threads, [&]() {
+    return [&](int q) {
+      const int n = num_draws[q];
+      std::vector<double> d(values[q], values[q] + static_cast<std::size_t>(n) * num_chains);
+      if (probit) {
+        std::transform(d.begin(), d.end(), d.begin(), bart::probit_scale);
+      }
+      double* result = results + static_cast<std::size_t>(q) * (3 + num_chains);
+      const bart::Convergence c = bart::convergence(d.data(), n, num_chains);
+      result[0] = c.rhat;
+      result[1] = c.ess_bulk;
+      result[2] = c.ess_tail;
+      for (int chain = 0; chain < num_chains; chain++) {
+        result[3 + chain] = bart::geweke_z(d.data() + static_cast<std::size_t>(chain) * n, n, geweke_first, geweke_last);
+      }
+    };
+  });
   for (double& v : out) {
     v = std::isnan(v) ? NA_REAL : v;
   }
   return out;
+}
+
+// The sampling error of the mean prediction (bart::sampling_error_of_mean) from draws of it, rows x pooled samples, share of them per chain: of the first num_draws
+// of the given chains (1-based). y: the response as the engine had it
+// [[Rcpp::export]]
+double bart_sampling_error_cpp(Rcpp::NumericMatrix draws, std::vector<int> chains, int share, int num_draws, Rcpp::NumericVector y) {
+  std::vector<const double*> of_chains;
+  for (int c : chains) {
+    if (c < 1 || (c - 1.0) * share + num_draws > draws.ncol()) {
+      Rcpp::stop("there are no such draws");
+    }
+    of_chains.push_back(draws.begin() + (static_cast<R_xlen_t>(c) - 1) * share * draws.nrow());
+  }
+  const double e = bart::sampling_error_of_mean(of_chains, num_draws, draws.nrow(), bart::sample_variance(y.begin(), static_cast<int>(y.size())));
+  return std::isnan(e) ? NA_REAL : e;
 }
 
 // The score tests of constant noise variance: Koenker's studentized Breusch-Pagan test on the columns of z (none: not computed) and the
@@ -3373,13 +3401,13 @@ Rcpp::List bart_background_status_cpp(std::string id) {
 
 // The convergence of the draws after the burn-in so far (bart::Watch); NULL if they cannot be seen
 // [[Rcpp::export]]
-Rcpp::RObject bart_background_convergence_cpp(std::string id) {
+Rcpp::RObject bart_background_convergence_cpp(std::string id, int num_threads) {
   const BackgroundBuild& b = background_build(id);
   b.background->status();  // an error in a fork, whose copy of the draws may be locked for ever
   if (!b.spec.watch) {
     return R_NilValue;
   }
-  const bart::Watch::Seen s = b.spec.watch->convergence();
+  const bart::Watch::Seen s = b.spec.watch->convergence(num_threads);
   const auto numbers = [](const bart::Convergence& c) {
     Rcpp::NumericVector out = Rcpp::NumericVector::create(Rcpp::Named("rhat") = c.rhat, Rcpp::Named("ess_bulk") = c.ess_bulk, Rcpp::Named("ess_tail") = c.ess_tail);
     for (double& v : out) {
@@ -3394,7 +3422,9 @@ Rcpp::RObject bart_background_convergence_cpp(std::string id) {
   const char* state = s.state == bart::Watch::State::known ? "known" : s.state == bart::Watch::State::too_few ? "too few" : "behind";
   return Rcpp::List::create(Rcpp::Named("state") = state, Rcpp::Named("behind") = s.behind + 1, Rcpp::Named("num_chains") = s.num_chains,
                             Rcpp::Named("num_draws") = s.num_draws, Rcpp::Named("every") = s.every, Rcpp::Named("num_rows") = static_cast<int>(b.spec.watch->rows().size()),
-                            Rcpp::Named("f") = numbers(s.f), Rcpp::Named("sigsq") = sigsq);
+                            Rcpp::Named("f") = numbers(s.f), Rcpp::Named("sigsq") = sigsq,
+                            Rcpp::Named("sampling_error") = std::isnan(s.sampling_error) ? NA_REAL : s.sampling_error,
+                            Rcpp::Named("response") = s.ordinal ? "ordinal" : s.censored ? "censored" : "");
 }
 
 // The draws of every iteration so far, the burn-in included, as the columns of a data frame; NULL if they cannot be seen
