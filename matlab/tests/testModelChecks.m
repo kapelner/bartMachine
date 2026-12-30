@@ -490,7 +490,7 @@ end
 
 function theObject()
 d = data();
-check = logPredictiveDensity(model('regression'), d.X, 'KFolds', 3, 'Seed', 3, 'Verbose', true);
+check = logPredictiveDensity(model('regression'), d.X, 'KFolds', 3, 'Seed', 3);
 assert(strcmp(check.Check, 'log_predictive_density') && isempty(check.ConfLevel));
 assert(strcmp(evalc('disp(check)'), check.text()));
 expectError(@() plot(check), 'has no plot');

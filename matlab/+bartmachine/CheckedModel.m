@@ -20,7 +20,7 @@ classdef (Abstract) CheckedModel < handle
     %     'Seed'        of the folds, of the models fitted to them and of random numbers
     %     'ConfLevel'   the level of the intervals (0.95)
     %     'Plot'        true (the default) draws R's figures; [check, fig, ax] = ... returns the figures and their axes, [] without. plot(check) draws them later
-    %     'NumThreads', 'Progress'  as of bartmachine.bartMachine; 'Verbose' is accepted, as in R, and ignored: give a 'Progress' function
+    %     'NumThreads', 'Progress'  as of bartmachine.bartMachine. A 'Progress' function takes the place of R's verbose
 
     methods
         function [check, fig, ax] = checkCalibration(obj, varargin)
@@ -33,7 +33,7 @@ classdef (Abstract) CheckedModel < handle
             %     'NewYUpper'        the upper ends of a model with censored responses (Inf: right censored)
             %     'NumBins'          of the probabilities, or of the histogram (10)
             [X, call] = checkCall(varargin, {'NewData', [], 'NewY', [], 'NewExposure', [], 'NewYUpper', [], 'KFolds', [], 'FoldsVec', [], 'NumBins', [], 'ConfLevel', [], ...
-                                             'Seed', [], 'Plot', true, 'Verbose', false, 'Progress', []});
+                                             'Seed', [], 'Plot', true, 'Progress', []});
             [check, fig, ax] = made(bartmachine.internal.modelCheck(obj, 'check_calibration', X, call), call);
         end
 
@@ -41,7 +41,7 @@ classdef (Abstract) CheckedModel < handle
             %LOGPREDICTIVEDENSITY R's log_predictive_density(): the log of the predictive density (or probability) of responses that the model has not seen.
             %   check = LOGPREDICTIVEDENSITY(model, X): check.Table has the sum over the rows, its standard error, the mean and n, and check.Pointwise the value of
             %   every row. Of two models of the same responses, that with more predicts better. It has the options of checkCalibration but 'NumBins', 'ConfLevel' and 'Plot'.
-            [X, call] = checkCall(varargin, {'NewData', [], 'NewY', [], 'NewExposure', [], 'NewYUpper', [], 'KFolds', [], 'FoldsVec', [], 'Seed', [], 'Verbose', false, 'Progress', []});
+            [X, call] = checkCall(varargin, {'NewData', [], 'NewY', [], 'NewExposure', [], 'NewYUpper', [], 'KFolds', [], 'FoldsVec', [], 'Seed', [], 'Progress', []});
             check = bartmachine.ModelCheck(bartmachine.internal.modelCheck(obj, 'log_predictive_density', X, call));
         end
 
@@ -55,7 +55,7 @@ classdef (Abstract) CheckedModel < handle
             %     'Predictions'  'in_sample' (the default), or 'out_of_fold': every row is simulated from a model of the other folds
             %     'NumDraws'     the number of simulated sets (1000)
             [X, call] = checkCall(varargin, {'Statistics', [], 'Predictions', 'in_sample', 'KFolds', [], 'FoldsVec', [], 'NumDraws', [], 'ConfLevel', [], 'Seed', [], ...
-                                             'Plot', true, 'Verbose', false, 'Progress', []});
+                                             'Plot', true, 'Progress', []});
             call.OutOfFold = bartmachine.internal.choice(call.Predictions, {'in_sample', 'out_of_fold'}, 'Predictions');
             functions = {};
             if ~isempty(call.Statistics), [call.StatisticsOf, call.StatisticNames, functions] = statisticsOf(call.Statistics); end
@@ -74,7 +74,7 @@ classdef (Abstract) CheckedModel < handle
             %     'NumGroups'  the number of risk groups (3)
             %     'LogScale'   whether a regression with censored responses is one of the logarithm of the time (true)
             [X, call] = checkCall(varargin, {'NewData', [], 'NewTime', [], 'NewEvent', [], 'Times', [], 'NumGroups', [], 'LogScale', [], 'KFolds', [], 'FoldsVec', [], ...
-                                             'ConfLevel', [], 'Seed', [], 'Plot', true, 'Verbose', false, 'Progress', []});
+                                             'ConfLevel', [], 'Seed', [], 'Plot', true, 'Progress', []});
             [check, fig, ax] = made(bartmachine.internal.modelCheck(obj, 'check_survival_predictions', X, call), call);
         end
 
@@ -87,7 +87,7 @@ classdef (Abstract) CheckedModel < handle
             %     'Estimand'    'ATE' (the default), 'ATT' or 'ATC'
             %     'Propensity'  a score per row, or 'model' for those of the model; by default those given to the model, else estimated out of fold
             %     'ConfLevel'   by default that of the model
-            [X, call] = checkCall(varargin, {'Estimand', 'ATE', 'Propensity', [], 'KFolds', [], 'FoldsVec', [], 'ConfLevel', [], 'Seed', [], 'Plot', true, 'Verbose', false, ...
+            [X, call] = checkCall(varargin, {'Estimand', 'ATE', 'Propensity', [], 'KFolds', [], 'FoldsVec', [], 'ConfLevel', [], 'Seed', [], 'Plot', true, ...
                                              'Progress', []});
             call.Estimand = bartmachine.internal.choice(call.Estimand, {'ATE', 'ATT', 'ATC'}, 'Estimand');
             if ischar(call.Propensity) || isa(call.Propensity, 'string')
@@ -107,7 +107,7 @@ classdef (Abstract) CheckedModel < handle
             %     'MaxDepth'      the splits on the way to a region (2); 'MinSize' the least rows of one (by default the larger of 10 and 5% of them)
             %     'NumSignFlips'  of the test (199)
             [X, call] = checkCall(varargin, {'NewData', [], 'NewY', [], 'NewExposure', [], 'SearchIn', [], 'MaxDepth', [], 'MinSize', [], 'NumSignFlips', [], 'KFolds', [], ...
-                                             'FoldsVec', [], 'ConfLevel', [], 'Seed', [], 'Plot', true, 'Verbose', false, 'Progress', []});
+                                             'FoldsVec', [], 'ConfLevel', [], 'Seed', [], 'Plot', true, 'Progress', []});
             [check, fig, ax] = made(bartmachine.internal.modelCheck(obj, 'check_systematic_error_regions', X, call), call);
         end
 

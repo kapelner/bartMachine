@@ -310,7 +310,7 @@ end
     flag = request!(StopFlag())
     @test_throws InterruptException check_posterior_predictive(MC_MODELS["poisson"], MC.X; statistics = maximum, stop = flag)
     shares = Float64[]
-    check = log_predictive_density(MC_MODELS["regression"], MC.X; k_folds = 3, seed = 3, progress = share -> (push!(shares, share); true), verbose = true)
+    check = log_predictive_density(MC_MODELS["regression"], MC.X; k_folds = 3, seed = 3, progress = share -> (push!(shares, share); true))
     @test !isempty(shares) && issorted(shares) && !hasproperty(check, :figure)
     @test sprint(show, check) == sprint(print, check) == "BartCheck of log_predictive_density()"
     @test_throws ArgumentError check.table = 1
@@ -347,7 +347,7 @@ end
                 @test drawn[1].plotattributes[:yticks] == (1:length(labels), labels) && drawn[1].plotattributes[:ylims] == (0.4, length(labels) + 0.6)
             end
             for (layer, s) in zip(panel["layers"], drawn)
-                layer["type"] == "texts" && (push!(keys_seen, "texts"); @test s.plotattributes[:series_annotations][1] == layer["labels"])
+                layer["type"] == "texts" && (push!(keys_seen, "texts"); @test first.(s.plotattributes[:series_annotations]) == layer["labels"])
             end
             legend = panel["legend"]
             legend === nothing && continue

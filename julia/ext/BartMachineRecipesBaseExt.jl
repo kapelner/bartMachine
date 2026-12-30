@@ -177,7 +177,7 @@ end
                     markeralpha := 0
                     markerstrokewidth := 0
                     markersize := 0
-                    series_annotations := (String.(layer["labels"]), 8, :bottom, Symbol(color))
+                    series_annotations := [(String(text), 8, :bottom, Symbol(color)) for text in layer["labels"]]
                     x, y
                 else
                     error("BartMachine: the figure has a layer of the unknown type $kind")
