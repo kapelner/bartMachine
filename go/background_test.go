@@ -35,6 +35,12 @@ func backgroundOptions(change func(o *Options)) *Options {
 	return o
 }
 
+func extendedWith(change func(e *ExtendedOptions)) *ExtendedOptions {
+	e := DefaultExtendedOptions()
+	change(e)
+	return e
+}
+
 func untilSamples[M any](t *testing.T, b *BartMachineBuild[M]) *BuildProgress {
 	t.Helper()
 	for start := time.Now(); time.Since(start) < time.Minute; time.Sleep(10 * time.Millisecond) {
@@ -96,8 +102,8 @@ func TestBackgroundSameModel(t *testing.T) {
 		e      *ExtendedOptions
 		change func(o *Options)
 	}{
-		"heteroskedastic": {&ExtendedOptions{Heteroskedastic: true}, nil}, "linear": {&ExtendedOptions{LinearCovariates: []string{"b"}}, nil},
-		"censored": {&ExtendedOptions{Censored: censored}, nil}, "quantile": {nil, func(o *Options) { o.Quantile = 0.8 }},
+		"heteroskedastic": {extendedWith(func(e *ExtendedOptions) { e.Heteroskedastic = true }), nil}, "linear": {extendedWith(func(e *ExtendedOptions) { e.LinearCovariates = []string{"b"} }), nil},
+		"censored": {extendedWith(func(e *ExtendedOptions) { e.Censored = censored }), nil}, "quantile": {nil, func(o *Options) { o.Quantile = 0.8 }},
 		"nonparametric": {nil, func(o *Options) { o.NonparametricErrors = true }}, "log": {nil, func(o *Options) { o.ResponseTransform = LogTransform }},
 	} {
 		o := backgroundOptions(c.change)

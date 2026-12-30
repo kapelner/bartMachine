@@ -189,7 +189,9 @@ func (b *BartMachineBuild[M]) progress(withText, whole bool) (r Results, text st
 		}
 		var err error
 		if withText {
-			text, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status { return C.bart_build_text(out, flag(whole), buffer, size) })
+			text, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status {
+				return C.bart_build_text(out, flag(whole), buffer, size)
+			})
 		}
 		r = takeResults(out)
 		return err
