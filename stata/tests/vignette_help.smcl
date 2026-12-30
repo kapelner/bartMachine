@@ -664,7 +664,7 @@ chain, as in R:{p_end}
 
 {pstd}
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's {cmd:var_selection_by_permute_cv} chooses the rule by
-cross-validation, and here it chooses the local rule. The package has it as {helpb var_selection_by_permute_cv}, with
+cross-validation, and here it chooses the local rule. The package has it as {helpb var_selection_by_permute##var_selection_by_permute_cv:var_selection_by_permute_cv}, with
 R's results; it repeats the selection in every fold, so this page does not run it.{p_end}
 
 {title:Priors and interactions}
@@ -703,7 +703,7 @@ sets of levels, as in flexBART (Deshpande 2025).{p_end}
 {pstd}
 {bf:Interaction effect detection.} Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on xⱼ we count the rules on xₖ
 below it, adding the counts of (j, k) and (k, j). Summed over the trees and the posterior draws, and averaged over 25 models (of 20 trees, with
-{helpb interaction_investigator}), they show which interactions the model uses. On the Friedman function with 10 covariates
+{helpb investigate_var_importance##interaction_investigator:interaction_investigator}), they show which interactions the model uses. On the Friedman function with 10 covariates
 (500 observations, drawn by R with {cmd:set.seed(12)}):{p_end}
 
 {* block 2696}
@@ -763,7 +763,7 @@ This section saves a model and reads it back, also in another language, and gets
 {pstd}
 {bf:Model persistence across sessions and languages.} A model is written to a file ({helpb bart_machine_save}) in the engine's own format, which the packages for every language read
 alike: R reads it with {cmd:bart_machine_load()}, and a model built here predicts the same in R, Python or Julia.
-{helpb bart_machine_load} loads a model and makes it the current one. The training data are not in the file; {cmd:bart_machine_save}
+{helpb bart_machine_save##bart_machine_load:bart_machine_load} loads a model and makes it the current one. The training data are not in the file; {cmd:bart_machine_save}
 writes the classes and the roles of the variables in a JSON file beside it. R's example fits {cmd:bartMachine(X, y, seed = 1)} to the Friedman data above
 and saves it; the file written here is R's, byte for byte, so it has R's size, and the model loaded from it predicts R's numbers:{p_end}
 
@@ -883,7 +883,7 @@ are drawn with the trees. The package fits it by an option of {helpb bart_machin
 bartMachine 2.3.0 builds several models from the same forests: causal effects of a binary treatment, survival times, competing risks, recurrent events
 and responses with many zeros. Each derives data from the user's, fits one or more ordinary BART models to them and summarizes their posterior draws,
 all in the C++ engine. In Stata they are {helpb bart_machine_causal}, {helpb bart_machine_survival},
-{helpb bart_machine_competing_risks} and {helpb bart_machine_hurdle}, with {cmd:predict} after them;
+{helpb bart_machine_survival##bart_machine_competing_risks:bart_machine_competing_risks} and {helpb bart_machine_hurdle}, with {cmd:predict} after them;
 they take the options of {helpb bart_machine} ({cmd:num_trees()}, {cmd:num_samples()}, {cmd:seed()}, ...) for every forest, and {cmd:num_chains(4)}
 stands for R's 4 cores. R draws the data of its examples with its random numbers; the repository has them as CSV files.{p_end}
 
@@ -979,7 +979,7 @@ The survival times of 227 patients with advanced lung cancer, {cmd:lung} of the 
 {cmd:Pima.te}; as in R, the rows with a missing value in the five columns used are left out, and the event is {cmd:status == 2}. The model is a discrete-time
 probit model on a grid of 20 times ({cmd:num_time_points(20)}), with the time as a covariate. {cmd:predict} gives the survival probability at a time of the
 grid ({cmd:survival(#)}), the median survival time and the restricted mean survival time (RMST) up to a horizon ({cmd:rmst_horizon()}) with its credible
-interval. The hazard ratio of two sets of rows is {helpb bart_machine_hazard_ratio}, and the standard deviation of the
+interval. The hazard ratio of two sets of rows is {helpb bart_machine_survival##bart_machine_hazard_ratio:bart_machine_hazard_ratio}, and the standard deviation of the
 RMST and the interval of the median are given by {helpb bartmachine_curves}.{p_end}
 
 {* block 4081}
@@ -1026,7 +1026,7 @@ of 15 times:{p_end}
 {pstd}
 {bf:Recurrent events.} Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
 of follow-up and carry, besides the covariates and the grid time, the number of its earlier events and the time since the last one, so the intensity
-can depend on the history. The command is {helpb bart_machine_recurrent}, whose data are a history of event times per
+can depend on the history. The command is {helpb bart_machine_survival##bart_machine_recurrent:bart_machine_recurrent}, whose data are a history of event times per
 subject.{p_end}
 
 {pstd}
