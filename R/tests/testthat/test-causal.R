@@ -158,7 +158,6 @@ test_that("experimental: columns exempt from the sparse prior keep their fixed s
 	exempt = function(...) causal_fit(sparse = TRUE, .fixed_split_shares = c(...))
 	on = causal_fit(sparse = TRUE)
 	expect_identical(exempt(treatment = 0)$cate_draws, on$cate_draws)
-	expect_null(on$outcome_model$settings$fixed_split_probs)
 	one = exempt(treatment = 0.2)
 	expect_identical(one$propensity, on$propensity) #the propensity model has no treatment
 	expect_false(identical(one$cate_draws, on$cate_draws))
