@@ -352,6 +352,9 @@ end,
 #{model := CVModel, best := Best} = BartMachineCV(X, Y, 1, [0.95]),
 io:format("bartMachine CV win: k: ~p nu, q: ~p, ~p m: ~p~n", [maps:get(K, Best) || K <- [k, nu, q, num_trees]]).
 ```
+```text
+bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
+```
 <!-- R: 772 -->
 
 The winning model has more trees. Its in-sample statistics are better than those of the default model, and so is its out-of-sample error, assessed
@@ -866,6 +869,13 @@ cross-validated model of the automobile data:
 {ok, CVCalibration} = bartmachine:check_calibration(CVModel, X, #{seed => 1}),
 ok = bartmachine:print(CVCalibration).
 ```
+```text
+      test  statistic df   p_value   n
+1 location  0.6240070 NA 0.5326230 160
+2   spread -0.7411229 NA 0.4586189 160
+3 skewness -1.0195363 NA 0.3079484 160
+4  omnibus  1.9781021  3 0.5769641 160
+```
 <!-- R: 1771 -->
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
@@ -888,6 +898,13 @@ CountData = ReadCSV(filename:join(Data, "counts.csv")),
 ok = bartmachine:print(PoissonCalibration),
 Save("calibration_poisson.png", {ok, PoissonPlot}, 800, 600),
 Save("calibration_negative_binomial.png", {ok, NegativeBinomialPlot}, 800, 600).
+```
+```text
+      test  statistic df      p_value   n
+1 location  -4.568419 NA 4.914175e-06 400
+2   spread  18.590045 NA 3.868561e-77 400
+3 skewness  -2.962469 NA 3.051826e-03 400
+4  omnibus 375.236431  3 5.113164e-81 400
 ```
 <!-- R: 1792 -->
 
@@ -915,6 +932,13 @@ gives:
 {ok, PoissonPredictive} = bartmachine:check_posterior_predictive(Poisson, XCount, #{seed => 1}),
 ok = bartmachine:print(PoissonPredictive).
 ```
+```text
+    statistic  observed      mean     lower     upper p_value num_draws
+1 share_zeros  0.192500  0.048510  0.027500  0.070000   0.000      1000
+2    variance 33.962249 17.657941 13.679826 22.223800   0.000      1000
+3    skewness  2.358803  2.513833  1.697597  3.802644   0.878      1000
+4         max 42.000000 34.873000 24.000000 50.000000   0.332      1000
+```
 <!-- R: 1850 -->
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
@@ -934,6 +958,11 @@ io:format("~17s ~11s ~8s ~9s ~3s~n", ["", "log_density", "se", "mean", "n"]),
  || {{Family, DensityN}, {LogDensity, DensitySe, MeanDensity}} <- lists:zip([{"poisson", PoissonN}, {"negative_binomial", NegativeN}],
         lists:zip3(TestColumn([PoissonLog, NegativeLog]), TestColumn([PoissonSe, NegativeSe]), TestColumn([PoissonMean, NegativeMean])))],
 ok.
+```
+```text
+                  log_density       se      mean   n
+          poisson   -1447.268 60.90164 -3.618170 400
+negative_binomial   -1058.751 21.03030 -2.646878 400
 ```
 <!-- R: 1870 -->
 
@@ -960,6 +989,13 @@ io:format("~27s ~3s ~10s ~7s~n", ["region", "n", "mean_error", "p_value"]),
  || {{Region, Size}, {Error, P}} <- lists:zip(lists:zip(Regions, RegionSizes), lists:zip(TestColumn(RegionErrors), TestColumn(RegionPValues)))],
 ok.
 ```
+```text
+                     region   n mean_error p_value
+  x2 > 0.7776 & x3 > 0.6982  29  2.7422578   0.005
+x2 <= 0.7776 & x3 <= 0.8824 345 -0.2106883   0.145
+ x2 <= 0.7776 & x3 > 0.8824  43  0.2661251   0.970
+ x2 > 0.7776 & x3 <= 0.6982  83 -0.1460732   1.000
+```
 <!-- R: 1892 -->
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. `bartmachine:check_calibration/3` finds
@@ -981,6 +1017,12 @@ WithHorsepower = lists:keyreplace(<<"horsepower">>, 1, Rows([1, 2, 3], X), {<<"h
 NewCars = lists:keyreplace(<<"width">>, 1, WithHorsepower, {<<"width">>, [66, 66, 90]}),
 {ok, Extrapolation} = bartmachine:check_extrapolation(CVModel, X, NewCars),
 ok = bartmachine:print(Extrapolation).
+```
+```text
+  dissimilarity flagged nearest           outside
+1    0.02560638   FALSE       1                  
+2    0.67449839   FALSE       2                  
+3    3.98780650    TRUE      77 width, horsepower
 ```
 <!-- R: 1923 -->
 
@@ -1570,7 +1612,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.4 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.2 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 
@@ -1613,7 +1655,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.06, 95% interval 1.35 to 3.01
 training data size: n = 332 and p = 7 
-built in 0.2 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
+built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 
@@ -1715,6 +1757,11 @@ the predicted probability of the target level with its observed share:
 {ok, #{figure := PimaPlot} = PimaCalibration} = bartmachine:check_calibration(PimaModel, XP, #{seed => 1}),
 ok = bartmachine:print(PimaCalibration),
 Save("calibration_pima.png", {ok, PimaPlot}, 800, 600).
+```
+```text
+  level     test statistic df   p_value   n
+1    No location 0.1536027 NA 0.8779230 332
+2    No   spread 0.8364503 NA 0.4029016 332
 ```
 <!-- R: 3650 -->
 
@@ -1862,6 +1909,18 @@ io:format("~9s ~11s ~9s ~11s~n", ["covariate", "difference", "effect", "bias"]),
                                                       lists:zip(TestColumn(Effects), TestColumn(Biases)))],
 Save("causal_sensitivity.png", {ok, SensitivityPlot}, 800, 600).
 ```
+```text
+covariate   difference weighted_difference
+       x1  0.635299786         0.067878309
+       x2  0.007213029        -0.002564045
+
+estimate    lower strength_estimate strength_interval
+1.277571 1.090626         0.8171452          0.754996
+
+covariate  difference    effect        bias
+       x1  0.60590574 0.5267472  0.61065203
+       x2 -0.03204808 0.4425192 -0.02713443
+```
 <!-- R: 3955 3964 3972 -->
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
@@ -1922,6 +1981,11 @@ io:format("~s~n", [lists:join(" ", [Show(T) || T <- First6(Times)])]),
 [io:format("[~b,] ~s~n", [I, lists:join(" ", RColumn(First6([lists:nth(I, Row) || Row <- SurvivalRows]), 3, decimals))]) || I <- [1, 2]],
 ok.
 ```
+```text
+53 81 107 145 167 181
+[1,] 0.937 0.880 0.824 0.771 0.722 0.677
+[2,] 0.969 0.938 0.907 0.877 0.849 0.822
+```
 <!-- R: 4081 -->
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
@@ -1973,6 +2037,23 @@ Women die at about two thirds of the rate of men.
 ```erlang
 {ok, SurvivalCheck} = bartmachine:check_survival_predictions(Surv, XLung, #{seed => 1}),
 ok = bartmachine:print(SurvivalCheck).
+```
+```text
+Survival predictions of 227 subjects (164 events), out of fold (5 folds)
+
+summary:
+             measure estimate lower upper
+         concordance   0.6180 0.567 0.669
+    integrated_brier   0.1751    NA    NA
+ integrated_brier_km   0.1841    NA    NA
+        scaled_brier   0.0491    NA    NA
+
+risk groups:
+            group   n observed expected statistic p_value
+ 1 (highest risk)  75       59     73.1   -1.7784  0.0753
+                2  76       62     48.4    2.0491  0.0405
+  3 (lowest risk)  76       43     42.9    0.0239  0.9809
+              all 227      164    164.4   -0.0331  0.9736
 ```
 <!-- R: 4136 -->
 

@@ -74,8 +74,9 @@ We illustrate the package with real and simulated data, first for regression.
 ## Computing parameters
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`numChains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads (`numThreads: 4`), which is the same model, as R's summary mentions the chains only when they were set.
+`numChains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose predictions
+are checked with models of folds, instead have a chain per thread on four threads (`numThreads: 4`), which is the same model, as R's summary mentions
+the chains only when they were set, and the models of the folds have one chain only when they were not.
 
 An `AbortSignal` (`signal`) stops any long call, and `onProgress` can report on it or stop it. Models are freed by the garbage collector, or at once
 by `free()`.
@@ -284,7 +285,7 @@ async function cvModel(X, y, { kCvs = [2, 3, 5], numTreesCvs = [50, 200], alphaC
   const oosErrors = points.map((_, j) => rmse(cv.predictions.column(j), y));
   const best = oosErrors.indexOf(Math.min(...oosErrors));
   const cvStats = points.map((point, j) => ({ ...point, oosError: oosErrors[j] })).sort((a, b) => a.oosError - b.oosError);
-  const model = await bm.bartMachine(X, y, { seed, numChains: 4, ...points[best], ...options });
+  const model = await bm.bartMachine(X, y, { seed, numThreads: 4, ...points[best], ...options });
   return { model, best: points[best], cvStats };
 }
 ```
@@ -759,6 +760,196 @@ The 95% credible intervals contain the true f(x) for 97.33% of the new observati
 of the Friedman function, 95% credible intervals from one chain contained the true f(x) only 89% of the time for n = 250 and 85% for n = 1,000; with
 four chains and the same number of draws, 97% for both. In R a model has one chain per core unless `num_chains` is set; in this package one per
 thread. Set `numChains: 4` or more whenever intervals matter; the chains do not need several threads, although they run faster on them.
+
+## Checking the predictions
+
+The checks of *Assumption checking* ask whether the noise is as the model assumes. The functions of this section ask whether the predictions can be
+trusted: whether the intervals of every level contain what they should, whether data simulated from the model look like the real data, where the model
+is wrong on average, and which new rows it knows nothing about. They are new in version 2.4.0. Unless new data are given, the first and the third
+judge a model on rows it was not fitted to: the training data are divided into folds, and each fold is predicted by a model with the same settings
+(and one chain) fitted to the others. In-sample predictions would look too good. A model does not keep its training data, so the checks take them
+again. A result has R's tables, R's text, which is what it prints, and R's plot.
+
+### Calibration
+
+If the predictive distribution is right, a central interval of *every* level contains the share of the responses that it states, not only the one of
+95%. Then the probability integral transform (PIT) of a response, the share of its predictive distribution that lies below it, is uniform between 0
+and 1 (Gneiting, Balabdaoui and Raftery 2007). `checkCalibration` computes the PIT of every row and tests its uniformity. For the cross-validated
+model of the automobile data:
+
+```js
+const calibrationCv = await bartMachineCv.checkCalibration(X, { seed: 1, plot: false });
+check(1771, { table: tableRows(calibrationCv) });
+console.log(calibrationCv.text().trimEnd());
+```
+
+```
+      test  statistic df   p_value   n
+1 location  0.6240070 NA 0.5326230 160
+2   spread -0.7411229 NA 0.4586189 160
+3 skewness -1.0195363 NA 0.3079484 160
+4  omnibus  1.9781021  3 0.5769641 160
+```
+
+The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
+responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
+of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 52.5%, 81.2% and 91.9% of the
+prices.
+
+The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise, quantiles or nonparametric
+errors, where a test of normal residuals does not apply, and for counts. We use counts to show a model that fails. `bm.bartMachineCount` fits Poisson
+and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in
+`data/counts.csv`), vary more than a Poisson distribution allows:
+
+```js
+const countData = readCsv(`${DATA}/counts.csv`);
+const XCount = without(countData, "y"), yCount = countData.y;
+const poisson = await bm.bartMachineCount(XCount, yCount, { seed: 1, numThreads: 4 });
+const negativeBinomial = await bm.bartMachineCount(XCount, yCount, { family: "negative_binomial", seed: 1, numThreads: 4 });
+const calibrationPoisson = await poisson.checkCalibration(XCount, { seed: 1 });
+const calibrationNegativeBinomial = await negativeBinomial.checkCalibration(XCount, { seed: 1 });
+check(1792, { table: tableRows(calibrationPoisson) });
+console.log(calibrationPoisson.text().trimEnd());
+await calibrationPoisson.figure.save("images/calibration_poisson.png", { width: 800, height: 600 });
+await calibrationNegativeBinomial.figure.save("images/calibration_negative_binomial.png", { width: 800, height: 600 });
+```
+
+```
+      test  statistic df      p_value   n
+1 location  -4.568419 NA 4.914175e-06 400
+2   spread  18.590045 NA 3.868561e-77 400
+3 skewness  -2.962469 NA 3.051826e-03 400
+4  omnibus 375.236431  3 5.113164e-81 400
+```
+
+The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
+the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has p = 0.90, and the 95% intervals contain 94%.
+
+![Calibration of the Poisson model](images/calibration_poisson.png) ![Calibration of the negative binomial
+model](images/calibration_negative_binomial.png)
+
+In each figure, the histogram of the PITs should be flat, within the band, and the share of the responses in the central interval of each level should
+follow the dashed line. The Poisson model's intervals are too narrow at every level.
+
+Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a
+model with one σ² are when the noise changes with a predictor; the tests of *Constant variance* look for that. In a small simulation in R (60 data
+sets of 300 rows per model; `calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5%
+level and found overdispersed counts always.
+
+### Simulated against observed responses
+
+A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
+statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, `checkPosteriorPredictive` gives:
+
+```js
+const predictive = await poisson.checkPosteriorPredictive(XCount, { seed: 1, plot: false });
+check(1850, { table: predictive.table.flatMap((t) => [t.observed, t.mean, t.lower, t.upper, t.p_value, t.num_draws]) });
+console.log(predictive.text().trimEnd());
+```
+
+```
+    statistic  observed      mean     lower     upper p_value num_draws
+1 share_zeros  0.192500  0.048510  0.027500  0.070000   0.000      1000
+2    variance 33.962249 17.657941 13.679826 22.223800   0.000      1000
+3    skewness  2.358803  2.513833  1.697597  3.802644   0.878      1000
+4         max 42.000000 34.873000 24.000000 50.000000   0.332      1000
+```
+
+The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
+(smallest p-value 0.79). `statistics` takes other choices, also a function of yours. By default the simulated responses are in sample, since
+out-of-fold ones, which need `kFolds` fits, found the same faults about equally often in the simulation.
+
+To choose between models that differ in their noise, `logPredictiveDensity` adds up the logarithms of the densities that the models of the other folds
+give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
+
+```js
+const densities = [await poisson.logPredictiveDensity(XCount, { seed: 1 }), await negativeBinomial.logPredictiveDensity(XCount, { seed: 1 })];
+check(1870, { table: densities.flatMap(({ table: [t] }) => [t.log_density, t.se, t.mean, t.n]) });
+for (const density of densities) console.log(density.text().trimEnd());
+```
+
+```
+  log_density       se     mean   n
+1   -1447.268 60.90164 -3.61817 400
+  log_density      se      mean   n
+1   -1058.751 21.0303 -2.646878 400
+```
+
+The same seed gives both models the same folds, so the two can be compared row by row: `pointwise` of a result has the log density of every one. The
+negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
+(Vehtari, Gelman and Gabry 2017), whose weights can be unstable for models as flexible as BART.
+
+### Where the model is wrong
+
+A model can be calibrated on the whole and still predict too low in one part of the data. `checkSystematicErrorRegions` fits a small tree to the
+held-out errors, which divides the rows into a few regions, and tests whether the mean error of each is more than such a search finds by chance: the
+same tree is fitted to the errors with random signs. For the automobile data no region stands out (all p ≥ 0.865). In the next example, the model is
+given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is 2 x₁ plus 3 where x₂ > 0.8
+and x₃ > 0.7, plus standard normal noise:
+
+<!-- helper -->
+```js
+// columns of a table as R prints them: each number with the decimals that 7 significant digits of all the numbers of its column need
+function showColumns(records, names) {
+  const cells = names.map((name) => {
+    const values = records.map((record) => record[name]);
+    if (typeof values[0] === "string") return [name, ...values];
+    const digits = values.map((v) => (v === 0 ? "0" : v.toFixed(Math.max(0, 6 - Math.floor(Math.log10(Math.abs(v)))))));
+    const decimals = Math.max(...digits.map((text) => (text.split(".")[1] ?? "").replace(/0+$/, "").length));
+    return [name, ...values.map((v) => v.toFixed(decimals))];
+  });
+  const widths = cells.map((column) => Math.max(...column.map((cell) => cell.length)));
+  for (const i of range(0, records.length + 1)) console.log(cells.map((column, j) => column[i].padStart(widths[j])).join(" "));
+}
+```
+
+```js
+const regionData = readCsv(`${DATA}/error_regions.csv`);
+const XRegion = { x1: regionData.x1 };
+const withoutX2X3 = await bm.bartMachine(XRegion, regionData.y, { seed: 1, numThreads: 4 });
+const regions = await withoutX2X3.checkSystematicErrorRegions(XRegion, { searchIn: without(regionData, "y"), seed: 1, plot: false });
+check(1892, { table: regions.table.flatMap((t) => [t.n, t.mean_error, t.p_value]) });
+showColumns(regions.table, ["region", "n", "mean_error", "p_value"]);
+```
+
+```
+                     region   n mean_error p_value
+  x2 > 0.7776 & x3 > 0.6982  29  2.7422578   0.005
+x2 <= 0.7776 & x3 <= 0.8824 345 -0.2106883   0.145
+ x2 <= 0.7776 & x3 > 0.8824  43  0.2661251   0.970
+ x2 > 0.7776 & x3 <= 0.6982  83 -0.1460732   1.000
+```
+
+The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. `checkCalibration` finds nothing wrong with
+this model (omnibus p = 0.33): its σ² takes in what the mean leaves out. `searchIn` is what finds the region, as the errors do not depend on the
+model's own predictor. Give it the variables that were left out, such as a time or a site. The test is exact for errors that are symmetric about 0.
+For others it is approximate: with a right model, the smallest p-value was below 0.05 in 13% of the simulated data sets for a binary response and in
+10% for negative binomial counts, so for these take the regions as a hint.
+
+### New rows far from the training data
+
+Beyond the training data the predictions of trees stay constant, and their intervals do not widen as they should, so neither shows that a prediction
+is an extrapolation. `checkExtrapolation` computes for each new row the dissimilarity index of Meyer and Pebesma (2021), its distance to the nearest
+training row relative to the average distance between training rows, in which each predictor counts by its share of the splits. It flags rows whose
+index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range. Three new
+cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
+
+```js
+const newCars = { ...rows(X, range(0, 3)), horsepower: [100, 200, 600], width: [66, 66, 90] };
+const extrapolation = await bartMachineCv.checkExtrapolation(X, newCars, { plot: false });
+check(1923, { table: extrapolation.table.flatMap((t) => [t.dissimilarity, t.nearest + 1]) });   // R counts rows from 1
+console.log(extrapolation.text().trimEnd());
+```
+
+```
+  dissimilarity flagged nearest           outside
+1    0.02560638   FALSE       1                  
+2    0.67449839   FALSE       2                  
+3    3.98780650    TRUE      77 width, horsepower
+```
+
+The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
+narrow its interval. The text counts the training rows from 1, as R does; the table of the result counts them from 0.
 
 # Understanding a model
 
@@ -1415,7 +1606,7 @@ bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.17, 95% interval 1.47 to 3.02
 training data size: n = 332 and p = 7 
-built in 0.2 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
+built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
 
@@ -1557,6 +1748,31 @@ console.log(ciPima.toArrays().map((r) => round(r, 3)));
 
 `bartMachineGetPosterior` returns the draws of the probabilities.
 
+Whether the probabilities mean what they say is checked by `checkCalibration` (see *Calibration* above). For classification it compares the predicted
+probability of the target level with its observed share:
+
+```js
+const calibrationPima = await bartMachineCv.checkCalibration(X, { seed: 1 });
+check(3650, { table: tableRows(calibrationPima) });
+console.log(calibrationPima.text().trimEnd());
+await calibrationPima.figure.save("images/calibration_pima.png", { width: 800, height: 600 });
+```
+
+```
+  level     test statistic df   p_value   n
+1    No location 0.1536027 NA 0.8779230 332
+2    No   spread 0.8364503 NA 0.4029016 332
+```
+
+`location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
+positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
+and ordinal models there is a panel, and a pair of tests, for each level.
+
+![Calibration of the classification model](images/calibration_pima.png)
+
+The figure has the observed share of "No" in ten groups of subjects with similar out-of-fold probabilities, with 95% intervals. A calibrated model
+follows the dashed line.
+
 ## More than two classes
 
 R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the package has multiclass
@@ -1663,6 +1879,51 @@ that interval excludes 0 (for no effect, that is an error). Each row is an avera
 engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (`calibration/causal/small_effects/` in the
 repository).
 
+**Checking the assumptions.** An effect estimated from data that were not randomized rests on three things: units of both kinds that can be compared,
+covariates that the adjustment balances, and no unmeasured confounder. `checkCausalAssumptions` looks at the first two, and says for the third, which
+no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average effect
+(ATE), and the observed covariates as benchmarks:
+
+```js
+const assumptions = await causal.checkCausalAssumptions({ x1: causalData.x1, x2: causalData.x2 }, { seed: 1 });
+const ate = assumptions.sensitivity[0];
+check(3955, { balance: assumptions.balance.flatMap((t) => [t.difference, t.weighted_difference]) });
+check(3964, { sensitivity: [ate.estimate, ate.lower, ate.strength_estimate, ate.strength_interval] });
+check(3972, { benchmarks: assumptions.benchmarks.flatMap((t) => [t.difference, t.effect, t.bias]) });
+showColumns(assumptions.balance, ["covariate", "difference", "weighted_difference"]);
+console.log("");
+showColumns([ate], ["estimate", "lower", "strength_estimate", "strength_interval"]);
+console.log("");
+showColumns(assumptions.benchmarks, ["covariate", "difference", "effect", "bias"]);
+await assumptions.figures.sensitivity.save("images/causal_sensitivity.png", { width: 800, height: 600 });
+```
+
+```
+covariate  difference weighted_difference
+       x1 0.635299786         0.067878309
+       x2 0.007213029        -0.002564045
+
+estimate    lower strength_estimate strength_interval
+1.277571 1.090626         0.8171452          0.754996
+
+covariate  difference    effect        bias
+       x1  0.60590574 0.5267472  0.61065203
+       x2 -0.03204808 0.4425192 -0.02713443
+```
+
+The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
+it is. Before weighting, the means of x₁ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves 0.07,
+below the 0.1 that is commonly taken as balanced (Austin 2009). (The estimates of the model do not use these weights: the balance shows how much its
+response model has to adjust for, and whether the propensity scores capture it.) The sensitivity analysis uses the bias formula of VanderWeele and
+Arah (2011). To bring the interval of the average effect to 0, a confounder would have to differ between the arms by 0.75 standard deviations *and*
+change the response by 0.75 standard deviations for each of its own. The observed x₁ has 0.61 and 0.53, so a confounder stronger than the strongest
+observed covariate would be needed. The formula assumes that the confounder acts alike on all units, treated or not.
+
+![Sensitivity of the average effect to an unmeasured confounder](images/causal_sensitivity.png)
+
+In the figure, a confounder on the solid curve would explain the estimate away, and one on the dashed curve would bring its 95% interval to 0. The
+points are the observed covariates.
+
 ## Bayesian causal forests
 
 R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
@@ -1699,7 +1960,7 @@ const lung = complete({ time: lungAll.time, status: lungAll.status, age: lungAll
 
 ```js
 const lungX = { age: lung.age, sex: lung.sex, "ph.ecog": lung["ph.ecog"] };
-const surv = await bm.bartMachineSurvival(lungX, lung.time, lung.status.map((v) => Number(v === 2)), { numTimePoints: 20, seed: 1, numChains: 4 });
+const surv = await bm.bartMachineSurvival(lungX, lung.time, lung.status.map((v) => Number(v === 2)), { numTimePoints: 20, seed: 1, numThreads: 4 });
 const curves = await surv.predict({ age: [62, 62], sex: [1, 2], "ph.ecog": [1, 1] }, { rmstHorizon: 365 });
 const firstTimes = Array.from(curves.times.slice(0, 6));
 const survivalRows = [0, 1].map((r) => range(0, 6).map((j) => curves.survival_mean.get(j, r)));
@@ -1759,6 +2020,44 @@ console.log(average);
 ```
 
 Women die at about two thirds of the rate of men.
+
+**Checking the predictions.** `checkSurvivalPredictions` predicts every patient out of fold and compares with what happened:
+
+```js
+const followed = await surv.checkSurvivalPredictions(lungX, { seed: 1, plot: false });
+const [concordance, ...brier] = followed.summary;
+check(4136, {
+  concordance: [concordance.estimate, concordance.lower, concordance.upper],
+  brier: brier.map((t) => t.estimate),
+  risk_groups: followed.riskGroups.flatMap((t) => [t.n, t.observed, t.expected, t.statistic, t.p_value]),
+});
+console.log(followed.text().trimEnd());
+```
+
+```
+Survival predictions of 227 subjects (164 events), out of fold (5 folds)
+
+summary:
+             measure estimate lower upper
+         concordance   0.6180 0.567 0.669
+    integrated_brier   0.1751    NA    NA
+ integrated_brier_km   0.1841    NA    NA
+        scaled_brier   0.0491    NA    NA
+
+risk groups:
+            group   n observed expected statistic p_value
+ 1 (highest risk)  75       59     73.1   -1.7784  0.0753
+                2  76       62     48.4    2.0491  0.0405
+  3 (lowest risk)  76       43     42.9    0.0239  0.9809
+              all 227      164    164.4   -0.0331  0.9736
+```
+
+The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
+Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
+prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model
+separates the risk groups somewhat too much: fewer deaths than expected at the highest risk and more in the middle. A plot shows the predicted curves
+of the groups with their Kaplan-Meier curves. The function also takes regression models with right-censored times, but not competing risks or
+recurrent events.
 
 ## Competing risks and recurrent events
 

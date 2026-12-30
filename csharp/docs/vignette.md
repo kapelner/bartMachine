@@ -441,6 +441,10 @@ BartModel bartMachineCv = Bart.BartMachine(x, y, cvOptions with { NumChains = 0 
 Console.WriteLine($"  bartMachine CV win: k: {cvOptions.K} nu, q: {cvOptions.Nu}, {cvOptions.Q} m: {cvOptions.NumTrees}");
 ```
 
+```text
+  bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
+```
+
 `cv.Errors` holds the out-of-fold RMSE of every point of the grid.
 
 The winning model has more trees. Its in-sample statistics are better than those of the default model, and so is its out-of-sample error, assessed
@@ -985,6 +989,14 @@ var checking = new CheckOptions { Seed = 1 };
 Console.Write(bartMachineCv.CheckCalibration(x, checking, threads));
 ```
 
+```text
+      test  statistic df   p_value   n
+1 location  0.6240070 NA 0.5326230 160
+2   spread -0.7411229 NA 0.4586189 160
+3 skewness -1.0195363 NA 0.3079484 160
+4  omnibus  1.9781021  3 0.5769641 160
+```
+
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
 of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 52.5%, 81.2% and 91.9% of the
@@ -1007,6 +1019,14 @@ ModelCheck calibration = poisson.CheckCalibration(xCount, checking, threads);
 Console.Write(calibration);
 calibration.Figure!.SavePng(Path.Combine(figures, "calibration_poisson.png"), 600, 450);
 negativeBinomial.CheckCalibration(xCount, checking, threads).Figure!.SavePng(Path.Combine(figures, "calibration_negative_binomial.png"), 600, 450);
+```
+
+```text
+      test  statistic df      p_value   n
+1 location  -4.568419 NA 4.914175e-06 400
+2   spread  18.590045 NA 3.868561e-77 400
+3 skewness  -2.962469 NA 3.051826e-03 400
+4  omnibus 375.236431  3 5.113164e-81 400
 ```
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
@@ -1033,6 +1053,14 @@ statistic of them with that of the data. It says in which respect a model fails.
 Console.Write(poisson.CheckPosteriorPredictive(xCount, checking, threads));
 ```
 
+```text
+    statistic  observed      mean     lower     upper p_value num_draws
+1 share_zeros  0.192500  0.048510  0.027500  0.070000   0.000      1000
+2    variance 33.962249 17.657941 13.679826 22.223800   0.000      1000
+3    skewness  2.358803  2.513833  1.697597  3.802644   0.878      1000
+4         max 42.000000 34.873000 24.000000 50.000000   0.332      1000
+```
+
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
 (smallest $p$-value 0.79). `Statistics` takes other choices, also a function of yours. By default the simulated responses are in sample, since
 out-of-fold ones, which need `KFolds` fits, found the same faults about equally often in the simulation.
@@ -1049,6 +1077,12 @@ foreach ((string family, WrapperModel countModel) in new[] { ("poisson", poisson
     Console.WriteLine($"{family,17} {density.Numbers("log_density")[0],11:F3} {density.Numbers("se")[0],8:F5} {density.Numbers("mean")[0],9:F6} "
         + $"{density.Numbers("n")[0],3}");
 }
+```
+
+```text
+                  log_density       se      mean   n
+          poisson   -1447.268 60.90164 -3.618170 400
+negative_binomial   -1058.751 21.03030 -2.646878 400
 ```
 
 The same seed gives both models the same folds, so the two can be compared row by row: `Pointwise` of a result has the log density of every one. The
@@ -1078,6 +1112,14 @@ for (int i = 0; i < regions.Rows; i++)
 }
 ```
 
+```text
+                     region   n mean_error p_value
+  x2 > 0.7776 & x3 > 0.6982  29  2.7422578   0.005
+x2 <= 0.7776 & x3 <= 0.8824 345 -0.2106883   0.145
+ x2 <= 0.7776 & x3 > 0.8824  43  0.2661251   0.970
+ x2 > 0.7776 & x3 <= 0.6982  83 -0.1460732   1.000
+```
+
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. `CheckCalibration` finds nothing wrong with
 this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. `SearchIn` is what finds the region, as the errors do not depend on
 the model's own predictor. Give it the variables that were left out, such as a time or a site. The test is exact for errors that are symmetric
@@ -1098,6 +1140,13 @@ Frame newCars = xFrame.SelectRows(0..3);
 new[] { "100", "200", "600" }.CopyTo(newCars.Texts("horsepower"), 0);
 new[] { "66", "66", "90" }.CopyTo(newCars.Texts("width"), 0);
 Console.Write(bartMachineCv.CheckExtrapolation(x, newCars.Table(), numThreads: threads));
+```
+
+```text
+  dissimilarity flagged nearest           outside
+1    0.02560638   FALSE       1                  
+2    0.67449839   FALSE       2                  
+3    3.98780650    TRUE      77 width, horsepower
 ```
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
@@ -1941,6 +1990,12 @@ Console.Write(pimaCalibration);
 pimaCalibration.Figure!.SavePng(Path.Combine(figures, "calibration_pima.png"), 600, 450);
 ```
 
+```text
+  level     test statistic df   p_value   n
+1    No location 0.1536027 NA 0.8779230 332
+2    No   spread 0.8364503 NA 0.4029016 332
+```
+
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
 positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
 and ordinal models there is a panel, and a pair of tests, for each level.
@@ -2077,6 +2132,12 @@ for (int i = 0; i < balance.Rows; i++)
 }
 ```
 
+```text
+covariate   difference weighted_difference
+       x1  0.635299786         0.067878309
+       x2  0.007213029        -0.002564045
+```
+
 <!-- R: 3964 -->
 ```csharp
 CheckTable sensitivity = assumptions.Sensitivity!; // its first row is the ATE
@@ -2084,6 +2145,13 @@ foreach (string column in new[] { "estimate", "lower", "strength_estimate", "str
 {
     Console.WriteLine($"{column,17} {Report.Signif(sensitivity.Numbers(column)[0], 7)}");
 }
+```
+
+```text
+         estimate 1.277571
+            lower 1.090626
+strength_estimate 0.8171452
+strength_interval 0.754996
 ```
 
 <!-- R: 3972 -->
@@ -2096,6 +2164,12 @@ for (int i = 0; i < benchmarks.Rows; i++)
         + $"{benchmarks.Numbers("bias")[i],11:F8}");
 }
 assumptions.Figures["sensitivity"].SavePng(Path.Combine(figures, "causal_sensitivity.png"), 600, 450);
+```
+
+```text
+covariate  difference    effect        bias
+       x1  0.60590574 0.5267472  0.61065203
+       x2 -0.03204808 0.4425192 -0.02713443
 ```
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
@@ -2166,6 +2240,12 @@ for (int i = 0; i < 2; i++)
 }
 ```
 
+```text
+         53    81   107   145   167   181
+[1,]  0.937  0.88 0.824 0.771 0.722 0.677
+[2,]  0.969 0.938 0.907 0.877 0.849 0.822
+```
+
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
 
@@ -2229,6 +2309,24 @@ Women die at about two thirds of the rate of men.
 <!-- R: 4136 -->
 ```csharp
 Console.Write(surv.CheckSurvivalPredictions(lungX, checking, threads));
+```
+
+```text
+Survival predictions of 227 subjects (164 events), out of fold (5 folds)
+
+summary:
+             measure estimate lower upper
+         concordance   0.6180 0.567 0.669
+    integrated_brier   0.1751    NA    NA
+ integrated_brier_km   0.1841    NA    NA
+        scaled_brier   0.0491    NA    NA
+
+risk groups:
+            group   n observed expected statistic p_value
+ 1 (highest risk)  75       59     73.1   -1.7784  0.0753
+                2  76       62     48.4    2.0491  0.0405
+  3 (lowest risk)  76       43     42.9    0.0239  0.9809
+              all 227      164    164.4   -0.0331  0.9736
 ```
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The

@@ -794,8 +794,16 @@ To choose between models that differ in their noise, [`log_predictive_density`](
 other folds give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
 
 ```@example vignette
-text = join(summary(log_predictive_density(m, X_count; seed = 1)) for m in (poisson, negative_binomial))
-print(text)
+# columns of a data frame, a named tuple of texts, as R prints them
+function columns_text(columns)
+    cells = [[string(name); values] for (name, values) in pairs(columns)]
+    return join((join((lpad(c[i], maximum(length, c)) for c in cells), " ") for i in eachindex(cells[1])), "\n")
+end
+densities = [log_predictive_density(m, X_count; seed = 1).table for m in (poisson, negative_binomial)]
+column(name) = test_column([only(d[name]) for d in densities])
+text = columns_text((; var"" = ["poisson", "negative_binomial"], log_density = column(:log_density), se = column(:se), mean = column(:mean),
+    n = [string(only(d.n)) for d in densities]))
+println(text)
 r_check(1870, text) # hide
 ```
 
@@ -812,11 +820,6 @@ example, the model is given only one of three predictors. The response, in `data
 $2 x_1$ plus 3 where $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 
 ```@example vignette
-# columns of a data frame, a named tuple of texts, as R prints them
-function columns_text(columns)
-    cells = [[string(name); values] for (name, values) in pairs(columns)]
-    return join((join((lpad(c[i], maximum(length, c)) for c in cells), " ") for i in eachindex(cells[1])), "\n")
-end
 region_data = read_csv(joinpath(data_dir, "error_regions.csv"))
 X_region = (; region_data.x1)
 without_x2_x3 = bart_machine(X_region, region_data.y; seed = 1, num_threads = 4)
