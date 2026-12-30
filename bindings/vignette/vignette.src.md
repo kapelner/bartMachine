@@ -5788,7 +5788,11 @@ Console.Write(bartMachineCv.CheckCalibration(x, checking, threads));
 
 <!-- end only -->
 <!-- only php -->
-<!-- TODO php calibration_automobile: R 1769 -->
+<!-- R: 1769 -->
+```php
+echo $bartMachineCv->checkCalibration($x, seed: 1, numThreads: $threads);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only erlang -->
@@ -5893,7 +5897,20 @@ negativeBinomial.CheckCalibration(xCount, checking, threads).Figure!.SavePng(Pat
 
 <!-- end only -->
 <!-- only php -->
-<!-- TODO php calibration_counts: R 1790 -->
+<!-- R: 1790 -->
+```php
+$countData = Frame::read("$data/counts.csv");
+$xCount = $countData->without('y')->table();
+$countFits = new Options(numChains: 4, seed: 1);
+$poisson = Bart::bartMachineCount($xCount, $countData->numbers('y'), $countFits, numThreads: $threads);
+$negativeBinomial = Bart::bartMachineCount($xCount, $countData->numbers('y'), $countFits, new WrapperOptions(family: 'negative_binomial'), $threads);
+$calibration = $poisson->checkCalibration($xCount, seed: 1, numThreads: $threads);
+echo $calibration;
+$calibration->figure->savePng("$figures/calibration_poisson.png", 600, 450);
+$calibration = $negativeBinomial->checkCalibration($xCount, seed: 1, numThreads: $threads);
+$calibration->figure->savePng("$figures/calibration_negative_binomial.png", 600, 450);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only erlang -->
@@ -5994,7 +6011,11 @@ Console.Write(poisson.CheckPosteriorPredictive(xCount, checking, threads));
 
 <!-- end only -->
 <!-- only php -->
-<!-- TODO php posterior_predictive: R 1848 -->
+<!-- R: 1848 -->
+```php
+echo $poisson->checkPosteriorPredictive($xCount, seed: 1, numThreads: $threads);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only erlang -->
@@ -6088,7 +6109,15 @@ foreach ((string family, WrapperModel countModel) in new[] { ("poisson", poisson
 
 <!-- end only -->
 <!-- only php -->
-<!-- TODO php log_density: R 1868 -->
+<!-- R: 1868 -->
+```php
+printf("%17s %11s %8s %9s %3s\n", '', 'log_density', 'se', 'mean', 'n');
+foreach (['poisson' => $poisson, 'negative_binomial' => $negativeBinomial] as $family => $countModel) {
+    $density = $countModel->logPredictiveDensity($xCount, seed: 1, numThreads: $threads)->table[0];
+    printf("%17s %11.3f %8.5f %9.6f %3d\n", $family, $density['log_density'], $density['se'], $density['mean'], $density['n']);
+}
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only erlang -->
@@ -6202,7 +6231,18 @@ for (int i = 0; i < regions.Rows; i++)
 
 <!-- end only -->
 <!-- only php -->
-<!-- TODO php error_regions: R 1890 -->
+<!-- R: 1890 -->
+```php
+$regionData = Frame::read("$data/error_regions.csv");
+$xRegion = $regionData->without('x2', 'x3', 'y')->table(); // x1 alone
+$withoutX2X3 = Bart::bartMachine($xRegion, $regionData->numbers('y'), new Options(numChains: 4, seed: 1), $threads);
+$regions = $withoutX2X3->checkSystematicErrorRegions($xRegion, searchIn: $regionData->without('y')->table(), seed: 1, numThreads: $threads);
+printf("%27s %3s %10s %7s\n", 'region', 'n', 'mean_error', 'p_value');
+foreach ($regions->table as $region) {
+    printf("%27s %3d %10.7f %7.3f\n", $region['region'], $region['n'], $region['mean_error'], $region['p_value']);
+}
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only erlang -->
@@ -6291,7 +6331,13 @@ Console.Write(bartMachineCv.CheckExtrapolation(x, newCars.Table(), numThreads: t
 
 <!-- end only -->
 <!-- only php -->
-<!-- TODO php extrapolation: R 1921 -->
+<!-- R: 1921 -->
+```php
+$newColumns = ['horsepower' => ['100', '200', '600'], 'width' => ['66', '66', '90']];
+$newCars = new Frame(array_replace($xFrame->selectRows([0, 1, 2])->columns, $newColumns));
+echo $bartMachineCv->checkExtrapolation($x, $newCars->table(), numThreads: $threads);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only erlang -->
@@ -11774,7 +11820,13 @@ pimaCalibration.Figure!.SavePng(Path.Combine(figures, "calibration_pima.png"), 6
 
 <!-- end only -->
 <!-- only php -->
-<!-- TODO php calibration_pima: R 3648 -->
+<!-- R: 3648 -->
+```php
+$calibration = $bartMachinePima->checkCalibration($xPima, seed: 1, numThreads: $threads);
+echo $calibration;
+$calibration->figure->savePng("$figures/calibration_pima.png", 600, 450);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only erlang -->
@@ -12573,7 +12625,34 @@ assumptions.Figures["sensitivity"].SavePng(Path.Combine(figures, "causal_sensiti
 
 <!-- end only -->
 <!-- only php -->
-<!-- TODO php causal_assumptions: R 3953 3962 3970 -->
+<!-- R: 3953 -->
+```php
+$assumptions = $causal->checkCausalAssumptions($causalData->without('z', 'y')->table(), seed: 1, numThreads: $threads);
+printf("%9s %12s %19s\n", 'covariate', 'difference', 'weighted_difference');
+foreach ($assumptions->balance as $row) {
+    printf("%9s %12.9f %19.9f\n", $row['covariate'], $row['difference'], $row['weighted_difference']);
+}
+```
+<!-- output -->
+
+<!-- R: 3962 -->
+```php
+$ate = $assumptions->sensitivity[0];
+foreach (['estimate', 'lower', 'strength_estimate', 'strength_interval'] as $column) {
+    printf("%17s %s\n", $column, Report::signif($ate[$column], 7));
+}
+```
+<!-- output -->
+
+<!-- R: 3970 -->
+```php
+printf("%9s %11s %9s %11s\n", 'covariate', 'difference', 'effect', 'bias');
+foreach ($assumptions->benchmarks as $row) {
+    printf("%9s %11.8f %9.7f %11.8f\n", $row['covariate'], $row['difference'], $row['effect'], $row['bias']);
+}
+$assumptions->figures['sensitivity']->savePng("$figures/causal_sensitivity.png", 600, 450);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only erlang -->
@@ -13519,7 +13598,11 @@ Console.Write(surv.CheckSurvivalPredictions(lungX, checking, threads));
 
 <!-- end only -->
 <!-- only php -->
-<!-- TODO php survival_predictions: R 4134 -->
+<!-- R: 4134 -->
+```php
+echo $surv->checkSurvivalPredictions($lungX, seed: 1, numThreads: $threads);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only erlang -->

@@ -1027,7 +1027,10 @@ If the predictive distribution is right, a central interval of *every* level con
 and 1 (Gneiting, Balabdaoui and Raftery 2007). `checkCalibration()` computes the PIT of every row and tests its uniformity. For the cross-validated
 model of the automobile data:
 
-<!-- TODO php calibration_automobile: R 1769 -->
+<!-- R: 1769 -->
+```php
+echo $bartMachineCv->checkCalibration($x, seed: 1, numThreads: $threads);
+```
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
@@ -1039,7 +1042,19 @@ errors, where a test of normal residuals does not apply, and for counts. We use 
 Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in
 `data/counts.csv`), vary more than a Poisson distribution allows:
 
-<!-- TODO php calibration_counts: R 1790 -->
+<!-- R: 1790 -->
+```php
+$countData = Frame::read("$data/counts.csv");
+$xCount = $countData->without('y')->table();
+$countFits = new Options(numChains: 4, seed: 1);
+$poisson = Bart::bartMachineCount($xCount, $countData->numbers('y'), $countFits, numThreads: $threads);
+$negativeBinomial = Bart::bartMachineCount($xCount, $countData->numbers('y'), $countFits, new WrapperOptions(family: 'negative_binomial'), $threads);
+$calibration = $poisson->checkCalibration($xCount, seed: 1, numThreads: $threads);
+echo $calibration;
+$calibration->figure->savePng("$figures/calibration_poisson.png", 600, 450);
+$calibration = $negativeBinomial->checkCalibration($xCount, seed: 1, numThreads: $threads);
+$calibration->figure->savePng("$figures/calibration_negative_binomial.png", 600, 450);
+```
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
 the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has $p = 0.90$, and the 95% intervals contain 94%.
@@ -1060,7 +1075,10 @@ the 5% level and found overdispersed counts always.
 A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
 statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, `checkPosteriorPredictive()` gives:
 
-<!-- TODO php posterior_predictive: R 1848 -->
+<!-- R: 1848 -->
+```php
+echo $poisson->checkPosteriorPredictive($xCount, seed: 1, numThreads: $threads);
+```
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
 (smallest $p$-value 0.79). `statistics` takes other choices, also a function of yours. By default the simulated responses are in sample, since
@@ -1069,7 +1087,14 @@ out-of-fold ones, which need `kFolds` fits, found the same faults about equally 
 To choose between models that differ in their noise, `logPredictiveDensity()` adds up the logarithms of the densities that the models of the other
 folds give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
 
-<!-- TODO php log_density: R 1868 -->
+<!-- R: 1868 -->
+```php
+printf("%17s %11s %8s %9s %3s\n", '', 'log_density', 'se', 'mean', 'n');
+foreach (['poisson' => $poisson, 'negative_binomial' => $negativeBinomial] as $family => $countModel) {
+    $density = $countModel->logPredictiveDensity($xCount, seed: 1, numThreads: $threads)->table[0];
+    printf("%17s %11.3f %8.5f %9.6f %3d\n", $family, $density['log_density'], $density['se'], $density['mean'], $density['n']);
+}
+```
 
 The same seed gives both models the same folds, so the two can be compared row by row: `pointwise` of a result has the log density of every one. The
 negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
@@ -1083,7 +1108,17 @@ same tree is fitted to the errors with random signs. For the automobile data no 
 is given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is $2 x_1$ plus 3 where
 $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 
-<!-- TODO php error_regions: R 1890 -->
+<!-- R: 1890 -->
+```php
+$regionData = Frame::read("$data/error_regions.csv");
+$xRegion = $regionData->without('x2', 'x3', 'y')->table(); // x1 alone
+$withoutX2X3 = Bart::bartMachine($xRegion, $regionData->numbers('y'), new Options(numChains: 4, seed: 1), $threads);
+$regions = $withoutX2X3->checkSystematicErrorRegions($xRegion, searchIn: $regionData->without('y')->table(), seed: 1, numThreads: $threads);
+printf("%27s %3s %10s %7s\n", 'region', 'n', 'mean_error', 'p_value');
+foreach ($regions->table as $region) {
+    printf("%27s %3d %10.7f %7.3f\n", $region['region'], $region['n'], $region['mean_error'], $region['p_value']);
+}
+```
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. `checkCalibration()` finds nothing wrong with
 this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. `searchIn` is what finds the region, as the errors do not depend on
@@ -1099,7 +1134,12 @@ training row relative to the average distance between training rows, in which ea
 index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range. Three new
 cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
 
-<!-- TODO php extrapolation: R 1921 -->
+<!-- R: 1921 -->
+```php
+$newColumns = ['horsepower' => ['100', '200', '600'], 'width' => ['66', '66', '90']];
+$newCars = new Frame(array_replace($xFrame->selectRows([0, 1, 2])->columns, $newColumns));
+echo $bartMachineCv->checkExtrapolation($x, $newCars->table(), numThreads: $threads);
+```
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
 narrow its interval. The text counts the training rows from 1, as R does; the table of the result counts them from 0.
@@ -1935,7 +1975,12 @@ ci_lower ci_upper
 Whether the probabilities mean what they say is checked by `checkCalibration()` (see *Calibration* above). For classification it compares the
 predicted probability of the target level with its observed share:
 
-<!-- TODO php calibration_pima: R 3648 -->
+<!-- R: 3648 -->
+```php
+$calibration = $bartMachinePima->checkCalibration($xPima, seed: 1, numThreads: $threads);
+echo $calibration;
+$calibration->figure->savePng("$figures/calibration_pima.png", 600, 450);
+```
 
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
 positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
@@ -2062,7 +2107,31 @@ covariates that the adjustment balances, and no unmeasured confounder. `checkCau
 which no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average
 effect (ATE), and the observed covariates as benchmarks:
 
-<!-- TODO php causal_assumptions: R 3953 3962 3970 -->
+<!-- R: 3953 -->
+```php
+$assumptions = $causal->checkCausalAssumptions($causalData->without('z', 'y')->table(), seed: 1, numThreads: $threads);
+printf("%9s %12s %19s\n", 'covariate', 'difference', 'weighted_difference');
+foreach ($assumptions->balance as $row) {
+    printf("%9s %12.9f %19.9f\n", $row['covariate'], $row['difference'], $row['weighted_difference']);
+}
+```
+
+<!-- R: 3962 -->
+```php
+$ate = $assumptions->sensitivity[0];
+foreach (['estimate', 'lower', 'strength_estimate', 'strength_interval'] as $column) {
+    printf("%17s %s\n", $column, Report::signif($ate[$column], 7));
+}
+```
+
+<!-- R: 3970 -->
+```php
+printf("%9s %11s %9s %11s\n", 'covariate', 'difference', 'effect', 'bias');
+foreach ($assumptions->benchmarks as $row) {
+    printf("%9s %11.8f %9.7f %11.8f\n", $row['covariate'], $row['difference'], $row['effect'], $row['bias']);
+}
+$assumptions->figures['sensitivity']->savePng("$figures/causal_sensitivity.png", 600, 450);
+```
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
 it is. Before weighting, the means of $x_1$ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves
@@ -2194,7 +2263,10 @@ Women die at about two thirds of the rate of men.
 
 **Checking the predictions.** `checkSurvivalPredictions()` predicts every patient out of fold and compares with what happened:
 
-<!-- TODO php survival_predictions: R 4134 -->
+<!-- R: 4134 -->
+```php
+echo $surv->checkSurvivalPredictions($lungX, seed: 1, numThreads: $threads);
+```
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
