@@ -553,8 +553,8 @@ the background, on threads of the engine. Unlike `onProgress` returning `false`,
 ```js
 const build = await bart.bartMachine(xTrain, yTrain, { numSamples: 1_000_000, numChains: 2, seed: 1, wait: false });
 while (build.bartMachineProgress().numSamplesCompleted < 1000) await new Promise((resolve) => setTimeout(resolve, 10));
-const early = await build.bartMachineStop().bartMachineWait();
-console.log(early.numSamples >= 1000, build.bartMachineProgress().stopped);
+const shortened = await build.bartMachineStop().bartMachineWait();
+console.log(shortened.numSamples >= 1000, build.bartMachineProgress().stopped);
 ```
 
 A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its `numSamples` and chains gives. Stopped in the burn-in there is none,
