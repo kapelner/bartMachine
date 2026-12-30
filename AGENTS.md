@@ -56,6 +56,7 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
 | `scripts/dev/run test-lang LANG\|all` | a language's package tests (or all 13) on this machine, from a copy; missing toolchains are skipped. Only for what GitHub does not run ("Tests" below) |
 | `scripts/dev/run calibration-smoke`, `revdep-direct OUT.rds`, `bench`, `llms-txt DIR`, `skill-recipes`, `mcp-test` | as named |
 | `scripts/dev/run vignettes LANG\|all` | every language's vignette end to end, as CI runs them, numbers compared with R's (`scripts/dev/vignettes.sh`) |
+| `scripts/dev/run clean-tmp [--delete] [--hours N]` | list or delete idle folders with automatic temp names in `/tmp` (in memory here); never a folder that somebody named or that is in use |
 | `scripts/dev/compute_slot.sh [--threads N] CMD...` | run CMD holding a machine-wide compute slot |
 | `scripts/dev/run_copy.sh PARENT SCRIPT [ARGS]` | run a long job from a copy of its script, in a new run directory with its provenance |
 | `scripts/dev/claims [PATH...]` | the current claims, or who claims PATH |
