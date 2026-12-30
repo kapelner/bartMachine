@@ -39,7 +39,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 
 {pstd}
 Writes posterior draws to a CSV file, to be read with {cmd:import delimited}. Without an extension, {cmd:.csv} is added. The other draws are written by {helpb get_sigsqs} (sigma^2),
-and {helpb get_var_props_over_chain:get_var_counts_over_chain} (the numbers of splits).
+and {helpb get_var_counts_over_chain} (the numbers of splits).
 
 {pstd}
 {cmd:get_linear_part}, after {helpb bart_machine} with {opt linear_covariates()} or {opt random_intercepts()}, writes the posterior draws of beta_{it:x} for each linear predictor, of
@@ -59,7 +59,7 @@ editions of Stata is too small for them.
 {pstd}
 {opt concentrations} writes the draws of the concentration of the Dirichlet distribution of the split probabilities (R's fit$split_concentrations) after every
 iteration of every chain, the burn-in included: a row per iteration, from 0 for the start, and a column per chain. It is an error for a model fitted with
-{opt nosparse} and for one loaded with {helpb bart_machine_load}, which does not keep them.
+{opt nosparse} and for one loaded with {helpb bart_machine_save##bart_machine_load:bart_machine_load}, which does not keep them.
 
 {pstd}
 The draws of the regression function at the observations are made by {cmd:predict} {it:stub}{cmd:, draws}.

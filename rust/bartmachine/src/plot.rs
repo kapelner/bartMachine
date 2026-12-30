@@ -41,7 +41,7 @@ impl std::fmt::Debug for Figure {
 }
 
 impl Figure {
-    fn new(build: impl FnOnce(*mut *mut ffi::bart_figure) -> ffi::bart_status) -> Result<Self> {
+    pub(crate) fn new(build: impl FnOnce(*mut *mut ffi::bart_figure) -> ffi::bart_status) -> Result<Self> {
         let mut figure = std::ptr::null_mut();
         check(build(&mut figure))?;
         NonNull::new(figure).map(Figure).ok_or_else(|| Error::Failed("the engine gave no figure".into()))
@@ -120,6 +120,36 @@ fn c_names(names: &[String]) -> Result<Vec<CString>> {
 pub fn check_assumption_error_normality(residuals: &[f64]) -> Result<Figure> {
     let n = int("the number of residuals", residuals.len())?;
     Figure::new(|out| unsafe { ffi::bart_plot_residuals_qq(residuals.as_ptr(), n, out) })
+}
+
+/// The histogram and the coverage of a calibration, or the predicted against the observed shares of classes
+pub fn check_calibration(check: &crate::CalibrationCheck) -> Result<Figure> {
+    crate::model_checks::figure_of_calibration(check)
+}
+
+/// The statistics of the simulated sets with those of the responses
+pub fn check_posterior_predictive(check: &crate::PosteriorPredictiveCheck) -> Result<Figure> {
+    crate::model_checks::figure_of_posterior_predictive(check)
+}
+
+/// The Brier score by time and the curves of the risk groups
+pub fn check_survival_predictions(check: &crate::SurvivalPredictionsCheck) -> Result<crate::SurvivalPredictionsFigures> {
+    crate::model_checks::figures_of_survival(check)
+}
+
+/// The overlap, the balance and the sensitivity of a causal model
+pub fn check_causal_assumptions(check: &crate::CausalAssumptionsCheck) -> Result<crate::CausalAssumptionsFigures> {
+    crate::model_checks::figures_of_causal(check)
+}
+
+/// The mean error of every region with its interval
+pub fn check_systematic_error_regions(check: &crate::SystematicErrorRegions) -> Result<Figure> {
+    crate::model_checks::figure_of_regions(check)
+}
+
+/// The dissimilarity of the training rows and of the new ones
+pub fn check_extrapolation(check: &crate::ExtrapolationCheck) -> Result<Figure> {
+    crate::model_checks::figure_of_extrapolation(check)
 }
 
 /// The residuals against the fitted values or the response

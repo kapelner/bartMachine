@@ -12,11 +12,6 @@ FROM_R = ("normality_p_val", "zero_mean_p_val")
 folder = reference / "checks"
 
 
-class ExtendedOptions(c.Structure):
-    _fields_ = [("size", c.c_size_t), ("linear_covariates", ptr), ("num_linear_covariates", i32), ("random_intercepts", c.c_char_p), ("y_upper", ptr),
-                ("heteroskedastic", i32), ("num_variance_trees", i32), ("ordinal_link", i32), ("prob_rule", f64)]
-
-
 class BcfOptions(c.Structure):
     _fields_ = [("size", c.c_size_t), ("num_effect_trees", i32), ("effect_alpha", f64), ("effect_beta", f64), ("effect_k", f64), ("propensity_scores", ptr),
                 ("overlap_chisq", i32), ("overlap_cut", f64), ("exclude_flagged", i32), ("conf_level", f64)]
@@ -284,7 +279,7 @@ for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, nu
         of_f = max(v for v, q in zip(d["rhat"], d["quantity"]) if q == 3)
         assert call(lib.bart_extended_summary_values, m)["rhat"] == [of_f], (name, of_f)
         assert f"split R-hat for f(x), largest of 50 training rows: {of_f:.3f} (2 chains)" in text_of(lib.bart_extended_summary, m), name
-    # k_fold_cv() refuses all but ordinal and of_log: the text names it only there
+    # k_fold_cv() refuses all but ordinal, heteroskedastic and of_log: the text names it only there
     size = c.c_size_t()
     check(lib.bart_extended_serialize(m, None, c.byref(size)))
     file = c.create_string_buffer(size.value)
@@ -292,7 +287,7 @@ for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, nu
     loaded = ptr()
     check(lib.bart_extended_deserialize(file, size, c.byref(loaded)))
     both = "can predict better or worse:\n  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.\n"
-    ends = {"censored": "can predict better or worse.\n", "ordinal": both, "of_log": both}
+    ends = {"censored": "can predict better or worse.\n", "ordinal": both, "heteroskedastic": both, "of_log": both}
     for model in (m, loaded):
         trees, d = ptr(), ptr()
         check(lib.bart_extended_trees(model, c.byref(trees)))

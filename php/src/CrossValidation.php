@@ -25,13 +25,15 @@ final class CrossValidation
      * @param ?list<float> $misclassificationError classification: the share of rows whose class is predicted wrongly, rounded to 3 decimals as in R
      * @param ?list<float> $brierScore classification: the Brier score
      * @param ?list<float> $logLoss classification: the mean negative log likelihood
-     * @param list<float> $oosError the error that decides: the RMSE, the check loss of a quantile or, for classification, what $lossFunction names (the Brier score by default)
+     * @param list<float> $oosError the error that decides: the RMSE, the check loss of a quantile or what $lossFunction names (for classification the Brier score by default; minus $logDensity)
      * @param ?int $best the point with the smallest $oosError, from 0; null if none is defined
      * @param list<Options> $points the options at every point
      * @param ?list<Matrix> $probabilities for an ordinal response, whose $predictions are the most probable levels, from 0: by point, the out-of-fold probability of every
      *     level (columns, from the lowest) for every row
      * @param ?list<float> $rankedProbabilityScore for an ordinal response, the sum over the cutpoints of the Brier scores of P(y <= level) by point
      * @param ?list<QuantileErrors> $quantileErrors regression of a quantile (Options::$quantile), for which the other errors of a regression are null: the errors at every point
+     * @param ?list<float> $logDensity regression with $lossFunction "log_density": the mean log predictive density of the responses at every point (larger is better)
+     * @param ?Matrix $pointwiseLogDensity that of every response (rows) at every point (columns), on the scale of y
      */
     public function __construct(
         public readonly Matrix $predictions,
@@ -50,6 +52,8 @@ final class CrossValidation
         public readonly ?array $probabilities = null,
         public readonly ?array $rankedProbabilityScore = null,
         public readonly ?array $quantileErrors = null,
+        public readonly ?array $logDensity = null,
+        public readonly ?Matrix $pointwiseLogDensity = null,
     ) {
         $this->errors = $oosError;
     }
@@ -72,6 +76,7 @@ final class CrossValidation
         return new self($r->matrix('y_hat'), $r->shifted(-1, 'folds')->integers('folds'), $of('L1_err'), $of('L2_err'), $of('rmse'), $of('PseudoRsq'),
             $matrices, $of('misclassification_error'), $of('brier_score'), $of('log_loss'), $r->values('oos_error'), is_nan($best) ? null : (int) $best,
             $points, quantileErrors: isset($r['check_loss'])
-                ? array_map(static fn (float ...$e): QuantileErrors => new QuantileErrors(...$e), $of('check_loss'), $of('PseudoR1'), $of('share_below')) : null);
+                ? array_map(static fn (float ...$e): QuantileErrors => new QuantileErrors(...$e), $of('check_loss'), $of('PseudoR1'), $of('share_below')) : null,
+            logDensity: $of('log_density'), pointwiseLogDensity: isset($r['pointwise_log_density']) ? $r->matrix('pointwise_log_density') : null);
     }
 }

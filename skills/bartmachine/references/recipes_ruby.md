@@ -106,6 +106,19 @@ p fit_chains.check_assumption_error_normality.p_values
 puts fit_chains.summary_values["rmse"], fit_chains.glance["r.squared"], fit_chains.tidy["term"].first
 ```
 
+Is the model right? R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`new_data:`, `new_y:`, with `nil` for the training data):
+
+```ruby
+calibration = fit_chains.check_calibration(x_train, k_folds: 3, seed: 1)     # small p-values speak against the predictive distributions
+puts calibration                                                             # R's text; .table has the columns, .figure R's plot
+puts fit_chains.check_posterior_predictive(x_train, statistics: ["variance", { largest: ->(y) { y.max } }], seed: 1)     # a statistic of your own
+puts fit_chains.check_systematic_error_regions(x_train, k_folds: 3, seed: 1) # where the predictions are too low or too high
+puts fit_chains.check_extrapolation(x_train, x_test).table["flagged"].count(true)     # new rows unlike the training data
+puts fit_chains.log_predictive_density(nil, new_data: x_test, new_y: y_test).table["mean"].first     # to compare models
+# check_survival_predictions and check_causal_assumptions are for those models
+raise "calibration" unless calibration.table["p_value"].all? { |p| p >= 0 } && calibration.figure
+```
+
 ## 6. Partial dependence
 
 ```ruby

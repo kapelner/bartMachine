@@ -642,7 +642,7 @@ impl WrapperModel {
             None => Err(Error::Failed("the engine gave no model".into())),
         }
     }
-    fn raw(&self) -> *const ffi::bart_wrapper {
+    pub(crate) fn raw(&self) -> *const ffi::bart_wrapper {
         self.pointer.as_ptr()
     }
     fn threads(&self) -> Result<i32> {

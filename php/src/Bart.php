@@ -285,7 +285,9 @@ final class Bart
      *     there are as many files as samples: use it with few trees and samples. Of the model that is built; not for three or more classes, as in R.
      * @param ?list<string|int> $labels for an ordinal response, whose $response has the label of every row: the labels from the lowest to the highest, as in
      *     bartMachineOrdinal()
-     * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal()
+     * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal(). For regression, with $heteroskedastic all models have a noise whose
+     *     standard deviation depends on the predictors, by a forest of $numVarianceTrees trees, which is also that of the heteroskedastic models that
+     *     CvOptions::$heteroskedasticCvs compares with others; the other parts are not cross-validated. If the chosen setting is heteroskedastic, the model is an ExtendedModel.
      */
     public static function bartMachineCV(
         DataTable $data,
@@ -310,17 +312,20 @@ final class Bart
         $response = self::response($response);
         if ($response->isMulticlass()) {
             self::refuseTreeIllustrations($printTreeIllustrations);
+            self::refuseHeteroskedastic($extendedOptions);
             return self::bartMachineMulticlassCV($data, $response, $options, null, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
         }
-        $fit = self::tune('bart_fit_cv', 'bart_model*', static fn (CData $out): Model => Model::of($out, $response->labels),
-            $data, $response, $options, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
-        self::illustrate($fit->model, $printTreeIllustrations, $verbose, $timeLimit);
+        $fit = self::tune('bart_fit_cv', $data, $response, $options, $extendedOptions, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
+        if ($printTreeIllustrations) {
+            self::illustrate($fit->model instanceof ExtendedModel ? $fit->model->trees() : $fit->model, true, $verbose, $timeLimit);
+        }
         return $fit;
     }
 
     /**
-     * bartMachineCV() of a model of log(y): the options must have ResponseTransform::Log. The errors of the settings are those of log(y), as in R; the predictions of
-     * the model, an ExtendedModel, are on the scale of y. The other parts of ExtendedOptions are not cross-validated.
+     * bartMachineCV() of a model of log(y): the options must have ResponseTransform::Log, unless the settings are heteroskedastic. The errors of the settings are those of
+     * log(y), as in R, but "log_density" is of the density of y; the predictions of the model, an ExtendedModel, are on the scale of y. CvOptions::$heteroskedasticCvs and
+     * $extendedOptions are as for bartMachineCV(): without ResponseTransform::Log the model is a Model if a setting with a constant variance is chosen.
      *
      * @param Response|array<int|float> $response the response, above 0
      * @param Options $options the settings that the cross-validation does not choose, with ResponseTransform::Log
@@ -328,6 +333,7 @@ final class Bart
      * @param ?callable(float): mixed $progress as for bartMachine()
      * @param bool $verbose as for bartMachineCV()
      * @param bool $printTreeIllustrations as for bartMachineCV(): the trees of the model that is built
+     * @param ?ExtendedOptions $extendedOptions as for bartMachineCV() of a regression
      */
     public static function bartMachineExtendedCV(
         DataTable $data,
@@ -339,36 +345,53 @@ final class Bart
         ?float $timeLimit = null,
         bool $verbose = false,
         bool $printTreeIllustrations = false,
+        ?ExtendedOptions $extendedOptions = null,
     ): CvFit {
-        $fit = self::tune('bart_fit_extended_cv', 'bart_extended*', ExtendedModel::of(...), $data, self::response($response), $options, $cvOptions, $numThreads,
-            $progress, $timeLimit, $verbose);
+        $fit = self::tune('bart_fit_extended_cv', $data, self::response($response), $options, $extendedOptions, $cvOptions, $numThreads, $progress, $timeLimit, $verbose);
         if ($printTreeIllustrations) {
-            self::illustrate($fit->model->trees(), true, $verbose, $timeLimit);
+            self::illustrate($fit->model instanceof ExtendedModel ? $fit->model->trees() : $fit->model, true, $verbose, $timeLimit);
         }
         return $fit;
     }
 
-    /** bartMachineCV() by a function of the engine, whose model has the type $type and becomes an object by $of */
-    private static function tune(string $function, string $type, callable $of, DataTable $data, Response $response, ?Options $options, ?CvOptions $cvOptions,
+    /**
+     * bartMachineCV() by bart_fit_cv() or bart_fit_extended_cv(), or for a regression by bart_fit_regression_cv() if there are extended options or a heteroskedastic model is
+     * to be tried
+     */
+    private static function tune(string $function, DataTable $data, Response $response, ?Options $options, ?ExtendedOptions $extendedOptions, ?CvOptions $cvOptions,
         int $numThreads, ?callable $progress, ?float $timeLimit, bool $verbose): CvFit
     {
         $ffi = Library::ffi();
-        [$cv, $keep] = ($cvOptions ?? new CvOptions())->forCall($data->rows);
-        $out = $ffi->new($type);
+        if ($response->isClassification()) {
+            self::refuseHeteroskedastic($extendedOptions);
+        }
+        $cvOptions ??= new CvOptions();
+        [$cv, $keep] = $cvOptions->forCall($data->rows, heteroskedastic: $extendedOptions?->heteroskedastic ?? false);
+        $ofNoise = !$response->isClassification() && ($extendedOptions !== null || in_array(true, $cvOptions->heteroskedasticCvs ?? [], true));
+        if ($ofNoise) {
+            [$e, $keepParts] = ($extendedOptions ?? new ExtendedOptions())->forCall($response->values, $data->rows);
+            $e->heteroskedastic = 0; // $cv has it, also for the messages
+        }
+        $plain = $ffi->new('bart_model*');
+        $extended = $ffi->new('bart_extended*');
         $stats = $ffi->new('bart_results*');
         $say = static fn (CData $o, ?CData $found) => Native::message($verbose, static fn (?CData $buffer, CData $size): int =>
             $ffi->bart_cv_messages(FFI::addr($o), FFI::addr($cv), $found, $buffer, $size));
         self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->$function($table, $y, FFI::addr($o), FFI::addr($cv), Native::threads($numThreads), $callback, null, FFI::addr($out), FFI::addr($stats)),
+            $ofNoise
+                ? $ffi->bart_fit_regression_cv($table, $y, FFI::addr($o), FFI::addr($e), FFI::addr($cv), Native::threads($numThreads), $callback, null,
+                    FFI::addr($plain), FFI::addr($extended), FFI::addr($stats))
+                : $ffi->$function($table, $y, FFI::addr($o), FFI::addr($cv), Native::threads($numThreads), $callback, null,
+                    FFI::addr($function === 'bart_fit_cv' ? $plain : $extended), FFI::addr($stats)),
             static fn (CData $table, CData $o) => $say($o, null));
         try {
-            $model = $of($out);
+            $model = FFI::isNull($extended) ? Model::of($plain, $response->labels) : ExtendedModel::of($extended); // the engine sets one of them
             [$o, $keepToo] = ($options ?? new Options())->forCall($data, $response->isClassification());
             $say($o, $stats);
         } finally {
             $results = new Results($stats);
         }
-        unset($keep, $keepToo);
+        unset($keep, $keepParts, $keepToo);
         $fit = CvFit::of($model, $results);
         if ($verbose) { // R's order: the settings, the chosen one, the messages of its model
             [$best, $keep] = ($options ?? new Options())->withBest($fit->cvStats, !$response->isClassification())->forCall($data, $response->isClassification());
@@ -396,6 +419,14 @@ final class Bart
     {
         if ($wanted) {
             throw new \InvalidArgumentException('printTreeIllustrations is not available for models of three or more classes');
+        }
+    }
+
+    /** For the responses that have no noise whose variance could depend on the predictors. */
+    private static function refuseHeteroskedastic(?ExtendedOptions $extendedOptions): void
+    {
+        if ($extendedOptions?->heteroskedastic) {
+            throw new \InvalidArgumentException('heteroskedastic is for regression: it needs a numeric response');
         }
     }
 
@@ -837,13 +868,15 @@ final class Bart
      *     settings, is their points in their order: points that differ only in nu and q share their models when they are in one grid (as in R's
      *     bartMachineCV), so R's default grid for regression, with the pairs (3, 0.9), (3, 0.99) and (10, 0.75) of nu and q, is a list of three.
      * @param int $kFolds the number of random folds (with a seed, always the same ones)
-     * @param ?string $lossFunction for classification, the error that $oosError has and $best minimizes: "brier" (null), "log" or "misclassification"; for an ordinal
-     *     response also "rps" (null), the ranked probability score
+     * @param ?string $lossFunction the error that $oosError has and $best minimizes: for classification "brier" (null), "log" or "misclassification"; for an ordinal
+     *     response also "rps" (null), the ranked probability score; for regression "rmse" (null) or "log_density", minus the mean log predictive density of the responses on
+     *     the scale of y, which judges the whole predictive distribution, not only its mean (the models of the folds then have other seeds, as in R)
      * @param float $probRuleClass the probability above which the positive class is predicted
      * @param ?list<int> $foldsVec the fold of every row, from 0 to the number of folds - 1, in place of random ones
      * @param ?list<string|int> $labels for an ordinal response, whose $response has the label of every row: the labels from the lowest to the highest, as in
      *     bartMachineOrdinal()
-     * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal()
+     * @param ?ExtendedOptions $extendedOptions of an ordinal response, as in bartMachineOrdinal(). For regression, with $heteroskedastic the models have a noise whose standard
+     *     deviation depends on the predictors, by a forest of $numVarianceTrees trees; nu and q have no effect on them. The other parts are not cross-validated
      */
     public static function kFoldCv(
         DataTable $data,
@@ -887,8 +920,17 @@ final class Bart
         }
         $response = self::response($response);
         $out = $ffi->new('bart_results*');
-        self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int =>
-            $ffi->bart_k_fold_cv($table, $y, FFI::addr($o), FFI::addr($g), $fold, $numFolds, $lossCode, $probRuleClass, Native::threads($numThreads), $callback,
+        if ($response->labels !== null || $response->isMulticlass()) {
+            self::refuseHeteroskedastic($extendedOptions);
+        }
+        $e = null;
+        if ($extendedOptions !== null && $response->labels === null) {
+            [$e, $keep[]] = $extendedOptions->forCall($response->values, $data->rows);
+        }
+        self::build($data, $response, $options, $progress, $timeLimit, static fn (FFI $ffi, CData $table, CData $y, CData $o, ?CData $callback): int => $e !== null
+            ? $ffi->bart_regression_k_fold_cv($table, $y, FFI::addr($o), FFI::addr($e), FFI::addr($g), $fold, $numFolds, $lossCode, Native::threads($numThreads), $callback,
+                null, FFI::addr($out))
+            : $ffi->bart_k_fold_cv($table, $y, FFI::addr($o), FFI::addr($g), $fold, $numFolds, $lossCode, $probRuleClass, Native::threads($numThreads), $callback,
                 null, FFI::addr($out)));
         unset($keep);
         return CrossValidation::of(new Results($out), $response->labels, array_map(static fn (array $point): Options => $options->with(...$point), $points));

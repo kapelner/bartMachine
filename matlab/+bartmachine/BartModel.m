@@ -1,4 +1,4 @@
-classdef BartModel < handle
+classdef BartModel < bartmachine.CheckedModel
     %bartmachine.BartModel A fitted BART model.
     %   Models are made by bartmachine.bartMachine, bartmachine.bartMachineLoad and bartmachine.fromBytes. A model does not change. It is a handle: copies are the same
     %   model, and DELETE gives its memory back.
@@ -35,6 +35,7 @@ classdef BartModel < handle
     %     summary                                 - R's summary() text of the model (disp shows it)
     %     summaryValues, tidy, glance             - the numbers of R's summary(); R's tidy() and glance()
     %     checkAssumptionHomoskedasticity, checkAssumptionIndependence, checkAssumptionErrorNormality - R's tests of the assumptions about the noise (regression)
+    %     checkCalibration, logPredictiveDensity, ... - R's checks of a fitted model, for the models that they take: help bartmachine.CheckedModel
     %     treeDepths, treeNumNodes                - the shapes of the trees
     %     samplerRecord                           - sigma^2 and the acceptance of proposals by iteration
     %     plotConvergenceDiagnostics              - how the sampler went

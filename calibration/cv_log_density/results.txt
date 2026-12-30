@@ -1,0 +1,183 @@
+29 problems, 290 replicates or splits, 6960 points fitted (24 each: TRUE)
+replicates
+10 
+29 
+points without a finite score: 0 
+
+## What each choice gives
+
+Today: the RMSE, with constant variance. Differences and ratios are of the final models (standard errors over problems).
+
+### All problems (29 problems)
+
+| choice | held-out log density x 100, less that of today | held-out RMSE, ratio to today | worst problem | RMSE of f, ratio | coverage of f | worst problem | coverage of y | its distance from 95%, points | heteroskedastic | work of the folds |
+|---|---|---|---|---|---|---|---|---|---|---|
+| default model (k 2, 200 trees) | -53.96 (45.76) | 1.0330 (0.0087) | 1.199 real-r_forestfires | 1.2258 | 98.4 | 95.9 | 94.3 | 1.68 | 0% | 0.0x |
+| RMSE (today) | 0.00 (0.00) | 1.0000 (0.0000) | 1.000 real-r_ankara | 1.0000 | 97.8 | 95.4 | 94.5 | 1.78 | 0% | 1.0x |
+| log density (never) | 5.28 (5.52) | 0.9940 (0.0059) | 1.040 real-r_forestfires | 1.0006 | 97.8 | 95.7 | 94.3 | 1.77 | 0% | 1.0x |
+| RMSE, both kinds | 17.04 (9.05) | 0.9922 (0.0037) | 1.006 sim-hetero-250 | 0.9496 | 97.8 | 95.4 | 94.7 | 1.66 | 26% | 1.6x |
+| log density, both kinds (compare) | 37.58 (20.43) | 1.0181 (0.0153) | 1.312 real-r_cpu | 0.9497 | 97.5 | 95.7 | 94.7 | 1.54 | 61% | 1.6x |
+| log density, heteroskedastic (always) | 37.30 (20.45) | 1.0238 (0.0152) | 1.312 real-r_cpu | 0.9821 | 97.4 | 95.7 | 94.9 | 1.43 | 100% | 0.6x |
+| log density, by the tests (test) | 27.75 (11.65) | 1.0032 (0.0134) | 1.292 real-r_boston | 0.9510 | 97.6 | 95.7 | 94.8 | 1.52 | 58% |  |
+| best held-out log density (unknowable) | 40.71 (20.76) | 0.9989 (0.0132) | 1.261 real-r_parkinsonstotal | 0.9195 | 97.6 | 92.4 | 95.1 | 1.43 | 61% |  |
+
+### real (10 problems)
+
+| choice | held-out log density x 100, less that of today | held-out RMSE, ratio to today | worst problem | RMSE of f, ratio | coverage of f | worst problem | coverage of y | its distance from 95%, points | heteroskedastic | work of the folds |
+|---|---|---|---|---|---|---|---|---|---|---|
+| default model (k 2, 200 trees) | -148.22 (131.84) | 1.0142 (0.0197) | 1.199 real-r_forestfires |  |  |  | 94.5 | 2.39 | 0% | 0.0x |
+| RMSE (today) | 0.00 (0.00) | 1.0000 (0.0000) | 1.000 real-r_ankara |  |  |  | 94.5 | 2.38 | 0% | 1.0x |
+| log density (never) | 14.23 (16.16) | 0.9879 (0.0163) | 1.040 real-r_forestfires |  |  |  | 94.5 | 2.55 | 0% | 1.0x |
+| RMSE, both kinds | 35.82 (25.27) | 0.9927 (0.0071) | 1.003 real-r_baseballsalary |  |  |  | 94.2 | 2.39 | 20% | 1.6x |
+| log density, both kinds (compare) | 90.78 (56.95) | 1.0721 (0.0391) | 1.312 real-r_cpu |  |  |  | 94.7 | 2.29 | 97% | 1.6x |
+| log density, heteroskedastic (always) | 90.91 (56.93) | 1.0716 (0.0392) | 1.312 real-r_cpu |  |  |  | 94.7 | 2.28 | 100% | 0.6x |
+| log density, by the tests (test) | 62.76 (31.23) | 1.0283 (0.0367) | 1.292 real-r_boston |  |  |  | 94.7 | 2.33 | 85% |  |
+| best held-out log density (unknowable) | 96.02 (57.68) | 1.0355 (0.0293) | 1.261 real-r_parkinsonstotal |  |  |  | 95.0 | 2.35 | 97% |  |
+
+### constant noise (9 problems)
+
+| choice | held-out log density x 100, less that of today | held-out RMSE, ratio to today | worst problem | RMSE of f, ratio | coverage of f | worst problem | coverage of y | its distance from 95%, points | heteroskedastic | work of the folds |
+|---|---|---|---|---|---|---|---|---|---|---|
+| default model (k 2, 200 trees) | -5.90 (2.16) | 1.0519 (0.0161) | 1.177 sim-highdim-250 | 1.2796 | 98.5 | 95.9 | 94.5 | 1.06 | 0% | 0.0x |
+| RMSE (today) | 0.00 (0.00) | 1.0000 (0.0000) | 1.000 sim-friedman-1000 | 1.0000 | 98.0 | 95.4 | 94.8 | 1.15 | 0% | 1.0x |
+| log density (never) | 0.77 (0.73) | 0.9941 (0.0067) | 1.003 sim-linear-250 | 0.9929 | 97.9 | 95.7 | 94.5 | 1.08 | 0% | 1.0x |
+| RMSE, both kinds | -0.11 (0.06) | 1.0001 (0.0001) | 1.001 sim-linear-250 | 1.0017 | 98.0 | 95.4 | 94.9 | 1.15 | 8% | 1.6x |
+| log density, both kinds (compare) | 0.77 (0.73) | 0.9942 (0.0067) | 1.003 sim-linear-250 | 0.9930 | 97.9 | 95.8 | 94.5 | 1.07 | 1% | 1.6x |
+| log density, heteroskedastic (always) | -0.60 (1.03) | 1.0048 (0.0087) | 1.052 sim-friedman-250 | 1.0439 | 97.7 | 96.4 | 95.1 | 0.87 | 100% | 0.6x |
+| log density, by the tests (test) | 0.87 (0.94) | 0.9936 (0.0082) | 1.007 sim-friedman-250 | 0.9934 | 97.9 | 95.9 | 94.6 | 1.03 | 10% |  |
+| best held-out log density (unknowable) | 3.39 (2.38) | 0.9727 (0.0207) | 0.999 sim-linear-1000 | 0.9334 | 98.1 | 96.4 | 94.9 | 0.89 | 1% |  |
+
+### varying noise (8 problems)
+
+| choice | held-out log density x 100, less that of today | held-out RMSE, ratio to today | worst problem | RMSE of f, ratio | coverage of f | worst problem | coverage of y | its distance from 95%, points | heteroskedastic | work of the folds |
+|---|---|---|---|---|---|---|---|---|---|---|
+| default model (k 2, 200 trees) | -2.55 (0.72) | 1.0343 (0.0045) | 1.060 sim-hetero_weak-250 | 1.1901 | 98.4 | 97.4 | 93.7 | 1.64 | 0% | 0.0x |
+| RMSE (today) | 0.00 (0.00) | 1.0000 (0.0000) | 1.000 sim-hetero_smooth-1000 | 1.0000 | 97.6 | 96.2 | 94.0 | 1.75 | 0% | 1.0x |
+| log density (never) | 0.53 (0.18) | 1.0012 (0.0016) | 1.011 sim-hetero_smooth-1000 | 1.0123 | 97.7 | 96.6 | 93.8 | 1.59 | 0% | 1.0x |
+| RMSE, both kinds | 16.41 (6.52) | 0.9824 (0.0095) | 1.006 sim-hetero-250 | 0.8900 | 97.6 | 95.8 | 95.2 | 1.30 | 51% | 1.6x |
+| log density, both kinds (compare) | 20.69 (5.88) | 0.9877 (0.0128) | 1.030 sim-hetero-250 | 0.9035 | 97.2 | 95.7 | 95.3 | 1.05 | 81% | 1.6x |
+| log density, heteroskedastic (always) | 20.42 (6.02) | 0.9931 (0.0146) | 1.044 sim-hetero_weak-250 | 0.9183 | 97.1 | 95.7 | 95.4 | 0.93 | 100% | 0.6x |
+| log density, by the tests (test) | 20.62 (5.92) | 0.9884 (0.0130) | 1.030 sim-hetero-250 | 0.9063 | 97.1 | 95.7 | 95.4 | 1.04 | 86% |  |
+| best held-out log density (unknowable) | 21.52 (5.83) | 0.9873 (0.0145) | 1.053 sim-hetero-250 | 0.8966 | 97.0 | 92.4 | 95.5 | 0.91 | 78% |  |
+
+### tails (2 problems)
+
+| choice | held-out log density x 100, less that of today | held-out RMSE, ratio to today | worst problem | RMSE of f, ratio | coverage of f | worst problem | coverage of y | its distance from 95%, points | heteroskedastic | work of the folds |
+|---|---|---|---|---|---|---|---|---|---|---|
+| default model (k 2, 200 trees) | -4.54 (0.87) | 1.0376 (0.0014) | 1.039 sim-tails-250 | 1.1368 | 98.5 | 98.3 | 95.2 | 1.06 | 0% | 0.0x |
+| RMSE (today) | 0.00 (0.00) | 1.0000 (0.0000) | 1.000 sim-tails-1000 | 1.0000 | 97.9 | 97.5 | 94.9 | 1.70 | 0% | 1.0x |
+| log density (never) | -0.24 (0.16) | 0.9945 (0.0052) | 1.000 sim-tails-1000 | 0.9893 | 97.8 | 97.4 | 94.9 | 1.70 | 0% | 1.0x |
+| RMSE, both kinds | 2.92 (0.51) | 0.9939 (0.0032) | 0.997 sim-tails-250 | 0.9676 | 97.7 | 97.2 | 94.3 | 1.82 | 35% | 1.6x |
+| log density, both kinds (compare) | 4.74 (0.49) | 0.9882 (0.0008) | 0.989 sim-tails-1000 | 0.9484 | 97.3 | 96.6 | 93.5 | 1.84 | 70% | 1.6x |
+| log density, heteroskedastic (always) | 7.39 (2.16) | 1.0012 (0.0123) | 1.014 sim-tails-250 | 0.9755 | 97.0 | 96.0 | 93.7 | 1.72 | 100% | 0.6x |
+| log density, by the tests (test) | 2.18 (0.29) | 0.9827 (0.0099) | 0.993 sim-tails-1000 | 0.9481 | 97.9 | 97.5 | 94.3 | 1.61 | 25% |  |
+| best held-out log density (unknowable) | 8.83 (3.60) | 0.9862 (0.0032) | 0.989 sim-tails-1000 | 0.9510 | 97.4 | 96.8 | 94.5 | 1.30 | 85% |  |
+
+## What is chosen: shares of the replicates in %
+
+| choice | k 2 | k 3 | k 5 | nu 3, q 0.9 | nu 3, q 0.99 | nu 10, q 0.75 | 50 trees | heteroskedastic |
+|---|---|---|---|---|---|---|---|---|
+| RMSE (today) | 33 | 25 | 42 | 35 | 31 | 34 | 28 | 0 |
+| log density (never) | 32 | 30 | 37 | 35 | 30 | 35 | 34 | 0 |
+| RMSE, both kinds | 33 | 26 | 40 | 34 | 33 | 33 | 30 | 26 |
+| log density, both kinds (compare) | 21 | 35 | 44 | 42 | 32 | 27 | 32 | 61 |
+| log density, heteroskedastic (always) | 21 | 34 | 44 | NA | NA | NA | 32 | 100 |
+| log density, by the tests (test) | 24 | 34 | 42 | 41 | 23 | 36 | 31 | 58 |
+| best held-out log density (unknowable) | 25 | 33 | 42 | 38 | 27 | 35 | 39 | 61 |
+
+Coverage of f (simulations) of the final models at each k, whatever is chosen, and their held-out scores less those of k = 2:
+
+| k | heteroskedastic | coverage of f | log density x 100 | RMSE ratio |
+|---|---|---|---|---|
+| 2 | FALSE | 98.1 | 0.00 (0.00) | 1.0000 |
+| 3 | FALSE | 97.5 | -15.45 (19.69) | 0.9838 |
+| 5 | FALSE | 94.2 | -22.25 (26.28) | 0.9997 |
+| 2 | TRUE | 97.8 | 0.00 (0.00) | 1.0000 |
+| 3 | TRUE | 97.2 | 2.54 (0.94) | 0.9981 |
+| 5 | TRUE | 94.1 | 1.33 (1.48) | 1.0390 |
+
+## The choice of heteroskedastic models where the truth is known
+
+right: heteroskedastic where the noise varies, and not where it is constant. better: the share of the replicates in which the kind chosen has the higher held-out log density
+
+| problem | noise | compare chooses it | by RMSE | tests reject | log density x 100: always - never | compare - never | test - never | true - never |
+|---|---|---|---|---|---|---|---|---|
+| real-r_ankara | real | 70% | 20% | 100% | 2.4 (0.7) | 1.1 (0.4) | 2.4 (0.7) |  |
+| real-r_baseballsalary | real | 100% | 20% | 100% | 46.3 (4.9) | 46.3 (4.9) | 46.3 (4.9) |  |
+| real-r_boston | real | 100% | 0% | 100% | 23.7 (5.3) | 23.7 (5.3) | 23.7 (5.3) |  |
+| real-r_concretedata | real | 100% | 10% | 50% | 12.9 (0.9) | 12.9 (0.9) | 7.0 (2.4) |  |
+| real-r_cpu | real | 100% | 50% | 10% | 429.2 (210.6) | 429.2 (210.6) | 154.6 (154.6) |  |
+| real-r_forestfires | real | 100% | 70% | 100% | 181.7 (63.8) | 181.7 (63.8) | 181.7 (63.8) |  |
+| real-r_ozone | real | 100% | 20% | 100% | 13.2 (2.0) | 13.2 (2.0) | 13.2 (2.0) |  |
+| real-r_parkinsonstotal | real | 100% | 0% | 100% | 31.8 (2.3) | 31.8 (2.3) | 31.8 (2.3) |  |
+| real-r_triazine | real | 100% | 10% | 90% | 14.3 (1.5) | 14.3 (1.5) | 13.3 (2.0) |  |
+| real-r_wine_red | real | 100% | 0% | 100% | 11.3 (2.6) | 11.3 (2.6) | 11.3 (2.6) |  |
+| sim-friedman-1000 | constant noise | 0% | 0% | 10% | -1.6 (0.2) | 0.0 (0.0) | -0.2 (0.2) | 8.9 |
+| sim-friedman-250 | constant noise | 0% | 0% | 10% | -2.7 (0.9) | 0.0 (0.0) | -0.5 (0.5) | 26.3 |
+| sim-hetero_smooth-1000 | varying noise | 100% | 90% | 100% | 30.3 (0.8) | 30.3 (0.8) | 30.3 (0.8) | 38.1 |
+| sim-hetero_smooth-250 | varying noise | 100% | 100% | 100% | 22.6 (0.7) | 22.6 (0.7) | 22.6 (0.7) | 44.8 |
+| sim-hetero_step-1000 | varying noise | 100% | 100% | 100% | 47.9 (0.8) | 47.9 (0.8) | 47.9 (0.8) | 63.3 |
+| sim-hetero_step-250 | varying noise | 100% | 100% | 100% | 32.2 (1.0) | 32.2 (1.0) | 32.2 (1.0) | 74.9 |
+| sim-hetero_weak-1000 | varying noise | 30% | 0% | 70% | -0.7 (0.4) | -0.1 (0.1) | -0.6 (0.4) | 9.2 |
+| sim-hetero_weak-250 | varying noise | 20% | 0% | 20% | -1.8 (0.9) | -0.3 (0.3) | -0.3 (0.3) | 27.3 |
+| sim-hetero-1000 | varying noise | 100% | 0% | 100% | 18.4 (0.5) | 18.4 (0.5) | 18.4 (0.5) | 33.3 |
+| sim-hetero-250 | varying noise | 100% | 20% | 100% | 10.1 (1.2) | 10.1 (1.2) | 10.1 (1.2) | 46.8 |
+| sim-highdim-250 | constant noise | 0% | 0% | 50% | 1.0 (4.9) | 0.0 (0.0) | 1.9 (1.7) | 44.4 |
+| sim-linear-1000 | constant noise | 0% | 10% | 0% | -0.9 (0.2) | 0.0 (0.0) | 0.0 (0.0) | 3.4 |
+| sim-linear-250 | constant noise | 0% | 30% | 0% | -1.8 (0.6) | 0.0 (0.0) | 0.0 (0.0) | 6.2 |
+| sim-sparse-1000 | constant noise | 0% | 20% | 10% | -1.4 (0.2) | 0.0 (0.0) | -0.2 (0.2) | 2.5 |
+| sim-sparse-250 | constant noise | 0% | 10% | 0% | -2.3 (0.4) | 0.0 (0.0) | 0.0 (0.0) | 5.5 |
+| sim-step-1000 | constant noise | 0% | 0% | 0% | -1.7 (0.3) | 0.0 (0.0) | 0.0 (0.0) | 5.5 |
+| sim-step-250 | constant noise | 10% | 0% | 10% | -1.0 (1.1) | -0.1 (0.1) | -0.0 (0.0) | 16.9 |
+| sim-tails-1000 | tails | 100% | 40% | 30% | 5.3 (1.1) | 5.3 (1.1) | 2.0 (1.3) | 25.1 |
+| sim-tails-250 | tails | 40% | 30% | 20% | 10.0 (2.5) | 4.7 (2.4) | 2.9 (2.0) | 51.6 |
+
+| rule | right, varying noise | right, constant noise | right, constant noise with heavy tails | better, simulations | better, real data |
+|---|---|---|---|---|---|
+| never | 0% | 100% | 100% | 51% | 3% |
+| always | 100% | 0% | 0% | 49% | 97% |
+| test | 86% | 90% | 75% | 82% | 82% |
+| compare | 81% | 99% | 30% | 88% | 94% |
+| compare by RMSE | 51% | 92% | 65% | 72% | 23% |
+
+## Coverage of 95% prediction intervals of y by tercile of the true noise, where it varies
+
+| choice | lowest noise | middle | highest noise |
+|---|---|---|---|
+| default model (k 2, 200 trees) | 99.0 | 97.1 | 84.8 |
+| RMSE (today) | 99.2 | 97.7 | 85.0 |
+| log density (never) | 99.1 | 97.5 | 84.8 |
+| RMSE, both kinds | 97.8 | 96.3 | 91.6 |
+| log density, both kinds (compare) | 96.9 | 95.8 | 93.3 |
+| log density, heteroskedastic (always) | 96.7 | 95.7 | 93.7 |
+| log density, by the tests (test) | 96.8 | 95.7 | 93.5 |
+| best held-out log density (unknowable) | 97.2 | 95.9 | 93.5 |
+
+## Shared models of the pairs of nu and q
+
+same point chosen as with models of their own: 48% (with another seed: 27%)
+held-out log density x 100 of the choice less that with own models: -0.54 (0.34) (another seed: -1.43 (1.27))
+|difference| of the out-of-fold log densities x 100: median 0.70, 95% 6.65, largest 360.22, over the 55% of the points that were reweighted; between two seeds: 0.86, 20.47, 31305.94
+mean difference (bias): 0.127
+time: 1548 s instead of 3164 s (2.04x)
+out-of-fold log densities of study.R's k_fold_cv() equal those of the engine's grid: TRUE
+
+## The rules
+
+1a, log density of y: FAILS  [5.28 (5.52)]
+1b, RMSE of y: FAILS  [0.9940, worst 1.040 real-r_forestfires]
+1c, coverage of f: holds  [-0.02, worst -1.00 sim-hetero_weak-250-regression]
+1d, coverage of y: holds  [distance from 95% -0.01]
+2a, all problems: FAILS  [37.58 (20.43)]
+2a, real data: FAILS  [90.78 (56.95)]
+2b, RMSE of y: FAILS  [1.0181, worst 1.312 real-r_cpu]
+2b, coverage of f: FAILS  [-0.27, worst -2.22 sim-hetero-250-regression]
+2b, coverage of y: holds  [distance from 95% -0.24]
+2c, constant noise: holds  [-0.01 (0.01), worst -0.08 sim-step-250-regression]
+3: never 5.28 (5.52); always 37.30 (20.45); test 27.75 (11.65); compare 37.58 (20.43) 
+   highest: compare ; advice: compare 
+   real : never 14.23 (16.16); always 90.91 (56.93); test 62.76 (31.23); compare 90.78 (56.95) 
+   varying noise : never 0.53 (0.18); always 20.42 (6.02); test 20.62 (5.92); compare 20.69 (5.88) 
+   constant noise : never 0.77 (0.73); always -0.60 (1.03); test 0.87 (0.94); compare 0.77 (0.73) 
+   tails : never -0.24 (0.16); always 7.39 (2.16); test 2.18 (0.29); compare 4.74 (0.49) 
+4, shared models: holds  [-0.54 (0.34)]

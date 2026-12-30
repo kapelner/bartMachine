@@ -31,9 +31,11 @@
 //   - Missing values: Options (MissingValues).
 //   - Which variables matter, and tests of them: [CovImportanceTest], [VarSelectionByPermute]; the early stop and the linearity test: [LinearityTest].
 //   - The trees and their nodes, and the model matrix: [Model.ExtractRawNodeData].
-//   - Cross-validation over a grid: [KFoldCv]; tuning by it, on a grid or by a search: [BartMachineCV], [BartMachineMulticlassCV].
+//   - Cross-validation over a grid: [KFoldCv], [KFoldCvExtended]; tuning by it, on a grid or by a search: [BartMachineCV], [BartMachineMulticlassCV].
 //   - R's messages and warnings: Options (Verbose), [FitMessages].
 //   - The assumptions about the noise: [Model.CheckAssumptionHomoskedasticity], [Model.CheckAssumptionIndependence], [Model.CheckAssumptionErrorNormality].
+//   - The checks of a fitted model: [Model.CheckCalibration], [Model.LogPredictiveDensity], [Model.CheckPosteriorPredictive], [Model.CheckSystematicErrorRegions],
+//     [Model.CheckExtrapolation], [WrapperModel.CheckSurvivalPredictions], [WrapperModel.CheckCausalAssumptions].
 //   - A model as numbers: [Model.SummaryValues], [Model.Glance], [Model.Tidy]; the effects of a causal model: [WrapperModel.Tidy], [WrapperModel.Augment].
 //   - Partial dependence: [Model.PdPlot].
 //   - Saving, and sharing models with other languages: [Model.BartMachineSave].

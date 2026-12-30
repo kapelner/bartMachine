@@ -233,7 +233,7 @@ func (b *BartMachineBuild[M]) String() string {
 }
 
 // BartMachineStop ends the build early, and returns at once (R's bart_machine_stop()). BartMachineWait then gives the model with the draws that were made after the burn-in,
-// the same number from every chain: the chains behind the furthest one first catch up with it, and those less than half as far are left out. It is the model that a run with
+// the same number from every chain: the chains behind the furthest one first catch up with it, and the last ones that are less than half as far are left out. It is the model that a run with
 // its seed, chains and samples gives. A build that has ended stays as it is. (A context that is done, in contrast, gives a fit up.)
 func (b *BartMachineBuild[M]) BartMachineStop() error {
 	return b.use(context.Background(), func(s *session, build *C.bart_build) error {

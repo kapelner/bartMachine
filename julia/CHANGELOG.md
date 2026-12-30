@@ -20,6 +20,7 @@ Added since the first draft:
 
 - Models built in the background, as in R: `wait = false` of `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` returns a `BartMachineBuild` at once.
   `bart_machine_progress` tells how far it is, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
+- The plot of `var_selection_by_permute` drawn by Plots.jl shows the variables that were not selected as open marks; they were filled like the selected ones.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`check_loss`, `PseudoR1`, `share_below`); there are credible but no prediction intervals.
@@ -37,6 +38,8 @@ Added since the first draft:
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary(model; new_data, new_y)` and `summary_values(model; new_data, new_y)`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
+- The noise in cross-validation, as in R: the losses `:rmse` and `:log_density` of `k_fold_cv` and `bart_machine_cv` for regression, `heteroskedastic` and `num_variance_trees` of both, and
+  `heteroskedastic_cvs` of `bart_machine_cv`, whose model is a `BartExtendedModel` when the chosen one is heteroskedastic.
 - `print_tree_illustrations = true` of `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_cv`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
@@ -47,6 +50,10 @@ Added since the first draft:
 - `pd_plot` gives the averages and the figure, `plot_convergence_diagnostics` R's four figures, `bart_predict_for_test_data` the predictions of new data with their
   errors, `bart_machine_get_sd_posterior` the draws of the standard deviation of the noise of a heteroskedastic model; `bart_machine_save` writes the file of any model.
 
+- The checks of a fitted model, R's functions of 2.4.0 with R's numbers and texts: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (also with statistics of your own,
+  any Julia functions), `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, for every kind of model that R's take. They return a
+  `BartCheck` with R's tables, whose text is R's (`summary(check; digits)`, and the REPL), and with R's plots as `figure` or `figures` (`plot = false`: none; `plot_check_calibration(check)`, ...).
+- The recipe for Plots.jl knows the new parts of the figures: a vertical axis of categories or without signs, small texts and dashed lines in a legend.
 - The assumptions about the noise: `check_assumption_homoskedasticity(model, X)`, `check_assumption_independence(model; order, groups, coordinates)` and `check_assumption_error_normality(model)`
   (R's `check_assumption_*()`), of which the first and the last have R's plot as `figure`, unless `plot = false`; the numbers of R's `summary()`, `summary_values`; R's `tidy`, `glance` and, of a causal model, `augment`; `bart_machine_build_info` (R's
   `bart_machine_build_info()`); `verbose = true` of `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_bcf` prints R's lines.

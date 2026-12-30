@@ -7,6 +7,9 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 
 - Models built in the background, as in R: `wait: false` of `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` returns a `BartMachineBuild` at once. Its
   `bart_machine_progress` tells how far it is, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
+- R's checks of fitted models, as methods of every class of models: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (its `statistics:` may be lambdas),
+  `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`. A `ModelCheck` has R's tables as Hashes of columns, R's text (`puts check`,
+  `text(digits:)`) and R's plots (`figure` or `figures`, and `plot`).
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`check_loss`, `PseudoR1`, `share_below`); there are credible but no prediction intervals.
@@ -56,6 +59,9 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - `BartMachine.bart_machine_cv` (R's `bartMachineCV()`): the model with the setting that cross-validates best, with `cv_stats`, the folds and, for
   `search: "random"`, `"halving"` or `"bayesopt"`, `cv_trials`; for three or more classes too. `BartMachine.var_selection_by_permute_cv` (R's
   `var_selection_by_permute_cv()`).
+- `loss_function: "rmse"` (the default) and `"log_density"` for regressions in `k_fold_cv` and `bart_machine_cv`: the latter is minus the mean log predictive density of the held-out
+  responses (`errors["log_density"]`, `pointwise_log_density`). Both cross-validate heteroskedastic models: `heteroskedastic: true` with `num_variance_trees:`, and
+  `heteroskedastic_cvs: [false, true]` of `bart_machine_cv` compares them with the others; `FitCV#model` is then an `ExtendedModel` if a heteroskedastic setting is chosen.
 - `BartMachine.k_fold_cv` is R's `k_fold_cv()` now: its result also has the `folds`, R's `errors` (with a `ConfusionMatrix` for a classification),
   `oos_error` by the chosen `loss_function:` (new, `"brier"` by default, with `prob_rule_class:`) and `best`, the number of the best point. **Changed:** without
   `num_chains:`, the folds' models of a regression have one chain, as in R (they had one per thread), so the predictions of such a call differ.

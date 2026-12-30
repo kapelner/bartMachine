@@ -6,19 +6,6 @@ KINDS[30], KINDS[31], KINDS[32] = :linear_part, :random_intercepts, :ordinal
 KINDS[33], KINDS[34], KINDS[35] = :heteroskedastic, :bcf, :censored
 KINDS[36], KINDS[37], KINDS[38] = :log_response, :quantile, :nonparametric_errors
 
-# bart_extended_options of bart.h. The test compares its size with the library's.
-struct CExtendedOptions
-    size::Csize_t
-    linear_covariates::Ptr{Ptr{UInt8}}
-    num_linear_covariates::Int32
-    random_intercepts::Ptr{UInt8}
-    y_upper::Ptr{Cdouble}
-    heteroskedastic::Int32
-    num_variance_trees::Int32
-    ordinal_link::Int32
-    prob_rule::Cdouble
-end
-
 function c_extended_defaults()
     e = Ref{CExtendedOptions}()
     ccall(sym(:bart_extended_options_default), Cvoid, (Ref{CExtendedOptions}, Csize_t), e, sizeof(CExtendedOptions))

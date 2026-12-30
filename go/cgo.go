@@ -165,6 +165,7 @@ func (s *session) column(table *C.bart_table, c *column) error {
 }
 
 type progressState struct {
+	ctx      context.Context
 	function func(share float64) error
 	err      error
 	panicked bool
@@ -176,7 +177,7 @@ func (s *session) withProgress(function func(share float64) error, call func(pro
 	if function == nil {
 		return s.check(call(nil, nil))
 	}
-	state := &progressState{function: function}
+	state := &progressState{ctx: s.ctx, function: function}
 	handle := cgo.NewHandle(state)
 	defer handle.Delete()
 	err := s.check(call(C.bart_go_progress(), unsafe.Pointer(&handle)))

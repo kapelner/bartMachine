@@ -27,6 +27,14 @@ The R package draws its plots with ggplot2. The other languages draw the same fi
 | RMSE by number of trees | `rmse_by_num_trees()` | `bart_plot_rmse_by_num_trees` |
 | null distribution of a permutation test | `cov_importance_test()`, `linearity_test()` | `bart_plot_permutation_test` |
 | local and global selection procedures (two panels) | `var_selection_by_permute()` | `bart_plot_variable_selection` |
+| calibration of probabilities (a panel per level), or of the predictive distribution (two panels) | `check_calibration()` | `bart_plot_check` |
+| simulated values of statistics against the observed ones (a panel per statistic) | `check_posterior_predictive()` | `bart_plot_check` |
+| Brier score over time; predicted against Kaplan-Meier survival (a panel per risk group) | `check_survival_predictions()` | `bart_plot_check` (0, 1) |
+| overlap of the propensity scores; balance of the covariates; sensitivity to an unmeasured confounder | `check_causal_assumptions()` | `bart_plot_check` (0, 1, 2) |
+| mean errors of the regions | `check_systematic_error_regions()` | `bart_plot_check` |
+| dissimilarity of new rows and of the training rows | `check_extrapolation()` | `bart_plot_check` |
+
+`bart_plot_check()` takes the results of the check, and the number of the figure where there are several. R's panels side by side are one above the other here.
 
 The convergence plots need the record of the sampler, which a model has only in the program that built it (`bart_num_iterations()` is 0 after
 `bart_load()`), as an imported model in R has none.
@@ -65,8 +73,11 @@ size follows from the trees, as R's (90 pixels per leaf and one more per tree, a
   whether given or from the data.
 - `categories`: if not empty, the x axis is discrete: category i (from 1) is at x = i, its label under it turned by 90 degrees, and the axis runs
   from 0.4 to the number of categories + 0.6.
+- `y_categories` (since 2.4.0, only there if not empty): the y axis is discrete: category i (from 1, from below) is at y = i, its label, which may have several lines, to the left of it, and the
+  axis runs from 0.4 to the number of categories + 0.6.
+- `y_absolute` (since 2.4.0, only there if true): the y axis shows its numbers without their sign.
 - `legend`: `null`, or `{"title", "lines", "entries": [{"label", "color", "shape"}]}`, to the right of the panel; `lines` true: the keys show a line
-  through the mark.
+  through the mark. Since 2.4.0 an entry can have `"dashed": true` (its line is dashed) and the shape `none` (a line without a mark).
 
 Every layer has all the fields below; each type uses some of them. Colors are `"#RRGGBB"`. Sizes are ggplot2's: `size` of points is their
 diameter in mm, of lines and outlines their width in mm (1 mm = 2.845 points, so matplotlib's `markersize` is `2.845 * size` and its `linewidth`
@@ -83,6 +94,7 @@ diameter in mm, of lines and outlines their width in mm (1 mm = 2.845 points, so
 | `bars` | bars centered at x from 0 to y, `bar_width` wide (in units of x) | `x`, `y`, `bar_width`, `fill`, `outline` (if true, edged in `color` of width `size`) |
 | `errorbars` | a vertical line from y to y_end at x, with caps `bar_width` wide | `x`, `y`, `y_end`, `bar_width`, `color`, `size` |
 | `ribbon` | the area between y and y_end over x | `x`, `y`, `y_end`, `fill`, `alpha` |
+| `texts` (since 2.4.0) | a small text centered above every (x, y) | `x`, `y`, `labels` (only there for this type), `color` |
 
 Shapes: `circle` (R's pch 16, filled), `open_circle` (pch 1), `cross` (pch 4, an x), `star` (pch 8, an asterisk). Numbers that are not finite are
 `null`; skip such points.

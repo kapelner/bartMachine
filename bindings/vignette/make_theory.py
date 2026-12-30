@@ -17,7 +17,8 @@ lines = text.split("\n")
 
 # numbers of the numbered equations (bneqn), in the order of the document; titles of the sections
 eq_number, n = {}, 0
-for m in re.finditer(r"\\begin\{eqnarray\}|\\bneqn|\\begin\{equation\}|\\label\{(eq:[^}]*)\}", text):
+document = text[text.index("\\section{Introduction}"):]  # without the definition of \\bneqn, which is no equation
+for m in re.finditer(r"\\begin\{eqnarray\}|\\bneqn|\\begin\{equation\}|\\label\{(eq:[^}]*)\}", document):
     if m.group(1) is None:
         n += 1
     else:
@@ -31,7 +32,8 @@ def find(pattern):
     return next(i for i, l in enumerate(lines) if re.match(pattern, l))
 
 
-body = lines[find(r"\\section\{Overview of BART\}"):find(r"\\section\[The bartMachine Package\]")]
+overview = find(r"\\section\{Overview of BART\}")
+body = lines[overview:next(i for i in range(overview + 1, len(lines)) if lines[i].startswith("\\section"))]  # up to the next section, whatever its title
 body += lines[find(r"\\section\{Sampling to Modify Tree Structure\}"):find(r"\\end\{appendix\}")]
 body = "\n".join(body)
 body = re.sub(r"\\ref\{(eq:[^}]*)\}", lambda m: f"({eq_number[m.group(1)]})", body)

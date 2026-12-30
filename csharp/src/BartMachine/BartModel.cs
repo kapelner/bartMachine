@@ -13,7 +13,7 @@ namespace BartMachine;
 /// </remarks>
 public sealed unsafe class BartModel : ISavedModel
 {
-    private readonly Native.ModelHandle model;
+    internal readonly Native.ModelHandle model;
 
     private BartModel(nint handle, ClassLabels? labels)
     {
@@ -164,32 +164,60 @@ public sealed unsafe class BartModel : ISavedModel
         {
             throw new ArgumentException($"the response has {response.ManyClasses.Length} classes: use Bart.BartMachineMulticlassCV() or Bart.BartMachineClassesCV()");
         }
-        nint handle = 0, stats = 0;
+        CvOptions tries = cvOptions ?? new CvOptions();
+        ExtendedOptions? noise = response.Labels == null && tries.NoiseKinds?.Contains(true) == true ? ExtendedOptions.OfNoise(false, tries.NumVarianceTrees) : null;
+        nint handle = 0, other = 0, stats = 0; // one of the first two is a model
         CvFit<BartModel>? result = null;
-        Bart.Call(data, response, options, progress, cancellationToken, (table, y, o, run) => (cvOptions ?? new CvOptions()).ForCall(data.Rows, cv =>
+        Bart.Call(data, response, options, progress, cancellationToken, (table, y, o, run) => tries.ForCall(data.Rows, cv =>
         {
             Native.Message(verbose, (buffer, size) => Native.bart_cv_messages(o, cv, 0, buffer, size));
             run.Make(user =>
             {
+                if (noise != null)
+                {
+                    int code = 0;
+                    noise.ForCall(null, data.Rows, e =>
+                    {
+                        nint m1 = 0, m2 = 0, s1 = 0;
+                        code = Native.bart_fit_regression_cv(table, y, o, e, cv, Bart.Threads(numThreads), run.Progress, user, &m1, &m2, &s1);
+                        (handle, other, stats) = (m1, m2, s1);
+                    });
+                    return code;
+                }
                 nint m = 0, s = 0;
                 int status = Native.bart_fit_cv(table, y, o, cv, Bart.Threads(numThreads), run.Progress, user, &m, &s);
                 (handle, stats) = (m, s);
                 return status;
             });
             BartModel? model = null;
+            ExtendedModel? extended = null;
             NamedArrays found = NamedArrays.After(stats, () =>
             {
-                model = new BartModel(handle, response.Labels);
+                if (other != 0)
+                {
+                    extended = new ExtendedModel(other);
+                }
+                else
+                {
+                    model = new BartModel(handle, response.Labels);
+                }
                 Native.Message(verbose, (buffer, size) => Native.bart_cv_messages(o, cv, stats, buffer, size));
             });
-            result = CvFit<BartModel>.Of(model!, found);
+            result = CvFit<BartModel>.Of(model!, found, extended);
             if (verbose) // R's order: the settings, the chosen one, the messages of its model
             {
                 (options ?? new BartOptions()).WithBest(result.CvStats, response.Labels == null).ForCall(data, response.Labels != null, best =>
                     Native.Message(true, (buffer, size) => Native.bart_fit_messages(table, best, response.Labels?.Positive, 0, buffer, size)));
             }
         }));
-        result!.Model.PrintTreeIllustrations(printTreeIllustrations, verbose, result.Model, cancellationToken);
+        if (result!.Extended != null)
+        {
+            result.Extended.Illustrated(printTreeIllustrations, verbose, cancellationToken);
+        }
+        else
+        {
+            result.Model.PrintTreeIllustrations(printTreeIllustrations, verbose, result.Model, cancellationToken);
+        }
         return result;
     }
 

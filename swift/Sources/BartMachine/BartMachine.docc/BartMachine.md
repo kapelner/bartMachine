@@ -56,6 +56,11 @@ convergence diagnostics numbers rows from 1, as R does.
 - ``TrainingColumn``
 - ``AssumptionChecks``
 - ``AssumptionTest``
+- ``FittedModel``
+- ``ModelCheck``
+- ``CheckTable``
+- ``Statistic``
+- ``CheckPropensity``
 - ``SummaryValues``
 - ``Glance``
 - ``FeatureUse``

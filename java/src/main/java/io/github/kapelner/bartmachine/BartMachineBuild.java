@@ -64,7 +64,7 @@ public final class BartMachineBuild<M extends SavedModel> implements AutoCloseab
 
     /**
      * Ends the build early, and returns at once (R's {@code bart_machine_stop()}). {@link #bartMachineWait} then gives the model with the draws that were made after the
-     * burn-in, the same number from every chain: the chains behind the furthest one first catch up with it, and those less than half as far are left out. It is the model that a
+     * burn-in, the same number from every chain: the chains behind the furthest one first catch up with it, and the last ones that are less than half as far are left out. It is the model that a
      * run with its seed, chains and samples gives. A build that has ended stays as it is.
      *
      * @return this build

@@ -210,6 +210,64 @@ fn study(kind: &'static str) {
         assert_eq!(fit.model.num_trees() as f64, fit.cv_stats["num_trees"].values[0]);
         assert!(shares.windows(2).all(|w| w[0] <= w[1]) && shares.iter().all(|s| (0.0..=1.0).contains(s)), "{name}: {shares:?}");
     }
+    let folds = Folds::KFolds(5);
+    let noise = ExtendedOptions::new().heteroskedastic(true).num_variance_trees(5);
+    let both = CvOptions::new().heteroskedastic_cvs([false, true]).heteroskedastic(true);
+    if regression {
+        // the log density, and heteroskedastic models: the chosen one is of one of two kinds
+        let plain = options.k_fold_cv_with(&data, case.response(), &Grid::new(), &folds, Loss::LogDensity, 0.5).unwrap();
+        let hetero = options.k_fold_cv_extended(&data, case.response(), &noise, &Grid::new(), &folds, Loss::LogDensity).unwrap();
+        for (name, cv) in [("k_fold_density", plain), ("k_fold_hetero", hetero)] {
+            let e = cv.regression_errors[0];
+            expected.same(&format!("{name}.y_hat"), cv.predictions.as_slice());
+            expected.same(&format!("{name}.folds"), &from_1(&cv.folds));
+            for (what, v) in [("L1_err", e.l1), ("L2_err", e.l2), ("rmse", e.rmse), ("PseudoRsq", e.pseudo_rsq), ("log_density", cv.log_density[0])] {
+                expected.same(&format!("{name}.{what}"), &[v]);
+            }
+            expected.same(&format!("{name}.pointwise_log_density"), cv.pointwise_log_density.as_ref().unwrap().as_slice());
+            assert_eq!(cv.oos_error[0], -cv.log_density[0]);
+        }
+        let without = options.k_fold_cv_extended(&data, case.response(), &ExtendedOptions::new(), &Grid::new(), &folds, Loss::Default).unwrap();
+        expected.same("k_fold.y_hat", without.predictions.as_slice());
+        assert!(without.log_density.is_empty() && without.pointwise_log_density.is_none());
+
+        let density = case.grid().loss_function(Loss::LogDensity);
+        let compared = case.grid().heteroskedastic_cvs([false, true]).num_variance_trees(5);
+        let all = case.grid().heteroskedastic(true).num_variance_trees(5);
+        for (name, cv) in [
+            ("cv_density", density.clone()),
+            ("density_bayesopt", density.search(Search::Bayesopt).search_budget(6)),
+            ("cv_hetero", compared.clone()),
+            ("hetero_random", compared.clone().search(Search::Random).search_budget(2).loss_function(Loss::Rmse)),
+            ("cv_all_hetero", all.clone()),
+        ] {
+            let fit = options.bart_machine_regression_cv(&data, case.response(), &cv).unwrap();
+            let heteroskedastic = name == "cv_all_hetero" || fit.cv_stats.get("heteroskedastic").is_some_and(|h| h.values[0] == 1.0);
+            let prediction = match &fit.model {
+                AnyModel::Extended(model) if heteroskedastic => model.predict(&first, 0.95, false).unwrap()["mean"].values.clone(),
+                AnyModel::Plain(model) if !heteroskedastic => model.predict(&first).unwrap(),
+                _ => panic!("{name}: a model of another kind"),
+            };
+            expected.same_cv(name, &fit, &prediction);
+        }
+        let fit = options.bart_machine_cv(&data, case.response(), &case.grid().loss_function(Loss::LogDensity)).unwrap();
+        expected.same_cv("cv_density", &fit, &fit.model.predict(&first).unwrap());
+        let fit = options.bart_machine_extended_cv(&data, case.response(), &all).unwrap();
+        expected.same_cv("cv_all_hetero", &fit, &fit.model.predict(&first, 0.95, false).unwrap()["mean"].values);
+        assert!(message(options.bart_machine_extended_cv(&data, case.response(), &compared)).contains("plain one"));
+        assert!(message(options.bart_machine_cv(&data, case.response(), &compared)).contains("bart_machine_regression_cv"));
+        assert!(message(options.bart_machine_regression_cv(&data, case.response(), &both)).contains("not both"));
+    } else {
+        for loss in [Loss::Rmse, Loss::LogDensity] {
+            assert!(message(options.bart_machine_cv(&data, case.response(), &CvOptions::new().loss_function(loss))).contains("for regression"));
+            assert!(message(options.k_fold_cv_with(&data, case.response(), &Grid::new(), &folds, loss, 0.5)).contains("for regression"));
+        }
+        for cv in [CvOptions::new().heteroskedastic_cvs([false, true]), CvOptions::new().heteroskedastic(true)] {
+            assert!(message(options.bart_machine_cv(&data, case.response(), &cv)).contains("for regression"));
+            assert!(message(options.bart_machine_regression_cv(&data, case.response(), &cv)).contains("for regression"));
+        }
+        assert!(message(options.k_fold_cv_extended(&data, case.response(), &noise, &Grid::new(), &folds, Loss::Rmse)).contains("numeric response"));
+    }
     let refused = |cv: CvOptions| message(options.bart_machine_cv(&data, case.response(), &cv));
     assert!(refused(CvOptions::new().search_budget(3)).contains("search_budget"));
     assert!(refused(CvOptions::new().folds(Folds::KFolds(1))).contains("num_folds"));
@@ -380,6 +438,14 @@ fn talk() {
             let cv = case.grid().alpha_cvs([0.95, 0.5]).num_cuts_cvs([0, 20]).search(Search::Random).search_budget(3);
             drop(options.bart_machine_cv(&data, case.response(), &cv).unwrap());
         }
+        "cv_hetero" => {
+            let cv = case.grid().heteroskedastic_cvs([false, true]).num_variance_trees(5);
+            drop(options.bart_machine_regression_cv(&data, case.response(), &cv).unwrap());
+        }
+        "hetero_random" => {
+            let cv = case.grid().heteroskedastic_cvs([false, true]).num_variance_trees(5).num_cuts_cvs([0, 20]).search(Search::Random).loss_function(Loss::Rmse);
+            drop(options.bart_machine_regression_cv(&data, case.response(), &cv).unwrap());
+        }
         "new_data" => {
             let mut model = options.verbose(false).bart_machine(&data, case.response()).unwrap();
             model.set_verbose(verbose == "true");
@@ -414,6 +480,8 @@ fn verbose_prints_what_r_prints() {
     for (what, trees, cuts) in [
         ("regression.cv", 10, 0),
         ("regression.cv_random", 8, 0),
+        ("regression.cv_hetero", 10, 0),
+        ("regression.hetero_random", 9, 20),
         ("classification.cv", 5, 0),
         ("classification.cv_random", 5, 20),
         ("multiclass.cv", 10, 0),

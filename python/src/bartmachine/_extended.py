@@ -19,6 +19,7 @@ from ._checks import AssumptionCheck, draw_or_warn, error_normality, glance_of, 
 from ._data import Table, _is_frame, _pandas, new_table, training_table
 from ._model import (BartMachine, ConvergenceDiagnostics, Options, PartialDependence, Progress, _both_given, _codes_of_two_classes, _column_number, _diagnose,
                      _illustrate, _known_labels, _label, _numbers, _options, _Problem, _say, _threads, _warn_of_new_data)
+from ._model_checks import ModelChecks
 from ._wrappers import Results, _vector, augment_effects, tidy_effects
 
 Floats = NDArray[np.float64]
@@ -70,7 +71,7 @@ class _NewData:
         return text
 
 
-class ExtendedModel:
+class ExtendedModel(ModelChecks):
     """A model whose sampler does more than the trees, made by :func:`bart_machine_extended`, :func:`bart_machine_ordinal`, :func:`bartmachine.bart_machine` (with their options, or an
     ordered categorical), :func:`bartmachine.bart_machine_load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied.
 
@@ -268,6 +269,14 @@ class ExtendedModel:
         return glance_of(self.summary_values())
 
     # ---- Predictions
+
+    def _table(self, X: Any, verbose: bool = False) -> tuple[Table, int]:
+        return self._new.table(X, verbose)
+
+    def _labels_of_checks(self) -> Sequence[Any] | None:
+        if not self.ordinal and not self.classification:
+            return None
+        return (0, 1) if self._classes is None else self._classes
 
     def predict(self, X: Any, *, conf_level: float = 0.95, keep_draws: bool = False, num_threads: int | None = None, verbose: bool = False) -> Results:
         """At the rows of X: ``mean`` (the response, the probability of ``classes[1]``, or the latent mean of an ordinal model) and its credible interval
@@ -556,7 +565,7 @@ def bart_machine_ordinal(
     return complete(_core.ExtendedModel.fit_ordinal(*problem.args, _threads(num_threads), progress))
 
 
-class BcfModel:
+class BcfModel(ModelChecks):
     """A Bayesian causal forest (Hahn, Murray and Carvalho 2020; R: ``bart_machine_bcf()``), y = mu(x, propensity) + b(x) * treatment + noise, made by
     :func:`bart_machine_bcf`, :func:`bartmachine.bart_machine_load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied."""
 
@@ -646,6 +655,9 @@ class BcfModel:
     def summary(self) -> str:
         """The text that R prints, line for line. ``print(model)`` shows it."""
         return self._core.summary_text()
+
+    def _table(self, X: Any, verbose: bool = False) -> tuple[Table, int]:
+        return self._new.table(X, verbose)
 
     def bcf_effects(self, X: Any, *, propensity: Sequence[float] | Floats | None = None, conf_level: float = 0.95, num_threads: int | None = None,
                 verbose: bool = False) -> Results:

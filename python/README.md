@@ -63,6 +63,7 @@ pip install ./python
 | `k_fold_cv`, `cov_importance_test` (with `stop_alpha`), `linearity_test`, `var_selection_by_permute`, `investigate_var_importance`, `interaction_investigator`, `rmse_by_num_trees` | many models |
 | `bart_machine_convergence_diagnostics` | the diagnostics of the chains, printed as R prints it |
 | `check_assumption_homoskedasticity`, `check_assumption_independence`, `check_assumption_error_normality` | R's `check_assumption_*()`: tests of the assumptions about the noise; the first and the last also draw R's plot (`plot=False`: not) |
+| `check_calibration`, `log_predictive_density`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation` | R's checks of fitted models, methods of every kind of model: tables, R's text (`print`) and R's plots, in a `ModelCheck` |
 | `summary_values`, `tidy`, `glance`, `CausalModel.tidy`, `CausalModel.augment`, `bart_machine_build_info` | the numbers of R's `summary()`, and R's `tidy()`, `glance()`, `augment()` |
 | `leaves`, `node_prediction_training_data_indices`, `get_projection_weights`, `extract_raw_node_data`, `dummify_data`, `ols_residuals` | the nodes of the trees and the data the trees see (R's functions of these names) |
 | `plot_...` methods, `bartmachine.plots`, `Figure` | the plots of the R package, with matplotlib or as PNG files without it |
@@ -84,7 +85,7 @@ Ctrl+C stops every long call, models can be pickled, and the package has type hi
 at every point of a grid: the out-of-fold predictions, their errors under R's names, the folds and the best point.
 
 ```python
-cv = bartmachine.bart_machine_cv(X, y, k_cvs=[2, 3, 5], num_trees_cvs=[50, 200], seed=1, num_chains=4)   # also nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs
+cv = bartmachine.bart_machine_cv(X, y, k_cvs=[2, 3, 5], num_trees_cvs=[50, 200], seed=1, num_chains=4)   # also nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, heteroskedastic_cvs
 cv.model.predict(X_new)                                                    # a model like any other
 pd.DataFrame(cv.cv_stats)                                                  # the settings tried, best first
 bartmachine.bart_machine_cv(X, y, search="halving", search_budget=8, seed=1).cv_trials   # or "random", "bayesopt": a search between the values

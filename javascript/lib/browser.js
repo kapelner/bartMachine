@@ -20,7 +20,7 @@ export const {
   varSelectionByPermuteCv,
   investigateVarImportance, interactionInvestigator, rmseByNumTrees, WrapperModel, CausalModel, SurvivalModel, RecurrentModel, HurdleModel, CountModel, bartMachineCausal, bartMachineSurvival,
   bartMachineCompetingRisks, bartMachineRecurrent, bartMachineHurdle, bartMachineCount, MulticlassModel, bartMachineMulticlass,
-  regressionErrors, classificationErrors, predictBartMachineArr, bartMachineArr, ConvergenceDiagnostics, olsResiduals, linearityTest, dummifyData,
+  regressionErrors, classificationErrors, predictBartMachineArr, bartMachineArr, ConvergenceDiagnostics, ModelCheck, olsResiduals, linearityTest, dummifyData,
   ExtendedModel, bartMachineExtended, bartMachineOrdinal, BcfModel, bartMachineBcf, BartMachineBuild,
 } = api;
 export default api;

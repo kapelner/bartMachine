@@ -3779,6 +3779,20 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
 - [x] **Out-of-fold log predictive density**: `log_predictive_density()`, instead of PSIS-LOO and WAIC, whose weights are unstable for BART.
 - [x] **Reference results for the other languages**: `bindings/reference/diagnostics/`, by `make_diagnostics_reference.R`; an earlier, longer version had the same bits with 2 and 5 threads.
 
+### The checks of models in every language
+
+- [x] `check_calibration`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation`, `log_predictive_density` and
+      `print.bartMachine_check` in all 13 packages and the three MCP servers (2026-12-30, branch `diagnostics-languages`). The C++ and C interfaces (`bindings/cpp/bart_model_checks.*`, `bart_check_*()`) decide everything:
+      which numbers go with which model, folds, defaults, refusals, texts and figures; a language passes arguments and shapes results (`bindings/CONTRACT.md`, "The checks of models").
+  - *Evidence.* 1168 comparisons of the C interface with R (`bindings/reference/diagnostics/`), all with `==`; the same files in a test of every package. On GitHub at 977ef609: `languages` (52681730057), `release-mcp`
+    (52681807142, the three servers give the same answers), `cpp-checks` (52681811495), `language-vignettes` (52681822676), `parity` (52681818121). Here: Stata's tests in StataNow 19.5, the recipes of every language.
+  - *GitHub showed what this machine did not:* Visual C++ takes no more than 128 else-ifs in a chain (MATLAB's `bartmex.cpp`, now in two functions); a test of MATLAB that only Octave took; two tests of Go that depended on the
+    speed of the machine and on fused multiply-adds of arm64.
+  - *Choices.* For a causal forest C cannot tell which settings the user gave: `num_trees`, `num_burn_in` and `num_samples` equal to its defaults count as not given for the propensity models. The folds of a count model keep the
+    `prior_sd` chosen from all counts, as in R. Panels that R puts side by side are one above the other. Where R's refusal comes from checkmate, the message is our own. `verbose` follows the older calls of each package.
+  - *Stata's 100 files.* 12 help files are now parts of related topics, found by `{marker <command>}`: 94 entries with the checks, and room for the three commands of the builds in the background.
+- [x] Language tests run on GitHub: `languages.yml` by hand for any branch, for all languages or some (AGENTS.md, "Tests"); by itself only on `master` and `v*`.
+
 ### Quantile BART, nonparametric errors and the log-linear models in every language
 
 - [x] Quantile BART in every language: the option `quantile` and the default of `k` (NaN in `bart_options`: 5 for a quantile, else 2) in `bindings/c/bart.h` and `bindings/cpp`, `bart_quantile_errors()`, `bart_extended_quantile()`,
@@ -3923,6 +3937,10 @@ the packages of the 13 languages (MATLAB's in Octave, Stata's in StataNow 19.5 t
       (it registers the name without ? and @ and looks for it with them), and takes a structure for a pointer when a kernel is launched through a pointer to it. So kernels have C names
       and are launched by name. Reported to AdaptiveCpp on 2026-12-26: the first as https://github.com/AdaptiveCpp/AdaptiveCpp/issues/2410, the second as a comment on issue 2356, which has it for ARM.
     - Without OpenMP (`gpu/no_openmp/omp.h`), as a second copy of LLVM's libomp ends the process; so the Linux package has no libgomp or libnuma either, whose sources would have to be offered.
+- [x] The packages of the GPU library for Linux and Windows no longer contain NVIDIA's CUDA runtime and `libdevice.10.bc` (decided by the maintainer, 2026-12-29, after NVIDIA's license
+      was read: it is unclear whether it covers a library that is downloaded by itself, or one that also serves other GPUs, and it asks for an indemnity). `get_nvidia_files.sh` and
+      `get_nvidia_files.cmd` in the packages download them from NVIDIA once the user has accepted the license (`gpu/README.md`). `gpu-libraries.yml` tests the packages without and with them
+      (run 52550868345, all jobs passed). Its packages for Linux (WSL) and Windows 11, with the files from their scripts, pass the 259 assertions of `test_gpu "[real]"` on the Quadro T2000.
 
 ### Bindings for the major languages
 

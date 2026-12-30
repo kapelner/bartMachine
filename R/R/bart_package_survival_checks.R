@@ -225,6 +225,6 @@ risk_groups_plot = function(curves, conf_level){
 		ggplot2::geom_step(ggplot2::aes(y = predicted), color = "blue") +
 		ggplot2::facet_wrap(~ group) +
 		ggplot2::coord_cartesian(ylim = c(0, 1)) +
-		ggplot2::labs(title = paste0("Assessment of Survival Calibration by Risk Group\nPredicted (blue) and Kaplan-Meier survival, with ", format(100 * conf_level), "% intervals"),
+		ggplot2::labs(title = paste0("Assessment of Survival by Risk Group\nPredicted (blue), Kaplan-Meier with ", format(100 * conf_level), "% intervals"),
 			x = "Time", y = "Survival Probability")
 }

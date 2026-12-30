@@ -8,11 +8,6 @@ import re
 from c_interface import *
 
 
-class ExtendedOptions(c.Structure):
-    _fields_ = [("size", c.c_size_t), ("linear_covariates", ptr), ("num_linear_covariates", i32), ("random_intercepts", c.c_char_p), ("y_upper", ptr),
-                ("heteroskedastic", i32), ("num_variance_trees", i32), ("ordinal_link", i32), ("prob_rule", f64)]
-
-
 class BcfOptions(c.Structure):
     _fields_ = [("size", c.c_size_t), ("num_effect_trees", i32), ("effect_alpha", f64), ("effect_beta", f64), ("effect_k", f64), ("propensity_scores", ptr),
                 ("overlap_chisq", i32), ("overlap_cut", f64), ("exclude_flagged", i32), ("conf_level", f64)]
@@ -260,6 +255,21 @@ got = results(stats)
 same(want, "tuned.stats", [v for key in ("k", "nu", "q", "num_trees", "oos_error", "alpha") for v in got[key]])
 same(want, "tuned.mean", call(lib.bart_extended_predict, model, table_of(columns, 9), f64(0.95), 0, 1)["mean"])
 assert lib.bart_extended_kind(model) == 36
+lib.bart_results_free(stats)
+lib.bart_extended_free(model)
+# the same with a variance forest: judged by the density of y, and compared with models without one
+noise = extended_options(heteroskedastic=1, num_variance_trees=5)
+got = call(lambda r: lib.bart_regression_k_fold_cv(data, times, c.byref(o), c.byref(noise), None, folds, 3, 5, 2, None, None, r))
+for key in ("y_hat", "L1_err", "L2_err", "rmse", "PseudoRsq", "log_density", "pointwise_log_density"):
+    same(want, "cv_hetero." + key, got[key])
+assert got["oos_error"] == [-got["log_density"][0]]
+cv.heteroskedastic_cvs, cv.num_heteroskedastic_cvs, noise.heteroskedastic = c.cast(array(i32, [0, 1]), ptr), 2, 0
+plain = ptr()
+check(lib.bart_fit_regression_cv(data, times, c.byref(o), c.byref(noise), c.byref(cv), 2, None, None, c.byref(plain), c.byref(model), c.byref(stats)))
+got = results(stats)
+same(want, "tuned_hetero.stats", [v for key in ("k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic") for v in got[key]])
+same(want, "tuned_hetero.mean", call(lib.bart_extended_predict, model, table_of(columns, 9), f64(0.95), 0, 1)["mean"])
+assert lib.bart_extended_kind(model) == 36 and lib.bart_extended_is_heteroskedastic(model) == got["heteroskedastic"][0] and not plain
 lib.bart_results_free(stats)
 lib.bart_extended_free(model)
 refused(lib.bart_fit_extended(data, array(f64, [0.0] + of["time"][1:]), None, c.byref(o), None, 1, None, None, c.byref(model)), "needs y > 0")

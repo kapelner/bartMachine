@@ -1,4 +1,4 @@
-classdef MulticlassModel < handle
+classdef MulticlassModel < bartmachine.CheckedModel
     %bartmachine.MulticlassModel A model of three or more classes (R: bartMachine with a factor of more than two levels).
     %   Made by bartmachine.bartMachineMulticlass, bartmachine.bartMachine (with more than two classes in y), bartmachine.bartMachineLoad and bartmachine.fromBytes. The file holds
     %   the labels of the classes (as texts), so a loaded model has them. New data are as for bartmachine.BartModel. A model is a handle; DELETE
@@ -25,6 +25,7 @@ classdef MulticlassModel < handle
     %     summary                           - R's summary() text of the model (disp shows it)
     %     fitResults                        - what only fitting gives (empty after loading)
     %     covariances                       - probit: the covariance of the utilities of every draw
+    %     checkCalibration, logPredictiveDensity, ... - R's checks of a fitted model, for the models that they take: help bartmachine.CheckedModel
     %     toBytes, bartMachineSave          - the model for a file, which R and every language read
 
     properties (SetAccess = private)

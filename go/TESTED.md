@@ -1,5 +1,19 @@
 # What was run
 
+## The checks of fitted models, 2026-12-30
+
+`scripts/dev/run test-lang go` (a copy of the tree of branch `diagnostics-systems`, Go 1.26.8, g++ 15 with OpenMP): **ok**, all tests and examples, and the program of
+`skills/bartmachine/references/recipes_go.md` ran to its end. New: `model_checks_test.go` compares every number, text and printed table of `bindings/reference/diagnostics` (what R gives; not those of soft
+splits, which the package does not have) with `==`, for each of the seven functions and kind of model. The reference sorts the classes as low, mid, high and the package by their names, so the tests call `high`
+`nigh` and replace it in the printed text. Also: functions of the user as statistics, models from files with new data, R's refusals, a progress function that stops, a context that is cancelled, one
+thread against two, and the figures (valid, not looked at). A context that is cancelled is noticed within about 0.1 seconds, so a check that takes less can still give its results.
+
+On GitHub (run 52673896434, commit 464a5661) Windows passed, and Ubuntu failed in one test: the check that was to be cancelled had ended before the engine asked whether to stop. That test now uses a
+check of 2,000 folds. macOS (arm64) failed in one: Go fuses the multiplication and addition that made the test's propensity scores there, so they were not R's; they are now computed without. Both changes were compiled
+and vetted, not run.
+
+The tests of the checks also ran with the build tag `bart_system` against a shared library of the engine; the other tests did not.
+
 ## The trees drawn to files, 2026-12-23
 
 **The trees drawn to files** (`Options.PrintTreeIllustrations`, 2026-12-23), `scripts/dev/run test-lang go`: **ok**: `plot_test.go` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
@@ -238,7 +252,7 @@ of five given rows with other thresholds and of three loaded files, every number
 - `go get` from the network, the module proxy, pkg.go.dev: nothing is tagged or pushed. That a release commit with the generated files builds for
   users was checked only through the local `replace` above.
 - macOS (no OpenMP there: `!darwin` in `cgo.go`), Windows (`-fopenmp` with MinGW; `__thread` in `bridge.c`), other architectures, clang.
-- The build tag `bart_system` (linking a library of your own).
+- The build tag `bart_system` (linking a library of your own), but for the tests of the checks of fitted models.
 - Go 1.24 and 1.25: `go.mod` says `go 1.24` because of `runtime.AddCleanup`; only 1.26.8 was here.
 - `go test -race` checks Go's memory, not the engine's; the engine's own tests are in `cpp_tests/`.
 - The pictures were checked to be valid and not empty, not looked at.

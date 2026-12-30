@@ -16,6 +16,8 @@ use FFI\CData;
  */
 final class ExtendedModel
 {
+    use ModelChecks;
+
     private ?CData $model;
     private readonly FFI $ffi;
     /** Which kind of model it is, the first that applies of a quantile, a log response, ordinal, with nonparametric errors, heteroskedastic, with random intercepts, with a linear part, censored */
@@ -383,6 +385,12 @@ final class ExtendedModel
     {
         $this->model = null; // it is the other object's
         throw new \LogicException('a model cannot be cloned: use unserialize(serialize($model))');
+    }
+
+    /** @return array{int, CData, ?list<string>} for ModelChecks: BART_OF_EXTENDED of bart.h, the model and the labels by their codes */
+    private function checked(): array
+    {
+        return [1, $this->handle(), $this->kind === ModelKind::Ordinal ? $this->labels : ($this->isClassification ? [$this->labels[1], $this->labels[0]] : null)];
     }
 
     private function handle(): CData

@@ -144,7 +144,7 @@ other data, or in another language: the levels are matched by their text.
 
 {pstd}
 {bf:Where the model is.} The fitted model lives in the memory of the plugin under the name of {opt name()}, and {cmd:e(model_name)} holds that name.
-It outlives {cmd:clear all} and {cmd:discard}, and is lost by {helpb bart_machine_load:bartmachine_drop} and when Stata exits; {helpb bart_machine_save} keeps it in a file.
+It outlives {cmd:clear all} and {cmd:discard}, and is lost by {helpb bart_machine_save##bartmachine_drop:bartmachine_drop} and when Stata exits; {helpb bart_machine_save} keeps it in a file.
 {cmd:estimates store} and {cmd:estimates restore} work as long as the model of that name is still in memory. Fit two models under two names to
 keep both.
 
@@ -154,7 +154,7 @@ keep both.
 sigma^2 before and after, the split R-hat, and the in-sample errors with the tests of the residuals or, for a classification, the confusion matrix
 (classes named by their value labels); for three or more classes, the method, the order of the classes or the reference class and the mean covariance of
 the utilities, the size, the time and the confusion matrix. {cmd:bart_machine} without a varlist shows it again; {opt prob_rule_class(#)} sets the probability above which the
-class {cmd:e(class1)} is predicted in the confusion matrix (R's {cmd:prob_rule_class}; default 0.5). A model loaded with {helpb bart_machine_load}
+class {cmd:e(class1)} is predicted in the confusion matrix (R's {cmd:prob_rule_class}; default 0.5). A model loaded with {helpb bart_machine_save##bart_machine_load:bart_machine_load}
 has no in-sample information, as in R.{p_end}
 
 
@@ -178,15 +178,15 @@ probability, and {cmd:predict} {newvar}{cmd:, class} the most probable class. Th
 {cmd:random_intercepts}, {cmd:censored}, {cmd:y_upper}, {cmd:heteroskedastic} and an ordered factor as the response. They can be combined, but censoring and unequal variances
 need a regression, and the cloglog link takes neither of the first two. Name the variables of the first two among the predictors too. {cmd:predict} then gives the whole model's
 predictions (see {helpb bartmachine_p}), {cmd:get_linear_part} the draws of the linear part and the intercepts, {cmd:get_cutpoints} those of the cutpoints (both: {helpb bartmachine_draws}), and
-{helpb bart_machine_aft_survival} the survival curves of a censored time. {helpb get_var_props_over_chain}, {helpb interaction_investigator} and
-{helpb get_var_props_over_chain:get_var_counts_over_chain} describe their trees; the commands that fit models again
-do not take them.
+{helpb bart_machine_survival##bart_machine_aft_survival:bart_machine_aft_survival} the survival curves of a censored time. {helpb get_var_counts_over_chain##get_var_props_over_chain:get_var_props_over_chain}, {helpb investigate_var_importance##interaction_investigator:interaction_investigator} and
+{helpb get_var_counts_over_chain} describe their trees; the commands that fit models again
+do not take them, but {helpb bart_machine_cv} takes {opt heteroskedastic}, and {helpb k_fold_cv} follows such a model.
 
 {pstd}
 {opt response_transform(log)} is R's {cmd:response_transform = "log"}: the model is fitted to the logarithm of {depvar}, and {cmd:predict} gives the mean of {depvar} itself, exp(f + sigma^2/2) averaged over
 the draws, with its intervals and draws on the scale of {depvar}. All else is on the scale of the logarithm: {cmd:e(sigsq_mean)}, {cmd:predict, sd}, the linear part, the summary and
 {helpb check_assumption}. It can be combined with the options above but {opt censored()}, {opt y_upper()} and {opt ordinal}. {helpb bart_machine_cv} takes it too, and
-{helpb k_fold_cv} follows a model that has none of the other options; the other commands that fit models again do not.
+{helpb k_fold_cv} follows a model that has none of the other options but {opt heteroskedastic}; the other commands that fit models again do not.
 
 {pstd}
 {opt quantile(p)} is R's {cmd:quantile = p}, quantile BART: the errors are asymmetric Laplace, so that {cmd:predict}, its credible intervals and draws are of the {it:p} quantile of {depvar}. It can be
@@ -236,21 +236,24 @@ of this model.
 With {opt nowait}, R's {cmd:wait = FALSE}, {cmd:bart_machine} returns at once, and threads of the plugin build the model while Stata is free for other work. The plugin has a copy of the data, which
 may change or be cleared meanwhile. {cmd:e()} is empty until {cmd:bart_machine_wait}.
 
+{marker bart_machine_progress}{...}
 {phang}
 {cmd:bart_machine_progress} shows how many draws there are and how long the rest will take, as R's {cmd:bart_machine_progress()}.
 
+{marker bart_machine_stop}{...}
 {phang}
 {cmd:bart_machine_stop} ends the build early, and returns at once. The model then has the draws that were made after the burn-in, the same number from every chain: the chains that are behind the
-furthest one first catch up with it, and those less than half as far are left out. It is the model that a run with its {opt seed()}, {opt num_chains()} and {opt num_samples()} gives. If no chain was past
+furthest one first catch up with it, and the last ones that are less than half as far are left out. It is the model that a run with its {opt seed()}, {opt num_chains()} and {opt num_samples()} gives. If no chain was past
 its burn-in, there is no model, and {cmd:bart_machine_wait} is an error. (The Break key, in contrast, gives a fit up.)
 
+{marker bart_machine_wait}{...}
 {phang}
 {cmd:bart_machine_wait} waits until the model is built, makes it the current one and shows it, as {cmd:bart_machine} does. With a {opt seed()} it is the model of a fit without {opt nowait}. The Break key
-ends the waiting, not the build. As the data may be others by then, there is no {cmd:e(sample)}, as after {helpb bart_machine_load}: commands that need the data of the fit take {it:if} and {it:in}, or use all
+ends the waiting, not the build. As the data may be others by then, there is no {cmd:e(sample)}, as after {helpb bart_machine_save##bart_machine_load:bart_machine_load}: commands that need the data of the fit take {it:if} and {it:in}, or use all
 observations.
 
 {pstd}
-{opt name(name)} is the name that the model has or will have, by default {cmd:bartmachine}. {helpb bart_machine_load:bartmachine_drop} gives a build up, as does the end of Stata. {opt nowait} is not for responses of three
+{opt name(name)} is the name that the model has or will have, by default {cmd:bartmachine}. {helpb bart_machine_save##bartmachine_drop:bartmachine_drop} gives a build up, as does the end of Stata. {opt nowait} is not for responses of three
 or more unordered classes, for {helpb bart_machine_cv} and for the models built on the fits.
 
 

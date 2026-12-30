@@ -131,6 +131,8 @@ class StudiesTest {
             case "misclassification_error" -> cv.misclassificationError();
             case "brier_score" -> cv.brierScore();
             case "log_loss" -> cv.logLoss();
+            case "log_density" -> cv.logDensity();
+            case "pointwise_log_density" -> cv.pointwiseLogDensity().toArray();
             default -> throw new AssertionError(name);
         };
     }
@@ -152,6 +154,34 @@ class StudiesTest {
 
     private static CvOptions.Builder more(boolean regression) {
         return grid(regression).alphaCvs(0.95, 0.5).numCutsCvs(0, 20);
+    }
+
+    /** The cross-validations by the log density and of heteroskedastic models, whose chosen model is of one of two kinds. */
+    private static void noiseCases(Reference r, DataTable first, Expected expected) {
+        Map<String, CvOptions> cases = new LinkedHashMap<>();
+        cases.put("cv_density", grid(true).lossFunction(CvOptions.Loss.LOG_DENSITY).build());
+        cases.put("density_bayesopt", grid(true).lossFunction(CvOptions.Loss.LOG_DENSITY).search(CvOptions.Search.BAYESOPT).searchBudget(6).build());
+        cases.put("cv_hetero", grid(true).heteroskedasticCvs(false, true).numVarianceTrees(5).build());
+        cases.put("hetero_random", grid(true).heteroskedasticCvs(false, true).numVarianceTrees(5).search(CvOptions.Search.RANDOM).searchBudget(2)
+                .lossFunction(CvOptions.Loss.RMSE).build());
+        cases.put("cv_all_hetero", grid(true).heteroskedastic(true).numVarianceTrees(5).build());
+        for (Map.Entry<String, CvOptions> c : cases.entrySet()) {
+            try (CvFit<BartModel> fit = Bart.bartMachineCV(r.data, r.response, r.options, c.getValue(), RUN);
+                    CvFit<? extends SavedModel> either = Bart.bartMachineClassesCV(r.data, r.response, r.options, c.getValue(), RUN)) {
+                boolean heteroskedastic = c.getKey().equals("cv_all_hetero")
+                        || fit.cvStats().has("heteroskedastic") && fit.cvStats().get("heteroskedastic")[0] == 1;
+                assertEquals(heteroskedastic, fit.model() == null);
+                assertEquals(!heteroskedastic, fit.extended() == null);
+                assertEquals(heteroskedastic, either.model() instanceof ExtendedModel);
+                assertNull(either.extended());
+                double[] prediction = heteroskedastic ? fit.extended().predict(first, 0.95, false, RUN).get("mean") : fit.model().predict(first, 2);
+                expected.all(c.getKey() + ".", name -> ofFit(fit, prediction, name));
+            }
+        }
+        try (CvFit<ExtendedModel> all = Bart.bartMachineExtendedCV(r.data, r.response, r.options, cases.get("cv_all_hetero"), RUN)) {
+            assertArrayEquals(expected.numbers.get("cv_all_hetero.prediction"), all.model().predict(first, 0.95, false, RUN).get("mean"));
+        }
+        assertMessage("plain one", () -> Bart.bartMachineExtendedCV(r.data, r.response, r.options, cases.get("cv_hetero"), RUN));
     }
 
     @ParameterizedTest
@@ -184,6 +214,20 @@ class StudiesTest {
             assertArrayEquals(log.logLoss(), log.oosError());
             assertEquals(3, log.confusionMatrix().size());
             assertEquals(Arrays.stream(log.logLoss()).min().getAsDouble(), log.logLoss()[log.best()]);
+        }
+
+        assertNull(oneChain.logDensity());
+        assertNull(oneChain.pointwiseLogDensity());
+        if (regression) {
+            CrossValidation density = Bart.kFoldCv(r.data, r.response, r.options, one, 5, CvOptions.Loss.LOG_DENSITY, 0.5, RUN);
+            expected.all("k_fold_density.", name -> kFold(density, name));
+            ExtendedOptions noise = ExtendedOptions.builder().heteroskedastic(true).numVarianceTrees(5).build();
+            CrossValidation hetero = Bart.kFoldCv(r.data, r.response, r.options, noise, one, 5, CvOptions.Loss.LOG_DENSITY, RUN);
+            expected.all("k_fold_hetero.", name -> kFold(hetero, name));
+            assertEquals(-hetero.logDensity()[0], hetero.oosError()[0]);
+            CrossValidation again = Bart.kFoldCv(r.data, r.response, r.options, noise, one, hetero.folds(), CvOptions.Loss.LOG_DENSITY, RUN);
+            assertArrayEquals(hetero.predictions().toArray(), again.predictions().toArray());
+            noiseCases(r, first, expected);
         }
 
         Map<String, CvOptions> cases = new LinkedHashMap<>();
@@ -282,6 +326,11 @@ class StudiesTest {
         cvText(r, grid(regression).build(), kind + ".cv");
         CvOptions random = more(regression).search(CvOptions.Search.RANDOM).searchBudget(3).build();
         cvText(r, random, kind + ".cv_random");
+        if (regression) {
+            cvText(r, grid(true).heteroskedasticCvs(false, true).numVarianceTrees(5).build(), kind + ".cv_hetero");
+            cvText(r, grid(true).heteroskedasticCvs(false, true).numVarianceTrees(5).numCutsCvs(0, 20).search(CvOptions.Search.RANDOM)
+                    .lossFunction(CvOptions.Loss.RMSE).build(), kind + ".hetero_random");
+        }
         assertArrayEquals(new String[] {"", ""}, printed(() -> {
             Bart.bartMachine(r.data, r.response, r.options, RUN).close();
             Bart.bartMachineCV(r.data, r.response, r.options, grid(regression).build(), RUN).close();
@@ -407,6 +456,15 @@ class StudiesTest {
         assertMessage("num_folds", () -> Bart.bartMachineClassesCV(r.data, r.response, r.options, CvOptions.builder().kFolds(1).build(), RUN));
         assertMessage("regression only",
                 () -> Bart.bartMachineClassesCV(c.data, c.response, c.options, CvOptions.builder().nuQCvs(new double[] {3, 0.9}).build(), RUN));
+        for (CvOptions.Loss loss : List.of(CvOptions.Loss.RMSE, CvOptions.Loss.LOG_DENSITY)) {
+            assertMessage("for regression", () -> Bart.bartMachineCV(c.data, c.response, c.options, CvOptions.builder().lossFunction(loss).build(), RUN));
+            assertMessage("for regression", () -> Bart.kFoldCv(c.data, c.response, c.options, Grid.builder().build(), 3, loss, 0.5, RUN));
+        }
+        assertMessage("for regression", () -> Bart.bartMachineCV(c.data, c.response, c.options, CvOptions.builder().heteroskedasticCvs(false, true).build(), RUN));
+        assertMessage("for regression", () -> Bart.bartMachineCV(c.data, c.response, c.options, CvOptions.builder().heteroskedastic(true).build(), RUN));
+        assertMessage("numeric response", () -> Bart.kFoldCv(c.data, c.response, c.options, ExtendedOptions.builder().heteroskedastic(true).build(),
+                Grid.builder().build(), 3, CvOptions.Loss.RMSE, RUN));
+        assertMessage("not both", () -> CvOptions.builder().heteroskedasticCvs(false, true).heteroskedastic(true).build());
         assertMessage("one fold per row", () -> Bart.bartMachineClassesCV(r.data, r.response, r.options, CvOptions.builder().foldsVec(0, 1).build(), RUN));
         assertThrows(IllegalArgumentException.class, () -> CvOptions.builder().kCvs());
         assertThrows(IllegalArgumentException.class, () -> CvOptions.builder().nuQCvs(new double[] {3}));

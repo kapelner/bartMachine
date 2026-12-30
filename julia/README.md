@@ -90,13 +90,16 @@ The page MLJ of the manual shows cross-validation, tuning with `TunedModel`, cla
 
 | R | Here |
 |---|---|
-| `k_fold_cv()` | `k_fold_cv(X, y; grid, k_folds, folds_vec, loss_function, prob_rule_class)`: out-of-fold predictions, R's errors, the folds and `best` |
+| `k_fold_cv()` | `k_fold_cv(X, y; grid, k_folds, folds_vec, loss_function, prob_rule_class, heteroskedastic, num_variance_trees)`: out-of-fold predictions, R's errors, the folds and `best` |
 | `bartMachineCV()` | `bart_machine_cv(X, y; num_trees_cvs, k_cvs, nu_q_cvs, ..., search = :bayesopt, search_budget)`: `model`, `cv_stats`, `folds`, `cv_trials` |
 | `var_selection_by_permute_cv()` | `var_selection_by_permute_cv(X, y; k_folds)`: `best_method`, `important_vars_cv`, `error_by_method`, `folds` |
 | `get_var_counts_over_chain(type = "trees")` | `get_var_counts_over_chain(model; type = :trees)`, `get_var_props_over_chain(model; type = :trees)` |
 | `fit$split_probs`, `fit$split_concentrations` | `split_probabilities(model)`, `split_concentrations(model)` |
 | `get_projection_weights(regression_kludge = TRUE)` | `get_projection_weights(model, X, X_new; regression_kludge = true, y)` |
 | `check_assumption_*()` | `check_assumption_homoskedasticity(model, X)`, `check_assumption_independence(model; order, groups, coordinates)`, `check_assumption_error_normality(model)`: a `table` with a row per test, and R's plot as `figure` (not for independence) |
+| `check_calibration()`, `log_predictive_density()`, `check_posterior_predictive()`, `check_survival_predictions()`, `check_causal_assumptions()`, `check_systematic_error_regions()` | the same names: `check_calibration(model, X)`, or `check_calibration(model; new_data, new_y)`: a `BartCheck` with R's tables, text and plots; `statistics` of `check_posterior_predictive` can be your own functions |
+| `check_extrapolation(model, new_data)` | `check_extrapolation(model, X, new_data)` |
+| `print(check, digits = )` | `summary(check; digits)`; the REPL shows it |
 | `summary()`'s list, `tidy()`, `glance()`, `augment()` | `summary_values(model)`, `tidy(model)`, `glance(model)`, `augment(causal, X, treatment)` |
 | `verbose = TRUE` | `verbose = true` prints R's messages; R's warnings, such as unknown features of new data, are Julia's (`@warn`). Off by default |
 | `print_tree_illustrations = TRUE` | `print_tree_illustrations = true` draws the trees of a new model to PNG files in the working directory, one per posterior sample. Off by default |

@@ -8,6 +8,7 @@ module BartMachine
   class ExtendedModel
     include Broom
     include Diagnosable
+    include ModelCheckable
 
     # @private
     def initialize(core, classes = nil)
@@ -234,6 +235,8 @@ module BartMachine
       @core.trees.columns + linear_covariates.map { |name| [name, nil] } + (group ? [[group, groups]] : [])
     end
 
+    def labels_by_code = classes
+
     def table(x, verbose = false)
       columns = expected
       if Data.named(x).nil? # rows of a model that was fitted to rows: its columns are x1, x2, ... in their order
@@ -251,6 +254,8 @@ module BartMachine
   # one of shallower trees for the effect b. Made by {BartMachine.bart_machine_bcf}, {BartMachine.bart_machine_load} or {BartMachine.from_bytes}. Its files are version 3 of the
   # model file, which R reads too. Models do not change, and can be given to Marshal.
   class BcfModel
+    include ModelCheckable
+
     # @private
     def initialize(core)
       @core = core
@@ -349,6 +354,13 @@ module BartMachine
 
     # @return [String]
     def inspect = "#<BartMachine::BcfModel #{num_trees} and #{num_effect_trees} trees, #{num_samples} draws, #{columns.size} columns>"
+
+    private
+
+    def table(x)
+      data = Data.new_data(x, @core.columns)
+      [data, Data.size(data)]
+    end
   end
 
   # The links of an ordinal response, by their codes

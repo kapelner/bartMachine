@@ -27,6 +27,10 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
 - `RunOptions.printTreeIllustrations`, for `bartMachine`, `bartMachineAsync`, `bartMachineExtended`, `bartMachineOrdinal`, `bartMachineCV` and `bartMachineExtendedCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
+- R's checks of fitted models, as methods of every model (`FittedModel`): `checkCalibration` (`check_calibration()`), `logPredictiveDensity`
+  (`log_predictive_density()`), `checkPosteriorPredictive` (`check_posterior_predictive()`, also with your own statistics), `checkSurvivalPredictions`
+  (`check_survival_predictions()`), `checkCausalAssumptions` (`check_causal_assumptions()`), `checkSystematicErrorRegions` (`check_systematic_error_regions()`) and
+  `checkExtrapolation` (`check_extrapolation()`). Their result, `ModelCheck`, has R's tables and arrays, the text that R prints and R's plots.
 - The checks of R's assumptions about the noise: `checkAssumptionHomoskedasticity` (`check_assumption_homoskedasticity()`), `checkAssumptionIndependence`
   (`check_assumption_independence()`) and `checkAssumptionErrorNormality` (`check_assumption_error_normality()`), whose results are
   `AssumptionChecks`. Those of normality and homoskedasticity have R's plot as `figure` unless `plot` is false.
@@ -53,6 +57,10 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
 - Both are saved in the model file that R reads, and `Bart.bartMachineLoad` recognizes them (`ModelKind` has six new kinds). `SavedModel` has
   the new cases `extended` and `bcf`, so a `switch` over it without `default` must name them.
 - `Bart.bartMachineCV` with `verbose` also prints the messages of the model it builds, after the chosen setting, as R does.
+- The losses `.rmse` (the default) and `.logDensity` for regressions in `Bart.kFoldCv`, `bartMachineCV` and `bartMachineClassesCV`: the latter is minus the mean log predictive
+  density of the held-out responses (`CrossValidation.logDensity`, `pointwiseLogDensity`). `kFoldCv`, `bartMachineClassesCV` and `bartMachineExtendedCV` cross-validate
+  heteroskedastic models, with `heteroskedastic` and `numVarianceTrees` of their `extendedOptions:`, and `CvOptions.heteroskedasticCvs` compares them with the others; the model of
+  `bartMachineClassesCV` is then `.extended` if a heteroskedastic setting is chosen.
 - **`Bart.kFoldCv` is R's `k_fold_cv()` now, and its default loss for classification is the Brier score**, as in R: `CrossValidation.best` and
   `errors` were by the misclassification error, which `lossFunction: .misclassification` still gives. The engine computes the errors and the best point: `l1Err`,
   `l2Err`, `rmse`, `pseudoRsq`, or `confusionMatrix` (`ConfusionMatrix`), `misclassificationError`, `brierScore`, `logLoss`; `oosError` (`errors` is the

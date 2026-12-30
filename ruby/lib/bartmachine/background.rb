@@ -37,7 +37,7 @@ module BartMachine
     end
 
     # Ends the build early, and returns at once (R's bart_machine_stop()). {#bart_machine_wait} then gives the model with the draws that were made after the burn-in, the same number
-    # from every chain: the chains behind the furthest one first catch up with it, and those less than half as far are left out. It is the model that a run with its
+    # from every chain: the chains behind the furthest one first catch up with it, and the last ones that are less than half as far are left out. It is the model that a run with its
     # seed, num_chains and num_samples gives. A build that has ended stays as it is.
     # @param verbose [Boolean] print what R prints
     # @return [BartMachineBuild] this build

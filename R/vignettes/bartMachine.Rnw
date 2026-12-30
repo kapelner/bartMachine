@@ -847,9 +847,19 @@ ranges, where the noise of the cross-validated error is what limits the
 choice, but they did when more was searched.
 
 The hyperparameter $k$ can also be drawn along with the trees, so
-that one model averages over it: with \code{sample\_k = TRUE} the variance of the
-leaf values has an inverse gamma prior, as in \pkg{stochtree} (for classification centred, since version 2.3.0, on the
-variance that $k$ sets, as \pkg{stochtree}'s scale shrank too much where few of many predictors matter). On real classification data this
+that one model averages over it: with \code{sample\_k = TRUE} the variance $\sigsqmu$ of the
+leaf values, which $k$ otherwise fixes, has an inverse gamma prior and is drawn in every Gibbs iteration \citep{He2023}, as \pkg{stochtree} can do too. The prior is conjugate, so given the trees and
+the values $\mu_1, \ldots, \mu_L$ of all their $L$ leaves
+%
+\bneqn\label{eq:sample_k}
+\sigsqmu \sim \invgammanot{3}{\beta_\mu}, \qquad
+\sigsqmu ~|~ \treet{1}, \leaf_1, \ldots, \treet{m}, \leaf_m \sim \invgammanot{3 + \frac{L}{2}}{\beta_\mu + \frac{1}{2} \sum_{j=1}^{L} \mu_j^2}.
+\eneqn
+%
+Large leaf values thus raise $\sigsqmu$, which lowers $k$. In \code{fit\$ks} each draw is given as the $k$ that corresponds to it, $k = 3 / \sqrt{m \sigsqmu}$ for classification and
+$k = 0.5 / \sqrt{m \sigsqmu}$ for regression, whose response is scaled to a range of 1. For regression $\beta_\mu$ is the variance of that response divided by $2m$, as in \pkg{stochtree}. For
+classification it is, since version 2.3.0, $18 / (k^2 m)$ with the $k$ given, so that the prior mean of $\sigsqmu$ is the variance that this $k$ sets, as \pkg{stochtree}'s value $1/m$ shrank too much where few of many predictors
+matter. For binary classification a further step moves $k$ and all leaf values together, as $k$ alone mixes slowly. On real classification data drawing $k$
 lowered the Brier score about as much as cross-validating $k$ did, in a few percent of
 the time. For regression it made little difference. Since version 2.3.0 it is the default for
 binary classification (\code{sample\_k = NULL} means \code{TRUE} there and \code{FALSE} for regression and for
@@ -860,6 +870,10 @@ Since version 2.4.0 \code{bartMachineCV} can also compare the two: \code{sample\
 drawn $k$ to the fixed values, one more setting for each combination of the others, and \code{sparse\_cvs = c(TRUE, FALSE)}
 compares models with and without the sparse prior, which doubles the grid. Neither is in the default grid. In a study on 31 simulated and real problems (\texttt{calibration/cv\_grid\_study} in the repository), adding them, or $k = 7$, lowered the
 held-out error by at most 0.6\% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work.
+
+By default \code{bartMachineCV} judges a regression by the out-of-fold RMSE, which sees only the predicted mean. With \code{loss\_function = "log\_density"} (since version 2.4.0) it
+judges the whole predictive distribution instead, by the mean log predictive density of the held-out responses. On 29 simulated and real problems (\texttt{calibration/cv\_log\_density})
+this chose models whose held-out density was 5\% higher on average, with a standard error as large, so the RMSE remains the default. Neither loss can see credible intervals for $f(\bv{x})$ that are too narrow.
 
 \noindent Predictions are handled with the \texttt{predict} function. Below are fits for the first seven observations.
 %
@@ -1035,7 +1049,10 @@ constant variance and 100 for each design and $n$ otherwise. The standard error 
 Choosing \code{heteroskedastic = TRUE} because a test rejects uses the data twice, once to choose and once to fit, and a test can miss a
 moderate heteroskedasticity when $n$ is small. Since the heteroskedastic model contains the model with one $\sigma^2$, fitting it whenever
 prediction intervals matter is a simpler rule, at the cost of its longer run time; the tests and the residual plot then serve to see why the
-two models' intervals differ. For a positive, right-skewed response, a model of its logarithm is another remedy (Section~\ref{subsec:log_response}).
+two models' intervals differ. Since version 2.4.0 cross-validation can make the choice: \code{bartMachineCV(X, y, heteroskedastic\_cvs = c(FALSE, TRUE))} compares both kinds of models by their
+out-of-fold log predictive density. In a study on simulated and real data (\texttt{calibration/cv\_log\_density} in the repository) it took the heteroskedastic model in every replicate where the noise varied clearly, in 25\% where it varied little and in 1\% where it was
+constant, and the 95\% prediction intervals covered 93\% of the responses in the third of the rows with the most noise, against 85\% with one $\sigma^2$. The price can be a worse mean: on 3 of 10 real data
+sets the held-out RMSE of the chosen model was 23\% to 31\% higher than with the default choice, so keep the RMSE when only the predicted mean matters. For a positive, right-skewed response, a model of its logarithm is another remedy (Section~\ref{subsec:log_response}).
 
 \subsubsection{Independence of the rows}\label{subsubsec:independence}
 

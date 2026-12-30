@@ -104,7 +104,7 @@ A stopped model has the draws made after the burn-in, the same number from every
 
 ```swift
 var tries = CvOptions()
-(tries.numTreesCvs, tries.kCvs, tries.kFolds) = ([50, 200], [2, 3, 5], 5)                // or tries.search = .bayesopt
+(tries.numTreesCvs, tries.kCvs, tries.kFolds) = ([50, 200], [2, 3, 5], 5)                // or tries.search = .bayesopt; also sampleKCvs, sparseCvs, heteroskedasticCvs
 let tuned = try Bart.bartMachineCV(x, .numeric(y), options: options, cvOptions: tries, run: RunOptions(verbose: true))
 let errors = try tuned.cvStats.vector("oos_error")                 // of the settings tried, best first
 let mean = try tuned.model.predict(newData)
@@ -112,6 +112,12 @@ let mean = try tuned.model.predict(newData)
 
 `Bart.kFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.varSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `verbose` prints R's messages and warnings; without it nothing is printed.
+
+For regression, the loss `.logDensity` of both chooses by minus the mean log predictive density of the held-out responses, on the scale of the response, which judges the whole
+predictive distribution, not only its mean (`logDensity` and `pointwiseLogDensity` of `kFoldCv`). `CvOptions.heteroskedasticCvs = [false, true]` compares models with a constant
+variance of the noise with heteroskedastic ones, by that loss unless another is given. The chosen model can then be of two kinds, so this is for `Bart.bartMachineClassesCV`, whose
+model is `.bart` or `.extended`. `ExtendedOptions.heteroskedastic` as `extendedOptions:` of `kFoldCv`, `bartMachineClassesCV` or `bartMachineExtendedCV` makes all models
+heteroskedastic.
 `RunOptions(printTreeIllustrations: true)` draws the trees of a new model to PNG files in the working directory, one per posterior
 sample.
 
@@ -158,6 +164,31 @@ let use = try model.tidy()                                           // how much
 
 `summaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy` and `augment`.
 
+## Checks of a fitted model
+
+R's seven checks of 2.4.0 are methods of every kind of model (`FittedModel`), which refuse, with R's reason, the kinds they are not for. Except for `checkExtrapolation` they
+predict each fold of the training data by a model of the others, or new data that you give, and all return a `ModelCheck`.
+
+```swift
+let check = try model.checkCalibration(training: x, kFolds: 5, seed: 1)     // x: the data the model was fitted to; R's arguments and defaults
+print(check)                                                              // what R prints; check.text(digits: 5) with 5 digits
+let pValues = try check.table?.numbers("p_value")                         // R's tables and arrays by name; those that a check does not have are nil
+let png = try check.figure?.png(width: 800, height: 700)                  // R's plot, unless plot is false
+```
+
+| Method | Question |
+|---|---|
+| `checkCalibration` | Are the predictive distributions, or the probabilities of the classes, right? |
+| `logPredictiveDensity` | How likely are new responses? To compare models with |
+| `checkPosteriorPredictive` | Are statistics of the responses, also your own (`Statistic(name: "name") { y in ... }`), like those of simulated ones? |
+| `checkSurvivalPredictions` | How good are predicted survival curves? |
+| `checkCausalAssumptions` | Do the propensity scores overlap, are the covariates balanced, how strong would a hidden confounder have to be? |
+| `checkSystematicErrorRegions` | Where are the predictions wrong on average? |
+| `checkExtrapolation` | Which new rows are unlike the training data? |
+
+A model loaded from a file has no training data: leave `training` out and give new data, `newData` with `newY` (`checkSurvivalPredictions`: `newTime` and `newEvent`).
+The other three checks need a model that was fitted in this program.
+
 ## Indexing
 
 Every index the package takes or returns counts from 0, as Swift does: posterior draws, trees, nodes (0 is the root) and their `left`
@@ -165,7 +196,8 @@ daughters, `split_feature` and other features, the leaves of `BartModel.leaves`,
 rows and chains of `BartModel.bartMachineConvergenceDiagnostics` (its `rows:`, and `row`, `rows`, `chains_f` in its values), and `record_time` of the
 person-time records of `WrapperModel.fitResults()` and `WrapperModel.recurrent` (the position in the grid `times` of `summary()`). Where R or
 the C interface counts from 1 the package converts. The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a
-leaf, is NaN. The printed text of the convergence diagnostics is R's, so it numbers rows from 1.
+leaf, is NaN. The printed text of the convergence diagnostics is R's, so it numbers rows from 1. `nearest` of `checkExtrapolation` is an index of a training row, from 0; the folds and the regions of a `ModelCheck` are numbers as
+R prints them, from 1.
 
 ## For AI coding agents
 

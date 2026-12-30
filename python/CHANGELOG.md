@@ -7,6 +7,9 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 
 - Models built in the background, as in R: `wait=False` of `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` returns a `BartMachineBuild` at once. Its
   `bart_machine_progress` tells how far it is, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
+- R's checks of fitted models, as methods of every kind of model: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (also with functions of one's own as
+  statistics), `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`. They give R's numbers for the same seed, in a `ModelCheck` with R's
+  tables as dicts of columns, its text (`print()`) and its plots, drawn with matplotlib or, without it, by the engine. The estimators of `bartmachine.sklearn` have those that fit them.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`check_loss`, `PseudoR1`, `share_below`); there are credible but no prediction intervals.

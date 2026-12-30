@@ -212,7 +212,7 @@ export class BartMachineBuild<Model = BartMachine | ExtendedModel> {
   bartMachineProgress(options?: { verbose?: boolean }): BuildProgress;
   /**
    * R's `bart_machine_stop()`: ends the build early, and returns at once. `bartMachineWait` then gives the model with the draws that were made after the burn-in, the same number
-   * from every chain: the chains behind the furthest one first catch up with it, and those less than half as far are left out. It is the model that a run with its seed,
+   * from every chain: the chains behind the furthest one first catch up with it, and the last ones that are less than half as far are left out. It is the model that a run with its seed,
    * chains and samples gives. A build that has ended stays as it is.
    */
   bartMachineStop(options?: { verbose?: boolean }): this;
@@ -594,6 +594,229 @@ interface CheckOptions extends CallOptions {
   /** Of the random numbers of the check */
   seed?: number;
 }
+/** What the checks of a fitted model take besides their own options ({@link ModelChecks}) */
+export interface ModelCheckOptions extends CallOptions {
+  /** The share of the work that is done; returning false stops the check */
+  onProgress?: (share: number) => boolean | void;
+  /**
+   * The folds of the training data, each of which is predicted by a model of the others: their number (5), or `Infinity` to leave out one row at a time. Without effect where
+   * new data are given.
+   */
+  kFolds?: number;
+  /** The fold of every training row, any whole numbers, instead of random ones */
+  foldsVec?: ArrayLike<number>;
+  /** Of the folds, the models of the folds and the simulated numbers; by default a fresh one */
+  seed?: number;
+}
+interface PlotCheckOptions extends ModelCheckOptions {
+  /** Of the intervals: 0.95, but of `checkCausalAssumptions` that of the model */
+  confLevel?: number;
+  /** Whether the result has R's plot, as `figure` or `figures` (true) */
+  plot?: boolean;
+}
+/** Data that the model was not fitted to, instead of the folds of the training data */
+export interface HeldOutRows {
+  newData?: Data;
+  /** The response of each row of newData; of a classification, ordinal or multiclass model the labels */
+  newY?: ArrayLike<Label | null>;
+  /** Count models: the exposure of each row, or one for all */
+  newExposure?: ArrayLike<number> | number;
+}
+interface CensoredRows extends HeldOutRows {
+  /** Models with censored responses: the upper end of each, `Infinity` for a right-censored one. By default all are observed. */
+  newYUpper?: ArrayLike<number>;
+}
+/** Of {@link ModelChecks.checkCalibration} */
+export interface CalibrationOptions extends PlotCheckOptions, CensoredRows {
+  /** The bins of the histogram, or the points of each class (10) */
+  numBins?: number;
+}
+/** Of {@link ModelChecks.logPredictiveDensity} */
+export interface LogDensityOptions extends ModelCheckOptions, CensoredRows {}
+/** A statistic that the engine has, or a function of the responses that gives a number */
+export type Statistic = "mean" | "variance" | "skewness" | "min" | "max" | "share_zeros" | ((y: Float64Array) => number);
+/** Of {@link ModelChecks.checkPosteriorPredictive} */
+export interface PosteriorPredictiveOptions extends PlotCheckOptions {
+  /** One or more statistics; an object gives them names, as `{ above: (y) => y.filter((v) => v > 2).length }`. By default R's choice for the kind of model. */
+  statistics?: Statistic | Record<string, Statistic> | (Statistic | Record<string, Statistic>)[];
+  /** Whether the responses are simulated from the model itself (the default) or, for each fold, from a model of the others */
+  predictions?: "in_sample" | "out_of_fold";
+  /** The sets of simulated responses (1000) */
+  numDraws?: number;
+}
+/** Of {@link ModelChecks.checkSurvivalPredictions} */
+export interface SurvivalCheckOptions extends PlotCheckOptions {
+  /** Subjects that the model was not fitted to, with their times and whether each is of an event (1) or censored (0): all three or none */
+  newData?: Data;
+  newTime?: ArrayLike<number>;
+  newEvent?: ArrayLike<number | boolean>;
+  /** Increasing times at which the survival is compared; by default chosen from the data */
+  times?: ArrayLike<number> | number;
+  /** The groups of predicted risk (3) */
+  numGroups?: number;
+  /** Whether a regression with censored responses is of the logarithm of the time (true) */
+  logScale?: boolean;
+}
+/** Of {@link ModelChecks.checkCausalAssumptions} */
+export interface CausalCheckOptions extends PlotCheckOptions {
+  /** The effect whose weights are used (`ATE`) */
+  estimand?: "ATE" | "ATT" | "ATC";
+  /** The propensity scores of the training rows, or `"model"` for those of the model's own; by default those given to the model, or else out of fold */
+  propensity?: ArrayLike<number> | "model";
+}
+/** Of {@link ModelChecks.checkSystematicErrorRegions} */
+export interface ErrorRegionOptions extends PlotCheckOptions, HeldOutRows {
+  /** Other columns to search in, a row for each record; by default the columns of the model */
+  searchIn?: Data;
+  /** The splits that define a region, at most (2) */
+  maxDepth?: number;
+  /** The records of a region, at least; by default the larger of 10 and 5% of the records */
+  minSize?: number;
+  /** The sign flips of the test (199) */
+  numSignFlips?: number;
+}
+
+/**
+ * The result of a check of a fitted model ({@link ModelChecks}). Its tables are arrays of records, e.g. for `console.table()`, whose columns have R's names. NaN is R's NA. `String(check)`
+ * (and `console.log` in Node) is what R prints of it.
+ */
+export class ModelCheck {
+  protected constructor();
+  /** The fold of each training row, from 1 as in R; only where folds were used */
+  readonly folds?: Float64Array;
+  /** What R prints, line for line, with `digits` significant digits (R's default: 3 of the checks of survival and causal models, 7 of the others) */
+  text(digits?: number): string;
+  toString(): string;
+}
+interface OneFigure {
+  /** R's plot; null with `plot: false` */
+  readonly figure: Figure | null;
+  /** The same, also of a check that was made with `plot: false` */
+  plot(): Figure;
+}
+interface CalibrationRow {
+  test: string;
+  statistic: number;
+  /** NaN if the test has none */
+  df: number;
+  p_value: number;
+  n: number;
+}
+/** Of a regression, a count or a hurdle model: whether the responses look like draws from their predictive distributions */
+export interface CalibrationCheck extends ModelCheck, OneFigure {
+  /** The tests; `level`: only of classes, the label that the row is of */
+  readonly table: (CalibrationRow & { level?: string })[];
+  /** The probability integral transform of each record: uniform for a calibrated model. This and the next two are not there for classes. */
+  readonly pit?: Float64Array;
+  /** Its histogram, with the interval in which a bin of a calibrated model is */
+  readonly histogram?: { from: number; to: number; density: number; lower: number; upper: number }[];
+  /** The share of the responses in their central prediction intervals, for the levels 0.01, ..., 0.99 */
+  readonly coverage?: { level: number; coverage: number; lower: number; upper: number }[];
+  /** Classes only: the points of the plot, mean predicted probability against observed share */
+  readonly bins?: { level: string; predicted: number; observed: number; lower: number; upper: number; n: number }[];
+  /** Classes only: for each label that is checked, the mean distance of the points from the diagonal */
+  readonly calibrationError?: Record<string, number>;
+  /** Classes only: the held-out probabilities, records x `levels` */
+  readonly pHat?: Matrix;
+  /** Classes only: the labels, the class whose probability is predicted first or those of an ordinal model from the lowest */
+  readonly levels?: string[];
+}
+export interface LogPredictiveDensity extends ModelCheck {
+  /** One record: the sum of the log densities of the held-out responses, its standard error, their mean and number */
+  readonly table: { log_density: number; se: number; mean: number; n: number }[];
+  readonly pointwise: Float64Array;
+}
+export interface PosteriorPredictiveCheck extends ModelCheck, OneFigure {
+  /** A record per statistic: of the data, and of the simulated sets their mean and central interval */
+  readonly table: { statistic: string; observed: number; mean: number; lower: number; upper: number; p_value: number; num_draws: number }[];
+  /** Simulated sets x statistics */
+  readonly replicated: Matrix;
+}
+export interface SurvivalCheck extends ModelCheck {
+  readonly title: string;
+  readonly summary: { measure: string; estimate: number; lower: number; upper: number }[];
+  readonly riskGroups: { group: string | number; n: number; observed: number; expected: number; statistic: number; p_value: number }[];
+  readonly brier: { time: number; brier: number; brier_km: number; scaled_brier: number }[];
+  /** Predicted survival and that of Kaplan and Meier (`observed`), by group of risk and time */
+  readonly curves: { group: string | number; time: number; predicted: number; observed: number; lower: number; upper: number; at_risk: number }[];
+  /** The held-out survival, subjects x the times of `brier` */
+  readonly survival: Matrix;
+  /** null with `plot: false` */
+  readonly figures: { brier: Figure; riskGroups: Figure } | null;
+  plot(): { brier: Figure; riskGroups: Figure };
+}
+export interface CausalCheck extends ModelCheck {
+  readonly title: string;
+  /** The propensity scores of each arm; `outside`: beyond those of the other arm, `flagged`: left out by the model's rule of overlap */
+  readonly overlap: { arm: string; n: number; effective_n: number; min: number; median: number; max: number; outside: number; flagged: number }[];
+  readonly balance: {
+    covariate: string; mean_treated: number; mean_control: number; difference: number; weighted_difference: number; variance_ratio: number; weighted_variance_ratio: number;
+  }[];
+  /** How strong an unmeasured confounder would have to be to explain the effect away */
+  readonly sensitivity: {
+    estimand: string; estimate: number; lower: number; upper: number; bias_estimate: number; bias_interval: number; strength_estimate: number; strength_interval: number;
+  }[];
+  readonly benchmarks: { covariate: string; difference: number; effect: number; bias: number }[];
+  /** The score and the weight of each unit */
+  readonly propensity: Float64Array;
+  readonly weights: Float64Array;
+  /** null with `plot: false` */
+  readonly figures: { overlap: Figure; balance: Figure; sensitivity: Figure } | null;
+  plot(): { overlap: Figure; balance: Figure; sensitivity: Figure };
+}
+export interface ErrorRegionCheck extends ModelCheck, OneFigure {
+  readonly table: { region: string; n: number; mean_error: number; lower: number; upper: number; statistic: number; p_value: number; share_of_mse: number }[];
+  /** The held-out error of each record */
+  readonly errors: Float64Array;
+  /** The region of each record: the row of `table`, from 1 as in R */
+  readonly regionOfRecord: Float64Array;
+}
+export interface ExtrapolationCheck extends ModelCheck, OneFigure {
+  /**
+   * A record per new row: `flagged`, whether its dissimilarity is above the threshold (null: not known), `nearest`, the training row that is most like it, from 0 as JavaScript counts
+   * (the printed text counts from 1, as R's), and `outside`, the columns whose values the training data do not reach
+   */
+  readonly table: { dissimilarity: number; flagged: boolean | null; nearest: number; outside: string }[];
+  readonly threshold: number;
+  /** The dissimilarity of each training row from the others */
+  readonly training: Float64Array;
+  /** The weight of each feature in the dissimilarity, its share of the splits */
+  readonly weights: Record<string, number>;
+}
+
+/**
+ * R's checks of a fitted model, which every class of models has: what a check does not support is a {@link BartError} that says why. `x` is the training data, which a model does not keep. It can
+ * be null where new data are given. A loaded model does not know its response, so it can only be checked at new data (`checkCalibration`, `logPredictiveDensity`, `checkSystematicErrorRegions` and
+ * `checkSurvivalPredictions`). All give R's numbers for the same seed. The rows are predicted out of fold, by models of the other folds, so a check takes about as long as `kFolds` fits.
+ */
+export interface ModelChecks {
+  /**
+   * R's `check_calibration()`: whether the predicted probabilities of classes, ordinal or not, are the shares that occur, or the predictive distributions of a regression, count or hurdle model
+   * have the responses where they should. Small p-values speak against it.
+   */
+  checkCalibration(x: Data | null, options?: CalibrationOptions): Promise<CalibrationCheck>;
+  /** R's `log_predictive_density()`: the log density (or probability) of the held-out responses, to compare models of the same response. Larger is better. */
+  logPredictiveDensity(x: Data | null, options?: LogDensityOptions): Promise<LogPredictiveDensity>;
+  /** R's `check_posterior_predictive()` of a regression, count or hurdle model: statistics of the responses against those of responses that the model simulates. */
+  checkPosteriorPredictive(x: Data, options?: PosteriorPredictiveOptions): Promise<PosteriorPredictiveCheck>;
+  /**
+   * R's `check_survival_predictions()` of a survival model, or of a regression with right-censored times (of their logarithm unless `logScale` is false): discrimination, Brier score, and the
+   * predicted against the observed survival in groups of risk.
+   */
+  checkSurvivalPredictions(x: Data | null, options?: SurvivalCheckOptions): Promise<SurvivalCheck>;
+  /** R's `check_causal_assumptions()` of a causal model or a causal forest: overlap, balance of the covariates, sensitivity to an unmeasured confounder. x: the covariates */
+  checkCausalAssumptions(x: Data, options?: CausalCheckOptions): Promise<CausalCheck>;
+  /** R's `check_systematic_error_regions()`: regions of the covariates where the model predicts too low or too high on average */
+  checkSystematicErrorRegions(x: Data | null, options?: ErrorRegionOptions): Promise<ErrorRegionCheck>;
+  /** R's `check_extrapolation()`: which rows of newData are unlike the training data, so that their predictions are extrapolations */
+  checkExtrapolation(x: Data, newData: Data, options?: { plot?: boolean } & CallOptions): Promise<ExtrapolationCheck>;
+}
+export interface BartMachine extends ModelChecks {}
+export interface MulticlassModel extends ModelChecks {}
+export interface ExtendedModel extends ModelChecks {}
+export interface WrapperModel extends ModelChecks {}
+export interface BcfModel extends ModelChecks {}
+
 export type HomoskedasticityTest = "breusch_pagan" | "white" | "bart";
 /** Of {@link BartMachine.checkAssumptionHomoskedasticity} */
 export interface HomoskedasticityOptions extends CheckOptions {
@@ -1037,10 +1260,11 @@ export interface CrossValidation<P = Matrix> {
   folds: Int32Array;
   /**
    * Per point, by R's names: `L1_err`, `L2_err`, `rmse`, `PseudoRsq` or, for classification, `misclassification_error` (rounded to 3 decimals, as in R),
-   * `brier_score`, `log_loss`; ordinal also `ranked_probability_score`; with `quantile` instead `check_loss`, `PseudoR1`, `share_below`
+   * `brier_score`, `log_loss`; ordinal also `ranked_probability_score`; with `quantile` instead `check_loss`, `PseudoR1`, `share_below`; with lossFunction
+   * "log_density" also `log_density`, the mean log predictive density of the responses on the scale of y (larger is better)
    */
   errors: Record<string, Float64Array>;
-  /** Per point, the error that `best` minimizes: the RMSE, the check loss with `quantile` or, for classification, that of `lossFunction` */
+  /** Per point, the error that `best` minimizes: the RMSE, the check loss with `quantile` or that of `lossFunction` (minus `log_density`) */
   oosError: Float64Array;
   /** The point (from 0) with the smallest `oosError`, the first of ties; null if it is defined for none */
   best: number | null;
@@ -1051,9 +1275,16 @@ export interface CrossValidation<P = Matrix> {
   confusionMatrices: Matrix[] | null;
   /** The class whose probability is predicted, then the other; ordinal: the levels from the lowest; null for a regression */
   confusionLabels: Label[] | null;
+  /** With lossFunction "log_density", rows x points: the log predictive density of every response, on the scale of y; otherwise null */
+  pointwiseLogDensity: Matrix | null;
 }
-/** What the choice among classification models minimizes (R's loss_function); for regression it is always the RMSE */
+/** What the choice among classification models minimizes (R's loss_function) */
 export type Loss = "brier" | "log" | "misclassification";
+/**
+ * The same for regression: "rmse" (the default), or "log_density", minus the mean log predictive density of the held-out responses on the scale of y, which
+ * judges the whole predictive distribution and not only the mean. The models of the folds then have other seeds, as in R
+ */
+export type RegressionLoss = "rmse" | "log_density";
 /** The same for an ordinal response, with the ranked probability score, the sum over the cutpoints of the Brier scores of P(y <= level), which is then the default */
 export type OrdinalLoss = Loss | "rps";
 /**
@@ -1070,13 +1301,14 @@ export interface OrdinalResponse extends PartOptions {
  * Out-of-fold predictions and their errors (R's `k_fold_cv()`) for every combination of the values in the grid (the first name varying slowest), or for
  * every point of a list of points (e.g. to pair nu and q, as R's nu_q_cvs). foldsVec: the fold, 0, ..., kFolds - 1 (kFolds: 5), of every row; by
  * default at random. lossFunction ("brier"): what decides the best point of a classification; probRuleClass (0.5): the class is predicted where its probability is above
- * it. As in R, the models of the folds of a regression have one chain unless numChains is given. {@link bartMachineCV} also builds the model with the best setting.
+ * it. For a regression it is "rmse" (the default) or "log_density" ({@link RegressionLoss}), and heteroskedastic: true makes the standard deviation of the noise
+ * depend on the predictors by a forest of numVarianceTrees (50) trees, as in {@link bartMachineExtended}; nu and q have no effect then. As in R, the models of the folds of a regression have one chain unless numChains is given. {@link bartMachineCV} also builds the model with the best setting.
  */
 export function kFoldCv(
   x: Data,
   y: ArrayLike<Label>,
   grid?: Grid | { [K in keyof Grid]?: number }[],
-  options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss; probRuleClass?: number },
+  options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss | RegressionLoss; probRuleClass?: number; heteroskedastic?: boolean; numVarianceTrees?: number },
 ): Promise<CrossValidation>;
 /** Of an ordinal response: the grid has no nu and q, and lossFunction is "rps" by default */
 export function kFoldCv(
@@ -1111,8 +1343,8 @@ export interface CvOptions {
   kFolds?: number;
   /** The fold, 0, ..., kFolds - 1, of every row; by default at random, from the seed */
   foldsVec?: ArrayLike<number>;
-  /** What classification minimizes ("brier") */
-  lossFunction?: Loss;
+  /** What is minimized: "brier" by default for classification, "rmse" for regression, or "log_density" there with both values of heteroskedasticCvs */
+  lossFunction?: Loss | RegressionLoss;
   /** The probability above which the class is predicted, for the misclassification loss (0.5) */
   probRuleClass?: number;
   /** "grid" (the default) tries every combination; the others search between the smallest and the largest of the values */
@@ -1124,14 +1356,26 @@ export interface CvOptions {
   /** Settings that differ in (nu, q) only share their models where that is accurate (true) */
   shareModels?: boolean;
 }
+/** Of {@link bartMachineCV} of a regression: the noise of the models. Give heteroskedastic or heteroskedasticCvs, not both */
+export interface NoiseCvOptions {
+  /**
+   * [false, true] compares models with a constant variance of the noise with those of `heteroskedastic`, by lossFunction "log_density" unless another is given.
+   * nu and q have no effect on the latter, so only the first pair of nuQCvs is tried with them
+   */
+  heteroskedasticCvs?: ArrayLike<boolean>;
+  /** In all models the standard deviation of the noise depends on the predictors, by a forest of its own, as in {@link bartMachineExtended} */
+  heteroskedastic?: boolean;
+  /** The trees of that forest (50) */
+  numVarianceTrees?: number;
+}
 /** What {@link bartMachineCV} gives: the model, and how its setting was chosen */
 export interface CvFit<M = BartMachine | MulticlassModel | ExtendedModel> {
   /** Of all rows with the best setting: a model like any other */
   model: M;
   /**
    * The settings tried, in the order of their errors, the chosen one first (R's `cv_stats`), as columns: `k`, `nu`, `q`, `num_trees`, `oos_error`,
-   * `percent_diff` (from the lowest), `alpha`, `num_cuts` (NaN: the values of the data), `share` (of the length of the chains that the error is from; only
-   * settings with 1 are chosen), and with two values of `sampleKCvs` or `sparseCvs` also `sample_k` or `sparse` (1 or 0). Of several classes: `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`, `oos_error`, `percent_diff`.
+   * `percent_diff` (from the lowest; for "log_density", whose errors can have any sign, that of the exponentials), `alpha`, `num_cuts` (NaN: the values of the data), `share` (of the length of the chains that the error is from; only
+   * settings with 1 are chosen), and with two values of `sampleKCvs`, `sparseCvs` or `heteroskedasticCvs` also `sample_k`, `sparse` or `heteroskedastic` (1 or 0). Of several classes: `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`, `oos_error`, `percent_diff`.
    */
   cvStats: Record<string, Float64Array>;
   /** The fold of every row, from 0 */
@@ -1145,13 +1389,26 @@ export interface CvFit<M = BartMachine | MulticlassModel | ExtendedModel> {
 /**
  * R's `bartMachineCV()`: tries settings of the hyperparameters by cross-validation and builds the model of all rows with the best one. The other options are
  * those of {@link bartMachine}, but for numTrees, k, nu and q, which are chosen here. A y of three or more classes gives a multiclass model (whose options it then
- * takes too), with a grid of numTreesCvs, kCvs and alphaCvs only. `responseTransform: "log"` gives an {@link ExtendedModel}; the errors are then those of log(y), as in R.
+ * takes too), with a grid of numTreesCvs, kCvs and alphaCvs only. `responseTransform: "log"` gives an {@link ExtendedModel}; the errors are then those of log(y), as in R,
+ * but "log_density" is of the density of y. With {@link NoiseCvOptions} the model is an {@link ExtendedModel} if the chosen one is heteroskedastic, else a {@link BartMachine}.
  */
 export function bartMachineCV(
   x: Data,
   y: ArrayLike<number>,
-  options: CvFitOptions & CvOptions & IllustrationOptions & { responseTransform: "log" },
+  options: CvFitOptions & CvOptions & IllustrationOptions & NoiseCvOptions & { responseTransform: "log" },
 ): Promise<CvFit<ExtendedModel>>;
+/** Every model is heteroskedastic */
+export function bartMachineCV(
+  x: Data,
+  y: ArrayLike<number>,
+  options: CvFitOptions & CvOptions & IllustrationOptions & Omit<NoiseCvOptions, "heteroskedasticCvs"> & { heteroskedastic: true },
+): Promise<CvFit<ExtendedModel>>;
+/** The chosen model may be heteroskedastic, an {@link ExtendedModel}, or not: ask with `instanceof` */
+export function bartMachineCV(
+  x: Data,
+  y: ArrayLike<number>,
+  options: CvFitOptions & CvOptions & IllustrationOptions & Omit<NoiseCvOptions, "heteroskedastic"> & { heteroskedasticCvs: ArrayLike<boolean> },
+): Promise<CvFit<BartMachine | ExtendedModel>>;
 /** Of an ordinal response: any search, without nuQCvs; lossFunction is "rps" by default, and with the link "cloglog" kCvs has one value, as its prior has no k */
 export function bartMachineCV(
   x: Data,
@@ -1162,7 +1419,7 @@ export function bartMachineCV(x: Data, y: ArrayLike<number>, options?: CvFitOpti
 export function bartMachineCV(
   x: Data,
   y: ArrayLike<Label>,
-  options?: (CvFitOptions | Omit<MulticlassFitOptions, "numTrees" | "k" | "nu" | "q">) & CvOptions & IllustrationOptions,
+  options?: (CvFitOptions | Omit<MulticlassFitOptions, "numTrees" | "k" | "nu" | "q">) & CvOptions & IllustrationOptions & NoiseCvOptions,
 ): Promise<CvFit>;
 /** The options of {@link bartMachine} that {@link bartMachineCV} does not choose */
 export type CvFitOptions = Omit<FitOptions, "numTrees" | "k" | "nu" | "q">;
@@ -1177,7 +1434,7 @@ export interface Image {
 export interface ImageSize {
   /** 800 by default; 50 to 20000 */
   width?: number;
-  /** 600 by default */
+  /** 600 by default, more for a check of a model with many panels */
   height?: number;
   /** Enlarges texts, marks and lines: 2 for screens of high density */
   scale?: number;

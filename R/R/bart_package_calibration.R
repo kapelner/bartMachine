@@ -165,7 +165,7 @@ check_new_responses = function(object, kind, new_data, new_y, new_exposure = NUL
 		stop("new_y must be positive: the model is one of log(y).", call. = FALSE)
 	}
 	assert_numeric(new_y_upper, any.missing = FALSE, len = length(new_y), null.ok = TRUE)
-	if (!is.null(new_y_upper) && (kind != "regression" || is.null(object$additions$upper) || any(new_y_upper < new_y))){
+	if (!is.null(new_y_upper) && (kind != "regression" || !has_censored_response(object) || any(new_y_upper < new_y))){
 		stop("new_y_upper is for models built with censored or y_upper, and must not be below new_y.", call. = FALSE)
 	}
 	if (!is.null(new_exposure) && kind != "count"){
@@ -223,6 +223,7 @@ with_levels = function(probabilities, bart_machine){
 #' @details
 #' \strong{Which predictions are used.} Predictions of the training data by the model itself look better than they are. So by default the training data are
 #' divided into \code{k_folds} folds, and each fold is predicted by a model with the settings of \code{bart_machine} (and one chain) fitted to the others.
+#' A count model's default \code{prior_sd} comes from all of its counts, and the models of the folds keep it, so held-out counts have a slight influence on that one setting.
 #' With \code{new_data} and \code{new_y} the model itself predicts these data, which must not be those it was fitted to, and nothing is refitted.
 #'
 #' \strong{Classification.} The plot shows the observed share of each level against its predicted probability, for groups of about equally many records
@@ -370,7 +371,7 @@ probability_calibration_plot = function(bins, y_levels, conf_level){
 		ggplot2::geom_linerange(ggplot2::aes(ymin = lower, ymax = upper), color = "blue") +
 		ggplot2::geom_point(color = "blue") +
 		ggplot2::coord_cartesian(xlim = c(0, 1), ylim = c(0, 1)) +
-		ggplot2::labs(title = paste0("Assessment of Calibration\nHeld-out probabilities, with ", format(100 * conf_level), "% intervals of the observed shares"),
+		ggplot2::labs(title = paste0("Assessment of Calibration\nHeld-out probabilities, with ", format(100 * conf_level), "% intervals"),
 			x = if (length(y_levels) == 1) paste0("Predicted Probability of \"", y_levels, "\"") else "Predicted Probability", y = "Observed Share")
 	if (length(y_levels) > 1) out + ggplot2::facet_wrap(~ level) else out
 }

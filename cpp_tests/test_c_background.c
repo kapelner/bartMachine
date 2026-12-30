@@ -129,8 +129,43 @@ static unsigned char* bytes_of(any_model m, size_t* size) {
   return bytes;
 }
 
-/* The models have the same file, sampler record and in-sample results. Frees them */
-static void same_and_free(any_model a, any_model b) {
+/* A check of a model that fits models again, to parts of the training data. NULL: refused, as for a quantile */
+static bart_results* out_of_fold_check(any_model m) {
+  bart_table* t = bart_table_new(N);
+  OK(bart_table_add_numbers(t, "x1", x1));
+  OK(bart_table_add_numbers(t, "x2", x2));
+  OK(bart_table_add_factor(t, "g", group, groups, 3));
+  bart_check_options o;
+  bart_check_options_default(&o, sizeof o);
+  o.k_folds = 2;
+  o.has_seed = 1;
+  o.seed = 5;
+  bart_results* out = NULL;
+  const bart_status status = bart_check_calibration(m.model ? BART_OF_MODEL : BART_OF_EXTENDED, m.model ? (const void*)m.model : (const void*)m.extended, t, &o, 2, NULL,
+                                                    NULL, &out);
+  bart_table_free(t);
+  CHECK((status == BART_OK) == (out != NULL));
+  return out;
+}
+
+static void same_results_and_free(bart_results* a, bart_results* b) {
+  CHECK(bart_results_count(a) == bart_results_count(b) && bart_results_count(a) >= 1);
+  for (int32_t i = 0; i < bart_results_count(a); i++) {
+    const int64_t length = bart_results_length(a, i);
+    CHECK(length == bart_results_length(b, i));
+    CHECK(length == 0 || memcmp(bart_results_values(a, i), bart_results_values(b, i), (size_t)length * sizeof(double)) == 0);
+  }
+  bart_results_free(a);
+  bart_results_free(b);
+}
+
+/* The models have the same file, sampler record and in-sample results, and a check that fits like models again gives the same. Frees them */
+static void same_and_free(int kind, any_model a, any_model b) {
+  bart_results *check_a = out_of_fold_check(a), *check_b = out_of_fold_check(b);
+  CHECK((check_a == NULL) == (kind == QUANTILE) && (check_b == NULL) == (kind == QUANTILE));
+  if (check_a) {
+    same_results_and_free(check_a, check_b);
+  }
   size_t size_a = 0, size_b = 0;
   unsigned char *in_a = bytes_of(a, &size_a), *in_b = bytes_of(b, &size_b);
   CHECK(size_a == size_b && memcmp(in_a, in_b, size_a) == 0);
@@ -140,13 +175,7 @@ static void same_and_free(any_model a, any_model b) {
     bart_results *ra, *rb;
     OK(bart_extended_fit_results(a.extended, &ra));
     OK(bart_extended_fit_results(b.extended, &rb));
-    CHECK(bart_results_count(ra) == bart_results_count(rb) && bart_results_count(ra) >= 1);
-    for (int32_t i = 0; i < bart_results_count(ra); i++) {
-      CHECK(bart_results_length(ra, i) == bart_results_length(rb, i));
-      CHECK(memcmp(bart_results_values(ra, i), bart_results_values(rb, i), (size_t)bart_results_length(ra, i) * sizeof(double)) == 0);
-    }
-    bart_results_free(ra);
-    bart_results_free(rb);
+    same_results_and_free(ra, rb);
     OK(bart_extended_trees(a.extended, &a.model));
     OK(bart_extended_trees(b.extended, &b.model));
   }
@@ -205,7 +234,7 @@ int main(void) {
     CHECK(progress_of(build, "progress") == 1 && progress_of(build, "num_samples_completed") == 41 && progress_of(build, "num_samples") == 41);
     CHECK(progress_of(build, "done") == 1 && progress_of(build, "stopped") == 0 && progress_of(build, "failed") == 0);
     CHECK(isnan(progress_of(build, "time_remaining_estimate")));
-    same_and_free(wait_for(build), run(kind, settings(41, 2), NULL));
+    same_and_free(kind, wait_for(build), run(kind, settings(41, 2), NULL));
     OK(bart_build_stop(build, &was_running));
     CHECK(was_running == 0 && strstr(bart_build_stop_text(0), "Nothing to stop"));
     text_of(build, 0, text, sizeof text);
@@ -215,7 +244,7 @@ int main(void) {
     }
     bart_build_free(build);
     /* the model outlives the build */
-    same_and_free(built, run(kind, settings(41, 2), NULL));
+    same_and_free(kind, built, run(kind, settings(41, 2), NULL));
   }
 
   /* a stopped model is that of a shorter run */
@@ -237,7 +266,7 @@ int main(void) {
     text_of(build, 0, text, sizeof text);
     CHECK(strstr(text, "(stopped)"));
     bart_build_free(build);
-    same_and_free(stopped, run(kind, o, NULL));
+    same_and_free(kind, stopped, run(kind, o, NULL));
   }
 
   /* stopped in the burn-in: an error, and no model */

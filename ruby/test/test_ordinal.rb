@@ -129,7 +129,7 @@ class TestOrdinal < Minitest::Test
     refused.call(/levels/) { BartMachine.k_fold_cv(X, TestExtended::Y, ordinal_link: "cloglog", **options) }
     refused.call(/ordinal/) { BartMachine.k_fold_cv(X, Y, levels: LEVELS, classification: true, **options) }
     refused.call(/nu and q/) { BartMachine.k_fold_cv(X, Y, { nu: [3] }, levels: LEVELS, **options) }
-    refused.call(/loss_function/) { BartMachine.k_fold_cv(X, TestExtended::Y, loss_function: "rps", **options) }
+    refused.call(/for ordinal responses/) { BartMachine.k_fold_cv(X, TestExtended::Y, loss_function: "rps", **options) }
     refused.call(/k has no effect/) { BartMachine.bart_machine_cv(X, Y, levels: LEVELS, ordinal_link: "cloglog", k_cvs: [1, 2], **options.except(:num_trees)) }
     refused.call(/ordinal/) { BartMachine.bart_machine_extended(X, TestExtended::Y, linear_covariates: ["x2"], **options).pd_plot(X, "x1", [0.5]) }
   end

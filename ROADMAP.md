@@ -46,10 +46,15 @@ split priors (`cov_prior_vec`).
 
 ## CRAN release of 2.4.0
 
-CRAN has 1.4.4, and gets 2.4.0 as the first 2.x version. Open are the steps that go outside the repository. 2.3.0 was released on GitHub on 2026-12-27
+CRAN has 1.4.4, then gets 1.4.5, and 2.4.0 as the first 2.x version. Open are the steps that go outside the repository. 2.3.0 was released on GitHub on 2026-12-27
 (FINISHED.md, 2.3.0). R-universe builds from `master`, so its users have the development version now, and with it the changes that break bartMan and bartXViz:
 the notes to their maintainers are the most urgent of these steps.
 
+The order (the maintainer's decisions of 2026-12-28 and 29): 1.4.5 goes to CRAN first, as users need its `bart_machine_export()` to convert their saved models. 2.4.0 follows when the model diagnostics are in all 14 languages.
+
+- [ ] Submit 1.4.5 (the tag `v1.4.5`, the last version with the Java engine). It is ready (the maintainer, 2026-12-29); bartMachineJARs 1.2.4, which it needs, is on CRAN.
+- [ ] Once 1.4.5 is on CRAN: the README and the vignette send users who convert saved models to CRAN's 1.4.5 (then to its archive) instead of the tag on GitHub, and `R/cran-comments.md` compares 2.4.0 with 1.4.5.
+- [ ] Finish the model diagnostics in the 13 other languages before the submission of 2.4.0 ("The other languages: what R does that they don't yet").
 - [ ] win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
       come by e-mail to the maintainer).
 - [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. Say in them that installing it from GitHub
@@ -60,7 +65,6 @@ the notes to their maintainers are the most urgent of these steps.
       patched bartMan and bartXViz. tidytreatment, the eighth reverse dependency (`Enhances`), has its part in `scripts/revdep/direct_checks.R` now; its results, with those of
       `epred_draws()`, `predicted_draws()` and `residual_draws()`, are not in `cran-comments.md` yet.
 - [ ] Rewrite `R/cran-comments.md`, which presents 2.3.0, for 2.4.0 and fill in its TODOs (the date of the notes, the remote checks, the repeated reverse-dependency check), then submit.
-      Decide before whether 1.4.5 goes to CRAN first: users need its `bart_machine_export()` to convert their saved models, for which the README and the vignette send them to the tag `v1.4.5`.
 
 ## 2.4.0: the other languages
 
@@ -84,8 +88,7 @@ nonparametric errors and the log-linear models, which R got last, are in every l
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
 
-- [ ] (2.4.0) The checks of models in every language: `check_calibration`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation`, `log_predictive_density` and `print.bartMachine_check`. The numerics are
-      in the engine (`bart_checks.h`, and `bart_held_out.h` for the fits to the folds); the C and C++ interfaces, the packages and their plots are missing.
+- [ ] (2.4.0) The model diagnostics in the vignettes: R's (`R/vignettes/bartMachine.Rnw`) first, then those of the languages (`bindings/vignette/`) when their packages have them.
 - [ ] (Optional, no version planned.) `check_survival_predictions()` for competing risks (a cause-specific Brier score and Aalen-Johansen curves).
 
 ### The MCP server without R or a clone of the repository
@@ -155,23 +158,23 @@ return the model, as in YARF (branch `async-build`).
 - [ ] (No version planned.) `wait = FALSE` for what it refuses today, in R and the 13 languages: multiclass responses, soft trees, cross-validation, and the models built on the fits (`bart_machine_causal()`, `bart_machine_survival()`, ...).
 - [ ] (No version planned.) Follow the convergence while a model is built: the draws of sigma^2 so far and their R-hat in `bart_machine_progress()`.
 
-### A burn-in that ends by itself
+### A build that ends by itself: is the burn-in over, and are there enough draws?
 
-An option, off by default, that burns in until a test finds no more drift and then makes `num_samples` fresh draws, up to a `max_burn_in`; with `wait = TRUE` and `FALSE`. What it can guarantee is the number of draws
-after the test passed, not that the chains have converged: if all are stuck in the same wrong region, no test of the draws alone can tell.
+An option, off by default: `bartMachine(X, y, fit_until_convergence = TRUE, tolerance = 0.001, max_burn_in = , max_samples = )`, with `wait = TRUE` or `FALSE`. It answers the two questions one after the other, in the same
+units as YARF's gap to infinitely many trees: a share of the variance of `y`, for the mean prediction.
 
-- The test is one of equivalence, so that its null hypothesis is "not converged" and a small p-value is evidence for the end of the drift (in the tests of Geweke and of Heidelberger and Welch the null hypothesis is convergence, which short and noisy
-  chains pass). H0: the mean of f(x) still changes by at least delta (for example 0.1 posterior standard deviations) between two consecutive windows. Each chain gives one difference of its two window means; the chains are independent, so two
-  one-sided t-tests across them need no estimate of the autocorrelation. It is approximate (window means that are about normal, an estimated standard deviation), and needs several chains, probably 8 or more.
-- It must pass for f(x) at about 50 training rows and, for regression, sigma^2; as all must pass, their number needs no correction. The looks do: at doubling checkpoints (250, 500, ..., 16,000 iterations, 7 looks), each at 0.05 / 7. The
-  checkpoints are iterations, not times, so that a seed still gives the same model.
-- The draws returned are made after the decision and play no part in it. (Keeping the window that passed would select draws that look converged.) One last check of them, with R-hat and the effective sample size, is reported and never leads to more sampling. At
-  `max_burn_in` the draws are made all the same, with a warning and `converged = FALSE`.
-- [ ] (No version planned.) First a study, without a change of the engine: how often and when the rule stops, how often too early by comparison with very long reference chains, against rules with R-hat at 1.01, 1.05 and 1.1; for several delta, numbers of
-      chains and schedules; and the RMSE and coverage of the stopped fits. Two results speak for caution: R-hat of f(x) was 1.4 to 2.8 in the flagged fits at 250 and at 2,000 burn-in iterations alike, and a burn-in of 20,000 predicts worse on Friedman #1
-      (see "The posterior predicts worse than an early-stopped chain").
-- [ ] (No version planned.) The option, if the study finds a rule that is worth it.
-- [ ] (No version planned.) A separate option: sample after the burn-in until the effective sample size reaches a target, instead of a fixed `num_samples`.
+- **Is the burn-in over?** The drift: the squared change of the mean prediction of all chains between two consecutive windows, averaged over training rows, less the part that is noise. The burn-in is over when an upper confidence limit of it (leaving out one
+  chain at a time) is at most `tolerance`, at doubling checkpoints (250, 500, ... iterations) that share the error rate. So the null hypothesis is "not converged". The draws before are thrown away.
+- **Are there enough draws after it?** The gap: the variance between the chains' mean predictions divided by the number of chains, YARF's V / B, in which slow mixing counts in full. Sampling ends when it is at most `tolerance` at two doubling checkpoints in a row, and never
+  before `num_samples` draws.
+- The model says both, `burn_in_converged` and `enough_draws`; at a maximum the build goes on with a warning and that answer is `FALSE`. `bart_machine_progress()` shows both numbers. Checkpoints are iterations, not times, so that a seed gives the same model.
+  At least 4 chains.
+- What it cannot do: chains that creep, or are all stuck in the same place, can pass; `tolerance` is about the mean prediction, not the ends of intervals; and the end of the burn-in can cost accuracy: on Friedman #1 a burn-in of 16,000 instead of 250 raised the RMSE
+  by 16%, on a step function it lowered it by 9%.
+- An earlier rule failed (`calibration/auto_burn_in/`): an equivalence test for f(x) at each of 50 rows and sigma^2, all of which must pass. With up to 16 chains it never stopped on Friedman #1, and R-hat below 1.1 did not either; the slowest quantity decided.
+- [ ] (No version planned.) A study of the two rules, first on the chains of that study, then on real data (`calibration/auto_stop/`). To pass: at most 5% of the stops too early (a true error above twice the tolerance, by very long chains), and the burn-in declared
+      over in most runs on Friedman #1 and the step function; no loss in RMSE from the second rule against 1,000 draws.
+- [ ] (No version planned.) The option, with the rules that pass. If only the second does, the drift is shown without a yes or no.
 
 ### Random intercepts: the interval of the variance between groups
 
@@ -209,8 +212,9 @@ serves all 14 languages, and models are still fitted on the CPU.
 - [ ] Run `test_gpu "[real]"` on an AMD GPU (`scripts/gpu/amd/`). The first kernels compile to AMD's machine code, but no AMD GPU was available to run them.
 - [ ] Time the features on a GPU made for computing. The Quadro T2000 computes in double precision at 1/32 of its speed in single, so such a GPU should gain
       more. Causal effects and projection weights, which gain only 2x on the T2000, depend most on it.
-- [ ] Publish the prebuilt GPU libraries (`gpu-libraries.yml`): the three packages pass on GitHub, and those for Linux and Windows on the T2000. Needs the maintainer: NVIDIA's
-      license, the tag `gpu-v2.3.0` and the draft release. Name no download in the documents before that. Not run: a Mac that is not virtual.
+- [ ] Publish the prebuilt GPU libraries (`gpu-libraries.yml`), once the engine of 2.4.0 is final: push the tag `gpu-v2.4.0`, which makes the draft release; run `test_gpu "[real]"` on the T2000
+      with the draft's packages for Linux and Windows after `get_nvidia_files`; publish. The packages contain no file of NVIDIA's (FINISHED.md, 2.5.0). Name no download in the documents before that.
+      Not run: a Mac that is not virtual.
 - [ ] Stata's `net install` takes at most 100 files, and the package has 99, so one more command fits only without a help file of its own. Before the next command: a second package
       for the do-files and the vignette (3 files), or for a group of commands. `help bart_machine_gpu_status` and `help bart_machine_gpu_devices` find nothing now: they
       are described in `help set_bart_machine_gpu`.

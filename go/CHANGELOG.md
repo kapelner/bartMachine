@@ -17,9 +17,16 @@ Added since the first draft:
 
 - Models built in the background, R's `bartMachine(wait = FALSE)`: `BartMachineNoWait`, `BartMachineExtendedNoWait` and `BartMachineOrdinalNoWait` return a `BartMachineBuild` at
   once. Its `BartMachineProgress` tells how far it is, `BartMachineStop` ends it early with the draws that there are, and `BartMachineWait` returns the model.
+- R's checks of fitted models: `CheckCalibration`, `LogPredictiveDensity`, `CheckPosteriorPredictive` (with functions of yours, `Statistic`), `CheckSurvivalPredictions`,
+  `CheckCausalAssumptions`, `CheckSystematicErrorRegions` and `CheckExtrapolation`, methods of the kinds of model that each is for, with a struct of options each
+  (`DefaultCalibrationOptions`, ...). The results have R's tables, print as R prints them (`Text(digits)` for other digits) and have R's figures, which
+  `PlotCheckCalibration` and its relatives draw again.
 - Quantile BART, as in R: the option `Quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `K` is then 5 unless it is given. The errors, also of `BartPredictForTestData` and `KFoldCv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.
+- Cross-validation of the noise of a regression, as R's `loss_function = "log_density"` and `heteroskedastic_cvs`: `RMSELoss` and `LogDensityLoss` (minus the mean log
+  predictive density of the held-out responses; `LogDensity` and `PointwiseLogDensity` of `CrossValidation`), `HeteroskedasticCVs`, `Heteroskedastic` and `NumVarianceTrees` of
+  `CVOptions`, and `KFoldCvExtended`. A heteroskedastic model that `BartMachineCV` chooses is `CVFit.Extended`, and `CVFit.Model` is then nil.
 - `K` in the default options is now NaN, "not given": the engine then takes 2, or 5 with a quantile, so models without one are the same as before. Code that reads it as a number has to
   allow for that.
 - `Options.NonparametricErrors` and `Options.ErrorPrior`, as in R: the errors of a regression are a Dirichlet-process mixture of normals instead of normal, for

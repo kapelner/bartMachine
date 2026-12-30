@@ -119,6 +119,10 @@ w = getProjectionWeights(model, X, X(1:5, :));                  % 5 x 200: the w
 R's plot of the residuals (`'Plot', false`: no plot). `summaryValues(model)` has the numbers of R's `summary()`,
 `tidy(model)` and `glance(model)` are R's `tidy()` and `glance()`; a causal model also has `tidy` and `augment`.
 
+`checkCalibration(model, X)`, `logPredictiveDensity`, `checkPosteriorPredictive`, `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation(model, X, newData)`
+are R's checks of a fitted model (`check_calibration()` and so on), for every kind of model that R's take. `X` is the training data, not needed with `'NewData'` and `'NewY'`. Each gives a `bartmachine.ModelCheck`: R's
+tables as properties, R's text when it is shown, R's figures (`plot(check)`). `help bartmachine.CheckedModel` has the options.
+
 ## Linear parts, random intercepts, censored and ordinal responses, causal forests
 
 `bartmachine.bartMachineExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile` or `nonparametric_errors`;
@@ -161,7 +165,7 @@ A stopped model has the draws made after the burn-in, the same number from every
 | R | Here |
 |---|---|
 | `k_fold_cv()` | `bartmachine.kFoldCv(X, y, grid, 'KFolds', 5, 'LossFunction', 'brier')`: out-of-fold predictions, R's errors, `Folds` and `Best` |
-| `bartMachineCV()` | `[model, cv] = bartmachine.bartMachineCV(X, y, 'NumTreesCvs', ..., 'Search', 'bayesopt', 'SearchBudget', 10)`: `cv.CvStats`, `cv.Folds`, `cv.CvTrials` |
+| `bartMachineCV()` | `[model, cv] = bartmachine.bartMachineCV(X, y, 'NumTreesCvs', ..., 'Search', 'bayesopt', 'SearchBudget', 10)`, also with `'SampleKCvs'`, `'SparseCvs'`, `'HeteroskedasticCvs'`: `cv.CvStats`, `cv.Folds`, `cv.CvTrials` |
 | `var_selection_by_permute_cv()` | `bartmachine.varSelectionByPermuteCv(X, y, 'KFolds', 5)`: `BestMethod`, `ImportantVars`, `ErrorByMethod`, `Folds` |
 | `get_var_counts_over_chain(type = "trees")` | `getVarCountsOverChain(model, 'Type', 'trees')`, `getVarPropsOverChain(model, 'Type', 'trees')` |
 | `bart_predict_for_test_data()` | `bartPredictForTestData(model, Xnew, ynew)`: the predictions with their errors |

@@ -319,7 +319,9 @@ assert_eq!(out.best, Some(3));
 Out of sample the error is about 0.5, against 0.19 on the training data: always judge a model by rows it has not seen.
 
 [`Options::bart_machine_cv`](crate::Options::bart_machine_cv) also builds the model of all rows with the best setting, as R's `bartMachineCV()`; besides trying a grid it
-can [`Search`](crate::Search) between the values.
+can [`Search`](crate::Search) between the values. For regression the RMSE decides, or with [`Loss::LogDensity`](crate::Loss::LogDensity) minus the mean log predictive
+density of the held-out responses, which judges the whole predictive distribution, not only the mean;
+[`Options::bart_machine_regression_cv`](crate::Options::bart_machine_regression_cv) also tries models whose noise depends on the predictors.
 
 # Partial dependence
 
@@ -347,6 +349,50 @@ assert_eq!(lines, ["6.32 (5.66 to 7.03)", "4.07 (3.60 to 4.43)", "3.20 (3.00 to 
 ```
 
 The curve is the parabola `20 (x3 - 0.5)^2` that the data were made with, found without being told its shape.
+
+# Is the model any good? The checks
+
+Errors at new data say how far off the predictions are. The checks of R's bartMachine 2.4 say what else is wrong, if anything: each is a method of the kinds of model that
+it is for, takes the data that the model was fitted to and its options, and gives numbers, R's text when it is printed, and R's plot as a [`Figure`](crate::Figure).
+
+| | |
+|---|---|
+| `check_calibration` | are the prediction intervals, or the probabilities, right? |
+| `log_predictive_density` | which of several models of the same data predicts best? |
+| `check_posterior_predictive` | do responses that the model simulates look like the real ones, by statistics of R's or of yours? |
+| `check_systematic_error_regions` | where does the model err in one direction? |
+| `check_extrapolation` | which new rows are unlike the training data? |
+| `check_survival_predictions` | are the survival curves right? |
+| `check_causal_assumptions` | overlap, balance, and how strong an unobserved confounder would have to be |
+
+```
+use bartmachine::{guide, CalibrationOptions, ExtrapolationOptions, Options, PosteriorPredictiveOptions, Statistic, Table};
+# let d = guide::data();
+# let table = Table::new().numbers("x1", &d.x1)?.numbers("x2", &d.x2)?.numbers("x3", &d.x3)?.numbers("x4", &d.x4)?.factor("region", &d.region)?;
+let model = Options::new().num_chains(1).num_trees(20).num_samples(200).seed(1).num_threads(1).bart_machine(&table, &d.y)?;
+
+// each fold of the training data is predicted by a model of the others
+let calibration = model.check_calibration(&table, &CalibrationOptions::new().k_folds(3).seed(1))?;
+println!("{calibration}");                                              // the tests; small p-values speak against the calibration
+assert_eq!(calibration.table.test, ["location", "spread", "skewness", "omnibus"]);
+let coverage = calibration.coverage.as_ref().unwrap();                  // of the prediction intervals of the levels 0.01 to 0.99
+assert_eq!(coverage.level.len(), 99);
+let png = calibration.figure.as_ref().unwrap().png(600, 700, 1.0)?;     // plot(false) in the options: no figure
+
+// statistics by R's names, and functions of your own
+let below = Statistic::function("share below 0", |y| y.iter().filter(|&&y| y < 0.0).count() as f64 / y.len() as f64);
+let simulated = model.check_posterior_predictive(&table, &PosteriorPredictiveOptions::new().statistics(["mean".into(), below]).num_draws(100).seed(1))?;
+assert_eq!(simulated.table.statistic, ["mean", "share below 0"]);
+
+let new = Table::new().numbers("x1", vec![0.5, 9.0])?.numbers("x2", vec![0.5, 0.5])?.numbers("x3", vec![0.5, 0.5])?.numbers("x4", vec![0.5, 0.5])?.factor("region", &["south", "south"])?;
+let far = model.check_extrapolation(&table, &new, &ExtrapolationOptions::new())?;
+assert_eq!(far.table.outside, ["", "x1"]);
+# Ok::<(), bartmachine::Error>(())
+```
+
+With `new_data` and `new_y` in the options the checks are of new data; the training data may then be `None`, which is what a loaded model needs. The labels of a
+classification are given by [`Response::test_classes`](crate::Response::test_classes). `progress` in the options takes a progress function, and a
+[`Stop`](crate::Stop) ends a check as every long call.
 
 # Plots
 

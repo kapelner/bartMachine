@@ -74,7 +74,7 @@ end
     bart_machine_stop(build; verbose = false)
 
 Ends a build early and returns it at once (R's `bart_machine_stop()`). [`bart_machine_wait`](@ref) then gives the model with the draws that were made after the burn-in, the same
-number from every chain: the chains behind the furthest one first catch up with it, and those less than half as far are left out. It is the model that a run with its
+number from every chain: the chains behind the furthest one first catch up with it, and the last ones that are less than half as far are left out. It is the model that a run with its
 `seed`, `num_chains` and `num_samples` gives. A build that has ended stays as it is. A [`StopFlag`](@ref), in contrast, gives a fit up.
 """
 function bart_machine_stop(build::BartMachineBuild; verbose::Bool = false)

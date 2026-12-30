@@ -11,6 +11,7 @@
          fit_extended/9, extended_serialize/1, extended_deserialize/1, extended_info/1, extended_call/5, default_bcf_options/0,
          fit_bcf/8, bcf_serialize/1, bcf_deserialize/1, bcf_info/1, bcf_call/5,
          bcf_fit_messages/1, build_info/0, set_gpu/1, gpu_status/0, gpu_devices/0, summary_values/2, held_out/9, summarize_draws/3, assumption_tests/0, check/6,
+         check_model/8, check_finish/3, check_text/2, check_figure/2,
          tree_illustrations/4]).
 -on_load(init/0).
 -nifs([version/0, default_options/0, stop_new/0, stop_set/2, build_call/2, fit/7, serialize/1, deserialize/1, set_labels/2, info/1, data/2, predict/7, study/8, plot/1,
@@ -21,6 +22,7 @@
          fit_extended/9, extended_serialize/1, extended_deserialize/1, extended_info/1, extended_call/5, default_bcf_options/0,
          fit_bcf/8, bcf_serialize/1, bcf_deserialize/1, bcf_info/1, bcf_call/5,
          bcf_fit_messages/1, build_info/0, set_gpu/1, gpu_status/0, gpu_devices/0, summary_values/2, held_out/9, summarize_draws/3, assumption_tests/0, check/6,
+         check_model/8, check_finish/3, check_text/2, check_figure/2,
          tree_illustrations/4]).
 
 init() ->
@@ -91,4 +93,8 @@ held_out(_, _, _, _, _, _, _, _, _) -> erlang:nif_error(not_loaded).
 summarize_draws(_, _, _) -> erlang:nif_error(not_loaded).
 assumption_tests() -> erlang:nif_error(not_loaded).
 check(_, _, _, _, _, _) -> erlang:nif_error(not_loaded).
+check_model(_, _, _, _, _, _, _, _) -> erlang:nif_error(not_loaded).
+check_finish(_, _, _) -> erlang:nif_error(not_loaded).
+check_text(_, _) -> erlang:nif_error(not_loaded).
+check_figure(_, _) -> erlang:nif_error(not_loaded).
 tree_illustrations(_, _, _, _) -> erlang:nif_error(not_loaded).

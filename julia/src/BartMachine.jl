@@ -27,6 +27,7 @@ export rmse_by_num_trees, dummify_data, predict, predict_class, bart_predict_for
 export calc_credible_intervals, calc_prediction_intervals, pd_plot, plot_convergence_diagnostics, plot_y_vs_yhat, get_sigsqs, get_var_counts_over_chain
 export get_var_props_over_chain, get_linear_part, get_cutpoints, get_error_density, bart_machine_aft_survival, bart_machine_hazard_ratio, bcf_effects, extract_raw_node_data
 export node_prediction_training_data_indices, get_projection_weights, bart_machine_convergence_diagnostics, check_assumption_homoskedasticity
+export check_calibration, log_predictive_density, check_posterior_predictive, check_survival_predictions, check_causal_assumptions, check_systematic_error_regions, check_extrapolation
 export check_assumption_independence, check_assumption_error_normality, summary_values, tidy, glance, augment, bart_machine_build_info, bart_machine_save, bart_machine_load
 export bart_machine_progress, bart_machine_stop, bart_machine_wait
 export set_bart_machine_gpu, bart_machine_gpu_status, bart_machine_gpu_devices
@@ -43,6 +44,8 @@ export engine_sum, engine_mean, regression_errors, classification_errors, replic
 export tree_shapes, sigsq_record, acceptance_record, ConvergenceDiagnostics, leaves, ols_residuals, permutation_stop_after, shapiro_wilk
 export Figure, png_bytes, pixels, description, plot_check_assumption_error_normality, plot_check_assumption_homoskedasticity, plot_sigsqs_histogram, plot_investigate_var_importance, plot_interaction_investigator
 export plot_rmse_by_num_trees, plot_cov_importance_test, plot_var_selection_by_permute
+export BartCheck, plot_check_calibration, plot_check_posterior_predictive, plot_check_survival_predictions, plot_check_causal_assumptions, plot_check_systematic_error_regions
+export plot_check_extrapolation
 
 include("library.jl")
 include("data.jl")
@@ -57,6 +60,7 @@ include("background.jl")
 include("ordinal.jl")
 include("nodes.jl")
 include("checks.jl")
+include("model_checks.jl")
 include("mlj.jl")
 
 end

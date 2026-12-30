@@ -295,7 +295,7 @@ std::vector<int> next_candidates(GaussianProcess process, const std::vector<doub
 // The search
 
 std::vector<Trial> search(SearchMethod method, const std::vector<SearchRange>& ranges, int budget, std::int32_t seed,
-                          const SearchObjective& objective) {
+                          const SearchObjective& objective, bool log_errors) {
   for (const SearchRange& r : ranges) {
     if (!(r.low <= r.high) || (r.scale == SearchRange::Scale::log && !(r.low > 0)) || (r.scale == SearchRange::Scale::log_complement && !(r.high < 1))) {
       throw std::invalid_argument("a range of the search is empty or not allowed on its scale");
@@ -359,9 +359,9 @@ std::vector<Trial> search(SearchMethod method, const std::vector<SearchRange>& r
     while (static_cast<int>(trials.size()) < budget) {
       std::vector<double> evaluated, values;
       for (const Trial& t : trials) {
-        if (t.error > 0 && std::isfinite(t.error)) {
+        if ((log_errors || t.error > 0) && std::isfinite(t.error)) {
           space.add_shares(t.point, evaluated);
-          values.push_back(portable_log(t.error));
+          values.push_back(log_errors ? t.error : portable_log(t.error));
         }
       }
       const int num = std::min(POINTS_AT_ONCE, budget - static_cast<int>(trials.size()));

@@ -61,7 +61,7 @@ class BartMachineBuild:
 
     def bart_machine_stop(self, *, verbose: bool = False) -> BartMachineBuild:
         """Ends the build early and returns it at once (R's ``bart_machine_stop()``): :meth:`bart_machine_wait` then gives the model with the draws that were made after
-        the burn-in, the same number from every chain. The chains that are behind the furthest one first catch up with it; those less than half as far are left out.
+        the burn-in, the same number from every chain. The chains that are behind the furthest one first catch up with it; the last ones that are less than half as far are left out.
         It is the model that a run with its ``seed``, ``num_chains`` and ``num_samples`` gives. A build that has ended stays as it is.
 
         :param verbose: also print what R prints."""

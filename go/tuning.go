@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"unsafe"
 )
@@ -88,11 +89,12 @@ func PermutationsWarning(numPermutations int, alpha float64) (text string, err e
 
 // ---- k_fold_cv()
 
-// A Loss is the error that a choice among classification models minimizes (R's loss_function). For regression it is always the RMSE.
+// A Loss is the error that a choice among settings minimizes (R's loss_function).
 type Loss int
 
 const (
-	// DefaultLoss is that of R: the Brier score of two or more classes, the ranked probability score of an ordinal response.
+	// DefaultLoss is that of R: the Brier score of two or more classes, the ranked probability score of an ordinal response, the RMSE of a regression or, where
+	// CVOptions.HeteroskedasticCVs has both values, the log density.
 	DefaultLoss Loss = -1
 	// BrierLoss is the Brier score.
 	BrierLoss Loss = C.BART_LOSS_BRIER
@@ -102,6 +104,11 @@ const (
 	MisclassificationLoss Loss = C.BART_LOSS_MISCLASSIFICATION
 	// RankedProbabilityLoss, for ordinal responses only, is the ranked probability score: the sum over the cutpoints of the Brier scores of P(y <= level).
 	RankedProbabilityLoss Loss = C.BART_LOSS_RPS
+	// RMSELoss, for regression only, is the root mean squared error.
+	RMSELoss Loss = C.BART_LOSS_RMSE
+	// LogDensityLoss, for regression only, is minus the mean log predictive density of the held-out responses, on the scale of y. It judges the whole predictive
+	// distribution, so also the noise, not only the mean, and can have any sign.
+	LogDensityLoss Loss = C.BART_LOSS_LOG_DENSITY
 )
 
 // or returns the code of the loss in C, for a kind of response with this default.
@@ -142,7 +149,11 @@ type CrossValidation struct {
 	RegressionErrors     []RegressionErrors
 	QuantileErrors       []QuantileErrors
 	ClassificationErrors []CVClassificationErrors
-	// OOSError is the error of every point that Best compares: the RMSE, the check loss, or what the LossFunction says.
+	// LogDensity, with LogDensityLoss, is the mean log predictive density of the responses at every point, on the scale of y (larger is better), and
+	// PointwiseLogDensity that of every response: a row per row of the data, a column per point. Without that loss they are nil.
+	LogDensity          []float64
+	PointwiseLogDensity *Matrix[float64]
+	// OOSError is the error of every point that Best compares: the RMSE, the check loss, or what the LossFunction says (minus LogDensity).
 	OOSError []float64
 	// Best is the point with the smallest error, the first of ties; -1 if no error is a number.
 	Best int
@@ -185,9 +196,27 @@ func KFoldCv(ctx context.Context, x *Table, y Response, opts *Options, grid []Gr
 	return KFoldCvWith(ctx, x, y, opts, grid, folds, DefaultLoss, DefaultCVOptions().ProbRuleClass)
 }
 
-// KFoldCvWith is KFoldCv with the error that the best point of a classification minimizes, and the probability above which a class is
-// predicted (R's prob_rule_class, 0.5).
+// KFoldCvWith is KFoldCv with the error that the best point minimizes, and the probability above which a class is predicted (R's prob_rule_class, 0.5). With
+// LogDensityLoss the models of the folds have other seeds than with the others, as in R.
 func KFoldCvWith(ctx context.Context, x *Table, y Response, opts *Options, grid []GridPoint, folds Folds, lossFunction Loss, probRuleClass float64) (*CrossValidation, error) {
+	return kFoldCv(ctx, x, y, opts, nil, grid, folds, lossFunction, probRuleClass)
+}
+
+// KFoldCvExtended is KFoldCv for a regression whose noise has a standard deviation that depends on the predictors: Heteroskedastic and NumVarianceTrees of e, whose
+// other parts are not cross-validated. Nu and Q have no effect on such models. lossFunction is DefaultLoss, RMSELoss or LogDensityLoss.
+func KFoldCvExtended(ctx context.Context, x *Table, y Response, opts *Options, e *ExtendedOptions, grid []GridPoint, folds Folds, lossFunction Loss) (*CrossValidation, error) {
+	if y.classification {
+		return nil, invalid("heteroskedastic needs a numeric response")
+	}
+	if e == nil {
+		e = DefaultExtendedOptions()
+	}
+	return kFoldCv(ctx, x, y, opts, e, grid, folds, lossFunction, 0.5)
+}
+
+// kFoldCv is KFoldCvWith if e is nil, else KFoldCvExtended.
+func kFoldCv(ctx context.Context, x *Table, y Response, opts *Options, e *ExtendedOptions, grid []GridPoint, folds Folds, lossFunction Loss,
+	probRuleClass float64) (*CrossValidation, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
@@ -221,7 +250,16 @@ func KFoldCvWith(ctx context.Context, x *Table, y Response, opts *Options, grid 
 			numTrees[i] = int32(t)
 		}
 		c := &C.bart_grid{num_points: C.int32_t(n), k: s.numbers(k), q: s.numbers(q), nu: s.numbers(nu), alpha: s.numbers(alpha), num_trees: s.integers(numTrees)}
+		var extended *C.bart_extended_options
+		if e != nil {
+			if extended, err = s.extendedOptions(e, y.y, x.numRows); err != nil {
+				return err
+			}
+		}
 		r, err = s.resultsWithProgress(opts.Progress, func(progress C.bart_progress, user unsafe.Pointer, out **C.bart_results) C.bart_status {
+			if extended != nil {
+				return C.bart_regression_k_fold_cv(p.table, p.y, p.options, extended, c, s.integers(fold), numFolds, lossFunction.or(BrierLoss), p.numThreads, progress, user, out)
+			}
 			return C.bart_k_fold_cv(p.table, p.y, p.options, c, s.integers(fold), numFolds, lossFunction.or(BrierLoss), C.double(probRuleClass), p.numThreads, progress, user, out)
 		})
 		return err
@@ -232,6 +270,9 @@ func KFoldCvWith(ctx context.Context, x *Table, y Response, opts *Options, grid 
 	out := &CrossValidation{Matrix: r.Get("y_hat").Matrix(), Points: grid, Folds: foldsFrom0(r.Values("folds")), OOSError: r.Values("oos_error"), Best: -1}
 	if best := r.Values("best")[0]; !math.IsNaN(best) {
 		out.Best = int(best)
+	}
+	if density := r.Values("log_density"); density != nil {
+		out.LogDensity, out.PointwiseLogDensity = density, r.Get("pointwise_log_density").Matrix()
 	}
 	for j := range grid {
 		if loss := r.Values("check_loss"); loss != nil {
@@ -294,9 +335,16 @@ type CVOptions struct {
 	// SampleKCVs {false, true} compares a K that is drawn with the trees with the fixed values of K, one more setting for each combination of the others, and
 	// SparseCVs {true, false} models with and without the sparse prior, twice the grid; empty: that of the Options. Not for multiclass models
 	SampleKCVs, SparseCVs []bool
+	// HeteroskedasticCVs {false, true} compares regressions with a constant variance of the noise with heteroskedastic ones, by LogDensityLoss unless
+	// LossFunction says otherwise; empty: none is heteroskedastic. Nu and Q have no effect on a heteroskedastic model, so only the first pair is tried with it
+	HeteroskedasticCVs []bool
+	// Heteroskedastic, instead of HeteroskedasticCVs and for a regression: the noise of all models to try has a standard deviation that depends on the
+	// predictors, as with ExtendedOptions. NumVarianceTrees is the number of trees of its forest in the heteroskedastic models; 0: 50
+	Heteroskedastic  bool
+	NumVarianceTrees int
 	// Folds are 5 random ones by default.
 	Folds Folds
-	// LossFunction is what a classification minimizes, and ProbRuleClass the probability above which a class is predicted, for MisclassificationLoss (R's
+	// LossFunction is the error that is minimized, and ProbRuleClass the probability above which a class is predicted, for MisclassificationLoss (R's
 	// prob_rule_class).
 	LossFunction  Loss
 	ProbRuleClass float64
@@ -315,6 +363,22 @@ func DefaultCVOptions() *CVOptions {
 	C.bart_cv_options_default(&c, C.sizeof_bart_cv_options)
 	return &CVOptions{Folds: Folds{KFolds: int(c.num_folds)}, LossFunction: DefaultLoss, ProbRuleClass: float64(c.prob_rule), Search: Search(c.search),
 		SearchBudget: int(c.search_budget), CVChainShare: float64(c.cv_chain_share), ShareModels: c.share_models != 0}
+}
+
+// triesHeteroskedastic reports whether some of the models to try are heteroskedastic.
+func (cv *CVOptions) triesHeteroskedastic() bool {
+	return cv.Heteroskedastic || slices.Contains(cv.HeteroskedasticCVs, true)
+}
+
+// noise are the extended options of the heteroskedastic models to try: the number of trees of their variance.
+func (cv *CVOptions) noise() (*C.bart_extended_options, error) {
+	c := new(C.bart_extended_options)
+	C.bart_extended_options_default(c, C.sizeof_bart_extended_options)
+	var err error
+	if cv.NumVarianceTrees != 0 {
+		c.num_variance_trees, err = int32Of("NumVarianceTrees", cv.NumVarianceTrees)
+	}
+	return c, err
 }
 
 func (s *session) cvOptions(cv *CVOptions, rows int) (*C.bart_cv_options, error) {
@@ -353,6 +417,14 @@ func (s *session) cvOptions(cv *CVOptions, rows int) (*C.bart_cv_options, error)
 	}
 	c.sample_k_cvs, c.num_sample_k_cvs = flags(cv.SampleKCVs)
 	c.sparse_cvs, c.num_sparse_cvs = flags(cv.SparseCVs)
+	kinds := cv.HeteroskedasticCVs
+	if cv.Heteroskedastic {
+		if len(kinds) > 0 {
+			return nil, invalid("give HeteroskedasticCVs or Heteroskedastic, not both")
+		}
+		kinds = []bool{true}
+	}
+	c.heteroskedastic_cvs, c.num_heteroskedastic_cvs = flags(kinds)
 	if c.search_budget, err = int32Of("SearchBudget", cv.SearchBudget); err != nil {
 		return nil, err
 	}
@@ -371,8 +443,9 @@ func (s *session) cvOptions(cv *CVOptions, rows int) (*C.bart_cv_options, error)
 // CVResults say what BartMachineCV and its relatives have tried.
 type CVResults struct {
 	// CVStats are the settings tried, best first, the first being the model's (R's cv_stats): k, nu, q, num_trees, oos_error, percent_diff (the
-	// difference with the lowest error in percent), alpha, num_cuts (NaN: the values of the data) and share (of the length of the chains that the
-	// error is from), and with two values of SampleKCVs or SparseCVs also sample_k or sparse (1 or 0). For a multiclass model: k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error, percent_diff.
+	// difference with the lowest error in percent; for LogDensityLoss that of the exponentials), alpha, num_cuts (NaN: the values of the data) and share (of the length of the chains that the
+	// error is from), and with two values of SampleKCVs, SparseCVs or HeteroskedasticCVs also sample_k, sparse or
+	// heteroskedastic (1 or 0). For a multiclass model: k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error, percent_diff.
 	CVStats Results
 	// Folds has the fold of every row, from 0.
 	Folds []int32
@@ -398,7 +471,10 @@ func cvResults(stats Results) CVResults {
 
 // A CVFit is the result of BartMachineCV: the model of all rows with the best setting, a model like any other, and what was tried.
 type CVFit struct {
+	// Model is nil if Extended has the model
 	Model *Model
+	// Extended is the model if it is heteroskedastic, which only CVOptions with such models to try can give (with these also if it is one of log(y)); else nil
+	Extended *ExtendedModel
 	CVResults
 }
 
@@ -442,13 +518,41 @@ func (s *session) fitCV(opts *Options, messages func(stats *C.bart_results, buff
 }
 
 // BartMachineCV is R's bartMachineCV(): it tries settings by cross-validation, on a grid or by a Search, and builds the model of all rows with the best one.
-// Contexts and Options.Progress work as for BartMachine.
+// Contexts and Options.Progress work as for BartMachine. If cv has heteroskedastic models to try and one of them is chosen, it is Extended of the result, whose Model is
+// then nil.
 func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions) (*CVFit, error) {
+	if cv == nil {
+		cv = DefaultCVOptions()
+	}
+	var noise *C.bart_extended_options
+	if cv.triesHeteroskedastic() && !y.classification {
+		var err error
+		if noise, err = cv.noise(); err != nil {
+			return nil, err
+		}
+	}
 	var out *CVFit
 	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel) {
 		var model *C.bart_model
-		status := C.bart_fit_cv(p.table, p.y, p.options, c, p.numThreads, progress, user, &model, stats)
+		var extended *C.bart_extended // set instead of model if the chosen one is of this kind
+		var status C.bart_status
+		if noise != nil {
+			status = C.bart_fit_regression_cv(p.table, p.y, p.options, noise, c, p.numThreads, progress, user, &model, &extended, stats)
+		} else {
+			status = C.bart_fit_cv(p.table, p.y, p.options, c, p.numThreads, progress, user, &model, stats)
+		}
 		return status, func(s *session, results CVResults, opts *Options, draw bool) error {
+			if extended != nil {
+				m := newExtendedModel(extended, opts.NumThreads, opts.Verbose)
+				if draw {
+					var err error
+					if m, err = s.illustratedExtended(opts, m); err != nil {
+						return err
+					}
+				}
+				out = &CVFit{Extended: m, CVResults: results}
+				return nil
+			}
 			m, err := s.fitted(model, y, opts)
 			if err != nil {
 				return err
@@ -466,9 +570,20 @@ func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv 
 	return out, err
 }
 
-// BartMachineExtendedCV is BartMachineCV for a model of log(y), with LogTransform as Options.ResponseTransform. The errors of the settings are those of log(y), as
-// in R; the predictions of the model are on the scale of y. The other parts of extended models are not cross-validated.
+// BartMachineExtendedCV is BartMachineCV for a model of log(y), with LogTransform as Options.ResponseTransform, or for models that are all heteroskedastic
+// (CVOptions.Heteroskedastic). The errors of the settings are those of log(y), as in R, but LogDensityLoss is of the density of y; the predictions of the model are
+// on the scale of y. The other parts of extended models are not cross-validated.
 func BartMachineExtendedCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions) (*ExtendedCVFit, error) {
+	if cv != nil && cv.triesHeteroskedastic() && !y.classification {
+		if (opts == nil || opts.ResponseTransform != LogTransform) && slices.Contains(cv.HeteroskedasticCVs, false) {
+			return nil, invalid("the best model may be a plain one: use BartMachineCV")
+		}
+		fit, err := BartMachineCV(ctx, x, y, opts, cv)
+		if err != nil {
+			return nil, err
+		}
+		return &ExtendedCVFit{Model: fit.Extended, CVResults: fit.CVResults}, nil
+	}
 	var out *ExtendedCVFit
 	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel) {
 		var model *C.bart_extended

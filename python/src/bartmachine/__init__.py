@@ -66,6 +66,7 @@ from ._wrappers import (
 from ._extended import BcfModel, ExtendedModel, bart_machine_bcf, bart_machine_extended, bart_machine_ordinal
 from ._background import BartMachineBuild, BuildProgress
 from ._checks import AssumptionCheck
+from ._model_checks import ModelCheck
 from ._multiclass import MulticlassImportance, MulticlassModel, bart_machine_multiclass
 from .plots import Figure
 
@@ -115,6 +116,7 @@ __all__ = [
     "CountModel",
     "HurdleModel",
     "MulticlassImportance",
+    "ModelCheck",
     "MulticlassModel",
     "RecurrentModel",
     "SurvivalModel",

@@ -207,6 +207,11 @@ public struct Results: Sendable, RandomAccessCollection {
     /// Copies the engine's results and frees them.
     init(taking results: OpaquePointer) {
         defer { bart_results_free(results) }
+        self.init(copying: results)
+    }
+
+    /// Copies the engine's results, and leaves them.
+    init(copying results: OpaquePointer) {
         arrays = (0..<bart_results_count(results)).map { i in
             let length = Int(bart_results_length(results, i))
             let values = length == 0 ? [] : Array(UnsafeBufferPointer(start: bart_results_values(results, i), count: length))

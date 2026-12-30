@@ -133,6 +133,20 @@ check_assumption_independence
 check_assumption_error_normality
 ```
 
+## The checks of a fitted model
+
+```@docs
+BartCheck
+check_calibration
+log_predictive_density
+check_posterior_predictive
+check_survival_predictions
+check_causal_assumptions
+check_systematic_error_regions
+check_extrapolation
+summary(::BartCheck)
+```
+
 ## The numbers of R's `summary()`, and the generics of broom
 
 ```@docs
@@ -206,4 +220,10 @@ plot_interaction_investigator
 plot_rmse_by_num_trees
 plot_cov_importance_test
 plot_var_selection_by_permute
+plot_check_calibration
+plot_check_posterior_predictive
+plot_check_survival_predictions
+plot_check_causal_assumptions
+plot_check_systematic_error_regions
+plot_check_extrapolation
 ```

@@ -10,6 +10,11 @@
 #   <method>.<what>       the same as cv with search = "random", "halving" or "bayesopt" and search_budget = 6: also trial_<column> of cv_trials
 #   cv_flags.<what>       the same as cv with sample_k_cvs = c(FALSE, TRUE), sparse_cvs = c(TRUE, FALSE); flags_random.<what>: with search = "random",
 #                         search_budget = 2 too (its text in messages.txt: with num_cuts_cvs = list(NULL, 20) and no budget)
+#   regression only: k_fold_density.<what>, k_fold of loss_function = "log_density"; k_fold_hetero.<what>, the same with heteroskedastic = TRUE and
+#                         num_variance_trees = 5; cv_density.<what>, cv with loss_function =
+#                         "log_density"; density_bayesopt.<what>, that with search = "bayesopt", search_budget = 6; cv_hetero.<what>, cv with
+#                         heteroskedastic_cvs = c(FALSE, TRUE), num_variance_trees = 5; hetero_random.<what>, that with search = "random", search_budget = 2 and
+#                         loss_function = "rmse"; cv_all_hetero.<what>, cv with heteroskedastic = TRUE, num_variance_trees = 5. The texts of cv_hetero and hetero_random are in messages.txt
 #   select.<what>         var_selection_by_permute(model, num_replicates = 2, num_permutations = 39, num_trees = 10): inclusion, chosen (features x 3 rules, 1 or 0),
 #                         local_cutoffs, global_max_cutoff, global_se_cutoffs
 #   selection.<what>      var_selection_by_permute_cv(model, k_folds = 3, num_replicates = 2, num_permutations = 39, num_trees = 10, num_trees_final = 10):
@@ -43,7 +48,8 @@ cv_lines = function(name, m, X) {
 }
 fold_lines = function(name, r) {
 	r$y_hat = if (is.null(r$phat)) r$y_hat else r$phat
-	what = intersect(c("y_hat", "folds", "L1_err", "L2_err", "rmse", "PseudoRsq", "confusion_matrix", "misclassification_error", "brier_score", "log_loss"), names(r))
+	what = intersect(c("y_hat", "folds", "L1_err", "L2_err", "rmse", "PseudoRsq", "confusion_matrix", "misclassification_error", "brier_score", "log_loss", "log_density",
+		"pointwise_log_density"), names(r))
 	vapply(what, function(w) line(paste0(name, ".", w), r[[w]]), "")
 }
 small = list(num_burn_in = 50, num_samples = 100)
@@ -60,6 +66,16 @@ study = function(name, X, y, options, regression) {
 	}
 	flags = list(sample_k_cvs = c(FALSE, TRUE), sparse_cvs = c(TRUE, FALSE))
 	lines = c(lines, cv_lines("cv_flags", do.call(cv, flags), X), cv_lines("flags_random", do.call(cv, c(flags, search = "random", search_budget = 2)), X))
+	noise = list(heteroskedastic_cvs = c(FALSE, TRUE), num_variance_trees = 5)
+	if (regression) {
+		fold_density = function(...) call(k_fold_cv, num_trees = 10, num_chains = 2, k_folds = 5, loss_function = "log_density", ...)
+		hetero = list(heteroskedastic = TRUE, num_variance_trees = 5)
+		lines = c(lines, fold_lines("k_fold_density", fold_density()), fold_lines("k_fold_hetero", do.call(fold_density, hetero)),
+			cv_lines("cv_density", cv(loss_function = "log_density"), X),
+			cv_lines("density_bayesopt", cv(loss_function = "log_density", search = "bayesopt", search_budget = 6), X), cv_lines("cv_hetero", do.call(cv, noise), X),
+			cv_lines("hetero_random", do.call(cv, c(noise, search = "random", search_budget = 2, loss_function = "rmse")), X),
+			cv_lines("cv_all_hetero", do.call(cv, hetero), X))
+	}
 	model = call(bartMachine, num_trees = 10, num_chains = 2, verbose = FALSE)
 	features = model$training_data_features_with_missing_features
 	props = bartMachine:::bart_permuted_inclusion_cpp(bartMachine:::training_predictors(model), bartMachine:::engine_response(model),
@@ -100,6 +116,10 @@ study = function(name, X, y, options, regression) {
 	text(paste0(name, ".cv_random"), cv_said(alpha_cvs = c(0.95, 0.5), num_cuts_cvs = list(NULL, 20), search = "random", search_budget = 3))
 	text(paste0(name, ".cv_flags"), do.call(cv_said, flags))
 	text(paste0(name, ".flags_random"), do.call(cv_said, c(flags, list(num_cuts_cvs = list(NULL, 20), search = "random"))))
+	if (regression) {
+		text(paste0(name, ".cv_hetero"), do.call(cv_said, noise))
+		text(paste0(name, ".hetero_random"), do.call(cv_said, c(noise, list(num_cuts_cvs = list(NULL, 20), search = "random", loss_function = "rmse"))))
+	}
 	writeLines(lines, file.path(here, "studies", paste0(name, ".txt")), useBytes = TRUE)
 	#new data with a column and a level that the training data do not have
 	new = X[1:3, ]

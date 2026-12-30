@@ -18,6 +18,7 @@ end
 require "bartmachine/bartmachine"
 require_relative "bartmachine/data"
 require_relative "bartmachine/checks"
+require_relative "bartmachine/model_checks"
 require_relative "bartmachine/model"
 require_relative "bartmachine/figure"
 require_relative "bartmachine/functions"

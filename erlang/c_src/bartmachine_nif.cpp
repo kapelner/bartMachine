@@ -33,6 +33,7 @@ ErlNifResourceType* MULTICLASS = nullptr;
 ErlNifResourceType* EXTENDED = nullptr;
 ErlNifResourceType* BCF = nullptr;
 ErlNifResourceType* BUILD = nullptr;
+ErlNifResourceType* CHECK = nullptr;
 
 struct Model {
   bart_model* model;
@@ -52,6 +53,9 @@ struct Extended {
 struct Bcf {
   bart_bcf* model;
 };
+struct Check {
+  bart_results* results;
+};
 struct Stop {
   std::atomic<int> raised;
   ErlNifMonitor monitor;
@@ -68,6 +72,7 @@ struct Build {
 };
 void free_build(ErlNifEnv*, void* object) { bart_build_free(static_cast<Build*>(object)->model); }
 void free_bcf(ErlNifEnv*, void* object) { bart_bcf_free(static_cast<Bcf*>(object)->model); }
+void free_check(ErlNifEnv*, void* object) { bart_results_free(static_cast<Check*>(object)->results); }
 // the process that made the flag has died: whatever it was waiting for is of no use any more
 void owner_down(ErlNifEnv*, void* object, ErlNifPid*, ErlNifMonitor*) { static_cast<Stop*>(object)->raised.store(1); }
 
@@ -641,7 +646,7 @@ ERL_NIF_TERM value_of(ErlNifEnv* env, ERL_NIF_TERM term) {
 // The options of bart_fit_cv(): a map with the names of bart_cv_options, lists as binaries; what it does not have keeps the engine's default
 struct CvOptions {
   bart_cv_options o;
-  Array<int32_t> trees, cuts, drawn, sparse, folds;
+  Array<int32_t> trees, cuts, drawn, sparse, noise, folds;
   Array<double> k, nu, q, alpha;
 
   bool read(ErlNifEnv* env, ERL_NIF_TERM map, int32_t num_rows) {
@@ -667,6 +672,7 @@ struct CvOptions {
            list("nu_cvs", nu, o.nu_cvs, &o.num_nu_q_cvs) && list("q_cvs", q, o.q_cvs, &num_q) && num_q == o.num_nu_q_cvs &&
            list("alpha_cvs", alpha, o.alpha_cvs, &o.num_alpha_cvs) && list("num_cuts_cvs", cuts, o.num_cuts_cvs, &o.num_num_cuts_cvs) &&
            list("sample_k_cvs", drawn, o.sample_k_cvs, &o.num_sample_k_cvs) && list("sparse_cvs", sparse, o.sparse_cvs, &o.num_sparse_cvs) &&
+           list("heteroskedastic_cvs", noise, o.heteroskedastic_cvs, &o.num_heteroskedastic_cvs) &&
            list("folds", folds, o.folds, &num_fold) && num_fold == num_rows && (!given("num_folds") || get_int(env, value, &o.num_folds)) &&
            (!given("search") || get_int(env, value, &o.search)) && (!given("search_budget") || get_int(env, value, &o.search_budget)) &&
            (!given("loss") || get_int(env, value, &o.loss)) && (!given("prob_rule") || get_number(env, value, &o.prob_rule)) &&
@@ -968,6 +974,13 @@ ERL_NIF_TERM nif_average_prediction(ErlNifEnv* env, int, const ERL_NIF_TERM argv
   });
 }
 
+// The extended options of a cross-validation of a regression; term: the number of trees of the variance forest, undefined for the engine's default
+bool noise_options(ErlNifEnv* env, ERL_NIF_TERM term, bool heteroskedastic, bart_extended_options* e) {
+  bart_extended_options_default(e, sizeof *e);
+  e->heteroskedastic = heteroskedastic ? 1 : 0;
+  return is_atom(env, term, "undefined") || get_int(env, term, &e->num_variance_trees);
+}
+
 // study(What, Columns, NumRows, Y, Options, Progress, CallerFlag, UserFlag): what builds many models, or needs the data and the options
 ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
@@ -1010,9 +1023,9 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       std::vector<char> names(size + 1);
       status = bart_feature_names_of(t, o, names.data(), &size);
       result = binary_of(env, names.data(), size);
-    } else if (is("cross_validate", 10)) {
+    } else if (is("cross_validate", 10) || is("cross_validate", 11)) {
       // {cross_validate, NumPoints, K, Q, Nu, Alpha, NumTrees, {Fold, NumFolds}, Loss, ProbRule}: binaries, empty for what the grid does not vary;
-      // -> {ok, Items}
+      // -> {ok, Items}. An element more, NumVarianceTrees, for heteroskedastic regressions
       Array<double> k, q, nu, alpha;
       Array<int32_t> trees, fold;
       int32_t points, num_folds, loss;
@@ -1023,6 +1036,11 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
           !nu.read(env, parts[4]) || !alpha.read(env, parts[5]) || !trees.read(env, parts[6]) || !enif_get_tuple(env, parts[7], &two, &folds) ||
           two != 2 || !fold.read(env, folds[0]) || !get_int(env, folds[1], &num_folds) || !get_int(env, parts[8], &loss) ||
           !get_number(env, parts[9], &prob_rule)) {
+        return enif_make_badarg(env);
+      }
+      const bool heteroskedastic = arity == 11;
+      bart_extended_options noise;
+      if (heteroskedastic && !noise_options(env, parts[10], true, &noise)) {
         return enif_make_badarg(env);
       }
       const std::size_t np = points;
@@ -1037,7 +1055,9 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       const bart_grid grid = {points, k.or_null(), q.or_null(), nu.or_null(), alpha.or_null(), trees.or_null()};
       Results out;
       status = on_thread(env, flags, &message, [&] {
-        return bart_k_fold_cv(t, y.data, o, &grid, fold.or_null(), num_folds, loss, prob_rule, threads, progress.function(), &progress, &out.r);
+        return heteroskedastic
+                   ? bart_regression_k_fold_cv(t, y.data, o, &noise, &grid, fold.or_null(), num_folds, loss, threads, progress.function(), &progress, &out.r)
+                   : bart_k_fold_cv(t, y.data, o, &grid, fold.or_null(), num_folds, loss, prob_rule, threads, progress.function(), &progress, &out.r);
       });
       return status == BART_OK ? results_term(env, out.take()) : error_of(env, status, message);
     } else if (is("fit_messages", 3)) {  // {fit_messages, TargetLevel, IntegerResponse} -> {ok, Text}
@@ -1047,9 +1067,10 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
         return enif_make_badarg(env);
       }
       return text_term(env, [&](char* buffer, std::size_t* size) { return bart_fit_messages(t, o, target.c_str(), whole, buffer, size); });
-    } else if (is("cv_messages", 2) || is("fit_cv", 2)) {
+    } else if (is("cv_messages", 2) || is("fit_cv", 2) || is("fit_cv", 3)) {
       // {cv_messages, CvOptions} -> {ok, Text}, before the settings are tried; {fit_cv, CvOptions} -> {ok, {Model, Items, Text of the choice}},
-      // the model an extended one with response_transform log
+      // the model an extended one with response_transform log; {fit_cv, CvOptions, NumVarianceTrees} for a regression whose models may be heteroskedastic
+      // -> {ok, {{model | extended, Model}, Items, Text of the choice}}
       CvOptions cv;
       if (!cv.read(env, parts[1], table.num_rows)) {
         return enif_make_badarg(env);
@@ -1059,9 +1080,16 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       }
       bart_model* model = nullptr;
       bart_extended* extended = nullptr;
-      const bool of_log = o->response_transform == BART_TRANSFORM_LOG;
+      const bool of_log = o->response_transform == BART_TRANSFORM_LOG, of_noise = arity == 3;
+      bart_extended_options noise;
+      if (of_noise && !noise_options(env, parts[2], false, &noise)) {
+        return enif_make_badarg(env);
+      }
       Results stats;
       status = on_thread(env, flags, &message, [&] {
+        if (of_noise) {
+          return bart_fit_regression_cv(t, y.data, o, &noise, &cv.o, threads, progress.function(), &progress, &model, &extended, &stats.r);
+        }
         return of_log ? bart_fit_extended_cv(t, y.data, o, &cv.o, threads, progress.function(), &progress, &extended, &stats.r)
                       : bart_fit_cv(t, y.data, o, &cv.o, threads, progress.function(), &progress, &model, &stats.r);
       });
@@ -1069,7 +1097,10 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
         return error_of(env, status, message);
       }
       // owns the model from here on
-      const ERL_NIF_TERM made = value_of(env, of_log ? new_resource<Extended>(env, EXTENDED, extended, bart_extended_free) : new_model(env, model));
+      ERL_NIF_TERM made = value_of(env, extended != nullptr ? new_resource<Extended>(env, EXTENDED, extended, bart_extended_free) : new_model(env, model));
+      if (of_noise) {
+        made = enif_make_tuple2(env, atom(env, extended != nullptr ? "extended" : "model"), made);
+      }
       std::string text;
       if (!read_text([&](char* buffer, std::size_t* size) { return bart_cv_messages(o, &cv.o, stats.r, buffer, size); }, &text)) {
         return error_of(env, BART_INVALID, bart_last_error());
@@ -3201,6 +3232,255 @@ ERL_NIF_TERM nif_check(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   });
 }
 
+// ---- the checks of fitted models
+
+// The options of the checks: a map with names of bart_check_options, which has only what the user gave; the rest keeps the engine's default. Numbers and
+// lists are binaries, tables {Columns, NumRows}, statistics and statistic_names lists of a text or undefined.
+struct CheckOptions {
+  bart_check_options o;
+  Table new_data, search_in;
+  Array<double> new_y, new_exposure, new_y_upper, new_time, times, propensity, k_folds, conf_level;
+  Array<int32_t> new_event, folds_vec;
+  std::vector<std::string> texts[2];
+  std::vector<const char*> pointers[2];
+
+  bool read(ErlNifEnv* env, ERL_NIF_TERM map) {
+    bart_check_options_default(&o, sizeof o);
+    if (!enif_is_map(env, map)) {
+      return false;
+    }
+    ERL_NIF_TERM value;
+    const auto given = [&](const char* name) { return enif_get_map_value(env, map, atom(env, name), &value) != 0; };
+    const auto list = [&](const char* name, auto& from, auto& to, int32_t* count) {
+      if (!given(name)) {
+        return true;
+      }
+      if (!from.read(env, value) || from.size > static_cast<std::size_t>(std::numeric_limits<int32_t>::max())) {
+        return false;
+      }
+      to = from.or_null();
+      *count = static_cast<int32_t>(from.size);
+      return true;
+    };
+    const auto number = [&](const char* name, Array<double>& from, double* to) {  // in a binary, as it may be infinite
+      if (!given(name)) {
+        return true;
+      }
+      if (!from.read(env, value) || from.size != 1) {
+        return false;
+      }
+      *to = from.data[0];
+      return true;
+    };
+    const auto integer = [&](const char* name, int32_t* to) { return !given(name) || get_int(env, value, to); };
+    const auto table = [&](const char* name, Table& from, const bart_table** to) {
+      if (!given(name)) {
+        return true;
+      }
+      const ERL_NIF_TERM* parts;
+      int arity;
+      if (!enif_get_tuple(env, value, &arity, &parts) || arity != 2 || !from.read(env, parts[0], parts[1])) {
+        return false;
+      }
+      *to = from.table;
+      return true;
+    };
+    o.has_seed = given("seed");
+    return table("new_data", new_data, &o.new_data) && table("search_in", search_in, &o.search_in) && list("new_y", new_y, o.new_y, &o.num_new_y) &&
+           list("new_exposure", new_exposure, o.new_exposure, &o.num_new_exposure) && list("new_y_upper", new_y_upper, o.new_y_upper, &o.num_new_y_upper) &&
+           list("new_time", new_time, o.new_time, &o.num_new_time) && list("new_event", new_event, o.new_event, &o.num_new_event) &&
+           list("times", times, o.times, &o.num_times) && list("propensity", propensity, o.propensity, &o.num_propensity) &&
+           list("folds_vec", folds_vec, o.folds_vec, &o.num_folds_vec) && number("k_folds", k_folds, &o.k_folds) &&
+           number("conf_level", conf_level, &o.conf_level) && integer("seed", &o.seed) && integer("num_bins", &o.num_bins) &&
+           integer("out_of_fold", &o.out_of_fold) && integer("num_draws", &o.num_draws) && integer("num_groups", &o.num_groups) &&
+           integer("log_scale", &o.log_scale) && integer("estimand", &o.estimand) && integer("model_propensity", &o.model_propensity) &&
+           integer("max_depth", &o.max_depth) && integer("min_size", &o.min_size) && integer("num_sign_flips", &o.num_sign_flips) &&
+           (!given("statistics") || (names(env, value, 0) && given("statistic_names") && names(env, value, 1) && set_statistics()));
+  }
+
+  std::string problem() const { return !new_data.problem.empty() ? new_data.problem : search_in.problem; }
+
+ private:
+  bool names(ErlNifEnv* env, ERL_NIF_TERM list, int which) {
+    std::vector<bool> is_given;
+    ERL_NIF_TERM head;
+    while (enif_get_list_cell(env, list, &head, &list)) {
+      texts[which].emplace_back();
+      is_given.push_back(!is_atom(env, head, "undefined"));
+      if (is_given.back() && !get_text(env, head, &texts[which].back())) {
+        return false;
+      }
+    }
+    for (std::size_t i = 0; i < is_given.size(); i++) {
+      pointers[which].push_back(is_given[i] ? texts[which][i].c_str() : nullptr);
+    }
+    return enif_is_empty_list(env, list) != 0;
+  }
+  bool set_statistics() {
+    if (pointers[0].size() != pointers[1].size()) {
+      return false;
+    }
+    if (!pointers[0].empty()) {
+      o.statistics = pointers[0].data();
+      o.statistic_names = pointers[1].data();
+      o.num_statistics = static_cast<int32_t>(pointers[0].size());
+    }
+    return true;
+  }
+};
+
+const bart_results* check_of(ErlNifEnv* env, ERL_NIF_TERM term) {
+  void* object;
+  return enif_get_resource(env, term, CHECK, &object) ? static_cast<Check*>(object)->results : nullptr;
+}
+
+// {ok, {Check, Items}}: the results, which stay for their text and figures, and what they have: {Name, Dims, Binary} for numbers and {Name, [Text]} for texts
+ERL_NIF_TERM check_term(ErlNifEnv* env, Results* made) {
+  const bart_results* r = made->r;
+  std::vector<ERL_NIF_TERM> items;
+  for (int32_t i = 0; i < bart_results_count(r); i++) {
+    const ERL_NIF_TERM name = binary_of(env, std::string(bart_results_name(r, i)));
+    const int64_t num_texts = bart_results_num_texts(r, i);
+    if (num_texts > 0) {
+      std::vector<ERL_NIF_TERM> texts;
+      for (int64_t j = 0; j < num_texts; j++) {
+        texts.push_back(text_or_empty(env, bart_results_text(r, i, j)));
+      }
+      items.push_back(enif_make_tuple2(env, name, enif_make_list_from_array(env, texts.data(), static_cast<unsigned>(texts.size()))));
+      continue;
+    }
+    std::vector<ERL_NIF_TERM> dims;
+    for (int32_t d = 0; d < bart_results_num_dims(r, i); d++) {
+      dims.push_back(enif_make_int64(env, bart_results_dim(r, i, d)));
+    }
+    items.push_back(enif_make_tuple3(env, name, enif_make_list_from_array(env, dims.data(), static_cast<unsigned>(dims.size())),
+                                     binary_of(env, bart_results_values(r, i), static_cast<std::size_t>(bart_results_length(r, i)) * sizeof(double))));
+  }
+  Check* resource = static_cast<Check*>(enif_alloc_resource(CHECK, sizeof(Check)));
+  if (resource == nullptr) {
+    return error_of(env, BART_FAILED, "out of memory");
+  }
+  resource->results = made->take();
+  const ERL_NIF_TERM term = enif_make_resource(env, resource);
+  enif_release_resource(resource);
+  return ok(env, enif_make_tuple2(env, term, enif_make_list_from_array(env, items.data(), static_cast<unsigned>(items.size()))));
+}
+
+// check_model(Model of any kind, What, Training ({Columns, NumRows}, or undefined), Options, Threads, Progress, CallerFlag, UserFlag) -> {ok, {Check, Items}}. What:
+// the name of R's function
+ERL_NIF_TERM nif_check_model(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    int32_t kind = -1;
+    const void* model = nullptr;
+    const auto is_a = [&](int32_t code, const void* m) {
+      if (m != nullptr) {
+        kind = code;
+        model = m;
+      }
+    };
+    is_a(BART_OF_MODEL, model_of(env, argv[0]));
+    is_a(BART_OF_EXTENDED, extended_of(env, argv[0]));
+    is_a(BART_OF_MULTICLASS, multiclass_of(env, argv[0]));
+    is_a(BART_OF_WRAPPER, wrapper_of(env, argv[0]));
+    is_a(BART_OF_BCF, bcf_of(env, argv[0]));
+    Table training;
+    CheckOptions options;
+    int32_t threads;
+    Progress progress;
+    Flags flags;
+    const ERL_NIF_TERM* parts;
+    int arity;
+    if (model == nullptr || !options.read(env, argv[3]) || !get_int(env, argv[4], &threads) || !progress.read(env, argv[5]) || !flags.read(env, argv[6], argv[7]) ||
+        !(is_atom(env, argv[2], "undefined") || (enif_get_tuple(env, argv[2], &arity, &parts) && arity == 2 && training.read(env, parts[0], parts[1])))) {
+      return enif_make_badarg(env);
+    }
+    const std::string problem = !training.problem.empty() ? training.problem : options.problem();
+    if (!problem.empty()) {
+      return invalid(env, problem);
+    }
+    using Function = bart_status (*)(int32_t, const void*, const bart_table*, const bart_check_options*, int32_t, bart_progress, void*, bart_results**);
+    static const struct {
+      const char* name;
+      Function function;
+    } KNOWN[] = {{"check_calibration", bart_check_calibration},
+                 {"log_predictive_density", bart_log_predictive_density},
+                 {"check_posterior_predictive", bart_check_posterior_predictive},
+                 {"check_survival_predictions", bart_check_survival_predictions},
+                 {"check_causal_assumptions", bart_check_causal_assumptions},
+                 {"check_systematic_error_regions", bart_check_systematic_error_regions}};
+    Function function = nullptr;
+    for (const auto& known : KNOWN) {
+      if (is_atom(env, argv[1], known.name)) {
+        function = known.function;
+      }
+    }
+    if (function == nullptr && !is_atom(env, argv[1], "check_extrapolation")) {
+      return enif_make_badarg(env);
+    }
+    Results out;
+    std::string message;
+    const bart_status status = on_thread(env, flags, &message, [&] {
+      return function != nullptr ? function(kind, model, training.table, &options.o, threads, progress.function(), &progress, &out.r)
+                                 : bart_check_extrapolation(kind, model, training.table, &options.o, threads, &out.r);
+    });
+    return status == BART_OK ? check_term(env, &out) : error_of(env, status, message);
+  });
+}
+
+// check_finish(Check, Observed, Replicated) -> {ok, {Check, Items}}: the values of the user's statistics of the responses (a number each) and of the simulated sets
+// (sets x functions)
+ERL_NIF_TERM nif_check_finish(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    const bart_results* unfinished = check_of(env, argv[0]);
+    Array<double> observed, replicated;
+    if (unfinished == nullptr || !observed.read(env, argv[1]) || !replicated.read(env, argv[2])) {
+      return enif_make_badarg(env);
+    }
+    std::size_t num_sets = 0, num_functions = 0;
+    for (int32_t i = 0; i < bart_results_count(unfinished); i++) {
+      const std::string name = bart_results_name(unfinished, i);
+      if (name == "replicates") {
+        num_sets = static_cast<std::size_t>(bart_results_dim(unfinished, i, 1));
+      } else if (name == "is_function") {
+        const double* is_function = bart_results_values(unfinished, i);
+        num_functions = static_cast<std::size_t>(std::count(is_function, is_function + bart_results_length(unfinished, i), 1.0));
+      }
+    }
+    if (observed.size == 0 || observed.size != num_functions || replicated.size != num_sets * num_functions) {
+      return enif_make_badarg(env);
+    }
+    Results out;
+    const bart_status status = bart_finish_posterior_predictive(unfinished, observed.data, replicated.data, static_cast<int32_t>(num_functions), &out.r);
+    return status == BART_OK ? check_term(env, &out) : error_of(env, status, bart_last_error());
+  });
+}
+
+// check_text(Check, Digits) -> {ok, Text}: what R prints; Digits 0 for R's default
+ERL_NIF_TERM nif_check_text(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    const bart_results* check = check_of(env, argv[0]);
+    int32_t digits;
+    if (check == nullptr || !get_int(env, argv[1], &digits)) {
+      return enif_make_badarg(env);
+    }
+    return text_term(env, [&](char* buffer, std::size_t* size) { return bart_check_text(check, digits, buffer, size); });
+  });
+}
+
+// check_figure(Check, Which) -> {ok, Figure}
+ERL_NIF_TERM nif_check_figure(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    const bart_results* check = check_of(env, argv[0]);
+    int32_t which;
+    if (check == nullptr || !get_int(env, argv[1], &which)) {
+      return enif_make_badarg(env);
+    }
+    bart_figure* figure = nullptr;
+    const bart_status status = bart_plot_check(check, which, &figure);
+    return new_figure(env, status, figure);
+  });
+}
+
 int load(ErlNifEnv* env, void**, ERL_NIF_TERM) {
   const ErlNifResourceFlags flags = static_cast<ErlNifResourceFlags>(ERL_NIF_RT_CREATE | ERL_NIF_RT_TAKEOVER);
   ErlNifResourceTypeInit stop = {nullptr, nullptr, owner_down, 3, nullptr};
@@ -3209,10 +3489,11 @@ int load(ErlNifEnv* env, void**, ERL_NIF_TERM) {
   MULTICLASS = enif_open_resource_type(env, nullptr, "bartmachine_multiclass", free_multiclass, flags, nullptr);
   EXTENDED = enif_open_resource_type(env, nullptr, "bartmachine_extended", free_extended, flags, nullptr);
   BCF = enif_open_resource_type(env, nullptr, "bartmachine_bcf", free_bcf, flags, nullptr);
+  CHECK = enif_open_resource_type(env, nullptr, "bartmachine_check", free_check, flags, nullptr);
   FIGURE = enif_open_resource_type(env, nullptr, "bartmachine_figure", free_figure, flags, nullptr);
   BUILD = enif_open_resource_type(env, nullptr, "bartmachine_build", free_build, flags, nullptr);
   STOP = enif_open_resource_type_x(env, "bartmachine_stop", &stop, flags, nullptr);
-  return MODEL != nullptr && FIGURE != nullptr && STOP != nullptr && WRAPPER != nullptr && MULTICLASS != nullptr && EXTENDED != nullptr && BCF != nullptr && BUILD != nullptr ? 0 : 1;
+  return MODEL != nullptr && FIGURE != nullptr && STOP != nullptr && WRAPPER != nullptr && MULTICLASS != nullptr && EXTENDED != nullptr && BCF != nullptr && CHECK != nullptr && BUILD != nullptr ? 0 : 1;
 }
 
 int upgrade(ErlNifEnv* env, void** data, void**, ERL_NIF_TERM info) { return load(env, data, info); }
@@ -3277,6 +3558,10 @@ ErlNifFunc functions[] = {
     {"summarize_draws", 3, nif_summarize_draws, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"assumption_tests", 0, nif_assumption_tests, 0},
     {"check", 6, nif_check, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"check_model", 8, nif_check_model, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"check_finish", 3, nif_check_finish, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"check_text", 2, nif_check_text, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"check_figure", 2, nif_check_figure, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"tree_illustrations", 4, nif_tree_illustrations, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"permutations_warning", 2, nif_permutations_warning, 0},
     {"new_data_warning", 3, nif_new_data_warning, ERL_NIF_DIRTY_JOB_CPU_BOUND},

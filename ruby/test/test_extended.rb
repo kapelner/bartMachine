@@ -164,6 +164,18 @@ class TestExtended < Minitest::Test
     assert_predicate tuned.model, :log_response?
     same(want, "tuned.mean", tuned.model.predict(NINE)["mean"])
 
+    forest = { num_variance_trees: 5, k_folds: 3, folds_vec: folds, response_transform: "log" }
+    cv = BartMachine.k_fold_cv(X, time, heteroskedastic: true, loss_function: "log_density", **forest, **OPTIONS)
+    same(want, "cv_hetero.y_hat", cv.predictions)
+    same(want, "cv_hetero.pointwise_log_density", cv.pointwise_log_density)
+    %w[L1_err L2_err rmse PseudoRsq log_density].each { |what| same(want, "cv_hetero.#{what}", cv.errors[what]) }
+    tuned = BartMachine.bart_machine_cv(X, time, num_trees_cvs: [5, 10], k_cvs: [2, 3], nu_q_cvs: [[3, 0.9]], heteroskedastic_cvs: [false, true], **forest,
+                                                 **OPTIONS.except(:num_trees))
+    same(want, "tuned_hetero.stats", tuned.cv_stats.values_at("k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic").flatten.map(&:to_f))
+    assert_predicate tuned.model, :log_response?
+    assert_equal tuned.cv_stats["heteroskedastic"][0] == 1, tuned.model.heteroskedastic?
+    same(want, "tuned_hetero.mean", tuned.model.predict(NINE)["mean"])
+
     of_log = BartMachine.bart_machine(X, LOG_TIME, **OPTIONS)
     half = of_log.get_sigsqs.map { |s| s / 2 }
     by_hand = of_log.bart_machine_get_posterior(X).map { |row| row.zip(half).sum { |f, h| Math.exp(f + h) } / row.size }

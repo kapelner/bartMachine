@@ -12,9 +12,17 @@ functions and a flag to stop long calls.
 
 Added since the first draft:
 
+- R's checks of fitted models: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (with functions of yours, `Statistic::function`),
+  `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, methods of the kinds of model that each is for, with a
+  struct of options each (`CalibrationOptions`, ...). The results have R's tables, print as R prints them (`text(digits)` for other digits) and have R's figures, which
+  `plot::check_calibration` and its relatives draw again. The training data are `&table`, or `None` where the options have new data.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.
+- Cross-validation of the noise of a regression, as R's `loss_function = "log_density"` and `heteroskedastic_cvs`: `Loss::Rmse` and `Loss::LogDensity` (minus the mean log
+  predictive density of the held-out responses; `log_density` and `pointwise_log_density` of `CrossValidation`), `heteroskedastic_cvs`, `heteroskedastic` and
+  `num_variance_trees` of `CvOptions`, `Options::k_fold_cv_extended`, and `Options::bart_machine_regression_cv`, whose model is an `AnyModel::Plain` or, if the best one
+  is heteroskedastic, an `AnyModel::Extended`.
 - `Options::k` is now an `Option<f64>`, `None` unless it is given: the engine then takes 2, or 5 with a quantile, so models without one are the same as before. Code that reads it as a number has to
   allow for that.
 - `Options::nonparametric_errors` with `ErrorPrior`, as in R: the errors of a regression are a Dirichlet-process mixture of normals instead of normal, for

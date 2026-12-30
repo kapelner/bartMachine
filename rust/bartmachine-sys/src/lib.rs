@@ -196,12 +196,65 @@ pub const BART_LOSS_LOG: i32 = 1;
 pub const BART_LOSS_MISCLASSIFICATION: i32 = 2;
 /// ordinal responses only, whose default it is in R
 pub const BART_LOSS_RPS: i32 = 3;
+/// this and the next: regression only, where the first three mean that none is given
+pub const BART_LOSS_RMSE: i32 = 4;
+/// minus the mean log predictive density of the held-out responses
+pub const BART_LOSS_LOG_DENSITY: i32 = 5;
 
 /// for `bart_cv_options::search`
 pub const BART_SEARCH_GRID: i32 = 0;
 pub const BART_SEARCH_RANDOM: i32 = 1;
 pub const BART_SEARCH_HALVING: i32 = 2;
 pub const BART_SEARCH_BAYESOPT: i32 = 3;
+
+/// The arguments of the checks of fitted models ([`bart_check_calibration`] and its relatives). Always start from [`bart_check_options_default`].
+#[repr(C)]
+#[derive(Debug, Clone, Copy)]
+pub struct bart_check_options {
+    pub size: usize,
+    pub new_data: *const bart_table,
+    pub new_y: *const c_double,
+    pub num_new_y: i32,
+    pub new_exposure: *const c_double,
+    pub num_new_exposure: i32,
+    pub new_y_upper: *const c_double,
+    pub num_new_y_upper: i32,
+    pub new_time: *const c_double,
+    pub num_new_time: i32,
+    pub new_event: *const i32,
+    pub num_new_event: i32,
+    pub k_folds: c_double,
+    pub folds_vec: *const i32,
+    pub num_folds_vec: i32,
+    pub conf_level: c_double,
+    pub has_seed: i32,
+    pub seed: i32,
+    pub num_bins: i32,
+    pub statistics: *const *const c_char,
+    pub statistic_names: *const *const c_char,
+    pub num_statistics: i32,
+    pub out_of_fold: i32,
+    pub num_draws: i32,
+    pub times: *const c_double,
+    pub num_times: i32,
+    pub num_groups: i32,
+    pub log_scale: i32,
+    pub estimand: i32,
+    pub model_propensity: i32,
+    pub propensity: *const c_double,
+    pub num_propensity: i32,
+    pub search_in: *const bart_table,
+    pub max_depth: i32,
+    pub min_size: i32,
+    pub num_sign_flips: i32,
+}
+
+/// What the model of a check is a pointer to: `bart_model`, `bart_extended`, `bart_multiclass`, `bart_wrapper` or `bart_bcf`
+pub const BART_OF_MODEL: i32 = 0;
+pub const BART_OF_EXTENDED: i32 = 1;
+pub const BART_OF_MULTICLASS: i32 = 2;
+pub const BART_OF_WRAPPER: i32 = 3;
+pub const BART_OF_BCF: i32 = 4;
 
 /// The arguments of R's `bartMachineCV()` besides those of the model. Always start from [`bart_cv_options_default`].
 #[repr(C)]
@@ -231,6 +284,8 @@ pub struct bart_cv_options {
     pub num_sample_k_cvs: i32,
     pub sparse_cvs: *const i32,
     pub num_sparse_cvs: i32,
+    pub heteroskedastic_cvs: *const i32,
+    pub num_heteroskedastic_cvs: i32,
 }
 
 /// The parts of a model of `bart_fit_extended()` besides its trees. Always start from [`bart_extended_options_default`].
@@ -972,6 +1027,34 @@ extern "C" {
         out: *mut *mut bart_extended,
         stats: *mut *mut bart_results,
     ) -> bart_status;
+    /// One of `*model` and `*extended` is set, the other NULL
+    pub fn bart_fit_regression_cv(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        model: *mut *mut bart_model,
+        extended: *mut *mut bart_extended,
+        stats: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_regression_k_fold_cv(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        grid: *const bart_grid,
+        fold: *const i32,
+        num_folds: i32,
+        loss: i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
     pub fn bart_fit_extended(
         data: *const bart_table,
         y: *const c_double,
@@ -1405,4 +1488,86 @@ extern "C" {
         title: *const c_char,
         out: *mut *mut bart_figure,
     ) -> bart_status;
+
+    pub fn bart_results_num_texts(results: *const bart_results, i: i32) -> i64;
+    pub fn bart_results_text(results: *const bart_results, i: i32, j: i64) -> *const c_char;
+    pub fn bart_check_options_default(options: *mut bart_check_options, size: usize);
+    pub fn bart_check_calibration(
+        model_type: i32,
+        model: *const c_void,
+        training: *const bart_table,
+        options: *const bart_check_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_log_predictive_density(
+        model_type: i32,
+        model: *const c_void,
+        training: *const bart_table,
+        options: *const bart_check_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_check_posterior_predictive(
+        model_type: i32,
+        model: *const c_void,
+        training: *const bart_table,
+        options: *const bart_check_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_finish_posterior_predictive(
+        unfinished: *const bart_results,
+        observed: *const c_double,
+        replicated: *const c_double,
+        num_functions: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_check_survival_predictions(
+        model_type: i32,
+        model: *const c_void,
+        training: *const bart_table,
+        options: *const bart_check_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_check_causal_assumptions(
+        model_type: i32,
+        model: *const c_void,
+        training: *const bart_table,
+        options: *const bart_check_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_check_systematic_error_regions(
+        model_type: i32,
+        model: *const c_void,
+        training: *const bart_table,
+        options: *const bart_check_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_check_extrapolation(
+        model_type: i32,
+        model: *const c_void,
+        training: *const bart_table,
+        options: *const bart_check_options,
+        num_threads: i32,
+        out: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_check_text(check: *const bart_results, digits: i32, buffer: *mut c_char, size: *mut usize) -> bart_status;
+    pub fn bart_num_check_figures(check: *const bart_results) -> i32;
+    pub fn bart_plot_check(check: *const bart_results, which: i32, out: *mut *mut bart_figure) -> bart_status;
 }

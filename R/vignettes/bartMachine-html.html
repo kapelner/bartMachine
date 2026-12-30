@@ -1943,7 +1943,7 @@ BEEQBEEQ5MP6/wEvAI9dMr7ypQAAAABJRU5ErkJggg==" style="display: block; margin-left
 </ol>
 <p>With <span class="math inline">\(B\)</span> permutations, the first two rules select a proportion if at most <span class="math inline">\(\alpha(B+1) - 1\)</span> of the null values are at least as large, e.g., 4 of 100 for <span class="math inline">\(\alpha = 0.05\)</span>. At least <span class="math inline">\(1/\alpha - 1\)</span> permutations are therefore needed to select anything, 19 for <span class="math inline">\(\alpha = 0.05\)</span>. <span class="citation" data-cites="Bleich2014">Bleich et al. (<a href="#ref-Bleich2014" role="doc-biblioref">2014</a>)</span> and versions before 2.1.0 use the quantile of the null values alone, which can select a useless predictor slightly more often than <span class="math inline">\(\alpha\)</span> <span class="citation" data-cites="Phipson2010">(<a href="#ref-Phipson2010" role="doc-biblioref">Phipson and Smyth 2010</a>)</span>.</p>
 <p>The models built for the selection, on the data and on the permuted responses, always have uniform split probabilities (<code>sparse = FALSE</code>), whatever the prior of the model: the sparse prior, the default since version 2.3.0 (Section <a href="#subsec-cov_prior">7.1</a>), piles the splits of every model, the null ones included, onto a few predictors, which raises the thresholds until hardly anything is selected.</p>
-<p>The Local procedure is the least stringent in terms of selection and the Global Max procedure the most. How much each finds depends on the data, and not always in the expected direction. In the package’s calibration study (<code>calibration/inference/var_selection_study.R</code>, 50 data sets per setting), the Local procedure found all five useful predictors of the <span class="citation" data-cites="Friedman1991">Friedman (<a href="#ref-Friedman1991" role="doc-biblioref">1991</a>)</span> function (Equation <a href="#eq-friedman">6</a>) with <span class="math inline">\(n = 250\)</span> and with <span class="math inline">\(n = 500\)</span>, but the Global Max procedure found 95% of them with <span class="math inline">\(n = 250\)</span> and 89% with <span class="math inline">\(n = 500\)</span>: with more observations the weakest useful predictor fell below the global threshold more often. With small linear effects the global procedures found 30–40% of the useful predictors and in classification 40–65%, where the Local procedure found 60–90%. The error rates kept to <span class="math inline">\(\alpha\)</span> in every setting. This is a property of the procedures, not of their implementation (the same procedures run with the models of <strong>dbarts</strong> found the same): the global procedures guard against any false selection, which costs power for weak effects, so the Local procedure is the one to use when weak effects matter.</p>
+<p>The Local procedure is the least stringent in terms of selection and the Global Max procedure the most. How much each finds depends on the data, and not always in the expected direction. In the package’s calibration study (<code>calibration/inference/var_selection_study.R</code>, 50 data sets per setting), the Local procedure found all five useful predictors of the <span class="citation" data-cites="Friedman1991">Friedman (<a href="#ref-Friedman1991" role="doc-biblioref">1991</a>)</span> function (Equation <a href="#eq-friedman">7</a>) with <span class="math inline">\(n = 250\)</span> and with <span class="math inline">\(n = 500\)</span>, but the Global Max procedure found 95% of them with <span class="math inline">\(n = 250\)</span> and 89% with <span class="math inline">\(n = 500\)</span>: with more observations the weakest useful predictor fell below the global threshold more often. With small linear effects the global procedures found 30–40% of the useful predictors and in classification 40–65%, where the Local procedure found 60–90%. The error rates kept to <span class="math inline">\(\alpha\)</span> in every setting. This is a property of the procedures, not of their implementation (the same procedures run with the models of <strong>dbarts</strong> found the same): the global procedures guard against any false selection, which costs power for weak effects, so the Local procedure is the one to use when weak effects matter.</p>
 <p>The Global SE procedure is a compromise, but behaves more similarly to the Global Max. <span class="citation" data-cites="Bleich2014">Bleich et al. (<a href="#ref-Bleich2014" role="doc-biblioref">2014</a>)</span> demonstrate that the best procedure depends on the underlying sparsity of the problem, which is often unknown. Therefore, the authors include an additional procedure that chooses the best of these thresholds via cross-validation and this method is also implemented in <strong>bartMachine</strong>. As highlighted in <span class="citation" data-cites="Bleich2014">Bleich et al. (<a href="#ref-Bleich2014" role="doc-biblioref">2014</a>)</span>, this method performs favorably compared to variable selection using random forests’ “importance scores”, which rely on the reduction in out-of-bag forecasting accuracy that occurs from shuffling the values for a particular predictor and dropping the out-of-bag observations down each tree. Examples of these procedures for variable selection are provided in Section <a href="#subsec-variable_selection_regression">6.2</a>.</p>
 </section>
 </section>
@@ -2564,9 +2564,17 @@ experiments the searches did not choose better than the grid within its own
 ranges, where the noise of the cross-validated error is what limits the
 choice, but they did when more was searched.</p>
 <p>The hyperparameter <span class="math inline">\(k\)</span> can also be drawn along with the trees, so
-that one model averages over it: with <code>sample_k = TRUE</code> the variance of the
-leaf values has an inverse gamma prior, as in <strong>stochtree</strong> (for classification centred, since version 2.3.0, on the
-variance that <span class="math inline">\(k\)</span> sets, as <strong>stochtree</strong>’s scale shrank too much where few of many predictors matter). On real classification data this
+that one model averages over it: with <code>sample_k = TRUE</code> the variance <span class="math inline">\(\sigma^2_\mu\)</span> of the
+leaf values, which <span class="math inline">\(k\)</span> otherwise fixes, has an inverse gamma prior and is drawn in every Gibbs iteration <span class="citation" data-cites="He2023">(<a href="#ref-He2023" role="doc-biblioref">He and Hahn 2023</a>)</span>, as <strong>stochtree</strong> can do too. The prior is conjugate, so given the trees and
+the values <span class="math inline">\(\mu_1, \ldots, \mu_L\)</span> of all their <span class="math inline">\(L\)</span> leaves
+<span id="eq-sample_k"><span class="math display">\[\begin{aligned}
+\sigma^2_\mu\sim \text{InvGamma}\left(3,\,\beta_\mu\right), \qquad
+\sigma^2_\mu~|~ \mathcal{T}_{1}, \mathcal{M}_1, \ldots, \mathcal{T}_{m}, \mathcal{M}_m \sim \text{InvGamma}\left(3 + \frac{L}{2},\,\beta_\mu + \frac{1}{2} \sum_{j=1}^{L} \mu_j^2\right).
+\end{aligned}\tag{4}\]</span></span>
+Large leaf values thus raise <span class="math inline">\(\sigma^2_\mu\)</span>, which lowers <span class="math inline">\(k\)</span>. In <code>fit$ks</code> each draw is given as the <span class="math inline">\(k\)</span> that corresponds to it, <span class="math inline">\(k = 3 / \sqrt{m \sigma^2_\mu}\)</span> for classification and
+<span class="math inline">\(k = 0.5 / \sqrt{m \sigma^2_\mu}\)</span> for regression, whose response is scaled to a range of 1. For regression <span class="math inline">\(\beta_\mu\)</span> is the variance of that response divided by <span class="math inline">\(2m\)</span>, as in <strong>stochtree</strong>. For
+classification it is, since version 2.3.0, <span class="math inline">\(18 / (k^2 m)\)</span> with the <span class="math inline">\(k\)</span> given, so that the prior mean of <span class="math inline">\(\sigma^2_\mu\)</span> is the variance that this <span class="math inline">\(k\)</span> sets, as <strong>stochtree</strong>’s value <span class="math inline">\(1/m\)</span> shrank too much where few of many predictors
+matter. For binary classification a further step moves <span class="math inline">\(k\)</span> and all leaf values together, as <span class="math inline">\(k\)</span> alone mixes slowly. On real classification data drawing <span class="math inline">\(k\)</span>
 lowered the Brier score about as much as cross-validating <span class="math inline">\(k\)</span> did, in a few percent of
 the time. For regression it made little difference. Since version 2.3.0 it is the default for
 binary classification (<code>sample_k = NULL</code> means <code>TRUE</code> there and <code>FALSE</code> for regression and for
@@ -2576,6 +2584,9 @@ and <code>bartMachineCV</code> then leaves <span class="math inline">\(k\)</span
 drawn <span class="math inline">\(k\)</span> to the fixed values, one more setting for each combination of the others, and <code>sparse_cvs = c(TRUE, FALSE)</code>
 compares models with and without the sparse prior, which doubles the grid. Neither is in the default grid. In a study on 31 simulated and real problems (<code>calibration/cv_grid_study</code> in the repository), adding them, or <span class="math inline">\(k = 7\)</span>, lowered the
 held-out error by at most 0.6% on average, within two standard errors of nothing, for 1.3 to 3.5 times the work.</p>
+<p>By default <code>bartMachineCV</code> judges a regression by the out-of-fold RMSE, which sees only the predicted mean. With <code>loss_function = "log_density"</code> (since version 2.4.0) it
+judges the whole predictive distribution instead, by the mean log predictive density of the held-out responses. On 29 simulated and real problems (<code>calibration/cv_log_density</code>)
+this chose models whose held-out density was 5% higher on average, with a standard error as large, so the RMSE remains the default. Neither loss can see credible intervals for <span class="math inline">\(f(\mathbfit{x})\)</span> that are too narrow.</p>
 <p>Predictions are handled with the <code>predict</code> function. Below are fits for the first seven observations.</p>
 <div class="sourceCode" id="cb16" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb16-1"><a href="#cb16-1" aria-hidden="true" tabindex="-1"></a><span class="fu">predict</span>(bart_machine_cv, X[<span class="dv">1</span><span class="sc">:</span><span class="dv">7</span>, ])</span></code></pre></div>
 <pre><code>[1]  9.487417  9.773217  9.801512 10.050428  9.673369  9.693852  9.908260</code></pre>
@@ -3561,7 +3572,10 @@ constant variance and 100 for each design and <span class="math inline">\(n\)</s
 <p>Choosing <code>heteroskedastic = TRUE</code> because a test rejects uses the data twice, once to choose and once to fit, and a test can miss a
 moderate heteroskedasticity when <span class="math inline">\(n\)</span> is small. Since the heteroskedastic model contains the model with one <span class="math inline">\(\sigma^2\)</span>, fitting it whenever
 prediction intervals matter is a simpler rule, at the cost of its longer run time; the tests and the residual plot then serve to see why the
-two models’ intervals differ. For a positive, right-skewed response, a model of its logarithm is another remedy (Section <a href="#subsec-log_response">8.4</a>).</p>
+two models’ intervals differ. Since version 2.4.0 cross-validation can make the choice: <code>bartMachineCV(X, y, heteroskedastic_cvs = c(FALSE, TRUE))</code> compares both kinds of models by their
+out-of-fold log predictive density. In a study on simulated and real data (<code>calibration/cv_log_density</code> in the repository) it took the heteroskedastic model in every replicate where the noise varied clearly, in 25% where it varied little and in 1% where it was
+constant, and the 95% prediction intervals covered 93% of the responses in the third of the rows with the most noise, against 85% with one <span class="math inline">\(\sigma^2\)</span>. The price can be a worse mean: on 3 of 10 real data
+sets the held-out RMSE of the chosen model was 23% to 31% higher than with the default choice, so keep the RMSE when only the predicted mean matters. For a positive, right-skewed response, a model of its logarithm is another remedy (Section <a href="#subsec-log_response">8.4</a>).</p>
 </section>
 <section id="subsubsec-independence" class="level4">
 <h4>4.3.3 Independence of the rows</h4>
@@ -10139,7 +10153,7 @@ needs to reach the region of high posterior probability grows with <span class="
 and that splitting a fixed budget of draws among several chains lowers
 the RMSE and improves the coverage of credible intervals.</p>
 <p>We illustrate with the Friedman function of
-Section <a href="#subsec-cov_prior">7.1</a> (Equation <a href="#eq-friedman">6</a>) with
+Section <a href="#subsec-cov_prior">7.1</a> (Equation <a href="#eq-friedman">7</a>) with
 <span class="math inline">\(n = 500\)</span> and <span class="math inline">\(p = 10\)</span> predictors, five of which are noise.</p>
 <div class="sourceCode" id="cb33" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">12</span>)</span>
 <span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a>X_fr <span class="ot">&lt;-</span> <span class="fu">data.frame</span>(<span class="fu">matrix</span>(<span class="fu">runif</span>(<span class="dv">500</span> <span class="sc">*</span> <span class="dv">10</span>), <span class="at">ncol =</span> <span class="dv">10</span>))</span>
@@ -19219,21 +19233,21 @@ dependence function (PDP),</p>
 <p><span id="eq-true_pdp"><span class="math display">\[\begin{aligned} f_j(\mathbfit{x}_j) =
 \mathbb{E}_{\mathbfit{x}_{-j}}\left[f(\mathbfit{x}_j,\mathbfit{x}_{-j})\right] := \int f(\mathbfit{x}_j,\mathbfit{x}_{-j})
 \mathrm{dP}\left(\mathbfit{x}_{-j}\right).  
-\end{aligned}\tag{4}\]</span></span></p>
+\end{aligned}\tag{5}\]</span></span></p>
 <p>The PDP of predictor <span class="math inline">\(\mathbfit{x}_j\)</span> gives the average value of <span class="math inline">\(f\)</span>
 when <span class="math inline">\(\mathbfit{x}_j\)</span> is fixed and <span class="math inline">\(\mathbfit{x}_{-j}\)</span> varies over its marginal
 distribution, <span class="math inline">\(\mathrm{dP}\left(\mathbfit{x}_{-j}\right)\)</span>. As neither the true model
 <span class="math inline">\(f\)</span> nor the distribution of the predictors
 <span class="math inline">\(\mathrm{dP}\left(\mathbfit{x}_{-j}\right)\)</span> are known, we estimate
-Equation <a href="#eq-true_pdp">4</a> by computing
+Equation <a href="#eq-true_pdp">5</a> by computing
 <span id="eq-est_pdp"><span class="math display">\[\begin{aligned}
 \hat{f}_j(\mathbfit{x}_j) = \frac{1}{n}\sum\limits_{i=1}^n \hat{f}(\mathbfit{x}_{j},\mathbfit{x}_{-j,i})
-\end{aligned}\tag{5}\]</span></span>
+\end{aligned}\tag{6}\]</span></span>
 where <span class="math inline">\(n\)</span> is the number of observations in the training data
 and <span class="math inline">\(\hat{f}\)</span> denotes predictions via the <strong>bartMachine</strong>
 model. Since BART provides an estimated posterior distribution, we can
 plot credible bands for the PDP function. Credible bands are computed
-as follows: in Equation <a href="#eq-est_pdp">5</a>, <span class="math inline">\(\hat{f}\)</span> can be
+as follows: in Equation <a href="#eq-est_pdp">6</a>, <span class="math inline">\(\hat{f}\)</span> can be
 replaced with a function that calculates the <span class="math inline">\(q\)</span>th quantile of the
 post-burn-in MCMC iterations for
 <span class="math inline">\(\hat{y}\)</span>. Figure <a href="#fig-pdp_horsepower">11a</a> plots the PDP along with the
@@ -22158,13 +22172,13 @@ be proposed more often as candidates for splitting rules. Useful prior
 information can aid in both variable selection and prediction
 tasks. We demonstrate the impact of a correctly informed prior in the
 context of the <span class="citation" data-cites="Friedman1991">Friedman (<a href="#ref-Friedman1991" role="doc-biblioref">1991</a>)</span> function
-(Equation <a href="#eq-friedman">6</a>).
+(Equation <a href="#eq-friedman">7</a>).
 <span id="eq-friedman"><span class="math display">\[\begin{aligned}
 \mathbfit{y}= 10\sin\left(\pi\mathbfit{x}_1\mathbfit{x}_2\right)+20(\mathbfit{x}_3-.5)^2+10\mathbfit{x}_4+5\mathbfit{x}_5 + \mathbfcal{E}, \qquad \mathbfcal{E}\sim \mathcal{N}_{n}\left(\mathbf{0},\,\sigma^2\mathbfit{I}\right).
-\end{aligned}\tag{6}\]</span></span>
+\end{aligned}\tag{7}\]</span></span>
 To illustrate, we construct a design matrix <span class="math inline">\(\mathbfit{X}\)</span> where the first five
 columns are predictors which influence the response
-(<span class="math inline">\(\mathbfit{x}_1, \ldots, \mathbfit{x}_5\)</span> in Equation <a href="#eq-friedman">6</a>) and the next 95
+(<span class="math inline">\(\mathbfit{x}_1, \ldots, \mathbfit{x}_5\)</span> in Equation <a href="#eq-friedman">7</a>) and the next 95
 columns are predictors that do not affect the response.</p>
 <p>All that is required is a specification of relative weights for each
 predictor. These weights are normalized internally to become
@@ -22268,7 +22282,7 @@ posterior modes in the sum-of-trees distribution. Notice that the
 interaction between <span class="math inline">\(\mathbfit{x}_1\)</span> and <span class="math inline">\(\mathbfit{x}_2\)</span> is the most important one and far
 ahead of all others, as <strong>bartMachine</strong> is correctly capturing the single true
 interaction effect: the <span class="math inline">\(\sin\left(\pi\mathbfit{x}_1\mathbfit{x}_2\right)\)</span> term in
-Equation <a href="#eq-friedman">6</a>. Choosing which of these interactions
+Equation <a href="#eq-friedman">7</a>. Choosing which of these interactions
 <em>significantly</em> affect the response is not addressed in this
 paper. The methods suggested in
 Section <a href="#subsec-variable_selection">3.3</a> may be applicable here and we
@@ -23369,7 +23383,7 @@ Where the effects are multiplicative, the model of <span class="math inline">\(\
 additive on the scale of <span class="math inline">\(y\)</span>, it had a larger error than the heteroskedastic model in all 20.</p>
 <div id="tab-log_or_heteroskedastic">
 <table>
-<caption><strong>Table 6:</strong> A model of <span class="math inline">\(\log y\)</span> against heteroskedastic BART and one <span class="math inline">\(\sigma^2\)</span>: the RMSE of the estimated <span class="math inline">\(E(y \mid \mathbfit{x})\)</span> against the true one (standard error in parentheses), and the coverage (%) and mean width of the 90% prediction intervals, on the scale of <span class="math inline">\(y\)</span>. <span class="math inline">\(g\)</span> is the Friedman function (Equation <a href="#eq-friedman">6</a>) of 10 uniform predictors and <span class="math inline">\(u = (g - 14.4) / 4.9\)</span>. Means over 20 data sets with <span class="math inline">\(n = 1{,}000\)</span> and 1<span>,</span>000 test rows, default settings, one chain.</caption>
+<caption><strong>Table 6:</strong> A model of <span class="math inline">\(\log y\)</span> against heteroskedastic BART and one <span class="math inline">\(\sigma^2\)</span>: the RMSE of the estimated <span class="math inline">\(E(y \mid \mathbfit{x})\)</span> against the true one (standard error in parentheses), and the coverage (%) and mean width of the 90% prediction intervals, on the scale of <span class="math inline">\(y\)</span>. <span class="math inline">\(g\)</span> is the Friedman function (Equation <a href="#eq-friedman">7</a>) of 10 uniform predictors and <span class="math inline">\(u = (g - 14.4) / 4.9\)</span>. Means over 20 data sets with <span class="math inline">\(n = 1{,}000\)</span> and 1<span>,</span>000 test rows, default settings, one chain.</caption>
 <thead>
 <tr>
 <th style="text-align: left;">Model</th>
@@ -29150,12 +29164,12 @@ Zhou, Q, and J Liu. 2008. <span>“Extracting Sequence Features to Predict Prote
 <p>Below is the Metropolis ratio <span class="citation" data-cites="Gelman2004">(<a href="#ref-Gelman2004" role="doc-biblioref">Gelman et al. 2004, 291</a>)</span> where the parameter sampled is the tree and the data are the responses unexplained by other trees denoted by <span class="math inline">\(\mathbfit{R}\)</span>. We denote the new, proposal tree with an asterisk and the original tree without the asterisk.
 <span id="eq-naive_metropolis"><span class="math display">\[\begin{aligned}
 r = \frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)} \frac{\mathbb{P}\left(\mathcal{T}_{*}~|~\mathbfit{R}, \sigma^2\right)}{\mathbb{P}\left(\mathcal{T}_{}~|~\mathbfit{R}, \sigma^2\right)}.
-\end{aligned}\tag{7}\]</span></span>
+\end{aligned}\tag{8}\]</span></span>
 We accept a draw from the posterior distribution of trees if a draw from a standard uniform distribution is less than the value of <span class="math inline">\(r\)</span>. Immediately we note that it is difficult (if not impossible) to calculate the posterior probabilities for the trees themselves. Instead, we employ Bayes’ rule,
 <span class="math display">\[\begin{aligned}
 \mathbb{P}\left(\mathcal{T}_{}~|~\mathbfit{R}, \sigma^2\right) = \frac{\mathbb{P}\left(\mathbfit{R}~|~\mathcal{T}_{}, \sigma^2\right) \mathbb{P}\left(\mathcal{T}_{}~|~\sigma^2\right)}{\mathbb{P}\left(\mathbfit{R}~|~\sigma^2\right)},
 \end{aligned}\]</span>
-and plug the result into Equation <a href="#eq-naive_metropolis">7</a> to obtain:
+and plug the result into Equation <a href="#eq-naive_metropolis">8</a> to obtain:
 <span class="math display">\[\begin{aligned}
 r &amp;=&amp; \underbrace{\frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)}}_{\text{transition ratio}} ~~~\times~~~ \underbrace{\frac{\mathbb{P}\left(\mathbfit{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\mathbfit{R}~|~\mathcal{T}_{}, \sigma^2\right)}}_{\text{likelihood ratio}} ~~~\times \underbrace{\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)}}_{\text{tree structure ratio}}.
 \end{aligned}\]</span>
@@ -29171,7 +29185,7 @@ Note that the probability of the tree structure is independent of <span class="m
 &amp;&amp; \mathbb{P}\left(\text{selecting the $j$th attribute to split on}\right) \times \\ \nonumber
 &amp;&amp; \mathbb{P}\left(\text{selecting the $i$th value to split on}\right) \\ \nonumber
 &amp;=&amp; \mathbb{P}\left(\text{GROW}\right) \frac{1}{|\mathcal{G}(\mathcal{T}_{})|} \frac{1}{p_{\text{adj}}(\eta)} \frac{1}{n_{j\cdot\text{adj}}(\eta)}.
-\end{aligned}\tag{8}\]</span></span>
+\end{aligned}\tag{9}\]</span></span>
 A terminal node is <em>growable</em> if it has at least two observations and some predictor has two or more distinct values among them; we write <span class="math inline">\(g(\eta) = 1\)</span> if <span class="math inline">\(\eta\)</span> is growable and <span class="math inline">\(g(\eta) = 0\)</span> otherwise, and <span class="math inline">\(\mathcal{G}(\mathcal{T}_{})\)</span> for the set of growable terminal nodes of <span class="math inline">\(\mathcal{T}_{}\)</span>. We choose one of the <span class="math inline">\(|\mathcal{G}(\mathcal{T}_{})|\)</span> growable terminal nodes uniformly, which we denote the <span class="math inline">\(\eta\)</span>th node, and then we pick an attribute and split point. <span class="math inline">\(p_{\text{adj}}(\eta)\)</span> denotes the number of predictors left available to split on. This can be less than <span class="math inline">\(p\)</span> if certain predictors do not have two or more unique values once the data reaches the <span class="math inline">\(\eta\)</span>th node. For example, this regularly occurs if a dummy variable was split on in some node higher up in the lineage. <span class="math inline">\(n_{j\cdot\text{adj}}(\eta)\)</span> denotes the number of <em>unique</em> values left in the <span class="math inline">\(p\)</span>th attribute after adjusting for parents’ splits.</p>
 <p>Transitioning from the new tree back to the original tree involves pruning that node:
 <span class="math display">\[\begin{aligned}
@@ -29198,13 +29212,13 @@ which can be shown via completion of the square or convolution to be
 <span id="eq-likelihood_margined"><span class="math display">\[\begin{aligned}
 \mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right) &amp;=&amp; \frac{1}{\left(2\pi\sigma^2\right)^{n_\ell / 2}} \sqrt{ \frac{\sigma^2}{\sigma^2+ n_\ell \sigma^2_\mu}}  \times \\
 &amp;&amp; \text{exp}\left(-\frac{1}{2\sigma^2} \left(\sum_{i=1}^{n_\ell} \left(R_{\ell_i} - \bar{R}_\ell\right)^2 - \frac{\bar{R}_\ell^2 n_\ell^2}{n_\ell + \frac{\sigma^2}{\sigma^2_\mu}}+ n_\ell \bar{R}_\ell^2\right)\right), \nonumber
-\end{aligned}\tag{9}\]</span></span>
+\end{aligned}\tag{10}\]</span></span>
 where <span class="math inline">\(\bar{R}_\ell\)</span> denotes the mean response in the node and <span class="math inline">\(R_{\ell_i}\)</span> denotes the observations <span class="math inline">\(i=1\ldots n_\ell\)</span> in the node.</p>
 <p>Since the likelihoods are solely determined by the terminal nodes, the proposal tree differs from the original tree by only the selected node to be grown, denoted by <span class="math inline">\(\ell\)</span>, which becomes two children after the GROW step denoted by <span class="math inline">\(\ell_L\)</span> and <span class="math inline">\(\ell_R\)</span>. Hence, the likelihood ratio becomes:
 <span id="eq-grow_likelihood_ratio"><span class="math display">\[\begin{aligned}
 &amp;&amp; \frac{\mathbb{P}\left(\mathbfit{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\mathbfit{R}~|~\mathcal{T}_{}, \sigma^2\right)} = \frac{\mathbb{P}\left(R_{\ell_{L,1}}, \ldots, R_{\ell_{L, n_{\ell,L}}}~|~\sigma^2\right) \mathbb{P}\left(R_{\ell_{R,1}}, \ldots, R_{R,\ell_{n_{\ell,R}}}~|~\sigma^2\right)}{\mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right)}.
-\end{aligned}\tag{10}\]</span></span>
-Plugging Equation <a href="#eq-likelihood_margined">9</a> into Equation <a href="#eq-grow_likelihood_ratio">10</a> three times yields the ratio for the GROW step:
+\end{aligned}\tag{11}\]</span></span>
+Plugging Equation <a href="#eq-likelihood_margined">10</a> into Equation <a href="#eq-grow_likelihood_ratio">11</a> three times yields the ratio for the GROW step:
 <span class="math display">\[\begin{aligned}
 \sqrt{\frac{\sigma^2\left(\sigma^2+ n_\ell \sigma^2_\mu\right)}{\left(\sigma^2+ n_{\ell_L} \sigma^2_\mu\right)\left(\sigma^2+ n_{\ell_R} \sigma^2_\mu\right)}}~~\text{exp}\left(\frac{\sigma^2_\mu}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{\ell_L}} R_{\ell_L, i}\right)^2}{\sigma^2+ n_{\ell_L}\sigma^2_\mu} + \frac{\left(\sum_{i=1}^{n_{\ell_R}} R_{\ell_R, i}\right)^2}{\sigma^2+ n_{\ell_R}\sigma^2_\mu} - \frac{\left(\sum_{i=1}^{n_{\ell}} R_{\ell, i}\right)^2}{\sigma^2+ n_\ell \sigma^2_\mu}\right)\right),
 \end{aligned}\]</span>
@@ -29239,7 +29253,7 @@ Versions before 1.4.5 used <span class="math inline">\(b\)</span>, the number of
 <span class="math display">\[\begin{aligned}
 \mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right) = \mathbb{P}\left(\text{PRUNE}\right) \mathbb{P}\left(\text{selecting $\eta$ to prune from}\right) =  \mathbb{P}\left(\text{PRUNE}\right)\frac{1}{w_2},
 \end{aligned}\]</span>
-where <span class="math inline">\(w_2\)</span> denotes the number of singly internal parent nodes which have two terminal children (thus no grandchildren). To transition in the opposite direction, we are obligated to grow from node <span class="math inline">\(\eta\)</span>. This is similar to Equation <a href="#eq-grow_transition">8</a> with the growable terminal nodes of the pruned tree: those of the original tree less the child nodes of <span class="math inline">\(\eta\)</span> that are growable, plus <span class="math inline">\(\eta\)</span> itself, which is growable since it has a valid split rule, i.e., <span class="math inline">\(|\mathcal{G}(\mathcal{T}_{*})| = |\mathcal{G}(\mathcal{T}_{})| - g(\eta_L) - g(\eta_R) + 1\)</span>:
+where <span class="math inline">\(w_2\)</span> denotes the number of singly internal parent nodes which have two terminal children (thus no grandchildren). To transition in the opposite direction, we are obligated to grow from node <span class="math inline">\(\eta\)</span>. This is similar to Equation <a href="#eq-grow_transition">9</a> with the growable terminal nodes of the pruned tree: those of the original tree less the child nodes of <span class="math inline">\(\eta\)</span> that are growable, plus <span class="math inline">\(\eta\)</span> itself, which is growable since it has a valid split rule, i.e., <span class="math inline">\(|\mathcal{G}(\mathcal{T}_{*})| = |\mathcal{G}(\mathcal{T}_{})| - g(\eta_L) - g(\eta_R) + 1\)</span>:
 <span class="math display">\[\begin{aligned}
 \mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right) &amp;=&amp;  \mathbb{P}\left(\text{GROW}\right) \frac{1}{|\mathcal{G}(\mathcal{T}_{*})|} \frac{1}{p_{\text{adj}}(\eta^*)} \frac{1}{n_{j^*\cdot\text{adj}}(\eta^*)},
 \end{aligned}\]</span>
@@ -29289,7 +29303,7 @@ where <span class="math inline">\(n_{j^*\cdot\text{adj}}(\eta^*)\)</span> is the
 \frac{\mathbb{P}\left(\mathbfit{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\mathbfit{R}~|~\mathcal{T}_{}, \sigma^2\right)} &amp;=&amp; \frac{\mathbb{P}\left(R_{1^*,1}, \ldots, R_{1^*, n_{1^*}}~|~\sigma^2\right)\mathbb{P}\left(R_{2^*,1}, \ldots, R_{2^*, n_{2^*}}~|~\sigma^2\right)}{\mathbb{P}\left(R_{1,1}, \ldots, R_{1, n_{1}}~|~\sigma^2\right)\mathbb{P}\left(R_{2,1}, \ldots, R_{2, n_{2}}~|~\sigma^2\right)},
 \end{aligned}\]</span>
 where the responses denoted with an asterisk are the responses in the proposal tree’s child nodes.</p>
-<p>Substituting Equation <a href="#eq-likelihood_margined">9</a> four times and using some algebra, the following expression is obtained for the ratio:
+<p>Substituting Equation <a href="#eq-likelihood_margined">10</a> four times and using some algebra, the following expression is obtained for the ratio:
 <span class="math display">\[\begin{aligned}
 &amp;&amp; \sqrt{\frac{\left(\frac{\sigma^2}{\sigma^2_\mu} + n_1\right) \left(\frac{\sigma^2}{\sigma^2_\mu} + n_2\right)}{\left(\frac{\sigma^2}{\sigma^2_\mu} + n_1^*\right) \left(\frac{\sigma^2}{\sigma^2_\mu} + n_2^*\right)}} \times \\
 &amp;&amp;  \text{exp}\left(\frac{1}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{1^*}} R_{1^*, i}\right)^2}{n_{1^*}+ \frac{\sigma^2}{\sigma^2_\mu}} + \frac{\left(\sum_{i=1}^{n_{2^*}} R_{2^*, i}\right)^2}{n_{2^*}+ \frac{\sigma^2}{\sigma^2_\mu}} - \frac{\left(\sum_{i=1}^{n_{1}} R_{1, i}\right)^2}{n_{1}+ \frac{\sigma^2}{\sigma^2_\mu}} - \frac{\left(\sum_{i=1}^{n_{2}} R_{2, i}\right)^2}{n_{2}+ \frac{\sigma^2}{\sigma^2_\mu}}\right)\right),

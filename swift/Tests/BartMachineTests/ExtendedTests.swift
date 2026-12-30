@@ -219,6 +219,22 @@ final class ExtendedTests: XCTestCase {
         assertSame(want, "tuned.mean", try tuned.model.predict(try table(Array(0..<9))).vector("mean"))
         XCTAssertEqual(tuned.model.kind, .logResponse)
 
+        let forest = extendedOptions { $0.numVarianceTrees = 5 }, all = extendedOptions { ($0.heteroskedastic, $0.numVarianceTrees) = (true, 5) }
+        let cv = try Bart.kFoldCv(every, .numeric(time), options: logOptions, extendedOptions: all, grid: Grid(), foldsVec: folds, lossFunction: .logDensity, run: two)
+        assertSame(want, "cv_hetero.y_hat", cv.predictions.values)
+        assertSame(want, "cv_hetero.pointwise_log_density", try XCTUnwrap(cv.pointwiseLogDensity).values)
+        for (name, errors) in [("L1_err", cv.l1Err), ("L2_err", cv.l2Err), ("rmse", cv.rmse), ("PseudoRsq", cv.pseudoRsq), ("log_density", cv.logDensity)] {
+            assertSame(want, "cv_hetero.\(name)", try XCTUnwrap(errors))
+        }
+        var compared = tries
+        compared.heteroskedasticCvs = [false, true]
+        let either = try Bart.bartMachineExtendedCV(every, .numeric(time), options: logOptions, extendedOptions: forest, cvOptions: compared, run: two)
+        assertSame(want, "tuned_hetero.stats",
+                   try ["k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic"].flatMap { try either.cvStats.vector($0) })
+        assertSame(want, "tuned_hetero.mean", try either.model.predict(try table(Array(0..<9))).vector("mean"))
+        XCTAssertTrue(either.model.isLogResponse)
+        XCTAssertEqual(either.model.isHeteroskedastic, try either.cvStats.vector("heteroskedastic")[0] == 1)
+
         var withZero = time
         withZero[0] = 0
         refused("needs y > 0") { _ = try Bart.bartMachineExtended(every, .numeric(withZero), options: logOptions, run: two) }
