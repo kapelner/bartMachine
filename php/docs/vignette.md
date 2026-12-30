@@ -176,9 +176,9 @@ We illustrate the package with real and simulated data, first for regression.
 ## Computing parameters
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`numChains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads
-(`$threads`), which is the same model, as R's summary mentions the chains only when they were set. The first block sets the number of threads and defines two small helpers used below: `Frame`, a data frame read from the CSV files of `bindings/vignette/data`, and `Report`, which prints numbers the way R's `print()` does.
+`numChains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose predictions
+are checked with models of folds, instead have a chain per thread on four threads
+(`$threads`), which is the same model, as R's summary mentions the chains only when they were set, and the models of the folds have one chain only when they were not. The first block sets the number of threads and defines two small helpers used below: `Frame`, a data frame read from the CSV files of `bindings/vignette/data`, and `Report`, which prints numbers the way R's `print()` does.
 
 ```php
 $threads = (int) (getenv('BARTMACHINE_THREADS') ?: 4);
@@ -484,13 +484,9 @@ $regressionGrid = [
 ];
 $cv = Bart::kFoldCv($x, $y, new Options(numChains: 1, seed: 1), $regressionGrid, 5, $threads);
 $cvOptions = $cv->points[$cv->best]->with(numChains: 4);
-$bartMachineCv = Bart::bartMachine($x, $y, $cvOptions, $threads);
+$bartMachineCv = Bart::bartMachine($x, $y, $cvOptions->with(numChains: 0), $threads);
 printf("  bartMachine CV win: k: %s nu, q: %s, %s m: %d\n", Report::round($cvOptions->k, 2), Report::round($cvOptions->nu, 2),
     Report::round($cvOptions->q, 2), $cvOptions->numTrees);
-```
-
-```text
-  bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
 ```
 
 `$cv->errors` holds the out-of-fold RMSE of every point of the grid.
@@ -1046,7 +1042,7 @@ Poisson and negative binomial models with the log-linear BART of Murray (2021). 
 ```php
 $countData = Frame::read("$data/counts.csv");
 $xCount = $countData->without('y')->table();
-$countFits = new Options(numChains: 4, seed: 1);
+$countFits = new Options(seed: 1);
 $poisson = Bart::bartMachineCount($xCount, $countData->numbers('y'), $countFits, numThreads: $threads);
 $negativeBinomial = Bart::bartMachineCount($xCount, $countData->numbers('y'), $countFits, new WrapperOptions(family: 'negative_binomial'), $threads);
 $calibration = $poisson->checkCalibration($xCount, seed: 1, numThreads: $threads);
@@ -1112,7 +1108,7 @@ $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 ```php
 $regionData = Frame::read("$data/error_regions.csv");
 $xRegion = $regionData->without('x2', 'x3', 'y')->table(); // x1 alone
-$withoutX2X3 = Bart::bartMachine($xRegion, $regionData->numbers('y'), new Options(numChains: 4, seed: 1), $threads);
+$withoutX2X3 = Bart::bartMachine($xRegion, $regionData->numbers('y'), new Options(seed: 1), $threads);
 $regions = $withoutX2X3->checkSystematicErrorRegions($xRegion, searchIn: $regionData->without('y')->table(), seed: 1, numThreads: $threads);
 printf("%27s %3s %10s %7s\n", 'region', 'n', 'mean_error', 'p_value');
 foreach ($regions->table as $region) {
@@ -2189,7 +2185,7 @@ $lung = (new Frame(array_intersect_key($lungAll->columns, array_flip(['time', 's
 ```php
 $lungX = $lung->without('time', 'status')->table();
 $died = array_map(static fn (float $s): int => $s === 2.0 ? 1 : 0, $lung->numbers('status'));
-$surv = Bart::bartMachineSurvival($lungX, $lung->numbers('time'), $died, $wrapperFits, new WrapperOptions(numTimePoints: 20), $threads);
+$surv = Bart::bartMachineSurvival($lungX, $lung->numbers('time'), $died, $wrapperFits->with(numChains: 0), new WrapperOptions(numTimePoints: 20), $threads);
 $newPatients = DataTable::fromColumns(['age' => [62.0, 62.0], 'sex' => [1.0, 2.0], 'ph.ecog' => [1.0, 1.0]]);
 $curves = $surv->predictSurvival($newPatients, 365.0, 0.95, $threads);
 $grid = $curves['times'];
@@ -2198,12 +2194,6 @@ echo '     ', implode('', array_map(static fn (float $t): string => sprintf('%6s
 for ($i = 0; $i < 2; $i++) {
     echo '[', $i + 1, ',] ', implode('', array_map(static fn (int $j): string => sprintf('%6s', Report::round($survival->get($j, $i), 3)), range(0, 5))), "\n";
 }
-```
-
-```text
-         53    81   107   145   167   181
-[1,]  0.937  0.88 0.824 0.771 0.722 0.677
-[2,]  0.969 0.938 0.907 0.877 0.849 0.822
 ```
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the

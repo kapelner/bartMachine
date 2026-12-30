@@ -140,8 +140,9 @@ options decide this:
   and `num_chains`, a model is the same for every number of threads and on every machine.
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`num_chains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads (`num_threads = 4`), which is the same model, as R's summary mentions the chains only when they were set. The number of
+`num_chains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose
+predictions are checked with models of folds, instead have a chain per thread on four threads (`num_threads = 4`), which is the same model, as R's
+summary mentions the chains only when they were set, and the models of the folds have one chain only when they were not. The number of
 threads is otherwise whatever the machine allows:
 
 ```@example vignette
@@ -292,7 +293,7 @@ function cross_validated(X, y; seed, num_trees_cvs = [50, 200], k_cvs = [2, 3, 5
     cv = k_fold_cv(X, y; grid, k_folds, seed, num_chains = 1, num_threads)
     oos_error = [rmse(cv.predictions[:, g], y) for g in eachindex(grid)]
     best = grid[argmin(oos_error)]
-    model = bart_machine(X, y; best..., seed, num_chains = 4, num_threads)
+    model = bart_machine(X, y; best..., seed, num_threads = 4)
     return (; model, best, grid, oos_error)
 end
 bm_cv = cross_validated(X, y; seed = 1)
@@ -745,8 +746,8 @@ Poisson and negative binomial models with the log-linear BART of Murray (2021). 
 ```@example vignette
 count_data = read_csv(joinpath(data_dir, "counts.csv"))
 X_count = (x1 = count_data.x1, x2 = count_data.x2)
-poisson = bart_machine_count(X_count, count_data.y; seed = 1, num_chains = 4, num_threads)
-negative_binomial = bart_machine_count(X_count, count_data.y; family = :negative_binomial, seed = 1, num_chains = 4, num_threads)
+poisson = bart_machine_count(X_count, count_data.y; seed = 1, num_threads = 4)
+negative_binomial = bart_machine_count(X_count, count_data.y; family = :negative_binomial, seed = 1, num_threads = 4)
 calibration = check_calibration(poisson, X_count; seed = 1)
 text = summary(calibration)
 print(text)
@@ -818,7 +819,7 @@ function columns_text(columns)
 end
 region_data = read_csv(joinpath(data_dir, "error_regions.csv"))
 X_region = (; region_data.x1)
-without_x2_x3 = bart_machine(X_region, region_data.y; seed = 1, num_chains = 4, num_threads)
+without_x2_x3 = bart_machine(X_region, region_data.y; seed = 1, num_threads = 4)
 search_in = (; region_data.x1, region_data.x2, region_data.x3)
 regions = check_systematic_error_regions(without_x2_x3, X_region; search_in, seed = 1).table
 text = columns_text((; regions.region, n = string.(regions.n), mean_error = test_column(regions.mean_error), p_value = test_column(regions.p_value)))
@@ -1539,7 +1540,7 @@ function lung_data()
 end
 lung = lung_data()
 X = (age = lung.age, sex = lung.sex, var"ph.ecog" = lung.ph_ecog)
-surv = bart_machine_survival(X, lung.time, lung.status .== 2; num_time_points = 20, seed = 1, num_chains = 4, num_threads)
+surv = bart_machine_survival(X, lung.time, lung.status .== 2; num_time_points = 20, seed = 1, num_threads = 4)
 new_patients = (age = [62, 62], sex = [1, 2], var"ph.ecog" = [1, 1])
 curves = predict(surv, new_patients; rmst_horizon = 365)
 times = curves.times

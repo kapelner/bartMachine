@@ -98,8 +98,9 @@ We illustrate the package with real and simulated data, first for regression.{p_
 {bf:Computing parameters.} R's vignette sets four cores with {cmd:set_bart_machine_num_cores(4)}, so that its models have four chains. To get its numbers, every model here sets
 {cmd:num_chains(4)} where R leaves it to the number of cores, and the seeds that R gives; the models that R's functions build with one chain (the models
 of the folds of cross-validation for a regression, the models of permuted responses of variable selection) get {cmd:num_chains(1)}. The models whose
-summary is printed instead have a chain per thread on four threads ({cmd:threads(4)}), which is the same model, as R's summary mentions the chains only
-when they were set.{p_end}
+summary is printed, and those whose predictions are checked with models of folds, instead have a chain per thread on four threads ({cmd:threads(4)}),
+which is the same model, as R's summary mentions the chains only when they were set, and the models of the folds have one chain only when they were
+not.{p_end}
 
 {pstd}
 The Break key stops a fit. A machine that runs several programs with bartMachine at once should give each of them a thread or two.{p_end}

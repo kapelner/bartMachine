@@ -95,8 +95,9 @@ We illustrate the package with real and simulated data, first for regression.
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `num_chains(4)` where R leaves it to the number of cores, and the seeds that R gives; the models that R's functions build with one chain (the models
 of the folds of cross-validation for a regression, the models of permuted responses of variable selection) get `num_chains(1)`. The models whose
-summary is printed instead have a chain per thread on four threads (`threads(4)`), which is the same model, as R's summary mentions the chains only
-when they were set.
+summary is printed, and those whose predictions are checked with models of folds, instead have a chain per thread on four threads (`threads(4)`),
+which is the same model, as R's summary mentions the chains only when they were set, and the models of the folds have one chain only when they were
+not.
 
 The Break key stops a fit. A machine that runs several programs with bartMachine at once should give each of them a thread or two.
 
@@ -559,7 +560,7 @@ import delimited using "`data'/automobile.csv", clear
 egen nmiss = rowmiss(_all)
 drop if nmiss > 0
 drop nmiss
-quietly bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog
+quietly bart_machine log_price `predictors', `best' seed(1) threads(4) name(cv) nolog
 estimates store cv
 check_calibration, seed(1) threads(`threads') noplot nolog
 ```
@@ -578,10 +579,10 @@ and negative binomial models with the log-linear BART of Murray (2021). The data
 ```stata
 preserve
 import delimited using "`data'/counts.csv", clear
-quietly bart_machine_count y x1 x2, family(negative_binomial) seed(1) num_chains(4) threads(`threads') name(nb) nolog
+quietly bart_machine_count y x1 x2, family(negative_binomial) seed(1) threads(4) name(nb) nolog
 estimates store nb
 quietly check_calibration, seed(1) threads(`threads') name(calibration_nb) nolog
-quietly bart_machine_count y x1 x2, seed(1) num_chains(4) threads(`threads') name(poisson) nolog
+quietly bart_machine_count y x1 x2, seed(1) threads(4) name(poisson) nolog
 check_calibration, seed(1) threads(`threads') name(calibration_poisson) nolog
 ```
 <!-- R: 1790 -->
@@ -635,7 +636,7 @@ and x₃ > 0.7, plus standard normal noise:
 
 ```stata
 import delimited using "`data'/error_regions.csv", clear
-quietly bart_machine y x1, seed(1) num_chains(4) threads(`threads') name(without_x2_x3) nolog
+quietly bart_machine y x1, seed(1) threads(4) name(without_x2_x3) nolog
 check_systematic_error_regions, search_in(x1 x2 x3) seed(1) threads(`threads') noplot nolog
 ```
 <!-- R: 1890 -->
@@ -1363,7 +1364,7 @@ egen nmiss = rowmiss(_all)
 drop if nmiss > 0
 drop nmiss
 generate died = status == 2
-bart_machine_survival time died age sex phecog, num_time_points(20) seed(1) num_chains(4) threads(`threads') name(surv) nolog
+bart_machine_survival time died age sex phecog, num_time_points(20) seed(1) threads(4) name(surv) nolog
 matrix list e(times)
 preserve
 drop if _n > 2

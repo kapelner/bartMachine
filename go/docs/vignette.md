@@ -173,9 +173,10 @@ We illustrate the package with real and simulated data, first for regression.
 ## Computing parameters
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`NumChains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads (`onFourThreads`), which is the same model, as R's summary mentions the chains only when they were set. `options` makes the
-options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:
+`NumChains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose predictions
+are checked with models of folds, instead have a chain per thread on four threads (`onFourThreads`), which is the same model, as R's summary mentions
+the chains only when they were set, and the models of the folds have one chain only when they were not. `options` makes the options of a model from
+the defaults, the number of threads that the machine allows, and the changes it is given:
 
 ```go
 ctx := context.Background()

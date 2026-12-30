@@ -76,8 +76,9 @@ We illustrate the package with real and simulated data, first for regression.
 ### Computing parameters
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`numChains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads (`perThread`), which is the same model, as R's summary mentions the chains only when they were set.
+`numChains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose predictions
+are checked with models of folds, instead have a chain per thread on four threads (`perThread`), which is the same model, as R's summary mentions the
+chains only when they were set, and the models of the folds have one chain only when they were not.
 
 Every long call checks about ten times a second whether it should stop: a `StopFlag`, a progress function that returns `false` or the cancellation of
 the task of `Bart.bartMachineAsync` ends it with `BartError.interrupted`. The models live in native memory, which is freed when the last reference to
@@ -336,12 +337,10 @@ let regressionGrid = Grid.concat([
 let cv = try Bart.kFoldCv(x, .numeric(y), options: oneChain, grid: regressionGrid, kFolds: 5, run: run)
 var cvOptions = cv.points[cv.best]
 cvOptions.numChains = 4
-let bartMachineCv = try Bart.bartMachine(x, .numeric(y), options: cvOptions, run: run)
+var cvPerThread = cvOptions
+cvPerThread.numChains = 0
+let bartMachineCv = try Bart.bartMachine(x, .numeric(y), options: cvPerThread, run: run)
 print("  bartMachine CV win: k: \(Report.round(cvOptions.k!, 2)) nu, q: \(Report.round(cvOptions.nu, 2)), \(Report.round(cvOptions.q, 2)) m: \(cvOptions.numTrees)")
-```
-
-```text
-  bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
 ```
 
 `cv.errors` holds the out-of-fold RMSE of every point of the grid.
@@ -904,10 +903,10 @@ Poisson and negative binomial models with the log-linear BART of Murray (2021). 
 ```swift
 let countData = try Frame.read(data.appendingPathComponent("counts.csv"))
 let xCount = try countData.without("y").table(), yCount = countData.numbers("y")
-let poisson = try Bart.bartMachineCount(xCount, y: yCount, options: options, run: run)
+let poisson = try Bart.bartMachineCount(xCount, y: yCount, options: perThread, run: run)
 var overdispersed = WrapperOptions()
 overdispersed.family = .negativeBinomial
-let negativeBinomial = try Bart.bartMachineCount(xCount, y: yCount, options: options, wrapperOptions: overdispersed, run: run)
+let negativeBinomial = try Bart.bartMachineCount(xCount, y: yCount, options: perThread, wrapperOptions: overdispersed, run: run)
 let poissonCalibration = try poisson.checkCalibration(training: xCount, seed: 1, run: run)
 print(poissonCalibration, terminator: "")
 try Report.save(poissonCalibration.figure!, "calibration_poisson.png", 800, 600)
@@ -984,7 +983,7 @@ and x₃ > 0.7, plus standard normal noise:
 ```swift
 let regionData = try Frame.read(data.appendingPathComponent("error_regions.csv"))
 let xRegion = try regionData.without("x2", "x3", "y").table()
-let withoutX2X3 = try Bart.bartMachine(xRegion, .numeric(regionData.numbers("y")), options: options, run: run)
+let withoutX2X3 = try Bart.bartMachine(xRegion, .numeric(regionData.numbers("y")), options: perThread, run: run)
 let regions = try withoutX2X3.checkSystematicErrorRegions(training: xRegion, searchIn: try regionData.without("y").table(), seed: 1, run: run).table!
 printColumns([("region", try regions.texts("region")), ("n", try regions.numbers("n").map { String(Int($0)) }),
               ("mean_error", sevenDigits(try regions.numbers("mean_error"))), ("p_value", sevenDigits(try regions.numbers("p_value")))])
@@ -2083,7 +2082,7 @@ let lungX = try lung.without("time", "status").table()
 var survivalOptions = WrapperOptions()
 survivalOptions.numTimePoints = 20
 let surv = try Bart.bartMachineSurvival(lungX, time: lung.numbers("time"), event: lung.numbers("status").map { $0 == 2 ? 1 : 0 },
-                                        options: wrapperFits, wrapperOptions: survivalOptions, run: run)
+                                        options: perThread, wrapperOptions: survivalOptions, run: run)
 var newPatients = DataTable()
 try newPatients.append("age", numbers: [62, 62])
 try newPatients.append("sex", numbers: [1, 2])
@@ -2095,12 +2094,6 @@ print("     " + (0..<6).map { pad(Report.round(survivalGrid[$0], 0), 6) }.joined
 for i in 0..<2 {
     print("[\(i + 1),] " + (0..<6).map { pad(Report.round(survivalCurves[$0, i], 3), 6) }.joined())
 }
-```
-
-```text
-         53    81   107   145   167   181
-[1,]  0.937  0.88 0.824 0.771 0.722 0.677
-[2,]  0.969 0.938 0.907 0.877 0.849 0.822
 ```
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the

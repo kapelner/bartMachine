@@ -80,8 +80,9 @@ We illustrate the gem with real and simulated data, first for regression.
 ## Computing parameters
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`num_chains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads (`num_threads: 4`), which is the same model, as R's summary mentions the chains only when they were set.
+`num_chains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose predictions
+are checked with models of folds, instead have a chain per thread on four threads (`num_threads: 4`), which is the same model, as R's summary mentions
+the chains only when they were set, and the models of the folds have one chain only when they were not.
 
 Every long call can be stopped with Ctrl+C, `Timeout` or `Thread#kill`, and a `progress:` function can report on it or stop it. Models are freed by
 the garbage collector.
@@ -245,7 +246,7 @@ def cv_model(x, y, k_cvs: [2, 3, 5], num_trees_cvs: [50, 200], alpha_cvs: [0.95]
   rmse = points.each_index.map { |j| BartMachine.regression_errors(y, cv.predictions.map { |row| row[j] })["rmse"] }
   best = rmse.each_index.min_by { |j| [rmse[j], j] }
   cv_stats = points.each_with_index.map { |point, j| point.merge(oos_error: rmse[j]) }.sort_by.with_index { |s, j| [s[:oos_error], j] }
-  model = BartMachine.bart_machine(x, y, seed: seed, num_chains: 4, num_threads: THREADS, **points[best], **options)
+  model = BartMachine.bart_machine(x, y, seed: seed, num_threads: 4, **points[best], **options)
   [model, points[best], cv_stats]
 end
 ```
@@ -633,8 +634,8 @@ fits Poisson and negative binomial models with the log-linear BART of Murray (20
 ```ruby
 count_data = read("counts.csv")
 x_count, y_count = without(count_data, "y"), count_data["y"]
-poisson = BartMachine.bart_machine_count(x_count, y_count, seed: 1, num_chains: 4, num_threads: THREADS)
-negative_binomial = BartMachine.bart_machine_count(x_count, y_count, family: "negative_binomial", seed: 1, num_chains: 4, num_threads: THREADS)
+poisson = BartMachine.bart_machine_count(x_count, y_count, seed: 1, num_threads: 4)
+negative_binomial = BartMachine.bart_machine_count(x_count, y_count, family: "negative_binomial", seed: 1, num_threads: 4)
 calibration = poisson.check_calibration(x_count, seed: 1, num_threads: THREADS)
 check(1790, table: table_rows(calibration))
 puts calibration
@@ -710,7 +711,7 @@ end
 ```ruby
 region_data = read("error_regions.csv")
 x_region = region_data.slice("x1")
-without_x2_x3 = BartMachine.bart_machine(x_region, region_data["y"], seed: 1, num_chains: 4, num_threads: THREADS)
+without_x2_x3 = BartMachine.bart_machine(x_region, region_data["y"], seed: 1, num_threads: 4)
 regions = without_x2_x3.check_systematic_error_regions(x_region, search_in: without(region_data, "y"), seed: 1, plot: false, num_threads: THREADS).table
 check(1890, table: regions.values_at("n", "mean_error", "p_value").transpose)
 show_columns(regions.slice("region", "n", "mean_error", "p_value"))
@@ -1521,8 +1522,7 @@ lung = rows(lung, lung["time"].each_index.select { |i| lung.values.all? { |colum
 
 ```ruby
 x = lung.slice("age", "sex", "ph.ecog")
-surv = BartMachine.bart_machine_survival(x, lung["time"], lung["status"].map { |v| v == 2 ? 1 : 0 }, num_time_points: 20, seed: 1, num_chains: 4,
-                                num_threads: THREADS)
+surv = BartMachine.bart_machine_survival(x, lung["time"], lung["status"].map { |v| v == 2 ? 1 : 0 }, num_time_points: 20, seed: 1, num_threads: 4)
 new = { "age" => [62, 62], "sex" => [1, 2], "ph.ecog" => [1, 1] }
 curves = surv.predict(new, rmst_horizon: 365, num_threads: THREADS)
 times = curves["times"].first(6)

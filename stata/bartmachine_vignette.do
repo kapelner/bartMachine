@@ -169,17 +169,17 @@ import delimited using "`data'/automobile.csv", clear
 egen nmiss = rowmiss(_all)
 drop if nmiss > 0
 drop nmiss
-quietly bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog
+quietly bart_machine log_price `predictors', `best' seed(1) threads(4) name(cv) nolog
 estimates store cv
 check_calibration, seed(1) threads(`threads') noplot nolog
 
 * ==> 1790 Counts that vary more than a Poisson distribution allows, drawn by R with set.seed(1)
 preserve
 import delimited using "`data'/counts.csv", clear
-quietly bart_machine_count y x1 x2, family(negative_binomial) seed(1) num_chains(4) threads(`threads') name(nb) nolog
+quietly bart_machine_count y x1 x2, family(negative_binomial) seed(1) threads(4) name(nb) nolog
 estimates store nb
 quietly check_calibration, seed(1) threads(`threads') name(calibration_nb) nolog
-quietly bart_machine_count y x1 x2, seed(1) num_chains(4) threads(`threads') name(poisson) nolog
+quietly bart_machine_count y x1 x2, seed(1) threads(4) name(poisson) nolog
 check_calibration, seed(1) threads(`threads') name(calibration_poisson) nolog
 
 * ==> 1848 Responses simulated from the Poisson model against the observed ones
@@ -192,7 +192,7 @@ log_predictive_density, seed(1) threads(`threads') nolog
 
 * ==> 1890 A model that is given one of three predictors (R's data, drawn with set.seed(1)): where it errs in one direction
 import delimited using "`data'/error_regions.csv", clear
-quietly bart_machine y x1, seed(1) num_chains(4) threads(`threads') name(without_x2_x3) nolog
+quietly bart_machine y x1, seed(1) threads(4) name(without_x2_x3) nolog
 check_systematic_error_regions, search_in(x1 x2 x3) seed(1) threads(`threads') noplot nolog
 
 * ==> 1921 The automobile data and their model again, and three new cars below them: the first three with other horsepower and width
@@ -473,7 +473,7 @@ egen nmiss = rowmiss(_all)
 drop if nmiss > 0
 drop nmiss
 generate died = status == 2
-bart_machine_survival time died age sex phecog, num_time_points(20) seed(1) num_chains(4) threads(`threads') name(surv) nolog
+bart_machine_survival time died age sex phecog, num_time_points(20) seed(1) threads(4) name(surv) nolog
 matrix list e(times)
 * a man and a woman of 62 with ph.ecog (phecog: import delimited drops the dot) 1: the first two observations, changed (preserve keeps the data)
 preserve

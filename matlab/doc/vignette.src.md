@@ -180,8 +180,9 @@ We illustrate the toolbox with real and simulated data, first for regression.
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
 `'NumChains', 4` where R leaves it to the number of cores, and the seeds that R gives; the models that R's functions build with one chain (the models
 of the folds of cross-validation for regression, and the models of permuted responses for variable selection) get `'NumChains', 1`. The models whose
-summary is printed instead have a chain per thread on four threads (`'NumThreads', 4`), which is the same model, as R's summary mentions the chains
-only when they were set.
+summary is printed, and those whose predictions are checked with models of folds, instead have a chain per thread on four threads (`'NumThreads', 4`),
+which is the same model, as R's summary mentions the chains only when they were set, and the models of the folds have one chain only when they were
+not.
 
 Ctrl+C stops every long call, and a `'Progress'` function can report on it, or stop it by returning false. A model is a handle object; its trees are
 kept by the engine and freed by `delete(model)` or when the model is cleared.
@@ -669,8 +670,8 @@ Poisson and negative binomial models with the log-linear BART of Murray (2021). 
 
 ```matlab
 [X_count, y_count] = withoutField(readCsv(fullfile(DATA, 'counts.csv')), 'y');
-poisson = bartmachine.bartMachineCount(X_count, y_count, 'Seed', 1, 'NumChains', 4);
-negativeBinomial = bartmachine.bartMachineCount(X_count, y_count, 'Family', 'negative_binomial', 'Seed', 1, 'NumChains', 4);
+poisson = bartmachine.bartMachineCount(X_count, y_count, 'Seed', 1, 'NumThreads', 4);
+negativeBinomial = bartmachine.bartMachineCount(X_count, y_count, 'Family', 'negative_binomial', 'Seed', 1, 'NumThreads', 4);
 calibration = checkCalibration(poisson, X_count, 'Seed', 1);
 disp(calibration)
 t = calibration.Table;
@@ -733,7 +734,7 @@ $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 ```matlab
 [X_region, y_region] = withoutField(readCsv(fullfile(DATA, 'error_regions.csv')), 'y');
 x1Only = struct('x1', X_region.x1);
-withoutX2X3 = bartmachine.bartMachine(x1Only, y_region, 'Seed', 1, 'NumChains', 4);
+withoutX2X3 = bartmachine.bartMachine(x1Only, y_region, 'Seed', 1, 'NumThreads', 4);
 regions = checkSystematicErrorRegions(withoutX2X3, x1Only, 'SearchIn', X_region, 'Seed', 1, 'Plot', false);
 t = regions.Table;
 fprintf('%29s %3s %10s %7s\n', 'region', 'n', 'mean_error', 'p_value');
@@ -1526,7 +1527,7 @@ the event is `status == 2`. The model is a discrete-time probit model on a grid 
 lung = loadLung(DATA);
 keep = ~isnan(lung.time) & ~isnan(lung.status) & ~isnan(lung.age) & ~isnan(lung.sex) & ~isnan(lung.ph_ecog);
 lungX = struct('age', lung.age(keep), 'sex', lung.sex(keep), 'ph_ecog', lung.ph_ecog(keep));
-surv = bartmachine.bartMachineSurvival(lungX, lung.time(keep), double(lung.status(keep) == 2), 'NumTimePoints', 20, 'Seed', 1, 'NumChains', 4);
+surv = bartmachine.bartMachineSurvival(lungX, lung.time(keep), double(lung.status(keep) == 2), 'NumTimePoints', 20, 'Seed', 1, 'NumThreads', 4);
 curves = predict(surv, struct('age', [62; 62], 'sex', [1; 2], 'ph_ecog', [1; 1]), 'RmstHorizon', 365);
 fprintf('%7g', curves.times(1:6)); fprintf('\n');
 fprintf('%7.3f%7.3f%7.3f%7.3f%7.3f%7.3f\n', curves.survival_mean(1:6, :));

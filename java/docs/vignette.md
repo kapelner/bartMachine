@@ -181,8 +181,9 @@ We illustrate the package with real and simulated data, first for regression.
 ## Computing parameters
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`numChains(4)` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads (`run`), which is the same model, as R's summary mentions the chains only when they were set.
+`numChains(4)` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose predictions
+are checked with models of folds, instead have a chain per thread on four threads (`run`), which is the same model, as R's summary mentions the chains
+only when they were set, and the models of the folds have one chain only when they were not.
 
 The first block sets the number of threads and defines two small helpers used below: `Frame`, a data frame read from the CSV files of
 `bindings/vignette/data`, and `Report`, which prints a model the way R's `print()` does.
@@ -440,13 +441,9 @@ Grid regressionGrid = Grid.concat(
         Grid.builder().k(2, 3, 5).nu(10).q(0.75).numTrees(50, 200).build());
 CrossValidation cv = Bart.kFoldCv(x, Response.numeric(y), BartOptions.builder().numChains(1).seed(1).build(), regressionGrid, 5, run);
 BartOptions cvOptions = regressionGrid.at(cv.best(), BartOptions.builder().numChains(4).seed(1).build());
-BartModel bartMachineCv = Bart.bartMachine(x, Response.numeric(y), cvOptions, run);
+BartModel bartMachineCv = Bart.bartMachine(x, Response.numeric(y), cvOptions.toBuilder().numChains(0).build(), run);
 System.out.printf("  bartMachine CV win: k: %s nu, q: %s, %s m: %d%n", Report.round(cvOptions.k().getAsDouble(), 2), Report.round(cvOptions.nu(), 2),
         Report.round(cvOptions.q(), 2), cvOptions.numTrees());
-```
-
-```text
-  bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
 ```
 
 `cv.errors()` holds the out-of-fold RMSE of every point of the grid.
@@ -1012,7 +1009,7 @@ Poisson and negative binomial models with the log-linear BART of Murray (2021). 
 ```java
 Frame countData = Frame.read(data.resolve("counts.csv"));
 DataTable xCount = countData.without("y").table();
-BartOptions countFits = BartOptions.builder().numChains(4).seed(1).build();
+BartOptions countFits = BartOptions.builder().seed(1).build();
 WrapperModel poisson = Bart.bartMachineCount(xCount, countData.numbers("y"), countFits, WrapperOptions.defaults(), run);
 WrapperModel negativeBinomial = Bart.bartMachineCount(xCount, countData.numbers("y"), countFits,
         WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).build(), run);
@@ -1082,7 +1079,7 @@ $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 ```java
 Frame regionData = Frame.read(data.resolve("error_regions.csv"));
 DataTable xRegion = regionData.without("x2", "x3", "y").table(); // x1 alone
-BartModel withoutX2X3 = Bart.bartMachine(xRegion, Response.numeric(regionData.numbers("y")), BartOptions.builder().numChains(4).seed(1).build(), run);
+BartModel withoutX2X3 = Bart.bartMachine(xRegion, Response.numeric(regionData.numbers("y")), BartOptions.builder().seed(1).build(), run);
 CheckOptions searching = CheckOptions.builder().searchIn(regionData.without("y").table()).seed(1).build();
 CheckTable regions = withoutX2X3.checkSystematicErrorRegions(xRegion, searching, run).table();
 List<String> meanError = Tests.column(Arrays.stream(regions.numbers("mean_error"))), pValue = Tests.column(Arrays.stream(regions.numbers("p_value")));
@@ -2202,7 +2199,8 @@ lung = new Frame(List.of("time", "status", "age", "sex", "ph.ecog"), Stream.of("
 ```java
 DataTable lungX = lung.without("time", "status").table();
 int[] died = Arrays.stream(lung.numbers("status")).mapToInt(s -> s == 2 ? 1 : 0).toArray();
-WrapperModel surv = Bart.bartMachineSurvival(lungX, lung.numbers("time"), died, wrapperFits, WrapperOptions.builder().numTimePoints(20).build(), run);
+WrapperModel surv = Bart.bartMachineSurvival(lungX, lung.numbers("time"), died, wrapperFits.toBuilder().numChains(0).build(),
+        WrapperOptions.builder().numTimePoints(20).build(), run);
 DataTable newPatients = DataTable.builder().numbers("age", new double[] {62, 62}).numbers("sex", new double[] {1, 2})
         .numbers("ph.ecog", new double[] {1, 1}).build();
 Results curves = surv.predictSurvival(newPatients, 365, 0.95, run.numThreads());
@@ -2214,12 +2212,6 @@ for (int i = 0; i < 2; i++) {
     System.out.println("[" + (i + 1) + ",] " + IntStream.range(0, 6).mapToObj(j -> String.format("%6s", Report.round(survival.get(j, row), 3)))
             .collect(Collectors.joining()));
 }
-```
-
-```text
-         53    81   107   145   167   181
-[1,]  0.937  0.88 0.824 0.771 0.722 0.677
-[2,]  0.969 0.938 0.907 0.877 0.849 0.822
 ```
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the

@@ -74,8 +74,9 @@ We illustrate the package with real and simulated data, first for regression.
 ## Computing parameters
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`numChains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads (`numThreads: 4`), which is the same model, as R's summary mentions the chains only when they were set.
+`numChains: 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose predictions
+are checked with models of folds, instead have a chain per thread on four threads (`numThreads: 4`), which is the same model, as R's summary mentions
+the chains only when they were set, and the models of the folds have one chain only when they were not.
 
 An `AbortSignal` (`signal`) stops any long call, and `onProgress` can report on it or stop it. Models are freed by the garbage collector, or at once
 by `free()`.
@@ -238,7 +239,7 @@ async function cvModel(X, y, { kCvs = [2, 3, 5], numTreesCvs = [50, 200], alphaC
   const oosErrors = points.map((_, j) => rmse(cv.predictions.column(j), y));
   const best = oosErrors.indexOf(Math.min(...oosErrors));
   const cvStats = points.map((point, j) => ({ ...point, oosError: oosErrors[j] })).sort((a, b) => a.oosError - b.oosError);
-  const model = await bm.bartMachine(X, y, { seed, numChains: 4, ...points[best], ...options });
+  const model = await bm.bartMachine(X, y, { seed, numThreads: 4, ...points[best], ...options });
   return { model, best: points[best], cvStats };
 }
 ```
@@ -624,8 +625,8 @@ and negative binomial models with the log-linear BART of Murray (2021). The data
 ```js
 const countData = readCsv(`${DATA}/counts.csv`);
 const XCount = without(countData, "y"), yCount = countData.y;
-const poisson = await bm.bartMachineCount(XCount, yCount, { seed: 1, numChains: 4 });
-const negativeBinomial = await bm.bartMachineCount(XCount, yCount, { family: "negative_binomial", seed: 1, numChains: 4 });
+const poisson = await bm.bartMachineCount(XCount, yCount, { seed: 1, numThreads: 4 });
+const negativeBinomial = await bm.bartMachineCount(XCount, yCount, { family: "negative_binomial", seed: 1, numThreads: 4 });
 const calibrationPoisson = await poisson.checkCalibration(XCount, { seed: 1 });
 const calibrationNegativeBinomial = await negativeBinomial.checkCalibration(XCount, { seed: 1 });
 check(1790, { table: tableRows(calibrationPoisson) });
@@ -703,7 +704,7 @@ function showColumns(records, names) {
 ```js
 const regionData = readCsv(`${DATA}/error_regions.csv`);
 const XRegion = { x1: regionData.x1 };
-const withoutX2X3 = await bm.bartMachine(XRegion, regionData.y, { seed: 1, numChains: 4 });
+const withoutX2X3 = await bm.bartMachine(XRegion, regionData.y, { seed: 1, numThreads: 4 });
 const regions = await withoutX2X3.checkSystematicErrorRegions(XRegion, { searchIn: without(regionData, "y"), seed: 1, plot: false });
 check(1890, { table: regions.table.flatMap((t) => [t.n, t.mean_error, t.p_value]) });
 showColumns(regions.table, ["region", "n", "mean_error", "p_value"]);
@@ -1495,7 +1496,7 @@ const lung = complete({ time: lungAll.time, status: lungAll.status, age: lungAll
 
 ```js
 const lungX = { age: lung.age, sex: lung.sex, "ph.ecog": lung["ph.ecog"] };
-const surv = await bm.bartMachineSurvival(lungX, lung.time, lung.status.map((v) => Number(v === 2)), { numTimePoints: 20, seed: 1, numChains: 4 });
+const surv = await bm.bartMachineSurvival(lungX, lung.time, lung.status.map((v) => Number(v === 2)), { numTimePoints: 20, seed: 1, numThreads: 4 });
 const curves = await surv.predict({ age: [62, 62], sex: [1, 2], "ph.ecog": [1, 1] }, { rmstHorizon: 365 });
 const firstTimes = Array.from(curves.times.slice(0, 6));
 const survivalRows = [0, 1].map((r) => range(0, 6).map((j) => curves.survival_mean.get(j, r)));

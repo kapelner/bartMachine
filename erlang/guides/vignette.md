@@ -175,9 +175,10 @@ We illustrate the application with real and simulated data, first for regression
 ## Computing parameters
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`num_chains => 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads (`num_threads => 4`), which is the same model, as R's summary mentions the chains only when they were set. `Options` makes the
-options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:
+`num_chains => 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose
+predictions are checked with models of folds, instead have a chain per thread on four threads (`num_threads => 4`), which is the same model, as R's
+summary mentions the chains only when they were set, and the models of the folds have one chain only when they were not. `Options` makes the options
+of a model from the defaults, the number of threads that the machine allows, and the changes it is given:
 
 ```erlang
 NumThreads = case os:getenv("OMP_NUM_THREADS") of false -> erlang:system_info(logical_processors); Threads -> list_to_integer(Threads) end,
@@ -345,14 +346,11 @@ BartMachineCV = fun(X0, Y0, Seed, AlphaCVs) ->
     {ok, #{predictions := Predictions}} = bartmachine:k_fold_cv(X0, Y0, Options(Seed, 1, #{grid => Grid})),
     OOSError = [element(3, Errors(Y0, P)) || P <- Predictions],
     Best = lists:nth(ArgMin(OOSError), Grid),
-    {ok, Model} = bartmachine:bart_machine(X0, Y0, Options(Seed, 4, Best)),
+    {ok, Model} = bartmachine:bart_machine(X0, Y0, Options(Seed, 0, Best#{num_threads => 4})),
     #{model => Model, best => Best, grid => Grid, oos_error => OOSError}
 end,
 #{model := CVModel, best := Best} = BartMachineCV(X, Y, 1, [0.95]),
 io:format("bartMachine CV win: k: ~p nu, q: ~p, ~p m: ~p~n", [maps:get(K, Best) || K <- [k, nu, q, num_trees]]).
-```
-```text
-bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
 ```
 <!-- R: 772 -->
 
@@ -883,8 +881,8 @@ fits Poisson and negative binomial models with the log-linear BART of Murray (20
 ```erlang
 CountData = ReadCSV(filename:join(Data, "counts.csv")),
 {XCount, YCount} = {Without([<<"y">>], CountData), Column(<<"y">>, CountData)},
-{ok, Poisson} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 4, #{})),
-{ok, NegativeBinomial} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 4, #{family => negative_binomial})),
+{ok, Poisson} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 0, #{num_threads => 4})),
+{ok, NegativeBinomial} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 0, #{num_threads => 4, family => negative_binomial})),
 {ok, #{figure := PoissonPlot} = PoissonCalibration} = bartmachine:check_calibration(Poisson, XCount, #{seed => 1}),
 {ok, #{figure := NegativeBinomialPlot}} = bartmachine:check_calibration(NegativeBinomial, XCount, #{seed => 1}),
 ok = bartmachine:print(PoissonCalibration),
@@ -954,7 +952,7 @@ $2 x_1$ plus 3 where $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 ```erlang
 RegionData = ReadCSV(filename:join(Data, "error_regions.csv")),
 XRegion = Without([<<"x2">>, <<"x3">>, <<"y">>], RegionData),
-{ok, WithoutX2X3} = bartmachine:bart_machine(XRegion, Column(<<"y">>, RegionData), Options(1, 4, #{})),
+{ok, WithoutX2X3} = bartmachine:bart_machine(XRegion, Column(<<"y">>, RegionData), Options(1, 0, #{num_threads => 4})),
 {ok, #{table := #{region := Regions, n := RegionSizes, mean_error := RegionErrors, p_value := RegionPValues}}} =
     bartmachine:check_systematic_error_regions(WithoutX2X3, XRegion, #{search_in => Without([<<"y">>], RegionData), seed => 1}),
 io:format("~27s ~3s ~10s ~7s~n", ["region", "n", "mean_error", "p_value"]),
@@ -1915,7 +1913,7 @@ LungComplete = [I || I <- lists:seq(1, length(Column(<<"time">>, LungAll))),
 Lung = Rows(LungComplete, LungAll),
 XLung = Without([<<"time">>, <<"status">>], Lung),
 {ok, Surv} = bartmachine:bart_machine_survival(XLung, Column(<<"time">>, Lung), [case S of 2.0 -> 1; _ -> 0 end || S <- Column(<<"status">>, Lung)],
-                                      Options(1, 4, #{num_time_points => 20})),
+                                      Options(1, 0, #{num_threads => 4, num_time_points => 20})),
 NewPatients = [{<<"age">>, [62, 62]}, {<<"sex">>, [1, 2]}, {<<"ph.ecog">>, [1, 1]}],
 {ok, Curves} = bartmachine:predict(Surv, NewPatients, #{rmst_horizon => 365}),
 #{times := Times, survival_mean := SurvivalRows} = Curves,
@@ -1923,11 +1921,6 @@ First6 = fun(L) -> lists:sublist(L, 6) end,
 io:format("~s~n", [lists:join(" ", [Show(T) || T <- First6(Times)])]),
 [io:format("[~b,] ~s~n", [I, lists:join(" ", RColumn(First6([lists:nth(I, Row) || Row <- SurvivalRows]), 3, decimals))]) || I <- [1, 2]],
 ok.
-```
-```text
-53 81 107 145 167 181
-[1,] 0.937 0.880 0.824 0.771 0.722 0.677
-[2,] 0.969 0.938 0.907 0.877 0.849 0.822
 ```
 <!-- R: 4079 -->
 

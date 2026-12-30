@@ -175,8 +175,9 @@ We illustrate the package with real and simulated data, first for regression.
 ## Computing parameters
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`NumChains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads (`threads` below), which is the same model, as R's summary mentions the chains only when they were set.
+`NumChains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose predictions
+are checked with models of folds, instead have a chain per thread on four threads (`threads` below), which is the same model, as R's summary mentions
+the chains only when they were set, and the models of the folds have one chain only when they were not.
 
 Every long call checks about ten times a second whether it should stop: cancelling its `CancellationToken` ends it with an
 `OperationCanceledException`, and an `IProgress<double>` reports how far it is. The trees of a model are kept by the engine in native memory and freed
@@ -436,12 +437,8 @@ Grid regressionGrid = Grid.Concat(
     new Grid { K = [2, 3, 5], Nu = [10], Q = [0.75], NumTrees = [50, 200] });
 CrossValidation cv = Bart.KFoldCv(x, y, new BartOptions { NumChains = 1, Seed = 1 }, regressionGrid, 5, threads);
 BartOptions cvOptions = regressionGrid.At(cv.Best, new BartOptions { NumChains = 4, Seed = 1 });
-BartModel bartMachineCv = Bart.BartMachine(x, y, cvOptions, threads);
+BartModel bartMachineCv = Bart.BartMachine(x, y, cvOptions with { NumChains = 0 }, threads);
 Console.WriteLine($"  bartMachine CV win: k: {cvOptions.K} nu, q: {cvOptions.Nu}, {cvOptions.Q} m: {cvOptions.NumTrees}");
-```
-
-```text
-  bartMachine CV win: k: 2 nu, q: 3, 0.99 m: 200
 ```
 
 `cv.Errors` holds the out-of-fold RMSE of every point of the grid.
@@ -1002,7 +999,7 @@ Poisson and negative binomial models with the log-linear BART of Murray (2021). 
 ```csharp
 Frame countData = Frame.Read(Path.Combine(data, "counts.csv"));
 BartData xCount = countData.Without("y").Table();
-var countFits = new BartOptions { NumChains = 4, Seed = 1 };
+var countFits = new BartOptions { Seed = 1 };
 WrapperModel poisson = Bart.BartMachineCount(xCount, countData.Numbers("y"), countFits, numThreads: threads);
 WrapperModel negativeBinomial = Bart.BartMachineCount(xCount, countData.Numbers("y"), countFits,
     new WrapperOptions { Family = CountFamily.NegativeBinomial }, threads);
@@ -1070,7 +1067,7 @@ $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 ```csharp
 Frame regionData = Frame.Read(Path.Combine(data, "error_regions.csv"));
 BartData xRegion = regionData.Without("x2", "x3", "y").Table(); // x1 alone
-BartModel withoutX2X3 = Bart.BartMachine(xRegion, regionData.Numbers("y"), new BartOptions { NumChains = 4, Seed = 1 }, threads);
+BartModel withoutX2X3 = Bart.BartMachine(xRegion, regionData.Numbers("y"), new BartOptions { Seed = 1 }, threads);
 var searching = new CheckOptions { SearchIn = regionData.Without("y").Table(), Seed = 1 };
 CheckTable regions = withoutX2X3.CheckSystematicErrorRegions(xRegion, searching, threads).Table!;
 Console.WriteLine($"{"region",27} {"n",3} {"mean_error",10} {"p_value",7}");
@@ -2157,7 +2154,7 @@ Frame lung = new Frame(lungColumns.ToList(), lungColumns.Select(lungAll.Texts).T
 ```csharp
 BartData lungX = lung.Without("time", "status").Table();
 int[] died = lung.Numbers("status").Select(s => s == 2 ? 1 : 0).ToArray();
-WrapperModel surv = Bart.BartMachineSurvival(lungX, lung.Numbers("time"), died, wrapperFits, new WrapperOptions { NumTimePoints = 20 }, threads);
+WrapperModel surv = Bart.BartMachineSurvival(lungX, lung.Numbers("time"), died, wrapperFits with { NumChains = 0 }, new WrapperOptions { NumTimePoints = 20 }, threads);
 var newPatients = new BartData { { "age", new double[] { 62, 62 } }, { "sex", new double[] { 1, 2 } }, { "ph.ecog", new double[] { 1, 1 } } };
 NamedArrays curves = surv.PredictSurvival(newPatients, rmstHorizon: 365, numThreads: threads);
 double[] grid = curves.Vector("times");
@@ -2167,12 +2164,6 @@ for (int i = 0; i < 2; i++)
 {
     Console.WriteLine($"[{i + 1},] " + string.Concat(Enumerable.Range(0, 6).Select(j => $"{Report.Round(survival[j, i], 3),6}")));
 }
-```
-
-```text
-         53    81   107   145   167   181
-[1,]  0.937  0.88 0.824 0.771 0.722 0.677
-[2,]  0.969 0.938 0.907 0.877 0.849 0.822
 ```
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the

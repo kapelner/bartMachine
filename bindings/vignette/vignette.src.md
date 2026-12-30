@@ -484,7 +484,7 @@ R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its m
 {{matlab: gives; the models that R's functions build with one chain (the models of the folds of cross-validation for regression, and the models of
 permuted responses for variable selection) get `'NumChains', 1`.}} {{stata: gives; the models that R's functions build with one chain (the models of
 the folds of cross-validation for a regression, the models of permuted responses of variable selection) get `num_chains(1)`.}} The models whose summary is
-printed instead have a chain per thread on four threads {{go: (`onFourThreads`),}} {{rust: (`num_threads(4)`),}} {{java: (`run`),}} {{csharp: (`threads` below),}} {{php: (`$threads`),}} {{erlang: (`num_threads => 4`),}} {{ruby: (`num_threads: 4`),}} {{javascript: (`numThreads: 4`),}} {{swift: (`perThread`),}} {{python: (`num_threads=4`),}} {{matlab: (`'NumThreads', 4`),}} {{stata: (`threads(4)`),}} which is the same model, as R's summary mentions the chains only when they were set. {{go: `options` makes the options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:}} {{rust: The number of threads is otherwise whatever the machine allows:}} {{php: The first block sets the number of threads and defines two small helpers used below: `Frame`, a data frame read from the CSV files of `bindings/vignette/data`, and `Report`, which prints numbers the way R's `print()` does.}} {{erlang: `Options` makes the options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:}}
+printed, and those whose predictions are checked with models of folds, instead have a chain per thread on four threads {{go: (`onFourThreads`),}} {{rust: (`num_threads(4)`),}} {{java: (`run`),}} {{csharp: (`threads` below),}} {{php: (`$threads`),}} {{erlang: (`num_threads => 4`),}} {{ruby: (`num_threads: 4`),}} {{javascript: (`numThreads: 4`),}} {{swift: (`perThread`),}} {{python: (`num_threads=4`),}} {{matlab: (`'NumThreads', 4`),}} {{stata: (`threads(4)`),}} which is the same model, as R's summary mentions the chains only when they were set, and the models of the folds have one chain only when they were not. {{go: `options` makes the options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:}} {{rust: The number of threads is otherwise whatever the machine allows:}} {{php: The first block sets the number of threads and defines two small helpers used below: `Frame`, a data frame read from the CSV files of `bindings/vignette/data`, and `Report`, which prints numbers the way R's `print()` does.}} {{erlang: `Options` makes the options of a model from the defaults, the number of threads that the machine allows, and the changes it is given:}}
 
 <!-- only stata -->
 The Break key stops a fit. A machine that runs several programs with bartMachine at once should give each of them a thread or two.
@@ -2335,7 +2335,7 @@ def cv_model(X, y, k_cvs=(2, 3, 5), num_trees_cvs=(50, 200), alpha_cvs=(0.95,), 
     rmse = np.array([bm.regression_errors(y, column)["rmse"] for column in cv.predictions.T])
     best = int(np.argmin(rmse))
     cv_stats = pd.DataFrame(points).assign(oos_error=rmse).sort_values("oos_error", kind="stable")
-    model = bm.bart_machine(X, y, seed=seed, num_chains=4, **points[best], **options)
+    model = bm.bart_machine(X, y, seed=seed, num_threads=4, **points[best], **options)
     return model, points[best], cv_stats
 ```
 
@@ -2356,7 +2356,7 @@ async function cvModel(X, y, { kCvs = [2, 3, 5], numTreesCvs = [50, 200], alphaC
   const oosErrors = points.map((_, j) => rmse(cv.predictions.column(j), y));
   const best = oosErrors.indexOf(Math.min(...oosErrors));
   const cvStats = points.map((point, j) => ({ ...point, oosError: oosErrors[j] })).sort((a, b) => a.oosError - b.oosError);
-  const model = await bm.bartMachine(X, y, { seed, numChains: 4, ...points[best], ...options });
+  const model = await bm.bartMachine(X, y, { seed, numThreads: 4, ...points[best], ...options });
   return { model, best: points[best], cvStats };
 }
 ```
@@ -2378,7 +2378,7 @@ def cv_model(x, y, k_cvs: [2, 3, 5], num_trees_cvs: [50, 200], alpha_cvs: [0.95]
   rmse = points.each_index.map { |j| BartMachine.regression_errors(y, cv.predictions.map { |row| row[j] })["rmse"] }
   best = rmse.each_index.min_by { |j| [rmse[j], j] }
   cv_stats = points.each_with_index.map { |point, j| point.merge(oos_error: rmse[j]) }.sort_by.with_index { |s, j| [s[:oos_error], j] }
-  model = BartMachine.bart_machine(x, y, seed: seed, num_chains: 4, num_threads: THREADS, **points[best], **options)
+  model = BartMachine.bart_machine(x, y, seed: seed, num_threads: 4, **points[best], **options)
   [model, points[best], cv_stats]
 end
 ```
@@ -2398,7 +2398,7 @@ BartMachineCV = fun(X0, Y0, Seed, AlphaCVs) ->
     {ok, #{predictions := Predictions}} = bartmachine:k_fold_cv(X0, Y0, Options(Seed, 1, #{grid => Grid})),
     OOSError = [element(3, Errors(Y0, P)) || P <- Predictions],
     Best = lists:nth(ArgMin(OOSError), Grid),
-    {ok, Model} = bartmachine:bart_machine(X0, Y0, Options(Seed, 4, Best)),
+    {ok, Model} = bartmachine:bart_machine(X0, Y0, Options(Seed, 0, Best#{num_threads => 4})),
     #{model => Model, best => Best, grid => Grid, oos_error => OOSError}
 end,
 #{model := CVModel, best := Best} = BartMachineCV(X, Y, 1, [0.95]),
@@ -2428,7 +2428,7 @@ fn fit_cv(options: &Options, x: &Table, y: &[f64], alpha_cvs: &[f64]) -> bartmac
     let cv = options.clone().num_chains(1).k_fold_cv(x, y, &Grid::from_points(grid.clone()), &Folds::KFolds(5))?;
     let oos_error: Vec<f64> = (0..grid.len()).map(|g| bartmachine::regression_errors(y, cv.column(g)).map(|e| e.rmse)).collect::<bartmachine::Result<_>>()?;
     let best = grid[(0..grid.len()).fold(0, |b, g| if oos_error[g] < oos_error[b] { g } else { b })];
-    let o = options.clone().num_chains(4).k(best.k.unwrap()).nu(best.nu.unwrap()).q(best.q.unwrap());
+    let o = options.clone().num_threads(4).k(best.k.unwrap()).nu(best.nu.unwrap()).q(best.q.unwrap());
     let model = o.alpha(best.alpha.unwrap()).num_trees(best.num_trees.unwrap()).bart_machine(x, y)?;
     Ok(Cv { model, best, grid, oos_error })
 }
@@ -2507,7 +2507,9 @@ let regressionGrid = Grid.concat([
 let cv = try Bart.kFoldCv(x, .numeric(y), options: oneChain, grid: regressionGrid, kFolds: 5, run: run)
 var cvOptions = cv.points[cv.best]
 cvOptions.numChains = 4
-let bartMachineCv = try Bart.bartMachine(x, .numeric(y), options: cvOptions, run: run)
+var cvPerThread = cvOptions
+cvPerThread.numChains = 0
+let bartMachineCv = try Bart.bartMachine(x, .numeric(y), options: cvPerThread, run: run)
 print("  bartMachine CV win: k: \(Report.round(cvOptions.k!, 2)) nu, q: \(Report.round(cvOptions.nu, 2)), \(Report.round(cvOptions.q, 2)) m: \(cvOptions.numTrees)")
 ```
 <!-- end only -->
@@ -2520,7 +2522,7 @@ $regressionGrid = [
 ];
 $cv = Bart::kFoldCv($x, $y, new Options(numChains: 1, seed: 1), $regressionGrid, 5, $threads);
 $cvOptions = $cv->points[$cv->best]->with(numChains: 4);
-$bartMachineCv = Bart::bartMachine($x, $y, $cvOptions, $threads);
+$bartMachineCv = Bart::bartMachine($x, $y, $cvOptions->with(numChains: 0), $threads);
 printf("  bartMachine CV win: k: %s nu, q: %s, %s m: %d\n", Report::round($cvOptions->k, 2), Report::round($cvOptions->nu, 2),
     Report::round($cvOptions->q, 2), $cvOptions->numTrees);
 ```
@@ -2533,7 +2535,7 @@ Grid regressionGrid = Grid.Concat(
     new Grid { K = [2, 3, 5], Nu = [10], Q = [0.75], NumTrees = [50, 200] });
 CrossValidation cv = Bart.KFoldCv(x, y, new BartOptions { NumChains = 1, Seed = 1 }, regressionGrid, 5, threads);
 BartOptions cvOptions = regressionGrid.At(cv.Best, new BartOptions { NumChains = 4, Seed = 1 });
-BartModel bartMachineCv = Bart.BartMachine(x, y, cvOptions, threads);
+BartModel bartMachineCv = Bart.BartMachine(x, y, cvOptions with { NumChains = 0 }, threads);
 Console.WriteLine($"  bartMachine CV win: k: {cvOptions.K} nu, q: {cvOptions.Nu}, {cvOptions.Q} m: {cvOptions.NumTrees}");
 ```
 <!-- end only -->
@@ -2545,7 +2547,7 @@ Grid regressionGrid = Grid.concat(
         Grid.builder().k(2, 3, 5).nu(10).q(0.75).numTrees(50, 200).build());
 CrossValidation cv = Bart.kFoldCv(x, Response.numeric(y), BartOptions.builder().numChains(1).seed(1).build(), regressionGrid, 5, run);
 BartOptions cvOptions = regressionGrid.at(cv.best(), BartOptions.builder().numChains(4).seed(1).build());
-BartModel bartMachineCv = Bart.bartMachine(x, Response.numeric(y), cvOptions, run);
+BartModel bartMachineCv = Bart.bartMachine(x, Response.numeric(y), cvOptions.toBuilder().numChains(0).build(), run);
 System.out.printf("  bartMachine CV win: k: %s nu, q: %s, %s m: %d%n", Report.round(cvOptions.k().getAsDouble(), 2), Report.round(cvOptions.nu(), 2),
         Report.round(cvOptions.q(), 2), cvOptions.numTrees());
 ```
@@ -5854,7 +5856,7 @@ import delimited using "`data'/automobile.csv", clear
 egen nmiss = rowmiss(_all)
 drop if nmiss > 0
 drop nmiss
-quietly bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog
+quietly bart_machine log_price `predictors', `best' seed(1) threads(4) name(cv) nolog
 estimates store cv
 check_calibration, seed(1) threads(`threads') noplot nolog
 ```
@@ -5887,7 +5889,7 @@ SavePNG("calibration_negative_binomial.png", Must(negativeBinomial.CheckCalibrat
 ```rust
 let count_data = read_csv(&data.join("counts.csv"));
 let (x_count, y_count) = (count_data.without(&["y"]).table()?, count_data.numbers("y"));
-let count_options = options.clone().seed(1).num_chains(4);
+let count_options = options.clone().seed(1).num_threads(4);
 let poisson = count_options.bart_machine_count(&x_count, &y_count, &bartmachine::WrapperOptions::new())?;
 let overdispersed = bartmachine::WrapperOptions::new().family(bartmachine::CountFamily::NegativeBinomial);
 let negative_binomial = count_options.bart_machine_count(&x_count, &y_count, &overdispersed)?;
@@ -5906,7 +5908,7 @@ std::fs::write("calibration_negative_binomial.png", calibration.figure.as_ref().
 ```java
 Frame countData = Frame.read(data.resolve("counts.csv"));
 DataTable xCount = countData.without("y").table();
-BartOptions countFits = BartOptions.builder().numChains(4).seed(1).build();
+BartOptions countFits = BartOptions.builder().seed(1).build();
 WrapperModel poisson = Bart.bartMachineCount(xCount, countData.numbers("y"), countFits, WrapperOptions.defaults(), run);
 WrapperModel negativeBinomial = Bart.bartMachineCount(xCount, countData.numbers("y"), countFits,
         WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).build(), run);
@@ -5923,7 +5925,7 @@ negativeBinomial.checkCalibration(xCount, checking, run).figure().savePng(figure
 ```csharp
 Frame countData = Frame.Read(Path.Combine(data, "counts.csv"));
 BartData xCount = countData.Without("y").Table();
-var countFits = new BartOptions { NumChains = 4, Seed = 1 };
+var countFits = new BartOptions { Seed = 1 };
 WrapperModel poisson = Bart.BartMachineCount(xCount, countData.Numbers("y"), countFits, numThreads: threads);
 WrapperModel negativeBinomial = Bart.BartMachineCount(xCount, countData.Numbers("y"), countFits,
     new WrapperOptions { Family = CountFamily.NegativeBinomial }, threads);
@@ -5940,7 +5942,7 @@ negativeBinomial.CheckCalibration(xCount, checking, threads).Figure!.SavePng(Pat
 ```php
 $countData = Frame::read("$data/counts.csv");
 $xCount = $countData->without('y')->table();
-$countFits = new Options(numChains: 4, seed: 1);
+$countFits = new Options(seed: 1);
 $poisson = Bart::bartMachineCount($xCount, $countData->numbers('y'), $countFits, numThreads: $threads);
 $negativeBinomial = Bart::bartMachineCount($xCount, $countData->numbers('y'), $countFits, new WrapperOptions(family: 'negative_binomial'), $threads);
 $calibration = $poisson->checkCalibration($xCount, seed: 1, numThreads: $threads);
@@ -5956,8 +5958,8 @@ $calibration->figure->savePng("$figures/calibration_negative_binomial.png", 600,
 ```erlang
 CountData = ReadCSV(filename:join(Data, "counts.csv")),
 {XCount, YCount} = {Without([<<"y">>], CountData), Column(<<"y">>, CountData)},
-{ok, Poisson} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 4, #{})),
-{ok, NegativeBinomial} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 4, #{family => negative_binomial})),
+{ok, Poisson} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 0, #{num_threads => 4})),
+{ok, NegativeBinomial} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 0, #{num_threads => 4, family => negative_binomial})),
 {ok, #{figure := PoissonPlot} = PoissonCalibration} = bartmachine:check_calibration(Poisson, XCount, #{seed => 1}),
 {ok, #{figure := NegativeBinomialPlot}} = bartmachine:check_calibration(NegativeBinomial, XCount, #{seed => 1}),
 ok = bartmachine:print(PoissonCalibration),
@@ -5972,8 +5974,8 @@ Save("calibration_negative_binomial.png", {ok, NegativeBinomialPlot}, 800, 600).
 ```ruby
 count_data = read("counts.csv")
 x_count, y_count = without(count_data, "y"), count_data["y"]
-poisson = BartMachine.bart_machine_count(x_count, y_count, seed: 1, num_chains: 4, num_threads: THREADS)
-negative_binomial = BartMachine.bart_machine_count(x_count, y_count, family: "negative_binomial", seed: 1, num_chains: 4, num_threads: THREADS)
+poisson = BartMachine.bart_machine_count(x_count, y_count, seed: 1, num_threads: 4)
+negative_binomial = BartMachine.bart_machine_count(x_count, y_count, family: "negative_binomial", seed: 1, num_threads: 4)
 calibration = poisson.check_calibration(x_count, seed: 1, num_threads: THREADS)
 check(1790, table: table_rows(calibration))
 puts calibration
@@ -5986,8 +5988,8 @@ picture(negative_binomial.check_calibration(x_count, seed: 1, num_threads: THREA
 ```js
 const countData = readCsv(`${DATA}/counts.csv`);
 const XCount = without(countData, "y"), yCount = countData.y;
-const poisson = await bm.bartMachineCount(XCount, yCount, { seed: 1, numChains: 4 });
-const negativeBinomial = await bm.bartMachineCount(XCount, yCount, { family: "negative_binomial", seed: 1, numChains: 4 });
+const poisson = await bm.bartMachineCount(XCount, yCount, { seed: 1, numThreads: 4 });
+const negativeBinomial = await bm.bartMachineCount(XCount, yCount, { family: "negative_binomial", seed: 1, numThreads: 4 });
 const calibrationPoisson = await poisson.checkCalibration(XCount, { seed: 1 });
 const calibrationNegativeBinomial = await negativeBinomial.checkCalibration(XCount, { seed: 1 });
 check(1790, { table: tableRows(calibrationPoisson) });
@@ -6002,10 +6004,10 @@ await calibrationNegativeBinomial.figure.save("images/calibration_negative_binom
 ```swift
 let countData = try Frame.read(data.appendingPathComponent("counts.csv"))
 let xCount = try countData.without("y").table(), yCount = countData.numbers("y")
-let poisson = try Bart.bartMachineCount(xCount, y: yCount, options: options, run: run)
+let poisson = try Bart.bartMachineCount(xCount, y: yCount, options: perThread, run: run)
 var overdispersed = WrapperOptions()
 overdispersed.family = .negativeBinomial
-let negativeBinomial = try Bart.bartMachineCount(xCount, y: yCount, options: options, wrapperOptions: overdispersed, run: run)
+let negativeBinomial = try Bart.bartMachineCount(xCount, y: yCount, options: perThread, wrapperOptions: overdispersed, run: run)
 let poissonCalibration = try poisson.checkCalibration(training: xCount, seed: 1, run: run)
 print(poissonCalibration, terminator: "")
 try Report.save(poissonCalibration.figure!, "calibration_poisson.png", 800, 600)
@@ -6018,8 +6020,8 @@ try Report.save(try negativeBinomial.checkCalibration(training: xCount, seed: 1,
 ```python
 count_data = pd.read_csv(DATA / "counts.csv")
 X_count, y_count = count_data[["x1", "x2"]], count_data["y"]
-poisson = bm.bart_machine_count(X_count, y_count, seed=1, num_chains=4)
-negative_binomial = bm.bart_machine_count(X_count, y_count, family="negative_binomial", seed=1, num_chains=4)
+poisson = bm.bart_machine_count(X_count, y_count, seed=1, num_threads=4)
+negative_binomial = bm.bart_machine_count(X_count, y_count, family="negative_binomial", seed=1, num_threads=4)
 calibration = poisson.check_calibration(X_count, seed=1)   # draws the first figure
 check(1790, table=table_rows(calibration))
 print(calibration)
@@ -6031,8 +6033,8 @@ negative_binomial.check_calibration(X_count, seed=1);      # the second
 <!-- only matlab -->
 ```matlab
 [X_count, y_count] = withoutField(readCsv(fullfile(DATA, 'counts.csv')), 'y');
-poisson = bartmachine.bartMachineCount(X_count, y_count, 'Seed', 1, 'NumChains', 4);
-negativeBinomial = bartmachine.bartMachineCount(X_count, y_count, 'Family', 'negative_binomial', 'Seed', 1, 'NumChains', 4);
+poisson = bartmachine.bartMachineCount(X_count, y_count, 'Seed', 1, 'NumThreads', 4);
+negativeBinomial = bartmachine.bartMachineCount(X_count, y_count, 'Family', 'negative_binomial', 'Seed', 1, 'NumThreads', 4);
 calibration = checkCalibration(poisson, X_count, 'Seed', 1);
 disp(calibration)
 t = calibration.Table;
@@ -6046,10 +6048,10 @@ checkCalibration(negativeBinomial, X_count, 'Seed', 1);
 ```stata
 preserve
 import delimited using "`data'/counts.csv", clear
-quietly bart_machine_count y x1 x2, family(negative_binomial) seed(1) num_chains(4) threads(`threads') name(nb) nolog
+quietly bart_machine_count y x1 x2, family(negative_binomial) seed(1) threads(4) name(nb) nolog
 estimates store nb
 quietly check_calibration, seed(1) threads(`threads') name(calibration_nb) nolog
-quietly bart_machine_count y x1 x2, seed(1) num_chains(4) threads(`threads') name(poisson) nolog
+quietly bart_machine_count y x1 x2, seed(1) threads(4) name(poisson) nolog
 check_calibration, seed(1) threads(`threads') name(calibration_poisson) nolog
 ```
 <!-- R: 1790 -->
@@ -6392,7 +6394,7 @@ for i, region := range regions.Region {
 ```rust
 let region_data = read_csv(&data.join("error_regions.csv"));
 let x_region = region_data.without(&["x2", "x3", "y"]).table()?; // x1 alone
-let without_x2_x3 = options.clone().seed(1).num_chains(4).bart_machine(&x_region, &region_data.numbers("y"))?;
+let without_x2_x3 = options.clone().seed(1).num_threads(4).bart_machine(&x_region, &region_data.numbers("y"))?;
 let search_in = region_data.without(&["y"]).table()?;
 let searching = bartmachine::SystematicErrorRegionsOptions::new().search_in(&search_in).seed(1);
 let regions = without_x2_x3.check_systematic_error_regions(&x_region, &searching)?.table;
@@ -6411,7 +6413,7 @@ for (i, region) in regions.region.iter().enumerate() {
 ```java
 Frame regionData = Frame.read(data.resolve("error_regions.csv"));
 DataTable xRegion = regionData.without("x2", "x3", "y").table(); // x1 alone
-BartModel withoutX2X3 = Bart.bartMachine(xRegion, Response.numeric(regionData.numbers("y")), BartOptions.builder().numChains(4).seed(1).build(), run);
+BartModel withoutX2X3 = Bart.bartMachine(xRegion, Response.numeric(regionData.numbers("y")), BartOptions.builder().seed(1).build(), run);
 CheckOptions searching = CheckOptions.builder().searchIn(regionData.without("y").table()).seed(1).build();
 CheckTable regions = withoutX2X3.checkSystematicErrorRegions(xRegion, searching, run).table();
 List<String> meanError = Tests.column(Arrays.stream(regions.numbers("mean_error"))), pValue = Tests.column(Arrays.stream(regions.numbers("p_value")));
@@ -6428,7 +6430,7 @@ for (int i = 0; i < regions.rows(); i++) {
 ```csharp
 Frame regionData = Frame.Read(Path.Combine(data, "error_regions.csv"));
 BartData xRegion = regionData.Without("x2", "x3", "y").Table(); // x1 alone
-BartModel withoutX2X3 = Bart.BartMachine(xRegion, regionData.Numbers("y"), new BartOptions { NumChains = 4, Seed = 1 }, threads);
+BartModel withoutX2X3 = Bart.BartMachine(xRegion, regionData.Numbers("y"), new BartOptions { Seed = 1 }, threads);
 var searching = new CheckOptions { SearchIn = regionData.Without("y").Table(), Seed = 1 };
 CheckTable regions = withoutX2X3.CheckSystematicErrorRegions(xRegion, searching, threads).Table!;
 Console.WriteLine($"{"region",27} {"n",3} {"mean_error",10} {"p_value",7}");
@@ -6446,7 +6448,7 @@ for (int i = 0; i < regions.Rows; i++)
 ```php
 $regionData = Frame::read("$data/error_regions.csv");
 $xRegion = $regionData->without('x2', 'x3', 'y')->table(); // x1 alone
-$withoutX2X3 = Bart::bartMachine($xRegion, $regionData->numbers('y'), new Options(numChains: 4, seed: 1), $threads);
+$withoutX2X3 = Bart::bartMachine($xRegion, $regionData->numbers('y'), new Options(seed: 1), $threads);
 $regions = $withoutX2X3->checkSystematicErrorRegions($xRegion, searchIn: $regionData->without('y')->table(), seed: 1, numThreads: $threads);
 printf("%27s %3s %10s %7s\n", 'region', 'n', 'mean_error', 'p_value');
 foreach ($regions->table as $region) {
@@ -6460,7 +6462,7 @@ foreach ($regions->table as $region) {
 ```erlang
 RegionData = ReadCSV(filename:join(Data, "error_regions.csv")),
 XRegion = Without([<<"x2">>, <<"x3">>, <<"y">>], RegionData),
-{ok, WithoutX2X3} = bartmachine:bart_machine(XRegion, Column(<<"y">>, RegionData), Options(1, 4, #{})),
+{ok, WithoutX2X3} = bartmachine:bart_machine(XRegion, Column(<<"y">>, RegionData), Options(1, 0, #{num_threads => 4})),
 {ok, #{table := #{region := Regions, n := RegionSizes, mean_error := RegionErrors, p_value := RegionPValues}}} =
     bartmachine:check_systematic_error_regions(WithoutX2X3, XRegion, #{search_in => Without([<<"y">>], RegionData), seed => 1}),
 io:format("~27s ~3s ~10s ~7s~n", ["region", "n", "mean_error", "p_value"]),
@@ -6491,7 +6493,7 @@ end
 ```ruby
 region_data = read("error_regions.csv")
 x_region = region_data.slice("x1")
-without_x2_x3 = BartMachine.bart_machine(x_region, region_data["y"], seed: 1, num_chains: 4, num_threads: THREADS)
+without_x2_x3 = BartMachine.bart_machine(x_region, region_data["y"], seed: 1, num_threads: 4)
 regions = without_x2_x3.check_systematic_error_regions(x_region, search_in: without(region_data, "y"), seed: 1, plot: false, num_threads: THREADS).table
 check(1890, table: regions.values_at("n", "mean_error", "p_value").transpose)
 show_columns(regions.slice("region", "n", "mean_error", "p_value"))
@@ -6518,7 +6520,7 @@ function showColumns(records, names) {
 ```js
 const regionData = readCsv(`${DATA}/error_regions.csv`);
 const XRegion = { x1: regionData.x1 };
-const withoutX2X3 = await bm.bartMachine(XRegion, regionData.y, { seed: 1, numChains: 4 });
+const withoutX2X3 = await bm.bartMachine(XRegion, regionData.y, { seed: 1, numThreads: 4 });
 const regions = await withoutX2X3.checkSystematicErrorRegions(XRegion, { searchIn: without(regionData, "y"), seed: 1, plot: false });
 check(1890, { table: regions.table.flatMap((t) => [t.n, t.mean_error, t.p_value]) });
 showColumns(regions.table, ["region", "n", "mean_error", "p_value"]);
@@ -6530,7 +6532,7 @@ showColumns(regions.table, ["region", "n", "mean_error", "p_value"]);
 ```swift
 let regionData = try Frame.read(data.appendingPathComponent("error_regions.csv"))
 let xRegion = try regionData.without("x2", "x3", "y").table()
-let withoutX2X3 = try Bart.bartMachine(xRegion, .numeric(regionData.numbers("y")), options: options, run: run)
+let withoutX2X3 = try Bart.bartMachine(xRegion, .numeric(regionData.numbers("y")), options: perThread, run: run)
 let regions = try withoutX2X3.checkSystematicErrorRegions(training: xRegion, searchIn: try regionData.without("y").table(), seed: 1, run: run).table!
 printColumns([("region", try regions.texts("region")), ("n", try regions.numbers("n").map { String(Int($0)) }),
               ("mean_error", sevenDigits(try regions.numbers("mean_error"))), ("p_value", sevenDigits(try regions.numbers("p_value")))])
@@ -6554,7 +6556,7 @@ def r_table(table, names):
 
 ```python
 region_data = pd.read_csv(DATA / "error_regions.csv")
-without_x2_x3 = bm.bart_machine(region_data[["x1"]], region_data["y"], seed=1, num_chains=4)
+without_x2_x3 = bm.bart_machine(region_data[["x1"]], region_data["y"], seed=1, num_threads=4)
 regions = without_x2_x3.check_systematic_error_regions(region_data[["x1"]], search_in=region_data[["x1", "x2", "x3"]], seed=1, plot=False)
 check(1890, table=pd.DataFrame(regions.table)[["n", "mean_error", "p_value"]].to_numpy())
 print(r_table(regions.table, ["region", "n", "mean_error", "p_value"]))
@@ -6566,7 +6568,7 @@ print(r_table(regions.table, ["region", "n", "mean_error", "p_value"]))
 ```matlab
 [X_region, y_region] = withoutField(readCsv(fullfile(DATA, 'error_regions.csv')), 'y');
 x1Only = struct('x1', X_region.x1);
-withoutX2X3 = bartmachine.bartMachine(x1Only, y_region, 'Seed', 1, 'NumChains', 4);
+withoutX2X3 = bartmachine.bartMachine(x1Only, y_region, 'Seed', 1, 'NumThreads', 4);
 regions = checkSystematicErrorRegions(withoutX2X3, x1Only, 'SearchIn', X_region, 'Seed', 1, 'Plot', false);
 t = regions.Table;
 fprintf('%29s %3s %10s %7s\n', 'region', 'n', 'mean_error', 'p_value');
@@ -6579,7 +6581,7 @@ check(1890, 'table', [t.n, t.mean_error, t.p_value]');
 <!-- only stata -->
 ```stata
 import delimited using "`data'/error_regions.csv", clear
-quietly bart_machine y x1, seed(1) num_chains(4) threads(`threads') name(without_x2_x3) nolog
+quietly bart_machine y x1, seed(1) threads(4) name(without_x2_x3) nolog
 check_systematic_error_regions, search_in(x1 x2 x3) seed(1) threads(`threads') noplot nolog
 ```
 <!-- R: 1890 -->
@@ -13280,7 +13282,7 @@ egen nmiss = rowmiss(_all)
 drop if nmiss > 0
 drop nmiss
 generate died = status == 2
-bart_machine_survival time died age sex phecog, num_time_points(20) seed(1) num_chains(4) threads(`threads') name(surv) nolog
+bart_machine_survival time died age sex phecog, num_time_points(20) seed(1) threads(4) name(surv) nolog
 matrix list e(times)
 preserve
 drop if _n > 2
@@ -13301,7 +13303,7 @@ list s1 s2 s3 s4 s5 s6
 lung = loadLung(DATA);
 keep = ~isnan(lung.time) & ~isnan(lung.status) & ~isnan(lung.age) & ~isnan(lung.sex) & ~isnan(lung.ph_ecog);
 lungX = struct('age', lung.age(keep), 'sex', lung.sex(keep), 'ph_ecog', lung.ph_ecog(keep));
-surv = bartmachine.bartMachineSurvival(lungX, lung.time(keep), double(lung.status(keep) == 2), 'NumTimePoints', 20, 'Seed', 1, 'NumChains', 4);
+surv = bartmachine.bartMachineSurvival(lungX, lung.time(keep), double(lung.status(keep) == 2), 'NumTimePoints', 20, 'Seed', 1, 'NumThreads', 4);
 curves = predict(surv, struct('age', [62; 62], 'sex', [1; 2], 'ph_ecog', [1; 1]), 'RmstHorizon', 365);
 fprintf('%7g', curves.times(1:6)); fprintf('\n');
 fprintf('%7.3f%7.3f%7.3f%7.3f%7.3f%7.3f\n', curves.survival_mean(1:6, :));
@@ -13326,7 +13328,7 @@ lung = lung[["time", "status", "age", "sex", "ph.ecog"]].dropna().reset_index(dr
 
 ```python
 X = lung[["age", "sex", "ph.ecog"]]
-surv = bm.bart_machine_survival(X, lung["time"], (lung["status"] == 2).astype(int), num_time_points=20, seed=1, num_chains=4)
+surv = bm.bart_machine_survival(X, lung["time"], (lung["status"] == 2).astype(int), num_time_points=20, seed=1, num_threads=4)
 new = pd.DataFrame({"age": [62, 62], "sex": [1, 2], "ph.ecog": [1, 1]})
 curves = surv.predict(new, rmst_horizon=365)
 survival = pd.DataFrame(curves["survival_mean"][:6].T, columns=[f"{t:g}" for t in curves["times"][:6]])
@@ -13354,7 +13356,7 @@ const lung = complete({ time: lungAll.time, status: lungAll.status, age: lungAll
 
 ```js
 const lungX = { age: lung.age, sex: lung.sex, "ph.ecog": lung["ph.ecog"] };
-const surv = await bm.bartMachineSurvival(lungX, lung.time, lung.status.map((v) => Number(v === 2)), { numTimePoints: 20, seed: 1, numChains: 4 });
+const surv = await bm.bartMachineSurvival(lungX, lung.time, lung.status.map((v) => Number(v === 2)), { numTimePoints: 20, seed: 1, numThreads: 4 });
 const curves = await surv.predict({ age: [62, 62], sex: [1, 2], "ph.ecog": [1, 1] }, { rmstHorizon: 365 });
 const firstTimes = Array.from(curves.times.slice(0, 6));
 const survivalRows = [0, 1].map((r) => range(0, 6).map((j) => curves.survival_mean.get(j, r)));
@@ -13381,8 +13383,7 @@ lung = rows(lung, lung["time"].each_index.select { |i| lung.values.all? { |colum
 
 ```ruby
 x = lung.slice("age", "sex", "ph.ecog")
-surv = BartMachine.bart_machine_survival(x, lung["time"], lung["status"].map { |v| v == 2 ? 1 : 0 }, num_time_points: 20, seed: 1, num_chains: 4,
-                                num_threads: THREADS)
+surv = BartMachine.bart_machine_survival(x, lung["time"], lung["status"].map { |v| v == 2 ? 1 : 0 }, num_time_points: 20, seed: 1, num_threads: 4)
 new = { "age" => [62, 62], "sex" => [1, 2], "ph.ecog" => [1, 1] }
 curves = surv.predict(new, rmst_horizon: 365, num_threads: THREADS)
 times = curves["times"].first(6)
@@ -13411,7 +13412,7 @@ LungComplete = [I || I <- lists:seq(1, length(Column(<<"time">>, LungAll))),
 Lung = Rows(LungComplete, LungAll),
 XLung = Without([<<"time">>, <<"status">>], Lung),
 {ok, Surv} = bartmachine:bart_machine_survival(XLung, Column(<<"time">>, Lung), [case S of 2.0 -> 1; _ -> 0 end || S <- Column(<<"status">>, Lung)],
-                                      Options(1, 4, #{num_time_points => 20})),
+                                      Options(1, 0, #{num_threads => 4, num_time_points => 20})),
 NewPatients = [{<<"age">>, [62, 62]}, {<<"sex">>, [1, 2]}, {<<"ph.ecog">>, [1, 1]}],
 {ok, Curves} = bartmachine:predict(Surv, NewPatients, #{rmst_horizon => 365}),
 #{times := Times, survival_mean := SurvivalRows} = Curves,
@@ -13447,7 +13448,7 @@ fn lung(data: &Path) -> Frame {
 let lung_data = lung(&data);
 let x = lung_data.without(&["time", "status"]).table()?;
 let event: Vec<i32> = lung_data.numbers("status").iter().map(|&s| i32::from(s == 2.0)).collect();
-let surv = options.clone().seed(1).num_chains(4).bart_machine_survival(&x, &lung_data.numbers("time"), &event, &wrapper.clone().num_time_points(20))?;
+let surv = options.clone().seed(1).num_threads(4).bart_machine_survival(&x, &lung_data.numbers("time"), &event, &wrapper.clone().num_time_points(20))?;
 let new = Table::new().numbers("age", vec![62.0, 62.0])?.numbers("sex", vec![1.0, 2.0])?.numbers("ph.ecog", vec![1.0, 1.0])?;
 let curves = surv.predict_survival(&new, Some(365.0), 0.95)?;
 let times = &curves["times"].values;
@@ -13634,7 +13635,7 @@ let lungX = try lung.without("time", "status").table()
 var survivalOptions = WrapperOptions()
 survivalOptions.numTimePoints = 20
 let surv = try Bart.bartMachineSurvival(lungX, time: lung.numbers("time"), event: lung.numbers("status").map { $0 == 2 ? 1 : 0 },
-                                        options: wrapperFits, wrapperOptions: survivalOptions, run: run)
+                                        options: perThread, wrapperOptions: survivalOptions, run: run)
 var newPatients = DataTable()
 try newPatients.append("age", numbers: [62, 62])
 try newPatients.append("sex", numbers: [1, 2])
@@ -13652,7 +13653,7 @@ for i in 0..<2 {
 ```php
 $lungX = $lung->without('time', 'status')->table();
 $died = array_map(static fn (float $s): int => $s === 2.0 ? 1 : 0, $lung->numbers('status'));
-$surv = Bart::bartMachineSurvival($lungX, $lung->numbers('time'), $died, $wrapperFits, new WrapperOptions(numTimePoints: 20), $threads);
+$surv = Bart::bartMachineSurvival($lungX, $lung->numbers('time'), $died, $wrapperFits->with(numChains: 0), new WrapperOptions(numTimePoints: 20), $threads);
 $newPatients = DataTable::fromColumns(['age' => [62.0, 62.0], 'sex' => [1.0, 2.0], 'ph.ecog' => [1.0, 1.0]]);
 $curves = $surv->predictSurvival($newPatients, 365.0, 0.95, $threads);
 $grid = $curves['times'];
@@ -13667,7 +13668,7 @@ for ($i = 0; $i < 2; $i++) {
 ```csharp
 BartData lungX = lung.Without("time", "status").Table();
 int[] died = lung.Numbers("status").Select(s => s == 2 ? 1 : 0).ToArray();
-WrapperModel surv = Bart.BartMachineSurvival(lungX, lung.Numbers("time"), died, wrapperFits, new WrapperOptions { NumTimePoints = 20 }, threads);
+WrapperModel surv = Bart.BartMachineSurvival(lungX, lung.Numbers("time"), died, wrapperFits with { NumChains = 0 }, new WrapperOptions { NumTimePoints = 20 }, threads);
 var newPatients = new BartData { { "age", new double[] { 62, 62 } }, { "sex", new double[] { 1, 2 } }, { "ph.ecog", new double[] { 1, 1 } } };
 NamedArrays curves = surv.PredictSurvival(newPatients, rmstHorizon: 365, numThreads: threads);
 double[] grid = curves.Vector("times");
@@ -13683,7 +13684,8 @@ for (int i = 0; i < 2; i++)
 ```java
 DataTable lungX = lung.without("time", "status").table();
 int[] died = Arrays.stream(lung.numbers("status")).mapToInt(s -> s == 2 ? 1 : 0).toArray();
-WrapperModel surv = Bart.bartMachineSurvival(lungX, lung.numbers("time"), died, wrapperFits, WrapperOptions.builder().numTimePoints(20).build(), run);
+WrapperModel surv = Bart.bartMachineSurvival(lungX, lung.numbers("time"), died, wrapperFits.toBuilder().numChains(0).build(),
+        WrapperOptions.builder().numTimePoints(20).build(), run);
 DataTable newPatients = DataTable.builder().numbers("age", new double[] {62, 62}).numbers("sex", new double[] {1, 2})
         .numbers("ph.ecog", new double[] {1, 1}).build();
 Results curves = surv.predictSurvival(newPatients, 365, 0.95, run.numThreads());

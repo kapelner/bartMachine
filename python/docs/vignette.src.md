@@ -173,8 +173,9 @@ We illustrate the package with real and simulated data, first for regression.
 ## Computing parameters
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`num_chains=4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads (`num_threads=4`), which is the same model, as R's summary mentions the chains only when they were set.
+`num_chains=4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose predictions
+are checked with models of folds, instead have a chain per thread on four threads (`num_threads=4`), which is the same model, as R's summary mentions
+the chains only when they were set, and the models of the folds have one chain only when they were not.
 
 Every long call can be stopped with Ctrl+C (`KeyboardInterrupt`), and a `progress` function can report on it or stop it. Models are freed by the
 garbage collector. A machine that runs several programs with bartMachine at once should give each of them a thread or two. The memory cache of R's
@@ -316,7 +317,7 @@ def cv_model(X, y, k_cvs=(2, 3, 5), num_trees_cvs=(50, 200), alpha_cvs=(0.95,), 
     rmse = np.array([bm.regression_errors(y, column)["rmse"] for column in cv.predictions.T])
     best = int(np.argmin(rmse))
     cv_stats = pd.DataFrame(points).assign(oos_error=rmse).sort_values("oos_error", kind="stable")
-    model = bm.bart_machine(X, y, seed=seed, num_chains=4, **points[best], **options)
+    model = bm.bart_machine(X, y, seed=seed, num_threads=4, **points[best], **options)
     return model, points[best], cv_stats
 ```
 
@@ -708,8 +709,8 @@ Poisson and negative binomial models with the log-linear BART of Murray (2021). 
 ```python
 count_data = pd.read_csv(DATA / "counts.csv")
 X_count, y_count = count_data[["x1", "x2"]], count_data["y"]
-poisson = bm.bart_machine_count(X_count, y_count, seed=1, num_chains=4)
-negative_binomial = bm.bart_machine_count(X_count, y_count, family="negative_binomial", seed=1, num_chains=4)
+poisson = bm.bart_machine_count(X_count, y_count, seed=1, num_threads=4)
+negative_binomial = bm.bart_machine_count(X_count, y_count, family="negative_binomial", seed=1, num_threads=4)
 calibration = poisson.check_calibration(X_count, seed=1)   # draws the first figure
 check(1790, table=table_rows(calibration))
 print(calibration)
@@ -782,7 +783,7 @@ def r_table(table, names):
 
 ```python
 region_data = pd.read_csv(DATA / "error_regions.csv")
-without_x2_x3 = bm.bart_machine(region_data[["x1"]], region_data["y"], seed=1, num_chains=4)
+without_x2_x3 = bm.bart_machine(region_data[["x1"]], region_data["y"], seed=1, num_threads=4)
 regions = without_x2_x3.check_systematic_error_regions(region_data[["x1"]], search_in=region_data[["x1", "x2", "x3"]], seed=1, plot=False)
 check(1890, table=pd.DataFrame(regions.table)[["n", "mean_error", "p_value"]].to_numpy())
 print(r_table(regions.table, ["region", "n", "mean_error", "p_value"]))
@@ -1576,7 +1577,7 @@ lung = lung[["time", "status", "age", "sex", "ph.ecog"]].dropna().reset_index(dr
 
 ```python
 X = lung[["age", "sex", "ph.ecog"]]
-surv = bm.bart_machine_survival(X, lung["time"], (lung["status"] == 2).astype(int), num_time_points=20, seed=1, num_chains=4)
+surv = bm.bart_machine_survival(X, lung["time"], (lung["status"] == 2).astype(int), num_time_points=20, seed=1, num_threads=4)
 new = pd.DataFrame({"age": [62, 62], "sex": [1, 2], "ph.ecog": [1, 1]})
 curves = surv.predict(new, rmst_horizon=365)
 survival = pd.DataFrame(curves["survival_mean"][:6].T, columns=[f"{t:g}" for t in curves["times"][:6]])

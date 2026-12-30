@@ -173,9 +173,10 @@ We illustrate the crate with real and simulated data, first for regression.
 ## Computing parameters
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`num_chains(4)` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads (`num_threads(4)`), which is the same model, as R's summary mentions the chains only when they were set. The number of threads
-is otherwise whatever the machine allows:
+`num_chains(4)` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose predictions
+are checked with models of folds, instead have a chain per thread on four threads (`num_threads(4)`), which is the same model, as R's summary mentions
+the chains only when they were set, and the models of the folds have one chain only when they were not. The number of threads is otherwise whatever
+the machine allows:
 
 <!-- helper -->
 ```rust
@@ -422,7 +423,7 @@ fn fit_cv(options: &Options, x: &Table, y: &[f64], alpha_cvs: &[f64]) -> bartmac
     let cv = options.clone().num_chains(1).k_fold_cv(x, y, &Grid::from_points(grid.clone()), &Folds::KFolds(5))?;
     let oos_error: Vec<f64> = (0..grid.len()).map(|g| bartmachine::regression_errors(y, cv.column(g)).map(|e| e.rmse)).collect::<bartmachine::Result<_>>()?;
     let best = grid[(0..grid.len()).fold(0, |b, g| if oos_error[g] < oos_error[b] { g } else { b })];
-    let o = options.clone().num_chains(4).k(best.k.unwrap()).nu(best.nu.unwrap()).q(best.q.unwrap());
+    let o = options.clone().num_threads(4).k(best.k.unwrap()).nu(best.nu.unwrap()).q(best.q.unwrap());
     let model = o.alpha(best.alpha.unwrap()).num_trees(best.num_trees.unwrap()).bart_machine(x, y)?;
     Ok(Cv { model, best, grid, oos_error })
 }
@@ -970,7 +971,7 @@ fits Poisson and negative binomial models with the log-linear BART of Murray (20
 ```rust
 let count_data = read_csv(&data.join("counts.csv"));
 let (x_count, y_count) = (count_data.without(&["y"]).table()?, count_data.numbers("y"));
-let count_options = options.clone().seed(1).num_chains(4);
+let count_options = options.clone().seed(1).num_threads(4);
 let poisson = count_options.bart_machine_count(&x_count, &y_count, &bartmachine::WrapperOptions::new())?;
 let overdispersed = bartmachine::WrapperOptions::new().family(bartmachine::CountFamily::NegativeBinomial);
 let negative_binomial = count_options.bart_machine_count(&x_count, &y_count, &overdispersed)?;
@@ -1041,7 +1042,7 @@ $2 x_1$ plus 3 where $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 ```rust
 let region_data = read_csv(&data.join("error_regions.csv"));
 let x_region = region_data.without(&["x2", "x3", "y"]).table()?; // x1 alone
-let without_x2_x3 = options.clone().seed(1).num_chains(4).bart_machine(&x_region, &region_data.numbers("y"))?;
+let without_x2_x3 = options.clone().seed(1).num_threads(4).bart_machine(&x_region, &region_data.numbers("y"))?;
 let search_in = region_data.without(&["y"]).table()?;
 let searching = bartmachine::SystematicErrorRegionsOptions::new().search_in(&search_in).seed(1);
 let regions = without_x2_x3.check_systematic_error_regions(&x_region, &searching)?.table;
@@ -2095,7 +2096,7 @@ fn lung(data: &Path) -> Frame {
 let lung_data = lung(&data);
 let x = lung_data.without(&["time", "status"]).table()?;
 let event: Vec<i32> = lung_data.numbers("status").iter().map(|&s| i32::from(s == 2.0)).collect();
-let surv = options.clone().seed(1).num_chains(4).bart_machine_survival(&x, &lung_data.numbers("time"), &event, &wrapper.clone().num_time_points(20))?;
+let surv = options.clone().seed(1).num_threads(4).bart_machine_survival(&x, &lung_data.numbers("time"), &event, &wrapper.clone().num_time_points(20))?;
 let new = Table::new().numbers("age", vec![62.0, 62.0])?.numbers("sex", vec![1.0, 2.0])?.numbers("ph.ecog", vec![1.0, 1.0])?;
 let curves = surv.predict_survival(&new, Some(365.0), 0.95)?;
 let times = &curves["times"].values;
@@ -2105,11 +2106,6 @@ println!("{}", times[..6].iter().map(|t| format!("{t}")).collect::<Vec<_>>().joi
 for i in 0..2 {
     println!("[{},] {}", i + 1, column(&survival[i * k..i * k + 6], 3, false).join(" "));
 }
-```
-```text
-53 81 107 145 167 181
-[1,] 0.937 0.880 0.824 0.771 0.722 0.677
-[2,] 0.969 0.938 0.907 0.877 0.849 0.822
 ```
 <!-- R: 4079 -->
 
