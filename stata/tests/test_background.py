@@ -81,6 +81,20 @@ def test_the_commands_that_fit_again_have_the_draws_of_a_stopped_model(stata):
     assert time.monotonic() - began < 60  # and not two million
 
 
+@pytest.mark.parametrize("kind", ["regression", "classes", "log", "heteroskedastic", "ordinal"])
+def test_the_checks_are_those_of_a_model_that_waited(stata, kind):
+    depvar, options = KINDS[kind]
+    fit(stata, depvar, f"{options} name(waited)")
+    fit(stata, depvar, f"{options} name(built) nowait")
+    stata.ok("wait", options="name(built)")
+    stata.set_data(DATA)
+    shown = [stata.ok("check_calibration", model=name, options="k_folds(2) seed(5) threads(2) nolog noplot", clevel="95").shown for name in ("waited", "built")]
+    assert shown[0] == shown[1] and shown[0]
+    stata.set_data({**DATA, "a": B})
+    assert stata.call("check_calibration", model="built", options="k_folds(2) nolog noplot", clevel="95").rc == 459
+    stata.ok("drop", names="built waited")
+
+
 def test_stopped_in_the_burn_in_there_is_no_model(stata):
     stata.set_data(DATA)
     stata.ok("fit", depvar="y", indepvars="a", factorvars="", options=f"num_trees(10) num_burn_in({LONG}) num_samples(10) num_chains(1) seed(1) nowait name(none)")

@@ -12,6 +12,9 @@ program define check_calibration, rclass
         }
         tempvar touse
         quietly generate byte `touse' = e(sample)
+        if "`e(has_esample)'" == "0" {  // after bart_machine_wait: all, and the plugin compares them with those of the fit
+            quietly replace `touse' = 1
+        }
     }
     else {
         marksample touse, novarlist
