@@ -1,0 +1,76 @@
+"name","collection","id","target","licence","rows","columns","distinct_y"
+"new_r_X1027_ESL","PMLB","1027_ESL","target","MIT (PMLB)",488,4,9
+"new_r_X1028_SWD","PMLB","1028_SWD","target","MIT (PMLB)",1000,10,4
+"new_r_X1029_LEV","PMLB","1029_LEV","target","MIT (PMLB)",1000,4,5
+"new_r_X1030_ERA","PMLB","1030_ERA","target","MIT (PMLB)",1000,4,9
+"new_r_X210_cloud","PMLB","210_cloud","target","MIT (PMLB)",108,5,94
+"new_r_X294_satellite_image","PMLB","294_satellite_image","target","MIT (PMLB)",3000,36,6
+"new_r_X503_wind","PMLB","503_wind","target","MIT (PMLB)",3000,14,689
+"new_r_X505_tecator","PMLB","505_tecator","target","MIT (PMLB)",240,124,157
+"new_r_X519_vinnie","PMLB","519_vinnie","target","MIT (PMLB)",380,2,16
+"new_r_X522_pm10","PMLB","522_pm10","target","MIT (PMLB)",500,7,117
+"new_r_X523_analcatdata_neavote","PMLB","523_analcatdata_neavote","target","MIT (PMLB)",100,2,8
+"new_r_X547_no2","PMLB","547_no2","target","MIT (PMLB)",500,7,385
+"new_r_X557_analcatdata_apnea1","PMLB","557_analcatdata_apnea1","target","MIT (PMLB)",475,3,164
+"new_r_X560_bodyfat","PMLB","560_bodyfat","target","MIT (PMLB)",252,14,176
+"new_r_X574_house_16H","PMLB","574_house_16H","target","MIT (PMLB)",3000,16,957
+"new_r_X663_rabe_266","PMLB","663_rabe_266","target","MIT (PMLB)",120,2,96
+"new_r_X665_sleuth_case2002","PMLB","665_sleuth_case2002","target","MIT (PMLB)",147,6,19
+"new_r_X666_rmftsa_ladata","PMLB","666_rmftsa_ladata","target","MIT (PMLB)",508,10,365
+"new_r_X690_visualizing_galaxy","PMLB","690_visualizing_galaxy","target","MIT (PMLB)",323,4,208
+"new_r_X695_chatfield_4","PMLB","695_chatfield_4","target","MIT (PMLB)",235,12,211
+"new_r_X712_chscase_geyser1","PMLB","712_chscase_geyser1","target","MIT (PMLB)",222,2,50
+"new_r_first_principles_supernovae_zg","PMLB","first_principles_supernovae_zg","target","MIT (PMLB)",243,1,243
+"new_r_nikuradse_1","PMLB","nikuradse_1","target","MIT (PMLB)",362,2,186
+"new_r_elevators","OpenML-269","216","Goal","Public",3000,16,50
+"new_r_yprop_4_1","OpenML-269","416","oz252","Public",3000,209,957
+"new_r_topo_2_1","OpenML-269","422","oz267","Public",3000,258,944
+"new_r_sensory","OpenML-269","546","Score","Public",576,11,11
+"new_r_quake","OpenML-269","550","col_4","Public",2178,3,12
+"new_r_black_friday","OpenML-269","41540","Purchase","GPL-1",3000,9,2504
+"new_r_SAT11.HAND.runtime.regression","OpenML-269","41980","runtime","Public",3000,114,1414
+"new_r_house_prices_nominal","OpenML-269","42563","SalePrice","Public",1460,79,663
+"new_r_Allstate_Claims_Severity","OpenML-269","42571","loss","Public",3000,127,2992
+"new_r_OnlineNewsPopularity","OpenML-269","42724","shares","Public",3000,59,658
+"new_r_us_crime","OpenML-269","42730","ViolentCrimesPerPop","Public",1994,126,98
+"new_r_MIP.2016.regression","OpenML-269","43071","PAR10","Public",1090,116,933
+"new_r_analcatdata_supreme","OpenML-335","44055","Log_exposure","Public",3000,7,10
+"new_r_visualizing_soil","OpenML-335","44056","track","Public",3000,4,40
+"new_r_Bike_Sharing_Demand","OpenML-335","44063","count","Public",3000,11,622
+"new_r_SGEMM_GPU_kernel_performance","OpenML-335","44069","Run1","CC BY 4.0",3000,9,2732
+"new_r_seattlecrime6","OpenML-335","45043","ReportedTime","CC0",3000,4,27
+"new_r_medical_charges","OpenML-335","45048","AverageTotalPayments","Public Domain (CC0)",3000,3,2999
+"new_r_Ailerons","OpenML-336","44137","goal","Public",3000,33,29
+"new_r_sulfur","OpenML-336","44145","y1","Public",3000,6,2907
+"new_c_diabetes","OpenML-99","37","class","Public",768,8,2
+"new_c_electricity","OpenML-99","151","class","Public",3000,8,2
+"new_c_pc4","OpenML-99","1049","c","Public",1458,37,2
+"new_c_pc3","OpenML-99","1050","c","Public",1563,37,2
+"new_c_jm1","OpenML-99","1053","defects","Public",3000,21,2
+"new_c_kc2","OpenML-99","1063","problems","Public",522,21,2
+"new_c_kc1","OpenML-99","1067","defects","Public",2109,21,2
+"new_c_pc1","OpenML-99","1068","defects","Public",1109,21,2
+"new_c_bank.marketing","OpenML-99","1461","Class","Public",3000,16,2
+"new_c_banknote.authentication","OpenML-99","1462","Class","Public",1372,4,2
+"new_c_blood.transfusion.service.center","OpenML-99","1464","Class","Public",748,4,2
+"new_c_ilpd","OpenML-99","1480","Class","Public",583,10,2
+"new_c_nomao","OpenML-99","1486","Class","Public",3000,118,2
+"new_c_ozone.level.8hr","OpenML-99","1487","Class","Public",2534,72,2
+"new_c_phoneme","OpenML-99","1489","Class","Public",3000,5,2
+"new_c_qsar.biodeg","OpenML-99","1494","Class","Public",1055,41,2
+"new_c_adult","OpenML-99","1590","class","Public",3000,14,2
+"new_c_PhishingWebsites","OpenML-99","4534","Result","Public",3000,30,2
+"new_c_cylinder.bands","OpenML-99","6332","band_type","Public",540,35,2
+"new_c_dresses.sales","OpenML-99","23381","Class","Public",500,12,2
+"new_c_numerai28.6","OpenML-99","23517","attribute_21","Public",3000,21,2
+"new_c_wilt","OpenML-99","40983","class","Public",3000,5,2
+"new_c_eye_movements","OpenML-334","44157","label","Public",3000,23,2
+"new_c_albert","OpenML-334","45035","class","Public",3000,31,2
+"new_c_default.of.credit.card.clients","OpenML-334","45036","y","CC0",3000,21,2
+"new_c_road.safety","OpenML-334","45038","SexofDriver","Public",3000,32,2
+"new_c_compas.two.years","OpenML-334","45039","twoyearrecid","Public",3000,11,2
+"new_c_credit","OpenML-298","44089","SeriousDlqin2yrs","See source",3000,10,2
+"new_c_kdd_ipums_la_97.small","OpenML-298","44124","binaryClass","Public",3000,20,2
+"new_c_jannis","OpenML-298","44131","class","Public",3000,54,2
+"new_c_Diabetes130US","OpenML-337","45022","readmitted","Public",3000,7,2
+"new_c_heloc","OpenML-337","45026","RiskPerformance","See source",3000,22,2

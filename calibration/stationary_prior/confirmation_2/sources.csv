@@ -1,0 +1,414 @@
+task,collection,id,name,rows,predictors,left_out
+regression,PMLB,1027_ESL,1027_ESL,488,4,
+regression,PMLB,1028_SWD,1028_SWD,1000,10,
+regression,PMLB,1029_LEV,1029_LEV,1000,4,
+regression,PMLB,1030_ERA,1030_ERA,1000,4,
+regression,PMLB,1089_USCrime,1089_USCrime,47,13,fewer than 100 rows
+regression,PMLB,1096_FacultySalaries,1096_FacultySalaries,50,4,fewer than 100 rows
+regression,PMLB,1191_BNG_pbc,1191_BNG_pbc,1000000,18,simulated
+regression,PMLB,1193_BNG_lowbwt,1193_BNG_lowbwt,31104,9,simulated
+regression,PMLB,1196_BNG_pharynx,1196_BNG_pharynx,1000000,10,simulated
+regression,PMLB,1199_BNG_echoMonths,1199_BNG_echoMonths,17496,9,simulated
+regression,PMLB,1201_BNG_breastTumor,1201_BNG_breastTumor,116640,9,simulated
+regression,PMLB,1203_BNG_pwLinear,1203_BNG_pwLinear,177147,10,simulated
+regression,PMLB,1595_poker,1595_poker,1025010,10,simulated
+regression,PMLB,192_vineyard,192_vineyard,52,2,fewer than 100 rows
+regression,PMLB,197_cpu_act,197_cpu_act,8192,21,"used in the first study: cpu_activity, r_compactiv"
+regression,PMLB,201_pol,201_pol,15000,48,used in the first study: r_pole
+regression,PMLB,210_cloud,210_cloud,108,5,
+regression,PMLB,215_2dplanes,215_2dplanes,40768,10,simulated
+regression,PMLB,218_house_8L,218_house_8L,22784,8,same rows as 574_house_16H
+regression,PMLB,225_puma8NH,225_puma8NH,8192,8,simulated
+regression,PMLB,227_cpu_small,227_cpu_small,8192,12,"used in the first study: cpu_activity, r_compactiv"
+regression,PMLB,228_elusage,228_elusage,55,2,fewer than 100 rows
+regression,PMLB,229_pwLinear,229_pwLinear,200,10,simulated
+regression,PMLB,230_machine_cpu,230_machine_cpu,209,6,used in the first study: r_cpu
+regression,PMLB,294_satellite_image,294_satellite_image,6435,36,
+regression,PMLB,344_mv,344_mv,40768,10,simulated
+regression,PMLB,4544_GeographicalOriginalofMusic,4544_GeographicalOriginalofMusic,1059,117,used in the first study: geographical_origin_of_music
+regression,PMLB,485_analcatdata_vehicle,485_analcatdata_vehicle,48,4,fewer than 100 rows
+regression,PMLB,503_wind,503_wind,6574,14,
+regression,PMLB,505_tecator,505_tecator,240,124,
+regression,PMLB,519_vinnie,519_vinnie,380,2,
+regression,PMLB,522_pm10,522_pm10,500,7,
+regression,PMLB,523_analcatdata_neavote,523_analcatdata_neavote,100,2,
+regression,PMLB,527_analcatdata_election2000,527_analcatdata_election2000,67,14,fewer than 100 rows
+regression,PMLB,529_pollen,529_pollen,3848,4,simulated
+regression,PMLB,537_houses,537_houses,20640,8,used in the first study: california_housing
+regression,PMLB,542_pollution,542_pollution,60,15,fewer than 100 rows
+regression,PMLB,547_no2,547_no2,500,7,
+regression,PMLB,556_analcatdata_apnea2,556_analcatdata_apnea2,475,3,same rows as 557_analcatdata_apnea1
+regression,PMLB,557_analcatdata_apnea1,557_analcatdata_apnea1,475,3,
+regression,PMLB,560_bodyfat,560_bodyfat,252,14,
+regression,PMLB,561_cpu,561_cpu,209,7,used in the first study: r_cpu
+regression,PMLB,562_cpu_small,562_cpu_small,8192,12,"used in the first study: cpu_activity, r_compactiv"
+regression,PMLB,564_fried,564_fried,40768,10,simulated
+regression,PMLB,573_cpu_act,573_cpu_act,8192,21,"used in the first study: cpu_activity, r_compactiv"
+regression,PMLB,574_house_16H,574_house_16H,22784,16,
+regression,PMLB,579_fri_c0_250_5,579_fri_c0_250_5,250,5,simulated
+regression,PMLB,581_fri_c3_500_25,581_fri_c3_500_25,500,25,simulated
+regression,PMLB,582_fri_c1_500_25,582_fri_c1_500_25,500,25,simulated
+regression,PMLB,583_fri_c1_1000_50,583_fri_c1_1000_50,1000,50,simulated
+regression,PMLB,584_fri_c4_500_25,584_fri_c4_500_25,500,25,simulated
+regression,PMLB,586_fri_c3_1000_25,586_fri_c3_1000_25,1000,25,simulated
+regression,PMLB,588_fri_c4_1000_100,588_fri_c4_1000_100,1000,100,simulated
+regression,PMLB,589_fri_c2_1000_25,589_fri_c2_1000_25,1000,25,simulated
+regression,PMLB,590_fri_c0_1000_50,590_fri_c0_1000_50,1000,50,simulated
+regression,PMLB,591_fri_c1_100_10,591_fri_c1_100_10,100,10,simulated
+regression,PMLB,592_fri_c4_1000_25,592_fri_c4_1000_25,1000,25,simulated
+regression,PMLB,593_fri_c1_1000_10,593_fri_c1_1000_10,1000,10,simulated
+regression,PMLB,594_fri_c2_100_5,594_fri_c2_100_5,100,5,simulated
+regression,PMLB,595_fri_c0_1000_10,595_fri_c0_1000_10,1000,10,simulated
+regression,PMLB,596_fri_c2_250_5,596_fri_c2_250_5,250,5,simulated
+regression,PMLB,597_fri_c2_500_5,597_fri_c2_500_5,500,5,simulated
+regression,PMLB,598_fri_c0_1000_25,598_fri_c0_1000_25,1000,25,simulated
+regression,PMLB,599_fri_c2_1000_5,599_fri_c2_1000_5,1000,5,simulated
+regression,PMLB,601_fri_c1_250_5,601_fri_c1_250_5,250,5,simulated
+regression,PMLB,602_fri_c3_250_10,602_fri_c3_250_10,250,10,simulated
+regression,PMLB,603_fri_c0_250_50,603_fri_c0_250_50,250,50,simulated
+regression,PMLB,604_fri_c4_500_10,604_fri_c4_500_10,500,10,simulated
+regression,PMLB,605_fri_c2_250_25,605_fri_c2_250_25,250,25,simulated
+regression,PMLB,606_fri_c2_1000_10,606_fri_c2_1000_10,1000,10,simulated
+regression,PMLB,607_fri_c4_1000_50,607_fri_c4_1000_50,1000,50,simulated
+regression,PMLB,608_fri_c3_1000_10,608_fri_c3_1000_10,1000,10,simulated
+regression,PMLB,609_fri_c0_1000_5,609_fri_c0_1000_5,1000,5,simulated
+regression,PMLB,611_fri_c3_100_5,611_fri_c3_100_5,100,5,simulated
+regression,PMLB,612_fri_c1_1000_5,612_fri_c1_1000_5,1000,5,simulated
+regression,PMLB,613_fri_c3_250_5,613_fri_c3_250_5,250,5,simulated
+regression,PMLB,615_fri_c4_250_10,615_fri_c4_250_10,250,10,simulated
+regression,PMLB,616_fri_c4_500_50,616_fri_c4_500_50,500,50,simulated
+regression,PMLB,617_fri_c3_500_5,617_fri_c3_500_5,500,5,simulated
+regression,PMLB,618_fri_c3_1000_50,618_fri_c3_1000_50,1000,50,simulated
+regression,PMLB,620_fri_c1_1000_25,620_fri_c1_1000_25,1000,25,simulated
+regression,PMLB,621_fri_c0_100_10,621_fri_c0_100_10,100,10,simulated
+regression,PMLB,622_fri_c2_1000_50,622_fri_c2_1000_50,1000,50,simulated
+regression,PMLB,623_fri_c4_1000_10,623_fri_c4_1000_10,1000,10,simulated
+regression,PMLB,624_fri_c0_100_5,624_fri_c0_100_5,100,5,simulated
+regression,PMLB,626_fri_c2_500_50,626_fri_c2_500_50,500,50,simulated
+regression,PMLB,627_fri_c2_500_10,627_fri_c2_500_10,500,10,simulated
+regression,PMLB,628_fri_c3_1000_5,628_fri_c3_1000_5,1000,5,simulated
+regression,PMLB,631_fri_c1_500_5,631_fri_c1_500_5,500,5,simulated
+regression,PMLB,633_fri_c0_500_25,633_fri_c0_500_25,500,25,simulated
+regression,PMLB,634_fri_c2_100_10,634_fri_c2_100_10,100,10,simulated
+regression,PMLB,635_fri_c0_250_10,635_fri_c0_250_10,250,10,simulated
+regression,PMLB,637_fri_c1_500_50,637_fri_c1_500_50,500,50,simulated
+regression,PMLB,641_fri_c1_500_10,641_fri_c1_500_10,500,10,simulated
+regression,PMLB,643_fri_c2_500_25,643_fri_c2_500_25,500,25,simulated
+regression,PMLB,644_fri_c4_250_25,644_fri_c4_250_25,250,25,simulated
+regression,PMLB,645_fri_c3_500_50,645_fri_c3_500_50,500,50,simulated
+regression,PMLB,646_fri_c3_500_10,646_fri_c3_500_10,500,10,simulated
+regression,PMLB,647_fri_c1_250_10,647_fri_c1_250_10,250,10,simulated
+regression,PMLB,648_fri_c1_250_50,648_fri_c1_250_50,250,50,simulated
+regression,PMLB,649_fri_c0_500_5,649_fri_c0_500_5,500,5,simulated
+regression,PMLB,650_fri_c0_500_50,650_fri_c0_500_50,500,50,simulated
+regression,PMLB,651_fri_c0_100_25,651_fri_c0_100_25,100,25,simulated
+regression,PMLB,653_fri_c0_250_25,653_fri_c0_250_25,250,25,simulated
+regression,PMLB,654_fri_c0_500_10,654_fri_c0_500_10,500,10,simulated
+regression,PMLB,656_fri_c1_100_5,656_fri_c1_100_5,100,5,simulated
+regression,PMLB,657_fri_c2_250_10,657_fri_c2_250_10,250,10,simulated
+regression,PMLB,658_fri_c3_250_25,658_fri_c3_250_25,250,25,simulated
+regression,PMLB,659_sleuth_ex1714,659_sleuth_ex1714,47,7,fewer than 100 rows
+regression,PMLB,663_rabe_266,663_rabe_266,120,2,
+regression,PMLB,665_sleuth_case2002,665_sleuth_case2002,147,6,
+regression,PMLB,666_rmftsa_ladata,666_rmftsa_ladata,508,10,
+regression,PMLB,678_visualizing_environmental,678_visualizing_environmental,111,3,used in the first study: r_airquality
+regression,PMLB,687_sleuth_ex1605,687_sleuth_ex1605,62,5,fewer than 100 rows
+regression,PMLB,690_visualizing_galaxy,690_visualizing_galaxy,323,4,
+regression,PMLB,695_chatfield_4,695_chatfield_4,235,12,
+regression,PMLB,706_sleuth_case1202,706_sleuth_case1202,93,6,fewer than 100 rows
+regression,PMLB,712_chscase_geyser1,712_chscase_geyser1,222,2,
+regression,PMLB,_deprecated_195_auto_price,_deprecated_195_auto_price,159,15,simulated
+regression,PMLB,_deprecated_207_autoPrice,_deprecated_207_autoPrice,159,15,simulated
+regression,PMLB,auto_insurance_losses,auto_insurance_losses,164,24,used in the first study: r_imports85
+regression,PMLB,auto_insurance_price,auto_insurance_price,201,23,used in the first study: r_imports85
+regression,PMLB,feynman_III_10_19,feynman_III_10_19,100000,4,simulated
+regression,PMLB,feynman_III_12_43,feynman_III_12_43,100000,2,simulated
+regression,PMLB,feynman_III_13_18,feynman_III_13_18,100000,4,simulated
+regression,PMLB,feynman_III_14_14,feynman_III_14_14,100000,5,simulated
+regression,PMLB,feynman_III_15_12,feynman_III_15_12,100000,3,simulated
+regression,PMLB,feynman_III_15_14,feynman_III_15_14,100000,3,simulated
+regression,PMLB,feynman_III_15_27,feynman_III_15_27,100000,3,simulated
+regression,PMLB,feynman_III_17_37,feynman_III_17_37,100000,3,simulated
+regression,PMLB,feynman_III_19_51,feynman_III_19_51,100000,5,simulated
+regression,PMLB,feynman_III_21_20,feynman_III_21_20,100000,4,simulated
+regression,PMLB,feynman_III_4_32,feynman_III_4_32,100000,4,simulated
+regression,PMLB,feynman_III_4_33,feynman_III_4_33,100000,4,simulated
+regression,PMLB,feynman_III_7_38,feynman_III_7_38,100000,3,simulated
+regression,PMLB,feynman_III_8_54,feynman_III_8_54,100000,3,simulated
+regression,PMLB,feynman_III_9_52,feynman_III_9_52,100000,6,simulated
+regression,PMLB,feynman_II_10_9,feynman_II_10_9,100000,3,simulated
+regression,PMLB,feynman_II_11_20,feynman_II_11_20,100000,5,simulated
+regression,PMLB,feynman_II_11_27,feynman_II_11_27,100000,4,simulated
+regression,PMLB,feynman_II_11_28,feynman_II_11_28,100000,2,simulated
+regression,PMLB,feynman_II_11_3,feynman_II_11_3,100000,5,simulated
+regression,PMLB,feynman_II_13_17,feynman_II_13_17,100000,4,simulated
+regression,PMLB,feynman_II_13_23,feynman_II_13_23,100000,3,simulated
+regression,PMLB,feynman_II_13_34,feynman_II_13_34,100000,3,simulated
+regression,PMLB,feynman_II_15_4,feynman_II_15_4,100000,3,simulated
+regression,PMLB,feynman_II_15_5,feynman_II_15_5,100000,3,simulated
+regression,PMLB,feynman_II_21_32,feynman_II_21_32,100000,5,simulated
+regression,PMLB,feynman_II_24_17,feynman_II_24_17,100000,3,simulated
+regression,PMLB,feynman_II_27_16,feynman_II_27_16,100000,3,simulated
+regression,PMLB,feynman_II_27_18,feynman_II_27_18,100000,2,simulated
+regression,PMLB,feynman_II_2_42,feynman_II_2_42,100000,5,simulated
+regression,PMLB,feynman_II_34_11,feynman_II_34_11,100000,4,simulated
+regression,PMLB,feynman_II_34_2,feynman_II_34_2,100000,3,simulated
+regression,PMLB,feynman_II_34_29a,feynman_II_34_29a,100000,3,simulated
+regression,PMLB,feynman_II_34_29b,feynman_II_34_29b,100000,5,simulated
+regression,PMLB,feynman_II_34_2a,feynman_II_34_2a,100000,3,simulated
+regression,PMLB,feynman_II_35_18,feynman_II_35_18,100000,5,simulated
+regression,PMLB,feynman_II_35_21,feynman_II_35_21,100000,5,simulated
+regression,PMLB,feynman_II_36_38,feynman_II_36_38,100000,8,simulated
+regression,PMLB,feynman_II_37_1,feynman_II_37_1,100000,3,simulated
+regression,PMLB,feynman_II_38_14,feynman_II_38_14,100000,2,simulated
+regression,PMLB,feynman_II_38_3,feynman_II_38_3,100000,4,simulated
+regression,PMLB,feynman_II_3_24,feynman_II_3_24,100000,2,simulated
+regression,PMLB,feynman_II_4_23,feynman_II_4_23,100000,3,simulated
+regression,PMLB,feynman_II_6_11,feynman_II_6_11,100000,4,simulated
+regression,PMLB,feynman_II_6_15a,feynman_II_6_15a,100000,6,simulated
+regression,PMLB,feynman_II_6_15b,feynman_II_6_15b,100000,4,simulated
+regression,PMLB,feynman_II_8_31,feynman_II_8_31,100000,2,simulated
+regression,PMLB,feynman_II_8_7,feynman_II_8_7,100000,3,simulated
+regression,PMLB,feynman_I_10_7,feynman_I_10_7,100000,3,simulated
+regression,PMLB,feynman_I_11_19,feynman_I_11_19,100000,6,simulated
+regression,PMLB,feynman_I_12_1,feynman_I_12_1,100000,2,simulated
+regression,PMLB,feynman_I_12_11,feynman_I_12_11,100000,5,simulated
+regression,PMLB,feynman_I_12_2,feynman_I_12_2,100000,4,simulated
+regression,PMLB,feynman_I_12_4,feynman_I_12_4,100000,3,simulated
+regression,PMLB,feynman_I_12_5,feynman_I_12_5,100000,2,simulated
+regression,PMLB,feynman_I_13_12,feynman_I_13_12,100000,5,simulated
+regression,PMLB,feynman_I_13_4,feynman_I_13_4,100000,4,simulated
+regression,PMLB,feynman_I_14_3,feynman_I_14_3,100000,3,simulated
+regression,PMLB,feynman_I_14_4,feynman_I_14_4,100000,2,simulated
+regression,PMLB,feynman_I_15_10,feynman_I_15_10,100000,3,simulated
+regression,PMLB,feynman_I_15_3t,feynman_I_15_3t,100000,4,simulated
+regression,PMLB,feynman_I_15_3x,feynman_I_15_3x,100000,4,simulated
+regression,PMLB,feynman_I_16_6,feynman_I_16_6,100000,3,simulated
+regression,PMLB,feynman_I_18_12,feynman_I_18_12,100000,3,simulated
+regression,PMLB,feynman_I_18_14,feynman_I_18_14,100000,4,simulated
+regression,PMLB,feynman_I_18_4,feynman_I_18_4,100000,4,simulated
+regression,PMLB,feynman_I_24_6,feynman_I_24_6,100000,4,simulated
+regression,PMLB,feynman_I_25_13,feynman_I_25_13,100000,2,simulated
+regression,PMLB,feynman_I_26_2,feynman_I_26_2,100000,2,simulated
+regression,PMLB,feynman_I_27_6,feynman_I_27_6,100000,3,simulated
+regression,PMLB,feynman_I_29_16,feynman_I_29_16,100000,4,simulated
+regression,PMLB,feynman_I_29_4,feynman_I_29_4,100000,2,simulated
+regression,PMLB,feynman_I_30_3,feynman_I_30_3,100000,3,simulated
+regression,PMLB,feynman_I_30_5,feynman_I_30_5,100000,3,simulated
+regression,PMLB,feynman_I_32_17,feynman_I_32_17,100000,6,simulated
+regression,PMLB,feynman_I_32_5,feynman_I_32_5,100000,4,simulated
+regression,PMLB,feynman_I_34_1,feynman_I_34_1,100000,3,simulated
+regression,PMLB,feynman_I_34_14,feynman_I_34_14,100000,3,simulated
+regression,PMLB,feynman_I_34_27,feynman_I_34_27,100000,2,simulated
+regression,PMLB,feynman_I_34_8,feynman_I_34_8,100000,4,simulated
+regression,PMLB,feynman_I_37_4,feynman_I_37_4,100000,3,simulated
+regression,PMLB,feynman_I_38_12,feynman_I_38_12,100000,4,simulated
+regression,PMLB,feynman_I_39_1,feynman_I_39_1,100000,2,simulated
+regression,PMLB,feynman_I_39_11,feynman_I_39_11,100000,3,simulated
+regression,PMLB,feynman_I_39_22,feynman_I_39_22,100000,4,simulated
+regression,PMLB,feynman_I_40_1,feynman_I_40_1,100000,6,simulated
+regression,PMLB,feynman_I_41_16,feynman_I_41_16,100000,5,simulated
+regression,PMLB,feynman_I_43_16,feynman_I_43_16,100000,4,simulated
+regression,PMLB,feynman_I_43_31,feynman_I_43_31,100000,3,simulated
+regression,PMLB,feynman_I_43_43,feynman_I_43_43,100000,4,simulated
+regression,PMLB,feynman_I_44_4,feynman_I_44_4,100000,5,simulated
+regression,PMLB,feynman_I_47_23,feynman_I_47_23,100000,3,simulated
+regression,PMLB,feynman_I_48_2,feynman_I_48_2,100000,3,simulated
+regression,PMLB,feynman_I_50_26,feynman_I_50_26,100000,4,simulated
+regression,PMLB,feynman_I_6_2,feynman_I_6_2,100000,2,simulated
+regression,PMLB,feynman_I_6_2a,feynman_I_6_2a,100000,1,simulated
+regression,PMLB,feynman_I_6_2b,feynman_I_6_2b,100000,3,simulated
+regression,PMLB,feynman_I_8_14,feynman_I_8_14,100000,4,simulated
+regression,PMLB,feynman_I_9_18,feynman_I_9_18,100000,9,simulated
+regression,PMLB,feynman_test_1,feynman_test_1,100000,7,simulated
+regression,PMLB,feynman_test_10,feynman_test_10,100000,3,simulated
+regression,PMLB,feynman_test_11,feynman_test_11,100000,4,simulated
+regression,PMLB,feynman_test_12,feynman_test_12,100000,5,simulated
+regression,PMLB,feynman_test_13,feynman_test_13,100000,5,simulated
+regression,PMLB,feynman_test_14,feynman_test_14,100000,5,simulated
+regression,PMLB,feynman_test_15,feynman_test_15,100000,4,simulated
+regression,PMLB,feynman_test_16,feynman_test_16,100000,6,simulated
+regression,PMLB,feynman_test_17,feynman_test_17,100000,6,simulated
+regression,PMLB,feynman_test_18,feynman_test_18,100000,5,simulated
+regression,PMLB,feynman_test_19,feynman_test_19,100000,6,simulated
+regression,PMLB,feynman_test_2,feynman_test_2,100000,6,simulated
+regression,PMLB,feynman_test_20,feynman_test_20,100000,7,simulated
+regression,PMLB,feynman_test_3,feynman_test_3,100000,4,simulated
+regression,PMLB,feynman_test_4,feynman_test_4,100000,5,simulated
+regression,PMLB,feynman_test_5,feynman_test_5,100000,4,simulated
+regression,PMLB,feynman_test_6,feynman_test_6,100000,7,simulated
+regression,PMLB,feynman_test_7,feynman_test_7,100000,5,simulated
+regression,PMLB,feynman_test_8,feynman_test_8,100000,4,simulated
+regression,PMLB,feynman_test_9,feynman_test_9,100000,5,simulated
+regression,PMLB,first_principles_absorption,first_principles_absorption,14,1,fewer than 100 rows
+regression,PMLB,first_principles_bode,first_principles_bode,8,1,fewer than 100 rows
+regression,PMLB,first_principles_hubble,first_principles_hubble,32,1,fewer than 100 rows
+regression,PMLB,first_principles_ideal_gas,first_principles_ideal_gas,30,3,fewer than 100 rows
+regression,PMLB,first_principles_kepler,first_principles_kepler,6,1,fewer than 100 rows
+regression,PMLB,first_principles_leavitt,first_principles_leavitt,26,1,fewer than 100 rows
+regression,PMLB,first_principles_newton,first_principles_newton,30,3,fewer than 100 rows
+regression,PMLB,first_principles_planck,first_principles_planck,100,2,simulated
+regression,PMLB,first_principles_rydberg,first_principles_rydberg,50,2,fewer than 100 rows
+regression,PMLB,first_principles_schechter,first_principles_schechter,27,1,fewer than 100 rows
+regression,PMLB,first_principles_supernovae_zg,first_principles_supernovae_zg,243,1,
+regression,PMLB,first_principles_supernovae_zr,first_principles_supernovae_zr,236,1,same rows as first_principles_supernovae_zg
+regression,PMLB,first_principles_tully_fisher,first_principles_tully_fisher,18,1,fewer than 100 rows
+regression,PMLB,nikuradse_1,nikuradse_1,362,2,
+regression,PMLB,nikuradse_2,nikuradse_2,362,1,same rows as nikuradse_1
+regression,PMLB,solar_flare,solar_flare,1066,10,used in the first study: solar_flare
+regression,PMLB,strogatz_bacres1,strogatz_bacres1,400,2,simulated
+regression,PMLB,strogatz_bacres2,strogatz_bacres2,400,2,simulated
+regression,PMLB,strogatz_barmag1,strogatz_barmag1,400,2,simulated
+regression,PMLB,strogatz_barmag2,strogatz_barmag2,400,2,simulated
+regression,PMLB,strogatz_glider1,strogatz_glider1,400,2,simulated
+regression,PMLB,strogatz_glider2,strogatz_glider2,400,2,simulated
+regression,PMLB,strogatz_lv1,strogatz_lv1,400,2,simulated
+regression,PMLB,strogatz_lv2,strogatz_lv2,400,2,simulated
+regression,PMLB,strogatz_predprey1,strogatz_predprey1,400,2,simulated
+regression,PMLB,strogatz_predprey2,strogatz_predprey2,400,2,simulated
+regression,PMLB,strogatz_shearflow1,strogatz_shearflow1,400,2,simulated
+regression,PMLB,strogatz_shearflow2,strogatz_shearflow2,400,2,simulated
+regression,PMLB,strogatz_vdp1,strogatz_vdp1,400,2,simulated
+regression,PMLB,strogatz_vdp2,strogatz_vdp2,400,2,simulated
+regression,OpenML-269,201,pol,15000,48,used in the first study: r_pole
+regression,OpenML-269,216,elevators,16599,18,
+regression,OpenML-269,287,wine_quality,6497,11,"used in the first study: red_wine, white_wine"
+regression,OpenML-269,416,yprop_4_1,8885,251,
+regression,OpenML-269,422,topo_2_1,8885,266,
+regression,OpenML-269,505,tecator,240,124,same rows as 505_tecator
+regression,OpenML-269,507,space_ga,3107,6,used in the first study: space_ga
+regression,OpenML-269,531,boston,506,13,used in the first study: r_boston
+regression,OpenML-269,541,socmob,1156,5,used in the first study: socmob
+regression,OpenML-269,546,sensory,576,11,
+regression,OpenML-269,550,quake,2178,3,
+regression,OpenML-269,574,house_16H,22784,16,same rows as 574_house_16H
+regression,OpenML-269,3050,QSAR-TID-11,5742,1025,more than 300 predictors
+regression,OpenML-269,3277,QSAR-TID-10980,5766,1025,more than 300 predictors
+regression,OpenML-269,4549,Buzzinsocialmedia_Twitter,583250,77,more than 250000 rows (download)
+regression,OpenML-269,41021,Moneyball,1232,14,used in the first study: Moneyball
+regression,OpenML-269,41540,black_friday,166821,9,
+regression,OpenML-269,41980,SAT11-HAND-runtime-regression,4440,116,
+regression,OpenML-269,42225,diamonds,53940,9,used in the first study: diamonds
+regression,OpenML-269,42563,house_prices_nominal,1460,79,
+regression,OpenML-269,42570,Mercedes_Benz_Greener_Manufacturing,4209,376,more than 300 predictors
+regression,OpenML-269,42571,Allstate_Claims_Severity,188318,130,
+regression,OpenML-269,42572,Santander_transaction_value,4459,4991,more than 300 predictors
+regression,OpenML-269,42688,Brazilian_houses,10692,12,used in the first study: brazilian_houses
+regression,OpenML-269,42705,Yolanda,400000,100,more than 250000 rows (download)
+regression,OpenML-269,42724,OnlineNewsPopularity,39644,59,
+regression,OpenML-269,42726,abalone,4177,8,used in the first study: abalone
+regression,OpenML-269,42727,colleges,7063,44,its file is not readable by the study's ARFF reader
+regression,OpenML-269,42728,Airlines_DepDelay_10M,10000000,9,more than 250000 rows (download)
+regression,OpenML-269,42729,nyc-taxi-green-dec-2016,581835,18,more than 250000 rows (download)
+regression,OpenML-269,42730,us_crime,1994,126,
+regression,OpenML-269,42731,house_sales,21613,21,used in the first study: kings_county
+regression,OpenML-269,43071,MIP-2016-regression,1090,144,
+regression,OpenML-335,44055,analcatdata_supreme,4052,7,
+regression,OpenML-335,44056,visualizing_soil,8641,4,
+regression,OpenML-335,44059,diamonds,53940,9,used in the first study: diamonds
+regression,OpenML-335,44061,Mercedes_Benz_Greener_Manufacturing,4209,359,more than 300 predictors
+regression,OpenML-335,44062,Brazilian_houses,10692,11,used in the first study: brazilian_houses
+regression,OpenML-335,44063,Bike_Sharing_Demand,17379,11,
+regression,OpenML-335,44065,nyc-taxi-green-dec-2016,581835,16,more than 250000 rows (download)
+regression,OpenML-335,44066,house_sales,21613,17,used in the first study: kings_county
+regression,OpenML-335,44068,particulate-matter-ukair-2017,394299,6,more than 250000 rows (download)
+regression,OpenML-335,44069,SGEMM_GPU_kernel_performance,241600,9,
+regression,OpenML-335,45041,topo_2_1,8885,255,same data as in OpenML-269
+regression,OpenML-335,45042,abalone,4177,8,used in the first study: abalone
+regression,OpenML-335,45043,seattlecrime6,52031,4,
+regression,OpenML-335,45045,delays_zurich_transport,5465575,11,more than 250000 rows (download)
+regression,OpenML-335,45046,Allstate_Claims_Severity,188318,124,same data as in OpenML-269
+regression,OpenML-335,45047,Airlines_DepDelay_1M,1000000,5,more than 250000 rows (download)
+regression,OpenML-335,45048,medical_charges,163065,3,
+regression,OpenML-336,44132,cpu_act,8192,21,"used in the first study: cpu_activity, r_compactiv"
+regression,OpenML-336,44133,pol,15000,26,used in the first study: r_pole
+regression,OpenML-336,44134,elevators,16599,16,same data as in OpenML-269
+regression,OpenML-336,44136,wine_quality,6497,11,"used in the first study: red_wine, white_wine"
+regression,OpenML-336,44137,Ailerons,13750,33,
+regression,OpenML-336,44138,houses,20640,8,used in the first study: california_housing
+regression,OpenML-336,44139,house_16H,22784,16,same rows as 574_house_16H
+regression,OpenML-336,44140,diamonds,53940,6,used in the first study: diamonds
+regression,OpenML-336,44141,Brazilian_houses,10692,8,used in the first study: brazilian_houses
+regression,OpenML-336,44142,Bike_Sharing_Demand,17379,6,same data as in OpenML-335
+regression,OpenML-336,44143,nyc-taxi-green-dec-2016,581835,9,more than 250000 rows (download)
+regression,OpenML-336,44144,house_sales,21613,15,used in the first study: kings_county
+regression,OpenML-336,44145,sulfur,10081,6,
+regression,OpenML-336,44146,medical_charges,163065,3,same data as in OpenML-335
+regression,OpenML-336,44147,MiamiHousing2016,13932,13,used in the first study: miami_housing
+regression,OpenML-336,44148,superconduct,21263,79,used in the first study: superconductivity
+regression,OpenML-336,45032,yprop_4_1,8885,42,same data as in OpenML-269
+regression,OpenML-336,45033,abalone,4177,7,used in the first study: abalone
+regression,OpenML-336,45034,delays_zurich_transport,5465575,8,more than 250000 rows (download)
+classification,OpenML-99,3,kr-vs-kp,3196,36,used in the first study: pmlb_kr_vs_kp
+classification,OpenML-99,15,breast-w,699,9,used in the first study: pmlb_breast_cancer_wisconsin_original
+classification,OpenML-99,29,credit-approval,690,15,used in the first study: pmlb_credit_approval_australia
+classification,OpenML-99,31,credit-g,1000,20,used in the first study: pmlb_credit_approval_germany
+classification,OpenML-99,37,diabetes,768,8,
+classification,OpenML-99,38,sick,3772,29,"used in the first study: pmlb_hypothyroid, pmlb_dis"
+classification,OpenML-99,44,spambase,4601,57,used in the first study: pmlb_spambase
+classification,OpenML-99,50,tic-tac-toe,958,9,used in the first study: pmlb_tic_tac_toe
+classification,OpenML-99,151,electricity,45312,8,
+classification,OpenML-99,1049,pc4,1458,37,
+classification,OpenML-99,1050,pc3,1563,37,
+classification,OpenML-99,1053,jm1,10885,21,
+classification,OpenML-99,1063,kc2,522,21,
+classification,OpenML-99,1067,kc1,2109,21,
+classification,OpenML-99,1068,pc1,1109,21,
+classification,OpenML-99,1461,bank-marketing,45211,16,
+classification,OpenML-99,1462,banknote-authentication,1372,4,
+classification,OpenML-99,1464,blood-transfusion-service-center,748,4,
+classification,OpenML-99,1480,ilpd,583,10,
+classification,OpenML-99,1485,madelon,2600,500,simulated
+classification,OpenML-99,1486,nomao,34465,118,
+classification,OpenML-99,1487,ozone-level-8hr,2534,72,
+classification,OpenML-99,1489,phoneme,5404,5,
+classification,OpenML-99,1494,qsar-biodeg,1055,41,
+classification,OpenML-99,1510,wdbc,569,30,used in the first study: pmlb_breast_cancer_wisconsin_diagnostic
+classification,OpenML-99,1590,adult,48842,14,
+classification,OpenML-99,4134,Bioresponse,3751,1776,more than 300 predictors
+classification,OpenML-99,4534,PhishingWebsites,11055,30,
+classification,OpenML-99,6332,cylinder-bands,540,39,
+classification,OpenML-99,23381,dresses-sales,500,12,
+classification,OpenML-99,23517,numerai28.6,96320,21,
+classification,OpenML-99,40701,churn,5000,20,used in the first study: pmlb_churn
+classification,OpenML-99,40978,Internet-Advertisements,3279,1558,more than 300 predictors
+classification,OpenML-99,40983,wilt,4839,5,
+classification,OpenML-99,40994,climate-model-simulation-crashes,540,20,simulated
+classification,OpenML-334,44156,electricity,38474,8,same data as in OpenML-99
+classification,OpenML-334,44157,eye_movements,7608,23,
+classification,OpenML-334,44159,covertype,423680,54,more than 250000 rows (download)
+classification,OpenML-334,45035,albert,58252,31,
+classification,OpenML-334,45036,default-of-credit-card-clients,13272,21,
+classification,OpenML-334,45038,road-safety,111762,32,
+classification,OpenML-334,45039,compas-two-years,4966,11,
+classification,OpenML-298,44089,credit,16714,10,
+classification,OpenML-298,44090,california,20634,8,used in the first study: california_housing
+classification,OpenML-298,44091,wine,2554,11,"used in the first study: red_wine, white_wine"
+classification,OpenML-298,44120,electricity,38474,7,same data as in OpenML-99
+classification,OpenML-298,44121,covertype,566602,10,more than 250000 rows (download)
+classification,OpenML-298,44122,pol,10082,26,"same rows as a regression source, cut in two classes"
+classification,OpenML-298,44123,house_16H,13488,16,"same rows as a regression source, cut in two classes"
+classification,OpenML-298,44124,kdd_ipums_la_97-small,5188,20,
+classification,OpenML-298,44125,MagicTelescope,13376,10,simulated
+classification,OpenML-298,44126,bank-marketing,10578,7,same data as in OpenML-99
+classification,OpenML-298,44127,phoneme,3172,5,same data as in OpenML-99
+classification,OpenML-298,44128,MiniBooNE,72998,50,simulated
+classification,OpenML-298,44129,Higgs,940160,24,simulated
+classification,OpenML-298,44130,eye_movements,7608,20,same data as in OpenML-334
+classification,OpenML-298,44131,jannis,57580,54,
+classification,OpenML-337,44089,credit,16714,10,same data as in OpenML-298
+classification,OpenML-337,44120,electricity,38474,7,same data as in OpenML-99
+classification,OpenML-337,44121,covertype,566602,10,more than 250000 rows (download)
+classification,OpenML-337,44122,pol,10082,26,"same rows as a regression source, cut in two classes"
+classification,OpenML-337,44123,house_16H,13488,16,"same rows as a regression source, cut in two classes"
+classification,OpenML-337,44125,MagicTelescope,13376,10,simulated
+classification,OpenML-337,44126,bank-marketing,10578,7,same data as in OpenML-99
+classification,OpenML-337,44128,MiniBooNE,72998,50,simulated
+classification,OpenML-337,44129,Higgs,940160,24,simulated
+classification,OpenML-337,44130,eye_movements,7608,20,same data as in OpenML-334
+classification,OpenML-337,45019,Bioresponse,3434,419,more than 300 predictors
+classification,OpenML-337,45020,default-of-credit-card-clients,13272,20,same data as in OpenML-334
+classification,OpenML-337,45021,jannis,57580,54,same data as in OpenML-298
+classification,OpenML-337,45022,Diabetes130US,71090,7,
+classification,OpenML-337,45026,heloc,10000,22,
+classification,OpenML-337,45028,california,20634,8,used in the first study: california_housing

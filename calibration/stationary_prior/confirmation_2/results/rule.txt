@@ -1,0 +1,9 @@
+Rule
+classification  brier     burn-in 250    0.0021 (upper 0.0044, limit 0.01) pass
+classification  brier     burn-in 20000  0.0012 (upper 0.0060, limit 0.01) pass
+classification  log_loss  burn-in 250    0.0030 (upper 0.0054, limit 0.01) pass
+classification  log_loss  burn-in 20000  0.0019 (upper 0.0067, limit 0.01) pass
+regression      rmse_y    burn-in 250    0.9964 (upper 1.0120, limit 1.02) pass
+regression      rmse_y    burn-in 20000  0.9953 (upper 1.0131, limit 1.02) pass
+coverage of prediction intervals, burn-in 250: 0.9465, at least 0.93 pass
+coverage of prediction intervals, burn-in 20000: 0.9348, at least 0.93 pass

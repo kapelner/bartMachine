@@ -1,0 +1,11 @@
+hill_h1        today 0.951 (0.005) | candidate 0.818 (0.010) | candidate's estimates, today's widths 0.929 (0.005) | today's estimates, candidate's widths 0.856 (0.009)
+hill_h2        today 0.936 (0.004) | candidate 0.832 (0.007) | candidate's estimates, today's widths 0.909 (0.004) | today's estimates, candidate's widths 0.868 (0.006)
+targeted_h1    today 0.968 (0.003) | candidate 0.877 (0.008) | candidate's estimates, today's widths 0.960 (0.004) | today's estimates, candidate's widths 0.890 (0.007)
+binary_h1      today 0.955 (0.006) | candidate 0.861 (0.010) | candidate's estimates, today's widths 0.954 (0.006) | today's estimates, candidate's widths 0.867 (0.011)
+hill_h1_n2000  today 0.946 (0.004) | candidate 0.900 (0.005) | candidate's estimates, today's widths 0.946 (0.004) | today's estimates, candidate's widths 0.908 (0.005)
+base: long 0.965, burn-in 250 0.969, difference -0.004 (0.004), 20 data sets
+m200_a30: long 0.874, burn-in 250 0.871, difference 0.003 (0.004), 20 data sets
+first study: 48 sources, ratio 0.9926 (0.0151), upper 1.0226, median 1.0003
+new: 43 sources, ratio 0.9964 (0.0079), upper 1.0120, median 0.9958
+both: 91 sources, ratio 0.9944 (0.0088), upper 1.0117, median 0.9972
+new without its largest and smallest ratio: 41 sources, ratio 0.9954 (0.0049), upper 1.0050, median 0.9958
