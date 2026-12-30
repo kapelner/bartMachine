@@ -1,0 +1,55 @@
+# Study of the start of heteroskedastic models at a constant variance (calibration/hetero_mean_first/): one job per entry of its plan.json, whose records are the
+# job's artifact. On a push to a branch hetero-mean-first-study*. It changes no file and is never a required check.
+on:
+  push:
+    branches: ['hetero-mean-first-study*']
+
+name: hetero-mean-first-study
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.p.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: p
+        run: echo "shards=$(jq -c . calibration/hetero_mean_first/plan.json)" >> "$GITHUB_OUTPUT"
+
+  shard:
+    needs: plan
+    runs-on: ubuntu-latest
+    name: ${{ matrix.s.set }} ${{ matrix.s.problems }} ${{ matrix.s.from }}-${{ matrix.s.to }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        s: ${{ fromJSON(needs.plan.outputs.shards) }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      OMP_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          dependencies: '"hard"'
+      - if: startsWith(matrix.s.problems, 'real')
+        run: Rscript datasets/download_data.R
+      - name: Install
+        run: |
+          if [ '${{ matrix.s.set }}' = pilot ]; then git apply calibration/hetero_mean_first/variance_waits.patch; fi
+          mkdir ../lib && MAKEFLAGS=-j4 R CMD INSTALL --no-docs --library=../lib R
+      - name: Fit
+        run: Rscript calibration/hetero_mean_first/study.R ../lib records '${{ matrix.s.set }}' '${{ matrix.s.problems }}' ${{ matrix.s.from }} ${{ matrix.s.to }}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: records-${{ strategy.job-index }}
+          path: records/
