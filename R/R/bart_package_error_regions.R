@@ -18,7 +18,7 @@ checked_predictors = function(bart_machine, design){
 #' \strong{Errors.} The error of a record is its response minus its prediction, so a positive mean says that the predictions are too low. For a binary classification model the
 #' response is 1 for the first level of the model and 0 for the other, and the prediction its probability; for a model of \code{response_transform = "log"} both are on the
 #' logarithmic scale; for count and hurdle models the prediction is the expected response. By default the errors are out of fold: each fold of the training data is predicted by a
-#' model with the settings of \code{bart_machine} (and one chain) fitted to the others, as in-sample errors are too small everywhere and hide what the model
+#' model with the settings of \code{bart_machine} (and one chain, unless \code{num_chains} was set) fitted to the others, as in-sample errors are too small everywhere and hide what the model
 #' has learned by heart. With \code{new_data} and \code{new_y} the model itself predicts these data, which must not be those it was fitted to.
 #'
 #' \strong{Regions.} The tree splits where that reduces the squared errors the most, down to \code{max_depth} splits, with at least \code{min_size} records per region.

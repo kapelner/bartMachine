@@ -75,7 +75,7 @@ Checks how well a survival model predicts subjects it was not fitted to, in thre
 }
 \details{
 \strong{Which predictions are used.} By default the training subjects are divided into \code{k_folds} folds, and each fold is predicted by a model with
-the settings of \code{object} (and one chain) fitted to the others. With \code{new_data}, \code{new_time} and \code{new_event} the model itself
+the settings of \code{object} (and one chain, unless \code{num_chains} was set) fitted to the others. With \code{new_data}, \code{new_time} and \code{new_event} the model itself
 predicts these subjects, which must not be those it was fitted to. A discrete-time model keeps its grid of times in every fold.
 
 \strong{Risk.} The curves of two subjects can cross, so a subject has no single risk. The score used for the concordance index and the risk

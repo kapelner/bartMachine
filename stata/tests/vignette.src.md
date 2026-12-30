@@ -545,8 +545,8 @@ The checks of *Assumption checking* ask whether the noise is as the model assume
 trusted: whether the intervals of every level contain what they should, whether data simulated from the model look like the real data, where the model
 is wrong on average, and which new rows it knows nothing about. They are new in version 2.4.0. Unless new data are given, the first and the third
 judge a model on rows it was not fitted to: the training data are divided into folds, and each fold is predicted by a model with the same settings
-(and one chain) fitted to the others. In-sample predictions would look too good. The checks are of the model in memory; they show R's tables, which
-are then in `r()`, and draw R's plots (`noplot` leaves them out).
+(and one chain, unless the number of chains was set) fitted to the others. In-sample predictions would look too good. The checks are of the model in
+memory; they show R's tables, which are then in `r()`, and draw R's plots (`noplot` leaves them out).
 
 ### Calibration
 

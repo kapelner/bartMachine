@@ -32,7 +32,7 @@ work).
 |---|---|---|---|---|
 | 2.4.0 | CRAN release: the first 2.x version there (2.0.0 to 2.3.0 are not submitted), with notes to the maintainers; bartMachineJARs is archived afterwards | Yes | Days, plus two weeks of notice | Low |
 | 2.4.0 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
-| 2.4.0 | In the 13 other languages: builds in the background, and the model diagnostics in the vignettes | Yes | Not estimated | Not assessed |
+| 2.4.0 | In the 13 other languages: builds in the background | Yes | Not estimated | Not assessed |
 | 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, publishing the prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
@@ -54,7 +54,6 @@ The order (the maintainer's decisions of 2026-12-28 and 29): 1.4.5 goes to CRAN 
 
 - [ ] Submit 1.4.5 (the tag `v1.4.5`, the last version with the Java engine). It is ready (the maintainer, 2026-12-29); bartMachineJARs 1.2.4, which it needs, is on CRAN.
 - [ ] Once 1.4.5 is on CRAN: the README and the vignette send users who convert saved models to CRAN's 1.4.5 (then to its archive) instead of the tag on GitHub, and `R/cran-comments.md` compares 2.4.0 with 1.4.5.
-- [ ] Finish the vignettes of the languages on the model diagnostics before the submission of 2.4.0 ("The other languages: what R does that they don't yet"); the functions are in all 14 languages.
 - [ ] win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
       come by e-mail to the maintainer).
 - [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. Say in them that installing it from GitHub
@@ -87,7 +86,6 @@ nonparametric errors and the log-linear models, which R got last, are in every l
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
 
-- [ ] (2.4.0) The model diagnostics in the vignettes of the languages (`bindings/vignette/`), after R's section "Checking the Predictions" and the paragraphs on them in the sections on classification, causal effects and survival.
 - [ ] (Optional, no version planned.) `check_survival_predictions()` for competing risks (a cause-specific Brier score and Aalen-Johansen curves).
 
 ### The MCP server without R or a clone of the repository

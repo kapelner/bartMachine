@@ -69,7 +69,7 @@ interval of \emph{every} level contains the share of the responses that it state
 }
 \details{
 \strong{Which predictions are used.} Predictions of the training data by the model itself look better than they are. So by default the training data are
-divided into \code{k_folds} folds, and each fold is predicted by a model with the settings of \code{bart_machine} (and one chain) fitted to the others.
+divided into \code{k_folds} folds, and each fold is predicted by a model with the settings of \code{bart_machine} (and one chain, unless \code{num_chains} was set) fitted to the others.
 A count model's default \code{prior_sd} comes from all of its counts, and the models of the folds keep it, so held-out counts have a slight influence on that one setting.
 With \code{new_data} and \code{new_y} the model itself predicts these data, which must not be those it was fitted to, and nothing is refitted.
 
