@@ -3771,7 +3771,8 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
 - [x] **Cross-validation of the noise model** (2.4.0): `loss_function = "log_density"` of `bartMachineCV()` and `k_fold_cv()`, and `heteroskedastic_cvs`, in R, C, C++ and the 13 languages (`test-cv-log-density.R`; the cases `k_fold_density`,
       `k_fold_hetero`, `cv_density`, `density_bayesopt`, `cv_hetero`, `hetero_random` and `cv_all_hetero` of `bindings/reference/studies`). The numbers are those of `log_predictive_density()`, to the bit. Seeded fits without them are bit-identical.
 - [x] **The defaults of bartMachineCV stay** (`calibration/cv_log_density/README.md`; 29 problems, 10 replicates, the rules fixed beforehand). The log density alone gains 5.3 (5.5) hundredths of held-out log density over the RMSE. Comparing
-      heteroskedastic models gains 37.6 (20.4) and chooses the right kind in 81% (varying noise) and 99% (constant), but raises the RMSE by 23 to 31% on 3 of 10 real data sets.
+      heteroskedastic models gains 37.6 (20.4) and chooses the right kind in 81% (varying noise) and 99% (constant), but raises the RMSE by 23 to 31% on 3 of 10 real data sets. On 20 new splits at the same settings the loss held on boston (1.194 (0.032)) and
+      parkinsonstotal (1.246 (0.022)), where the model takes the signal of a few extreme rows for noise, and not on cpu (0.966 (0.130)); on forestfires the RMSE was 29% lower.
 
 ### Predictions, builds in the background and the packages of Python
 
