@@ -29,7 +29,7 @@ column "Shown" says: the numbers are compared with those that R prints, so a num
 | `calibration_automobile` | 1769 | Calibration | `check_calibration` of the cross-validated automobile model and its data | text | none |
 | `calibration_counts` | 1790 | Calibration | read `data/counts.csv` (x1, x2; response y); `bart_machine_count` twice, the default family (Poisson) and `negative_binomial`; `check_calibration` of both | text of the Poisson model only | `calibration_poisson`, `calibration_negative_binomial` |
 | `posterior_predictive` | 1848 | Simulated against observed | `check_posterior_predictive` of the Poisson model | text | none |
-| `log_density` | 1868 | Simulated against observed | `log_predictive_density` of the Poisson model, then of the negative binomial one | both texts, in this order | none |
+| `log_density` | 1868 | Simulated against observed | `log_predictive_density` of the Poisson model, then of the negative binomial one | one table with a row per model, in this order, with R's digits: `log_density`, `se`, `mean`, `n` (two texts would have other digits than R's one table) | none |
 | `error_regions` | 1890 | Where the model is wrong | read `data/error_regions.csv` (x1, x2, x3; response y); a regression of y on **x1 alone**; `check_systematic_error_regions` with `search_in` = x1, x2, x3 | of the table only `region`, `n`, `mean_error`, `p_value`, with R's digits | none |
 | `extrapolation` | 1921 | New rows | the first three rows of the training data (complete cases) with `horsepower` = 100, 200, 600 and `width` = 66, 66, 90; `check_extrapolation` of the automobile model | text | none |
 | `calibration_pima` | 3648 | Classification | `check_calibration` of the cross-validated model of Pima.te | text | `calibration_pima` |
@@ -157,7 +157,7 @@ significant digits. No package copies the data; every runner reads that folder. 
 
 ## R's outputs and line numbers
 
-`bindings/vignette/r_outputs.txt` is of the `.Rnw` at 76461dce. Its lines had moved since aec12948; `scripts/vignette/r_lines.py` (new) moved all 2339 references in 27 files and checks
+`bindings/vignette/r_outputs.txt` is of the `.Rnw` at 76461dce. Its lines had moved since aec12948; `scripts/vignette/r_lines.py` (new) moved all 2341 references in 28 files and checks
 that each names a block with the same code. After the next edit of the `.Rnw`: run `run_examples.R`, then `r_lines.py remap OLD`.
 
 ## Traps
