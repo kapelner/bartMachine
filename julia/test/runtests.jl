@@ -189,7 +189,7 @@ end
     end
     @test Set(keys(default_options())) == Set([keys(SMALL)..., :alpha, :beta, :k, :q, :nu, :mh_prob_steps, :thin, :num_cuts, :dispersed_starts, :change_any_node,
         :sample_k, :sparse, :num_warm_start, :factor_orders, :s_sq_y, :sig_sq_est, :use_missing_data, :missing_indicators, :cov_prior_vec, :interaction_constraints,
-        :keep_leaf_y_avg, :response_transform, :quantile, :nonparametric_errors, :error_prior])
+        :keep_leaf_y_avg, :response_transform, :quantile, :nonparametric_errors, :error_prior, :constant_variance_share])
     # keep_leaf_y_avg changes no draw, and the file never holds the averages
     @test default_options().keep_leaf_y_avg === false && bytes(bart_machine(X, Y; SMALL..., keep_leaf_y_avg = true)) == usual
     pairs = interaction_counts(bart_machine(X, Y; SMALL..., interaction_constraints = groups))
