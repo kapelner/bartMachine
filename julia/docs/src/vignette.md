@@ -726,7 +726,11 @@ If the predictive distribution is right, a central interval of *every* level con
 and 1 (Gneiting, Balabdaoui and Raftery 2007). [`check_calibration`](@ref) computes the PIT of every row and tests its uniformity. For the
 cross-validated model of the automobile data:
 
-<!-- TODO julia calibration_automobile: R 1769 -->
+```@example vignette
+text = summary(check_calibration(bm_cv.model, X; seed = 1))
+print(text)
+r_check(1769, text) # hide
+```
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
@@ -738,7 +742,26 @@ errors, where a test of normal residuals does not apply, and for counts. We use 
 Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in
 `data/counts.csv`), vary more than a Poisson distribution allows:
 
-<!-- TODO julia calibration_counts: R 1790 -->
+```@example vignette
+count_data = read_csv(joinpath(data_dir, "counts.csv"))
+X_count = (x1 = count_data.x1, x2 = count_data.x2)
+poisson = bart_machine_count(X_count, count_data.y; seed = 1, num_chains = 4, num_threads)
+negative_binomial = bart_machine_count(X_count, count_data.y; family = :negative_binomial, seed = 1, num_chains = 4, num_threads)
+calibration = check_calibration(poisson, X_count; seed = 1)
+text = summary(calibration)
+print(text)
+r_check(1790, text) # hide
+```
+
+```@example vignette
+calibration.figure
+```
+
+The same figure of the negative binomial model:
+
+```@example vignette
+check_calibration(negative_binomial, X_count; seed = 1).figure
+```
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
 the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has $p = 0.90$, and the 95% intervals contain 94%.
@@ -756,7 +779,11 @@ the 5% level and found overdispersed counts always.
 A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
 statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, [`check_posterior_predictive`](@ref) gives:
 
-<!-- TODO julia posterior_predictive: R 1848 -->
+```@example vignette
+text = summary(check_posterior_predictive(poisson, X_count; seed = 1))
+print(text)
+r_check(1848, text) # hide
+```
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
 (smallest $p$-value 0.79). `statistics` takes other choices, also a function of yours. By default the simulated responses are in sample, since
@@ -765,7 +792,11 @@ out-of-fold ones, which need `k_folds` fits, found the same faults about equally
 To choose between models that differ in their noise, [`log_predictive_density`](@ref) adds up the logarithms of the densities that the models of the
 other folds give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
 
-<!-- TODO julia log_density: R 1868 -->
+```@example vignette
+text = join(summary(log_predictive_density(m, X_count; seed = 1)) for m in (poisson, negative_binomial))
+print(text)
+r_check(1868, text) # hide
+```
 
 The same seed gives both models the same folds, so the two can be compared row by row: `pointwise` of a result has the log density of every one. The
 negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
@@ -779,7 +810,21 @@ chance: the same tree is fitted to the errors with random signs. For the automob
 example, the model is given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is
 $2 x_1$ plus 3 where $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 
-<!-- TODO julia error_regions: R 1890 -->
+```@example vignette
+# columns of a data frame, a named tuple of texts, as R prints them
+function columns_text(columns)
+    cells = [[string(name); values] for (name, values) in pairs(columns)]
+    return join((join((lpad(c[i], maximum(length, c)) for c in cells), " ") for i in eachindex(cells[1])), "\n")
+end
+region_data = read_csv(joinpath(data_dir, "error_regions.csv"))
+X_region = (; region_data.x1)
+without_x2_x3 = bart_machine(X_region, region_data.y; seed = 1, num_chains = 4, num_threads)
+search_in = (; region_data.x1, region_data.x2, region_data.x3)
+regions = check_systematic_error_regions(without_x2_x3, X_region; search_in, seed = 1).table
+text = columns_text((; regions.region, n = string.(regions.n), mean_error = test_column(regions.mean_error), p_value = test_column(regions.p_value)))
+println(text)
+r_check(1890, text) # hide
+```
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. [`check_calibration`](@ref) finds nothing
 wrong with this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. `search_in` is what finds the region, as the errors do
@@ -795,7 +840,12 @@ nearest training row relative to the average distance between training rows, in 
 whose index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range.
 Three new cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
 
-<!-- TODO julia extrapolation: R 1921 -->
+```@example vignette
+new_cars = (; map(c -> c[1:3], X)..., horsepower = [100, 200, 600], width = [66, 66, 90])
+text = summary(check_extrapolation(bm_cv.model, X, new_cars))
+print(text)
+r_check(1921, text) # hide
+```
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
 narrow its interval.
@@ -1337,7 +1387,16 @@ r_check(3629, text) # hide
 Whether the probabilities mean what they say is checked by [`check_calibration`](@ref) (see *Calibration* above). For classification it compares the
 predicted probability of the target level with its observed share:
 
-<!-- TODO julia calibration_pima: R 3648 -->
+```@example vignette
+calibration = check_calibration(model, X; seed = 1)
+text = summary(calibration)
+print(text)
+r_check(3648, text) # hide
+```
+
+```@example vignette
+calibration.figure
+```
 
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
 positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
@@ -1431,7 +1490,22 @@ covariates that the adjustment balances, and no unmeasured confounder. [`check_c
 third, which no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the
 average effect (ATE), and the observed covariates as benchmarks:
 
-<!-- TODO julia causal_assumptions: R 3953 3962 3970 -->
+```@example vignette
+assumptions = check_causal_assumptions(causal, (x1 = causal_data.x1, x2 = causal_data.x2); seed = 1)
+balance, benchmarks = assumptions.balance, assumptions.benchmarks
+ate = map(column -> test_column(column[1:1]), assumptions.sensitivity[(:estimate, :lower, :strength_estimate, :strength_interval)])   # its first row
+text = join([
+    columns_text((; balance.covariate, difference = test_column(balance.difference), weighted_difference = test_column(balance.weighted_difference))),
+    columns_text(ate),
+    columns_text((; benchmarks.covariate, map(test_column, benchmarks[(:difference, :effect, :bias)])...)),
+], "\n\n")
+println(text)
+r_check([3953, 3962, 3970], text) # hide
+```
+
+```@example vignette
+assumptions.figures.sensitivity
+```
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
 it is. Before weighting, the means of $x_1$ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves
@@ -1509,7 +1583,11 @@ Women die at about two thirds of the rate of men.
 
 **Checking the predictions.** [`check_survival_predictions`](@ref) predicts every patient out of fold and compares with what happened:
 
-<!-- TODO julia survival_predictions: R 4134 -->
+```@example vignette
+text = summary(check_survival_predictions(surv, X; seed = 1))
+print(text)
+r_check(4134, text) # hide
+```
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's

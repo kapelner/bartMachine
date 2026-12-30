@@ -885,7 +885,10 @@ If the predictive distribution is right, a central interval of *every* level con
 and 1 (Gneiting, Balabdaoui and Raftery 2007). `checkCalibration` computes the PIT of every row and tests its uniformity. For the cross-validated
 model of the automobile data:
 
-<!-- TODO swift calibration_automobile: R 1769 -->
+<!-- R: 1769 -->
+```swift
+print(try bartMachineCv.checkCalibration(training: x, seed: 1, run: run), terminator: "")
+```
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
@@ -897,7 +900,19 @@ errors, where a test of normal residuals does not apply, and for counts. We use 
 Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in
 `data/counts.csv`), vary more than a Poisson distribution allows:
 
-<!-- TODO swift calibration_counts: R 1790 -->
+<!-- R: 1790 -->
+```swift
+let countData = try Frame.read(data.appendingPathComponent("counts.csv"))
+let xCount = try countData.without("y").table(), yCount = countData.numbers("y")
+let poisson = try Bart.bartMachineCount(xCount, y: yCount, options: options, run: run)
+var overdispersed = WrapperOptions()
+overdispersed.family = .negativeBinomial
+let negativeBinomial = try Bart.bartMachineCount(xCount, y: yCount, options: options, wrapperOptions: overdispersed, run: run)
+let poissonCalibration = try poisson.checkCalibration(training: xCount, seed: 1, run: run)
+print(poissonCalibration, terminator: "")
+try Report.save(poissonCalibration.figure!, "calibration_poisson.png", 800, 600)
+try Report.save(try negativeBinomial.checkCalibration(training: xCount, seed: 1, run: run).figure!, "calibration_negative_binomial.png", 800, 600)
+```
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
 the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has p = 0.90, and the 95% intervals contain 94%.
@@ -917,7 +932,10 @@ level and found overdispersed counts always.
 A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
 statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, `checkPosteriorPredictive` gives:
 
-<!-- TODO swift posterior_predictive: R 1848 -->
+<!-- R: 1848 -->
+```swift
+print(try poisson.checkPosteriorPredictive(training: xCount, seed: 1, run: run), terminator: "")
+```
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
 (smallest p-value 0.79). `statistics` takes other choices, also a function of yours. By default the simulated responses are in sample, since
@@ -926,7 +944,12 @@ out-of-fold ones, which need `kFolds` fits, found the same faults about equally 
 To choose between models that differ in their noise, `logPredictiveDensity` adds up the logarithms of the densities that the models of the other folds
 give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
 
-<!-- TODO swift log_density: R 1868 -->
+<!-- R: 1868 -->
+```swift
+for model in [poisson, negativeBinomial] {
+    print(try model.logPredictiveDensity(training: xCount, seed: 1, run: run), terminator: "")
+}
+```
 
 The same seed gives both models the same folds, so the two can be compared row by row: `pointwise` of a result has the log density of every one. The
 negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
@@ -940,7 +963,31 @@ same tree is fitted to the errors with random signs. For the automobile data no 
 given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is 2 x₁ plus 3 where x₂ > 0.8
 and x₃ > 0.7, plus standard normal noise:
 
-<!-- TODO swift error_regions: R 1890 -->
+<!-- helper -->
+```swift
+/// Columns of a data frame as R prints them: texts, or numbers with the decimals that 7 significant digits of all of them need.
+func printColumns(_ columns: [(name: String, cells: [String])]) {
+    let padded = columns.map { column -> [String] in
+        let cells = [column.name] + column.cells, width = cells.map { $0.count }.max()!
+        return cells.map { String(repeating: " ", count: width - $0.count) + $0 }
+    }
+    for i in padded[0].indices { print(padded.map { $0[i] }.joined(separator: " ")) }
+}
+func sevenDigits(_ values: [Double]) -> [String] {
+    let decimals = values.map { Report.signif($0, 7).split(separator: ".").dropFirst().first?.count ?? 0 }.max() ?? 0
+    return values.map { String(format: "%.\(decimals)f", $0) }
+}
+```
+
+<!-- R: 1890 -->
+```swift
+let regionData = try Frame.read(data.appendingPathComponent("error_regions.csv"))
+let xRegion = try regionData.without("x2", "x3", "y").table()
+let withoutX2X3 = try Bart.bartMachine(xRegion, .numeric(regionData.numbers("y")), options: options, run: run)
+let regions = try withoutX2X3.checkSystematicErrorRegions(training: xRegion, searchIn: try regionData.without("y").table(), seed: 1, run: run).table!
+printColumns([("region", try regions.texts("region")), ("n", try regions.numbers("n").map { String(Int($0)) }),
+              ("mean_error", sevenDigits(try regions.numbers("mean_error"))), ("p_value", sevenDigits(try regions.numbers("p_value")))])
+```
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. `checkCalibration` finds nothing wrong with
 this model (omnibus p = 0.33): its σ² takes in what the mean leaves out. `searchIn` is what finds the region, as the errors do not depend on the
@@ -956,7 +1003,13 @@ training row relative to the average distance between training rows, in which ea
 index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range. Three new
 cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
 
-<!-- TODO swift extrapolation: R 1921 -->
+<!-- R: 1921 -->
+```swift
+var newCars = xFrame.rows([0, 1, 2])
+newCars.values[newCars.names.firstIndex(of: "horsepower")!] = ["100", "200", "600"]
+newCars.values[newCars.names.firstIndex(of: "width")!] = ["66", "66", "90"]
+print(try bartMachineCv.checkExtrapolation(training: x, newData: try newCars.table(), run: run), terminator: "")
+```
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
 narrow its interval. The text counts the training rows from 1, as R does; the table of the result counts them from 0.
@@ -1810,7 +1863,12 @@ ci_lower ci_upper
 Whether the probabilities mean what they say is checked by `checkCalibration` (see *Calibration* above). For classification it compares the predicted
 probability of the target level with its observed share:
 
-<!-- TODO swift calibration_pima: R 3648 -->
+<!-- R: 3648 -->
+```swift
+let pimaCalibration = try bartMachinePima.checkCalibration(training: xPima, seed: 1, run: run)
+print(pimaCalibration, terminator: "")
+try Report.save(pimaCalibration.figure!, "calibration_pima.png", 800, 600)
+```
 
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
 positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
@@ -1938,7 +1996,27 @@ covariates that the adjustment balances, and no unmeasured confounder. `checkCau
 no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average effect
 (ATE), and the observed covariates as benchmarks:
 
-<!-- TODO swift causal_assumptions: R 3953 3962 3970 -->
+<!-- R: 3953 -->
+```swift
+let assumptions = try causal.checkCausalAssumptions(training: try causalData.without("z", "y").table(), seed: 1, run: run)
+let balance = assumptions.balance!
+printColumns([("covariate", try balance.texts("covariate")), ("difference", sevenDigits(try balance.numbers("difference"))),
+              ("weighted_difference", sevenDigits(try balance.numbers("weighted_difference")))])
+```
+
+<!-- R: 3962 -->
+```swift
+// the first row: the average effect of all units (ATE)
+printColumns(try ["estimate", "lower", "strength_estimate", "strength_interval"].map { ($0, sevenDigits([try assumptions.sensitivity!.numbers($0)[0]])) })
+```
+
+<!-- R: 3970 -->
+```swift
+let benchmarks = assumptions.benchmarks!
+printColumns([("covariate", try benchmarks.texts("covariate"))]
+             + (try ["difference", "effect", "bias"].map { ($0, sevenDigits(try benchmarks.numbers($0))) }))
+try Report.save(assumptions.figures["sensitivity"]!, "causal_sensitivity.png", 800, 600)
+```
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
 it is. Before weighting, the means of x₁ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves 0.07,
@@ -2083,7 +2161,10 @@ Women die at about two thirds of the rate of men.
 
 **Checking the predictions.** `checkSurvivalPredictions` predicts every patient out of fold and compares with what happened:
 
-<!-- TODO swift survival_predictions: R 4134 -->
+<!-- R: 4134 -->
+```swift
+print(try surv.checkSurvivalPredictions(training: lungX, seed: 1, run: run), terminator: "")
+```
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's

@@ -864,7 +864,11 @@ If the predictive distribution is right, a central interval of *every* level con
 and 1 (Gneiting, Balabdaoui and Raftery 2007). `bartmachine:check_calibration/3` computes the PIT of every row and tests its uniformity. For the
 cross-validated model of the automobile data:
 
-<!-- TODO erlang calibration_automobile: R 1769 -->
+```erlang
+{ok, CVCalibration} = bartmachine:check_calibration(CVModel, X, #{seed => 1}),
+ok = bartmachine:print(CVCalibration).
+```
+<!-- R: 1769 -->
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
@@ -876,7 +880,18 @@ errors, where a test of normal residuals does not apply, and for counts. We use 
 fits Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in
 `data/counts.csv`), vary more than a Poisson distribution allows:
 
-<!-- TODO erlang calibration_counts: R 1790 -->
+```erlang
+CountData = ReadCSV(filename:join(Data, "counts.csv")),
+{XCount, YCount} = {Without([<<"y">>], CountData), Column(<<"y">>, CountData)},
+{ok, Poisson} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 4, #{})),
+{ok, NegativeBinomial} = bartmachine:bart_machine_count(XCount, YCount, Options(1, 4, #{family => negative_binomial})),
+{ok, #{figure := PoissonPlot} = PoissonCalibration} = bartmachine:check_calibration(Poisson, XCount, #{seed => 1}),
+{ok, #{figure := NegativeBinomialPlot}} = bartmachine:check_calibration(NegativeBinomial, XCount, #{seed => 1}),
+ok = bartmachine:print(PoissonCalibration),
+Save("calibration_poisson.png", {ok, PoissonPlot}, 800, 600),
+Save("calibration_negative_binomial.png", {ok, NegativeBinomialPlot}, 800, 600).
+```
+<!-- R: 1790 -->
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
 the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has $p = 0.90$, and the 95% intervals contain 94%.
@@ -898,7 +913,11 @@ A posterior predictive check (Gelman, Meng and Stern 1996) simulates new respons
 statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, `bartmachine:check_posterior_predictive/3`
 gives:
 
-<!-- TODO erlang posterior_predictive: R 1848 -->
+```erlang
+{ok, PoissonPredictive} = bartmachine:check_posterior_predictive(Poisson, XCount, #{seed => 1}),
+ok = bartmachine:print(PoissonPredictive).
+```
+<!-- R: 1848 -->
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
 (smallest $p$-value 0.79). `statistics` takes other choices, also a function of yours. By default the simulated responses are in sample, since
@@ -907,7 +926,13 @@ out-of-fold ones, which need `k_folds` fits, found the same faults about equally
 To choose between models that differ in their noise, `bartmachine:log_predictive_density/3` adds up the logarithms of the densities that the models of
 the other folds give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
 
-<!-- TODO erlang log_density: R 1868 -->
+```erlang
+{ok, PoissonDensity} = bartmachine:log_predictive_density(Poisson, XCount, #{seed => 1}),
+{ok, NegativeBinomialDensity} = bartmachine:log_predictive_density(NegativeBinomial, XCount, #{seed => 1}),
+ok = bartmachine:print(PoissonDensity),
+ok = bartmachine:print(NegativeBinomialDensity).
+```
+<!-- R: 1868 -->
 
 The same seed gives both models the same folds, so the two can be compared row by row: `pointwise` of a result has the log density of every one. The
 negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
@@ -921,7 +946,18 @@ chance: the same tree is fitted to the errors with random signs. For the automob
 example, the model is given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is
 $2 x_1$ plus 3 where $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 
-<!-- TODO erlang error_regions: R 1890 -->
+```erlang
+RegionData = ReadCSV(filename:join(Data, "error_regions.csv")),
+XRegion = Without([<<"x2">>, <<"x3">>, <<"y">>], RegionData),
+{ok, WithoutX2X3} = bartmachine:bart_machine(XRegion, Column(<<"y">>, RegionData), Options(1, 4, #{})),
+{ok, #{table := #{region := Regions, n := RegionSizes, mean_error := RegionErrors, p_value := RegionPValues}}} =
+    bartmachine:check_systematic_error_regions(WithoutX2X3, XRegion, #{search_in => Without([<<"y">>], RegionData), seed => 1}),
+io:format("~27s ~3s ~10s ~7s~n", ["region", "n", "mean_error", "p_value"]),
+[io:format("~27s ~3b ~10s ~7s~n", [Region, Size, Error, P])
+ || {{Region, Size}, {Error, P}} <- lists:zip(lists:zip(Regions, RegionSizes), lists:zip(TestColumn(RegionErrors), TestColumn(RegionPValues)))],
+ok.
+```
+<!-- R: 1890 -->
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. `bartmachine:check_calibration/3` finds
 nothing wrong with this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. `search_in` is what finds the region, as the
@@ -937,7 +973,13 @@ to the nearest training row relative to the average distance between training ro
 flags rows whose index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their
 range. Three new cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
 
-<!-- TODO erlang extrapolation: R 1921 -->
+```erlang
+WithHorsepower = lists:keyreplace(<<"horsepower">>, 1, Rows([1, 2, 3], X), {<<"horsepower">>, [100, 200, 600]}),
+NewCars = lists:keyreplace(<<"width">>, 1, WithHorsepower, {<<"width">>, [66, 66, 90]}),
+{ok, Extrapolation} = bartmachine:check_extrapolation(CVModel, X, NewCars),
+ok = bartmachine:print(Extrapolation).
+```
+<!-- R: 1921 -->
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
 narrow its interval.
@@ -1666,7 +1708,12 @@ io:format("~s~n", [Ends(CIFirstTwo, 3)]).
 Whether the probabilities mean what they say is checked by `bartmachine:check_calibration/3` (see *Calibration* above). For classification it compares
 the predicted probability of the target level with its observed share:
 
-<!-- TODO erlang calibration_pima: R 3648 -->
+```erlang
+{ok, #{figure := PimaPlot} = PimaCalibration} = bartmachine:check_calibration(PimaModel, XP, #{seed => 1}),
+ok = bartmachine:print(PimaCalibration),
+Save("calibration_pima.png", {ok, PimaPlot}, 800, 600).
+```
+<!-- R: 3648 -->
 
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
 positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
@@ -1794,7 +1841,25 @@ covariates that the adjustment balances, and no unmeasured confounder. `bartmach
 the third, which no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of
 the average effect (ATE), and the observed covariates as benchmarks:
 
-<!-- TODO erlang causal_assumptions: R 3953 3962 3970 -->
+```erlang
+{ok, #{balance := Balance, sensitivity := Sensitivity, benchmarks := Benchmarks, figures := #{sensitivity := SensitivityPlot}}} =
+    bartmachine:check_causal_assumptions(Causal, Without([<<"z">>, <<"y">>], CausalData), #{seed => 1}),
+#{covariate := Balanced, difference := Differences, weighted_difference := WeightedDifferences} = Balance,
+io:format("~9s ~12s ~19s~n", ["covariate", "difference", "weighted_difference"]),
+[io:format("~9s ~12s ~19s~n", [Name, Difference, Weighted])
+ || {Name, Difference, Weighted} <- lists:zip3(Balanced, TestColumn(Differences), TestColumn(WeightedDifferences))],
+%% the first row is the average effect of all units (ATE)
+Ate = [Show(R7(hd(maps:get(Key, Sensitivity)))) || Key <- [estimate, lower, strength_estimate, strength_interval]],
+io:format("~n~8s ~8s ~17s ~17s~n", ["estimate", "lower", "strength_estimate", "strength_interval"]),
+io:format("~8s ~8s ~17s ~17s~n~n", Ate),
+#{covariate := Observed, difference := ObservedDifferences, effect := Effects, bias := Biases} = Benchmarks,
+io:format("~9s ~11s ~9s ~11s~n", ["covariate", "difference", "effect", "bias"]),
+[io:format("~9s ~11s ~9s ~11s~n", [Name, Difference, Effect, Bias])
+ || {{Name, Difference}, {Effect, Bias}} <- lists:zip(lists:zip(Observed, TestColumn(ObservedDifferences)),
+                                                      lists:zip(TestColumn(Effects), TestColumn(Biases)))],
+Save("causal_sensitivity.png", {ok, SensitivityPlot}, 800, 600).
+```
+<!-- R: 3953 3962 3970 -->
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
 it is. Before weighting, the means of $x_1$ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves
@@ -1907,7 +1972,11 @@ Women die at about two thirds of the rate of men.
 
 **Checking the predictions.** `bartmachine:check_survival_predictions/3` predicts every patient out of fold and compares with what happened:
 
-<!-- TODO erlang survival_predictions: R 4134 -->
+```erlang
+{ok, SurvivalCheck} = bartmachine:check_survival_predictions(Surv, XLung, #{seed => 1}),
+ok = bartmachine:print(SurvivalCheck).
+```
+<!-- R: 4134 -->
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
