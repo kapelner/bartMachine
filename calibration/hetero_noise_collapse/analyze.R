@@ -71,5 +71,5 @@ rates <- function(q, t) c(sum(q$collapsed & q$top_share >= t), sum(q$collapsed),
 s_of <- function(q) q[q$kind == "sim", ]; r_of <- function(q) q[q$kind == "real", ]
 for (t in c(5, 10, 20, 30, 50) / 100) row(paste0(100 * t, "%"), txt(rates(s_of(base), t)), txt(rates(r_of(base), t)), txt(rates(r_of(long), t)), paste(unique(base$id[base$kind == "real" & base$top_share >= t]), collapse = " "))
 cat("\nThe better suited model where it applies, all problems with at least 5%, CRPS / default (standard error over replicates), cell score less the default's\n\n"); header("problem", "model", "CRPS / default", "CRPS / constant", "cell score", "coverage")
-for (i in unique(base$id[base$top_share >= 0.05])) for (a in c("ordinal", "count", "hurdle")) if (any(r$id == i & r$name == a)) { x <- log(r$crps[r$id == i & r$name == a] / r$crps[r$id == i & r$name == "default"])
+for (i in unique(base$id[base$top_share >= 0.05])) for (a in c("ordinal", "count", "hurdle")) if (any(r$id == i & r$name == a)) { x <- versus(a, "crps", i, log = TRUE, fun = c)[[1]]  # by replicate: a model may apply to some only
   row(i, a, sprintf("%.3f (%.3f)", exp(mean(x)), se(x)), sprintf("%.3f", exp(versus(a, "crps", i, "constant", TRUE))), sprintf("%.1f", versus(a, "cell", i)), sprintf("%.1f", value(a, "cover", i))) }
