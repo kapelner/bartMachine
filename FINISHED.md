@@ -3926,7 +3926,7 @@ the packages of the 13 languages (MATLAB's in Octave, Stata's in StataNow 19.5 t
 - [x] The packages of the GPU library for Linux and Windows no longer contain NVIDIA's CUDA runtime and `libdevice.10.bc` (decided by the maintainer, 2026-12-29, after NVIDIA's license
       was read: it is unclear whether it covers a library that is downloaded by itself, or one that also serves other GPUs, and it asks for an indemnity). `get_nvidia_files.sh` and
       `get_nvidia_files.cmd` in the packages download them from NVIDIA once the user has accepted the license (`gpu/README.md`). `gpu-libraries.yml` tests the packages without and with them
-      (run 52550868345, all jobs passed). Its Linux package, with the files from its script, passes the 259 assertions of `test_gpu "[real]"` on the Quadro T2000 (WSL).
+      (run 52550868345, all jobs passed). Its packages for Linux (WSL) and Windows 11, with the files from their scripts, pass the 259 assertions of `test_gpu "[real]"` on the Quadro T2000.
 
 ### Bindings for the major languages
 
