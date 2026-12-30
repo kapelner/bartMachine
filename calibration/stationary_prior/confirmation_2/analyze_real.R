@@ -1,9 +1,9 @@
 #!/usr/bin/env Rscript
 # Part (a): the new real data against today's default at burn-in 250, and the rule of README.md. A source's value is the mean over its folds of the log
 # ratio of the test RMSE (regression) or of the paired difference in score divided by the score of the constant prediction (classification); the estimate is the
-# mean over the sources and its SE the standard deviation between sources / sqrt(sources). Usage: analyze_real.R <out dir of confirm_real.R> <results dir>
+# mean over the sources and its SE the standard deviation between sources / sqrt(sources). Usage: analyze_real.R <directory with the out dirs of confirm_real.R> <results dir>
 a <- commandArgs(trailingOnly = TRUE); options(width = 200)
-d <- do.call(rbind, lapply(list.files(a[1], "^new_.*[.]csv$", full.names = TRUE), read.csv))
+d <- do.call(rbind, lapply(list.files(a[1], "^new_.*[.]csv$", full.names = TRUE, recursive = TRUE), read.csv))
 d$class <- startsWith(d$name, "new_c_")
 ref <- d[d$arm == "base" & d$burn_in == 250, c("name", "fold", "metric", "value")]; names(ref)[4] <- "ref"
 const <- ref[grepl("_const$", ref$metric), ]; const$metric <- sub("_const$", "", const$metric); const <- aggregate(ref ~ name + metric, const, mean); names(const)[3] <- "const"

@@ -3,6 +3,7 @@
 a <- commandArgs(trailingOnly = TRUE); options(width = 200)
 d <- do.call(rbind, lapply(list.files(a[1], "[.]csv$", full.names = TRUE), read.csv))
 d <- d[!grepl("ranger|^cpu_|^accuracy|^order_mad|^ref_mad|^share_censored|_mean_bartmachine$|ess_p", d$metric), ]
+d$n[d$component == "bench-forestfires-hetero"] <- 466  # its folds train on 465 or 466 rows
 key <- c("component", "setting", "n", "rep", "metric")
 d <- merge(d[d$arm == "m200_a30", c(key, "value")], setNames(d[d$arm == "base", c(key, "value")], c(key, "today")))
 d$ratio <- grepl("^(rmse|brier|log_loss|mae|cate_rmse|secs|seconds|ci_width|pi_width|width|ate_ci_width|prob_ci_width)", d$metric)
