@@ -929,8 +929,13 @@ the other folds give to each held-out response; higher is better. The Poisson mo
 ```erlang
 {ok, PoissonDensity} = bartmachine:log_predictive_density(Poisson, XCount, #{seed => 1}),
 {ok, NegativeBinomialDensity} = bartmachine:log_predictive_density(NegativeBinomial, XCount, #{seed => 1}),
-ok = bartmachine:print(PoissonDensity),
-ok = bartmachine:print(NegativeBinomialDensity).
+[#{log_density := [PoissonLog], se := [PoissonSe], mean := [PoissonMean], n := [PoissonN]},
+ #{log_density := [NegativeLog], se := [NegativeSe], mean := [NegativeMean], n := [NegativeN]}] = [T || #{table := T} <- [PoissonDensity, NegativeBinomialDensity]],
+io:format("~17s ~11s ~8s ~9s ~3s~n", ["", "log_density", "se", "mean", "n"]),
+[io:format("~17s ~11s ~8s ~9s ~3b~n", [Family, LogDensity, DensitySe, MeanDensity, DensityN])
+ || {{Family, DensityN}, {LogDensity, DensitySe, MeanDensity}} <- lists:zip([{"poisson", PoissonN}, {"negative_binomial", NegativeN}],
+        lists:zip3(TestColumn([PoissonLog, NegativeLog]), TestColumn([PoissonSe, NegativeSe]), TestColumn([PoissonMean, NegativeMean])))],
+ok.
 ```
 <!-- R: 1868 -->
 

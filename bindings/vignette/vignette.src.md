@@ -6267,8 +6267,13 @@ foreach (['poisson' => $poisson, 'negative_binomial' => $negativeBinomial] as $f
 ```erlang
 {ok, PoissonDensity} = bartmachine:log_predictive_density(Poisson, XCount, #{seed => 1}),
 {ok, NegativeBinomialDensity} = bartmachine:log_predictive_density(NegativeBinomial, XCount, #{seed => 1}),
-ok = bartmachine:print(PoissonDensity),
-ok = bartmachine:print(NegativeBinomialDensity).
+[#{log_density := [PoissonLog], se := [PoissonSe], mean := [PoissonMean], n := [PoissonN]},
+ #{log_density := [NegativeLog], se := [NegativeSe], mean := [NegativeMean], n := [NegativeN]}] = [T || #{table := T} <- [PoissonDensity, NegativeBinomialDensity]],
+io:format("~17s ~11s ~8s ~9s ~3s~n", ["", "log_density", "se", "mean", "n"]),
+[io:format("~17s ~11s ~8s ~9s ~3b~n", [Family, LogDensity, DensitySe, MeanDensity, DensityN])
+ || {{Family, DensityN}, {LogDensity, DensitySe, MeanDensity}} <- lists:zip([{"poisson", PoissonN}, {"negative_binomial", NegativeN}],
+        lists:zip3(TestColumn([PoissonLog, NegativeLog]), TestColumn([PoissonSe, NegativeSe]), TestColumn([PoissonMean, NegativeMean])))],
+ok.
 ```
 <!-- output -->
 <!-- R: 1868 -->
@@ -6291,11 +6296,28 @@ for (const density of densities) console.log(density.text().trimEnd());
 
 <!-- end only -->
 <!-- only swift -->
+<!-- helper -->
+```swift
+/// Columns of a data frame as R prints them: texts, or numbers with the decimals that 7 significant digits of all of them need.
+func printColumns(_ columns: [(name: String, cells: [String])]) {
+    let padded = columns.map { column -> [String] in
+        let cells = [column.name] + column.cells, width = cells.map { $0.count }.max()!
+        return cells.map { String(repeating: " ", count: width - $0.count) + $0 }
+    }
+    for i in padded[0].indices { print(padded.map { $0[i] }.joined(separator: " ")) }
+}
+func sevenDigits(_ values: [Double]) -> [String] {
+    let decimals = values.map { Report.signif($0, 7).split(separator: ".").dropFirst().first?.count ?? 0 }.max() ?? 0
+    return values.map { String(format: "%.\(decimals)f", $0) }
+}
+```
+
 <!-- R: 1868 -->
 ```swift
-for model in [poisson, negativeBinomial] {
-    print(try model.logPredictiveDensity(training: xCount, seed: 1, run: run), terminator: "")
-}
+let densities = try [poisson, negativeBinomial].map { try $0.logPredictiveDensity(training: xCount, seed: 1, run: run).table! }
+let densityColumns = try ["log_density", "se", "mean"].map { name in (name: name, cells: sevenDigits(try densities.map { try $0.numbers(name)[0] })) }
+printColumns([(name: "", cells: ["poisson", "negative_binomial"])] + densityColumns
+             + [(name: "n", cells: try densities.map { String(Int(try $0.numbers("n")[0])) })])
 ```
 <!-- output -->
 
@@ -6496,22 +6518,6 @@ showColumns(regions.table, ["region", "n", "mean_error", "p_value"]);
 
 <!-- end only -->
 <!-- only swift -->
-<!-- helper -->
-```swift
-/// Columns of a data frame as R prints them: texts, or numbers with the decimals that 7 significant digits of all of them need.
-func printColumns(_ columns: [(name: String, cells: [String])]) {
-    let padded = columns.map { column -> [String] in
-        let cells = [column.name] + column.cells, width = cells.map { $0.count }.max()!
-        return cells.map { String(repeating: " ", count: width - $0.count) + $0 }
-    }
-    for i in padded[0].indices { print(padded.map { $0[i] }.joined(separator: " ")) }
-}
-func sevenDigits(_ values: [Double]) -> [String] {
-    let decimals = values.map { Report.signif($0, 7).split(separator: ".").dropFirst().first?.count ?? 0 }.max() ?? 0
-    return values.map { String(format: "%.\(decimals)f", $0) }
-}
-```
-
 <!-- R: 1890 -->
 ```swift
 let regionData = try Frame.read(data.appendingPathComponent("error_regions.csv"))

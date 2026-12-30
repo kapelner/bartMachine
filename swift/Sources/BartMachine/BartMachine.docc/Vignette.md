@@ -944,25 +944,6 @@ out-of-fold ones, which need `kFolds` fits, found the same faults about equally 
 To choose between models that differ in their noise, `logPredictiveDensity` adds up the logarithms of the densities that the models of the other folds
 give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
 
-<!-- R: 1868 -->
-```swift
-for model in [poisson, negativeBinomial] {
-    print(try model.logPredictiveDensity(training: xCount, seed: 1, run: run), terminator: "")
-}
-```
-
-The same seed gives both models the same folds, so the two can be compared row by row: `pointwise` of a result has the log density of every one. The
-negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
-(Vehtari, Gelman and Gabry 2017), whose weights can be unstable for models as flexible as BART.
-
-#### Where the model is wrong
-
-A model can be calibrated on the whole and still predict too low in one part of the data. `checkSystematicErrorRegions` fits a small tree to the
-held-out errors, which divides the rows into a few regions, and tests whether the mean error of each is more than such a search finds by chance: the
-same tree is fitted to the errors with random signs. For the automobile data no region stands out (all p ≥ 0.865). In the next example, the model is
-given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is 2 x₁ plus 3 where x₂ > 0.8
-and x₃ > 0.7, plus standard normal noise:
-
 <!-- helper -->
 ```swift
 /// Columns of a data frame as R prints them: texts, or numbers with the decimals that 7 significant digits of all of them need.
@@ -978,6 +959,26 @@ func sevenDigits(_ values: [Double]) -> [String] {
     return values.map { String(format: "%.\(decimals)f", $0) }
 }
 ```
+
+<!-- R: 1868 -->
+```swift
+let densities = try [poisson, negativeBinomial].map { try $0.logPredictiveDensity(training: xCount, seed: 1, run: run).table! }
+let densityColumns = try ["log_density", "se", "mean"].map { name in (name: name, cells: sevenDigits(try densities.map { try $0.numbers(name)[0] })) }
+printColumns([(name: "", cells: ["poisson", "negative_binomial"])] + densityColumns
+             + [(name: "n", cells: try densities.map { String(Int(try $0.numbers("n")[0])) })])
+```
+
+The same seed gives both models the same folds, so the two can be compared row by row: `pointwise` of a result has the log density of every one. The
+negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
+(Vehtari, Gelman and Gabry 2017), whose weights can be unstable for models as flexible as BART.
+
+#### Where the model is wrong
+
+A model can be calibrated on the whole and still predict too low in one part of the data. `checkSystematicErrorRegions` fits a small tree to the
+held-out errors, which divides the rows into a few regions, and tests whether the mean error of each is more than such a search finds by chance: the
+same tree is fitted to the errors with random signs. For the automobile data no region stands out (all p ≥ 0.865). In the next example, the model is
+given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is 2 x₁ plus 3 where x₂ > 0.8
+and x₃ > 0.7, plus standard normal noise:
 
 <!-- R: 1890 -->
 ```swift
