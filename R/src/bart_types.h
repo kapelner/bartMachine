@@ -59,6 +59,9 @@ struct Options {
   bool keep_leaf_y_avg = false;
   bool has_seed = false;
   std::int32_t seed = 0;
+  // Heteroskedastic models only: the share of the burn-in, at least 0 and below 1, in which the mean forest is fitted at a constant variance, before the variance
+  // forest gives its weights. It changes where the chains start from, not what they converge to
+  double constant_variance_share = 0;
 };
 
 // Throws std::invalid_argument, with the name of the option, if one is out of its range

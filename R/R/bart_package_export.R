@@ -227,7 +227,7 @@ export_list = function(bart_machine){
 	in_sample = if (isTRUE(bart_machine$run_in_sample)) bart_machine[intersect(in_sample_names, names(bart_machine))] else NULL
 
 	setting_names = c("alpha", "beta", "k", "q", "nu", "mh_prob_steps", "s_sq_y", "sig_sq_est", "sig_sq_est_given",
-		"cov_prior_vec", "interaction_constraints", "seed", "dispersed_starts", "thin", "num_cuts", "change_any_node", "sample_k", "num_warm_start", "sparse", "factor_orders", "mem_cache_for_speed",
+		"cov_prior_vec", "interaction_constraints", "seed", "dispersed_starts", "thin", "num_cuts", "change_any_node", "sample_k", "num_warm_start", "constant_variance_share", "sparse", "factor_orders", "mem_cache_for_speed",
 		"flush_indices_to_save_RAM", "serialize", "run_in_sample", "verbose", "num_cores")
 	settings = bart_machine[intersect(setting_names, names(bart_machine))]
 	settings$time_to_build_secs = as.numeric(bart_machine$time_to_build, units = "secs")

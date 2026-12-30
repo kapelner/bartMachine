@@ -80,7 +80,7 @@ TEST_CASE("truncated normal draws stay within their bounds and have the right me
 }
 
 TEST_CASE("the state of a chain with additions is right after every iteration") {
-  for (int mode = 0; mode < 10; mode++) {
+  for (int mode = 0; mode < 13; mode++) {
     const Data d = data(80, 10 + mode);
     bart::Settings s;
     s.num_trees = 6;
@@ -123,6 +123,19 @@ TEST_CASE("the state of a chain with additions is right after every iteration") 
         a->upper = d.upper;
       }
     }
+    if (mode >= 10) {  // heteroskedastic with a first part at a constant variance; with a linear part, groups and censoring; with a warm start
+      a->variance_trees = 5;
+      s.constant_variance_share = 0.5;
+      if (mode == 11) {
+        a->num_linear = 1;
+        a->linear_x = d.linear;
+        a->num_groups = 4;
+        a->group = d.group;
+        a->upper = d.upper;
+      }
+      s.num_warm_start = mode == 12 ? 15 : 0;
+      s.dispersed_starts = mode == 12;
+    }
     if (mode == 5) {
       a->treatment = d.treatment;
       a->num_linear = 1;
@@ -156,6 +169,62 @@ TEST_CASE("the state of a chain with additions is right after every iteration") 
       REQUIRE(std::isfinite(v));
     }
   }
+}
+
+TEST_CASE("the first part of the burn-in of a heteroskedastic model can be that of the model of constant variance") {
+  const Data d = data(150, 5);
+  const auto x = std::make_shared<const bart::Predictors>(d.x, d.n, d.p);
+  bart::ModelSpec spec;
+  spec.settings.num_trees = 10;
+  spec.settings.num_burn_in = 40;
+  spec.settings.sparse = true;
+  spec.num_chains = 2;
+  spec.num_samples = 60;
+  spec.has_seed = true;
+  spec.seed = 3;
+  const bart::ModelResult constant = bart::build_model(spec, x, d.y, false, 1, nullptr);
+  auto a = std::make_shared<bart::Augmentation>();
+  a->variance_trees = 5;
+  spec.augmentation = a;
+  const bart::ModelResult off = bart::build_model(spec, x, d.y, false, 1, nullptr);
+  const std::size_t rows = spec.num_iterations() + 1;
+  REQUIRE(constant.sigsqs.size() == 2 * rows);
+  for (const double share : {0.01, 0.25, 0.5, 0.99}) {
+    INFO("share " << share);
+    spec.settings.constant_variance_share = share;
+    const bart::ModelResult on = bart::build_model(spec, x, d.y, false, 2, nullptr);
+    const int last = share == 0.01 ? 0 : share == 0.99 ? 39 : static_cast<int>(40 * share);
+    CHECK(spec.settings.num_constant_variance() == last);
+    if (last == 0) {  // less than an iteration
+      CHECK(on.forest.value == off.forest.value);
+      continue;
+    }
+    CHECK(on.forest.value != off.forest.value);
+    for (int c = 0; c < 2; c++) {  // the same draws up to there; from then on sigma^2 is fixed, at 1 on the scale of the trees
+      const std::size_t at = c * rows;
+      for (int t = 0; t < last; t++) {
+        REQUIRE(on.sigsqs[at + t] == constant.sigsqs[at + t]);
+        REQUIRE(on.num_leaves[at + t] == constant.num_leaves[at + t]);
+      }
+      CHECK(on.num_leaves[at + last] == constant.num_leaves[at + last]);
+      for (std::size_t t = last; t < rows; t++) {
+        REQUIRE(on.sigsqs[at + t] == off.sigsqs[at + t]);
+      }
+    }
+  }
+  // it is at least as long as a warm start, and leaves the kept samples alone
+  spec.settings.constant_variance_share = 0.1;
+  spec.settings.num_warm_start = 15;
+  CHECK(spec.settings.num_constant_variance() == 15);
+  CHECK_NOTHROW(bart::build_model(spec, x, d.y, false, 1, nullptr));
+  spec.settings.num_warm_start = 40;
+  CHECK(spec.settings.num_constant_variance() == 39);
+  CHECK_NOTHROW(bart::build_model(spec, x, d.y, false, 1, nullptr));
+  spec.settings.constant_variance_share = 0;
+  CHECK_THROWS(bart::build_model(spec, x, d.y, false, 1, nullptr));
+  spec.settings.num_warm_start = 0;
+  spec.settings.constant_variance_share = 1;
+  CHECK_THROWS(bart::build_model(spec, x, d.y, false, 1, nullptr));
 }
 
 TEST_CASE("the linear part finds the slope") {

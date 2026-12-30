@@ -56,6 +56,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		error_prior = NULL,
 		soft_splits = FALSE,
 		wait = TRUE,
+		constant_variance_share = 0,
 		...){
   accept_old_names(list(...))
 
@@ -101,6 +102,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_number(quantile, lower = 0, upper = 1, null.ok = TRUE)
   assert_flag(soft_splits)
   assert_flag(wait)
+  check_constant_variance_share(constant_variance_share, heteroskedastic)
   assert_int(factor_orders, lower = 0)
   assert_int(num_warm_start, lower = 0, upper = num_burn_in)
   assert_choice(multiclass_method, MULTICLASS_METHODS)
@@ -357,7 +359,8 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 			num_iterations_after_burn_in = num_samples, alpha = alpha, beta = beta, k = k, q = q, nu = nu,
 			mh_prob_steps = mh_prob_steps, cov_prior_vec = cov_prior_vec, interaction_constraints = interaction_constraints,
 			num_chains = if (chains_follow_cores) NULL else num_chains, thin = thin, num_cuts = num_cuts, dispersed_starts = dispersed_starts,
-			change_any_node = change_any_node, sample_k = sample_k, num_warm_start = num_warm_start, sparse = sparse, mem_cache_for_speed = mem_cache_for_speed, seed = seed,
+			change_any_node = change_any_node, sample_k = sample_k, num_warm_start = num_warm_start, constant_variance_share = constant_variance_share, sparse = sparse,
+			mem_cache_for_speed = mem_cache_for_speed, seed = seed,
 			keep_leaf_y_avg = keep_leaf_y_avg),
 		pre_process_obj, pred_type != "regression", sample_var_y, as.integer(num_cores))
 	num_samples = engine_settings$num_samples #NULL: resolved by the engine, 1500 for binary classification with a sampled k, else 1000
@@ -502,6 +505,9 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		}
 		if (keep_leaf_y_avg){ #absent when off, as in the models of 2.3.0 before the option
 			bart_machine$keep_leaf_y_avg = TRUE
+		}
+		if (constant_variance_share > 0){ #likewise
+			bart_machine$constant_variance_share = constant_variance_share
 		}
 		if (response_transform != "none"){ #absent when off, as in the models made before the option
 			bart_machine$response_transform = response_transform
@@ -856,7 +862,9 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		for (sparse in if (show_sparse) sparse_cvs else list(NULL)){
 			for (sample_k in if (show_sample_k) sample_k_cvs else list(NULL)){
 				for (heteroskedastic in if (show_heteroskedastic) heteroskedastic_cvs else list(NULL)){
-					variants[[length(variants) + 1]] = list(args = c(more_args, list(num_cuts = cuts)[!is.null(cuts)], list(sparse = sparse)[!is.null(sparse)],
+					#the start at a constant variance is for the heteroskedastic models of the comparison; the others do not take it
+					passed = if (isFALSE(heteroskedastic)) more_args[names(more_args) != "constant_variance_share"] else more_args
+					variants[[length(variants) + 1]] = list(args = c(passed, list(num_cuts = cuts)[!is.null(cuts)], list(sparse = sparse)[!is.null(sparse)],
 							list(sample_k = sample_k)[!is.null(sample_k)], list(heteroskedastic = heteroskedastic)[!is.null(heteroskedastic)]),
 						grid = grid_of(sample_k, if (show_heteroskedastic) heteroskedastic else dots$heteroskedastic),
 						shown = data.frame(num_cuts = if (is.null(cuts)) NA_integer_ else as.integer(cuts), sample_k = isTRUE(sample_k), sparse = isTRUE(sparse),

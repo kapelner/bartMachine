@@ -36,6 +36,7 @@ void check(const Options& o) {
   require(o.num_chains >= 0, "num_chains must be at least 1");
   require(o.thin >= 1, "thin must be at least 1");
   require(o.num_warm_start >= 0 && o.num_warm_start <= o.num_burn_in, "num_warm_start must be between 0 and num_burn_in");
+  require(o.constant_variance_share >= 0 && o.constant_variance_share < 1, "constant_variance_share must be at least 0 and below 1");
   require(o.num_cuts >= 0 && o.num_cuts <= 1000000, "num_cuts must be between 1 and 1000000");
   require(o.sample_k >= -1 && o.sample_k <= 1, "sample_k must be 1 (TRUE), 0 (FALSE) or -1 (for binary classification only)");
   require(o.sparse >= -1 && o.sparse <= 1, "sparse must be 1 (TRUE), 0 (FALSE) or -1 (the default of the model)");
@@ -100,6 +101,7 @@ ModelSpec model_spec(const Options& o, const ModelMatrix& matrix, bool classific
   s.sparse = o.sparse != 0;  // -1, not chosen: on
   s.keep_leaf_y_avg = o.keep_leaf_y_avg;
   s.num_warm_start = o.num_warm_start;
+  s.constant_variance_share = o.constant_variance_share;
   s.dispersed_starts = o.dispersed_starts;
   s.cache_splits = o.cache_splits;
   s.cov_split_prior = o.predictor_weights.empty() ? default_weights(matrix) : o.predictor_weights;

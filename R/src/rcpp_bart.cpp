@@ -69,6 +69,8 @@ bart::ModelSpec model_spec(const Rcpp::List& s) {
   b.change_any_node = !change_any_node.isNULL() && Rcpp::as<bool>(change_any_node);
   const Rcpp::RObject num_warm_start = optional_setting(s, "num_warm_start");
   b.num_warm_start = num_warm_start.isNULL() ? 0 : Rcpp::as<int>(num_warm_start);
+  const Rcpp::RObject constant_variance_share = optional_setting(s, "constant_variance_share");
+  b.constant_variance_share = constant_variance_share.isNULL() ? 0 : Rcpp::as<double>(constant_variance_share);
   const Rcpp::RObject sparse = optional_setting(s, "sparse");
   b.sparse = !sparse.isNULL() && Rcpp::as<bool>(sparse);
   const Rcpp::RObject keep_leaf_y_avg = optional_setting(s, "keep_leaf_y_avg");
@@ -370,6 +372,9 @@ bart::Options read_options(const Rcpp::List& options) {
   o.dispersed_starts = Rcpp::as<bool>(options["dispersed_starts"]);
   o.change_any_node = Rcpp::as<bool>(options["change_any_node"]);
   o.num_warm_start = given("num_warm_start") ? Rcpp::as<int>(options["num_warm_start"]) : 0;
+  if (given("constant_variance_share")) {
+    o.constant_variance_share = Rcpp::as<double>(options["constant_variance_share"]);
+  }
   if (given("keep_leaf_y_avg")) {
     o.keep_leaf_y_avg = Rcpp::as<bool>(options["keep_leaf_y_avg"]);
   }
@@ -995,6 +1000,9 @@ Rcpp::List bart_settings_cpp(Rcpp::List options, Rcpp::List matrix, bool classif
     out.push_back(true, "keep_leaf_y_avg");
   }
   out.push_back(s.num_warm_start, "num_warm_start");
+  if (s.constant_variance_share > 0) {  // likewise
+    out.push_back(s.constant_variance_share, "constant_variance_share");
+  }
   out.push_back(spec.has_seed ? Rcpp::RObject(Rcpp::wrap(spec.seed)) : Rcpp::RObject(R_NilValue), "seed");
   return out;
 }

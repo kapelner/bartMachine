@@ -9,6 +9,7 @@
 #include "bart_math.h"
 #include "bart_rng.h"
 
+#include <algorithm>
 #include <deque>
 
 namespace bart {
@@ -53,6 +54,12 @@ struct Settings {
   double centered_quantile = NaN;
   // the kept trees hold their leaves' average responses (Options::keep_leaf_y_avg); it changes nothing in the sampling
   bool keep_leaf_y_avg = false;
+  // Heteroskedastic models (bart_augment.h): the share of the burn-in in which the mean forest is fitted at a constant variance. Other models ignore it
+  double constant_variance_share = 0;
+  // The iterations 1, 2, ... in which it is: at least as many as a warm start has, and never the first one that can be kept, iteration num_burn_in
+  int num_constant_variance() const {
+    return constant_variance_share > 0 ? std::max(0, std::min(num_burn_in - 1, std::max(num_warm_start, static_cast<int>(constant_variance_share * num_burn_in + 1e-9)))) : 0;
+  }
 };
 
 // The response as the trees see it

@@ -92,11 +92,13 @@ TEST_CASE("a stopped model with a second forest is the one that a shorter run gi
   bart::Augmentation a;
   a.variance_trees = 5;
   const int thin = GENERATE(1, 2);
+  bart::ModelSpec long_run = spec(2, 40000, thin);
+  long_run.settings.constant_variance_share = GENERATE(0.0, 0.5);
   StopAfter when(25);
   bart::ModelSpec built;
   const std::vector<double> rows(900, 0.5);
   const bart::AugmentedModel stopped =
-      bart::build_augmented_model(spec(2, 40000, thin), a, d.x, d.y, rows.data(), 2, std::ref(when), &when.stop, &built);
+      bart::build_augmented_model(long_run, a, d.x, d.y, rows.data(), 2, std::ref(when), &when.stop, &built);
   REQUIRE(built.num_samples > 0);
   REQUIRE(built.num_samples < 40000);
   REQUIRE(built.num_chains >= 1);

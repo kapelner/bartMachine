@@ -116,8 +116,14 @@ void Augmentation::check(int n, const Settings& s) const {
       fail("a quantile needs a regression without censoring, a second forest, fixed weights, a fixed sigma^2, nonparametric errors or a warm start");
     }
   }
-  if (s.num_warm_start > 0 && (has_second_forest() || !weights.empty())) {
-    fail("a warm start cannot be combined with a second forest or weights");
+  if (!(s.constant_variance_share >= 0 && s.constant_variance_share < 1)) {
+    fail("the share of the burn-in at a constant variance must be at least 0 and below 1");
+  }
+  if (s.num_warm_start > 0 && (!treatment.empty() || !weights.empty())) {
+    fail("a warm start cannot be combined with a treatment forest or weights");
+  }
+  if (s.num_warm_start > 0 && variance_trees > 0 && s.constant_variance_share == 0) {  // a tree drawn from the root down has no weights
+    fail("a warm start of a heteroskedastic model needs constant_variance_share above 0, as it is done at a constant variance");
   }
   if (errors.on) {
     errors.check();
@@ -260,6 +266,8 @@ class Additions : public ChainExtension {
         base_ = std::isnan(a_->variance_base) ? y_->sample_var_y : a_->variance_base;
         ln_base_ = portable_log(base_);
         s2_.assign(n_, base_);
+        num_constant_ = s.num_constant_variance();
+        constant_ = num_constant_ > 0;
       } else {
         t.num_trees = a_->effect_trees;
         t.alpha = a_->effect_alpha;
@@ -284,7 +292,7 @@ class Additions : public ChainExtension {
     if (!a_->weights.empty()) {
       chain.set_weights(a_->weights);
     }
-    if (hetero_) {
+    if (hetero_ && !constant_) {
       chain.fix_sigsq(1);
       std::vector<double> w(n_, 1 / base_);
       chain.set_weights(w);
@@ -338,7 +346,7 @@ class Additions : public ChainExtension {
         const int l = a_->level[i];
         ystar_[i] = mean + truncated_standard_normal(rng, cuts_[l] - mean, cuts_[l + 1] - mean);
       } else if (upper_[i] > lower_[i]) {
-        const double sd = std::sqrt(chain.sigsq() * (hetero_ ? s2_[i] : 1) / (a_->weights.empty() ? 1 : a_->weights[i]));
+        const double sd = std::sqrt(chain.sigsq() * (hetero_ && !constant_ ? s2_[i] : 1) / (a_->weights.empty() ? 1 : a_->weights[i]));
         ystar_[i] = mean + sd * truncated_standard_normal(rng, (lower_[i] - mean) / sd, (upper_[i] - mean) / sd);
       }
     }
@@ -384,9 +392,17 @@ class Additions : public ChainExtension {
       kernels().exps(second_fit_.data(), s2_.data(), n_);
       for (int i = 0; i < n_; i++) {
         s2_[i] = base_ * s2_[i];
-        precision_[i] = 1 / s2_[i];
       }
-      chain.set_weights(precision_);
+      if (constant_ && chain.iteration() >= num_constant_) {  // from the next trees on the variance is that of the variance forest
+        constant_ = false;
+        chain.fix_sigsq(1);
+      }
+      if (!constant_) {
+        for (int i = 0; i < n_; i++) {
+          precision_[i] = 1 / s2_[i];
+        }
+        chain.set_weights(precision_);
+      }
     }
     if (linear_) {
       sample_linear_part(chain);
@@ -692,6 +708,10 @@ class Additions : public ChainExtension {
   std::unique_ptr<Chain> second_;
   std::unique_ptr<ErrorMixture> mixture_;
   ErrorDraws kept_errors_;
+  // A heteroskedastic model starts as the model of constant variance (Settings::num_constant_variance): the chain then draws sigma^2 and has no weights, and the
+  // variance forest already follows the residuals, but nothing sees it. Off as soon as it gives the weights
+  bool constant_ = false;
+  int num_constant_ = 0;
 };
 
 }  // namespace

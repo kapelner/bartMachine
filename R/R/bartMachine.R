@@ -222,6 +222,8 @@
 #' @param wait If \code{TRUE}, the default, the function returns the model once it is built. If \code{FALSE}, it returns at once and the model is built in the background:
 #'   see \code{\link{bart_machine_progress}} for how to follow it, stop it early and get the model. Not for responses with more than two unordered classes or
 #'   \code{soft_splits = TRUE}.
+#' @param constant_variance_share With \code{heteroskedastic = TRUE}: the share of the burn-in, at least 0 and below 1, in which the mean forest is fitted at a
+#'   constant variance, before the variance forest gives the weights. Default 0: the variance forest does so from the start.
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #' @param num_iterations_after_burn_in The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.
 #'
@@ -537,6 +539,7 @@ bartMachine = function(
 	error_prior = NULL,
 	soft_splits = FALSE,
 	wait = TRUE,
+	constant_variance_share = 0,
 		...,
 		num_iterations_after_burn_in){ #the old name of num_samples: bartXViz looks for it in the list of arguments
   accept_old_names(c(list(...), if (!missing(num_iterations_after_burn_in)) list(num_iterations_after_burn_in = num_iterations_after_burn_in)))
@@ -635,7 +638,8 @@ bartMachine = function(
 			nonparametric_errors = nonparametric_errors,
 			error_prior = error_prior,
 			soft_splits = soft_splits,
-			wait = wait
+			wait = wait,
+			constant_variance_share = constant_variance_share
 	   )
 }
 

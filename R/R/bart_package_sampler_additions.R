@@ -3,6 +3,17 @@
 ##functions call the engine's posterior of such models (bart::augmented_posterior) through additions_posterior. All computation is in the engine:
 ##R checks the arguments, converts the data and names the results.
 
+##private: the start of a heteroskedastic model at a constant variance (constant_variance_share), which has a meaning for these models only
+check_constant_variance_share = function(share, heteroskedastic){
+	assert_number(share, lower = 0, upper = 1, .var.name = "constant_variance_share")
+	if (share >= 1){
+		stop("constant_variance_share must be below 1: the last part of the burn-in needs the variance forest.", call. = FALSE)
+	}
+	if (share > 0 && !isTRUE(heteroskedastic)){
+		stop("constant_variance_share is for heteroskedastic = TRUE: other models have a constant variance throughout.", call. = FALSE)
+	}
+}
+
 ##private: the additions that build_bart_machine was asked for, checked, with what they need of the data. NULL if none.
 setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees,
 		ordinal_link = "probit", quantile = NULL, nonparametric_errors = FALSE, error_prior = NULL, response_transform = "none"){
