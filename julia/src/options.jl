@@ -173,7 +173,7 @@ function with_options(f, o::NamedTuple, data::Data, classification::Bool; added 
             o.sig_sq_est === nothing ? NaN : o.sig_sq_est, o.seed !== nothing, o.seed === nothing ? 0 : int32(:seed, o.seed),
             o.cov_prior_vec === nothing ? C_NULL : pointer(weights), length(starts) - 1,
             length(starts) == 1 ? C_NULL : pointer(starts), length(starts) == 1 ? C_NULL : pointer(members), o.keep_leaf_y_avg, o.response_transform === :log,
-            quantile_option(o.quantile), o.nonparametric_errors, error_prior_parts(o.error_prior)...,
+            quantile_option(o.quantile), o.nonparametric_errors, error_prior_parts(o.error_prior)..., o.constant_variance_share,
         )
         f(Ref(c), int32(:num_threads, o.num_threads))
     end
