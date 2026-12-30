@@ -102,7 +102,7 @@ public interface ISavedModel : IDisposable
 /// </remarks>
 public sealed unsafe class WrapperModel : ISavedModel
 {
-    private readonly Native.WrapperHandle model;
+    internal readonly Native.WrapperHandle model;
     private readonly string[] roles;
     private readonly int[] numTrees;
 

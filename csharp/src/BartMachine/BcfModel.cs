@@ -67,7 +67,7 @@ public sealed unsafe record BcfOptions
 /// which R reads. A number of threads of 0 means one per processor.</remarks>
 public sealed unsafe class BcfModel : ISavedModel
 {
-    private readonly Native.BcfHandle model;
+    internal readonly Native.BcfHandle model;
 
     private BcfModel(nint handle)
     {

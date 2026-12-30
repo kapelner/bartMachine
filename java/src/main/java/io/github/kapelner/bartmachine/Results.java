@@ -39,30 +39,35 @@ public final class Results {
     /** Copies the engine's results and frees them. */
     static Results take(MemorySegment results) {
         try {
-            Map<String, Array> arrays = new LinkedHashMap<>();
-            int count = Native.get(() -> (int) Native.RESULTS_COUNT.invokeExact(results));
-            for (int i = 0; i < count; i++) {
-                int at = i;
-                String name = Native.get(() -> Native.string((MemorySegment) Native.RESULTS_NAME.invokeExact(results, at)));
-                int numDims = Native.get(() -> (int) Native.RESULTS_NUM_DIMS.invokeExact(results, at));
-                long[] dims = new long[numDims];
-                for (int d = 0; d < numDims; d++) {
-                    int dim = d;
-                    dims[d] = Native.get(() -> (long) Native.RESULTS_DIM.invokeExact(results, at, dim));
-                }
-                long length = Native.get(() -> (long) Native.RESULTS_LENGTH.invokeExact(results, at));
-                BartModel.checkedSize(length, 1);
-                MemorySegment values = Native.get(() -> (MemorySegment) Native.RESULTS_VALUES.invokeExact(results, at));
-                double[] copy = length == 0 ? new double[0] : values.reinterpret(length * Double.BYTES).toArray(JAVA_DOUBLE);
-                arrays.put(name, new Array(name, dims, copy));
-            }
-            return new Results(arrays);
+            return copy(results);
         } finally {
             Native.get(() -> {
                 Native.RESULTS_FREE.invokeExact(results);
                 return null;
             });
         }
+    }
+
+    /** Copies the engine's results. */
+    static Results copy(MemorySegment results) {
+        Map<String, Array> arrays = new LinkedHashMap<>();
+        int count = Native.get(() -> (int) Native.RESULTS_COUNT.invokeExact(results));
+        for (int i = 0; i < count; i++) {
+            int at = i;
+            String name = Native.get(() -> Native.string((MemorySegment) Native.RESULTS_NAME.invokeExact(results, at)));
+            int numDims = Native.get(() -> (int) Native.RESULTS_NUM_DIMS.invokeExact(results, at));
+            long[] dims = new long[numDims];
+            for (int d = 0; d < numDims; d++) {
+                int dim = d;
+                dims[d] = Native.get(() -> (long) Native.RESULTS_DIM.invokeExact(results, at, dim));
+            }
+            long length = Native.get(() -> (long) Native.RESULTS_LENGTH.invokeExact(results, at));
+            BartModel.checkedSize(length, 1);
+            MemorySegment values = Native.get(() -> (MemorySegment) Native.RESULTS_VALUES.invokeExact(results, at));
+            double[] copy = length == 0 ? new double[0] : values.reinterpret(length * Double.BYTES).toArray(JAVA_DOUBLE);
+            arrays.put(name, new Array(name, dims, copy));
+        }
+        return new Results(arrays);
     }
 
     /**

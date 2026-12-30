@@ -27,7 +27,7 @@ print("engine \(Bart.engineVersion)")
 ```
 
 ```text
-engine 2.3.0
+engine 2.4.0
 ```
 
 ## A regression
@@ -356,6 +356,32 @@ RMSE 1.704 with 50 trees
 
 For classification the Brier score chooses, as in R, unless `lossFunction` names another error. `Bart.varSelectionByPermuteCv` chooses among the three rules of
 variable selection by cross-validation.
+
+## Checking a fitted model
+
+The RMSE says how large the errors are, not whether the intervals and probabilities are right. The checks of R 2.4.0 answer that and more, for every kind of model they make sense for.
+`checkCalibration` predicts each fold of the training data by a model of the others, and tests whether the responses are spread as the predictive distributions say: large p-values and a
+flat histogram speak for the model. The README lists all seven checks.
+
+```swift
+let calibration = try model.checkCalibration(training: x, kFolds: 5, seed: 1)
+print(calibration, terminator: "")
+let inside = try calibration.coverage!.numbers("coverage")          // of the intervals of 1%, 2%, ..., 99%
+print(String(format: "%.3f of the responses are in their 95%% intervals", inside[94]))
+let histogram = try calibration.figure!.png(width: 800, height: 700)   // the histogram and the coverage
+```
+
+```text
+      test   statistic df    p_value   n
+1 location  0.09063384 NA 0.92778354 200
+2   spread -1.90187310 NA 0.05718775 200
+3 skewness -2.36762828 NA 0.01790251 200
+4  omnibus  9.23099947  3 0.02637217 200
+0.950 of the responses are in their 95% intervals
+```
+
+Here the tests of the skewness and of the three together have p-values below 0.05: these responses are a little more lopsided than the model says, although the 95% intervals hold
+their share.
 
 ## Partial dependence
 

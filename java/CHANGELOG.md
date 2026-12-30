@@ -25,6 +25,10 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
 - `RunOptions.withPrintTreeIllustrations(true)`, for `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal`, `bartMachineCV` and `bartMachineExtendedCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
+- R's checks of fitted models, as methods of every `SavedModel` with `CheckOptions`: `checkCalibration` (`check_calibration()`), `logPredictiveDensity`
+  (`log_predictive_density()`), `checkPosteriorPredictive` (`check_posterior_predictive()`, also with your own statistics), `checkSurvivalPredictions`
+  (`check_survival_predictions()`), `checkCausalAssumptions` (`check_causal_assumptions()`), `checkSystematicErrorRegions` (`check_systematic_error_regions()`) and
+  `checkExtrapolation` (`check_extrapolation()`). Their result, `ModelCheck`, has R's tables and arrays, the text that R prints and R's plots.
 - The checks of R's assumptions about the noise: `checkAssumptionHomoskedasticity` (`check_assumption_homoskedasticity()`), `checkAssumptionIndependence`
   (`check_assumption_independence()`) and `checkAssumptionErrorNormality` (`check_assumption_error_normality()`), whose results are
   `AssumptionChecks`. Those of normality and homoskedasticity have R's plot as `figure` unless `plot` is false.

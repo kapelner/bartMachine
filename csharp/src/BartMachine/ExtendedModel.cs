@@ -104,7 +104,7 @@ public sealed unsafe record ExtendedOptions
 /// version 3 of the model file, which R reads. A number of threads of 0 means one per processor.</remarks>
 public sealed unsafe class ExtendedModel : ISavedModel
 {
-    private readonly Native.ExtendedHandle model;
+    internal readonly Native.ExtendedHandle model;
 
     internal ExtendedModel(nint handle)
     {
@@ -576,8 +576,11 @@ public sealed unsafe class ExtendedModel : ISavedModel
         return test == null ? text : HeldOut(test, text, numThreads).Text;
     }
 
+    /// <summary>The classes in the order of their codes; null for a regression.</summary>
+    internal IReadOnlyList<string>? CodedClasses => Kind == ModelKind.Ordinal ? Labels : IsClassification ? [Labels[1], Labels[0]] : null;
+
     private (NamedArrays Errors, string Text) HeldOut(HeldOutData test, string text, int numThreads) =>
-        test.Of(text, Kind == ModelKind.Ordinal ? Labels : IsClassification ? [Labels[1], Labels[0]] : null,
+        test.Of(text, CodedClasses,
             (table, y, _, results) => Native.bart_extended_held_out_errors(model, table, y, Bart.Threads(numThreads), results));
 
     /// <summary>The list that R's summary() returns, unrounded. An ordinal model has "misclassification_error", but no "rhat".</summary>
