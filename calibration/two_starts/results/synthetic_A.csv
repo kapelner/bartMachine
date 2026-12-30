@@ -1,0 +1,163 @@
+"C","s","k","case","t_top","t_top_corrected","score"
+4,0.1,1,"gap = delta, noisiest direction",0.007,0.0075,0.0035
+8,0.1,1,"gap = delta, noisiest direction",0.0055,0.01,5e-04
+16,0.1,1,"gap = delta, noisiest direction",0.006,0.0075,5e-04
+4,0.3,1,"gap = delta, noisiest direction",0.002,0.002,0.001
+8,0.3,1,"gap = delta, noisiest direction",5e-04,0.002,0
+16,0.3,1,"gap = delta, noisiest direction",5e-04,0.0015,0
+4,0.6,1,"gap = delta, noisiest direction",0,0,0
+8,0.6,1,"gap = delta, noisiest direction",0,0,0
+16,0.6,1,"gap = delta, noisiest direction",0,0,0
+4,0.1,5,"gap = delta, noisiest direction",0,0,0
+8,0.1,5,"gap = delta, noisiest direction",0,0,0
+16,0.1,5,"gap = delta, noisiest direction",0,5e-04,0
+4,0.3,5,"gap = delta, noisiest direction",0,0,0
+8,0.3,5,"gap = delta, noisiest direction",0,0,0
+16,0.3,5,"gap = delta, noisiest direction",0,0.0075,0
+4,0.6,5,"gap = delta, noisiest direction",0,0,0
+8,0.6,5,"gap = delta, noisiest direction",0,0,0
+16,0.6,5,"gap = delta, noisiest direction",0,0,0
+4,0.1,30,"gap = delta, noisiest direction",0,0,0
+8,0.1,30,"gap = delta, noisiest direction",0,0,0
+16,0.1,30,"gap = delta, noisiest direction",0,5e-04,0
+4,0.3,30,"gap = delta, noisiest direction",0,0,0
+8,0.3,30,"gap = delta, noisiest direction",0,0,0
+16,0.3,30,"gap = delta, noisiest direction",0,0.006,0
+4,0.6,30,"gap = delta, noisiest direction",0,0,0
+8,0.6,30,"gap = delta, noisiest direction",0,0,0
+16,0.6,30,"gap = delta, noisiest direction",0,0,0
+4,0.1,1,"gap = delta, random direction",0,0,0
+8,0.1,1,"gap = delta, random direction",0,0,0
+16,0.1,1,"gap = delta, random direction",0,0,0
+4,0.3,1,"gap = delta, random direction",0,0,0
+8,0.3,1,"gap = delta, random direction",0,0,0
+16,0.3,1,"gap = delta, random direction",0,0,0
+4,0.6,1,"gap = delta, random direction",0,0,0
+8,0.6,1,"gap = delta, random direction",0,0,0
+16,0.6,1,"gap = delta, random direction",0,0,0
+4,0.1,5,"gap = delta, random direction",0,0,0
+8,0.1,5,"gap = delta, random direction",0,0,0
+16,0.1,5,"gap = delta, random direction",0,0,0
+4,0.3,5,"gap = delta, random direction",0,0,0
+8,0.3,5,"gap = delta, random direction",0,0,0
+16,0.3,5,"gap = delta, random direction",0,0,0
+4,0.6,5,"gap = delta, random direction",0,0,0
+8,0.6,5,"gap = delta, random direction",0,0,0
+16,0.6,5,"gap = delta, random direction",0,0,0
+4,0.1,30,"gap = delta, random direction",0,0,0
+8,0.1,30,"gap = delta, random direction",0,0,0
+16,0.1,30,"gap = delta, random direction",0,0,0
+4,0.3,30,"gap = delta, random direction",0,0,0
+8,0.3,30,"gap = delta, random direction",0,0,0
+16,0.3,30,"gap = delta, random direction",0,0,0
+4,0.6,30,"gap = delta, random direction",0,0,0
+8,0.6,30,"gap = delta, random direction",0,0,0
+16,0.6,30,"gap = delta, random direction",0,0,0
+4,0.1,1,"gap = 1.5 delta",0.002,0.002,0.001
+8,0.1,1,"gap = 1.5 delta",0,0,0
+16,0.1,1,"gap = 1.5 delta",0,0,0
+4,0.3,1,"gap = 1.5 delta",0.002,0.002,0.0015
+8,0.3,1,"gap = 1.5 delta",5e-04,5e-04,0
+16,0.3,1,"gap = 1.5 delta",0,5e-04,0
+4,0.6,1,"gap = 1.5 delta",0,0,0
+8,0.6,1,"gap = 1.5 delta",0,0,0
+16,0.6,1,"gap = 1.5 delta",0,0,0
+4,0.1,5,"gap = 1.5 delta",0,0,0
+8,0.1,5,"gap = 1.5 delta",0,0,0
+16,0.1,5,"gap = 1.5 delta",0,0,0
+4,0.3,5,"gap = 1.5 delta",0,0,0
+8,0.3,5,"gap = 1.5 delta",0,0,0
+16,0.3,5,"gap = 1.5 delta",0,0,0
+4,0.6,5,"gap = 1.5 delta",0,0,0
+8,0.6,5,"gap = 1.5 delta",0,0,0
+16,0.6,5,"gap = 1.5 delta",0,0,0
+4,0.1,30,"gap = 1.5 delta",0,0,0
+8,0.1,30,"gap = 1.5 delta",0,0,0
+16,0.1,30,"gap = 1.5 delta",0,0,0
+4,0.3,30,"gap = 1.5 delta",0,0,0
+8,0.3,30,"gap = 1.5 delta",0,0,0
+16,0.3,30,"gap = 1.5 delta",0,0,0
+4,0.6,30,"gap = 1.5 delta",0,0,0
+8,0.6,30,"gap = 1.5 delta",0,0,0
+16,0.6,30,"gap = 1.5 delta",0,0,0
+4,0.1,1,"no gap",0.042,0.0445,0.0165
+8,0.1,1,"no gap",0.3395,0.4825,0.0285
+16,0.1,1,"no gap",0.958,0.9815,0.3055
+4,0.3,1,"no gap",0.003,0.003,5e-04
+8,0.3,1,"no gap",0.001,0.0015,0
+16,0.3,1,"no gap",0.0025,0.007,0
+4,0.6,1,"no gap",5e-04,5e-04,0
+8,0.6,1,"no gap",0,0,0
+16,0.6,1,"no gap",0,0,0
+4,0.1,5,"no gap",0,0,0
+8,0.1,5,"no gap",0.6195,0.9265,0.0225
+16,0.1,5,"no gap",1,1,0.996
+4,0.3,5,"no gap",0,0,0
+8,0.3,5,"no gap",0,0,0
+16,0.3,5,"no gap",5e-04,0.1295,0
+4,0.6,5,"no gap",0,0,0
+8,0.6,5,"no gap",0,0,0
+16,0.6,5,"no gap",0,0,0
+4,0.1,30,"no gap",0,0,0
+8,0.1,30,"no gap",0.8435,0.988,0.041
+16,0.1,30,"no gap",1,1,1
+4,0.3,30,"no gap",0,0,0
+8,0.3,30,"no gap",0,0,0
+16,0.3,30,"no gap",0,0.435,0
+4,0.6,30,"no gap",0,0,0
+8,0.6,30,"no gap",0,0,0
+16,0.6,30,"no gap",0,0,0
+4,0.1,1,"same side: no gap, bias 1",0.043,0.048,0.015
+8,0.1,1,"same side: no gap, bias 1",0.345,0.4865,0.041
+16,0.1,1,"same side: no gap, bias 1",0.9485,0.9815,0.318
+4,0.3,1,"same side: no gap, bias 1",0.003,0.003,0.002
+8,0.3,1,"same side: no gap, bias 1",0,0.0015,0
+16,0.3,1,"same side: no gap, bias 1",0.001,0.005,0
+4,0.6,1,"same side: no gap, bias 1",0,0,0
+8,0.6,1,"same side: no gap, bias 1",0,0,0
+16,0.6,1,"same side: no gap, bias 1",0,0,0
+4,0.1,5,"same side: no gap, bias 1",0,0,0
+8,0.1,5,"same side: no gap, bias 1",0.6035,0.9125,0.014
+16,0.1,5,"same side: no gap, bias 1",1,1,0.9985
+4,0.3,5,"same side: no gap, bias 1",0,0,0
+8,0.3,5,"same side: no gap, bias 1",0,0,0
+16,0.3,5,"same side: no gap, bias 1",5e-04,0.1275,0
+4,0.6,5,"same side: no gap, bias 1",0,0,0
+8,0.6,5,"same side: no gap, bias 1",0,0,0
+16,0.6,5,"same side: no gap, bias 1",0,0,0
+4,0.1,30,"same side: no gap, bias 1",0,0,0
+8,0.1,30,"same side: no gap, bias 1",0.8385,0.9815,0.0415
+16,0.1,30,"same side: no gap, bias 1",1,1,1
+4,0.3,30,"same side: no gap, bias 1",0,0,0
+8,0.3,30,"same side: no gap, bias 1",0,0,0
+16,0.3,30,"same side: no gap, bias 1",0,0.4405,0
+4,0.6,30,"same side: no gap, bias 1",0,0,0
+8,0.6,30,"same side: no gap, bias 1",0,0,0
+16,0.6,30,"same side: no gap, bias 1",0,0,0
+4,0.1,1,"never meet: gap 1",0,0,0
+8,0.1,1,"never meet: gap 1",0,0,0
+16,0.1,1,"never meet: gap 1",0,0,0
+4,0.3,1,"never meet: gap 1",0,0,0
+8,0.3,1,"never meet: gap 1",0,0,0
+16,0.3,1,"never meet: gap 1",0,0,0
+4,0.6,1,"never meet: gap 1",0,0,0
+8,0.6,1,"never meet: gap 1",0,0,0
+16,0.6,1,"never meet: gap 1",0,0,0
+4,0.1,5,"never meet: gap 1",0,0,0
+8,0.1,5,"never meet: gap 1",0,0,0
+16,0.1,5,"never meet: gap 1",0,0,0
+4,0.3,5,"never meet: gap 1",0,0,0
+8,0.3,5,"never meet: gap 1",0,0,0
+16,0.3,5,"never meet: gap 1",0,0,0
+4,0.6,5,"never meet: gap 1",0,0,0
+8,0.6,5,"never meet: gap 1",0,0,0
+16,0.6,5,"never meet: gap 1",0,0,0
+4,0.1,30,"never meet: gap 1",0,0,0
+8,0.1,30,"never meet: gap 1",0,0,0
+16,0.1,30,"never meet: gap 1",0,0,0
+4,0.3,30,"never meet: gap 1",0,0,0
+8,0.3,30,"never meet: gap 1",0,0,0
+16,0.3,30,"never meet: gap 1",0,0,0
+4,0.6,30,"never meet: gap 1",0,0,0
+8,0.6,30,"never meet: gap 1",0,0,0
+16,0.6,30,"never meet: gap 1",0,0,0
