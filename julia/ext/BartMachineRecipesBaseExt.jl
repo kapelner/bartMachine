@@ -86,10 +86,16 @@ end
                     seriestype := :scatter
                     colors, shapes = field(layer, "colors", []), field(layer, "shapes", [])
                     shape = field(layer, "shape", "circle")
-                    open = isempty(shapes) ? shape == "open_circle" : false
+                    background = minimal ? "#FFFFFF" : "#EBEBEB"
+                    # which marks are open: all, none or, where the points have shapes of their own (variables that were not selected), some
+                    open = isempty(shapes) ? shape == "open_circle" : any(==("open_circle"), shapes)
                     markershape := isempty(shapes) ? SHAPES[shape] : [SHAPES[s] for s in shapes]
                     markersize := marker_size(size)
-                    markercolor := open ? (minimal ? "#FFFFFF" : "#EBEBEB") : isempty(colors) ? color : colors
+                    markercolor := if isempty(shapes)
+                        open ? background : isempty(colors) ? color : colors
+                    else
+                        [s == "open_circle" ? background : isempty(colors) ? color : colors[i] for (i, s) in enumerate(shapes)]
+                    end
                     markeralpha := alpha  # of an open one too: GR draws the outline with it
                     markerstrokecolor := isempty(colors) ? color : colors
                     markerstrokewidth := open || shape in ("cross", "star") ? 1 : 0

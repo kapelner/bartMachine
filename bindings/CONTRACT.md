@@ -221,7 +221,7 @@ language calls a data frame (or a record of arrays), and keep the rest as vector
 | `check_systematic_error_regions` | `table`: `region`, `n`, `mean_error`, `lower`, `upper`, `statistic`, `p_value`, `share_of_mse` | `errors`, `region_of_record` (from 1) |
 | `check_extrapolation` | `table`: `dissimilarity`, `flagged`, `nearest`, `outside` | `threshold`, `training`, `weights` (per name in `features`) |
 
-`folds` (one per training row, from 1) is there where folds were used. NaN is the language's missing value; `flagged` of extrapolation is a truth value or missing. Regions, folds and `nearest` count from 1 in C;
+`folds` (one per training row, from 1) is there where folds were used, but, as in R, not of `check_posterior_predictive` and `check_causal_assumptions`. NaN is the language's missing value; `flagged` of extrapolation is a truth value or missing. Regions, folds and `nearest` count from 1 in C;
 a language that counts from 0 gives `nearest`, which is an index of a row, in its own way and says so, and leaves the numbers of folds and regions as they are. What else the results have (`check`, `conf_level`, `shown_levels`,
 `treatment`, `sd_y`, `propensity_source`, `estimand`) is for the text and the figures, and need not be offered.
 
