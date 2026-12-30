@@ -5797,7 +5797,13 @@ fmt.Println(Must(bartMachineCV.Model.CheckCalibration(ctx, x, checking)))
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab calibration_automobile: R 1769 -->
+```matlab
+calibration = checkCalibration(bart_machine_cv, X, 'Seed', 1, 'Plot', false);
+disp(calibration)
+t = calibration.Table;
+check(1769, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+```
+<!-- R: 1769 -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -5862,7 +5868,17 @@ SavePNG("calibration_negative_binomial.png", Must(negativeBinomial.CheckCalibrat
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab calibration_counts: R 1790 -->
+```matlab
+[X_count, y_count] = withoutField(readCsv(fullfile(DATA, 'counts.csv')), 'y');
+poisson = bartmachine.bartMachineCount(X_count, y_count, 'Seed', 1, 'NumChains', 4);
+negativeBinomial = bartmachine.bartMachineCount(X_count, y_count, 'Family', 'negative_binomial', 'Seed', 1, 'NumChains', 4);
+calibration = checkCalibration(poisson, X_count, 'Seed', 1);
+disp(calibration)
+t = calibration.Table;
+check(1790, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+checkCalibration(negativeBinomial, X_count, 'Seed', 1);
+```
+<!-- R: 1790 -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -5951,7 +5967,13 @@ fmt.Println(Must(poisson.CheckPosteriorPredictive(ctx, xCount, simulating)))
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab posterior_predictive: R 1848 -->
+```matlab
+predictive = checkPosteriorPredictive(poisson, X_count, 'Seed', 1, 'Plot', false);
+disp(predictive)
+t = predictive.Table;
+check(1848, 'table', [t.observed, t.mean, t.lower, t.upper, t.p_value, t.num_draws]');
+```
+<!-- R: 1848 -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -6011,7 +6033,13 @@ for _, model := range []*bartmachine.WrapperModel{poisson, negativeBinomial} {
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab log_density: R 1868 -->
+```matlab
+densities = {logPredictiveDensity(poisson, X_count, 'Seed', 1), logPredictiveDensity(negativeBinomial, X_count, 'Seed', 1)};
+for i = 1:2, disp(densities{i}), end
+densityRow = @(t) [t.log_density, t.se, t.mean, t.n];
+check(1868, 'table', [densityRow(densities{1}.Table), densityRow(densities{2}.Table)]);
+```
+<!-- R: 1868 -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -6084,7 +6112,17 @@ for i, region := range regions.Region {
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab error_regions: R 1890 -->
+```matlab
+[X_region, y_region] = withoutField(readCsv(fullfile(DATA, 'error_regions.csv')), 'y');
+x1Only = struct('x1', X_region.x1);
+withoutX2X3 = bartmachine.bartMachine(x1Only, y_region, 'Seed', 1, 'NumChains', 4);
+regions = checkSystematicErrorRegions(withoutX2X3, x1Only, 'SearchIn', X_region, 'Seed', 1, 'Plot', false);
+t = regions.Table;
+fprintf('%29s %3s %10s %7s\n', 'region', 'n', 'mean_error', 'p_value');
+for i = 1:numel(t.n), fprintf('%29s %3d %10.7f %7.3f\n', t.region{i}, t.n(i), t.mean_error(i), t.p_value(i)); end
+check(1890, 'table', [t.n, t.mean_error, t.p_value]');
+```
+<!-- R: 1890 -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -6150,7 +6188,16 @@ fmt.Println(Must(bartMachineCV.Model.CheckExtrapolation(ctx, x, newCars.Table(),
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab extrapolation: R 1921 -->
+```matlab
+newCars = rowsOf(X, 1:3);
+newCars.horsepower = [100; 200; 600];
+newCars.width = [66; 66; 90];
+extrapolation = checkExtrapolation(bart_machine_cv, X, newCars, 'Plot', false);
+disp(extrapolation)
+t = extrapolation.Table;
+check(1921, 'table', [t.dissimilarity, t.nearest]');
+```
+<!-- R: 1921 -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -11615,7 +11662,13 @@ SavePNG("calibration_pima.png", calibration.Figure, nil, 800, 600)
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab calibration_pima: R 3648 -->
+```matlab
+calibration = checkCalibration(bart_machine_cv, X, 'Seed', 1);
+disp(calibration)
+t = calibration.Table;
+check(3648, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+```
+<!-- R: 3648 -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -12329,7 +12382,26 @@ SavePNG("causal_sensitivity.png", assumptions.Figures.Sensitivity, nil, 800, 600
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab causal_assumptions: R 3953 3962 3970 -->
+```matlab
+assumptions = checkCausalAssumptions(causal, struct('x1', causalData.x1, 'x2', causalData.x2), 'Seed', 1, 'Plot', false);
+b = assumptions.Balance;
+fprintf('%9s %12s %19s\n', 'covariate', 'difference', 'weighted_difference');
+for i = 1:2, fprintf('%9s %12.9f %19.9f\n', b.covariate{i}, b.difference(i), b.weighted_difference(i)); end
+check(3953, 'balance', [b.difference, b.weighted_difference]');
+
+s = assumptions.Sensitivity;
+ate = [s.estimate(1), s.lower(1), s.strength_estimate(1), s.strength_interval(1)];   % the first row: ATE
+fprintf('\n%8s %8s %17s %17s\n', 'estimate', 'lower', 'strength_estimate', 'strength_interval');
+fprintf('%8.7g %8.7g %17.7g %17.7g\n', ate);
+check(3962, 'sensitivity', ate);
+
+b = assumptions.Benchmarks;
+fprintf('\n%9s %11s %9s %11s\n', 'covariate', 'difference', 'effect', 'bias');
+for i = 1:2, fprintf('%9s %11.8f %9.7f %11.8f\n', b.covariate{i}, b.difference(i), b.effect(i), b.bias(i)); end
+check(3970, 'benchmarks', [b.difference, b.effect, b.bias]');
+plot(assumptions, 'sensitivity');
+```
+<!-- R: 3953 3962 3970 -->
 
 <!-- end only -->
 <!-- only stata -->
@@ -13263,7 +13335,15 @@ fmt.Println(Must(surv.CheckSurvivalPredictions(ctx, lung.Without("time", "status
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab survival_predictions: R 4134 -->
+```matlab
+survivalCheck = checkSurvivalPredictions(surv, lungX, 'Seed', 1, 'Plot', false);
+disp(survivalCheck)
+s = survivalCheck.Summary;   % the concordance, the Brier score, that of the Kaplan-Meier curve, and the scaled one
+check(4134, 'concordance', [s.estimate(1), s.lower(1), s.upper(1)]); check(4134, 'brier', s.estimate(2:4));
+g = survivalCheck.RiskGroups;
+check(4134, 'risk_groups', [g.n, g.observed, g.expected, g.statistic, g.p_value]');
+```
+<!-- R: 4134 -->
 
 <!-- end only -->
 <!-- only stata -->

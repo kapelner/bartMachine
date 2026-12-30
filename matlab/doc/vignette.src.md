@@ -649,7 +649,13 @@ If the predictive distribution is right, a central interval of *every* level con
 and 1 (Gneiting, Balabdaoui and Raftery 2007). `checkCalibration` computes the PIT of every row and tests its uniformity. For the cross-validated
 model of the automobile data:
 
-<!-- TODO matlab calibration_automobile: R 1769 -->
+```matlab
+calibration = checkCalibration(bart_machine_cv, X, 'Seed', 1, 'Plot', false);
+disp(calibration)
+t = calibration.Table;
+check(1769, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+```
+<!-- R: 1769 -->
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
@@ -661,7 +667,17 @@ errors, where a test of normal residuals does not apply, and for counts. We use 
 Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in
 `data/counts.csv`), vary more than a Poisson distribution allows:
 
-<!-- TODO matlab calibration_counts: R 1790 -->
+```matlab
+[X_count, y_count] = withoutField(readCsv(fullfile(DATA, 'counts.csv')), 'y');
+poisson = bartmachine.bartMachineCount(X_count, y_count, 'Seed', 1, 'NumChains', 4);
+negativeBinomial = bartmachine.bartMachineCount(X_count, y_count, 'Family', 'negative_binomial', 'Seed', 1, 'NumChains', 4);
+calibration = checkCalibration(poisson, X_count, 'Seed', 1);
+disp(calibration)
+t = calibration.Table;
+check(1790, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+checkCalibration(negativeBinomial, X_count, 'Seed', 1);
+```
+<!-- R: 1790 -->
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
 the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has $p = 0.90$, and the 95% intervals contain 94%.
@@ -679,7 +695,13 @@ the 5% level and found overdispersed counts always.
 A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
 statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, `checkPosteriorPredictive` gives:
 
-<!-- TODO matlab posterior_predictive: R 1848 -->
+```matlab
+predictive = checkPosteriorPredictive(poisson, X_count, 'Seed', 1, 'Plot', false);
+disp(predictive)
+t = predictive.Table;
+check(1848, 'table', [t.observed, t.mean, t.lower, t.upper, t.p_value, t.num_draws]');
+```
+<!-- R: 1848 -->
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
 (smallest $p$-value 0.79). `'Statistics'` takes other choices, also a function of yours. By default the simulated responses are in sample, since
@@ -688,7 +710,13 @@ out-of-fold ones, which need `'KFolds'` fits, found the same faults about equall
 To choose between models that differ in their noise, `logPredictiveDensity` adds up the logarithms of the densities that the models of the other folds
 give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
 
-<!-- TODO matlab log_density: R 1868 -->
+```matlab
+densities = {logPredictiveDensity(poisson, X_count, 'Seed', 1), logPredictiveDensity(negativeBinomial, X_count, 'Seed', 1)};
+for i = 1:2, disp(densities{i}), end
+densityRow = @(t) [t.log_density, t.se, t.mean, t.n];
+check(1868, 'table', [densityRow(densities{1}.Table), densityRow(densities{2}.Table)]);
+```
+<!-- R: 1868 -->
 
 The same seed gives both models the same folds, so the two can be compared row by row: `Pointwise` of a result has the log density of every one. The
 negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
@@ -702,7 +730,17 @@ same tree is fitted to the errors with random signs. For the automobile data no 
 is given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is $2 x_1$ plus 3 where
 $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 
-<!-- TODO matlab error_regions: R 1890 -->
+```matlab
+[X_region, y_region] = withoutField(readCsv(fullfile(DATA, 'error_regions.csv')), 'y');
+x1Only = struct('x1', X_region.x1);
+withoutX2X3 = bartmachine.bartMachine(x1Only, y_region, 'Seed', 1, 'NumChains', 4);
+regions = checkSystematicErrorRegions(withoutX2X3, x1Only, 'SearchIn', X_region, 'Seed', 1, 'Plot', false);
+t = regions.Table;
+fprintf('%29s %3s %10s %7s\n', 'region', 'n', 'mean_error', 'p_value');
+for i = 1:numel(t.n), fprintf('%29s %3d %10.7f %7.3f\n', t.region{i}, t.n(i), t.mean_error(i), t.p_value(i)); end
+check(1890, 'table', [t.n, t.mean_error, t.p_value]');
+```
+<!-- R: 1890 -->
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. `checkCalibration` finds nothing wrong with
 this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. `'SearchIn'` is what finds the region, as the errors do not depend
@@ -718,7 +756,16 @@ training row relative to the average distance between training rows, in which ea
 index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range. Three new
 cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
 
-<!-- TODO matlab extrapolation: R 1921 -->
+```matlab
+newCars = rowsOf(X, 1:3);
+newCars.horsepower = [100; 200; 600];
+newCars.width = [66; 66; 90];
+extrapolation = checkExtrapolation(bart_machine_cv, X, newCars, 'Plot', false);
+disp(extrapolation)
+t = extrapolation.Table;
+check(1921, 'table', [t.dissimilarity, t.nearest]');
+```
+<!-- R: 1921 -->
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
 narrow its interval.
@@ -1314,7 +1361,13 @@ check(3629, 'ci', ci');
 Whether the probabilities mean what they say is checked by `checkCalibration` (see *Calibration* above). For classification it compares the predicted
 probability of the target level with its observed share:
 
-<!-- TODO matlab calibration_pima: R 3648 -->
+```matlab
+calibration = checkCalibration(bart_machine_cv, X, 'Seed', 1);
+disp(calibration)
+t = calibration.Table;
+check(3648, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+```
+<!-- R: 3648 -->
 
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
 positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
@@ -1419,7 +1472,26 @@ covariates that the adjustment balances, and no unmeasured confounder. `checkCau
 no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average effect
 (ATE), and the observed covariates as benchmarks:
 
-<!-- TODO matlab causal_assumptions: R 3953 3962 3970 -->
+```matlab
+assumptions = checkCausalAssumptions(causal, struct('x1', causalData.x1, 'x2', causalData.x2), 'Seed', 1, 'Plot', false);
+b = assumptions.Balance;
+fprintf('%9s %12s %19s\n', 'covariate', 'difference', 'weighted_difference');
+for i = 1:2, fprintf('%9s %12.9f %19.9f\n', b.covariate{i}, b.difference(i), b.weighted_difference(i)); end
+check(3953, 'balance', [b.difference, b.weighted_difference]');
+
+s = assumptions.Sensitivity;
+ate = [s.estimate(1), s.lower(1), s.strength_estimate(1), s.strength_interval(1)];   % the first row: ATE
+fprintf('\n%8s %8s %17s %17s\n', 'estimate', 'lower', 'strength_estimate', 'strength_interval');
+fprintf('%8.7g %8.7g %17.7g %17.7g\n', ate);
+check(3962, 'sensitivity', ate);
+
+b = assumptions.Benchmarks;
+fprintf('\n%9s %11s %9s %11s\n', 'covariate', 'difference', 'effect', 'bias');
+for i = 1:2, fprintf('%9s %11.8f %9.7f %11.8f\n', b.covariate{i}, b.difference(i), b.effect(i), b.bias(i)); end
+check(3970, 'benchmarks', [b.difference, b.effect, b.bias]');
+plot(assumptions, 'sensitivity');
+```
+<!-- R: 3953 3962 3970 -->
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
 it is. Before weighting, the means of $x_1$ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves
@@ -1502,7 +1574,15 @@ Women die at about two thirds of the rate of men.
 
 **Checking the predictions.** `checkSurvivalPredictions` predicts every patient out of fold and compares with what happened:
 
-<!-- TODO matlab survival_predictions: R 4134 -->
+```matlab
+survivalCheck = checkSurvivalPredictions(surv, lungX, 'Seed', 1, 'Plot', false);
+disp(survivalCheck)
+s = survivalCheck.Summary;   % the concordance, the Brier score, that of the Kaplan-Meier curve, and the scaled one
+check(4134, 'concordance', [s.estimate(1), s.lower(1), s.upper(1)]); check(4134, 'brier', s.estimate(2:4));
+g = survivalCheck.RiskGroups;
+check(4134, 'risk_groups', [g.n, g.observed, g.expected, g.statistic, g.p_value]');
+```
+<!-- R: 4134 -->
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
