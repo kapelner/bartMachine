@@ -5770,7 +5770,12 @@ println!("{}", bart_machine_cv.model.check_calibration(&x, &checking)?);
 
 <!-- end only -->
 <!-- only java -->
-<!-- TODO java calibration_automobile: R 1769 -->
+<!-- R: 1769 -->
+```java
+CheckOptions checking = CheckOptions.builder().seed(1).build();
+System.out.print(bartMachineCv.checkCalibration(x, checking, run));
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only csharp -->
@@ -5849,7 +5854,20 @@ std::fs::write("calibration_negative_binomial.png", calibration.figure.as_ref().
 
 <!-- end only -->
 <!-- only java -->
-<!-- TODO java calibration_counts: R 1790 -->
+<!-- R: 1790 -->
+```java
+Frame countData = Frame.read(data.resolve("counts.csv"));
+DataTable xCount = countData.without("y").table();
+BartOptions countFits = BartOptions.builder().numChains(4).seed(1).build();
+WrapperModel poisson = Bart.bartMachineCount(xCount, countData.numbers("y"), countFits, WrapperOptions.defaults(), run);
+WrapperModel negativeBinomial = Bart.bartMachineCount(xCount, countData.numbers("y"), countFits,
+        WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).build(), run);
+ModelCheck calibration = poisson.checkCalibration(xCount, checking, run);
+System.out.print(calibration);
+calibration.figure().savePng(figures.resolve("calibration_poisson.png"), 600, 450);
+negativeBinomial.checkCalibration(xCount, checking, run).figure().savePng(figures.resolve("calibration_negative_binomial.png"), 600, 450);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only csharp -->
@@ -5942,7 +5960,11 @@ println!("{}", poisson.check_posterior_predictive(&x_count, &bartmachine::Poster
 
 <!-- end only -->
 <!-- only java -->
-<!-- TODO java posterior_predictive: R 1848 -->
+<!-- R: 1848 -->
+```java
+System.out.print(poisson.checkPosteriorPredictive(xCount, checking, run));
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only csharp -->
@@ -6014,7 +6036,19 @@ for (i, name) in ["poisson", "negative_binomial"].iter().enumerate() {
 
 <!-- end only -->
 <!-- only java -->
-<!-- TODO java log_density: R 1868 -->
+<!-- R: 1868 -->
+```java
+List<CheckTable> densities = Stream.of(poisson, negativeBinomial).map(m -> m.logPredictiveDensity(xCount, checking, run).table()).toList();
+List<String> logDensity = Tests.column(densities.stream().mapToDouble(t -> t.numbers("log_density")[0]));
+List<String> densitySe = Tests.column(densities.stream().mapToDouble(t -> t.numbers("se")[0]));
+List<String> meanDensity = Tests.column(densities.stream().mapToDouble(t -> t.numbers("mean")[0]));
+System.out.printf("%17s %11s %8s %9s %3s%n", "", "log_density", "se", "mean", "n");
+for (int i = 0; i < 2; i++) {
+    System.out.printf("%17s %11s %8s %9s %3.0f%n", List.of("poisson", "negative_binomial").get(i), logDensity.get(i), densitySe.get(i), meanDensity.get(i),
+            densities.get(i).numbers("n")[0]);
+}
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only csharp -->
@@ -6101,7 +6135,20 @@ for (i, region) in regions.region.iter().enumerate() {
 
 <!-- end only -->
 <!-- only java -->
-<!-- TODO java error_regions: R 1890 -->
+<!-- R: 1890 -->
+```java
+Frame regionData = Frame.read(data.resolve("error_regions.csv"));
+DataTable xRegion = regionData.without("x2", "x3", "y").table(); // x1 alone
+BartModel withoutX2X3 = Bart.bartMachine(xRegion, Response.numeric(regionData.numbers("y")), BartOptions.builder().numChains(4).seed(1).build(), run);
+CheckOptions searching = CheckOptions.builder().searchIn(regionData.without("y").table()).seed(1).build();
+CheckTable regions = withoutX2X3.checkSystematicErrorRegions(xRegion, searching, run).table();
+List<String> meanError = Tests.column(Arrays.stream(regions.numbers("mean_error"))), pValue = Tests.column(Arrays.stream(regions.numbers("p_value")));
+System.out.printf("%27s %3s %10s %7s%n", "region", "n", "mean_error", "p_value");
+for (int i = 0; i < regions.rows(); i++) {
+    System.out.printf("%27s %3.0f %10s %7s%n", regions.texts("region").get(i), regions.numbers("n")[i], meanError.get(i), pValue.get(i));
+}
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only csharp -->
@@ -6176,7 +6223,14 @@ println!("{}", bart_machine_cv.model.check_extrapolation(&x, &new_cars.table()?,
 
 <!-- end only -->
 <!-- only java -->
-<!-- TODO java extrapolation: R 1921 -->
+<!-- R: 1921 -->
+```java
+Frame newCars = xFrame.rows(0, 3);
+System.arraycopy(new String[] {"100", "200", "600"}, 0, newCars.texts("horsepower"), 0, 3);
+System.arraycopy(new String[] {"66", "66", "90"}, 0, newCars.texts("width"), 0, 3);
+System.out.print(bartMachineCv.checkExtrapolation(x, newCars.table(), true, run));
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only csharp -->
@@ -11647,7 +11701,13 @@ std::fs::write("calibration_pima.png", calibration.figure.as_ref().unwrap().png(
 
 <!-- end only -->
 <!-- only java -->
-<!-- TODO java calibration_pima: R 3648 -->
+<!-- R: 3648 -->
+```java
+ModelCheck pimaCalibration = bartMachinePima.checkCalibration(xPima, checking, run);
+System.out.print(pimaCalibration);
+pimaCalibration.figure().savePng(figures.resolve("calibration_pima.png"), 600, 450);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only csharp -->
@@ -12381,7 +12441,39 @@ std::fs::write("causal_sensitivity.png", assumptions.figures.as_ref().unwrap().s
 
 <!-- end only -->
 <!-- only java -->
-<!-- TODO java causal_assumptions: R 3953 3962 3970 -->
+<!-- R: 3953 -->
+```java
+ModelCheck assumptions = causal.checkCausalAssumptions(causalData.without("z", "y").table(), checking, run);
+CheckTable balance = assumptions.balance();
+List<String> difference = Tests.column(Arrays.stream(balance.numbers("difference")));
+List<String> weightedDifference = Tests.column(Arrays.stream(balance.numbers("weighted_difference")));
+System.out.printf("%9s %12s %19s%n", "covariate", "difference", "weighted_difference");
+for (int i = 0; i < balance.rows(); i++) {
+    System.out.printf("%9s %12s %19s%n", balance.texts("covariate").get(i), difference.get(i), weightedDifference.get(i));
+}
+```
+<!-- output -->
+
+<!-- R: 3962 -->
+```java
+CheckTable sensitivity = assumptions.sensitivity(); // its first row is the ATE
+for (String column : List.of("estimate", "lower", "strength_estimate", "strength_interval")) {
+    System.out.printf("%17s %s%n", column, Report.signif(sensitivity.numbers(column)[0], 7));
+}
+```
+<!-- output -->
+
+<!-- R: 3970 -->
+```java
+CheckTable benchmarks = assumptions.benchmarks();
+List<List<String>> strengths = Stream.of("difference", "effect", "bias").map(c -> Tests.column(Arrays.stream(benchmarks.numbers(c)))).toList();
+System.out.printf("%9s %11s %9s %11s%n", "covariate", "difference", "effect", "bias");
+for (int i = 0; i < benchmarks.rows(); i++) {
+    System.out.printf("%9s %11s %9s %11s%n", benchmarks.texts("covariate").get(i), strengths.get(0).get(i), strengths.get(1).get(i), strengths.get(2).get(i));
+}
+assumptions.figures().get("sensitivity").savePng(figures.resolve("causal_sensitivity.png"), 600, 450);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only csharp -->
@@ -13319,7 +13411,11 @@ println!("{}", surv.check_survival_predictions(&x, &bartmachine::SurvivalPredict
 
 <!-- end only -->
 <!-- only java -->
-<!-- TODO java survival_predictions: R 4134 -->
+<!-- R: 4134 -->
+```java
+System.out.print(surv.checkSurvivalPredictions(lungX, checking, run));
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only csharp -->
