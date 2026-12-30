@@ -5805,11 +5805,19 @@ ok = bartmachine:print(CVCalibration).
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby calibration_automobile: R 1769 -->
+```ruby
+calibration = bart_machine_cv.check_calibration(x, seed: 1, plot: false, num_threads: THREADS)
+check(1769, table: table_rows(calibration))
+puts calibration
+```
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript calibration_automobile: R 1769 -->
+```js
+const calibrationCv = await bartMachineCv.checkCalibration(X, { seed: 1, plot: false });
+check(1769, { table: tableRows(calibrationCv) });
+console.log(calibrationCv.text().trimEnd());
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -5821,7 +5829,12 @@ print(try bartMachineCv.checkCalibration(training: x, seed: 1, run: run), termin
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python calibration_automobile: R 1769 -->
+```python
+calibration = bart_machine_cv.check_calibration(X, seed=1, plot=False)
+check(1769, table=table_rows(calibration))
+print(calibration)
+```
+<!-- R: 1769 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -5939,11 +5952,32 @@ Save("calibration_negative_binomial.png", {ok, NegativeBinomialPlot}, 800, 600).
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby calibration_counts: R 1790 -->
+```ruby
+count_data = read("counts.csv")
+x_count, y_count = without(count_data, "y"), count_data["y"]
+poisson = BartMachine.bart_machine_count(x_count, y_count, seed: 1, num_chains: 4, num_threads: THREADS)
+negative_binomial = BartMachine.bart_machine_count(x_count, y_count, family: "negative_binomial", seed: 1, num_chains: 4, num_threads: THREADS)
+calibration = poisson.check_calibration(x_count, seed: 1, num_threads: THREADS)
+check(1790, table: table_rows(calibration))
+puts calibration
+picture(calibration.figure, "calibration_poisson", width: 800, height: 600)
+picture(negative_binomial.check_calibration(x_count, seed: 1, num_threads: THREADS).figure, "calibration_negative_binomial", width: 800, height: 600)
+```
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript calibration_counts: R 1790 -->
+```js
+const countData = readCsv(`${DATA}/counts.csv`);
+const XCount = without(countData, "y"), yCount = countData.y;
+const poisson = await bm.bartMachineCount(XCount, yCount, { seed: 1, numChains: 4 });
+const negativeBinomial = await bm.bartMachineCount(XCount, yCount, { family: "negative_binomial", seed: 1, numChains: 4 });
+const calibrationPoisson = await poisson.checkCalibration(XCount, { seed: 1 });
+const calibrationNegativeBinomial = await negativeBinomial.checkCalibration(XCount, { seed: 1 });
+check(1790, { table: tableRows(calibrationPoisson) });
+console.log(calibrationPoisson.text().trimEnd());
+await calibrationPoisson.figure.save("images/calibration_poisson.png", { width: 800, height: 600 });
+await calibrationNegativeBinomial.figure.save("images/calibration_negative_binomial.png", { width: 800, height: 600 });
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -5964,7 +5998,17 @@ try Report.save(try negativeBinomial.checkCalibration(training: xCount, seed: 1,
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python calibration_counts: R 1790 -->
+```python
+count_data = pd.read_csv(DATA / "counts.csv")
+X_count, y_count = count_data[["x1", "x2"]], count_data["y"]
+poisson = bm.bart_machine_count(X_count, y_count, seed=1, num_chains=4)
+negative_binomial = bm.bart_machine_count(X_count, y_count, family="negative_binomial", seed=1, num_chains=4)
+calibration = poisson.check_calibration(X_count, seed=1)   # draws the first figure
+check(1790, table=table_rows(calibration))
+print(calibration)
+negative_binomial.check_calibration(X_count, seed=1);      # the second
+```
+<!-- R: 1790 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -6062,11 +6106,19 @@ ok = bartmachine:print(PoissonPredictive).
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby posterior_predictive: R 1848 -->
+```ruby
+predictive = poisson.check_posterior_predictive(x_count, seed: 1, plot: false, num_threads: THREADS)
+check(1848, table: predictive.table.values_at("observed", "mean", "lower", "upper", "p_value", "num_draws").transpose)
+puts predictive
+```
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript posterior_predictive: R 1848 -->
+```js
+const predictive = await poisson.checkPosteriorPredictive(XCount, { seed: 1, plot: false });
+check(1848, { table: predictive.table.flatMap((t) => [t.observed, t.mean, t.lower, t.upper, t.p_value, t.num_draws]) });
+console.log(predictive.text().trimEnd());
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -6078,7 +6130,12 @@ print(try poisson.checkPosteriorPredictive(training: xCount, seed: 1, run: run),
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python posterior_predictive: R 1848 -->
+```python
+predictive = poisson.check_posterior_predictive(X_count, seed=1, plot=False)
+check(1848, table=pd.DataFrame(predictive.table)[["observed", "mean", "lower", "upper", "p_value", "num_draws"]].to_numpy())
+print(predictive)
+```
+<!-- R: 1848 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -6175,11 +6232,19 @@ ok = bartmachine:print(NegativeBinomialDensity).
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby log_density: R 1868 -->
+```ruby
+densities = [poisson, negative_binomial].map { |model| model.log_predictive_density(x_count, seed: 1, num_threads: THREADS) }
+check(1868, table: densities.map { |density| density.table.values_at("log_density", "se", "mean", "n") })
+puts densities
+```
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript log_density: R 1868 -->
+```js
+const densities = [await poisson.logPredictiveDensity(XCount, { seed: 1 }), await negativeBinomial.logPredictiveDensity(XCount, { seed: 1 })];
+check(1868, { table: densities.flatMap(({ table: [t] }) => [t.log_density, t.se, t.mean, t.n]) });
+for (const density of densities) console.log(density.text().trimEnd());
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -6193,7 +6258,13 @@ for model in [poisson, negativeBinomial] {
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python log_density: R 1868 -->
+```python
+densities = [model.log_predictive_density(X_count, seed=1) for model in (poisson, negative_binomial)]
+check(1868, table=[[density.table[name][0] for name in ("log_density", "se", "mean", "n")] for density in densities])
+for density in densities:
+    print(density)
+```
+<!-- R: 1868 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -6318,11 +6389,56 @@ ok.
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby error_regions: R 1890 -->
+<!-- helper -->
+```ruby
+# columns (by name) as R prints them: each number with the decimals that 7 significant digits of all the numbers of its column need
+def show_columns(columns)
+  cells = columns.map do |name, values|
+    next [name, *values] if values.first.is_a?(String)
+
+    decimals = values.map { |v| v.zero? ? 0 : format("%.*f", [6 - Math.log10(v.abs).floor, 0].max, v)[/\.(\d*?)0*\z/, 1].to_s.size }.max
+    [name, *values.map { |v| format("%.*f", decimals, v) }]
+  end
+  widths = cells.map { |column| column.map(&:size).max }
+  cells.transpose.each { |row| puts row.zip(widths).map { |cell, width| cell.rjust(width) }.join(" ") }
+end
+```
+
+```ruby
+region_data = read("error_regions.csv")
+x_region = region_data.slice("x1")
+without_x2_x3 = BartMachine.bart_machine(x_region, region_data["y"], seed: 1, num_chains: 4, num_threads: THREADS)
+regions = without_x2_x3.check_systematic_error_regions(x_region, search_in: without(region_data, "y"), seed: 1, plot: false, num_threads: THREADS).table
+check(1890, table: regions.values_at("n", "mean_error", "p_value").transpose)
+show_columns(regions.slice("region", "n", "mean_error", "p_value"))
+```
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript error_regions: R 1890 -->
+<!-- helper -->
+```js
+// columns of a table as R prints them: each number with the decimals that 7 significant digits of all the numbers of its column need
+function showColumns(records, names) {
+  const cells = names.map((name) => {
+    const values = records.map((record) => record[name]);
+    if (typeof values[0] === "string") return [name, ...values];
+    const digits = values.map((v) => (v === 0 ? "0" : v.toFixed(Math.max(0, 6 - Math.floor(Math.log10(Math.abs(v)))))));
+    const decimals = Math.max(...digits.map((text) => (text.split(".")[1] ?? "").replace(/0+$/, "").length));
+    return [name, ...values.map((v) => v.toFixed(decimals))];
+  });
+  const widths = cells.map((column) => Math.max(...column.map((cell) => cell.length)));
+  for (const i of range(0, records.length + 1)) console.log(cells.map((column, j) => column[i].padStart(widths[j])).join(" "));
+}
+```
+
+```js
+const regionData = readCsv(`${DATA}/error_regions.csv`);
+const XRegion = { x1: regionData.x1 };
+const withoutX2X3 = await bm.bartMachine(XRegion, regionData.y, { seed: 1, numChains: 4 });
+const regions = await withoutX2X3.checkSystematicErrorRegions(XRegion, { searchIn: without(regionData, "y"), seed: 1, plot: false });
+check(1890, { table: regions.table.flatMap((t) => [t.n, t.mean_error, t.p_value]) });
+showColumns(regions.table, ["region", "n", "mean_error", "p_value"]);
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -6355,7 +6471,27 @@ printColumns([("region", try regions.texts("region")), ("n", try regions.numbers
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python error_regions: R 1890 -->
+<!-- helper -->
+```python
+def r_table(table, names):
+    # columns of a table as R prints them: each number with the decimals that 7 significant digits of all the numbers of its column need
+    def r_column(values):
+        if isinstance(values[0], str):
+            return values
+        digits = [f"{v:.{max(0, 6 - int(np.floor(np.log10(abs(v)))))}f}" for v in values if v != 0]
+        decimals = max((len(text.partition(".")[2].rstrip("0")) for text in digits), default=0)
+        return [f"{v:.{decimals}f}" for v in values]
+    return pd.DataFrame({name: r_column(table[name]) for name in names}).to_string(index=False)
+```
+
+```python
+region_data = pd.read_csv(DATA / "error_regions.csv")
+without_x2_x3 = bm.bart_machine(region_data[["x1"]], region_data["y"], seed=1, num_chains=4)
+regions = without_x2_x3.check_systematic_error_regions(region_data[["x1"]], search_in=region_data[["x1", "x2", "x3"]], seed=1, plot=False)
+check(1890, table=pd.DataFrame(regions.table)[["n", "mean_error", "p_value"]].to_numpy())
+print(r_table(regions.table, ["region", "n", "mean_error", "p_value"]))
+```
+<!-- R: 1890 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -6445,11 +6581,22 @@ ok = bartmachine:print(Extrapolation).
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby extrapolation: R 1921 -->
+```ruby
+new_cars = rows(x, 0...3).merge("horsepower" => [100, 200, 600], "width" => [66, 66, 90])
+extrapolation = bart_machine_cv.check_extrapolation(x, new_cars, plot: false, num_threads: THREADS)
+nearest = extrapolation.table["nearest"].map { |row| row + 1 }   # R counts rows from 1
+check(1921, table: extrapolation.table["dissimilarity"].zip(nearest))
+puts extrapolation
+```
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript extrapolation: R 1921 -->
+```js
+const newCars = { ...rows(X, range(0, 3)), horsepower: [100, 200, 600], width: [66, 66, 90] };
+const extrapolation = await bartMachineCv.checkExtrapolation(X, newCars, { plot: false });
+check(1921, { table: extrapolation.table.flatMap((t) => [t.dissimilarity, t.nearest + 1]) });   // R counts rows from 1
+console.log(extrapolation.text().trimEnd());
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -6464,7 +6611,13 @@ print(try bartMachineCv.checkExtrapolation(training: x, newData: try newCars.tab
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python extrapolation: R 1921 -->
+```python
+new_cars = X.iloc[:3].assign(horsepower=[100, 200, 600], width=[66, 66, 90])
+extrapolation = bart_machine_cv.check_extrapolation(X, new_cars, plot=False)
+check(1921, table=[[d, row + 1] for d, row in zip(extrapolation.table["dissimilarity"], extrapolation.table["nearest"])])   # R counts rows from 1
+print(extrapolation)
+```
+<!-- R: 1921 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -11947,11 +12100,21 @@ Save("calibration_pima.png", {ok, PimaPlot}, 800, 600).
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby calibration_pima: R 3648 -->
+```ruby
+calibration = bart_machine_cv.check_calibration(x, seed: 1, num_threads: THREADS)
+check(3648, table: table_rows(calibration))
+puts calibration
+picture(calibration.figure, "calibration_pima", width: 800, height: 600)
+```
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript calibration_pima: R 3648 -->
+```js
+const calibrationPima = await bartMachineCv.checkCalibration(X, { seed: 1 });
+check(3648, { table: tableRows(calibrationPima) });
+console.log(calibrationPima.text().trimEnd());
+await calibrationPima.figure.save("images/calibration_pima.png", { width: 800, height: 600 });
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -11965,7 +12128,12 @@ try Report.save(pimaCalibration.figure!, "calibration_pima.png", 800, 600)
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python calibration_pima: R 3648 -->
+```python
+calibration = bart_machine_cv.check_calibration(X, seed=1)
+check(3648, table=table_rows(calibration))
+print(calibration)
+```
+<!-- R: 3648 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -12798,11 +12966,36 @@ Save("causal_sensitivity.png", {ok, SensitivityPlot}, 800, 600).
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby causal_assumptions: R 3953 3962 3970 -->
+```ruby
+assumptions = causal.check_causal_assumptions(causal_data.slice("x1", "x2"), seed: 1, num_threads: THREADS)
+balance, benchmarks = assumptions.balance, assumptions.benchmarks
+ate = assumptions.sensitivity.slice("estimate", "lower", "strength_estimate", "strength_interval").transform_values { |v| v.first(1) }   # its first row
+check(3953, balance: balance.values_at("difference", "weighted_difference").transpose)
+check(3962, sensitivity: ate.values)
+check(3970, benchmarks: benchmarks.values_at("difference", "effect", "bias").transpose)
+show_columns(balance.slice("covariate", "difference", "weighted_difference"))
+puts
+show_columns(ate)
+puts
+show_columns(benchmarks.slice("covariate", "difference", "effect", "bias"))
+picture(assumptions.figures["sensitivity"], "causal_sensitivity", width: 800, height: 600)
+```
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript causal_assumptions: R 3953 3962 3970 -->
+```js
+const assumptions = await causal.checkCausalAssumptions({ x1: causalData.x1, x2: causalData.x2 }, { seed: 1 });
+const ate = assumptions.sensitivity[0];
+check(3953, { balance: assumptions.balance.flatMap((t) => [t.difference, t.weighted_difference]) });
+check(3962, { sensitivity: [ate.estimate, ate.lower, ate.strength_estimate, ate.strength_interval] });
+check(3970, { benchmarks: assumptions.benchmarks.flatMap((t) => [t.difference, t.effect, t.bias]) });
+showColumns(assumptions.balance, ["covariate", "difference", "weighted_difference"]);
+console.log("");
+showColumns([ate], ["estimate", "lower", "strength_estimate", "strength_interval"]);
+console.log("");
+showColumns(assumptions.benchmarks, ["covariate", "difference", "effect", "bias"]);
+await assumptions.figures.sensitivity.save("images/causal_sensitivity.png", { width: 800, height: 600 });
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -12833,7 +13026,27 @@ try Report.save(assumptions.figures["sensitivity"]!, "causal_sensitivity.png", 8
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python causal_assumptions: R 3953 3962 3970 -->
+```python
+assumptions = causal.check_causal_assumptions(X, seed=1, plot=False)
+check(3953, balance=pd.DataFrame(assumptions.balance)[["difference", "weighted_difference"]].to_numpy())
+print(r_table(assumptions.balance, ["covariate", "difference", "weighted_difference"]))
+```
+<!-- R: 3953 -->
+
+```python
+ate = {name: values[:1] for name, values in assumptions.sensitivity.items()}   # the first row: the average effect
+strength = ["estimate", "lower", "strength_estimate", "strength_interval"]
+check(3962, sensitivity=[ate[name][0] for name in strength])
+print(r_table(ate, strength))
+```
+<!-- R: 3962 -->
+
+```python
+check(3970, benchmarks=pd.DataFrame(assumptions.benchmarks)[["difference", "effect", "bias"]].to_numpy())
+print(r_table(assumptions.benchmarks, ["covariate", "difference", "effect", "bias"]))
+assumptions.figures["sensitivity"].draw();
+```
+<!-- R: 3970 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -13776,11 +13989,26 @@ ok = bartmachine:print(SurvivalCheck).
 
 <!-- end only -->
 <!-- only ruby -->
-<!-- TODO ruby survival_predictions: R 4134 -->
+```ruby
+followed = surv.check_survival_predictions(x, seed: 1, plot: false, num_threads: THREADS)
+measures = followed.summary
+check(4134, concordance: measures.values_at("estimate", "lower", "upper").map(&:first), brier: measures["estimate"].drop(1),
+            risk_groups: followed.risk_groups.values_at("n", "observed", "expected", "statistic", "p_value").transpose)
+puts followed
+```
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript survival_predictions: R 4134 -->
+```js
+const followed = await surv.checkSurvivalPredictions(lungX, { seed: 1, plot: false });
+const [concordance, ...brier] = followed.summary;
+check(4134, {
+  concordance: [concordance.estimate, concordance.lower, concordance.upper],
+  brier: brier.map((t) => t.estimate),
+  risk_groups: followed.riskGroups.flatMap((t) => [t.n, t.observed, t.expected, t.statistic, t.p_value]),
+});
+console.log(followed.text().trimEnd());
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -13792,7 +14020,14 @@ print(try surv.checkSurvivalPredictions(training: lungX, seed: 1, run: run), ter
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python survival_predictions: R 4134 -->
+```python
+followed = surv.check_survival_predictions(X, seed=1, plot=False)
+measures, risk_groups = pd.DataFrame(followed.summary), pd.DataFrame(followed.risk_groups)
+check(4134, concordance=measures.loc[0, ["estimate", "lower", "upper"]], brier=measures["estimate"][1:],
+      risk_groups=risk_groups[["n", "observed", "expected", "statistic", "p_value"]].to_numpy())
+print(followed)
+```
+<!-- R: 4134 -->
 
 <!-- end only -->
 <!-- only matlab -->
