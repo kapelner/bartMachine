@@ -88,7 +88,7 @@ const MC_RESPONSES = Dict("log" => MC.time, "log_parts" => MC.time, "censored" =
 new_of(name) = (; new_data = training_of(name), new_y = reverse(get(MC_RESPONSES, name, MC.y)),
     (name in ("poisson", "negative_binomial") ? (; new_exposure = 1 .+ MC.X.x2) : name == "censored" ? (; new_y_upper = reverse(MC.upper)) : (;))...)
 quiet = (; plot = false, seed = 3)
-message(f) = try f(); "" catch e; e isa ArgumentError ? e.msg : rethrow() end
+refused_with(f) = try f(); "" catch e; e isa ArgumentError ? e.msg : rethrow() end
 
 function same_calibration(name, check)
     same_columns("calibration/$name", check.table, (:statistic, :df, :p_value))
@@ -168,9 +168,9 @@ end
     check = check_posterior_predictive(poisson, MC.X; statistics = (top = maximum, low = :min), small...)
     @test check.table.statistic == ["top", "low"] && check.table.observed == [maximum(MC.counts), minimum(MC.counts)]
     @test check_posterior_predictive(poisson, MC.X; statistics = maximum, small...).replicated[:, 1] == check.replicated[:, 1]
-    @test message(() -> check_posterior_predictive(poisson, MC.X; statistics = ["above" => y -> y], small...)) ==
+    @test refused_with(() -> check_posterior_predictive(poisson, MC.X; statistics = ["above" => y -> y], small...)) ==
         "The statistic \"above\" must return one number for a vector of responses."
-    @test occursin("not defined for the data or for a simulated set: above.", message(() -> check_posterior_predictive(poisson, MC.X; statistics = ["above" => y -> NaN], small...)))
+    @test occursin("not defined for the data or for a simulated set: above.", refused_with(() -> check_posterior_predictive(poisson, MC.X; statistics = ["above" => y -> NaN], small...)))
     @test_throws DivideError check_posterior_predictive(poisson, MC.X; statistics = y -> div(1, 0), small...)
     @test_throws ArgumentError check_posterior_predictive(poisson, MC.X; predictions = :both, small...)
     @test_throws ArgumentError check_posterior_predictive(poisson, MC.X; statistics = [], small...)
@@ -196,12 +196,12 @@ end
         same_print("survival.$name", check)
         same_print("survival.$name.digits5", check; digits = 5)
     end
-    refused(model; given...) = message(() -> check_survival_predictions(model, X; given..., quiet...))
+    refused(model; given...) = refused_with(() -> check_survival_predictions(model, X; given..., quiet...))
     @test startswith(refused(discrete; new_time = ones(MC.n)), "Give new_data, new_time and new_event together.")
     @test startswith(refused(discrete; new..., new_event = zeros(MC.n)), "There are no events, so there is nothing to compare")
     @test startswith(refused(discrete; new..., new_event = fill(2, MC.n)), "new_event must be 1 (or TRUE) for an event")
     @test occursin("needs a model of bart_machine_survival()", refused(MC_MODELS["regression"]))
-    @test startswith(message(() -> check_calibration(discrete, X)), "check_calibration() does not support survival models: see check_survival_predictions().")
+    @test startswith(refused_with(() -> check_calibration(discrete, X)), "check_calibration() does not support survival models: see check_survival_predictions().")
 end
 
 @testset "check_causal_assumptions" begin
@@ -221,12 +221,12 @@ end
         same_print("causal.$name", check)
         same_print("causal.$name.digits5", check; digits = 5)
     end
-    refused(model; given...) = message(() -> check_causal_assumptions(model, X; given..., quiet...))
+    refused(model; given...) = refused_with(() -> check_causal_assumptions(model, X; given..., quiet...))
     @test occursin("propensity = FALSE", refused(without; propensity = :model))
     @test occursin("above 0 and below 1", refused(effect; propensity = zeros(MC.n)))
     @test occursin("a score, not missing, for each of the 80 training rows", refused(effect; propensity = [0.5]))
     @test occursin("this object has the class \"bartMachineCount\"", refused(MC_MODELS["poisson"]))
-    @test occursin("this object has the class \"bartMachineBCF\"", message(() -> check_calibration(bcf, X)))
+    @test occursin("this object has the class \"bartMachineBCF\"", refused_with(() -> check_calibration(bcf, X)))
     @test occursin("estimand must be one of", refused(effect; estimand = :ATX)) && occursin("propensity must be :model", refused(effect; propensity = :mode))
 end
 
@@ -270,13 +270,13 @@ end
     for name in ("regression", "mixed", "log", "class", "ordinal", "multiclass", "poisson", "hurdle")
         loaded = again(MC_MODELS[name])
         loaded isa BartModel && name == "class" && class_names(loaded) === nothing && set_classes!(loaded, "0", "1")
-        @test occursin("check_calibration() needs the training data", message(() -> check_calibration(loaded, X; quiet...)))
+        @test occursin("check_calibration() needs the training data", refused_with(() -> check_calibration(loaded, X; quiet...)))
         key = "calibration/$(name)_new.statistic"
         haskey(DIAGNOSTICS, key) && @test same_values(check_calibration(loaded; num_bins = 5, new_of(name)..., quiet...).table.statistic, DIAGNOSTICS[key])
     end
     for f in (() -> check_survival_predictions(again(MC_MODELS["survival"]), X), () -> check_causal_assumptions(again(MC_MODELS["causal"]), X),
             () -> check_posterior_predictive(again(MC_MODELS["poisson"]), X), () -> check_extrapolation(again(regression), X, X))
-        @test occursin("needs the training data", message(f))
+        @test occursin("needs the training data", refused_with(f))
     end
     y, n = reverse(MC.y), MC.n
     for (words, given) in (("Give new_data and new_y together.", (; new_y = y)), ("new_y must have a value, not missing, for each row of new_data.", (; new_data = X, new_y = y[1:5])),
@@ -285,21 +285,21 @@ end
             ("k_folds must be at least 2 and at most the number of rows", (; k_folds = 81)), ("k_folds must be at least 2", (; k_folds = NaN)),
             ("folds_vec must have at least two folds.", (; folds_vec = fill(4, n))), ("folds_vec must have the fold of each of the 80 training rows", (; folds_vec = [1, 2])),
             ("conf_level", (; conf_level = 1)), ("num_bins", (; num_bins = 1)))
-        @test occursin(words, message(() -> check_calibration(regression, X; given..., quiet...)))
+        @test occursin(words, refused_with(() -> check_calibration(regression, X; given..., quiet...)))
     end
-    @test occursin("give the table the model was fitted to", message(() -> check_calibration(regression)))
-    new_y(name, y) = message(() -> check_calibration(MC_MODELS[name], X; new_data = X, new_y = y, quiet...))
+    @test occursin("give the table the model was fitted to", refused_with(() -> check_calibration(regression)))
+    new_y(name, y) = refused_with(() -> check_calibration(MC_MODELS[name], X; new_data = X, new_y = y, quiet...))
     @test occursin("new_y must be positive: the model is one of log(y).", new_y("log", zeros(n)))
     @test occursin("new_y must have whole numbers: the model is of counts.", new_y("poisson", fill(0.5, n)))
     @test new_y("multiclass", fill("top", n)) == new_y("class", fill("top", n)) == new_y("ordinal", fill("top", n)) == "new_y has levels the model was not trained on: top."
     @test occursin("does not support quantile models", new_y("quantile", y))
-    @test occursin("for the probabilities of a classification model see check_calibration().", message(() -> check_posterior_predictive(MC_MODELS["class"], X)))
-    @test occursin("does not support censored responses", message(() -> check_posterior_predictive(MC_MODELS["censored"], X)))
-    @test occursin("statistics must have names of statistics (mean, variance", message(() -> check_posterior_predictive(regression, X; statistics = :median)))
-    regions(name; given...) = message(() -> check_systematic_error_regions(MC_MODELS[name], X; given...))
+    @test occursin("for the probabilities of a classification model see check_calibration().", refused_with(() -> check_posterior_predictive(MC_MODELS["class"], X)))
+    @test occursin("does not support censored responses", refused_with(() -> check_posterior_predictive(MC_MODELS["censored"], X)))
+    @test occursin("statistics must have names of statistics (mean, variance", refused_with(() -> check_posterior_predictive(regression, X; statistics = :median)))
+    regions(name; given...) = refused_with(() -> check_systematic_error_regions(MC_MODELS[name], X; given...))
     @test occursin("binary classification models, not for ordinal ones", regions("ordinal")) && occursin("does not support censored responses", regions("censored"))
     @test occursin("search_in must have a row for each of the 80 records; it has 5.", regions("regression"; search_in = (; a = ones(5))))
-    @test occursin("for models of bartMachine()", message(() -> check_extrapolation(MC_MODELS["poisson"], X, X)))
+    @test occursin("for models of bartMachine()", refused_with(() -> check_extrapolation(MC_MODELS["poisson"], X, X)))
 end
 
 @testset "checks of models: stopping, the struct, the object" begin
