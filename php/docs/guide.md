@@ -197,6 +197,16 @@ foreach ($model->checkPosteriorPredictive($x, ['skewness', 'spread' => $spread],
 }
 ```
 
+```text
+      test   statistic df   p_value   n
+1 location -0.06808145 NA 0.9457208 200
+2   spread -0.58396414 NA 0.5592444 200
+3 skewness  0.36635143 NA 0.7141029 200
+4  omnibus  0.47986257  3 0.9232927 200
+skewness: -0.18, simulated -0.31 to -0.03
+spread: 23.43, simulated 21.40 to 25.67
+```
+
 ## Classification
 
 A response with two classes makes a classification model. Its predictions are the probability of the second class in sorted order, or of
@@ -294,8 +304,8 @@ echo 'global max: ', implode(', ', $selection->globalMax), "\n";
 
 ```text
 local:      x1, x2, x3, x4
-global SE:  x1, x2, x4
-global max: x1, x2, x4
+global SE:  x1, x2, x3, x4
+global max: x1, x2, x3, x4
 ```
 
 `Bart::covImportanceTest()` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the
