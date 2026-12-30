@@ -21,6 +21,7 @@ jobs:
     timeout-minutes: 300
     strategy:
       fail-fast: false
+      max-parallel: 14  # others use the runners too
       matrix:
         s: ${{ fromJSON(needs.plan.outputs.shards) }}
     env:

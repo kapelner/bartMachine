@@ -22,7 +22,9 @@ repo_names <- function() {
 CTR23_TASKS <- NULL
 ctr23 <- function(task_id) {
   task <- study$with_retries(jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/task/%d", task_id)))$task
-  source <- task$input$data_set[task$input$name == "source_data", , drop = FALSE]
+  # since December 2026 OpenML's JSON holds the input as XML text (value); before, as a data frame (data_set), which run_study.R expects
+  source <- if (is.null(task$input$value)) as.list(task$input$data_set[task$input$name == "source_data", , drop = FALSE]) else {
+    s <- task$input$value[task$input$name == "source_data"]; field <- function(f) sub(sprintf(".*<oml:%s>([^<]*)</oml:%s>.*", f, f), "\\1", gsub("\n", " ", s)); list(data_set_id = field("data_set_id"), target_feature = field("target_feature")) }
   desc <- study$with_retries(jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/data/%s", source$data_set_id)))$data_set_description
   d <- study$read_arff(study$download_to_temp(desc$url, ".arff")); target <- source$target_feature
   d <- d[, setdiff(names(d), c(desc$ignore_attribute, desc$row_id_attribute)), drop = FALSE]
