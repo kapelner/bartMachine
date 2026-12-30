@@ -34,6 +34,8 @@ class ModelChecksTest {
     private static final Path FOLDER = Reference.DIRECTORY.resolve("diagnostics");
     private static final RunOptions TWO = RunOptions.threads(2);
     private static final List<String> LEVELS = List.of("low", "mid", "high");
+    /** The labels of the models of classes without an order: the package sorts them by their bytes, which gives R's order of the levels. */
+    private static final List<String> SORTED = List.of("Low", "Mid", "high");
     private static final BartOptions OPTIONS = BartOptions.builder().numTrees(10).numBurnIn(50).numSamples(100).numChains(1).seed(11).build();
     private static final int[] FOLDS = IntStream.range(0, 80).map(i -> new int[] {7, 2, 9, 2}[i % 4]).toArray();
     private static final Map<String, double[]> WANT = new HashMap<>();
@@ -86,8 +88,12 @@ class ModelChecksTest {
         return ExtendedOptions.builder();
     }
 
+    private static String[] sorted(String[] levels) {
+        return Arrays.stream(levels).map(v -> SORTED.get(LEVELS.indexOf(v))).toArray(String[]::new);
+    }
+
     private static MulticlassModel multiclass(MulticlassOptions.Builder options) {
-        return Bart.bartMachineMulticlass(data, Response.classes(level), OPTIONS, options.classOrder(LEVELS).build(), TWO);
+        return Bart.bartMachineMulticlass(data, Response.classes(sorted(level)), OPTIONS, options.build(), TWO);
     }
 
     @BeforeAll
@@ -194,7 +200,8 @@ class ModelChecksTest {
         o.newData(model.equals("incomplete") ? incomplete : data);
         switch (model) {
             case "class", "class_parts" -> o.newY(reversed(columns.get("event").toArray(String[]::new)));
-            case "ordinal", "multiclass" -> o.newY(reversed(level));
+            case "ordinal" -> o.newY(reversed(level));
+            case "multiclass" -> o.newY(sorted(reversed(level)));
             case "poisson", "negative_binomial" -> o.newY(reversed(counts)).newExposure(plusOne(column("x2")));
             case "hurdle" -> o.newY(reversed(column("y_hurdle")));
             case "log", "log_parts" -> o.newY(reversed(time));
@@ -237,7 +244,7 @@ class ModelChecksTest {
             assertNull(c.bins());
             return;
         }
-        assertEquals(name.startsWith("class") ? List.of("1", "0") : LEVELS, c.levels());
+        assertEquals(name.startsWith("class") ? List.of("1", "0") : name.startsWith("ordinal") ? LEVELS : SORTED, c.levels());
         assertEquals(2 * c.calibrationError().length, c.table().texts("level").size());
         same(at + ".bin_level", c.bins().texts("level").stream().mapToDouble(c.levels()::indexOf).toArray());
         sameColumns(at, c.bins(), "predicted", "predicted", "observed", "observed", "lower", "lower", "upper", "upper", "bin_n", "n");
@@ -283,7 +290,7 @@ class ModelChecksTest {
                 sameDensity(name, d);
                 assertNull(d.figure());
                 if (TEXTS.containsKey("print/calibration." + name)) {
-                    samePrint("calibration." + name, c.toString());
+                    samePrint("calibration." + name, c.toString().replace("Low", "low").replace("Mid", "mid"));
                 }
                 if (TEXTS.containsKey("print/density." + name)) {
                     samePrint("density." + name, d.toString());
