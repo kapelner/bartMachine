@@ -79,6 +79,15 @@ INLINE = re.compile(
     re.S)
 
 
+def help_link(command):
+    """What {helpb} takes to link a command: its name, or page##command:command if its help is a part of another command's page."""
+    if (HERE.parent / f"{command}.sthlp").exists():
+        return command
+    pages = [f.stem for f in sorted(HERE.parent.glob("*.sthlp")) if f"{{marker {command}}}" in f.read_text(encoding="utf-8")]
+    assert len(pages) == 1, f"the help of {command} is in {pages or 'no page'}"
+    return f"{pages[0]}##{command}:{command}"
+
+
 def inline(text):
     """A paragraph's Markdown (line breaks kept) as SMCL. A line break inside a directive becomes a space."""
     one = lambda s: s.replace("\n", " ")  # noqa: E731
@@ -87,7 +96,7 @@ def inline(text):
         out.append(escape(text[pos:m.start()]))
         pos = m.end()
         if m["helpb"] is not None:
-            out.append("{helpb " + one(m["helpb"]) + "}")
+            out.append("{helpb " + help_link(one(m["helpb"])) + "}")
         elif m["help"] is not None:
             out.append("{help " + one(m["help"]) + "}")
         elif m["code"] is not None:
@@ -198,6 +207,7 @@ def markdown_to_smcl(markdown, blocks=None, version_line=None):
 
 def smcl_inline(text):
     text = re.sub(r"\{cmd:([^{}]*(?:\{c [^{}]*\}[^{}]*)*)\}", lambda m: "`" + m[1].replace("{c -(}", "{").replace("{c )-}", "}") + "`", text)
+    text = re.sub(r"\{helpb \w+##(\w+):\1\}", r"[`\1`](help:\1)", text)
     text = re.sub(r"\{helpb ([^}]+)\}", r"[`\1`](help:\1)", text)
     text = re.sub(r"\{help ([^}]+)\}", r"[\1](help:\1)", text)
     text = re.sub(r'\{browse "([^"]+)":([^}]+)\}', r"[\2](\1)", text)
