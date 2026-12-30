@@ -17,6 +17,12 @@
 * `check_systematic_error_regions()` looks for regions of the predictors with systematic held-out errors, with a small tree and a test by random signs that allows for the search. `check_extrapolation()` flags new rows far from the
   training data (the dissimilarity index of Meyer and Pebesma 2021), where the predictions and intervals of trees cannot be trusted.
 * `log_predictive_density()` scores a model by the out-of-fold log density of the responses, which compares models that differ in their noise, such as Poisson and negative binomial.
+* `bartMachine()` and `build_bart_machine()` have an argument `wait`. With `wait = FALSE` they return at once and the model is built in the background: `bart_machine_progress()` tells how far it is,
+  `bart_machine_stop()` ends it early and `bart_machine_wait()` returns the model. A stopped model keeps the draws made after the burn-in, the same number from every chain (chains that had hardly begun can be left out), and with a `seed` it is
+  the model that a run with that many draws and chains gives. Not for multiclass responses, `soft_splits = TRUE` or cross-validation. The default, `wait = TRUE`, changes nothing. In R only so far.
+* `bartMachineCV()` and `k_fold_cv()` have the loss `loss_function = "log_density"` for regression: minus the mean log predictive density of the held-out responses, on the scale of `y`. Unlike the RMSE, the default, it judges the whole predictive distribution, so it also sees `nu`, `q` and whether the noise varies. With the same folds, seed and settings it is the number of `log_predictive_density()`. In `cv_stats` the column `% diff with lowest` then compares the exponentials of the errors, as these can have any sign. It works with every `search`; `k_fold_cv()` returns `log_density` and `pointwise_log_density` too.
+* `heteroskedastic_cvs = c(FALSE, TRUE)` of `bartMachineCV()` compares models of a constant noise variance with heteroskedastic ones, by the log density unless a loss is given. `heteroskedastic = TRUE` in `k_fold_cv()` and `bartMachineCV()`, which was an error, cross-validates these models alone, and `summary()` and the convergence diagnostics of such a model now name `k_fold_cv()`. `nu` and `q` have no effect on them, so only one pair is tried. All of this is in all 13 languages; `cross_validate` of the MCP servers takes `heteroskedastic` and `log_density`. By default nothing is compared, and results do not change.
+* `bartMachineCV()` has two new arguments. `sample_k_cvs = c(FALSE, TRUE)` compares models whose `k` is drawn along with the trees (`sample_k = TRUE`) with those of the fixed values in `k_cvs`: one more setting for each combination of the others. `sparse_cvs = c(TRUE, FALSE)` compares models with and without the sparse prior, which doubles the grid. Both work with every `search` and for ordinal models, and are in all 13 languages. By default neither is compared, and results do not change.
 
 ## Corrections
 
@@ -44,6 +50,10 @@
 * `predict()` and the other functions that use a model's trees are faster when they are called one after the other, most of all for few rows: `predict()` of one row takes about half the time. The engine keeps the unpacked trees of
   the last models in memory, at most 64 MB, also after a model is removed from the session. Saved models are as small as before, and results do not change.
 * The package's compiled routines can only be called as R objects, not by their names (`R_forceSymbols()`), as `R CMD check` of R-devel asks for.
+* `predict()` has the argument `keep_in_memory`, which is `TRUE` up to 10,000 rows and `FALSE` above. What a prediction prepares stays in memory for the next call on the same data, such as
+  `calc_credible_intervals()`: `new_data` and its form for the engine, 8 bytes per row and predictor, which was about 400 MB for 1,000,000 rows and 26 predictors, for as long as nothing else was predicted.
+  With `FALSE` nothing stays. The functions for intervals and posterior draws follow the same limit, and use what `predict(keep_in_memory = TRUE)` kept. Results are the same.
+* The vignette compares bartMachine's Python package with bartz and pymc-bart, in Python (section "Packages in Python"). The monthly calibration study runs the comparison; its report is `calibration/REPORT-python.md`.
 
 # bartMachine 2.3.0
 

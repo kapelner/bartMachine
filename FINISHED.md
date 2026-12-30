@@ -3762,6 +3762,27 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
       lower log loss on 6 of 7 real datasets (by 0.003 to 0.058) and the higher one in all 7 simulations (by 0.001 to 0.009), its 95% intervals cover 0.90 in the simulation with 26 classes, where those of `"probit_independent"` cover 0.98, and it takes 1.1 to 1.9 times as
       long. It stays an option.
 
+### Cross-validation: a drawn k, no sparse prior, and the noise model
+
+- [x] **`sample_k_cvs` and `sparse_cvs` in bartMachineCV** (R, C, C++ and the 13 languages; `test-cv-sample-k-sparse.R`, cases `cv_flags` and `flags_random` of `bindings/reference/studies` and `ordinal`). Asked for after the investigation of
+      pymc-bart's advantage on linear functions, whose cause was a leaf standard deviation of 0.4 of ours. Seeded fits without them are bit-identical.
+- [x] **The default grid of bartMachineCV stays** (2.4.0). A drawn k, models without the sparse prior and k = 7 were compared on 31 problems, 6 replicates each, with the rule fixed beforehand (`calibration/cv_grid_study/README.md`,
+      `results_sample_k_sparse.txt`): the largest gain for regression is 0.51 points of loss (standard error 0.27) for 3.3 times the work, for classification 0.66 (0.59) for 1.9 times. A drawn k alone instead of the grid is worse (+2.53 points).
+- [x] **Cross-validation of the noise model** (2.4.0): `loss_function = "log_density"` of `bartMachineCV()` and `k_fold_cv()`, and `heteroskedastic_cvs`, in R, C, C++ and the 13 languages (`test-cv-log-density.R`; the cases `k_fold_density`,
+      `k_fold_hetero`, `cv_density`, `density_bayesopt`, `cv_hetero`, `hetero_random` and `cv_all_hetero` of `bindings/reference/studies`). The numbers are those of `log_predictive_density()`, to the bit. Seeded fits without them are bit-identical.
+- [x] **The defaults of bartMachineCV stay** (`calibration/cv_log_density/README.md`; 29 problems, 10 replicates, the rules fixed beforehand). The log density alone gains 5.3 (5.5) hundredths of held-out log density over the RMSE. Comparing
+      heteroskedastic models gains 37.6 (20.4) and chooses the right kind in 81% (varying noise) and 99% (constant), but raises the RMSE by 23 to 31% on 3 of 10 real data sets.
+
+### Predictions, builds in the background and the packages of Python
+
+- [x] Large data are not kept between predictions (asked for by the maintainer, 2026-12-28): `MAX_KEPT_ROWS` and `forget_large_prediction_data()` in `R/R/bart_package_predicts.R`; tests in `test-prediction-cache.R`.
+- [x] Models of `bartMachine()` are built in the background with `wait = FALSE`, in R: `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()` (branch `async-build`, merged on 2026-12-30). A stopped model with a seed is the model of a
+      run with as many draws and chains. The other languages and other kinds of models are open in ROADMAP.md.
+- [x] **BART packages of other languages.** Only Python has maintained and released ones with an engine of their own: bartz 0.15.0 and pymc-bart 0.14.0. `calibration/python_bakeoff/` compares them with `bartmachine` in Python
+      (`calibration-python.yml`, called by `calibration-study.yml`; run 52371861287, and 52405148934 for 16 of the 18 real data sets). bartz has the same model and gives the same accuracy. pymc-bart 0.14.0 with bartrs 0.4.0 gives
+      every chain seed 0 (`check_seeds.py`), which the study corrects.
+      A Julia package (ecorecipes/BayesianAdditiveRegressionTrees.jl) was not released yet in December 2026.
+
 ### Model diagnostics
 
 - [x] **R's vignette has the model diagnostics**: the section "Checking the Predictions" (calibration, replicated data, error regions, extrapolation), and paragraphs in the sections on classification, causal effects and
