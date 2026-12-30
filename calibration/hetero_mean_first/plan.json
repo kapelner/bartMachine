@@ -1,50 +1,248 @@
 [
  {
-  "set": "pilot",
-  "problems": "^sim-jump4-",
-  "from": 901,
-  "to": 920
+  "set": "study",
+  "problems": "^sim-hetero-",
+  "from": 1,
+  "to": 20
  },
  {
-  "set": "pilot",
-  "problems": "^sim-jump10-",
-  "from": 901,
-  "to": 920
+  "set": "study",
+  "problems": "^sim-hetero-",
+  "from": 21,
+  "to": 40
  },
  {
-  "set": "pilot",
-  "problems": "^sim-noise4-",
-  "from": 901,
-  "to": 920
- },
- {
-  "set": "pilot",
+  "set": "study",
   "problems": "^sim-hetero_step-",
-  "from": 901,
-  "to": 920
+  "from": 1,
+  "to": 20
  },
  {
-  "set": "pilot",
+  "set": "study",
+  "problems": "^sim-hetero_step-",
+  "from": 21,
+  "to": 40
+ },
+ {
+  "set": "study",
   "problems": "^sim-hetero_smooth-",
-  "from": 901,
-  "to": 920
+  "from": 1,
+  "to": 20
  },
  {
-  "set": "pilot",
+  "set": "study",
+  "problems": "^sim-hetero_smooth-",
+  "from": 21,
+  "to": 40
+ },
+ {
+  "set": "study",
+  "problems": "^sim-hetero_weak-",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^sim-hetero_weak-",
+  "from": 21,
+  "to": 40
+ },
+ {
+  "set": "study",
   "problems": "^sim-constant_friedman-",
-  "from": 901,
-  "to": 920
+  "from": 1,
+  "to": 20
  },
  {
-  "set": "pilot",
+  "set": "study",
+  "problems": "^sim-constant_friedman-",
+  "from": 21,
+  "to": 40
+ },
+ {
+  "set": "study",
+  "problems": "^sim-constant_step-",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^sim-constant_step-",
+  "from": 21,
+  "to": 40
+ },
+ {
+  "set": "study",
+  "problems": "^sim-jump1-",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^sim-jump1-",
+  "from": 21,
+  "to": 40
+ },
+ {
+  "set": "study",
+  "problems": "^sim-jump4-",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^sim-jump4-",
+  "from": 21,
+  "to": 40
+ },
+ {
+  "set": "study",
+  "problems": "^sim-jump10-",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^sim-jump10-",
+  "from": 21,
+  "to": 40
+ },
+ {
+  "set": "study",
+  "problems": "^sim-jump30-",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^sim-jump30-",
+  "from": 21,
+  "to": 40
+ },
+ {
+  "set": "study",
+  "problems": "^sim-noise4-",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^sim-noise4-",
+  "from": 21,
+  "to": 40
+ },
+ {
+  "set": "study",
+  "problems": "^real-r_cpu$",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
   "problems": "^real-r_boston$",
-  "from": 901,
-  "to": 920
+  "from": 1,
+  "to": 20
  },
  {
-  "set": "pilot",
+  "set": "study",
   "problems": "^real-r_parkinsonstotal$",
-  "from": 901,
-  "to": 920
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^real-r_concretedata$",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^real-r_ozone$",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^real-r_wine_red$",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^real-r_baseballsalary$",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^real-r_triazine$",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^real-r_ankara$",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "study",
+  "problems": "^real-r_forestfires$",
+  "from": 1,
+  "to": 20
+ },
+ {
+  "set": "long",
+  "problems": "^sim-hetero-",
+  "from": 1,
+  "to": 10
+ },
+ {
+  "set": "long",
+  "problems": "^sim-hetero_step-",
+  "from": 1,
+  "to": 10
+ },
+ {
+  "set": "long",
+  "problems": "^sim-hetero_smooth-",
+  "from": 1,
+  "to": 10
+ },
+ {
+  "set": "long",
+  "problems": "^sim-constant_friedman-",
+  "from": 1,
+  "to": 10
+ },
+ {
+  "set": "long",
+  "problems": "^sim-constant_step-",
+  "from": 1,
+  "to": 10
+ },
+ {
+  "set": "long",
+  "problems": "^sim-noise4-",
+  "from": 1,
+  "to": 10
+ },
+ {
+  "set": "long",
+  "problems": "^sim-jump4-",
+  "from": 1,
+  "to": 10
+ },
+ {
+  "set": "long",
+  "problems": "^sim-jump10-",
+  "from": 1,
+  "to": 10
+ },
+ {
+  "set": "long",
+  "problems": "^real-r_(boston|ozone|ankara|wine_red)$",
+  "from": 1,
+  "to": 10
  }
 ]
