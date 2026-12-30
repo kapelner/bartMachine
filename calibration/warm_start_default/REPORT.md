@@ -78,7 +78,7 @@ Known from 2.2.0 (`../mixing/`, `../new_options/`): 5 warm iterations gave 1.00 
 
 ## Limits and flaws of the design
 
-- **Low power.** With 26 data sets the SE is 0.02 to 0.04. For w = 60 the real mean of 0.978 is compatible with a gain of 8% as well as with a loss of 6%. What rules it out as a default is its cost, the coverage, and that more draws do at least as well in regression.
+- **Low power.** With 26 data sets the SE is 0.02 to 0.04. For w = 60 the real mean of 0.978 is compatible with a gain of 10% as well as with a loss of 6%. What rules it out as a default is its cost, the coverage, and that more draws do at least as well in regression.
 - **The threshold to go on (1 SE) was loose.** Among six arms, one passing by chance is not surprising, and it did.
 - **The choosing half contains the screen**, so its result for w = 5 is favoured by selection. It failed anyway.
 - **Equal time was measured in each unit** by CPU time on a shared machine, so those arms cannot be repeated exactly. Their extra time went into draws, which also makes a larger model; the default took slightly less time than the warm start it is compared with (3% to 7%).
@@ -87,7 +87,7 @@ Known from 2.2.0 (`../mixing/`, `../new_options/`): 5 warm iterations gave 1.00 
 
 ## How it was fixed and run
 
-Fixed in commit ba37ac67, while the pilot ran and before its output was read: the split of the data (`split.R`), the arms, and the two stages. An arm goes on from the screen if its real error ratio is below 1 by at least 1 SE, the simulated one not above 1 by more than 2 SE, and it takes at most 1.5 times the time or has a lower real error than the default in the same time. The value chosen must meet a and c on the whole choosing half before it is judged. Splits of the same records are corrected after Nadeau and Bengio (2003).
+Fixed in commit ba37ac67, before the output of the pilot was read: the split of the data (`split.R`), the arms, and the two stages. An arm goes on from the screen if its real error ratio is below 1 by at least 1 SE, the simulated one not above 1 by more than 2 SE, and it takes at most 1.5 times the time or has a lower real error than the default in the same time. The value chosen must meet a and c on the whole choosing half before it is judged. Splits of the same records are corrected after Nadeau and Bengio (2003).
 
 Changed after the results: `noise.R` was added, and a fault in `analyze.R` that printed empty rows in the table of losses was repaired (no number changed).
 
