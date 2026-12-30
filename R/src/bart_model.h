@@ -74,7 +74,7 @@ struct ModelResult {
 };
 
 // Builds a model, its chains in parallel.
-// Once stop is true, the chains end early, after the same number of kept samples m each, and those that are less than half as far as the furthest one are
+// Once stop is true, the chains end early, after the same number of kept samples m each, and the last ones that are less than half as far as the furthest one are
 // left out: the model is then the one that these chains give with m kept samples each. m is the smallest number that no chain is past, so those behind
 // first catch up. built, if given, becomes spec with the num_chains and num_samples that the model has; num_samples is 0, and the result empty, if
 // no chain was past its burn-in.

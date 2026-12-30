@@ -53,7 +53,7 @@ duration_text = function(minutes) if (minutes < 2) paste(round(60 * minutes), "s
 #' @section Stopping:
 #' A stopped model has the draws that were made after the burn-in, the same number from every chain: the chains that are behind the furthest one first catch
 #' up with it, so \code{bart_machine_wait} can still take a moment. Chains that are less than half as far as the furthest one, such as those waiting for a
-#' free core, are left out. If no chain was past its burn-in, there are no draws and \code{bart_machine_wait} stops with an error.
+#' free core, are left out, unless a later chain is kept (then they catch up, so that the seed gives the same chains again). If no chain was past its burn-in, there are no draws and \code{bart_machine_wait} stops with an error.
 #'
 #' The result is the model that a shorter run gives: with the \code{seed}, \code{num_chains} and \code{num_samples} of the stopped model,
 #' \code{bartMachine} builds it again (with a second forest, as with \code{heteroskedastic = TRUE}, only if no chain was left out). Its \code{num_iterations_after_burn_in} and \code{num_chains}
