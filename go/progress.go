@@ -20,5 +20,9 @@ func bartGoProgress(share C.double, user unsafe.Pointer) (stop C.int) {
 	if state.err = state.function(float64(share)); state.err != nil {
 		return 1
 	}
+	// the function may have canceled the context, or somebody else: stop now, not when the engine next looks at its flag (every 0.1 seconds)
+	if state.err = state.ctx.Err(); state.err != nil {
+		return 1
+	}
 	return 0
 }

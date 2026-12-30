@@ -303,9 +303,15 @@ assert(isequal(one.Replicated, check.Replicated(:, 2)));
 bad = @(f) checkPosteriorPredictive(m, d.X, 'Statistics', struct('above', f), o{:});
 expectError(@() bad(@(y) y), 'The statistic "above" must return one number for a vector of responses\.$', 'bartmachine:invalid');
 expectError(@() bad(@(y) NaN), 'not defined for the data or for a simulated set: above\.', 'bartmachine:invalid');
-expectError(@() bad(@(y) error('mine:own', 'my own')), 'my own', 'mine:own');
+expectError(@() bad(@failing), 'my own', 'mine:own');
 expectError(@() checkPosteriorPredictive(m, d.X, 'Predictions', 'both', o{:}), 'Predictions must be one of');
 expectError(@() checkPosteriorPredictive(m, d.X, 'Statistics', 7, o{:}), 'names of statistics or function handles', 'bartmachine:type');
+end
+
+function value = failing(~)
+% a statistic with an error of its own (an anonymous function of error() has no output, which MATLAB says first)
+value = NaN;
+error('mine:own', 'my own');
 end
 
 % ---- survival

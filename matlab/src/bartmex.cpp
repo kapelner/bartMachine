@@ -964,6 +964,9 @@ std::vector<double> from_one(std::vector<double> v) {
   return v;
 }
 
+// The second half of the commands, a function of its own: Visual C++ takes no chain of more than 128 else-ifs
+void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]);
+
 void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   require(nrhs >= 1, "a command is missing");
   const std::string command = text_of(in[0]);
@@ -1503,7 +1506,18 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     mxSetField(out[0], 0, "Thin", mxCreateDoubleScalar(m.thin()));
     mxSetField(out[0], 0, "Sigsqs", matrix(sigsqs, sigsqs.empty() ? 0 : rows, sigsqs.empty() ? 0 : chains));
     mxSetField(out[0], 0, "Acceptance", matrix(acceptance, rows, chains));
-  } else if (command == "inclusion") {  // (data, y, options, models, whether trees are counted)
+  } else {
+    run_more(nlhs, out, nrhs, in);
+  }
+}
+
+void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
+  require(nrhs >= 1, "a command is missing");
+  const std::string command = text_of(in[0]);
+  const auto arguments = [&](int n) { require(nrhs == n + 1, "the number of arguments is wrong"); };
+  (void)nlhs;
+
+  if (command == "inclusion") {  // (data, y, options, models, whether trees are counted)
     arguments(5);
     const Problem p(in[1], in[2], in[3]);
     const int models = integer_of(in[4], "NumReplicates");
