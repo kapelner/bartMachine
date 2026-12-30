@@ -127,7 +127,7 @@ Slowly converging data alone are not enough of a reason: a longer burn-in does t
 - **BART used online: refitted.** BFTS, Thompson sampling with BART (Deng et al., ICML 2026; [arXiv 2602.07767](https://arxiv.org/abs/2602.07767)), calls a full chain at every round "computationally prohibitive" and refits from a cold start, at chosen
   rounds only.
 - **Parts of the data combined: for large data, not streams.** LISA ([arXiv 1605.02113](https://arxiv.org/abs/1605.02113)) and sharded BART ([arXiv 2306.00361](https://arxiv.org/abs/2306.00361)).
-- **Restarting from old trees, as we did.** this is possible in other software already. stochtree's `bart()` continues from a saved forest (`previous_model_json`), and dbarts has samplers whose data can be replaced
+- **Restarting from old trees, as we did.** This is possible in other software already. stochtree's `bart()` continues from a saved forest (`previous_model_json`), and dbarts has samplers whose data can be replaced
   (`setData()`). Their help pages do not say that the number of rows may change, but it may: in one try (Friedman #1, a fit to 500 rows continued on 1,000) dbarts 0.9.34 kept all its 134 leaves, and one iteration later the RMSE of f was 0.94 with
   dbarts and 0.89 with stochtree 0.4.5, which chains that start from stumps cannot reach at once. Each iteration goes over all the rows there too, so the reasons above should apply to them. We found no study of what this gains with new rows.
 
