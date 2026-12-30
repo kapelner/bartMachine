@@ -873,7 +873,7 @@ bartmachine_graph var_selection_by_permute
 <!-- R: 2498 -->
 
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's `var_selection_by_permute_cv` chooses the rule by
-cross-validation, and here it chooses the local rule. The package has it as `var_selection_by_permute_cv` (see [`var_selection_by_permute`](help:var_selection_by_permute)), with
+cross-validation, and here it chooses the local rule. The package has it as [`var_selection_by_permute_cv`](help:var_selection_by_permute_cv), with
 R's results; it repeats the selection in every fold, so this page does not run it.
 
 # Priors and interactions
