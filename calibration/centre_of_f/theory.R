@@ -1,4 +1,5 @@
 # Where can the centre matter? Rscript theory.R: for every data set of the repository, the distance of mean(y) from the midrange in prior sds of f at k = 2, 3, 5
+options(width = 250)
 LIB <- .libPaths()[1]; source("calibration/centre_of_f/lib.R"); source("calibration/centre_of_f/data.R")
 row <- function(name, y) data.frame(data = name, n = length(y), skewness = skewness(y), range_sd = diff(range(y)) / sd(y), k2 = distance(y, 2), k3 = distance(y, 3), k5 = distance(y, 5),
   max_from_mid = 2, max_from_mean = (max(y) - mean(y)) / (diff(range(y)) / 4))

@@ -1,4 +1,5 @@
 # Rscript analyze.R A|S|R. The rule in batch R was written and committed before any result of it was seen.
+options(width = 400)
 H <- "calibration/centre_of_f"; batch <- commandArgs(TRUE)[1]
 runs <- lapply(list.files(file.path(H, "runs", batch), "rds$", full.names = TRUE), readRDS)
 problem <- vapply(runs, `[[`, "", "problem"); rep <- vapply(runs, `[[`, 0, "rep")
@@ -19,7 +20,7 @@ if (batch == "A") {
   show(t)
   # the standard error corrected for the reuse of the rows (Nadeau and Bengio): var x (1 / J + n_test / n_train)
   cat("\nstochtree / bartMachine and the main factors with the corrected standard error of the log ratio:\n")
-  for (p in list(c("st_mean_value", ref), c("bm_mean_distinct_all", ref), c("bm_midrange_value_all", ref), c("bm_mean_value_gp", ref), c("st_mean_value", "bm_mean_value_gp"), c("st_mean_distinct", "bm_mean_distinct_gp"), c("st_midrange_value", "st_mean_value"), c("st_mean_distinct", "st_mean_value")))
+  for (p in list(c("st_mean_value", ref), c("bm_mean_distinct_all", ref), c("bm_midrange_value_all", ref), c("bm_mean_value_gp", ref), c("st_mean_value", "bm_mean_value_gp"), c("st_mean_distinct", "bm_mean_distinct_gp"), c("st_midrange_value", "st_mean_value"), c("st_mean_distinct", "st_mean_value"), c("bm_grid100", ref), c("bm_sparse_grid100", "bm_sparse"), c("bm_log", ref), c("bm_log_value", "bm_log"), c("st_min5_sampled", ref)))
     for (m in c("rmse", "mae", "rmse_core")) { d <- logr(p[1], p[2], m); s <- sqrt(var(d) * (1 / length(d) + 1 / 3)); cat(sprintf("%-20s / %-26s %-9s %.3f, 95%% interval %.2f to %.2f\n", p[1], p[2], m, exp(mean(d)), exp(mean(d) - 1.98 * s), exp(mean(d) + 1.98 * s))) }
   cat("\nShapley shares of centre, split values and moves in the log ratio of bartMachine with all of stochtree's settings to bartMachine, and what is left of stochtree:\n")
   nm <- function(ce, cu, g) paste("bm", if (ce) "mean" else "midrange", if (cu) "value" else "distinct", if (g) "gp" else "all", sep = "_")

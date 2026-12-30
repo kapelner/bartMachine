@@ -25,4 +25,5 @@
  {"id": "S5", "cmd": "Rscript $H/run.R $LIB S 5 8 1:40 && Rscript $H/count.R S"},
  {"id": "S6", "cmd": "Rscript $H/run.R $LIB S 6 8 1:40 && Rscript $H/count.R S"},
  {"id": "S7", "cmd": "Rscript $H/run.R $LIB S 7 8 1:40 && Rscript $H/count.R S"},
- {"id": "S8", "cmd": "Rscript $H/run.R $LIB S 8 8 1:40 && Rscript $H/count.R S"}]
+ {"id": "S8", "cmd": "Rscript $H/run.R $LIB S 8 8 1:40 && Rscript $H/count.R S"},
+ {"id": "F", "cmd": "Rscript $H/run.R $LIB F 1 1 101:180 && Rscript $H/count.R F"}]

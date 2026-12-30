@@ -3,7 +3,7 @@ a <- commandArgs(TRUE); LIB <- a[1]; batch <- a[2]; shard <- as.integer(a[3]); s
 source(file.path(H, "lib.R")); source(file.path(H, "data.R")); source(file.path(H, "batches.R"))
 pattern <- if (length(a) > 5) a[6] else ""
 problems <- switch(batch, A = "r_cpu", S = c(outer(names(sims), c(100, 250, 1000), paste, sep = "-")),
-  R = c(repo_names(), paste0("task_", sort(as.integer(study$with_retries(jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/study/%d", study$CTR23_STUDY)))$study$tasks$task_id)))))
+  F = "task_361236", R = c(repo_names(), paste0("task_", sort(as.integer(study$with_retries(jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/study/%d", study$CTR23_STUDY)))$study$tasks$task_id)))))
 problems <- grep(pattern, problems, value = TRUE); reps <- eval(parse(text = a[5]))
 jobs <- if (batch == "R") { p <- problems[(seq_along(problems) - 1) %% shards == shard - 1]; expand.grid(rep = reps, problem = p, stringsAsFactors = FALSE) } else {  # real data: a shard has whole data sets, and downloads only them
   j <- expand.grid(rep = reps, problem = problems, stringsAsFactors = FALSE); j[(seq_len(nrow(j)) - 1) %% shards == shard - 1, ] }
@@ -18,7 +18,7 @@ one <- function(i) {
   x <- d$x[d$train, , drop = FALSE]; y <- d$y[d$train]; xt <- d$x[d$test, , drop = FALSE]; yt <- d$y[d$test]; r <- list(); failed <- character()
   for (nm in names(configs)) {
     o <- configs[[nm]]; if (isTRUE(o$log) && min(d$y) <= 0) next
-    secs <- system.time(v <- tryCatch(assess(draws_of(x, y, xt, o, seed + if (isTRUE(o$seed2)) 50000L else 0L), o, y, yt, d$extreme, d$truth, rows = batch == "A"), error = function(e) conditionMessage(e)))[["elapsed"]]
+    secs <- system.time(v <- tryCatch(assess(draws_of(x, y, xt, o, seed + (if (isTRUE(o$seed2)) 50000L else 0L) + (o$seed_shift %||% 0L)), o, y, yt, d$extreme, d$truth, rows = batch == "A"), error = function(e) conditionMessage(e)))[["elapsed"]]
     if (is.character(v)) { failed[nm] <- v; next }
     v$secs <- secs; r[[nm]] <- v
   }

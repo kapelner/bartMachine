@@ -1,0 +1,55 @@
+r_cpu, pairs that differ in the centre only (mean / midrange): RMSE, MAE, RMSE without the extreme rows
+                   rmse          mae           rmse_core    
+distinct           1.034 (0.016) 1.028 (0.014) 1.030 (0.026)
+distinct_gp        0.991 (0.016) 0.999 (0.014) 0.984 (0.022)
+value              1.041 (0.020) 1.025 (0.015) 1.008 (0.022)
+value_gp           1.017 (0.019) 1.017 (0.015) 0.987 (0.026)
+grid100            0.956 (0.017) 0.980 (0.013) 0.971 (0.022)
+k1                 0.996 (0.019) 0.996 (0.015) 1.005 (0.026)
+k3                 0.990 (0.014) 0.997 (0.013) 0.978 (0.021)
+k5                 1.001 (0.011) 1.008 (0.010) 0.941 (0.018)
+m50                0.987 (0.022) 0.991 (0.017) 1.025 (0.030)
+sparse             1.023 (0.017) 1.019 (0.014) 1.003 (0.024)
+long               0.999 (0.012) 1.010 (0.010) 0.990 (0.022)
+long_value         1.008 (0.014) 1.021 (0.010) 1.020 (0.020)
+stochtree          0.990 (0.016) 0.999 (0.013) 1.003 (0.023)
+stochtree_distinct 0.997 (0.020) 1.009 (0.016) 1.008 (0.027)
+BART               0.985 (0.011) 0.998 (0.012) 1.003 (0.020)
+all 15 pairs       1.001 (0.005) 1.006 (0.004) 0.997 (0.007)
+
+stochtree / bartMachine with its settings, long chains; value; distinct: 0.966 (0.015) 0.984 (0.016) MAE 0.979 (0.011) 0.979 (0.012) 
+st_min5 / st: 3.092 (0.095)  st_sampled / st: 1.001 (0.016)  bm default priors / stochtree's defaults (min_samples_leaf 5, sampled leaf variance): 0.478 (0.015) 
+log density without the extreme rows, less bartMachine's:
+  bm_seed2                 0.000 (0.072)
+  bm_mean_distinct_all     -0.101 (0.060)
+  bm_midrange_value_all    0.228 (0.040)
+  st_mean_value            -0.106 (0.094)
+  bm_log                   0.688 (0.048)
+  bm_k5                    0.007 (0.093)
+share of the largest row in the squared error, mean: 0.5696954 
+
+Simulations, mean / midrange of the RMSE of f over all 27 settings and by |d| (replicates weighted equally):
+k2_m200 |d| < 0.7: 0.998 (0.003)  |d| >= 0.7: 0.995 (0.002) 
+k3_m200 |d| < 0.7: 0.998 (0.002)  |d| >= 0.7: 0.993 (0.001) 
+k5_m200 |d| < 0.7: 0.999 (0.001)  |d| >= 0.7: 0.993 (0.002) 
+k2_m50 |d| < 0.7: 1.004 (0.004)  |d| >= 0.7: 0.995 (0.003) 
+k5_m50 |d| < 0.7: 0.998 (0.002)  |d| >= 0.7: 0.985 (0.002) 
+
+Remedies on the skewed real sets, all , against the default:
+  mean_k2_m200  RMSE 1.002 [0.993, 1.011], 12 of 21 sets better; MAE 1.001 [0.993, 1.009], 14 of 21 sets better; log density -0.726, median 0.002, 13 of 21 sets better
+  grid100       RMSE 0.979 [0.939, 1.020], 11 of 21 sets better; MAE 0.981 [0.947, 1.016], 12 of 21 sets better; log density 1.337, median 0.007, 14 of 21 sets better
+  log           RMSE 0.925 [0.837, 1.022], 10 of 14 sets better; MAE 0.885 [0.805, 0.974], 13 of 14 sets better; log density 3.063, median 0.723, 14 of 14 sets better
+
+Remedies on the skewed real sets, new , against the default:
+  mean_k2_m200  RMSE 0.996 [0.991, 1.002], 7 of 13 sets better; MAE 0.997 [0.991, 1.003], 9 of 13 sets better; log density 0.010, median 0.007, 11 of 13 sets better
+  grid100       RMSE 1.007 [0.989, 1.025], 6 of 13 sets better; MAE 1.002 [0.985, 1.020], 7 of 13 sets better; log density 0.081, median 0.001, 8 of 13 sets better
+  log           RMSE 0.929 [0.825, 1.046], 8 of 10 sets better; MAE 0.887 [0.791, 0.994], 9 of 10 sets better; log density 1.217, median 0.901, 10 of 10 sets better
+
+By skewness of y, mean / midrange of the RMSE, 95% intervals over data sets:
+  (-Inf,-0.5]   6 sets  0.997 [0.995, 1.000]  largest gain 0.995, largest loss 1.000
+  (-0.5,0.5]   28 sets  1.005 [1.000, 1.010]  largest gain 0.996, largest loss 1.043
+  (0.5,1.5]     9 sets  0.999 [0.994, 1.004]  largest gain 0.986, largest loss 1.011
+  (1.5,3]       8 sets  0.993 [0.984, 1.003]  largest gain 0.970, largest loss 1.001
+  (3, Inf]      9 sets  1.010 [0.990, 1.031]  largest gain 0.993, largest loss 1.076
+
+auction_verification, 80 new splits, mean / midrange, three seeds each: RMSE 0.994 (0.007) MAE 0.994 (0.006) 

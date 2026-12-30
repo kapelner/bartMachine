@@ -20,3 +20,5 @@ S <- c(core, list(median_k2_m200 = sparse(centre = "median"), median_k2_m50 = sp
   grid100 = sparse(cuts = 100L), log = sparse(log = TRUE), log_mean = sparse(log = TRUE, centre = "mean")))
 R <- c(S, list(grid100_mean = sparse(cuts = 100L, centre = "mean"), dense = list(), dense_mean = list(centre = "mean")))
 CV <- c("midrange", "mean")  # batch R also chooses k from 2, 3, 5 by five-fold cross-validation at 200 trees, for either centre, with one chain per fold as bartMachineCV
+# F: a follow-up on new splits of the one new data set that seemed to gain from the mean (ctr23_auction_verification), three seeds each
+F <- list(); for (c in c("midrange", "mean")) for (b in 0:2) F[[paste0(c, b)]] <- sparse(centre = c, seed_shift = 1000L * b)
