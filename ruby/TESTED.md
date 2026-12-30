@@ -1,6 +1,14 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-23.
+Nothing here is called tested that was not run. Last run: 2026-12-30.
+
+## The checks of fitted models, 2026-12-30
+
+Not on this machine: on GitHub's CI, run 52673896434 of `languages.yml` (branch `diagnostics-languages` at 464a5661, Ruby 4.0.10): Linux x86-64 and macOS arm64 **212 runs, 144695 assertions, 0 failures, 0 errors, 1 skip**;
+Windows 212 runs, 144693 assertions, 0 failures, 0 errors, 2 skips. New: `test/test_model_checks.rb` compares the seven checks (`check_calibration` ... `log_predictive_density`) of the kinds of models that they are
+for with `bindings/reference/diagnostics` (what R gives): every number with `==`, and R's printed texts line for line (of the multiclass model with its labels as the numbers 0, 1 and 2, because the package sorts
+labels). Also statistics that are lambdas, models that were loaded, refusals, stopping by `progress`, one thread against two, and the figures.
+`bundle exec rake guide` ran the guide from start to end on Linux (WSL 2); its outputs and images are what that run gave.
 
 ## The trees drawn to files, 2026-12-23
 
