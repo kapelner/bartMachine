@@ -3774,6 +3774,16 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
       heteroskedastic models gains 37.6 (20.4) and chooses the right kind in 81% (varying noise) and 99% (constant), but raises the RMSE by 23 to 31% on 3 of 10 real data sets. On 20 new splits at the same settings the loss held on boston (1.194 (0.032)) and
       parkinsonstotal (1.246 (0.022)), where the model takes the signal of a few extreme rows for noise, and not on cpu (0.966 (0.130)); on forestfires the RMSE was 29% lower.
 
+### Heteroskedastic models: chains that start at a constant variance
+
+- [x] **Decided against: `constant_variance_share`** (the maintainer, 2026-12-30). The option fits the mean at a constant variance during a share of the burn-in, before the variance forest gives the weights, so that chains do not take a few rows with responses far from the
+      rest for noise. It is written and tested in R and the 13 languages, off by default, on the branch `hetero-mean-first`, which is kept on GitHub for whoever wants to experiment with it but is not to be merged. The study is there too
+      (`calibration/hetero_mean_first/README.md`; 12,960 fits on 32 problems, 50 and 200 trees, the rules fixed beforehand):
+    - *For it.* With half of the burn-in the held-out RMSE is 0.50 (SE 0.08) of today's where the mean jumps in 4 and 10% of the rows, which a longer burn-in alone does not give (0.95). There is no harm where those rows really are noisier.
+    - *Against it.* It only changes where chains start, not the posterior, so it can help only chains that have not converged, and R-hat does not reveal those. On 10 real data sets the RMSE is the same (1.005, SE 0.015), and on r_cpu (209 rows) the log density
+      falls by 6.3 (2.3) per response (median 0.7). No share met the rule for a default.
+    - *Not done:* a comparison with a smaller prior standard deviation of the variance forest (branch `variance-prior-sd`), which is aimed at the same weakness.
+
 ### Predictions, builds in the background and the packages of Python
 
 - [x] Large data are not kept between predictions (asked for by the maintainer, 2026-12-28): `MAX_KEPT_ROWS` and `forget_large_prediction_data()` in `R/R/bart_package_predicts.R`; tests in `test-prediction-cache.R`.
