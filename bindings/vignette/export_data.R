@@ -46,6 +46,19 @@ X_test <- data.frame(matrix(runif(10000 * 10), ncol = 10))
 f_test <- 10 * sin(pi * X_test$X1 * X_test$X2) + 20 * (X_test$X3 - .5)^2 + 10 * X_test$X4 + 5 * X_test$X5
 y_test <- f_test + rnorm(10000)
 write(cbind(y = y_test, f = f_test, X_test), "friedman_intervals_test.csv")
+# Section "Checking the Predictions" (subsec:checking_predictions), calibration: counts that vary more than a Poisson distribution allows. The
+# vignette fits models before and in between, whose seeds leave R's random numbers alone.
+set.seed(1)
+n <- 400
+X_count <- data.frame(x1 = runif(n), x2 = runif(n))
+y_count <- rnbinom(n, mu = exp(1 + X_count$x1), size = 1)
+write(cbind(X_count, y = y_count), "counts.csv")
+# regions of systematic error: the vignette fits a model of x1 alone, and searches x1, x2 and x3 for the regions
+set.seed(1)
+n <- 500
+X_region <- data.frame(x1 = runif(n), x2 = runif(n), x3 = runif(n))
+y_region <- 2 * X_region$x1 + 3 * (X_region$x2 > 0.8 & X_region$x3 > 0.7) + rnorm(n)
+write(cbind(X_region, y = y_region), "error_regions.csv")
 
 gen_friedman_data <- function(n, p, sigma) {
   X <- matrix(runif(n * p), nrow = n, ncol = p)
