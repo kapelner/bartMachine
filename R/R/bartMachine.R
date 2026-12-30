@@ -757,6 +757,7 @@ bartMachine = function(
 #' prediction intervals covered better where the noise was high. The predicted mean can get worse or better: where a small group of rows has responses far from
 #' the rest, the heteroskedastic model can explain them by a large noise variance instead of a jump of the mean, and then gives them little weight. At the same settings its held-out RMSE was
 #' about 20\% to 25\% higher on 2 of 10 real data sets and 29\% lower on another: compare the RMSE of both kinds of model, for example with \code{\link{k_fold_cv}}, when the mean matters.
+#' Where such a group has a mean of its own, \code{constant_variance_share} of \code{\link{bartMachine}} (given through \code{\dots}) can help.
 #'
 #' @section Ordinal models:
 #' An ordered factor with three or more levels is cross-validated over \code{num_trees_cvs}, \code{k_cvs}, \code{alpha_cvs} and \code{num_cuts_cvs} by the
