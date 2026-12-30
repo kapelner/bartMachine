@@ -328,7 +328,7 @@ def test_the_defaults_that_the_help_files_state_are_those_of_the_plugin():
     def stated(command):
         names = {"select": "var_selection_by_permute", "select_cv": "var_selection_by_permute_cv", "permtest": "cov_importance_test", "linearity": "linearity_test",
                  "rmse": "rmse_by_num_trees", "cv": "k_fold_cv", "fit_cv": "bart_machine_cv"}
-        return (STATA / f"{names[command]}.sthlp").read_text(encoding="utf-8")
+        return (STATA / f"{SHARED_HELP.get(names[command], names[command])}.sthlp").read_text(encoding="utf-8")
 
     assert f"{{opt num_replicates(#)}}}}models of the data; default {default('select', 'num_replicates')}{{" in stated("select")
     assert f"models of permuted data; default {default('select', 'num_permutations')}" in stated("select")

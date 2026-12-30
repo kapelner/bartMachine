@@ -61,16 +61,6 @@ func sameModel(t *testing.T, name string, a, b marshaler) {
 	}
 }
 
-func must[T any](v T, err error) func(t *testing.T) T {
-	return func(t *testing.T) T {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-		return v
-	}
-}
-
 func TestBackgroundSameModel(t *testing.T) {
 	ctx := context.Background()
 	x, y := backgroundData()

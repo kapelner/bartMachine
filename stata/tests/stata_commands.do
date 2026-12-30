@@ -147,7 +147,7 @@ bart_machine price mpg weight, `small' name(built) nowait
 assert "`e(cmd)'" == ""
 bart_machine_wait, name(built)
 assert e(sigsq_mean) == whole & e(num_samples) == 40 & "`e(model_name)'" == "built" & "`e(has_esample)'" == "0"
-bart_machine price mpg weight, `small' num_samples(2000000) name(early) nowait
+bart_machine price mpg weight, num_trees(10) num_burn_in(20) num_samples(2000000) num_chains(2) seed(3) threads($BM_THREADS) name(early) nowait
 preserve
 clear
 sleep 500
