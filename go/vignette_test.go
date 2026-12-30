@@ -811,6 +811,54 @@ func vignette() {
 	SavePNG("y_vs_yhat_prediction.png", figure, err, 800, 600)
 	endBlock()
 
+	checking := bartmachine.DefaultCalibrationOptions()
+	checking.Seed = bartmachine.Seed(1)
+	fmt.Println(Must(bartMachineCV.Model.CheckCalibration(ctx, x, checking)))
+	endBlock(1769)
+
+	countData := ReadCSV(filepath.Join(data, "counts.csv"))
+	xCount, yCount := countData.Without("y").Table(), countData.Column("y").Numbers
+	poisson := Must(bartmachine.BartMachineCount(ctx, xCount, yCount, options(1, 4), nil))
+	overdispersed := bartmachine.DefaultWrapperOptions()
+	overdispersed.Family = bartmachine.NegativeBinomial
+	negativeBinomial := Must(bartmachine.BartMachineCount(ctx, xCount, yCount, options(1, 4), overdispersed))
+	calibration := Must(poisson.CheckCalibration(ctx, xCount, checking))
+	fmt.Println(calibration)
+	SavePNG("calibration_poisson.png", calibration.Figure, nil, 800, 600)
+	SavePNG("calibration_negative_binomial.png", Must(negativeBinomial.CheckCalibration(ctx, xCount, checking)).Figure, nil, 800, 600)
+	endBlock(1790)
+
+	simulating := bartmachine.DefaultPosteriorPredictiveOptions()
+	simulating.Seed = bartmachine.Seed(1)
+	fmt.Println(Must(poisson.CheckPosteriorPredictive(ctx, xCount, simulating)))
+	endBlock(1848)
+
+	comparing := bartmachine.DefaultLogPredictiveDensityOptions()
+	comparing.Seed = bartmachine.Seed(1)
+	for _, model := range []*bartmachine.WrapperModel{poisson, negativeBinomial} {
+		fmt.Println(Must(model.LogPredictiveDensity(ctx, xCount, comparing)))
+	}
+	endBlock(1868)
+
+	regionData := ReadCSV(filepath.Join(data, "error_regions.csv"))
+	xRegion, yRegion := regionData.Without("x2", "x3", "y").Table(), bartmachine.Values(regionData.Column("y").Numbers)
+	withoutX2X3 := Must(bartmachine.BartMachine(ctx, xRegion, yRegion, options(1, 4)))
+	searching := bartmachine.DefaultSystematicErrorRegionsOptions()
+	searching.SearchIn, searching.Seed = regionData.Without("y").Table(), bartmachine.Seed(1)
+	regions := Must(withoutX2X3.CheckSystematicErrorRegions(ctx, xRegion, searching)).Table
+	meanErrors, pValues := columnOfTests(regions.MeanError), columnOfTests(regions.PValue)
+	fmt.Printf("%27s %3s %10s %7s\n", "region", "n", "mean_error", "p_value")
+	for i, region := range regions.Region {
+		fmt.Printf("%27s %3d %10s %7s\n", region, regions.N[i], meanErrors[i], pValues[i])
+	}
+	endBlock(1890)
+
+	newCars := automobile.Rows(complete[:3]).Without("log_price")
+	copy(newCars.Column("horsepower").Numbers, []float64{100, 200, 600})
+	copy(newCars.Column("width").Numbers, []float64{66, 66, 90})
+	fmt.Println(Must(bartMachineCV.Model.CheckExtrapolation(ctx, x, newCars.Table(), nil)))
+	endBlock(1921)
+
 	twentyTrees := func(o *bartmachine.Options) { cvSettings(o); o.NumTrees = 20 }
 	inclusion := Must(bartmachine.InvestigateVarImportance(ctx, x, bartmachine.Values(y), options(1, 4, twentyTrees), 20, 20, bartmachine.CountSplits))
 	figure, err = inclusion.Plot(len(inclusion.Features))
@@ -1083,6 +1131,11 @@ func vignette() {
 	fmt.Println(Ends(Must(model.CalcCredibleIntervals(ctx, firstTwo, 0.95)), 3))
 	endBlock(3629)
 
+	calibration = Must(model.CheckCalibration(ctx, x, checking))
+	fmt.Println(calibration)
+	SavePNG("calibration_pima.png", calibration.Figure, nil, 800, 600)
+	endBlock(3648)
+
 	causalData := ReadCSV(filepath.Join(data, "causal.csv"))
 	causal := Must(bartmachine.BartMachineCausal(ctx, causalData.Without("z", "y").Table(), causalData.Column("z").Numbers, causalData.Column("y").Numbers,
 		options(1, 4), nil))
@@ -1100,6 +1153,26 @@ func vignette() {
 	fmt.Println(TableText(estimands, NamedColumn{"estimate", RColumn(estimates.Col(0), 7, true)}, NamedColumn{"std.error", RColumn(estimates.Col(1), 7, true)},
 		NamedColumn{"conf.low", RColumn(estimates.Col(2), 7, true)}, NamedColumn{"conf.high", RColumn(estimates.Col(3), 7, true)}, NamedColumn{"n", counts}))
 	endBlock(3912)
+
+	assuming := bartmachine.DefaultCausalAssumptionsOptions()
+	assuming.Seed = bartmachine.Seed(1)
+	assumptions := Must(causal.CheckCausalAssumptions(ctx, causalData.Without("z", "y").Table(), assuming))
+	difference, weighted := columnOfTests(assumptions.Balance.Difference), columnOfTests(assumptions.Balance.WeightedDifference)
+	fmt.Printf("%9s %12s %19s\n", "covariate", "difference", "weighted_difference")
+	for i, covariate := range assumptions.Balance.Covariate {
+		fmt.Printf("%9s %12s %19s\n", covariate, difference[i], weighted[i])
+	}
+	ate := assumptions.Sensitivity // its first row
+	fmt.Println("\nestimate    lower strength_estimate strength_interval")
+	fmt.Printf("%v %v %17v %17v\n\n", R7(ate.Estimate[0]), R7(ate.Lower[0]), R7(ate.StrengthEstimate[0]), R7(ate.StrengthInterval[0]))
+	b := assumptions.Benchmarks
+	difference, effect, bias := columnOfTests(b.Difference), columnOfTests(b.Effect), columnOfTests(b.Bias)
+	fmt.Printf("%9s %11s %9s %11s\n", "covariate", "difference", "effect", "bias")
+	for i, covariate := range b.Covariate {
+		fmt.Printf("%9s %11s %9s %11s\n", covariate, difference[i], effect[i], bias[i])
+	}
+	SavePNG("causal_sensitivity.png", assumptions.Figures.Sensitivity, nil, 800, 600)
+	endBlock(3953, 3962, 3970)
 
 	lung := Lung(data)
 	event := make([]int32, lung.NumRows())
@@ -1141,6 +1214,11 @@ func vignette() {
 	last := func(name string) float64 { v := hr.Values(name); return R7(v[len(v)-1]) }
 	fmt.Println(len(times)+1, "average", last("mean"), last("median"), last("lower"), last("upper"))
 	endBlock(4121)
+
+	following := bartmachine.DefaultSurvivalPredictionsOptions()
+	following.Seed = bartmachine.Seed(1)
+	fmt.Println(Must(surv.CheckSurvivalPredictions(ctx, lung.Without("time", "status").Table(), following)))
+	endBlock(4134)
 
 	risksData := ReadCSV(filepath.Join(data, "competing_risks.csv"))
 	cause := make([]int32, risksData.NumRows())

@@ -538,6 +538,96 @@ of the Friedman function, 95% credible intervals from one chain contained the tr
 four chains and the same number of draws, 97% for both. In R a model has one chain per core unless `num_chains` is set; in this package one per
 thread. Set `num_chains(4)` or more whenever intervals matter; the chains do not need several threads, although they run faster on them.
 
+## Checking the predictions
+
+The checks of *Assumption checking* ask whether the noise is as the model assumes. The functions of this section ask whether the predictions can be
+trusted: whether the intervals of every level contain what they should, whether data simulated from the model look like the real data, where the model
+is wrong on average, and which new rows it knows nothing about. They are new in version 2.4.0. Unless new data are given, the first and the third
+judge a model on rows it was not fitted to: the training data are divided into folds, and each fold is predicted by a model with the same settings
+(and one chain) fitted to the others. In-sample predictions would look too good. The checks are of the model in memory; they show R's tables, which
+are then in `r()`, and draw R's plots (`noplot` leaves them out).
+
+### Calibration
+
+If the predictive distribution is right, a central interval of *every* level contains the share of the responses that it states, not only the one of
+95%. Then the probability integral transform (PIT) of a response, the share of its predictive distribution that lies below it, is uniform between 0
+and 1 (Gneiting, Balabdaoui and Raftery 2007). [`check_calibration`](help:check_calibration) computes the PIT of every row and tests its uniformity.
+For the cross-validated model of the automobile data:
+
+<!-- TODO stata calibration_automobile: R 1769 -->
+
+The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
+responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
+of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 52.5%, 81.2% and 91.9% of the
+prices.
+
+The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise, quantiles or nonparametric
+errors, where a test of normal residuals does not apply, and for counts. We use counts to show a model that fails. `bart_machine_count` fits Poisson
+and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in
+`data/counts.csv`), vary more than a Poisson distribution allows:
+
+<!-- TODO stata calibration_counts: R 1790 -->
+
+The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
+the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has p = 0.90, and the 95% intervals contain 94%.
+
+In each figure, the histogram of the PITs should be flat, within the band, and the share of the responses in the central interval of each level should
+follow the dashed line. The Poisson model's intervals are too narrow at every level.
+
+Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a
+model with one σ² are when the noise changes with a predictor; the tests of *Constant variance* look for that. In a small simulation in R (60 data
+sets of 300 rows per model; `calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5%
+level and found overdispersed counts always.
+
+### Simulated against observed responses
+
+A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
+statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, `check_posterior_predictive` gives:
+
+<!-- TODO stata posterior_predictive: R 1848 -->
+
+The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
+(smallest p-value 0.79). `statistics()` takes other choices. By default the simulated responses are in sample, since out-of-fold ones, which need
+`k_folds()` fits, found the same faults about equally often in the simulation.
+
+To choose between models that differ in their noise, `log_predictive_density` adds up the logarithms of the densities that the models of the other
+folds give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
+
+<!-- TODO stata log_density: R 1868 -->
+
+The same seed gives both models the same folds, so the two can be compared row by row: `generate()` stores the log density of every one. The negative
+binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling (Vehtari, Gelman
+and Gabry 2017), whose weights can be unstable for models as flexible as BART.
+
+### Where the model is wrong
+
+A model can be calibrated on the whole and still predict too low in one part of the data. `check_systematic_error_regions` fits a small tree to the
+held-out errors, which divides the rows into a few regions, and tests whether the mean error of each is more than such a search finds by chance: the
+same tree is fitted to the errors with random signs. For the automobile data no region stands out (all p ≥ 0.865). In the next example, the model is
+given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is 2 x₁ plus 3 where x₂ > 0.8
+and x₃ > 0.7, plus standard normal noise:
+
+<!-- TODO stata error_regions: R 1890 -->
+
+The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. [`check_calibration`](help:check_calibration)
+finds nothing wrong with this model (omnibus p = 0.33): its σ² takes in what the mean leaves out. `search_in()` is what finds the region, as the
+errors do not depend on the model's own predictor. Give it the variables that were left out, such as a time or a site. The test is exact for errors
+that are symmetric about 0. For others it is approximate: with a right model, the smallest p-value was below 0.05 in 13% of the simulated data sets
+for a binary response and in 10% for negative binomial counts, so for these take the regions as a hint.
+
+### New rows far from the training data
+
+Beyond the training data the predictions of trees stay constant, and their intervals do not widen as they should, so neither shows that a prediction
+is an extrapolation. `check_extrapolation` computes for each new row the dissimilarity index of Meyer and Pebesma (2021), its distance to the nearest
+training row relative to the average distance between training rows, in which each predictor counts by its share of the splits. It flags rows whose
+index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range. Three new
+cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
+
+<!-- TODO stata extrapolation: R 1921 -->
+
+The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
+narrow its interval.
+
 # Understanding a model
 
 This section explores the model of the automobile data built above: which predictors it uses, tests of hypotheses about them, and how its predictions
@@ -1071,6 +1161,18 @@ list lo hi in 1/2
 ```
 <!-- R: 3629 -->
 
+Whether the probabilities mean what they say is checked by [`check_calibration`](help:check_calibration) (see *Calibration* above). For classification
+it compares the predicted probability of the target level with its observed share:
+
+<!-- TODO stata calibration_pima: R 3648 -->
+
+`location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
+positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
+and ordinal models there is a panel, and a pair of tests, for each level.
+
+The figure has the observed share of "No" in ten groups of subjects with similar out-of-fold probabilities, with 95% intervals. A calibrated model
+follows the dashed line.
+
 ## More than two classes
 
 R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the package has multiclass
@@ -1148,6 +1250,24 @@ that interval excludes 0 (for no effect, that is an error). Each row is an avera
 engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (`calibration/causal/small_effects/` in the
 repository).
 
+**Checking the assumptions.** An effect estimated from data that were not randomized rests on three things: units of both kinds that can be compared,
+covariates that the adjustment balances, and no unmeasured confounder. `check_causal_assumptions` looks at the first two, and says for the third,
+which no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average
+effect (ATE), and the observed covariates as benchmarks:
+
+<!-- TODO stata causal_assumptions: R 3953 3962 3970 -->
+
+The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
+it is. Before weighting, the means of x₁ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves 0.07,
+below the 0.1 that is commonly taken as balanced (Austin 2009). (The estimates of the model do not use these weights: the balance shows how much its
+response model has to adjust for, and whether the propensity scores capture it.) The sensitivity analysis uses the bias formula of VanderWeele and
+Arah (2011). To bring the interval of the average effect to 0, a confounder would have to differ between the arms by 0.75 standard deviations *and*
+change the response by 0.75 standard deviations for each of its own. The observed x₁ has 0.61 and 0.53, so a confounder stronger than the strongest
+observed covariate would be needed. The formula assumes that the confounder acts alike on all units, treated or not.
+
+In the figure, a confounder on the solid curve would explain the estimate away, and one on the dashed curve would bring its 95% interval to 0. The
+points are the observed covariates.
+
 ## Bayesian causal forests
 
 R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
@@ -1213,6 +1333,17 @@ predict rmst_lo rmst_hi, credible rmst_horizon(365)
 list rmst rmst_lo rmst_hi
 ```
 <!-- R: 4102 -->
+
+**Checking the predictions.** `check_survival_predictions` predicts every patient out of fold and compares with what happened:
+
+<!-- TODO stata survival_predictions: R 4134 -->
+
+The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
+Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
+prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model
+separates the risk groups somewhat too much: fewer deaths than expected at the highest risk and more in the middle. A plot shows the predicted curves
+of the groups with their Kaplan-Meier curves. The function also takes regression models with right-censored times, but not competing risks or
+recurrent events.
 
 ## Competing risks and recurrent events
 
