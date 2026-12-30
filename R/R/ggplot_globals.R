@@ -5,6 +5,7 @@ if (getRversion() >= "2.15.1") {
 			"actual",
 			"autocorrelation",
 			"avg",
+			"chain",
 			"core",
 			"depth",
 			"error",

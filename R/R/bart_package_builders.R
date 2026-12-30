@@ -405,7 +405,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 				as.integer(num_cores), run_in_sample, verbose)
 		} else if (is.null(additions) && !wait){
 			background = bart_background_start_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, NULL,
-				as.integer(num_cores), run_in_sample)
+				as.integer(num_cores), run_in_sample, convergence_rows(nrow(model_matrix_training_data)))
 		} else if (is.null(additions)){
 			fit = bart_build_cpp(unname(model_matrix_training_data[, seq_len(p), drop = FALSE]), as.double(y_remaining), engine_settings, as.integer(num_cores), run_in_sample, verbose)
 		} else {
@@ -424,7 +424,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 					additions_for_engine(additions, training_matrix, y), as.integer(num_cores), run_in_sample, verbose)
 			} else {
 				background = bart_background_start_cpp(unname(training_matrix), as.double(y_remaining), engine_settings,
-					additions_for_engine(additions, training_matrix, y), as.integer(num_cores), run_in_sample)
+					additions_for_engine(additions, training_matrix, y), as.integer(num_cores), run_in_sample, convergence_rows(nrow(training_matrix)))
 			}
 		}
 	}

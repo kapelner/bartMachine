@@ -152,10 +152,9 @@ No new kind of model is planned. Soft splits, the one that would have changed th
 `bartMachine(..., wait = FALSE)` returns at once, and `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()` follow the build, end it early and
 return the model, as in YARF (branch `async-build`).
 
-- [ ] Every language gets `bartMachine (wait)`, `bart_machine_progress()`, `bart_machine_stop()`, `bart_machine_wait()` and `print.bartMachineBuild()`. Their progress functions and stop flags give a stopped
+- [ ] Every language gets `bartMachine (wait)`, `bart_machine_progress()`, `bart_machine_stop()`, `bart_machine_wait()`, `bart_machine_watch()` and `print.bartMachineBuild()`. Their progress functions and stop flags give a stopped
       fit up instead of keeping its draws, so the C interface needs the early end of `build_model()` first. WebAssembly has no threads to build on, so JavaScript may only get the stop.
 - [ ] (No version planned.) `wait = FALSE` for what it refuses today: multiclass responses, soft trees, cross-validation, and the models built on the fits (`bart_machine_causal()`, `bart_machine_survival()`, ...).
-- [ ] (No version planned.) Follow the convergence while a model is built: the draws of sigma^2 so far and their R-hat in `bart_machine_progress()`.
 
 ### A burn-in that ends by itself
 

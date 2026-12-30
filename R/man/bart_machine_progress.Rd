@@ -2,12 +2,24 @@
 % Please edit documentation in R/bart_package_background.R
 \name{bart_machine_progress}
 \alias{bart_machine_progress}
+\alias{bart_machine_watch}
 \alias{bart_machine_stop}
 \alias{bart_machine_wait}
 \alias{print.bartMachineBuild}
 \title{Models built in the background}
 \usage{
-bart_machine_progress(build, verbose = getOption("bartMachine.verbose", TRUE))
+bart_machine_progress(
+  build,
+  verbose = getOption("bartMachine.verbose", TRUE),
+  convergence = TRUE,
+  draws = FALSE
+)
+
+bart_machine_watch(
+  build,
+  time_delay_in_seconds = 5,
+  verbose = getOption("bartMachine.verbose", TRUE)
+)
 
 bart_machine_stop(build, verbose = getOption("bartMachine.verbose", TRUE))
 
@@ -20,6 +32,13 @@ bart_machine_wait(build)
 
 \item{verbose}{Whether to print a message. The default is \code{getOption("bartMachine.verbose", TRUE)}.}
 
+\item{convergence}{Whether to calculate the convergence. The default is \code{TRUE}. It takes a second or two when there are many draws
+and, like \code{\link{summary.bartMachine}}, longer once a build with many more than 20,000 is done.}
+
+\item{draws}{Whether to return the draws so far too, for your own plots. The default is \code{FALSE}.}
+
+\item{time_delay_in_seconds}{The time between two plots. The default is \code{5} seconds and the minimum 0.1. \code{NULL} plots once and returns.}
+
 \item{x}{The same as \code{build}, for \code{print}.}
 
 \item{...}{Ignored.}
@@ -28,7 +47,14 @@ bart_machine_wait(build)
 \code{bart_machine_progress}: invisibly, a list with \code{iterations} (how many each chain has done, burn-in included), \code{num_iterations} (how many each will do),
   \code{num_samples_completed} (the draws after the burn-in so far, of all chains), \code{progress} (the share of the iterations that is done), \code{done} (whether nothing
   runs any more), \code{stopped} (whether \code{bart_machine_stop} was called), \code{time_elapsed_in_min} and \code{time_remaining_estimate} (in
-  minutes; \code{NA} before the first iteration, after a stop and when done).
+  minutes; \code{NA} before the first iteration, after a stop and when done). With \code{convergence = TRUE} also \code{convergence} (\code{NULL} for a kind of model that does
+  not show its draws), a list with \code{diagnostics} (a data frame with the columns \code{quantity}, \code{rhat}, \code{ess_bulk} and \code{ess_tail}), \code{num_rows} (of
+  the training data, for \eqn{f(x)}), \code{num_chains} and \code{num_draws_per_chain} (what was compared), \code{every} (if more than 1, only 1 of every so many of these draws was used) and \code{reason} (why there are no numbers, else \code{NA}).
+  With \code{draws = TRUE} also \code{draws}, a data frame with a row for every iteration of every chain so far, the burn-in included: \code{chain}, \code{iteration} (0
+  is the start), \code{sigsq} (if the model has a single \eqn{\sigma^2}) and \code{num_leaves}, the number of leaves of all trees.
+
+  \code{bart_machine_watch}: the same list with the draws, invisibly, as of the last plot. It plots \eqn{\sigma^2}, or the number of leaves if there is no single \eqn{\sigma^2}, of
+  every chain by iteration, and renews the plot and the message until the build has ended. Interrupting it ends the watching, not the build.
 
   \code{bart_machine_stop}: \code{build}, invisibly, at once.
 
@@ -36,8 +62,8 @@ bart_machine_wait(build)
 }
 \description{
 With \code{wait = FALSE}, \code{\link{bartMachine}} and \code{build_bart_machine} return at once and the Gibbs chains run in the background, while R is free for other
-work. \code{bart_machine_progress} tells how far they are, \code{bart_machine_stop} ends them early and \code{bart_machine_wait} waits for
-the end and returns the model.
+work. \code{bart_machine_progress} tells how far they are and how well they agree so far, \code{bart_machine_watch} plots their draws until they are done,
+\code{bart_machine_stop} ends them early and \code{bart_machine_wait} waits for the end and returns the model.
 }
 \details{
 What \code{bartMachine(..., wait = FALSE)} returns is not yet a model: it has no predictions before \code{bart_machine_wait} made the model of it, as in
@@ -45,6 +71,25 @@ What \code{bartMachine(..., wait = FALSE)} returns is not yet a model: it has no
 threads as \code{\link{set_bart_machine_num_cores}} set when the build began, so other work at the same time shares the cores with them. A build ends with the
 R session, or when nothing refers to it any more, and cannot be saved; the model can.
 }
+\section{Convergence while the model is built}{
+
+\code{bart_machine_progress} gives the split \eqn{\hat{R}}{R-hat} and the effective sample sizes (ESS) of \code{\link{bart_machine_convergence_diagnostics}}, of the draws
+made after the burn-in so far, using the same number of draws from every chain. For \eqn{f(x)} these are the largest \eqn{\hat{R}}{R-hat} and the smallest ESS of 50
+evenly spaced training rows, the same rows as in \code{\link{summary.bartMachine}}: when the build is done, the \eqn{\hat{R}}{R-hat} is the one that \code{summary}
+reports. (\code{summary} has none for ordinal models, whose \eqn{f(x)} is on the latent scale here.) For \eqn{\sigma^2} they are given if the model has a single one: not for
+classification and ordinal models, nor with \code{heteroskedastic = TRUE}. With \code{quantile} and \code{nonparametric_errors} it is the variance of the errors. All are
+\code{NA}, with the reason, while a chain has fewer than 20 draws or less than half as many as another, as when it still waits for a free core. While the chains run, at most 20,000 draws in all, evenly
+spaced, are compared, so that a look does not take long; the ESS is that of these draws. Once they are done, all are.
+
+The message has the \eqn{\hat{R}}{R-hat} and, in parentheses, the bulk ESS.
+
+They only inform, and nothing stops by itself. A small \eqn{\hat{R}}{R-hat} does not prove that the chains have converged, and a large one does not mean that the model
+predicts badly. In a study of the package (calibration/auto_burn_in/ in its repository), rules that ended the burn-in by the convergence of the chains hardly ever ended it except where the
+chains were already good after the default 250 iterations. Where they never did, the longer burn-in made the predictions worse for one function and better for another,
+which \eqn{\hat{R}}{R-hat} did not tell apart. To stop when \eqn{\hat{R}}{R-hat} looks good is optional stopping: the \eqn{\hat{R}}{R-hat} of the stopped
+model is then too optimistic.
+}
+
 \section{Stopping}{
 
 A stopped model has the draws that were made after the burn-in, the same number from every chain: the chains that are behind the furthest one first catch
@@ -64,6 +109,7 @@ X = data.frame(matrix(runif(5000), ncol = 5))
 y = 10 * sin(pi * X[, 1] * X[, 2]) + 5 * X[, 5] + rnorm(1000)
 build = bartMachine(X, y, num_samples = 20000, wait = FALSE)
 bart_machine_progress(build)
+bart_machine_watch(build, time_delay_in_seconds = 1) #interrupt it when you have seen enough
 bart_machine_stop(build) #enough: use the draws that there are
 bart_machine = bart_machine_wait(build)
 summary(bart_machine)
