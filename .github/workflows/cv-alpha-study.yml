@@ -4,7 +4,7 @@
 #   default  bartMachineCV as in the calibration study (alpha_cvs not passed: alpha = 0.95 only; 9 regression settings)
 #   variant  BART_STUDY_CV_ALPHAS = inputs.alphas (default "0.95,0.3") passed as alpha_cvs (18 regression settings),
 #            recording the alpha chosen (alpha_bartmachinecv)
-# Rows are labelled by BART_STUDY_CONFIG (the "config" column). calibration/investigate_alpha_cvs/analyze_ci.R pairs
+# Rows are labelled by BART_STUDY_CONFIG (the "config" column). calibration/cv_alpha/analyze_ci.R pairs
 # the arms: how often CV picks the other alpha, the paired RMSE ratio (simulations against f, real data against y),
 # credible-interval coverage of f, prediction-interval coverage, Brier score and fit time.
 #
@@ -121,7 +121,7 @@ jobs:
 
       - name: Report
         run: |
-          Rscript calibration/investigate_alpha_cvs/analyze_ci.R --in results --report cv-alpha-report.md
+          Rscript calibration/cv_alpha/analyze_ci.R --in results --report cv-alpha-report.md
           cat cv-alpha-report.md >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
