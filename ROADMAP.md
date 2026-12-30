@@ -61,10 +61,9 @@ The order (the maintainer's decisions of 2026-12-28 and 29): 1.4.5 goes to CRAN 
       needs `subdir = "R"` from 2.4.0 on, in case a package or its CI does that (not checked). They are updated to 2.3.0
       (`metadata/maintainer_notes/`, not in the repository), with patches for bartMan, whose `extractTreeData()` calls the Java object of 1.x, and
       bartXViz, whose `barps()` reads the old names of the interval columns. Then put the date into `R/cran-comments.md`.
-- [ ] Repeat the reverse-dependency check on the final release code, outside the sandbox (the last one is of 6717f94, and the R code has changed since), and `R CMD check` of the
-      patched bartMan and bartXViz. tidytreatment, the eighth reverse dependency (`Enhances`), has its part in `scripts/revdep/direct_checks.R` now; its results, with those of
-      `epred_draws()`, `predicted_draws()` and `residual_draws()`, are not in `cran-comments.md` yet.
-- [ ] Rewrite `R/cran-comments.md`, which presents 2.3.0, for 2.4.0 and fill in its TODOs (the date of the notes, the remote checks, the repeated reverse-dependency check), then submit.
+- [ ] Repeat the reverse-dependency checks on the final release code if the R code or the engine changed since 6a0a6ba1 (2026-12-30, 1.4.5 against 2.4.0, all eight packages: only bartMan and bartXViz are affected,
+      as with 2.3.0), and `R CMD check` of the patched bartMan and bartXViz.
+- [ ] Fill in the TODOs of `R/cran-comments.md`, which presents 2.4.0 now (the date of the notes to the maintainers, the remote checks, the checks repeated on the final code), then submit.
 
 ## 2.4.0: the other languages
 
