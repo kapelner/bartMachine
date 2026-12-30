@@ -15,6 +15,8 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
   predictive density of the held-out responses; `LogDensity` and `PointwiseLogDensity` of `CrossValidation`), `HeteroskedasticCvs`, `Heteroskedastic` and `NumVarianceTrees` of
   `CvOptions`, and `heteroskedastic` and `numVarianceTrees` of `Bart.KFoldCv`. A heteroskedastic model that `Bart.BartMachineCV` chooses is `CvFit.Extended`, and
   `CvFit.Model` is then null; `Bart.BartMachineClassesCV` has either kind as `Model`.
+- `VariancePriorSd` of `ExtendedOptions` and `CvOptions`, and `variancePriorSd` of `Bart.KFoldCv`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `BartOptions.K` is now a `double?`, `null` unless it is given: the engine then takes 2, or 5 with a quantile, so models without one are the same as before. Code that reads it as a number has to
   allow for that.
 - Nonparametric errors, as R's `nonparametric_errors` and `error_prior`: `NonparametricErrors` and `ErrorPrior` of `BartOptions`, for `Bart.BartMachineExtended`. The errors of a

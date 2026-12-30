@@ -38,6 +38,8 @@ Added since the first draft:
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - The noise in cross-validation, as in R: the losses `:rmse` and `:log_density` of `k_fold_cv` and `bart_machine_cv` for regression, `heteroskedastic` and `num_variance_trees` of both, and
   `heteroskedastic_cvs` of `bart_machine_cv`, whose model is a `BartExtendedModel` when the chosen one is heteroskedastic.
+- The keyword `variance_prior_sd` of `bart_machine_extended`, `k_fold_cv` and `bart_machine_cv`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `print_tree_illustrations = true` of `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_cv`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.

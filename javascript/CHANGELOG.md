@@ -22,6 +22,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - The noise in cross-validation, as in R: the losses `"rmse"` and `"log_density"` of `kFoldCv` and `bartMachineCV` for regression, `heteroskedastic` and `numVarianceTrees` of both, and
   `heteroskedasticCvs` of `bartMachineCV`, whose model is an `ExtendedModel` when the chosen one is heteroskedastic.
+- The option `variancePriorSd` of `bartMachineExtended`, `kFoldCv` and `bartMachineCV`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `printTreeIllustrations: true` of `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` and `bartMachineCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values. A browser has no files and refuses it.
