@@ -562,6 +562,9 @@ ERL_NIF_TERM nif_stop_set(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return atom(env, "ok");
 }
 
+template <class R, class M>
+ERL_NIF_TERM new_resource(ErlNifEnv* env, ErlNifResourceType* type, M* model, void (*free)(M*));
+
 // fit(Columns, NumRows, Y, Options, Progress, CallerFlag, UserFlag)
 ERL_NIF_TERM nif_fit(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
@@ -615,8 +618,6 @@ ERL_NIF_TERM text_term(ErlNifEnv* env, F write) {
 }
 
 ERL_NIF_TERM results_term(ErlNifEnv* env, bart_results* r);
-template <class R, class M>
-ERL_NIF_TERM new_resource(ErlNifEnv* env, ErlNifResourceType* type, M* model, void (*free)(M*));
 
 // Results that are freed when this ends, unless results_term() took them
 struct Results {

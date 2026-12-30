@@ -14,7 +14,7 @@ function until_samples(build, num = 5)
         sleep(0.01)
     end
 end
-printed(f) = mktemp() do _, io
+bg_printed(f) = mktemp() do _, io
     redirect_stdout(f, io)
     seekstart(io)
     read(io, String)
@@ -55,16 +55,16 @@ end
     now = bart_machine_progress(build)
     @test !now.done && !now.stopped && !now.failed && 0 < now.progress < 1 && now.time_remaining_estimate > 0
     @test length(now.iterations) == 2 && now.num_samples == BG_LONG && now.num_iterations > BG_LONG / 2
-    @test occursin("draws after the burn-in", printed(() -> bart_machine_progress(build; verbose = true)))
+    @test occursin("draws after the burn-in", bg_printed(() -> bart_machine_progress(build; verbose = true)))
     @test occursin("bart_machine_wait() returns the model", string(build))
     waiting = @async bart_machine_wait(build)  # on this thread, which goes on
     sleep(0.1)
     @test !istaskdone(waiting)
-    @test startswith(printed(() -> bart_machine_stop(build; verbose = true)), "Stopping")
+    @test startswith(bg_printed(() -> bart_machine_stop(build; verbose = true)), "Stopping")
     @test fetch(waiting) isa BartModel
     now = bart_machine_progress(build)
     @test now.done && now.stopped && now.time_remaining_estimate === nothing
-    @test startswith(printed(() -> bart_machine_stop(build; verbose = true)), "Nothing to stop")
+    @test startswith(bg_printed(() -> bart_machine_stop(build; verbose = true)), "Nothing to stop")
     build = bg_fit(; num_samples = 41, wait = false)
     bart_machine_wait(build)
     now = bart_machine_progress(build)

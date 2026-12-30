@@ -92,7 +92,7 @@ export function backgroundSuite(name, bart) {
       await refused(fit({ wait: false, signal: AbortSignal.timeout(1000) }), "signal");
       await refused(fit({ wait: 0 }), "wait must be a boolean");
       await refused(fit({ wait: false, numTrees: 0 }), "num_trees");
-      await refused(bart.bartMachineCV(X, Y, { ...SMALL, wait: false }), "wait");
+      await refused(bart.bartMachineCV(X, Y, { numBurnIn: 20, seed: 1, wait: false }), "wait");
       assert.ok((await fit({ wait: true }, ORDINAL)) instanceof bart.MulticlassModel);
     });
   });
