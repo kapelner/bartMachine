@@ -21,7 +21,9 @@ finds nothing and its check passes. The text around the blocks is finished: it i
 
 ## The nine blocks
 
-Every model has R's settings: `seed` 1 and `num_chains` 4 (R's vignette runs on 4 cores), the defaults otherwise. Every check has `seed` 1 and the defaults. Show what the
+Every model has R's settings: `seed` 1 and the defaults. **Leave `num_chains` at its default (a chain per thread) and fit on 4 threads**, as R's vignette does on 4 cores; don't
+set it to 4. The model is the same, but the models of a check's folds are not: they have one chain if the model's number was left to the default, and otherwise the number that was
+given. This holds for the automobile model (fitted much earlier), both count models, the regression of `error_regions`, the Pima model and the lung model. The causal check is not concerned. Every check has `seed` 1 and the defaults. Show what the
 column "Shown" says: the numbers are compared with those that R prints, so a number that R does not print makes the check fail. "Text" is what the result prints (R's text).
 
 | Block | R's lines | Where | What to run | Shown | Figure |
@@ -39,8 +41,8 @@ column "Shown" says: the numbers are compared with those that R prints, so a num
 The columns that are not shown whole need R's digits: the helper of the block on normal residuals does it (`columnOfTests` in Go, `test_column` in Rust and Julia,
 `Tests.column` in Java, C# and PHP, `TestColumn` in Erlang, `column` inside `printTests` in Swift). It gives a column the decimals that 7 significant digits of all its numbers need.
 
-Other numbers of the text (52.5%, 81.2%, 91.9%; 67%, 94%, p = 0.90; smallest p 0.79; 389 and 49; 0.865; p = 0.33) are not printed by any block, in R neither. They were compared for
-Go once, by hand; the engine is the same for all.
+Other numbers of the text (52.5%, 81.2%, 91.9%; 67%, 94%, p = 0.90; smallest p 0.79; 389 and 49; 0.865; p = 0.33; 200 and 71.7) are not printed by any block, in R neither. They
+were computed once in R from the CSV files, and all agree.
 
 ## Where the blocks find their models
 
@@ -162,7 +164,7 @@ that each names a block with the same code. After the next edit of the `.Rnw`: r
 
 ## Traps
 
-- `num_chains` must be 4 for every model here, also the count models: with a thread per chain by default, another number of cores gives other numbers.
+- `num_chains = 4`, set by hand, gives other numbers in every check that uses folds than R's default on 4 cores (above). Go had this mistake at first: `-4.452` for R's `-4.568` in the block 1790.
 - A model does not keep its training data: give the check the same table as the fit. The regression of `error_regions` has x1 alone as training data; x2 and x3 come only by `search_in`.
 - `nearest` is from 0 in Go, Rust, Java, C#, PHP, Ruby, JavaScript, Swift and Python; the text of the result counts from 1, as R does.
 - `df` is NaN where a test has none; R's text says NA.

@@ -2472,7 +2472,8 @@ func BartMachineCV(ctx context.Context, x *bartmachine.Table, y []float64, o fun
 		}
 	}
 	out.Best = grid[best]
-	final := o(4)
+	final := o(0) // four chains on four threads, as R's default on four cores
+	final.NumThreads = 4
 	final.K, final.Nu, final.Q, final.Alpha, final.NumTrees = out.Best.K, out.Best.Nu, out.Best.Q, out.Best.Alpha, out.Best.NumTrees
 	out.Model = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), final))
 	return out
@@ -5812,10 +5813,11 @@ The check does not depend on the kind of noise, so it also serves for models wit
 ```go
 countData := ReadCSV(filepath.Join(data, "counts.csv"))
 xCount, yCount := countData.Without("y").Table(), countData.Column("y").Numbers
-poisson := Must(bartmachine.BartMachineCount(ctx, xCount, yCount, options(1, 4), nil))
+// NumChains 0 and four threads, as R's default on four cores: four chains, and one chain in the models of the checks' folds
+poisson := Must(bartmachine.BartMachineCount(ctx, xCount, yCount, options(1, 0, onFourThreads), nil))
 overdispersed := bartmachine.DefaultWrapperOptions()
 overdispersed.Family = bartmachine.NegativeBinomial
-negativeBinomial := Must(bartmachine.BartMachineCount(ctx, xCount, yCount, options(1, 4), overdispersed))
+negativeBinomial := Must(bartmachine.BartMachineCount(ctx, xCount, yCount, options(1, 0, onFourThreads), overdispersed))
 calibration := Must(poisson.CheckCalibration(ctx, xCount, checking))
 fmt.Println(calibration)
 SavePNG("calibration_poisson.png", calibration.Figure, nil, 800, 600)
@@ -5966,8 +5968,14 @@ To choose between models that differ in their noise, {{log_predictive_density}} 
 ```go
 comparing := bartmachine.DefaultLogPredictiveDensityOptions()
 comparing.Seed = bartmachine.Seed(1)
-for _, model := range []*bartmachine.WrapperModel{poisson, negativeBinomial} {
-	fmt.Println(Must(model.LogPredictiveDensity(ctx, xCount, comparing)))
+poissonDensity := Must(poisson.LogPredictiveDensity(ctx, xCount, comparing)).Table
+negativeBinomialDensity := Must(negativeBinomial.LogPredictiveDensity(ctx, xCount, comparing)).Table
+logDensity := columnOfTests([]float64{poissonDensity.LogDensity[0], negativeBinomialDensity.LogDensity[0]})
+densitySE := columnOfTests([]float64{poissonDensity.SE[0], negativeBinomialDensity.SE[0]})
+meanDensity := columnOfTests([]float64{poissonDensity.Mean[0], negativeBinomialDensity.Mean[0]})
+fmt.Printf("%17s %11s %8s %9s %3s\n", "", "log_density", "se", "mean", "n")
+for i, name := range []string{"poisson", "negative_binomial"} {
+	fmt.Printf("%17s %11s %8s %9s %3d\n", name, logDensity[i], densitySE[i], meanDensity[i], poissonDensity.N[0])
 }
 ```
 <!-- output -->
@@ -6033,7 +6041,7 @@ A model can be calibrated on the whole and still predict too low in one part of 
 ```go
 regionData := ReadCSV(filepath.Join(data, "error_regions.csv"))
 xRegion, yRegion := regionData.Without("x2", "x3", "y").Table(), bartmachine.Values(regionData.Column("y").Numbers)
-withoutX2X3 := Must(bartmachine.BartMachine(ctx, xRegion, yRegion, options(1, 4)))
+withoutX2X3 := Must(bartmachine.BartMachine(ctx, xRegion, yRegion, options(1, 0, onFourThreads)))
 searching := bartmachine.DefaultSystematicErrorRegionsOptions()
 searching.SearchIn, searching.Seed = regionData.Without("y").Table(), bartmachine.Seed(1)
 regions := Must(withoutX2X3.CheckSystematicErrorRegions(ctx, xRegion, searching)).Table
@@ -12638,7 +12646,8 @@ for i, s := range lung.Column("status").Numbers {
 }
 grid20 := bartmachine.DefaultWrapperOptions()
 grid20.NumTimePoints = 20
-surv := Must(bartmachine.BartMachineSurvival(ctx, lung.Without("time", "status").Table(), lung.Column("time").Numbers, event, options(1, 4), grid20))
+surv := Must(bartmachine.BartMachineSurvival(ctx, lung.Without("time", "status").Table(), lung.Column("time").Numbers, event,
+	options(1, 0, onFourThreads), grid20))
 patients := bartmachine.NewTable().Numbers("age", []float64{62, 62}).Numbers("sex", []float64{1, 2}).Numbers("ph.ecog", []float64{1, 1})
 curves := Must(surv.PredictSurvival(ctx, patients, 365, 0.95))
 times := curves.Values("times")
