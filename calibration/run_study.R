@@ -761,21 +761,42 @@ shard_of <- function(items) {
   if (max_datasets > 0) head(items, max_datasets) else items
 }
 
+# OpenML's answer about a study, task or data set ("data"); now and then the server sends a page that is not JSON
+openml <- function(what, id) with_retries(jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/%s/%s", what, id)))
+
+# The data set and the response of a task. Since December 2026 each input of a task is XML in a text (value); before, task$input
+# was a data frame whose data_set column is itself a data frame. Anything else is an error, not a wrong data set.
+openml_source <- function(task) {
+  at <- which(task$input$name == "source_data")
+  fields <- c("data_set_id", "target_feature")
+  out <- if (!is.null(task$input$data_set)) lapply(task$input$data_set[at, fields], as.character) else
+    sapply(fields, function(f) {
+      found <- regmatches(task$input$value[at], regexec(sprintf("<oml:%s>([^<]*)</oml:%s>", f, f), task$input$value[at]))
+      text <- if (length(found) == 1L) found[[1L]][2L] else NA_character_
+      for (e in list(c("&lt;", "<"), c("&gt;", ">"), c("&quot;", "\""), c("&apos;", "'"), c("&amp;", "&"))) text <- gsub(e[1L], e[2L], text, fixed = TRUE)
+      trimws(text)
+    }, simplify = FALSE)
+  if (!all(lengths(out) == 1L) || anyNA(out) || !all(nzchar(unlist(out)))) stop("OpenML's description of task ", task$task_id, " has an unknown format")
+  out
+}
+
+# A task of OpenML-CTR23, cleaned: the predictors X, the response y and the name
+read_ctr23 <- function(task_id) {
+  source <- openml_source(openml("task", task_id)$task)
+  desc <- openml("data", source$data_set_id)$data_set_description
+  d <- read_arff(download_to_temp(desc$url, ".arff"))
+  target <- source$target_feature
+  if (!target %in% names(d)) stop("no column ", target, " in ", desc$name)
+  d <- d[, setdiff(names(d), c(desc$ignore_attribute, desc$row_id_attribute)), drop = FALSE]
+  c(clean_external(d[, setdiff(names(d), target), drop = FALSE], as.numeric(d[[target]]), 940000L + task_id), name = paste0("ctr23_", desc$name))
+}
+
 bench_ctr23 <- function() {
-  study <- jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/study/%d", CTR23_STUDY))$study
+  study <- openml("study", CTR23_STUDY)$study
   for (task_id in shard_of(sort(as.integer(study$tasks$task_id)))) {
     guarded(paste0("ctr23_task_", task_id), {
-      task <- jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/task/%d", task_id))$task
-      # task$input is a data frame whose data_set column is itself a data frame (data_set_id, target_feature)
-      source <- task$input$data_set[task$input$name == "source_data", , drop = FALSE]
-      desc <- jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/data/%s", source$data_set_id))$data_set_description
-      name <- paste0("ctr23_", desc$name)
-      d <- read_arff(download_to_temp(desc$url, ".arff"))
-      target <- source$target_feature
-      if (!is.null(desc$ignore_attribute)) d <- d[, setdiff(names(d), desc$ignore_attribute), drop = FALSE]
-      if (!is.null(desc$row_id_attribute)) d <- d[, setdiff(names(d), desc$row_id_attribute), drop = FALSE]
-      cleaned <- clean_external(d[, setdiff(names(d), target), drop = FALSE], as.numeric(d[[target]]), 940000L + task_id)
-      guarded(name, cv_regression(name, cleaned$X, cleaned$y))
+      d <- read_ctr23(task_id)
+      guarded(d$name, cv_regression(d$name, d$X, d$y))
     })
   }
 }
