@@ -1056,8 +1056,10 @@ moderate heteroskedasticity when $n$ is small. Since the heteroskedastic model c
 prediction intervals matter is a simpler rule, at the cost of its longer run time; the tests and the residual plot then serve to see why the
 two models' intervals differ. Since version 2.4.0 cross-validation can make the choice: \code{bartMachineCV(X, y, heteroskedastic\_cvs = c(FALSE, TRUE))} compares both kinds of models by their
 out-of-fold log predictive density. In a study on simulated and real data (\texttt{calibration/cv\_log\_density} in the repository) it took the heteroskedastic model in every replicate where the noise varied clearly, in 25\% where it varied little and in 1\% where it was
-constant, and the 95\% prediction intervals covered 93\% of the responses in the third of the rows with the most noise, against 85\% with one $\sigma^2$. The price can be a worse mean: on 3 of 10 real data
-sets the held-out RMSE of the chosen model was 23\% to 31\% higher than with the default choice, so keep the RMSE when only the predicted mean matters. For a positive, right-skewed response, a model of its logarithm is another remedy (Section~\ref{subsec:log_response}).
+constant, and the 95\% prediction intervals covered 93\% of the responses in the third of the rows with the most noise, against 85\% with one $\sigma^2$. The predicted mean can
+get worse or better: where a small group of rows has responses far from the rest, the heteroskedastic model can explain them by a large noise variance instead of a jump of the mean, and then gives them little
+weight. At the same settings its held-out RMSE was about 20\% to 25\% higher on 2 of 10 real data sets and 29\% lower on another, so compare the RMSE of both kinds of model, for example with \code{k\_fold\_cv}, when
+the predicted mean matters. For a positive, right-skewed response, a model of its logarithm is another remedy (Section~\ref{subsec:log_response}).
 
 \subsubsection{Independence of the rows}\label{subsubsec:independence}
 

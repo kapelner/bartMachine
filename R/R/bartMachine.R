@@ -756,7 +756,9 @@ bartMachine = function(
 #'
 #' In a study on 29 simulated and real problems (\code{calibration/cv_log_density} in the package's repository) among models with a constant variance it chose no better ones than the
 #' RMSE. With \code{heteroskedastic_cvs = c(FALSE, TRUE)} it took the heteroskedastic model nearly always where the noise varied clearly and in 1\% of the cases where it was constant, and the
-#' prediction intervals covered better where the noise was high. But on 3 of 10 real data sets the RMSE of the model chosen was 23\% to 31\% higher: keep the RMSE when only the mean matters.
+#' prediction intervals covered better where the noise was high. The predicted mean can get worse or better: where a small group of rows has responses far from
+#' the rest, the heteroskedastic model can explain them by a large noise variance instead of a jump of the mean, and then gives them little weight. At the same settings its held-out RMSE was
+#' about 20\% to 25\% higher on 2 of 10 real data sets and 29\% lower on another: compare the RMSE of both kinds of model, for example with \code{\link{k_fold_cv}}, when the mean matters.
 #'
 #' @section Ordinal models:
 #' An ordered factor with three or more levels is cross-validated over \code{num_trees_cvs}, \code{k_cvs}, \code{alpha_cvs} and \code{num_cuts_cvs} by the

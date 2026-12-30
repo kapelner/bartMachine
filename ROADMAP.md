@@ -32,7 +32,7 @@ work).
 |---|---|---|---|---|
 | 2.4.0 | CRAN release: the first 2.x version there (2.0.0 to 2.3.0 are not submitted), with notes to the maintainers; bartMachineJARs is archived afterwards | Yes | Days, plus two weeks of notice | Low |
 | 2.4.0 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
-| 2.4.0 | The model diagnostics (in R: FINISHED.md, 2.4.0) in the 13 other languages | Yes, no engine change expected | Not estimated | Not assessed |
+| 2.4.0 | In the 13 other languages: builds in the background, and the model diagnostics in the vignettes | Yes | Not estimated | Not assessed |
 | 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, publishing the prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
@@ -54,17 +54,16 @@ The order (the maintainer's decisions of 2026-12-28 and 29): 1.4.5 goes to CRAN 
 
 - [ ] Submit 1.4.5 (the tag `v1.4.5`, the last version with the Java engine). It is ready (the maintainer, 2026-12-29); bartMachineJARs 1.2.4, which it needs, is on CRAN.
 - [ ] Once 1.4.5 is on CRAN: the README and the vignette send users who convert saved models to CRAN's 1.4.5 (then to its archive) instead of the tag on GitHub, and `R/cran-comments.md` compares 2.4.0 with 1.4.5.
-- [ ] Finish the model diagnostics in the 13 other languages before the submission of 2.4.0 ("The other languages: what R does that they don't yet").
+- [ ] Finish the vignettes of the languages on the model diagnostics before the submission of 2.4.0 ("The other languages: what R does that they don't yet"); the functions are in all 14 languages.
 - [ ] win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
       come by e-mail to the maintainer).
 - [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. Say in them that installing it from GitHub
       needs `subdir = "R"` from 2.4.0 on, in case a package or its CI does that (not checked). They are updated to 2.3.0
       (`metadata/maintainer_notes/`, not in the repository), with patches for bartMan, whose `extractTreeData()` calls the Java object of 1.x, and
       bartXViz, whose `barps()` reads the old names of the interval columns. Then put the date into `R/cran-comments.md`.
-- [ ] Repeat the reverse-dependency check on the final release code, outside the sandbox (the last one is of 6717f94, and the R code has changed since), and `R CMD check` of the
-      patched bartMan and bartXViz. tidytreatment, the eighth reverse dependency (`Enhances`), has its part in `scripts/revdep/direct_checks.R` now; its results, with those of
-      `epred_draws()`, `predicted_draws()` and `residual_draws()`, are not in `cran-comments.md` yet.
-- [ ] Rewrite `R/cran-comments.md`, which presents 2.3.0, for 2.4.0 and fill in its TODOs (the date of the notes, the remote checks, the repeated reverse-dependency check), then submit.
+- [ ] Repeat the reverse-dependency checks on the final release code if the R code or the engine changed since 6a0a6ba1 (2026-12-30, 1.4.5 against 2.4.0, all eight packages: only bartMan and bartXViz are affected,
+      as with 2.3.0), and `R CMD check` of the patched bartMan and bartXViz.
+- [ ] Fill in the TODOs of `R/cran-comments.md`, which presents 2.4.0 now (the date of the notes to the maintainers, the remote checks, the checks repeated on the final code), then submit.
 
 ## 2.4.0: the other languages
 
@@ -153,7 +152,7 @@ No new kind of model is planned. Soft splits, the one that would have changed th
 ### Building models in the background
 
 `bartMachine(..., wait = FALSE)` returns at once, and `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()` follow the build, end it early and
-return the model, as in YARF (branch `async-build`).
+return the model, as in YARF. This is in R for `bartMachine()` (FINISHED.md, 2.4.0); open is:
 
 - [ ] (No version planned.) In every language, which have `wait = FALSE` for the kinds of `bartMachine()` with one forest: `bart_machine_watch()`, `bartMachine (wait multiclass)`, `bartMachineCV (wait)`, `bart_machine_causal (wait)`, `bart_machine_bcf (wait)`, `bart_machine_survival (wait)`,
       `bart_machine_competing_risks (wait)`, `bart_machine_recurrent (wait)`, `bart_machine_hurdle (wait)` and `bart_machine_count (wait)`, which R has. The engine's part (`stop` and `built` of its builds, `build_together()`, `fit_bcf()`,
@@ -229,7 +228,7 @@ of at most 255 cuts. Interaction constraints, missing data and the covariate pri
   the time), needs as much memory or more, and is no more accurate on nearly all of 20 data sets. It also failed the accuracy rule set in advance (error 0.990 of a full
   fit's, 95% interval 0.963 to 1.018, where the upper end had to be below 1.01), and after many updates it behaves like a very long chain (error of f 1.15 times a refit's and
   coverage 0.914 on Friedman #1 after 60). With new data, fit the model again. `bart_machine_export(include_training_data = TRUE)`, which only served updates, is shelved with
-  it. The branch `model-update` has the code and the studies; the reasons in full are in `calibration/model_update/REPORT.md`. Revisit with a method whose cost depends on
+  it. The tag `archive/model-update` has the code and the studies; the reasons in full are in `calibration/model_update/REPORT.md`. Revisit with a method whose cost depends on
   the new rows only, or for data too large to go over again.
 - **Voronoi tessellations (AddiVortes-style):** a different weak learner (tessellation centres, birth/death moves,
   nearest-centre assignment). Only the backfitting loop, the sigma^2 draw and the R front end would carry over, and
