@@ -128,7 +128,8 @@ def _draw_panel(ax: Any, panel: dict[str, Any]) -> None:
     if minimal:
         ax.tick_params(length=0)
     to_edge = []  # segments that go on to the edge of the panel, drawn when the limits are known
-    for layer in panel["layers"]:
+    for depth, layer in enumerate(panel["layers"]):
+        before, order = set(ax.get_children()), 2 + depth / 1000  # each layer above those before it; matplotlib puts every line above every point
         kind, color, width = layer["type"], layer["color"], MM * layer["size"]
         style = "--" if layer["dashed"] else "-"
         x, y = _numbers(layer["x"]), _numbers(layer["y"])
@@ -158,7 +159,7 @@ def _draw_panel(ax: Any, panel: dict[str, Any]) -> None:
         elif kind == "segments":
             for a, b, c, d in zip(x, y, x_end, layer["y_end"]):
                 if d is None or not math.isfinite(d):
-                    to_edge.append((a, b, c, color, width))
+                    to_edge.append((a, b, c, color, width, order))
                 else:
                     ax.plot([a, c], [b, d], color=color, linewidth=width)
         elif kind == "bars":
@@ -175,6 +176,9 @@ def _draw_panel(ax: Any, panel: dict[str, Any]) -> None:
                     ax.annotate(label, (a, b), xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", color=color, fontsize="x-small", clip_on=True)
         else:
             raise ValueError(f"this version does not know the layer {kind!r}: update bartmachine")
+        for artist in ax.get_children():
+            if artist not in before:
+                artist.set_zorder(order)
     # ggplot2 leaves 5% of the range on either side of the limits, given or from the data
     ax.margins(0.05)
     for limits, get, set_ in ((panel["x_limits"], ax.get_xlim, ax.set_xlim), (panel["y_limits"], ax.get_ylim, ax.set_ylim)):
@@ -184,7 +188,10 @@ def _draw_panel(ax: Any, panel: dict[str, Any]) -> None:
             set_(low - pad, high + pad)
         elif low is not None or high is not None:
             shown = get()
-            set_(shown[0] if low is None else low, shown[1] if high is None else high)
+            margin = 0.05 * (shown[1] - shown[0]) / 1.1  # of the data, which are inside it
+            low, high = shown[0] + margin if low is None else low, shown[1] - margin if high is None else high
+            pad = 0.05 * (high - low)
+            set_(low - pad, high + pad)
     if panel["categories"]:
         count = len(panel["categories"])
         ax.set_xticks(range(1, count + 1), panel["categories"], rotation=90)
@@ -196,8 +203,8 @@ def _draw_panel(ax: Any, panel: dict[str, Any]) -> None:
     if panel.get("y_absolute", False):
         ax.yaxis.set_major_formatter(lambda value, _: f"{abs(value):g}")
     bottom, top = ax.get_ylim()
-    for a, b, c, color, width in to_edge:
-        ax.plot([a, c], [b, top], color=color, linewidth=width)
+    for a, b, c, color, width, order in to_edge:
+        ax.plot([a, c], [b, top], color=color, linewidth=width, zorder=order)
     ax.set_ylim(bottom, top)
     title = panel["title"] + ("\n" + panel["subtitle"] if panel["subtitle"] else "")
     ax.set_title(title, loc="left", fontsize="medium")

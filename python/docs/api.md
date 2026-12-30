@@ -39,8 +39,12 @@
 .. autoexception:: bartmachine.Interrupted
 ```
 
-The checks of fitted models (`check_calibration` and its relatives) are methods of every class of models, documented with `BartMachine`, `CausalModel` and `SurvivalModel`; a check that a
-kind of model does not have is refused with R's message.
+The checks of fitted models (`check_calibration` and its relatives) are methods of every class of models; a check that a kind of model does not have is refused with R's message.
+
+```{eval-rst}
+.. autoclass:: bartmachine._model_checks.ModelChecks
+   :members:
+```
 
 `Interrupted` is raised when a `progress` function stopped the work by returning `False`.
 
@@ -161,9 +165,9 @@ a {class}`bartmachine.Figure`, which needs no plotting library.
 .. automodule:: bartmachine.sklearn
    :no-members:
 .. autoclass:: bartmachine.sklearn.BartRegressor
-   :members: fit, predict, calc_prediction_intervals, calc_credible_intervals, bart_machine_get_posterior, feature_importances_
+   :members: fit, predict, calc_prediction_intervals, calc_credible_intervals, bart_machine_get_posterior, feature_importances_, check_calibration, log_predictive_density, check_systematic_error_regions, check_extrapolation, check_posterior_predictive
 .. autoclass:: bartmachine.sklearn.BartClassifier
-   :members: fit, predict, predict_proba, calc_credible_intervals, bart_machine_get_posterior, feature_importances_
+   :members: fit, predict, predict_proba, calc_credible_intervals, bart_machine_get_posterior, feature_importances_, check_calibration, log_predictive_density, check_systematic_error_regions, check_extrapolation
 ```
 
 The estimators also have what scikit-learn gives every estimator: `score`, `get_params`, `set_params`.

@@ -448,6 +448,10 @@ def test_the_plots():
         plt.close("all")
         call(plot=False)
         assert not plt.get_fignums()
+    ax = model("class").check_calibration(X, k_folds=3, plot=False, **given).plot().axes[0]  # the points are above the lines, as in R
+    assert max(points.get_zorder() for points in ax.collections) > max(line.get_zorder() for line in ax.lines)
+    ax = model("causal").check_causal_assumptions(X, propensity="model", plot=False, **given).figures["balance"].draw().axes[0]
+    assert ax.get_xlim()[0] < 0  # so that a point at the limit, 0, is seen as a whole
     _, ax = plt.subplots()
     assert model("mixed").check_extrapolation(X, X, plot=False).plot(ax) is ax.figure
     with pytest.raises(ValueError, match="cannot be drawn into one Axes"):
