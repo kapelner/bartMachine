@@ -737,8 +737,8 @@ bartMachine = function(
 #' of these numbers: 2 means that the best setting gives the held-out responses a density that is 2\% higher (as a geometric mean).
 #' It cannot see credible intervals for \eqn{f(x)} that are too narrow, for which see \code{k_cvs}: no score of \eqn{y} does.
 #'
-#' In a study on 29 simulated and real problems (\code{calibration/cv_log_density} in the package's repository) it chose no better models than the RMSE where the variance was constant in all
-#' of them. With \code{heteroskedastic_cvs = c(FALSE, TRUE)} it took the heteroskedastic model nearly always where the noise varied clearly and in 1\% of the cases where it was constant, and the
+#' In a study on 29 simulated and real problems (\code{calibration/cv_log_density} in the package's repository) among models with a constant variance it chose no better ones than the
+#' RMSE. With \code{heteroskedastic_cvs = c(FALSE, TRUE)} it took the heteroskedastic model nearly always where the noise varied clearly and in 1\% of the cases where it was constant, and the
 #' prediction intervals covered better where the noise was high. But on 3 of 10 real data sets the RMSE of the model chosen was 23\% to 31\% higher: keep the RMSE when only the mean matters.
 #'
 #' @section Ordinal models:

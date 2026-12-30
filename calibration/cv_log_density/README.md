@@ -20,7 +20,7 @@ parentheses.
   takes the wrong kind in 70%, which nevertheless predicts better. By rule 3 it is the advice for prediction intervals: always fitting the heteroskedastic model comes within 0.3 of it, but costs 1 to 3 where the noise is constant.
 - **What it buys**: with varying noise the 95% prediction intervals cover 96.9, 95.8 and 93.3% in the terciles of the true noise, against 99.2, 97.7 and 85.0% today.
 - **What it costs**: on real data the log density rose on all 10 sets, but the RMSE of the chosen model was 31% (cpu), 29% (boston) and 23% (parkinsonstotal) higher; the other seven were within 6%. The
-  variance forest explains residuals that the mean could have explained. Where only the mean matters, keep the RMSE.
+  variance forest probably takes up residuals that the mean could have explained (not tested). Where only the mean matters, keep the RMSE.
 - **Narrow intervals for f cannot be seen by it**, as expected: over all settings the coverage of f falls from 98.1% (k = 2) to 94.2% (k = 5), and the log density picks k = 5 about as often (37%) as the RMSE (42%). Here
   most intervals for f still cover more than 95%; the lowest mean of a problem at k = 5 among its picks is 87.4%.
 - **Shared models stay on** for this loss (rule 4): choosing by reweighted models costs 0.54 (0.34) against models of their own, less than another seed does (1.43 (1.27)), in half the time. This passes by the

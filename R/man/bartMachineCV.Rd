@@ -199,6 +199,10 @@ models (\code{share_models}), and is always on the scale of \code{y}, also with 
 \code{cv_stats} is its negative, which can have any sign and changes by a constant with the units of \code{y}. \code{"\% diff with lowest"} therefore compares the exponentials
 of these numbers: 2 means that the best setting gives the held-out responses a density that is 2\% higher (as a geometric mean).
 It cannot see credible intervals for \eqn{f(x)} that are too narrow, for which see \code{k_cvs}: no score of \eqn{y} does.
+
+In a study on 29 simulated and real problems (\code{calibration/cv_log_density} in the package's repository) among models with a constant variance it chose no better ones than the
+RMSE. With \code{heteroskedastic_cvs = c(FALSE, TRUE)} it took the heteroskedastic model nearly always where the noise varied clearly and in 1\% of the cases where it was constant, and the
+prediction intervals covered better where the noise was high. But on 3 of 10 real data sets the RMSE of the model chosen was 23\% to 31\% higher: keep the RMSE when only the mean matters.
 }
 
 \section{Ordinal models}{
