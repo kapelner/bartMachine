@@ -178,3 +178,67 @@ Rscript calibration/causal/treatment_outside_sparse/summary.R out > calibration/
 ```
 
 (1.1 to 1.4 hours on 6 cores for each set.)
+
+# Second study: binary responses and real covariates
+
+The first study ends without a recommendation for the default, and today's default stays whatever comes out here. The question now: should `exempt_u_ps` become an option, off by
+default? Asked where the first study did not look: binary responses, and covariates that are real (correlated, discrete, skewed).
+
+**Everything up to "Results of the second study" was written and committed before any result was seen** (a timing run on data sets outside the study printed only times, event rates and
+the true effects). The rule and the verdict of the first study are above, unchanged.
+
+## Design
+
+Arms: `uniform`, `sparse` and `exempt_u_ps` as before, same seeds and data for all, with the estimated propensity score. The share is 1 / (number of covariates + 2), where a factor counts
+once: that is the treatment's share with uniform splits, as the dummies of a factor share the weight of one covariate. 100 data sets per setting; the truth is the average of the sample's true
+individual effects, for binary responses differences of probabilities.
+
+**1. Binary responses, simulated** (54 settings). P(y = 1) = plogis(c + 1.2 (mu(x) - mean) / sd + d z), with the surfaces `mu` and the three assignments of the first study (the model's own link is the probit, so
+its form is not favored). `c` and `d` give a rate under control and an average effect:
+
+| family | rate under control | effects | n | p |
+|---|---|---|---|---|
+| `sim-binary` | 0.40 | 0, 0.10, 0.25 | 500, 1,000 | 20, 100 |
+| `sim-rare` | 0.10 | 0, 0.05, 0.12 | 1,000 | 20, 100 |
+
+**2a. Real covariates, simulated treatment and response** (72 settings, n = 500 rows drawn from the table for every data set). What it can show: accuracy with the dependence, ties and skewness of real covariates.
+What it cannot: whether real responses look like these surfaces.
+
+| table | rows, covariates | what it is | source, licence |
+|---|---|---|---|
+| `ihdp` | 985, 28 | Infant Health and Development Program: 6 numeric, the others binary | R package npci (V. Dorie), GPL (>= 2) |
+| `acic` | 4,802, 58 | the 2016 competition's covariates, from the Collaborative Perinatal Project: counts, many zeros, 3 factors | R package aciccomp2016 (V. Dorie), GPL (>= 2) |
+| `crime` | 1,994, 99 | Communities and Crime: 99 shares and rates, many strongly correlated (the 90% quantile of the absolute correlations is 0.56, the 99% quantile 0.90) | UCI Machine Learning Repository, CC BY 4.0 |
+
+A new response surface in every data set, from the ranks of the covariates: `sparse`, 5 covariates in linear, step, square or sine form and one product; or `dense`, half of all covariates with normal weights, **which the sparse prior is wrong
+about**. Assignment: `randomized`, or `targeted`, by the surface and one covariate that has no part in the response. `real-x-continuous`: signal of standard deviation 2, noise 1, effects 0, 0.3 and 1. `real-x-binary`: as `sim-binary`. The
+large effects vary with a covariate, the others are the same on the scale of the index.
+
+**2b. A real treatment and response** (`nsw.R`): the National Supported Work experiment (Dehejia and Wahba's sample, 185 treated and 260 controls; R package causaldata, MIT), its treated also with controls from the
+Current Population Survey in place of the randomized ones. The arms' effects on the treated beside the experimental difference of means. It is one data set and the benchmark has a standard error of its own, so it
+is **an illustration with no part in the rule**.
+
+The tables are fetched by `fetch_data.sh` into a git-ignored folder; none is part of the repository.
+
+## Predictions
+
+- Coverage of `exempt_u_ps` within 0.01 of `uniform` in every family. `sparse` covers less for the small effect, by 0.03 or more with 100 covariates.
+- Binary responses: a smaller gain than before, as there is less information per record: RMSE of the ATE 2 to 5% lower at p = 20, about 10% at p = 100. With a rare event both arms shrink the small effect, and the gain is mostly
+  that of less noise.
+- Real covariates: a gain on `acic`, little on `ihdp` (few covariates), less on `crime` than its 99 covariates suggest, as correlated columns stand in for each other. On the dense surfaces no gain, perhaps a loss of 1 to 2%.
+- NSW: the three arms closer to each other than to the experiment.
+
+## The rule
+
+For `exempt_u_ps` against `uniform`, paired by data set, separately in each of the four families. The coverage is judged against that of `uniform` and not against a number: the first study's bound was one that
+today's default missed too.
+
+1. **Coverage is not worse.** Coverage minus that of `uniform`: the lower end of the one-sided 95% interval is at least -0.02 over the family, and the estimate at least -0.02 for each effect size. Why 0.02: from 0.95 it is a miss
+   rate of 7% in place of 5%, about the most that one could still call the same interval; the standard error of the paired difference is about 0.003 to 0.005 per family, so the study can tell.
+2. **No more shrinkage.** Small effect, each assignment by itself, as biases of opposite sign cancel in averages: the absolute bias is at most that of `uniform` plus a tenth of the effect.
+3. **A gain worth an option**, where it is claimed, with many covariates (p = 100; `acic` and `crime`): RMSE of the ATE at least 5% lower, and squared error lower by at least 2 standard errors.
+4. **No harm elsewhere.** For each effect size RMSE of the ATE and PEHE at most 1.03 times those of `uniform`; on the dense surfaces RMSE at most 1.03 times.
+
+For an option **for continuous responses** speaks: `real-x-continuous` meets 1 to 4 (added to the gains of the first study). **For binary responses**: `sim-binary` and `real-x-binary` meet 1 to 4, and `sim-rare` meets 1, 2 and 4 (no gain is asked where
+events are few). If only one of the two holds, the option is for those responses only. If neither does, the prototype should be dropped. Against it speaks in any case: more to explain, 13 languages to keep
+equal, and a fit that takes 7 to 14% longer; a gain of less than 5% is not worth that.
