@@ -20,13 +20,21 @@ json <- function(what, id) {  # the server answers now and then with a page that
   }
   stop("no answer from ", url)
 }
+# the data set and the response of a task: an object until December 2026, since then XML in a text (run_study.R knows only the former)
+source_of <- function(task) {
+  at <- task$input$name == "source_data"
+  if (!is.null(task$input$data_set)) return(as.list(task$input$data_set[at, c("data_set_id", "target_feature")]))
+  field <- function(name) sub(sprintf(".*<oml:%s>([^<]*)</oml:%s>.*", name, name), "\\1", task$input$value[at])
+  list(data_set_id = field("data_set_id"), target_feature = field("target_feature"))
+}
 tasks <- sort(as.integer(json("study", CTR23_STUDY)$study$tasks$task_id))
 for (task_id in tasks) {
-  task <- json("task", task_id)$task
-  source <- task$input$data_set[task$input$name == "source_data", , drop = FALSE]
+  source <- source_of(json("task", task_id)$task)
   about <- json("data", source$data_set_id)$data_set_description
+  stopifnot(length(about$url) == 1)
   d <- read_arff(download_to_temp(about$url, ".arff"))
   d <- d[, setdiff(names(d), c(about$ignore_attribute, about$row_id_attribute)), drop = FALSE]
+  stopifnot(source$target_feature %in% names(d))
   cleaned <- clean_external(d[, setdiff(names(d), source$target_feature), drop = FALSE], as.numeric(d[[source$target_feature]]), 940000L + task_id)
   x <- unname(engine$pre_process_training_data(cleaned$X)$data)
   saveRDS(list(x = x, y = cleaned$y), file.path(to, paste0("ctr23_", gsub("[^A-Za-z0-9]", "_", about$name), ".rds")))
