@@ -106,7 +106,7 @@ classdef ModelCheck
             [fig, ax] = deal([]);
             for i = 1:numel(all)
                 [f, a] = bartmachine.internal.drawFigure(all(i), 1);
-                if numel(a) > 2   % 230 pixels of height per panel, as far as the screen has them
+                if numel(a) > 1   % 230 pixels of height per panel, as far as the screen has them
                     at = get(f, 'Position');
                     height = 230 * numel(a);
                     set(f, 'Position', [at(1), max(1, at(2) + at(4) - height), at(3), height]);

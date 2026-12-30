@@ -34,7 +34,9 @@ end
 @recipe function f(figure::Figure)
     panels = description(figure)["panels"]
     layout := (length(panels), 1)
-    figure.height > 600 && (size --> (600, figure.height))
+    # panels above each other are too low for a label of two lines, unless the figure is higher and its letters are smaller
+    long_labels = length(panels) > 1 && any(panel -> occursin('\n', panel["y_label"]), panels)
+    (figure.height > 600 || long_labels) && (size --> (600, figure.height))
     for (p, panel) in enumerate(panels)
         layers = panel["layers"]
         xs = reduce(vcat, [vcat(numbers(field(l, "x", [])), numbers(field(l, "x_end", []))) for l in layers]; init = Float64[])
@@ -62,6 +64,7 @@ end
                 titlefontsize := 11
                 xguide := panel["x_label"]
                 yguide := panel["y_label"]
+                long_labels && (yguidefontsize := 8)
                 xlims := x_limits
                 ylims := y_limits
                 background_color_inside := minimal ? "#FFFFFF" : "#EBEBEB"
@@ -77,7 +80,7 @@ end
                 isempty(y_categories) || (yticks := (1:length(y_categories), y_categories))
                 get(panel, "y_absolute", false) && (yformatter := absolute)
                 legend := legend === nothing ? false : :outerright
-                legendtitle := legend === nothing ? nothing : legend["title"]
+                legendtitle := legend === nothing || isempty(legend["title"]) ? nothing : legend["title"]
                 label := ""
                 if kind == "points"
                     seriestype := :scatter
@@ -86,8 +89,8 @@ end
                     open = isempty(shapes) ? shape == "open_circle" : false
                     markershape := isempty(shapes) ? SHAPES[shape] : [SHAPES[s] for s in shapes]
                     markersize := marker_size(size)
-                    markercolor := open ? :white : isempty(colors) ? color : colors
-                    markeralpha := open ? 0 : alpha
+                    markercolor := open ? (minimal ? "#FFFFFF" : "#EBEBEB") : isempty(colors) ? color : colors
+                    markeralpha := alpha  # of an open one too: GR draws the outline with it
                     markerstrokecolor := isempty(colors) ? color : colors
                     markerstrokewidth := open || shape in ("cross", "star") ? 1 : 0
                     markerstrokealpha := alpha

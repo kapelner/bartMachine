@@ -355,6 +355,7 @@ end
             for entry in legend["entries"]
                 found = [s for s in drawn if s.plotattributes[:label] == entry["label"]]
                 @test length(found) == 1
+                entry["shape"] == "none" || @test get(found[1].plotattributes, :markeralpha, 1) > 0  # GR draws an open mark's outline with it
                 get(entry, "dashed", false) && (push!(keys_seen, "dashed"); @test found[1].plotattributes[:linestyle] === :dash)
             end
         end

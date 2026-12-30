@@ -24,6 +24,10 @@ function drawPanel(ax, panel)
 MM = 72 / 25.4;  % points per millimeter: the sizes of the description are ggplot2's, in mm
 hold(ax, 'on');
 layers = asCell(panel.layers);
+if ofGnuplot(ax)   % its ribbons are not transparent: they go below the rest, in the color they would have on white
+    ribbons = cellfun(@(L) strcmp(L.type, 'ribbon'), layers);
+    layers = [layers(ribbons), layers(~ribbons)];
+end
 xRange = [Inf -Inf];
 yRange = [Inf -Inf];
 later = {};  % what needs the limits of the panel
@@ -89,7 +93,9 @@ for i = 1:numel(layers)
             xRange = grow(xRange, [x - half; x + half]); yRange = grow(yRange, [y; yEnd]);
         case 'ribbon'
             ok = isfinite(x) & isfinite(y) & isfinite(yEnd);
-            patch([x(ok); flipud(x(ok))], [y(ok); flipud(yEnd(ok))], rgb(L.fill), 'EdgeColor', 'none', 'FaceAlpha', L.alpha, 'Parent', ax);
+            [fill, alpha] = deal(rgb(L.fill), L.alpha);
+            if ofGnuplot(ax), [fill, alpha] = deal(1 - alpha * (1 - fill), 1); end
+            patch([x(ok); flipud(x(ok))], [y(ok); flipud(yEnd(ok))], fill, 'EdgeColor', 'none', 'FaceAlpha', alpha, 'Parent', ax);
             xRange = grow(xRange, x(ok)); yRange = grow(yRange, [y(ok); yEnd(ok)]);
         case 'texts'
             ok = isfinite(x) & isfinite(y);
@@ -108,7 +114,7 @@ yLimits = limitsOf(numbers(panel.y_limits), yRange);
 categories = asTexts(panel.categories);
 if ~isempty(categories)
     xLimits = [0.4, numel(categories) + 0.6];
-    set(ax, 'XTick', 1:numel(categories), 'XTickLabel', categories);
+    set(ax, 'XTick', 1:numel(categories), 'XTickLabel', tickTexts(ax, categories));
     try
         set(ax, 'XTickLabelRotation', 90);
     catch
@@ -134,6 +140,12 @@ end
 set(ax, 'XLim', xLimits, 'YLim', yLimits, 'Box', 'off', 'XGrid', 'on', 'YGrid', 'on', 'Layer', 'bottom');
 if ~isempty(below)
     set(ax, 'YTick', 1:numel(below), 'YTickLabel', tickTexts(ax, below));
+    if exist('OCTAVE_VERSION', 'builtin')   % MATLAB makes room for long labels itself
+        longest = max(cellfun(@numel, regexp(strjoin(below(:)', '\n'), '\n', 'split')));
+        at = get(ax, 'Position');
+        left = min(0.5, 0.03 + 0.012 * longest);   % of the width of a figure of the usual size
+        if left > at(1), set(ax, 'Position', [left, at(2), at(1) + at(3) - left, at(4)]); end
+    end
 elseif isfield(panel, 'y_absolute') && panel.y_absolute
     ticks = get(ax, 'YTick');   % kept, as the labels do not follow them
     set(ax, 'YTick', ticks, 'YTickLabel', arrayfun(@(v) sprintf('%g', abs(v)), ticks, 'UniformOutput', false));
@@ -147,9 +159,16 @@ try
 catch
     % an older Octave draws its own grid
 end
-heading = regexp(panel.title, '\n', 'split');
-if ~isempty(panel.subtitle), heading = [heading, regexp(panel.subtitle, '\n', 'split')]; end
-t = title(ax, heading, 'Interpreter', 'none', 'FontWeight', 'normal');
+heading = panel.title;
+if ~isempty(panel.subtitle)
+    if isempty(heading), heading = panel.subtitle; else, heading = sprintf('%s\n%s', heading, panel.subtitle); end
+end
+more = sum(heading == sprintf('\n'));
+if more > 0 && exist('OCTAVE_VERSION', 'builtin')   % room for the lines after the first, which MATLAB makes itself
+    at = get(ax, 'Position');
+    set(ax, 'Position', [at(1:3), at(4) - 0.036 * more]);
+end
+t = title(ax, severalLines(ax, heading), 'Interpreter', 'none', 'FontWeight', 'normal');
 try
     set(ax, 'TitleHorizontalAlignment', 'left');  % as ggplot2; MATLAB R2020b and later
 catch
@@ -160,8 +179,8 @@ catch
     catch
     end
 end
-xlabel(ax, regexp(panel.x_label, '\n', 'split'), 'Interpreter', 'none');
-ylabel(ax, regexp(panel.y_label, '\n', 'split'), 'Interpreter', 'none');
+xlabel(ax, severalLines(ax, panel.x_label), 'Interpreter', 'none');
+ylabel(ax, severalLines(ax, panel.y_label), 'Interpreter', 'none');
 if isstruct(panel.legend)
     entries = asCell(panel.legend.entries);
     keys = zeros(1, numel(entries));
@@ -188,8 +207,25 @@ end
 hold(ax, 'off');
 end
 
+function yes = ofGnuplot(ax)
+% Whether Octave draws with gnuplot, as it does without a display
+yes = false;
+if exist('OCTAVE_VERSION', 'builtin'), yes = strcmp(get(ancestor(ax, 'figure'), '__graphics_toolkit__'), 'gnuplot'); end
+end
+
+function out = severalLines(ax, text)
+% A title or label that may have several lines. Octave writes the line breaks as they are into its commands for gnuplot, which ends them there: gnuplot reads \n
+out = regexp(text, '\n', 'split');
+if ofGnuplot(ax), out = strrep(text, sprintf('\n'), '\n'); end
+end
+
 function labels = tickTexts(ax, labels)
 % Labels of an axis, which may have several lines: only the TeX interpreter breaks them
+if ofGnuplot(ax)   % it knows no interpreter of the labels: \\ before what its enhanced texts read as commands
+    set(ax, 'TickLabelInterpreter', 'none');
+    labels = strrep(regexprep(labels, '([_^{}@&~])', '\\\\$1'), sprintf('\n'), '\n');
+    return
+end
 several = ~cellfun(@isempty, strfind(labels, sprintf('\n')));
 try
     if ~any(several)
