@@ -3783,6 +3783,34 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
       every chain seed 0 (`check_seeds.py`), which the study corrects.
       A Julia package (ecorecipes/BayesianAdditiveRegressionTrees.jl) was not released yet in December 2026.
 
+### Studies that end without a change: updating a model, a build that ends by itself, the number of chains
+
+- [x] **Not released: `bart_machine_update()`, new records in a fitted model** (2026-12-28 to 30; `calibration/model_update/REPORT.md`; the code and the raw results are on the branch `model-update`, which is not merged). Each chain starts from its last
+      draw on the old and new rows together, with a burn-in of 50. It works, for regression and binary classification in R, but is not worth having:
+    - *Time.* 0.60 to 0.76 of a default fit's, but 0.96 to 1.10 of that of a fit from scratch with the same burn-in of 50, as every iteration goes over all rows. It needs as much memory or more, and on 18 of 20 data sets its error is 0.976 to 1.013 of
+      the short fit's.
+    - *Accuracy.* The rule fixed beforehand, the upper end of the 95% interval of the error ratio to a default fit below 1.01, failed twice: 0.989 (0.959 to 1.020) and 0.990 (0.963 to 1.018). This is the weakest reason: one data set on which updates did well widens the interval.
+    - *Many updates act like one very long chain.* On Friedman #1 the error of f is 1.15 times a refit's after 60 updates, and the 95% intervals of f cover 0.914 against 0.974.
+    - *Found and repaired on the way:* with data that drift, the sparse prior's old split probabilities raised the error of f to 1.43 times a full fit's (2.59 for a predictor that had been constant). Equal probabilities for the first 10 iterations bring that to 1.02 and 1.08.
+    - With new data, fit the model again, with a shorter `num_burn_in` if time matters. ROADMAP.md, "Not planned", says when to look at it again.
+- [x] **Rules for a build that ends by itself: neither passes as designed** (2026-12-30; `calibration/auto_stop/REPORT.md` on the branch `num-chains`, not merged yet; simulations and 7 real data sets, tolerance 0.001 of the variance of `y`, the conditions fixed beforehand). The rule before
+      them, an equivalence test for every quantity, had failed too (`calibration/auto_burn_in/REPORT.md`).
+    - *Is the burn-in over?* (the drift of the mean prediction between two windows). It never stopped too early, but on Friedman #1 it passed in only 0, 0 and 38% of the runs with 4, 8 and 16 chains, and on a step function in 0, 16 and 70%. It measures the wrong thing: the drift is only about 17% of the bias
+      that is left, and is below the tolerance almost from the start.
+    - *Are there enough draws?* (the variance between the chains' means). The number is right, within about 5% of the true sampling error, but it does not see what is left of the burn-in: by the distance from the posterior 10, 23 and 49% of the stops were too early with 4, 8 and 16 chains. With 4 chains it cost 12 times
+      the work of the default for 2% less error.
+    - What came of it: the number is to be shown as the sampling error of the mean prediction, never as a sign of convergence (branch `async-sampling-error`). Two more rules for the end of the burn-in are being studied (branch `burn-in-two-starts`).
+- [x] **The default number of chains stays one per core** (2026-12-30; `calibration/num_chains/REPORT.md` on the branch `num-chains`, not merged yet; 12 simulated functions and 77 real data sets, the rule fixed beforehand). With the same number of draws, the error against 1 chain:
+
+      | | simulated | real | real regression | real classification |
+      |---|---|---|---|---|
+      | 4 chains | 0.881 (SE 0.029) | 0.983 (0.011) | 0.945 (0.015) | 1.016 (0.014) |
+      | 8 chains | 0.853 (0.039) | 0.979 (0.013) | 0.933 (0.017) | 1.020 (0.016) |
+
+    - Neither passes: on real data the gain is below 2 standard errors, `auction_verification` gets 36% worse with 8 chains, and the same work in fewer, longer chains does at least as well there. On one core 4 chains take 1.3 to 1.6 times as long, 8 chains 1.9 to 2.3 times.
+    - What more chains do give: prediction intervals that cover 0.954 (4 chains) and 0.958 (8) on real regression data instead of 0.928, and predictions that vary less from seed to seed (0.66 and 0.53 of the spread).
+    - A lead, noticed after the results and so to be confirmed on other data: 4 chains with 2,000 draws in all, or 2 with 2,500, had 3 to 4% less error on the real data for about twice the time.
+
 ### Model diagnostics
 
 - [x] **R's vignette has the model diagnostics**: the section "Checking the Predictions" (calibration, replicated data, error regions, extrapolation), and paragraphs in the sections on classification, causal effects and
