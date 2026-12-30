@@ -5838,11 +5838,26 @@ print(calibration)
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab calibration_automobile: R 1769 -->
+```matlab
+calibration = checkCalibration(bart_machine_cv, X, 'Seed', 1, 'Plot', false);
+disp(calibration)
+t = calibration.Table;
+check(1769, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+```
+<!-- R: 1769 -->
 
 <!-- end only -->
 <!-- only stata -->
-<!-- TODO stata calibration_automobile: R 1769 -->
+```stata
+import delimited using "`data'/automobile.csv", clear
+egen nmiss = rowmiss(_all)
+drop if nmiss > 0
+drop nmiss
+quietly bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog
+estimates store cv
+check_calibration, seed(1) threads(`threads') noplot nolog
+```
+<!-- R: 1769 -->
 
 <!-- end only -->
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 52.5%, 81.2% and 91.9% of the prices.
@@ -6012,11 +6027,30 @@ negative_binomial.check_calibration(X_count, seed=1);      # the second
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab calibration_counts: R 1790 -->
+```matlab
+[X_count, y_count] = withoutField(readCsv(fullfile(DATA, 'counts.csv')), 'y');
+poisson = bartmachine.bartMachineCount(X_count, y_count, 'Seed', 1, 'NumChains', 4);
+negativeBinomial = bartmachine.bartMachineCount(X_count, y_count, 'Family', 'negative_binomial', 'Seed', 1, 'NumChains', 4);
+calibration = checkCalibration(poisson, X_count, 'Seed', 1);
+disp(calibration)
+t = calibration.Table;
+check(1790, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+checkCalibration(negativeBinomial, X_count, 'Seed', 1);
+```
+<!-- R: 1790 -->
 
 <!-- end only -->
 <!-- only stata -->
-<!-- TODO stata calibration_counts: R 1790 -->
+```stata
+preserve
+import delimited using "`data'/counts.csv", clear
+quietly bart_machine_count y x1 x2, family(negative_binomial) seed(1) num_chains(4) threads(`threads') name(nb) nolog
+estimates store nb
+quietly check_calibration, seed(1) threads(`threads') name(calibration_nb) nolog
+quietly bart_machine_count y x1 x2, seed(1) num_chains(4) threads(`threads') name(poisson) nolog
+check_calibration, seed(1) threads(`threads') name(calibration_poisson) nolog
+```
+<!-- R: 1790 -->
 
 <!-- end only -->
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has $p = 0.90$, and the 95% intervals contain 94%.
@@ -6139,11 +6173,20 @@ print(predictive)
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab posterior_predictive: R 1848 -->
+```matlab
+predictive = checkPosteriorPredictive(poisson, X_count, 'Seed', 1, 'Plot', false);
+disp(predictive)
+t = predictive.Table;
+check(1848, 'table', [t.observed, t.mean, t.lower, t.upper, t.p_value, t.num_draws]');
+```
+<!-- R: 1848 -->
 
 <!-- end only -->
 <!-- only stata -->
-<!-- TODO stata posterior_predictive: R 1848 -->
+```stata
+check_posterior_predictive, seed(1) threads(`threads') noplot nolog
+```
+<!-- R: 1848 -->
 
 <!-- end only -->
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics (smallest $p$-value 0.79). {{statistics}} takes other {{go rust java csharp php erlang ruby javascript swift python matlab: choices, also a function of yours.}} {{stata: choices.}} By default the simulated responses are in sample, since out-of-fold ones, which need {{k_folds}} fits, found the same faults about equally often in the simulation.
@@ -6268,11 +6311,22 @@ for density in densities:
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab log_density: R 1868 -->
+```matlab
+densities = {logPredictiveDensity(poisson, X_count, 'Seed', 1), logPredictiveDensity(negativeBinomial, X_count, 'Seed', 1)};
+for i = 1:2, disp(densities{i}), end
+densityRow = @(t) [t.log_density, t.se, t.mean, t.n];
+check(1868, 'table', [densityRow(densities{1}.Table), densityRow(densities{2}.Table)]);
+```
+<!-- R: 1868 -->
 
 <!-- end only -->
 <!-- only stata -->
-<!-- TODO stata log_density: R 1868 -->
+```stata
+log_predictive_density, seed(1) threads(`threads') nolog
+estimates restore nb
+log_predictive_density, seed(1) threads(`threads') nolog
+```
+<!-- R: 1868 -->
 
 <!-- end only -->
 The same seed gives both models the same folds, so the two can be compared row by row: {{go rust java csharp php erlang ruby javascript swift python matlab: {{pointwise}} of a result has the log density of every one.}} {{stata: {{pointwise}} stores the log density of every one.}} The negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling (Vehtari, Gelman and Gabry 2017), whose weights can be unstable for models as flexible as BART.
@@ -6495,11 +6549,26 @@ print(r_table(regions.table, ["region", "n", "mean_error", "p_value"]))
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab error_regions: R 1890 -->
+```matlab
+[X_region, y_region] = withoutField(readCsv(fullfile(DATA, 'error_regions.csv')), 'y');
+x1Only = struct('x1', X_region.x1);
+withoutX2X3 = bartmachine.bartMachine(x1Only, y_region, 'Seed', 1, 'NumChains', 4);
+regions = checkSystematicErrorRegions(withoutX2X3, x1Only, 'SearchIn', X_region, 'Seed', 1, 'Plot', false);
+t = regions.Table;
+fprintf('%29s %3s %10s %7s\n', 'region', 'n', 'mean_error', 'p_value');
+for i = 1:numel(t.n), fprintf('%29s %3d %10.7f %7.3f\n', t.region{i}, t.n(i), t.mean_error(i), t.p_value(i)); end
+check(1890, 'table', [t.n, t.mean_error, t.p_value]');
+```
+<!-- R: 1890 -->
 
 <!-- end only -->
 <!-- only stata -->
-<!-- TODO stata error_regions: R 1890 -->
+```stata
+import delimited using "`data'/error_regions.csv", clear
+quietly bart_machine y x1, seed(1) num_chains(4) threads(`threads') name(without_x2_x3) nolog
+check_systematic_error_regions, search_in(x1 x2 x3) seed(1) threads(`threads') noplot nolog
+```
+<!-- R: 1890 -->
 
 <!-- end only -->
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. {{check_calibration}} finds nothing wrong with this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. {{search_in}} is what finds the region, as the errors do not depend on the model's own predictor. Give it the variables that were left out, such as a time or a site. The test is exact for errors that are symmetric about 0. For others it is approximate: with a right model, the smallest $p$-value was below 0.05 in 13% of the simulated data sets for a binary response and in 10% for negative binomial counts, so for these take the regions as a hint.
@@ -6621,11 +6690,31 @@ print(extrapolation)
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab extrapolation: R 1921 -->
+```matlab
+newCars = rowsOf(X, 1:3);
+newCars.horsepower = [100; 200; 600];
+newCars.width = [66; 66; 90];
+extrapolation = checkExtrapolation(bart_machine_cv, X, newCars, 'Plot', false);
+disp(extrapolation)
+t = extrapolation.Table;
+check(1921, 'table', [t.dissimilarity, t.nearest]');
+```
+<!-- R: 1921 -->
 
 <!-- end only -->
 <!-- only stata -->
-<!-- TODO stata extrapolation: R 1921 -->
+```stata
+restore
+estimates restore cv
+set obs 163
+foreach v of varlist `predictors' {
+    replace `v' = `v'[_n - 160] in 161/163
+}
+replace horsepower = cond(_n == 161, 100, cond(_n == 162, 200, 600)) in 161/163
+replace width = cond(_n == 163, 90, 66) in 161/163
+check_extrapolation in 161/163, threads(`threads') noplot nolog
+```
+<!-- R: 1921 -->
 
 <!-- end only -->
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however narrow its interval. {{go rust java csharp php ruby javascript swift python: The text counts the training rows from 1, as R does; the table of the result counts them from 0.}}
@@ -12137,11 +12226,20 @@ print(calibration)
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab calibration_pima: R 3648 -->
+```matlab
+calibration = checkCalibration(bart_machine_cv, X, 'Seed', 1);
+disp(calibration)
+t = calibration.Table;
+check(3648, 'table', tableRows([t.statistic, t.df, t.p_value, t.n]'));
+```
+<!-- R: 3648 -->
 
 <!-- end only -->
 <!-- only stata -->
-<!-- TODO stata calibration_pima: R 3648 -->
+```stata
+check_calibration, seed(1) threads(`threads') name(calibration_pima) nolog
+```
+<!-- R: 3648 -->
 
 <!-- end only -->
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass and ordinal models there is a panel, and a pair of tests, for each level.
@@ -13050,11 +13148,48 @@ assumptions.figures["sensitivity"].draw();
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab causal_assumptions: R 3953 3962 3970 -->
+```matlab
+assumptions = checkCausalAssumptions(causal, struct('x1', causalData.x1, 'x2', causalData.x2), 'Seed', 1, 'Plot', false);
+b = assumptions.Balance;
+fprintf('%9s %12s %19s\n', 'covariate', 'difference', 'weighted_difference');
+for i = 1:2, fprintf('%9s %12.9f %19.9f\n', b.covariate{i}, b.difference(i), b.weighted_difference(i)); end
+check(3953, 'balance', [b.difference, b.weighted_difference]');
+
+s = assumptions.Sensitivity;
+ate = [s.estimate(1), s.lower(1), s.strength_estimate(1), s.strength_interval(1)];   % the first row: ATE
+fprintf('\n%8s %8s %17s %17s\n', 'estimate', 'lower', 'strength_estimate', 'strength_interval');
+fprintf('%8.7g %8.7g %17.7g %17.7g\n', ate);
+check(3962, 'sensitivity', ate);
+
+b = assumptions.Benchmarks;
+fprintf('\n%9s %11s %9s %11s\n', 'covariate', 'difference', 'effect', 'bias');
+for i = 1:2, fprintf('%9s %11.8f %9.7f %11.8f\n', b.covariate{i}, b.difference(i), b.effect(i), b.bias(i)); end
+check(3970, 'benchmarks', [b.difference, b.effect, b.bias]');
+plot(assumptions, 'sensitivity');
+```
+<!-- R: 3953 3962 3970 -->
 
 <!-- end only -->
 <!-- only stata -->
-<!-- TODO stata causal_assumptions: R 3953 3962 3970 -->
+```stata
+quietly check_causal_assumptions, seed(1) threads(`threads') name(causal) nolog
+matrix BALANCE = r(balance)
+matrix BALANCE = BALANCE[1..., 3..4]
+matrix list BALANCE, format(%12.9f)
+```
+<!-- R: 3953 -->
+
+```stata
+matrix S = r(sensitivity)
+display "estimate = " %8.6f S[1,1] "   lower = " %8.6f S[1,2]
+display "strength_estimate = " %9.7f S[1,6] "   strength_interval = " %8.6f S[1,7]
+```
+<!-- R: 3962 -->
+
+```stata
+matrix list r(benchmarks), format(%11.8f)
+```
+<!-- R: 3970 -->
 
 <!-- end only -->
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than it is. Before weighting, the means of $x_1$ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves 0.07, below the 0.1 that is commonly taken as balanced (Austin 2009). (The estimates of the model do not use these weights: the balance shows how much its response model has to adjust for, and whether the propensity scores capture it.) The sensitivity analysis uses the bias formula of VanderWeele and Arah (2011). To bring the interval of the average effect to 0, a confounder would have to differ between the arms by 0.75 standard deviations *and* change the response by 0.75 standard deviations for each of its own. The observed $x_1$ has 0.61 and 0.53, so a confounder stronger than the strongest observed covariate would be needed. The formula assumes that the confounder acts alike on all units, treated or not.
@@ -14031,11 +14166,23 @@ print(followed)
 
 <!-- end only -->
 <!-- only matlab -->
-<!-- TODO matlab survival_predictions: R 4134 -->
+```matlab
+survivalCheck = checkSurvivalPredictions(surv, lungX, 'Seed', 1, 'Plot', false);
+disp(survivalCheck)
+s = survivalCheck.Summary;   % the concordance, the Brier score, that of the Kaplan-Meier curve, and the scaled one
+check(4134, 'concordance', [s.estimate(1), s.lower(1), s.upper(1)]); check(4134, 'brier', s.estimate(2:4));
+g = survivalCheck.RiskGroups;
+check(4134, 'risk_groups', [g.n, g.observed, g.expected, g.statistic, g.p_value]');
+```
+<!-- R: 4134 -->
 
 <!-- end only -->
 <!-- only stata -->
-<!-- TODO stata survival_predictions: R 4134 -->
+```stata
+restore, preserve
+check_survival_predictions, seed(1) threads(`threads') noplot nolog
+```
+<!-- R: 4134 -->
 
 <!-- end only -->
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model separates the risk groups somewhat too much: fewer deaths than expected at the highest risk and more in the middle. A plot shows the predicted curves of the groups with their Kaplan-Meier curves. The function also takes regression models with right-censored times, but not competing risks or recurrent events.

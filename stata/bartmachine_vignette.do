@@ -163,6 +163,49 @@ replace y = f
 plot_y_vs_yhat in 1/500, intervals(credible) outofsample
 restore
 
+* ==> 1769 Checks of the predictions. The PIT of the automobile data under the cross-validated model, which is fitted again, as other data were
+* in memory since and a check needs the estimation sample (the same seed gives the same model)
+import delimited using "`data'/automobile.csv", clear
+egen nmiss = rowmiss(_all)
+drop if nmiss > 0
+drop nmiss
+quietly bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog
+estimates store cv
+check_calibration, seed(1) threads(`threads') noplot nolog
+
+* ==> 1790 Counts that vary more than a Poisson distribution allows, drawn by R with set.seed(1)
+preserve
+import delimited using "`data'/counts.csv", clear
+quietly bart_machine_count y x1 x2, family(negative_binomial) seed(1) num_chains(4) threads(`threads') name(nb) nolog
+estimates store nb
+quietly check_calibration, seed(1) threads(`threads') name(calibration_nb) nolog
+quietly bart_machine_count y x1 x2, seed(1) num_chains(4) threads(`threads') name(poisson) nolog
+check_calibration, seed(1) threads(`threads') name(calibration_poisson) nolog
+
+* ==> 1848 Responses simulated from the Poisson model against the observed ones
+check_posterior_predictive, seed(1) threads(`threads') noplot nolog
+
+* ==> 1868 The log predictive density of the Poisson model, then that of the negative binomial one
+log_predictive_density, seed(1) threads(`threads') nolog
+estimates restore nb
+log_predictive_density, seed(1) threads(`threads') nolog
+
+* ==> 1890 A model that is given one of three predictors (R's data, drawn with set.seed(1)): where it errs in one direction
+import delimited using "`data'/error_regions.csv", clear
+quietly bart_machine y x1, seed(1) num_chains(4) threads(`threads') name(without_x2_x3) nolog
+check_systematic_error_regions, search_in(x1 x2 x3) seed(1) threads(`threads') noplot nolog
+
+* ==> 1921 The automobile data and their model again, and three new cars below them: the first three with other horsepower and width
+restore
+estimates restore cv
+set obs 163
+foreach v of varlist `predictors' {
+    replace `v' = `v'[_n - 160] in 161/163
+}
+replace horsepower = cond(_n == 161, 100, cond(_n == 162, 200, 600)) in 161/163
+replace width = cond(_n == 163, 90, 66) in 161/163
+check_extrapolation in 161/163, threads(`threads') noplot nolog
+
 * ==> 1954 Inclusion proportions, averaged over 20 models of 20 trees with the settings of the cross-validated model. The commands that
 * fit models again need the estimation sample, so the model is fitted again on these data (the same seed gives the same model).
 import delimited using "`data'/automobile.csv", clear
@@ -392,6 +435,9 @@ pd_plot glu
 predict lo hi in 1/2, credible
 list lo hi in 1/2
 
+* ==> 3648 Whether the probabilities of No are right
+check_calibration, seed(1) threads(`threads') name(calibration_pima) nolog
+
 * ==> 3879 Models built on the fits. Causal effects of a binary treatment (R's data, drawn with set.seed(1))
 import delimited using "`data'/causal.csv", clear
 bart_machine_causal y z x1 x2, seed(1) num_chains(4) threads(`threads') name(causal) nolog
@@ -399,6 +445,21 @@ display "n = " e(N) " (" e(num_treated) " treated); overlap rule sd flags " e(nu
 
 * ==> 3912 R's tidy table holds the same estimates, with more digits
 matrix list e(estimates), format(%10.7f)
+
+* ==> 3953 What the effects rest on: the balance of the covariates before and after weighting (columns 3 and 4 of r(balance)). The command draws
+* the graphs causal_overlap, causal_balance and causal_sensitivity
+quietly check_causal_assumptions, seed(1) threads(`threads') name(causal) nolog
+matrix BALANCE = r(balance)
+matrix BALANCE = BALANCE[1..., 3..4]
+matrix list BALANCE, format(%12.9f)
+
+* ==> 3962 The sensitivity of the average effect (ATE) to an unmeasured confounder
+matrix S = r(sensitivity)
+display "estimate = " %8.6f S[1,1] "   lower = " %8.6f S[1,2]
+display "strength_estimate = " %9.7f S[1,6] "   strength_interval = " %8.6f S[1,7]
+
+* ==> 3970 The observed covariates as benchmarks
+matrix list r(benchmarks), format(%11.8f)
 
 * ==> 4079 Survival: lung of the R package survival (LGPL), downloaded once from Rdatasets and checked
 capture mkdir "`data'/downloaded"
@@ -436,6 +497,11 @@ list median
 predict rmst, rmst rmst_horizon(365)
 predict rmst_lo rmst_hi, credible rmst_horizon(365)
 list rmst rmst_lo rmst_hi
+
+* ==> 4134 The predictions against what happened. All patients are back in memory first; with the option preserve they stay kept for the restore
+* below
+restore, preserve
+check_survival_predictions, seed(1) threads(`threads') noplot nolog
 
 * ==> 4173 Competing risks (R's data, drawn with set.seed(2)): the grid of 15 times
 restore
