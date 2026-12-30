@@ -46,6 +46,7 @@ void run_jobs_in_step(int num_jobs, int num_threads, const std::string& noun, co
 // Models
 
 struct Augmentation;  // bart_augment.h
+class Watch;          // bart_watch.h
 
 struct ModelSpec {
   Settings settings;
@@ -54,6 +55,7 @@ struct ModelSpec {
   bool has_seed = false;
   std::int32_t seed = 0;
   std::shared_ptr<const Augmentation> augmentation;  // the additions to the sampler (bart_augment.h); null: none
+  std::shared_ptr<Watch> watch;  // shows the draws to other threads while build_model() makes them, of this one model only; null: nobody looks
 
   // every chain runs num_iterations() iterations and keeps samples_per_chain() samples (the last chain perhaps fewer)
   int samples_per_chain() const { return (num_samples - 1) / num_chains + 1; }

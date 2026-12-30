@@ -7,6 +7,7 @@
 #include "bart_math.h"
 #include "bart_parallel.h"
 #include "bart_rng.h"
+#include "bart_watch.h"
 
 #include <algorithm>
 #include <atomic>
@@ -58,11 +59,14 @@ namespace {
 class Model {
  public:
   Model(const ModelSpec& spec, std::shared_ptr<const Predictors> x, std::vector<double> y, bool in_sample)
-      : spec_(spec), x_(std::move(x)), in_sample_(in_sample), results_(spec.num_chains) {
+      : spec_(spec), x_(std::move(x)), in_sample_(in_sample), results_(spec.num_chains), running_(spec.num_chains) {
     if (!spec_.has_seed) {
       spec_.seed = fresh_seed();
     }
     y_ = std::make_shared<const Response>(std::move(y), spec_.settings);
+    if (spec_.watch) {
+      spec_.watch->start(spec_, y_);
+    }
   }
 
   std::unique_ptr<Chain> make_chain(int c) const {
@@ -71,12 +75,26 @@ class Model {
     if (in_sample_) {
       chain->accumulate_in_sample();
     }
+    if (spec_.watch) {
+      chain->watch(spec_.watch->rows());
+    }
     if (spec_.augmentation && spec_.augmentation->any()) {
       // the second forest has streams of its own, after those of the chains
       chain->set_extension(make_extension(spec_.augmentation, spec_.settings, x_, y_, spec_.num_iterations(), spec_.num_kept(c),
                                           Rng(spec_.seed, spec_.num_chains + c)));
     }
     return chain;
+  }
+
+  // The chain that runs as chain c, null once it is gone
+  void set_running(int c, Chain* chain) { running_[c] = chain; }
+  // Shows what the chains did since the last time, if anybody looks. Not while chains run
+  void show() {
+    for (int c = 0; spec_.watch && c < spec_.num_chains; c++) {
+      if (running_[c] != nullptr) {
+        spec_.watch->add(c, *running_[c]);
+      }
+    }
   }
 
   // Decides where the chains end now that the model is to be stopped. iterations: how many each has completed (-1: not started). Not while chains run
@@ -94,6 +112,9 @@ class Model {
   const ModelSpec& built() const { return stopping_ ? end_.built : spec_; }
 
   void store(int c, Chain& chain) {
+    if (spec_.watch) {
+      spec_.watch->add(c, chain);
+    }
     ChainResult& r = results_[c];
     r.forest = std::move(chain.kept());
     r.sigsqs = chain.sigsqs();
@@ -117,6 +138,9 @@ class Model {
 
   // Pools the chains, in their order
   ModelResult finish() {
+    if (spec_.watch) {
+      spec_.watch->finish(built(), end_.chains);
+    }
     if (stopping_) {
       if (end_.chains.empty()) {
         return {};
@@ -254,6 +278,7 @@ class Model {
   std::shared_ptr<const Response> y_;
   bool in_sample_;
   std::vector<ChainResult> results_;
+  std::vector<Chain*> running_;  // for show(): each is written by the thread of its chain
   // Once the model is to be stopped, see stop_at(): written between the slices of run_jobs() only, when no chain runs
   bool stopping_ = false;
   EarlyEnd end_;
@@ -267,11 +292,13 @@ class NothingToDo : public Job {
 class ChainJob : public Job {
  public:
   ChainJob(std::shared_ptr<Model> model, int c, std::function<void()> done)
-      : model_(std::move(model)), c_(c), done_(std::move(done)), chain_(model_->make_chain(c)) {}
+      : model_(std::move(model)), c_(c), done_(std::move(done)), chain_(model_->make_chain(c)) {
+    model_->set_running(c_, chain_.get());
+  }
   bool advance() override {
     if (model_->left_out(c_)) {
       iterations_ = chain_->iteration();
-      chain_.reset();
+      end();
       return false;
     }
     model_->end_if_stopping(c_, *chain_);
@@ -280,13 +307,17 @@ class ChainJob : public Job {
     }
     iterations_ = chain_->iteration();
     model_->store(c_, *chain_);
-    chain_.reset();
+    end();
     done_();
     return false;
   }
   int progress() const override { return chain_ ? chain_->iteration() : iterations_; }
 
  private:
+  void end() {
+    model_->set_running(c_, nullptr);
+    chain_.reset();
+  }
   std::shared_ptr<Model> model_;
   int c_;
   std::function<void()> done_;
@@ -308,6 +339,7 @@ ModelResult build_model(const ModelSpec& spec, std::shared_ptr<const Predictors>
              return std::make_unique<ChainJob>(model, c, [] {});
            },
            [&](const std::vector<int>& progress) {
+             model->show();
              if (stop != nullptr && stop->load() && !model->stopping()) {
                model->stop_at(progress);
              }

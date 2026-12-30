@@ -167,3 +167,29 @@ test_that("a failed build of the wrappers tells why", {
 	expect_error(bart_machine_wait(build), "at least 5 positive")
 	expect_error(bart_machine_survival(X, time, rep(1, n), wait = NA))
 })
+
+test_that("only the builds that show their draws have a convergence, before and after they end", {
+	set.seed(1)
+	X = data.frame(matrix(runif(300), ncol = 3))
+	y = 5 * X[, 1] + rnorm(100, sd = 0.3)
+	args = list(num_trees = 10, num_burn_in = 20, num_samples = 60, num_chains = 2, seed = 3, verbose = FALSE, wait = FALSE)
+	seen = do.call(bartMachine, c(list(X, y), args))
+	hidden = list(do.call(bartMachine, c(list(X, factor(rep(c("a", "b", "c", "a"), 25))), args)), do.call(bartMachine, c(list(X, y, soft_splits = TRUE), args)))
+	for (when in c("building", "waited for")){
+		if (when == "waited for"){
+			bart_machine_wait(seen)
+			for (build in hidden) bart_machine_wait(build)
+		}
+		progress = bart_machine_progress(seen, verbose = FALSE, draws = TRUE)
+		expect_type(progress$convergence, "list")
+		expect_s3_class(progress$draws, "data.frame")
+		expect_length(progress$num_samples_completed, 1)
+		for (build in hidden){
+			progress = bart_machine_progress(build, verbose = FALSE, draws = TRUE)
+			expect_null(progress$convergence)
+			expect_null(progress$draws)
+			expect_error(bart_machine_watch(build, NULL, verbose = FALSE), "nothing to plot")
+		}
+	}
+	expect_equal(progress$progress, 1)
+})

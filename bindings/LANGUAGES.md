@@ -52,6 +52,7 @@ All that R's bartMachine exports but what the next section lists:
 - `bart_machine_progress`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_stop`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_wait`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_watch`: not yet in the other languages. Planned (ROADMAP.md).
 - `print.bartMachine_check`: not yet in the other languages. Planned (ROADMAP.md).
 - `print.bartMachineBuild`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.

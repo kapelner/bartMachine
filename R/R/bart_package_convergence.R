@@ -204,7 +204,7 @@ bart_machine_convergence_diagnostics = function(bart_machine, num_rows = 50, row
 	#sigma^2 and the number of leaves: every chain's full share of the kept post burn-in iterations (with thinning, the
 	#kept sweeps only, as for f(x_i) below)
 	if (is.null(rows)){
-		rows = convergence_rows(bart_machine, num_rows)
+		rows = convergence_rows(bart_machine$n, num_rows)
 	}
 	rows = as.integer(rows)
 	if (multiclass){ #the leaves of every forest, and the probability of every class at the rows (bart_package_multiclass.R)
@@ -396,9 +396,9 @@ diagnose_draws = function(draws, chain_ids, num_chains, geweke_frac1 = 0.1, gewe
 	list(stats = t(d[1 : 3, , drop = FALSE]), geweke_z = z)
 }
 
-##private: num_rows evenly spaced rows of the training data
-convergence_rows = function(bart_machine, num_rows){
-	if (num_rows == 0) integer(0) else as.integer(unique(round(seq(1, bart_machine$n, length.out = min(num_rows, bart_machine$n)))))
+##private: num_rows evenly spaced rows of the n of the training data
+convergence_rows = function(n, num_rows = 50){
+	if (num_rows == 0) integer(0) else as.integer(unique(round(seq(1, n, length.out = min(num_rows, n)))))
 }
 
 ##private: the diagnostics of f(x) at rows of the training data, for bart_machine_convergence_diagnostics() and summary()
@@ -425,22 +425,26 @@ convergence_summary_stats = function(bart_machine){
 	if (!is.null(reason)){
 		return(unavailable(reason))
 	}
-	#the data and draws kept for the next prediction (prepare_prediction_data()) stay those of the user's last one
+	tryCatch({
+		rows = convergence_rows(bart_machine$n)
+		layout = kept_draws_chain_layout(bart_machine)
+		rhat = keeping_prediction_cache(diagnose_f(bart_machine, rows, layout))$stats[, 1]
+		if (all(is.na(rhat))){
+			return(unavailable("too few draws per chain"))
+		}
+		list(name = "f(x)", rhat = max(rhat, na.rm = TRUE), num_rows = length(rows), num_chains = length(layout$chains))
+	}, error = function(e) unavailable(conditionMessage(e)))
+}
+
+##private: code, after which the data and draws kept for the next prediction (prepare_prediction_data()) are those of the user's last one again
+keeping_prediction_cache = function(code){
 	cache = .bartMachine_pred_cache
 	kept = as.list(cache, all.names = TRUE)
 	on.exit({
 		clear_prediction_cache()
 		list2env(kept, cache)
 	})
-	tryCatch({
-		rows = convergence_rows(bart_machine, 50)
-		layout = kept_draws_chain_layout(bart_machine)
-		rhat = diagnose_f(bart_machine, rows, layout)$stats[, 1]
-		if (all(is.na(rhat))){
-			return(unavailable("too few draws per chain"))
-		}
-		list(name = "f(x)", rhat = max(rhat, na.rm = TRUE), num_rows = length(rows), num_chains = length(layout$chains))
-	}, error = function(e) unavailable(conditionMessage(e)))
+	force(code)
 }
 
 ##private: the line of it in summary(). held_out: whether summary() can give the held-out error of the model, which the line then points to

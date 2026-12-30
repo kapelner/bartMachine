@@ -23,6 +23,7 @@
 #include "bart_rng.h"
 #include "bart_soft.h"
 #include "bart_summaries.h"
+#include "bart_watch.h"
 #include "bart_wrappers.h"
 
 #include <algorithm>
@@ -3001,7 +3002,7 @@ Rcpp::LogicalMatrix bart_outside_range_cpp(Rcpp::NumericMatrix training, Rcpp::N
 namespace {
 
 struct BackgroundBuild {
-  bart::ModelSpec spec, built;  // as asked for, and what became of it
+  bart::ModelSpec spec, built;  // as asked for, and what became of it. spec.watch: null if the draws so far cannot be seen
   int p = 0;
   std::shared_ptr<const bart::Augmentation> additions;  // null: none
   std::vector<double> rows;                             // of the training data, where the in-sample predictions need them: R's matrix may be gone
@@ -3043,12 +3044,19 @@ Rcpp::List start_background(const bart::ModelSpec& spec, BackgroundFit fit) {
 
 }  // namespace
 
-// Starts what bart_build_cpp (augment NULL) or bart_build_augmented_cpp does, on a thread of its own, and returns its identifier
+// watched_rows: the training rows at which f(x) can be followed (bart::Watch), 1-based. Starts what bart_build_cpp (augment NULL) or bart_build_augmented_cpp does, on a thread of its own, and returns its identifier
 // [[Rcpp::export]]
 std::string bart_background_start_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::Nullable<Rcpp::List> augment,
-                                      int num_cores, bool in_sample) {
+                                      int num_cores, bool in_sample, Rcpp::IntegerVector watched_rows = Rcpp::IntegerVector::create()) {
   auto b = std::make_unique<BackgroundBuild>();
   b->spec = b->built = model_spec(settings);
+  if (watched_rows.size() > 0) {
+    std::vector<int> rows(watched_rows.begin(), watched_rows.end());
+    for (int& i : rows) {
+      i--;
+    }
+    b->spec.watch = std::make_shared<bart::Watch>(std::move(rows));
+  }
   b->p = x.ncol();
   if (augment.isNotNull()) {
     b->additions = augmentation(Rcpp::List(augment));
@@ -3360,6 +3368,49 @@ Rcpp::List bart_background_status_cpp(std::string id) {
       out["num_samples"] = s.progress[2];
     }
   }
+  return out;
+}
+
+// The convergence of the draws after the burn-in so far (bart::Watch); NULL if they cannot be seen
+// [[Rcpp::export]]
+Rcpp::RObject bart_background_convergence_cpp(std::string id) {
+  const BackgroundBuild& b = background_build(id);
+  b.background->status();  // an error in a fork, whose copy of the draws may be locked for ever
+  if (!b.spec.watch) {
+    return R_NilValue;
+  }
+  const bart::Watch::Seen s = b.spec.watch->convergence();
+  const auto numbers = [](const bart::Convergence& c) {
+    Rcpp::NumericVector out = Rcpp::NumericVector::create(Rcpp::Named("rhat") = c.rhat, Rcpp::Named("ess_bulk") = c.ess_bulk, Rcpp::Named("ess_tail") = c.ess_tail);
+    for (double& v : out) {
+      v = std::isnan(v) ? NA_REAL : v;
+    }
+    return out;
+  };
+  Rcpp::RObject sigsq = R_NilValue;
+  if (s.has_sigsq) {
+    sigsq = numbers(s.sigsq);
+  }
+  const char* state = s.state == bart::Watch::State::known ? "known" : s.state == bart::Watch::State::too_few ? "too few" : "behind";
+  return Rcpp::List::create(Rcpp::Named("state") = state, Rcpp::Named("behind") = s.behind + 1, Rcpp::Named("num_chains") = s.num_chains,
+                            Rcpp::Named("num_draws") = s.num_draws, Rcpp::Named("every") = s.every, Rcpp::Named("num_rows") = static_cast<int>(b.spec.watch->rows().size()),
+                            Rcpp::Named("f") = numbers(s.f), Rcpp::Named("sigsq") = sigsq);
+}
+
+// The draws of every iteration so far, the burn-in included, as the columns of a data frame; NULL if they cannot be seen
+// [[Rcpp::export]]
+Rcpp::RObject bart_background_draws_cpp(std::string id) {
+  const BackgroundBuild& b = background_build(id);
+  b.background->status();  // as above
+  if (!b.spec.watch) {
+    return R_NilValue;
+  }
+  const bart::Watch::Draws d = b.spec.watch->draws();
+  Rcpp::List out = Rcpp::List::create(Rcpp::Named("chain") = Rcpp::IntegerVector(d.chain.begin(), d.chain.end()) + 1, Rcpp::Named("iteration") = d.iteration);
+  if (!d.sigsq.empty()) {
+    out["sigsq"] = d.sigsq;
+  }
+  out["num_leaves"] = d.num_leaves;
   return out;
 }
 

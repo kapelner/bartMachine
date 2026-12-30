@@ -157,30 +157,18 @@ No new kind of model is planned. Soft splits, the one that would have changed th
 `bartMachine(..., wait = FALSE)` returns at once, and `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()` follow the build, end it early and
 return the model, as in YARF (branch `async-build`).
 
-- [ ] Every language gets `bartMachine (wait)`, `bart_machine_progress()`, `bart_machine_stop()`, `bart_machine_wait()` and `print.bartMachineBuild()`. Their progress functions and stop flags give a stopped
+- [ ] Every language gets `bartMachine (wait)`, `bart_machine_progress()`, `bart_machine_stop()`, `bart_machine_wait()`, `bart_machine_watch()` and `print.bartMachineBuild()`. Their progress functions and stop flags give a stopped
       fit up instead of keeping its draws, so the C interface needs the early end of `build_model()` first. WebAssembly has no threads to build on, so JavaScript may only get the stop.
 - [ ] (No version planned.) In every language, after the item above: `bartMachine (wait multiclass)`, `bartMachineCV (wait)`, `bart_machine_causal (wait)`, `bart_machine_bcf (wait)`, `bart_machine_survival (wait)`,
       `bart_machine_competing_risks (wait)`, `bart_machine_recurrent (wait)`, `bart_machine_hurdle (wait)` and `bart_machine_count (wait)`, which R has. The engine's part (`stop` and `built` of its builds, `build_together()`, `fit_bcf()`,
       `cross_validate_and_choose()`) is free of R.
-- [ ] (No version planned.) Follow the convergence while a model is built: the draws of sigma^2 so far and their R-hat in `bart_machine_progress()`.
 
-### A build that ends by itself: is the burn-in over, and are there enough draws?
+### Convergence: what a build shows, and the number of chains
 
-An option, off by default: `bartMachine(X, y, fit_until_convergence = TRUE, tolerance = 0.001, max_burn_in = , max_samples = )`, with `wait = TRUE` or `FALSE`. It answers the two questions one after the other, in the same
-units as YARF's gap to infinitely many trees: a share of the variance of `y`, for the mean prediction.
-
-- **Is the burn-in over?** The drift: the squared change of the mean prediction of all chains between two consecutive windows, averaged over training rows, less the part that is noise. The burn-in is over when an upper confidence limit of it (leaving out one
-  chain at a time) is at most `tolerance`, at doubling checkpoints (250, 500, ... iterations) that share the error rate. So the null hypothesis is "not converged". The draws before are thrown away.
-- **Are there enough draws after it?** The gap: the variance between the chains' mean predictions divided by the number of chains, YARF's V / B, in which slow mixing counts in full. Sampling ends when it is at most `tolerance` at two doubling checkpoints in a row, and never
-  before `num_samples` draws.
-- The model says both, `burn_in_converged` and `enough_draws`; at a maximum the build goes on with a warning and that answer is `FALSE`. `bart_machine_progress()` shows both numbers. Checkpoints are iterations, not times, so that a seed gives the same model.
-  At least 4 chains.
-- What it cannot do: chains that creep, or are all stuck in the same place, can pass; `tolerance` is about the mean prediction, not the ends of intervals; and the end of the burn-in can cost accuracy: on Friedman #1 a burn-in of 16,000 instead of 250 raised the RMSE
-  by 16%, on a step function it lowered it by 9%.
-- An earlier rule failed (`calibration/auto_burn_in/`): an equivalence test for f(x) at each of 50 rows and sigma^2, all of which must pass. With up to 16 chains it never stopped on Friedman #1, and R-hat below 1.1 did not either; the slowest quantity decided.
-- [ ] (No version planned.) A study of the two rules, first on the chains of that study, then on real data (`calibration/auto_stop/`). To pass: at most 5% of the stops too early (a true error above twice the tolerance, by very long chains), and the burn-in declared
-      over in most runs on Friedman #1 and the step function; no loss in RMSE from the second rule against 1,000 draws.
-- [ ] (No version planned.) The option, with the rules that pass. If only the second does, the drift is shown without a yes or no.
+- [ ] (2.4.0) The sampling error of the mean prediction, as a share of the variance of `y`: the variance between the chains' mean predictions divided by the number of chains, averaged over training rows (YARF's gap, V / B). In
+      `bart_machine_progress()` and `summary()`, for models with two or more chains, and never as a sign of convergence: it does not see what is left of the burn-in.
+- [ ] (No version planned.) Whether 8 chains should be the default instead of one per core (`calibration/num_chains/`): error, coverage of f(x), time and memory, on simulated and real data. A change of the default changes every seeded result
+      without a given `num_chains`.
 
 ### Cross-validation of the noise model
 
@@ -292,6 +280,18 @@ to re-implement them here.
 
 - **bases** (basis expansions for regression) and **glossa** (a shiny app for species distribution models) matched
   the CRAN search only because they mention BART; there is nothing to add.
+
+### A build that ends by itself (`fit_until_convergence`, as in YARF)
+
+Studied in December 2026 and dropped: two rules for the end of the burn-in and one for the number of draws, each with its conditions fixed beforehand.
+
+- **Is the burn-in over? An equivalence test for every quantity** (`calibration/auto_burn_in/`): f(x) at 50 rows and sigma^2 must all have a drift below a share of a posterior standard deviation. With up to 16 chains it never stopped on Friedman #1 (it would take about 270 for
+  0.1 standard deviations): the chains mix so slowly that their window means are too noisy. R-hat below 1.1 was not reached there either.
+- **Is the burn-in over? One pooled drift of the mean prediction** (`calibration/auto_stop/`), in shares of the variance of `y`: it passed in 0, 0 and 38% of the runs on Friedman #1 with 4, 8 and 16 chains, and 0, 16 and 70% on a step function. The true drift is below the tolerance almost from the
+  start, so it waits for the noise to fall; and the drift was only about 17% of the bias that was left.
+- **Are there enough draws?** (`calibration/auto_stop/`): the estimate is right (within about 6% of the true sampling error), but it does not see the bias of the burn-in: by the distance from the posterior 10, 23 and 49% of its stops were too early with 4, 8 and 16 chains. With 4 chains it cost 12 times the
+  work of the default for 2% less error. So the number is shown, and decides nothing.
+- A longer burn-in is no safe way out: on Friedman #1 16,000 iterations instead of 250 raised the RMSE by 16%, on the step function they lowered it by 9%. More chains did better than all rules: 8 instead of 4, with the same draws, 4% less error for 1.5 times the work.
 
 ### From the methods literature
 - **Generalized (exponential-family) BART** (Linero 2025, JASA; Saha 2023, arXiv:2304.12505): gamma,

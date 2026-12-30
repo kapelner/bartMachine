@@ -1451,7 +1451,8 @@ them:
 %
 \begin{itemize}
 \item \code{bartMachine(..., wait = FALSE)} starts the chains and returns at once.
-\item \code{bart\_machine\_progress} tells how many draws there are and how long the rest will take.
+\item \code{bart\_machine\_progress} tells how many draws there are, how long the rest will take and how well the chains agree so far.
+\item \code{bart\_machine\_watch} plots the draws and renews the plot until the build has ended.
 \item \code{bart\_machine\_stop} ends the chains early and keeps their draws.
 \item \code{bart\_machine\_wait} waits for the end and returns the model.
 \end{itemize}
@@ -1487,19 +1488,20 @@ R> repeat {
 +  }
 \end{CodeInput}
 \begin{CodeOutput}
-640 / 4000 draws after the burn-in, 16.2% of the iterations in 2 seconds.
-Estimated time until completion: 10 seconds.
-1302 / 4000 draws after the burn-in, 32.8% of the iterations in 4 seconds.
-Estimated time until completion: 8 seconds.
-1966 / 4000 draws after the burn-in, 49.3% of the iterations in 6 seconds.
-Estimated time until completion: 6 seconds.
-2623 / 4000 draws after the burn-in, 65.7% of the iterations in 8 seconds.
+902 / 4000 draws after the burn-in, 22.8% of the iterations in 2 seconds.
+Estimated time until completion: 7 seconds.
+Split R-hat (ESS): f(x) 1.021 (212), sigma^2 1.006 (356); 4 chains of 221 draws.
+1968 / 4000 draws after the burn-in, 49.4% of the iterations in 4 seconds.
 Estimated time until completion: 4 seconds.
-3279 / 4000 draws after the burn-in, 82.1% of the iterations in 10 seconds.
+Split R-hat (ESS): f(x) 1.010 (499), sigma^2 1.006 (666); 4 chains of 482 draws.
+2958 / 4000 draws after the burn-in, 74.1% of the iterations in 6 seconds.
 Estimated time until completion: 2 seconds.
-3949 / 4000 draws after the burn-in, 98.7% of the iterations in 12 seconds.
+Split R-hat (ESS): f(x) 1.008 (617), sigma^2 1.005 (769); 4 chains of 733 draws.
+3987 / 4000 draws after the burn-in, 99.7% of the iterations in 8 seconds.
 Estimated time until completion: 0 seconds.
-4000 / 4000 draws after the burn-in, 100% of the iterations in 12 seconds (done).
+Split R-hat (ESS): f(x) 1.004 (881), sigma^2 1.002 (1076); 4 chains of 993 draws.
+4000 / 4000 draws after the burn-in, 100% of the iterations in 8 seconds (done).
+Split R-hat (ESS): f(x) 1.004 (891), sigma^2 1.002 (1080); 4 chains of 1000 draws.
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -1515,6 +1517,32 @@ R> natural <- bart_machine_wait(natural)
 \end{CodeInput}
 \end{CodeChunk}
 
+\subsubsection{Convergence in the meantime}
+
+The last line of each message is about the draws made after the burn-in so far. It gives the split $\hat{R}$ and
+the effective sample size (ESS) of Section~\ref{subsec:chains}, with the same number of draws from every chain: for $f(\x)$ at 50
+training rows, of which it shows the largest $\hat{R}$ and the smallest ESS, and for $\sigsq$. When
+the build is done, as in the last message above, the $\hat{R}$ of $f(\x)$ is the one that \code{summary} reports. (While a long build runs, at most 20,000 of its draws are compared.)
+%
+\begin{CodeChunk}
+\begin{CodeInput}
+R> summary(natural, verbose = FALSE)$rhat
+\end{CodeInput}
+\begin{CodeOutput}
+[1] 1.004165
+\end{CodeOutput}
+\end{CodeChunk}
+%
+\noindent \code{bart\_machine\_progress} also returns these numbers. With \code{draws = TRUE} it adds the draws of $\sigsq$ and the number of leaves of
+every iteration so far, for your own plots. \code{bart\_machine\_watch(build)} makes such a plot
+and renews it every five seconds. Interrupting it ends the watching, not the build.
+
+These numbers only inform; nothing stops by itself. A small $\hat{R}$ does not prove convergence, and a large one, which is
+common for BART, does not mean that the model predicts badly. In our study, rules that ended the burn-in by the convergence
+of the chains hardly ever ended it except where the chains were already good after 250 iterations, and where they did not, the longer burn-in made the
+predictions worse for one function and better for another. If you stop when $\hat{R}$ looks good, that is optional stopping: the
+$\hat{R}$ of the stopped model is then too optimistic.
+
 \subsubsection{A manual stop}
 
 The same model again, but now we do not have the patience:
@@ -1528,8 +1556,9 @@ R> bart_machine_stop(manual)
 R> manual <- bart_machine_wait(manual)
 \end{CodeInput}
 \begin{CodeOutput}
-628 / 4000 draws after the burn-in, 15.9% of the iterations in 2 seconds.
-Estimated time until completion: 11 seconds.
+1041 / 4000 draws after the burn-in, 26.3% of the iterations in 2 seconds.
+Estimated time until completion: 6 seconds.
+Split R-hat (ESS): f(x) 1.027 (175), sigma^2 1.006 (384); 4 chains of 254 draws.
 Stopping: bart_machine_wait() returns the model with the draws that there are.
 \end{CodeOutput}
 \end{CodeChunk}
@@ -1553,12 +1582,12 @@ R> data.frame(model = c("natural end", "manual stop"),
 \end{CodeInput}
 \begin{CodeOutput}
         model draws rhat ess_bulk rmse_train
-1 natural end  4000 1.00  1080.22      0.059
-2 manual stop   676 1.01   291.91      0.059
+1 natural end  4000    1  1080.22      0.059
+2 manual stop  1120    1   442.62      0.059
 \end{CodeOutput}
 \end{CodeChunk}
 %
-\noindent The one that we stopped has about a sixth of the draws, and the same error in the
+\noindent The one that we stopped has a little more than a quarter of the draws, and the same error in the
 training data. Its effective sample size is smaller, so its intervals are a little less precise.
 
 How many draws there are at a manual stop depends on how fast the computer is and

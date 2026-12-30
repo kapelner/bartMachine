@@ -54,6 +54,8 @@ struct ErrorDraws {
   double new_cluster_variance() const { return lambda * nu / (nu - 2) * (1 + 1 / kappa); }
   double new_cluster_scale() const { return std::sqrt(lambda * (1 + 1 / kappa)); }
   std::vector<double> means() const;  // of the errors, one per sample
+  // the same of one sample, whose clusters begin at number `first` of clusters, which moves on to those of the next sample
+  double mean_of(std::size_t sample, std::size_t& first) const;
 };
 // The numbers of the model file ("error_base": nu, lambda, kappa, N; "error_concentration"; "error_num_clusters"; "error_clusters") and back. The way
 // back checks everything, so that a damaged file cannot make anything read outside of its memory; without any of the names the errors are normal

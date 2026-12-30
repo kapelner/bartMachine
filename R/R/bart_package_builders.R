@@ -581,7 +581,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		return(complete())
 	}
 	num_samples_asked = num_samples
-	new_background_build(background, num_burn_in = num_burn_in, num_samples = num_samples, num_chains = num_chains, thin = thin,
+	new_background_build(background, num_burn_in = num_burn_in, num_samples = num_samples, num_chains = num_chains, thin = thin, watched = !soft_splits,
 		complete = function(result, seconds){
 			fit <<- result$fit
 			time_to_build <<- seconds
