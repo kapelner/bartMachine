@@ -3173,7 +3173,7 @@ Options, with R's defaults: `statistics`, a list of R's names `mean`, `variance`
 responses and return a number, and of `{Name, One of these}` (R's choice); `predictions`, `in_sample` or `out_of_fold` (the sets are simulated by the models of a cross-validation,
 with `k_folds` or `folds_vec`); `num_draws`, the number of simulated sets (1000); `conf_level` (0.95); `seed`; `plot` (`true`); `progress`, `stop`, `verbose`.
 
-Returns `#{table, replicated, text, check, figure}`, and `folds` if there were any (`check_calibration/3` says what they are): `table` has `statistic`, `observed`, `mean`, `lower`,
+Returns `#{table, replicated, text, check, figure}` (`check_calibration/3` says what they have in common): `table` has `statistic`, `observed`, `mean`, `lower`,
 `upper`, `p_value` and `num_draws`; `replicated` the statistics of every simulated set, a list of rows.
 """.
 -spec check_posterior_predictive(model() | extended() | wrapper(), table(), options()) -> result(map()).
@@ -3244,7 +3244,7 @@ conclusion. For models of `bart_machine_causal/4` and `bart_machine_bcf/4` that 
 Options, with R's defaults: `estimand`, `ate`, `att` or `atc`; `propensity`, a list of scores, one per training row, or `model` for those of the model's own forest
 (scores predicted by cross-validation, or those that the model was given); `conf_level` (that of the model); `k_folds`, `folds_vec`, `seed`, `plot`, `progress`, `stop`.
 
-Returns `#{title, overlap, balance, sensitivity, benchmarks, propensity, weights, folds, text, check, figures}` (`check_calibration/3` says what they have in common): `overlap`
+Returns `#{title, overlap, balance, sensitivity, benchmarks, propensity, weights, text, check, figures}` (`check_calibration/3` says what they have in common): `overlap`
 has `arm`, `n`, `effective_n`, `min`, `median`, `max`, `outside`, `flagged`; `balance` has `covariate`, `mean_treated`, `mean_control`, `difference`, `weighted_difference`,
 `variance_ratio`, `weighted_variance_ratio`; `sensitivity` has `estimand`, `estimate`, `lower`, `upper`, `bias_estimate`, `bias_interval`, `strength_estimate`, `strength_interval`;
 `benchmarks` has `covariate`, `difference`, `effect`, `bias`; `propensity` and `weights` are of every unit. `figures` is a map of `overlap`, `balance` and `sensitivity`.

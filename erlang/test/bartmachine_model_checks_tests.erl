@@ -30,9 +30,10 @@ expected(Parts) ->
                   Line <- binary:split(read(<<Prefix/binary, Part/binary, ".txt">>), <<"\n">>, [global, trim_all]),
                   [Name | Values] <- [binary:split(Line, <<" ">>, [global])],
                   hd(binary:split(Name, <<".">>)) =/= <<"soft">>],  % no language has soft splits
-    Texts = [{<<Prefix/binary, Name/binary>>, case binary:last(Text) of $\n -> binary:part(Text, 0, byte_size(Text) - 1); _ -> Text end}
+    Texts = [{<<Prefix/binary, Name/binary>>, Text}
              || {File, Prefix} <- [{"texts.txt", <<>>}, {"more_texts.txt", <<>>}, {"printed.txt", <<"print/">>}],
-                Block <- binary:split(<<"\n", (read(File))/binary>>, <<"\n== ">>, [global, trim_all]),
+                Content <- [read(File)], $\n <- [binary:last(Content)],
+                Block <- binary:split(<<"\n", (binary:part(Content, 0, byte_size(Content) - 1))/binary>>, <<"\n== ">>, [global, trim_all]),
                 [Name, Text] <- [binary:split(Block, <<"\n">>)], lists:member(hd(binary:split(Name, <<".">>)), Parts)],
     maps:from_list(Numbers ++ Texts).
 
@@ -223,10 +224,9 @@ predictive_test_() ->
                 {Model, X} = model(D, Name),
                 Opts = #{statistics => All, k_folds => 3, num_draws => 40, seed => 3},
                 Key = atom_to_binary(Name),
-                #{table := #{statistic := Statistics, num_draws := Draws}} = In = predictive(Want, Key, bartmachine:check_posterior_predictive(Model, X, Opts)),
-                ?assertEqual({[atom_to_binary(S) || S <- All], [40], false}, {Statistics, lists:usort(Draws), maps:is_key(folds, In)}),
-                #{folds := Folds} = predictive(Want, <<Key/binary, "_folds">>, bartmachine:check_posterior_predictive(Model, X, Opts#{predictions => out_of_fold})),
-                ?assertEqual(80, length(Folds))
+                #{table := #{statistic := Statistics, num_draws := Draws}} = predictive(Want, Key, bartmachine:check_posterior_predictive(Model, X, Opts)),
+                ?assertEqual({[atom_to_binary(S) || S <- All], [40]}, {Statistics, lists:usort(Draws)}),
+                predictive(Want, <<Key/binary, "_folds">>, bartmachine:check_posterior_predictive(Model, X, Opts#{predictions => out_of_fold}))
             end || Name <- [regression, heteroskedastic, nonparametric, log, mixed, poisson, negative_binomial, hurdle]],
            [begin
                 {Model, X} = model(D, Name),
