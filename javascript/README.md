@@ -41,7 +41,7 @@ console.log(bart.engineVersion());
 ```
 
 ```
-2.3.0
+2.4.0
 ```
 
 ## Data
@@ -296,6 +296,42 @@ t_test_mean_zero 0.009 0.993
 
 ![Posterior of sigma^2](images/sigsqs.png)
 
+### Checking a fitted model
+
+R's checks of fitted models are methods of every kind of model, with R's numbers for the same seed. They predict each row by models of the other folds, or predict new data, and say in their
+error which kinds of model they are for.
+
+| Method | What it shows |
+|---|---|
+| `checkCalibration(x)` | whether predicted probabilities are the shares that occur, or the responses are where their predictive distributions have them |
+| `logPredictiveDensity(x)` | the log density of held-out responses, to compare models |
+| `checkPosteriorPredictive(x, { statistics })` | statistics of the responses, your own functions too, against those of responses that the model simulates |
+| `checkSystematicErrorRegions(x)` | regions of the predictors where the predictions are too low or too high on average |
+| `checkExtrapolation(x, newData)` | which new rows are unlike the training data |
+| `checkSurvivalPredictions(x)` | discrimination, Brier score and calibration of a survival model |
+| `checkCausalAssumptions(x)` | overlap, balance and sensitivity of a causal model |
+
+`x` is the training data, which a model does not keep; it can be null where `newData` are given with their response. The result has R's tables as arrays of records, R's text by `String()` (and
+`console.log`), and R's plot as `figure`, or `figures` of the last two.
+
+```js
+console.log(await model.checkCalibration(xTrain, { seed: 1, numThreads: 2 }));
+const spread = (values) => Math.max(...values) - Math.min(...values);
+const predictive = await model.checkPosteriorPredictive(xTrain, { statistics: ["skewness", { spread }], seed: 1, numThreads: 2 });
+for (const { statistic, observed, lower, upper } of predictive.table) console.log(statistic, observed.toFixed(2), "simulated:", lower.toFixed(2), "to", upper.toFixed(2));
+```
+
+```
+      test  statistic df   p_value   n
+1 location -0.7409567 NA 0.4587197 200
+2   spread -1.4004238 NA 0.1613865 200
+3 skewness -1.1498303 NA 0.2502138 200
+4  omnibus  3.8323134  3 0.2801499 200
+
+skewness -0.13 simulated: -0.26 to -0.04
+spread 22.69 simulated: 20.32 to 25.21
+```
+
 ## Classification
 
 A response with two labels makes a classification. Strings and booleans are labels; numbers are with `classification: true`. `predict` gives the
@@ -421,9 +457,9 @@ savePng(chosen.figure(), "selection.png", { width: 900, height: 700 });
 ```
 
 ```
-local:      x2 x1 x4 x3 
-global SE:  x2 x1 x4 
-global max: x2 x1 x4
+local:      x2 x1 x3 x4 
+global SE:  x2 x1 
+global max: x2 x1
 ```
 
 ![Variable selection](images/selection.png)
@@ -758,7 +794,7 @@ try {
 ```
 
 ```
-0.09 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.08 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
 stopped: TimeoutError
 stopped: BartError INTERRUPTED
 ```
@@ -809,7 +845,8 @@ Indexes are from 0, as JavaScript's: every index the package takes or returns (p
 number, rows, chains, folds, the `best` point of `kFoldCv`). In `extractRawNodeData` the first tree is 0, the root is node 0 and `split_feature` counts the
 columns of `features` from 0; `leaves` gives the same node numbers. `bartMachineConvergenceDiagnostics` takes and returns rows (and `chains_f`) from 0,
 while its printed text numbers rows from 1, as R's does. `depth` is not an index: it counts from 0 at the root. Event codes (1, 2, ... for the
-types of event) are labels, not indexes. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
+types of event) are labels, not indexes. So are the numbers of folds and regions in the results of the checks of fitted models, from 1 as in R; `nearest` of
+`checkExtrapolation` is an index of a row, from 0. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
 `times[record_time]` is the time of a record. `class` of an ordinal model's predictions is from 0, the position in `classes`.
 
 ## For AI coding agents

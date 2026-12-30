@@ -1,6 +1,6 @@
 # What was tested
 
-Last run: 2026-12-30, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing here was run on macOS, Windows or ARM.
+Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing here was run on macOS, Windows or ARM.
 
 | | Version |
 |---|---|
