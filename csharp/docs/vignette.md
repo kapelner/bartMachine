@@ -982,7 +982,11 @@ If the predictive distribution is right, a central interval of *every* level con
 and 1 (Gneiting, Balabdaoui and Raftery 2007). `CheckCalibration` computes the PIT of every row and tests its uniformity. For the cross-validated
 model of the automobile data:
 
-<!-- TODO csharp calibration_automobile: R 1769 -->
+<!-- R: 1769 -->
+```csharp
+var checking = new CheckOptions { Seed = 1 };
+Console.Write(bartMachineCv.CheckCalibration(x, checking, threads));
+```
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
@@ -994,7 +998,19 @@ errors, where a test of normal residuals does not apply, and for counts. We use 
 Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in
 `data/counts.csv`), vary more than a Poisson distribution allows:
 
-<!-- TODO csharp calibration_counts: R 1790 -->
+<!-- R: 1790 -->
+```csharp
+Frame countData = Frame.Read(Path.Combine(data, "counts.csv"));
+BartData xCount = countData.Without("y").Table();
+var countFits = new BartOptions { NumChains = 4, Seed = 1 };
+WrapperModel poisson = Bart.BartMachineCount(xCount, countData.Numbers("y"), countFits, numThreads: threads);
+WrapperModel negativeBinomial = Bart.BartMachineCount(xCount, countData.Numbers("y"), countFits,
+    new WrapperOptions { Family = CountFamily.NegativeBinomial }, threads);
+ModelCheck calibration = poisson.CheckCalibration(xCount, checking, threads);
+Console.Write(calibration);
+calibration.Figure!.SavePng(Path.Combine(figures, "calibration_poisson.png"), 600, 450);
+negativeBinomial.CheckCalibration(xCount, checking, threads).Figure!.SavePng(Path.Combine(figures, "calibration_negative_binomial.png"), 600, 450);
+```
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
 the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has $p = 0.90$, and the 95% intervals contain 94%.
@@ -1015,7 +1031,10 @@ the 5% level and found overdispersed counts always.
 A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
 statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, `CheckPosteriorPredictive` gives:
 
-<!-- TODO csharp posterior_predictive: R 1848 -->
+<!-- R: 1848 -->
+```csharp
+Console.Write(poisson.CheckPosteriorPredictive(xCount, checking, threads));
+```
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
 (smallest $p$-value 0.79). `Statistics` takes other choices, also a function of yours. By default the simulated responses are in sample, since
@@ -1024,7 +1043,16 @@ out-of-fold ones, which need `KFolds` fits, found the same faults about equally 
 To choose between models that differ in their noise, `LogPredictiveDensity` adds up the logarithms of the densities that the models of the other folds
 give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
 
-<!-- TODO csharp log_density: R 1868 -->
+<!-- R: 1868 -->
+```csharp
+Console.WriteLine($"{"",17} {"log_density",11} {"se",8} {"mean",9} {"n",3}");
+foreach ((string family, WrapperModel countModel) in new[] { ("poisson", poisson), ("negative_binomial", negativeBinomial) })
+{
+    CheckTable density = countModel.LogPredictiveDensity(xCount, checking, threads).Table!;
+    Console.WriteLine($"{family,17} {density.Numbers("log_density")[0],11:F3} {density.Numbers("se")[0],8:F5} {density.Numbers("mean")[0],9:F6} "
+        + $"{density.Numbers("n")[0],3}");
+}
+```
 
 The same seed gives both models the same folds, so the two can be compared row by row: `Pointwise` of a result has the log density of every one. The
 negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
@@ -1038,7 +1066,20 @@ same tree is fitted to the errors with random signs. For the automobile data no 
 is given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is $2 x_1$ plus 3 where
 $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 
-<!-- TODO csharp error_regions: R 1890 -->
+<!-- R: 1890 -->
+```csharp
+Frame regionData = Frame.Read(Path.Combine(data, "error_regions.csv"));
+BartData xRegion = regionData.Without("x2", "x3", "y").Table(); // x1 alone
+BartModel withoutX2X3 = Bart.BartMachine(xRegion, regionData.Numbers("y"), new BartOptions { NumChains = 4, Seed = 1 }, threads);
+var searching = new CheckOptions { SearchIn = regionData.Without("y").Table(), Seed = 1 };
+CheckTable regions = withoutX2X3.CheckSystematicErrorRegions(xRegion, searching, threads).Table!;
+Console.WriteLine($"{"region",27} {"n",3} {"mean_error",10} {"p_value",7}");
+for (int i = 0; i < regions.Rows; i++)
+{
+    Console.WriteLine($"{regions.Texts("region")[i],27} {regions.Numbers("n")[i],3} {regions.Numbers("mean_error")[i],10:F7} "
+        + $"{regions.Numbers("p_value")[i],7:F3}");
+}
+```
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. `CheckCalibration` finds nothing wrong with
 this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. `SearchIn` is what finds the region, as the errors do not depend on
@@ -1054,7 +1095,13 @@ training row relative to the average distance between training rows, in which ea
 index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range. Three new
 cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
 
-<!-- TODO csharp extrapolation: R 1921 -->
+<!-- R: 1921 -->
+```csharp
+Frame newCars = xFrame.SelectRows(0..3);
+new[] { "100", "200", "600" }.CopyTo(newCars.Texts("horsepower"), 0);
+new[] { "66", "66", "90" }.CopyTo(newCars.Texts("width"), 0);
+Console.Write(bartMachineCv.CheckExtrapolation(x, newCars.Table(), numThreads: threads));
+```
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
 narrow its interval. The text counts the training rows from 1, as R does; the table of the result counts them from 0.
@@ -1890,7 +1937,12 @@ ci_lower ci_upper
 Whether the probabilities mean what they say is checked by `CheckCalibration` (see *Calibration* above). For classification it compares the predicted
 probability of the target level with its observed share:
 
-<!-- TODO csharp calibration_pima: R 3648 -->
+<!-- R: 3648 -->
+```csharp
+ModelCheck pimaCalibration = bartMachinePima.CheckCalibration(xPima, checking, threads);
+Console.Write(pimaCalibration);
+pimaCalibration.Figure!.SavePng(Path.Combine(figures, "calibration_pima.png"), 600, 450);
+```
 
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
 positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
@@ -2017,7 +2069,37 @@ covariates that the adjustment balances, and no unmeasured confounder. `CheckCau
 no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average effect
 (ATE), and the observed covariates as benchmarks:
 
-<!-- TODO csharp causal_assumptions: R 3953 3962 3970 -->
+<!-- R: 3953 -->
+```csharp
+ModelCheck assumptions = causal.CheckCausalAssumptions(causalData.Without("z", "y").Table(), checking, threads);
+CheckTable balance = assumptions.Balance!;
+Console.WriteLine($"{"covariate",9} {"difference",12} {"weighted_difference",19}");
+for (int i = 0; i < balance.Rows; i++)
+{
+    Console.WriteLine($"{balance.Texts("covariate")[i],9} {balance.Numbers("difference")[i],12:F9} {balance.Numbers("weighted_difference")[i],19:F9}");
+}
+```
+
+<!-- R: 3962 -->
+```csharp
+CheckTable sensitivity = assumptions.Sensitivity!; // its first row is the ATE
+foreach (string column in new[] { "estimate", "lower", "strength_estimate", "strength_interval" })
+{
+    Console.WriteLine($"{column,17} {Report.Signif(sensitivity.Numbers(column)[0], 7)}");
+}
+```
+
+<!-- R: 3970 -->
+```csharp
+CheckTable benchmarks = assumptions.Benchmarks!;
+Console.WriteLine($"{"covariate",9} {"difference",11} {"effect",9} {"bias",11}");
+for (int i = 0; i < benchmarks.Rows; i++)
+{
+    Console.WriteLine($"{benchmarks.Texts("covariate")[i],9} {benchmarks.Numbers("difference")[i],11:F8} {benchmarks.Numbers("effect")[i],9:F7} "
+        + $"{benchmarks.Numbers("bias")[i],11:F8}");
+}
+assumptions.Figures["sensitivity"].SavePng(Path.Combine(figures, "causal_sensitivity.png"), 600, 450);
+```
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
 it is. Before weighting, the means of $x_1$ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves
@@ -2153,7 +2235,10 @@ Women die at about two thirds of the rate of men.
 
 **Checking the predictions.** `CheckSurvivalPredictions` predicts every patient out of fold and compares with what happened:
 
-<!-- TODO csharp survival_predictions: R 4134 -->
+<!-- R: 4134 -->
+```csharp
+Console.Write(surv.CheckSurvivalPredictions(lungX, checking, threads));
+```
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's

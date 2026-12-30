@@ -5779,7 +5779,12 @@ System.out.print(bartMachineCv.checkCalibration(x, checking, run));
 
 <!-- end only -->
 <!-- only csharp -->
-<!-- TODO csharp calibration_automobile: R 1769 -->
+<!-- R: 1769 -->
+```csharp
+var checking = new CheckOptions { Seed = 1 };
+Console.Write(bartMachineCv.CheckCalibration(x, checking, threads));
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only php -->
@@ -5871,7 +5876,20 @@ negativeBinomial.checkCalibration(xCount, checking, run).figure().savePng(figure
 
 <!-- end only -->
 <!-- only csharp -->
-<!-- TODO csharp calibration_counts: R 1790 -->
+<!-- R: 1790 -->
+```csharp
+Frame countData = Frame.Read(Path.Combine(data, "counts.csv"));
+BartData xCount = countData.Without("y").Table();
+var countFits = new BartOptions { NumChains = 4, Seed = 1 };
+WrapperModel poisson = Bart.BartMachineCount(xCount, countData.Numbers("y"), countFits, numThreads: threads);
+WrapperModel negativeBinomial = Bart.BartMachineCount(xCount, countData.Numbers("y"), countFits,
+    new WrapperOptions { Family = CountFamily.NegativeBinomial }, threads);
+ModelCheck calibration = poisson.CheckCalibration(xCount, checking, threads);
+Console.Write(calibration);
+calibration.Figure!.SavePng(Path.Combine(figures, "calibration_poisson.png"), 600, 450);
+negativeBinomial.CheckCalibration(xCount, checking, threads).Figure!.SavePng(Path.Combine(figures, "calibration_negative_binomial.png"), 600, 450);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only php -->
@@ -5968,7 +5986,11 @@ System.out.print(poisson.checkPosteriorPredictive(xCount, checking, run));
 
 <!-- end only -->
 <!-- only csharp -->
-<!-- TODO csharp posterior_predictive: R 1848 -->
+<!-- R: 1848 -->
+```csharp
+Console.Write(poisson.CheckPosteriorPredictive(xCount, checking, threads));
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only php -->
@@ -6052,7 +6074,17 @@ for (int i = 0; i < 2; i++) {
 
 <!-- end only -->
 <!-- only csharp -->
-<!-- TODO csharp log_density: R 1868 -->
+<!-- R: 1868 -->
+```csharp
+Console.WriteLine($"{"",17} {"log_density",11} {"se",8} {"mean",9} {"n",3}");
+foreach ((string family, WrapperModel countModel) in new[] { ("poisson", poisson), ("negative_binomial", negativeBinomial) })
+{
+    CheckTable density = countModel.LogPredictiveDensity(xCount, checking, threads).Table!;
+    Console.WriteLine($"{family,17} {density.Numbers("log_density")[0],11:F3} {density.Numbers("se")[0],8:F5} {density.Numbers("mean")[0],9:F6} "
+        + $"{density.Numbers("n")[0],3}");
+}
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only php -->
@@ -6152,7 +6184,21 @@ for (int i = 0; i < regions.rows(); i++) {
 
 <!-- end only -->
 <!-- only csharp -->
-<!-- TODO csharp error_regions: R 1890 -->
+<!-- R: 1890 -->
+```csharp
+Frame regionData = Frame.Read(Path.Combine(data, "error_regions.csv"));
+BartData xRegion = regionData.Without("x2", "x3", "y").Table(); // x1 alone
+BartModel withoutX2X3 = Bart.BartMachine(xRegion, regionData.Numbers("y"), new BartOptions { NumChains = 4, Seed = 1 }, threads);
+var searching = new CheckOptions { SearchIn = regionData.Without("y").Table(), Seed = 1 };
+CheckTable regions = withoutX2X3.CheckSystematicErrorRegions(xRegion, searching, threads).Table!;
+Console.WriteLine($"{"region",27} {"n",3} {"mean_error",10} {"p_value",7}");
+for (int i = 0; i < regions.Rows; i++)
+{
+    Console.WriteLine($"{regions.Texts("region")[i],27} {regions.Numbers("n")[i],3} {regions.Numbers("mean_error")[i],10:F7} "
+        + $"{regions.Numbers("p_value")[i],7:F3}");
+}
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only php -->
@@ -6234,7 +6280,14 @@ System.out.print(bartMachineCv.checkExtrapolation(x, newCars.table(), true, run)
 
 <!-- end only -->
 <!-- only csharp -->
-<!-- TODO csharp extrapolation: R 1921 -->
+<!-- R: 1921 -->
+```csharp
+Frame newCars = xFrame.SelectRows(0..3);
+new[] { "100", "200", "600" }.CopyTo(newCars.Texts("horsepower"), 0);
+new[] { "66", "66", "90" }.CopyTo(newCars.Texts("width"), 0);
+Console.Write(bartMachineCv.CheckExtrapolation(x, newCars.Table(), numThreads: threads));
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only php -->
@@ -11711,7 +11764,13 @@ pimaCalibration.figure().savePng(figures.resolve("calibration_pima.png"), 600, 4
 
 <!-- end only -->
 <!-- only csharp -->
-<!-- TODO csharp calibration_pima: R 3648 -->
+<!-- R: 3648 -->
+```csharp
+ModelCheck pimaCalibration = bartMachinePima.CheckCalibration(xPima, checking, threads);
+Console.Write(pimaCalibration);
+pimaCalibration.Figure!.SavePng(Path.Combine(figures, "calibration_pima.png"), 600, 450);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only php -->
@@ -12477,7 +12536,40 @@ assumptions.figures().get("sensitivity").savePng(figures.resolve("causal_sensiti
 
 <!-- end only -->
 <!-- only csharp -->
-<!-- TODO csharp causal_assumptions: R 3953 3962 3970 -->
+<!-- R: 3953 -->
+```csharp
+ModelCheck assumptions = causal.CheckCausalAssumptions(causalData.Without("z", "y").Table(), checking, threads);
+CheckTable balance = assumptions.Balance!;
+Console.WriteLine($"{"covariate",9} {"difference",12} {"weighted_difference",19}");
+for (int i = 0; i < balance.Rows; i++)
+{
+    Console.WriteLine($"{balance.Texts("covariate")[i],9} {balance.Numbers("difference")[i],12:F9} {balance.Numbers("weighted_difference")[i],19:F9}");
+}
+```
+<!-- output -->
+
+<!-- R: 3962 -->
+```csharp
+CheckTable sensitivity = assumptions.Sensitivity!; // its first row is the ATE
+foreach (string column in new[] { "estimate", "lower", "strength_estimate", "strength_interval" })
+{
+    Console.WriteLine($"{column,17} {Report.Signif(sensitivity.Numbers(column)[0], 7)}");
+}
+```
+<!-- output -->
+
+<!-- R: 3970 -->
+```csharp
+CheckTable benchmarks = assumptions.Benchmarks!;
+Console.WriteLine($"{"covariate",9} {"difference",11} {"effect",9} {"bias",11}");
+for (int i = 0; i < benchmarks.Rows; i++)
+{
+    Console.WriteLine($"{benchmarks.Texts("covariate")[i],9} {benchmarks.Numbers("difference")[i],11:F8} {benchmarks.Numbers("effect")[i],9:F7} "
+        + $"{benchmarks.Numbers("bias")[i],11:F8}");
+}
+assumptions.Figures["sensitivity"].SavePng(Path.Combine(figures, "causal_sensitivity.png"), 600, 450);
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only php -->
@@ -13419,7 +13511,11 @@ System.out.print(surv.checkSurvivalPredictions(lungX, checking, run));
 
 <!-- end only -->
 <!-- only csharp -->
-<!-- TODO csharp survival_predictions: R 4134 -->
+<!-- R: 4134 -->
+```csharp
+Console.Write(surv.CheckSurvivalPredictions(lungX, checking, threads));
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only php -->
