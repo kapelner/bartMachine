@@ -5794,7 +5794,11 @@ ok = bartmachine:print(CVCalibration).
 
 <!-- end only -->
 <!-- only swift -->
-<!-- TODO swift calibration_automobile: R 1769 -->
+<!-- R: 1769 -->
+```swift
+print(try bartMachineCv.checkCalibration(training: x, seed: 1, run: run), terminator: "")
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only python -->
@@ -5871,7 +5875,20 @@ Save("calibration_negative_binomial.png", {ok, NegativeBinomialPlot}, 800, 600).
 
 <!-- end only -->
 <!-- only swift -->
-<!-- TODO swift calibration_counts: R 1790 -->
+<!-- R: 1790 -->
+```swift
+let countData = try Frame.read(data.appendingPathComponent("counts.csv"))
+let xCount = try countData.without("y").table(), yCount = countData.numbers("y")
+let poisson = try Bart.bartMachineCount(xCount, y: yCount, options: options, run: run)
+var overdispersed = WrapperOptions()
+overdispersed.family = .negativeBinomial
+let negativeBinomial = try Bart.bartMachineCount(xCount, y: yCount, options: options, wrapperOptions: overdispersed, run: run)
+let poissonCalibration = try poisson.checkCalibration(training: xCount, seed: 1, run: run)
+print(poissonCalibration, terminator: "")
+try Report.save(poissonCalibration.figure!, "calibration_poisson.png", 800, 600)
+try Report.save(try negativeBinomial.checkCalibration(training: xCount, seed: 1, run: run).figure!, "calibration_negative_binomial.png", 800, 600)
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only python -->
@@ -5965,7 +5982,11 @@ ok = bartmachine:print(PoissonPredictive).
 
 <!-- end only -->
 <!-- only swift -->
-<!-- TODO swift posterior_predictive: R 1848 -->
+<!-- R: 1848 -->
+```swift
+print(try poisson.checkPosteriorPredictive(training: xCount, seed: 1, run: run), terminator: "")
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only python -->
@@ -6032,7 +6053,13 @@ ok = bartmachine:print(NegativeBinomialDensity).
 
 <!-- end only -->
 <!-- only swift -->
-<!-- TODO swift log_density: R 1868 -->
+<!-- R: 1868 -->
+```swift
+for model in [poisson, negativeBinomial] {
+    print(try model.logPredictiveDensity(training: xCount, seed: 1, run: run), terminator: "")
+}
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only python -->
@@ -6117,7 +6144,32 @@ ok.
 
 <!-- end only -->
 <!-- only swift -->
-<!-- TODO swift error_regions: R 1890 -->
+<!-- helper -->
+```swift
+/// Columns of a data frame as R prints them: texts, or numbers with the decimals that 7 significant digits of all of them need.
+func printColumns(_ columns: [(name: String, cells: [String])]) {
+    let padded = columns.map { column -> [String] in
+        let cells = [column.name] + column.cells, width = cells.map { $0.count }.max()!
+        return cells.map { String(repeating: " ", count: width - $0.count) + $0 }
+    }
+    for i in padded[0].indices { print(padded.map { $0[i] }.joined(separator: " ")) }
+}
+func sevenDigits(_ values: [Double]) -> [String] {
+    let decimals = values.map { Report.signif($0, 7).split(separator: ".").dropFirst().first?.count ?? 0 }.max() ?? 0
+    return values.map { String(format: "%.\(decimals)f", $0) }
+}
+```
+
+<!-- R: 1890 -->
+```swift
+let regionData = try Frame.read(data.appendingPathComponent("error_regions.csv"))
+let xRegion = try regionData.without("x2", "x3", "y").table()
+let withoutX2X3 = try Bart.bartMachine(xRegion, .numeric(regionData.numbers("y")), options: options, run: run)
+let regions = try withoutX2X3.checkSystematicErrorRegions(training: xRegion, searchIn: try regionData.without("y").table(), seed: 1, run: run).table!
+printColumns([("region", try regions.texts("region")), ("n", try regions.numbers("n").map { String(Int($0)) }),
+              ("mean_error", sevenDigits(try regions.numbers("mean_error"))), ("p_value", sevenDigits(try regions.numbers("p_value")))])
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only python -->
@@ -6190,7 +6242,14 @@ ok = bartmachine:print(Extrapolation).
 
 <!-- end only -->
 <!-- only swift -->
-<!-- TODO swift extrapolation: R 1921 -->
+<!-- R: 1921 -->
+```swift
+var newCars = xFrame.rows([0, 1, 2])
+newCars.values[newCars.names.firstIndex(of: "horsepower")!] = ["100", "200", "600"]
+newCars.values[newCars.names.firstIndex(of: "width")!] = ["66", "66", "90"]
+print(try bartMachineCv.checkExtrapolation(training: x, newData: try newCars.table(), run: run), terminator: "")
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only python -->
@@ -11661,7 +11720,13 @@ Save("calibration_pima.png", {ok, PimaPlot}, 800, 600).
 
 <!-- end only -->
 <!-- only swift -->
-<!-- TODO swift calibration_pima: R 3648 -->
+<!-- R: 3648 -->
+```swift
+let pimaCalibration = try bartMachinePima.checkCalibration(training: xPima, seed: 1, run: run)
+print(pimaCalibration, terminator: "")
+try Report.save(pimaCalibration.figure!, "calibration_pima.png", 800, 600)
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only python -->
@@ -12394,7 +12459,30 @@ Save("causal_sensitivity.png", {ok, SensitivityPlot}, 800, 600).
 
 <!-- end only -->
 <!-- only swift -->
-<!-- TODO swift causal_assumptions: R 3953 3962 3970 -->
+<!-- R: 3953 -->
+```swift
+let assumptions = try causal.checkCausalAssumptions(training: try causalData.without("z", "y").table(), seed: 1, run: run)
+let balance = assumptions.balance!
+printColumns([("covariate", try balance.texts("covariate")), ("difference", sevenDigits(try balance.numbers("difference"))),
+              ("weighted_difference", sevenDigits(try balance.numbers("weighted_difference")))])
+```
+<!-- output -->
+
+<!-- R: 3962 -->
+```swift
+// the first row: the average effect of all units (ATE)
+printColumns(try ["estimate", "lower", "strength_estimate", "strength_interval"].map { ($0, sevenDigits([try assumptions.sensitivity!.numbers($0)[0]])) })
+```
+<!-- output -->
+
+<!-- R: 3970 -->
+```swift
+let benchmarks = assumptions.benchmarks!
+printColumns([("covariate", try benchmarks.texts("covariate"))]
+             + (try ["difference", "effect", "bias"].map { ($0, sevenDigits(try benchmarks.numbers($0))) }))
+try Report.save(assumptions.figures["sensitivity"]!, "causal_sensitivity.png", 800, 600)
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only python -->
@@ -13333,7 +13421,11 @@ ok = bartmachine:print(SurvivalCheck).
 
 <!-- end only -->
 <!-- only swift -->
-<!-- TODO swift survival_predictions: R 4134 -->
+<!-- R: 4134 -->
+```swift
+print(try surv.checkSurvivalPredictions(training: lungX, seed: 1, run: run), terminator: "")
+```
+<!-- output -->
 
 <!-- end only -->
 <!-- only python -->
