@@ -459,7 +459,7 @@ func TestPosteriorPredictiveChecksAreRs(t *testing.T) {
 	}
 	squares := func(y []float64) (sum float64) {
 		for _, v := range y {
-			sum += v * v
+			sum += float64(v * v)
 		}
 		return sum
 	}
@@ -580,7 +580,7 @@ func TestCausalChecksAreRs(t *testing.T) {
 	r := readDiagnostics(t, "causal")
 	x, treatment, y, given := r.table(), r.of("treatment"), r.of("y"), r.of("x1")
 	for i, v := range given {
-		given[i] = 0.3 + 0.4*v
+		given[i] = 0.3 + float64(0.4*v) // float64: no fused multiply-add (arm64), as in R
 	}
 	fit := func(y []float64, change func(w *WrapperOptions)) *WrapperModel {
 		w := DefaultWrapperOptions()

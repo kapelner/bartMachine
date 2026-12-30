@@ -9,7 +9,8 @@ splits, which the package does not have) with `==`, for each of the seven functi
 thread against two, and the figures (valid, not looked at). A context that is cancelled is noticed within about 0.1 seconds, so a check that takes less can still give its results.
 
 On GitHub (run 52673896434, commit 464a5661) Windows passed, and Ubuntu failed in one test: the check that was to be cancelled had ended before the engine asked whether to stop. That test now uses a
-check of 2,000 folds; in this form it was compiled and vetted, not run.
+check of 2,000 folds. macOS (arm64) failed in one: Go fuses the multiplication and addition that made the test's propensity scores there, so they were not R's; they are now computed without. Both changes were compiled
+and vetted, not run.
 
 The tests of the checks also ran with the build tag `bart_system` against a shared library of the engine; the other tests did not.
 
