@@ -8,7 +8,7 @@
 # Needs an engine with variance_prior_sd and the patch. Usage, from the root: study.R <library> <data directory of variance_prior_sd/fetch.R> <out> <shard> <shards> [processes] [replicates]
 args <- commandArgs(trailingOnly = TRUE)
 lib <- args[1]; data_dir <- args[2]; out_dir <- args[3]; shard <- as.integer(args[4]); shards <- as.integer(args[5])
-processes <- if (length(args) > 5) as.integer(args[6]) else 4L; reps <- if (length(args) > 6) as.integer(args[7]) else 10L
+processes <- if (length(args) > 5) as.integer(args[6]) else 4L; reps <- if (length(args) > 6) as.integer(args[7]) else 20L
 suppressPackageStartupMessages(library(bartMachine, lib.loc = c(lib, .libPaths())))
 engine <- asNamespace("bartMachine")
 set_bart_machine_num_cores(1, verbose = FALSE)
@@ -66,7 +66,7 @@ make_data <- function(job) {  # the real splits are those of variance_prior_sd/s
 setting <- function(name, hetero = TRUE, sd = 1.5, m = 50, floor = 0, burn = 250) data.frame(name, hetero, sd, m, floor, burn)
 settings <- rbind(setting("constant", FALSE), setting("default"), setting("sd1", sd = 1), setting("sd0.75", sd = 0.75), setting("trees5", m = 5), setting("floor0.01", floor = 0.01),
   setting("floor0.03", floor = 0.03), setting("floor0.1", floor = 0.1), setting("long", burn = 2500), setting("count"), setting("hurdle"), setting("ordinal"))
-suits <- function(name, y) switch(name, count = all(y >= 0 & y == round(y)) && max(y) > 0, hurdle = all(y >= 0) && mean(y == 0) >= 0.1 && sum(y > 0) >= 20 && length(unique(y[y > 0])) > 1,
+suits <- function(name, y) switch(name, count = all(y >= 0 & y == round(y)) && max(y) > 0 && max(y) <= 1000, hurdle = all(y >= 0) && mean(y == 0) >= 0.1 && sum(y > 0) >= 20 && length(unique(y[y > 0])) > 1,
   ordinal = length(unique(y)) %in% 3:10, TRUE)
 
 # the CRPS of a sample of the predictive distribution (rows of z) at y
@@ -112,7 +112,7 @@ evaluate <- function(d, s, seed) {
   } else {
     f_of <- if (s$name == "count") bart_machine_count else bart_machine_hurdle
     given <- if (s$name == "count") list(family = "negative_binomial") else list()
-    out$secs <- system.time(m <- do.call(f_of, c(list(X_tr, y_tr), given, common)))[["elapsed"]]
+    out$secs <- system.time(m <- do.call(f_of, c(list(X_tr, y_tr), given, common[c("seed", "num_chains")])))[["elapsed"]]
     p <- predict(m, X_te, keep_draws = TRUE); y_hat <- p$summary$y_hat
     z <- if (s$name == "count") matrix(rnbinom(length(p$mean_draws), size = rep(as.numeric(m$dispersion), each = nrow(p$mean_draws)), mu = p$mean_draws), nrow(p$mean_draws)) else p$predictive_draws
     out$nonfinite <- sum(!is.finite(z))
