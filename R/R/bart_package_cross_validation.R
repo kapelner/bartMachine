@@ -78,8 +78,9 @@
 k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE, loss_function = NULL){
   args = accept_old_names(list(...), pass_on = TRUE)
   if (isFALSE(args$wait)){
-    stop("wait = FALSE is only for bartMachine() and build_bart_machine(), not for cross-validation.", call. = FALSE)
+    stop("k_fold_cv() has no wait = FALSE: it returns errors, not a model, and a part of the folds would give none. bartMachineCV() has it.", call. = FALSE)
   }
+  args$wait = NULL
   # Validate arguments
   assert_data_frame(X)
   assert_atomic_vector(y)
@@ -170,7 +171,7 @@ cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share
 	assert_numeric(grid$q, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps, .var.name = "q")
 	quantiles = if (template$pred_type == "regression") bart_sigsq_prior_quantiles_cpp(grid$nu, grid$q) else rep(NA_real_, nrow(grid))
 	folds = sort(unique(folds_vec))
-	y_hat = bart_cross_validate_cpp(training_predictors(template), engine_response(template),
+	y_hat = cross_validate_by_engine("bart_cross_validate_cpp", template, training_predictors(template), engine_response(template),
 			refit_settings(template, one_chain = template$pred_type == "regression", chain_share = chain_share), prior_variance_settings(template),
 			match(folds_vec, folds), length(folds), cbind(grid$k, grid$nu, quantiles, grid$alpha, grid$num_trees), share_models,
 			as.integer(bart_machine_num_cores()), verbose, variance_trees_of(template), models_log_response(template), density)
@@ -187,7 +188,7 @@ search_hyperparameters = function(X, y, folds_vec, grid, method, budget, loss, a
 	assert_numeric(grid$nu, lower = .Machine$double.eps, .var.name = "nu")
 	assert_numeric(grid$q, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps, .var.name = "q")
 	folds = sort(unique(folds_vec))
-	trials = bart_search_hyperparameters_cpp(training_predictors(template), engine_response(template),
+	trials = cross_validate_by_engine("bart_search_hyperparameters_cpp", template, training_predictors(template), engine_response(template),
 			refit_settings(template, one_chain = template$pred_type == "regression", chain_share = chain_share), prior_variance_settings(template),
 			match(folds_vec, folds), length(folds), search_ranges(grid),
 			method, budget, loss, template$prob_rule_class, seed_or_from_r(args$seed), share_models, as.integer(bart_machine_num_cores()), verbose,

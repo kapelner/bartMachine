@@ -7,6 +7,7 @@
 #include "bart_model.h"
 #include "bart_model_file.h"
 
+#include <atomic>
 #include <functional>
 
 namespace bart {
@@ -53,9 +54,13 @@ struct MulticlassModel {
 };
 
 // x: n x p, column-major (missing values NaN); y: the class of every record. between_slices: as for build_model (progress of each
-// chain of the running fits; may throw to stop)
+// chain of the running fits; may throw to stop). stop and built (null: the model is not to be stopped): the model ends early once stop is true, with the same
+// number of samples of every chain in every forest, as the one that a shorter run gives; built says how many (0: none, and the model is empty). The chains
+// of all methods but sequential have all forests, and end as those of build_model(). With stop the binary models of the sequential method advance together
+// (build_together()), else one after the other as threads get free.
 MulticlassModel build_multiclass(const MulticlassSpec& spec, const double* x, int n, int p, const std::vector<int>& y, int num_threads,
-                                 const std::function<void(const std::vector<int>&)>& between_slices);
+                                 const std::function<void(const std::vector<int>&)>& between_slices, const std::atomic<bool>* stop = nullptr,
+                                 ModelSpec* built = nullptr);
 
 // A model wherever its arrays are held
 struct MulticlassView {
@@ -96,11 +101,13 @@ std::vector<double> multiclass_held_out(const MulticlassSpec& spec, const double
 // Cross-validation, for bartMachineCV: for each of the settings (complete ModelSpecs, e.g. spec.model with another num_trees, k or
 // alpha), a model is fit to the records of all folds but one and predicts the class probabilities (posterior means) of that fold;
 // the result is the errors of the out-of-fold probabilities of all records, one per setting. folds: the fold of every record, 1, ..., F.
-// The model of setting g and fold f has the seed derive_seed(settings[g].seed, f) (a fresh seed if the setting has none).
+// The model of setting g and fold f has the seed derive_seed(settings[g].seed, f) (a fresh seed if the setting has none). after_setting gets the number of
+// settings that are done, after each.
 std::vector<MulticlassErrors> multiclass_cross_validate(const MulticlassSpec& spec, const std::vector<ModelSpec>& settings, const double* x,
                                                         int n, int p, const std::vector<int>& y, const std::vector<int>& folds, int num_mc,
                                                         int num_threads,
-                                                        const std::function<void(const std::vector<int>&)>& between_slices);
+                                                        const std::function<void(const std::vector<int>&)>& between_slices,
+                                                        const std::function<void(int)>& after_setting = nullptr);
 
 // The permutation test of covariate importance, for cov_importance_test: num_permutations models fit with the rows of the given columns
 // of x permuted together (or, with no columns, the classes y permuted), each giving the loss of its in-sample class probabilities

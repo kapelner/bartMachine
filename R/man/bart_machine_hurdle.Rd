@@ -4,7 +4,14 @@
 \alias{bart_machine_hurdle}
 \title{Two-Part (Hurdle) Model for Responses with Many Zeros}
 \usage{
-bart_machine_hurdle(X, y, log_transform = TRUE, conf_level = 0.95, ...)
+bart_machine_hurdle(
+  X,
+  y,
+  log_transform = TRUE,
+  conf_level = 0.95,
+  ...,
+  wait = TRUE
+)
 }
 \arguments{
 \item{X}{A data frame of covariates; without missing values unless \code{use_missing_data = TRUE}.}
@@ -17,6 +24,8 @@ bart_machine_hurdle(X, y, log_transform = TRUE, conf_level = 0.95, ...)
 
 \item{...}{Arguments of \code{\link{bartMachine}} for both models, as listed in \code{\link{bart_machine_causal}};
 \code{cov_prior_vec} and \code{interaction_constraints} apply to both, which have only the covariates' columns.}
+
+\item{wait}{If \code{FALSE}, the function returns at once and the models are built in the background: see \code{\link{bart_machine_progress}}.}
 }
 \value{
 An object of class \code{bartMachineHurdle}: a list with the engine's models \code{zero_model} (classification of \eqn{y > 0}) and

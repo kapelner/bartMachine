@@ -28,7 +28,8 @@ bartMachineCV(
   share_models = TRUE,
   num_cuts_cvs = list(NULL),
   sample_k_cvs = NULL,
-  sparse_cvs = NULL
+  sparse_cvs = NULL,
+  wait = TRUE
 )
 
 build_bart_machine_cv(
@@ -55,7 +56,8 @@ build_bart_machine_cv(
   num_cuts_cvs = list(NULL),
   sample_k_cvs = NULL,
   sparse_cvs = NULL,
-  heteroskedastic_cvs = NULL
+  heteroskedastic_cvs = NULL,
+  wait = TRUE
 )
 }
 \arguments{
@@ -76,7 +78,8 @@ chosen the credible intervals for \eqn{f(x)} can under-cover (about 0.90 instead
 simulations) while the prediction intervals for new \eqn{y} stay calibrated. The chosen \code{k} is in the
 returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.
 With \code{sample_k = TRUE} (passed on to \code{\link{bartMachine}}), \code{k} is not cross-validated unless \code{k_cvs} is given. Since version 2.3.0
-that is the default for classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}.}
+that is the default for binary classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}. Multiclass models
+keep \code{k} fixed by default, so theirs is always used.}
 
 \item{nu_q_cvs}{Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.}
 
@@ -154,6 +157,9 @@ through \code{\dots}; giving both is an error. Not for multiclass models.}
 \code{\link{bartMachine}}), which doubles the grid. Default is \code{NULL}: every model has the default of \code{sparse}, or the one given through \code{\dots};
 giving both is an error. As with \code{num_cuts_cvs}, a \code{search} is run with its whole budget for each combination of \code{num_cuts}, \code{sample_k} and
 \code{sparse}, and a tie goes to the earlier value. Not for multiclass models.}
+
+\item{wait}{If \code{FALSE}, the function returns at once, and the cross-validation and then the model with the best setting run in the background: see
+\code{\link{bart_machine_progress}}.}
 
 \item{heteroskedastic_cvs}{Only for regression, and optional: \code{c(FALSE, TRUE)} compares models with a constant variance of the noise with those of
 \code{heteroskedastic = TRUE} (see \code{\link{bartMachine}}), whose variance depends on the predictors. The latter have no prior on \eqn{\sigma^2}, so they are tried

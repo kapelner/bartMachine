@@ -12,6 +12,12 @@ namespace bart {
 // posterior package computes them
 Convergence convergence(const double* draws, int num_draws, int num_chains);
 
+// The sampling error of the mean prediction, as a share of the variance of the response: for every row the variance between the chains' means of the draws of its
+// prediction, divided by the number of chains, then the average over the rows, divided by var_y. This estimates the mean squared distance of the posterior means from
+// those of infinitely many chains with the same burn-in, so it does not see what is left of the burn-in. chains: num_rows x num_draws values each (column-major). NaN for
+// one chain, which cannot show it, and unless var_y > 0.
+double sampling_error_of_mean(const std::vector<const double*>& chains, int num_draws, int num_rows, double var_y);
+
 // Geweke's (1992) z-score of one chain: the mean of the first share first of its draws less that of the last share last, over the
 // standard error from the spectral densities at frequency 0 (of autoregressive models chosen by AIC), as the coda package
 double geweke_z(const double* draws, int num_draws, double first, double last);

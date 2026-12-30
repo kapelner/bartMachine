@@ -65,6 +65,19 @@ wrapper_settings = function(dots, X, added = character(), own_defaults = list())
 	list(options = options, prior = list(s_sq_y = a$s_sq_y, impute = a$impute_for_lm, sig_sq_est = a$sig_sq_est), arguments = a)
 }
 
+##private: the arguments of a wrapper's models as the fit has them: built is NULL, or the chains and draws of one that was stopped early
+settings_as_built = function(arguments, built){
+	if (!is.null(built)){
+		arguments[c("num_chains", "num_samples")] = built[c("num_chains", "num_samples")]
+	}
+	arguments
+}
+
+##private: the model of a wrapper, or its handle. complete(fit, built) makes it from what the engine returned; more: arguments of new_background_build
+complete_or_background = function(wait, fit, complete, ...){
+	if (wait) complete(fit, NULL) else new_background_fit(fit, function(fit, built, seconds) complete(fit, built), ...)
+}
+
 ##private: interaction_constraints, a list of groups of names or numbers (from 1) of the covariates or of the columns the wrapper adds
 ##(names, in this order, after the num_covariates of X), as the engine's 0-based numbers
 constraint_columns = function(interaction_constraints, names, num_covariates){

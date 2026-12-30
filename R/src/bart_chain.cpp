@@ -396,6 +396,9 @@ void Chain::keep_if_wanted() {
   for (const Tree& tree : trees_) {
     flatten(tree.root);
   }
+  if (!watched_records_.empty()) {
+    record_watched();
+  }
   if (in_sample_) {
     complete_residuals();
     double* fit = scratch_y_left_.data();
@@ -416,6 +419,20 @@ void Chain::keep_if_wanted() {
   if (s_.sparse) {
     for (std::size_t j = 0; j < split_prob_sums_.size(); j++) {
       split_prob_sums_[j] += split_prior_[j];
+    }
+  }
+}
+
+// Adds the leaf values in the order in which a prediction adds them, so that the sums have the same bits
+void Chain::record_watched() {
+  const std::size_t num = watched_records_.size();
+  watched_.resize(watched_.size() + num, 0.0);
+  double* sums = watched_.data() + (watched_.size() - num);
+  for (const Tree& tree : trees_) {
+    const double* value = tree.value.data();
+    const std::uint16_t* leaf = tree.leaf_of.data();
+    for (std::size_t r = 0; r < num; r++) {
+      sums[r] += value[leaf[watched_records_[r]]];
     }
   }
 }

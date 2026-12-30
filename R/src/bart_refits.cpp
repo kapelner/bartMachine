@@ -19,6 +19,7 @@
 #include <functional>
 #include <mutex>
 #include <numeric>
+#include <set>
 #include <tuple>
 
 namespace bart {
@@ -874,6 +875,38 @@ std::vector<double> cross_validate_selection(const SelectionCvSettings& s, const
       },
       between_slices);
   return loss;
+}
+
+Choice cross_validate_and_choose(const std::vector<CrossValidation>& all, const std::function<void(double)>& report) {
+  double total = 0, before = 0;
+  for (const CrossValidation& cv : all) {
+    total += cv.work;
+  }
+  Choice out;
+  for (std::size_t v = 0; v < all.size(); v++) {
+    const std::vector<Candidate> candidates = all[v].evaluate([&](int num_done) { report((before + all[v].work * std::min(1.0, all[v].share_done(num_done))) / total); });
+    for (const Candidate& c : candidates) {
+      if (c.share == 1 && !std::isnan(c.error) &&
+          (out.cross_validation < 0 || c.error < out.best.error || (c.error == out.best.error && c.round < out.best.round))) {
+        out.cross_validation = static_cast<int>(v);
+        out.best = c;
+      }
+    }
+    before += all[v].work;
+  }
+  report(1);
+  return out;
+}
+
+int num_models_of_grid(const std::vector<GridPoint>& grid, int num_folds, bool classification, double least_share) {
+  if (classification || least_share > 1) {
+    return num_folds * static_cast<int>(grid.size());
+  }
+  std::set<std::tuple<double, double, int>> groups;
+  for (const GridPoint& g : grid) {
+    groups.insert(std::make_tuple(g.k, g.alpha, g.num_trees));
+  }
+  return num_folds * static_cast<int>(groups.size());
 }
 
 }  // namespace bart

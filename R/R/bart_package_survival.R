@@ -30,6 +30,7 @@
 #'   \code{cov_prior_vec} and \code{interaction_constraints}, the column \code{time} comes after the covariates (see the Details there).
 #' @param num_time_points If given, the grid is this many quantiles of the times instead of all distinct times, which makes the expanded
 #'   data smaller (the number of records is the sum of the subjects' positions in the grid). It must be given by its full name.
+#' @param wait If \code{FALSE}, the function returns at once and the models are built in the background: see \code{\link{bart_machine_progress}}.
 #'
 #' @return An object of class \code{bartMachineSurvival}, a list with the engine's models (\code{models}, one per type of event), their
 #'   \code{features}, the grid (\code{times}), the expanded records (\code{person_time}: subject, position in the grid, response) and the
@@ -55,26 +56,27 @@
 #' curves$rmst
 #' }
 #' @export
-bart_machine_survival = function(X, time, event, conf_level = 0.95, ..., num_time_points = NULL){
+bart_machine_survival = function(X, time, event, conf_level = 0.95, ..., num_time_points = NULL, wait = TRUE){
 	assert_atomic_vector(event, any.missing = FALSE)
 	if (is.logical(event)){
 		event = as.integer(event)
 	}
 	assert_integerish(event, lower = 0, upper = 1)
-	fit_event_model(X, time, as.integer(event), num_time_points, conf_level, list(...), type = "survival")
+	fit_event_model(X, time, as.integer(event), num_time_points, conf_level, list(...), type = "survival", wait = wait)
 }
 
 #' @rdname bart_machine_survival
 #' @export
-bart_machine_competing_risks = function(X, time, event, conf_level = 0.95, ..., num_time_points = NULL){
+bart_machine_competing_risks = function(X, time, event, conf_level = 0.95, ..., num_time_points = NULL, wait = TRUE){
 	assert_integerish(event, lower = 0, any.missing = FALSE)
 	if (max(event) < 2){
 		stop("Competing risks need at least two types of event (codes 1, 2, ...); use bart_machine_survival() for one.", call. = FALSE)
 	}
-	fit_event_model(X, time, as.integer(event), num_time_points, conf_level, list(...), type = "competing_risks")
+	fit_event_model(X, time, as.integer(event), num_time_points, conf_level, list(...), type = "competing_risks", wait = wait)
 }
 
-fit_event_model = function(X, time, event, num_time_points, conf_level, dots, type){
+fit_event_model = function(X, time, event, num_time_points, conf_level, dots, type, wait){
+	assert_flag(wait)
 	settings = wrapper_settings(dots, X, "time")
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)
 	assert_numeric(time, lower = 0, any.missing = FALSE, len = nrow(X))
@@ -84,12 +86,13 @@ fit_event_model = function(X, time, event, num_time_points, conf_level, dots, ty
 		stop("event must have a value for each row of X.", call. = FALSE)
 	}
 	fit = bart_events_fit_cpp(columns, nrow(X), as.numeric(time), event, settings$options, settings$prior,
-		if (is.null(num_time_points)) 0L else as.integer(num_time_points), as.integer(bart_machine_num_cores()))
-	structure(list(models = fit$models, features = fit$features, times = fit$times, num_events = length(fit$models), type = type, X = X,
+		if (is.null(num_time_points)) 0L else as.integer(num_time_points), as.integer(bart_machine_num_cores()), background = !wait)
+	complete = function(fit, built) structure(list(models = fit$models, features = fit$features, times = fit$times, num_events = length(fit$models), type = type, X = X,
 		time = time, event = event, person_time = data.frame(subject = fit$records$subject + 1L, time_position = fit$records$time_position,
-			y = fit$records$y), conf_level = conf_level, settings = settings$arguments,
+			y = fit$records$y), conf_level = conf_level, settings = settings_as_built(settings$arguments, built),
 		counts = list(subjects = nrow(X), records = length(fit$records$y), censored = sum(event == 0), events = tabulate(event, length(fit$models)))), #same bits: a count, exact
 		class = "bartMachineSurvival")
+	complete_or_background(wait, fit, complete, models = if (max(event) > 1) paste0("event_", seq_len(max(event))))
 }
 
 #' Survival Curves, Cumulative Incidence and Summaries
@@ -263,6 +266,7 @@ print.bartMachineSurvival = function(x, ...){
 #'   after the covariates (see the Details there).
 #' @param num_time_points If given, the grid is this many quantiles of the times, and every time moves up to the next grid point. It
 #'   must be given by its full name.
+#' @param wait If \code{FALSE}, the function returns at once and the model is built in the background: see \code{\link{bart_machine_progress}}.
 #'
 #' @return An object of class \code{bartMachineRecurrent} (and \code{bartMachineSurvival}). Use \code{\link{predict.bartMachineRecurrent}}.
 #'
@@ -281,7 +285,8 @@ print.bartMachineSurvival = function(x, ...){
 #' head(predict(recurrent)$expected_events)
 #' }
 #' @export
-bart_machine_recurrent = function(X, event_times, end_time, conf_level = 0.95, ..., num_time_points = NULL){
+bart_machine_recurrent = function(X, event_times, end_time, conf_level = 0.95, ..., num_time_points = NULL, wait = TRUE){
+	assert_flag(wait)
 	settings = wrapper_settings(list(...), X, c("time", "num_previous", "time_since"))
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)
 	assert_list(event_times, len = nrow(X))
@@ -290,12 +295,13 @@ bart_machine_recurrent = function(X, event_times, end_time, conf_level = 0.95, .
 	assert_number(conf_level, lower = 0, upper = 1)
 	h = histories(event_times)
 	fit = bart_recurrent_fit_cpp(columns, nrow(X), h$offsets, h$times, as.numeric(end_time), settings$options, settings$prior,
-		if (is.null(num_time_points)) 0L else as.integer(num_time_points), as.integer(bart_machine_num_cores()))
-	structure(list(models = fit$models, features = fit$features, times = fit$times, num_events = 1L, type = "recurrent", X = X,
+		if (is.null(num_time_points)) 0L else as.integer(num_time_points), as.integer(bart_machine_num_cores()), background = !wait)
+	complete = function(fit, built) structure(list(models = fit$models, features = fit$features, times = fit$times, num_events = 1L, type = "recurrent", X = X,
 		event_times = event_times, end_time = end_time, person_time = data.frame(subject = fit$records$subject + 1L,
 			time_position = fit$records$time_position, y = fit$records$y, num_previous = fit$records$num_previous, time_since = fit$records$time_since),
-		conf_level = conf_level, settings = settings$arguments,
+		conf_level = conf_level, settings = settings_as_built(settings$arguments, built),
 		counts = list(subjects = nrow(X), records = length(fit$records$y), events = sum(fit$records$y))), class = c("bartMachineRecurrent", "bartMachineSurvival")) #same bits: a count of 0/1 responses, exact
+	complete_or_background(wait, fit, complete)
 }
 
 ##private: the histories as the engine takes them

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parent.parent / "R" / "src"
-LOOKS = r"check_for_interrupt|parallel_blocks|run_jobs|run_builds"
+LOOKS = r"check_for_interrupt|parallel_blocks|run_jobs|run_builds|run_chains|build_together"
 
 LONG = {
     "bart_independence_cpp": ["durbin_watson", "group_test", "morans_i"],
@@ -58,6 +58,7 @@ LONG = {
     "bart_interaction_summary_cpp": ["summarize_interactions"],
     "bart_model_matrix_cpp": ["model_matrix"],
     "bart_convergence_cpp": ["effective_size"],
+    "bart_background_convergence_cpp": ["Watch::convergence"],
     "bart_prior_variance_cpp": ["LeastSquares::add"],
     "bart_ols_residuals_cpp": ["LeastSquares::add"],
     "bart_largest_residual_cpp": ["LeastSquares::add"],
@@ -131,7 +132,11 @@ FAST = {
     "bart_fresh_id_cpp": "two random numbers",
     "bart_unpacked_trees_cpp": "forgets a few vectors, or counts them",
     "bart_kernels_cpp": "a list of three names",
+    "bart_background_bcf_cpp": "copies the data; the models are fitted on a thread of their own",
+    "bart_background_cv_cpp": "copies the data; the models are fitted on a thread of their own",
     "bart_background_status_cpp": "copies a few numbers",
+    "bart_sampling_error_cpp": "adds up the draws of at most 50 rows",
+    "bart_background_draws_cpp": "copies a few numbers per iteration",
     "bart_background_stop_cpp": "sets a flag",
     "bart_background_result_cpp": "converts a finished model, as every build does after its sampling",
     "bart_background_forget_cpp": "waits for the chains to notice that they are given up, about 0.1 seconds",

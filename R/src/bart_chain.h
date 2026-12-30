@@ -133,6 +133,11 @@ class Chain {
   // Accumulate the sum over the kept samples of the predictions at the training records
   void accumulate_in_sample();
 
+  // Records the sum of the trees at these training records (0-based) for every kept sample from now on
+  void watch(std::vector<int> records) { watched_records_ = std::move(records); }
+  // What was recorded, sample after sample; to be emptied by who reads it
+  std::vector<double>& watched() { return watched_; }
+
   // Runs the next iteration (the first call sets up iteration 0); false once all are done
   bool iterate();
   // Runs a piece of it: the updates of some trees, which take well below a millisecond unless one tree takes longer
@@ -199,6 +204,7 @@ class Chain {
   bool is_kept(int iteration) const;
   void keep_if_wanted();
   void flatten(const Node* root);
+  void record_watched();
 
   void sample_latent_responses();
   double sample_latent_response(double g_x, double y);
@@ -372,6 +378,8 @@ class Chain {
   std::vector<unsigned char> mh_record_;
   bool in_sample_ = false;
   std::vector<double> in_sample_hi_, in_sample_lo_;
+  std::vector<int> watched_records_;
+  std::vector<double> watched_;
 
   // of the extensions
   std::unique_ptr<ChainExtension> extension_;

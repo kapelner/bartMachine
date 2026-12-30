@@ -72,3 +72,24 @@ TEST_CASE("errors of predictions") {
   CHECK(c.brier == Catch::Approx((0.01 + 0.36 + 0.04 + 0.49) / 4));
   CHECK(c.log_loss == Catch::Approx(-(std::log(0.9) + std::log(0.4) + std::log(0.8) + std::log(0.3)) / 4));
 }
+
+TEST_CASE("the sampling error of the mean prediction is the variance between the chains' means over their number") {
+  // 2 rows x 2 draws of 3 chains, whose means are 1, 2, 6 and 0, 0, 3
+  const std::vector<double> a = {0, 1, 2, -1}, b = {2, 0, 2, 0}, c = {5, 3, 7, 3};
+  const std::vector<const double*> chains = {a.data(), b.data(), c.data()};
+  CHECK(bart::sampling_error_of_mean(chains, 2, 2, 4) == Catch::Approx((7.0 / 3 + 3.0 / 3) / 2 / 4));
+  CHECK(std::isnan(bart::sampling_error_of_mean({a.data()}, 2, 2, 4)));
+  CHECK(std::isnan(bart::sampling_error_of_mean(chains, 2, 2, 0)));
+  // right on average: independent draws with variance 1 have the sampling error 1 / (all draws)
+  bart::Rng rng(5);
+  const int rows = 400, draws = 25;
+  std::vector<double> x(static_cast<std::size_t>(rows) * draws * 4);
+  for (double& v : x) {
+    v = rng.gaussian();
+  }
+  std::vector<const double*> four;
+  for (int k = 0; k < 4; k++) {
+    four.push_back(x.data() + static_cast<std::size_t>(k) * rows * draws);
+  }
+  CHECK(bart::sampling_error_of_mean(four, draws, rows, 1) == Catch::Approx(0.01).epsilon(0.2));
+}

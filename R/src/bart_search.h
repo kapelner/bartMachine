@@ -44,6 +44,9 @@ using SearchObjective = std::function<std::vector<double>(const std::vector<std:
 std::vector<Trial> search(SearchMethod method, const std::vector<SearchRange>& ranges, int budget, std::int32_t seed,
                           const SearchObjective& objective, bool log_errors = false);
 
+// About which share of the work of such a search is done after num_trials trials, for messages
+double share_of_search(SearchMethod method, int budget, double num_trials);
+
 // The trial to choose: the smallest error among those of full length. -1 if none is defined.
 int best_trial(const std::vector<Trial>& trials);
 

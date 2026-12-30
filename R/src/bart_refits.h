@@ -129,6 +129,28 @@ struct SelectionCvSettings {
 std::vector<double> cross_validate_selection(const SelectionCvSettings& s, const TrainingData& data, const std::vector<int>& fold,
                                              int num_folds, int num_threads, const Progress& between_slices);
 
+// Cross-validations and the choice of the best setting among all of them, for a build that goes on with it without the caller (R's bartMachineCV(wait = FALSE))
+struct Candidate {
+  GridPoint point;
+  double error = NaN;  // out of fold
+  double share = 1;    // of the full length of the chains that it was estimated with
+  int round = 0;       // of a search
+};
+struct CrossValidation {
+  std::function<std::vector<Candidate>(const Progress&)> evaluate;
+  std::function<double(int)> share_done;  // from the number of models that are done
+  double work = 1;                        // relative to the others
+};
+struct Choice {
+  int cross_validation = -1;  // -1: no error is defined
+  Candidate best;
+};
+// report gets the share of all the work, and may throw to stop. The best candidate has the smallest error of those of full length; of equal ones, that of the
+// earliest round and then the first
+Choice cross_validate_and_choose(const std::vector<CrossValidation>& all, const std::function<void(double)>& report);
+// How many models cross_validate() builds for this grid, unless some of the shared ones have to be fitted again
+int num_models_of_grid(const std::vector<GridPoint>& grid, int num_folds, bool classification, double least_share);
+
 // Shared with the models of ordinal responses (bart_ordinal.cpp)
 namespace refits_detail {
 // The share of every predictor in the trees of a model

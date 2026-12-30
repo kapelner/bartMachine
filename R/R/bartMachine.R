@@ -74,7 +74,7 @@
 #'   burn-in and samples depend only on \code{num_chains} and its index, so with a \code{seed} and \code{num_chains} the model
 #'   is the same for any number of cores. More chains than cores take longer (every chain repeats the burn-in), fewer chains than
 #'   cores leave cores idle during model construction. For large training sets, see the section
-#'   ``Number of chains for large training sets'' below.
+#'   ``Number of chains'' below.
 #' @param dispersed_starts If \code{TRUE}, each MCMC (Gibbs) chain starts from trees drawn from the tree prior instead of from
 #'   stumps, so that the chains start in different places. Each starting tree grows from its root: a node at depth \eqn{d} splits
 #'   with probability \eqn{\alpha (1 + d)^{-\beta}} (where \eqn{\alpha} and \eqn{\beta} are \code{alpha} and \code{beta}), provided it has at least two observations and a predictor with
@@ -220,8 +220,7 @@
 #'   \code{\link{bart_predict_for_test_data}}, \code{\link{get_sigsqs}}, \code{print} and \code{summary} work with such a model; other functions, and settings
 #'   that soft splits do not support, stop with an error. Default is \code{FALSE}.
 #' @param wait If \code{TRUE}, the default, the function returns the model once it is built. If \code{FALSE}, it returns at once and the model is built in the background:
-#'   see \code{\link{bart_machine_progress}} for how to follow it, stop it early and get the model. Not for responses with more than two unordered classes or
-#'   \code{soft_splits = TRUE}.
+#'   see \code{\link{bart_machine_progress}} for how to follow it, stop it early and get the model.
 #' @param \dots Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.
 #' @param num_iterations_after_burn_in The name of \code{num_samples} before version 2.1.0. It works with a warning and becomes an error in 4.0.0.
 #'
@@ -340,7 +339,7 @@
 #' diagnostics show the variance of the errors where they show \eqn{\sigma^2} for normal errors. The added time per iteration is proportional to the number of records times
 #' the number of clusters.
 #'
-#' @section Number of chains for large training sets:
+#' @section Number of chains:
 #' The BART sampler can take many iterations to reach the region of high posterior probability, and Tan et al. (2024)
 #' show, for a slightly modified version of the sampler, that the number of iterations it needs grows with the
 #' number of training observations \eqn{n}. So a fixed number of draws from one chain can approximate the posterior
@@ -355,7 +354,17 @@
 #' \code{num_chains} also makes the model the same for any number of cores when a \code{seed} is set. The cost is
 #' burn-in: every chain repeats the \code{num_burn_in} burn-in iterations, and chains beyond the number of cores
 #' (see \code{\link{set_bart_machine_num_cores}}) run after the first ones finish, so more chains than cores take
-#' longer to build. To compare the chains, see
+#' longer to build.
+#'
+#' \bold{Recommendation:} for regression, give \code{num_chains = 4} or more instead of running a single chain, which is the default on one core. In the package's own study
+#' (\code{calibration/num_chains} in the repository), with the default burn-in and the same 1,000 draws in all, 4 chains had 5\% less error of prediction than one chain on 35 real data sets, and 8 chains 7\%.
+#' The 95\% prediction intervals covered 0.954 and 0.958 instead of 0.928, and the predictions varied about a third and a half less from seed to seed. On one core this took
+#' 1.3 to 1.6 and 1.9 to 2.3 times as long.
+#'
+#' More chains are not always better. For classification they gained nothing on 42 real data sets. Where there is almost no noise, 250 iterations of burn-in can be far too few, and then one long chain is better than
+#' several short ones (on one data set 8 chains had a 36\% higher error than one chain, and one longer chain a 29\% lower one). And many short chains make the credible intervals for \eqn{f(x)} too wide.
+#'
+#' To compare the chains, see
 #' \code{\link{plot_convergence_diagnostics}} and \code{\link{bart_machine_convergence_diagnostics}}. The defaults are
 #' unchanged.
 #'
@@ -655,7 +664,8 @@ bartMachine = function(
 #'   simulations) while the prediction intervals for new \eqn{y} stay calibrated. The chosen \code{k} is in the
 #'   returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.
 #'   With \code{sample_k = TRUE} (passed on to \code{\link{bartMachine}}), \code{k} is not cross-validated unless \code{k_cvs} is given. Since version 2.3.0
-#'   that is the default for classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}.
+#'   that is the default for binary classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}. Multiclass models
+#'   keep \code{k} fixed by default, so theirs is always used.
 #' @param nu_q_cvs Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.
 #' @param k_folds Number of folds for cross-validation
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
@@ -721,6 +731,8 @@ bartMachine = function(
 #'   with the first pair of \code{nu_q_cvs} only, and the values in \code{cv_stats} mean nothing for them. If \code{loss_function} is not given it is then
 #'   \code{"log_density"}, as the RMSE cannot tell whether the variance is modelled well. Default is \code{NULL}: \code{heteroskedastic} is not cross-validated. One value is
 #'   the same as giving \code{heteroskedastic} through \code{\dots}; giving both is an error.
+#' @param wait If \code{FALSE}, the function returns at once, and the cross-validation and then the model with the best setting run in the background: see
+#'   \code{\link{bart_machine_progress}}.
 #' @param \dots Additional arguments to be passed to \code{bartMachine}.
 #'
 #' @section The default grids:
@@ -845,12 +857,13 @@ bartMachineCV = function(X = NULL, y = NULL, Xy = NULL,
    share_models = TRUE,
    num_cuts_cvs = list(NULL),
    sample_k_cvs = NULL,
-   sparse_cvs = NULL){
+   sparse_cvs = NULL,
+   wait = TRUE){
   more = accept_old_names(list(...), pass_on = TRUE)
   do.call(build_bart_machine_cv, c(list(X = X, y = y, Xy = Xy, num_trees_cvs = num_trees_cvs, k_cvs = k_cvs, nu_q_cvs = nu_q_cvs,
 	   k_folds = k_folds, folds_vec = folds_vec, use_xoshiro = use_xoshiro, verbose = verbose,
 	   num_chains = num_chains, dispersed_starts = dispersed_starts, thin = thin, search = search, search_budget = search_budget,
-	   cv_chain_share = cv_chain_share, share_models = share_models, sample_k_cvs = sample_k_cvs, sparse_cvs = sparse_cvs),
+	   cv_chain_share = cv_chain_share, share_models = share_models, sample_k_cvs = sample_k_cvs, sparse_cvs = sparse_cvs, wait = wait),
 	   #not given: an alpha given through ... is then used (see resolve_alpha_cvs)
 	   if (missing(alpha_cvs)) list(alpha_cvs = NULL) else list(alpha_cvs = alpha_cvs),
 	   #likewise num_cuts (see resolve_num_cuts_cvs)

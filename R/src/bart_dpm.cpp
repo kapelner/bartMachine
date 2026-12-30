@@ -134,15 +134,19 @@ void ErrorDraws::check(int num_samples) const {
 std::vector<double> ErrorDraws::means() const {
   std::vector<double> out;
   out.reserve(num_clusters.size());
-  const double* c = clusters.data();
+  std::size_t first = 0;
   for (std::size_t s = 0; s < num_clusters.size(); s++) {
-    double sum = 0;
-    for (int j = 0; j < num_clusters[s]; j++, c += 3) {
-      sum += c[0] * c[1];
-    }
-    out.push_back(sum / (num_records + concentration[s]));
+    out.push_back(mean_of(s, first));
   }
   return out;
+}
+
+double ErrorDraws::mean_of(std::size_t sample, std::size_t& first) const {
+  double sum = 0;
+  for (int j = 0; j < num_clusters[sample]; j++, first += 3) {
+    sum += clusters[first] * clusters[first + 1];
+  }
+  return sum / (num_records + concentration[sample]);
 }
 
 void store_error_draws(const ErrorDraws& errors, std::map<std::string, std::vector<double>>& numbers) {

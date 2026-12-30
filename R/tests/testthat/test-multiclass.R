@@ -222,3 +222,16 @@ test_that("bartMachineCV cross-validates multiclass models in the engine", {
   expect_equal(unname(logcv$cv_stats[1, "oos_error"]), unname(logcv$cv_stats[1, "log_loss"]))
   expect_error(bartMachineCV(data$X, data$y, search = "random", verbose = FALSE), "grid")
 })
+
+test_that("bartMachineCV cross-validates the multiclass models that it builds", {
+	set.seed(5)
+	n = 90
+	X = data.frame(matrix(runif(n * 3), ncol = 3))
+	y = factor(c("a", "b", "c")[1 + (X[, 1] > 0.35) + (X[, 1] > 0.7)])
+	args = list(X, y, num_trees_cvs = 5, k_folds = 2, num_burn_in = 10, num_samples = 20, num_chains = 1, seed = 2, verbose = FALSE)
+	model = do.call(bartMachineCV, args)
+	expect_false(model$sample_k)
+	expect_setequal(model$cv_stats[, "k"], c(0.5, 1, 2))
+	expect_equal(model$cv_stats, do.call(bartMachineCV, c(args, sample_k = FALSE))$cv_stats)
+	expect_equal(nrow(do.call(bartMachineCV, c(args, sample_k = TRUE))$cv_stats), 1) #k is then only the start of the chains
+})
