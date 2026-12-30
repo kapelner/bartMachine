@@ -94,7 +94,7 @@ So the result of an update depends on how the data were cut into batches, which 
 ## What was not a reason
 
 - **Drift.** With the sparse prior (the default), updates at first took over the old split probabilities. A predictor that hardly varied in the old rows had almost no probability of being tried, so chains missed it when it began to matter: the error
-  of f was 1.43 times a full fit's with 3 useful of 200 predictors, and 2.59 if one had been constant. Starting each update from equal probabilities for 10 iterations brought that to 1.02 and 1.08 ([`drift/`](https://github.com/kapelner/bartMachine/blob/model-update/calibration/model_update/drift/README.md)).
+  of f was 1.43 times a full fit's with 3 useful of 200 predictors, and 2.59 if one had been constant. Starting each update from equal probabilities for 10 iterations brought that to 1.02 and 1.08 ([`drift/`](https://github.com/kapelner/bartMachine/blob/archive/model-update/calibration/model_update/drift/README.md)).
 - **A bug.** A long update and a long refit agree in distribution, and fits from scratch are bit-identical to before.
 - **A memory leak.** 300 updates of the same rows level off at 168 MB.
 
@@ -143,5 +143,5 @@ rows change for the rest, so the old rows are needed again. This explanation is 
 
 ## Where everything is
 
-This report is on the release branch too; everything else is only on the branch `model-update`, not merged: the function (`R/R/bart_package_update.R`), the start of chains from given trees in the engine (`Chain::start_from`), `include_training_data` in `bart_machine_export()`, their tests, and the component
-`sim-update` of the monthly calibration. The studies with all tables are in [`README.md`](https://github.com/kapelner/bartMachine/blob/model-update/calibration/model_update/README.md) and [`drift/README.md`](https://github.com/kapelner/bartMachine/blob/model-update/calibration/model_update/drift/README.md), the raw results in `results/` and `drift/results/`.
+This report is on the release branch too; everything else is only under the tag `archive/model-update`, not merged: the function (`R/R/bart_package_update.R`), the start of chains from given trees in the engine (`Chain::start_from`), `include_training_data` in `bart_machine_export()`, their tests, and the component
+`sim-update` of the monthly calibration. The studies with all tables are in [`README.md`](https://github.com/kapelner/bartMachine/blob/archive/model-update/calibration/model_update/README.md) and [`drift/README.md`](https://github.com/kapelner/bartMachine/blob/archive/model-update/calibration/model_update/drift/README.md), the raw results in `results/` and `drift/results/`.

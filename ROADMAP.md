@@ -240,7 +240,7 @@ of at most 255 cuts. Interaction constraints, missing data and the covariate pri
   the time), needs as much memory or more, and is no more accurate on nearly all of 20 data sets. It also failed the accuracy rule set in advance (error 0.990 of a full
   fit's, 95% interval 0.963 to 1.018, where the upper end had to be below 1.01), and after many updates it behaves like a very long chain (error of f 1.15 times a refit's and
   coverage 0.914 on Friedman #1 after 60). With new data, fit the model again. `bart_machine_export(include_training_data = TRUE)`, which only served updates, is shelved with
-  it. The branch `model-update` has the code and the studies; the reasons in full are in `calibration/model_update/REPORT.md`. Revisit with a method whose cost depends on
+  it. The tag `archive/model-update` has the code and the studies; the reasons in full are in `calibration/model_update/REPORT.md`. Revisit with a method whose cost depends on
   the new rows only, or for data too large to go over again.
 - **Voronoi tessellations (AddiVortes-style):** a different weak learner (tessellation centres, birth/death moves,
   nearest-centre assignment). Only the backfitting loop, the sigma^2 draw and the R front end would carry over, and
