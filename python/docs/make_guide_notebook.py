@@ -199,7 +199,7 @@ code("""
 print(model.check_systematic_error_regions(X[train], seed=1, plot=False))
 
 far = X[test].copy()
-far[:3, 0] += 2
+far.iloc[:3, 0] += 2
 extrapolation = model.check_extrapolation(X[train], far, plot=False)
 print(pd.DataFrame(extrapolation.table).head(6))
 """)
