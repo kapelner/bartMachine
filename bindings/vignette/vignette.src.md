@@ -5761,7 +5761,12 @@ fmt.Println(Must(bartMachineCV.Model.CheckCalibration(ctx, x, checking)))
 
 <!-- end only -->
 <!-- only rust -->
-<!-- TODO rust calibration_automobile: R 1769 -->
+```rust
+let checking = bartmachine::CalibrationOptions::new().seed(1);
+println!("{}", bart_machine_cv.model.check_calibration(&x, &checking)?);
+```
+<!-- output -->
+<!-- R: 1769 -->
 
 <!-- end only -->
 <!-- only java -->
@@ -5826,7 +5831,21 @@ SavePNG("calibration_negative_binomial.png", Must(negativeBinomial.CheckCalibrat
 
 <!-- end only -->
 <!-- only rust -->
-<!-- TODO rust calibration_counts: R 1790 -->
+```rust
+let count_data = read_csv(&data.join("counts.csv"));
+let (x_count, y_count) = (count_data.without(&["y"]).table()?, count_data.numbers("y"));
+let count_options = options.clone().seed(1).num_chains(4);
+let poisson = count_options.bart_machine_count(&x_count, &y_count, &bartmachine::WrapperOptions::new())?;
+let overdispersed = bartmachine::WrapperOptions::new().family(bartmachine::CountFamily::NegativeBinomial);
+let negative_binomial = count_options.bart_machine_count(&x_count, &y_count, &overdispersed)?;
+let calibration = poisson.check_calibration(&x_count, &checking)?;
+println!("{calibration}");
+std::fs::write("calibration_poisson.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+let calibration = negative_binomial.check_calibration(&x_count, &checking)?;
+std::fs::write("calibration_negative_binomial.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+```
+<!-- output -->
+<!-- R: 1790 -->
 
 <!-- end only -->
 <!-- only java -->
@@ -5915,7 +5934,11 @@ fmt.Println(Must(poisson.CheckPosteriorPredictive(ctx, xCount, simulating)))
 
 <!-- end only -->
 <!-- only rust -->
-<!-- TODO rust posterior_predictive: R 1848 -->
+```rust
+println!("{}", poisson.check_posterior_predictive(&x_count, &bartmachine::PosteriorPredictiveOptions::new().seed(1))?);
+```
+<!-- output -->
+<!-- R: 1848 -->
 
 <!-- end only -->
 <!-- only java -->
@@ -5975,7 +5998,19 @@ for _, model := range []*bartmachine.WrapperModel{poisson, negativeBinomial} {
 
 <!-- end only -->
 <!-- only rust -->
-<!-- TODO rust log_density: R 1868 -->
+```rust
+let comparing = bartmachine::LogPredictiveDensityOptions::new().seed(1);
+let densities = [poisson.log_predictive_density(&x_count, &comparing)?.table, negative_binomial.log_predictive_density(&x_count, &comparing)?.table];
+let log_density = test_column(&densities.each_ref().map(|d| d.log_density[0]));
+let se = test_column(&densities.each_ref().map(|d| d.se[0]));
+let mean = test_column(&densities.each_ref().map(|d| d.mean[0]));
+println!("{:>17} {:>11} {:>8} {:>9} {:>3}", "", "log_density", "se", "mean", "n");
+for (i, name) in ["poisson", "negative_binomial"].iter().enumerate() {
+    println!("{name:>17} {:>11} {:>8} {:>9} {:>3}", log_density[i], se[i], mean[i], densities[i].n[0]);
+}
+```
+<!-- output -->
+<!-- R: 1868 -->
 
 <!-- end only -->
 <!-- only java -->
@@ -6048,7 +6083,21 @@ for i, region := range regions.Region {
 
 <!-- end only -->
 <!-- only rust -->
-<!-- TODO rust error_regions: R 1890 -->
+```rust
+let region_data = read_csv(&data.join("error_regions.csv"));
+let x_region = region_data.without(&["x2", "x3", "y"]).table()?; // x1 alone
+let without_x2_x3 = options.clone().seed(1).num_chains(4).bart_machine(&x_region, &region_data.numbers("y"))?;
+let search_in = region_data.without(&["y"]).table()?;
+let searching = bartmachine::SystematicErrorRegionsOptions::new().search_in(&search_in).seed(1);
+let regions = without_x2_x3.check_systematic_error_regions(&x_region, &searching)?.table;
+let (mean_error, p_value) = (test_column(&regions.mean_error), test_column(&regions.p_value));
+println!("{:>27} {:>3} {:>10} {:>7}", "region", "n", "mean_error", "p_value");
+for (i, region) in regions.region.iter().enumerate() {
+    println!("{region:>27} {:>3} {:>10} {:>7}", regions.n[i], mean_error[i], p_value[i]);
+}
+```
+<!-- output -->
+<!-- R: 1890 -->
 
 <!-- end only -->
 <!-- only java -->
@@ -6114,7 +6163,16 @@ fmt.Println(Must(bartMachineCV.Model.CheckExtrapolation(ctx, x, newCars.Table(),
 
 <!-- end only -->
 <!-- only rust -->
-<!-- TODO rust extrapolation: R 1921 -->
+```rust
+let mut new_cars = automobile.rows(&complete[..3]).without(&["log_price"]);
+for (name, values) in [("horsepower", [100.0, 200.0, 600.0]), ("width", [66.0, 66.0, 90.0])] {
+    let j = new_cars.names.iter().position(|n| n == name).unwrap();
+    new_cars.columns[j] = Column::Numbers(values.to_vec());
+}
+println!("{}", bart_machine_cv.model.check_extrapolation(&x, &new_cars.table()?, &bartmachine::ExtrapolationOptions::new())?);
+```
+<!-- output -->
+<!-- R: 1921 -->
 
 <!-- end only -->
 <!-- only java -->
@@ -11579,7 +11637,13 @@ SavePNG("calibration_pima.png", calibration.Figure, nil, 800, 600)
 
 <!-- end only -->
 <!-- only rust -->
-<!-- TODO rust calibration_pima: R 3648 -->
+```rust
+let calibration = model.check_calibration(&x, &checking)?;
+println!("{calibration}");
+std::fs::write("calibration_pima.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+```
+<!-- output -->
+<!-- R: 3648 -->
 
 <!-- end only -->
 <!-- only java -->
@@ -12293,7 +12357,27 @@ SavePNG("causal_sensitivity.png", assumptions.Figures.Sensitivity, nil, 800, 600
 
 <!-- end only -->
 <!-- only rust -->
-<!-- TODO rust causal_assumptions: R 3953 3962 3970 -->
+```rust
+let assumptions = causal.check_causal_assumptions(&x, &bartmachine::CausalAssumptionsOptions::new().seed(1))?;
+let balance = &assumptions.balance;
+let (difference, weighted) = (test_column(&balance.difference), test_column(&balance.weighted_difference));
+println!("{:>9} {:>12} {:>19}", "covariate", "difference", "weighted_difference");
+for (i, covariate) in balance.covariate.iter().enumerate() {
+    println!("{covariate:>9} {:>12} {:>19}", difference[i], weighted[i]);
+}
+let ate = &assumptions.sensitivity; // its first row
+println!("\nestimate    lower strength_estimate strength_interval");
+println!("{} {} {:>17} {:>17}\n", r7(ate.estimate[0]), r7(ate.lower[0]), r7(ate.strength_estimate[0]), r7(ate.strength_interval[0]));
+let benchmarks = &assumptions.benchmarks;
+let (difference, effect, bias) = (test_column(&benchmarks.difference), test_column(&benchmarks.effect), test_column(&benchmarks.bias));
+println!("{:>9} {:>11} {:>9} {:>11}", "covariate", "difference", "effect", "bias");
+for (i, covariate) in benchmarks.covariate.iter().enumerate() {
+    println!("{covariate:>9} {:>11} {:>9} {:>11}", difference[i], effect[i], bias[i]);
+}
+std::fs::write("causal_sensitivity.png", assumptions.figures.as_ref().unwrap().sensitivity.png(800, 600, 1.0)?)?;
+```
+<!-- output -->
+<!-- R: 3953 3962 3970 -->
 
 <!-- end only -->
 <!-- only java -->
@@ -13227,7 +13311,11 @@ fmt.Println(Must(surv.CheckSurvivalPredictions(ctx, lung.Without("time", "status
 
 <!-- end only -->
 <!-- only rust -->
-<!-- TODO rust survival_predictions: R 4134 -->
+```rust
+println!("{}", surv.check_survival_predictions(&x, &bartmachine::SurvivalPredictionsOptions::new().seed(1))?);
+```
+<!-- output -->
+<!-- R: 4134 -->
 
 <!-- end only -->
 <!-- only java -->

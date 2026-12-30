@@ -548,6 +548,58 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     std::fs::write("y_vs_yhat_prediction.png", prediction.png(800, 600, 1.0)?)?;
     end_block(&[]);
 
+    let checking = bartmachine::CalibrationOptions::new().seed(1);
+    println!("{}", bart_machine_cv.model.check_calibration(&x, &checking)?);
+    end_block(&[1769]);
+
+    let count_data = read_csv(&data.join("counts.csv"));
+    let (x_count, y_count) = (count_data.without(&["y"]).table()?, count_data.numbers("y"));
+    let count_options = options.clone().seed(1).num_chains(4);
+    let poisson = count_options.bart_machine_count(&x_count, &y_count, &bartmachine::WrapperOptions::new())?;
+    let overdispersed = bartmachine::WrapperOptions::new().family(bartmachine::CountFamily::NegativeBinomial);
+    let negative_binomial = count_options.bart_machine_count(&x_count, &y_count, &overdispersed)?;
+    let calibration = poisson.check_calibration(&x_count, &checking)?;
+    println!("{calibration}");
+    std::fs::write("calibration_poisson.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+    let calibration = negative_binomial.check_calibration(&x_count, &checking)?;
+    std::fs::write("calibration_negative_binomial.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+    end_block(&[1790]);
+
+    println!("{}", poisson.check_posterior_predictive(&x_count, &bartmachine::PosteriorPredictiveOptions::new().seed(1))?);
+    end_block(&[1848]);
+
+    let comparing = bartmachine::LogPredictiveDensityOptions::new().seed(1);
+    let densities = [poisson.log_predictive_density(&x_count, &comparing)?.table, negative_binomial.log_predictive_density(&x_count, &comparing)?.table];
+    let log_density = test_column(&densities.each_ref().map(|d| d.log_density[0]));
+    let se = test_column(&densities.each_ref().map(|d| d.se[0]));
+    let mean = test_column(&densities.each_ref().map(|d| d.mean[0]));
+    println!("{:>17} {:>11} {:>8} {:>9} {:>3}", "", "log_density", "se", "mean", "n");
+    for (i, name) in ["poisson", "negative_binomial"].iter().enumerate() {
+        println!("{name:>17} {:>11} {:>8} {:>9} {:>3}", log_density[i], se[i], mean[i], densities[i].n[0]);
+    }
+    end_block(&[1868]);
+
+    let region_data = read_csv(&data.join("error_regions.csv"));
+    let x_region = region_data.without(&["x2", "x3", "y"]).table()?; // x1 alone
+    let without_x2_x3 = options.clone().seed(1).num_chains(4).bart_machine(&x_region, &region_data.numbers("y"))?;
+    let search_in = region_data.without(&["y"]).table()?;
+    let searching = bartmachine::SystematicErrorRegionsOptions::new().search_in(&search_in).seed(1);
+    let regions = without_x2_x3.check_systematic_error_regions(&x_region, &searching)?.table;
+    let (mean_error, p_value) = (test_column(&regions.mean_error), test_column(&regions.p_value));
+    println!("{:>27} {:>3} {:>10} {:>7}", "region", "n", "mean_error", "p_value");
+    for (i, region) in regions.region.iter().enumerate() {
+        println!("{region:>27} {:>3} {:>10} {:>7}", regions.n[i], mean_error[i], p_value[i]);
+    }
+    end_block(&[1890]);
+
+    let mut new_cars = automobile.rows(&complete[..3]).without(&["log_price"]);
+    for (name, values) in [("horsepower", [100.0, 200.0, 600.0]), ("width", [66.0, 66.0, 90.0])] {
+        let j = new_cars.names.iter().position(|n| n == name).unwrap();
+        new_cars.columns[j] = Column::Numbers(values.to_vec());
+    }
+    println!("{}", bart_machine_cv.model.check_extrapolation(&x, &new_cars.table()?, &bartmachine::ExtrapolationOptions::new())?);
+    end_block(&[1921]);
+
     let replicate_options = cv_options.clone().num_chains(4).num_trees(20);
     let inclusion = replicate_options.investigate_var_importance(&x, &y, 20, 20, CountType::Splits)?;
     std::fs::write("var_importance.png", plot::investigate_var_importance(&inclusion, inclusion.features.len())?.png(1200, 600, 1.0)?)?;
@@ -824,6 +876,11 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", ends(&model.calc_credible_intervals(&first_two, 0.95)?, 3));
     end_block(&[3629]);
 
+    let calibration = model.check_calibration(&x, &checking)?;
+    println!("{calibration}");
+    std::fs::write("calibration_pima.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+    end_block(&[3648]);
+
     fn table_text(row_names: &[String], columns: &[(&str, Vec<String>)]) -> String {
         let mut text = format!("{:>9}", "");
         for (name, _) in columns {
@@ -874,6 +931,25 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
         ])
     );
     end_block(&[3912]);
+
+    let assumptions = causal.check_causal_assumptions(&x, &bartmachine::CausalAssumptionsOptions::new().seed(1))?;
+    let balance = &assumptions.balance;
+    let (difference, weighted) = (test_column(&balance.difference), test_column(&balance.weighted_difference));
+    println!("{:>9} {:>12} {:>19}", "covariate", "difference", "weighted_difference");
+    for (i, covariate) in balance.covariate.iter().enumerate() {
+        println!("{covariate:>9} {:>12} {:>19}", difference[i], weighted[i]);
+    }
+    let ate = &assumptions.sensitivity; // its first row
+    println!("\nestimate    lower strength_estimate strength_interval");
+    println!("{} {} {:>17} {:>17}\n", r7(ate.estimate[0]), r7(ate.lower[0]), r7(ate.strength_estimate[0]), r7(ate.strength_interval[0]));
+    let benchmarks = &assumptions.benchmarks;
+    let (difference, effect, bias) = (test_column(&benchmarks.difference), test_column(&benchmarks.effect), test_column(&benchmarks.bias));
+    println!("{:>9} {:>11} {:>9} {:>11}", "covariate", "difference", "effect", "bias");
+    for (i, covariate) in benchmarks.covariate.iter().enumerate() {
+        println!("{covariate:>9} {:>11} {:>9} {:>11}", difference[i], effect[i], bias[i]);
+    }
+    std::fs::write("causal_sensitivity.png", assumptions.figures.as_ref().unwrap().sensitivity.png(800, 600, 1.0)?)?;
+    end_block(&[3953, 3962, 3970]);
 
     fn lung(data: &Path) -> Frame {
         let file = data.join("downloaded/lung.csv");
@@ -939,6 +1015,9 @@ fn vignette() -> Result<(), Box<dyn std::error::Error>> {
     let last = |name: &str| r7(*hr[name].values.last().unwrap());
     println!("{} average {} {} {} {}", k + 1, last("mean"), last("median"), last("lower"), last("upper"));
     end_block(&[4121]);
+
+    println!("{}", surv.check_survival_predictions(&x, &bartmachine::SurvivalPredictionsOptions::new().seed(1))?);
+    end_block(&[4134]);
 
     let risks_data = read_csv(&data.join("competing_risks.csv"));
     let x = risks_data.without(&["time", "cause"]).table()?;

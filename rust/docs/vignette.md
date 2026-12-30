@@ -951,7 +951,11 @@ If the predictive distribution is right, a central interval of *every* level con
 and 1 (Gneiting, Balabdaoui and Raftery 2007). [`Model::check_calibration`] computes the PIT of every row and tests its uniformity. For the
 cross-validated model of the automobile data:
 
-<!-- TODO rust calibration_automobile: R 1769 -->
+```rust
+let checking = bartmachine::CalibrationOptions::new().seed(1);
+println!("{}", bart_machine_cv.model.check_calibration(&x, &checking)?);
+```
+<!-- R: 1769 -->
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
@@ -963,7 +967,20 @@ errors, where a test of normal residuals does not apply, and for counts. We use 
 fits Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in
 `data/counts.csv`), vary more than a Poisson distribution allows:
 
-<!-- TODO rust calibration_counts: R 1790 -->
+```rust
+let count_data = read_csv(&data.join("counts.csv"));
+let (x_count, y_count) = (count_data.without(&["y"]).table()?, count_data.numbers("y"));
+let count_options = options.clone().seed(1).num_chains(4);
+let poisson = count_options.bart_machine_count(&x_count, &y_count, &bartmachine::WrapperOptions::new())?;
+let overdispersed = bartmachine::WrapperOptions::new().family(bartmachine::CountFamily::NegativeBinomial);
+let negative_binomial = count_options.bart_machine_count(&x_count, &y_count, &overdispersed)?;
+let calibration = poisson.check_calibration(&x_count, &checking)?;
+println!("{calibration}");
+std::fs::write("calibration_poisson.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+let calibration = negative_binomial.check_calibration(&x_count, &checking)?;
+std::fs::write("calibration_negative_binomial.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+```
+<!-- R: 1790 -->
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
 the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has $p = 0.90$, and the 95% intervals contain 94%.
@@ -984,7 +1001,10 @@ the 5% level and found overdispersed counts always.
 A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
 statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, [`Model::check_posterior_predictive`] gives:
 
-<!-- TODO rust posterior_predictive: R 1848 -->
+```rust
+println!("{}", poisson.check_posterior_predictive(&x_count, &bartmachine::PosteriorPredictiveOptions::new().seed(1))?);
+```
+<!-- R: 1848 -->
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
 (smallest $p$-value 0.79). `statistics` takes other choices, also a function of yours. By default the simulated responses are in sample, since
@@ -993,7 +1013,18 @@ out-of-fold ones, which need `k_folds` fits, found the same faults about equally
 To choose between models that differ in their noise, [`Model::log_predictive_density`] adds up the logarithms of the densities that the models of the
 other folds give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
 
-<!-- TODO rust log_density: R 1868 -->
+```rust
+let comparing = bartmachine::LogPredictiveDensityOptions::new().seed(1);
+let densities = [poisson.log_predictive_density(&x_count, &comparing)?.table, negative_binomial.log_predictive_density(&x_count, &comparing)?.table];
+let log_density = test_column(&densities.each_ref().map(|d| d.log_density[0]));
+let se = test_column(&densities.each_ref().map(|d| d.se[0]));
+let mean = test_column(&densities.each_ref().map(|d| d.mean[0]));
+println!("{:>17} {:>11} {:>8} {:>9} {:>3}", "", "log_density", "se", "mean", "n");
+for (i, name) in ["poisson", "negative_binomial"].iter().enumerate() {
+    println!("{name:>17} {:>11} {:>8} {:>9} {:>3}", log_density[i], se[i], mean[i], densities[i].n[0]);
+}
+```
+<!-- R: 1868 -->
 
 The same seed gives both models the same folds, so the two can be compared row by row: `pointwise` of a result has the log density of every one. The
 negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
@@ -1007,7 +1038,20 @@ chance: the same tree is fitted to the errors with random signs. For the automob
 example, the model is given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is
 $2 x_1$ plus 3 where $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 
-<!-- TODO rust error_regions: R 1890 -->
+```rust
+let region_data = read_csv(&data.join("error_regions.csv"));
+let x_region = region_data.without(&["x2", "x3", "y"]).table()?; // x1 alone
+let without_x2_x3 = options.clone().seed(1).num_chains(4).bart_machine(&x_region, &region_data.numbers("y"))?;
+let search_in = region_data.without(&["y"]).table()?;
+let searching = bartmachine::SystematicErrorRegionsOptions::new().search_in(&search_in).seed(1);
+let regions = without_x2_x3.check_systematic_error_regions(&x_region, &searching)?.table;
+let (mean_error, p_value) = (test_column(&regions.mean_error), test_column(&regions.p_value));
+println!("{:>27} {:>3} {:>10} {:>7}", "region", "n", "mean_error", "p_value");
+for (i, region) in regions.region.iter().enumerate() {
+    println!("{region:>27} {:>3} {:>10} {:>7}", regions.n[i], mean_error[i], p_value[i]);
+}
+```
+<!-- R: 1890 -->
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. [`Model::check_calibration`] finds nothing
 wrong with this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. `search_in` is what finds the region, as the errors do
@@ -1023,7 +1067,15 @@ nearest training row relative to the average distance between training rows, in 
 whose index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range.
 Three new cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
 
-<!-- TODO rust extrapolation: R 1921 -->
+```rust
+let mut new_cars = automobile.rows(&complete[..3]).without(&["log_price"]);
+for (name, values) in [("horsepower", [100.0, 200.0, 600.0]), ("width", [66.0, 66.0, 90.0])] {
+    let j = new_cars.names.iter().position(|n| n == name).unwrap();
+    new_cars.columns[j] = Column::Numbers(values.to_vec());
+}
+println!("{}", bart_machine_cv.model.check_extrapolation(&x, &new_cars.table()?, &bartmachine::ExtrapolationOptions::new())?);
+```
+<!-- R: 1921 -->
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
 narrow its interval. The text counts the training rows from 1, as R does; the table of the result counts them from 0.
@@ -1811,7 +1863,12 @@ println!("{}", ends(&model.calc_credible_intervals(&first_two, 0.95)?, 3));
 Whether the probabilities mean what they say is checked by [`Model::check_calibration`] (see *Calibration* above). For classification it compares the
 predicted probability of the target level with its observed share:
 
-<!-- TODO rust calibration_pima: R 3648 -->
+```rust
+let calibration = model.check_calibration(&x, &checking)?;
+println!("{calibration}");
+std::fs::write("calibration_pima.png", calibration.figure.as_ref().unwrap().png(800, 600, 1.0)?)?;
+```
+<!-- R: 3648 -->
 
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
 positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
@@ -1961,7 +2018,26 @@ covariates that the adjustment balances, and no unmeasured confounder. [`Wrapper
 the third, which no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of
 the average effect (ATE), and the observed covariates as benchmarks:
 
-<!-- TODO rust causal_assumptions: R 3953 3962 3970 -->
+```rust
+let assumptions = causal.check_causal_assumptions(&x, &bartmachine::CausalAssumptionsOptions::new().seed(1))?;
+let balance = &assumptions.balance;
+let (difference, weighted) = (test_column(&balance.difference), test_column(&balance.weighted_difference));
+println!("{:>9} {:>12} {:>19}", "covariate", "difference", "weighted_difference");
+for (i, covariate) in balance.covariate.iter().enumerate() {
+    println!("{covariate:>9} {:>12} {:>19}", difference[i], weighted[i]);
+}
+let ate = &assumptions.sensitivity; // its first row
+println!("\nestimate    lower strength_estimate strength_interval");
+println!("{} {} {:>17} {:>17}\n", r7(ate.estimate[0]), r7(ate.lower[0]), r7(ate.strength_estimate[0]), r7(ate.strength_interval[0]));
+let benchmarks = &assumptions.benchmarks;
+let (difference, effect, bias) = (test_column(&benchmarks.difference), test_column(&benchmarks.effect), test_column(&benchmarks.bias));
+println!("{:>9} {:>11} {:>9} {:>11}", "covariate", "difference", "effect", "bias");
+for (i, covariate) in benchmarks.covariate.iter().enumerate() {
+    println!("{covariate:>9} {:>11} {:>9} {:>11}", difference[i], effect[i], bias[i]);
+}
+std::fs::write("causal_sensitivity.png", assumptions.figures.as_ref().unwrap().sensitivity.png(800, 600, 1.0)?)?;
+```
+<!-- R: 3953 3962 3970 -->
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
 it is. Before weighting, the means of $x_1$ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves
@@ -2099,7 +2175,10 @@ Women die at about two thirds of the rate of men.
 
 **Checking the predictions.** [`WrapperModel::check_survival_predictions`] predicts every patient out of fold and compares with what happened:
 
-<!-- TODO rust survival_predictions: R 4134 -->
+```rust
+println!("{}", surv.check_survival_predictions(&x, &bartmachine::SurvivalPredictionsOptions::new().seed(1))?);
+```
+<!-- R: 4134 -->
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
