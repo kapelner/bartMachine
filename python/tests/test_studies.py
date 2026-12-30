@@ -157,7 +157,7 @@ def test_fit_cv_is_rs(case, name):
 NOISE = {"heteroskedastic_cvs": [False, True], "num_variance_trees": 5}
 NOISE_CASES = {"cv_density": {"loss_function": "log_density"}, "density_bayesopt": {"loss_function": "log_density", "search": "bayesopt", "search_budget": 6},
                "cv_hetero": NOISE, "hetero_random": {**NOISE, "search": "random", "search_budget": 2, "loss_function": "rmse"},
-               "cv_all_hetero": {"heteroskedastic": True, "num_variance_trees": 5}}
+               "cv_all_hetero": {"heteroskedastic": True, "num_variance_trees": 5}, "cv_hetero_prior": {**NOISE, "variance_prior_sd": 0.5}}
 
 
 @pytest.mark.parametrize("name", NOISE_CASES)
@@ -181,7 +181,8 @@ def test_the_noise_in_cross_validation_is_rs(case, name):
 def test_log_densities_in_k_fold_cv_are_rs(case):
     if case.classification:
         return
-    for name, given in (("k_fold_density", {}), ("k_fold_hetero", {"heteroskedastic": True, "num_variance_trees": 5})):
+    for name, given in (("k_fold_density", {}), ("k_fold_hetero", {"heteroskedastic": True, "num_variance_trees": 5}),
+                        ("k_fold_hetero_prior", {"heteroskedastic": True, "num_variance_trees": 5, "variance_prior_sd": 0.5})):
         cv = bartmachine.k_fold_cv(case.X, case.y, k_folds=5, loss_function="log_density", num_trees=10, **given, **case.options)
         case.expected.check(f"{name}.y_hat", cv.predictions)
         case.expected.check(f"{name}.folds", cv.folds + 1)

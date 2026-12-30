@@ -31,7 +31,8 @@ class CvOptions(c.Structure):
 
 class ExtendedOptions(c.Structure):
     _fields_ = [("size", c.c_size_t), ("linear_covariates", ptr), ("num_linear_covariates", i32), ("random_intercepts", c.c_char_p), ("y_upper", ptr),
-                ("heteroskedastic", i32), ("num_variance_trees", i32), ("ordinal_link", i32), ("prob_rule", f64)]
+                ("heteroskedastic", i32), ("num_variance_trees", i32), ("ordinal_link", i32), ("prob_rule", f64),
+                ("variance_prior_sd", f64)]  # added in 2.4.0: the tests with a struct of their own that lacks it are programs compiled before
 
 
 class MulticlassOptions(c.Structure):

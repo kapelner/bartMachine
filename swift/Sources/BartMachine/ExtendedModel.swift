@@ -26,6 +26,9 @@ public struct ExtendedOptions: Sendable {
     public var heteroskedastic: Bool
     /// The number of trees of the forest of the variance.
     public var numVarianceTrees: Int
+    /// How much the standard deviation s(x) of the noise may vary a priori: the prior standard deviation of log s^2(x), from 0.01 to 10 (1.5). With a probability of about
+    /// 95% s(x) is a priori within a factor of exp(variancePriorSd) of the prior estimate of sigma: 4.5 for 1.5, 2.1 for 0.75. Heteroskedastic models only.
+    public var variancePriorSd: Double
     /// The link of an ordinal model.
     public var ordinalLink: OrdinalLink
     /// The probability above which the confusion matrix of ``ExtendedModel/summary()`` predicts the positive class. Classification only.
@@ -42,6 +45,7 @@ public struct ExtendedOptions: Sendable {
         let e = Self.defaults()
         heteroskedastic = e.heteroskedastic != 0
         numVarianceTrees = Int(e.num_variance_trees)
+        variancePriorSd = e.variance_prior_sd
         ordinalLink = OrdinalLink(rawValue: e.ordinal_link) ?? .probit
         probRuleClass = e.prob_rule
     }
@@ -63,6 +67,7 @@ public struct ExtendedOptions: Sendable {
         e.num_variance_trees = Int32(clamping: numVarianceTrees)
         e.ordinal_link = ordinalLink.rawValue
         e.prob_rule = probRuleClass
+        e.variance_prior_sd = variancePriorSd
         let count = linearCovariates.count, hasGroups = randomIntercepts != nil, hasUpper = upper != nil
         return try withCStrings(linearCovariates + (randomIntercepts.map { [$0] } ?? [])) { names in
             try ((upper ?? []) + [0]).withUnsafeBufferPointer { ends in

@@ -969,6 +969,7 @@ bart::ExtendedFitOptions extended_options_of(const val& given, const val& extend
   if (has("y_upper")) o.y_upper = numbers_of<double>(extended["y_upper"]);
   if (has("heteroskedastic")) set("heteroskedastic", o.heteroskedastic, extended["heteroskedastic"]);
   if (has("num_variance_trees")) set("num_variance_trees", o.num_variance_trees, extended["num_variance_trees"]);
+  if (has("variance_prior_sd")) set("variance_prior_sd", o.variance_prior_sd, extended["variance_prior_sd"]);
   if (has("ordinal_link")) set("ordinal_link", o.ordinal_link, extended["ordinal_link"]);
   if (has("labels")) o.labels = emscripten::vecFromJSArray<std::string>(extended["labels"]);
   if (has("prob_rule")) set("prob_rule", o.prob_rule, extended["prob_rule"]);

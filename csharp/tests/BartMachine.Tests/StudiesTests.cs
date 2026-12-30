@@ -140,6 +140,7 @@ public class StudiesTests
             ["density_bayesopt"] = Grid(true) with { LossFunction = CvLoss.LogDensity, Search = CvSearch.Bayesopt, SearchBudget = 6 },
             ["cv_hetero"] = noise,
             ["hetero_random"] = noise with { Search = CvSearch.Random, SearchBudget = 2, LossFunction = CvLoss.Rmse },
+            ["cv_hetero_prior"] = noise with { VariancePriorSd = 0.5 },
             ["cv_all_hetero"] = Grid(true) with { Heteroskedastic = true, NumVarianceTrees = 5 },
         };
         foreach (var (name, options) in cases)
@@ -201,6 +202,9 @@ public class StudiesTests
             expected.All("k_fold_density.", name => KFold(density, name));
             CrossValidation hetero = Bart.KFoldCv(r.Data, r.Response, r.Options, one, 5, Threads, lossFunction: CvLoss.LogDensity, heteroskedastic: true, numVarianceTrees: 5);
             expected.All("k_fold_hetero.", name => KFold(hetero, name));
+            CrossValidation prior = Bart.KFoldCv(r.Data, r.Response, r.Options, one, 5, Threads, lossFunction: CvLoss.LogDensity, heteroskedastic: true, numVarianceTrees: 5,
+                variancePriorSd: 0.5);
+            expected.All("k_fold_hetero_prior.", name => KFold(prior, name));
             Assert.Equal(-hetero.LogDensity![0], hetero.OosError[0]);
             NoiseCases(r, first, expected);
         }

@@ -59,6 +59,7 @@ public class ExtendedTests
             "ordinal" => Ordinal(new() { LinearCovariates = ["x2"] }),
             "ordinal_cloglog" => Ordinal(new() { OrdinalLink = OrdinalLink.Cloglog }),
             "heteroskedastic" => Of(Y, new() { Heteroskedastic = true, NumVarianceTrees = 5 }),
+            "heteroskedastic_prior" => Of(Y, new() { Heteroskedastic = true, NumVarianceTrees = 5, VariancePriorSd = 0.5 }),
             "of_log" => Of(Numbers("time"), new(), ResponseTransform.Log),
             "of_log_mixed" => Of(Numbers("time"), new() { LinearCovariates = ["x2"], RandomIntercepts = "g", Heteroskedastic = true, NumVarianceTrees = 5 }, ResponseTransform.Log),
             _ => throw new ArgumentException(name),
@@ -80,6 +81,7 @@ public class ExtendedTests
     [InlineData("ordinal")]
     [InlineData("ordinal_cloglog")]
     [InlineData("heteroskedastic")]
+    [InlineData("heteroskedastic_prior")]
     [InlineData("of_log")]
     [InlineData("of_log_mixed")]
     public void TheConvergenceDiagnosticsAreOfTheWholeModel(string name)
@@ -109,6 +111,7 @@ public class ExtendedTests
     [InlineData("ordinal", ModelKind.Ordinal)]
     [InlineData("ordinal_cloglog", ModelKind.Ordinal)]
     [InlineData("heteroskedastic", ModelKind.Heteroskedastic)]
+    [InlineData("heteroskedastic_prior", ModelKind.Heteroskedastic)]
     [InlineData("of_log", ModelKind.LogResponse)]
     [InlineData("of_log_mixed", ModelKind.LogResponse)]
     public void TheExtendedModelsAreRs(string name, ModelKind kind)
@@ -130,7 +133,7 @@ public class ExtendedTests
             Assert.Equal(file, m.ToBytes());
             Assert.Equal((kind, 100, name == "mixed_class"), (m.Kind, m.NumDraws, m.IsClassification));
             Assert.Equal(name is "censored" or "interval", m.IsCensored);
-            Assert.Equal(name is "heteroskedastic" or "of_log_mixed", m.IsHeteroskedastic);
+            Assert.Equal(name is "heteroskedastic" or "heteroskedastic_prior" or "of_log_mixed", m.IsHeteroskedastic);
             Assert.Equal(kind == ModelKind.LogResponse, m.IsLogResponse);
             Assert.Equal(kind == ModelKind.Ordinal ? Labels : m.IsClassification ? ["1", "0"] : [], m.Labels);
             Assert.Equal(mixed ? "g" : null, m.RandomIntercepts);
@@ -249,6 +252,26 @@ public class ExtendedTests
         Assert.Equal(best.CvStats.Vector("heteroskedastic")[0] == 1, best.Model.IsHeteroskedastic);
         using CvFit<BartModel> same = Bart.BartMachineCV(All(), time, options, noise, 2);
         Assert.True(same.Model is null && same.Extended!.IsLogResponse);
+    }
+
+    [Fact]
+    public void ThePriorOfTheVarianceForest()
+    {
+        ExtendedModel Of(double sd) => Bart.BartMachineExtended(All(), Y, Options, new() { Heteroskedastic = true, NumVarianceTrees = 5, VariancePriorSd = sd }, 2);
+        Assert.Equal(1.5, new ExtendedOptions().VariancePriorSd);
+        using (ExtendedModel same = Of(1.5), other = Fit("heteroskedastic_prior", 2))
+        {
+            Assert.Equal(File.ReadAllBytes(Path.Combine(Folder, "heteroskedastic.bart")), same.ToBytes());
+            Assert.False(same.SummaryValues().Values.ContainsKey("variance_prior_sd"));
+            Assert.Equal([0.5], other.SummaryValues().Values.Vector("variance_prior_sd"));
+        }
+        foreach (double wrong in new[] { 0, 0.001, 11, double.NaN })
+        {
+            Refused("between 0.01 and 10", () => Of(wrong));
+        }
+        Refused("needs heteroskedastic", () => Bart.BartMachineExtended(All(), Y, Options, new() { RandomIntercepts = "g", VariancePriorSd = 0.5 }));
+        Refused("needs heteroskedastic", () => Bart.KFoldCv(All(), Y, Options, new Grid(), 3, variancePriorSd: 0.5));
+        Refused("needs heteroskedastic", () => Bart.BartMachineCV(All(), Y, Options, new() { VariancePriorSd = 0.5 }));
     }
 
     [Fact]

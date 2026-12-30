@@ -462,6 +462,10 @@ void check_stored_kind(const StoredModel& m) {
       if (heteroskedastic) {
         model_file_require(m.forest("variance").num_samples == num_samples, "the variance forest has other samples than the model");
       }
+      if (m.numbers.count("variance_prior_sd") == 1) {  // the prior of the variance forest (2.4.0); absent: the default, 1.5
+        const std::vector<double>& sd = m.numbers.at("variance_prior_sd");
+        model_file_require(heteroskedastic && sd.size() == 1 && sd[0] > 0 && std::isfinite(sd[0]), "\"variance_prior_sd\" must be positive, for a heteroskedastic model");
+      }
       if (m.kind == ModelKind::log_response) {
         const auto censored = m.numbers.find("censored");
         model_file_require(num_levels == 0 && !m.forest(main).classification && (censored == m.numbers.end() || censored->second == std::vector<double>{0}),

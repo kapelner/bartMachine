@@ -1806,7 +1806,8 @@ export function createApi(core, io) {
 
   // R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, nonparametric_errors
   async function bartMachineExtended(x, y, options = {}) {
-    const own = ["linearCovariates", "randomIntercepts", "censored", "yUpper", "heteroskedastic", "numVarianceTrees", "probRuleClass", "printTreeIllustrations"];
+    const own = ["linearCovariates", "randomIntercepts", "censored", "yUpper", "heteroskedastic", "numVarianceTrees", "variancePriorSd", "probRuleClass",
+      "printTreeIllustrations"];
     const drawn = illustrationsAsked(options);
     const p = problem(x, y, options, own);
     const extended = parts(options, p.names);
@@ -1819,7 +1820,8 @@ export function createApi(core, io) {
       }
       extended.y_upper = Float64Array.from(flags, (flag, i) => (flag ? Infinity : response[i]));
     } else if (isGiven(options.yUpper)) extended.y_upper = vector("yUpper", options.yUpper, p.rows);
-    for (const [name, key, type] of [["heteroskedastic", "heteroskedastic", "boolean"], ["numVarianceTrees", "num_variance_trees", "number"], ["probRuleClass", "prob_rule", "number"]]) {
+    for (const [name, key, type] of [["heteroskedastic", "heteroskedastic", "boolean"], ["numVarianceTrees", "num_variance_trees", "number"],
+      ["variancePriorSd", "variance_prior_sd", "number"], ["probRuleClass", "prob_rule", "number"]]) {
       if (!isGiven(options[name])) continue;
       if (typeof options[name] !== type) throw new TypeError(`${name} must be a ${type}`);
       extended[key] = options[name];
@@ -2051,10 +2053,11 @@ export function createApi(core, io) {
     return [Int32Array.from(folds, (f) => f - 1), rest];
   };
 
-  // The options heteroskedastic and numVarianceTrees of kFoldCv() and bartMachineCV() as the core takes them
+  // The options heteroskedastic, numVarianceTrees and variancePriorSd of kFoldCv() and bartMachineCV() as the core takes them
   function varianceForest(options) {
     const forest = {};
-    for (const [name, key, type] of [["heteroskedastic", "heteroskedastic", "boolean"], ["numVarianceTrees", "num_variance_trees", "number"]]) {
+    for (const [name, key, type] of [["heteroskedastic", "heteroskedastic", "boolean"], ["numVarianceTrees", "num_variance_trees", "number"],
+      ["variancePriorSd", "variance_prior_sd", "number"]]) {
       if (!isGiven(options[name])) continue;
       if (typeof options[name] !== type) throw new TypeError(`${name} must be a ${type}`);
       forest[key] = options[name];
@@ -2063,9 +2066,10 @@ export function createApi(core, io) {
   }
 
   async function kFoldCv(x, y, grid = {}, options = {}) {
-    const own = ["kFolds", "foldsVec", "lossFunction", "probRuleClass", "heteroskedastic", "numVarianceTrees"];
+    const own = ["kFolds", "foldsVec", "lossFunction", "probRuleClass", "heteroskedastic", "numVarianceTrees", "variancePriorSd"];
     const ordinal = isOrdinal(options), forest = varianceForest(options);
-    if (ordinal && forest.heteroskedastic) throw invalid("heteroskedastic needs a numeric response");
+    const ofNoise = forest.heteroskedastic || forest.variance_prior_sd !== undefined; // the engine refuses the prior without heteroskedastic models
+    if (ordinal && ofNoise) throw invalid("heteroskedastic needs a numeric response");
     let names, points;
     if (Array.isArray(grid)) {
       // a list of points, e.g. to pair nu and q as R's nu_q_cvs
@@ -2104,9 +2108,9 @@ export function createApi(core, io) {
       };
     }
     const p = problem(x, y, options, [...ORDINAL_OPTIONS, ...own]);
-    if (forest.heteroskedastic && p.classes !== null) throw invalid("heteroskedastic needs a numeric response");
+    if (ofNoise && p.classes !== null) throw invalid("heteroskedastic needs a numeric response");
     const given = [columns, points.length, foldsOf(options.foldsVec, kFolds), kFolds, lossOf(options.lossFunction ?? "brier", LOSSES)];
-    const [folds, r] = withoutFolds(await run(options, (report) => (forest.heteroskedastic
+    const [folds, r] = withoutFolds(await run(options, (report) => (ofNoise
       ? core.regression_k_fold_cv(...p.args, report, forest, ...given)
       : core.k_fold_cv(...p.args, report, ...given, Number(options.probRuleClass ?? 0.5)))));
     const kinds = "check_loss" in r ? ["check_loss", "PseudoR1", "share_below"] : p.classes === null ? ["L1_err", "L2_err", "rmse", "PseudoRsq"] : ["misclassification_error", "brier_score", "log_loss"];
@@ -2125,7 +2129,7 @@ export function createApi(core, io) {
   }
 
   const CV_OPTIONS = ["numTreesCvs", "kCvs", "nuQCvs", "alphaCvs", "numCutsCvs", "sampleKCvs", "sparseCvs", "heteroskedasticCvs", "kFolds", "foldsVec", "lossFunction", "probRuleClass", "search",
-    "searchBudget", "cvChainShare", "shareModels", "heteroskedastic", "numVarianceTrees"];
+    "searchBudget", "cvChainShare", "shareModels", "heteroskedastic", "numVarianceTrees", "variancePriorSd"];
 
   // The options of R's bartMachineCV() besides those of the model as the core takes them; one that is not given has the engine's default
   function cvOptions(options, ordinal) {
@@ -2174,7 +2178,7 @@ export function createApi(core, io) {
       if (options[name] !== undefined && options[name] !== null) throw new TypeError(`${name} is chosen by the cross-validation: give its values as ${instead}`);
     }
     const ordinal = isOrdinal(options);
-    const { num_variance_trees: numVarianceTrees } = varianceForest(options);
+    const { heteroskedastic: _, ...forest } = varianceForest(options);
     const cv = cvOptions(options, ordinal);
     const several = !ordinal && multiclassLabels(y, options.classification, options.positiveClass), drawn = illustrationsAsked(options, several);
     let tried, fitted, make;
@@ -2192,8 +2196,9 @@ export function createApi(core, io) {
       refuseMulticlassOptions(options);
       const p = problem(x, y, options, [...CV_OPTIONS, "printTreeIllustrations", ...ORDINAL_OPTIONS, ...Object.keys(MULTICLASS_OPTIONS)]);
       tried = () => core.cv_try_messages(p.args[2], p.engine, cv);
-      if (p.classes === null && cv.heteroskedastic_cvs?.includes(1)) { // the chosen model is then of one of two kinds
-        const forest = numVarianceTrees === undefined ? {} : { num_variance_trees: numVarianceTrees };
+      const prior = forest.variance_prior_sd !== undefined; // which the engine refuses without heteroskedastic models
+      if (prior && p.classes !== null) throw invalid("variancePriorSd needs a numeric response");
+      if (p.classes === null && (prior || cv.heteroskedastic_cvs?.includes(1))) { // the chosen model is then of one of two kinds
         fitted = (report) => core.fit_regression_cv(...p.args, report, forest, cv, p.whole);
         make = (model, extended) => (extended ? new ExtendedModel(model, null, p.names) : new BartMachine(model, null));
       } else if (options.responseTransform === "log") {

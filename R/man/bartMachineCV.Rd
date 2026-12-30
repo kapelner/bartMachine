@@ -159,7 +159,8 @@ giving both is an error. As with \code{num_cuts_cvs}, a \code{search} is run wit
 \code{heteroskedastic = TRUE} (see \code{\link{bartMachine}}), whose variance depends on the predictors. The latter have no prior on \eqn{\sigma^2}, so they are tried
 with the first pair of \code{nu_q_cvs} only, and the values in \code{cv_stats} mean nothing for them. If \code{loss_function} is not given it is then
 \code{"log_density"}, as the RMSE cannot tell whether the variance is modelled well. Default is \code{NULL}: \code{heteroskedastic} is not cross-validated. One value is
-the same as giving \code{heteroskedastic} through \code{\dots}; giving both is an error.}
+the same as giving \code{heteroskedastic} through \code{\dots}; giving both is an error. \code{num_variance_trees} and \code{variance_prior_sd} in \code{\dots} are used by
+the heteroskedastic models.}
 }
 \value{
 Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''

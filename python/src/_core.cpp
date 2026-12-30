@@ -469,6 +469,7 @@ bart::ExtendedFitOptions extended_options(const py::dict& given, const py::dict&
   set("y_upper", o.y_upper);
   set("heteroskedastic", o.heteroskedastic);
   set("num_variance_trees", o.num_variance_trees);
+  set("variance_prior_sd", o.variance_prior_sd);
   set("ordinal_link", o.ordinal_link);
   set("labels", o.labels);
   set("prob_rule", o.prob_rule);

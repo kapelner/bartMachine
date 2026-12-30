@@ -29,6 +29,9 @@ class TestExtended < Minitest::Test
     "ordinal" => ["ordinal", ->(**o) { BartMachine.bart_machine_ordinal(X, LEVELS, %w[low mid high], linear_covariates: ["x2"], **o) }],
     "ordinal_cloglog" => ["ordinal", ->(**o) { BartMachine.bart_machine_ordinal(X, LEVELS, %w[low mid high], ordinal_link: "cloglog", **o) }],
     "heteroskedastic" => ["heteroskedastic", ->(**o) { BartMachine.bart_machine_extended(X, Y, heteroskedastic: true, num_variance_trees: 5, **o) }],
+    "heteroskedastic_prior" => ["heteroskedastic", lambda do |**o|
+      BartMachine.bart_machine_extended(X, Y, heteroskedastic: true, num_variance_trees: 5, variance_prior_sd: 0.5, **o)
+    end],
     "of_log" => ["log_response", ->(**o) { BartMachine.bart_machine(X, DATA["time"], response_transform: "log", **o) }],
     "of_log_mixed" => ["log_response", lambda do |**o|
       BartMachine.bart_machine_extended(X, DATA["time"], response_transform: :log, linear_covariates: ["x2"], random_intercepts: "g", heteroskedastic: true,
@@ -50,6 +53,20 @@ class TestExtended < Minitest::Test
   end
 
   def same_text(name, text) = assert_equal(TEXTS.fetch(name).chomp, text.gsub(/built in [0-9.e-]+ secs on [0-9]+ cores?,/, "built in <time> secs on 2 cores,").chomp, name)
+
+  def test_the_prior_of_the_variance_forest
+    fit = ->(sd) { BartMachine.bart_machine_extended(X, Y, heteroskedastic: true, num_variance_trees: 5, variance_prior_sd: sd, **OPTIONS) }
+    same = fit.call(1.5)
+    assert_equal File.binread(File.join(FOLDER, "heteroskedastic.bart")), same.to_bytes
+    refute same.summary_values.key?("variance_prior_sd")
+    assert_equal 0.5, fit.call(0.5).summary_values["variance_prior_sd"]
+    [0, 0.001, 11, Float::NAN].each { |wrong| assert_match(/between 0.01 and 10/, assert_raises(ArgumentError) { fit.call(wrong) }.message) }
+    few = { num_burn_in: 5, num_samples: 10, num_chains: 1, seed: 1, variance_prior_sd: 0.5 }
+    [-> { BartMachine.bart_machine_extended(X, Y, random_intercepts: "g", **few) }, -> { BartMachine.k_fold_cv(X, Y, **few) },
+     -> { BartMachine.bart_machine_cv(X, Y, num_trees_cvs: [5], k_cvs: [2], **few) }].each do |call|
+      assert_match(/needs heteroskedastic/, assert_raises(ArgumentError) { call.call }.message)
+    end
+  end
 
   MODELS.each do |name, (kind, fit)|
     define_method("test_#{name}_is_rs") do

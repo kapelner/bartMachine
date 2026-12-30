@@ -453,6 +453,7 @@ int main(void) {
   FIELD(bart_extended_options, num_variance_trees);
   FIELD(bart_extended_options, ordinal_link);
   FIELD(bart_extended_options, prob_rule);
+  FIELD(bart_extended_options, variance_prior_sd);
   printf("bart_bcf_options %zu\n", sizeof(bart_bcf_options));
   FIELD(bart_bcf_options, size);
   FIELD(bart_bcf_options, num_effect_trees);

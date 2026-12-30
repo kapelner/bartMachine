@@ -430,8 +430,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // bart_cross_validate_cpp
-Rcpp::NumericMatrix bart_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, std::vector<int> fold, int num_folds, Rcpp::NumericMatrix grid, bool share_models, int num_cores, bool verbose, int variance_trees, bool log_response, bool density);
-RcppExport SEXP _bartMachine_bart_cross_validate_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP foldSEXP, SEXP num_foldsSEXP, SEXP gridSEXP, SEXP share_modelsSEXP, SEXP num_coresSEXP, SEXP verboseSEXP, SEXP variance_treesSEXP, SEXP log_responseSEXP, SEXP densitySEXP) {
+Rcpp::NumericMatrix bart_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, std::vector<int> fold, int num_folds, Rcpp::NumericMatrix grid, bool share_models, int num_cores, bool verbose, int variance_trees, bool log_response, bool density, double variance_prior_sd);
+RcppExport SEXP _bartMachine_bart_cross_validate_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP foldSEXP, SEXP num_foldsSEXP, SEXP gridSEXP, SEXP share_modelsSEXP, SEXP num_coresSEXP, SEXP verboseSEXP, SEXP variance_treesSEXP, SEXP log_responseSEXP, SEXP densitySEXP, SEXP variance_prior_sdSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -448,13 +448,14 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< int >::type variance_trees(variance_treesSEXP);
     Rcpp::traits::input_parameter< bool >::type log_response(log_responseSEXP);
     Rcpp::traits::input_parameter< bool >::type density(densitySEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_cross_validate_cpp(x, y, settings, prior, fold, num_folds, grid, share_models, num_cores, verbose, variance_trees, log_response, density));
+    Rcpp::traits::input_parameter< double >::type variance_prior_sd(variance_prior_sdSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_cross_validate_cpp(x, y, settings, prior, fold, num_folds, grid, share_models, num_cores, verbose, variance_trees, log_response, density, variance_prior_sd));
     return rcpp_result_gen;
 END_RCPP
 }
 // bart_search_hyperparameters_cpp
-Rcpp::NumericMatrix bart_search_hyperparameters_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, std::vector<int> fold, int num_folds, Rcpp::NumericMatrix ranges, std::string method, int budget, std::string loss, double prob_rule, int seed, bool share_models, int num_cores, bool verbose, int variance_trees, bool log_response);
-RcppExport SEXP _bartMachine_bart_search_hyperparameters_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP foldSEXP, SEXP num_foldsSEXP, SEXP rangesSEXP, SEXP methodSEXP, SEXP budgetSEXP, SEXP lossSEXP, SEXP prob_ruleSEXP, SEXP seedSEXP, SEXP share_modelsSEXP, SEXP num_coresSEXP, SEXP verboseSEXP, SEXP variance_treesSEXP, SEXP log_responseSEXP) {
+Rcpp::NumericMatrix bart_search_hyperparameters_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior, std::vector<int> fold, int num_folds, Rcpp::NumericMatrix ranges, std::string method, int budget, std::string loss, double prob_rule, int seed, bool share_models, int num_cores, bool verbose, int variance_trees, bool log_response, double variance_prior_sd);
+RcppExport SEXP _bartMachine_bart_search_hyperparameters_cpp(SEXP xSEXP, SEXP ySEXP, SEXP settingsSEXP, SEXP priorSEXP, SEXP foldSEXP, SEXP num_foldsSEXP, SEXP rangesSEXP, SEXP methodSEXP, SEXP budgetSEXP, SEXP lossSEXP, SEXP prob_ruleSEXP, SEXP seedSEXP, SEXP share_modelsSEXP, SEXP num_coresSEXP, SEXP verboseSEXP, SEXP variance_treesSEXP, SEXP log_responseSEXP, SEXP variance_prior_sdSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -475,7 +476,8 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< bool >::type verbose(verboseSEXP);
     Rcpp::traits::input_parameter< int >::type variance_trees(variance_treesSEXP);
     Rcpp::traits::input_parameter< bool >::type log_response(log_responseSEXP);
-    rcpp_result_gen = Rcpp::wrap(bart_search_hyperparameters_cpp(x, y, settings, prior, fold, num_folds, ranges, method, budget, loss, prob_rule, seed, share_models, num_cores, verbose, variance_trees, log_response));
+    Rcpp::traits::input_parameter< double >::type variance_prior_sd(variance_prior_sdSEXP);
+    rcpp_result_gen = Rcpp::wrap(bart_search_hyperparameters_cpp(x, y, settings, prior, fold, num_folds, ranges, method, budget, loss, prob_rule, seed, share_models, num_cores, verbose, variance_trees, log_response, variance_prior_sd));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -2013,8 +2015,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"_bartMachine_bart_permuted_inclusion_cpp", (DL_FUNC) &_bartMachine_bart_permuted_inclusion_cpp, 8},
     {"_bartMachine_bart_permuted_fit_cpp", (DL_FUNC) &_bartMachine_bart_permuted_fit_cpp, 12},
     {"_bartMachine_bart_ols_leverages_cpp", (DL_FUNC) &_bartMachine_bart_ols_leverages_cpp, 1},
-    {"_bartMachine_bart_cross_validate_cpp", (DL_FUNC) &_bartMachine_bart_cross_validate_cpp, 13},
-    {"_bartMachine_bart_search_hyperparameters_cpp", (DL_FUNC) &_bartMachine_bart_search_hyperparameters_cpp, 17},
+    {"_bartMachine_bart_cross_validate_cpp", (DL_FUNC) &_bartMachine_bart_cross_validate_cpp, 14},
+    {"_bartMachine_bart_search_hyperparameters_cpp", (DL_FUNC) &_bartMachine_bart_search_hyperparameters_cpp, 18},
     {"_bartMachine_bart_select_variables_cpp", (DL_FUNC) &_bartMachine_bart_select_variables_cpp, 2},
     {"_bartMachine_bart_cross_validate_selection_cpp", (DL_FUNC) &_bartMachine_bart_cross_validate_selection_cpp, 13},
     {"_bartMachine_bart_prior_variance_cpp", (DL_FUNC) &_bartMachine_bart_prior_variance_cpp, 4},

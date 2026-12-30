@@ -76,7 +76,7 @@ The page MLJ of the manual shows cross-validation, tuning with `TunedModel`, cla
 
 | R | Here |
 |---|---|
-| `k_fold_cv()` | `k_fold_cv(X, y; grid, k_folds, folds_vec, loss_function, prob_rule_class, heteroskedastic, num_variance_trees)`: out-of-fold predictions, R's errors, the folds and `best` |
+| `k_fold_cv()` | `k_fold_cv(X, y; grid, k_folds, folds_vec, loss_function, prob_rule_class, heteroskedastic, num_variance_trees, variance_prior_sd)`: out-of-fold predictions, R's errors, the folds and `best` |
 | `bartMachineCV()` | `bart_machine_cv(X, y; num_trees_cvs, k_cvs, nu_q_cvs, ..., search = :bayesopt, search_budget)`: `model`, `cv_stats`, `folds`, `cv_trials` |
 | `var_selection_by_permute_cv()` | `var_selection_by_permute_cv(X, y; k_folds)`: `best_method`, `important_vars_cv`, `error_by_method`, `folds` |
 | `get_var_counts_over_chain(type = "trees")` | `get_var_counts_over_chain(model; type = :trees)`, `get_var_props_over_chain(model; type = :trees)` |

@@ -28,7 +28,7 @@ function result = kFoldCv(X, y, grid, varargin)
 %                     For regression 'rmse' (the default) or 'log_density', minus the mean log predictive density, which judges the whole predictive
 %                     distribution and not only the mean; the models of the folds then have other seeds, as in R
 %     'Heteroskedastic'  true for regressions with a noise whose standard deviation depends on the predictors, by a forest of 'NumVarianceTrees' (50)
-%                     trees, as in bartmachine.bartMachineExtended; Nu and Q have no effect on them
+%                     trees with the prior 'VariancePriorSd' (1.5), as in bartmachine.bartMachineExtended; Nu and Q have no effect on them
 %     'ProbRuleClass'  the probability above which the class is predicted (0.5)
 %
 %   An ordinal response is an ordinal categorical, or any y with its values from the lowest to the highest as 'Levels'; the options of
@@ -39,7 +39,8 @@ function result = kFoldCv(X, y, grid, varargin)
 %   See also bartmachine.bartMachineCV, bartmachine.bartMachine.
 if nargin < 3 || isempty(grid), grid = struct(); end
 if ~isstruct(grid) || isempty(grid), error('bartmachine:type', 'the grid must be a struct'); end
-own = struct('KFolds', 5, 'FoldsVec', [], 'LossFunction', 'brier', 'ProbRuleClass', 0.5, 'Heteroskedastic', false, 'NumVarianceTrees', []);
+own = struct('KFolds', 5, 'FoldsVec', [], 'LossFunction', 'brier', 'ProbRuleClass', 0.5, 'Heteroskedastic', false, 'NumVarianceTrees', [], ...
+             'VariancePriorSd', []);
 ordinal = bartmachine.internal.isOrdinal(y, varargin);
 if ordinal
     own.LossFunction = 'rps';
@@ -48,7 +49,8 @@ else
     [columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, own);
 end
 heteroskedastic = ~isempty(call.Heteroskedastic) && logical(call.Heteroskedastic);
-if heteroskedastic && (ordinal || ~isempty(classes)), bartmachine.internal.fail('Heteroskedastic needs a numeric response'); end
+ofNoise = heteroskedastic || ~isempty(call.VariancePriorSd);  % the engine refuses the prior without heteroskedastic models
+if ofNoise && (ordinal || ~isempty(classes)), bartmachine.internal.fail('Heteroskedastic needs a numeric response'); end
 allowed = {'K', 'Q', 'Nu', 'Alpha', 'NumTrees'};
 names = fieldnames(grid);
 points = struct();
@@ -105,10 +107,11 @@ if ordinal
 end
 command = 'cv';
 last = double(call.ProbRuleClass);
-if heteroskedastic
+if ofNoise
     command = 'xcv';
-    last = struct('heteroskedastic', 1);
+    last = struct('heteroskedastic', double(heteroskedastic));
     if ~isempty(call.NumVarianceTrees), last.num_variance_trees = double(call.NumVarianceTrees); end
+    if ~isempty(call.VariancePriorSd), last.variance_prior_sd = double(call.VariancePriorSd); end
 end
 r = bartmachine.internal.bartmex(command, columns, numbers, engine, given, double(call.FoldsVec(:)'), call.KFolds, ...
                                  bartmachine.internal.lossCode(call.LossFunction, false), last);

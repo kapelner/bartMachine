@@ -164,6 +164,7 @@ class StudiesTest {
         cases.put("cv_hetero", grid(true).heteroskedasticCvs(false, true).numVarianceTrees(5).build());
         cases.put("hetero_random", grid(true).heteroskedasticCvs(false, true).numVarianceTrees(5).search(CvOptions.Search.RANDOM).searchBudget(2)
                 .lossFunction(CvOptions.Loss.RMSE).build());
+        cases.put("cv_hetero_prior", grid(true).heteroskedasticCvs(false, true).numVarianceTrees(5).variancePriorSd(0.5).build());
         cases.put("cv_all_hetero", grid(true).heteroskedastic(true).numVarianceTrees(5).build());
         for (Map.Entry<String, CvOptions> c : cases.entrySet()) {
             try (CvFit<BartModel> fit = Bart.bartMachineCV(r.data, r.response, r.options, c.getValue(), RUN);
@@ -224,6 +225,9 @@ class StudiesTest {
             ExtendedOptions noise = ExtendedOptions.builder().heteroskedastic(true).numVarianceTrees(5).build();
             CrossValidation hetero = Bart.kFoldCv(r.data, r.response, r.options, noise, one, 5, CvOptions.Loss.LOG_DENSITY, RUN);
             expected.all("k_fold_hetero.", name -> kFold(hetero, name));
+            ExtendedOptions withPrior = ExtendedOptions.builder().heteroskedastic(true).numVarianceTrees(5).variancePriorSd(0.5).build();
+            CrossValidation prior = Bart.kFoldCv(r.data, r.response, r.options, withPrior, one, 5, CvOptions.Loss.LOG_DENSITY, RUN);
+            expected.all("k_fold_hetero_prior.", name -> kFold(prior, name));
             assertEquals(-hetero.logDensity()[0], hetero.oosError()[0]);
             CrossValidation again = Bart.kFoldCv(r.data, r.response, r.options, noise, one, hetero.folds(), CvOptions.Loss.LOG_DENSITY, RUN);
             assertArrayEquals(hetero.predictions().toArray(), again.predictions().toArray());

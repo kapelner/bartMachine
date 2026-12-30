@@ -217,7 +217,9 @@ fn study(kind: &'static str) {
         // the log density, and heteroskedastic models: the chosen one is of one of two kinds
         let plain = options.k_fold_cv_with(&data, case.response(), &Grid::new(), &folds, Loss::LogDensity, 0.5).unwrap();
         let hetero = options.k_fold_cv_extended(&data, case.response(), &noise, &Grid::new(), &folds, Loss::LogDensity).unwrap();
-        for (name, cv) in [("k_fold_density", plain), ("k_fold_hetero", hetero)] {
+        let other = noise.clone().variance_prior_sd(0.5);
+        let prior = options.k_fold_cv_extended(&data, case.response(), &other, &Grid::new(), &folds, Loss::LogDensity).unwrap();
+        for (name, cv) in [("k_fold_density", plain), ("k_fold_hetero", hetero), ("k_fold_hetero_prior", prior)] {
             let e = cv.regression_errors[0];
             expected.same(&format!("{name}.y_hat"), cv.predictions.as_slice());
             expected.same(&format!("{name}.folds"), &from_1(&cv.folds));
@@ -239,6 +241,7 @@ fn study(kind: &'static str) {
             ("density_bayesopt", density.search(Search::Bayesopt).search_budget(6)),
             ("cv_hetero", compared.clone()),
             ("hetero_random", compared.clone().search(Search::Random).search_budget(2).loss_function(Loss::Rmse)),
+            ("cv_hetero_prior", compared.clone().variance_prior_sd(0.5)),
             ("cv_all_hetero", all.clone()),
         ] {
             let fit = options.bart_machine_regression_cv(&data, case.response(), &cv).unwrap();

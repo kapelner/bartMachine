@@ -195,7 +195,7 @@ func KFoldCvWith(ctx context.Context, x *Table, y Response, opts *Options, grid 
 	return kFoldCv(ctx, x, y, opts, nil, grid, folds, lossFunction, probRuleClass)
 }
 
-// KFoldCvExtended is KFoldCv for a regression whose noise has a standard deviation that depends on the predictors: Heteroskedastic and NumVarianceTrees of e, whose
+// KFoldCvExtended is KFoldCv for a regression whose noise has a standard deviation that depends on the predictors: Heteroskedastic, NumVarianceTrees and VariancePriorSD of e, whose
 // other parts are not cross-validated. Nu and Q have no effect on such models. lossFunction is DefaultLoss, RMSELoss or LogDensityLoss.
 func KFoldCvExtended(ctx context.Context, x *Table, y Response, opts *Options, e *ExtendedOptions, grid []GridPoint, folds Folds, lossFunction Loss) (*CrossValidation, error) {
 	if y.classification {
@@ -332,9 +332,11 @@ type CVOptions struct {
 	// LossFunction says otherwise; empty: none is heteroskedastic. Nu and Q have no effect on a heteroskedastic model, so only the first pair is tried with it
 	HeteroskedasticCVs []bool
 	// Heteroskedastic, instead of HeteroskedasticCVs and for a regression: the noise of all models to try has a standard deviation that depends on the
-	// predictors, as with ExtendedOptions. NumVarianceTrees is the number of trees of its forest in the heteroskedastic models; 0: 50
+	// predictors, as with ExtendedOptions. NumVarianceTrees is the number of trees of its forest in the heteroskedastic models; 0: 50.
+	// VariancePriorSD is the prior of that forest, as in ExtendedOptions, and only for such models; 0: 1.5
 	Heteroskedastic  bool
 	NumVarianceTrees int
+	VariancePriorSD  float64
 	// Folds are 5 random ones by default.
 	Folds Folds
 	// LossFunction is the error that is minimized, and ProbRuleClass the probability above which a class is predicted, for MisclassificationLoss (R's
@@ -363,13 +365,16 @@ func (cv *CVOptions) triesHeteroskedastic() bool {
 	return cv.Heteroskedastic || slices.Contains(cv.HeteroskedasticCVs, true)
 }
 
-// noise are the extended options of the heteroskedastic models to try: the number of trees of their variance.
+// noise are the extended options of the heteroskedastic models to try: the number of trees of their variance, and its prior.
 func (cv *CVOptions) noise() (*C.bart_extended_options, error) {
 	c := new(C.bart_extended_options)
 	C.bart_extended_options_default(c, C.sizeof_bart_extended_options)
 	var err error
 	if cv.NumVarianceTrees != 0 {
 		c.num_variance_trees, err = int32Of("NumVarianceTrees", cv.NumVarianceTrees)
+	}
+	if cv.VariancePriorSD != 0 {
+		c.variance_prior_sd = C.double(cv.VariancePriorSD)
 	}
 	return c, err
 }
@@ -517,8 +522,11 @@ func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv 
 	if cv == nil {
 		cv = DefaultCVOptions()
 	}
+	if cv.VariancePriorSD != 0 && y.classification {
+		return nil, invalid("VariancePriorSD needs a numeric response")
+	}
 	var noise *C.bart_extended_options
-	if cv.triesHeteroskedastic() && !y.classification {
+	if (cv.triesHeteroskedastic() || cv.VariancePriorSD != 0) && !y.classification { // the engine refuses the prior without heteroskedastic models
 		var err error
 		if noise, err = cv.noise(); err != nil {
 			return nil, err

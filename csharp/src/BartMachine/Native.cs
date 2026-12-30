@@ -117,7 +117,7 @@ internal static unsafe partial class Native
         public byte* RandomIntercepts;
         public double* YUpper;
         public int Heteroskedastic, NumVarianceTrees, OrdinalLink;
-        public double ProbRule;
+        public double ProbRule, VariancePriorSd;
     }
 
     /// <summary>bart_bcf_options</summary>

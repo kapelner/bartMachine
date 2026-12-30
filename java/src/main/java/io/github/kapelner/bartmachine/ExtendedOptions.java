@@ -186,6 +186,18 @@ public final class ExtendedOptions {
         }
 
         /**
+         * How much the standard deviation s(x) of the noise may vary a priori: the prior standard deviation of log s^2(x) (1.5). With a probability of about 95%
+         * s(x) is a priori within a factor of exp(variancePriorSd) of the prior estimate of sigma: 4.5 for 1.5, 2.1 for 0.75. Heteroskedastic models only.
+         *
+         * @param variancePriorSd from 0.01 to 10
+         * @return this builder
+         */
+        public Builder variancePriorSd(double variancePriorSd) {
+            values.set(JAVA_DOUBLE, at("variance_prior_sd"), variancePriorSd);
+            return this;
+        }
+
+        /**
          * The link of an ordinal model.
          *
          * @param link probit or cloglog

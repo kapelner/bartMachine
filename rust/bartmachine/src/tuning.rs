@@ -172,6 +172,8 @@ pub struct CvOptions {
     pub heteroskedastic: bool,
     /// The trees of the forest of the variance of the heteroskedastic models
     pub num_variance_trees: usize,
+    /// The prior of that forest, as in [`ExtendedOptions`]; only if some of the models to try are heteroskedastic
+    pub variance_prior_sd: f64,
     /// 5 random folds by default
     pub folds: Folds,
     /// The error that is minimized
@@ -208,6 +210,7 @@ impl Default for CvOptions {
             heteroskedastic_cvs: Vec::new(),
             heteroskedastic: false,
             num_variance_trees: ExtendedOptions::default().num_variance_trees,
+            variance_prior_sd: ExtendedOptions::default().variance_prior_sd,
             folds: Folds::KFolds(c.num_folds.max(0) as usize),
             loss_function: Loss::default(),
             prob_rule_class: c.prob_rule,
@@ -237,7 +240,7 @@ impl CvOptions {
     }
     setters!(CvOptions; num_trees_cvs: impl Into<Vec<usize>>, k_cvs: impl Into<Vec<f64>>, nu_q_cvs: impl Into<Vec<(f64, f64)>>,
         alpha_cvs: impl Into<Vec<f64>>, num_cuts_cvs: impl Into<Vec<usize>>, sample_k_cvs: impl Into<Vec<bool>>,
-        sparse_cvs: impl Into<Vec<bool>>, heteroskedastic_cvs: impl Into<Vec<bool>>, heteroskedastic: bool, num_variance_trees: usize, folds: Folds, loss_function: Loss, prob_rule_class: f64, search: Search,
+        sparse_cvs: impl Into<Vec<bool>>, heteroskedastic_cvs: impl Into<Vec<bool>>, heteroskedastic: bool, num_variance_trees: usize, variance_prior_sd: f64, folds: Folds, loss_function: Loss, prob_rule_class: f64, search: Search,
         cv_chain_share: f64, share_models: bool);
     /// Sets [`search_budget`](CvOptions#structfield.search_budget).
     #[must_use]
@@ -248,6 +251,13 @@ impl CvOptions {
     /// Whether some of the models to try are heteroskedastic
     fn tries_heteroskedastic(&self) -> bool {
         self.heteroskedastic || self.heteroskedastic_cvs.contains(&true)
+    }
+    /// For the functions of the engine that do not know the prior of the variance forest: it is an error without such a forest
+    fn no_variance_prior(&self) -> Result<()> {
+        if self.variance_prior_sd != ExtendedOptions::default().variance_prior_sd {
+            return invalid("variance_prior_sd is the prior of the variance forest: it needs heteroskedastic models");
+        }
+        Ok(())
     }
 }
 
@@ -513,7 +523,7 @@ impl Options {
     }
 
     /// [`k_fold_cv`](Options::k_fold_cv) of a regression whose noise has a standard deviation that depends on the predictors: `heteroskedastic` and
-    /// `num_variance_trees` of `extended`, whose other parts are not cross-validated. `nu` and `q` have no effect on such models. `loss_function` is
+    /// `num_variance_trees` and `variance_prior_sd` of `extended`, whose other parts are not cross-validated. `nu` and `q` have no effect on such models. `loss_function` is
     /// [`Loss::Default`], [`Loss::Rmse`] or [`Loss::LogDensity`].
     ///
     /// ```
@@ -736,6 +746,7 @@ impl Run<'_> {
         if cv.tries_heteroskedastic() && response.classes.is_none() {
             return invalid("the best model may be a heteroskedastic one, which is an ExtendedModel: use bart_machine_regression_cv");
         }
+        cv.no_variance_prior()?;
         let fit = self.cross_validated(
             data,
             response,
@@ -753,7 +764,8 @@ impl Run<'_> {
     }
 
     pub fn bart_machine_regression_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit<AnyModel>> {
-        let noise = RawExtendedOptions::new(&ExtendedOptions::new().num_variance_trees(cv.num_variance_trees), None, data.num_rows())?;
+        let noise = ExtendedOptions::new().num_variance_trees(cv.num_variance_trees).variance_prior_sd(cv.variance_prior_sd);
+        let noise = RawExtendedOptions::new(&noise, None, data.num_rows())?;
         let fit = self.cross_validated(
             data,
             response,
@@ -791,6 +803,7 @@ impl Run<'_> {
                 _ => Err(Error::Failed("the engine gave a model of another kind".into())),
             };
         }
+        cv.no_variance_prior()?;
         let fit = self.cross_validated(
             data,
             response,

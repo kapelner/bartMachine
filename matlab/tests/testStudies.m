@@ -179,7 +179,8 @@ if ref.classification
     end
     expectError(@() bartmachine.kFoldCv(ref.X, ref.y, [], ref.options{:}, 'Heteroskedastic', true), 'numeric response', 'bartmachine:invalid');
 else
-    for run = {{'k_fold_density', {}}, {'k_fold_hetero', {'Heteroskedastic', true, 'NumVarianceTrees', 5}}}
+    for run = {{'k_fold_density', {}}, {'k_fold_hetero', {'Heteroskedastic', true, 'NumVarianceTrees', 5}}, ...
+               {'k_fold_hetero_prior', {'Heteroskedastic', true, 'NumVarianceTrees', 5, 'VariancePriorSd', 0.5}}}
         cv = bartmachine.kFoldCv(ref.X, ref.y, [], ref.options{:}, 'KFolds', 5, 'NumThreads', threadsOf(), 'LossFunction', 'log_density', run{1}{2}{:});
         found = cv;
         found.y_hat = cv.Predictions;
@@ -204,6 +205,7 @@ if ~ref.classification
     noise = {'HeteroskedasticCvs', [false true], 'NumVarianceTrees', 5};
     cases = [cases; {'cv_density', {'LossFunction', 'log_density'}; 'density_bayesopt', {'LossFunction', 'log_density', 'Search', 'bayesopt', 'SearchBudget', 6}; ...
                      'cv_hetero', noise; 'hetero_random', [noise, {'Search', 'random', 'SearchBudget', 2, 'LossFunction', 'rmse'}]; ...
+                     'cv_hetero_prior', [noise, {'VariancePriorSd', 0.5}]; ...
                      'cv_all_hetero', {'Heteroskedastic', true, 'NumVarianceTrees', 5}}];
 end
 grid = gridOf(kind);

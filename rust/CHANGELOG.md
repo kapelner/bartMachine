@@ -26,6 +26,8 @@ Added since the first draft:
   predictive density of the held-out responses; `log_density` and `pointwise_log_density` of `CrossValidation`), `heteroskedastic_cvs`, `heteroskedastic` and
   `num_variance_trees` of `CvOptions`, `Options::k_fold_cv_extended`, and `Options::bart_machine_regression_cv`, whose model is an `AnyModel::Plain` or, if the best one
   is heteroskedastic, an `AnyModel::Extended`.
+- `variance_prior_sd` of `ExtendedOptions` and `CvOptions`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `Options::k` is now an `Option<f64>`, `None` unless it is given: the engine then takes 2, or 5 with a quantile, so models without one are the same as before. Code that reads it as a number has to
   allow for that.
 - `Options::nonparametric_errors` with `ErrorPrior`, as in R: the errors of a regression are a Dirichlet-process mixture of normals instead of normal, for

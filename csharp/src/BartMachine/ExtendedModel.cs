@@ -47,17 +47,23 @@ public sealed unsafe record ExtendedOptions
     /// <summary>The number of trees of the forest of the variance.</summary>
     public int NumVarianceTrees { get => o.NumVarianceTrees; init => o.NumVarianceTrees = value; }
 
+    /// <summary>How much the standard deviation s(x) of the noise may vary a priori: the prior standard deviation of log s^2(x), from 0.01 to 10, 1.5 by default.
+    /// With a probability of about 95% s(x) is a priori within a factor of exp(VariancePriorSd) of the prior estimate of sigma: 4.5 for 1.5, 2.1 for 0.75.
+    /// Heteroskedastic models only.</summary>
+    public double VariancePriorSd { get => o.VariancePriorSd; init => o.VariancePriorSd = value; }
+
     /// <summary>The link of an ordinal model.</summary>
     public OrdinalLink OrdinalLink { get => (OrdinalLink)o.OrdinalLink; init => o.OrdinalLink = (int)value; }
 
     /// <summary>The probability above which the confusion matrix of <see cref="ExtendedModel.Summary"/> predicts the positive class. Classification only.</summary>
     public double ProbRuleClass { get => o.ProbRule; init => o.ProbRule = value; }
 
-    /// <summary>Those of a regression whose only part may be the forest of the variance, with this number of trees or, if null, the engine's.</summary>
-    internal static ExtendedOptions OfNoise(bool heteroskedastic, int? numVarianceTrees)
+    /// <summary>Those of a regression whose only part may be the forest of the variance, with this number of trees and this prior or, if null, the engine's.</summary>
+    internal static ExtendedOptions OfNoise(bool heteroskedastic, int? numVarianceTrees, double? variancePriorSd)
     {
         var options = new ExtendedOptions { Heteroskedastic = heteroskedastic };
-        return numVarianceTrees is int trees ? options with { NumVarianceTrees = trees } : options;
+        options = numVarianceTrees is int trees ? options with { NumVarianceTrees = trees } : options;
+        return variancePriorSd is double sd ? options with { VariancePriorSd = sd } : options;
     }
 
     internal delegate void Use(Native.ExtendedOptions* options);

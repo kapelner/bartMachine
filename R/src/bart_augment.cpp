@@ -78,8 +78,11 @@ void Augmentation::check(int n, const Settings& s) const {
   if (variance_trees < 0 || (variance_trees > 0 && s.classification)) {
     fail("a variance forest needs a regression");
   }
-  if (!positive(variance_prior_sd) || !(std::isnan(variance_base) || positive(variance_base))) {
-    fail("the prior of the variance forest needs a positive standard deviation and base");
+  if (!variance_prior_sd_in_range(variance_prior_sd)) {
+    fail("variance_prior_sd must be between 0.01 and 10");
+  }
+  if (!(std::isnan(variance_base) || positive(variance_base))) {
+    fail("the prior of the variance forest needs a positive base");
   }
   if (!treatment.empty() && (s.classification || treatment.size() != size)) {
     fail("a treatment forest needs a regression and the treatment of every record");

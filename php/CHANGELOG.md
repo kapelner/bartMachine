@@ -47,6 +47,8 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
   `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor as the response (`Bart::bartMachineOrdinal`, with the probit or cloglog link):
   predictions with intervals and draws, `getLinearPart`, `getCutpoints`, `bartMachineAftSurvival` (`bart_machine_aft_survival()`),
   `bartMachineGetSdPosterior` (`bart_machine_get_sd_posterior()`), `trees`, `predictClass`, R's `summary`.
+- `$variancePriorSd` of `ExtendedOptions`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `ResponseTransform::Log` as `Options::$responseTransform` (R's `response_transform`): `Bart::bartMachineExtended` fits a model of log(y), y > 0, that predicts on the scale of y
   (`ExtendedModel::$isLogResponse`, `ModelKind::LogResponse`), `Bart::kFoldCv` gives errors on that scale, and `Bart::bartMachineExtendedCV` is `bartMachineCV` for such a model.
 - `BcfModel` and `BcfOptions`: Bayesian causal forests, R's `bart_machine_bcf()`, with given or estimated propensity scores: `summaryValues`, `fitResults`,

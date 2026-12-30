@@ -379,6 +379,9 @@ module BartMachine
     #   Float::INFINITY: right censored)
     # @param heteroskedastic [Boolean] regression: the standard deviation of the noise depends on the predictors, by a forest of its own
     # @param num_variance_trees [Integer, nil] the trees of that forest (50)
+    # @param variance_prior_sd [Float, nil] how much that standard deviation, s(x), may vary a priori: the prior standard deviation of log s^2(x), from 0.01 to 10 (1.5).
+    #   With a probability of about 95% s(x) is a priori within a factor of exp(variance_prior_sd) of the prior estimate of sigma: 4.5 for 1.5, 2.1 for 0.75.
+    #   Heteroskedastic models only
     # @param prob_rule_class [Float, nil] classification: the class is predicted where its probability is above this, in the summary (0.5)
     # @param options those of {bart_machine}. The weights and interaction constraints are on all columns of x, and the constraints must not name one that the trees do
     #   not split on. With `verbose: true` R's lines are printed before the sampler starts. `response_transform: "log"`, a model of log(y), needs none of the parts
@@ -387,7 +390,7 @@ module BartMachine
     # @param print_tree_illustrations as in {bart_machine}: the trees of f(x), without the other parts of the model
     # @return [ExtendedModel]
     def bart_machine_extended(x, y, linear_covariates: nil, random_intercepts: nil, censored: nil, y_upper: nil, heteroskedastic: false, num_variance_trees: nil,
-                     prob_rule_class: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil,
+                     variance_prior_sd: nil, prob_rule_class: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil,
                      print_tree_illustrations: false, **options)
       arguments, classes = problem(x, y, classification, positive_class, options.except(:verbose))
       table, response, classified, given = arguments
@@ -400,6 +403,7 @@ module BartMachine
       end
       extended = extended_options(linear_covariates, random_intercepts, y_upper: y_upper && WrapperModel.vector("y_upper", y_upper, rows),
                                                                         heteroskedastic: heteroskedastic, num_variance_trees: num_variance_trees,
+                                                                        variance_prior_sd: variance_prior_sd && Float(variance_prior_sd),
                                                                         prob_rule: prob_rule_class && Float(prob_rule_class),
                                                                         labels: classes&.reverse&.map { |v| Model.label(v).encode("UTF-8") })
       if options[:verbose]

@@ -57,6 +57,10 @@ type ExtendedOptions struct {
 	// Heteroskedastic, for a regression: the standard deviation of the noise depends on the predictors, by a forest of its own of NumVarianceTrees trees.
 	Heteroskedastic  bool
 	NumVarianceTrees int
+	// VariancePriorSD, for heteroskedastic models only, is how much the standard deviation s(x) of the noise may vary a priori: the prior standard deviation of
+	// log s^2(x), from 0.01 to 10 (1.5). With a probability of about 95% s(x) is a priori within a factor of exp(VariancePriorSD) of the prior estimate of sigma:
+	// 4.5 for 1.5, 2.1 for 0.75. 0 is 1.5 too.
+	VariancePriorSD float64
 	// OrdinalLink of BartMachineOrdinal
 	OrdinalLink OrdinalLink
 	// ProbRuleClass, for a classification, is the probability above which a class is predicted, in the summary (R's prob_rule_class).
@@ -68,7 +72,7 @@ func DefaultExtendedOptions() *ExtendedOptions {
 	var c C.bart_extended_options
 	C.bart_extended_options_default(&c, C.sizeof_bart_extended_options)
 	return &ExtendedOptions{Heteroskedastic: c.heteroskedastic != 0, NumVarianceTrees: int(c.num_variance_trees), OrdinalLink: OrdinalLink(c.ordinal_link),
-		ProbRuleClass: float64(c.prob_rule)}
+		ProbRuleClass: float64(c.prob_rule), VariancePriorSD: float64(c.variance_prior_sd)}
 }
 
 // extendedOptions: y is the response of a regression or classification, or nil.
@@ -111,6 +115,9 @@ func (s *session) extendedOptions(e *ExtendedOptions, y []float64, rows int) (*C
 		c.y_upper = s.numbers(upper)
 	}
 	c.heteroskedastic, c.ordinal_link, c.prob_rule = flag(e.Heteroskedastic), C.int32_t(e.OrdinalLink), C.double(e.ProbRuleClass)
+	if e.VariancePriorSD != 0 {
+		c.variance_prior_sd = C.double(e.VariancePriorSD)
+	}
 	var err error
 	c.num_variance_trees, err = int32Of("NumVarianceTrees", e.NumVarianceTrees)
 	return c, err

@@ -574,6 +574,7 @@ bart::ExtendedFitOptions extended_options_of(const bart::FitOptions& base, const
   }
   if (const mxArray* v = field(given, "heteroskedastic")) o.heteroskedastic = scalar_of(v) != 0;
   if (const mxArray* v = field(given, "num_variance_trees")) o.num_variance_trees = integer_of(v, "NumVarianceTrees");
+  if (const mxArray* v = field(given, "variance_prior_sd")) o.variance_prior_sd = scalar_of(v);
   if (const mxArray* v = field(given, "ordinal_link")) o.ordinal_link = integer_of(v, "OrdinalLink");
   if (const mxArray* v = field(given, "labels")) o.labels = texts_of(v);
   if (const mxArray* v = field(given, "prob_rule")) o.prob_rule = scalar_of(v);

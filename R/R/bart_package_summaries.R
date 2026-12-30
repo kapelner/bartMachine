@@ -40,7 +40,7 @@
 #' \code{p}, \code{num_trees}, \code{num_burn_in}, \code{num_samples}, \code{num_chains}, \code{num_cores}, \code{thin},
 #' \code{time_to_build} (seconds; \code{NA} for a model loaded from a file), \code{use_missing_data}, \code{k} (the posterior mean and 95\%
 #' interval of \eqn{k}, if it was sampled), \code{rhat} and \code{rhat_of} (the split \eqn{\hat{R}}{R-hat} of the summary line and what it
-#' is of, \code{"f(x)"}). For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
+#' is of, \code{"f(x)"}). A heteroskedastic model with another \code{variance_prior_sd} than the default has this value too. For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
 #' and with in-sample statistics \code{L1_err}, \code{L2_err}, \code{rmse}, \code{PseudoRsq}, \code{normality_p_val} and
 #' \code{zero_mean_p_val} (for a quantile model instead \code{quantile}, \code{prior_k} (the \code{k} it was built with), \code{check_loss}, \code{PseudoR1} and \code{share_below}, and \eqn{\sigma^2} is the
 #' variance of its working errors; see \code{\link{bartMachine}}); for classification \code{confusion_matrix} and \code{misclassification_error}. A multiclass model returns
@@ -101,6 +101,9 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 	if (models_log_response(object)){
 		result$response_transform = object$response_transform
 	}
+	if (has_own_variance_prior(object)){
+		result$variance_prior_sd = object$additions$variance_prior_sd
+	}
 	if (object$pred_type == "regression"){
 		result$sig_sq_est = if (is.numeric(object$sig_sq_est)) object$sig_sq_est else NULL
 		result$sigsq_mean = sigsq_est(object)
@@ -143,6 +146,9 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 		}
 		if (!is.null(model_quantile(object))){
 			cat("Model of the", model_quantile(object), "quantile of y", if (!is.null(object$k)) paste0("with k = ", object$k), "\nsigsq is the variance of its asymmetric Laplace errors\n")
+		}
+		if (has_own_variance_prior(object)){
+			cat("Prior of the noise: standard deviation of log s^2(x) =", object$additions$variance_prior_sd, "\n")
 		}
 		if (object$use_missing_data){
 			cat("Missing data feature ON\n")
@@ -235,6 +241,11 @@ summary.bartMachine = function(object, verbose = TRUE, new_data = NULL, new_y = 
 		cat(held_out_text(object, held_out), "\n", sep = "")
 	}
 	invisible(result)
+}
+
+##private: whether the model is heteroskedastic with another variance_prior_sd than the default, which the summary then names
+has_own_variance_prior = function(bart_machine){
+	isTRUE(bart_machine$additions$heteroskedastic) && variance_prior_sd_of(bart_machine$additions) != DEFAULT_VARIANCE_PRIOR_SD
 }
 
 ##private: whether responses of the training data are censored; a loaded model has only the flag

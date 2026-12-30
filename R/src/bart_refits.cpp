@@ -550,6 +550,7 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
           if (heteroskedastic) {
             Augmentation parts;
             parts.variance_trees = noise.variance_trees;
+            parts.variance_prior_sd = noise.variance_prior_sd;
             plan = std::make_shared<const AugmentedPlan>(plan_augmented_model(build.spec, parts, build.x->n(), build.y));
             build.spec = plan->spec;
             build.y = plan->y;

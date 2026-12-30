@@ -16,7 +16,7 @@ const LINKS = (probit = 0, cloglog = 1)
 
 "Calls `f(extended_options)` with the options of C"
 function with_extended_options(f; linear_covariates, random_intercepts, y_upper = nothing, heteroskedastic = false, num_variance_trees = nothing,
-        ordinal_link::Symbol = :probit, prob_rule_class = nothing)
+        variance_prior_sd = nothing, ordinal_link::Symbol = :probit, prob_rule_class = nothing)
     linear_covariates isa Union{AbstractString, Symbol} && (linear_covariates = [linear_covariates])
     linear = String[String(name) for name in linear_covariates]
     group = random_intercepts === nothing ? "" : String(random_intercepts)
@@ -27,6 +27,7 @@ function with_extended_options(f; linear_covariates, random_intercepts, y_upper 
             d.size, address(names), length(names), random_intercepts === nothing ? C_NULL : pointer(group), y_upper === nothing ? C_NULL : pointer(y_upper),
             heteroskedastic, num_variance_trees === nothing ? d.num_variance_trees : int32(:num_variance_trees, num_variance_trees),
             code_of(:ordinal_link, LINKS, ordinal_link), something(prob_rule_class, d.prob_rule),
+            something(variance_prior_sd, d.variance_prior_sd),
         )))
     end
 end
@@ -88,7 +89,7 @@ num_samples(model::AugmentedModel) = count_of(model, "num_samples")
 
 """
     bart_machine_extended(X, y; linear_covariates = [], random_intercepts = nothing, censored = nothing, y_upper = nothing, heteroskedastic = false,
-                 num_variance_trees, prob_rule_class, target = nothing, progress = nothing, stop = nothing, verbose = false,
+                 num_variance_trees, variance_prior_sd, prob_rule_class, target = nothing, progress = nothing, stop = nothing, verbose = false,
                  print_tree_illustrations = false, options...)
 
 A regression or, for `y` of two classes, a classification whose sampler does more than the trees, as R's `bartMachine()` with these arguments. At least one
@@ -100,6 +101,8 @@ takes no censoring. `nonparametric_errors = true` needs none of the parts either
 - `censored`: a flag per row, `true` where the response is known only to be more than `y` (right censored); or
 - `y_upper`: the response of a row lies between `y` and `y_upper` (equal: observed exactly; `Inf`: right censored).
 - `heteroskedastic`: the standard deviation of the noise depends on the predictors, by a forest of `num_variance_trees` (50) trees.
+- `variance_prior_sd`: how much that standard deviation, s(x), may vary a priori: the prior standard deviation of log s²(x), from 0.01 to 10 (1.5). With a probability of
+  about 95% s(x) is a priori within a factor of `exp(variance_prior_sd)` of the prior estimate of σ: 4.5 for 1.5, 2.1 for 0.75. Heteroskedastic models only.
 - `prob_rule_class`: of a classification, the cut-off of the confusion matrix of the summary (0.5).
 
 `target` and `options` are those of [`bart_machine`](@ref); an ordinal response has [`bart_machine_ordinal`](@ref). `verbose = true` prints what R's
@@ -107,7 +110,7 @@ takes no censoring. `nonparametric_errors = true` needs none of the parts either
 other parts of the model, as there. Returns a [`BartExtendedModel`](@ref).
 """
 function bart_machine_extended(X, y; linear_covariates = String[], random_intercepts = nothing, censored = nothing, y_upper = nothing, heteroskedastic::Bool = false,
-        num_variance_trees = nothing, prob_rule_class = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false,
+        num_variance_trees = nothing, variance_prior_sd = nothing, prob_rule_class = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false,
         print_tree_illustrations::Bool = false, options...)
     o = merged(options)
     data, response = problem(X, y, target)
@@ -124,7 +127,7 @@ function bart_machine_extended(X, y; linear_covariates = String[], random_interc
     names = [pointer(label) for label in labels]
     out = Ref{Ptr{Cvoid}}(C_NULL)
     GC.@preserve labels names with_problem(data, response, o) do table, y, c, threads
-        with_extended_options(; linear_covariates, random_intercepts, y_upper = upper, heteroskedastic, num_variance_trees, prob_rule_class) do e
+        with_extended_options(; linear_covariates, random_intercepts, y_upper = upper, heteroskedastic, num_variance_trees, variance_prior_sd, prob_rule_class) do e
             whole_numbers = response.classes === nothing && o.response_transform !== :log && nonmissingtype(eltype(y_given)) <: Integer
             verbose && show_message(extended_fit_messages(table, c, e, false, isempty(labels) ? "1" : labels[1], whole_numbers))
             engine(; progress, stop) do progress, user
