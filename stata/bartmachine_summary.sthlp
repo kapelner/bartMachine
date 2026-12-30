@@ -34,7 +34,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 {pstd}
 {cmd:bart_machine} shows R's {cmd:summary()} of a model as text; {cmd:bartmachine_summary} stores its numbers, unrounded, as the list that R's {cmd:summary()} returns, among
 them those of R's {cmd:glance()} (whose r.squared is {cmd:r(PseudoRsq)}). {cmd:r(tidy)}, which it also shows, is R's {cmd:tidy()}: how much the trees use each feature, the most used first, or,
-after {helpb bart_machine_causal} and {helpb bart_machine_bcf}, the average effects ATE, ATT and ATC. What a model does not have, or a model from {helpb bart_machine_load} does not know, is missing.
+after {helpb bart_machine_causal} and {helpb bart_machine_bcf}, the average effects ATE, ATT and ATC. What a model does not have, or a model from {helpb bart_machine_save##bart_machine_load:bart_machine_load} does not know, is missing.
 
 {pstd}
 With {depvar}, the observations of {cmd:if} and {cmd:in} are test data, which the model was not fitted to (this is not checked): the command shows and stores the held-out errors, as R's

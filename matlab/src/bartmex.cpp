@@ -8,6 +8,7 @@
 // Data: a cell with a cell per column: {name, numbers} or {name, cellstr of values ('' is missing), cellstr of further levels}. Models are kept here and known
 // to MATLAB by a number.
 #include "bart_extended_models.hpp"
+#include "bart_model_checks.hpp"
 #include "bart_ordinal_call.hpp"
 #include "bart_option_names.hpp"
 #include "bart_plot.hpp"
@@ -826,6 +827,133 @@ std::string new_data_warning(const mxArray* number, const bart::Table& data) {
     return b->second.new_data_warning(data);
   }
   return model_of(number).new_data_warning(data);
+}
+
+// ---- The checks of models (bart_model_checks.hpp)
+
+bart::AnyModel any_model(const mxArray* number) {
+  const double id = scalar_of(number);
+  if (const auto w = wrappers().find(id); w != wrappers().end()) {
+    return w->second;
+  }
+  if (const auto m = multiclasses().find(id); m != multiclasses().end()) {
+    return m->second;
+  }
+  if (const auto x = extended_models().find(id); x != extended_models().end()) {
+    return x->second;
+  }
+  if (const auto b = causal_forests().find(id); b != causal_forests().end()) {
+    return b->second;
+  }
+  return model_of(number);
+}
+
+// The options from a struct with their names in bart::CheckOptions; fields that are not there keep R's defaults. The tables are given apart
+bart::CheckOptions model_check_options_of(const mxArray* given) {
+  require(given != nullptr && mxIsStruct(given), "the options of the check must be a struct");
+  bart::CheckOptions o;
+  const auto take = [&](const char* name, auto& to) {
+    const mxArray* v = field(given, name);
+    if (v == nullptr) {
+      return;
+    }
+    using To = std::decay_t<decltype(to)>;
+    if constexpr (std::is_same_v<To, std::vector<double>>) {
+      to = numbers_of(v);
+    } else if constexpr (std::is_same_v<To, std::vector<int>>) {
+      to = integers_of(v, name);
+    } else if constexpr (std::is_same_v<To, std::vector<std::string>>) {
+      to = texts_of(v);
+    } else {
+      set(name, to, v);
+    }
+  };
+  take("new_y", o.new_y);
+  take("new_exposure", o.new_exposure);
+  take("new_y_upper", o.new_y_upper);
+  take("new_time", o.new_time);
+  take("new_event", o.new_event);
+  take("k_folds", o.k_folds);
+  take("folds_vec", o.folds_vec);
+  take("conf_level", o.conf_level);
+  take("num_bins", o.num_bins);
+  take("statistics", o.statistics);
+  take("statistic_names", o.statistic_names);
+  take("out_of_fold", o.out_of_fold);
+  take("num_draws", o.num_draws);
+  take("times", o.times);
+  take("num_groups", o.num_groups);
+  take("log_scale", o.log_scale);
+  take("estimand", o.estimand);
+  take("model_propensity", o.model_propensity);
+  take("propensity", o.propensity);
+  take("max_depth", o.max_depth);
+  take("min_size", o.min_size);
+  take("num_sign_flips", o.num_sign_flips);
+  if (const mxArray* v = field(given, "seed")) {
+    o.has_seed = true;
+    o.seed = integer_of(v, "Seed");
+  }
+  return o;
+}
+
+// The results of a check as a struct with the cells names, dims and values (numbers, or a cell of texts): the names have points. check_from() is the way back
+mxArray* check_of(const bart::Results& r) {
+  const char* names[] = {"names", "dims", "values"};
+  mxArray* out = mxCreateStructMatrix(1, 1, 3, names);
+  mxArray *all = mxCreateCellMatrix(1, r.size()), *dims = mxCreateCellMatrix(1, r.size()), *values = mxCreateCellMatrix(1, r.size());
+  for (std::size_t i = 0; i < r.size(); i++) {
+    const bart::NamedArray& a = r[i];
+    mxSetCell(all, i, text(a.name));
+    mxSetCell(dims, i, matrix(a.dim, 1, a.dim.size()));
+    const bool square = a.dim.size() == 2;
+    mxSetCell(values, i, a.texts.empty() ? matrix(a.values, square ? a.dim[0] : a.values.size(), square ? a.dim[1] : 1) : texts(a.texts));
+  }
+  mxSetField(out, 0, "names", all);
+  mxSetField(out, 0, "dims", dims);
+  mxSetField(out, 0, "values", values);
+  return out;
+}
+
+std::string bytes_to_text(const mxArray* a) {
+  require(a != nullptr && mxIsUint8(a), "a text of the engine was expected");
+  return std::string(static_cast<const char*>(mxGetData(a)), mxGetNumberOfElements(a));
+}
+
+bart::Results check_from(const mxArray* s) {
+  require(s != nullptr && mxIsStruct(s), "the results of a check must be a struct");
+  const mxArray *names = mxGetField(s, 0, "names"), *dims = mxGetField(s, 0, "dims"), *values = mxGetField(s, 0, "values");
+  require(names != nullptr && dims != nullptr && values != nullptr, "the results of a check lack a field");
+  bart::Results r;
+  for (mwSize i = 0; i < mxGetNumberOfElements(names); i++) {
+    bart::NamedArray a;
+    a.name = bytes_to_text(mxGetCell(names, i));
+    for (const int d : integers_of(mxGetCell(dims, i), "the sizes")) {
+      a.dim.push_back(d);
+    }
+    const mxArray* v = mxGetCell(values, i);
+    if (mxIsCell(v)) {
+      for (mwSize j = 0; j < mxGetNumberOfElements(v); j++) {
+        a.texts.push_back(bytes_to_text(mxGetCell(v, j)));
+      }
+    } else {
+      a.values = numbers_of(v);
+    }
+    r.push_back(std::move(a));
+  }
+  return r;
+}
+
+bart::Results model_check(const std::string& name, const bart::AnyModel& model, const bart::Table* training, const bart::CheckOptions& o, int threads,
+                          const bart::ShareDone& report) {
+  if (name == "check_calibration") return bart::check_calibration(model, training, o, threads, report);
+  if (name == "log_predictive_density") return bart::log_predictive_density(model, training, o, threads, report);
+  if (name == "check_posterior_predictive") return bart::check_posterior_predictive(model, training, o, threads, report);
+  if (name == "check_survival_predictions") return bart::check_survival_predictions(model, training, o, threads, report);
+  if (name == "check_causal_assumptions") return bart::check_causal_assumptions(model, training, o, threads, report);
+  if (name == "check_systematic_error_regions") return bart::check_systematic_error_regions(model, training, o, threads, report);
+  if (name == "check_extrapolation") return bart::check_extrapolation(model, training, o, threads);
+  throw Failure("bartmachine:internal", "there is no check " + name);
 }
 
 // Numbers from 0 (NaN: none) counted from 1, as MATLAB counts
@@ -1891,6 +2019,32 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "bsummary_text") {  // (model): R's print() text
     arguments(1);
     out[0] = text(found_in(causal_forests(), in[1]).summary_text());
+  } else if (command == "model_check") {
+    // (R's name of the check, model, training data or [], new data or [], the table to search in or [], threads, options, progress or [])
+    arguments(8);
+    const std::string name = text_of(in[1]);
+    const bart::AnyModel model = any_model(in[2]);
+    const std::optional<Data> training = optional_data(in[3]), new_data = optional_data(in[4]), search_in = optional_data(in[5]);
+    const int threads = integer_of(in[6], "NumThreads");
+    bart::CheckOptions o = model_check_options_of(in[7]);
+    o.new_data = new_data ? &new_data->table : nullptr;
+    o.search_in = search_in ? &search_in->table : nullptr;
+    watched(mxIsEmpty(in[8]) ? nullptr : in[8],
+            [&](const bart::ShareDone& report) { out[0] = check_of(model_check(name, model, training ? &training->table : nullptr, o, threads, report)); });
+  } else if (command == "finish_posterior_predictive") {  // (unfinished results, the values of the user's functions at y, those at every set: sets x functions)
+    arguments(3);
+    out[0] = check_of(bart::finish_posterior_predictive(check_from(in[1]), numbers_of(in[2]), numbers_of(in[3])));
+  } else if (command == "check_text") {  // (results, digits)
+    arguments(2);
+    out[0] = text(bart::check_text(check_from(in[1]), integer_of(in[2], "Digits")));
+  } else if (command == "check_figures") {  // (results): the descriptions of the figures, in JSON
+    arguments(1);
+    const bart::Results check = check_from(in[1]);
+    std::vector<std::string> all;
+    for (int i = 0; i < bart::num_check_figures(check); i++) {
+      all.push_back(bart::check_figure(check, i).to_json());
+    }
+    out[0] = texts(all);
   } else if (command == "figure") {  // (kind, a): the description of a figure, in JSON
     arguments(2);
     out[0] = text(figure_of(text_of(in[1]), in[2]).to_json());

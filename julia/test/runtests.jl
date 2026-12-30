@@ -590,6 +590,7 @@ include("quantile.jl")
 include("nonparametric_errors.jl")
 include("ordinal.jl")
 include("checks.jl")
+include("model_checks.jl")
 include("mlj.jl")
 
 @testset "Ctrl+C" begin

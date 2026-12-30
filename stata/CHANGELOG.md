@@ -5,6 +5,12 @@
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
 engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
+- The checks of models of R 2.4.0, with R's numbers, text and plots: `check_calibration`, `log_predictive_density`, `check_posterior_predictive`, `check_survival_predictions`,
+  `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, all in `help check_calibration`. Without an outcome they check the estimation sample out of fold, with one
+  (`check_calibration y if !train`) new data. The tables are matrices in `r()`, and `generate(stub)` keeps what there is per observation. `check_posterior_predictive` has the statistics that R
+  names; functions of the user's have no natural form in Stata.
+- Commands that belong together share a help file (survival models; saving, loading and dropping; selection by permutation; the nodes of the trees; numbers of splits; importance and
+  interactions; convergence), as Stata installs at most 100 files of a package. `help bartmachine` links every command to its place.
 - Quantile BART, as in R: the option `quantile()`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k()` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`r(check_loss)`, `r(PseudoR1)`, `r(share_below)`); there are credible but no prediction intervals.

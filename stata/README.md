@@ -74,6 +74,7 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `linearity_test` | whether the response is linear in the predictors (R's `linearity_test()`) |
 | `bart_machine_convergence` | R's `bart_machine_convergence_diagnostics()`, printed as R prints it |
 | `check_assumption error_normality\|homoskedasticity\|independence` | R's `check_assumption_*()`: tests of the assumptions about the noise; the first two draw R's plot of the residuals (`noplot`: they do not) |
+| `check_calibration`, `log_predictive_density`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation` | R's checks of a fitted model, with its numbers, text and plots (`noplot`: without); `check_calibration y if !train` checks new data. All are in `help check_calibration` |
 | `bartmachine_summary` | the numbers of R's `summary()` and `glance()` in `r()`, and `r(tidy)`, R's `tidy()` |
 | `extract_raw_node_data`, `node_prediction_training_data`, `get_projection_weights` | the nodes of the trees of a posterior sample, the leaves that observations reach and share, the projection weights of the training observations |
 | `dummify_data predictors, generate(stub)` | the model matrix that the trees split on (R's `dummify_data()`) |
@@ -107,7 +108,7 @@ The commands have the names of R's functions, without a prefix; the one that fit
 
 The guide is the help file, `help bartmachine` ([bartmachine.sthlp](bartmachine.sthlp)): the commands, a worked regression with
 intervals and checks of convergence, classification, missing values, importance and selection, cross-validation, partial dependence, saving and
-sharing models, and how to cite. Each command has a help file; that of `bart_machine` has the options of the models. [bartmachine_example.do](bartmachine_example.do) runs every
+sharing models, and how to cite. Every command has its help, some a topic with others (the overview links them all): Stata installs at most 100 files of a package; that of `bart_machine` has the options of the models. [bartmachine_example.do](bartmachine_example.do) runs every
 command on the automobile data. The vignette of R's package, with R's data, settings and seeds, is
 `help bartmachine_vignette` ([bartmachine_vignette.sthlp](bartmachine_vignette.sthlp)) with [bartmachine_vignette.do](bartmachine_vignette.do);
 its outputs come from the plugin run without Stata, and its theory is in [bartmachine_vignette_theory.md](bartmachine_vignette_theory.md).

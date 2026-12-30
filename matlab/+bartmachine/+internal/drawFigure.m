@@ -91,6 +91,13 @@ for i = 1:numel(layers)
             ok = isfinite(x) & isfinite(y) & isfinite(yEnd);
             patch([x(ok); flipud(x(ok))], [y(ok); flipud(yEnd(ok))], rgb(L.fill), 'EdgeColor', 'none', 'FaceAlpha', L.alpha, 'Parent', ax);
             xRange = grow(xRange, x(ok)); yRange = grow(yRange, [y(ok); yEnd(ok)]);
+        case 'texts'
+            ok = isfinite(x) & isfinite(y);
+            words = asTexts(L.labels);
+            for r = find(ok)'
+                text(x(r), y(r), words{r}, 'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', 'FontSize', 8, 'Color', color, 'Interpreter', 'none', 'Parent', ax);
+            end
+            xRange = grow(xRange, x(ok)); yRange = grow(yRange, y(ok));
         otherwise
             error('bartmachine:internal', 'this version does not know the layer %s: update the toolbox', L.type);
     end
@@ -108,6 +115,9 @@ if ~isempty(categories)
         % an Octave without the property keeps the labels level
     end
 end
+below = {};
+if isfield(panel, 'y_categories'), below = asTexts(panel.y_categories); end
+if ~isempty(below), yLimits = [0.4, numel(below) + 0.6]; end
 for i = 1:numel(later)
     [kind, v, color, width, style] = later{i}{:};
     switch kind
@@ -122,6 +132,12 @@ for i = 1:numel(later)
     end
 end
 set(ax, 'XLim', xLimits, 'YLim', yLimits, 'Box', 'off', 'XGrid', 'on', 'YGrid', 'on', 'Layer', 'bottom');
+if ~isempty(below)
+    set(ax, 'YTick', 1:numel(below), 'YTickLabel', tickTexts(ax, below));
+elseif isfield(panel, 'y_absolute') && panel.y_absolute
+    ticks = get(ax, 'YTick');   % kept, as the labels do not follow them
+    set(ax, 'YTick', ticks, 'YTickLabel', arrayfun(@(v) sprintf('%g', abs(v)), ticks, 'UniformOutput', false));
+end
 try
     if strcmp(panel.theme, 'minimal')
         set(ax, 'Color', [1 1 1], 'GridColor', [0.75 0.75 0.75], 'GridAlpha', 1, 'TickLength', [0 0]);
@@ -157,6 +173,7 @@ if isstruct(panel.legend)
         if filled, face = c; end
         style = 'none';
         if panel.legend.lines, style = '-'; end
+        if isfield(entries{i}, 'dashed') && ~isempty(entries{i}.dashed) && entries{i}.dashed, style = '--'; end
         keys(i) = double(line(NaN, NaN, 'LineStyle', style, 'Marker', marker, 'Color', c, 'MarkerFaceColor', face, 'Parent', ax));
         labels{i} = entries{i}.label;
     end
@@ -169,6 +186,22 @@ if isstruct(panel.legend)
     end
 end
 hold(ax, 'off');
+end
+
+function labels = tickTexts(ax, labels)
+% Labels of an axis, which may have several lines: only the TeX interpreter breaks them
+several = ~cellfun(@isempty, strfind(labels, sprintf('\n')));
+try
+    if ~any(several)
+        set(ax, 'TickLabelInterpreter', 'none');
+        return
+    end
+    set(ax, 'TickLabelInterpreter', 'tex');
+    labels = regexprep(labels, '([\\_^{}])', '\\$1');
+    labels = strrep(labels, sprintf('\n'), '\newline');
+catch
+    labels = strrep(labels, sprintf('\n'), ' ');   % an Octave without the property
+end
 end
 
 function c = asCell(v)
@@ -210,6 +243,7 @@ switch shape
     case 'circle', marker = 'o'; filled = true;
     case 'open_circle', marker = 'o'; filled = false;
     case 'cross', marker = 'x'; filled = false;
+    case 'none', marker = 'none'; filled = false;
     otherwise, marker = '*'; filled = false;
 end
 end

@@ -39,6 +39,8 @@
 %   samplerRecord
 %   summary, summaryValues, tidy, glance (R's summary(), tidy() and glance())
 %   checkAssumptionHomoskedasticity, checkAssumptionIndependence, checkAssumptionErrorNormality (R's check_assumption_...)
+%   checkCalibration, logPredictiveDensity, checkPosteriorPredictive, checkSurvivalPredictions, checkCausalAssumptions, checkSystematicErrorRegions,
+%   checkExtrapolation (of every kind of model that R's functions take: help bartmachine.CheckedModel; each gives a bartmachine.ModelCheck, shown as R's print())
 %   bartMachineConvergenceDiagnostics (a bartmachine.ConvergenceDiagnostics, shown as R's print()), leaves,
 %   nodePredictionTrainingDataIndices, getProjectionWeights, extractRawNodeData
 %   toBytes, bartMachineSave, delete

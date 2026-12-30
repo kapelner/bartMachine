@@ -12,21 +12,22 @@ One of the plots of the R package bartMachine, made by a `plot_...` function. It
 """
 mutable struct Figure
     pointer::Ptr{Cvoid}
+    height::Int  # of its picture unless another is asked for
     function Figure(build)
         out = Ref{Ptr{Cvoid}}(C_NULL)
         engine() do _, _
             build(out)
         end
-        return finalizer(f -> ccall(sym(:bart_figure_free), Cvoid, (Ptr{Cvoid},), f.pointer), new(out[]))
+        return finalizer(f -> ccall(sym(:bart_figure_free), Cvoid, (Ptr{Cvoid},), f.pointer), new(out[], 600))
     end
 end
 
 """
     png_bytes(figure; width = 800, height = 600, scale = 1)
 
-The bytes of a PNG file of the figure. `scale` enlarges text, marks and lines: 2 for screens of high density. The file is not compressed.
+The bytes of a PNG file of the figure. The default `height` is larger for the figures of a [`BartCheck`](@ref) with more than two panels: 230 per panel. `scale` enlarges text, marks and lines: 2 for screens of high density. The file is not compressed.
 """
-function png_bytes(figure::Figure; width::Integer = 800, height::Integer = 600, scale::Real = 1)
+function png_bytes(figure::Figure; width::Integer = 800, height::Integer = figure.height, scale::Real = 1)
     GC.@preserve figure begin
         size = Ref{Csize_t}(0)
         engine() do _, _
@@ -45,7 +46,7 @@ end
 
 The picture as an array of `UInt8` with `height` rows, `width` columns and the four channels red, green, blue and alpha.
 """
-function pixels(figure::Figure; width::Integer = 800, height::Integer = 600, scale::Real = 1)
+function pixels(figure::Figure; width::Integer = 800, height::Integer = figure.height, scale::Real = 1)
     width > 0 && height > 0 || throw(ArgumentError("a figure needs a positive width and height"))
     by_row = Array{UInt8}(undef, 4, width, height)  # as the engine writes them: row by row from the top
     GC.@preserve figure engine() do _, _

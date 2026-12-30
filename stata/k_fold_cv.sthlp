@@ -46,7 +46,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 Fits the model for every combination of the values in the grids, in every fold, and shows the loss of the out-of-fold predictions of each combination: the root mean squared error or, for a classification, the Brier score, the log loss or the share misclassified, rounded to 3 decimals as in R ({opt loss_function()}). It is R's {cmd:k_fold_cv()} at every point; {cmd:r(errors)} has all of R's errors, and {opt generate()} keeps the predictions for any other loss.
 
 {pstd}
-Without a grid the model's own options are cross-validated. The models are fitted with the variables and the options of the fit of {helpb bart_machine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_load} there is no estimation sample, and all observations are used.
+Without a grid the model's own options are cross-validated. The models are fitted with the variables and the options of the fit of {helpb bart_machine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_save##bart_machine_load:bart_machine_load} there is no estimation sample, and all observations are used.
 
 {pstd}
 After a model with {opt response_transform(log)}, or with this option, the predictions and errors are on the scale of the response. After one with {opt quantile()}, or with this option, the

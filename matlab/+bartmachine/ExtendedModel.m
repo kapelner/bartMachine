@@ -1,4 +1,4 @@
-classdef ExtendedModel < handle
+classdef ExtendedModel < bartmachine.CheckedModel
     %bartmachine.ExtendedModel A model whose sampler does more than the trees: a linear part, random intercepts, a censored or ordinal response,
     %   heteroskedastic noise, nonparametric errors (R: bartMachine with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic,
     %   nonparametric_errors, or an ordered factor).
@@ -36,6 +36,7 @@ classdef ExtendedModel < handle
     %     treeModel                 - the trees as a bartmachine.BartModel, for what is asked about trees
     %     summary                   - R's summary() text of the model (disp shows it)
     %     fitResults                - what only fitting gives (empty after loading)
+    %     checkCalibration, logPredictiveDensity, ... - R's checks of a fitted model, for the models that they take: help bartmachine.CheckedModel
     %     toBytes, bartMachineSave  - the model for a file, which R and every language read
 
     properties (SetAccess = private)

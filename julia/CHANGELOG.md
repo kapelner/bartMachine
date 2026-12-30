@@ -45,6 +45,10 @@ Added since the first draft:
 - `pd_plot` gives the averages and the figure, `plot_convergence_diagnostics` R's four figures, `bart_predict_for_test_data` the predictions of new data with their
   errors, `bart_machine_get_sd_posterior` the draws of the standard deviation of the noise of a heteroskedastic model; `bart_machine_save` writes the file of any model.
 
+- The checks of a fitted model, R's functions of 2.4.0 with R's numbers and texts: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (also with statistics of your own,
+  any Julia functions), `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, for every kind of model that R's take. They return a
+  `BartCheck` with R's tables, whose text is R's (`summary(check; digits)`, and the REPL), and with R's plots as `figure` or `figures` (`plot = false`: none; `plot_check_calibration(check)`, ...).
+- The recipe for Plots.jl knows the new parts of the figures: a vertical axis of categories or without signs, small texts and dashed lines in a legend.
 - The assumptions about the noise: `check_assumption_homoskedasticity(model, X)`, `check_assumption_independence(model; order, groups, coordinates)` and `check_assumption_error_normality(model)`
   (R's `check_assumption_*()`), of which the first and the last have R's plot as `figure`, unless `plot = false`; the numbers of R's `summary()`, `summary_values`; R's `tidy`, `glance` and, of a causal model, `augment`; `bart_machine_build_info` (R's
   `bart_machine_build_info()`); `verbose = true` of `bart_machine_extended`, `bart_machine_ordinal` and `bart_machine_bcf` prints R's lines.
