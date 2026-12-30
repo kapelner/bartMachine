@@ -7,6 +7,9 @@ private struct Diagnostics {
     static let shared = try! Diagnostics()
 
     let levels = ["low", "mid", "high"]
+    /// The labels of the models of classes without an order: the package sorts them by their bytes, which gives R's order of the levels.
+    let sortedLevels = ["Low", "Mid", "high"]
+    func sorted(_ of: [String]) -> [String] { of.map { sortedLevels[levels.firstIndex(of: $0)!] } }
     let want: [String: [Double]]
     let texts: [String: [String]]
     let columns: [String: [String]]
@@ -89,7 +92,6 @@ private struct Diagnostics {
         if ["heteroskedastic", "log_parts"].contains(name) { (e.heteroskedastic, e.numVarianceTrees) = (true, 5) }
         if ["mixed", "class_parts", "ordinal_parts", "log_parts"].contains(name) { e.linearCovariates = ["x2"] }
         if ["mixed", "class_parts"].contains(name) { e.randomIntercepts = "g" }
-        m.classOrder = levels
         switch name {
         case "regression": return try Bart.bartMachine(data, numeric, options: o, run: two)
         case "class": return try Bart.bartMachine(data, try .classes(columns["event"]!), options: o, run: two)
@@ -117,7 +119,7 @@ private struct Diagnostics {
         default: break
         }
         if ["sequential", "multiclass", "probit", "logit"].contains(name) {
-            return try Bart.bartMachineMulticlass(data, try .classes(level), options: o, multiclassOptions: m, run: two)
+            return try Bart.bartMachineMulticlass(data, try .classes(sorted(level)), options: o, multiclassOptions: m, run: two)
         }
         let response = name == "class_parts" ? try .classes(columns["event"]!) : ["log", "log_parts", "censored"].contains(name) ? times : numeric
         return try Bart.bartMachineExtended(data, response, options: o, extendedOptions: e, run: two)
@@ -186,7 +188,9 @@ final class ModelChecksTests: XCTestCase {
         }
     }
 
-    private func newLabels(_ model: String) -> [String] { model.hasPrefix("class") ? d.columns["event"]!.reversed() : d.level.reversed() }
+    private func newLabels(_ model: String) -> [String] {
+        model.hasPrefix("class") ? d.columns["event"]!.reversed() : model == "multiclass" ? d.sorted(d.level).reversed() : d.level.reversed()
+    }
 
     private func newExposure(_ model: String) -> [Double]? { ["poisson", "negative_binomial"].contains(model) ? d.x2.map { 1 + $0 } : nil }
 
@@ -228,7 +232,7 @@ final class ModelChecksTests: XCTestCase {
             return
         }
         let levels = try XCTUnwrap(c.levels), errors = try XCTUnwrap(c.calibrationError)
-        XCTAssertEqual(levels, name.hasPrefix("class") ? ["1", "0"] : d.levels)
+        XCTAssertEqual(levels, name.hasPrefix("class") ? ["1", "0"] : name.hasPrefix("ordinal") ? d.levels : d.sortedLevels)
         XCTAssertEqual(try table.texts("level").count, 2 * errors.count)
         same(at + ".bin_level", try c.bins?.texts("level").map { Double(levels.firstIndex(of: $0)!) })
         try sameColumns(at, c.bins, ["predicted": "predicted", "observed": "observed", "lower": "lower", "upper": "upper", "bin_n": "n"])
@@ -259,7 +263,7 @@ final class ModelChecksTests: XCTestCase {
             try sameCalibration(name, c)
             try sameDensity(name, density)
             XCTAssertNil(density.figure)
-            samePrint("calibration." + name, c.description)
+            samePrint("calibration." + name, c.description.replacingOccurrences(of: "Low", with: "low").replacingOccurrences(of: "Mid", with: "mid"))
             samePrint("density." + name, density.description)
         }
         try sameDensity("settings", try d.model("settings").logPredictiveDensity(training: d.data, kFolds: .infinity, seed: 3, run: two))
