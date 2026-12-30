@@ -281,9 +281,10 @@ class Interpreter:
         if title:
             self.say(title)
         width = max([len(r) for r in m["rows"]] + [8])
-        self.say(" " * (width + 1) + "".join(f"{c:>12s}" for c in m["cols"]))
+        wide = [max(12, len(c) + 2) for c in m["cols"]]
+        self.say(" " * (width + 1) + "".join(f"{c:>{w}s}" for c, w in zip(m["cols"], wide)))
         for name, row in zip(m["rows"], m["values"]):
-            self.say(f"{name:>{width}s} " + "".join(f"{format_number(fmt, v):>12s}" for v in row))
+            self.say(f"{name:>{width}s} " + "".join(f"{format_number(fmt, v):>{w}s}" for v, w in zip(row, wide)))
 
     # ---- one line of the do-file
     def run(self, line, block=None):
@@ -304,6 +305,15 @@ class Interpreter:
         words = [command] + rest.split()
         s = state()
         if command == "set" and rest.split()[:1] == ["type"]:  # set type double: the stand-in keeps every number as a double anyway
+            return
+        if command == "set" and rest.split()[:1] == ["obs"]:  # more observations: missing, and not of the estimation sample
+            more = int(rest.split()[1]) - s.obs
+            assert more >= 0, raw
+            for values in s.variables.values():
+                values.extend(["" if values and isinstance(values[0], str) else MISSING] * more)
+            if self.esample is not None:
+                self.esample = np.concatenate([self.esample, np.zeros(more, dtype=bool)])
+            s.obs += more
             return
         if command in ("version",):
             return
@@ -370,6 +380,8 @@ class Interpreter:
             self.saved.append((copy.deepcopy((s.variables, s.obs, s.var_labels, s.value_labels)), None if self.esample is None else self.esample.copy()))
             return
         if command == "restore":
+            if rest.replace(" ", "") == ",preserve":  # the data as they were, which stay kept for another restore
+                self.saved.append((copy.deepcopy(self.saved[-1][0]), None if self.saved[-1][1] is None else self.saved[-1][1].copy()))
             (s.variables, s.obs, s.var_labels, s.value_labels), self.esample = self.saved.pop()
             return
         if command in ("summarize", "sum"):
@@ -391,6 +403,13 @@ class Interpreter:
             m = re.match(r"(?:double\s+)?(\w+)\s*=\s*(.*)$", rest)
             name, expr = m.group(1), m.group(2)
             expr, mask = self.rows(expr.split())
+            earlier = re.fullmatch(r"(\w+)\[_n - (\d+)\]", expr.strip())
+            if earlier:  # the value of an earlier observation, of a variable of numbers or of texts
+                source, lag = list(s.variables[earlier.group(1)]), int(earlier.group(2))
+                assert command == "replace" and mask is not None and np.flatnonzero(mask).min() >= lag, raw
+                for i in np.flatnonzero(mask):
+                    s.variables[name][i] = source[i - lag]
+                return
             if expr.strip() == ".":
                 values = np.full(s.obs, np.nan)
             else:
@@ -423,6 +442,11 @@ class Interpreter:
                 self.e, self.esample = copy.deepcopy(self.stored[name][0]), self.stored[name][1]
             return
         if command == "matrix":
+            m = re.match(r"(\w+)\s*=\s*(\w+)\[1\.\.\., (\d+)\.\.(\d+)\]$", rest)
+            if m:  # some columns of a matrix
+                given, chosen = self.matrices[m.group(2)], slice(int(m.group(3)) - 1, int(m.group(4)))
+                self.matrices[m.group(1)] = {"values": [row[chosen] for row in given["values"]], "rows": list(given["rows"]), "cols": given["cols"][chosen]}
+                return
             m = re.match(r"(?:list\s+)?(\w+|[re]\(\w+\))(?:\s*=\s*([re])\((\w+)\))?\s*(?:,\s*format\((%[\d.]+f)\))?$", rest)
             if words[1] == "list":
                 name = m.group(1)
@@ -702,6 +726,50 @@ class Interpreter:
             self.draw("check_assumption", macros)
         self.model_command("check", words, lambda head: {"kind": head}, returned)
 
+    # ---- the checks of the predictions, of the estimation sample (check_extrapolation: of the observations chosen, against that sample)
+    def check_of_predictions(self, command, words, matrices=(), scalars=()):
+        s = state()
+        head, _, options = " ".join(words).partition(",")
+        head, mask = self.rows(head.split())
+        assert not head and self.e.get("has_esample") == "1" and self.esample is not None and len(self.esample) == s.obs, command
+        given = {}
+        if command == "check_extrapolation":
+            s.variables["__esample"] = [1.0 if v else 0.0 for v in self.esample]
+            given["esample"] = "__esample"
+            self.touse(mask, default_esample=False)
+        else:
+            assert mask is None, "if and in choose new data"
+            self.touse(None)
+        for name in matrices:  # the plugin makes those that the model has
+            s.matrices.pop(f"__check_{name}", None)
+            given[f"m_{name}"] = f"__check_{name}"
+        macros = self.call(command, touse="__touse", model=self.e["model_name"], options=options.strip(), clevel="95", **given)
+        self.r = {"N": float(macros["n"]), **{name: float(macros[name]) for name in scalars}}
+        self.r.update({name: self.matrix_of(macros, f"m_{name}") for name in matrices if f"__check_{name}" in s.matrices})
+        if macros.get("num_commands", "0") != "0":  # log_predictive_density has no graph
+            self.draw(command, macros)
+
+    def cmd_check_calibration(self, words):
+        self.check_of_predictions("check_calibration", words, ("table", "bins", "histogram", "coverage", "calibration_error"))
+
+    def cmd_log_predictive_density(self, words):
+        self.check_of_predictions("log_predictive_density", words, scalars=("log_density", "se", "mean"))
+
+    def cmd_check_posterior_predictive(self, words):
+        self.check_of_predictions("check_posterior_predictive", words, ("table", "replicated"))
+
+    def cmd_check_systematic_error_regions(self, words):
+        self.check_of_predictions("check_systematic_error_regions", words, ("table",))
+
+    def cmd_check_extrapolation(self, words):
+        self.check_of_predictions("check_extrapolation", words, ("table", "feature_weights"), ("threshold",))
+
+    def cmd_check_causal_assumptions(self, words):
+        self.check_of_predictions("check_causal_assumptions", words, ("overlap", "balance", "sensitivity", "benchmarks"))
+
+    def cmd_check_survival_predictions(self, words):
+        self.check_of_predictions("check_survival_predictions", words, ("summary", "risk_groups", "brier", "curves"))
+
     def cmd_bart_machine_arr(self, words):
         def returned(macros):
             self.r = {"num_models": float(macros["num_models"]), "arr": macros["arr"]}
@@ -774,16 +842,20 @@ class Interpreter:
                   "num_samples": number(macros["num_samples"]), "level": number(macros["level"]), "num_flagged": number(macros["num_flagged"]),
                   "num_treated": number(macros["num_treated"]), "kind": macros["kind"], "roles": macros["roles"], "model_name": macros["name"],
                   "depvar": macros["depvar_out"], "secondvar": macros["secondvar_out"], "has_esample": "1",
-                  {"causal": "estimates", "hurdle": "counts"}.get(command, "times"): results}
+                  {"causal": "estimates", "hurdle": "counts", "count": "results"}.get(command, "times"): results}
         self.esample = mask
         self.say("")
-        self.say(f"BART: {macros['kind']}{'':20s} Number of obs = {self.e['N']:8.0f}")
+        kind = f"a model of counts ({macros['family']})" if command == "count" else macros["kind"]
+        self.say(f"BART: {kind}{'':20s} Number of obs = {self.e['N']:8.0f}")
         self.say(f"Forests: {macros['roles']}   trees = {self.e['num_trees']:.0f}   draws = {self.e['num_samples']:.0f}")
         if command == "causal":
             self.list_matrix(results, "%9.4f")
 
     def cmd_bart_machine_causal(self, words):
         self.wrapper_model("causal", words, True)
+
+    def cmd_bart_machine_count(self, words):
+        self.wrapper_model("count", words, False)
 
     def cmd_bart_machine_survival(self, words):
         self.wrapper_model("survival", words, True)
@@ -886,6 +958,11 @@ def record_all(interp, block, numbers, data=None):
             else:
                 numbers.setdefault(str(line), {})[name] = np.asarray(v, dtype=float).ravel().tolist()
 
+    def rows_of(matrix, *names):
+        """The columns of these names of a matrix in r(), row by row"""
+        m = interp.r[matrix]
+        return [[row[m["cols"].index(name)] for name in names] for row in m["values"]]
+
     if data is None:
         data = {name: column(name) for name in visible()} if state().obs else {}
     out = "\n".join(interp.block_out)
@@ -919,6 +996,26 @@ def record_all(interp, block, numbers, data=None):
         check(block, table=[v for row in interp.r["tests"]["values"] for v in row if v is not None])
     elif block == "1145":
         check(block, rmse=interp.held_out_rmse)
+    elif block in ("1769", "1790", "3648"):
+        check(block, table=[v for row in rows_of("table", "statistic", "df", "p_value", "n") for v in row if v is not None])
+    elif block == "1848":
+        check(block, table=rows_of("table", "observed", "mean", "lower", "upper", "p_value", "num_draws"))
+    elif block == "1868":
+        check(block, table=interp.log_densities)
+    elif block == "1890":
+        check(block, table=rows_of("table", "n", "mean_error", "p_value"))
+    elif block == "1921":
+        check(block, table=rows_of("table", "dissimilarity", "nearest"))
+    elif block == "3953":
+        check(block, balance=rows_of("balance", "difference", "weighted_difference"))
+    elif block == "3962":
+        check(block, sensitivity=rows_of("sensitivity", "estimate", "lower", "strength_estimate", "strength_interval")[0])
+    elif block == "3970":
+        check(block, benchmarks=rows_of("benchmarks", "difference", "effect", "bias"))
+    elif block == "4134":
+        summary = rows_of("summary", "estimate", "lower", "upper")
+        check(block, concordance=summary[0], brier=[row[0] for row in summary[1:]],
+              risk_groups=rows_of("risk_groups", "n", "observed", "expected", "statistic", "p_value"))
     elif block == "2169":
         check(block, pval=interp.r["p"])
     elif block == "1311":
@@ -1048,6 +1145,8 @@ def run_do_file():
                 if name == "1145":
                     interp.held_out_rmse = getattr(interp, "held_out_rmse", []) + [interp.r["rmse"]]
                 interp.brier, interp.logloss = interp.r.get("brier_score"), interp.r.get("log_loss")
+            if line.startswith("log_predictive_density"):
+                interp.log_densities = getattr(interp, "log_densities", []) + [[interp.r[value] for value in ("log_density", "se", "mean", "N")]]
             if line.startswith("cov_importance_test") and name == "2093":
                 interp.permtest_p = getattr(interp, "permtest_p", []) + [interp.r["p"]]
             if line.startswith("predict lo_m hi_m"):

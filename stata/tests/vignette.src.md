@@ -554,7 +554,16 @@ If the predictive distribution is right, a central interval of *every* level con
 and 1 (Gneiting, Balabdaoui and Raftery 2007). [`check_calibration`](help:check_calibration) computes the PIT of every row and tests its uniformity.
 For the cross-validated model of the automobile data:
 
-<!-- TODO stata calibration_automobile: R 1769 -->
+```stata
+import delimited using "`data'/automobile.csv", clear
+egen nmiss = rowmiss(_all)
+drop if nmiss > 0
+drop nmiss
+quietly bart_machine log_price `predictors', `best' seed(1) num_chains(4) threads(`threads') name(cv) nolog
+estimates store cv
+check_calibration, seed(1) threads(`threads') noplot nolog
+```
+<!-- R: 1769 -->
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
@@ -566,7 +575,16 @@ errors, where a test of normal residuals does not apply, and for counts. We use 
 and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in
 `data/counts.csv`), vary more than a Poisson distribution allows:
 
-<!-- TODO stata calibration_counts: R 1790 -->
+```stata
+preserve
+import delimited using "`data'/counts.csv", clear
+quietly bart_machine_count y x1 x2, family(negative_binomial) seed(1) num_chains(4) threads(`threads') name(nb) nolog
+estimates store nb
+quietly check_calibration, seed(1) threads(`threads') name(calibration_nb) nolog
+quietly bart_machine_count y x1 x2, seed(1) num_chains(4) threads(`threads') name(poisson) nolog
+check_calibration, seed(1) threads(`threads') name(calibration_poisson) nolog
+```
+<!-- R: 1790 -->
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
 the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has p = 0.90, and the 95% intervals contain 94%.
@@ -584,7 +602,10 @@ level and found overdispersed counts always.
 A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
 statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, `check_posterior_predictive` gives:
 
-<!-- TODO stata posterior_predictive: R 1848 -->
+```stata
+check_posterior_predictive, seed(1) threads(`threads') noplot nolog
+```
+<!-- R: 1848 -->
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
 (smallest p-value 0.79). `statistics()` takes other choices. By default the simulated responses are in sample, since out-of-fold ones, which need
@@ -593,7 +614,12 @@ The data have 19% zeros, where the Poisson model expects 5%, and twice the varia
 To choose between models that differ in their noise, `log_predictive_density` adds up the logarithms of the densities that the models of the other
 folds give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
 
-<!-- TODO stata log_density: R 1868 -->
+```stata
+log_predictive_density, seed(1) threads(`threads') nolog
+estimates restore nb
+log_predictive_density, seed(1) threads(`threads') nolog
+```
+<!-- R: 1868 -->
 
 The same seed gives both models the same folds, so the two can be compared row by row: `generate()` stores the log density of every one. The negative
 binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling (Vehtari, Gelman
@@ -607,7 +633,12 @@ same tree is fitted to the errors with random signs. For the automobile data no 
 given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is 2 x₁ plus 3 where x₂ > 0.8
 and x₃ > 0.7, plus standard normal noise:
 
-<!-- TODO stata error_regions: R 1890 -->
+```stata
+import delimited using "`data'/error_regions.csv", clear
+quietly bart_machine y x1, seed(1) num_chains(4) threads(`threads') name(without_x2_x3) nolog
+check_systematic_error_regions, search_in(x1 x2 x3) seed(1) threads(`threads') noplot nolog
+```
+<!-- R: 1890 -->
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. [`check_calibration`](help:check_calibration)
 finds nothing wrong with this model (omnibus p = 0.33): its σ² takes in what the mean leaves out. `search_in()` is what finds the region, as the
@@ -623,7 +654,18 @@ training row relative to the average distance between training rows, in which ea
 index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range. Three new
 cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
 
-<!-- TODO stata extrapolation: R 1921 -->
+```stata
+restore
+estimates restore cv
+set obs 163
+foreach v of varlist `predictors' {
+    replace `v' = `v'[_n - 160] in 161/163
+}
+replace horsepower = cond(_n == 161, 100, cond(_n == 162, 200, 600)) in 161/163
+replace width = cond(_n == 163, 90, 66) in 161/163
+check_extrapolation in 161/163, threads(`threads') noplot nolog
+```
+<!-- R: 1921 -->
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
 narrow its interval.
@@ -1164,7 +1206,10 @@ list lo hi in 1/2
 Whether the probabilities mean what they say is checked by [`check_calibration`](help:check_calibration) (see *Calibration* above). For classification
 it compares the predicted probability of the target level with its observed share:
 
-<!-- TODO stata calibration_pima: R 3648 -->
+```stata
+check_calibration, seed(1) threads(`threads') name(calibration_pima) nolog
+```
+<!-- R: 3648 -->
 
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
 positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
@@ -1255,7 +1300,25 @@ covariates that the adjustment balances, and no unmeasured confounder. `check_ca
 which no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average
 effect (ATE), and the observed covariates as benchmarks:
 
-<!-- TODO stata causal_assumptions: R 3953 3962 3970 -->
+```stata
+quietly check_causal_assumptions, seed(1) threads(`threads') name(causal) nolog
+matrix BALANCE = r(balance)
+matrix BALANCE = BALANCE[1..., 3..4]
+matrix list BALANCE, format(%12.9f)
+```
+<!-- R: 3953 -->
+
+```stata
+matrix S = r(sensitivity)
+display "estimate = " %8.6f S[1,1] "   lower = " %8.6f S[1,2]
+display "strength_estimate = " %9.7f S[1,6] "   strength_interval = " %8.6f S[1,7]
+```
+<!-- R: 3962 -->
+
+```stata
+matrix list r(benchmarks), format(%11.8f)
+```
+<!-- R: 3970 -->
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
 it is. Before weighting, the means of x₁ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves 0.07,
@@ -1336,7 +1399,11 @@ list rmst rmst_lo rmst_hi
 
 **Checking the predictions.** `check_survival_predictions` predicts every patient out of fold and compares with what happened:
 
-<!-- TODO stata survival_predictions: R 4134 -->
+```stata
+restore, preserve
+check_survival_predictions, seed(1) threads(`threads') noplot nolog
+```
+<!-- R: 4134 -->
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
