@@ -33,7 +33,6 @@ work).
 | 2.3.1 | CRAN release: the first 2.x version there (2.0.0 to 2.3.0 are not submitted), with notes to the maintainers; bartMachineJARs is archived afterwards | Yes | Days, plus two weeks of notice | Low |
 | 2.3.1 | The other languages get what only R has: quantile BART, nonparametric errors and the log-linear models (in R since 2.3.0) | Yes | Not estimated | Not assessed |
 | 2.3.1 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
-| 2.3.1 or later | `bart_machine_update()`: a fitted model takes in new data without a full refit; the training data as an option of `bart_machine_export()` | Yes, the chains only start elsewhere | Not estimated | Medium: old trees can be slow to change |
 | 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, publishing the prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
@@ -154,39 +153,6 @@ them is in `foreign_language_releases/`. Each uses the route of this table:
 
 No new kind of model is planned. Soft splits, the one that would have changed the core assumption, stay an experiment (see "Not planned").
 
-### Updating a fitted model with new data: `bart_machine_update()`
-
-`bart_machine_update(bart_machine, X_new, y_new, num_burn_in = <set by the benchmark>, seed = NULL, ...)` returns a new, ordinary model fitted to the old and the new records together, without the
-long burn-in of a fit from scratch. The model given is not changed, and the result can be updated again. No flag is needed when the first model is built: a fit in R keeps its training data.
-
-- [x] **The update.** Every chain starts from the trees, sigma^2 (and k, if it is sampled) of its own last kept draw, with all records sent down these trees, then runs a short burn-in and draws as many samples as
-      the model had. The number of chains and every other setting are the model's.
-  - It has the same posterior as a refit on all the data. The scaling of `y` and the prior of sigma^2 are therefore computed from all the data, as in `bartMachine()`, and the starting leaf values are converted to the
-    new scale so that the sum of the trees stays the same on the scale of `y`. The old trees decide only where the chain starts.
-  - The columns of the model matrix are matched by name, so that new factor levels or new missingness columns do not shift the predictors of the old splits. What cannot be matched is an error that says to refit.
-  - First version: regression and binary classification in R. Models with additions to the sampler, wrappers, multiclass and soft splits are refused with a clear error. `bindings/parity.csv` lists it as `missing` in the
-    other 13 languages.
-  - `bartMachine()` itself does not change: bit-identical results for a fixed seed. The same seed gives the same update for any number of threads.
-- [x] **The training data in exported files.** `bart_machine_export(bart_machine, file, include_training_data = FALSE)`. With `TRUE` the file also holds `X` and `y`, and the model that `bart_machine_import()` reads from it
-      can be updated. Without them the update stops with an error that names this option. The help page says that such a file holds the raw data. Files written without it stay as they are, and
-      earlier readers still read both (`inst/export_format.md`). The files of `bart_machine_save()`, which all languages read, are not part of this.
-- [ ] (No version planned.) `bart_machine_update` in every language: the engine has it (`chain_starts` in `bart_model.h`), but the languages' models do not keep their training data, which an update needs.
-- [x] **The benchmark: fitted in chunks against fitted with all the data** (`calibration/model_update/`). Simulated and real data, regression and classification, several sizes and numbers of chunks, chunks in random order and
-      with drift (sorted by a predictor), and several burn-ins of the update. Compared on held-out records: the full fit; the model updated chunk by chunk; the model of the first chunk only; and a fit from scratch with the
-      update's short burn-in, which shows whether the old trees help at all. Measured: RMSE (or log loss and Brier score), coverage and width of the 95% intervals, R-hat and time.
-  - Accuracy must not suffer: over the data sets, the 95% confidence interval of the mean ratio of the error (chunks / full fit, paired by replicate) must lie below 1.01, with no data set clearly worse, and the coverage
-    within 0.01 of the full fit's. The default burn-in is the shortest that passes. If none passes in less time than the full fit, the function is not released.
-  - Result: none passes, in the first run and in the repeat with the repaired update (20 data sets, 20 replicates). At the burn-in of 50 the mean ratio in random order is 0.990 and the median 1.001, no data set is clearly worse and the coverage is unchanged, but the
-    upper end of the interval is 1.018. One data set makes it wide: `parkinsons` (0.77), where longer chains help. Without it, looked at afterwards, the ratio is 1.004 [1.0005, 1.007]. Against full fits with chains of equal length it is
-    0.998 [0.989, 1.006], with `concrete` clearly worse (1.056). One update takes 0.62 to 0.79 of the time of a full fit with 4 chains, 0.84 to 0.94 with one (`calibration/model_update/README.md`).
-- [x] **With the sparse prior an update starts from equal split probabilities** for the first 10 iterations of its burn-in. Those taken over from the old trees kept out a predictor that hardly varied in the old records and matters in the
-      new ones: with few of 50 or more predictors that matter the error of f was 1.18 to 1.60 times the full fit's, 2.6 if the predictor was constant before. Now it is 1.01 to 1.08 in the same time (`calibration/model_update/drift/`).
-- [x] **A stationary stream, and what an update costs** (run on GitHub Actions; `calibration/model_update/README.md`, "Is an update worth it?"). An update takes 0.60 to 0.76 of the time of a full fit at the defaults (4 chains), but as long as a fit from
-      scratch with the same burn-in of 50 (0.96 to 1.10), with up to 1.38 times the peak memory, and on most of the 20 data sets it is no more accurate than that. It is where chains converge slowly (`parkinsons`: 0.65 of the short fit's error). With all rows
-      iid, the error of f after 3, 15 and 60 updates is 1.06, 1.10 and 1.15 times a refit's on Friedman #1 and 0.89, 0.83 and 0.79 on a step function: mostly the effect of long chains, which fits of equal length have too.
-- [x] **The monthly calibration on GitHub has updates too**: `sim-update` in `calibration-extended.yml` (`calibration/study_update.R`), with a gate against the loss under drift.
-- [ ] **Decide whether `bart_machine_update()` is released** although it fails the rule above and saves nothing against a fit with the same short burn-in, and with which default burn-in (50 now, provisionally; 25 is as accurate).
-
 ### R CMD check on R-devel: the note about `forceSymbols`
 
 - [ ] The fix is in (`R_forceSymbols()`, 5d720032; FINISHED.md, 2.3.1), but no `R CMD check` on a current R-devel has confirmed it. Start `R-CMD-check` on GitHub and see that the jobs "ubuntu-latest (devel)" and
@@ -274,6 +240,13 @@ of at most 255 cuts. Interaction constraints, missing data and the covariate pri
   rule fixed in advance: test RMSE 0.924 of the default's, with coverage lower by 0.007, no clear gain over ordinary trees with the same burn-in (0.970,
   95% interval 0.931 to 1.010), and fits 20 to 80 times as long. The tag `archive/soft-splits-2` has the study. Revisit if users of the option ask for it, or
   if fits become much faster.
+- **Updating a fitted model with new data** (`bart_machine_update()`): each chain restarts from its last draw on the old and new rows together, with a short burn-in. Written
+  and tested for regression and binary classification in R, then shelved on 2026-12-30: an update takes as long as a fit from scratch with the same burn-in of 50 (0.96 to 1.10 of
+  the time), needs as much memory or more, and is no more accurate on nearly all of 20 data sets. It also failed the accuracy rule set in advance (error 0.990 of a full
+  fit's, 95% interval 0.963 to 1.018, where the upper end had to be below 1.01), and after many updates it behaves like a very long chain (error of f 1.15 times a refit's and
+  coverage 0.914 on Friedman #1 after 60). With new data, fit the model again. `bart_machine_export(include_training_data = TRUE)`, which only served updates, is shelved with
+  it. The branch `model-update` has the code and the studies; the reasons in full are in `calibration/model_update/REPORT.md` there. Revisit with a method whose cost depends on
+  the new rows only, or for data too large to go over again.
 - **Voronoi tessellations (AddiVortes-style):** a different weak learner (tessellation centres, birth/death moves,
   nearest-centre assignment). Only the backfitting loop, the sigma^2 draw and the R front end would carry over, and
   the tree-specific features would not. Users who want it can use the AddiVortes package.

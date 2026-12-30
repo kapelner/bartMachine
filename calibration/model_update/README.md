@@ -1,10 +1,12 @@
 # Models updated in chunks against models fitted to all the data (2026-12-29)
 
+**Shelved on 2026-12-30: `bart_machine_update()` is not released. The reasons are in [`REPORT.md`](REPORT.md); this file has the studies.**
+
 **Question.** Is a model that takes in its data in chunks, with `bart_machine_update()`, as accurate as one fitted to all the data at once, and is it faster?
 
 **Answer: typically as accurate, but it fails the rule that was set beforehand, in the first run and again in the repeat with the repaired update.** The rule (top of `study.R`) wants the upper end of the 95% interval of the mean
 error ratio, chunks / full fit, below 1.01. In the repeat, at the burn-in of 50 that decides, the ratio in random order is 0.990 [0.963, 1.018]. The other two parts of the rule are met: no data set is clearly worse, and the coverage
-changes by -0.002. Whether the function is released is open (ROADMAP.md).
+changes by -0.002. It was decided not to release the function.
 
 ## Is an update worth it?
 
