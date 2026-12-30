@@ -1,0 +1,457 @@
+"metric","arm","against","subset","K","ratio","se","z","median","better","worst","best"
+"error","w5","w0","real",39,0.98182,0.011694,-1.5408,0.99967,0.51282,1.0464,0.69075
+"error","w5","w0","real regression",17,0.98068,0.021776,-0.87861,0.99962,0.52941,1.0464,0.69075
+"error","w5","w0","real classification",22,0.9827,0.012672,-1.3537,0.99995,0.5,1.0401,0.83597
+"error","w5","w0","simulated",6,1.0255,0.022621,1.1402,1.0241,0.33333,1.0938,0.95336
+"error","w15","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","w15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","w15","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","w15","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","w30","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","w30","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","w30","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","w30","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","w60","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","w60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","w60","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","w60","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","b15","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","b15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","b15","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","b15","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","b60","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","b60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","b60","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","b60","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","T5","w0","real",39,0.99566,0.0082265,-0.52637,0.99936,0.53846,1.1494,0.7818
+"error","T5","w0","real regression",17,0.99243,0.0042907,-1.7578,0.9987,0.52941,1.0159,0.94614
+"error","T5","w0","real classification",22,0.99816,0.014371,-0.12761,0.99947,0.54545,1.1494,0.7818
+"error","T5","w0","simulated",6,0.97609,0.019284,-1.225,0.96891,0.83333,1.0587,0.92153
+"error","T15","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","T15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","T15","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","T15","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","T30","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","T30","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","T30","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","T30","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","T60","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","T60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","T60","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","T60","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","w5","T5","real",39,0.9861,0.013886,-0.99435,1,0.48718,1.2056,0.6953
+"error","w5","T5","real regression",17,0.98816,0.022476,-0.52365,0.99999,0.52941,1.0925,0.6953
+"error","w5","T5","real classification",22,0.9845,0.017917,-0.85819,1.0001,0.45455,1.2056,0.75117
+"error","w5","T5","simulated",6,1.0506,0.016762,3.0935,1.0524,0,1.1033,1.0057
+"error","w15","T15","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","w15","T15","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","w15","T15","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","w15","T15","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","w30","T30","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","w30","T30","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","w30","T30","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","w30","T30","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","w60","T60","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","w60","T60","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","w60","T60","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","w60","T60","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","f0","w0","real",39,0.98503,0.015903,-0.93427,0.9974,0.66667,1.552,0.75227
+"error","f0","w0","real regression",17,0.94439,0.017829,-3.031,0.98191,0.88235,1.0024,0.75227
+"error","f0","w0","real classification",22,1.0176,0.022991,0.77363,1.0002,0.5,1.552,0.88702
+"error","f0","w0","simulated",6,0.89513,0.057241,-1.7325,0.94131,0.83333,1.0881,0.71309
+"error","f5","f0","real",39,0.99744,0.0050086,-0.50999,0.99969,0.53846,1.0534,0.88125
+"error","f5","f0","real regression",17,1.0076,0.0045716,1.6682,1.0004,0.47059,1.0494,0.9888
+"error","f5","f0","real classification",22,0.98967,0.0077971,-1.3186,0.99895,0.59091,1.0534,0.88125
+"error","f5","f0","simulated",6,1.0161,0.017147,0.94761,1.0032,0.5,1.0815,0.97336
+"error","f15","f0","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","f15","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","f15","f0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","f15","f0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","f30","f0","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","f30","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","f30","f0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","f30","f0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"error","f60","f0","real",39,NA,NA,NA,NA,NA,NA,NA
+"error","f60","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"error","f60","f0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"error","f60","f0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"log_loss","w5","w0","real",22,0.0014786,0.001591,0.92937,0.00074076,0.40909,0.025591,-0.016206
+"log_loss","w5","w0","real classification",22,0.0014786,0.001591,0.92937,0.00074076,0.40909,0.025591,-0.016206
+"log_loss","w15","w0","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","w15","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","w30","w0","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","w30","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","w60","w0","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","w60","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","b15","w0","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","b15","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","b60","w0","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","b60","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","T5","w0","real",22,0.00030092,0.00071751,0.41939,0.00037244,0.40909,0.0077491,-0.0076697
+"log_loss","T5","w0","real classification",22,0.00030092,0.00071751,0.41939,0.00037244,0.40909,0.0077491,-0.0076697
+"log_loss","T15","w0","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","T15","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","T30","w0","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","T30","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","T60","w0","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","T60","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","w5","T5","real",22,0.0011777,0.0018093,0.65092,8.9275e-06,0.5,0.033261,-0.017235
+"log_loss","w5","T5","real classification",22,0.0011777,0.0018093,0.65092,8.9275e-06,0.5,0.033261,-0.017235
+"log_loss","w15","T15","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","w15","T15","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","w30","T30","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","w30","T30","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","w60","T60","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","w60","T60","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","f0","w0","real",22,-0.0014226,0.0011836,-1.202,0.00020942,0.5,0.0055101,-0.017045
+"log_loss","f0","w0","real classification",22,-0.0014226,0.0011836,-1.202,0.00020942,0.5,0.0055101,-0.017045
+"log_loss","f5","f0","real",22,-0.0005661,0.00074273,-0.76219,-0.00028524,0.54545,0.0055034,-0.0095399
+"log_loss","f5","f0","real classification",22,-0.0005661,0.00074273,-0.76219,-0.00028524,0.54545,0.0055034,-0.0095399
+"log_loss","f15","f0","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","f15","f0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","f30","f0","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","f30","f0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","f60","f0","real",22,NA,NA,NA,NA,NA,NA,NA
+"log_loss","f60","f0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w5","w0","real",17,1.0186,0.016863,1.112,1.0116,0.35294,1.271,0.89695
+"pi_score","w5","w0","real regression",17,1.0186,0.016863,1.112,1.0116,0.35294,1.271,0.89695
+"pi_score","w5","w0","simulated",5,1.0327,0.023163,1.4358,1.0013,0.2,1.1156,0.99244
+"pi_score","w15","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w15","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w30","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w30","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w30","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w60","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w60","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","b15","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","b15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","b15","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","b60","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","b60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","b60","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","T5","w0","real",17,1.0043,0.0097443,0.44397,1.0025,0.35294,1.1408,0.92886
+"pi_score","T5","w0","real regression",17,1.0043,0.0097443,0.44397,1.0025,0.35294,1.1408,0.92886
+"pi_score","T5","w0","simulated",5,1.0168,0.013257,1.2764,1.0051,0.2,1.0502,0.98206
+"pi_score","T15","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","T15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","T15","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","T30","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","T30","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","T30","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","T60","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","T60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","T60","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w5","T5","real",17,1.0142,0.012607,1.1345,0.99993,0.52941,1.1141,0.88209
+"pi_score","w5","T5","real regression",17,1.0142,0.012607,1.1345,0.99993,0.52941,1.1141,0.88209
+"pi_score","w5","T5","simulated",5,1.0157,0.01266,1.2485,1.0118,0.4,1.0622,0.98739
+"pi_score","w15","T15","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w15","T15","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w15","T15","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w30","T30","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w30","T30","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w30","T30","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w60","T60","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w60","T60","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","w60","T60","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","f0","w0","real",17,0.91771,0.026087,-3.021,0.96636,0.88235,1.0083,0.63814
+"pi_score","f0","w0","real regression",17,0.91771,0.026087,-3.021,0.96636,0.88235,1.0083,0.63814
+"pi_score","f0","w0","simulated",5,0.9876,0.00878,-1.4036,0.98428,0.8,1.0186,0.96876
+"pi_score","f5","f0","real",17,1.0045,0.0039185,1.1567,1.0001,0.47059,1.0576,0.98291
+"pi_score","f5","f0","real regression",17,1.0045,0.0039185,1.1567,1.0001,0.47059,1.0576,0.98291
+"pi_score","f5","f0","simulated",5,1.0003,0.0026114,0.12327,1.0035,0.4,1.0054,0.99212
+"pi_score","f15","f0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","f15","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","f15","f0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","f30","f0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","f30","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","f30","f0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_score","f60","f0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","f60","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_score","f60","f0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"ci_score","w5","w0","simulated",6,1.051,0.020196,2.5884,1.0614,0.16667,1.1075,0.98254
+"ci_score","w15","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","w30","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","w60","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","b15","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","b60","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","T5","w0","simulated",6,0.95186,0.033472,-1.4032,0.97625,0.66667,1.0362,0.83524
+"ci_score","T15","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","T30","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","T60","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","w5","T5","simulated",6,1.1042,0.043261,2.5288,1.0615,0.16667,1.2509,0.99083
+"ci_score","w15","T15","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","w30","T30","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","w60","T60","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","f0","w0","simulated",6,0.89026,0.073605,-1.406,0.97961,0.66667,1.0255,0.60637
+"ci_score","f5","f0","simulated",6,1.0026,0.0092279,0.28013,1.0013,0.5,1.0345,0.97142
+"ci_score","f15","f0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","f30","f0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"ci_score","f60","f0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w5","w0","real",17,0.96285,0.013771,-2.6469,0.98827,0.82353,1.003,0.79845
+"pi_width","w5","w0","real regression",17,0.96285,0.013771,-2.6469,0.98827,0.82353,1.003,0.79845
+"pi_width","w5","w0","simulated",5,0.98817,0.0044898,-2.6183,0.99204,1,0.9997,0.9755
+"pi_width","w15","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w15","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w30","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w30","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w30","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w60","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w60","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","b15","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","b15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","b15","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","b60","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","b60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","b60","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","T5","w0","real",17,0.98233,0.0084045,-2.0833,0.99705,0.64706,1.0122,0.89619
+"pi_width","T5","w0","real regression",17,0.98233,0.0084045,-2.0833,0.99705,0.64706,1.0122,0.89619
+"pi_width","T5","w0","simulated",5,0.99419,0.0041271,-1.4047,0.99443,0.8,1.0061,0.98337
+"pi_width","T15","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","T15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","T15","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","T30","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","T30","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","T30","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","T60","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","T60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","T60","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w5","T5","real",17,0.98017,0.0077245,-2.5418,0.99121,0.82353,1.0027,0.88205
+"pi_width","w5","T5","real regression",17,0.98017,0.0077245,-2.5418,0.99121,0.82353,1.0027,0.88205
+"pi_width","w5","T5","simulated",5,0.99395,0.0063984,-0.94215,0.99759,0.8,1.0065,0.96958
+"pi_width","w15","T15","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w15","T15","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w15","T15","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w30","T30","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w30","T30","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w30","T30","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w60","T60","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w60","T60","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","w60","T60","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","f0","w0","real",17,1.0875,0.025487,3.5794,1.0299,0,1.3611,1.0007
+"pi_width","f0","w0","real regression",17,1.0875,0.025487,3.5794,1.0299,0,1.3611,1.0007
+"pi_width","f0","w0","simulated",5,1.0569,0.019864,2.9435,1.0512,0,1.1156,1.0044
+"pi_width","f5","f0","real",17,0.96066,0.017034,-2.2635,0.98693,0.88235,1.0022,0.73935
+"pi_width","f5","f0","real regression",17,0.96066,0.017034,-2.2635,0.98693,0.88235,1.0022,0.73935
+"pi_width","f5","f0","simulated",5,0.98958,0.0052199,-1.9861,0.98687,0.6,1.0022,0.97414
+"pi_width","f15","f0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","f15","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","f15","f0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","f30","f0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","f30","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","f30","f0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"pi_width","f60","f0","real",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","f60","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"pi_width","f60","f0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"leaves","w5","w0","real",39,1.0104,0.0053778,1.9373,1.0012,0.4359,1.1355,0.96467
+"leaves","w5","w0","real regression",17,1.0064,0.0068391,0.94256,1.0012,0.47059,1.0935,0.96467
+"leaves","w5","w0","real classification",22,1.0134,0.0078777,1.7148,1.0016,0.40909,1.1355,0.98313
+"leaves","w5","w0","simulated",6,1.0049,0.0037849,1.3108,1.0024,0.33333,1.0211,0.99514
+"leaves","w15","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","w15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","w15","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","w15","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","w30","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","w30","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","w30","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","w30","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","w60","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","w60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","w60","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","w60","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","b15","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","b15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","b15","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","b15","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","b60","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","b60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","b60","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","b60","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","T5","w0","real",39,1.0056,0.0018863,2.9522,1.0026,0.38462,1.0371,0.98477
+"leaves","T5","w0","real regression",17,1.0086,0.0038077,2.2579,1.004,0.29412,1.0371,0.98477
+"leaves","T5","w0","real classification",22,1.0032,0.001586,2.0434,1.0009,0.45455,1.0221,0.99533
+"leaves","T5","w0","simulated",6,0.98881,0.0047319,-2.3513,0.99204,1,0.99964,0.97052
+"leaves","T15","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","T15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","T15","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","T15","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","T30","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","T30","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","T30","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","T30","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","T60","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","T60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","T60","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","T60","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","w5","T5","real",39,1.0048,0.0052884,0.90696,1,0.48718,1.1363,0.93013
+"leaves","w5","T5","real regression",17,0.99788,0.0070674,-0.29922,1.001,0.41176,1.0742,0.93013
+"leaves","w5","T5","real classification",22,1.0102,0.0073206,1.3936,0.99969,0.54545,1.1363,0.98774
+"leaves","w5","T5","simulated",6,1.0163,0.0080244,2.0504,1.0088,0.16667,1.0417,0.9955
+"leaves","w15","T15","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","w15","T15","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","w15","T15","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","w15","T15","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","w30","T30","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","w30","T30","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","w30","T30","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","w30","T30","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","w60","T60","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","w60","T60","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","w60","T60","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","w60","T60","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","f0","w0","real",39,0.99342,0.0023354,-2.8093,0.99737,0.58974,1.0218,0.96219
+"leaves","f0","w0","real regression",17,0.98388,0.0039211,-4.0771,0.9829,0.82353,1.0218,0.96219
+"leaves","f0","w0","real classification",22,1.0008,0.0013387,0.6342,1.0003,0.40909,1.0183,0.98981
+"leaves","f0","w0","simulated",6,0.99974,0.0025329,-0.10139,0.998,0.66667,1.0112,0.99402
+"leaves","f5","f0","real",39,1.0127,0.005495,2.3205,1.0025,0.4359,1.1727,0.96303
+"leaves","f5","f0","real regression",17,1.0116,0.0064552,1.8134,1.0121,0.35294,1.092,0.96303
+"leaves","f5","f0","real classification",22,1.0135,0.0084919,1.5968,1.0012,0.5,1.1727,0.99244
+"leaves","f5","f0","simulated",6,1.0187,0.0133,1.4165,1.0093,0.33333,1.0844,0.99374
+"leaves","f15","f0","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","f15","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","f15","f0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","f15","f0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","f30","f0","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","f30","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","f30","f0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","f30","f0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"leaves","f60","f0","real",39,NA,NA,NA,NA,NA,NA,NA
+"leaves","f60","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"leaves","f60","f0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"leaves","f60","f0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w5","w0","real",17,0.94709,0.016802,-3.0639,0.98013,0.76471,1.0052,0.79103
+"sigsq_rel","w5","w0","real regression",17,0.94709,0.016802,-3.0639,0.98013,0.76471,1.0052,0.79103
+"sigsq_rel","w5","w0","simulated",5,0.9694,0.012023,-2.506,0.97848,0.8,1.0006,0.93314
+"sigsq_rel","w15","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w15","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w30","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w30","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w30","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w60","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w60","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","b15","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","b15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","b15","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","b60","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","b60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","b60","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","T5","w0","real",17,0.9652,0.013167,-2.5964,0.99453,0.70588,1.018,0.8513
+"sigsq_rel","T5","w0","real regression",17,0.9652,0.013167,-2.5964,0.99453,0.70588,1.018,0.8513
+"sigsq_rel","T5","w0","simulated",5,0.95599,0.016659,-2.5831,0.96705,1,0.99601,0.91215
+"sigsq_rel","T15","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","T15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","T15","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","T30","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","T30","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","T30","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","T60","w0","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","T60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","T60","w0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w5","T5","real",17,0.98124,0.0089867,-2.0678,0.99149,0.76471,1.0391,0.87423
+"sigsq_rel","w5","T5","real regression",17,0.98124,0.0089867,-2.0678,0.99149,0.76471,1.0391,0.87423
+"sigsq_rel","w5","T5","simulated",5,1.014,0.014909,0.94764,1.0046,0.4,1.0727,0.98485
+"sigsq_rel","w15","T15","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w15","T15","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w15","T15","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w30","T30","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w30","T30","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w30","T30","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w60","T60","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w60","T60","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","w60","T60","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","f0","w0","real",17,1.0808,0.023523,3.57,1.048,0.058824,1.38,0.99769
+"sigsq_rel","f0","w0","real regression",17,1.0808,0.023523,3.57,1.048,0.058824,1.38,0.99769
+"sigsq_rel","f0","w0","simulated",5,1.0397,0.015423,2.6252,1.0264,0,1.0882,1.0034
+"sigsq_rel","f5","f0","real",17,0.90725,0.036532,-2.4173,0.98048,0.88235,1.0045,0.51104
+"sigsq_rel","f5","f0","real regression",17,0.90725,0.036532,-2.4173,0.98048,0.88235,1.0045,0.51104
+"sigsq_rel","f5","f0","simulated",5,0.97353,0.013294,-1.9644,0.97028,0.8,1.0092,0.93423
+"sigsq_rel","f15","f0","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","f15","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","f15","f0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","f30","f0","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","f30","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","f30","f0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","f60","f0","real",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","f60","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"sigsq_rel","f60","f0","simulated",5,NA,NA,NA,NA,NA,NA,NA
+"cpu","w5","w0","real",39,1.2553,0.066443,4.2956,1.1316,0.025641,3.1409,0.99953
+"cpu","w5","w0","real regression",17,1.3275,0.092425,4.0691,1.2308,0,3.1409,1.0313
+"cpu","w5","w0","real classification",22,1.2022,0.093147,2.3766,1.0825,0.045455,2.6349,0.99953
+"cpu","w5","w0","simulated",6,2.0145,0.50827,2.776,1.6367,0,6.9657,1.2765
+"cpu","w15","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","w15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","w15","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","w15","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","w30","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","w30","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","w30","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","w30","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","w60","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","w60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","w60","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","w60","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","b15","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","b15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","b15","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","b15","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","b60","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","b60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","b60","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","b60","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","T5","w0","real",39,1.2186,0.058842,4.0941,1.1279,0.15385,2.9876,0.94355
+"cpu","T5","w0","real regression",17,1.2507,0.084958,3.2939,1.1519,0.11765,2.9876,0.94355
+"cpu","T5","w0","real classification",22,1.1943,0.082428,2.5728,1.0886,0.18182,2.4112,0.97609
+"cpu","T5","w0","simulated",6,1.9344,0.48977,2.6058,1.57,0,6.7286,1.3005
+"cpu","T15","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","T15","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","T15","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","T15","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","T30","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","T30","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","T30","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","T30","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","T60","w0","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","T60","w0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","T60","w0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","T60","w0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","w5","T5","real",39,1.0301,0.010313,2.964,1.0271,0.33333,1.1399,0.90235
+"cpu","w5","T5","real regression",17,1.0614,0.014545,4.3464,1.0627,0.17647,1.1399,0.96045
+"cpu","w5","T5","real classification",22,1.0066,0.012339,0.53653,1.004,0.45455,1.095,0.90235
+"cpu","w5","T5","simulated",6,1.0415,0.025001,1.692,1.0396,0.33333,1.1172,0.97111
+"cpu","w15","T15","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","w15","T15","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","w15","T15","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","w15","T15","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","w30","T30","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","w30","T30","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","w30","T30","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","w30","T30","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","w60","T60","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","w60","T60","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","w60","T60","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","w60","T60","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","f0","w0","real",39,1.379,0.013415,33.036,1.3697,0,1.5846,1.2499
+"cpu","f0","w0","real regression",17,1.4106,0.022901,21.188,1.4176,0,1.5518,1.2594
+"cpu","f0","w0","real classification",22,1.3551,0.013813,29.813,1.35,0,1.5846,1.2499
+"cpu","f0","w0","simulated",6,1.3652,0.063458,6.6976,1.3458,0,1.5846,1.1644
+"cpu","f5","f0","real",39,1.6978,0.15614,5.7554,1.4383,0,6.8831,1.0129
+"cpu","f5","f0","real regression",17,1.9263,0.21117,5.9803,1.6473,0,6.8831,1.2397
+"cpu","f5","f0","real classification",22,1.5399,0.21317,3.1189,1.241,0,5.6713,1.0129
+"cpu","f5","f0","simulated",6,3.8044,1.1844,4.2918,3.3124,0,16.654,1.783
+"cpu","f15","f0","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","f15","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","f15","f0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","f15","f0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","f30","f0","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","f30","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","f30","f0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","f30","f0","simulated",6,NA,NA,NA,NA,NA,NA,NA
+"cpu","f60","f0","real",39,NA,NA,NA,NA,NA,NA,NA
+"cpu","f60","f0","real regression",17,NA,NA,NA,NA,NA,NA,NA
+"cpu","f60","f0","real classification",22,NA,NA,NA,NA,NA,NA,NA
+"cpu","f60","f0","simulated",6,NA,NA,NA,NA,NA,NA,NA
