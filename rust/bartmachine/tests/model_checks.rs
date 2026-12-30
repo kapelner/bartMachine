@@ -40,10 +40,10 @@ impl Expected {
             }
         }
         for (file, prefix) in [("texts", ""), ("more_texts", ""), ("printed", "print/")] {
-            for block in format!("\n{}", read(format!("{file}.txt"))).split("\n== ").skip(1) {
+            for block in format!("\n{}", read(format!("{file}.txt")).strip_suffix('\n').unwrap()).split("\n== ").skip(1) {
                 let (name, text) = block.split_once('\n').unwrap();
                 if parts.iter().any(|p| name.starts_with(&format!("{p}."))) {
-                    texts.insert(format!("{prefix}{name}"), text.strip_suffix('\n').unwrap_or(text).to_string());
+                    texts.insert(format!("{prefix}{name}"), text.to_string());
                 }
             }
         }
@@ -370,10 +370,9 @@ fn posterior_predictive_checks_are_those_of_r() {
         let options = PosteriorPredictiveOptions::new().statistics(all).k_folds(3).num_draws(40).seed(3);
         let got = m.predictive(Some(&x), &options).unwrap();
         same_predictive(&want, name, &got);
-        assert_eq!((got.table.statistic.as_slice(), got.table.num_draws.as_slice(), got.folds.len()), (&all.map(String::from)[..], &[40; 6][..], 0));
+        assert_eq!((got.table.statistic.as_slice(), got.table.num_draws.as_slice()), (&all.map(String::from)[..], &[40; 6][..]));
         let got = m.predictive(Some(&x), &options.predictions(Predictions::OutOfFold)).unwrap();
         same_predictive(&want, &format!("{name}_folds"), &got);
-        assert_eq!(got.folds.len(), 80);
     }
     let poisson = model(&d, "poisson");
     for (name, m) in [("log_parts", &model(&d, "log_parts")), ("poisson_default", &poisson)] {
@@ -459,7 +458,8 @@ fn survival_checks_are_those_of_r() {
         assert!(figures.brier.to_json().unwrap().contains("panels") && figures.risk_groups.to_json().unwrap().contains("panels"));
         if name == "new" {
             let loaded = check(&discrete.loaded(), &o).unwrap();
-            assert_eq!((loaded.summary, loaded.curves), (got.summary, got.curves));
+            // as texts, in which NaN is equal to NaN and other numbers are written so that they are read back exactly
+            assert_eq!(format!("{:?}", (loaded.summary, loaded.curves)), format!("{:?}", (got.summary, got.curves)));
         }
     }
     refused(check(&discrete, &options().new_time([1.0; 80])), "Give new_data, new_time and new_event together.");

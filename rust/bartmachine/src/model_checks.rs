@@ -650,8 +650,6 @@ PosteriorPredictiveCheck {
     table: PosteriorPredictiveTable,
     /// The statistics of the simulated sets, sets x statistics
     replicated: Matrix<f64>,
-    /// The fold of every training row, from 1 as in R; empty with [`Predictions::InSample`]
-    folds: Vec<usize>,
 } => figure: Figure;
 /// What `check_survival_predictions` finds
 SurvivalPredictionsCheck {
@@ -676,8 +674,6 @@ CausalAssumptionsCheck {
     propensity: Vec<f64>,
     /// The weight of every unit
     weights: Vec<f64>,
-    /// The fold of every training row, from 1 as in R; empty if there were none
-    folds: Vec<usize>,
 } => figures: CausalAssumptionsFigures;
 /// What `check_systematic_error_regions` finds: regions of the data where the model errs in one direction
 SystematicErrorRegions {
