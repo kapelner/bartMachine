@@ -627,7 +627,7 @@ ERL_NIF_TERM value_of(ErlNifEnv* env, ERL_NIF_TERM term) {
 // The options of bart_fit_cv(): a map with the names of bart_cv_options, lists as binaries; what it does not have keeps the engine's default
 struct CvOptions {
   bart_cv_options o;
-  Array<int32_t> trees, cuts, drawn, sparse, folds;
+  Array<int32_t> trees, cuts, drawn, sparse, noise, folds;
   Array<double> k, nu, q, alpha;
 
   bool read(ErlNifEnv* env, ERL_NIF_TERM map, int32_t num_rows) {
@@ -653,6 +653,7 @@ struct CvOptions {
            list("nu_cvs", nu, o.nu_cvs, &o.num_nu_q_cvs) && list("q_cvs", q, o.q_cvs, &num_q) && num_q == o.num_nu_q_cvs &&
            list("alpha_cvs", alpha, o.alpha_cvs, &o.num_alpha_cvs) && list("num_cuts_cvs", cuts, o.num_cuts_cvs, &o.num_num_cuts_cvs) &&
            list("sample_k_cvs", drawn, o.sample_k_cvs, &o.num_sample_k_cvs) && list("sparse_cvs", sparse, o.sparse_cvs, &o.num_sparse_cvs) &&
+           list("heteroskedastic_cvs", noise, o.heteroskedastic_cvs, &o.num_heteroskedastic_cvs) &&
            list("folds", folds, o.folds, &num_fold) && num_fold == num_rows && (!given("num_folds") || get_int(env, value, &o.num_folds)) &&
            (!given("search") || get_int(env, value, &o.search)) && (!given("search_budget") || get_int(env, value, &o.search_budget)) &&
            (!given("loss") || get_int(env, value, &o.loss)) && (!given("prob_rule") || get_number(env, value, &o.prob_rule)) &&
@@ -954,6 +955,13 @@ ERL_NIF_TERM nif_average_prediction(ErlNifEnv* env, int, const ERL_NIF_TERM argv
   });
 }
 
+// The extended options of a cross-validation of a regression; term: the number of trees of the variance forest, undefined for the engine's default
+bool noise_options(ErlNifEnv* env, ERL_NIF_TERM term, bool heteroskedastic, bart_extended_options* e) {
+  bart_extended_options_default(e, sizeof *e);
+  e->heteroskedastic = heteroskedastic ? 1 : 0;
+  return is_atom(env, term, "undefined") || get_int(env, term, &e->num_variance_trees);
+}
+
 // study(What, Columns, NumRows, Y, Options, Progress, CallerFlag, UserFlag): what builds many models, or needs the data and the options
 ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
@@ -996,9 +1004,9 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       std::vector<char> names(size + 1);
       status = bart_feature_names_of(t, o, names.data(), &size);
       result = binary_of(env, names.data(), size);
-    } else if (is("cross_validate", 10)) {
+    } else if (is("cross_validate", 10) || is("cross_validate", 11)) {
       // {cross_validate, NumPoints, K, Q, Nu, Alpha, NumTrees, {Fold, NumFolds}, Loss, ProbRule}: binaries, empty for what the grid does not vary;
-      // -> {ok, Items}
+      // -> {ok, Items}. An element more, NumVarianceTrees, for heteroskedastic regressions
       Array<double> k, q, nu, alpha;
       Array<int32_t> trees, fold;
       int32_t points, num_folds, loss;
@@ -1009,6 +1017,11 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
           !nu.read(env, parts[4]) || !alpha.read(env, parts[5]) || !trees.read(env, parts[6]) || !enif_get_tuple(env, parts[7], &two, &folds) ||
           two != 2 || !fold.read(env, folds[0]) || !get_int(env, folds[1], &num_folds) || !get_int(env, parts[8], &loss) ||
           !get_number(env, parts[9], &prob_rule)) {
+        return enif_make_badarg(env);
+      }
+      const bool heteroskedastic = arity == 11;
+      bart_extended_options noise;
+      if (heteroskedastic && !noise_options(env, parts[10], true, &noise)) {
         return enif_make_badarg(env);
       }
       const std::size_t np = points;
@@ -1023,7 +1036,9 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       const bart_grid grid = {points, k.or_null(), q.or_null(), nu.or_null(), alpha.or_null(), trees.or_null()};
       Results out;
       status = on_thread(env, flags, &message, [&] {
-        return bart_k_fold_cv(t, y.data, o, &grid, fold.or_null(), num_folds, loss, prob_rule, threads, progress.function(), &progress, &out.r);
+        return heteroskedastic
+                   ? bart_regression_k_fold_cv(t, y.data, o, &noise, &grid, fold.or_null(), num_folds, loss, threads, progress.function(), &progress, &out.r)
+                   : bart_k_fold_cv(t, y.data, o, &grid, fold.or_null(), num_folds, loss, prob_rule, threads, progress.function(), &progress, &out.r);
       });
       return status == BART_OK ? results_term(env, out.take()) : error_of(env, status, message);
     } else if (is("fit_messages", 3)) {  // {fit_messages, TargetLevel, IntegerResponse} -> {ok, Text}
@@ -1033,9 +1048,10 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
         return enif_make_badarg(env);
       }
       return text_term(env, [&](char* buffer, std::size_t* size) { return bart_fit_messages(t, o, target.c_str(), whole, buffer, size); });
-    } else if (is("cv_messages", 2) || is("fit_cv", 2)) {
+    } else if (is("cv_messages", 2) || is("fit_cv", 2) || is("fit_cv", 3)) {
       // {cv_messages, CvOptions} -> {ok, Text}, before the settings are tried; {fit_cv, CvOptions} -> {ok, {Model, Items, Text of the choice}},
-      // the model an extended one with response_transform log
+      // the model an extended one with response_transform log; {fit_cv, CvOptions, NumVarianceTrees} for a regression whose models may be heteroskedastic
+      // -> {ok, {{model | extended, Model}, Items, Text of the choice}}
       CvOptions cv;
       if (!cv.read(env, parts[1], table.num_rows)) {
         return enif_make_badarg(env);
@@ -1045,9 +1061,16 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
       }
       bart_model* model = nullptr;
       bart_extended* extended = nullptr;
-      const bool of_log = o->response_transform == BART_TRANSFORM_LOG;
+      const bool of_log = o->response_transform == BART_TRANSFORM_LOG, of_noise = arity == 3;
+      bart_extended_options noise;
+      if (of_noise && !noise_options(env, parts[2], false, &noise)) {
+        return enif_make_badarg(env);
+      }
       Results stats;
       status = on_thread(env, flags, &message, [&] {
+        if (of_noise) {
+          return bart_fit_regression_cv(t, y.data, o, &noise, &cv.o, threads, progress.function(), &progress, &model, &extended, &stats.r);
+        }
         return of_log ? bart_fit_extended_cv(t, y.data, o, &cv.o, threads, progress.function(), &progress, &extended, &stats.r)
                       : bart_fit_cv(t, y.data, o, &cv.o, threads, progress.function(), &progress, &model, &stats.r);
       });
@@ -1055,7 +1078,10 @@ ERL_NIF_TERM nif_study(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
         return error_of(env, status, message);
       }
       // owns the model from here on
-      const ERL_NIF_TERM made = value_of(env, of_log ? new_resource<Extended>(env, EXTENDED, extended, bart_extended_free) : new_model(env, model));
+      ERL_NIF_TERM made = value_of(env, extended != nullptr ? new_resource<Extended>(env, EXTENDED, extended, bart_extended_free) : new_model(env, model));
+      if (of_noise) {
+        made = enif_make_tuple2(env, atom(env, extended != nullptr ? "extended" : "model"), made);
+      }
       std::string text;
       if (!read_text([&](char* buffer, std::size_t* size) { return bart_cv_messages(o, &cv.o, stats.r, buffer, size); }, &text)) {
         return error_of(env, BART_INVALID, bart_last_error());

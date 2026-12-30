@@ -146,7 +146,7 @@ With `'Levels'` (or an ordinal categorical) `kFoldCv`, `bartMachineCV`, `covImpo
 | R | Here |
 |---|---|
 | `k_fold_cv()` | `bartmachine.kFoldCv(X, y, grid, 'KFolds', 5, 'LossFunction', 'brier')`: out-of-fold predictions, R's errors, `Folds` and `Best` |
-| `bartMachineCV()` | `[model, cv] = bartmachine.bartMachineCV(X, y, 'NumTreesCvs', ..., 'Search', 'bayesopt', 'SearchBudget', 10)`: `cv.CvStats`, `cv.Folds`, `cv.CvTrials` |
+| `bartMachineCV()` | `[model, cv] = bartmachine.bartMachineCV(X, y, 'NumTreesCvs', ..., 'Search', 'bayesopt', 'SearchBudget', 10)`, also with `'SampleKCvs'`, `'SparseCvs'`, `'HeteroskedasticCvs'`: `cv.CvStats`, `cv.Folds`, `cv.CvTrials` |
 | `var_selection_by_permute_cv()` | `bartmachine.varSelectionByPermuteCv(X, y, 'KFolds', 5)`: `BestMethod`, `ImportantVars`, `ErrorByMethod`, `Folds` |
 | `get_var_counts_over_chain(type = "trees")` | `getVarCountsOverChain(model, 'Type', 'trees')`, `getVarPropsOverChain(model, 'Type', 'trees')` |
 | `bart_predict_for_test_data()` | `bartPredictForTestData(model, Xnew, ynew)`: the predictions with their errors |

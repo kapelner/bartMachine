@@ -335,7 +335,8 @@ std::vector<int> folds_given(const int32_t* fold, int num_rows) {
 }
 
 bart::CvLoss loss_given(int32_t loss) {
-  require(loss >= BART_LOSS_BRIER && loss <= BART_LOSS_RPS, "loss must be BART_LOSS_BRIER, _LOG, _MISCLASSIFICATION or, for ordinal models, _RPS");
+  require(loss >= BART_LOSS_BRIER && loss <= BART_LOSS_LOG_DENSITY,
+          "loss must be BART_LOSS_BRIER, _LOG or _MISCLASSIFICATION, for ordinal models _RPS, or for regression _RMSE or _LOG_DENSITY");
   return static_cast<bart::CvLoss>(loss);
 }
 
@@ -366,6 +367,7 @@ bart::CvOptions cv_given(const bart_cv_options* given, int num_rows) {
   copy(c.num_cuts_cvs, c.num_num_cuts_cvs, out.num_cuts_cvs, "num_cuts_cvs");
   copy(c.sample_k_cvs, c.num_sample_k_cvs, out.sample_k_cvs, "sample_k_cvs");
   copy(c.sparse_cvs, c.num_sparse_cvs, out.sparse_cvs, "sparse_cvs");
+  copy(c.heteroskedastic_cvs, c.num_heteroskedastic_cvs, out.heteroskedastic_cvs, "heteroskedastic_cvs");
   out.folds = folds_given(num_rows > 0 ? c.folds : nullptr, num_rows);
   out.num_folds = c.num_folds;
   require(c.search >= BART_SEARCH_GRID && c.search <= BART_SEARCH_BAYESOPT, "search must be BART_SEARCH_GRID, _RANDOM, _HALVING or _BAYESOPT");
@@ -2029,6 +2031,39 @@ bart_status bart_fit_extended_cv(const bart_table* data, const double* y, const 
       put_results(std::move(m.stats), stats);
     }
     *out = model.release();
+  });
+}
+
+bart_status bart_fit_regression_cv(const bart_table* data, const double* y, const bart_options* o, const bart_extended_options* eo, const bart_cv_options* cv_options,
+                                   int32_t num_threads, bart_progress progress, void* user, bart_model** model, bart_extended** extended, bart_results** stats) {
+  return guarded([&] {
+    clear(stats);
+    require(model != nullptr && extended != nullptr, "there is nowhere to put the model");
+    *model = nullptr;
+    *extended = nullptr;
+    const bart::Table& t = table(data);
+    bart::RegressionCvModel m =
+        bart::fit_regression_cv(t, y, extended_given(o, eo, nullptr, 2, t), cv_given(cv_options, t.num_rows), num_threads, share_done(progress, user));
+    std::unique_ptr<bart_model> plain(m.model ? new bart_model{std::move(*m.model)} : nullptr);
+    std::unique_ptr<bart_extended> other(m.extended ? new bart_extended{std::move(*m.extended)} : nullptr);
+    if (stats != nullptr) {
+      put_results(std::move(m.stats), stats);
+    }
+    *model = plain.release();
+    *extended = other.release();
+  });
+}
+
+bart_status bart_regression_k_fold_cv(const bart_table* data, const double* y, const bart_options* o, const bart_extended_options* eo, const bart_grid* grid,
+                                      const int32_t* fold, int32_t num_folds, int32_t loss, int32_t num_threads, bart_progress progress, void* user,
+                                      bart_results** out) {
+  return guarded([&] {
+    clear(out);
+    require(out != nullptr, "there is nowhere to put the results");
+    const bart::Table& t = table(data);
+    const bart::ExtendedFitOptions given = extended_given(o, eo, nullptr, 2, t);
+    put_results(bart::regression_k_fold_cv(t, y, given, grid_given(grid, given.k), folds_given(fold, t.num_rows), num_folds, loss_given(loss), num_threads,
+                                           share_done(progress, user)), out);
   });
 }
 

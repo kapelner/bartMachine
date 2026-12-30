@@ -97,6 +97,46 @@ class TestStudies < Minitest::Test
       end
     end
 
+    noise = { heteroskedastic_cvs: [false, true], num_variance_trees: 5 }
+    if regression
+      { "cv_density" => { loss_function: "log_density" }, "density_bayesopt" => { loss_function: :log_density, search: "bayesopt", search_budget: 6 },
+        "cv_hetero" => noise, "hetero_random" => { search: "random", search_budget: 2, loss_function: "rmse", **noise },
+        "cv_all_hetero" => { heteroskedastic: true, num_variance_trees: 5 } }.each do |name, given|
+        define_method("test_the_noise_in_fit_cv_#{name}_is_rs") do
+          result = BartMachine.bart_machine_cv(ref.x, ref.y, **grid, **given, num_threads: THREADS, **arguments)
+          heteroskedastic = name == "cv_all_hetero" || result.cv_stats.fetch("heteroskedastic", [0])[0] == 1
+          assert_instance_of heteroskedastic ? BartMachine::ExtendedModel : BartMachine::Model, result.model
+          prediction = result.model.predict(first(ref.x, 9))
+          same_cv(kind, name, result, heteroskedastic ? prediction["mean"] : prediction)
+        end
+      end
+
+      define_method("test_the_log_densities_of_cross_validation_are_rs") do
+        { "k_fold_density" => {}, "k_fold_hetero" => { heteroskedastic: true, num_variance_trees: 5 } }.each do |name, given|
+          cv = BartMachine.k_fold_cv(ref.x, ref.y, k_folds: 5, loss_function: "log_density", num_threads: THREADS, **given, **arguments)
+          names(kind, name).each do |what|
+            actual = case what
+                     when "y_hat" then cv.predictions
+                     when "folds" then from_one(cv.folds)
+                     when "pointwise_log_density" then cv.pointwise_log_density
+                     else cv.errors.fetch(what)
+                     end
+            same(kind, "#{name}.#{what}", actual)
+          end
+          assert_equal cv.errors["log_density"].map(&:-@), cv.oos_error
+        end
+        assert_nil BartMachine.k_fold_cv(ref.x, ref.y, k_folds: 2, num_threads: THREADS, **arguments).pointwise_log_density
+      end
+
+      define_method("test_the_messages_of_the_noise_are_rs") do
+        { "cv_hetero" => noise, "hetero_random" => { num_cuts_cvs: [nil, 20], search: "random", loss_function: "rmse", **noise } }.each do |name, given|
+          out, = said { BartMachine.bart_machine_cv(ref.x, ref.y, **grid, **given, num_threads: THREADS, verbose: true, **arguments) }
+          same_text("#{kind}.#{name}", out.lines.grep(/\A  bartMachine CV/).join)
+          assert_match(/Now building bartMachine for regression/, out)
+        end
+      end
+    end
+
     define_method("test_the_messages_of_#{kind}_are_rs") do
       { "cv" => {}, "cv_random" => { **more, search: "random", search_budget: 3 } }.each do |name, given|
         result = nil
@@ -191,12 +231,23 @@ class TestStudies < Minitest::Test
       refused.call(/search_budget/, search_budget: 3)
       refused.call(/k_folds/, k_folds: 1)
       refused.call(/fold must be/, k_folds: 3, folds_vec: ref.y.each_index.map { |i| 1 + (i % 3) })
-      refused.call(/loss_function must be/, loss_function: "rmse")
+      refused.call(/loss_function must be/, loss_function: "RMSE")
+      refused.call(/for ordinal responses/, loss_function: "rps")
+      refused.call(/not both/, heteroskedastic: true, heteroskedastic_cvs: [false, true])
+      refused.call(/none of them twice/, heteroskedastic_cvs: [true, true])
       refused.call(/search must be/, search: "annealing")
       refused.call(/k_cvs has no values/, k_cvs: [])
       refused.call(/pairs/, nu_q_cvs: [3, 0.9])
       refused.call(/whole numbers/, TypeError, num_trees_cvs: [5.5])
-      refused.call(/regression only/, nu_q_cvs: [[3, 0.9]]) unless regression
+      unless regression
+        refused.call(/regression only/, nu_q_cvs: [[3, 0.9]])
+        %w[rmse log_density].each do |loss|
+          refused.call(/for regression/, loss_function: loss)
+          assert_match(/for regression/, assert_raises(ArgumentError) { BartMachine.k_fold_cv(ref.x, ref.y, loss_function: loss, **arguments) }.message)
+        end
+        refused.call(/for regression/, heteroskedastic: true)
+        assert_match(/numeric response/, assert_raises(ArgumentError) { BartMachine.k_fold_cv(ref.x, ref.y, heteroskedastic: true, **arguments) }.message)
+      end
       assert_raises(BartMachine::Interrupted) { BartMachine.bart_machine_cv(ref.x, ref.y, **grid, progress: ->(_) { false }, **arguments) }
     end
   end
@@ -287,10 +338,10 @@ class TestStudies < Minitest::Test
 
   # The tests above go through the names by prefix; here, that there are no others
   def test_everything_is_compared
-    known = /\A(k_fold|k_fold_one_chain|select|cv|cv_more|random|halving|bayesopt|cv_flags|flags_random|convergence_\w+)\.|\Aselection\.(error_by_method|best_method|important_vars_cv)\z/
+    known = /\A(k_fold|k_fold_one_chain|select|cv|cv_more|random|halving|bayesopt|cv_flags|flags_random|k_fold_density|k_fold_hetero|cv_density|density_bayesopt|cv_hetero|hetero_random|cv_all_hetero|convergence_\w+)\.|\Aselection\.(error_by_method|best_method|important_vars_cv)\z/
     single = %w[tree_counts tree_shares split_shares split_probs split_concentrations scaled_weights]
     EXPECTED.each_value { |lines| assert_empty(lines.keys.grep_v(known) - single) }
-    assert_empty(TEXTS.keys.grep_v(/\A(regression|classification)\.(fit|fit_all|cv|cv_random|cv_flags|flags_random|new_data)\z|\Amulticlass\.(cv|fit|convergence_\w+)\z|\Apermutations\./) - ["few_rows.fit"])
+    assert_empty(TEXTS.keys.grep_v(/\A(regression|classification)\.(fit|fit_all|cv|cv_random|cv_flags|flags_random|cv_hetero|hetero_random|new_data)\z|\Amulticlass\.(cv|fit|convergence_\w+)\z|\Apermutations\./) - ["few_rows.fit"])
   end
 
   # The models built on the fits: their predictions warn as the others

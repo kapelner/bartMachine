@@ -170,7 +170,7 @@ in-sample statistics:
 p-val for shapiro-wilk test of normality of residuals: 0.00153 
 p-val for zero-mean noise: 0.85042 
 
-held-out error: summary(model, new_data = , new_y = )
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == heteroskedastic.loaded
 bartMachine v2.4.0 for regression
@@ -182,7 +182,7 @@ split R-hat for f(x): NA (a loaded model has no training data)
 
 no in-sample information available (a model file does not keep it)
 
-held-out error: summary(model, new_data = , new_y = )
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == of_log.fit
 bartMachine v2.4.0 for regression

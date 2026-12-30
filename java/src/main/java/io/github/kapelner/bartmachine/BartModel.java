@@ -190,25 +190,39 @@ public final class BartModel implements SavedModel {
                 Native.message((buffer, size) -> (int) Native.CV_MESSAGES.invokeExact(o, cv, MemorySegment.NULL, buffer, size));
             }
             MemorySegment out = arena.allocate(ADDRESS);
+            MemorySegment other = arena.allocate(ADDRESS); // where the model is if it is an extended one; else NULL, as arenas give zeros
             MemorySegment stats = arena.allocate(ADDRESS);
-            Native.call(() -> (int) Native.FIT_CV.invokeExact(table, y, o, cv, run.numThreads(), stub, MemorySegment.NULL, out, stats), progress);
+            if (cvOptions.triesHeteroskedastic() && !response.isClassification()) {
+                MemorySegment noise = cvOptions.noiseForCall(data.rows(), arena);
+                Native.call(() -> (int) Native.FIT_REGRESSION_CV.invokeExact(table, y, o, noise, cv, run.numThreads(), stub, MemorySegment.NULL, out, other, stats),
+                        progress);
+            } else {
+                Native.call(() -> (int) Native.FIT_CV.invokeExact(table, y, o, cv, run.numThreads(), stub, MemorySegment.NULL, out, stats), progress);
+            }
             MemorySegment found = stats.get(ADDRESS, 0);
+            boolean isExtended = other.get(ADDRESS, 0).address() != 0;
             BartModel model;
+            ExtendedModel extended;
             Results copied;
             try {
-                model = new BartModel(out.get(ADDRESS, 0), response.classLabels());
+                model = isExtended ? null : new BartModel(out.get(ADDRESS, 0), response.classLabels());
+                extended = isExtended ? new ExtendedModel(other.get(ADDRESS, 0)) : null;
                 if (run.verbose()) {
                     Native.message((buffer, size) -> (int) Native.CV_MESSAGES.invokeExact(o, cv, found, buffer, size));
                 }
             } finally {
                 copied = Results.take(found);
             }
-            CvFit<BartModel> fit = CvFit.of(model, copied);
+            CvFit<BartModel> fit = CvFit.of(model, extended, copied);
             if (run.verbose()) { // R's order: the settings, the chosen one, the messages of its model
                 BartOptions.setBest(o, fit.cvStats(), !response.isClassification());
                 printFitMessages(table, o, response, run, arena);
             }
-            model.printTreeIllustrations(run, model);
+            if (isExtended) {
+                extended.illustrated(run);
+            } else {
+                model.printTreeIllustrations(run, model);
+            }
             result.add(fit);
         });
         return result.get(0);

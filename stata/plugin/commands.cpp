@@ -460,11 +460,12 @@ Fitted& model_named(const std::string& name, bool any_kind = false) {
 Fitted& current(bool any_kind = false) { return model_named(session().get("model"), any_kind); }  // that of e(model_name)
 
 // The current model if it is a regression or classification, also one of the logarithm or of a quantile of the response without a linear part, random intercepts or
-// unequal variances, which cross-validation can fit again
+// censoring, which cross-validation can fit again, and a heteroskedastic one
 Fitted& current_or_log() {
   Fitted& fitted = current(true);
   const bart_extended* const m = fitted.extended.get();
-  return (fitted.of_log() || !std::isnan(fitted.quantile())) && bart_extended_num_linear_covariates(m) == 0 && bart_extended_random_intercepts(m) == nullptr && bart_extended_is_heteroskedastic(m) == 0
+  return (fitted.of_log() || !std::isnan(fitted.quantile()) || fitted.heteroskedastic()) && bart_extended_num_linear_covariates(m) == 0 && bart_extended_random_intercepts(m) == nullptr &&
+                 bart_extended_is_censored(m) == 0
              ? fitted
              : current();
 }
@@ -716,7 +717,8 @@ Folds folds_of(const Options& options, const std::vector<int>& rows) {
   return out;
 }
 
-// loss_function(): what the choice among classifications minimizes; a regression has the RMSE
+// loss_function(): what the choice among settings minimizes, by the engine's numbers. A regression without it: the engine's default, the RMSE unless heteroskedastic
+// models are compared with others
 int32_t loss_of(const Options& options, bool classification, bool ordinal = false) {
   if (ordinal) {
     const std::string loss = options.word("loss_function", "rps");
@@ -727,9 +729,12 @@ int32_t loss_of(const Options& options, bool classification, bool ordinal = fals
     return static_cast<int32_t>(std::find(known.begin(), known.end(), loss) - known.begin());
   }
   const std::string loss = options.word("loss_function", classification ? "brier" : "rmse");
-  const Texts known = classification ? Texts{"brier", "log", "misclassification"} : Texts{"rmse"};  // in the order of the engine's numbers
+  const Texts known = classification ? Texts{"brier", "log", "misclassification"} : Texts{"rmse", "log_density"};  // in the order of the engine's numbers
   if (!contains(known, loss)) {
-    throw Fail(198, "loss_function() must be brier, log or misclassification for a classification, and rmse for a regression");
+    throw Fail(198, "loss_function() must be brier, log or misclassification for a classification, and rmse or log_density for a regression");
+  }
+  if (!classification) {
+    return !options.has("loss_function") ? BART_LOSS_BRIER : loss == "rmse" ? BART_LOSS_RMSE : BART_LOSS_LOG_DENSITY;
   }
   return static_cast<int32_t>(std::find(known.begin(), known.end(), loss) - known.begin());
 }
@@ -747,6 +752,13 @@ class CvOptions {
     cuts_ = whole("num_cuts_cvs");
     drawn_ = whole("sample_k_cvs");
     sparse_ = whole("sparse_cvs");
+    varying_ = whole("heteroskedastic_cvs");
+    if (options.has("heteroskedastic")) {
+      if (!varying_.empty()) {
+        throw Fail(198, "give heteroskedastic_cvs() or heteroskedastic, not both");
+      }
+      varying_ = {1};
+    }
     k_ = options.mine["k_cvs"].numbers();
     alpha_ = options.mine["alpha_cvs"].numbers();
     const Numbers pairs = options.mine["nu_q_cvs"].numbers();
@@ -767,6 +779,7 @@ class CvOptions {
     take(cuts_, o_.num_cuts_cvs, o_.num_num_cuts_cvs);
     take(drawn_, o_.sample_k_cvs, o_.num_sample_k_cvs);
     take(sparse_, o_.sparse_cvs, o_.num_sparse_cvs);
+    take(varying_, o_.heteroskedastic_cvs, o_.num_heteroskedastic_cvs);
     take(k_, o_.k_cvs, o_.num_k_cvs);
     take(alpha_, o_.alpha_cvs, o_.num_alpha_cvs);
     take(nu_, o_.nu_cvs, o_.num_nu_q_cvs);
@@ -787,11 +800,12 @@ class CvOptions {
   }
   CvOptions(const CvOptions&) = delete;
   const bart_cv_options* get() const { return &o_; }
+  bool heteroskedastic() const { return std::find(varying_.begin(), varying_.end(), 1) != varying_.end(); }  // whether some of the models tried are
 
  private:
   bart_cv_options o_;
   Folds folds_;
-  std::vector<int32_t> trees_, cuts_, drawn_, sparse_;
+  std::vector<int32_t> trees_, cuts_, drawn_, sparse_, varying_;
   Numbers k_, alpha_, nu_, q_;
 };
 
@@ -868,6 +882,13 @@ void cv_results(const Options& options, const Results& stats, Json& of_model, co
       const double value = std::isnan(v) ? 0 : v;  // of num_cuts: the values of the data
       of_model.set(option.second.name, std::strcmp(option.second.kind, "int") == 0 ? Json(static_cast<int>(value)) : Json(value));
       chosen.push_back(option.first + "(" + shortest(value) + ")");
+    }
+  }
+  const auto varying = std::find(names.begin(), names.end(), "heteroskedastic");  // there where both kinds were compared
+  if (options.has("heteroskedastic") || (varying != names.end() && columns[static_cast<std::size_t>(varying - names.begin())][0] == 1)) {
+    chosen.push_back("heteroskedastic");
+    if (options.has("num_variance_trees")) {
+      chosen.push_back("num_variance_trees(" + std::to_string(options.integer("num_variance_trees", 0)) + ")");
     }
   }
   s.set("best_options", join(chosen));
@@ -1012,7 +1033,7 @@ bool is_extended(const Options& options) {
       return true;
     }
   }
-  if (options.has("num_variance_trees")) {
+  if (options.has("num_variance_trees") && !options.has("heteroskedastic_cvs")) {
     throw Fail(198, "option num_variance_trees() needs option heteroskedastic");
   }
   if (options.has("ordinal_link")) {
@@ -1047,7 +1068,7 @@ void check_extended(const Options& options, const Texts& indepvars) {
       throw Fail(198, std::string("option ") + other + "() is not allowed with a model of this kind");
     }
   }
-  if (options.has("num_variance_trees") && !options.has("heteroskedastic")) {
+  if (options.has("num_variance_trees") && !options.has("heteroskedastic") && !options.has("heteroskedastic_cvs")) {
     throw Fail(198, "option num_variance_trees() needs option heteroskedastic");
   }
   if (options.has("ordinal_link") && !options.has("ordinal")) {
@@ -1233,6 +1254,7 @@ void fit_extended(const Options& options, bool by_cv, const std::string& name, c
     fitted->group = group;
     fitted->ordinal_link = e.ordinal_link;
   }
+  fitted->num_variance_trees = e.heteroskedastic != 0 ? e.num_variance_trees : -1;
   take_trees(*fitted);
   illustrate(options, fitted->extended_trees.get());
   fitted->depvar = depvar;
@@ -1255,7 +1277,8 @@ void fit_model(bool by_cv) {
                     {"reference_class", "real"}, {"verbose", "flag"}, {"print_tree_illustrations", "flag"}, {"ordinal", "flag"}, {"ordinal_link", "word"}, {"linear_covariates", "words"},
                     {"random_intercepts", "word"}}, COMMON);
   if (by_cv) {
-    own = with(own, {{"num_trees_cvs", "ints"}, {"k_cvs", "reals"}, {"nu_q_cvs", "reals"}, {"alpha_cvs", "reals"}, {"num_cuts_cvs", "ints"}, {"sample_k_cvs", "ints"}, {"sparse_cvs", "ints"}, {"k_folds", "int"},
+    own = with(own, {{"num_trees_cvs", "ints"}, {"k_cvs", "reals"}, {"nu_q_cvs", "reals"}, {"alpha_cvs", "reals"}, {"num_cuts_cvs", "ints"}, {"sample_k_cvs", "ints"}, {"sparse_cvs", "ints"},
+                     {"heteroskedastic_cvs", "ints"}, {"heteroskedastic", "flag"}, {"num_variance_trees", "int"}, {"k_folds", "int"},
                      {"folds_vec", "word"}, {"genfolds", "word"}, {"loss_function", "word"}, {"prob_rule_class", "real"}, {"search", "word"}, {"search_budget", "int"},
                      {"cv_chain_share", "real"}, {"noshare_models", "flag"}});
   } else {
@@ -1297,7 +1320,7 @@ void fit_model(bool by_cv) {
   const int threads = options.threads();
   bool extended = is_extended(options);
   if (by_cv && extended && !options.has("ordinal")) {
-    extended = false;  // response_transform(log) alone, which is cross-validated below, or nonparametric_errors, which the engine refuses there
+    extended = false;  // response_transform(log) or heteroskedastic, which are cross-validated below, or nonparametric_errors, which the engine refuses there
   }
   if (by_cv && !extended && (options.has("linear_covariates") || options.has("random_intercepts"))) {
     throw Fail(198, "linear_covariates() and random_intercepts() need option ordinal here: the cross-validation of the other models with them is not possible, as in R");
@@ -1353,18 +1376,24 @@ void fit_model(bool by_cv) {
     };
     say_cv(nullptr);
     bart_model* best = nullptr;
-    bart_extended* best_of_log = nullptr;
+    bart_extended* best_extended = nullptr;  // instead, for the logarithm of the response, or if the chosen model is heteroskedastic
+    bart_extended_options e;
+    bart_extended_options_default(&e, sizeof e);
+    e.num_variance_trees = options.integer("num_variance_trees", e.num_variance_trees);
     bart_results* tried = nullptr;
     {
       Progress progress(options.log());
-      check(options.of_log() ? bart_fit_extended_cv(table.get(), engine_y.data(), engine.get(), cv.get(), threads, &Progress::report, &progress, &best_of_log, &tried)
-                             : bart_fit_cv(table.get(), engine_y.data(), engine.get(), cv.get(), threads, &Progress::report, &progress, &best, &tried));
+      check(!classification && cv.heteroskedastic()
+                ? bart_fit_regression_cv(table.get(), engine_y.data(), engine.get(), &e, cv.get(), threads, &Progress::report, &progress, &best, &best_extended, &tried)
+            : options.of_log() ? bart_fit_extended_cv(table.get(), engine_y.data(), engine.get(), cv.get(), threads, &Progress::report, &progress, &best_extended, &tried)
+                               : bart_fit_cv(table.get(), engine_y.data(), engine.get(), cv.get(), threads, &Progress::report, &progress, &best, &tried));
     }
     fitted->model.reset(best);
-    fitted->extended.reset(best_of_log);
+    fitted->extended.reset(best_extended);
     const Results stats(tried);
-    if (best_of_log != nullptr) {
+    if (best_extended != nullptr) {
       take_trees(*fitted);
+      fitted->num_variance_trees = fitted->heteroskedastic() ? e.num_variance_trees : -1;
     }
     say_cv(stats.get());
     cv_results(options, stats, used, rows);
@@ -3776,13 +3805,13 @@ struct Grid {
 };
 
 // k_fold_cv [if] [in] [, k_cvs() q_cvs() nu_cvs() nu_q_cvs() alpha_cvs() num_trees_cvs() k_folds(#) folds_vec(varname) genfolds(newvar) loss_function() prob_rule_class(#)
-// generate(stub) options]: R's k_fold_cv() at every point
+// generate(stub) pointwise_log_density(stub) heteroskedastic num_variance_trees(#) options]: R's k_fold_cv() at every point
 void cv() {
   Session& s = session();
   const Fitted& fitted = current(true).ordinal() ? current(true) : current_or_log();
   const std::vector<std::pair<std::string, std::string>> in_grid = {{"k", "k"}, {"q", "q"}, {"nu", "nu"}, {"alpha", "alpha"}, {"num_trees", "num_trees"}};  // Stata's, the engine's
   Kinds own = with({{"nu_q_cvs", "reals"}, {"k_folds", "int"}, {"folds_vec", "word"}, {"genfolds", "word"}, {"generate", "word"}, {"loss_function", "word"},
-                    {"prob_rule_class", "real"}}, COMMON);
+                    {"prob_rule_class", "real"}, {"pointwise_log_density", "word"}, {"heteroskedastic", "flag"}, {"num_variance_trees", "int"}}, COMMON);
   for (const auto& g : in_grid) {
     own[g.first + "_cvs"] = g.first == "num_trees" ? "ints" : "reals";
   }
@@ -3826,10 +3855,33 @@ void cv() {
   const int num_levels = of_levels ? bart_extended_num_labels(fitted.extended.get()) : 1;
   const int32_t loss_code = loss_of(options, classification, of_levels);
   const std::string loss = options.word("loss_function", of_levels ? "rps" : classification ? "brier" : refit.has("quantile") ? "check_loss" : "rmse");
-  const std::string foldvar = options.word("folds_vec", ""), stub = options.word("generate", "");
+  const bool of_density = loss_code == BART_LOSS_LOG_DENSITY;
+  // the option makes the models heteroskedastic, and those after a heteroskedastic model are
+  if (options.has("heteroskedastic") && (classification || of_levels)) {
+    throw Fail(198, "option heteroskedastic is for regressions");
+  }
+  const bool heteroskedastic = options.has("heteroskedastic") || fitted.heteroskedastic();
+  if (options.has("num_variance_trees") && !heteroskedastic) {
+    throw Fail(198, "option num_variance_trees() needs option heteroskedastic");
+  }
+  if (fitted.heteroskedastic() && fitted.num_variance_trees < 0 && !options.has("num_variance_trees")) {
+    throw Fail(198, "the file of the model does not say how many trees its variance has: give the option num_variance_trees()");
+  }
+  bart_extended_options e;
+  bart_extended_options_default(&e, sizeof e);
+  e.heteroskedastic = 1;
+  e.num_variance_trees = options.integer("num_variance_trees", fitted.num_variance_trees < 0 ? e.num_variance_trees : fitted.num_variance_trees);
+  const std::string foldvar = options.word("folds_vec", ""), stub = options.word("generate", ""), density_stub = options.word("pointwise_log_density", "");
+  if (!density_stub.empty() && !of_density) {
+    throw Fail(198, "option pointwise_log_density() needs loss_function(log_density)");
+  }
   Texts new_names = stub.empty() ? Texts() : numbered(stub, size(num_points, num_levels));
   if (options.has("genfolds")) {
     new_names.push_back(options.word("genfolds", ""));
+  }
+  if (!density_stub.empty()) {
+    const Texts more = numbered(density_stub, size(num_points, 1));
+    new_names.insert(new_names.end(), more.begin(), more.end());
   }
   check_new_names(new_names);
   const Training data = training_data(fitted, refit, {foldvar});
@@ -3846,8 +3898,10 @@ void cv() {
                                  loss_code, options.threads(), &Progress::report, &progress, &out));
   } else {
     Progress progress(options.log());
-    check(bart_k_fold_cv(table.get(), data.y.data(), engine.get(), &engine_grid, folds.data(), folds.count, loss_code, options.number("prob_rule_class", 0.5),
-                         options.threads(), &Progress::report, &progress, &out));
+    check(heteroskedastic ? bart_regression_k_fold_cv(table.get(), data.y.data(), engine.get(), &e, &engine_grid, folds.data(), folds.count, loss_code, options.threads(),
+                                                      &Progress::report, &progress, &out)
+                          : bart_k_fold_cv(table.get(), data.y.data(), engine.get(), &engine_grid, folds.data(), folds.count, loss_code, options.number("prob_rule_class", 0.5),
+                                           options.threads(), &Progress::report, &progress, &out));
   }
   const Results r(out);
   const Numbers losses = r["oos_error"];
@@ -3860,8 +3914,11 @@ void cv() {
   }
   const Texts row_names = numbered("point", losses.size());
   // R's errors of every point and, for a classification, the matrices that R prints: actual by predicted, with the shares of errors in the margins
-  const Texts errors = of_levels        ? Texts{"misclassification_error", "ranked_probability_score", "brier_score", "log_loss"}
+  Texts errors = of_levels              ? Texts{"misclassification_error", "ranked_probability_score", "brier_score", "log_loss"}
                        : classification ? Texts{"misclassification_error", "brier_score", "log_loss"} : !std::isnan(engine.get()->quantile) ? Texts{"check_loss", "PseudoR1", "share_below"} : Texts{"L1_err", "L2_err", "rmse", "PseudoRsq"};
+  if (of_density) {
+    errors.push_back("log_density");
+  }
   Rows by_error;
   for (const std::string& name : errors) {
     by_error.push_back(r[name.c_str()]);
@@ -3910,6 +3967,10 @@ void cv() {
     Rows columns = stub.empty() ? Rows() : columns_of(r[of_levels ? "phat" : "y_hat"], n, num_points * num_levels);
     if (options.has("genfolds")) {
       columns.push_back(r["folds"]);
+    }
+    if (!density_stub.empty()) {
+      const Rows densities = columns_of(r["pointwise_log_density"], n, num_points);
+      columns.insert(columns.end(), densities.begin(), densities.end());
     }
     std::vector<int> keep(rows.size());
     std::iota(keep.begin(), keep.end(), 0);

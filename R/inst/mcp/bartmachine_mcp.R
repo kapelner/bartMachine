@@ -916,6 +916,10 @@ TOOLS <- list(
         "Regression: log cross-validates the model of log(y) of fit_model. The errors are those of predictions of y, so they compare with those of",
         "none (the default).")),
       quantile = list(type = "number", description = "Regression: cross-validates the quantile model of fit_model, for this probability. The error is the check loss, which compares only with that of the same quantile."),
+      heteroskedastic = list(type = "boolean", description = "Regression: cross-validates the model with heteroskedastic noise of fit_model. The RMSE hardly tells it from others: compare log_density."),
+      log_density = list(type = "boolean", description = paste(
+        "Regression: also the mean log predictive density of the left-out responses (log_density; larger is better), which judges the",
+        "whole predictive distribution, the noise included. The models of the folds then have other seeds.")),
       ordered_levels = list(type = "array", items = list(type = "string"), description = "Cross-validates an ordinal model: the response's levels from lowest to highest (three or more)."),
       ordinal_link = list(type = "string", enum = list("probit", "cloglog"), description = "Ordinal models: the link (default probit)."),
       linear_covariates = list(type = "array", items = list(type = "string"), description = "Ordinal models: numeric predictor columns that get a linear part as well."),
@@ -939,10 +943,14 @@ TOOLS <- list(
       }
       of_quantile <- wants_quantile(a, y)
       of_log <- wants_log(a, y)
+      noise <- Filter(function(opt) isTRUE(a[[opt]]), c("heteroskedastic", "log_density"))
+      if (length(noise) && is.factor(y)) stop(paste(noise, collapse = ", "), ": only for a regression")
+      if (of_quantile && "log_density" %in% noise) stop("quantile does not take log_density: a quantile model is not one of the distribution of the response")
       args <- c(list(df[, setdiff(names(df), a$response), drop = FALSE], y, k_folds = a$k_folds %||% 5L, num_trees = a$num_trees %||% 50L,
-                     seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE), parts, if (of_log) list(response_transform = "log"), if (of_quantile) list(quantile = a$quantile))
+                     seed = a$seed %||% 1L, num_chains = 1L, verbose = FALSE), parts, if (of_log) list(response_transform = "log"), if (of_quantile) list(quantile = a$quantile),
+                if ("heteroskedastic" %in% noise) list(heteroskedastic = TRUE), if ("log_density" %in% noise) list(loss_function = "log_density"))
       cv <- quietly(do.call(k_fold_cv, args))
-      cv$y_hat <- NULL; cv$folds <- NULL; cv$phat <- NULL
+      cv$y_hat <- NULL; cv$folds <- NULL; cv$phat <- NULL; cv$pointwise_log_density <- NULL
       if (of_quantile) cv$quantile <- a$quantile
       if (of_log) cv <- c(cv, list(response_transform = "log", scale = "y: the errors of predictions of y, which compare with those of a model of y"))
       cv

@@ -977,10 +977,11 @@ export interface CrossValidation<P = Matrix> {
   folds: Int32Array;
   /**
    * Per point, by R's names: `L1_err`, `L2_err`, `rmse`, `PseudoRsq` or, for classification, `misclassification_error` (rounded to 3 decimals, as in R),
-   * `brier_score`, `log_loss`; ordinal also `ranked_probability_score`; with `quantile` instead `check_loss`, `PseudoR1`, `share_below`
+   * `brier_score`, `log_loss`; ordinal also `ranked_probability_score`; with `quantile` instead `check_loss`, `PseudoR1`, `share_below`; with lossFunction
+   * "log_density" also `log_density`, the mean log predictive density of the responses on the scale of y (larger is better)
    */
   errors: Record<string, Float64Array>;
-  /** Per point, the error that `best` minimizes: the RMSE, the check loss with `quantile` or, for classification, that of `lossFunction` */
+  /** Per point, the error that `best` minimizes: the RMSE, the check loss with `quantile` or that of `lossFunction` (minus `log_density`) */
   oosError: Float64Array;
   /** The point (from 0) with the smallest `oosError`, the first of ties; null if it is defined for none */
   best: number | null;
@@ -991,9 +992,16 @@ export interface CrossValidation<P = Matrix> {
   confusionMatrices: Matrix[] | null;
   /** The class whose probability is predicted, then the other; ordinal: the levels from the lowest; null for a regression */
   confusionLabels: Label[] | null;
+  /** With lossFunction "log_density", rows x points: the log predictive density of every response, on the scale of y; otherwise null */
+  pointwiseLogDensity: Matrix | null;
 }
-/** What the choice among classification models minimizes (R's loss_function); for regression it is always the RMSE */
+/** What the choice among classification models minimizes (R's loss_function) */
 export type Loss = "brier" | "log" | "misclassification";
+/**
+ * The same for regression: "rmse" (the default), or "log_density", minus the mean log predictive density of the held-out responses on the scale of y, which
+ * judges the whole predictive distribution and not only the mean. The models of the folds then have other seeds, as in R
+ */
+export type RegressionLoss = "rmse" | "log_density";
 /** The same for an ordinal response, with the ranked probability score, the sum over the cutpoints of the Brier scores of P(y <= level), which is then the default */
 export type OrdinalLoss = Loss | "rps";
 /**
@@ -1010,13 +1018,14 @@ export interface OrdinalResponse extends PartOptions {
  * Out-of-fold predictions and their errors (R's `k_fold_cv()`) for every combination of the values in the grid (the first name varying slowest), or for
  * every point of a list of points (e.g. to pair nu and q, as R's nu_q_cvs). foldsVec: the fold, 0, ..., kFolds - 1 (kFolds: 5), of every row; by
  * default at random. lossFunction ("brier"): what decides the best point of a classification; probRuleClass (0.5): the class is predicted where its probability is above
- * it. As in R, the models of the folds of a regression have one chain unless numChains is given. {@link bartMachineCV} also builds the model with the best setting.
+ * it. For a regression it is "rmse" (the default) or "log_density" ({@link RegressionLoss}), and heteroskedastic: true makes the standard deviation of the noise
+ * depend on the predictors by a forest of numVarianceTrees (50) trees, as in {@link bartMachineExtended}; nu and q have no effect then. As in R, the models of the folds of a regression have one chain unless numChains is given. {@link bartMachineCV} also builds the model with the best setting.
  */
 export function kFoldCv(
   x: Data,
   y: ArrayLike<Label>,
   grid?: Grid | { [K in keyof Grid]?: number }[],
-  options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss; probRuleClass?: number },
+  options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss | RegressionLoss; probRuleClass?: number; heteroskedastic?: boolean; numVarianceTrees?: number },
 ): Promise<CrossValidation>;
 /** Of an ordinal response: the grid has no nu and q, and lossFunction is "rps" by default */
 export function kFoldCv(
@@ -1051,8 +1060,8 @@ export interface CvOptions {
   kFolds?: number;
   /** The fold, 0, ..., kFolds - 1, of every row; by default at random, from the seed */
   foldsVec?: ArrayLike<number>;
-  /** What classification minimizes ("brier") */
-  lossFunction?: Loss;
+  /** What is minimized: "brier" by default for classification, "rmse" for regression, or "log_density" there with both values of heteroskedasticCvs */
+  lossFunction?: Loss | RegressionLoss;
   /** The probability above which the class is predicted, for the misclassification loss (0.5) */
   probRuleClass?: number;
   /** "grid" (the default) tries every combination; the others search between the smallest and the largest of the values */
@@ -1064,14 +1073,26 @@ export interface CvOptions {
   /** Settings that differ in (nu, q) only share their models where that is accurate (true) */
   shareModels?: boolean;
 }
+/** Of {@link bartMachineCV} of a regression: the noise of the models. Give heteroskedastic or heteroskedasticCvs, not both */
+export interface NoiseCvOptions {
+  /**
+   * [false, true] compares models with a constant variance of the noise with those of `heteroskedastic`, by lossFunction "log_density" unless another is given.
+   * nu and q have no effect on the latter, so only the first pair of nuQCvs is tried with them
+   */
+  heteroskedasticCvs?: ArrayLike<boolean>;
+  /** In all models the standard deviation of the noise depends on the predictors, by a forest of its own, as in {@link bartMachineExtended} */
+  heteroskedastic?: boolean;
+  /** The trees of that forest (50) */
+  numVarianceTrees?: number;
+}
 /** What {@link bartMachineCV} gives: the model, and how its setting was chosen */
 export interface CvFit<M = BartMachine | MulticlassModel | ExtendedModel> {
   /** Of all rows with the best setting: a model like any other */
   model: M;
   /**
    * The settings tried, in the order of their errors, the chosen one first (R's `cv_stats`), as columns: `k`, `nu`, `q`, `num_trees`, `oos_error`,
-   * `percent_diff` (from the lowest), `alpha`, `num_cuts` (NaN: the values of the data), `share` (of the length of the chains that the error is from; only
-   * settings with 1 are chosen), and with two values of `sampleKCvs` or `sparseCvs` also `sample_k` or `sparse` (1 or 0). Of several classes: `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`, `oos_error`, `percent_diff`.
+   * `percent_diff` (from the lowest; for "log_density", whose errors can have any sign, that of the exponentials), `alpha`, `num_cuts` (NaN: the values of the data), `share` (of the length of the chains that the error is from; only
+   * settings with 1 are chosen), and with two values of `sampleKCvs`, `sparseCvs` or `heteroskedasticCvs` also `sample_k`, `sparse` or `heteroskedastic` (1 or 0). Of several classes: `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`, `oos_error`, `percent_diff`.
    */
   cvStats: Record<string, Float64Array>;
   /** The fold of every row, from 0 */
@@ -1085,13 +1106,26 @@ export interface CvFit<M = BartMachine | MulticlassModel | ExtendedModel> {
 /**
  * R's `bartMachineCV()`: tries settings of the hyperparameters by cross-validation and builds the model of all rows with the best one. The other options are
  * those of {@link bartMachine}, but for numTrees, k, nu and q, which are chosen here. A y of three or more classes gives a multiclass model (whose options it then
- * takes too), with a grid of numTreesCvs, kCvs and alphaCvs only. `responseTransform: "log"` gives an {@link ExtendedModel}; the errors are then those of log(y), as in R.
+ * takes too), with a grid of numTreesCvs, kCvs and alphaCvs only. `responseTransform: "log"` gives an {@link ExtendedModel}; the errors are then those of log(y), as in R,
+ * but "log_density" is of the density of y. With {@link NoiseCvOptions} the model is an {@link ExtendedModel} if the chosen one is heteroskedastic, else a {@link BartMachine}.
  */
 export function bartMachineCV(
   x: Data,
   y: ArrayLike<number>,
-  options: CvFitOptions & CvOptions & IllustrationOptions & { responseTransform: "log" },
+  options: CvFitOptions & CvOptions & IllustrationOptions & NoiseCvOptions & { responseTransform: "log" },
 ): Promise<CvFit<ExtendedModel>>;
+/** Every model is heteroskedastic */
+export function bartMachineCV(
+  x: Data,
+  y: ArrayLike<number>,
+  options: CvFitOptions & CvOptions & IllustrationOptions & Omit<NoiseCvOptions, "heteroskedasticCvs"> & { heteroskedastic: true },
+): Promise<CvFit<ExtendedModel>>;
+/** The chosen model may be heteroskedastic, an {@link ExtendedModel}, or not: ask with `instanceof` */
+export function bartMachineCV(
+  x: Data,
+  y: ArrayLike<number>,
+  options: CvFitOptions & CvOptions & IllustrationOptions & Omit<NoiseCvOptions, "heteroskedastic"> & { heteroskedasticCvs: ArrayLike<boolean> },
+): Promise<CvFit<BartMachine | ExtendedModel>>;
 /** Of an ordinal response: any search, without nuQCvs; lossFunction is "rps" by default, and with the link "cloglog" kCvs has one value, as its prior has no k */
 export function bartMachineCV(
   x: Data,
@@ -1102,7 +1136,7 @@ export function bartMachineCV(x: Data, y: ArrayLike<number>, options?: CvFitOpti
 export function bartMachineCV(
   x: Data,
   y: ArrayLike<Label>,
-  options?: (CvFitOptions | Omit<MulticlassFitOptions, "numTrees" | "k" | "nu" | "q">) & CvOptions & IllustrationOptions,
+  options?: (CvFitOptions | Omit<MulticlassFitOptions, "numTrees" | "k" | "nu" | "q">) & CvOptions & IllustrationOptions & NoiseCvOptions,
 ): Promise<CvFit>;
 /** The options of {@link bartMachine} that {@link bartMachineCV} does not choose */
 export type CvFitOptions = Omit<FitOptions, "numTrees" | "k" | "nu" | "q">;

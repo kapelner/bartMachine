@@ -95,24 +95,55 @@ export function studiesSuite(name, bart, { threaded }) {
         }
       });
 
+      test("kFoldCv by the log density, and of heteroskedastic models", async () => {
+        const call = (given) => bart.kFoldCv(ref.x, ref.y, {}, { ...options, numTrees, kFolds: 5, ...given });
+        if (!regression) {
+          for (const lossFunction of ["rmse", "log_density"]) await refused(call({ lossFunction }), /for regression/);
+          await refused(call({ heteroskedastic: true }), /numeric response/);
+          return;
+        }
+        for (const [prefix, given] of [["k_fold_density", {}], ["k_fold_hetero", { heteroskedastic: true, numVarianceTrees: 5 }]]) {
+          const cv = await call({ numChains: 2, lossFunction: "log_density", ...given });
+          expected.check(`${prefix}.y_hat`, cv.predictions);
+          expected.check(`${prefix}.folds`, fromOne(cv.folds));
+          expected.check(`${prefix}.pointwise_log_density`, cv.pointwiseLogDensity);
+          assert.deepEqual(Object.keys(cv.errors), ["L1_err", "L2_err", "rmse", "PseudoRsq", "log_density"]);
+          for (const [error, values] of Object.entries(cv.errors)) expected.check(`${prefix}.${error}`, values);
+          assert.deepEqual(cv.oosError, cv.errors.log_density.map((v) => -v));
+        }
+        assert.equal((await call({ lossFunction: "rmse" })).pointwiseLogDensity, null);
+      });
+
+      const NOISE = { heteroskedasticCvs: [false, true], numVarianceTrees: 5 };
+      const noiseCases = {
+        cv_density: { lossFunction: "log_density" }, density_bayesopt: { lossFunction: "log_density", search: "bayesopt", searchBudget: 6 },
+        cv_hetero: NOISE, hetero_random: { ...NOISE, search: "random", searchBudget: 2, lossFunction: "rmse" },
+        cv_all_hetero: { heteroskedastic: true, numVarianceTrees: 5 },
+      };
       const cases = {
         cv: {}, cv_more: { ...MORE, cvChainShare: 0.5, ...(regression ? {} : { lossFunction: "log" }) }, random: { search: "random", searchBudget: 6 },
         halving: { search: "halving", searchBudget: 6 }, bayesopt: { search: "bayesopt", searchBudget: 6 },
         cv_flags: FLAGS, flags_random: { ...FLAGS, search: "random", searchBudget: 2 },
+        ...(regression ? noiseCases : {}),
       };
       for (const [prefix, given] of Object.entries(cases)) {
         test(`bartMachineCV: ${prefix}`, async () => {
           const shares = [];
           const cv = await bart.bartMachineCV(ref.x, ref.y, { ...options, ...grid, ...given, onProgress: (share) => void shares.push(share) });
           assert.ok(shares.length > 0 && shares.every((s, i) => s >= 0 && s <= 1 && (i === 0 || s >= shares[i - 1])));
+          const varies = prefix === "cv_all_hetero" || cv.cvStats.heteroskedastic?.[0] === 1;
+          assert.ok(cv.model instanceof (varies ? bart.ExtendedModel : bart.BartMachine));
           for (const key of expected.names(`${prefix}.`)) {
             const what = key.slice(prefix.length + 1);
             if (what === "folds") expected.check(key, fromOne(cv.folds));
-            else if (what === "prediction") expected.check(key, await cv.model.predict(first(ref.x, 9)));
+            else if (what === "prediction") {
+              const prediction = await cv.model.predict(first(ref.x, 9));
+              expected.check(key, varies ? prediction.mean : prediction);
+            }
             else expected.check(key, what.startsWith("trial_") ? cv.cvTrials[what.slice(6)] : cv.cvStats[what]);
           }
           assert.equal(cv.cvTrials === null, !("search" in given));
-          assert.equal(cv.model.numTrees, cv.cvStats.num_trees[0]);
+          assert.equal((varies ? cv.model.trees() : cv.model).numTrees, cv.cvStats.num_trees[0]);
           if (prefix === "cv") { // a model like any other
             const best = { numTrees: cv.cvStats.num_trees[0], k: cv.cvStats.k[0], nu: cv.cvStats.nu[0], q: cv.cvStats.q[0] };
             const again = await bart.bartMachine(ref.x, ref.y, { ...options, ...best });
@@ -126,7 +157,10 @@ export function studiesSuite(name, bart, { threaded }) {
         await refused(call({ searchBudget: 3 }), /search_budget/);
         await refused(call({ kFolds: 1 }), /num_folds/);
         await refused(call({ search: "genetic" }), /search must be one of/);
-        await refused(call({ lossFunction: "rmse" }), /lossFunction must be one of/);
+        await refused(call({ lossFunction: "RMSE" }), /lossFunction must be one of/);
+        await refused(call({ lossFunction: "rps" }), /lossFunction must be one of/);
+        await refused(call({ heteroskedastic: true, heteroskedasticCvs: [false, true] }), /not both/);
+        await refused(call({ heteroskedasticCvs: [0, 1] }), /true or false/);
         await refused(call({ kCvs: [] }), /kCvs is empty/);
         await refused(call({ numTreesCvs: [2.5] }), /whole numbers/);
         await refused(call({ foldsVec: ref.y.map(() => 5) }), /fold must be/);
@@ -134,7 +168,12 @@ export function studiesSuite(name, bart, { threaded }) {
         await refused(call({ q: 0.9 }), /nuQCvs/, TypeError);
         await refused(call({ multiclassMethod: "probit" }), /three or more classes/, TypeError);
         await refused(call({ searches: 3 }), /no option searches/, TypeError);
-        if (!regression) await refused(call({ nuQCvs: [[3, 0.9]] }), /regression only/);
+        if (!regression) {
+          await refused(call({ nuQCvs: [[3, 0.9]] }), /regression only/);
+          for (const given of [{ lossFunction: "rmse" }, { lossFunction: "log_density" }, { heteroskedastic: true }, { heteroskedasticCvs: [false, true] }]) {
+            await refused(call(given), /for regression/);
+          }
+        }
         await refused(call({ ...grid, onProgress: () => false }), /stopped/, "INTERRUPTED");
         await assert.rejects(call({ ...grid, onProgress: () => { throw new RangeError("of the user"); } }), RangeError);
       });
@@ -218,7 +257,8 @@ export function studiesSuite(name, bart, { threaded }) {
 
       test("messages of bartMachineCV", async () => {
         assert.deepEqual((await listen(() => bart.bartMachineCV(ref.x, ref.y, { ...options, ...grid }))).said, []);
-        for (const [key, given] of [["cv", {}], ["cv_random", { ...MORE, search: "random", searchBudget: 3 }]]) {
+        const noise = [["cv_hetero", NOISE], ["hetero_random", { ...NOISE, numCutsCvs: [null, 20], search: "random", lossFunction: "rmse" }]];
+        for (const [key, given] of [["cv", {}], ["cv_random", { ...MORE, search: "random", searchBudget: 3 }], ...(regression ? noise : [])]) {
           const { said } = await listen(() => bart.bartMachineCV(ref.x, ref.y, { ...options, ...grid, ...given, verbose: true }));
           const wanted = TEXTS[`${kind}.${key}`];
           assert.deepEqual(said.slice(0, wanted.length), wanted);

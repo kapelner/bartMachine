@@ -75,13 +75,20 @@ double reweight_sigsq_prior(const std::vector<double>& sigsqs, const SigsqPrior&
 // quantile share one model per fold, whose draws are reweighted, unless the effective share of the draws is below least_share or their effective number below
 // LEAST_EFFECTIVE_DRAWS: then they get a model of their own. (least_share above 1: every point gets its own models; 0: they always share.)
 constexpr double LEAST_SHARE = 0.25, LEAST_EFFECTIVE_DRAWS = 100;
+// More about the models of a regression
+struct CvNoise {
+  int variance_trees = 0;     // above 0: heteroskedastic models (Augmentation::variance_trees), on which nu and the quantile have no effect; they share none
+  bool log_response = false;  // the response is log(y), and the density that of y
+};
+// ln_density (regression; may be null): like the result, the log predictive densities of the responses. They are those of held_out() (bart_held_out.h) with the seed
+// of spec, to the bit where a point has its own models: with ln_density the models of the folds have its seeds, refit_seed(seed, fold), which are not those without.
 std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& fold, int num_folds,
                                    const std::vector<GridPoint>& grid, int num_threads, const Progress& between_slices,
-                                   double least_share = LEAST_SHARE);
+                                   double least_share = LEAST_SHARE, const CvNoise& noise = CvNoise(), std::vector<double>* ln_density = nullptr);
 
-// What is minimized by cross-validation: the RMSE for regression, the others for classification
-enum class Loss { rmse, brier, log, misclassified };
-// Of predictions of y (probabilities of the first class for classification)
+// What is minimized by cross-validation: for regression the RMSE or the negated mean log predictive density, the others for classification
+enum class Loss { rmse, brier, log, misclassified, log_density };
+// Of predictions of y (probabilities of the first class for classification); not for log_density, which is minus the mean of log_score() (bart_checks.h)
 double loss_of(Loss loss, const double* y, const double* prediction, int n, double prob_rule);
 
 struct HyperparameterRanges {
@@ -91,7 +98,8 @@ struct HyperparameterRanges {
 // share of the chain length is that of the burn-in and of the kept draws. Every trial has the same folds and seeds, as in cross_validate.
 std::vector<Trial> search_hyperparameters(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& fold, int num_folds,
                                           const HyperparameterRanges& ranges, SearchMethod method, int budget, Loss loss, double prob_rule,
-                                          std::int32_t seed, int num_threads, const Progress& between_slices, double least_share = LEAST_SHARE);
+                                          std::int32_t seed, int num_threads, const Progress& between_slices, double least_share = LEAST_SHARE,
+                                          const CvNoise& noise = CvNoise());
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Variable selection (Bleich, Kapelner, George and Jensen 2014)

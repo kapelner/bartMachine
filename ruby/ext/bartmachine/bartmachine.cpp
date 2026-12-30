@@ -513,12 +513,7 @@ VALUE new_data_warning(const M& model, VALUE columns, int num_rows) {
 
 bart::CvLoss loss_of(int loss) { return static_cast<bart::CvLoss>(loss); }
 
-// R's k_fold_cv() at the points of a grid; fold: from 1, or empty
-VALUE k_fold_cv(VALUE columns, VALUE y, bool classification, VALUE given, VALUE points, int num_points, VALUE fold, int num_folds, int loss,
-                double prob_rule, int num_threads, VALUE progress) {
-  const std::vector<double> response = unpacked<double>(y);
-  const Data data(columns, static_cast<int>(response.size()));
-  const bart::FitOptions o = options(given, classification);
+bart::Grid grid_of(VALUE points, int num_points) {
   bart::Grid grid;
   grid.num_points = num_points;
   const auto take = [&](const char* name, auto& to) {
@@ -532,6 +527,16 @@ VALUE k_fold_cv(VALUE columns, VALUE y, bool classification, VALUE given, VALUE 
   take("nu", grid.nu);
   take("alpha", grid.alpha);
   take("num_trees", grid.num_trees);
+  return grid;
+}
+
+// R's k_fold_cv() at the points of a grid; fold: from 1, or empty
+VALUE k_fold_cv(VALUE columns, VALUE y, bool classification, VALUE given, VALUE points, int num_points, VALUE fold, int num_folds, int loss,
+                double prob_rule, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  const bart::Grid grid = grid_of(points, num_points);
   const std::vector<int> folds = unpacked<int>(fold);
   bart::Results r;
   run_with_progress(progress, [&](const bart::ShareDone& report) {
@@ -565,6 +570,7 @@ bart::CvOptions cv_options(VALUE given) {
   take("num_cuts_cvs", cv.num_cuts_cvs);
   take("sample_k_cvs", cv.sample_k_cvs);
   take("sparse_cvs", cv.sparse_cvs);
+  take("heteroskedastic_cvs", cv.heteroskedastic_cvs);
   take("folds", cv.folds);
   take("num_folds", cv.num_folds);
   take("search_budget", cv.search_budget);
@@ -1441,6 +1447,39 @@ Extended fit_extended(VALUE columns, VALUE y, bool classification, VALUE given, 
   return *model;
 }
 
+// R's bartMachineCV() of a regression whose models may be heteroskedastic: [the model, a Model or an Extended, its statistics]
+VALUE fit_regression_cv(VALUE columns, VALUE y, VALUE given, VALUE extended, VALUE cv_given, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const auto o = extended_options(given, extended, false);
+  const bart::CvOptions cv = cv_options(cv_given);
+  std::optional<bart::RegressionCvModel> m;
+  run_with_progress(progress, [&](const bart::ShareDone& report) { m = bart::fit_regression_cv(data.table, response.data(), o, cv, num_threads, report); });
+  Rice::Array out;
+  if (m->extended) {
+    out.push(std::move(*m->extended));
+  } else {
+    out.push(std::move(*m->model));
+  }
+  protect(rb_ary_push, out.value(), results(m->stats));
+  return out.value();
+}
+
+// k_fold_cv() of a regression that may be heteroskedastic
+VALUE regression_k_fold_cv(VALUE columns, VALUE y, VALUE given, VALUE extended, VALUE points, int num_points, VALUE fold, int num_folds, int loss,
+                           int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const auto o = extended_options(given, extended, false);
+  const bart::Grid grid = grid_of(points, num_points);
+  const std::vector<int> folds = unpacked<int>(fold);
+  bart::Results r;
+  run_with_progress(progress, [&](const bart::ShareDone& report) {
+    r = bart::regression_k_fold_cv(data.table, response.data(), o, grid, folds, num_folds, loss_of(loss), num_threads, report);
+  });
+  return results(r);
+}
+
 Extended fit_ordinal(VALUE columns, VALUE level, VALUE given, VALUE extended, int num_threads, VALUE progress) {
   const std::vector<std::int32_t> codes = unpacked<std::int32_t>(level);
   const Data data(columns, static_cast<int>(codes.size()));
@@ -1767,6 +1806,11 @@ void Init_bartmachine() {
                                    Rice::Arg("num_threads"), given("progress"));
     core.define_singleton_function("fit_extended_cv", &fit_extended_cv, value, given("columns"), given("y"), Rice::Arg("classification"), given("options"),
                                    given("cv"), Rice::Arg("num_threads"), given("progress"));
+    core.define_singleton_function("fit_regression_cv", &fit_regression_cv, value, given("columns"), given("y"), given("options"), given("extended"),
+                                   given("cv"), Rice::Arg("num_threads"), given("progress"));
+    core.define_singleton_function("regression_k_fold_cv", &regression_k_fold_cv, value, given("columns"), given("y"), given("options"), given("extended"),
+                                   given("points"), Rice::Arg("num_points"), given("fold"), Rice::Arg("num_folds"), Rice::Arg("loss"), Rice::Arg("num_threads"),
+                                   given("progress"));
     core.define_singleton_function("cv_messages", &cv_messages, value, Rice::Arg("classification"), given("options"), given("cv"), given("stats"));
     core.define_singleton_function("select_variables_cv", &select_variables_cv, value, given("columns"), given("y"), Rice::Arg("classification"),
                                    given("options"), given("fold"), Rice::Arg("num_folds"), Rice::Arg("num_replicates"), Rice::Arg("num_permutations"),

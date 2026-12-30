@@ -1452,24 +1452,47 @@ Napi::Value deserialize(const Napi::CallbackInfo& info) {
   });
 }
 
+// The columns of a grid by the names of the engine, those that it has
+bart::Grid grid_of(const Napi::Value& v, int num_points) {
+  const auto given = v.As<Napi::Object>();
+  bart::Grid grid;
+  grid.num_points = num_points;
+  if (given.Has("k")) grid.k = numbers_of<double>(given.Get("k"));
+  if (given.Has("q")) grid.q = numbers_of<double>(given.Get("q"));
+  if (given.Has("nu")) grid.nu = numbers_of<double>(given.Get("nu"));
+  if (given.Has("alpha")) grid.alpha = numbers_of<double>(given.Get("alpha"));
+  if (given.Has("num_trees")) grid.num_trees = numbers_of<std::int32_t>(given.Get("num_trees"));
+  return grid;
+}
+
 // (..., grid, points, folds, number of folds, loss, prob_rule): R's k_fold_cv() at every point, as results
 Napi::Value k_fold_cv(const Napi::CallbackInfo& info) {
   return guarded(info, [&] {
     const auto p = std::make_shared<Problem>(info);
-    const auto given = info[6].As<Napi::Object>();
-    bart::Grid grid;
-    grid.num_points = integer(info[7]);
-    if (given.Has("k")) grid.k = numbers_of<double>(given.Get("k"));
-    if (given.Has("q")) grid.q = numbers_of<double>(given.Get("q"));
-    if (given.Has("nu")) grid.nu = numbers_of<double>(given.Get("nu"));
-    if (given.Has("alpha")) grid.alpha = numbers_of<double>(given.Get("alpha"));
-    if (given.Has("num_trees")) grid.num_trees = numbers_of<std::int32_t>(given.Get("num_trees"));
+    const bart::Grid grid = grid_of(info[6], integer(info[7]));
     const auto out = std::make_shared<bart::Results>();
     return Job::start(
         info.Env(), info[5],
         [=, fold = numbers_of<std::int32_t>(info[8]), num_folds = integer(info[9]), loss = static_cast<bart::CvLoss>(integer(info[10])),
          prob_rule = number(info[11])](const bart::ShareDone& report) {
           *out = bart::k_fold_cv(p->data.table, p->y.data(), p->options, grid, fold, num_folds, loss, prob_rule, p->num_threads, report);
+        },
+        [=](Napi::Env env) { return results_of(env, *out); });
+  });
+}
+
+// (..., extended options, grid, points, folds, number of folds, loss): the same for a regression that may be heteroskedastic
+Napi::Value regression_k_fold_cv(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const auto p = std::make_shared<Problem>(info);
+    const bart::ExtendedFitOptions o = extended_options_of(info[3], info[6], false);
+    const bart::Grid grid = grid_of(info[7], integer(info[8]));
+    const auto out = std::make_shared<bart::Results>();
+    return Job::start(
+        info.Env(), info[5],
+        [=, fold = numbers_of<std::int32_t>(info[9]), num_folds = integer(info[10]),
+         loss = static_cast<bart::CvLoss>(integer(info[11]))](const bart::ShareDone& report) {
+          *out = bart::regression_k_fold_cv(p->data.table, p->y.data(), o, grid, fold, num_folds, loss, p->num_threads, report);
         },
         [=](Napi::Env env) { return results_of(env, *out); });
   });
@@ -1487,6 +1510,7 @@ bart::CvOptions cv_options_of(const Napi::Value& v) {
   if (given.Has("num_cuts_cvs")) o.num_cuts_cvs = numbers_of<std::int32_t>(given.Get("num_cuts_cvs"));
   if (given.Has("sample_k_cvs")) o.sample_k_cvs = numbers_of<std::int32_t>(given.Get("sample_k_cvs"));
   if (given.Has("sparse_cvs")) o.sparse_cvs = numbers_of<std::int32_t>(given.Get("sparse_cvs"));
+  if (given.Has("heteroskedastic_cvs")) o.heteroskedastic_cvs = numbers_of<std::int32_t>(given.Get("heteroskedastic_cvs"));
   if (given.Has("folds")) o.folds = numbers_of<std::int32_t>(given.Get("folds"));
   if (given.Has("search")) o.search = static_cast<bart::CvSearch>(integer(given.Get("search")));
   if (given.Has("loss")) o.loss = static_cast<bart::CvLoss>(integer(given.Get("loss")));
@@ -1540,6 +1564,33 @@ Napi::Value fit_extended_cv(const Napi::CallbackInfo& info) {
           *said = bart::cv_win_message(p->options, cv, (*out)->stats) + bart::fit_messages(p->data.table, (*out)->options, "1", false);
         },
         [=](Napi::Env env) { return chosen_model(env, Extended::make(env, std::move((*out)->model)), (*out)->stats, *said); });
+  });
+}
+
+// (..., extended options, cross-validation options, whether the response is of integers): the same for a regression whose models may be heteroskedastic.
+// A fourth element says whether the model is an extended one
+Napi::Value fit_regression_cv(const Napi::CallbackInfo& info) {
+  return guarded(info, [&] {
+    const auto p = std::make_shared<Problem>(info);
+    const bart::ExtendedFitOptions o = extended_options_of(info[3], info[6], false);
+    const bart::CvOptions cv = cv_options_of(info[7]);
+    const bool whole = info[8].ToBoolean();
+    const auto out = std::make_shared<std::optional<bart::RegressionCvModel>>();
+    const auto said = std::make_shared<std::string>();
+    return Job::start(
+        info.Env(), info[5],
+        [=](const bart::ShareDone& report) {
+          *out = bart::fit_regression_cv(p->data.table, p->y.data(), o, cv, p->num_threads, report);
+          *said = bart::cv_win_message(o, cv, (*out)->stats) + bart::fit_messages(p->data.table, (*out)->options, "1", whole);
+        },
+        [=](Napi::Env env) {
+          bart::RegressionCvModel& m = **out;
+          const bool extended = m.extended != nullptr;
+          const Napi::Value model = extended ? Napi::Value(Extended::make(env, std::move(*m.extended))) : Napi::Value(Model::make(env, std::move(*m.model)));
+          const Napi::Value result = chosen_model(env, model, m.stats, *said);
+          result.As<Napi::Array>().Set(3u, extended);
+          return result;
+        });
   });
 }
 
@@ -2323,8 +2374,10 @@ Napi::Object init(Napi::Env env, Napi::Object exports) {
   exports.Set("deserialize", Napi::Function::New(env, deserialize));
   exports.Set("replicates", Napi::Function::New(env, replicates));
   exports.Set("k_fold_cv", Napi::Function::New(env, k_fold_cv));
+  exports.Set("regression_k_fold_cv", Napi::Function::New(env, regression_k_fold_cv));
   exports.Set("fit_cv", Napi::Function::New(env, fit_cv));
   exports.Set("fit_extended_cv", Napi::Function::New(env, fit_extended_cv));
+  exports.Set("fit_regression_cv", Napi::Function::New(env, fit_regression_cv));
   exports.Set("cv_try_messages", Napi::Function::New(env, cv_try_messages));
   exports.Set("fit_messages", Napi::Function::New(env, fit_messages));
   exports.Set("permutations_warning", Napi::Function::New(env, permutations_warning));

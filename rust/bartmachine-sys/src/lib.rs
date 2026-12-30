@@ -196,6 +196,10 @@ pub const BART_LOSS_LOG: i32 = 1;
 pub const BART_LOSS_MISCLASSIFICATION: i32 = 2;
 /// ordinal responses only, whose default it is in R
 pub const BART_LOSS_RPS: i32 = 3;
+/// this and the next: regression only, where the first three mean that none is given
+pub const BART_LOSS_RMSE: i32 = 4;
+/// minus the mean log predictive density of the held-out responses
+pub const BART_LOSS_LOG_DENSITY: i32 = 5;
 
 /// for `bart_cv_options::search`
 pub const BART_SEARCH_GRID: i32 = 0;
@@ -231,6 +235,8 @@ pub struct bart_cv_options {
     pub num_sample_k_cvs: i32,
     pub sparse_cvs: *const i32,
     pub num_sparse_cvs: i32,
+    pub heteroskedastic_cvs: *const i32,
+    pub num_heteroskedastic_cvs: i32,
 }
 
 /// The parts of a model of `bart_fit_extended()` besides its trees. Always start from [`bart_extended_options_default`].
@@ -971,6 +977,34 @@ extern "C" {
         user: *mut c_void,
         out: *mut *mut bart_extended,
         stats: *mut *mut bart_results,
+    ) -> bart_status;
+    /// One of `*model` and `*extended` is set, the other NULL
+    pub fn bart_fit_regression_cv(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        model: *mut *mut bart_model,
+        extended: *mut *mut bart_extended,
+        stats: *mut *mut bart_results,
+    ) -> bart_status;
+    pub fn bart_regression_k_fold_cv(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        grid: *const bart_grid,
+        fold: *const i32,
+        num_folds: i32,
+        loss: i32,
+        num_threads: i32,
+        progress: bart_progress,
+        user: *mut c_void,
+        out: *mut *mut bart_results,
     ) -> bart_status;
     pub fn bart_fit_extended(
         data: *const bart_table,

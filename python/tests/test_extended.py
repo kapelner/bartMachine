@@ -331,6 +331,17 @@ def test_models_of_log_y():
     assert isinstance(tuned.model, bartmachine.ExtendedModel) and tuned.model.log_response
     assert same(tuned.model.predict({name: values[:9] for name, values in X.items()})["mean"], want["tuned.mean"])
 
+    forest = {"num_variance_trees": 5, "response_transform": "log", "k_folds": 3, "folds_vec": folds}
+    cv = bartmachine.k_fold_cv(X, time, heteroskedastic=True, loss_function="log_density", **forest, **OPTIONS)
+    assert same(cv.predictions, want["cv_hetero.y_hat"]) and same(cv.pointwise_log_density, want["cv_hetero.pointwise_log_density"])
+    for name, values in cv.errors.items():
+        assert same(values, want[f"cv_hetero.{name}"])
+    tuned = bartmachine.bart_machine_cv(X, time, num_trees_cvs=[5, 10], k_cvs=[2, 3], nu_q_cvs=[(3, 0.9)], heteroskedastic_cvs=[False, True], **forest, **given)
+    columns = ("k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic")
+    assert same(np.concatenate([tuned.cv_stats[name] for name in columns]), want["tuned_hetero.stats"])
+    assert tuned.model.log_response and tuned.model.heteroskedastic == (tuned.cv_stats["heteroskedastic"][0] == 1)
+    assert same(tuned.model.predict({name: values[:9] for name, values in X.items()})["mean"], want["tuned_hetero.mean"])
+
     model = MODELS["of_log"](**OPTIONS)
     assert model.log_response and not MODELS["heteroskedastic"](**OPTIONS).log_response
     assert not hasattr(bartmachine.bart_machine(X, time, response_transform="none", **OPTIONS), "log_response")

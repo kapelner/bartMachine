@@ -43,7 +43,8 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
    that alone, as it can predict better or worse: compare settings by held-out error, `summary(fit, new_data = , new_y = )` (2.3.0) or
    `k_fold_cv()`.
 8. **Tuning**: `bartMachineCV()` cross-validates the prior (`k`, `nu`/`q`) and the number of trees, and returns the refit best
-   model. The defaults (`bartMachine()` with 50 trees) are good. Tune when accuracy matters most.
+   model. The defaults (`bartMachine()` with 50 trees) are good. Tune when accuracy matters most. When the prediction intervals matter more than the
+   mean, `heteroskedastic_cvs = c(FALSE, TRUE)` (2.4.0) also decides by the out-of-fold log density whether to model a varying noise; its RMSE can be worse.
 9. **Saving**: `saveRDS()` and `readRDS()` keep a model fully usable in R. `bart_machine_save()` and `bart_machine_load()` (2.3.0)
    write the engine's model file, which predicts without the training data and which every other language reads (a classification
    keeps its class labels). `bart_machine_export()` / `bart_machine_import()` move a model from 1.x to 2.x.

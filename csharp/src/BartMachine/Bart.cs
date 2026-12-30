@@ -246,7 +246,9 @@ public static unsafe partial class Bart
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false) =>
         BartModel.Fit(data, response, options, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
-    /// <summary>R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one.</summary>
+    /// <summary>R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one. Where the options have heteroskedastic
+    /// models to try (<see cref="CvOptions.HeteroskedasticCvs"/> or <see cref="CvOptions.Heteroskedastic"/>) and one of them is chosen, the Model of the result is
+    /// null and Extended has the model, as also with <see cref="ResponseTransform.Log"/>.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">Numbers or two classes, one value per row.</param>
     /// <param name="options">The settings that the cross-validation does not choose; null for the defaults.</param>
@@ -312,8 +314,9 @@ public static unsafe partial class Bart
         CancellationToken cancellationToken = default, bool verbose = false) =>
         MulticlassModel.FitCv(data, response, options, multiclassOptions, cvOptions, numThreads, progress, cancellationToken, verbose);
 
-    /// <summary><c>BartMachineCV</c> of a model of log(y): the options must have <see cref="ResponseTransform.Log"/>. The errors of the settings are those of
-    /// log(y), as in R; the predictions of the model are on the scale of y. The parts of <see cref="ExtendedOptions"/> are not cross-validated.</summary>
+    /// <summary><c>BartMachineCV</c> of a model of log(y): the options must have <see cref="ResponseTransform.Log"/>, unless all models to try are heteroskedastic
+    /// (<see cref="CvOptions.Heteroskedastic"/>). The errors of the settings are those of log(y), as in R, but <see cref="CvLoss.LogDensity"/> is of the density
+    /// of y; the predictions of the model are on the scale of y. The other parts of <see cref="ExtendedOptions"/> are not cross-validated.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">Numbers above 0, one per row.</param>
     /// <param name="options">The settings that the cross-validation does not choose, with <see cref="ResponseTransform.Log"/>.</param>
@@ -552,12 +555,17 @@ public static unsafe partial class Bart
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
-    /// <param name="lossFunction">For classification, the error that <see cref="CrossValidation.OosError"/> has and <see cref="CrossValidation.Best"/> minimizes.</param>
+    /// <param name="lossFunction">The error that <see cref="CrossValidation.OosError"/> has and <see cref="CrossValidation.Best"/> minimizes; for regression
+    /// <see cref="CvLoss.Rmse"/>, the default, or <see cref="CvLoss.LogDensity"/>, with which the folds' models have other seeds, as in R.</param>
     /// <param name="probRuleClass">The probability above which the positive class is predicted.</param>
+    /// <param name="heteroskedastic">Whether the noise of the models has a standard deviation that depends on the predictors, as in <see cref="ExtendedOptions"/>:
+    /// regression only. Nu and q have no effect on such models.</param>
+    /// <param name="numVarianceTrees">The number of trees of the forest of the variance; null: 50.</param>
     /// <returns>The predictions and their errors.</returns>
     public static CrossValidation KFoldCv(BartData data, Response response, BartOptions options, Grid grid, int kFolds, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss lossFunction = CvLoss.Brier, double probRuleClass = 0.5) =>
-        RunFolds(data, response, options, grid, null, kFolds, numThreads, progress, cancellationToken, lossFunction, probRuleClass);
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss lossFunction = CvLoss.Brier, double probRuleClass = 0.5,
+        bool heteroskedastic = false, int? numVarianceTrees = null) =>
+        RunFolds(data, response, options, grid, null, kFolds, numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees);
 
     /// <summary>R's k_fold_cv() at every point of a grid, with given folds.</summary>
     /// <param name="data">The predictors.</param>
@@ -568,14 +576,19 @@ public static unsafe partial class Bart
     /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
     /// <param name="progress">Is told the share of the work that is done.</param>
     /// <param name="cancellationToken">Stops the call.</param>
-    /// <param name="lossFunction">For classification, the error that <see cref="CrossValidation.OosError"/> has and <see cref="CrossValidation.Best"/> minimizes.</param>
+    /// <param name="lossFunction">The error that <see cref="CrossValidation.OosError"/> has and <see cref="CrossValidation.Best"/> minimizes; for regression
+    /// <see cref="CvLoss.Rmse"/>, the default, or <see cref="CvLoss.LogDensity"/>, with which the folds' models have other seeds, as in R.</param>
     /// <param name="probRuleClass">The probability above which the positive class is predicted.</param>
+    /// <param name="heteroskedastic">Whether the noise of the models has a standard deviation that depends on the predictors, as in <see cref="ExtendedOptions"/>:
+    /// regression only. Nu and q have no effect on such models.</param>
+    /// <param name="numVarianceTrees">The number of trees of the forest of the variance; null: 50.</param>
     /// <returns>The predictions and their errors.</returns>
     public static CrossValidation KFoldCv(BartData data, Response response, BartOptions options, Grid grid, int[] foldsVec, int numThreads = 0,
-        IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss lossFunction = CvLoss.Brier, double probRuleClass = 0.5)
+        IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss lossFunction = CvLoss.Brier, double probRuleClass = 0.5,
+        bool heteroskedastic = false, int? numVarianceTrees = null)
     {
         int[] fromOne = FoldsFromOne(foldsVec, data.Rows);
-        return RunFolds(data, response, options, grid, fromOne, fromOne.Max(), numThreads, progress, cancellationToken, lossFunction, probRuleClass);
+        return RunFolds(data, response, options, grid, fromOne, fromOne.Max(), numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees);
     }
 
     /// <summary>Folds are numbered from 0 here and from 1 in the engine (as R's).</summary>
@@ -594,8 +607,12 @@ public static unsafe partial class Bart
     }
 
     private static CrossValidation RunFolds(BartData data, Response response, BartOptions options, Grid grid, int[]? folds, int numFolds, int numThreads,
-        IProgress<double>? progress, CancellationToken cancellationToken, CvLoss loss, double probRuleClass)
+        IProgress<double>? progress, CancellationToken cancellationToken, CvLoss loss, double probRuleClass, bool heteroskedastic, int? numVarianceTrees)
     {
+        if (heteroskedastic && (response.Labels != null || response.ManyClasses != null))
+        {
+            throw new ArgumentException("heteroskedastic needs a numeric response");
+        }
         List<BartOptions> points = grid.Points(options);
         if (points.Count == 0)
         {
@@ -605,23 +622,36 @@ public static unsafe partial class Bart
             alpha = points.Select(o => o.Alpha).ToArray();
         int[] numTrees = points.Select(o => o.NumTrees).ToArray();
         nint results = 0;
-        Call(data, response, options, progress, cancellationToken, (table, y, o, run) => run.Make(user =>
+        void WithNoise(ExtendedOptions.Use use)
+        {
+            if (heteroskedastic)
+            {
+                ExtendedOptions.OfNoise(true, numVarianceTrees).ForCall(null, data.Rows, use);
+            }
+            else
+            {
+                use(null);
+            }
+        }
+        Call(data, response, options, progress, cancellationToken, (table, y, o, run) => WithNoise(e => run.Make(user =>
         {
             nint r = 0;
             fixed (double* ks = k, qs = q, nus = nu, alphas = alpha)
             fixed (int* trees = numTrees, fold = folds)
             {
                 var g = new Native.NativeGrid { NumPoints = points.Count, K = ks, Q = qs, Nu = nus, Alpha = alphas, NumTrees = trees };
-                int status = Native.bart_k_fold_cv(table, y, o, &g, fold, numFolds, (int)loss, probRuleClass, Threads(numThreads), run.Progress, user, &r);
+                int status = e == null ? Native.bart_k_fold_cv(table, y, o, &g, fold, numFolds, (int)loss, probRuleClass, Threads(numThreads), run.Progress, user, &r)
+                    : Native.bart_regression_k_fold_cv(table, y, o, e, &g, fold, numFolds, (int)loss, Threads(numThreads), run.Progress, user, &r);
                 results = r;
                 return status;
             }
-        }));
+        })));
         return new CrossValidation(new NamedArrays(results), response.Labels);
     }
 
     /// <summary>R's bartMachineCV(): tries settings by cross-validation and builds the model of all rows with the best one: a <see cref="BartModel"/> for
-    /// numbers or two classes, a <see cref="MulticlassModel"/> (with the default method) for three or more classes. <c>Bart.BartMachineCV</c> and
+    /// numbers or two classes, an <see cref="ExtendedModel"/> if a heteroskedastic one is chosen, a <see cref="MulticlassModel"/> (with the default method) for
+    /// three or more classes. <c>Bart.BartMachineCV</c> and
     /// <see cref="Bart.BartMachineMulticlassCV"/> do the same for one kind.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict, one value per row.</param>
@@ -639,7 +669,8 @@ public static unsafe partial class Bart
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
     {
         BartModel.RefuseTreeIllustrations(printTreeIllustrations && response?.ManyClasses != null);
-        static CvFit<ISavedModel> Any<TModel>(CvFit<TModel> f) where TModel : ISavedModel => new(f.Model, f.CvStats, f.Folds, f.CvTrials);
+        static CvFit<ISavedModel> Any<TModel>(CvFit<TModel> f) where TModel : ISavedModel =>
+            new((ISavedModel?)f.Extended ?? f.Model, f.CvStats, f.Folds, f.CvTrials);
         return response?.ManyClasses != null ? Any(BartMachineMulticlassCV(data, response, options, null, cvOptions, numThreads, progress, cancellationToken, verbose))
             : Any(BartMachineCV(data, response!, options, cvOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations));
     }

@@ -6,6 +6,7 @@
 #include "bart_plot.hpp"
 
 #include "bart_augment.h"
+#include "bart_checks.h"
 #include "bart_diagnostics.h"
 #include "bart_gpu.h"
 #include "bart_heteroskedasticity.h"
@@ -1547,7 +1548,7 @@ std::string BartModel::convergence_text(const Results& r, int max_rows_shown) {
 }
 
 std::vector<double> cross_validate(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold,
-                                   int num_folds, int num_threads, const ShareDone& progress) {
+                                   int num_folds, int num_threads, const ShareDone& progress, int num_variance_trees, std::vector<double>* ln_density) {
   const Problem problem(data, y, options, num_threads);
   const int n = data.num_rows;
   require(num_folds >= 2 && num_folds <= n, "num_folds must be at least 2 and at most the number of rows");
@@ -1573,7 +1574,7 @@ std::vector<double> cross_validate(const Table& data, const double* y, const Fit
   }
   return bart::cross_validate(problem.spec, problem.data,
                               fold.empty() ? random_folds(n, num_folds, options.has_seed ? options.seed : fresh_seed()) : fold, num_folds, points,
-                              num_threads, builds_done(progress, num_folds * grid.num_points));
+                              num_threads, builds_done(progress, num_folds * grid.num_points), LEAST_SHARE, {num_variance_trees, false}, ln_density);
 }
 
 PermutationTest permutation_test(const Table& data, const double* y, const FitOptions& options, const std::vector<int>& columns,
@@ -1813,13 +1814,20 @@ CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification,
   require(!multiclass || cv.num_cuts_cvs.empty(), "num_cuts_cvs is not available for multiclass models: give num_cuts instead");
   require(!multiclass || (cv.sample_k_cvs.size() < 2 && cv.sparse_cvs.size() < 2),
           "sample_k_cvs and sparse_cvs are not available for multiclass models: give sample_k or sparse instead");
-  for (const auto& [name, values] : {std::pair<const char*, const std::vector<int>&>{"sample_k_cvs", cv.sample_k_cvs}, {"sparse_cvs", cv.sparse_cvs}}) {
+  require(!multiclass || cv.loss != CvLoss::ranked_probability_score, "the ranked probability score is for ordinal responses");
+  require((!classification && !multiclass) || (cv.loss != CvLoss::rmse && cv.loss != CvLoss::log_density),
+          "the RMSE and the log density are losses for regression: the log loss is the counterpart of the log density for classes");
+  for (const auto& [name, values] : {std::pair<const char*, const std::vector<int>&>{"sample_k_cvs", cv.sample_k_cvs}, {"sparse_cvs", cv.sparse_cvs},
+                                     {"heteroskedastic_cvs", cv.heteroskedastic_cvs}}) {
     require(values.size() <= 2 && std::all_of(values.begin(), values.end(), [](int v) { return v == 0 || v == 1; }) &&
                 (values.size() < 2 || values[0] != values[1]),
             std::string(name) + " must be 0, 1 or both, none of them twice");
   }
+  require((!classification && !multiclass) || std::find(cv.heteroskedastic_cvs.begin(), cv.heteroskedastic_cvs.end(), 1) == cv.heteroskedastic_cvs.end(),
+          "heteroskedastic_cvs is for regression: classes have no noise whose variance could depend on the predictors");
   const std::vector<int> draws = or_else(cv.sample_k_cvs, std::vector<int>{options.sample_k});
   const std::vector<int> sparse = or_else(cv.sparse_cvs, std::vector<int>{options.sparse});
+  const std::vector<int> kinds = or_else(cv.heteroskedastic_cvs, std::vector<int>{0});
   if (!cv.sample_k_cvs.empty()) {
     k_is_drawn = draws.size() == 1 && draws[0] == 1;
   }
@@ -1842,12 +1850,14 @@ CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification,
   out.show_cuts = cuts.size() > 1 || cuts[0] != 0;
   out.show_sample_k = draws.size() > 1;
   out.show_sparse = sparse.size() > 1;
-  const auto add_variant = [&](int num_cuts, int is_sparse, int sample_k) {
+  out.show_heteroskedastic = kinds.size() > 1;
+  const auto add_variant = [&](int num_cuts, int is_sparse, int sample_k, int heteroskedastic) {
     out.starts.push_back(out.size());
     // compared with fixed values, a drawn k is one setting: k is only where it starts
     for (double a : alphas) {
       for (double k : out.show_sample_k && sample_k == 1 ? std::vector<double>{2} : ks) {
-        for (std::size_t j = 0; j < nus.size(); j++) {
+        // a variance forest takes the place of sigma^2 and its prior
+        for (std::size_t j = 0; j < (heteroskedastic == 1 ? 1 : nus.size()); j++) {
           for (int m : trees) {
             Options o = options;
             o.num_trees = m;
@@ -1867,6 +1877,7 @@ CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification,
             out.num_cuts.push_back(num_cuts);
             out.sample_k.push_back(sample_k);
             out.sparse.push_back(is_sparse);
+            out.heteroskedastic.push_back(heteroskedastic);
           }
         }
       }
@@ -1875,7 +1886,9 @@ CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification,
   for (int c : cuts) {
     for (int s : sparse) {
       for (int d : draws) {
-        add_variant(c, s, d);
+        for (int h : kinds) {
+          add_variant(c, s, d, h);
+        }
       }
     }
   }
@@ -1899,7 +1912,8 @@ std::string cv_setting_text(const CvGrid& grid, std::size_t g, const std::string
          " m: " + std::to_string(grid.num_trees[g]) + (grid.show_alpha ? " alpha: " + r_text(grid.alpha[g]) : "") +
          (grid.show_cuts ? " num_cuts: " + (grid.num_cuts[g] == 0 ? "none" : std::to_string(grid.num_cuts[g])) : "") +
          (grid.show_sample_k ? std::string(" sample_k: ") + (grid.sample_k[g] == 1 ? "TRUE" : "FALSE") : "") +
-         (grid.show_sparse ? std::string(" sparse: ") + (grid.sparse[g] == 1 ? "TRUE" : "FALSE") : "") + " \n";
+         (grid.show_sparse ? std::string(" sparse: ") + (grid.sparse[g] == 1 ? "TRUE" : "FALSE") : "") +
+         (grid.show_heteroskedastic ? std::string(" heteroskedastic: ") + (grid.heteroskedastic[g] == 1 ? "TRUE" : "FALSE") : "") + " \n";
 }
 
 std::vector<std::size_t> increasing(const std::vector<double>& errors) {
@@ -1965,6 +1979,21 @@ Progress builds_of_runs(const ShareDone& progress, double total) {
     state->last = num_done;
     report(progress, (state->before + num_done) / total);
   };
+}
+
+// The loss of a regression: the one given, or by default the RMSE, but the log density where models with and without a variance forest are compared, which have
+// about the same mean
+CvLoss regression_loss(CvLoss given, bool compares_noise) {
+  return given == CvLoss::rmse || given == CvLoss::log_density ? given : compares_noise ? CvLoss::log_density : CvLoss::rmse;
+}
+
+// The means of the log densities (n per point) of each point
+std::vector<double> mean_log_densities(const std::vector<double>& ln_density, int n) {
+  std::vector<double> out;
+  for (auto at = ln_density.begin(); at != ln_density.end(); at += n) {
+    out.push_back(log_score(std::vector<double>(at, at + n)).mean);
+  }
+  return out;
 }
 
 void require_plain_loss(CvLoss loss) {
@@ -2105,20 +2134,33 @@ struct LevelsInUse {
   LevelsInUse& operator=(const LevelsInUse&) = delete;
 };
 
+// Of the parts of an extended regression, cross-validation supports the variance forest, as in R
+static void require_only_noise(const ExtendedFitOptions& o) {
+  require(o.linear_covariates.empty() && o.random_intercepts.empty() && o.y_upper.empty() && !o.nonparametric_errors,
+          "Cross-validation does not support models with linear_covariates, random_intercepts, censoring or nonparametric_errors = TRUE, unless the response is ordinal.");
+  require(!o.heteroskedastic || o.num_variance_trees >= 1, "num_variance_trees must be at least 1");
+}
+
+static Results k_fold_cv_of(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
+                            CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress);
+
 // The out-of-fold predictions of models of log(y), on the scale of y, which need the sigma^2 of every draw, and of quantile models: a model per fold and point, as
 // R's k_fold_cv()
-static std::vector<double> cross_validate_extended(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& folds,
-                                              int num_threads, const ShareDone& progress) {
+// ln_density: null, or for the log predictive densities of y
+static std::vector<double> cross_validate_extended(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid,
+                                                   const std::vector<int>& folds, int num_threads, const ShareDone& progress, std::vector<double>* ln_density) {
   const int n = data.num_rows, P = grid.num_points;
   std::vector<int> of_fold = folds;
   std::sort(of_fold.begin(), of_fold.end());
   of_fold.erase(std::unique(of_fold.begin(), of_fold.end()), of_fold.end());
   std::vector<double> y_hat(static_cast<std::size_t>(n) * P);
+  if (ln_density != nullptr) {
+    ln_density->resize(y_hat.size());
+  }
   const double total = static_cast<double>(of_fold.size()) * P;
   double done = 0;
   for (int g = 0; g < P; g++) {
-    ExtendedFitOptions o;
-    static_cast<FitOptions&>(o) = options;
+    ExtendedFitOptions o = options;
     const std::size_t at = static_cast<std::size_t>(g);
     o.k = grid.k.empty() ? o.k : grid.k[at];
     o.q = grid.q.empty() ? o.q : grid.q[at];
@@ -2138,9 +2180,20 @@ static std::vector<double> cross_validate_extended(const Table& data, const doub
         y_train.push_back(y[i - 1]);
       }
       const ShareDone part = !progress ? ShareDone() : ShareDone([&](double share) { return progress((done + share) / total); });
-      const std::vector<double> mean = find(ExtendedModel::fit(used.table, y_train.data(), o, num_threads, part).predict(test.table(), 0.95, false, num_threads), "mean").values;
+      const ExtendedModel model = ExtendedModel::fit(used.table, y_train.data(), o, num_threads, part);
+      const std::vector<double> mean = find(model.predict(test.table(), 0.95, false, num_threads), "mean").values;
+      std::vector<double> ln, y_test;
+      for (int i : out) {
+        y_test.push_back(y[i - 1]);
+      }
+      if (ln_density != nullptr) {
+        ln = model.log_density(test.table(), y_test.data(), num_threads);
+      }
       for (std::size_t j = 0; j < out.size(); j++) {
         y_hat[at * n + static_cast<std::size_t>(out[j] - 1)] = mean[j];
+        if (ln_density != nullptr) {
+          (*ln_density)[at * n + static_cast<std::size_t>(out[j] - 1)] = ln[j];
+        }
       }
       done++;
     }
@@ -2150,6 +2203,20 @@ static std::vector<double> cross_validate_extended(const Table& data, const doub
 
 Results k_fold_cv(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
                   CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress) {
+  ExtendedFitOptions o;
+  static_cast<FitOptions&>(o) = options;
+  return k_fold_cv_of(data, y, o, grid, fold, num_folds, loss, prob_rule, num_threads, progress);
+}
+
+Results regression_k_fold_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
+                             CvLoss loss, int num_threads, const ShareDone& progress) {
+  require(!options.classification, "heteroskedastic needs a numeric response");
+  require_only_noise(options);
+  return k_fold_cv_of(data, y, options, grid, fold, num_folds, loss, 0.5, num_threads, progress);
+}
+
+static Results k_fold_cv_of(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
+                            CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress) {
   require_prob_rule(prob_rule);
   require_plain_loss(loss);
   CvOptions cv;
@@ -2158,14 +2225,24 @@ Results k_fold_cv(const Table& data, const double* y, const FitOptions& options,
   require(data.num_rows > 0, "the data are empty");
   const std::vector<int> folds = internal::cv_folds(cv, data.num_rows, options);
   const bool of_quantile = !std::isnan(options.quantile);
-  check_quantile(options, options.classification, false, false);
+  check_quantile(options, options.classification, false, options.heteroskedastic);
+  const bool of_density = loss == CvLoss::log_density;
+  require(!options.classification || (!of_density && loss != CvLoss::rmse), "the RMSE and the log density are losses for regression");
+  require(!of_density || !of_quantile, "the log density is not a loss for a quantile model, which is one of a quantile, not of the distribution of the response");
   require(!of_quantile || y != nullptr, "there is no response");
   require(!options.log_response || (!options.classification && y != nullptr), "response_transform = \"log\" is for regression: y must be numeric");
   if (options.log_response) {
     log_of_response(y, data.num_rows);  // an error before the first model if a value is not positive
   }
-  std::vector<double> y_hat = options.log_response || of_quantile ? cross_validate_extended(data, y, options_of_folds(options), grid, folds, num_threads, progress)
-                                                                  : cross_validate(data, y, options_of_folds(options), grid, folds, num_folds, num_threads, progress);
+  ExtendedFitOptions of_folds = options;
+  static_cast<FitOptions&>(of_folds) = options_of_folds(options);
+  std::vector<double> ln_density;
+  std::vector<double>* const densities = of_density ? &ln_density : nullptr;
+  std::vector<double> y_hat = options.log_response || of_quantile
+                                  ? cross_validate_extended(data, y, of_folds, grid, folds, num_threads, progress, densities)
+                                  : cross_validate(data, y, of_folds, grid, folds, num_folds, num_threads, progress,
+                                                   options.heteroskedastic ? options.num_variance_trees : 0, densities);
+  const std::vector<double> log_density = of_density ? mean_log_densities(ln_density, data.num_rows) : std::vector<double>();
   const int n = data.num_rows, P = grid.num_points;
   Results out;
   out.push_back(cv_vector("folds", cv_doubles(folds)));
@@ -2183,7 +2260,7 @@ Results k_fold_cv(const Table& data, const double* y, const FitOptions& options,
       error.push_back(e.check_loss);
       continue;
     }
-    error.push_back(cv_error(options.classification, loss, y, at, n, prob_rule));
+    error.push_back(of_density ? -log_density[static_cast<std::size_t>(g)] : cv_error(options.classification, loss, y, at, n, prob_rule));
     if (!options.classification) {
       const RegressionErrors e = regression_errors(y, at, n);
       l1.push_back(e.l1);
@@ -2223,6 +2300,10 @@ Results k_fold_cv(const Table& data, const double* y, const FitOptions& options,
     out.push_back(cv_vector("rmse", rmse));
     out.push_back(cv_vector("PseudoRsq", rsq));
   }
+  if (of_density) {
+    out.push_back(cv_vector("log_density", log_density));
+    out.push_back({"pointwise_log_density", std::move(ln_density), {n, P}});
+  }
   const std::size_t best = internal::increasing(error)[0];
   out.push_back(cv_vector("best", {std::isnan(error[best]) ? NaN : static_cast<double>(best)}));
   out.push_back(cv_vector("oos_error", error));
@@ -2234,7 +2315,7 @@ namespace {
 // What bartMachineCV() chooses, for every kind of model it tunes
 struct Tuned {
   double k, nu, q, alpha;
-  int num_trees, num_cuts, sample_k, sparse;
+  int num_trees, num_cuts, sample_k, sparse, heteroskedastic;
   Results stats;
   double share_of_cv;  // of the work, the rest being the final model
   template <class O>
@@ -2324,13 +2405,22 @@ Tuned tune(const CvOptions& cv, const internal::CvGrid& grid, const std::vector<
   const auto cuts = [](const Tried& t) { return t.num_cuts == 0 ? NaN : t.num_cuts; };
   const auto draws_k_at = [&](const Tried& t) { return static_cast<double>(grid.sample_k[t.start]); };
   const auto sparse_at = [&](const Tried& t) { return static_cast<double>(grid.sparse[t.start]); };
+  const auto heteroskedastic_at = [&](const Tried& t) { return static_cast<double>(grid.heteroskedastic[t.start]); };
+  const bool log_errors = cv.loss == CvLoss::log_density;
   const double lowest = tried[0].error;
   stats.push_back(column(tried, "k", [](const Tried& t) { return t.k; }));
   stats.push_back(column(tried, "nu", [](const Tried& t) { return t.nu; }));
   stats.push_back(column(tried, "q", [](const Tried& t) { return t.q; }));
   stats.push_back(column(tried, "num_trees", [](const Tried& t) { return t.num_trees; }));
   stats.push_back(column(tried, "oos_error", [](const Tried& t) { return t.error; }));
-  stats.push_back(column(tried, "percent_diff", [&](const Tried& t) { return (t.error - lowest) / lowest * 100; }));
+  stats.push_back(column(tried, "percent_diff", [&](const Tried& t) {
+    double difference = t.error - lowest;
+    if (log_errors) {  // of the exponentials, which are on the scale of y
+      exp_in_place(&difference, 1);
+      return (difference - 1) * 100;
+    }
+    return difference / lowest * 100;
+  }));
   stats.push_back(column(tried, "alpha", [](const Tried& t) { return t.alpha; }));
   stats.push_back(column(tried, "num_cuts", cuts));
   if (grid.show_sample_k) {
@@ -2338,6 +2428,9 @@ Tuned tune(const CvOptions& cv, const internal::CvGrid& grid, const std::vector<
   }
   if (grid.show_sparse) {
     stats.push_back(column(tried, "sparse", sparse_at));
+  }
+  if (grid.show_heteroskedastic) {
+    stats.push_back(column(tried, "heteroskedastic", heteroskedastic_at));
   }
   stats.push_back(column(tried, "share", [](const Tried& t) { return t.share; }));
   stats.push_back(cv_vector("folds", cv_doubles(folds)));
@@ -2357,9 +2450,12 @@ Tuned tune(const CvOptions& cv, const internal::CvGrid& grid, const std::vector<
     if (grid.show_sparse) {
       stats.push_back(column(trials, "trial_sparse", sparse_at));
     }
+    if (grid.show_heteroskedastic) {
+      stats.push_back(column(trials, "trial_heteroskedastic", heteroskedastic_at));
+    }
   }
   return {tried[0].k, tried[0].nu, tried[0].q, tried[0].alpha, static_cast<int>(tried[0].num_trees), static_cast<int>(tried[0].num_cuts),
-          grid.sample_k[tried[0].start], grid.sparse[tried[0].start], std::move(stats),
+          grid.sample_k[tried[0].start], grid.sparse[tried[0].start], grid.heteroskedastic[tried[0].start], std::move(stats),
           (total - 1) / total};
 }
 
@@ -2400,10 +2496,17 @@ ShareDone rest_of(const ShareDone& progress, double share_of_cv) {
 
 }  // namespace
 
-CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
+// What fit_cv() chooses. num_variance_trees: of the models with a variance forest. log_response: y is the logarithm of the response
+static Tuned tune_plain(const Table& data, const double* y, const FitOptions& options, const CvOptions& given, int num_variance_trees, bool log_response,
+                        int num_threads, const ShareDone& progress) {
   refuse_quantile_in_cv(options);
-  require_prob_rule(cv.prob_rule);
-  require_plain_loss(cv.loss);
+  require_prob_rule(given.prob_rule);
+  require_plain_loss(given.loss);
+  CvOptions cv = given;
+  if (!options.classification) {
+    cv.loss = regression_loss(given.loss, given.heteroskedastic_cvs.size() > 1);
+  }
+  const bool of_density = cv.loss == CvLoss::log_density;
   const internal::CvGrid grid = internal::cv_grid(cv, options, options.classification, draws_k(options), false);
   const std::vector<int> folds = internal::cv_folds(cv, data.num_rows, options);
   const int n = data.num_rows;
@@ -2413,14 +2516,23 @@ CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, co
     shorten(problem->spec, cv.cv_chain_share);
     return problem;
   };
-  Tuned best = tune(cv, grid, folds, progress, [&](std::size_t start, std::size_t count, const Progress& done) {
+  const auto noise_at = [&](std::size_t start) { return CvNoise{grid.heteroskedastic[start] == 1 ? num_variance_trees : 0, log_response}; };
+  return tune(cv, grid, folds, progress, [&](std::size_t start, std::size_t count, const Progress& done) {
     const auto problem = problem_at(start);
     std::vector<GridPoint> points;
     for (std::size_t g = start; g < start + count; g++) {
       points.push_back({grid.k[g], grid.nu[g], options.classification ? 1 : sigsq_prior_quantile(grid.nu[g], grid.q[g]), grid.alpha[g], grid.num_trees[g]});
     }
-    const std::vector<double> y_hat = bart::cross_validate(problem->spec, problem->data, folds, cv.num_folds, points, num_threads, done, least_share);
+    std::vector<double> ln_density;
+    const std::vector<double> y_hat = bart::cross_validate(problem->spec, problem->data, folds, cv.num_folds, points, num_threads, done, least_share,
+                                                           noise_at(start), of_density ? &ln_density : nullptr);
     std::vector<double> errors;
+    if (of_density) {
+      for (const double mean : mean_log_densities(ln_density, n)) {
+        errors.push_back(-mean);
+      }
+      return errors;
+    }
     for (std::size_t g = 0; g < count; g++) {
       errors.push_back(cv_error(options.classification, cv.loss, y, y_hat.data() + g * n, n, cv.prob_rule));
     }
@@ -2429,9 +2541,15 @@ CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, co
     const auto problem = problem_at(start);
     return search_hyperparameters(
         problem->spec, problem->data, folds, cv.num_folds, ranges_of(grid, start, count), method_of(cv.search), budget,
-        !options.classification ? Loss::rmse : cv.loss == CvLoss::brier ? Loss::brier : cv.loss == CvLoss::log ? Loss::log : Loss::misclassified, cv.prob_rule,
-        options.has_seed ? options.seed : fresh_seed(), num_threads, done, least_share);
+        of_density ? Loss::log_density : !options.classification ? Loss::rmse : cv.loss == CvLoss::brier ? Loss::brier : cv.loss == CvLoss::log ? Loss::log : Loss::misclassified, cv.prob_rule,
+        options.has_seed ? options.seed : fresh_seed(), num_threads, done, least_share, noise_at(start));
   });
+}
+
+CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
+  require(options.classification || std::find(cv.heteroskedastic_cvs.begin(), cv.heteroskedastic_cvs.end(), 1) == cv.heteroskedastic_cvs.end(),
+          "heteroskedastic_cvs needs the function for a regression whose chosen model may have a variance forest (bart_fit_regression_cv)");
+  Tuned best = tune_plain(data, y, options, cv, 0, false, num_threads, progress);
   FitOptions chosen = options;
   best.set(chosen);
   BartModel model = BartModel::fit(data, y, chosen, num_threads, rest_of(progress, best.share_of_cv));
@@ -2459,7 +2577,8 @@ std::string cv_try_messages(const FitOptions& options, const CvOptions& cv) {
     work += (work.empty() ? "" : " or ") + std::to_string(budget);
   }
   int num_compared = 0;
-  for (const auto& [name, shown] : {std::pair<const char*, bool>{"num_cuts", cv.num_cuts_cvs.size() > 1}, {"sample_k", grid.show_sample_k}, {"sparse", grid.show_sparse}}) {
+  for (const auto& [name, shown] : {std::pair<const char*, bool>{"num_cuts", cv.num_cuts_cvs.size() > 1}, {"sample_k", grid.show_sample_k}, {"sparse", grid.show_sparse},
+                                    {"heteroskedastic", grid.show_heteroskedastic}}) {
     if (shown) {
       compared += (num_compared++ > 0 ? ", " : "") + std::string(name);
     }
@@ -2489,6 +2608,8 @@ std::string cv_win_message(const FitOptions& options, const CvOptions& cv, const
   best.show_sparse = tried.show_sparse;
   best.sample_k = {tried.show_sample_k ? static_cast<int>(first("sample_k")) : 0};
   best.sparse = {tried.show_sparse ? static_cast<int>(first("sparse")) : 0};
+  best.show_heteroskedastic = tried.show_heteroskedastic;
+  best.heteroskedastic = {tried.show_heteroskedastic ? static_cast<int>(first("heteroskedastic")) : 0};
   return internal::cv_setting_text(best, 0, "win", !options.classification);
 }
 
@@ -2939,7 +3060,7 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
   ForestArrays variance = std::move(m.result.second_forest);
   const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
   ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, seconds, false, &data, !a.upper.empty(),
-                                             ordinal || (given.linear_covariates.empty() && given.random_intercepts.empty() && a.upper.empty() && !given.heteroskedastic && !given.nonparametric_errors),
+                                             ordinal || (given.linear_covariates.empty() && given.random_intercepts.empty() && a.upper.empty() && !given.nonparametric_errors),
                                              given.quantile, mean_num_clusters(m.fit.errors)));
   d.fit = std::move(m.fit);
   d.fit.log_response = given.log_response;
@@ -3040,6 +3161,7 @@ Results ordinal_k_fold_cv(const Table& data, const std::int32_t* level, const Ex
   require(data.num_rows > 0, "the data are empty");
   require(grid.num_points >= 1, "the grid has no points");
   require(grid.nu.empty() && grid.q.empty(), "an ordinal model has no nu and q");
+  require(loss != CvLoss::rmse && loss != CvLoss::log_density, "the RMSE and the log density are losses for regression");
   CvOptions cv;
   cv.folds = fold;
   cv.num_folds = num_folds;
@@ -3267,7 +3389,7 @@ ExtendedModel ExtendedModel::deserialize(const unsigned char* bytes, std::size_t
   const bool censored = number_of(s, "censored", 0) == 1;
   AugmentedFit fit = augmented_fit_of(s, "model");
   Data d(ModelAssembly::of_stored(s.forest("model"), s.columns, s.use_missing_data, s.missing_indicators, censored,
-                                  fit.num_levels > 0 || (fit.num_linear == 0 && fit.num_groups == 0 && !censored && !fit.heteroskedastic && !fit.errors.any()), fit.quantile,
+                                  fit.num_levels > 0 || (fit.num_linear == 0 && fit.num_groups == 0 && !censored && !fit.errors.any()), fit.quantile,
                                   number_of(s, "k", NaN), mean_num_clusters(fit.errors)));
   d.fit = std::move(fit);
   d.ordinal = d.fit.num_levels > 0;
@@ -3323,6 +3445,19 @@ static AugmentedPosterior extended_posterior(const ExtendedModel::Data& d, const
   const ForestView variance = with_variance ? d.stored.forest("variance").view() : ForestView{};
   return augmented_posterior(ModelAssembly::view(d.trees), with_variance ? &variance : nullptr, d.fit, x.data(), data.num_rows, linear.data(),
                              group.empty() ? nullptr : group.data(), class_draws, num_threads);
+}
+
+std::vector<double> ExtendedModel::log_density(const Table& data, const double* y, int num_threads) const {
+  const Data& d = *data_;
+  require(!classification() && !d.ordinal && !d.censored && std::isnan(d.fit.quantile) && !d.fit.errors.any(), "the log density is for a regression with normal errors");
+  require(y != nullptr, "there is no response");
+  const AugmentedPosterior p = extended_posterior(d, data, false, num_threads);
+  const std::vector<double> modelled = d.fit.log_response ? log_of_response(y, p.n) : std::vector<double>(y, y + p.n);
+  std::vector<double> out = normal_scores(p.draws, p.noise_variance, modelled, {}, p.num_samples, num_threads).ln_density;
+  for (int i = 0; d.fit.log_response && i < p.n; i++) {
+    out[static_cast<std::size_t>(i)] -= modelled[static_cast<std::size_t>(i)];
+  }
+  return out;
 }
 
 Results ExtendedModel::predict(const Table& data, double conf_level, bool keep_draws, int num_threads) const {
@@ -3453,7 +3588,7 @@ Results ExtendedModel::aft_survival(const Table& data, const std::vector<double>
 std::string ExtendedModel::summary(const std::string& version) const {
   const Data& d = *data_;
   const std::string hint = d.censored ? "" : !std::isnan(d.fit.quantile) ? "\nheld-out check loss: bart_predict_for_test_data(), or k_fold_cv()\n"
-                                             : internal::held_out_hint(d.ordinal || (d.linear_names.empty() && d.group_name.empty() && !d.fit.heteroskedastic && !d.fit.errors.any()));
+                                             : internal::held_out_hint(d.ordinal || (d.linear_names.empty() && d.group_name.empty() && !d.fit.errors.any()));
   if (!d.ordinal) {
     std::string text = ModelAssembly::summary_with_f(d.trees, version, classification() ? d.labels : std::vector<std::string>(), d.prob_rule,
                                                      draws_of_f(d, ModelAssembly::num_threads(d.trees)));
@@ -3481,13 +3616,45 @@ ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOpt
   require(options.log_response, "none of the parts that are cross-validated is used: this is for response_transform = \"log\"");
   require(!options.classification, "response_transform = \"log\" is for regression: y must be numeric");
   require(y != nullptr && data.num_rows > 0, "there is no response");
-  FitOptions o = options;
-  o.log_response = false;
-  CvModel m = fit_cv(data, log_of_response(y, data.num_rows).data(), o, cv, num_threads, progress);
-  m.options.log_response = true;
-  const ExtendedFitOptions defaults;
-  return {ExtendedModel(std::make_shared<const ExtendedModel::Data>(model_of_log(std::move(m.model), o, defaults.prob_rule, defaults.num_variance_trees))), m.options,
-          std::move(m.stats)};
+  ExtendedFitOptions o;
+  static_cast<FitOptions&>(o) = options;
+  RegressionCvModel m = fit_regression_cv(data, y, o, cv, num_threads, progress);
+  return {std::move(*m.extended), m.options, std::move(m.stats)};
+}
+
+RegressionCvModel fit_regression_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const CvOptions& given, int num_threads,
+                                    const ShareDone& progress) {
+  refuse_quantile_in_cv(options);
+  require(!options.classification, "this cross-validation is for regression: y must be numeric");
+  require(y != nullptr && data.num_rows > 0, "there is no response");
+  require_only_noise(options);
+  CvOptions cv = given;
+  if (options.heteroskedastic) {
+    require(cv.heteroskedastic_cvs.empty(), "give heteroskedastic_cvs or heteroskedastic, not both");
+    cv.heteroskedastic_cvs = {1};
+  }
+  FitOptions modelled = options;
+  modelled.log_response = false;
+  const std::vector<double> response = options.log_response ? log_of_response(y, data.num_rows) : std::vector<double>(y, y + data.num_rows);
+  Tuned best = tune_plain(data, response.data(), modelled, cv, options.num_variance_trees, options.log_response, num_threads, progress);
+  RegressionCvModel out;
+  out.options = options;
+  best.set(out.options);
+  out.options.heteroskedastic = best.heteroskedastic == 1;
+  if (out.options.heteroskedastic) {
+    out.extended = std::make_unique<ExtendedModel>(ExtendedModel::fit(data, y, out.options, num_threads, rest_of(progress, best.share_of_cv)));
+  } else {
+    best.set(modelled);
+    BartModel model = BartModel::fit(data, response.data(), modelled, num_threads, rest_of(progress, best.share_of_cv));
+    if (options.log_response) {
+      out.extended.reset(new ExtendedModel(
+          std::make_shared<const ExtendedModel::Data>(model_of_log(std::move(model), modelled, options.prob_rule, options.num_variance_trees))));
+    } else {
+      out.model = std::make_unique<BartModel>(std::move(model));
+    }
+  }
+  out.stats = std::move(best.stats);
+  return out;
 }
 
 std::string ExtendedModel::new_data_warning(const Table& data) const {

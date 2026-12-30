@@ -15,6 +15,7 @@ from test_wrappers import multiclass_data, multiclass_notes
 FOLDER = REFERENCE / "studies"
 GRID = {"regression": "num_trees_cvs(5 10) k_cvs(2 3) nu_q_cvs(3 0.9 10 0.75) k_folds(3)", "classification": "num_trees_cvs(5 10) k_cvs(2 3) k_folds(3)"}
 MORE = "alpha_cvs(0.95 0.5) num_cuts_cvs(0 20)"
+NOISE = "heteroskedastic_cvs(0 1) num_variance_trees(5)"
 RULES = ["local", "global_max", "global_se"]
 
 
@@ -106,16 +107,45 @@ def test_fit_cv_is_rs(stata, ref, expected, name):
         stata.ok("importance", model="bartmachine", options=f"num_replicates(2) threads({THREADS}) nolog")
 
 
+NOISE_CASES = {"cv_density": "loss_function(log_density)", "density_bayesopt": "loss_function(log_density) search(bayesopt) search_budget(6)", "cv_hetero": NOISE,
+               "hetero_random": f"{NOISE} search(random) search_budget(2) loss_function(rmse)", "cv_all_hetero": "heteroskedastic num_variance_trees(5)"}
+
+
+@pytest.mark.parametrize("name", NOISE_CASES)
+def test_the_noise_in_fit_cv_is_rs(stata, ref, expected, name, tmp_path):
+    if ref.classification:
+        return
+    stata.set_data(ref.columns)
+    result = fit_cv(stata, ref, NOISE_CASES[name] + " genfolds(fold)")
+    compared = check_cv(stata, name, expected)
+    heteroskedastic = name == "cv_all_hetero" or expected.get(f"{name}.heteroskedastic", [0])[0] == 1
+    assert (result.macros["method"] == "heteroskedastic") == heteroskedastic
+    assert result.macros["best_options"].endswith(" heteroskedastic num_variance_trees(5)") == heteroskedastic
+    stata.ok("predict", newvars="p", model="bartmachine", options="", clevel="95")
+    assert stata.column("p")[:9] == expected[f"{name}.prediction"]
+    assert compared == {key for key in expected if key.startswith(name + ".")}
+    if name == "cv_all_hetero":  # which bart_machine fits again with the chosen setting
+        stata.ok("fit", **variables(ref), options=options_of(ref, f"{result.macros['best_options']} name(again)"))
+        for model in ("bartmachine", "again"):
+            stata.ok("save", model=model, file=str(tmp_path / f"{model}.bart"), options="")
+        assert (tmp_path / "again.bart").read_bytes() == (tmp_path / "bartmachine.bart").read_bytes()
+
+
 def test_refusals_of_fit_cv(stata, ref):
     stata.set_data(ref.columns)
     for bad, message in (("num_trees(5)", "num_trees_cvs()"), ("k(2)", "k_cvs()"), ("q(0.9)", "nu_q_cvs()"), ("search(genetic)", "search() must be"), ("loss_function(l2)", "loss_function() must be"),
                          ("search_budget(3)", "search_budget"), ("k_folds(1)", "num_folds"), ("array(2)", "array() not allowed"), ("nu_q_cvs(3)", "pairs"),
-                         ("folds_vec(x1)", "must hold the fold"), ("genfolds(1a)", "invalid name")):
+                         ("folds_vec(x1)", "must hold the fold"), ("genfolds(1a)", "invalid name"),
+                         ("heteroskedastic heteroskedastic_cvs(0 1)", "not both"), ("num_variance_trees(5)", "needs option heteroskedastic")):
         result = stata.call("fit_cv", **variables(ref), options=options_of(ref, bad))
         assert result.rc == 198 and message in result.error, (bad, result.error)
     if ref.classification:
         result = stata.call("fit_cv", **variables(ref), options=options_of(ref, "nu_q_cvs(3 0.9)"))
         assert result.rc == 198 and "regression only" in result.error
+        for bad, message in (("loss_function(rmse)", "for a regression"), ("loss_function(log_density)", "for a regression"), ("heteroskedastic", "for regression"),
+                             ("heteroskedastic_cvs(0 1)", "for regression")):
+            result = stata.call("fit_cv", **variables(ref), options=options_of(ref, bad))
+            assert result.rc == 198 and message in result.error, (bad, result.error)
     assert host.model_names() == set()
     # the Break key
     stata.state.polls, stata.state.break_at_poll = 0, 3
@@ -145,6 +175,29 @@ def test_cv_is_rs(stata, ref, expected):
             loss = "brier" if ref.classification else "rmse"
             assert result.macros["loss"] == loss and float(result.macros["best_loss"]) == expected[f"{name}.{'brier_score' if ref.classification else 'rmse'}"][0]
             assert compared == {key for key in expected if key.startswith(name + ".")}
+
+
+def test_log_densities_in_cv_are_rs(stata, ref, expected):
+    fit(stata, ref)
+    common = f"k_folds(5) threads({THREADS}) nolog"
+    if ref.classification:
+        for bad, message in (("loss_function(log_density)", "for a regression"), ("heteroskedastic", "for regressions")):
+            result = stata.call("cv", model="bartmachine", options=f"{bad} {common}")
+            assert result.rc == 198 and message in result.error
+        return
+    fit(stata, ref, "heteroskedastic num_variance_trees(5) name(varying)")
+    for name, model, more in (("k_fold_density", "bartmachine", ""), ("k_fold_hetero", "bartmachine", "heteroskedastic num_variance_trees(5)"), ("k_fold_hetero", "varying", "")):
+        stata.set_data(ref.columns)
+        result = stata.ok("cv", model=model, options=f"loss_function(log_density) generate(oof) genfolds(fold) pointwise_log_density(ld) {more} {common}")
+        values, _, cols = stata.matrix("m_errors")
+        found = {f"{name}.{column}": [value] for column, value in zip(cols, values[0])}
+        found |= {f"{name}.y_hat": stata.column("oof1"), f"{name}.folds": stata.column("fold"), f"{name}.pointwise_log_density": stata.column("ld1")}
+        assert set(found) == {key for key in expected if key.startswith(name + ".")}
+        assert all(same(value, expected[key]) for key, value in found.items())
+        assert result.macros["loss"] == "log_density" and float(result.macros["best_loss"]) == -expected[f"{name}.log_density"][0]
+    for bad, message in (("num_variance_trees(5)", "needs option heteroskedastic"), ("pointwise_log_density(ld)", "needs loss_function(log_density)")):
+        result = stata.call("cv", model="bartmachine", options=f"{bad} {common}")
+        assert result.rc == 198 and message in result.error
 
 
 def test_select_is_rs(stata, ref, expected):
@@ -289,7 +342,10 @@ def test_messages_of_fit_cv_are_rs(stata, ref):
     stata.set_data(ref.columns)
     flags = "sample_k_cvs(0 1) sparse_cvs(1 0)"
     for name, extra in (("cv", ""), ("cv_random", f"{MORE} search(random) search_budget(3)"), ("cv_flags", flags),
-                        ("flags_random", f"{flags} num_cuts_cvs(0 20) search(random)")):
+                        ("flags_random", f"{flags} num_cuts_cvs(0 20) search(random)"), ("cv_hetero", NOISE),
+                        ("hetero_random", f"{NOISE} num_cuts_cvs(0 20) search(random) loss_function(rmse)")):
+        if ref.classification and "hetero" in name:
+            continue
         assert "bartMachine CV" not in fit_cv(stata, ref, extra).shown
         shown = lines(fit_cv(stata, ref, extra + " verbose").shown)
         said = [line for line in shown if not line.startswith("Cross-validation: ")]  # the package's own line
