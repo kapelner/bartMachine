@@ -98,6 +98,9 @@ def columns(incomplete=False):
 
 
 LABELS = {name: {0: "low", 1: "mid", 2: "high"} for name in ("level", "new_level")}
+# The classes of a multiclass model are in the order of their labels here; that of the reference is low, mid, high: the last is called more
+MULTICLASS = ("multiclass", "sequential", "logit")
+OF_CLASSES = {name: {0: "low", 1: "mid", 2: "more"} for name in LABELS}
 ALL = [1.0] * N + [0.0] * 5
 
 
@@ -107,7 +110,7 @@ class Checks(Stata):
     fitted = set()
 
     def data_of(self, model, touse=None):
-        self.set_data(columns(model == "incomplete"), LABELS, touse or ALL)
+        self.set_data(columns(model == "incomplete"), OF_CLASSES if model in MULTICLASS else LABELS, touse or ALL)
 
     def fit(self, name):
         if name not in self.fitted:
@@ -121,7 +124,7 @@ class Checks(Stata):
         """The check as its ado file calls it. The results by R's names: numbers by column, and what generate() keeps"""
         self.fit(model)
         self.data_of(model, rows)
-        stub = "" if "generate(" in options or (command == "check_posterior_predictive" and "out_of_fold" not in options) else "generate(k)"
+        stub = "" if command == "check_posterior_predictive" else "generate(k)"
         seed = "" if command == "check_extrapolation" else "seed(3)"
         self.state.matrices = {}
         result = self.call(command, model=model, options=f"{options} {seed} {stub} threads({threads}) nolog", clevel="95", **macros)
@@ -159,7 +162,7 @@ def same_text(name, lines):
 
 def shown(name, result):
     if name in TEXTS:
-        lines = result.shown.split("\n")[:-1]
+        lines = re.sub(r"\bmore\b", "high", result.shown).split("\n")[:-1]
         assert lines[:len(TEXTS[name])] == TEXTS[name], (name, result.shown)
         used.add(name)
 
@@ -205,10 +208,10 @@ def same_calibration(name, result):
             same_as(want + to, [result.numbers["coverage." + column][i] for i in SOME])
         assert result.numbers["coverage.level"] == [i / 100 for i in range(1, 100)]
         return
-    levels = quoted(result.macros["levels"])
+    levels = [level.replace("more", "high") for level in quoted(result.macros["levels"])]
     assert levels == (["1", "0"] if "class" in name.split("_") else ["low", "mid", "high"])
     of_two = len(levels) == 2
-    assert result.macros["rows_table"] == [("_1" if of_two else level) + "_" + test for level in (levels[:1] if of_two else levels) for test in ("location", "spread")]
+    assert [row.replace("more", "high") for row in result.macros["rows_table"]] == [("_1" if of_two else level) + "_" + test for level in (levels[:1] if of_two else levels) for test in ("location", "spread")]
     # one level: every row of the bins has the same text
     same_as(want + "bin_level", [v - 1 for v in result.numbers["bins.level"]])
     for to, column in {"predicted": "predicted", "observed": "observed", "lower": "lower", "upper": "upper", "bin_n": "n"}.items():
@@ -258,13 +261,12 @@ def test_the_posterior_predictive_check_is_rs(checks, name, tmp_path):
     six = "mean variance skewness min max share_zeros"
     result = checks.run("check_posterior_predictive", name, f"statistics({six}) num_draws(40)", file=str(tmp_path / "sets"))
     same_predictive(name, result)
-    assert result.macros["statistics"] == six and result.numbers["table.num_draws"] == [40] * 6 and "folds" not in result.kept
+    assert result.macros["statistics"] == six and result.numbers["table.num_draws"] == [40] * 6
     of_file = read(tmp_path / "sets.csv")
     assert list(of_file) == six.split() and same([v for column in of_file.values() for v in column], WANT[f"predictive/{name}.replicated"])
     assert "option replace" in checks.run("check_posterior_predictive", name, "num_draws(40)", file=str(tmp_path / "sets")).error
     result = checks.run("check_posterior_predictive", name, f"statistics({six}) num_draws(40) predictions(out_of_fold) k_folds(3)")
     same_predictive(name + "_folds", result)
-    assert set(result.kept["folds"][:N]) == {1, 2, 3}
 
 
 def test_the_default_statistics_are_rs(checks):

@@ -94,7 +94,7 @@ that has no natural form in Stata, so {bf:only the statistics named above are of
 
 {pstd}
 Stored: {cmd:r(statistics)}, {cmd:r(table)} (statistics by {cmd:observed}, {cmd:mean}, {cmd:lower}, {cmd:upper}, {cmd:p_value}, {cmd:num_draws}) and {cmd:r(replicated)} (sets by statistics), which is left out
-with more than 800 sets; {cmd:using} writes it to a CSV file, whose name is in {cmd:r(filename)}. {opt generate(stub)}, with {cmd:predictions(out_of_fold)}: {it:stub}{cmd:_folds}.
+with more than 800 sets; {cmd:using} writes it to a CSV file, whose name is in {cmd:r(filename)}. There is no {opt generate()}.
 
 
 {marker check_survival_predictions}{...}
@@ -144,8 +144,7 @@ The benchmarks say the same of each observed covariate, as if it had been left o
 {pstd}
 Stored: {cmd:r(title)}, {cmd:r(estimand)}, {cmd:r(propensity_source)}, {cmd:r(overlap)} (arms by {cmd:n}, {cmd:effective_n}, {cmd:min}, {cmd:median}, {cmd:max}, {cmd:outside}, {cmd:flagged}), {cmd:r(balance)} (covariates by
 {cmd:mean_treated}, {cmd:mean_control}, {cmd:difference}, {cmd:weighted_difference}, {cmd:variance_ratio}, {cmd:weighted_variance_ratio}), {cmd:r(sensitivity)} ({cmd:estimate}, {cmd:lower}, {cmd:upper}, {cmd:bias_estimate},
-{cmd:bias_interval}, {cmd:strength_estimate}, {cmd:strength_interval}) and {cmd:r(benchmarks)} ({cmd:difference}, {cmd:effect}, {cmd:bias}). {opt generate(stub)}: {it:stub}{cmd:_propensity}, {it:stub}{cmd:_weights}, and
-{it:stub}{cmd:_folds} where the scores were estimated.
+{cmd:bias_interval}, {cmd:strength_estimate}, {cmd:strength_interval}) and {cmd:r(benchmarks)} ({cmd:difference}, {cmd:effect}, {cmd:bias}). {opt generate(stub)}: {it:stub}{cmd:_propensity} and {it:stub}{cmd:_weights}.
 
 
 {marker check_systematic_error_regions}{...}

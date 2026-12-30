@@ -5537,22 +5537,17 @@ void log_predictive_density() {
   kept.give();
 }
 
-// check_posterior_predictive [using filename] [, statistics(names) predictions(in_sample|out_of_fold) k_folds(#) folds_vec(varname) num_draws(#) level(#) seed(#) digits(#) generate(stub)
+// check_posterior_predictive [using filename] [, statistics(names) predictions(in_sample|out_of_fold) k_folds(#) folds_vec(varname) num_draws(#) level(#) seed(#) digits(#)
 // replace noplot name(name) threads(#) nolog]. A function of the user's as a statistic has no natural form in Stata.
 void check_posterior_predictive() {
   Session& s = session();
   const Fitted& fitted = current(true);
   const Options options = read_options(with({{"statistics", "words"}, {"predictions", "word"}, {"k_folds", "word"}, {"folds_vec", "word"}, {"num_draws", "int"}, {"level", "real"},
-                                             {"seed", "int"}, {"digits", "int"}, {"generate", "word"}, {"replace", "flag"}, {"noplot", "flag"}, {"name", "word"}}, COMMON), false);
+                                             {"seed", "int"}, {"digits", "int"}, {"replace", "flag"}, {"noplot", "flag"}, {"name", "word"}}, COMMON), false);
   const std::string path = table_path(options), how = options.word("predictions", "in_sample");
   if (how != "in_sample" && how != "out_of_fold") {
     throw Fail(198, "predictions() must be in_sample or out_of_fold");
   }
-  PerObservation kept(options);
-  if (kept.wanted() && how == "in_sample") {
-    throw Fail(198, "generate() keeps the folds of predictions(out_of_fold)");
-  }
-  kept.announce({"folds"});
   CheckArguments arguments;
   arguments.read(options);
   bart_check_options& o = arguments.o;
@@ -5588,10 +5583,6 @@ void check_posterior_predictive() {
   }
   s.set("n", static_cast<double>(data.rows.size()));
   s.set("statistics", join(used));
-  if (r.has("folds")) {
-    kept.add("folds", r["folds"], data.rows);
-  }
-  kept.give();
   draw_check(r, options);
 }
 
@@ -5719,9 +5710,6 @@ void check_causal_assumptions() {
   s.set("propensity_source", join(r.texts("propensity_source")));
   kept.add("propensity", r["propensity"], data.rows);
   kept.add("weights", r["weights"], data.rows);
-  if (r.has("folds")) {
-    kept.add("folds", r["folds"], data.rows);
-  }
   kept.give();
   draw_check(r, options, {"overlap", "balance", "sensitivity"});
 }

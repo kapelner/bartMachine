@@ -71,10 +71,11 @@ assert _rc == 198
 check_calibration new_y, num_bins(5) `more' noplot
 python: h.matrix_equals("r(table)", "diagnostics/calibration.txt", "regression_new.p_value", column="p_value")
 
-* three classes, with value labels
+* three classes, with value labels: the classes are in the order of these
+label define level 2 "more", modify
 bart_machine level x1 x2 g, classification multiclass_method(probit_independent) `small'
 check_calibration, k_folds(3) num_bins(5) `more' generate(p) name(g_classes)
-assert `"`r(levels)'"' == `""low" "mid" "high""'
+assert `"`r(levels)'"' == `""low" "mid" "more""'
 python: h.matrix_equals("r(table)", "diagnostics/calibration.txt", "multiclass.statistic", column="statistic")
 python: h.equal_to_values(["p_p_hat1", "p_p_hat2", "p_p_hat3"], "diagnostics/calibration.txt", "multiclass.p_hat")
 graph export classes.png, name(g_classes) replace width(1000)
