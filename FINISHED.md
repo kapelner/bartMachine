@@ -3870,7 +3870,12 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
       default in simulations, but test RMSE 0.993 (SE 0.015, upper limit 1.023 against the allowed 1.02) on real data, at two to three times the time, and
       with 95% intervals of individual causal effects that cover 0.80 to 0.84. Classification needs no change. Today's default (`sparse = TRUE`) with
       long chains: RMSE of f 1.073 (SE 0.010) at n = 1,000 and 0.991 (SE 0.010) at n = 250 over six simulated functions, but test RMSE 0.928 (SE 0.027) on
-      real data. What a change of the default would need first is open in ROADMAP.md, 2.4.0.
+      real data. What a change of the default would have needed first is answered below.
+- [x] **The default prior stays at 50 trees with `alpha = 0.95`** (`calibration/stationary_prior/confirmation_2/`; sources, folds and rule fixed before any fit). The closest candidate, 200 trees with `alpha = 0.3`, meets the rule on
+      43 regression and 32 classification data sets that the first study did not use, but gains nothing there: test RMSE 0.996 (standard error 0.008, upper limit 1.012) of today's, for 2.9 times the time. In the components left out before,
+      AFT, the heteroskedastic forest, BCF with heterogeneous effects and the linear part gain accuracy; ordinal and some multiclass models lose coverage of the class probabilities (0.98 to 0.92 and to 0.83).
+      The intervals of individual causal effects cover 0.83 instead of 0.95 because few trees split on both the treatment and a covariate, so the effects are shrunk to their average; it is not the sparse prior, the number of trees or the mixing.
+      Not run: long chains for the components.
 
 ## 2.5.0: GPU backend and other languages
 

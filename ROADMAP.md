@@ -183,19 +183,6 @@ units as YARF's gap to infinitely many trees: a share of the variance of `y`, fo
 - [ ] (No version planned.) With 20 groups the 95% interval of the variance between groups covers 0.82 at n = 500 and 0.77 at n = 2,000 (100 replicates, standard error 0.04; `sim-grouped` in `calibration/REPORT-extended.md`). Predictions
       and their intervals are as they should be. Find out whether it is the prior of the variance, slow mixing or the definition of the true value in the study.
 
-### The posterior predicts worse than an early-stopped chain
-
-With long chains (a burn-in of 20,000 instead of 250) today's default predicts worse on smooth simulated functions: the RMSE of f is 17% higher on
-Friedman #1 at n = 1,000, and the coverage of the 95% prediction intervals falls from 0.958 to 0.937 over the well-specified simulations. It does not
-predict worse on real regression data (test RMSE 0.928 of that at burn-in 250, SE 0.027, though coverage falls there too, from 0.952 to 0.938), nor in
-classification (`calibration/stationary_prior/`). The older default lost accuracy on Friedman #1 too (`calibration/sigma_drift/`). The study found no
-better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.4.0).
-
-- [ ] (No version planned.) Before any change of the default to 200 trees with `alpha = 0.3`, the closest candidate of the study: confirm it on real data
-      that the study did not use, with more data sources; run the components it left out (AFT, heteroskedastic forest, BCF, forest fires with a variance
-      forest, multiclass, ordinal, random intercepts, linear part); and explain why the 95% intervals of individual causal effects cover only 0.80 to 0.84,
-      against 0.93 to 0.95 with today's default. It also takes two to three times as long.
-
 ### The treatment and the sparse prior in `bart_machine_causal()`
 
 - [ ] (Optional, no version planned.) Keep the sparse prior for the covariates but exempt the treatment from it (a fixed share of the splits, or a weight outside the
