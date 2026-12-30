@@ -12,7 +12,8 @@ program define check_systematic_error_regions, rclass
         }
         tempvar touse
         quietly generate byte `touse' = e(sample)
-        if "`e(has_esample)'" == "0" {  // after bart_machine_wait: all, and the plugin compares them with those of the fit
+        * after bart_machine_wait: all, and the plugin compares them with those of the fit
+        if "`e(has_esample)'" == "0" {
             quietly replace `touse' = 1
         }
     }

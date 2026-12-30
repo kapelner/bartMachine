@@ -8,7 +8,8 @@ program define check_extrapolation, rclass
     marksample touse, novarlist
     tempvar esample
     quietly generate byte `esample' = e(sample)
-    if "`e(has_esample)'" == "0" {  // after bart_machine_wait: all, and the plugin compares them with those of the fit
+    * after bart_machine_wait: all, and the plugin compares them with those of the fit
+    if "`e(has_esample)'" == "0" {
         quietly replace `esample' = 1
     }
     local bm_esample `esample'
