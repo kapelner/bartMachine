@@ -28,6 +28,7 @@ args <- commandArgs(trailingOnly = TRUE)
 files <- list.files(args[1], "\\.rds$", full.names = TRUE, recursive = TRUE)
 stopifnot(length(files) > 0)
 r <- do.call(rbind, lapply(files, readRDS))
+if (anyDuplicated(basename(files))) stop("there are several records of the same problem and replicate")
 r$density <- 100 * r$density; r$cv_density <- 100 * r$cv_density; r$density_true <- 100 * r$density_true
 runs <- split(r, list(r$problem, r$rep), drop = TRUE)
 problem <- vapply(runs, function(g) as.character(g$problem[1]), "")

@@ -12,7 +12,7 @@
 #
 # Usage: Rscript calibration/cv_log_density/study.R <library> <out directory> [problems: regular expression] [processes] [REPS, 10]
 # One .rds per problem and replicate; finished ones are skipped.
-args <- commandArgs(trailingOnly = TRUE)
+args <- own_args <- commandArgs(trailingOnly = TRUE)
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
 run_exprs <- as.list(parse(file.path(here, "..", "cv_grid_study", "run.R")))
 stop_at <- which(vapply(run_exprs, function(e) startsWith(paste(deparse(e), collapse = ""), "jobs <- "), NA))[1]
@@ -21,6 +21,7 @@ stopifnot(!is.na(stop_at))
 commandArgs <- function(trailingOnly = FALSE) if (trailingOnly) c(args[1:2], "", args[-(1:3)]) else base::commandArgs(FALSE)
 for (e in run_exprs[seq_len(stop_at - 1)]) eval(e, globalenv())
 rm(commandArgs)
+args <- own_args  # run.R has set args to what the function above gave it
 processes <- if (length(args) > 3) as.integer(args[4]) else 6L
 reps <- if (length(args) > 4) as.integer(args[5]) else 10L
 
