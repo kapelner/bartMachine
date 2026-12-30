@@ -62,7 +62,7 @@ def names(*values):
 def extended_options(**given):
     e = ExtendedOptions()
     lib.bart_extended_options_default(c.byref(e), c.c_size_t(c.sizeof(e)))
-    assert e.num_variance_trees == 50 and e.prob_rule == 0.5
+    assert e.num_variance_trees == 50 and e.prob_rule == 0.5 and e.variance_prior_sd == 1.5
     for key, value in given.items():
         if key == "linear_covariates":
             e.linear_covariates, e.num_linear_covariates = names(*value), len(value)
@@ -223,6 +223,12 @@ assert [lib.bart_extended_label(m, i) for i in range(3)] == labels
 lib.bart_extended_free(m)
 lib.bart_extended_free(extended("ordinal_cloglog", None, extended_options(ordinal_link=1), 32, level=level, labels=labels))
 lib.bart_extended_free(extended("heteroskedastic", y, extended_options(heteroskedastic=1, num_variance_trees=5), 33))
+prior = extended("heteroskedastic_prior", y, extended_options(heteroskedastic=1, num_variance_trees=5, variance_prior_sd=0.5), 33)
+assert call(lib.bart_extended_summary_values, prior)["variance_prior_sd"] == [0.5]
+lib.bart_extended_free(prior)
+for given, says in ((dict(heteroskedastic=1, variance_prior_sd=0), "between 0.01 and 10"), (dict(heteroskedastic=1, variance_prior_sd=10.5), "between 0.01 and 10"),
+                    (dict(heteroskedastic=1, variance_prior_sd=math.nan), "between 0.01 and 10"), (dict(random_intercepts=b"g", variance_prior_sd=1), "needs heteroskedastic")):
+    refused(lib.bart_fit_extended(data, array(f64, y), None, c.byref(o), c.byref(extended_options(**given)), 1, None, None, c.byref(ptr())), says)
 
 # the convergence diagnostics of a linear part and of random intercepts alone, and of chains of unequal length that are thinned and draw k
 for name, parts, settings, num_rows in (("linear", dict(linear_covariates=[b"x2"]), {}, 50), ("intercepts", dict(random_intercepts=b"g"), {}, 50),

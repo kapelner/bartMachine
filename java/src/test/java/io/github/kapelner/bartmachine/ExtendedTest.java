@@ -104,6 +104,8 @@ class ExtendedTest {
             case "ordinal_cloglog" -> Bart.bartMachineOrdinal(all(), levels, LABELS, OPTIONS,
                     e.ordinalLink(ExtendedOptions.OrdinalLink.CLOGLOG).build(), run);
             case "heteroskedastic" -> Bart.bartMachineExtended(all(), numeric, OPTIONS, e.heteroskedastic(true).numVarianceTrees(5).build(), run);
+            case "heteroskedastic_prior" -> Bart.bartMachineExtended(all(), numeric, OPTIONS,
+                    e.heteroskedastic(true).numVarianceTrees(5).variancePriorSd(0.5).build(), run);
             case "of_log" -> Bart.bartMachineExtended(all(), Response.numeric(numbers("time")), LOG, e.build(), run);
             case "of_log_mixed" -> Bart.bartMachineExtended(all(), Response.numeric(numbers("time")), LOG,
                     e.linearCovariates("x2").randomIntercepts("g").heteroskedastic(true).numVarianceTrees(5).build(), run);
@@ -112,7 +114,8 @@ class ExtendedTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic", "of_log", "of_log_mixed"})
+    @ValueSource(strings = {"mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic", "heteroskedastic_prior", "of_log",
+            "of_log_mixed"})
     void theExtendedModelsAreRs(String name) throws IOException {
         Map<String, double[]> want = NodesTest.numbersOf(FOLDER.resolve(name + ".txt"));
         byte[] file = Files.readAllBytes(FOLDER.resolve(name + ".bart"));
@@ -120,7 +123,7 @@ class ExtendedTest {
             case "mixed", "mixed_class" -> ModelKind.RANDOM_INTERCEPTS;
             case "censored" -> ModelKind.CENSORED;
             case "interval" -> ModelKind.LINEAR_PART;
-            case "heteroskedastic" -> ModelKind.HETEROSKEDASTIC;
+            case "heteroskedastic", "heteroskedastic_prior" -> ModelKind.HETEROSKEDASTIC;
             case "of_log", "of_log_mixed" -> ModelKind.LOG_RESPONSE;
             default -> ModelKind.ORDINAL;
         };
@@ -144,7 +147,7 @@ class ExtendedTest {
                 assertEquals(100, m.numDraws());
                 assertEquals(name.equals("mixed_class"), m.isClassification());
                 assertEquals(name.equals("censored") || name.equals("interval"), m.isCensored());
-                assertEquals(name.equals("heteroskedastic") || name.equals("of_log_mixed"), m.isHeteroskedastic());
+                assertEquals(name.startsWith("heteroskedastic") || name.equals("of_log_mixed"), m.isHeteroskedastic());
                 assertEquals(kind == ModelKind.LOG_RESPONSE, m.isLogResponse());
                 assertEquals(kind == ModelKind.ORDINAL ? LABELS : m.isClassification() ? List.of("1", "0") : List.of(), m.labels());
                 assertEquals(mixed ? "g" : null, m.randomIntercepts());
@@ -227,7 +230,8 @@ class ExtendedTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic", "of_log", "of_log_mixed"})
+    @ValueSource(strings = {"mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic", "heteroskedastic_prior", "of_log",
+            "of_log_mixed"})
     void theConvergenceDiagnosticsAreOfTheWholeModel(String name) throws IOException {
         try (ExtendedModel model = fit(name, TWO)) {
             sameDiagnostics(name, model.bartMachineConvergenceDiagnostics(all()));
@@ -289,6 +293,28 @@ class ExtendedTest {
             assertEquals(tuned.cvStats().get("heteroskedastic")[0] == 1, tuned.model().isHeteroskedastic());
             assertTrue(same.model() == null && same.extended().isLogResponse());
         }
+    }
+
+    private static ExtendedModel withPrior(double sd) {
+        return Bart.bartMachineExtended(all(), Response.numeric(y), OPTIONS, ExtendedOptions.builder().heteroskedastic(true).numVarianceTrees(5).variancePriorSd(sd).build(), TWO);
+    }
+
+    @Test
+    void thePriorOfTheVarianceForest() throws IOException {
+        try (ExtendedModel same = withPrior(1.5); ExtendedModel other = fit("heteroskedastic_prior", TWO)) {
+            assertArrayEquals(Files.readAllBytes(FOLDER.resolve("heteroskedastic.bart")), same.toBytes());
+            assertTrue(!same.summaryValues().values().has("variance_prior_sd") && other.summaryValues().values().get("variance_prior_sd")[0] == 0.5);
+        }
+        for (double wrong : new double[] {0, 0.001, 11, Double.NaN}) {
+            assertMessage("between 0.01 and 10", () -> withPrior(wrong));
+        }
+        Response numeric = Response.numeric(y);
+        ExtendedOptions alone = ExtendedOptions.builder().randomIntercepts("g").variancePriorSd(0.5).build();
+        ExtendedOptions prior = ExtendedOptions.builder().variancePriorSd(0.5).build();
+        CvOptions cv = CvOptions.builder().variancePriorSd(0.5).build();
+        assertMessage("needs heteroskedastic", () -> Bart.bartMachineExtended(all(), numeric, OPTIONS, alone, TWO));
+        assertMessage("needs heteroskedastic", () -> Bart.kFoldCv(all(), numeric, OPTIONS, prior, Grid.builder().build(), 3, CvOptions.Loss.RMSE, TWO));
+        assertMessage("needs heteroskedastic", () -> Bart.bartMachineCV(all(), numeric, OPTIONS, cv, TWO));
     }
 
     @Test

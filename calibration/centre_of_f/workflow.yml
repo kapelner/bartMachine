@@ -1,0 +1,57 @@
+# Temporary: the fits of calibration/centre_of_f, whose shards are in plan.json. Runs on a push to a branch centre-of-f-*. Never merged as a workflow.
+on:
+  push:
+    branches: ['centre-of-f-*']
+name: centre-of-f
+permissions:
+  contents: read
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      shards: ${{ steps.p.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: p
+        run: echo "shards=$(jq -c . calibration/centre_of_f/plan.json)" >> "$GITHUB_OUTPUT"
+  shard:
+    needs: plan
+    runs-on: ubuntu-latest
+    name: ${{ matrix.s.id }}
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 14  # others use the runners too
+      matrix:
+        s: ${{ fromJSON(needs.plan.outputs.shards) }}
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      H: calibration/centre_of_f
+      OMP_NUM_THREADS: 1
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          packages: deps::., any::stochtree, any::BART, any::jsonlite, any::foreign, any::randomForest
+          dependencies: '"hard"'
+      - run: Rscript datasets/download_data.R
+      - name: Install the patched engine
+        run: |
+          git apply $H/engine.patch
+          mkdir -p ../patched && MAKEFLAGS=-j4 R CMD INSTALL --no-docs --library=../patched R 2>&1 | tail -3
+          echo "LIB=$(realpath ../patched)" >> "$GITHUB_ENV"
+          rm -rf R/src/*.o R/src/*.so
+      - name: Run
+        run: |
+          set -o pipefail
+          mkdir -p $H/runs
+          ( ${{ matrix.s.cmd }} ) 2>&1 | tee $H/runs/log-${{ matrix.s.id }}.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.s.id }}
+          path: calibration/centre_of_f/runs/

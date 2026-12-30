@@ -670,7 +670,7 @@ public final class Bart {
      * @param data the predictors
      * @param response numbers, one per row
      * @param options the settings that the grid does not change
-     * @param extendedOptions {@code heteroskedastic} and {@code numVarianceTrees}
+     * @param extendedOptions {@code heteroskedastic}, {@code numVarianceTrees} and {@code variancePriorSd}
      * @param grid the settings to compare
      * @param kFolds the number of folds, such as 5
      * @param lossFunction {@link CvOptions.Loss#RMSE} or {@link CvOptions.Loss#LOG_DENSITY}
@@ -688,7 +688,7 @@ public final class Bart {
      * @param data the predictors
      * @param response numbers, one per row
      * @param options the settings that the grid does not change
-     * @param extendedOptions {@code heteroskedastic} and {@code numVarianceTrees}
+     * @param extendedOptions {@code heteroskedastic}, {@code numVarianceTrees} and {@code variancePriorSd}
      * @param grid the settings to compare
      * @param foldsVec the fold of every row, from 0 to the number of folds - 1
      * @param lossFunction {@link CvOptions.Loss#RMSE} or {@link CvOptions.Loss#LOG_DENSITY}

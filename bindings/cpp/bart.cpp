@@ -1585,7 +1585,8 @@ std::string BartModel::convergence_text(const Results& r, int max_rows_shown) {
 }
 
 std::vector<double> cross_validate(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold,
-                                   int num_folds, int num_threads, const ShareDone& progress, int num_variance_trees, std::vector<double>* ln_density) {
+                                   int num_folds, int num_threads, const ShareDone& progress, int num_variance_trees, std::vector<double>* ln_density,
+                                   double variance_prior_sd) {
   const Problem problem(data, y, options, num_threads);
   const int n = data.num_rows;
   require(num_folds >= 2 && num_folds <= n, "num_folds must be at least 2 and at most the number of rows");
@@ -1611,7 +1612,8 @@ std::vector<double> cross_validate(const Table& data, const double* y, const Fit
   }
   return bart::cross_validate(problem.spec, problem.data,
                               fold.empty() ? random_folds(n, num_folds, options.has_seed ? options.seed : fresh_seed()) : fold, num_folds, points,
-                              num_threads, builds_done(progress, num_folds * grid.num_points), LEAST_SHARE, {num_variance_trees, false}, ln_density);
+                              num_threads, builds_done(progress, num_folds * grid.num_points), LEAST_SHARE,
+                              {num_variance_trees, false, variance_prior_sd}, ln_density);
 }
 
 PermutationTest permutation_test(const Table& data, const double* y, const FitOptions& options, const std::vector<int>& columns,
@@ -2171,11 +2173,18 @@ struct LevelsInUse {
   LevelsInUse& operator=(const LevelsInUse&) = delete;
 };
 
+// used: whether any of the models has a variance forest. As R's check_variance_prior_sd()
+static void check_variance_forest(const ExtendedFitOptions& o, bool used) {
+  require(!used || o.num_variance_trees >= 1, "num_variance_trees must be at least 1");
+  require(variance_prior_sd_in_range(o.variance_prior_sd), "variance_prior_sd must be between 0.01 and 10");
+  require(used || o.variance_prior_sd == DEFAULT_VARIANCE_PRIOR_SD, "variance_prior_sd is the prior of the variance forest: it needs heteroskedastic = TRUE.");
+}
+
 // Of the parts of an extended regression, cross-validation supports the variance forest, as in R
-static void require_only_noise(const ExtendedFitOptions& o) {
+static void require_only_noise(const ExtendedFitOptions& o, bool compares_noise) {
   require(o.linear_covariates.empty() && o.random_intercepts.empty() && o.y_upper.empty() && !o.nonparametric_errors,
           "Cross-validation does not support models with linear_covariates, random_intercepts, censoring or nonparametric_errors = TRUE, unless the response is ordinal.");
-  require(!o.heteroskedastic || o.num_variance_trees >= 1, "num_variance_trees must be at least 1");
+  check_variance_forest(o, o.heteroskedastic || compares_noise);
 }
 
 static Results k_fold_cv_of(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
@@ -2248,7 +2257,7 @@ Results k_fold_cv(const Table& data, const double* y, const FitOptions& options,
 Results regression_k_fold_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
                              CvLoss loss, int num_threads, const ShareDone& progress) {
   require(!options.classification, "heteroskedastic needs a numeric response");
-  require_only_noise(options);
+  require_only_noise(options, false);
   return k_fold_cv_of(data, y, options, grid, fold, num_folds, loss, 0.5, num_threads, progress);
 }
 
@@ -2278,7 +2287,7 @@ static Results k_fold_cv_of(const Table& data, const double* y, const ExtendedFi
   std::vector<double> y_hat = options.log_response || of_quantile
                                   ? cross_validate_extended(data, y, of_folds, grid, folds, num_threads, progress, densities)
                                   : cross_validate(data, y, of_folds, grid, folds, num_folds, num_threads, progress,
-                                                   options.heteroskedastic ? options.num_variance_trees : 0, densities);
+                                                   options.heteroskedastic ? options.num_variance_trees : 0, densities, options.variance_prior_sd);
   const std::vector<double> log_density = of_density ? mean_log_densities(ln_density, data.num_rows) : std::vector<double>();
   const int n = data.num_rows, P = grid.num_points;
   Results out;
@@ -2533,9 +2542,9 @@ ShareDone rest_of(const ShareDone& progress, double share_of_cv) {
 
 }  // namespace
 
-// What fit_cv() chooses. num_variance_trees: of the models with a variance forest. log_response: y is the logarithm of the response
-static Tuned tune_plain(const Table& data, const double* y, const FitOptions& options, const CvOptions& given, int num_variance_trees, bool log_response,
-                        int num_threads, const ShareDone& progress) {
+// What fit_cv() chooses. num_variance_trees, variance_prior_sd: of the models with a variance forest. log_response: y is the logarithm of the response
+static Tuned tune_plain(const Table& data, const double* y, const FitOptions& options, const CvOptions& given, int num_variance_trees, double variance_prior_sd,
+                        bool log_response, int num_threads, const ShareDone& progress) {
   refuse_quantile_in_cv(options);
   require_prob_rule(given.prob_rule);
   require_plain_loss(given.loss);
@@ -2553,7 +2562,7 @@ static Tuned tune_plain(const Table& data, const double* y, const FitOptions& op
     shorten(problem->spec, cv.cv_chain_share);
     return problem;
   };
-  const auto noise_at = [&](std::size_t start) { return CvNoise{grid.heteroskedastic[start] == 1 ? num_variance_trees : 0, log_response}; };
+  const auto noise_at = [&](std::size_t start) { return CvNoise{grid.heteroskedastic[start] == 1 ? num_variance_trees : 0, log_response, variance_prior_sd}; };
   return tune(cv, grid, folds, progress, [&](std::size_t start, std::size_t count, const Progress& done) {
     const auto problem = problem_at(start);
     std::vector<GridPoint> points;
@@ -2586,7 +2595,7 @@ static Tuned tune_plain(const Table& data, const double* y, const FitOptions& op
 CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
   require(options.classification || std::find(cv.heteroskedastic_cvs.begin(), cv.heteroskedastic_cvs.end(), 1) == cv.heteroskedastic_cvs.end(),
           "heteroskedastic_cvs needs the function for a regression whose chosen model may have a variance forest (bart_fit_regression_cv)");
-  Tuned best = tune_plain(data, y, options, cv, 0, false, num_threads, progress);
+  Tuned best = tune_plain(data, y, options, cv, 0, DEFAULT_VARIANCE_PRIOR_SD, false, num_threads, progress);
   FitOptions chosen = options;
   best.set(chosen);
   BartModel model = BartModel::fit(data, y, chosen, num_threads, rest_of(progress, best.share_of_cv));
@@ -2939,6 +2948,7 @@ bool has_extended_parts(const Table& data, const std::int32_t* level, const Exte
   require(has_parts || given.log_response,
           "none of the parts of an extended model is used: fit a plain model");
   require(given.num_variance_trees >= 1, "num_variance_trees must be at least 1");
+  check_variance_forest(given, given.heteroskedastic);
   require(ordinal || given.ordinal_link == 0, "ordinal_link is for ordinal responses");
   require(given.ordinal_link == 0 || given.ordinal_link == 1, "ordinal_link must be 0 (probit) or 1 (cloglog)");
   require_prob_rule(given.prob_rule);
@@ -3020,6 +3030,7 @@ ExtendedProblem::ExtendedProblem(const Table& data, const double* y, const std::
     a.upper = given.y_upper;
   }
   a.variance_trees = given.heteroskedastic ? given.num_variance_trees : 0;
+  a.variance_prior_sd = given.variance_prior_sd;
 
   const Table of_trees = without_columns(data, not_of_trees, &o);
   trees = std::make_unique<Problem>(of_trees, response.data(), o, num_threads);
@@ -3125,6 +3136,9 @@ static std::optional<ExtendedModel::Data> build_extended(ExtendedProblem& extend
   }
   store_augmented_fit(d.fit, s);
   s.numbers["num_variance_trees"] = {static_cast<double>(given.num_variance_trees)};
+  if (given.heteroskedastic && given.variance_prior_sd != DEFAULT_VARIANCE_PRIOR_SD) {  // the default is not named, so that such files keep their bytes
+    s.numbers["variance_prior_sd"] = {given.variance_prior_sd};
+  }
   s.numbers["prob_rule_class"] = {given.prob_rule};
   s.numbers["censored"] = {d.censored ? 1.0 : 0.0};
   if (!std::isnan(given.quantile)) {
@@ -3642,6 +3656,12 @@ Results ExtendedModel::aft_survival(const Table& data, const std::vector<double>
   return r;
 }
 
+// The variance_prior_sd of a heteroskedastic model that has another than the default; else NaN
+static double own_variance_prior_sd(const ExtendedModel::Data& d) {
+  const auto sd = d.stored.numbers.find("variance_prior_sd");
+  return sd == d.stored.numbers.end() ? NaN : sd->second[0];
+}
+
 std::string ExtendedModel::summary(const std::string& version) const {
   const Data& d = *data_;
   const std::string hint = d.censored ? "" : !std::isnan(d.fit.quantile) ? "\nheld-out check loss: bart_predict_for_test_data(), or k_fold_cv()\n"
@@ -3651,6 +3671,9 @@ std::string ExtendedModel::summary(const std::string& version) const {
                                                      draws_of_f(d, ModelAssembly::num_threads(d.trees)));
     const std::string of_trees = internal::held_out_hint(true);
     text.replace(text.rfind(of_trees), of_trees.size(), hint);
+    if (const double sd = own_variance_prior_sd(d); !std::isnan(sd)) {
+      text.insert(text.find("\n\n") + 2, "Prior of the noise: standard deviation of log s^2(x) = " + r_cat(sd) + " \n");
+    }
     if (d.fit.log_response) {  // after the title and the empty line below it
       text.insert(text.find("\n\n") + 2, "Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)\n");
     }
@@ -3684,7 +3707,7 @@ RegressionCvModel fit_regression_cv(const Table& data, const double* y, const Ex
   refuse_quantile_in_cv(options);
   require(!options.classification, "this cross-validation is for regression: y must be numeric");
   require(y != nullptr && data.num_rows > 0, "there is no response");
-  require_only_noise(options);
+  require_only_noise(options, std::find(given.heteroskedastic_cvs.begin(), given.heteroskedastic_cvs.end(), 1) != given.heteroskedastic_cvs.end());
   CvOptions cv = given;
   if (options.heteroskedastic) {
     require(cv.heteroskedastic_cvs.empty(), "give heteroskedastic_cvs or heteroskedastic, not both");
@@ -3693,11 +3716,14 @@ RegressionCvModel fit_regression_cv(const Table& data, const double* y, const Ex
   FitOptions modelled = options;
   modelled.log_response = false;
   const std::vector<double> response = options.log_response ? log_of_response(y, data.num_rows) : std::vector<double>(y, y + data.num_rows);
-  Tuned best = tune_plain(data, response.data(), modelled, cv, options.num_variance_trees, options.log_response, num_threads, progress);
+  Tuned best = tune_plain(data, response.data(), modelled, cv, options.num_variance_trees, options.variance_prior_sd, options.log_response, num_threads, progress);
   RegressionCvModel out;
   out.options = options;
   best.set(out.options);
   out.options.heteroskedastic = best.heteroskedastic == 1;
+  if (!out.options.heteroskedastic) {
+    out.options.variance_prior_sd = DEFAULT_VARIANCE_PRIOR_SD;
+  }
   if (out.options.heteroskedastic) {
     out.extended = std::make_unique<ExtendedModel>(ExtendedModel::fit(data, y, out.options, num_threads, rest_of(progress, best.share_of_cv)));
   } else {
@@ -4043,7 +4069,12 @@ Results BartModel::summary_values_with_f(double prob_rule, const DrawsAt& f_draw
 Results ExtendedModel::summary_values() const {
   const Data& d = *data_;
   if (!d.ordinal) {
-    return ModelAssembly::summary_values_with_f(d.trees, d.prob_rule, draws_of_f(d, ModelAssembly::num_threads(d.trees)));
+    Results out = ModelAssembly::summary_values_with_f(d.trees, d.prob_rule, draws_of_f(d, ModelAssembly::num_threads(d.trees)));
+    if (const double sd = own_variance_prior_sd(d); !std::isnan(sd)) {
+      const auto at = std::find_if(out.begin(), out.end(), [](const NamedArray& r) { return r.name == "rhat"; });
+      out.insert(at == out.end() ? at : at + 1, cv_vector("variance_prior_sd", {sd}));
+    }
+    return out;
   }
   Results out = ModelAssembly::summary_values_of_build(d.trees);
   if (!d.fit_results.empty()) {

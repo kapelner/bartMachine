@@ -27,6 +27,8 @@ Added since the first draft:
 - Cross-validation of the noise of a regression, as R's `loss_function = "log_density"` and `heteroskedastic_cvs`: `RMSELoss` and `LogDensityLoss` (minus the mean log
   predictive density of the held-out responses; `LogDensity` and `PointwiseLogDensity` of `CrossValidation`), `HeteroskedasticCVs`, `Heteroskedastic` and `NumVarianceTrees` of
   `CVOptions`, and `KFoldCvExtended`. A heteroskedastic model that `BartMachineCV` chooses is `CVFit.Extended`, and `CVFit.Model` is then nil.
+- `VariancePriorSD` of `ExtendedOptions` and `CVOptions`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `K` in the default options is now NaN, "not given": the engine then takes 2, or 5 with a quantile, so models without one are the same as before. Code that reads it as a number has to
   allow for that.
 - `Options.NonparametricErrors` and `Options.ErrorPrior`, as in R: the errors of a regression are a Dirichlet-process mixture of normals instead of normal, for

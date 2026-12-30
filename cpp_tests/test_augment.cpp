@@ -392,6 +392,17 @@ TEST_CASE("the entry points after the fit: posterior, intervals, linear part, cu
     std::vector<double> rows = {0.5, 0.5, 0.5, 0.5, 0.05, 0.95};  // two rows, x_2 low and high
     const bart::AugmentedPosterior p = bart::augmented_posterior(m.result.view(spec, d.p), &second, m.fit, rows.data(), 2, nullptr, nullptr, false, 1);
     CHECK(p.noise_sd_mean[1] > p.noise_sd_mean[0]);
+    // the prior of the variance forest: a small standard deviation leaves the noise nearly constant
+    a.variance_prior_sd = 0.05;
+    const bart::AugmentedModel tight = bart::build_augmented_model(spec, a, x, d.y, nullptr, 1, nullptr);
+    const bart::ForestArrays& g = tight.result.second_forest;
+    const bart::ForestView second_of_tight = {200, 10, d.p, g.tree_start.data(), g.split_attribute.data(), g.value.data(), g.left_child.data(), g.missing_right.data()};
+    const bart::AugmentedPosterior q = bart::augmented_posterior(tight.result.view(spec, d.p), &second_of_tight, tight.fit, rows.data(), 2, nullptr, nullptr, false, 1);
+    CHECK(std::fabs(std::log(q.noise_sd_mean[1] / q.noise_sd_mean[0])) < 0.5 * std::log(p.noise_sd_mean[1] / p.noise_sd_mean[0]));
+    for (const double wrong : {0.0, -1.0, 0.009, 10.1, bart::NaN, bart::INF}) {
+      a.variance_prior_sd = wrong;
+      CHECK_THROWS_WITH(bart::build_augmented_model(spec, a, x, d.y, nullptr, 1, nullptr), Catch::Matchers::ContainsSubstring("between 0.01 and 10"));
+    }
   }
   SECTION("treatment effects") {
     bart::Augmentation a;

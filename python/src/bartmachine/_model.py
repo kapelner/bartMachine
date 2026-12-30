@@ -956,6 +956,7 @@ def k_fold_cv(
     prob_rule_class: float = 0.5,
     heteroskedastic: bool = False,
     num_variance_trees: int | None = None,
+    variance_prior_sd: float | None = None,
     classification: bool | None = None,
     positive_class: Any = None,
     num_threads: int | None = None,
@@ -976,6 +977,7 @@ def k_fold_cv(
     :param heteroskedastic: for regression: the models have a noise whose standard deviation depends on the predictors, as in :func:`bart_machine_extended`; ``nu`` and
         ``q`` have no effect on them.
     :param num_variance_trees: the trees of that forest (50).
+    :param variance_prior_sd: the prior of that forest, as in :func:`bart_machine_extended` (1.5).
     :param prob_rule_class: the class is predicted where its probability is above this, for the confusion matrix and the misclassification error (not
         of an ordinal response, whose most probable level is predicted).
     :param options: those of the models. An ordinal response (an ordered pandas categorical with three or more categories, or any labels with ``levels``) takes those of
@@ -1012,12 +1014,12 @@ def k_fold_cv(
                                tuple(ordinal.labels))
     problem = _Problem(X, y, classification, positive_class, settings)
     loss = _one_of("brier" if loss_function is None else loss_function, LOSSES, "loss")
-    if heteroskedastic:
+    if heteroskedastic or variance_prior_sd is not None:  # which the engine refuses without heteroskedastic models
         if problem.classes is not None:
             raise ValueError("heteroskedastic needs a numeric response")
         table, response, _, model_options = problem.args
-        results = dict(_core.regression_k_fold_cv(table, response, model_options, _variance_forest(True, num_variance_trees), columns, len(points), _folds(folds_vec, k_folds),
-                                                  k_folds, loss, _threads(num_threads), progress))
+        results = dict(_core.regression_k_fold_cv(table, response, model_options, _variance_forest(heteroskedastic, num_variance_trees, variance_prior_sd), columns, len(points),
+                                                  _folds(folds_vec, k_folds), k_folds, loss, _threads(num_threads), progress))
     else:
         results = dict(_core.k_fold_cv(*problem.args, columns, len(points), _folds(folds_vec, k_folds), k_folds, loss, float(prob_rule_class), _threads(num_threads),
                                        progress))
@@ -1032,8 +1034,9 @@ def k_fold_cv(
                            results.get("pointwise_log_density"))
 
 
-def _variance_forest(heteroskedastic: bool, num_variance_trees: int | None) -> dict[str, Any]:
-    return {"heteroskedastic": heteroskedastic, **({} if num_variance_trees is None else {"num_variance_trees": int(num_variance_trees)})}
+def _variance_forest(heteroskedastic: bool, num_variance_trees: int | None, variance_prior_sd: float | None) -> dict[str, Any]:
+    return {"heteroskedastic": heteroskedastic, **({} if num_variance_trees is None else {"num_variance_trees": int(num_variance_trees)}),
+            **({} if variance_prior_sd is None else {"variance_prior_sd": float(variance_prior_sd)})}
 
 
 @dataclass(frozen=True)
@@ -1081,6 +1084,7 @@ def bart_machine_cv(
     share_models: bool | None = None,
     heteroskedastic: bool | None = None,
     num_variance_trees: int | None = None,
+    variance_prior_sd: float | None = None,
     classification: bool | None = None,
     positive_class: Any = None,
     num_threads: int | None = None,
@@ -1114,6 +1118,7 @@ def bart_machine_cv(
     :param share_models: settings that differ in (nu, q) only share their models where that is accurate (True).
     :param heteroskedastic: True for a regression whose models all have a noise whose standard deviation depends on the predictors (:func:`bart_machine_extended`).
     :param num_variance_trees: the trees of the forest of that standard deviation (50).
+    :param variance_prior_sd: the prior of that forest, as in :func:`bart_machine_extended` (1.5).
     :param progress: as in :func:`bart_machine`, for the folds and the final model together.
     :param verbose: print what R's ``bartMachineCV(verbose = TRUE)`` prints of the settings and of the final model.
     :param print_tree_illustrations: as in :func:`bart_machine`, for the final model.
@@ -1190,10 +1195,12 @@ def bart_machine_cv(
         of_log = given.get("response_transform") == "log"
         if verbose:
             _say(_core.cv_try_messages(problem.classes is not None, problem.options, cv))
-        if 1 in cv.get("heteroskedastic_cvs", ()) and problem.classes is None:
+        if variance_prior_sd is not None and problem.classes is not None:
+            raise ValueError("variance_prior_sd needs a numeric response")
+        if (1 in cv.get("heteroskedastic_cvs", ()) or variance_prior_sd is not None) and problem.classes is None:
             table, response, _, model_options = problem.args
-            plain, other, results, said = _core.fit_regression_cv(table, response, model_options, _variance_forest(False, num_variance_trees), cv, _threads(num_threads),
-                                                                  progress, problem.integer_response)
+            plain, other, results, said = _core.fit_regression_cv(table, response, model_options, _variance_forest(False, num_variance_trees, variance_prior_sd), cv,
+                                                                  _threads(num_threads), progress, problem.integer_response)
             model = BartMachine(plain, None) if plain is not None else ExtendedModel(other, None, problem.names)  # type: ignore[arg-type]
         elif of_log:
             log_core, results, said = _core.fit_extended_cv(*problem.args, cv, _threads(num_threads), progress)

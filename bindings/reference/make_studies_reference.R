@@ -14,7 +14,7 @@
 #                         num_variance_trees = 5; cv_density.<what>, cv with loss_function =
 #                         "log_density"; density_bayesopt.<what>, that with search = "bayesopt", search_budget = 6; cv_hetero.<what>, cv with
 #                         heteroskedastic_cvs = c(FALSE, TRUE), num_variance_trees = 5; hetero_random.<what>, that with search = "random", search_budget = 2 and
-#                         loss_function = "rmse"; cv_all_hetero.<what>, cv with heteroskedastic = TRUE, num_variance_trees = 5. The texts of cv_hetero and hetero_random are in messages.txt
+#                         loss_function = "rmse"; k_fold_hetero_prior.<what> and cv_hetero_prior.<what>, k_fold_hetero and cv_hetero with variance_prior_sd = 0.5; cv_all_hetero.<what>, cv with heteroskedastic = TRUE, num_variance_trees = 5. The texts of cv_hetero and hetero_random are in messages.txt
 #   select.<what>         var_selection_by_permute(model, num_replicates = 2, num_permutations = 39, num_trees = 10): inclusion, chosen (features x 3 rules, 1 or 0),
 #                         local_cutoffs, global_max_cutoff, global_se_cutoffs
 #   selection.<what>      var_selection_by_permute_cv(model, k_folds = 3, num_replicates = 2, num_permutations = 39, num_trees = 10, num_trees_final = 10):
@@ -71,6 +71,7 @@ study = function(name, X, y, options, regression) {
 		fold_density = function(...) call(k_fold_cv, num_trees = 10, num_chains = 2, k_folds = 5, loss_function = "log_density", ...)
 		hetero = list(heteroskedastic = TRUE, num_variance_trees = 5)
 		lines = c(lines, fold_lines("k_fold_density", fold_density()), fold_lines("k_fold_hetero", do.call(fold_density, hetero)),
+			fold_lines("k_fold_hetero_prior", do.call(fold_density, c(hetero, variance_prior_sd = 0.5))), cv_lines("cv_hetero_prior", do.call(cv, c(noise, variance_prior_sd = 0.5)), X),
 			cv_lines("cv_density", cv(loss_function = "log_density"), X),
 			cv_lines("density_bayesopt", cv(loss_function = "log_density", search = "bayesopt", search_budget = 6), X), cv_lines("cv_hetero", do.call(cv, noise), X),
 			cv_lines("hetero_random", do.call(cv, c(noise, search = "random", search_budget = 2, loss_function = "rmse")), X),

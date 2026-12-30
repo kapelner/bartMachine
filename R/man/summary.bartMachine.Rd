@@ -22,7 +22,7 @@ Invisibly, a list of what is printed (since 2.3.0; before, the model): \code{ver
 \code{p}, \code{num_trees}, \code{num_burn_in}, \code{num_samples}, \code{num_chains}, \code{num_cores}, \code{thin},
 \code{time_to_build} (seconds; \code{NA} for a model loaded from a file), \code{use_missing_data}, \code{k} (the posterior mean and 95\%
 interval of \eqn{k}, if it was sampled), \code{rhat} and \code{rhat_of} (the split \eqn{\hat{R}}{R-hat} of the summary line and what it
-is of, \code{"f(x)"}) and \code{sampling_error} (that of the mean prediction, as a share of the variance of \eqn{y}; both not for ordinal models). For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
+is of, \code{"f(x)"}) and \code{sampling_error} (that of the mean prediction, as a share of the variance of \eqn{y}; both not for ordinal models). A heteroskedastic model with another \code{variance_prior_sd} than the default has this value too. For regression also \code{sig_sq_est} (the estimate of \eqn{\sigma^2} beforehand) and \code{sigsq_mean} (its posterior mean),
 and with in-sample statistics \code{L1_err}, \code{L2_err}, \code{rmse}, \code{PseudoRsq}, \code{normality_p_val} and
 \code{zero_mean_p_val} (for a quantile model instead \code{quantile}, \code{prior_k} (the \code{k} it was built with), \code{check_loss}, \code{PseudoR1} and \code{share_below}, and \eqn{\sigma^2} is the
 variance of its working errors; see \code{\link{bartMachine}}); for classification \code{confusion_matrix} and \code{misclassification_error}. A multiclass model returns

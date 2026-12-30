@@ -19,7 +19,7 @@ function [model, cv] = bartMachineCV(X, y, varargin)
 %     'HeteroskedasticCvs'  [false true] compares regressions with a constant variance of the noise with heteroskedastic ones, by 'log_density' unless
 %                     'LossFunction' says otherwise. Nu and Q have no effect on the latter, so only the first pair of NuQCvs is tried with them
 %     'Heteroskedastic'  true for a regression whose models are all heteroskedastic (then without 'HeteroskedasticCvs'), by a forest of
-%                     'NumVarianceTrees' (50) trees, as in bartmachine.bartMachineExtended
+%                     'NumVarianceTrees' (50) trees with the prior 'VariancePriorSd' (1.5), as in bartmachine.bartMachineExtended
 %     'KFolds'        5; 'FoldsVec': the fold, 1, 2, ..., of every row, by default at random
 %     'LossFunction'  for classification: 'brier' (the default), 'log' or 'misclassification', which predicts the class above 'ProbRuleClass' (0.5);
 %                     for an ordinal response also 'rps', the ranked probability score, its default. For regression 'rmse'
@@ -46,7 +46,7 @@ function [model, cv] = bartMachineCV(X, y, varargin)
 %
 %   See also bartmachine.kFoldCv, bartmachine.bartMachine.
 own = struct('NumTreesCvs', [], 'KCvs', [], 'NuQCvs', [], 'AlphaCvs', [], 'NumCutsCvs', [], 'SampleKCvs', [], 'SparseCvs', [], ...
-             'HeteroskedasticCvs', [], 'Heteroskedastic', [], 'NumVarianceTrees', [], 'KFolds', [], 'FoldsVec', [], 'LossFunction', [], 'ProbRuleClass', [], ...
+             'HeteroskedasticCvs', [], 'Heteroskedastic', [], 'NumVarianceTrees', [], 'VariancePriorSd', [], 'KFolds', [], 'FoldsVec', [], 'LossFunction', [], 'ProbRuleClass', [], ...
              'Search', [], 'SearchBudget', [], 'CvChainShare', [], 'ShareModels', [], 'PrintTreeIllustrations', false);
 ordinal = bartmachine.internal.isOrdinal(y, varargin);
 if ordinal
@@ -71,10 +71,13 @@ else
     messages = @(r) bartmachine.internal.printText(bartmachine.internal.bartmex('cv_messages', engine, options, r));
     if call.Verbose, messages([]); end
     ofLog = isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log');
-    if isempty(classes) && isfield(options, 'heteroskedastic_cvs') && any(options.heteroskedastic_cvs)
+    prior = ~isempty(call.VariancePriorSd);  % which the engine refuses without heteroskedastic models
+    if prior && ~isempty(classes), bartmachine.internal.fail('VariancePriorSd needs a numeric response'); end
+    if isempty(classes) && (prior || (isfield(options, 'heteroskedastic_cvs') && any(options.heteroskedastic_cvs)))
         % the chosen model is of one of two kinds
         forest = struct();
         if ~isempty(call.NumVarianceTrees), forest.num_variance_trees = double(call.NumVarianceTrees); end
+        if prior, forest.variance_prior_sd = double(call.VariancePriorSd); end
         [id, r, extended] = bartmachine.internal.bartmex('xfit_regression_cv', columns, numbers, engine, forest, options);
         if extended, model = bartmachine.ExtendedModel(id); else, model = bartmachine.BartModel(id, classes); end
     elseif ofLog

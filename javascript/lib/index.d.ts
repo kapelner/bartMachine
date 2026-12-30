@@ -1302,13 +1302,13 @@ export interface OrdinalResponse extends PartOptions {
  * every point of a list of points (e.g. to pair nu and q, as R's nu_q_cvs). foldsVec: the fold, 0, ..., kFolds - 1 (kFolds: 5), of every row; by
  * default at random. lossFunction ("brier"): what decides the best point of a classification; probRuleClass (0.5): the class is predicted where its probability is above
  * it. For a regression it is "rmse" (the default) or "log_density" ({@link RegressionLoss}), and heteroskedastic: true makes the standard deviation of the noise
- * depend on the predictors by a forest of numVarianceTrees (50) trees, as in {@link bartMachineExtended}; nu and q have no effect then. As in R, the models of the folds of a regression have one chain unless numChains is given. {@link bartMachineCV} also builds the model with the best setting.
+ * depend on the predictors by a forest of numVarianceTrees (50) trees with the prior variancePriorSd (1.5), as in {@link bartMachineExtended}; nu and q have no effect then. As in R, the models of the folds of a regression have one chain unless numChains is given. {@link bartMachineCV} also builds the model with the best setting.
  */
 export function kFoldCv(
   x: Data,
   y: ArrayLike<Label>,
   grid?: Grid | { [K in keyof Grid]?: number }[],
-  options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss | RegressionLoss; probRuleClass?: number; heteroskedastic?: boolean; numVarianceTrees?: number },
+  options?: FitOptions & { kFolds?: number; foldsVec?: ArrayLike<number>; lossFunction?: Loss | RegressionLoss; probRuleClass?: number; heteroskedastic?: boolean; numVarianceTrees?: number; variancePriorSd?: number },
 ): Promise<CrossValidation>;
 /** Of an ordinal response: the grid has no nu and q, and lossFunction is "rps" by default */
 export function kFoldCv(
@@ -1367,6 +1367,8 @@ export interface NoiseCvOptions {
   heteroskedastic?: boolean;
   /** The trees of that forest (50) */
   numVarianceTrees?: number;
+  /** The prior of that forest, as in {@link bartMachineExtended} (1.5). Only if some of the models to try are heteroskedastic */
+  variancePriorSd?: number;
 }
 /** What {@link bartMachineCV} gives: the model, and how its setting was chosen */
 export interface CvFit<M = BartMachine | MulticlassModel | ExtendedModel> {
@@ -1695,6 +1697,11 @@ export interface ExtendedFitOptions extends ModelOptions, WorkOptions, PartOptio
   heteroskedastic?: boolean;
   /** The trees of that forest (50) */
   numVarianceTrees?: number;
+  /**
+   * How much the standard deviation s(x) of the noise may vary a priori: the prior standard deviation of log s^2(x), from 0.01 to 10 (1.5). With a probability of about
+   * 95% s(x) is a priori within a factor of exp(variancePriorSd) of the prior estimate of sigma: 4.5 for 1.5, 2.1 for 0.75. Heteroskedastic models only
+   */
+  variancePriorSd?: number;
   /** For two classes: the probability above which the class is predicted in the confusion matrix of the summary (0.5) */
   probRuleClass?: number;
 }

@@ -30,6 +30,7 @@ report what fails, and what works, at
 {synopt:{opth heteroskedastic_cvs(numlist)}}for a regression: {cmd:0 1} compares models with a constant variance of the noise with those of {opt heteroskedastic}, by {cmd:loss_function(log_density)} unless another is given{p_end}
 {synopt:{opt heteroskedastic}}for a regression: in every model the standard deviation of the noise depends on the predictors, as for {helpb bart_machine}; not with {opt heteroskedastic_cvs()}{p_end}
 {synopt:{opt num_variance_trees(#)}}the trees of the forest of that standard deviation; default 50{p_end}
+{synopt:{opt variance_prior_sd(#)}}the prior of that forest, as for {helpb bart_machine}; default 1.5{p_end}
 {synopt:{opt k_folds(#)}}number of folds, at random; default 5{p_end}
 {synopt:{opth folds_vec(varname)}}a variable with the fold, 1, 2, ..., of every observation{p_end}
 {synopt:{opth genfolds(newvar)}}keep the fold of every observation in this new variable{p_end}

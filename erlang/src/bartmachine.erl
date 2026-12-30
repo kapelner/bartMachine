@@ -91,7 +91,7 @@ Models are freed by the garbage collector.
 -define(MISSING(V), (V =:= nan orelse V =:= nil orelse V =:= undefined orelse V =:= null)).
 -define(LOSSES, [brier, log, misclassification, rps, rmse, log_density]).  % in the order of BART_LOSS_...; the engine checks which of them the response allows
 -define(CV_OPTIONS, [num_trees_cvs, k_cvs, nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, heteroskedastic_cvs, k_folds, folds_vec, loss_function, prob_rule_class, search,
-                     search_budget, cv_chain_share, share_models, heteroskedastic, num_variance_trees]).
+                     search_budget, cv_chain_share, share_models, heteroskedastic, num_variance_trees, variance_prior_sd]).
 -define(CALL, [progress, stop, verbose]).
 -define(HELD_OUT, [new_data, new_y, stop]).
 
@@ -1147,8 +1147,8 @@ the target), `points` (as maps), `folds` (the fold of every row) and the errors,
   `misclassification`, for regression `rmse` (the default) or `log_density`, minus that density, which judges the whole predictive distribution, not only its mean (the
   models of the folds then have other seeds, as in R); and `best`, the number of the point with the smallest, from 1 (`undefined` if no error is defined).
 
-With `heteroskedastic => true` the models of a regression have a noise whose standard deviation depends on the predictors, by a forest of `num_variance_trees` (50) trees, as those of
-`bart_machine_extended/3`; `nu` and `q` have no effect on them.
+With `heteroskedastic => true` the models of a regression have a noise whose standard deviation depends on the predictors, by a forest of `num_variance_trees` (50) trees with the prior
+`variance_prior_sd` (1.5), as those of `bart_machine_extended/3`; `nu` and `q` have no effect on them.
 
 `bart_machine_cv/3` also builds the model with the best setting.
 
@@ -1161,9 +1161,10 @@ With the option `levels`, the values of an ordinal `Y` from the lowest to the hi
 k_fold_cv(X, Y, #{levels := Levels} = Opts) -> ordinal_k_fold_cv(X, Y, Levels, Opts);
 k_fold_cv(X, Y, Opts) ->
     guarded(fun() ->
-        {{_, N, _}, {_, _, Classes}, _} = Problem = problem(X, Y, Opts, [target, grid, k_folds, folds_vec, loss_function, prob_rule_class, heteroskedastic, num_variance_trees]),
+        {{_, N, _}, {_, _, Classes}, _} = Problem = problem(X, Y, Opts, [target, grid, k_folds, folds_vec, loss_function, prob_rule_class, heteroskedastic, num_variance_trees, variance_prior_sd]),
         Heteroskedastic = flag(heteroskedastic, Opts, false),
-        Heteroskedastic andalso Classes =/= undefined andalso invalid("heteroskedastic is for regression: the response must be numbers"),
+        OfNoise = Heteroskedastic orelse is_map_key(variance_prior_sd, Opts),  % the engine refuses the prior without heteroskedastic models
+        OfNoise andalso Classes =/= undefined andalso invalid("heteroskedastic is for regression: the response must be numbers"),
         Grid = maps:get(grid, Opts, #{}),
         Settings = [k, q, nu, alpha, num_trees],
         Points = points_of(Grid, Settings),
@@ -1171,7 +1172,7 @@ k_fold_cv(X, Y, Opts) ->
         Folds = folds_given(Opts, N),
         What = {cross_validate, length(Points), doubles(k, Of(k)), doubles(q, Of(q)), doubles(nu, Of(nu)), doubles(alpha, Of(alpha)),
                 int32s(num_trees, Of(num_trees)), Folds, choice(loss_function, maps:get(loss_function, Opts, brier), ?LOSSES), number(prob_rule_class, maps:get(prob_rule_class, Opts, 0.5))},
-        case study(case Heteroskedastic of true -> erlang:append_element(What, num_variance_trees(Opts)); false -> What end, Problem, Opts) of
+        case study(case OfNoise of true -> erlang:append_element(What, noise_options(Heteroskedastic, Opts)); false -> What end, Problem, Opts) of
             {ok, Items} ->
                 R = results_of(Items),
                 Densities = case R of
@@ -1196,9 +1197,10 @@ k_fold_cv(X, Y, Opts) ->
         end
     end).
 
-%% As the NIF takes it: undefined for the engine's default
-num_variance_trees(#{num_variance_trees := Trees}) -> int(num_variance_trees, Trees);
-num_variance_trees(_) -> undefined.
+%% The forest of the variance as the NIF takes it: undefined for the engine's defaults
+noise_options(Heteroskedastic, Opts) ->
+    {Heteroskedastic, case Opts of #{num_variance_trees := Trees} -> int(num_variance_trees, Trees); _ -> undefined end,
+     case Opts of #{variance_prior_sd := Sd} -> number(variance_prior_sd, Sd); _ -> undefined end}.
 
 %% The points of a grid of these settings
 points_of(Grid, Settings) ->
@@ -1252,7 +1254,7 @@ what is not given has R's default:
 - `heteroskedastic_cvs`: for regression, `[false, true]` compares models with a constant variance of the noise with those of `heteroskedastic`, by `log_density` unless
   `loss_function` says otherwise. `nu` and `q` have no effect on the latter, so only the first pair of `nu_q_cvs` is tried with them;
 - `heteroskedastic`: `true` for a regression whose models all have a noise whose standard deviation depends on the predictors, as those of `bart_machine_extended/3`, by a
-  forest of `num_variance_trees` (50) trees;
+  forest of `num_variance_trees` (50) trees with the prior `variance_prior_sd` (1.5), which are also those of the heteroskedastic models that `heteroskedastic_cvs` compares;
 - `k_folds` (5), or `folds_vec`, the fold of every row: 1, 2, ...;
 - `loss_function`: for classification `brier` (the default), `log` or `misclassification` (with the cut-off `prob_rule_class`, 0.5); for regression `rmse` (the
   default) or `log_density`, minus the mean log predictive density of the held-out responses on the scale of `Y`, which judges the whole predictive distribution, not only its mean;
@@ -1306,11 +1308,13 @@ bart_machine_cv(X, Y, Opts) ->
                 Threads = maps:get(num_threads, Options),
                 Plain = fun(Ref) -> give_classes(Ref, Classes), {bartmachine_model, Ref, Classes, Threads} end,
                 Extended = fun(Ref) -> {bartmachine_extended, Ref, Threads} end,
+                Prior = is_map_key(variance_prior_sd, Opts),  % which the engine refuses without heteroskedastic models
+                Prior andalso Classes =/= undefined andalso invalid("variance_prior_sd is for regression: the response must be numbers"),
                 OfNoise = Classes =:= undefined andalso
-                              (flag(heteroskedastic, Opts, false) orelse lists:member(true, maps:get(heteroskedastic_cvs, Opts, []))),
+                              (Prior orelse flag(heteroskedastic, Opts, false) orelse lists:member(true, maps:get(heteroskedastic_cvs, Opts, []))),
                 {What, Model} = case is_log(Opts) of
                                     _ when OfNoise ->
-                                        {{fit_cv, Cv, num_variance_trees(Opts)}, fun({model, Ref}) -> Plain(Ref); ({extended, Ref}) -> Extended(Ref) end};
+                                        {{fit_cv, Cv, noise_options(false, Opts)}, fun({model, Ref}) -> Plain(Ref); ({extended, Ref}) -> Extended(Ref) end};
                                     true -> {{fit_cv, Cv}, Extended};
                                     false -> {{fit_cv, Cv}, Plain}
                                 end,
@@ -2694,6 +2698,8 @@ those of `bart_machine/3`:
 - `censored`: a list of `true` for each row whose response is known only to be more than `Y` (right censored), else `false`; or
 - `y_upper`: the response of a row lies between `Y` and `y_upper` (equal: observed exactly; `infinity`: right censored);
 - `heteroskedastic`: `true` if the standard deviation of the noise depends on the predictors, by a forest of `num_variance_trees` (50) trees;
+- `variance_prior_sd`: how much that standard deviation, s(x), may vary a priori: the prior standard deviation of log s^2(x), from 0.01 to 10 (1.5). With a probability of
+  about 95% s(x) is a priori within a factor of exp(`variance_prior_sd`) of the prior estimate of sigma: 4.5 for 1.5, 2.1 for 0.75. Heteroskedastic models only;
 - `prob_rule_class`: of a classification, the cut-off of the confusion matrix of the summary (0.5).
 
 `verbose` prints what R prints before it builds such a model, and `print_tree_illustrations` draws the trees of f(x), without the other parts of the model. An ordinal response has `bart_machine_ordinal/4`.
@@ -2703,7 +2709,7 @@ those of `bart_machine/3`:
 bart_machine_extended(X, Y, Opts) ->
     guarded(fun() ->
         {{Columns, N, _}, {YBin, _, Classes}, Options} =
-            problem(X, Y, Opts, [target, censored, y_upper, heteroskedastic, num_variance_trees, prob_rule_class, print_tree_illustrations, wait | ?PARTS]),
+            problem(X, Y, Opts, [target, censored, y_upper, heteroskedastic, num_variance_trees, variance_prior_sd, prob_rule_class, print_tree_illustrations, wait | ?PARTS]),
         is_map_key(censored, Opts) andalso is_map_key(y_upper, Opts) andalso invalid("give censored or y_upper, not both"),
         Upper = case Opts of
                     #{y_upper := U} -> #{y_upper => rows_of(y_upper, U, N)};
@@ -2716,6 +2722,7 @@ bart_machine_extended(X, Y, Opts) ->
         Labels = case Classes of undefined -> #{}; {Other, Target} -> #{labels => [text(Target), text(Other)]} end,  % that of the class coded 1 first
         More = maps:from_list([{heteroskedastic, flag(heteroskedastic, Opts, false)}] ++
                               [{num_variance_trees, int(num_variance_trees, V)} || #{num_variance_trees := V} <- [Opts]] ++
+                              [{variance_prior_sd, number(variance_prior_sd, V)} || #{variance_prior_sd := V} <- [Opts]] ++
                               [{prob_rule, number(prob_rule_class, V)} || #{prob_rule_class := V} <- [Opts]]),
         Extended = lists:foldl(fun maps:merge/2, parts_of(Opts), [Upper, Labels, More]),
         Integers = Classes =:= undefined andalso not is_log(Opts) andalso lists:all(fun is_integer/1, Y),  % of which R warns

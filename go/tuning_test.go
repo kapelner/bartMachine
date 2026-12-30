@@ -160,7 +160,10 @@ func studyNoise(t *testing.T, r *studyReference, x, first *Table, y Response, op
 	t.Helper()
 	density := must(KFoldCvWith(background, x, y, opts, nil, Folds{KFolds: 5}, LogDensityLoss, 0.5))(t)
 	hetero := must(KFoldCvExtended(background, x, y, opts, noiseOfFive(), nil, Folds{KFolds: 5}, LogDensityLoss))(t)
-	for name, cv := range map[string]*CrossValidation{"k_fold_density": density, "k_fold_hetero": hetero} {
+	ofPrior := noiseOfFive()
+	ofPrior.VariancePriorSD = 0.5
+	prior := must(KFoldCvExtended(background, x, y, opts, ofPrior, nil, Folds{KFolds: 5}, LogDensityLoss))(t)
+	for name, cv := range map[string]*CrossValidation{"k_fold_density": density, "k_fold_hetero": hetero, "k_fold_hetero_prior": prior} {
 		e := cv.RegressionErrors[0]
 		r.same(name+".y_hat", cv.Data...)
 		r.same(name+".folds", from1(cv.Folds)...)
@@ -192,6 +195,10 @@ func studyNoise(t *testing.T, r *studyReference, x, first *Table, y Response, op
 			both(cv)
 			cv.LossFunction, cv.Search, cv.SearchBudget = RMSELoss, RandomSearch, 2
 		}},
+		{"cv_hetero_prior", func(cv *CVOptions) {
+			both(cv)
+			cv.VariancePriorSD = 0.5
+		}},
 		{"cv_all_hetero", func(cv *CVOptions) { cv.Heteroskedastic, cv.NumVarianceTrees = true, 5 }},
 	} {
 		cv := studyGrid(true)
@@ -219,6 +226,21 @@ func studyNoise(t *testing.T, r *studyReference, x, first *Table, y Response, op
 	both(cv)
 	_, err := BartMachineExtendedCV(background, x, y, opts, cv)
 	wantError(t, err, "plain one")
+
+	// the prior of the variance forest: its range, and only with such a forest
+	for sd, says := range map[float64]string{0.001: "between 0.01 and 10", 11: "between 0.01 and 10"} {
+		e := noiseOfFive()
+		e.VariancePriorSD = sd
+		_, err = BartMachineExtended(background, x, y, opts, e)
+		wantError(t, err, says)
+	}
+	ofPrior.Heteroskedastic = false
+	_, err = KFoldCvExtended(background, x, y, opts, ofPrior, nil, Folds{KFolds: 5}, RMSELoss)
+	wantError(t, err, "needs heteroskedastic")
+	cv = studyGrid(true)
+	cv.VariancePriorSD = 0.5
+	_, err = BartMachineCV(background, x, y, opts, cv)
+	wantError(t, err, "needs heteroskedastic")
 }
 
 func testStudy(t *testing.T, kind string) {

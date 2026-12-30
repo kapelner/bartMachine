@@ -301,6 +301,7 @@ pub struct bart_extended_options {
     pub num_variance_trees: i32,
     pub ordinal_link: i32,
     pub prob_rule: c_double,
+    pub variance_prior_sd: c_double,
 }
 
 /// The options of a Bayesian causal forest besides those of mu. Always start from [`bart_bcf_options_default`], which sets both.

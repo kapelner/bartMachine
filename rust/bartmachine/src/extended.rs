@@ -49,6 +49,9 @@ pub struct ExtendedOptions {
     pub heteroskedastic: bool,
     /// The trees of that forest
     pub num_variance_trees: usize,
+    /// Heteroskedastic models only: how much the standard deviation s(x) of the noise may vary a priori, the prior standard deviation of log s^2(x), from 0.01 to 10
+    /// (1.5). With a probability of about 95% s(x) is a priori within a factor of `exp(variance_prior_sd)` of the prior estimate of sigma: 4.5 for 1.5, 2.1 for 0.75
+    pub variance_prior_sd: f64,
     /// The link of [`Options::bart_machine_ordinal`]
     pub ordinal_link: OrdinalLink,
     /// Classification: the probability above which a class is predicted, in the summary (R's `prob_rule_class`)
@@ -72,6 +75,7 @@ impl Default for ExtendedOptions {
             y_upper: None,
             heteroskedastic: c.heteroskedastic != 0,
             num_variance_trees: c.num_variance_trees.max(0) as usize,
+            variance_prior_sd: c.variance_prior_sd,
             ordinal_link: OrdinalLink::default(),
             prob_rule_class: c.prob_rule,
         }
@@ -94,7 +98,7 @@ impl ExtendedOptions {
     pub fn new() -> Self {
         ExtendedOptions::default()
     }
-    setters!(ExtendedOptions; heteroskedastic: bool, num_variance_trees: usize, ordinal_link: OrdinalLink, prob_rule_class: f64);
+    setters!(ExtendedOptions; heteroskedastic: bool, num_variance_trees: usize, variance_prior_sd: f64, ordinal_link: OrdinalLink, prob_rule_class: f64);
     /// Sets [`linear_covariates`](ExtendedOptions#structfield.linear_covariates).
     #[must_use]
     pub fn linear_covariates<S: AsRef<str>>(mut self, names: impl IntoIterator<Item = S>) -> Self {
@@ -174,6 +178,7 @@ impl RawExtendedOptions {
             OrdinalLink::Cloglog => 1,
         };
         c.prob_rule = e.prob_rule_class;
+        c.variance_prior_sd = e.variance_prior_sd;
         // moving the vectors does not move what they point to
         Ok(RawExtendedOptions { options: c, _linear: linear, _random: random, _upper: upper })
     }

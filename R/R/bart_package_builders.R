@@ -45,6 +45,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 		y_upper = NULL,
 		heteroskedastic = FALSE,
 		num_variance_trees = 50L,
+		variance_prior_sd = 1.5,
 		ordinal_link = "probit",
 		multiclass_method = "probit_independent",
 		class_order = NULL,
@@ -103,6 +104,7 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
   assert_flag(wait)
   assert_int(factor_orders, lower = 0)
   assert_int(num_warm_start, lower = 0, upper = num_burn_in)
+  check_variance_prior_sd(variance_prior_sd, heteroskedastic)
   assert_choice(multiclass_method, MULTICLASS_METHODS)
   #settings that only meant something to the Java engine of 1.x: a warning once per session
   warn_ignored_settings(list(use_xoshiro = use_xoshiro, debug_log = debug_log))
@@ -151,7 +153,8 @@ build_bart_machine = function(X = NULL, y = NULL, Xy = NULL,
 	}
 	#the additions to the sampler of 2.3.0 (bart_package_sampler_additions.R); the column of the random intercepts is not a predictor of the trees
 	additions = setup_sampler_additions(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees, ordinal_link,
-		quantile = quantile, nonparametric_errors = nonparametric_errors, error_prior = error_prior, response_transform = response_transform)
+		quantile = quantile, nonparametric_errors = nonparametric_errors, error_prior = error_prior, response_transform = response_transform,
+		variance_prior_sd = variance_prior_sd)
 	if (isTRUE(additions$nonparametric_errors) && num_warm_start > 0){
 		stop("nonparametric_errors = TRUE does not go with num_warm_start.", call. = FALSE)
 	}
@@ -865,7 +868,9 @@ build_bart_machine_cv = function(X = NULL, y = NULL, Xy = NULL,
 		for (sparse in if (show_sparse) sparse_cvs else list(NULL)){
 			for (sample_k in if (show_sample_k) sample_k_cvs else list(NULL)){
 				for (heteroskedastic in if (show_heteroskedastic) heteroskedastic_cvs else list(NULL)){
-					variants[[length(variants) + 1]] = list(args = c(more_args, list(num_cuts = cuts)[!is.null(cuts)], list(sparse = sparse)[!is.null(sparse)],
+					#the prior of the variance forest is not for models without one
+					given = if (show_heteroskedastic && !heteroskedastic) more_args[setdiff(names(more_args), "variance_prior_sd")] else more_args
+					variants[[length(variants) + 1]] = list(args = c(given, list(num_cuts = cuts)[!is.null(cuts)], list(sparse = sparse)[!is.null(sparse)],
 							list(sample_k = sample_k)[!is.null(sample_k)], list(heteroskedastic = heteroskedastic)[!is.null(heteroskedastic)]),
 						grid = grid_of(sample_k, if (show_heteroskedastic) heteroskedastic else dots$heteroskedastic),
 						shown = data.frame(num_cuts = if (is.null(cuts)) NA_integer_ else as.integer(cuts), sample_k = isTRUE(sample_k), sparse = isTRUE(sparse),

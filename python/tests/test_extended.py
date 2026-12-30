@@ -35,12 +35,13 @@ MODELS = {
     "ordinal": lambda **o: bartmachine.bart_machine_ordinal(X, LEVEL, LEVELS, linear_covariates=["x2"], **o),
     "ordinal_cloglog": lambda **o: bartmachine.bart_machine_ordinal(X, LEVEL.tolist(), LEVELS, ordinal_link="cloglog", **o),
     "heteroskedastic": lambda **o: bartmachine.bart_machine(X, Y, heteroskedastic=True, num_variance_trees=5, **o),
+    "heteroskedastic_prior": lambda **o: bartmachine.bart_machine(X, Y, heteroskedastic=True, num_variance_trees=5, variance_prior_sd=0.5, **o),
     "of_log": lambda **o: bartmachine.bart_machine(X, OF["time"], response_transform="log", **o),
     "of_log_mixed": lambda **o: bartmachine.bart_machine_extended(X, OF["time"], linear_covariates="x2", random_intercepts="g", heteroskedastic=True,
                                                                num_variance_trees=5, response_transform="log", **o),
 }
 KINDS = {"mixed": "random_intercepts", "mixed_class": "random_intercepts", "censored": "censored", "interval": "linear_part", "ordinal": "ordinal",
-         "ordinal_cloglog": "ordinal", "heteroskedastic": "heteroskedastic", "of_log": "log_response", "of_log_mixed": "log_response"}
+         "ordinal_cloglog": "ordinal", "heteroskedastic": "heteroskedastic", "heteroskedastic_prior": "heteroskedastic", "of_log": "log_response", "of_log_mixed": "log_response"}
 
 
 def texts_file():
@@ -88,7 +89,7 @@ def test_the_models_are_rs(name, fitted, tmp_path):
                     compared.add(prefix + key)
 
         assert model.kind == KINDS[name] and model.num_samples == 100 and set(model.columns) == set(X)
-        assert model.censored == (name in ("censored", "interval")) and model.heteroskedastic == (name in ("heteroskedastic", "of_log_mixed"))
+        assert model.censored == (name in ("censored", "interval")) and model.heteroskedastic == (name in ("heteroskedastic", "heteroskedastic_prior", "of_log_mixed"))
         assert model.log_response == name.startswith("of_log")
         predictions = model.predict(new, keep_draws=True, num_threads=2)
         check("", predictions)
@@ -315,6 +316,20 @@ def test_refusals_of_causal_forests():
     # the defaults are those of R's bart_machine_bcf() (the engine's), not those of a plain model
     small = bartmachine.bart_machine_bcf(X, OF["treatment"], Y, propensity=SCORES, num_burn_in=5, num_samples=10, num_chains=1, seed=1)
     assert (small.num_trees, small.num_effect_trees) == (200, 50)
+
+
+def test_the_prior_of_the_variance_forest():
+    fit = MODELS["heteroskedastic"]
+    assert fit(variance_prior_sd=1.5, **OPTIONS).to_bytes() == fit(**OPTIONS).to_bytes()
+    assert MODELS["heteroskedastic_prior"](**OPTIONS).summary_values()["variance_prior_sd"] == 0.5 and "variance_prior_sd" not in fit(**OPTIONS).summary_values()
+    for wrong in (0, 0.001, 11, math.nan):
+        with pytest.raises(ValueError, match="between 0.01 and 10"):
+            fit(variance_prior_sd=wrong, **OPTIONS)
+    few = {"num_burn_in": 5, "num_samples": 10, "num_chains": 1, "seed": 1, "variance_prior_sd": 0.5}
+    for call in (lambda: bartmachine.bart_machine(X, Y, random_intercepts="g", **few), lambda: bartmachine.k_fold_cv(X, Y, **few),
+                 lambda: bartmachine.bart_machine_cv(X, Y, num_trees_cvs=[5], k_cvs=[2], **few)):
+        with pytest.raises(ValueError, match="needs heteroskedastic = TRUE"):
+            call()
 
 
 def test_models_of_log_y():

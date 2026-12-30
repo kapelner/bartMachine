@@ -10,6 +10,7 @@
 #   ordinal          y cut at 0.8 and 1.6 into low < mid < high, linear_covariates = "x2"
 #   ordinal_cloglog  the same response with ordinal_link = "cloglog" and no linear part
 #   heteroskedastic  y, heteroskedastic = TRUE
+#   heteroskedastic_prior  the same with variance_prior_sd = 0.5
 #   of_log              time, response_transform = "log"
 #   of_log_mixed        the same with linear_covariates = "x2", random_intercepts = "g" and heteroskedastic = TRUE
 #   bcf, bcf_given   bart_machine_bcf(X, treatment, y); the second with propensity = 0.3 + 0.4 x1
@@ -93,6 +94,7 @@ build("interval", y, y_upper = y + ifelse(seq_along(y) %% 3 == 1, 0.5, 0), linea
 build("ordinal", level, linear_covariates = "x2")
 build("ordinal_cloglog", level, ordinal_link = "cloglog")
 build("heteroskedastic", y, heteroskedastic = TRUE, num_variance_trees = 5)
+build("heteroskedastic_prior", y, heteroskedastic = TRUE, num_variance_trees = 5, variance_prior_sd = 0.5)
 build("of_log", d$time, response_transform = "log")
 build("of_log_mixed", d$time, response_transform = "log", linear_covariates = "x2", random_intercepts = "g", heteroskedastic = TRUE, num_variance_trees = 5)
 folds = rep(1:3, length.out = nrow(X))

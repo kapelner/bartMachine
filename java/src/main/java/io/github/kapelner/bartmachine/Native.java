@@ -94,7 +94,8 @@ final class Native {
     static final MemoryLayout EXTENDED_OPTIONS = MemoryLayout.structLayout(
             JAVA_LONG.withName("size"), ADDRESS.withName("linear_covariates"), JAVA_INT.withName("num_linear_covariates"), MemoryLayout.paddingLayout(4),
             ADDRESS.withName("random_intercepts"), ADDRESS.withName("y_upper"), JAVA_INT.withName("heteroskedastic"),
-            JAVA_INT.withName("num_variance_trees"), JAVA_INT.withName("ordinal_link"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("prob_rule"));
+            JAVA_INT.withName("num_variance_trees"), JAVA_INT.withName("ordinal_link"), MemoryLayout.paddingLayout(4), JAVA_DOUBLE.withName("prob_rule"),
+            JAVA_DOUBLE.withName("variance_prior_sd"));
 
     /** bart_bcf_options */
     static final MemoryLayout BCF_OPTIONS = MemoryLayout.structLayout(

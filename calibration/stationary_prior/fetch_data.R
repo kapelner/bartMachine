@@ -13,17 +13,7 @@ save_one <- function(id, expr) {
   tryCatch({ saveRDS(expr, file.path(args[1], paste0(id, ".rds"))); cat(id, "ok\n") },
     error = function(e) { failed <<- c(failed, id); cat(id, "FAILED", conditionMessage(e), "\n") })
 }
-study <- with_retries(jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/study/%d", CTR23_STUDY)))$study
-for (task_id in sort(as.integer(study$tasks$task_id))) save_one(paste0("ctr23_", task_id), {
-  task <- with_retries(jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/task/%d", task_id)))$task
-  source <- task$input$data_set[task$input$name == "source_data", , drop = FALSE]
-  desc <- with_retries(jsonlite::fromJSON(sprintf("https://www.openml.org/api/v1/json/data/%s", source$data_set_id)))$data_set_description
-  d <- read_arff(download_to_temp(desc$url, ".arff"))
-  target <- source$target_feature
-  if (!is.null(desc$ignore_attribute)) d <- d[, setdiff(names(d), desc$ignore_attribute), drop = FALSE]
-  if (!is.null(desc$row_id_attribute)) d <- d[, setdiff(names(d), desc$row_id_attribute), drop = FALSE]
-  c(clean_external(d[, setdiff(names(d), target), drop = FALSE], as.numeric(d[[target]]), 940000L + task_id), name = paste0("ctr23_", desc$name))
-})
+for (task_id in sort(as.integer(openml("study", CTR23_STUDY)$study$tasks$task_id))) save_one(paste0("ctr23_", task_id), read_ctr23(task_id))
 stats <- utils::read.delim(download_to_temp(file.path(PMLB_RAW, "pmlb", "all_summary_stats.tsv"), ".tsv"))
 chosen <- subset(stats, task == "classification" & n_classes == 2 & n_instances >= 100 & n_instances <= 5000 & n_features <= 100 & !startsWith(dataset, "_deprecated"))
 for (ds in sort(chosen$dataset)) save_one(paste0("pmlb_", ds), {

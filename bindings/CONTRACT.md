@@ -126,7 +126,7 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
       tried (`cv_stats`, best first), the folds and, of a search, its trials (`cv_trials`). Arguments as R's: `num_trees_cvs`, `k_cvs`, `nu_q_cvs`, `alpha_cvs`,
       `num_cuts_cvs`, `sample_k_cvs`, `sparse_cvs`, `heteroskedastic_cvs`, `k_folds`, `folds_vec`, `loss_function` (brier, log, misclassification; for regression rmse, log_density), `prob_rule_class`, `search` (grid, random, halving, bayesopt), `search_budget`,
       `cv_chain_share`, `share_models`; what is not given has the engine's default. A response of more than two classes goes to `bart_fit_multiclass_cv()`.
-    - A regression with `heteroskedastic` (with `num_variance_trees`) or with 1 in `heteroskedastic_cvs` goes to `bart_fit_regression_cv()`, whose model is a plain or an extended one,
+    - A regression with `heteroskedastic` (with `num_variance_trees` and `variance_prior_sd`) or with 1 in `heteroskedastic_cvs` goes to `bart_fit_regression_cv()`, whose model is a plain or an extended one,
       whichever kind was chosen, and `k_fold_cv` with `heteroskedastic` to `bart_regression_k_fold_cv()`. With the loss log_density `k_fold_cv` also gives `log_density` and
       `pointwise_log_density`.
     - `var_selection_by_permute_cv` (`bart_select_variables_cv()`): the best rule by name (local, global_max, global_se), the names of
@@ -139,7 +139,7 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
 
 14. The models whose sampler does more than the trees (`bart_fit_extended()`, `bart_fit_ordinal()`, `bart_extended_*()` in `c/bart.h`; `bart::ExtendedModel` in
     `cpp/bart_extended_models.hpp`): options `linear_covariates` (names), `random_intercepts` (a name), `censored` (a flag per row: right censored) or `y_upper`,
-    `heteroskedastic`, `num_variance_trees`, and an ordinal response with `ordinal_link` (probit, cloglog) on the function that fits, or on one of its own
+    `heteroskedastic`, `num_variance_trees`, `variance_prior_sd` (an error if it is not its default, 1.5, and no model is heteroskedastic), and an ordinal response with `ordinal_link` (probit, cloglog) on the function that fits, or on one of its own
     (`bart_machine_extended`, `bart_machine_ordinal`) where the language's types ask for it. An ordinal response is the language's ordered factor where it has one, else the labels in
     order are given. The model gives predictions, credible and (regression) prediction intervals, the posterior of the noise's standard deviation (`bart_machine_get_sd_posterior`), the class
     probabilities and classes (ordinal), all with their draws on request; `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`;

@@ -184,6 +184,40 @@ no in-sample information available (a model file does not keep it)
 
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
+== heteroskedastic_prior.fit
+bartMachine v2.4.0 for regression
+
+Prior of the noise: standard deviation of log s^2(x) = 0.5 
+training data size: n = 80 and p = 5 
+built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+
+sigsq est for y beforehand: 0.664 
+avg sigsq estimate after burn-in: 16.45519 
+split R-hat for f(x), largest of 50 training rows: 1.468 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+
+in-sample statistics:
+ L1 = 51.26 
+ L2 = 42.67 
+ rmse = 0.73 
+ Pseudo-Rsq = 0.5195
+p-val for shapiro-wilk test of normality of residuals: 0.00529 
+p-val for zero-mean noise: 0.94397 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
+
+== heteroskedastic_prior.loaded
+bartMachine v2.4.0 for regression
+
+Prior of the noise: standard deviation of log s^2(x) = 0.5 
+training data size: n = unknown (loaded from a model file) and p = 5 
+built on 2 chains, 10 trees, 100 post. samples 
+avg sigsq estimate after burn-in: 16.45519 
+split R-hat for f(x): NA (a loaded model has no training data) 
+
+no in-sample information available (a model file does not keep it)
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
+
 == of_log.fit
 bartMachine v2.4.0 for regression
 

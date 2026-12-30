@@ -266,6 +266,18 @@ fn heteroskedastic_noise() {
         assert!(model.is_heteroskedastic());
         Ok(model)
     });
+    let noise = ExtendedOptions::new().heteroskedastic(true).num_variance_trees(5);
+    extended("heteroskedastic_prior", Kind::Heteroskedastic, |run| run.bart_machine_extended(&x, &y, &noise.clone().variance_prior_sd(0.5)));
+    assert_eq!(noise.variance_prior_sd, 1.5);
+    for wrong in [0.0, 0.001, 11.0, f64::NAN] {
+        assert!(message(small().bart_machine_extended(&x, &y, &noise.clone().variance_prior_sd(wrong))).contains("between 0.01 and 10"));
+    }
+    let alone = ExtendedOptions::new().variance_prior_sd(0.5);
+    assert!(message(small().bart_machine_extended(&x, &y, &alone.clone().random_intercepts("g"))).contains("needs heteroskedastic"));
+    assert!(message(small().k_fold_cv_extended(&x, &y, &alone, &Grid::new(), &Folds::KFolds(3), Loss::Rmse)).contains("needs heteroskedastic"));
+    let cv = CvOptions::new().num_trees_cvs([5]).k_cvs([2.0]).variance_prior_sd(0.5);
+    assert!(message(small().bart_machine_cv(&x, &y, &cv)).contains("needs heteroskedastic"));
+    assert!(message(small().bart_machine_regression_cv(&x, &y, &cv)).contains("needs heteroskedastic"));
 }
 
 #[test]

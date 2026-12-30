@@ -600,11 +600,12 @@ public static unsafe partial class Bart
     /// <param name="heteroskedastic">Whether the noise of the models has a standard deviation that depends on the predictors, as in <see cref="ExtendedOptions"/>:
     /// regression only. Nu and q have no effect on such models.</param>
     /// <param name="numVarianceTrees">The number of trees of the forest of the variance; null: 50.</param>
+    /// <param name="variancePriorSd">The prior of that forest, <see cref="ExtendedOptions.VariancePriorSd"/>; null: 1.5. Heteroskedastic models only.</param>
     /// <returns>The predictions and their errors.</returns>
     public static CrossValidation KFoldCv(BartData data, Response response, BartOptions options, Grid grid, int kFolds, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss lossFunction = CvLoss.Brier, double probRuleClass = 0.5,
-        bool heteroskedastic = false, int? numVarianceTrees = null) =>
-        RunFolds(data, response, options, grid, null, kFolds, numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees);
+        bool heteroskedastic = false, int? numVarianceTrees = null, double? variancePriorSd = null) =>
+        RunFolds(data, response, options, grid, null, kFolds, numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees, variancePriorSd);
 
     /// <summary>R's k_fold_cv() at every point of a grid, with given folds.</summary>
     /// <param name="data">The predictors.</param>
@@ -621,13 +622,14 @@ public static unsafe partial class Bart
     /// <param name="heteroskedastic">Whether the noise of the models has a standard deviation that depends on the predictors, as in <see cref="ExtendedOptions"/>:
     /// regression only. Nu and q have no effect on such models.</param>
     /// <param name="numVarianceTrees">The number of trees of the forest of the variance; null: 50.</param>
+    /// <param name="variancePriorSd">The prior of that forest, <see cref="ExtendedOptions.VariancePriorSd"/>; null: 1.5. Heteroskedastic models only.</param>
     /// <returns>The predictions and their errors.</returns>
     public static CrossValidation KFoldCv(BartData data, Response response, BartOptions options, Grid grid, int[] foldsVec, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, CvLoss lossFunction = CvLoss.Brier, double probRuleClass = 0.5,
-        bool heteroskedastic = false, int? numVarianceTrees = null)
+        bool heteroskedastic = false, int? numVarianceTrees = null, double? variancePriorSd = null)
     {
         int[] fromOne = FoldsFromOne(foldsVec, data.Rows);
-        return RunFolds(data, response, options, grid, fromOne, fromOne.Max(), numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees);
+        return RunFolds(data, response, options, grid, fromOne, fromOne.Max(), numThreads, progress, cancellationToken, lossFunction, probRuleClass, heteroskedastic, numVarianceTrees, variancePriorSd);
     }
 
     /// <summary>Folds are numbered from 0 here and from 1 in the engine (as R's).</summary>
@@ -646,9 +648,11 @@ public static unsafe partial class Bart
     }
 
     private static CrossValidation RunFolds(BartData data, Response response, BartOptions options, Grid grid, int[]? folds, int numFolds, int numThreads,
-        IProgress<double>? progress, CancellationToken cancellationToken, CvLoss loss, double probRuleClass, bool heteroskedastic, int? numVarianceTrees)
+        IProgress<double>? progress, CancellationToken cancellationToken, CvLoss loss, double probRuleClass, bool heteroskedastic, int? numVarianceTrees,
+        double? variancePriorSd)
     {
-        if (heteroskedastic && (response.Labels != null || response.ManyClasses != null))
+        bool ofNoise = heteroskedastic || variancePriorSd != null; // the engine refuses the prior without heteroskedastic models
+        if (ofNoise && (response.Labels != null || response.ManyClasses != null))
         {
             throw new ArgumentException("heteroskedastic needs a numeric response");
         }
@@ -663,9 +667,9 @@ public static unsafe partial class Bart
         nint results = 0;
         void WithNoise(ExtendedOptions.Use use)
         {
-            if (heteroskedastic)
+            if (ofNoise)
             {
-                ExtendedOptions.OfNoise(true, numVarianceTrees).ForCall(null, data.Rows, use);
+                ExtendedOptions.OfNoise(heteroskedastic, numVarianceTrees, variancePriorSd).ForCall(null, data.Rows, use);
             }
             else
             {

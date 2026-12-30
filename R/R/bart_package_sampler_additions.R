@@ -5,7 +5,7 @@
 
 ##private: the additions that build_bart_machine was asked for, checked, with what they need of the data. NULL if none.
 setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, censored, y_upper, heteroskedastic, num_variance_trees,
-		ordinal_link = "probit", quantile = NULL, nonparametric_errors = FALSE, error_prior = NULL, response_transform = "none"){
+		ordinal_link = "probit", quantile = NULL, nonparametric_errors = FALSE, error_prior = NULL, response_transform = "none", variance_prior_sd = 1.5){
 	assert_choice(ordinal_link, c("probit", "cloglog"))
 	assert_character(linear_covariates, min.len = 1, unique = TRUE, any.missing = FALSE, null.ok = TRUE)
 	assert_string(random_intercepts, null.ok = TRUE)
@@ -22,6 +22,9 @@ setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, c
 		return(NULL)
 	}
 	out = list(ordinal = ordinal, heteroskedastic = heteroskedastic, num_variance_trees = as.integer(num_variance_trees))
+	if (heteroskedastic){
+		out$variance_prior_sd = as.double(variance_prior_sd)
+	}
 	if (ordinal_link != "probit"){ #only then, so that models with the probit link are the objects of 2.3.0
 		out$ordinal_link = ordinal_link
 	}
@@ -135,6 +138,7 @@ additions_for_engine = function(additions, processed_data, ordinal_levels){
 	}
 	if (isTRUE(additions$heteroskedastic)){
 		out$variance_trees = additions$num_variance_trees
+		out$variance_prior_sd = variance_prior_sd_of(additions)
 	}
 	if (!is.null(additions$quantile)){
 		out$quantile = additions$quantile
@@ -144,6 +148,20 @@ additions_for_engine = function(additions, processed_data, ordinal_levels){
 	}
 	out
 }
+
+##private: stops unless the prior of the variance forest is valid and there is such a forest
+check_variance_prior_sd = function(variance_prior_sd, heteroskedastic){
+	assert_flag(heteroskedastic)
+	assert_number(variance_prior_sd, lower = 0.01, upper = 10) #the range of the engine (bart_augment.h)
+	if (!heteroskedastic && variance_prior_sd != DEFAULT_VARIANCE_PRIOR_SD){
+		stop("variance_prior_sd is the prior of the variance forest: it needs heteroskedastic = TRUE.", call. = FALSE)
+	}
+}
+DEFAULT_VARIANCE_PRIOR_SD = 1.5
+
+##private: the prior standard deviation of log s^2(x) of a heteroskedastic model. The objects and files of versions before 2.4.0, which had no other, do not have it,
+##and neither do files of models with the default
+variance_prior_sd_of = function(additions) if (is.null(additions$variance_prior_sd)) DEFAULT_VARIANCE_PRIOR_SD else additions$variance_prior_sd
 
 ##private: the engine's posterior of a model with additions at prepared rows (bart::augmented_posterior): draws (of the response, P(y = 1) or the
 ##latent mean), mean, noise_variance and noise_sd_mean (regression), class_probs (ordinal) and, if asked for, class_draws

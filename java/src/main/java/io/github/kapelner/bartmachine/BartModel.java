@@ -216,6 +216,9 @@ public final class BartModel implements SavedModel {
         if (response.isMulticlass()) {
             throw new IllegalArgumentException("the response has " + response.classes().size() + " classes: use Bart.bartMachineMulticlassCV() or Bart.bartMachineClassesCV()");
         }
+        if (cvOptions.variancePriorGiven() && response.isClassification()) {
+            throw new IllegalArgumentException("variancePriorSd needs a numeric response");
+        }
         List<CvFit<BartModel>> result = new ArrayList<>();
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment cv = cvOptions.forCall(data.rows(), arena);
@@ -225,7 +228,7 @@ public final class BartModel implements SavedModel {
             MemorySegment out = arena.allocate(ADDRESS);
             MemorySegment other = arena.allocate(ADDRESS); // where the model is if it is an extended one; else NULL, as arenas give zeros
             MemorySegment stats = arena.allocate(ADDRESS);
-            if (cvOptions.triesHeteroskedastic() && !response.isClassification()) {
+            if ((cvOptions.triesHeteroskedastic() || cvOptions.variancePriorGiven()) && !response.isClassification()) {
                 MemorySegment noise = cvOptions.noiseForCall(data.rows(), arena);
                 Native.call(() -> (int) Native.FIT_REGRESSION_CV.invokeExact(table, y, o, noise, cv, run.numThreads(), stub, MemorySegment.NULL, out, other, stats),
                         progress);

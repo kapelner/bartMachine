@@ -316,7 +316,7 @@ extension Bart {
     ///   - response: what to predict
     ///   - options: the settings that the grid does not change
     ///   - extendedOptions: for regression: with ``ExtendedOptions/heteroskedastic`` the models have a noise whose standard deviation depends on the predictors, by a forest of
-    ///     ``ExtendedOptions/numVarianceTrees`` trees; nu and q have no effect on them. The other parts are not cross-validated
+    ///     ``ExtendedOptions/numVarianceTrees`` trees with the prior ``ExtendedOptions/variancePriorSd``; nu and q have no effect on them. The other parts are not cross-validated
     ///   - grid: the settings to compare
     ///   - kFolds: the number of random folds, which follow from the seed
     ///   - foldsVec: the fold of every row, from 0, in place of random ones
@@ -375,7 +375,7 @@ extension Bart {
     ///   - response: what to predict, one value per row
     ///   - options: the settings that the cross-validation does not choose
     ///   - extendedOptions: for regression: with ``ExtendedOptions/heteroskedastic`` all models are heteroskedastic; ``ExtendedOptions/numVarianceTrees`` is the size of the forest
-    ///     of the variance, also with ``CvOptions/heteroskedasticCvs``. The other parts are not cross-validated
+    ///     of the variance and ``ExtendedOptions/variancePriorSd`` its prior, also with ``CvOptions/heteroskedasticCvs``. The other parts are not cross-validated
     ///   - cvOptions: the settings to try, the folds, the loss and the search
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineClassesCV(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), extendedOptions: ExtendedOptions? = nil,

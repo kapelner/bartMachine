@@ -18,6 +18,8 @@ final class ExtendedOptions
 
     /** The number of trees of the forest of the variance */
     public readonly int $numVarianceTrees;
+    /** The prior standard deviation of log s^2(x), s(x) the standard deviation of the noise */
+    public readonly float $variancePriorSd;
     /** "probit" or "cloglog": the link of an ordinal model */
     public readonly string $ordinalLink;
     /** The probability above which the confusion matrix of ExtendedModel::summary() predicts the positive class. Classification only. */
@@ -30,6 +32,9 @@ final class ExtendedOptions
      * @param ?list<int|float> $yUpper the upper ends of responses known to lie in an interval, whose lower ends are the response: equal to it where it was
      *     observed exactly, INF where it is right censored. Regression only
      * @param bool $heteroskedastic whether the standard deviation of the noise depends on the predictors, by a forest of its own. Regression only
+     * @param ?float $variancePriorSd how much that standard deviation, s(x), may vary a priori: the prior standard deviation of log s^2(x), from 0.01 to 10; null: 1.5.
+     *     With a probability of about 95% s(x) is a priori within a factor of exp($variancePriorSd) of the prior estimate of sigma: 4.5 for 1.5, 2.1 for 0.75.
+     *     Only for heteroskedastic models, or with CvOptions::$heteroskedasticCvs
      */
     public function __construct(
         public readonly array $linearCovariates = [],
@@ -40,6 +45,7 @@ final class ExtendedOptions
         ?int $numVarianceTrees = null,
         ?string $ordinalLink = null,
         ?float $probRuleClass = null,
+        ?float $variancePriorSd = null,
     ) {
         if ($censored !== null && $yUpper !== null) {
             throw new \InvalidArgumentException('give censored or yUpper, not both');
@@ -51,6 +57,7 @@ final class ExtendedOptions
             throw new \InvalidArgumentException('ordinalLink must be "probit" or "cloglog"');
         }
         $this->probRuleClass = $probRuleClass ?? $d->prob_rule;
+        $this->variancePriorSd = $variancePriorSd ?? $d->variance_prior_sd;
     }
 
     private static function defaults(): CData
@@ -104,6 +111,7 @@ final class ExtendedOptions
         $e->num_variance_trees = $this->numVarianceTrees;
         $e->ordinal_link = array_search($this->ordinalLink, self::LINKS, true);
         $e->prob_rule = $this->probRuleClass;
+        $e->variance_prior_sd = $this->variancePriorSd;
         return [$e, $keep];
     }
 }

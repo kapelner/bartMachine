@@ -151,10 +151,11 @@ noise_test_() ->
     [?T(noise_fit(Name, X, Y, maps:merge(O, Given)))
      || {Name, Given} <- [{<<"cv_density">>, #{loss_function => log_density}},
                           {<<"density_bayesopt">>, #{loss_function => log_density, search => bayesopt, search_budget => 6}},
-                          {<<"cv_hetero">>, noise()}, {<<"hetero_random">>, (noise())#{search => random, search_budget => 2, loss_function => rmse}},
+                          {<<"cv_hetero">>, noise()}, {<<"cv_hetero_prior">>, (noise())#{variance_prior_sd => 0.5}}, {<<"hetero_random">>, (noise())#{search => random, search_budget => 2, loss_function => rmse}},
                           {<<"cv_all_hetero">>, #{heteroskedastic => true, num_variance_trees => 5}}]] ++
     [?T(noise_folds(Name, X, Y, maps:merge(Base#{k_folds => 5, loss_function => log_density}, Given)))
-     || {Name, Given} <- [{<<"k_fold_density">>, #{}}, {<<"k_fold_hetero">>, #{heteroskedastic => true, num_variance_trees => 5}}]] ++
+     || {Name, Given} <- [{<<"k_fold_density">>, #{}}, {<<"k_fold_hetero">>, #{heteroskedastic => true, num_variance_trees => 5}},
+                          {<<"k_fold_hetero_prior">>, #{heteroskedastic => true, num_variance_trees => 5, variance_prior_sd => 0.5}}]] ++
     [?T(begin
             {Lines, {ok, #{cv_stats := #{num_trees := [Best | _]}}}} = printed(fun() -> bartmachine:bart_machine_cv(X, Y, Of#{verbose => true}) end),
             {Fitted, {ok, _}} = printed(fun() -> bartmachine:bart_machine(X, Y, Base#{num_trees => round(Best), verbose => true}) end),

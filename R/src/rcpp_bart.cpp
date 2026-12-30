@@ -933,15 +933,17 @@ Rcpp::NumericMatrix out_of_fold_to_r(const std::vector<double>& y_hat, const std
 
 }  // namespace
 
-// grid: a matrix with the columns k, nu, the quantile of the prior of sigma^2, alpha and the number of trees. variance_trees: 0, or of heteroskedastic models.
+// grid: a matrix with the columns k, nu, the quantile of the prior of sigma^2, alpha and the number of trees. variance_trees: 0, or of heteroskedastic models,
+// variance_prior_sd: then the prior of their variance forest.
 // density: the result has the log predictive densities too, as its attribute ln_density; log_response: y is the logarithm of the response, whose density they are of
 // [[Rcpp::export]]
 Rcpp::NumericMatrix bart_cross_validate_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
                                             std::vector<int> fold, int num_folds, Rcpp::NumericMatrix grid, bool share_models,
-                                            int num_cores, bool verbose, int variance_trees = 0, bool log_response = false, bool density = false) {
+                                            int num_cores, bool verbose, int variance_trees = 0, bool log_response = false, bool density = false,
+                                            double variance_prior_sd = 1.5) {
   std::vector<double> ln_density;
   const std::vector<double> y_hat = bart::cross_validate(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, grid_points(grid), num_cores,
-                                                         dots(verbose), share_models ? bart::LEAST_SHARE : 2, {variance_trees, log_response},
+                                                         dots(verbose), share_models ? bart::LEAST_SHARE : 2, {variance_trees, log_response, variance_prior_sd},
                                                          density ? &ln_density : nullptr);
   return out_of_fold_to_r(y_hat, density ? &ln_density : nullptr, x.nrow(), grid.nrow());
 }
@@ -982,10 +984,10 @@ Rcpp::NumericMatrix trials_to_r(const std::vector<bart::Trial>& trials) {
 Rcpp::NumericMatrix bart_search_hyperparameters_cpp(Rcpp::NumericMatrix x, Rcpp::NumericVector y, Rcpp::List settings, Rcpp::List prior,
                                                     std::vector<int> fold, int num_folds, Rcpp::NumericMatrix ranges, std::string method,
                                                     int budget, std::string loss, double prob_rule, int seed, bool share_models, int num_cores,
-                                                    bool verbose, int variance_trees = 0, bool log_response = false) {
+                                                    bool verbose, int variance_trees = 0, bool log_response = false, double variance_prior_sd = 1.5) {
   return trials_to_r(bart::search_hyperparameters(model_spec(settings), training_data(x, y, prior, num_cores), fold, num_folds, hyperparameter_ranges(ranges),
                                                   search_method(method), budget, loss_named(loss), prob_rule, seed, num_cores, dots(verbose),
-                                                  share_models ? bart::LEAST_SHARE : 2, {variance_trees, log_response}));
+                                                  share_models ? bart::LEAST_SHARE : 2, {variance_trees, log_response, variance_prior_sd}));
 }
 
 // [[Rcpp::export]]
@@ -3223,6 +3225,7 @@ CvInBackground cv_in_background(const Rcpp::List& plan, const std::string& loss,
   if (!ordinal) {
     noise.variance_trees = a["variance_trees"];
     noise.log_response = a["log_response"];
+    noise.variance_prior_sd = a["variance_prior_sd"];
   }
   if (routine == "bart_cross_validate_cpp" || routine == "bart_ordinal_cross_validate_cpp") {
     std::vector<bart::GridPoint> points;

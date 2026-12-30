@@ -233,6 +233,9 @@ public sealed unsafe record CvOptions
     /// <summary>The number of trees of the forest of the variance of the heteroskedastic models; null: 50.</summary>
     public int? NumVarianceTrees { get; init; }
 
+    /// <summary>The prior of that forest, <see cref="ExtendedOptions.VariancePriorSd"/>; null: 1.5. Only if some of the models to try are heteroskedastic.</summary>
+    public double? VariancePriorSd { get; init; }
+
     /// <summary>The kinds of noise to try, whichever way they were given; null: only a constant variance.</summary>
     internal IReadOnlyList<bool>? NoiseKinds => HeteroskedasticCvs != null && Heteroskedastic != null
         ? throw new ArgumentException("give HeteroskedasticCvs or Heteroskedastic, not both")

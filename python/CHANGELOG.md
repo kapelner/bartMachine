@@ -34,6 +34,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   standard deviation of the noise, class probabilities, draws), `predict_class`, `bart_machine_get_sd_posterior`, `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`, `trees`, R's `summary()`,
   `bart_machine_save`, `to_bytes` and pickle. An ordered pandas categorical with three or more categories makes an ordinal model in `bart_machine`, as R's
   ordered factor does, and `bart_machine_cv` tunes it (above).
+- The argument `variance_prior_sd` of `bart_machine`, `bart_machine_extended`, `k_fold_cv` and `bart_machine_cv`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `response_transform="log"` of `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, as in R: a model of log(y) for a response above 0 that predicts on the scale
   of y, as `exp(f(x) + sigma^2 / 2)` averaged over the draws. It is an `ExtendedModel` (`log_response`), and its file has a kind of its own (36).
 - Bayesian causal forests, R's `bart_machine_bcf()`: `bart_machine_bcf`, with given or estimated propensity scores, and `BcfModel` with `estimates`,

@@ -1231,6 +1231,7 @@ bart::ExtendedFitOptions extended_options_of(const Napi::Value& v, const Napi::V
   if (given.Has("y_upper")) o.y_upper = numbers_of<double>(given.Get("y_upper"));
   if (given.Has("heteroskedastic")) set("heteroskedastic", o.heteroskedastic, given.Get("heteroskedastic"));
   if (given.Has("num_variance_trees")) set("num_variance_trees", o.num_variance_trees, given.Get("num_variance_trees"));
+  if (given.Has("variance_prior_sd")) set("variance_prior_sd", o.variance_prior_sd, given.Get("variance_prior_sd"));
   if (given.Has("ordinal_link")) set("ordinal_link", o.ordinal_link, given.Get("ordinal_link"));
   if (given.Has("labels")) o.labels = texts_of(given.Get("labels"));
   if (given.Has("prob_rule")) set("prob_rule", o.prob_rule, given.Get("prob_rule"));

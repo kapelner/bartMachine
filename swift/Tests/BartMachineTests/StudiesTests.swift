@@ -149,9 +149,9 @@ final class StudiesTests: XCTestCase {
         return cv
     }
 
-    private func forest(all: Bool = false) -> ExtendedOptions {
+    private func forest(all: Bool = false, prior: Double = 1.5) -> ExtendedOptions {
         var e = ExtendedOptions()
-        (e.heteroskedastic, e.numVarianceTrees) = (all, 5)
+        (e.heteroskedastic, e.numVarianceTrees, e.variancePriorSd) = (all, 5, prior)
         return e
     }
 
@@ -164,6 +164,7 @@ final class StudiesTests: XCTestCase {
             ("hetero_random", forest(), grid(true) {
                 ($0.heteroskedasticCvs, $0.search, $0.searchBudget, $0.lossFunction) = ([false, true], .random, 2, .rmse)
             }),
+            ("cv_hetero_prior", forest(prior: 0.5), grid(true) { $0.heteroskedasticCvs = [false, true] }),
             ("cv_all_hetero", forest(all: true), grid(true)),
         ]
         for (name, parts, cvOptions) in cases {
@@ -181,7 +182,8 @@ final class StudiesTests: XCTestCase {
             }
             try expected.all("\(name).") { try ofFit(fit, prediction, $0) }
         }
-        for (name, parts) in [("k_fold_density", nil), ("k_fold_hetero", forest(all: true))] as [(String, ExtendedOptions?)] {
+        for (name, parts) in [("k_fold_density", nil), ("k_fold_hetero", forest(all: true)),
+                              ("k_fold_hetero_prior", forest(all: true, prior: 0.5))] as [(String, ExtendedOptions?)] {
             let cv = try Bart.kFoldCv(r.data, r.response, options: r.options, extendedOptions: parts, grid: Grid(k: [2]), lossFunction: .logDensity, run: two)
             expected.all("\(name).") { kFold(cv, $0) }
             XCTAssertEqual(cv.oosError, cv.logDensity!.map { -$0 })

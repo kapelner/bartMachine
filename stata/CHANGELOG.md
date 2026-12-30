@@ -29,6 +29,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - The noise in cross-validation, as in R: `loss_function(rmse)` and `loss_function(log_density)` of `k_fold_cv` and `bart_machine_cv` for regressions, `heteroskedastic` and `num_variance_trees()`
   of both, `heteroskedastic_cvs()` of `bart_machine_cv`, whose model is like one of `bart_machine, heteroskedastic` when a heteroskedastic one is chosen, and `pointwise_log_density()` of
   `k_fold_cv`, which now also follows a heteroskedastic model.
+- The option `variance_prior_sd()` of `bart_machine`, `bart_machine_cv` and `k_fold_cv`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - the option `print_tree_illustrations` of `bart_machine` and `bart_machine_cv`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.

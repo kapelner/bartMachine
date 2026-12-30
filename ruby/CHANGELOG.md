@@ -32,6 +32,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - Every function that R's bartMachine has has R's name, and R's arguments: `BartMachine.bart_machine`, `bart_machine_cv`, `k_fold_cv`,
   `Model#calc_credible_intervals`, `#pd_plot`, .... `pd_plot` gives the averages and the figure, `bart_predict_for_test_data` the predictions of new data with their
   errors, `ExtendedModel#bart_machine_get_sd_posterior` the draws of the standard deviation of the noise of a heteroskedastic model.
+- `variance_prior_sd:` of `bart_machine_extended`, `k_fold_cv` and `bart_machine_cv`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - The models whose sampler does more than the trees: `BartMachine.bart_machine_extended` (`linear_covariates:`, `random_intercepts:`, `censored:` or `y_upper:`,
   `heteroskedastic:`, `num_variance_trees:`) and `bart_machine_ordinal` (`ordinal_link:` probit or cloglog) give an `ExtendedModel` with `predict`,
   `predict_class`, `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival` (R's `bart_machine_aft_survival()`), `trees` (the trees as a `Model`), `fit_results`,

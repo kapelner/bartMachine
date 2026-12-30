@@ -333,6 +333,7 @@ final class StudiesTest extends TestCase
             'density_bayesopt' => [['lossFunction' => 'log_density', 'search' => 'bayesopt', 'searchBudget' => 6], null],
             'cv_hetero' => [self::NOISE, $forest],
             'hetero_random' => [[...self::NOISE, 'search' => 'random', 'searchBudget' => 2, 'lossFunction' => 'rmse'], $forest],
+            'cv_hetero_prior' => [self::NOISE, new ExtendedOptions(numVarianceTrees: 5, variancePriorSd: 0.5)],
             'cv_all_hetero' => [[], $all],
         ];
         foreach ($cases as $name => [$settings, $extended]) {
@@ -342,7 +343,8 @@ final class StudiesTest extends TestCase
             $prediction = $fit->model->predict($first);
             $this->all("$name.", self::ofFit($fit, $heteroskedastic ? $prediction->values('mean') : $prediction));
         }
-        foreach (['k_fold_density' => null, 'k_fold_hetero' => $all] as $name => $extended) {
+        $prior = new ExtendedOptions(heteroskedastic: true, numVarianceTrees: 5, variancePriorSd: 0.5);
+        foreach (['k_fold_density' => null, 'k_fold_hetero' => $all, 'k_fold_hetero_prior' => $prior] as $name => $extended) {
             $cv = Bart::kFoldCv($r->data, $r->response, $r->options, ['k' => [2]], 5, 2, lossFunction: 'log_density', extendedOptions: $extended);
             $this->all("$name.", self::kFold($cv));
             self::assertSame([-$cv->logDensity[0]], $cv->oosError);

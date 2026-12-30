@@ -83,6 +83,8 @@ Added since the first draft:
   `bart_machine_load/1` reads every kind.
 - `pd_plot/4,5` returns the averages and R's plot, `plot_convergence_diagnostics/1,2` R's four plots, `bart_predict_for_test_data/3,4` the predictions of a test
   set and their errors, and `bart_machine_get_sd_posterior/2,3` the draws of the standard deviation of heteroskedastic noise.
+- The option `variance_prior_sd` of `bart_machine_extended/3`, `k_fold_cv/3` and `bart_machine_cv/3`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `summary/1` and `print/1` also take a model built on the fits (R's `print()` of it) and a multiclass model (R's `summary()`), line for line.
 - `bart_machine_convergence_diagnostics/2,3`: R's `bart_machine_convergence_diagnostics()`, numbers equal to R's, with R's options (`num_rows`, `rows`,
   `rhat_threshold`, `geweke_frac1`, `geweke_frac2`, `geweke_z_threshold`) and `max_rows_shown` of its `print()`: `#{results, text}`;

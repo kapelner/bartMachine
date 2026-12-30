@@ -3,6 +3,7 @@
 
 #include "bart_core.h"
 
+#include "bart_augment.h"
 #include "bart_model.h"
 #include "bart_search.h"
 
@@ -79,6 +80,7 @@ constexpr double LEAST_SHARE = 0.25, LEAST_EFFECTIVE_DRAWS = 100;
 struct CvNoise {
   int variance_trees = 0;     // above 0: heteroskedastic models (Augmentation::variance_trees), on which nu and the quantile have no effect; they share none
   bool log_response = false;  // the response is log(y), and the density that of y
+  double variance_prior_sd = DEFAULT_VARIANCE_PRIOR_SD;  // of the heteroskedastic models (Augmentation::variance_prior_sd)
 };
 // ln_density (regression; may be null): like the result, the log predictive densities of the responses. They are those of held_out() (bart_held_out.h) with the seed
 // of spec, to the bit where a point has its own models: with ln_density the models of the folds have its seeds, refit_seed(seed, fold), which are not those without.

@@ -27,7 +27,7 @@ Ints = NDArray[np.int32]
 
 LINKS = ("probit", "cloglog")
 #: The options of these models besides those of :class:`bartmachine.Options`, which :func:`bartmachine.bart_machine` takes too
-EXTENDED_OPTIONS = ("linear_covariates", "random_intercepts", "censored", "y_upper", "heteroskedastic", "num_variance_trees", "ordinal_link")
+EXTENDED_OPTIONS = ("linear_covariates", "random_intercepts", "censored", "y_upper", "heteroskedastic", "num_variance_trees", "variance_prior_sd", "ordinal_link")
 _EXTENDED_KINDS = (30, 31, 32, 33, 35, 36, 37, 38)
 _BCF_KIND = 34
 
@@ -423,6 +423,7 @@ def bart_machine_extended(
     y_upper: Sequence[float] | Floats | None = None,
     heteroskedastic: bool = False,
     num_variance_trees: int | None = None,
+    variance_prior_sd: float | None = None,
     prob_rule_class: float | None = None,
     classification: bool | None = None,
     positive_class: Any = None,
@@ -444,6 +445,9 @@ def bart_machine_extended(
     :param y_upper: instead, the response of each row lies between y and this: equal where it is observed exactly, infinite where it is right censored.
     :param heteroskedastic: the standard deviation of the noise depends on the predictors, by a forest of its own.
     :param num_variance_trees: the trees of that forest (50).
+    :param variance_prior_sd: how much the standard deviation s(x) of the noise may vary a priori: the prior standard deviation of log s^2(x), from 0.01 to 10 (1.5). With a
+        probability of about 95% s(x) is a priori within a factor of exp(variance_prior_sd) of the prior estimate of sigma: 4.5 for 1.5, 2.1 for 0.75. Heteroskedastic
+        models only.
     :param prob_rule_class: for two classes: the probability above which the class is predicted in the confusion matrix of the summary (0.5).
     :param verbose: print what R's ``bartMachine(verbose = TRUE)`` prints before the sampler starts.
     :param print_tree_illustrations: as for :func:`bartmachine.bart_machine`: the trees of f(x), without the other parts of the model.
@@ -466,6 +470,8 @@ def bart_machine_extended(
         extended["heteroskedastic"] = True
     if num_variance_trees is not None:
         extended["num_variance_trees"] = int(num_variance_trees)
+    if variance_prior_sd is not None:
+        extended["variance_prior_sd"] = float(variance_prior_sd)
     if prob_rule_class is not None:
         extended["prob_rule"] = float(prob_rule_class)
     if problem.classes is not None:

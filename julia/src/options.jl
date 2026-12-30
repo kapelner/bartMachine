@@ -188,4 +188,5 @@ struct CExtendedOptions
     num_variance_trees::Int32
     ordinal_link::Int32
     prob_rule::Cdouble
+    variance_prior_sd::Cdouble
 end

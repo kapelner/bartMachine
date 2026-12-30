@@ -46,13 +46,28 @@ fit_extended_reference(name; num_threads = 2, o...) = let (; X, y, time, event) 
     name == "of_log" ? bart_machine(X, time; response_transform = :log, all_options...) :
     name == "of_log_mixed" ? bart_machine_extended(X, time; response_transform = :log, linear_covariates = ["x2"], random_intercepts = "g", heteroskedastic = true,
         num_variance_trees = 5, all_options...) :
+    name == "heteroskedastic_prior" ? bart_machine_extended(X, y; heteroskedastic = true, num_variance_trees = 5, variance_prior_sd = 0.5, all_options...) :
     bart_machine_extended(X, y; heteroskedastic = true, num_variance_trees = 5, all_options...)
+end
+
+@testset "the prior of the variance forest" begin
+    (; X, y) = EX
+    fit(sd) = bart_machine_extended(X, y; heteroskedastic = true, num_variance_trees = 5, variance_prior_sd = sd, EX_OPTIONS...)
+    @test bytes(fit(1.5)) == read(joinpath(EXTENDED, "heteroskedastic.bart"))
+    @test !haskey(summary_values(fit(1.5)), :variance_prior_sd) && summary_values(fit(0.5)).variance_prior_sd == 0.5
+    for wrong in (0, 0.001, 11, NaN)
+        @test occursin("between 0.01 and 10", message(() -> fit(wrong)))
+    end
+    few = (; num_burn_in = 5, num_samples = 10, num_chains = 1, seed = 1, variance_prior_sd = 0.5)
+    @test occursin("needs heteroskedastic", message(() -> bart_machine_extended(X, y; random_intercepts = "g", few...)))
+    @test occursin("needs heteroskedastic", message(() -> k_fold_cv(X, y; few...)))
+    @test occursin("needs heteroskedastic", message(() -> bart_machine_cv(X, y; num_trees_cvs = [5], k_cvs = [2], few...)))
 end
 
 @test md5(Vector{UInt8}("abc")) == "900150983cd24fb0d6963f7d28e17f72"
 
 @testset "extended: $name" for (name, a_kind) in ("mixed" => :random_intercepts, "mixed_class" => :random_intercepts, "censored" => :censored,
-        "interval" => :linear_part, "ordinal" => :ordinal, "ordinal_cloglog" => :ordinal, "heteroskedastic" => :heteroskedastic, "of_log" => :log_response,
+        "interval" => :linear_part, "ordinal" => :ordinal, "ordinal_cloglog" => :ordinal, "heteroskedastic" => :heteroskedastic, "heteroskedastic_prior" => :heteroskedastic, "of_log" => :log_response,
         "of_log_mixed" => :log_response)
     want = Dict(reference_lines("extended", "$name.txt"))
     file = joinpath(EXTENDED, "$name.bart")
@@ -104,12 +119,12 @@ end
         else
             @test_throws ArgumentError bart_machine_aft_survival(model, EX_NEW, [0.5, 1, 2])
         end
-        if name in ("heteroskedastic", "of_log_mixed")
+        if name in ("heteroskedastic", "heteroskedastic_prior", "of_log_mixed")
             @test same_values(bart_machine_get_sd_posterior(model, X), want["sd_draws"]) && size(bart_machine_get_sd_posterior(model, X)) == (10, 100)
         else
             @test message(() -> bart_machine_get_sd_posterior(model, X)) == "This model was not built with heteroskedastic = true."
         end
-        @test is_censored(model) == (name in ("censored", "interval")) && is_heteroskedastic(model) == (name in ("heteroskedastic", "of_log_mixed"))
+        @test is_censored(model) == (name in ("censored", "interval")) && is_heteroskedastic(model) == (name in ("heteroskedastic", "heteroskedastic_prior", "of_log_mixed"))
         @test is_log_response(model) == startswith(name, "of_log")
         @test mask_time(summary(model)) == EXTENDED_TEXTS["$name.$state"]
         @test sprint(show, MIME("text/plain"), model) == rstrip(summary(model), '\n') && occursin(String(a_kind), sprint(show, model))
@@ -146,7 +161,7 @@ end
         @test all(key -> same_values(vec(d.results[Symbol(key)]), want["$name.$key"]), keys_of_r)
         @test d.text == printed[name]
     end
-    for name in ("mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic", "of_log", "of_log_mixed")
+    for name in ("mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic", "heteroskedastic_prior", "of_log", "of_log_mixed")
         model = fit_extended_reference(name)
         same_diagnostics(name, bart_machine_convergence_diagnostics(model, EX.X))
         if name == "mixed"

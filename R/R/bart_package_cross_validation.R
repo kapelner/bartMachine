@@ -32,7 +32,7 @@
 #' those of that function, so the predictions differ from those without the argument as two seeds do. (With \code{response_transform = "log"} the
 #' models are those without the argument, and the numbers of \code{log_predictive_density()} come from other seeds.)
 #'
-#' Models with \code{heteroskedastic = TRUE} (in \code{\dots}) are cross-validated like others; the hyperparameters \code{nu} and \code{q} have no effect on them.
+#' Models with \code{heteroskedastic = TRUE} (in \code{\dots}, with \code{num_variance_trees} and \code{variance_prior_sd} if wanted) are cross-validated like others; the hyperparameters \code{nu} and \code{q} have no effect on them.
 #'
 #' With \code{quantile} (see the section ``Quantile regression'' in \code{\link{bartMachine}}), \code{y_hat} is the quantile and the errors are, instead of these three,
 #' \code{check_loss} (the mean check loss), \code{PseudoR1} (1 minus its ratio to that of the best constant) and \code{share_below} (the share of the
@@ -174,7 +174,7 @@ cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share
 	y_hat = cross_validate_by_engine("bart_cross_validate_cpp", template, training_predictors(template), engine_response(template),
 			refit_settings(template, one_chain = template$pred_type == "regression", chain_share = chain_share), prior_variance_settings(template),
 			match(folds_vec, folds), length(folds), cbind(grid$k, grid$nu, quantiles, grid$alpha, grid$num_trees), share_models,
-			as.integer(bart_machine_num_cores()), verbose, variance_trees_of(template), models_log_response(template), density)
+			as.integer(bart_machine_num_cores()), verbose, variance_trees_of(template), models_log_response(template), density, variance_prior_sd_of(template$additions))
 	ln_density = attr(y_hat, "ln_density")
 	attr(y_hat, "ln_density") = NULL
 	list(y_hat = y_hat, template = template, ln_density = ln_density)
@@ -192,7 +192,7 @@ search_hyperparameters = function(X, y, folds_vec, grid, method, budget, loss, a
 			refit_settings(template, one_chain = template$pred_type == "regression", chain_share = chain_share), prior_variance_settings(template),
 			match(folds_vec, folds), length(folds), search_ranges(grid),
 			method, budget, loss, template$prob_rule_class, seed_or_from_r(args$seed), share_models, as.integer(bart_machine_num_cores()), verbose,
-			variance_trees_of(template), models_log_response(template))
+			variance_trees_of(template), models_log_response(template), variance_prior_sd_of(template$additions))
 	trials_data_frame(trials)
 }
 ##private: the number of trees of the variance forest, 0 without one

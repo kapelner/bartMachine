@@ -101,7 +101,7 @@ class TestStudies < Minitest::Test
     if regression
       { "cv_density" => { loss_function: "log_density" }, "density_bayesopt" => { loss_function: :log_density, search: "bayesopt", search_budget: 6 },
         "cv_hetero" => noise, "hetero_random" => { search: "random", search_budget: 2, loss_function: "rmse", **noise },
-        "cv_all_hetero" => { heteroskedastic: true, num_variance_trees: 5 } }.each do |name, given|
+        "cv_hetero_prior" => { variance_prior_sd: 0.5, **noise }, "cv_all_hetero" => { heteroskedastic: true, num_variance_trees: 5 } }.each do |name, given|
         define_method("test_the_noise_in_fit_cv_#{name}_is_rs") do
           result = BartMachine.bart_machine_cv(ref.x, ref.y, **grid, **given, num_threads: THREADS, **arguments)
           heteroskedastic = name == "cv_all_hetero" || result.cv_stats.fetch("heteroskedastic", [0])[0] == 1
@@ -112,7 +112,8 @@ class TestStudies < Minitest::Test
       end
 
       define_method("test_the_log_densities_of_cross_validation_are_rs") do
-        { "k_fold_density" => {}, "k_fold_hetero" => { heteroskedastic: true, num_variance_trees: 5 } }.each do |name, given|
+        { "k_fold_density" => {}, "k_fold_hetero" => { heteroskedastic: true, num_variance_trees: 5 },
+          "k_fold_hetero_prior" => { heteroskedastic: true, num_variance_trees: 5, variance_prior_sd: 0.5 } }.each do |name, given|
           cv = BartMachine.k_fold_cv(ref.x, ref.y, k_folds: 5, loss_function: "log_density", num_threads: THREADS, **given, **arguments)
           names(kind, name).each do |what|
             actual = case what
@@ -338,7 +339,7 @@ class TestStudies < Minitest::Test
 
   # The tests above go through the names by prefix; here, that there are no others
   def test_everything_is_compared
-    known = /\A(k_fold|k_fold_one_chain|select|cv|cv_more|random|halving|bayesopt|cv_flags|flags_random|k_fold_density|k_fold_hetero|cv_density|density_bayesopt|cv_hetero|hetero_random|cv_all_hetero|convergence_\w+)\.|\Aselection\.(error_by_method|best_method|important_vars_cv)\z/
+    known = /\A(k_fold|k_fold_one_chain|select|cv|cv_more|random|halving|bayesopt|cv_flags|flags_random|k_fold_density|k_fold_hetero|k_fold_hetero_prior|cv_density|density_bayesopt|cv_hetero|cv_hetero_prior|hetero_random|cv_all_hetero|convergence_\w+)\.|\Aselection\.(error_by_method|best_method|important_vars_cv)\z/
     single = %w[tree_counts tree_shares split_shares split_probs split_concentrations scaled_weights]
     EXPECTED.each_value { |lines| assert_empty(lines.keys.grep_v(known) - single) }
     assert_empty(TEXTS.keys.grep_v(/\A(regression|classification)\.(fit|fit_all|cv|cv_random|cv_flags|flags_random|cv_hetero|hetero_random|new_data)\z|\Amulticlass\.(cv|fit|convergence_\w+)\z|\Apermutations\./) - ["few_rows.fit"])
