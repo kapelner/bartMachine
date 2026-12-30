@@ -1,0 +1,14 @@
+commit: c447f8a45e38a1778679e37f69c4f8341a61ef3a
+uncommitted_edits: no
+started: 2026-12-30T17:52:53Z
+script: /home/kapelner/workspace/bartMachine/.claude/worktrees/burn-in-two-starts/calibration/two_starts/chains.R
+arguments: /home/kapelner/R/two_starts_study/units /home/kapelner/workspace/bartMachine/.claude/worktrees/burn-in-two-starts /home/kapelner/workspace/bartMachine/calibration/investigate_stationary_prior/data /home/kapelner/workspace/bartMachine/.claude/worktrees/burn-in-two-starts/calibration/two_starts/plan_main.csv
+R_LIBS: /home/kapelner/R/bartMachine_async_combined
+R: R Under development (unstable) (2026-10-13 r90668) 
+bartMachine_from: /home/kapelner/R/bartMachine_async_combined/bartMachine 
+bartMachine_version: 2.4.0 
+library_commit: f71e466ccf87942f294552f6774b4ab138e0697a
+library_uncommitted_edits: no
+library_installed: 2026-12-30T12:59:19Z
+build: build_timestamp=2026-12-30 14:57:33 IST build_host=LAPTOP-J2T9TGGB r_version=R Under development (unstable) (2026-10-13 r90668) -- "Unsuffered Consequences" r_cxx=g++ -std=gnu++20 r_cxxflags=-O3 -march=native -funroll-loops -fno-math-errno -fno-semantic-interposition -fno-plt -Wno-ignored-attributes r_shlib_openmp_cxxflags=-fopenmp portable=1 native_speed=1 native_lto=0 disable_vectorization=0 debug_symbols=0 unity=1 pgo=0 kernels=avx2 pkg_cppflags= pkg_cxxflags=$(SHLIB_OPENMP_CXXFLAGS) -DNDEBUG -DEIGEN_NO_DEBUG pkg_libs=$(SHLIB_OPENMP_CXXFLAGS) -pthread $(LAPACK_LIBS) $(BLAS_LIBS) $(FLIBS) compiler=15.2.0 openmp=TRUE fast_math=FALSE 
+finished: 2026-12-30T19:20:37Z exit 0
