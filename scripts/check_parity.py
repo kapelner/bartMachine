@@ -92,12 +92,12 @@ def class_members(lines, indent):
     """The classes of JavaScript or a .d.ts whose declarations are indented by `indent`, with their members; and their bases"""
     names, bases, scope = set(), {}, None
     for line in lines:
-        top = re.match(indent + r"(?:export )?(?:declare )?(function|async function|class|const) (\w+)(?:<.*?>)?(?: extends (\w+))?", line)
+        top = re.match(indent + r"(?:export )?(?:declare )?(function|async function|class|interface|const) (\w+)(?:<.*?>)?(?: extends (\w+))?", line)
         if top:
             names.add(top[2])
             scope = None if "function" in top[1] else top[2]
             if top[3]:
-                bases[top[2]] = [top[3]]
+                bases.setdefault(top[2], []).append(top[3])  # a class of a .d.ts can have more by an interface of its name
         elif re.match(indent + r"\S", line):
             scope = None
         elif scope:
@@ -200,7 +200,7 @@ def without_comments(source, language):
 TYPES = {"java": r"\b(?:class|interface|enum|record)\s+(\w+)", "csharp": r"\b(?:class|struct|interface|enum|record)\s+(?:struct\s+)?(\w+)",
          "php": r"\b(?:class|interface|trait|enum)\s+(\w+)", "swift": r"\b(?:class|struct|enum|extension|protocol|actor)\s+(\w+)",
          "rust": r"\b(?:struct|enum|trait|impl(?:<[^{]*?>)?(?:\s+[^{]*?\bfor)?)\s+(?:\w+::)*(\w+)"}
-MEMBERS = {"java": r"\bpublic\s+(?:(?:static|final|abstract|synchronized|default)\s+)*(?:<[^>(]*>\s*)?[\w.<>\[\], ?]+?\s+(\w+)\s*\(",
+MEMBERS = {"java": r"\b(?:public|default)\s+(?:(?:static|final|abstract|synchronized|default)\s+)*(?:<[^>(]*>\s*)?[\w.<>\[\], ?]+?\s+(\w+)\s*\(",
            "csharp": r"\bpublic\s+(?:(?:static|override|virtual|sealed|abstract|async|readonly|required|partial|new|const)\s+)*(?:\([^()]*\)|[\w.<>\[\],? ]+?)\s+(\w+)\s*(?:<\w+>)?\s*(?:\(|=>|$|=)",
            "php": r"\bpublic\s+(?:(?:static|final|abstract|readonly)\s+)*(?:function\s+&?(\w+)|[\w|?\\]+\s+\$(\w+))",
            "swift": r"\bpublic\s+(?:(?:static|final|override|mutating|private\(set\)|internal\(set\))\s+)*(?:func|let|var)\s+(\w+)",
@@ -255,6 +255,17 @@ def braces(language, paths):
 
 def rust_names():
     names = braces("rust", files("rust/bartmachine/src", "*.rs"))
+    # methods by a macro: an arm ($model:ident: <word> ...) => {impl $model {...}} for each word, and lines <macro>!(<Type>: <word> <word>);
+    for path in files("rust/bartmachine/src", "*.rs"):
+        source = without_comments(path.read_text(encoding="utf-8"), "rust")
+        for macro, body in re.findall(r"^macro_rules! (\w+) \{\n(.*?)^\}", source, re.M | re.S):
+            arms = dict(re.findall(r"^    \(\$model:ident: (\w+)[^\n]*=> \{\n(.*?)^    \};?", body, re.M | re.S))
+            for model, words in re.findall(r"^" + macro + r"!\((\w+): ([\w ]+)\);", source, re.M):
+                names |= {f"{model}.{f}" for w in words.split() for f in re.findall(r"^            pub fn (\w+)", arms.get(w, ""), re.M)}
+            # and types by a macro, <macro>! { <Type> { ... } }, with the functions of its impl $name {...}
+            functions = [f for part in re.findall(r"^        impl \$name \{\n(.*?)^        \}", body, re.M | re.S) for f in re.findall(r"^            pub fn (\w+)", part, re.M)]
+            for block in re.findall(r"^" + macro + r"! \{\n(.*?)^\}$", source, re.M | re.S):
+                names |= {f"{kind}.{f}" for kind in re.findall(r"^([A-Z]\w*) \{", block, re.M) for f in functions}
     root = text_of("rust/bartmachine/src/lib.rs")
     exported = {n.strip() for group in re.findall(r"^pub use [\w:]+::(\{[^}]*\}|\w+);", root, re.M) for n in group.strip("{}").split(",") if n.strip()}
     in_modules = set()
@@ -265,18 +276,21 @@ def rust_names():
 
 
 def go_names():
-    names = set()
+    names, promoted, embeds = set(), {}, []  # methods of types that are not exported belong to the types that embed these
     for path in files("go", "*.go"):
         if path.name.endswith("_test.go"):
             continue
         source = path.read_text(encoding="utf-8")
         names |= {f"{kind}.{name}" for kind, name in re.findall(r"^func \(\w*\s*\*?([A-Z]\w*)(?:\[\w+\])?\) ([A-Z]\w*)\(", source, re.M)}
+        for kind, name in re.findall(r"^func \(\w*\s*\*?([a-z]\w*)\) ([A-Z]\w*)\(", source, re.M):
+            promoted.setdefault(kind, set()).add(name)
         names |= set(re.findall(r"^func ([A-Z]\w*)[(\[]", source, re.M)) | set(re.findall(r"^type ([A-Z]\w*)", source, re.M))
         for kind, body in re.findall(r"^type ([A-Z]\w*) struct \{\n(.*?)^\}", source, re.M | re.S):
+            embeds += [(kind, e) for e in re.findall(r"^\t\*?([a-z]\w*)$", body, re.M)]
             for line in body.splitlines():
                 field = re.match(r"\t([A-Z]\w*(?:, [A-Z]\w*)*)\s", line)
                 names |= {f"{kind}.{n}" for n in field[1].split(", ")} if field else {f"{kind}.{n}" for n in re.findall(r"^\t([A-Z]\w*)$", line)}
-    return names
+    return names | {f"{kind}.{name}" for kind, embedded in embeds for name in promoted.get(embedded, ())}
 
 
 def erlang_names():
