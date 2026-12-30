@@ -62,12 +62,17 @@ class Model {
     stopped_ = spec_;
     stopped_.num_samples = 0;
     ends_.assign(spec_.num_chains, 0);
+    // Chain c draws from stream c of the seed, so only the last chains can be left out: without one in the middle, a model of as many chains would have others
+    int num_used = 0;
     for (int c = 0; num_kept > 0 && c < spec_.num_chains; c++) {
       if (iterations[c] >= 0 && 2LL * (iterations[c] + 1) >= furthest + 1) {
-        chains_.push_back(c);
-        ends_[c] = burn_in + thin * num_kept;
-        stopped_.num_samples += std::min(num_kept, spec_.num_kept(c));
+        num_used = c + 1;
       }
+    }
+    for (int c = 0; c < num_used; c++) {
+      chains_.push_back(c);
+      ends_[c] = burn_in + thin * num_kept;
+      stopped_.num_samples += std::min(num_kept, spec_.num_kept(c));
     }
     // the last chain may keep fewer samples than the others (num_samples is not a multiple of the chains), but only so many fewer that a model of these
     // chains would have it so
