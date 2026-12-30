@@ -47,7 +47,7 @@ scale of \code{y} (larger is better; \code{\link{bartMachineCV}} minimizes its n
 those of that function, so the predictions differ from those without the argument as two seeds do. (With \code{response_transform = "log"} the
 models are those without the argument, and the numbers of \code{log_predictive_density()} come from other seeds.)
 
-Models with \code{heteroskedastic = TRUE} (in \code{\dots}) are cross-validated like others; the hyperparameters \code{nu} and \code{q} have no effect on them.
+Models with \code{heteroskedastic = TRUE} (in \code{\dots}, with \code{num_variance_trees} and \code{variance_prior_sd} if wanted) are cross-validated like others; the hyperparameters \code{nu} and \code{q} have no effect on them.
 
 With \code{quantile} (see the section ``Quantile regression'' in \code{\link{bartMachine}}), \code{y_hat} is the quantile and the errors are, instead of these three,
 \code{check_loss} (the mean check loss), \code{PseudoR1} (1 minus its ratio to that of the best constant) and \code{share_below} (the share of the
