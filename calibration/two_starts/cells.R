@@ -13,6 +13,7 @@ FIRST <- 60L; THIN <- 4L          # num_burn_in of every chain: the same for bot
 N_ROWS <- 100L; N_TEST <- 250L; N_DRAWS_TEST <- 80L
 STARTS <- list(stump = list(), warm5 = list(num_warm_start = 5L), warm15 = list(num_warm_start = 15L), warm60 = list(num_warm_start = 60L), prior = list(dispersed_starts = TRUE))
 cell_data <- function(cn, set) {
+  RNGkind("Mersenne-Twister")      # the same data whatever generator the caller uses
   cl <- CELLS[[cn]]
   if (!is.null(cl$sim)) {
     dgps[["sim-p50"]] <<- list(f = p50, sd = 1, p = 50L)

@@ -33,7 +33,7 @@ remaining <- function(Y, bins, last, model) {        # Y: bins x replicates. The
     b <- qr.coef(qrX, Y * w); rss <- colSums((Y * w - X %*% b)^2); k <- rss < best; best[k] <- rss[k]; out[k] <- colSums(b[-1, , drop = FALSE] * D$end)[k] }
   out
 }
-make_bins <- function(last, block = 10, num = 12) { end <- seq_len(last %/% block) * block; first <- max(40, last / 16); keep <- which(end > first)
+make_bins <- function(last, block = 10, num = 12) { end <- seq_len(last %/% block) * block; first <- max(40, last / 16); keep <- which(end - block / 2 > first)
   id <- cut(log(end[keep] - block / 2), seq(log(first), log(last), length.out = num + 1)); id <- as.integer(factor(id)); list(keep = keep, id = id, size = tabulate(id), at = as.numeric(tapply(end[keep] - block / 2, id, mean))) }
 bin_chains <- function(y, bins) rowsum(y[bins$keep, , drop = FALSE], bins$id) / bins$size
 # yb: bins x chains. Estimated distance and its upper limit: t x the bootstrap SE over chains
