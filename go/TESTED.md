@@ -5,8 +5,11 @@
 `scripts/dev/run test-lang go` (a copy of the tree of branch `diagnostics-systems`, Go 1.26.8, g++ 15 with OpenMP): **ok**, all tests and examples, and the program of
 `skills/bartmachine/references/recipes_go.md` ran to its end. New: `model_checks_test.go` compares every number, text and printed table of `bindings/reference/diagnostics` (what R gives; not those of soft
 splits, which the package does not have) with `==`, for each of the seven functions and kind of model. The reference sorts the classes as low, mid, high and the package by their names, so the tests call `high`
-`nigh` and replace it in the printed text. Also: functions of the user as statistics, models from files with new data, R's refusals, a progress function that stops, a context that is cancelled (30 runs of 30), one
+`nigh` and replace it in the printed text. Also: functions of the user as statistics, models from files with new data, R's refusals, a progress function that stops, a context that is cancelled, one
 thread against two, and the figures (valid, not looked at). A context that is cancelled is noticed within about 0.1 seconds, so a check that takes less can still give its results.
+
+On GitHub (run 52673896434, commit 464a5661) Windows passed, and Ubuntu failed in one test: the check that was to be cancelled had ended before the engine asked whether to stop. That test now uses a
+check of 2,000 folds; in this form it was compiled and vetted, not run.
 
 The tests of the checks also ran with the build tag `bart_system` against a shared library of the engine; the other tests did not.
 
