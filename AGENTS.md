@@ -11,6 +11,9 @@ a change, from setup to pull request, is in [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **One release line per checkout.** This checkout follows the line under development. Work on an older line (1.4.x, the last
   Java release) goes in its own worktree, from its tag or commit, never by switching this checkout.
 - **Never stage, commit or revert files you did not change.** Stage by name, never `git add -A`. Commit or push only when asked.
+- **Merge locally.** A finished branch is merged into the release branch (such as `v2.4.0`) in the main checkout
+  (`git -C <main checkout> merge <branch>`), one session at a time and with a clean working tree. Only that checkout pushes the
+  release branch, and only when the maintainer asks. Worktrees push only their own branch, for example to test it on GitHub.
 - **Turn the hooks on once per clone**: `git config core.hooksPath scripts`. `pre-push` runs the static checks and the tests
   against a private install; `post-merge` and `post-rewrite` refresh the graft index after pulls. No hook reinstalls the package.
 

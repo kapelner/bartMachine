@@ -32,7 +32,7 @@ work).
 |---|---|---|---|---|
 | 2.4.0 | CRAN release: the first 2.x version there (2.0.0 to 2.3.0 are not submitted), with notes to the maintainers; bartMachineJARs is archived afterwards | Yes | Days, plus two weeks of notice | Low |
 | 2.4.0 | First releases of the packages for the 13 other languages (not with 2.3.0, a release of the R package only; written and tested: FINISHED.md, 2.3.0 and 2.5.0) | Yes, no engine change | Not estimated; upkeep of each | Medium |
-| 2.4.0 | The model diagnostics (in R: FINISHED.md, 2.4.0) in the 13 other languages | Yes, no engine change expected | Not estimated | Not assessed |
+| 2.4.0 | In the 13 other languages: builds in the background, and the model diagnostics in the vignettes | Yes | Not estimated | Not assessed |
 | 2.5.0 | GPU backend (in 2.3.0: FINISHED.md, 2.5.0), what is left: a run on an AMD GPU, publishing the prebuilt libraries; training only as a sampler of its own | Yes for prediction; training may need a depth limit and binned predictors | Days without training; training not estimated | Low without training |
 
 "Not planned" at the end lists what was considered and left out, with the reason: smooth leaf functions, Voronoi
@@ -54,7 +54,7 @@ The order (the maintainer's decisions of 2026-12-28 and 29): 1.4.5 goes to CRAN 
 
 - [ ] Submit 1.4.5 (the tag `v1.4.5`, the last version with the Java engine). It is ready (the maintainer, 2026-12-29); bartMachineJARs 1.2.4, which it needs, is on CRAN.
 - [ ] Once 1.4.5 is on CRAN: the README and the vignette send users who convert saved models to CRAN's 1.4.5 (then to its archive) instead of the tag on GitHub, and `R/cran-comments.md` compares 2.4.0 with 1.4.5.
-- [ ] Finish the model diagnostics in the 13 other languages before the submission of 2.4.0 ("The other languages: what R does that they don't yet").
+- [ ] Finish the vignettes of the languages on the model diagnostics before the submission of 2.4.0 ("The other languages: what R does that they don't yet"); the functions are in all 14 languages.
 - [ ] win-builder and mac-builder (`scripts/release_tarball.sh --submit`, which uploads the tarball to both services; their results
       come by e-mail to the maintainer).
 - [ ] Send the notes to the maintainers of the eight packages that use bartMachine, at least two weeks before the submission. Say in them that installing it from GitHub
@@ -153,7 +153,7 @@ No new kind of model is planned. Soft splits, the one that would have changed th
 ### Building models in the background
 
 `bartMachine(..., wait = FALSE)` returns at once, and `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()` follow the build, end it early and
-return the model, as in YARF (branch `async-build`).
+return the model, as in YARF. This is in R for `bartMachine()` (FINISHED.md, 2.4.0); open is:
 
 - [ ] (2.4.0, the maintainer's decision of 2026-12-30; written on the branch `async-languages`, not merged) Every language gets `bartMachine (wait)`, `bart_machine_progress()`, `bart_machine_stop()`, `bart_machine_wait()` and `print.bartMachineBuild()`. Their progress functions and stop flags give a stopped
       fit up instead of keeping its draws, so the C interface needs the early end of `build_model()` first. WebAssembly has no threads to build on, so JavaScript may only get the stop.
@@ -182,19 +182,6 @@ units as YARF's gap to infinitely many trees: a share of the variance of `y`, fo
 
 - [ ] (No version planned.) With 20 groups the 95% interval of the variance between groups covers 0.82 at n = 500 and 0.77 at n = 2,000 (100 replicates, standard error 0.04; `sim-grouped` in `calibration/REPORT-extended.md`). Predictions
       and their intervals are as they should be. Find out whether it is the prior of the variance, slow mixing or the definition of the true value in the study.
-
-### The posterior predicts worse than an early-stopped chain
-
-With long chains (a burn-in of 20,000 instead of 250) today's default predicts worse on smooth simulated functions: the RMSE of f is 17% higher on
-Friedman #1 at n = 1,000, and the coverage of the 95% prediction intervals falls from 0.958 to 0.937 over the well-specified simulations. It does not
-predict worse on real regression data (test RMSE 0.928 of that at burn-in 250, SE 0.027, though coverage falls there too, from 0.952 to 0.938), nor in
-classification (`calibration/stationary_prior/`). The older default lost accuracy on Friedman #1 too (`calibration/sigma_drift/`). The study found no
-better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.4.0).
-
-- [ ] (No version planned.) Before any change of the default to 200 trees with `alpha = 0.3`, the closest candidate of the study: confirm it on real data
-      that the study did not use, with more data sources; run the components it left out (AFT, heteroskedastic forest, BCF, forest fires with a variance
-      forest, multiclass, ordinal, random intercepts, linear part); and explain why the 95% intervals of individual causal effects cover only 0.80 to 0.84,
-      against 0.93 to 0.95 with today's default. It also takes two to three times as long.
 
 ### The treatment and the sparse prior in `bart_machine_causal()`
 
@@ -249,6 +236,13 @@ of at most 255 cuts. Interaction constraints, missing data and the covariate pri
   rule fixed in advance: test RMSE 0.924 of the default's, with coverage lower by 0.007, no clear gain over ordinary trees with the same burn-in (0.970,
   95% interval 0.931 to 1.010), and fits 20 to 80 times as long. The tag `archive/soft-splits-2` has the study. Revisit if users of the option ask for it, or
   if fits become much faster.
+- **Updating a fitted model with new data** (`bart_machine_update()`): each chain restarts from its last draw on the old and new rows together, with a short burn-in. Written
+  and tested for regression and binary classification in R, then shelved on 2026-12-30: an update takes as long as a fit from scratch with the same burn-in of 50 (0.96 to 1.10 of
+  the time), needs as much memory or more, and is no more accurate on nearly all of 20 data sets. It also failed the accuracy rule set in advance (error 0.990 of a full
+  fit's, 95% interval 0.963 to 1.018, where the upper end had to be below 1.01), and after many updates it behaves like a very long chain (error of f 1.15 times a refit's and
+  coverage 0.914 on Friedman #1 after 60). With new data, fit the model again. `bart_machine_export(include_training_data = TRUE)`, which only served updates, is shelved with
+  it. The branch `model-update` has the code and the studies; the reasons in full are in `calibration/model_update/REPORT.md`. Revisit with a method whose cost depends on
+  the new rows only, or for data too large to go over again.
 - **Voronoi tessellations (AddiVortes-style):** a different weak learner (tessellation centres, birth/death moves,
   nearest-centre assignment). Only the backfitting loop, the sigma^2 draw and the R front end would carry over, and
   the tree-specific features would not. Users who want it can use the AddiVortes package.
