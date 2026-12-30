@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // diagnostics are what R gives of some of the checks, and the data. The names begin with that of the check: calibration/regression.pit.
@@ -828,13 +829,22 @@ func TestChecksStopDrawAndDoNotDependOnTheThreads(t *testing.T) {
 	}
 	model, x := r.model("mixed")
 	m := model.(*ExtendedModel)
+	// the engine asks every 0.1 seconds whether to stop, so this needs a check that takes far longer on any machine: 2000 models
+	values := make([]float64, 2000)
+	for i := range values {
+		values[i] = math.Sin(float64(i))
+	}
+	many := NewTable().Numbers("x", values)
+	long := must(BartMachine(background, many, Values(values), small()))(t)
 	ctx, cancel := context.WithCancel(background)
+	defer cancel()
 	o := DefaultCalibrationOptions()
-	// the engine asks every 0.1 seconds whether to stop, and with 5 folds this small check can be done before that: leave one out
 	o.KFolds, o.Progress = math.Inf(1), func(float64) error { cancel(); return nil }
-	if _, err := m.CheckCalibration(ctx, x, o); !errors.Is(err, context.Canceled) {
+	start := time.Now()
+	if _, err := long.CheckCalibration(ctx, many, o); !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}
+	t.Log("stopped after", time.Since(start))
 
 	last := 0.0
 	o.KFolds, o.Seed, o.Progress = 3, Seed(3), func(share float64) error { last = share; return nil }
