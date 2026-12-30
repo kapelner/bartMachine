@@ -528,6 +528,9 @@ def test_the_graphs(checks):
         assert [re.search(r"name\((\w+), replace\)", text).group(1) for text in commands] == names, command
         for text in commands:
             assert all(name in data for name in re.findall(r"\bp\d+_\w+", text))
+        if command == "check_posterior_predictive":  # the observed share of zeros, 0.5, is beyond the bars; four panels make the graph higher
+            assert float(re.search(r"xscale\(range\(\S+ ([\d.]+)\)\)", commands[0]).group(1)) > 0.5 and "ysize(8.8)" in commands[-1]
+            assert commands[0].index("(bar ") < commands[0].index("(pcspike ")  # the line stands before the bars
         if command == "check_causal_assumptions":
             overlap, balance, sensitivity = commands
             assert re.search(r'ylabel\([^)]*-\d+\S* "\d', overlap)  # the counts of the untreated go down, without their sign

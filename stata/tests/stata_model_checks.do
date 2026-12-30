@@ -95,8 +95,13 @@ bart_machine_survival time event x1 x2 g, `small'
 check_survival_predictions, k_folds(3) `more' name(g_times)
 python: h.matrix_equals("r(summary)", "diagnostics/survival.txt", "discrete.estimate", column="estimate")
 python: h.matrix_equals("r(curves)", "diagnostics/survival.txt", "discrete.km", column="observed")
-graph export brier.png, name(g_times_brier) replace width(1000)
-graph export risk_groups.png, name(g_times_risk_groups) replace width(1000)
+* without windows only the graph shown last can be exported
+foreach part in brier risk_groups {
+    graph display g_times_`part'
+    graph export `part'.png, name(g_times_`part') replace width(1000)
+}
+capture check_survival_predictions new_time
+assert _rc == 102
 check_survival_predictions new_time new_event, num_groups(2) `more' noplot
 python: h.matrix_equals("r(summary)", "diagnostics/survival.txt", "new.estimate", column="estimate")
 
@@ -108,5 +113,6 @@ log close checks
 python: h.lines_in_log("causal.txt", "causal.model", "diagnostics", "printed.txt")
 python: h.equal_to_values("k_weights", "diagnostics/causal.txt", "model.weights")
 foreach part in overlap balance sensitivity {
+    graph display g_causal_`part'
     graph export `part'.png, name(g_causal_`part') replace width(1000)
 }

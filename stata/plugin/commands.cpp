@@ -5432,7 +5432,7 @@ void draw_check(const Results& r, const Options& options, const Texts& parts = {
     bart_figure* figure = nullptr;
     check(bart_plot_check(r.get(), i, &figure));
     const Json described = Json::parse(description_of(FigurePointer(figure).get()));
-    Drawing one = draw({described}, parts.empty() ? name : name + "_" + parts.at(size(i)), 1, s.stata_version() >= 15, panels);
+    Drawing one = draw({described}, parts.empty() ? name : name + "_" + parts.at(size(i)), 1, s.stata_version() >= 15, panels, true);
     panels += described["panels"].items().size();
     all.names.insert(all.names.end(), one.names.begin(), one.names.end());
     all.columns.insert(all.columns.end(), one.columns.begin(), one.columns.end());

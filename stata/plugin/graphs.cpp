@@ -111,8 +111,8 @@ std::string without_sign(double low, double high) {
 
 class Panel {
  public:
-  Panel(const Json& panel, std::string prefix, std::string graph, bool nodraw, bool opacity, Drawing& out)
-      : panel_(panel), prefix_(std::move(prefix)), graph_(std::move(graph)), nodraw_(nodraw), opacity_(opacity), out_(out) {}
+  Panel(const Json& panel, std::string prefix, std::string graph, bool nodraw, bool opacity, bool of_check, Drawing& out)
+      : panel_(panel), prefix_(std::move(prefix)), graph_(std::move(graph)), nodraw_(nodraw), opacity_(opacity), of_check_(of_check), out_(out) {}
 
   std::string command() {
     ranges();
@@ -142,14 +142,14 @@ class Panel {
 
   // the range of the data, for lines across the panel and segments to its edge
   void ranges() {
-    Range xs, ys;
+    Range xs, ys, across;  // across: the lines, which do not widen Stata's axis
     for (const Json& layer : panel_["layers"].items()) {
       const std::string& type = layer["type"].text();
       const Numbers x = layer["x"].numbers(), y = layer["y"].numbers();
       if (type == "hlines") {
         ys.add(y);
       } else if (type == "vlines") {
-        xs.add(x);
+        across.add(x);
       } else if (type != "abline") {
         xs.add(x, type == "bars" ? layer["bar_width"].number() / 2 : 0);
         ys.add(y);
@@ -179,6 +179,11 @@ class Panel {
       x_low_ = 0.4;
       x_high_ = static_cast<double>(categories_.size()) + 0.6;
     }
+    if (across.low < xs.low || across.high > xs.high) {
+      x_across_ = scale_of(std::min(across.low, xs.low), std::max(across.high, xs.high));
+    }
+    xs.add(across.low);
+    xs.add(across.high);
     x_from_ = std::isfinite(x_low_) ? x_low_ : std::isfinite(xs.low) ? xs.low : 0;
     x_to_ = std::isfinite(x_high_) ? x_high_ : std::isfinite(xs.high) ? xs.high : 1;
     if (x_to_ <= x_from_) {
@@ -221,6 +226,11 @@ class Panel {
       const std::string values = numbers_in_line(type == "hlines" ? y : x);
       if (!values.empty()) {
         options_.push_back(std::string(type == "hlines" ? "yline(" : "xline(") + values + ", lcolor(" + rgb(color) + ")" + line + ")");
+        const bool after_bars = std::any_of(layers.begin(), layers.begin() + static_cast<std::ptrdiff_t>(at), [](const Json& before) { return before["type"].text() == "bars"; });
+        if (of_check_ && type == "vlines" && after_bars) {  // Stata draws xline() behind the bars, and its value does not count for the labels of the axis
+          const std::string at_x = column(tag + "_x", x), from = column(tag + "_y", Numbers(x.size(), 0.0)), to = column(tag + "_y2", Numbers(x.size(), y_top_));
+          plots_.push_back("(pcspike " + from + " " + at_x + " " + to + " " + at_x + ", lcolor(" + rgb(color) + ")" + line + ")");
+        }
       }
     } else if (type == "abline") {
       plots_.push_back("(function y = (" + number_in_graph(layer["intercept"].number()) + ") + (" + number_in_graph(layer["slope"].number()) + ")*x, range(" +
@@ -243,7 +253,7 @@ class Panel {
       const std::vector<std::string> labels = layer["labels"].texts();
       for (std::size_t i = 0; i < x.size() && i < labels.size(); i++) {
         if (std::isfinite(x[i]) && std::isfinite(y[i])) {
-          options_.push_back("text(" + number_in_graph(y[i]) + " " + number_in_graph(x[i]) + " " + quoted(labels[i]) + ", placement(north) size(vsmall) color(" + rgb(color) + "))");
+          options_.push_back("text(" + number_in_graph(y[i]) + " " + number_in_graph(x[i]) + " " + quoted(labels[i]) + ", placement(north) size(vsmall) margin(vsmall) color(" + rgb(color) + "))");
         }
       }
     } else {
@@ -328,6 +338,8 @@ class Panel {
       options_.push_back("xscale(range(0.4 " + number_in_graph(x_high_) + "))");
     } else if (const std::string scale = scale_of(x_low_, x_high_); !scale.empty()) {
       options_.push_back("xscale(range(" + scale + "))");
+    } else if (!x_across_.empty()) {
+      options_.push_back("xscale(range(" + x_across_ + "))");
     }
     if (!y_categories_.empty()) {
       std::string labels;
@@ -354,7 +366,8 @@ class Panel {
 
   const Json& panel_;
   const std::string prefix_, graph_;
-  const bool nodraw_, opacity_;
+  std::string x_across_;  // the range of the x axis if a vertical line is beyond the data
+  const bool nodraw_, opacity_, of_check_;
   Drawing& out_;
   std::vector<std::string> plots_, options_, categories_, y_categories_;
   double x_low_ = NONE, x_high_ = NONE, y_low_ = NONE, y_high_ = NONE, x_from_ = 0, x_to_ = 1, y_from_ = NONE, y_top_ = 1;
@@ -366,7 +379,7 @@ std::string number_in_graph(double value) { return shortest(value); }
 
 // One twoway per panel, named `name`, and for several panels a graph combine of them (then they are called name_1, name_2, ... and are not drawn by
 // themselves). columns: how many parts of the figure are side by side.
-Drawing draw(const std::vector<Json>& parts, const std::string& name, int columns, bool opacity, std::size_t first) {
+Drawing draw(const std::vector<Json>& parts, const std::string& name, int columns, bool opacity, std::size_t first, bool of_check) {
   if (!is_name(name, 28)) {
     throw Fail(198, name + " is not a valid name for a graph (at most 28 characters)");
   }
@@ -387,11 +400,12 @@ Drawing draw(const std::vector<Json>& parts, const std::string& name, int column
   const bool several = panels.size() > 1;
   for (std::size_t i = 0; i < panels.size(); i++) {
     names.push_back(several ? name + "_" + std::to_string(i + 1) : name);
-    out.commands.push_back(Panel(*panels[i], "p" + std::to_string(first + i), names.back(), several, opacity, out).command());
+    out.commands.push_back(Panel(*panels[i], "p" + std::to_string(first + i), names.back(), several, opacity, of_check, out).command());
   }
   if (several) {
     const int cols = stacked ? 1 : std::max(1, std::min(columns, static_cast<int>(panels.size())));
-    out.commands.push_back("graph combine " + join(names) + ", cols(" + std::to_string(cols) + ") graphregion(fcolor(white)) name(" + name + ", replace)");
+    out.commands.push_back("graph combine " + join(names) + ", cols(" + std::to_string(cols) + ") graphregion(fcolor(white)) name(" + name + ", replace)" +
+                           (of_check && cols == 1 && panels.size() > 2 ? format(" xsize(6) ysize(%.10g) iscale(*0.8)", std::min(20.0, 2.2 * static_cast<double>(panels.size()))) : ""));
   }
   std::size_t length = 1;
   for (const Numbers& c : out.columns) {

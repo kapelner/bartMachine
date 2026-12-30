@@ -3,8 +3,12 @@
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define check_survival_predictions, rclass
     version 14
-    syntax [varlist(default=none min=2 max=2 numeric)] [if] [in] [, *]
+    syntax [varlist(default=none max=2 numeric)] [if] [in] [, *]
     * With the time and the event: new data, the observations chosen. Without it: those of the fit, each predicted by a model of the other folds
+    if `: word count `varlist'' == 1 {
+        display as error "give the time and the event of the new data"
+        exit 102
+    }
     if "`varlist'" == "" {
         if `"`if'`in'"' != "" {
             display as error "if and in choose new data: name their time and event too"

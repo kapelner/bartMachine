@@ -178,8 +178,9 @@ struct Drawing {
   std::vector<std::vector<double>> columns;  // of the same length; NaN: missing
   std::vector<std::string> commands;
 };
-// first: the number of the first panel in the names of the variables, for a drawing that is added to another
-Drawing draw(const std::vector<Json>& parts, const std::string& name, int columns, bool opacity, std::size_t first = 1);
+// first: the number of the first panel in the names of the variables, for a drawing that is added to another. of_check: of a check of a model, where three
+// and more panels one above the other make the graph higher, and a vertical line stands before the bars
+Drawing draw(const std::vector<Json>& parts, const std::string& name, int columns, bool opacity, std::size_t first = 1, bool of_check = false);
 
 std::string number_in_graph(double value);
 
