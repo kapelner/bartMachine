@@ -45,7 +45,7 @@ All that R's bartMachine exports but what the next section lists:
 - `get_error_density`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_count`: not yet in the other languages. Planned (ROADMAP.md).
 - `predict.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_update`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_update`: Shelved: it saves nothing over a new fit with a short burn-in (ROADMAP.md, "Not planned"), so it stays on the branch model-update, in R only.
 - `print.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
 - `summary.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
