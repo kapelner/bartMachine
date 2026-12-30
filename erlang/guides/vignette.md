@@ -565,7 +565,7 @@ PrintTests(bartmachine:check_assumption_independence(CVModel, #{groups => Column
           groups  -0.000748279  NA        0.390  160
      bart_groups   0.019265876  NA        0.575  160
 ```
-<!-- R: 1109 -->
+<!-- R: 1111 -->
 
 There is no evidence of it. A group need not be a predictor: the next data are the scores of 300 students of 30 schools, simulated with a deviation
 for each school (drawn by R and read from the file that R wrote, as the other simulated data of this section). The schools are given only to the test:
@@ -581,7 +581,7 @@ PrintTests(bartmachine:check_assumption_independence(Students, #{groups => Colum
           groups     0.7593042  NA        0.005  300
      bart_groups     0.7672892  NA        0.025  300
 ```
-<!-- R: 1123 -->
+<!-- R: 1125 -->
 
 Both tests reject, each with the smallest $p$ value its permutations allow. The remedy is a random intercept for each school (`random_intercepts`),
 which needs the school as a column of the training data. On every fifth student, held out, it predicts much better:
@@ -602,7 +602,7 @@ io:format("out-of-sample RMSE: plain ~s, random intercepts ~s~n", [Fixed(PlainEr
 ```text
 out-of-sample RMSE: plain 2.616, random intercepts 1.234
 ```
-<!-- R: 1145 -->
+<!-- R: 1147 -->
 
 The other two structures are given in the same way. Here the noise of 200 daily readings of ozone is autocorrelated:
 
@@ -617,7 +617,7 @@ PrintTests(bartmachine:check_assumption_independence(DayModel, #{order => lists:
    durbin_watson     1.0913357  NA 5.000000e-03  200
       bart_order     0.4101098  NA 2.500000e-02  200
 ```
-<!-- R: 1166 -->
+<!-- R: 1168 -->
 
 And the yields of 200 plots of land share a smooth surface over their places, east and north, that the predictors do not know:
 
@@ -632,7 +632,7 @@ PrintTests(bartmachine:check_assumption_independence(Land, #{coordinates => Plac
         morans_i     0.3904200  NA        0.005  200
 bart_coordinates     0.5680455  NA        0.025  200
 ```
-<!-- R: 1181 -->
+<!-- R: 1183 -->
 
 Every test rejects. In R's plots the autocorrelations leave their 95% band at the first lags and fade, the intervals of most schools miss zero, and
 the residuals rise with those of their neighbours. For an order or coordinates, adding the time or the coordinates as predictors lets the model follow
@@ -683,7 +683,7 @@ io:format("sigsq  R-hat ~s  ESS bulk ~s  ESS tail ~s~n", [Fixed(RHatFr, 3), Fixe
 ```text
 sigsq  R-hat 1.177  ESS bulk 16  ESS tail 42
 ```
-<!-- R: 1311 -->
+<!-- R: 1313 -->
 
 `bartmachine:bart_machine_convergence_diagnostics/2`, R's `bart_machine_convergence_diagnostics`, computes the same for the number of leaves of the
 sum of trees in each iteration and for the posterior draws of $f(\mathbf{x})$ at 50 evenly spaced training rows (from the training data, which a model
@@ -707,7 +707,7 @@ Geweke z (within each chain, mean of the first 10% vs the last 50% of the draws)
 WARNING: R-hat > 1.01: the chains do not agree. BART chains mix slowly, and a longer burn-in can predict better or worse:
   compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.
 ```
-<!-- R: 1311 -->
+<!-- R: 1313 -->
 
 Here the chains clearly disagree: 250 burn-in iterations are not enough for chains that start far apart. BART chains mix slowly, so $\hat{R}$ is often
 above 1.01 at the default chain lengths. A longer burn-in and longer chains lower it, but need not lower the error, so compare settings by their error
@@ -732,7 +732,7 @@ io:format("sigsq  rhat ~s  ess_bulk ~s  ess_tail ~s~n", [Fixed(V, 2) || V <- [RH
 ```text
 sigsq  rhat 1.17  ess_bulk 16.20  ess_tail 68.51
 ```
-<!-- R: 1425 -->
+<!-- R: 1427 -->
 
 The first two rows of its `bartmachine:bart_machine_convergence_diagnostics/2`, as R's vignette shows them:
 
@@ -747,7 +747,7 @@ io:format("  rhat ess_bulk ess_tail~n"),
 1 1.17 16.20 68.51
 2 1.05 63.85 596.95
 ```
-<!-- R: 1425 -->
+<!-- R: 1427 -->
 
 The rows are $\sigma^2$ and the number of leaves. The $\hat{R}$ of the number of leaves fell from 1.29 to 1.05 and that of $\sigma^2$ stayed at about
 1.17 (1.18 without thinning), and the effective sample sizes rose (from 16 and 11), with the same 1,000 draws. The chains still do not agree fully, so
@@ -784,7 +784,7 @@ io:format("~s~n", [Ends(CI100, 2)]).
 ```text
 8.75 8.99
 ```
-<!-- R: 1620 -->
+<!-- R: 1622 -->
 
 ```erlang
 {ok, PI100} = bartmachine:calc_prediction_intervals(CVModel, Row100, #{conf_level => 0.95}),
@@ -793,7 +793,7 @@ io:format("~s~n", [Ends(PI100, 2)]).
 ```text
 8.66 9.07
 ```
-<!-- R: 1628 -->
+<!-- R: 1630 -->
 
 The prediction interval is wider, as it has the noise too. `bartmachine:bart_machine_get_posterior/2` returns the draws themselves, a list per row of
 the data, from which any posterior summary can be computed.
@@ -814,7 +814,7 @@ io:format("~s~n", [Show(Covered(CI, FTest))]).
 ```text
 0.9733
 ```
-<!-- R: 1666 -->
+<!-- R: 1668 -->
 
 ```erlang
 {ok, Pred} = bartmachine:calc_prediction_intervals(BartMachineFr, XTest),
@@ -823,7 +823,7 @@ io:format("~s~n", [Show(Covered(Pred, YTest))]).
 ```text
 0.9705
 ```
-<!-- R: 1673 -->
+<!-- R: 1675 -->
 
 The 95% credible intervals contain the true $f(\mathbf{x})$ for 97.33% of the new observations, and the 95% prediction intervals contain the new
 response for 97.05%. The plots show the first 500 of them, against the true $f(\mathbf{x})$ and against $y$; a blue dot is a value inside its
@@ -866,7 +866,7 @@ cross-validated model of the automobile data:
 {ok, CVCalibration} = bartmachine:check_calibration(CVModel, X, #{seed => 1}),
 ok = bartmachine:print(CVCalibration).
 ```
-<!-- R: 1769 -->
+<!-- R: 1771 -->
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
@@ -889,7 +889,7 @@ ok = bartmachine:print(PoissonCalibration),
 Save("calibration_poisson.png", {ok, PoissonPlot}, 800, 600),
 Save("calibration_negative_binomial.png", {ok, NegativeBinomialPlot}, 800, 600).
 ```
-<!-- R: 1790 -->
+<!-- R: 1792 -->
 
 The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
 the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has $p = 0.90$, and the 95% intervals contain 94%.
@@ -915,7 +915,7 @@ gives:
 {ok, PoissonPredictive} = bartmachine:check_posterior_predictive(Poisson, XCount, #{seed => 1}),
 ok = bartmachine:print(PoissonPredictive).
 ```
-<!-- R: 1848 -->
+<!-- R: 1850 -->
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
 (smallest $p$-value 0.79). `statistics` takes other choices, also a function of yours. By default the simulated responses are in sample, since
@@ -935,7 +935,7 @@ io:format("~17s ~11s ~8s ~9s ~3s~n", ["", "log_density", "se", "mean", "n"]),
         lists:zip3(TestColumn([PoissonLog, NegativeLog]), TestColumn([PoissonSe, NegativeSe]), TestColumn([PoissonMean, NegativeMean])))],
 ok.
 ```
-<!-- R: 1868 -->
+<!-- R: 1870 -->
 
 The same seed gives both models the same folds, so the two can be compared row by row: `pointwise` of a result has the log density of every one. The
 negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
@@ -960,7 +960,7 @@ io:format("~27s ~3s ~10s ~7s~n", ["region", "n", "mean_error", "p_value"]),
  || {{Region, Size}, {Error, P}} <- lists:zip(lists:zip(Regions, RegionSizes), lists:zip(TestColumn(RegionErrors), TestColumn(RegionPValues)))],
 ok.
 ```
-<!-- R: 1890 -->
+<!-- R: 1892 -->
 
 The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. `bartmachine:check_calibration/3` finds
 nothing wrong with this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. `search_in` is what finds the region, as the
@@ -982,7 +982,7 @@ NewCars = lists:keyreplace(<<"width">>, 1, WithHorsepower, {<<"width">>, [66, 66
 {ok, Extrapolation} = bartmachine:check_extrapolation(CVModel, X, NewCars),
 ok = bartmachine:print(Extrapolation).
 ```
-<!-- R: 1921 -->
+<!-- R: 1923 -->
 
 The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
 narrow its interval.
@@ -1021,7 +1021,7 @@ io:format("~s~n~s~n", [lists:join(" ", [F || {_, F} <- Top5]), lists:join(" ", [
 horsepower curb_weight width city_mpg length
 0.089 0.089 0.074 0.067 0.061
 ```
-<!-- R: 1983 -->
+<!-- R: 1985 -->
 
 `bartmachine:get_var_counts_over_chain/1` gives the number of splits on each feature in each posterior draw, and
 `bartmachine:get_var_props_over_chain/1` their shares.
@@ -1059,7 +1059,7 @@ p_val =  0.5247525
 p_val =  0.02970297
 p_val =  0.00990099
 ```
-<!-- R: 2093 -->
+<!-- R: 2095 -->
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` ($p = 0.98$) nor `body_style` ($p = 0.52$) has a significant effect at
 the 5% level, and the ten most split-on variables together have an effect ($p = 0.03$), but not a strong one, although they clearly matter. Permuting
@@ -1097,7 +1097,7 @@ io:format("p_val =  ~s~n", [Show(R7(LinearityP))]).
 ```text
 p_val =  0.00990099
 ```
-<!-- R: 2169 -->
+<!-- R: 2171 -->
 
 None of the 100 models built on permuted residuals predicted them as well as the model built on the actual residuals, which gives the smallest $p$
 value possible with 100 permutations, $1/101 < 0.01$. So a linear model misses part of the relationship between the automobile features and the log
@@ -1207,7 +1207,7 @@ p-val for zero-mean noise: 0.94426
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 ```
-<!-- R: 2349 -->
+<!-- R: 2351 -->
 
 The model has the 41 rows with missing values, and $p$ rose from 41 to 50. (For the least-squares estimate of $\sigma^2$ in the summary, a missing
 value is replaced by the mean of its column.) The nine new predictors are a level of `engine_location`, a level of `engine_type` and two levels of
@@ -1234,7 +1234,7 @@ io:format("~s~n", [Ends(CIStar, 2)]).
 ```text
 8.62 8.9
 ```
-<!-- R: 2414 -->
+<!-- R: 2416 -->
 
 ```erlang
 XStarMissing = [case Name of <<"curb_weight">> -> {Name, [nan]}; <<"symboling">> -> {Name, [nan]}; _ -> C end || {Name, _} = C <- XStar],
@@ -1244,7 +1244,7 @@ io:format("~s~n", [Ends(CIStarMissing, 2)]).
 ```text
 8.61 9.31
 ```
-<!-- R: 2422 -->
+<!-- R: 2424 -->
 
 To impute missing values instead, do so before fitting.
 
@@ -1325,7 +1325,7 @@ InformedTest = ReadCSV(filename:join(Data, "friedman_informed_test.csv")),
 1.570589
 1.247462
 ```
-<!-- R: 2608 2617 -->
+<!-- R: 2610 2619 -->
 
 Both models turn off the sparse prior, which is on by default since bartMachine 2.3.0, so that the weights are the only prior information. A correctly
 informed prior improves the predictions substantially. Which predictors matter is often unknown; with `sparse => true` the weights are parameters with
@@ -1340,7 +1340,7 @@ io:format("~s~n", [Show(R7(RMSE(PSparse, YInfTest)))]).
 ```text
 1.230399
 ```
-<!-- R: 2635 -->
+<!-- R: 2637 -->
 
 In R the posterior means of the weights (`bart_machine_sparse$fit$split_probs`) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
 and 0.089 for $x_1$, $x_2$, $x_4$, $x_3$ and $x_5$, and at most 0.007 for the others; the application does not return them. By default the weights of
@@ -1385,7 +1385,7 @@ Groups = [[<<"X1">>, <<"X2">>], [<<"X3">>], [<<"X4">>], [<<"X5">>]],
 1.218388
 1.181743
 ```
-<!-- R: 2757 2768 -->
+<!-- R: 2759 2770 -->
 
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
 prior does.
@@ -1409,7 +1409,7 @@ HeavyTest = ReadCSV(filename:join(Data, "heavy_tailed_test.csv")),
 42.26121
 36.35189
 ```
-<!-- R: 2794 2810 -->
+<!-- R: 2796 2812 -->
 
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
 3% *higher* with the grid. For predictors without heavy tails it was neutral or slightly worse, so it is not the default.
@@ -1436,7 +1436,7 @@ io:format("~s~n", [Show(R7(RMSE(YHatArr, YIntTest)))]).
 ```text
 1.187795
 ```
-<!-- R: 3162 -->
+<!-- R: 3164 -->
 
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
 
@@ -1463,7 +1463,7 @@ io:format("~s~n~p~n", [Show(R7(filelib:file_size(Demo) / 1.0e6)),
 1.29143
 true
 ```
-<!-- R: 3277 -->
+<!-- R: 3279 -->
 
 In a new program:
 
@@ -1475,7 +1475,7 @@ io:format("~s~n", [RVector(FirstFour)]).
 ```text
 11.793451 22.800002 17.371068 4.943553
 ```
-<!-- R: 3200 -->
+<!-- R: 3202 -->
 
 The functions that need the training data, such as `k_fold_cv/3` and `cov_importance_test/3`, take it as an argument, so they work with a model that
 was loaded, given the data. A loaded model predicts and gives intervals, and has its draws of $\sigma^2$ and its trees; what it does not have is the
@@ -1548,7 +1548,7 @@ io:format("bartMachine CV win: k: ~p m: ~p~n", [maps:get(k, PimaBest), maps:get(
 ```text
 bartMachine CV win: k: 2 m: 200
 ```
-<!-- R: 3413 -->
+<!-- R: 3415 -->
 
 R's summary of a classification model gives the largest split $\hat{R}$ of $f(x)$ at 50 training rows and the confusion matrix of the training data,
 with the error rates of the rows and of the columns. `Confusion` makes the same table of other predictions (the out-of-fold ones below):
@@ -1584,7 +1584,7 @@ use errors        0.154         0.165        0.157
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 ```
-<!-- R: 3424 -->
+<!-- R: 3426 -->
 
 The out-of-fold Brier score of each grid point, from the lowest:
 
@@ -1595,7 +1595,7 @@ The out-of-fold Brier score of each grid point, from the lowest:
 2 200 0.1577
 2 50 0.1580
 ```
-<!-- R: 3451 -->
+<!-- R: 3453 -->
 
 With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
 
@@ -1627,7 +1627,7 @@ use errors        0.064         0.326        0.178
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 ```
-<!-- R: 3491 -->
+<!-- R: 3493 -->
 
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:
@@ -1646,7 +1646,7 @@ use errors         0.199          0.302          0.226
 brier_score 0.148596
 log_loss 0.4595751
 ```
-<!-- R: 3521 3531 -->
+<!-- R: 3523 3533 -->
 
 Probabilities of "No" and class labels:
 
@@ -1658,7 +1658,7 @@ io:format("~s~n", [lists:join(" ", [Fixed(P, 3) || P <- PFirstTwo])]).
 ```text
 0.363 0.902
 ```
-<!-- R: 3552 -->
+<!-- R: 3554 -->
 
 ```erlang
 {ok, ClassesFirstTwo} = bartmachine:predict_class(PimaModel, FirstTwo),
@@ -1680,7 +1680,7 @@ Save("cov_test_age.png", bartmachine:plot_cov_importance_test(Age, #{num_rows =>
 ```text
 p_val =  0.07920792
 ```
-<!-- R: 3581 -->
+<!-- R: 3583 -->
 
 ![The test of age](vignette/cov_test_age.png)
 
@@ -1704,7 +1704,7 @@ io:format("~s~n", [Ends(CIFirstTwo, 3)]).
 0.106 0.697
 0.698 0.990
 ```
-<!-- R: 3629 -->
+<!-- R: 3631 -->
 
 `bartmachine:bart_machine_get_posterior/2` returns the draws of the probabilities.
 
@@ -1716,7 +1716,7 @@ the predicted probability of the target level with its observed share:
 ok = bartmachine:print(PimaCalibration),
 Save("calibration_pima.png", {ok, PimaPlot}, 800, 600).
 ```
-<!-- R: 3648 -->
+<!-- R: 3650 -->
 
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
 positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
@@ -1793,7 +1793,7 @@ overlap rule "sd" flags 14 units
       ATT     1.299   0.10657     1.080     1.517       263
       ATC     1.253   0.10702     1.048     1.464       237
 ```
-<!-- R: 3879 -->
+<!-- R: 3881 -->
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here the
 same table:
@@ -1809,7 +1809,7 @@ io:format("~s~n", [RTable(["ATE", "ATT", "ATC"], [{"estimate", EstimateColumn(Es
       ATT  1.299431 0.10657320  1.080369  1.516910       263
       ATC  1.253312 0.10701538  1.048388  1.464290       237
 ```
-<!-- R: 3912 -->
+<!-- R: 3914 -->
 
 `bartmachine:predict/3` gives the individual effects at new rows, and `bartmachine:fit_results/1` those at the training rows (`cate_mean`,
 `cate_lower`, ...).
@@ -1862,7 +1862,7 @@ io:format("~9s ~11s ~9s ~11s~n", ["covariate", "difference", "effect", "bias"]),
                                                       lists:zip(TestColumn(Effects), TestColumn(Biases)))],
 Save("causal_sensitivity.png", {ok, SensitivityPlot}, 800, 600).
 ```
-<!-- R: 3953 3962 3970 -->
+<!-- R: 3955 3964 3972 -->
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
 it is. Before weighting, the means of $x_1$ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves
@@ -1922,7 +1922,7 @@ io:format("~s~n", [lists:join(" ", [Show(T) || T <- First6(Times)])]),
 [io:format("[~b,] ~s~n", [I, lists:join(" ", RColumn(First6([lists:nth(I, Row) || Row <- SurvivalRows]), 3, decimals))]) || I <- [1, 2]],
 ok.
 ```
-<!-- R: 4079 -->
+<!-- R: 4081 -->
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
 grid:
@@ -1937,7 +1937,7 @@ io:format("~s~n", [RTable(["1", "2"], [{"estimate", [Show(V) || V <- MedianEstim
         1       284       210       363
         2       457       301       624
 ```
-<!-- R: 4094 -->
+<!-- R: 4096 -->
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
 
@@ -1951,7 +1951,7 @@ io:format("~s~n", [RTable(["1", "2"], [{"estimate", RColumn(RmstMean, 1, decimal
         1     256.0      15.2     224.5     286.2
         2     300.7      15.4     267.9     327.9
 ```
-<!-- R: 4102 -->
+<!-- R: 4104 -->
 
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the grid
 and over the whole grid (the last row):
@@ -1964,7 +1964,7 @@ io:format("~b average ~s~n", [length(Times) + 1, lists:join(" ", [Show(R7(lists:
 ```text
 21 average 0.6695904 0.6610069 0.5015585 0.8777568
 ```
-<!-- R: 4121 -->
+<!-- R: 4123 -->
 
 Women die at about two thirds of the rate of men.
 
@@ -1974,7 +1974,7 @@ Women die at about two thirds of the rate of men.
 {ok, SurvivalCheck} = bartmachine:check_survival_predictions(Surv, XLung, #{seed => 1}),
 ok = bartmachine:print(SurvivalCheck).
 ```
-<!-- R: 4134 -->
+<!-- R: 4136 -->
 
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
@@ -2025,7 +2025,7 @@ ok.
 [2,] 0.267 0.531 0.700
 
 ```
-<!-- R: 4173 -->
+<!-- R: 4175 -->
 
 ### Recurrent events
 
@@ -2059,7 +2059,7 @@ io:format("~s~n", [RTable(["1", "2", "3"], [{"x", RColumn(lists:sublist(Column(<
         2     0.808        29         2     3.651     0.377     2.955     4.391
         3     0.385        42         1     2.121     0.393     1.281     2.857
 ```
-<!-- R: 4210 -->
+<!-- R: 4212 -->
 
 ## Responses with many zeros
 
@@ -2085,7 +2085,7 @@ io:format("~s~n", [RTable(["1", "2"], [{Header, RColumn(maps:get(Key, HurdlePred
         1     1.379     0.589     2.453         0     9.013     0.745     5.417
         2     3.309     2.354     4.550         0     9.544     0.192     4.102
 ```
-<!-- R: 4244 -->
+<!-- R: 4246 -->
 
 `y_hat` is the posterior mean of $E(y \mid \mathbf{x})$ with its credible interval; the prediction interval of a new response starts at zero for both
 rows. The probability of a zero falls from 0.745 to 0.192 between the two rows.
@@ -2118,7 +2118,7 @@ io:format("~s~n", [RTable(["1 ATE", "2 ATT", "3 ATC"], [{"estimate", EstimateCol
     2 ATT  1.454538 0.1076921  1.247077  1.678727       247
     3 ATC  1.454538 0.1076921  1.247077  1.678727       253
 ```
-<!-- R: 4287 -->
+<!-- R: 4289 -->
 
 The individual effects are all the same:
 
@@ -2129,7 +2129,7 @@ io:format("~s ~s~n", [Show(R7(lists:min(Cate))), Show(R7(lists:max(Cate)))]).
 ```text
 1.454538 1.454538
 ```
-<!-- R: 4305 -->
+<!-- R: 4307 -->
 
 # Calibration and other packages
 
@@ -2158,7 +2158,7 @@ io:format("~s~n", [RVector(FromCsv)]).
 ```text
 11.786411 22.810381 17.655042 4.929971
 ```
-<!-- R: 5061 -->
+<!-- R: 5063 -->
 
 # Discussion
 
