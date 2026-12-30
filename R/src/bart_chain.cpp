@@ -502,7 +502,7 @@ void Chain::sample_tree(int m) {
   Node* root = tree.root;
   set_sums(root, with_sums);
 
-  if (iteration_ <= std::min(s_.num_warm_start, s_.num_burn_in) && weights_.empty()) {  // it ends where a variance forest gives weights
+  if (iteration_ <= std::min(s_.num_warm_start, s_.num_burn_in) && weights_.empty()) {  // a warm start ends where a variance forest gives weights
     grow_from_root(tree);
     return;
   }
@@ -2168,8 +2168,8 @@ void Chain::set_weights(const std::vector<double>& w) {
   if (static_cast<int>(w.size()) != n_) {
     throw std::invalid_argument("the weights have the wrong length");
   }
-  if (s_.log_variance_leaves || s_.log_rate_leaves || (s_.num_warm_start > 0 && iteration_ < 1)) {
-    throw std::invalid_argument("weights cannot be combined with variance or rate leaves or a warm start");
+  if (s_.log_variance_leaves || s_.log_rate_leaves) {
+    throw std::invalid_argument("weights cannot be combined with variance or rate leaves");
   }
   for (double v : w) {
     if (!(v >= 0) || std::isinf(v)) {

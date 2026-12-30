@@ -188,7 +188,7 @@ class Chain {
   // What the trees fit (the response, or the latent variables); the residuals follow it
   const std::vector<double>& working_response() const { return y_trans_; }
   void set_working_response(const std::vector<double>& y);
-  // Record i then has the variance sigma^2 / w_i (w_i >= 0)
+  // Record i then has the variance sigma^2 / w_i (w_i >= 0). There is no warm start from then on, as it has no weights
   void set_weights(const std::vector<double>& w);
   // Rate leaves: record i then has the likelihood lambda_i^(u_i) exp(-v_i lambda_i), lambda_i = exp(the sum of the trees), the working response being
   // -log v_i, for whole numbers u_i >= 0. Without counts every u_i is 1, the likelihood of one exponential time v_i.

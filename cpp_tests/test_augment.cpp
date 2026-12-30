@@ -220,6 +220,10 @@ TEST_CASE("the first part of the burn-in of a heteroskedastic model can be that 
   spec.settings.num_warm_start = 40;
   CHECK(spec.settings.num_constant_variance() == 39);
   CHECK_NOTHROW(bart::build_model(spec, x, d.y, false, 1, nullptr));
+  spec.settings.num_burn_in = 1;  // as short as the chains of a cross-validation can be: no first part, so no warm start
+  CHECK(spec.settings.num_constant_variance() == 0);
+  CHECK_NOTHROW(bart::build_model(spec, x, d.y, false, 1, nullptr));
+  spec.settings.num_burn_in = 40;
   spec.settings.constant_variance_share = 0;
   CHECK_THROWS(bart::build_model(spec, x, d.y, false, 1, nullptr));
   spec.settings.num_warm_start = 0;
