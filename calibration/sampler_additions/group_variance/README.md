@@ -3,7 +3,8 @@
 `sim-grouped` in `calibration/REPORT-extended.md`: 20 groups, intercepts b_g ~ N(0, 1), noise variance 1; the interval of tau^2
 covers 1 in 0.82 (n = 500) and 0.77 (n = 2,000) of 100 replicates (standard error 0.04), and the posterior mean of tau^2 is 1.59
 and 1.60. Run on 2026-12-28 and 29 with commit 875387b5 (engine 2.3.1; the development line is now 2.4.0). No engine code and no default
-was changed.
+was changed for part 1. **Part 2** (below) builds the half-Cauchy prior proposed here as an option that is off by default, and tests it: it repairs
+tau^2, but mixes too slowly with many small groups to become the default as it is.
 
 ## Answer
 
@@ -80,7 +81,7 @@ they hold such a model, and the 13 languages' reference models with random inter
 
 ## Doubts, and what was not run
 
-* The half-Cauchy was not sampled inside the engine, which cannot do it today: its fits are the InvGamma(0.5, 0.05 s0) fits with
+* (Since done, in part 2.) The half-Cauchy was not sampled inside the engine, which could not do it then: its fits are the InvGamma(0.5, 0.05 s0) fits with
   importance weights. That is safe for tau^2 of 1 and 4 (coverage 0.935 to 0.965; effective size of the weights above 870 of 1,000).
   For tau^2 = 0.1 it fell to 2 to 7 in the worst fits, so those rows of `coverage.csv` are not evidence.
 * A smaller prior lets tau^2 come close to 0, where this sampler mixes slowly: with 100 groups of 5 records and tau^2 = 0.1,
@@ -167,3 +168,128 @@ If only 3 fails, it is an option at most. If 1 or 2 fails, neither. If S meets t
 chains lower the RMSE by 1.8% with *today's* prior too: that is the slow mixing of the trees after a burn-in of 250, not that of tau^2. As first written, the rule
 would fail every prior. It now asks that the change of the RMSE with chains 20 times as long differs from P's change by less than 1 percentage point. The trial also
 showed what to expect of H's R-hat of tau^2 with 100 groups of 5 and tau^2 = 0.1: above 1.05 in 12 of 12 fits, effective sample size about 17.
+
+## Results
+
+**The rule is not met, so the half-Cauchy stays an option and does not become the default as it is.** It repairs the interval of tau^2 and the predictions, and does no harm on real data, but it fails the rule on
+mixing with 100 small groups. InvGamma(0.5, 0.05 s0) does not meet the rule either.
+
+| rule | H, half-Cauchy | S, InvGamma(0.5, 0.05 s0) |
+|---|---|---|
+| 1 coverage of tau^2, regression | met: 0.917 to 0.965 in 11 designs | **not met**: 0.885 (0.023) with 5 groups and tau^2 = 4 |
+| 2 predictions, regression | met: RMSE at most 0.06% above P's; intervals the same | met: at most 0.24% above |
+| 3 mixing | **not met**: the largest R-hat of 100 predictions is 0.021 (0.005) above P's with 100 groups and tau^2 = 0.1, 0.036 (0.009) with tau^2 = 0, 0.013 (0.007) with 5 groups and tau^2 = 1, and 0.015 (0.003) with two classes, 100 groups and tau^2 = 0.1; the limit is 0.01. The parts on long chains are met | **not met**, narrowly: 0.013 (0.007) with tau^2 = 0 |
+| 4 two classes and ordinal | **not met by the letter**: with two classes, 20 groups and tau^2 = 0.5 it covers 0.950, P 0.985, a difference of 0.035 where 0.03 is allowed. 0.950 is the nominal level: the rule should have asked for the distance from 0.95. RMSE met (at most 0.1% above) | the same: 0.920 |
+| 5 real data | met | met |
+
+### Regression (n = 500; 360 to 400 replicates with tau^2 = 0.1, else 200; standard errors in brackets; `compare.csv`)
+
+| groups, tau^2 | coverage P | S | H | median width P | S | H | RMSE, S against P | H against P |
+|---|---|---|---|---|---|---|---|---|
+| 5, 0.1 | 0.000 | 0.917 (0.014) | 0.944 (0.012) | 5.87 | 0.87 | 1.01 | 0.0% (0.1) | 0.1% (0.1) |
+| 5, 1 | 0.590 (0.035) | 0.960 (0.014) | 0.950 (0.015) | 8.40 | 3.69 | 5.39 | 0.2% (0.2) | 0.0% (0.2) |
+| 5, 4 | 0.945 (0.016) | 0.885 (0.023) | 0.935 (0.017) | 15.6 | 11.3 | 15.9 | 0.0% (0.2) | -0.1% (0.2) |
+| 20, 0.1 | 0.000 | 0.944 (0.012) | 0.917 (0.015) | 0.86 | 0.23 | 0.23 | -1.8% (0.2) | -1.3% (0.2) |
+| 20, 1 | 0.795 (0.029) | 0.915 (0.020) | 0.930 (0.018) | 2.04 | 1.39 | 1.57 | 0.2% (0.2) | -0.2% (0.2) |
+| 20, 4 | 0.955 (0.015) | 0.930 (0.018) | 0.950 (0.015) | 5.90 | 5.32 | 5.74 | -0.1% (0.2) | -0.2% (0.2) |
+| 100, 0.1 | 0.000 | 0.927 (0.013) | 0.932 (0.013) | 0.28 | 0.18 | 0.20 | -5.5% (0.2) | -5.6% (0.2) |
+| 100, 1 | 0.905 (0.021) | 0.955 (0.015) | 0.950 (0.015) | 0.79 | 0.73 | 0.74 | -0.2% (0.2) | 0.0% (0.2) |
+| 100, 4 | 0.945 (0.016) | 0.960 (0.014) | 0.965 (0.013) | 2.46 | 2.41 | 2.46 | 0.2% (0.2) | 0.0% (0.2) |
+| 100, none (0) | | | | 0.23 | 0.11 | 0.09 | -11.1% (0.2) | -13.8% (0.3) |
+| 20, 0.1, n = 2,000 | 0.000 | 0.935 (0.017) | 0.930 (0.018) | 0.79 | 0.19 | 0.19 | -0.5% (0.2) | -0.3% (0.2) |
+| 20, 1, n = 2,000 | 0.775 (0.030) | 0.945 (0.016) | 0.945 (0.016) | 2.02 | 1.42 | 1.62 | 0.1% (0.2) | 0.1% (0.2) |
+
+The prediction intervals cover 0.944 to 0.949 with every prior, within 0.001 of each other; the credible intervals of f + b cover 0.976 to 0.989. The 95% intervals of the single
+intercepts cover 0.93 to 0.95 with H where tau^2 = 0.1 (P 0.98 to 0.99, too wide), and too little with every prior where few groups have a large tau^2 (0.63 to 0.68 with 5 groups and tau^2 = 4): there the
+mean of the intercepts trades off with the level of the trees.
+
+### Mixing (`compare_mixing.csv`, `compare_long.csv`)
+
+Chains of the study: 4, 1,000 draws in all. R-hat (split, of the ranks) and the bulk effective sample size are the same for tau^2, tau and its logarithm.
+
+| design | share of fits with R-hat of tau^2 above 1.05: P | S | H | effective sample size of tau^2: P | S | H | largest R-hat of 100 predictions, median: P | S | H |
+|---|---|---|---|---|---|---|---|---|---|
+| 100 groups of 5, 0.1 | 5% | 75% | 95% | 246 | 51 | **14** | 1.29 | 1.30 | 1.31 |
+| 100 groups of 5, 0 | 1% | 55% | 100% | 289 | 69 | 7 | 1.29 | 1.31 | 1.33 |
+| 20 groups of 25, 0.1 | 0% | 3% | 43% | 705 | 261 | 88 | 1.32 | 1.32 | 1.32 |
+| 5 groups of 100, 0.1 | 12% | 12% | 42% | 654 | 280 | 89 | 1.33 | 1.33 | 1.33 |
+| 100 groups of 5, 1 | 5% | 14% | 13% | 245 | 192 | 178 | 1.31 | 1.30 | 1.31 |
+| two classes, 100 groups of 10, 0.1 | 14% | 82% | 85% | 131 | 40 | 27 | 1.05 | 1.06 | 1.07 |
+
+Is it harmful? **To the accuracy of the predictions, no; to the lower end of the interval of tau^2, yes; to R-hat of the predictions, a little.** Chains 20 times as long lower the RMSE by 2.8% (0.3) with H and by 2.7% (0.3)
+with P (100 groups, 60 data sets), and by 2.9% and 3.4% (0.4 each) with 20 groups (40 data sets): that gain is of the trees. The coverage of tau^2 does not change (0.967 both; 0.825 both). But the
+lower end of H's interval falls by a factor of 2.6 on average (exp(-0.94)) with 100 groups, so at the default length it is not a reliable number. The largest R-hat of
+the predictions is above 1.25 with every prior, from the trees; H adds 0.02 to that.
+
+**Would a known remedy help?** Yes for many small groups, by a simulation without BART (`remedy.R`: y - f and the noise variance known, 100 data sets; nothing of it is in the engine). Parameter expansion
+(Gelman 2006), the same prior with b_g = xi eta_g, raises the median effective sample size of tau^2 from 33 to 276 (100 groups of 5, tau^2 = 0.1) and from 7 to 238 (tau^2 = 0); no fit, or 1%, has an R-hat above 1.05,
+against 69% and 100%. So the slowness is mostly that of the intercepts and tau^2 drawn in turn. But with 5 groups of 100 records it is worse, 114 against 408. Interweaving, which does today's step and a rescaling step in
+every sweep, is meant to have the better of both; it was not simulated. In the engine the trees slow tau^2 further (14, not 33, in the first design), so the gain there may be smaller.
+
+### Two classes and ordinal responses (n = 1,000, 200 replicates; A = 1)
+
+Today's fixed rate of 1 has the defect when the groups differ little, and hardly with tau^2 = 0.5:
+
+| response, groups, tau^2 | coverage P | S | H | RMSE of the probabilities, S against P | H against P |
+|---|---|---|---|---|---|
+| two classes, 20, 0.1 | 0.160 (0.026) | 0.980 (0.010) | 0.955 (0.015) | -0.5% (0.3) | -0.2% (0.3) |
+| two classes, 100, 0.1 | 0.255 (0.031) | 0.955 (0.015) | 0.930 (0.018) | -1.7% (0.2) | -1.4% (0.2) |
+| two classes, 20, 0.5 | 0.985 (0.009) | 0.920 (0.019) | 0.950 (0.015) | 0.2% (0.2) | 0.1% (0.2) |
+| two classes, 100, 0.5 | 0.945 (0.016) | 0.910 (0.020) | 0.940 (0.017) | 0.0% (0.1) | 0.1% (0.1) |
+| 4 levels, 20, 0.1 | 0.110 (0.022) | 0.970 (0.012) | 0.945 (0.016) | -0.4% (0.2) | -0.1% (0.2) |
+| 4 levels, 100, 0.1 | 0.245 (0.030) | 0.945 (0.016) | 0.930 (0.018) | -0.9% (0.2) | -0.8% (0.2) |
+| 4 levels, 20, 0.5 | 0.965 (0.013) | 0.960 (0.014) | 0.965 (0.013) | -0.1% (0.2) | -0.4% (0.2) |
+| 4 levels, 100, 0.5 | 0.915 (0.020) | 0.940 (0.017) | 0.925 (0.019) | -0.1% (0.1) | -0.1% (0.1) |
+
+### Real data (5 times 10-fold cross-validation, the same folds; `real_data.csv`)
+
+No prior is visibly better: the change against P is at most 0.13% on every data set. All data are from R packages under the GPL. The standard errors treat the 50 folds as independent, which repeated cross-validation makes too small.
+
+| data (package) | records, groups | measure | P | S against P | H against P | coverage of prediction intervals P / S / H |
+|---|---|---|---|---|---|---|
+| nlschools (MASS) | 2,287, 133 classes | RMSE | 6.445 | -0.02% (0.02) | -0.02% (0.03) | 0.950 / 0.951 / 0.950 |
+| MathAchieve (nlme) | 7,185, 160 schools | RMSE | 6.039 | 0.01% (0.01) | 0.01% (0.01) | 0.964 / 0.964 / 0.964 |
+| Wages (plm) | 4,165, 595 persons | RMSE | 0.1674 | -0.04% (0.09) | -0.01% (0.12) | 0.950 / 0.949 / 0.948 |
+| sleepstudy (lme4) | 180, 18 subjects | RMSE | 33.22 | 0.13% (0.08) | 0.10% (0.06) | 0.943 / 0.943 / 0.942 |
+| ohio (geepack), two classes | 2,148, 537 children | log loss | 0.3438 | -0.05% (0.10) | 0.03% (0.11) | |
+| soup (ordinal), 6 levels | 1,847, 185 respondents | log loss | 1.442 | -0.01% (0.04) | -0.01% (0.04) | |
+
+### Is the option right?
+
+* `exact_tau.R` with the half-Cauchy: 32 chains of 200,000 draws put the exact quantiles of tau^2 at the right place to within 0.0009, largest |z| 1.6 of 14 (`exact_half_cauchy.csv`). With a deliberately wrong
+  auxiliary draw (its shape 1/2 instead of 1) the same check gives |z| of 90 to 481 (`exact_half_cauchy_wrong.csv`).
+* `cpp_tests/test_augment.cpp`: with weights of 0 the draws of tau must follow its prior, whose quantiles are known. The wrong version fails 10 of its comparisons.
+* Off, nothing changes: `scripts/dev/run bit-identity 875387b5 tree` finds no difference, with new fits with random intercepts for a regression, two classes and an ordinal response. No random number is drawn for the
+  option when it is off.
+
+### Against the predictions
+
+Right: the coverage of H, the gain of 5% with 100 groups of 5, the slow mixing, nothing on the real data. Wrong: I expected the defect with two classes and tau^2 = 0.1 to be milder (coverage of 0.3 to 0.7; it is 0.11 to
+0.26), and R-hat of the predictions to be the same as P's.
+
+### Recommendation
+
+An option now, not the default. The prior itself is good enough; what is in the way is how it is sampled. The next step would be to build interweaving (or expansion) for it, about one more pass over the groups per sweep, and to repeat the mixing designs; if rule 3 is then met, the half-Cauchy
+is my proposal for the default. Rule 4 should then be judged by the distance from 0.95. Until then, a user who wants tau^2 itself, or has many small groups that differ little, gains from the option, with longer chains
+(`thin`) if the lower end of the interval matters.
+
+If it becomes a public option, one argument would do: `random_intercepts_prior = c("inverse-gamma", "half-cauchy")`, after `random_intercepts`, without a scale (it is sqrt(s0), and 1 for classes), the
+same in all 13 languages; the model must keep it, so that refits have it too, as the experimental option does.
+
+### Doubts, and what was not run
+
+* 360 and 372 instead of 400 replicates in two designs (the time limit of a chunk). H covers 0.917 (0.015) with 20 groups and tau^2 = 0.1, somewhat below 0.95; longer chains do not change it.
+* With tau^2 = 0 no interval of a positive parameter can cover, so that design is about the predictions only.
+* A = sqrt(s0) follows the residual variance of a linear regression, which also holds the nonlinear part of f. It was not varied here; the reference without BART says that a half-t3 or a uniform prior would do the same from 20 groups on.
+* `predict()` of a new group adds tau^2 to the variance; its intervals were not studied. Nor were groups of very different sizes, quantile models and models with a linear part, though all of them use the same draw.
+
+| file of part 2 | what |
+|---|---|
+| `compare.R`, `compare_tables.R` | the fits with the three priors on the same data, and the tables |
+| `compare.csv`, `compare_mixing.csv`, `compare_long.csv` | coverage and predictions; R-hat and effective sample sizes; the long chains |
+| `real_data.R`, `real_data.csv` | the cross-validation |
+| `exact_half_cauchy.csv`, `exact_half_cauchy_wrong.csv` | the exact check, and of the wrong version |
+| `remedy.R`, `remedy.csv` | the simulation of parameter expansion, without BART |
+
+Gelman, A. (2006). Prior distributions for variance parameters in hierarchical models. Bayesian Analysis 1(3), 515-534.
+Wand, M. P., Ormerod, J. T., Padoan, S. A. and Frühwirth, R. (2011). Mean field variational Bayes for elaborate distributions. Bayesian Analysis 6(4), 847-900.
