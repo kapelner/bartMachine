@@ -17,6 +17,7 @@ from . import plots as _plots
 from ._checks import (HOMOSKEDASTICITY_TESTS, INDEPENDENCE_TESTS, AssumptionCheck, check_of, codes_of_groups, codes_of_tests, draw_or_warn, error_normality, glance_of,
                       summary_values_of, with_hetero_plot)
 from ._data import Table, given_table, new_table, response, training_table
+from ._model_checks import ModelChecks
 
 Floats = NDArray[np.float64]
 Ints = NDArray[np.int32]
@@ -271,7 +272,7 @@ class ConvergenceDiagnostics:
         return self.results[name]
 
 
-class BartMachine:
+class BartMachine(ModelChecks):
     """A fitted model, made by :func:`bart_machine`, :func:`bart_machine_load` or :func:`from_bytes`.
 
     It cannot be changed and can be used by several threads at once. New data, ``X`` in the methods, are a DataFrame or a dict with the columns of
@@ -625,6 +626,11 @@ class BartMachine:
         if verbose:
             _warn_of_new_data(self._core, X)
         return table
+
+    def _labels_of_checks(self) -> Sequence[Any] | None:
+        if not self.classification:
+            return None
+        return (0, 1) if self._classes is None else self._classes
 
     def predict(self, X: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
         """The posterior mean at each row: of the response or, for classification, of the probability of ``classes[1]``.

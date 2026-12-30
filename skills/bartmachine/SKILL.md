@@ -66,6 +66,12 @@ work since 2.3.0 (`?bartMachine_multiclass`, recipe 2).
     by default. Its error is the check loss (`bart_predict_for_test_data()`, `k_fold_cv(quantile = )`). It has no prediction intervals: for an
     interval that contains a new `y` with probability 0.9, fit `quantile = 0.05` and `quantile = 0.95`, and check the
     coverage on held-out rows: with few rows (some hundreds) it can be well below.
+15. **Check the model before you report its numbers** (2.4.0), by rows it did not see (out-of-fold by default, or `new_data`): `check_calibration(fit)` before probabilities or
+    prediction intervals, `check_systematic_error_regions(fit)` for where it predicts too low or too high, `check_extrapolation(fit, new_data)` before predicting rows that may be
+    unlike the training data, `check_posterior_predictive(fit)` for whether the kind of model suits the response (the zeros and the spread of counts), `log_predictive_density()` to
+    choose between models of the same response, `check_survival_predictions()` for survival models and `check_causal_assumptions()` before an effect is reported. Each refits the
+    model 5 times, but the extrapolation and posterior predictive checks. Report what a check finds, also when it is against the model: with many rows a small p-value can be a deviation too small
+    to matter, and with few rows a large one is no proof, so look at the sizes (coverage, `mean_error`) too.
 
 ## Recipes
 
@@ -88,6 +94,7 @@ checks, so they match the current version:
 | Many zeros plus positive values | 13 | `bart_machine_hurdle` |
 | A quantile instead of the mean | 14 | `bartMachine(quantile = )`, `bart_predict_for_test_data`, `k_fold_cv` |
 | Counts, with exposures | 15 | `bart_machine_count` (2.4.0) |
+| Check a model before its numbers are reported | 16 | `check_calibration`, `check_systematic_error_regions`, `check_extrapolation`, `check_posterior_predictive`, `log_predictive_density`, `check_survival_predictions`, `check_causal_assumptions` (2.4.0) |
 
 ## Other languages
 

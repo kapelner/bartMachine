@@ -1,6 +1,7 @@
 // The compiled part of the package: the engine's C++ interface (bart.hpp) for the Python code beside it, which has checked and converted the
 // arguments. A table is a list with a tuple per column: (name, float64 array), or (name, int32 array of codes, list of levels).
 #include "bart_extended_models.hpp"
+#include "bart_model_checks.hpp"
 #include "bart_option_names.hpp"
 #include "bart_plot.hpp"
 #include "bart_wrapper_models.hpp"
@@ -265,10 +266,14 @@ py::dict default_wrapper_options() {
   return out;
 }
 
-// Results as a list of (name, array): an array has the dimensions of the result, column-major
+// Results as a list of (name, array): an array has the dimensions of the result, column-major. Texts, of the checks of models only, are a list of str
 py::list results(const bart::Results& r) {
   py::list out;
   for (const bart::NamedArray& a : r) {
+    if (!a.texts.empty()) {
+      out.append(py::make_tuple(a.name, a.texts));
+      continue;
+    }
     std::vector<py::ssize_t> shape(a.dim.begin(), a.dim.end());
     py::array_t<double, py::array::f_style> values(shape);
     std::copy(a.values.begin(), a.values.end(), values.mutable_data());
@@ -303,9 +308,15 @@ bart::Results results_of(const py::list& given) {
   bart::Results r;
   for (const py::handle item : given) {
     const auto entry = py::cast<py::tuple>(item);
-    const auto values = py::cast<py::array_t<double, py::array::f_style | py::array::forcecast>>(entry[1]);
     bart::NamedArray a;
     a.name = py::cast<std::string>(entry[0]);
+    if (py::isinstance<py::list>(entry[1])) {
+      a.texts = py::cast<std::vector<std::string>>(entry[1]);
+      a.dim = {static_cast<int>(a.texts.size())};
+      r.push_back(std::move(a));
+      continue;
+    }
+    const auto values = py::cast<py::array_t<double, py::array::f_style | py::array::forcecast>>(entry[1]);
     a.values.assign(values.data(), values.data() + values.size());
     for (py::ssize_t d = 0; d < values.ndim(); d++) {
       a.dim.push_back(static_cast<int>(values.shape(d)));
@@ -515,6 +526,77 @@ std::vector<bart::AssumptionTest> tests_of(const std::vector<int>& codes) {
     out.push_back(static_cast<bart::AssumptionTest>(code));
   }
   return out;
+}
+
+// A model of any kind, for the checks of models
+bart::AnyModel any_model(const py::object& model) {
+  if (py::isinstance<bart::BartModel>(model)) return py::cast<const bart::BartModel&>(model);
+  if (py::isinstance<bart::ExtendedModel>(model)) return py::cast<const bart::ExtendedModel&>(model);
+  if (py::isinstance<bart::Multiclass>(model)) return py::cast<const bart::Multiclass&>(model);
+  if (py::isinstance<bart::WrapperModel>(model)) return py::cast<const bart::WrapperModel&>(model);
+  return py::cast<const bart::BcfModel&>(model);
+}
+
+// A table with its number of rows, or None
+std::optional<Data> optional_data(const py::object& table) {
+  if (table.is_none()) {
+    return std::nullopt;
+  }
+  const auto pair = py::cast<py::tuple>(table);
+  return std::make_optional<Data>(py::cast<py::list>(pair[0]), py::cast<int>(pair[1]));
+}
+
+// The checks of models by the names of R's functions
+bart::Results check_model(const std::string& check, const bart::AnyModel& model, const bart::Table* training, const bart::CheckOptions& o, int num_threads,
+                          const bart::ShareDone& progress) {
+  if (check == "check_calibration") return bart::check_calibration(model, training, o, num_threads, progress);
+  if (check == "log_predictive_density") return bart::log_predictive_density(model, training, o, num_threads, progress);
+  if (check == "check_posterior_predictive") return bart::check_posterior_predictive(model, training, o, num_threads, progress);
+  if (check == "check_survival_predictions") return bart::check_survival_predictions(model, training, o, num_threads, progress);
+  if (check == "check_causal_assumptions") return bart::check_causal_assumptions(model, training, o, num_threads, progress);
+  if (check == "check_systematic_error_regions") return bart::check_systematic_error_regions(model, training, o, num_threads, progress);
+  if (check == "check_extrapolation") return bart::check_extrapolation(model, training, o, num_threads);
+  throw std::invalid_argument("there is no check " + check);
+}
+
+// What the user gave of the arguments of the checks but the tables; the rest keeps the engine's defaults
+bart::CheckOptions check_options(const py::dict& given) {
+  bart::CheckOptions o;
+  std::size_t known = 0;
+  const auto set = [&](const char* name, auto& to) {
+    if (given.contains(name)) {
+      to = py::cast<std::decay_t<decltype(to)>>(given[name]);
+      known++;
+    }
+  };
+  set("new_y", o.new_y);
+  set("new_exposure", o.new_exposure);
+  set("new_y_upper", o.new_y_upper);
+  set("new_time", o.new_time);
+  set("new_event", o.new_event);
+  set("k_folds", o.k_folds);
+  set("folds_vec", o.folds_vec);
+  set("conf_level", o.conf_level);
+  set("seed", o.seed);
+  o.has_seed = given.contains("seed");
+  set("num_bins", o.num_bins);
+  set("statistics", o.statistics);
+  set("statistic_names", o.statistic_names);
+  set("out_of_fold", o.out_of_fold);
+  set("num_draws", o.num_draws);
+  set("times", o.times);
+  set("num_groups", o.num_groups);
+  set("log_scale", o.log_scale);
+  set("estimand", o.estimand);
+  set("model_propensity", o.model_propensity);
+  set("propensity", o.propensity);
+  set("max_depth", o.max_depth);
+  set("min_size", o.min_size);
+  set("num_sign_flips", o.num_sign_flips);
+  if (known != given.size()) {
+    throw std::invalid_argument("an unknown argument of a check of a model");
+  }
+  return o;
 }
 
 py::array_t<double, py::array::f_style> f_array(std::vector<py::ssize_t> shape) { return py::array_t<double, py::array::f_style>(shape); }
@@ -1505,6 +1587,42 @@ PYBIND11_MODULE(_core, m) {
       .def("summary_text", &bart::BcfModel::summary_text)
       .def("new_data_warning",
            [](const bart::BcfModel& model, const py::list& columns, int num_rows) { return model.new_data_warning(Data(columns, num_rows).table); });
+
+  // ---- The checks of fitted models: R's check_calibration() and its relatives
+
+  m.def("check_model", [](const std::string& check, const py::object& model, const py::object& training, const py::object& new_data, const py::object& search_in,
+                          const py::dict& given, int num_threads, const py::object& progress) {
+    const std::optional<Data> fitted_to = optional_data(training), predicted = optional_data(new_data), searched = optional_data(search_in);
+    bart::CheckOptions o = check_options(given);
+    o.new_data = predicted ? &predicted->table : nullptr;
+    o.search_in = searched ? &searched->table : nullptr;
+    const bart::AnyModel any = any_model(model);
+    return results(run([&] { return check_model(check, any, fitted_to ? &fitted_to->table : nullptr, o, num_threads, with_lock(progress)); }));
+  });
+  m.def("finish_posterior_predictive", [](const py::list& unfinished, const std::vector<double>& observed, const std::vector<double>& replicated) {
+    return results(bart::finish_posterior_predictive(results_of(unfinished), observed, replicated));
+  });
+  m.def("check_text", [](const py::list& check, int digits) { return bart::check_text(results_of(check), digits); });
+  m.def("check_figures", [](const py::list& check) {
+    const bart::Results r = results_of(check);
+    std::vector<bart::plot::Figure> out;
+    for (int i = 0; i < bart::num_check_figures(r); i++) {
+      out.push_back(bart::check_figure(r, i));
+    }
+    return out;
+  });
+  m.def("default_check_options", [] {
+    const bart::CheckOptions o;
+    py::dict out;
+    out["k_folds"] = o.k_folds;
+    out["num_bins"] = o.num_bins;
+    out["num_draws"] = o.num_draws;
+    out["num_groups"] = o.num_groups;
+    out["log_scale"] = o.log_scale;
+    out["max_depth"] = o.max_depth;
+    out["num_sign_flips"] = o.num_sign_flips;
+    return out;
+  });
 
   // ---- Figures: a description of each plot of the R package, which Python draws with matplotlib, and its pixels without
 

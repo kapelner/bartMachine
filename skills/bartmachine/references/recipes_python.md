@@ -219,3 +219,22 @@ print(counts)                                                    # R's text: the
 cp = counts.predict(X.iloc[test], exposure=10)                   # of a new count over 10 years: mean, lower, upper, pi_lower, pi_upper, prob_zero
 assert np.all((cp["pi_lower"] <= cp["mean"]) & (cp["mean"] <= cp["pi_upper"]))
 ```
+
+## 15. Checking a model before its numbers are reported
+
+```python
+fit = bartmachine.bart_machine(X.iloc[train], y[train], seed=1, num_trees=50)
+calibration = fit.check_calibration(X.iloc[train], seed=1, plot=False)     # by 5 folds, for which the model is refitted: do its prediction intervals contain
+print(calibration)                                                         # the share that they state? Of classes: are the probabilities right? Small p-values: no
+print(pd.DataFrame(calibration.coverage).query("level in (0.5, 0.8, 0.95)"))
+fit.check_calibration(new_data=X.iloc[test], new_y=y[test], plot=False)    # with held-out rows nothing is refitted
+print(fit.check_systematic_error_regions(X.iloc[train], seed=1, plot=False))   # where the predictions are too low (mean_error > 0) or too high
+beyond = fit.check_extrapolation(X.iloc[train], X.iloc[test].assign(x1=2.0), plot=False)   # which new rows are unlike the training data
+assert all("x1" in names for names in beyond.table["outside"])
+poisson = bartmachine.bart_machine_count(X.iloc[train], claims[train], exposure=years[train], seed=1, num_trees=50)
+print(poisson.check_posterior_predictive(X.iloc[train], statistics={"share_zeros": "share_zeros", "above_9": lambda v: np.mean(v > 9)}, seed=1, plot=False))
+a, b = (m.log_predictive_density(X.iloc[train], seed=1).pointwise for m in (counts, poisson))   # the same seed: the same folds
+print((a - b).sum(), "se", np.sqrt(len(a)) * (a - b).std(ddof=1))          # above 0: the first predicts better; within about 2 se: no difference to speak of
+print(surv.check_survival_predictions(X, seed=1, plot=False))              # concordance, Brier score, observed and expected events by risk group
+print(causal.check_causal_assumptions(X, seed=1, plot=False))              # overlap, balance, and how strong a confounder would explain the effect away
+```

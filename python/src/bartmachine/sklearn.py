@@ -15,6 +15,7 @@ from sklearn.utils.validation import check_is_fitted, validate_data
 
 from ._data import _is_frame
 from ._model import BartMachine, _threads, bart_machine
+from ._model_checks import ModelCheck
 
 __all__ = ["BartClassifier", "BartRegressor"]
 
@@ -132,6 +133,29 @@ class _Bart(BaseEstimator):  # type: ignore[misc]
         check_is_fitted(self)
         return self.model_.calc_credible_intervals(self._validated(X), conf_level=conf_level, num_threads=self._num_threads())
 
+    def _check(self, name: str, X: Any, new_data: Any, given: dict[str, Any]) -> ModelCheck:
+        """A check of the model. The data are checked as those of the predictions, so that a matrix or a DataFrame of the fit is taken as there"""
+        check_is_fitted(self)
+        X, new_data = (None if data is None else self._validated(data) for data in (X, new_data))
+        check: ModelCheck = getattr(self.model_, name)(X, **{"num_threads": self._num_threads(), **given}, **({} if new_data is None else {"new_data": new_data}))
+        return check
+
+    def check_calibration(self, X: Any = None, *, new_data: Any = None, **options: Any) -> ModelCheck:
+        """See :meth:`bartmachine.BartMachine.check_calibration`, whose other parameters are the options. X: the data of ``fit``."""
+        return self._check("check_calibration", X, new_data, options)
+
+    def log_predictive_density(self, X: Any = None, *, new_data: Any = None, **options: Any) -> ModelCheck:
+        """See :meth:`bartmachine.BartMachine.log_predictive_density`, whose other parameters are the options. X: the data of ``fit``."""
+        return self._check("log_predictive_density", X, new_data, options)
+
+    def check_systematic_error_regions(self, X: Any = None, *, new_data: Any = None, **options: Any) -> ModelCheck:
+        """See :meth:`bartmachine.BartMachine.check_systematic_error_regions`, whose other parameters are the options. X: the data of ``fit``."""
+        return self._check("check_systematic_error_regions", X, new_data, options)
+
+    def check_extrapolation(self, X: Any, new_data: Any, **options: Any) -> ModelCheck:
+        """See :meth:`bartmachine.BartMachine.check_extrapolation`, whose other parameters are the options. X: the data of ``fit``."""
+        return self._check("check_extrapolation", X, new_data, options)
+
     @property
     def feature_importances_(self) -> NDArray[np.float64]:
         """The share of the splits on every column of X; the features of a factor are added up."""
@@ -161,6 +185,10 @@ class BartRegressor(RegressorMixin, _Bart):  # type: ignore[misc]
     def predict(self, X: Any) -> NDArray[np.float64]:
         check_is_fitted(self)
         return self.model_.predict(self._validated(X), num_threads=self._num_threads())
+
+    def check_posterior_predictive(self, X: Any, **options: Any) -> ModelCheck:
+        """See :meth:`bartmachine.BartMachine.check_posterior_predictive`, whose other parameters are the options. X: the data of ``fit``."""
+        return self._check("check_posterior_predictive", X, None, options)
 
     def calc_prediction_intervals(self, X: Any, conf_level: float = 0.95) -> NDArray[np.float64]:
         """See :meth:`bartmachine.BartMachine.calc_prediction_intervals`."""
