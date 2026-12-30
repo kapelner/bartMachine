@@ -481,7 +481,8 @@ func BartMachineCV(ctx context.Context, x *bartmachine.Table, y []float64, o fun
 		}
 	}
 	out.Best = grid[best]
-	final := o(4)
+	final := o(0) // four chains on four threads, as R's default on four cores
+	final.NumThreads = 4
 	final.K, final.Nu, final.Q, final.Alpha, final.NumTrees = out.Best.K, out.Best.Nu, out.Best.Q, out.Best.Alpha, out.Best.NumTrees
 	out.Model = Must(bartmachine.BartMachine(ctx, x, bartmachine.Values(y), final))
 	return out
@@ -1103,6 +1104,13 @@ checking := bartmachine.DefaultCalibrationOptions()
 checking.Seed = bartmachine.Seed(1)
 fmt.Println(Must(bartMachineCV.Model.CheckCalibration(ctx, x, checking)))
 ```
+```text
+      test  statistic df   p_value   n
+1 location  0.6240070 NA 0.5326230 160
+2   spread -0.7411229 NA 0.4586189 160
+3 skewness -1.0195363 NA 0.3079484 160
+4  omnibus  1.9781021  3 0.5769641 160
+```
 <!-- R: 1769 -->
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
@@ -1118,14 +1126,22 @@ vary more than a Poisson distribution allows:
 ```go
 countData := ReadCSV(filepath.Join(data, "counts.csv"))
 xCount, yCount := countData.Without("y").Table(), countData.Column("y").Numbers
-poisson := Must(bartmachine.BartMachineCount(ctx, xCount, yCount, options(1, 4), nil))
+// NumChains 0 and four threads, as R's default on four cores: four chains, and one chain in the models of the checks' folds
+poisson := Must(bartmachine.BartMachineCount(ctx, xCount, yCount, options(1, 0, onFourThreads), nil))
 overdispersed := bartmachine.DefaultWrapperOptions()
 overdispersed.Family = bartmachine.NegativeBinomial
-negativeBinomial := Must(bartmachine.BartMachineCount(ctx, xCount, yCount, options(1, 4), overdispersed))
+negativeBinomial := Must(bartmachine.BartMachineCount(ctx, xCount, yCount, options(1, 0, onFourThreads), overdispersed))
 calibration := Must(poisson.CheckCalibration(ctx, xCount, checking))
 fmt.Println(calibration)
 SavePNG("calibration_poisson.png", calibration.Figure, nil, 800, 600)
 SavePNG("calibration_negative_binomial.png", Must(negativeBinomial.CheckCalibration(ctx, xCount, checking)).Figure, nil, 800, 600)
+```
+```text
+      test  statistic df      p_value   n
+1 location  -4.568419 NA 4.914175e-06 400
+2   spread  18.590045 NA 3.868561e-77 400
+3 skewness  -2.962469 NA 3.051826e-03 400
+4  omnibus 375.236431  3 5.113164e-81 400
 ```
 <!-- R: 1790 -->
 
@@ -1153,6 +1169,13 @@ simulating := bartmachine.DefaultPosteriorPredictiveOptions()
 simulating.Seed = bartmachine.Seed(1)
 fmt.Println(Must(poisson.CheckPosteriorPredictive(ctx, xCount, simulating)))
 ```
+```text
+    statistic  observed      mean     lower     upper p_value num_draws
+1 share_zeros  0.192500  0.048510  0.027500  0.070000   0.000      1000
+2    variance 33.962249 17.657941 13.679826 22.223800   0.000      1000
+3    skewness  2.358803  2.513833  1.697597  3.802644   0.878      1000
+4         max 42.000000 34.873000 24.000000 50.000000   0.332      1000
+```
 <!-- R: 1848 -->
 
 The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
@@ -1165,9 +1188,20 @@ give to each held-out response; higher is better. The Poisson model comes first,
 ```go
 comparing := bartmachine.DefaultLogPredictiveDensityOptions()
 comparing.Seed = bartmachine.Seed(1)
-for _, model := range []*bartmachine.WrapperModel{poisson, negativeBinomial} {
-	fmt.Println(Must(model.LogPredictiveDensity(ctx, xCount, comparing)))
+poissonDensity := Must(poisson.LogPredictiveDensity(ctx, xCount, comparing)).Table
+negativeBinomialDensity := Must(negativeBinomial.LogPredictiveDensity(ctx, xCount, comparing)).Table
+logDensity := columnOfTests([]float64{poissonDensity.LogDensity[0], negativeBinomialDensity.LogDensity[0]})
+densitySE := columnOfTests([]float64{poissonDensity.SE[0], negativeBinomialDensity.SE[0]})
+meanDensity := columnOfTests([]float64{poissonDensity.Mean[0], negativeBinomialDensity.Mean[0]})
+fmt.Printf("%17s %11s %8s %9s %3s\n", "", "log_density", "se", "mean", "n")
+for i, name := range []string{"poisson", "negative_binomial"} {
+	fmt.Printf("%17s %11s %8s %9s %3d\n", name, logDensity[i], densitySE[i], meanDensity[i], poissonDensity.N[0])
 }
+```
+```text
+                  log_density       se      mean   n
+          poisson   -1447.268 60.90164 -3.618170 400
+negative_binomial   -1058.751 21.03030 -2.646878 400
 ```
 <!-- R: 1868 -->
 
@@ -1186,7 +1220,7 @@ $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
 ```go
 regionData := ReadCSV(filepath.Join(data, "error_regions.csv"))
 xRegion, yRegion := regionData.Without("x2", "x3", "y").Table(), bartmachine.Values(regionData.Column("y").Numbers)
-withoutX2X3 := Must(bartmachine.BartMachine(ctx, xRegion, yRegion, options(1, 4)))
+withoutX2X3 := Must(bartmachine.BartMachine(ctx, xRegion, yRegion, options(1, 0, onFourThreads)))
 searching := bartmachine.DefaultSystematicErrorRegionsOptions()
 searching.SearchIn, searching.Seed = regionData.Without("y").Table(), bartmachine.Seed(1)
 regions := Must(withoutX2X3.CheckSystematicErrorRegions(ctx, xRegion, searching)).Table
@@ -1195,6 +1229,13 @@ fmt.Printf("%27s %3s %10s %7s\n", "region", "n", "mean_error", "p_value")
 for i, region := range regions.Region {
 	fmt.Printf("%27s %3d %10s %7s\n", region, regions.N[i], meanErrors[i], pValues[i])
 }
+```
+```text
+                     region   n mean_error p_value
+  x2 > 0.7776 & x3 > 0.6982  29  2.7422578   0.005
+x2 <= 0.7776 & x3 <= 0.8824 345 -0.2106883   0.145
+ x2 <= 0.7776 & x3 > 0.8824  43  0.2661251   0.970
+ x2 > 0.7776 & x3 <= 0.6982  83 -0.1460732   1.000
 ```
 <!-- R: 1890 -->
 
@@ -1217,6 +1258,12 @@ newCars := automobile.Rows(complete[:3]).Without("log_price")
 copy(newCars.Column("horsepower").Numbers, []float64{100, 200, 600})
 copy(newCars.Column("width").Numbers, []float64{66, 66, 90})
 fmt.Println(Must(bartMachineCV.Model.CheckExtrapolation(ctx, x, newCars.Table(), nil)))
+```
+```text
+  dissimilarity flagged nearest           outside
+1    0.02560638   FALSE       1                  
+2    0.67449839   FALSE       2                  
+3    3.98780650    TRUE      77 width, horsepower
 ```
 <!-- R: 1921 -->
 
@@ -1461,7 +1508,7 @@ bartMachine v2.4.0 for regression
 
 Missing data feature ON
 training data size: n = 201 and p = 50 
-built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
+built in 0 secs on 4 cores, 50 trees, 250 burn-in and 1000 post. samples 
 
 sigsq est for y beforehand: 0.016 
 avg sigsq estimate after burn-in: 0.00879 
@@ -2085,6 +2132,11 @@ calibration = Must(model.CheckCalibration(ctx, x, checking))
 fmt.Println(calibration)
 SavePNG("calibration_pima.png", calibration.Figure, nil, 800, 600)
 ```
+```text
+  level     test statistic df   p_value   n
+1    No location 0.1536027 NA 0.8779230 332
+2    No   spread 0.8364503 NA 0.4029016 332
+```
 <!-- R: 3648 -->
 
 `location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
@@ -2249,6 +2301,18 @@ for i, covariate := range b.Covariate {
 }
 SavePNG("causal_sensitivity.png", assumptions.Figures.Sensitivity, nil, 800, 600)
 ```
+```text
+covariate   difference weighted_difference
+       x1  0.635299786         0.067878309
+       x2  0.007213029        -0.002564045
+
+estimate    lower strength_estimate strength_interval
+1.277571 1.090626         0.8171452          0.754996
+
+covariate  difference    effect        bias
+       x1  0.60590574 0.5267472  0.61065203
+       x2 -0.03204808 0.4425192 -0.02713443
+```
 <!-- R: 3953 3962 3970 -->
 
 The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
@@ -2326,7 +2390,8 @@ for i, s := range lung.Column("status").Numbers {
 }
 grid20 := bartmachine.DefaultWrapperOptions()
 grid20.NumTimePoints = 20
-surv := Must(bartmachine.BartMachineSurvival(ctx, lung.Without("time", "status").Table(), lung.Column("time").Numbers, event, options(1, 4), grid20))
+surv := Must(bartmachine.BartMachineSurvival(ctx, lung.Without("time", "status").Table(), lung.Column("time").Numbers, event,
+	options(1, 0, onFourThreads), grid20))
 patients := bartmachine.NewTable().Numbers("age", []float64{62, 62}).Numbers("sex", []float64{1, 2}).Numbers("ph.ecog", []float64{1, 1})
 curves := Must(surv.PredictSurvival(ctx, patients, 365, 0.95))
 times := curves.Values("times")
@@ -2399,6 +2464,23 @@ Women die at about two thirds of the rate of men.
 following := bartmachine.DefaultSurvivalPredictionsOptions()
 following.Seed = bartmachine.Seed(1)
 fmt.Println(Must(surv.CheckSurvivalPredictions(ctx, lung.Without("time", "status").Table(), following)))
+```
+```text
+Survival predictions of 227 subjects (164 events), out of fold (5 folds)
+
+summary:
+             measure estimate lower upper
+         concordance   0.6180 0.567 0.669
+    integrated_brier   0.1751    NA    NA
+ integrated_brier_km   0.1841    NA    NA
+        scaled_brier   0.0491    NA    NA
+
+risk groups:
+            group   n observed expected statistic p_value
+ 1 (highest risk)  75       59     73.1   -1.7784  0.0753
+                2  76       62     48.4    2.0491  0.0405
+  3 (lowest risk)  76       43     42.9    0.0239  0.9809
+              all 227      164    164.4   -0.0331  0.9736
 ```
 <!-- R: 4134 -->
 
