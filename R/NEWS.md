@@ -32,6 +32,12 @@
 * Counts (`bart_machine_count()`, Poisson and negative binomial, with exposures) and multinomial logistic classification (`multiclass_method = "logit"`) are in the C and C++ interfaces, the packages
   for the 13 other languages (`bart_machine_count` in each language's case style; `CountModel` or `predict_count` for the expected counts, the prediction intervals of new counts and the
   probability of a zero) and the MCP servers (`fit_count`). For the same data, options and seed they give R's numbers bit for bit, and they read and write R's model files.
+* The checks of fitted models (`check_calibration()`, `check_posterior_predictive()`, `check_survival_predictions()`, `check_causal_assumptions()`, `check_systematic_error_regions()`, `check_extrapolation()` and
+  `log_predictive_density()`) are in all 13 language packages, with R's numbers, printed texts and plots, for every kind of model but those with soft splits. The MCP servers have each as a tool, and there
+  `log_predictive_density` can compare two models of the same responses (`compare_with`).
+* The help of some of Stata's commands is a part of the page of a related one (`help bartmachine` links them all), as Stata installs at most 100 files of a package.
+* Plots by the packages themselves: Python draws the points over the lines, Octave every line of a title or label, and Julia (Plots.jl) the variables that were not selected as open marks.
+* Go stops at once when a progress function cancels the context, not only when the engine next looks.
 
 ## Other
 
