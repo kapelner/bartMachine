@@ -88,7 +88,7 @@ nonparametric errors and the log-linear models, which R got last, are in every l
 `scripts/check_parity.py` (in `scripts/dev/run checks`, and `parity.yml` on GitHub) fails when a new function lacks both, unless an item here names it.
 
 
-- [ ] (2.4.0) The model diagnostics in the vignettes: R's (`R/vignettes/bartMachine.Rnw`) first, then those of the languages (`bindings/vignette/`) when their packages have them.
+- [ ] (2.4.0) The model diagnostics in the vignettes of the languages (`bindings/vignette/`), after R's section "Checking the Predictions" and the paragraphs on them in the sections on classification, causal effects and survival.
 - [ ] (Optional, no version planned.) `check_survival_predictions()` for competing risks (a cause-specific Brier score and Aalen-Johansen curves).
 
 ### The MCP server without R or a clone of the repository
@@ -171,19 +171,6 @@ return the model, as in YARF (branch `async-build`).
 - [ ] (No version planned.) With 20 groups the 95% interval of the variance between groups covers 0.82 at n = 500 and 0.77 at n = 2,000 (100 replicates, standard error 0.04; `sim-grouped` in `calibration/REPORT-extended.md`). Predictions
       and their intervals are as they should be. Find out whether it is the prior of the variance, slow mixing or the definition of the true value in the study.
 
-### The posterior predicts worse than an early-stopped chain
-
-With long chains (a burn-in of 20,000 instead of 250) today's default predicts worse on smooth simulated functions: the RMSE of f is 17% higher on
-Friedman #1 at n = 1,000, and the coverage of the 95% prediction intervals falls from 0.958 to 0.937 over the well-specified simulations. It does not
-predict worse on real regression data (test RMSE 0.928 of that at burn-in 250, SE 0.027, though coverage falls there too, from 0.952 to 0.938), nor in
-classification (`calibration/stationary_prior/`). The older default lost accuracy on Friedman #1 too (`calibration/sigma_drift/`). The study found no
-better default prior, so the prior and the burn-in of 250 stay (FINISHED.md, 2.4.0).
-
-- [ ] (No version planned.) Before any change of the default to 200 trees with `alpha = 0.3`, the closest candidate of the study: confirm it on real data
-      that the study did not use, with more data sources; run the components it left out (AFT, heteroskedastic forest, BCF, forest fires with a variance
-      forest, multiclass, ordinal, random intercepts, linear part); and explain why the 95% intervals of individual causal effects cover only 0.80 to 0.84,
-      against 0.93 to 0.95 with today's default. It also takes two to three times as long.
-
 ### The treatment and the sparse prior in `bart_machine_causal()`
 
 - [ ] (Optional, no version planned.) Keep the sparse prior for the covariates but exempt the treatment from it (a fixed share of the splits, or a weight outside the
@@ -237,6 +224,13 @@ of at most 255 cuts. Interaction constraints, missing data and the covariate pri
   rule fixed in advance: test RMSE 0.924 of the default's, with coverage lower by 0.007, no clear gain over ordinary trees with the same burn-in (0.970,
   95% interval 0.931 to 1.010), and fits 20 to 80 times as long. The tag `archive/soft-splits-2` has the study. Revisit if users of the option ask for it, or
   if fits become much faster.
+- **Updating a fitted model with new data** (`bart_machine_update()`): each chain restarts from its last draw on the old and new rows together, with a short burn-in. Written
+  and tested for regression and binary classification in R, then shelved on 2026-12-30: an update takes as long as a fit from scratch with the same burn-in of 50 (0.96 to 1.10 of
+  the time), needs as much memory or more, and is no more accurate on nearly all of 20 data sets. It also failed the accuracy rule set in advance (error 0.990 of a full
+  fit's, 95% interval 0.963 to 1.018, where the upper end had to be below 1.01), and after many updates it behaves like a very long chain (error of f 1.15 times a refit's and
+  coverage 0.914 on Friedman #1 after 60). With new data, fit the model again. `bart_machine_export(include_training_data = TRUE)`, which only served updates, is shelved with
+  it. The branch `model-update` has the code and the studies; the reasons in full are in `calibration/model_update/REPORT.md`. Revisit with a method whose cost depends on
+  the new rows only, or for data too large to go over again.
 - **Voronoi tessellations (AddiVortes-style):** a different weak learner (tessellation centres, birth/death moves,
   nearest-centre assignment). Only the backfitting loop, the sigma^2 draw and the R front end would carry over, and
   the tree-specific features would not. Users who want it can use the AddiVortes package.

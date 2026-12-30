@@ -3704,8 +3704,10 @@ RegressionCvModel fit_regression_cv(const Table& data, const double* y, const Ex
     best.set(modelled);
     BartModel model = BartModel::fit(data, response.data(), modelled, num_threads, rest_of(progress, best.share_of_cv));
     if (options.log_response) {
-      out.extended.reset(new ExtendedModel(
-          std::make_shared<const ExtendedModel::Data>(model_of_log(std::move(model), modelled, options.prob_rule, options.num_variance_trees))));
+      ExtendedModel::Data d = model_of_log(std::move(model), modelled, options.prob_rule, options.num_variance_trees);
+      // for the checks of models, as ExtendedModel::fit() keeps it
+      d.fitted = std::make_shared<const ExtendedModel::Data::Fitted>(ExtendedModel::Data::Fitted{out.options, std::vector<double>(y, y + data.num_rows), {}});
+      out.extended.reset(new ExtendedModel(std::make_shared<const ExtendedModel::Data>(std::move(d))));
     } else {
       out.model = std::make_unique<BartModel>(std::move(model));
     }
