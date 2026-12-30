@@ -77,7 +77,8 @@ chosen the credible intervals for \eqn{f(x)} can under-cover (about 0.90 instead
 simulations) while the prediction intervals for new \eqn{y} stay calibrated. The chosen \code{k} is in the
 returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.
 With \code{sample_k = TRUE} (passed on to \code{\link{bartMachine}}), \code{k} is not cross-validated unless \code{k_cvs} is given. Since version 2.3.0
-that is the default for classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}.}
+that is the default for binary classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}. Multiclass models
+keep \code{k} fixed by default, so theirs is always used.}
 
 \item{nu_q_cvs}{Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.}
 

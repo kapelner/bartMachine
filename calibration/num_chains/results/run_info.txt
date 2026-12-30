@@ -1,0 +1,105 @@
+== 20261230T040745Z_b6d0e8cd2329
+commit: b6d0e8cd23291956a9cf53bb305694b326eb7879
+uncommitted_edits: yes
+started: 2026-12-30T04:07:46Z
+script: /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains/calibration/num_chains/study.R
+arguments: /home/kapelner/R/num_chains_study/sim /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains /home/kapelner/workspace/bartMachine/calibrat
+R_LIBS: /home/kapelner/R/bartMachine_async_fix
+R: R Under development (unstable) (2026-10-13 r90668) 
+bartMachine_from: /home/kapelner/R/bartMachine_async_fix/bartMachine 
+bartMachine_version: 2.4.0 
+library_commit: d116a0e116d0f2fa5b09738877419e7054f197e3
+library_uncommitted_edits: yes
+library_installed: 2026-12-30T03:08:15Z
+build: build_timestamp=2026-12-30 05:06:43 IST build_host=LAPTOP-J2T9TGGB r_version=R Under development (unstable) (2026-10-13 r90668) -- "Unsuffered Consequenc
+finished: 2026-12-30T04:26:37Z exit 0
+== 20261230T042637Z_b6d0e8cd2329
+commit: b6d0e8cd23291956a9cf53bb305694b326eb7879
+uncommitted_edits: yes
+started: 2026-12-30T04:26:37Z
+script: /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains/calibration/num_chains/study.R
+arguments: /home/kapelner/R/num_chains_study/real /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains /home/kapelner/workspace/bartMachine/calibra
+R_LIBS: /home/kapelner/R/bartMachine_async_fix
+R: R Under development (unstable) (2026-10-13 r90668) 
+bartMachine_from: /home/kapelner/R/bartMachine_async_fix/bartMachine 
+bartMachine_version: 2.4.0 
+library_commit: d116a0e116d0f2fa5b09738877419e7054f197e3
+library_uncommitted_edits: yes
+library_installed: 2026-12-30T03:08:15Z
+build: build_timestamp=2026-12-30 05:06:43 IST build_host=LAPTOP-J2T9TGGB r_version=R Under development (unstable) (2026-10-13 r90668) -- "Unsuffered Consequenc
+finished: 2026-12-30T04:50:42Z exit 0
+== 20261230T045043Z_b6d0e8cd2329
+commit: b6d0e8cd23291956a9cf53bb305694b326eb7879
+uncommitted_edits: yes
+started: 2026-12-30T04:50:43Z
+script: /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains/calibration/num_chains/study.R
+arguments: /home/kapelner/R/num_chains_study/sim /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains /home/kapelner/workspace/bartMachine/calibrat
+R_LIBS: /home/kapelner/R/bartMachine_async_fix
+R: R Under development (unstable) (2026-10-13 r90668) 
+bartMachine_from: /home/kapelner/R/bartMachine_async_fix/bartMachine 
+bartMachine_version: 2.4.0 
+library_commit: d116a0e116d0f2fa5b09738877419e7054f197e3
+library_uncommitted_edits: yes
+library_installed: 2026-12-30T03:08:15Z
+build: build_timestamp=2026-12-30 05:06:43 IST build_host=LAPTOP-J2T9TGGB r_version=R Under development (unstable) (2026-10-13 r90668) -- "Unsuffered Consequenc
+finished: 2026-12-30T04:56:16Z exit 0
+== 20261230T045616Z_b6d0e8cd2329
+commit: b6d0e8cd23291956a9cf53bb305694b326eb7879
+uncommitted_edits: yes
+started: 2026-12-30T04:56:16Z
+script: /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains/calibration/num_chains/study.R
+arguments: /home/kapelner/R/num_chains_study/real /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains /home/kapelner/workspace/bartMachine/calibra
+R_LIBS: /home/kapelner/R/bartMachine_async_fix
+R: R Under development (unstable) (2026-10-13 r90668) 
+bartMachine_from: /home/kapelner/R/bartMachine_async_fix/bartMachine 
+bartMachine_version: 2.4.0 
+library_commit: d116a0e116d0f2fa5b09738877419e7054f197e3
+library_uncommitted_edits: yes
+library_installed: 2026-12-30T03:08:15Z
+build: build_timestamp=2026-12-30 05:06:43 IST build_host=LAPTOP-J2T9TGGB r_version=R Under development (unstable) (2026-10-13 r90668) -- "Unsuffered Consequenc
+finished: 2026-12-30T06:28:19Z exit 0
+== 20261230T062819Z_b6d0e8cd2329
+commit: b6d0e8cd23291956a9cf53bb305694b326eb7879
+uncommitted_edits: yes
+started: 2026-12-30T06:28:19Z
+script: /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains/calibration/num_chains/study.R
+arguments: /home/kapelner/R/num_chains_study/kinds /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains /home/kapelner/workspace/bartMachine/calibr
+R_LIBS: /home/kapelner/R/bartMachine_async_fix
+R: R Under development (unstable) (2026-10-13 r90668) 
+bartMachine_from: /home/kapelner/R/bartMachine_async_fix/bartMachine 
+bartMachine_version: 2.4.0 
+library_commit: d116a0e116d0f2fa5b09738877419e7054f197e3
+library_uncommitted_edits: yes
+library_installed: 2026-12-30T03:08:15Z
+build: build_timestamp=2026-12-30 05:06:43 IST build_host=LAPTOP-J2T9TGGB r_version=R Under development (unstable) (2026-10-13 r90668) -- "Unsuffered Consequenc
+finished: 2026-12-30T06:34:45Z exit 0
+== 20261230T063445Z_b6d0e8cd2329
+commit: b6d0e8cd23291956a9cf53bb305694b326eb7879
+uncommitted_edits: yes
+started: 2026-12-30T06:34:45Z
+script: /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains/calibration/num_chains/seeds.R
+arguments: /home/kapelner/R/num_chains_study/seeds /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains /home/kapelner/workspace/bartMachine/calibr
+R_LIBS: /home/kapelner/R/bartMachine_async_fix
+R: R Under development (unstable) (2026-10-13 r90668) 
+bartMachine_from: /home/kapelner/R/bartMachine_async_fix/bartMachine 
+bartMachine_version: 2.4.0 
+library_commit: d116a0e116d0f2fa5b09738877419e7054f197e3
+library_uncommitted_edits: yes
+library_installed: 2026-12-30T03:08:15Z
+build: build_timestamp=2026-12-30 05:06:43 IST build_host=LAPTOP-J2T9TGGB r_version=R Under development (unstable) (2026-10-13 r90668) -- "Unsuffered Consequenc
+finished: 2026-12-30T06:41:30Z exit 0
+== 20261230T113000Z_b6d0e8cd2329
+commit: b6d0e8cd23291956a9cf53bb305694b326eb7879
+uncommitted_edits: yes
+started: 2026-12-30T11:30:00Z
+script: calibration/num_chains/study.R
+arguments: /home/kapelner/R/num_chains_study/confirm /home/kapelner/workspace/bartMachine/.claude/worktrees/num-chains /home/kapelner/workspace/bartMachine/cali
+R_LIBS: /home/kapelner/R/bartMachine_async_fix
+R: R Under development (unstable) (2026-10-13 r90668) 
+bartMachine_from: /home/kapelner/R/bartMachine_async_fix/bartMachine 
+bartMachine_version: 2.4.0 
+library_commit: d116a0e116d0f2fa5b09738877419e7054f197e3
+library_uncommitted_edits: yes
+library_installed: 2026-12-30T03:08:15Z
+build: build_timestamp=2026-12-30 05:06:43 IST build_host=LAPTOP-J2T9TGGB r_version=R Under development (unstable) (2026-10-13 r90668) -- "Unsuffered Consequenc
+finished: 2026-12-30T11:31:59Z exit 0

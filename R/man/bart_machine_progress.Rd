@@ -44,10 +44,14 @@ and, like \code{\link{summary.bartMachine}}, longer once a build with many more 
 \item{...}{Ignored.}
 }
 \value{
-\code{bart_machine_progress}: invisibly, a list with \code{iterations} (how many each chain has done, burn-in included), \code{num_iterations} (how many each will do),
-  \code{num_samples_completed} (the draws after the burn-in so far, of all chains), \code{progress} (the share of the iterations that is done), \code{done} (whether nothing
+\code{bart_machine_progress}: invisibly, a list with \code{iterations} (how many each chain has done, burn-in included; with several models, a matrix with a row per
+  chain and a named column per model), \code{num_iterations} (how many each will do, a number per model),
+  \code{num_samples_completed} (the draws after the burn-in so far, of all chains; with several models, those that all of them have, and for causal effects those of the
+  outcome model), \code{progress} (the share of the iterations that is done; with several models or a cross-validation, about the share of all the work), \code{done} (whether nothing
   runs any more), \code{stopped} (whether \code{bart_machine_stop} was called), \code{time_elapsed_in_min} and \code{time_remaining_estimate} (in
-  minutes; \code{NA} before the first iteration, after a stop and when done). With \code{convergence = TRUE} also \code{convergence} (\code{NULL} for a kind of model that does
+  minutes; \code{NA} before the first iteration, after a stop and when done). For a cross-validation, also \code{cross_validated} (about the share of it that is done);
+  \code{iterations} and \code{num_samples_completed} are then those of the last model, which starts after it.
+  With \code{convergence = TRUE} also \code{convergence} (\code{NULL} for a kind of model that does
   not show its draws), a list with \code{diagnostics} (a data frame with the columns \code{quantity}, \code{rhat}, \code{ess_bulk} and \code{ess_tail}), \code{num_rows} (of
   the training data, for \eqn{f(x)}), \code{num_chains} and \code{num_draws_per_chain} (what was compared), \code{every} (if more than 1, only 1 of every so many of these draws was used) and \code{reason} (why there are no numbers, else \code{NA}).
   With \code{draws = TRUE} also \code{draws}, a data frame with a row for every iteration of every chain so far, the burn-in included: \code{chain}, \code{iteration} (0
@@ -61,9 +65,9 @@ and, like \code{\link{summary.bartMachine}}, longer once a build with many more 
   \code{bart_machine_wait}: the model, a \code{bartMachine} object. An error if the build failed. Interrupting it ends the waiting, not the build.
 }
 \description{
-With \code{wait = FALSE}, \code{\link{bartMachine}} and \code{build_bart_machine} return at once and the Gibbs chains run in the background, while R is free for other
-work. \code{bart_machine_progress} tells how far they are and how well they agree so far, \code{bart_machine_watch} plots their draws until they are done,
-\code{bart_machine_stop} ends them early and \code{bart_machine_wait} waits for the end and returns the model.
+With \code{wait = FALSE}, \code{\link{bartMachine}}, \code{build_bart_machine} and the other functions that build models return at once and the Gibbs chains run in the
+background, while R is free for other work. \code{bart_machine_progress} tells how far they are and how well they agree so far, \code{bart_machine_watch} plots
+their draws until they are done, \code{bart_machine_stop} ends them early and \code{bart_machine_wait} waits for the end and returns the model.
 }
 \details{
 What \code{bartMachine(..., wait = FALSE)} returns is not yet a model: it has no predictions before \code{bart_machine_wait} made the model of it, as in
@@ -94,13 +98,33 @@ model is then too optimistic.
 
 A stopped model has the draws that were made after the burn-in, the same number from every chain: the chains that are behind the furthest one first catch
 up with it, so \code{bart_machine_wait} can still take a moment. Chains that are less than half as far as the furthest one, such as those waiting for a
-free core, are left out. If no chain was past its burn-in, there are no draws and \code{bart_machine_wait} stops with an error.
+free core, are left out, unless a later chain is kept (then they catch up, so that the seed gives the same chains again). If no chain was past its burn-in, there are no draws and \code{bart_machine_wait} stops with an error.
 
 The result is the model that a shorter run gives: with the \code{seed}, \code{num_chains} and \code{num_samples} of the stopped model,
 \code{bartMachine} builds it again (with a second forest, as with \code{heteroskedastic = TRUE}, only if no chain was left out). Its \code{num_iterations_after_burn_in} and \code{num_chains}
 are what it has, not what was asked for, and \code{stopped_early} is \code{TRUE}. Functions that refit the model use these too.
 
 Fewer draws make the posterior means and intervals less precise: see \code{\link{bart_machine_convergence_diagnostics}}.
+}
+
+\section{Models with several forests or steps}{
+
+These functions have \code{wait = FALSE} too: \code{\link{bartMachine}} for more than two classes (\code{\link{bartMachine_multiclass}}) and with
+\code{soft_splits = TRUE}, \code{\link{bartMachineCV}}, \code{\link{bart_machine_causal}}, \code{\link{bart_machine_bcf}}, \code{\link{bart_machine_survival}},
+\code{\link{bart_machine_competing_risks}}, \code{\link{bart_machine_recurrent}}, \code{\link{bart_machine_hurdle}} and \code{\link{bart_machine_count}}.
+\code{bart_machine_wait} returns what they return with \code{wait = TRUE}. The number of draws of a stopped model is in its \code{settings} (\code{engine_settings}
+of \code{bart_machine_bcf}). What a stop leaves depends on how the forests belong together:
+\describe{
+  \item{Forests whose draws are combined}{The forests of all classes, of all types of event and of both parts of a hurdle model have the same draws after a stop,
+    as in the shorter run. Models that are fitted one after the other with \code{wait = TRUE} (\code{multiclass_method = "sequential"}, competing risks, hurdle) advance together
+    in the background, so that this is possible at any time after the burn-in, and no chain is left out.}
+  \item{Causal effects}{The effects need the propensity scores. A stop while these are still estimated is an error in \code{bart_machine_wait}. Later, the propensity
+    model is complete and only the outcome model has fewer draws: the effects are those of a shorter run that is given the scores
+    (\code{propensity = model$propensity}).}
+  \item{Cross-validation}{A stop during the cross-validation is an error in \code{bart_machine_wait}: a setting chosen from some of the folds or settings would not be the
+    one asked for. Later, \code{cv_stats} is complete and only the last model, the one with the best setting, has fewer draws.}
+}
+\code{\link{k_fold_cv}} has no \code{wait}: it returns errors, not a model, and some of the folds alone would give none.
 }
 
 \examples{

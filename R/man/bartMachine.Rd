@@ -226,7 +226,7 @@ cores, at most one chain per core at a time. Each chain has its own burn-in of \
 burn-in and samples depend only on \code{num_chains} and its index, so with a \code{seed} and \code{num_chains} the model
 is the same for any number of cores. More chains than cores take longer (every chain repeats the burn-in), fewer chains than
 cores leave cores idle during model construction. For large training sets, see the section
-``Number of chains for large training sets'' below.}
+``Number of chains'' below.}
 
 \item{dispersed_starts}{If \code{TRUE}, each MCMC (Gibbs) chain starts from trees drawn from the tree prior instead of from
 stumps, so that the chains start in different places. Each starting tree grows from its root: a node at depth \eqn{d} splits
@@ -476,7 +476,7 @@ diagnostics show the variance of the errors where they show \eqn{\sigma^2} for n
 the number of clusters.
 }
 
-\section{Number of chains for large training sets}{
+\section{Number of chains}{
 
 The BART sampler can take many iterations to reach the region of high posterior probability, and Tan et al. (2024)
 show, for a slightly modified version of the sampler, that the number of iterations it needs grows with the
@@ -492,7 +492,17 @@ By default there is one chain per core, so a machine with one or two cores runs 
 \code{num_chains} also makes the model the same for any number of cores when a \code{seed} is set. The cost is
 burn-in: every chain repeats the \code{num_burn_in} burn-in iterations, and chains beyond the number of cores
 (see \code{\link{set_bart_machine_num_cores}}) run after the first ones finish, so more chains than cores take
-longer to build. To compare the chains, see
+longer to build.
+
+\bold{Recommendation:} for regression, give \code{num_chains = 4} or more instead of running a single chain, which is the default on one core. In the package's own study
+(\code{calibration/num_chains} in the repository), with the default burn-in and the same 1,000 draws in all, 4 chains had 5\% less error of prediction than one chain on 35 real data sets, and 8 chains 7\%.
+The 95\% prediction intervals covered 0.954 and 0.958 instead of 0.928, and the predictions varied about a third and a half less from seed to seed. On one core this took
+1.3 to 1.6 and 1.9 to 2.3 times as long.
+
+More chains are not always better. For classification they gained nothing on 42 real data sets. Where there is almost no noise, 250 iterations of burn-in can be far too few, and then one long chain is better than
+several short ones (on one data set 8 chains had a 36\% higher error than one chain, and one longer chain a 29\% lower one). And many short chains make the credible intervals for \eqn{f(x)} too wide.
+
+To compare the chains, see
 \code{\link{plot_convergence_diagnostics}} and \code{\link{bart_machine_convergence_diagnostics}}. The defaults are
 unchanged.
 }

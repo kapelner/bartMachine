@@ -356,11 +356,13 @@
 #' (see \code{\link{set_bart_machine_num_cores}}) run after the first ones finish, so more chains than cores take
 #' longer to build.
 #'
-#' \bold{Recommendation:} give \code{num_chains}, 8 for example, instead of leaving it to the number of cores. In the package's own study (\code{calibration/auto_stop} in the
-#' repository), 8 chains with the default burn-in of 250 and the same 1,000 draws in all had about 4\% less error of \eqn{f(x)} than 4 chains in simulations and 3\% less error of prediction on seven
-#' real data sets, for 1.5 times the iterations, and 16 chains 6\% and 5\% less, for 2.5 times. That was more than longer chains or a longer burn-in gained. The price: as the
-#' chains have not mixed after so short a burn-in, their pooled credible intervals for \eqn{f(x)} get wider and cover too much (up to 0.996 instead of 0.95, with 16 chains on
-#' Friedman's function).
+#' \bold{Recommendation:} for regression, give \code{num_chains = 4} or more instead of running a single chain, which is the default on one core. In the package's own study
+#' (\code{calibration/num_chains} in the repository), with the default burn-in and the same 1,000 draws in all, 4 chains had 5\% less error of prediction than one chain on 35 real data sets, and 8 chains 7\%.
+#' The 95\% prediction intervals covered 0.954 and 0.958 instead of 0.928, and the predictions varied about a third and a half less from seed to seed. On one core this took
+#' 1.3 to 1.6 and 1.9 to 2.3 times as long.
+#'
+#' More chains are not always better. For classification they gained nothing on 42 real data sets. Where there is almost no noise, 250 iterations of burn-in can be far too few, and then one long chain is better than
+#' several short ones (on one data set 8 chains had a 36\% higher error than one chain, and one longer chain a 29\% lower one). And many short chains make the credible intervals for \eqn{f(x)} too wide.
 #'
 #' To compare the chains, see
 #' \code{\link{plot_convergence_diagnostics}} and \code{\link{bart_machine_convergence_diagnostics}}. The defaults are

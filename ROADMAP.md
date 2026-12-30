@@ -157,7 +157,7 @@ No new kind of model is planned. Soft splits, the one that would have changed th
 `bartMachine(..., wait = FALSE)` returns at once, and `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()` follow the build, end it early and
 return the model, as in YARF (branch `async-build`).
 
-- [ ] Every language gets `bartMachine (wait)`, `bart_machine_progress()`, `bart_machine_stop()`, `bart_machine_wait()`, `bart_machine_watch()` and `print.bartMachineBuild()`. Their progress functions and stop flags give a stopped
+- [ ] (2.4.0, the maintainer's decision of 2026-12-30; written on the branch `async-languages`, not merged) Every language gets `bartMachine (wait)`, `bart_machine_progress()`, `bart_machine_stop()`, `bart_machine_wait()`, `bart_machine_watch()` and `print.bartMachineBuild()`. Their progress functions and stop flags give a stopped
       fit up instead of keeping its draws, so the C interface needs the early end of `build_model()` first. WebAssembly has no threads to build on, so JavaScript may only get the stop.
 - [ ] (No version planned.) In every language, after the item above: `bartMachine (wait multiclass)`, `bartMachineCV (wait)`, `bart_machine_causal (wait)`, `bart_machine_bcf (wait)`, `bart_machine_survival (wait)`,
       `bart_machine_competing_risks (wait)`, `bart_machine_recurrent (wait)`, `bart_machine_hurdle (wait)` and `bart_machine_count (wait)`, which R has. The engine's part (`stop` and `built` of its builds, `build_together()`, `fit_bcf()`,
@@ -167,8 +167,8 @@ return the model, as in YARF (branch `async-build`).
 
 - [ ] (2.4.0) The sampling error of the mean prediction, as a share of the variance of `y`: the variance between the chains' mean predictions divided by the number of chains, averaged over training rows (YARF's gap, V / B). In
       `bart_machine_progress()` and `summary()`, for models with two or more chains, and never as a sign of convergence: it does not see what is left of the burn-in.
-- [ ] (No version planned.) Whether 8 chains should be the default instead of one per core (`calibration/num_chains/`): error, coverage of f(x), time and memory, on simulated and real data. A change of the default changes every seeded result
-      without a given `num_chains`.
+- [ ] (No version planned.) The default number of chains stays one per core: by the rule fixed beforehand neither 8 nor 4 chains passed against one (`calibration/num_chains/`; error ratio 0.979, SE 0.013, and 0.983, SE 0.011, on 77 real data sets;
+      regression gains 5 to 7%, classification nothing). To confirm on data that this study did not use: 4 chains with 2,000 draws in all, or 2 with 2,500, which had 3 to 4% less error on the real data sets for about twice the time, but were noticed after the results.
 
 ### Cross-validation of the noise model
 
@@ -291,7 +291,7 @@ Studied in December 2026 and dropped: two rules for the end of the burn-in and o
   start, so it waits for the noise to fall; and the drift was only about 17% of the bias that was left.
 - **Are there enough draws?** (`calibration/auto_stop/`): the estimate is right (within about 6% of the true sampling error), but it does not see the bias of the burn-in: by the distance from the posterior 10, 23 and 49% of its stops were too early with 4, 8 and 16 chains. With 4 chains it cost 12 times the
   work of the default for 2% less error. So the number is shown, and decides nothing.
-- A longer burn-in is no safe way out: on Friedman #1 16,000 iterations instead of 250 raised the RMSE by 16%, on the step function they lowered it by 9%. More chains did better than all rules: 8 instead of 4, with the same draws, 4% less error for 1.5 times the work.
+- A longer burn-in is no safe way out: on Friedman #1 16,000 iterations instead of 250 raised the RMSE by 16%, on the step function they lowered it by 9%. More chains did better than all rules there: 8 instead of 4, with the same draws, 4% less error for 1.5 times the work; on more real data the gain was smaller (`calibration/num_chains/`).
 
 ### From the methods literature
 - **Generalized (exponential-family) BART** (Linero 2025, JASA; Saha 2023, arXiv:2304.12505): gamma,
