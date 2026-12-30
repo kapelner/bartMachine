@@ -5,10 +5,10 @@
 {viewerjumpto "Fitting and checking a regression model" "bartmachine_vignette##regression"}{...}
 {viewerjumpto "Features for classification" "bartmachine_vignette##classification"}{...}
 {pstd}
-{err:BETA: this package and this vignette run in StataNow 19.5 MP on Linux and Windows, where the vignette's numbers equal R's;} {err:not yet tried in Stata 14 to 18 or on macOS.} The outputs below are those of the commands of {cmd:bartmachine_vignette.do}
-through the plugin that the ado files call, run with a stand-in for Stata by {cmd:stata/tests/vignette_run.py}. The outputs of Stata's own commands
-(import, generate, summarize, list, count, matrix list) were computed by that script in Python and are shown in a plain form, not in Stata's layout.
-Please report what fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
+{err:BETA: this package and this vignette run in StataNow 19.5 MP on Linux and Windows, where the vignette's numbers equal R's;} {err:not yet tried in Stata 14 to 18 or on macOS.} The outputs below are those of the commands of {cmd:bartmachine_vignette.do} through the
+plugin that the ado files call, run with a stand-in for Stata by {cmd:stata/tests/vignette_run.py}. The outputs of Stata's own commands (import, generate,
+summarize, list, count, matrix list) were computed by that script in Python and are shown in a plain form, not in Stata's layout. Please report what
+fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}
 
@@ -580,7 +580,7 @@ This section shapes the prior of the model: weights on the predictors, which of 
 {bf:Informed prior information on covariates.} Prior information about the predictors can be given as weights ({cmd:cov_prior_vec()}), which the engine normalizes into probabilities: covariates
 believed to matter are then proposed more often for splitting rules. We demonstrate with the Friedman (1991) function,{p_end}
 
-{p 8 8 2}y = 10 sin(π x₁ x₂) + 20 (x₃ - 0.5)² + 10 x₄ + 5 x₅ + ε, ε ~ Nₙ(0, σ² I),   (6){p_end}
+{p 8 8 2}y = 10 sin(π x₁ x₂) + 20 (x₃ - 0.5)² + 10 x₄ + 5 x₅ + ε, ε ~ Nₙ(0, σ² I),   (7){p_end}
 
 {pstd}
 with 5 predictors that matter and 95 that do not, and σ = 1: 500 observations for training and 500 for testing (drawn by R with {cmd:set.seed(11)}). We

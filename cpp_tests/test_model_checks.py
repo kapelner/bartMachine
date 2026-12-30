@@ -532,6 +532,15 @@ of_figures(discrete, effect)
 one = repr(run("bart_check_calibration", models["mixed"], data, k_folds=3).numbers)  # as text: a NaN is not equal to itself
 threads = 1
 assert repr(run("bart_check_calibration", models["mixed"], data, k_folds=3).numbers) == one
+# a model of log(y) that cross-validation chose, of one point here, keeps its data for the checks as the same model fitted directly
+cv, tuned, stats = CvOptions(), ptr(), ptr()
+lib.bart_cv_options_default(c.byref(cv), c.c_size_t(c.sizeof(cv)))
+cv.num_trees_cvs, cv.num_num_trees_cvs, cv.k_cvs, cv.num_k_cvs = array(i32, [SETTINGS["num_trees"]]), 1, array(f64, [2.0]), 1
+cv.nu_cvs, cv.q_cvs, cv.num_nu_q_cvs, cv.num_folds = array(f64, [3.0]), array(f64, [0.9]), 1, 3
+check(lib.bart_fit_extended_cv(data, array(f64, of["time"]), c.byref(options_default(**{**SETTINGS, "response_transform": 1})), c.byref(cv), threads, None, None, c.byref(tuned), c.byref(stats)))
+for function in ("bart_check_calibration", "bart_log_predictive_density", "bart_check_posterior_predictive"):
+    first, second = (repr(run(function, m, data).numbers) for m in (models["log"], (EXTENDED, tuned)))
+    assert first == second, function
 left = sorted(set(want) - used) + sorted(set(want_text) - used)
 assert not left, ("not compared", left)
 for name, *found in failures[:25]:
