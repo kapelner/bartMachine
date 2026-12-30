@@ -345,12 +345,18 @@ export function modelChecksSuite(name, bart, { threaded }) {
 
     test("stopping, threads and a freed model", async () => {
       const m = await model("mixed");
-      for (const kind of ["regression", "mixed", "ordinal", "multiclass", "poisson", "hurdle"]) {
-        await refused((await model(kind)).checkCalibration(X, { kFolds: Infinity, onProgress: () => false }), /./, "INTERRUPTED");
-      }
-      await refused((await model("effect")).checkCausalAssumptions(X, { kFolds: Infinity, onProgress: () => false }), /./, "INTERRUPTED");
+      // models of many draws: the engine first reports after 0.1 seconds, and with threads JavaScript's answer reaches it later still, so a shorter check would be done by then
+      const settings = { ...SETTINGS, numSamples: 5000 };
+      const long = {
+        regression: await bart.bartMachine(X, OF.y, settings), mixed: await bart.bartMachineExtended(X, OF.y, { ...settings, ...parts }),
+        ordinal: await bart.bartMachineOrdinal(X, LABEL, LEVELS, settings), multiclass: await multiclass("probit_independent", settings),
+        poisson: await bart.bartMachineCount(X, COUNTS, settings), hurdle: await bart.bartMachineHurdle(X, OF.y_hurdle, settings),
+      };
+      for (const fitted of Object.values(long)) await refused(fitted.checkCalibration(X, { kFolds: Infinity, onProgress: () => false }), /./, "INTERRUPTED");
+      const effect = await bart.bartMachineCausal(X, OF.treatment, OF.y, settings);
+      await refused(effect.checkCausalAssumptions(X, { kFolds: Infinity, onProgress: () => false }), /./, "INTERRUPTED");
       const stop = new AbortController();
-      await assert.rejects(m.checkCalibration(X, { kFolds: Infinity, signal: stop.signal, onProgress: () => stop.abort() }), { name: "AbortError" });
+      await assert.rejects(long.mixed.checkCalibration(X, { kFolds: Infinity, signal: stop.signal, onProgress: () => stop.abort() }), { name: "AbortError" });
       if (threaded) {
         const [one, two] = await Promise.all([1, 2].map((numThreads) => m.checkCalibration(X, { seed: 3, kFolds: 3, numThreads })));
         assert.deepEqual({ ...one, figure: null }, { ...two, figure: null });

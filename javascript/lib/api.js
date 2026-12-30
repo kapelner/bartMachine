@@ -661,7 +661,7 @@ export function createApi(core, io) {
     }
   }
 
-  const DATA_OPTIONS = ["newData", "newY", "newExposure"], FOLD_OPTIONS = ["kFolds", "foldsVec", "seed"], CHECK_CALL_OPTIONS = ["numThreads", "signal", "onProgress", "verbose"];
+  const DATA_OPTIONS = ["newData", "newY", "newExposure"], FOLD_OPTIONS = ["kFolds", "foldsVec", "seed"], CHECK_CALL_OPTIONS = ["numThreads", "signal", "onProgress"];
   const wholeValue = (name, v) => {
     if (!Number.isInteger(v)) throw invalid(`${name} must be a whole number`);
     return v;

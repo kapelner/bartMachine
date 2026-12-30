@@ -541,8 +541,6 @@ interface CheckOptions extends CallOptions {
 export interface ModelCheckOptions extends CallOptions {
   /** The share of the work that is done; returning false stops the check */
   onProgress?: (share: number) => boolean | void;
-  /** Accepted as R's argument, and without effect: the progress goes to `onProgress` */
-  verbose?: boolean;
   /**
    * The folds of the training data, each of which is predicted by a model of the others: their number (5), or `Infinity` to leave out one row at a time. Without effect where
    * new data are given.
