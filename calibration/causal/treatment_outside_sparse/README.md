@@ -9,6 +9,9 @@ covariates, without shrinking the effect, if the treatment is exempt from it and
 covariates, 20% lower with 100 over all effect sizes. It met all five rules on the first data and missed rule 2 on the repetition, by a coverage of 0.912 for a bound of 0.92, where today's
 default has 0.920. See "Results".
 
+**The second study** (binary responses and real covariates, at the end) had a rule of its own for an option that is off by default: `exempt_u_ps` meets it for continuous responses, with an RMSE of the ATE 14% lower on real
+covariates with 58 and 99 columns, and does not meet it for binary ones, where it does no harm but gains less than 1% there. Today's default stays.
+
 **The design and the rule below were written and committed (853e2b66) before any result was seen.**
 
 ## The prior and its full conditional
@@ -242,3 +245,109 @@ today's default missed too.
 For an option **for continuous responses** speaks: `real-x-continuous` meets 1 to 4 (added to the gains of the first study). **For binary responses**: `sim-binary` and `real-x-binary` meet 1 to 4, and `sim-rare` meets 1, 2 and 4 (no gain is asked where
 events are few). If only one of the two holds, the option is for those responses only. If neither does, the prototype should be dropped. Against it speaks in any case: more to explain, 13 languages to keep
 equal, and a fit that takes 7 to 14% longer; a gain of less than 5% is not worth that.
+
+## Results of the second study
+
+12,600 data sets, 37,800 fits (design: commit 3a266041; library as in the first study; no fit failed and nothing was cut).
+
+### The rule
+
+| family | 1 coverage (minus `uniform`, SE) | 2 no more shrinkage | 3 gain with many covariates (RMSE ratio) | 4 no harm |
+|---|---|---|---|---|
+| `real-x-continuous` | yes (+0.016, 0.003) | yes | **yes** (0.858) | yes |
+| `sim-binary` | yes (+0.006, 0.003) | yes | yes, just (0.945, bound 0.95) | yes |
+| `real-x-binary` | yes (+0.002, 0.002) | yes | **no** (0.994) | yes |
+| `sim-rare` | yes (0.000, 0.004) | yes | no (0.979), not asked | yes |
+
+So by the rule there is a case for the option **for continuous responses, and none for binary ones**.
+
+### The numbers
+
+1,200 data sets per row (600 for `sim-rare`), averages over assignments, n, p, tables and surfaces.
+
+| family | effect | arm | bias (SE) | RMSE | coverage | found | PEHE (SE) |
+|---|---|---|---|---|---|---|---|
+| `sim-binary` | 0 | `sparse` | +0.0049 (0.0006) | 0.0207 | 0.998 | 0.003 | 0.0128 (0.0005) |
+|  |  | `uniform` | +0.0147 (0.0008) | 0.0360 | 0.973 | 0.028 | 0.0266 (0.0006) |
+|  |  | `exempt_u_ps` | +0.0123 (0.0008) | 0.0332 | 0.978 | 0.022 | 0.0249 (0.0006) |
+| `sim-binary` | 0.1 | `sparse` | -0.0222 (0.0014) | 0.0526 | 0.879 | 0.298 | 0.0527 (0.0007) |
+|  |  | `uniform` | -0.0032 (0.0012) | 0.0457 | 0.925 | 0.540 | 0.0465 (0.0006) |
+|  |  | `exempt_u_ps` | -0.0068 (0.0011) | 0.0439 | 0.932 | 0.527 | 0.0449 (0.0006) |
+| `sim-binary` | 0.25 | `sparse` | -0.0122 (0.0014) | 0.0492 | 0.938 | 0.962 | 0.0812 (0.0005) |
+|  |  | `uniform` | -0.0109 (0.0012) | 0.0482 | 0.919 | 0.992 | 0.0832 (0.0005) |
+|  |  | `exempt_u_ps` | -0.0119 (0.0012) | 0.0469 | 0.923 | 0.998 | 0.0806 (0.0005) |
+| `sim-rare` | 0 | `sparse` | +0.0027 (0.0005) | 0.0116 | 0.993 | 0.007 | 0.0090 (0.0004) |
+|  |  | `uniform` | +0.0060 (0.0006) | 0.0165 | 0.975 | 0.025 | 0.0143 (0.0005) |
+|  |  | `exempt_u_ps` | +0.0051 (0.0006) | 0.0156 | 0.978 | 0.022 | 0.0138 (0.0005) |
+| `sim-rare` | 0.05 | `sparse` | -0.0148 (0.0010) | 0.0283 | 0.897 | 0.195 | 0.0374 (0.0005) |
+|  |  | `uniform` | -0.0055 (0.0009) | 0.0233 | 0.937 | 0.405 | 0.0331 (0.0004) |
+|  |  | `exempt_u_ps` | -0.0069 (0.0009) | 0.0230 | 0.935 | 0.367 | 0.0322 (0.0004) |
+| `sim-rare` | 0.12 | `sparse` | -0.0100 (0.0011) | 0.0296 | 0.918 | 0.895 | 0.0590 (0.0005) |
+|  |  | `uniform` | -0.0067 (0.0010) | 0.0270 | 0.915 | 0.977 | 0.0601 (0.0004) |
+|  |  | `exempt_u_ps` | -0.0081 (0.0010) | 0.0269 | 0.913 | 0.978 | 0.0579 (0.0004) |
+| `real-x-continuous` | 0 | `sparse` | +0.0193 (0.0017) | 0.0694 | 0.993 | 0.007 | 0.0380 (0.0018) |
+|  |  | `uniform` | +0.0379 (0.0025) | 0.1076 | 0.986 | 0.014 | 0.0769 (0.0023) |
+|  |  | `exempt_u_ps` | +0.0248 (0.0021) | 0.0843 | 0.993 | 0.007 | 0.0636 (0.0019) |
+| `real-x-continuous` | 0.3 | `sparse` | -0.0293 (0.0043) | 0.1690 | 0.844 | 0.320 | 0.1588 (0.0026) |
+|  |  | `uniform` | +0.0163 (0.0039) | 0.1576 | 0.886 | 0.504 | 0.1466 (0.0026) |
+|  |  | `exempt_u_ps` | +0.0039 (0.0037) | 0.1443 | 0.900 | 0.488 | 0.1366 (0.0024) |
+| `real-x-continuous` | 1 | `sparse` | +0.0267 (0.0030) | 0.1248 | 0.932 | 1.000 | 0.2313 (0.0018) |
+|  |  | `uniform` | +0.0368 (0.0032) | 0.1406 | 0.910 | 1.000 | 0.2516 (0.0020) |
+|  |  | `exempt_u_ps` | +0.0226 (0.0030) | 0.1226 | 0.938 | 1.000 | 0.2300 (0.0019) |
+| `real-x-binary` | 0 | `sparse` | +0.0103 (0.0007) | 0.0288 | 0.993 | 0.007 | 0.0186 (0.0006) |
+|  |  | `uniform` | +0.0129 (0.0009) | 0.0344 | 0.989 | 0.011 | 0.0251 (0.0007) |
+|  |  | `exempt_u_ps` | +0.0126 (0.0008) | 0.0336 | 0.991 | 0.009 | 0.0247 (0.0007) |
+| `real-x-binary` | 0.1 | `sparse` | -0.0081 (0.0014) | 0.0537 | 0.885 | 0.303 | 0.0535 (0.0008) |
+|  |  | `uniform` | -0.0028 (0.0013) | 0.0491 | 0.912 | 0.422 | 0.0493 (0.0007) |
+|  |  | `exempt_u_ps` | -0.0032 (0.0013) | 0.0489 | 0.913 | 0.420 | 0.0491 (0.0007) |
+| `real-x-binary` | 0.25 | `sparse` | -0.0033 (0.0013) | 0.0481 | 0.932 | 0.996 | 0.0888 (0.0005) |
+|  |  | `uniform` | -0.0087 (0.0012) | 0.0468 | 0.936 | 0.997 | 0.0893 (0.0005) |
+|  |  | `exempt_u_ps` | -0.0086 (0.0012) | 0.0465 | 0.938 | 0.997 | 0.0885 (0.0005) |
+
+### Where the gain is
+
+RMSE of the ATE relative to `uniform`, all effect sizes; in brackets the paired difference of the squared errors in its standard errors. **This table was made after the results were seen** and has no part in the rule.
+
+| responses | covariates and surface | randomized | confounded | targeted |
+|---|---|---|---|---|
+| continuous | first study, p = 5 and 20 | 0.92 (-6.0) | 0.95 (-6.8) | 0.94 (-7.0) |
+| continuous | first study, p = 100 | 0.75 (-9.0) | 0.91 (-3.7) | 0.78 (-11.6) |
+| continuous | real, 5 active covariates | 0.95 (-3.9) | | 0.71 (-14.4) |
+| continuous | real, dense surface | 1.01 (0.7) | | 0.98 (-1.5) |
+| binary | simulated, rate 0.4 | 1.00 (0.4) | 0.99 (-1.3) | 0.92 (-8.0) |
+| binary | simulated, rate 0.1 | 0.99 (-0.8) | 1.02 (2.3) | 0.95 (-3.8) |
+| binary | real, 5 active covariates | 0.99 (-1.4) | | 0.98 (-3.0) |
+| binary | real, dense surface | 1.00 (-0.3) | | 0.99 (-0.8) |
+
+- **On real covariates the gain comes from sparse surfaces under targeted assignment.** There `uniform` also covers too little: 0.868, against 0.940 with `exempt_u_ps`. If half of the covariates matter, the two arms are
+  the same: the prior loses nothing where it is wrong, but has nothing to give.
+- By table, on the sparse surfaces: 0.73 on `acic`, 0.75 on `crime`, 0.93 on `ihdp` (28 covariates).
+- Binary responses carry too little about which covariates matter: the gains are small except for the simulated targeted assignment.
+- `sparse` again shrinks the small effect in every family: coverage 0.844 to 0.897, 0.03 to 0.05 less than `uniform`. It is not an alternative.
+- Predictions that were wrong: about 10% at p = 100 for binary responses (it was 5.5%); a smaller gain on `crime` than on `acic` (on the sparse surfaces it is about the same); coverage within 0.01 (for `real-x-continuous` it is better by 0.016).
+- Time: 7% (binary) to 10% (continuous) more than `uniform`, medians. During six fits that ended in the same ten seconds the machine stood still for 73 minutes; their times say nothing about the engine.
+
+### The National Supported Work data
+
+`nsw.txt`: effect on the treated, mean of 3 seeds. Experimental difference of means: 1,794 dollars (standard error 671) and 0.111 (0.043) for having any earnings in 1978.
+
+| response | data | `sparse` | `uniform` | `exempt_u_ps` |
+|---|---|---|---|---|
+| earnings | experiment (445) | 1,347 (0 to 2,938) | 1,609 (309 to 2,873) | 1,688 (451 to 3,019) |
+| | treated, all CPS controls (16,177) | 1,697 (502 to 2,881) | 1,573 (282 to 2,823) | 1,677 (495 to 2,833) |
+| | treated, CPS controls with low earlier earnings (3,583) | 2,385 (1,078 to 3,673) | 2,511 (1,182 to 3,831) | 2,485 (1,240 to 3,782) |
+| any earnings | experiment | 0.088 (0.000 to 0.177) | 0.093 (0.010 to 0.179) | 0.094 (0.012 to 0.180) |
+| | treated, all CPS controls | 0.118 (0.039 to 0.196) | 0.116 (0.042 to 0.190) | 0.118 (0.044 to 0.192) |
+| | treated, CPS controls with low earlier earnings | 0.141 (0.057 to 0.225) | 0.145 (0.055 to 0.236) | 0.133 (0.045 to 0.216) |
+
+`uniform` and `exempt_u_ps` differ by about as much as two seeds do (standard deviation over seeds 39 to 128 dollars), and by far less than the standard error of the benchmark: these data cannot tell them apart. In the experiment itself `sparse`
+shrinks: its interval starts at 0.
+
+### What it means
+
+- **An option for whom**: observational studies with a numeric response and many covariates of which few are expected to matter. In a randomized trial with few covariates there is little to gain, with a binary response next to nothing.
+- What the option should fix, not ask: both shares at 1 / (number of covariates + 2), a factor counted once. The one larger share that was tried was worse for the individual effects.
+- Still not studied: real responses with a known truth (there are none), other surfaces than these, more than 100 covariates, n above 500 with real covariates, missing values, prior weights or interaction constraints together with the exemption, and
+  `propensity = FALSE` with a share of 1 / (p + 1).
+
+Files of the second study: `fetch_data.sh DIR`, `run_study2.R 1 100 out2 DIR` (3.1 hours on 6 cores), `summary2.R out2 > summary2.txt`, `nsw.R DIR > nsw.txt`.

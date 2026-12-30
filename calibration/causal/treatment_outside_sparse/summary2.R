@@ -5,7 +5,7 @@ r$err <- r$est - r$truth; r$cov <- r$lower <= r$truth & r$truth <= r$upper; r$fo
 r$cell <- paste(r$family, r$source, r$surface, r$setting, r$effect, r$n, r$p); arms <- c("sparse", "uniform", "exempt_u_ps")
 r <- r[order(match(r$arm, arms), r$cell, r$rep), ]; options(width = 250)
 cat(nrow(r), "fits; data sets per setting and arm:", range(table(r$cell, r$arm)), "\n")
-print(aggregate(cbind(secs, treated) ~ family + n + arm, r, function(v) round(mean(v), 2)), row.names = FALSE)
+print(aggregate(cbind(secs, treated) ~ family + n + arm, r, function(v) round(median(v), 2)), row.names = FALSE)   # medians: during six fits the machine stood still for over an hour
 one <- function(d, arm) { x <- d[d$arm == arm, ]; u <- d[d$arm == "uniform", ]; stopifnot(identical(x$truth, u$truth))
   se <- function(v) { s <- split(v, x$cell); sqrt(sum(vapply(s, function(w) var(w) / length(w), 0))) / length(s) }
   z <- function(v) if (all(v == 0)) NA else mean(v) / se(v); rmse <- function(k) sqrt(mean(k$err^2))

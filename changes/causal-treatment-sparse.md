@@ -8,8 +8,11 @@
       effect of 0.5 with 100 covariates was 0.912 for a bound of 0.92 (`sparse = FALSE`: 0.920). The accuracy of the sparse prior without an effect does not survive: it came from
       shrinking the effect. The defaults stay. The prototype is `Settings::fixed_split_probs` in the engine and the internal argument `.fixed_split_shares` in R, off by default, with
       which seeded results are bit-identical; `calibration/stationarity/exact_check.R` (`ONLY="exempt"`) checks its posterior.
+- [x] The same prototype on binary responses and real covariates (second part of the same README; 126 settings of 100 data sets, 37,800 fits, rule committed first): for continuous
+      responses on the real covariates of ACIC 2016 and Communities and Crime the RMSE of the ATE is 14% lower than with today's default and coverage is no worse (0.016 higher over all three tables);
+      half of all covariates in the response: no gain and no loss. For binary responses no harm, but on real covariates a gain below 1%. The rule speaks for an option for continuous responses only.
 
 ## ROADMAP
-- Remove the item under "The treatment and the sparse prior in `bart_machine_causal()`" (done, above). Open for the user to decide, no version planned: drop the prototype, or make
-  the shares 1 / (p + 2) for the treatment and the propensity score a documented option. An option needs the argument in the 13 languages or a row in `bindings/parity.csv`, and a
-  look at binary responses and real data, which the study left out.
+- Remove the item under "The treatment and the sparse prior in `bart_machine_causal()`" (done, above). For the user to decide, no version planned: make the exemption a documented option of
+  `bart_machine_causal()` for numeric responses, off by default, with both shares at 1 / (number of covariates + 2); or drop the prototype. The option needs a name, its place in the C and C++
+  interfaces, the 13 languages (or a `missing` row in `bindings/parity.csv`), the help page, the skill and the MCP server, and a decision on what binary responses, `method = "bcf"` and `propensity = FALSE` do with it.
