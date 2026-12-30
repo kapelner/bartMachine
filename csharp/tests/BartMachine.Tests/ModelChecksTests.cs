@@ -8,6 +8,8 @@ public class ModelChecksTests
 {
     private static readonly string Folder = Path.Combine(Reference.Root(), "diagnostics");
     private static readonly string[] Levels = ["low", "mid", "high"];
+    /// <summary>The labels of the models of classes without an order: the package sorts them by their bytes, which gives R's order of the levels.</summary>
+    private static readonly string[] SortedLevels = ["Low", "Mid", "high"];
     private static readonly BartOptions Options = new() { NumTrees = 10, NumBurnIn = 50, NumSamples = 100, NumChains = 1, Seed = 11 };
     private static readonly Dictionary<string, double[]> Want = ReadNumbers();
     private static readonly Dictionary<string, string[]> Texts = ReadTexts();
@@ -70,14 +72,16 @@ public class ModelChecksTests
 
     private static double[] PlusOne(double[] v) => Array.ConvertAll(v, a => 1 + a);
 
+    private static string[] Sorted(string[] levels) => Array.ConvertAll(levels, v => SortedLevels[Array.IndexOf(Levels, v)]);
+
     private static T[] Reversed<T>(T[] v) => Enumerable.Reverse(v).ToArray();
 
     private static Dictionary<string, Lazy<ISavedModel>> MakeModels()
     {
-        Response events = Response.Classes(Columns["event"]), classes = Response.Classes(Level);
+        Response events = Response.Classes(Columns["event"]), classes = Response.Classes(Sorted(Level));
         BartOptions log = Options with { ResponseTransform = ResponseTransform.Log };
         ExtendedModel Extended(Response y, ExtendedOptions parts, BartOptions? o = null) => Bart.BartMachineExtended(Data, y, o ?? Options, parts, 2);
-        MulticlassModel Multiclass(MulticlassOptions o) => Bart.BartMachineMulticlass(Data, classes, Options, o with { ClassOrder = Levels }, 2);
+        MulticlassModel Multiclass(MulticlassOptions o) => Bart.BartMachineMulticlass(Data, classes, Options, o, 2);
         var make = new Dictionary<string, Func<ISavedModel>>
         {
             ["regression"] = () => Bart.BartMachine(Data, Y, Options, 2),
@@ -152,7 +156,8 @@ public class ModelChecksTests
     private static CheckOptions WithNewData(CheckOptions o, string model) => model switch
     {
         "class" or "class_parts" => o with { NewData = Data, NewY = Reversed(Columns["event"]) },
-        "ordinal" or "multiclass" => o with { NewData = Data, NewY = Reversed(Level) },
+        "ordinal" => o with { NewData = Data, NewY = Reversed(Level) },
+        "multiclass" => o with { NewData = Data, NewY = Reversed(Sorted(Level)) },
         "poisson" or "negative_binomial" => o with { NewData = Data, NewY = Reversed(Counts), NewExposure = PlusOne(X2) },
         "hurdle" => o with { NewData = Data, NewY = Reversed(Column("y_hurdle")) },
         "log" or "log_parts" => o with { NewData = Data, NewY = Reversed(Time) },
@@ -196,7 +201,7 @@ public class ModelChecksTests
             Assert.Null(c.Bins);
             return;
         }
-        Assert.Equal(name.StartsWith("class", StringComparison.Ordinal) ? ["1", "0"] : Levels, c.Levels);
+        Assert.Equal(name.StartsWith("class", StringComparison.Ordinal) ? ["1", "0"] : name.StartsWith("ordinal", StringComparison.Ordinal) ? Levels : SortedLevels, c.Levels);
         Assert.Equal(2 * c.CalibrationError!.Length, c.Table.Texts("level").Length);
         Same(at + ".bin_level", Array.ConvertAll(c.Bins!.Texts("level"), l => (double)c.Levels!.ToList().IndexOf(l)));
         SameColumns(at, c.Bins, "predicted", "observed", "lower", "upper");
@@ -227,7 +232,7 @@ public class ModelChecksTests
             CheckOptions Made(CheckOptions o) => ofNew ? WithNewData(o, model) : o with { KFolds = 3 };
             using ModelCheck c = Model(model).CheckCalibration(training, Made(Seeded with { NumBins = 5 }), 2);
             SameCalibration(name, c);
-            SamePrintIfThere("calibration." + name, c.ToString());
+            SamePrintIfThere("calibration." + name, c.ToString().Replace("Low", "low", StringComparison.Ordinal).Replace("Mid", "mid", StringComparison.Ordinal));
             using ModelCheck d = Model(model).LogPredictiveDensity(training, Made(new CheckOptions { Seed = 3 }), 2);
             SameDensity(name, d);
             Assert.Null(d.Figure);
