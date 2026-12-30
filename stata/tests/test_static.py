@@ -20,7 +20,9 @@ SHARED_HELP = {"bart_machine_gpu_status": "set_bart_machine_gpu", "bart_machine_
                "bart_machine_load": "bart_machine_save", "bartmachine_drop": "bart_machine_save", "var_selection_by_permute_cv": "var_selection_by_permute",
                "node_prediction_training_data": "extract_raw_node_data", "get_projection_weights": "extract_raw_node_data",
                "get_var_props_over_chain": "get_var_counts_over_chain", "interaction_investigator": "investigate_var_importance",
-               "plot_convergence_diagnostics": "bart_machine_convergence"}
+               "plot_convergence_diagnostics": "bart_machine_convergence", "log_predictive_density": "check_calibration",
+               "check_posterior_predictive": "check_calibration", "check_survival_predictions": "check_calibration", "check_causal_assumptions": "check_calibration",
+               "check_systematic_error_regions": "check_calibration", "check_extrapolation": "check_calibration"}
 # StataNow 19.5 installs at most 100 files of a package: more are refused with "package file too long", r(640). The files that count are the lines f and
 # the plugin of the user's computer; the lines g of other computers, h and d do not. (Each measured with packages of 95 to 107 files, 2026-12-24.)
 MOST_FILES = 100
@@ -73,7 +75,7 @@ def options_of(command):
 
 def test_there_are_ado_and_help_files():
     # besides the help file of every command, the overview (help bartmachine) and that of the vignette
-    assert len(ADOS) == 49 and len(HELPERS) == 1 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
+    assert len(ADOS) == 56 and len(HELPERS) == 1 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
     assert (STATA / "bart_machine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
     assert all(len(p.stem) <= 32 for p in ADOS)  # Stata's limit
 

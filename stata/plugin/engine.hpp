@@ -7,6 +7,7 @@
 #include "json.hpp"
 
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -57,6 +58,16 @@ class Results {
     }
     const double* const v = bart_results_values(get(), i);
     return std::vector<double>(v, v + bart_results_length(get(), i));
+  }
+  bool has(const std::string& name) const { return bart_results_index(get(), name.c_str()) >= 0; }
+  // the texts of a result, of the checks of models; empty: it has numbers
+  std::vector<std::string> texts(const std::string& name) const {
+    const int i = bart_results_index(get(), name.c_str());
+    std::vector<std::string> out;
+    for (int64_t j = 0; i >= 0 && j < bart_results_num_texts(get(), i); j++) {
+      out.emplace_back(bart_results_text(get(), i, j));
+    }
+    return out;
   }
 
  private:
@@ -141,6 +152,7 @@ struct Fitted {
   std::map<std::string, double> values;  // multiclass and ordinal: the values of the response by its value labels
   Json options = Json::object();
   int num_rows = -1;  // -1: not known
+  std::uint64_t data_mark = 0;  // of the predictors of the fit (mark_of()), by which the checks notice other data; 0: a model from a file, or of recurrent events
   // of an ordinal model of this session, to fit others like it: linear_covariates(), random_intercepts() and ordinal_link() (0 probit, 1 cloglog; -1: not known)
   std::vector<std::string> linear;
   std::string group;
@@ -166,7 +178,8 @@ struct Drawing {
   std::vector<std::vector<double>> columns;  // of the same length; NaN: missing
   std::vector<std::string> commands;
 };
-Drawing draw(const std::vector<Json>& parts, const std::string& name, int columns, bool opacity);
+// first: the number of the first panel in the names of the variables, for a drawing that is added to another
+Drawing draw(const std::vector<Json>& parts, const std::string& name, int columns, bool opacity, std::size_t first = 1);
 
 std::string number_in_graph(double value);
 

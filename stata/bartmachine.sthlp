@@ -71,6 +71,13 @@ commands say so if it is not of their version.
 {synopt:{helpb cov_importance_test}}permutation test of whether predictors matter{p_end}
 {synopt:{helpb linearity_test}}test of whether the response is linear in the predictors, by sign flips of the residuals{p_end}
 {synopt:{helpb check_assumption}}tests of the assumptions about the noise: constant variance, independence, normality; with their plots{p_end}
+{synopt:{helpb check_calibration}}whether the predicted probabilities or distributions fit the data, out of fold or at new data, with its plot{p_end}
+{synopt:{helpb check_calibration##log_predictive_density:log_predictive_density}}the log predictive density of held-out or new data, to compare models{p_end}
+{synopt:{helpb check_calibration##check_posterior_predictive:check_posterior_predictive}}responses that the model simulates against the observed ones, with its plot{p_end}
+{synopt:{helpb check_calibration##check_survival_predictions:check_survival_predictions}}survival predictions against what happened: concordance, Brier score, groups of risk{p_end}
+{synopt:{helpb check_calibration##check_causal_assumptions:check_causal_assumptions}}overlap, balance and sensitivity to an unmeasured confounder of a causal model{p_end}
+{synopt:{helpb check_calibration##check_systematic_error_regions:check_systematic_error_regions}}regions of the predictors where the predictions are too low or too high{p_end}
+{synopt:{helpb check_calibration##check_extrapolation:check_extrapolation}}new observations that are far from those of the fit{p_end}
 {synopt:{helpb bartmachine_summary}}the numbers of the summary, as stored results{p_end}
 {synopt:{helpb bart_machine_convergence}}convergence diagnostics of the sampler{p_end}
 {synopt:{helpb extract_raw_node_data}}the nodes of the trees of a posterior sample{p_end}

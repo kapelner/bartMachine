@@ -74,6 +74,7 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `linearity_test` | whether the response is linear in the predictors (R's `linearity_test()`) |
 | `bart_machine_convergence` | R's `bart_machine_convergence_diagnostics()`, printed as R prints it |
 | `check_assumption error_normality\|homoskedasticity\|independence` | R's `check_assumption_*()`: tests of the assumptions about the noise; the first two draw R's plot of the residuals (`noplot`: they do not) |
+| `check_calibration`, `log_predictive_density`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation` | R's checks of a fitted model, with its numbers, text and plots (`noplot`: without); `check_calibration y if !train` checks new data. All are in `help check_calibration` |
 | `bartmachine_summary` | the numbers of R's `summary()` and `glance()` in `r()`, and `r(tidy)`, R's `tidy()` |
 | `extract_raw_node_data`, `node_prediction_training_data`, `get_projection_weights` | the nodes of the trees of a posterior sample, the leaves that observations reach and share, the projection weights of the training observations |
 | `dummify_data predictors, generate(stub)` | the model matrix that the trees split on (R's `dummify_data()`) |
