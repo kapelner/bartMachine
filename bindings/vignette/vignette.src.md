@@ -5793,7 +5793,12 @@ fmt.Println(Must(bartMachineCV.Model.CheckCalibration(ctx, x, checking)))
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python calibration_automobile: R 1769 -->
+```python
+calibration = bart_machine_cv.check_calibration(X, seed=1, plot=False)
+check(1769, table=table_rows(calibration))
+print(calibration)
+```
+<!-- R: 1769 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -5858,7 +5863,17 @@ SavePNG("calibration_negative_binomial.png", Must(negativeBinomial.CheckCalibrat
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python calibration_counts: R 1790 -->
+```python
+count_data = pd.read_csv(DATA / "counts.csv")
+X_count, y_count = count_data[["x1", "x2"]], count_data["y"]
+poisson = bm.bart_machine_count(X_count, y_count, seed=1, num_chains=4)
+negative_binomial = bm.bart_machine_count(X_count, y_count, family="negative_binomial", seed=1, num_chains=4)
+calibration = poisson.check_calibration(X_count, seed=1)   # draws the first figure
+check(1790, table=table_rows(calibration))
+print(calibration)
+negative_binomial.check_calibration(X_count, seed=1);      # the second
+```
+<!-- R: 1790 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -5947,7 +5962,12 @@ fmt.Println(Must(poisson.CheckPosteriorPredictive(ctx, xCount, simulating)))
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python posterior_predictive: R 1848 -->
+```python
+predictive = poisson.check_posterior_predictive(X_count, seed=1, plot=False)
+check(1848, table=pd.DataFrame(predictive.table)[["observed", "mean", "lower", "upper", "p_value", "num_draws"]].to_numpy())
+print(predictive)
+```
+<!-- R: 1848 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -6007,7 +6027,13 @@ for _, model := range []*bartmachine.WrapperModel{poisson, negativeBinomial} {
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python log_density: R 1868 -->
+```python
+densities = [model.log_predictive_density(X_count, seed=1) for model in (poisson, negative_binomial)]
+check(1868, table=[[density.table[name][0] for name in ("log_density", "se", "mean", "n")] for density in densities])
+for density in densities:
+    print(density)
+```
+<!-- R: 1868 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -6080,7 +6106,27 @@ for i, region := range regions.Region {
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python error_regions: R 1890 -->
+<!-- helper -->
+```python
+def r_table(table, names):
+    # columns of a table as R prints them: each number with the decimals that 7 significant digits of all the numbers of its column need
+    def r_column(values):
+        if isinstance(values[0], str):
+            return values
+        digits = [f"{v:.{max(0, 6 - int(np.floor(np.log10(abs(v)))))}f}" for v in values if v != 0]
+        decimals = max((len(text.partition(".")[2].rstrip("0")) for text in digits), default=0)
+        return [f"{v:.{decimals}f}" for v in values]
+    return pd.DataFrame({name: r_column(table[name]) for name in names}).to_string(index=False)
+```
+
+```python
+region_data = pd.read_csv(DATA / "error_regions.csv")
+without_x2_x3 = bm.bart_machine(region_data[["x1"]], region_data["y"], seed=1, num_chains=4)
+regions = without_x2_x3.check_systematic_error_regions(region_data[["x1"]], search_in=region_data[["x1", "x2", "x3"]], seed=1, plot=False)
+check(1890, table=pd.DataFrame(regions.table)[["n", "mean_error", "p_value"]].to_numpy())
+print(r_table(regions.table, ["region", "n", "mean_error", "p_value"]))
+```
+<!-- R: 1890 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -6146,7 +6192,13 @@ fmt.Println(Must(bartMachineCV.Model.CheckExtrapolation(ctx, x, newCars.Table(),
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python extrapolation: R 1921 -->
+```python
+new_cars = X.iloc[:3].assign(horsepower=[100, 200, 600], width=[66, 66, 90])
+extrapolation = bart_machine_cv.check_extrapolation(X, new_cars, plot=False)
+check(1921, table=[[d, row + 1] for d, row in zip(extrapolation.table["dissimilarity"], extrapolation.table["nearest"])])   # R counts rows from 1
+print(extrapolation)
+```
+<!-- R: 1921 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -11611,7 +11663,12 @@ SavePNG("calibration_pima.png", calibration.Figure, nil, 800, 600)
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python calibration_pima: R 3648 -->
+```python
+calibration = bart_machine_cv.check_calibration(X, seed=1)
+check(3648, table=table_rows(calibration))
+print(calibration)
+```
+<!-- R: 3648 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -12325,7 +12382,27 @@ SavePNG("causal_sensitivity.png", assumptions.Figures.Sensitivity, nil, 800, 600
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python causal_assumptions: R 3953 3962 3970 -->
+```python
+assumptions = causal.check_causal_assumptions(X, seed=1, plot=False)
+check(3953, balance=pd.DataFrame(assumptions.balance)[["difference", "weighted_difference"]].to_numpy())
+print(r_table(assumptions.balance, ["covariate", "difference", "weighted_difference"]))
+```
+<!-- R: 3953 -->
+
+```python
+ate = {name: values[:1] for name, values in assumptions.sensitivity.items()}   # the first row: the average effect
+strength = ["estimate", "lower", "strength_estimate", "strength_interval"]
+check(3962, sensitivity=[ate[name][0] for name in strength])
+print(r_table(ate, strength))
+```
+<!-- R: 3962 -->
+
+```python
+check(3970, benchmarks=pd.DataFrame(assumptions.benchmarks)[["difference", "effect", "bias"]].to_numpy())
+print(r_table(assumptions.benchmarks, ["covariate", "difference", "effect", "bias"]))
+assumptions.figures["sensitivity"].draw();
+```
+<!-- R: 3970 -->
 
 <!-- end only -->
 <!-- only matlab -->
@@ -13259,7 +13336,14 @@ fmt.Println(Must(surv.CheckSurvivalPredictions(ctx, lung.Without("time", "status
 
 <!-- end only -->
 <!-- only python -->
-<!-- TODO python survival_predictions: R 4134 -->
+```python
+followed = surv.check_survival_predictions(X, seed=1, plot=False)
+measures, risk_groups = pd.DataFrame(followed.summary), pd.DataFrame(followed.risk_groups)
+check(4134, concordance=measures.loc[0, ["estimate", "lower", "upper"]], brier=measures["estimate"][1:],
+      risk_groups=risk_groups[["n", "observed", "expected", "statistic", "p_value"]].to_numpy())
+print(followed)
+```
+<!-- R: 4134 -->
 
 <!-- end only -->
 <!-- only matlab -->
