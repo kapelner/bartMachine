@@ -1,0 +1,39 @@
+diff --git a/R/src/bart_chain.cpp b/R/src/bart_chain.cpp
+index 8c6ea2b3..9d099cd5 100644
+--- a/R/src/bart_chain.cpp
++++ b/R/src/bart_chain.cpp
+@@ -7,7 +7,9 @@
+ #include "bart_math.h"
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <numeric>
++#include <string>
+ 
+ namespace bart {
+ 
+@@ -68,6 +70,24 @@ Response::Response(std::vector<double> y_, const Settings& s) : y(std::move(y_))
+     scale.y_min += shift * range;
+     scale.y_max += shift * range;
+   }
++  const char* centre = std::getenv("CF_CENTRE");  // investigation only: mean or median, else the midrange
++  if (centre != nullptr && std::isnan(s.centered_quantile) && (std::string(centre) == "mean" || std::string(centre) == "median")) {
++    double shift = 0;
++    if (std::string(centre) == "mean") {
++      for (double v : y_trans) {
++        shift += v / n;
++      }
++    } else {
++      std::vector<double> values = y_trans;
++      shift = quantile_type7(values, 0.5);
++    }
++    const double range = scale.y_max - scale.y_min;
++    for (double& v : y_trans) {
++      v -= shift;
++    }
++    scale.y_min += shift * range;
++    scale.y_max += shift * range;
++  }
+   // a linear model that fits exactly gives 0, with which the prior would hold sigma^2 at 0
+   sample_var_y = std::max(sample_var_y, 1e-30);
+ }
