@@ -5789,7 +5789,11 @@ puts calibration
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript calibration_automobile: R 1769 -->
+```js
+const calibrationCv = await bartMachineCv.checkCalibration(X, { seed: 1, plot: false });
+check(1769, { table: tableRows(calibrationCv) });
+console.log(calibrationCv.text().trimEnd());
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -5869,7 +5873,18 @@ picture(negative_binomial.check_calibration(x_count, seed: 1, num_threads: THREA
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript calibration_counts: R 1790 -->
+```js
+const countData = readCsv(`${DATA}/counts.csv`);
+const XCount = without(countData, "y"), yCount = countData.y;
+const poisson = await bm.bartMachineCount(XCount, yCount, { seed: 1, numChains: 4 });
+const negativeBinomial = await bm.bartMachineCount(XCount, yCount, { family: "negative_binomial", seed: 1, numChains: 4 });
+const calibrationPoisson = await poisson.checkCalibration(XCount, { seed: 1 });
+const calibrationNegativeBinomial = await negativeBinomial.checkCalibration(XCount, { seed: 1 });
+check(1790, { table: tableRows(calibrationPoisson) });
+console.log(calibrationPoisson.text().trimEnd());
+await calibrationPoisson.figure.save("images/calibration_poisson.png", { width: 800, height: 600 });
+await calibrationNegativeBinomial.figure.save("images/calibration_negative_binomial.png", { width: 800, height: 600 });
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -5972,7 +5987,11 @@ puts predictive
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript posterior_predictive: R 1848 -->
+```js
+const predictive = await poisson.checkPosteriorPredictive(XCount, { seed: 1, plot: false });
+check(1848, { table: predictive.table.flatMap((t) => [t.observed, t.mean, t.lower, t.upper, t.p_value, t.num_draws]) });
+console.log(predictive.text().trimEnd());
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -6041,7 +6060,11 @@ puts densities
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript log_density: R 1868 -->
+```js
+const densities = [await poisson.logPredictiveDensity(XCount, { seed: 1 }), await negativeBinomial.logPredictiveDensity(XCount, { seed: 1 })];
+check(1868, { table: densities.flatMap(({ table: [t] }) => [t.log_density, t.se, t.mean, t.n]) });
+for (const density of densities) console.log(density.text().trimEnd());
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -6142,7 +6165,30 @@ show_columns(regions.slice("region", "n", "mean_error", "p_value"))
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript error_regions: R 1890 -->
+<!-- helper -->
+```js
+// columns of a table as R prints them: each number with the decimals that 7 significant digits of all the numbers of its column need
+function showColumns(records, names) {
+  const cells = names.map((name) => {
+    const values = records.map((record) => record[name]);
+    if (typeof values[0] === "string") return [name, ...values];
+    const digits = values.map((v) => (v === 0 ? "0" : v.toFixed(Math.max(0, 6 - Math.floor(Math.log10(Math.abs(v)))))));
+    const decimals = Math.max(...digits.map((text) => (text.split(".")[1] ?? "").replace(/0+$/, "").length));
+    return [name, ...values.map((v) => v.toFixed(decimals))];
+  });
+  const widths = cells.map((column) => Math.max(...column.map((cell) => cell.length)));
+  for (const i of range(0, records.length + 1)) console.log(cells.map((column, j) => column[i].padStart(widths[j])).join(" "));
+}
+```
+
+```js
+const regionData = readCsv(`${DATA}/error_regions.csv`);
+const XRegion = { x1: regionData.x1 };
+const withoutX2X3 = await bm.bartMachine(XRegion, regionData.y, { seed: 1, numChains: 4 });
+const regions = await withoutX2X3.checkSystematicErrorRegions(XRegion, { searchIn: without(regionData, "y"), seed: 1, plot: false });
+check(1890, { table: regions.table.flatMap((t) => [t.n, t.mean_error, t.p_value]) });
+showColumns(regions.table, ["region", "n", "mean_error", "p_value"]);
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -6234,7 +6280,12 @@ puts extrapolation
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript extrapolation: R 1921 -->
+```js
+const newCars = { ...rows(X, range(0, 3)), horsepower: [100, 200, 600], width: [66, 66, 90] };
+const extrapolation = await bartMachineCv.checkExtrapolation(X, newCars, { plot: false });
+check(1921, { table: extrapolation.table.flatMap((t) => [t.dissimilarity, t.nearest + 1]) });   // R counts rows from 1
+console.log(extrapolation.text().trimEnd());
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -11710,7 +11761,12 @@ picture(calibration.figure, "calibration_pima", width: 800, height: 600)
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript calibration_pima: R 3648 -->
+```js
+const calibrationPima = await bartMachineCv.checkCalibration(X, { seed: 1 });
+check(3648, { table: tableRows(calibrationPima) });
+console.log(calibrationPima.text().trimEnd());
+await calibrationPima.figure.save("images/calibration_pima.png", { width: 800, height: 600 });
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -12442,7 +12498,19 @@ picture(assumptions.figures["sensitivity"], "causal_sensitivity", width: 800, he
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript causal_assumptions: R 3953 3962 3970 -->
+```js
+const assumptions = await causal.checkCausalAssumptions({ x1: causalData.x1, x2: causalData.x2 }, { seed: 1 });
+const ate = assumptions.sensitivity[0];
+check(3953, { balance: assumptions.balance.flatMap((t) => [t.difference, t.weighted_difference]) });
+check(3962, { sensitivity: [ate.estimate, ate.lower, ate.strength_estimate, ate.strength_interval] });
+check(3970, { benchmarks: assumptions.benchmarks.flatMap((t) => [t.difference, t.effect, t.bias]) });
+showColumns(assumptions.balance, ["covariate", "difference", "weighted_difference"]);
+console.log("");
+showColumns([ate], ["estimate", "lower", "strength_estimate", "strength_interval"]);
+console.log("");
+showColumns(assumptions.benchmarks, ["covariate", "difference", "effect", "bias"]);
+await assumptions.figures.sensitivity.save("images/causal_sensitivity.png", { width: 800, height: 600 });
+```
 
 <!-- end only -->
 <!-- only swift -->
@@ -13402,7 +13470,16 @@ puts followed
 
 <!-- end only -->
 <!-- only javascript -->
-<!-- TODO javascript survival_predictions: R 4134 -->
+```js
+const followed = await surv.checkSurvivalPredictions(lungX, { seed: 1, plot: false });
+const [concordance, ...brier] = followed.summary;
+check(4134, {
+  concordance: [concordance.estimate, concordance.lower, concordance.upper],
+  brier: brier.map((t) => t.estimate),
+  risk_groups: followed.riskGroups.flatMap((t) => [t.n, t.observed, t.expected, t.statistic, t.p_value]),
+});
+console.log(followed.text().trimEnd());
+```
 
 <!-- end only -->
 <!-- only swift -->
