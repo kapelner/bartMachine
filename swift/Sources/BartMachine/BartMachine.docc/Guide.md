@@ -27,7 +27,7 @@ print("engine \(Bart.engineVersion)")
 ```
 
 ```text
-engine 2.3.0
+engine 2.4.0
 ```
 
 ## A regression
@@ -366,13 +366,22 @@ flat histogram speak for the model. The README lists all seven checks.
 ```swift
 let calibration = try model.checkCalibration(training: x, kFolds: 5, seed: 1)
 print(calibration, terminator: "")
-let covered = try calibration.coverage!.numbers("coverage")          // of the intervals of 1%, 2%, ..., 99%
-print(String(format: "%.3f of the responses are in their 95%% intervals", covered[94]))
+let inside = try calibration.coverage!.numbers("coverage")          // of the intervals of 1%, 2%, ..., 99%
+print(String(format: "%.3f of the responses are in their 95%% intervals", inside[94]))
 let histogram = try calibration.figure!.png(width: 800, height: 700)   // the histogram and the coverage
 ```
 
 ```text
+      test   statistic df    p_value   n
+1 location  0.09063384 NA 0.92778354 200
+2   spread -1.90187310 NA 0.05718775 200
+3 skewness -2.36762828 NA 0.01790251 200
+4  omnibus  9.23099947  3 0.02637217 200
+0.950 of the responses are in their 95% intervals
 ```
+
+Here the tests of the skewness and of the three together have p-values below 0.05: these responses are a little more lopsided than the model says, although the 95% intervals hold
+their share.
 
 ## Partial dependence
 

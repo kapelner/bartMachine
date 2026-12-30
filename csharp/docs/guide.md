@@ -364,13 +364,19 @@ flat histogram speak for the model. The README lists all seven checks.
 using (ModelCheck check = model.CheckCalibration(x, new CheckOptions { KFolds = 5, Seed = 1 }))
 {
     Console.Write(check);
-    double[] covered = check.Coverage!.Numbers("coverage");          // of the intervals of 1%, 2%, ..., 99%
-    Console.WriteLine($"{covered[94]:F3} of the responses are in their 95% intervals");
+    double[] inside = check.Coverage!.Numbers("coverage");          // of the intervals of 1%, 2%, ..., 99%
+    Console.WriteLine($"{inside[94]:F3} of the responses are in their 95% intervals");
     check.Figure!.SavePng(Path.GetTempFileName(), 800, 700);         // the histogram and the coverage
 }
 ```
 
 ```text
+      test  statistic df   p_value   n
+1 location -1.2746894 NA 0.2024192 200
+2   spread -0.9349042 NA 0.3498377 200
+3 skewness  0.2849472 NA 0.7756846 200
+4  omnibus  2.5800739  3 0.4609936 200
+0.940 of the responses are in their 95% intervals
 ```
 
 ## Partial dependence

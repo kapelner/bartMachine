@@ -10,6 +10,13 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x86-64. Nothing h
 
 ## Run, and passed
 
+**The checks of fitted models (2026-12-30).** `scripts/dev/run test-lang java` on branch `diagnostics-typed`: **ok**, 187 tests, 0 failures, and the program of
+`skills/bartmachine/references/recipes_java.md` ran to its end. New: `ModelChecksTest.java` compares the seven checks with `bindings/reference/diagnostics` (what R gives), every number
+with `==`, and R's texts and refusals: calibration and log predictive density of 19 models at the folds and at new data, posterior predictive checks with R's statistics and with the user's own
+functions, survival, causal, error-region and extrapolation checks. Also loaded models (new data work, the rest is refused), calls stopped by the progress function and by an interrupted thread, one thread against two, and that
+the figures are drawn (a calibration figure was also looked at). The package sorts the labels of unordered classes, so these tests call the levels `Low`, `Mid` and `high`, which sort in the
+order of R's factor. The tests also passed with the classes in reverse alphabetical order (`-Dsurefire.runOrder=reversealphabetical`). The guide's blocks ran, and its outputs are what they printed. The vignette was not run.
+
 **Many ordinal models (2026-12-24).** `scripts/dev/run test-lang java` (a copy of the tree of branch `integration-230`, JDK 25, Maven 3.9.12): **ok**, 152 tests, 0 failures, and the program of `skills/bartmachine/references/recipes_java.md` ran to its end. `OrdinalTest.java` compares cross-validation, the grid and the
 three searches, the covariate test, partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without
 additions, with a linear covariate and random intercepts, and with the cloglog link; every number with `==`. Also refusals. The same run covers the trees drawn to files of a model of log(y) and of the

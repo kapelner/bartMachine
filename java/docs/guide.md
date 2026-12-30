@@ -296,7 +296,7 @@ System.out.println("global max: " + selection.globalMax());
 ```
 
 ```text
-local:      [x1, x2, x4]
+local:      [x1, x2, x3, x4]
 global SE:  [x1, x2, x4]
 global max: [x1, x2, x4]
 ```
@@ -381,13 +381,19 @@ flat histogram speak for the model. The README lists all seven checks.
 CheckOptions outOfFold = CheckOptions.builder().kFolds(5).seed(1).build();
 try (ModelCheck check = model.checkCalibration(x, outOfFold, run)) {
     System.out.print(check);
-    double[] covered = check.coverage().numbers("coverage");         // of the intervals of 1%, 2%, ..., 99%
-    System.out.printf("%.3f of the responses are in their 95%% intervals%n", covered[94]);
+    double[] inside = check.coverage().numbers("coverage");         // of the intervals of 1%, 2%, ..., 99%
+    System.out.printf("%.3f of the responses are in their 95%% intervals%n", inside[94]);
     check.figure().savePng(Files.createTempFile("calibration", ".png"), 800, 700);  // the histogram and the coverage
 }
 ```
 
 ```text
+      test  statistic df    p_value   n
+1 location -0.3303785 NA 0.74111397 200
+2   spread -2.2368574 NA 0.02529566 200
+3 skewness -0.5150721 NA 0.60650262 200
+4  omnibus  5.3779804  3 0.14612165 200
+0.945 of the responses are in their 95% intervals
 ```
 
 ## Partial dependence
