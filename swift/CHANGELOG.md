@@ -8,8 +8,9 @@ version.
 
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor.
 
-- Models built in the background, R's `bartMachine(wait = FALSE)`: `Bart.bartMachineNoWait`, `bartMachineExtendedNoWait` and `bartMachineOrdinalNoWait` return a
-  `BartMachineBuild` at once. Its `bartMachineProgress` tells how far it is, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` returns the model.
+- Models built in the background, R's `wait = FALSE`: every function of `Bart` that builds a model has a relative whose name ends in `NoWait` (`bartMachineNoWait`, `bartMachineCVNoWait`,
+  `bartMachineCausalNoWait`, ...) and which returns a `BartMachineBuild` at once. Its `bartMachineProgress` tells how far it is, with the convergence of the chains and the sampling error of the
+  mean prediction so far, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` returns the model.
 - Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bartPredictForTestData` and `kFoldCv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.

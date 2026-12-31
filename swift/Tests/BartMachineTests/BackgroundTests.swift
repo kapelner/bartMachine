@@ -29,10 +29,10 @@ final class BackgroundTests: XCTestCase {
 
     private func untilSamples<M>(_ build: BartMachineBuild<M>) throws -> BuildProgress {
         let end = Date().addingTimeInterval(60)
-        var now = try build.bartMachineProgress()
+        var now = try build.bartMachineProgress(convergence: false)
         while now.numSamplesCompleted < 5, Date() < end {
             Thread.sleep(forTimeInterval: 0.01)
-            now = try build.bartMachineProgress()
+            now = try build.bartMachineProgress(convergence: false)
         }
         return now
     }
