@@ -159,6 +159,7 @@ struct Fitted {
   std::string group;
   int ordinal_link = -1;
   int num_variance_trees = -1;  // of a heteroskedastic model of this session, likewise: num_variance_trees()
+  int num_subjects = -1;        // of recurrent events of this session
   double conf_level = 0.95;  // of a causal forest: that of the fit, which its results do not say
   std::map<std::string, MakeFigure> figures;
 

@@ -43,6 +43,7 @@ This file is about survival models: discrete-time survival, competing risks, rec
 {synopt:{opt name(name)}}the name under which the model is kept; default {cmd:bartmachine}{p_end}
 {synopt:{opt threads(#)}}threads; default all processors{p_end}
 {synopt:{opt nolog}}no dots while the model is fitted{p_end}
+{synopt:{opt nowait}}return at once and build the model in the background; {cmd:bart_machine_wait} then posts it: see {help bart_machine##background:help bart_machine}{p_end}
 {synopt:{opt verbose}}taken as by {helpb bart_machine}, but R prints nothing when it builds this model, and neither does this command{p_end}
 {synopt:{it:engine options}}those of {helpb bart_machine} ({opt num_trees(#)}, {opt num_samples(#)}, {opt seed(#)}, {opt use_missing_data}, ...), for every forest; not {opt factor_orders()}{p_end}
 {synoptline}
@@ -109,6 +110,7 @@ up to {opt rmst_horizon(#)} (at most the last time of the grid){p_end}
 {synopt:{cmd:e(indepvars)}}the covariates{p_end}
 {synopt:{cmd:e(factorvars)}}the covariates that are factors{p_end}
 {synopt:{cmd:e(model_name)}}the name of the model{p_end}
+{synopt:{cmd:e(has_esample)}}0 after {cmd:bart_machine_wait}, which stores the same but {cmd:e(sample)}; else not there{p_end}
 {synopt:{cmd:e(engine_version)}}the version of the engine{p_end}
 {synopt:{cmd:e(title)}}the title{p_end}
 {synopt:{cmd:e(predict)}}{cmd:bartmachine_p}{p_end}
@@ -141,6 +143,7 @@ up to {opt rmst_horizon(#)} (at most the last time of the grid){p_end}
 {synopt:{opt name(name)}}the name under which the model is kept; default {cmd:bartmachine}{p_end}
 {synopt:{opt threads(#)}}threads; default all processors{p_end}
 {synopt:{opt nolog}}no dots while the model is fitted{p_end}
+{synopt:{opt nowait}}return at once and build the model in the background; {cmd:bart_machine_wait} then posts it: see {help bart_machine##background:help bart_machine}{p_end}
 {synopt:{opt verbose}}taken as by {helpb bart_machine}, but R prints nothing when it builds this model, and neither does this command{p_end}
 {synopt:{it:engine options}}those of {helpb bart_machine} ({opt num_trees(#)}, {opt num_samples(#)}, {opt seed(#)}, {opt use_missing_data}, ...), for every forest; not {opt factor_orders()}{p_end}
 {synoptline}
@@ -201,6 +204,7 @@ The output ends with what R's {cmd:print()} shows of the model, line for line, f
 {synopt:{cmd:e(indepvars)}}the covariates{p_end}
 {synopt:{cmd:e(factorvars)}}the covariates that are factors{p_end}
 {synopt:{cmd:e(model_name)}}the name of the model{p_end}
+{synopt:{cmd:e(has_esample)}}0 after {cmd:bart_machine_wait}, which stores the same but {cmd:e(sample)}; else not there{p_end}
 {synopt:{cmd:e(engine_version)}}the version of the engine{p_end}
 {synopt:{cmd:e(title)}}the title{p_end}
 {synopt:{cmd:e(predict)}}{cmd:bartmachine_p}{p_end}
@@ -235,6 +239,7 @@ The output ends with what R's {cmd:print()} shows of the model, line for line, f
 {synopt:{opt verbose}}taken as by {helpb bart_machine}, but this command prints nothing more{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt nolog}}do not show the progress{p_end}
+{synopt:{opt nowait}}return at once and build the model in the background; {cmd:bart_machine_wait} then posts it: see {help bart_machine##background:help bart_machine}{p_end}
 {synopt:{it:engine options}}those of {helpb bart_machine} ({opt num_trees(#)}, {opt num_burn_in(#)}, {opt num_samples(#)}, {opt seed(#)}, ...){p_end}
 {synoptline}
 {p 4 6 2}
@@ -288,6 +293,7 @@ each subject at each time to a file.
 {synopt:{cmd:e(indepvars)}}the covariates{p_end}
 {synopt:{cmd:e(factorvars)}}the covariates that are factors{p_end}
 {synopt:{cmd:e(model_name)}}the name of the model{p_end}
+{synopt:{cmd:e(has_esample)}}0 after {cmd:bart_machine_wait}, which stores the same but {cmd:e(sample)}; else not there{p_end}
 {synopt:{cmd:e(engine_version)}}the version of the engine{p_end}
 {synopt:{cmd:e(title)}}the title{p_end}
 {synopt:{cmd:e(predict)}}{cmd:bartmachine_p}{p_end}
