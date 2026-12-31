@@ -163,7 +163,7 @@ same_cv(a, b) = keys(a) == keys(b) && isequal(a.cv_stats, b.cv_stats) && isequal
         @test now.progress == 1 && now.cross_validated == 1 && now.num_samples_completed == 30 && now.convergence === nothing
     end
     # the default number of draws is 1500 if k is drawn, else 1000
-    options = (; num_trees_cvs = [4], k_cvs = [2], sample_k_cvs = [true, false], num_samples = nothing)
+    options = (; num_trees_cvs = [4], k_cvs = [2], sample_k_cvs = [true, false], num_samples = 0)
     build = kind_cv(d.binary; wait = false, options...)
     fit = bart_machine_wait(build)
     @test same_cv(fit, kind_cv(d.binary; options...))
