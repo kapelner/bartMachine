@@ -14,6 +14,7 @@
       ended, if that build was the first to use them (also possible for the kinds that there were before).
       GitHub's Windows runners found two more. With MSVC a wrong argument of the wrappers and causal forests ended the program (C#, PHP), because the functions that read the options stood inside
       `extern "C"`, where MSVC takes it that nothing throws. Go's tests did not start, because `std::promise` needs variables that the libstdc++ of Git for Windows, first on the PATH, does not have.
+      At 3884ebfe all is well on GitHub: languages 53023072657, language-vignettes 53023077520, julia-docs 53023082580, cpp-checks 53023087083.
 
 ## ROADMAP
 - In "Building models in the background", the open item keeps only `bart_machine_watch()` in the other languages (no version planned); the rows `(wait)` of `bindings/parity.csv` are filled in for all 13 languages.
