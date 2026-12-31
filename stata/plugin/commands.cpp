@@ -5173,6 +5173,44 @@ void plot_convergence() {
   draw_parts(parts, options.word("name", "bartmachine"), 2);  // two side by side
 }
 
+// The options of bart_machine_watch: the seconds between two plots
+double watch_delay(const Options& options) {
+  const double delay = options.number("time_delay_in_seconds", 5);
+  if (!(delay >= 0.1 && std::isfinite(delay))) {
+    throw Fail(198, "time_delay_in_seconds() must be at least 0.1; the option once plots once");
+  }
+  return delay;
+}
+
+// bart_machine_watch [, name(name) time_delay_in_seconds(#) once]: one look of R's function of this name: the progress is shown and the plot of the draws so far prepared, if
+// there are any
+void build_watch() {
+  Session& s = session();
+  const Options options = read_options({{"name", "word"}, {"time_delay_in_seconds", "real"}, {"once", "flag"}}, false);
+  watch_delay(options);
+  bart_results* out = nullptr;
+  check(bart_build_progress_draws(build_named(options).build.get(), &out));
+  const Results now(out);
+  say_text([&](char* buffer, std::size_t* bytes) { return bart_build_text(now.get(), 0, buffer, bytes); });
+  bart_figure* figure = nullptr;
+  check(bart_plot_build(now.get(), &figure));  // an error for the kinds of model that do not show their draws
+  s.set("name", new_model_name(options));
+  s.set("once", options.has("once") ? 1.0 : 0.0);
+  s.set("done", now["done"].at(0));
+  s.set("num_commands", 0.0);
+  if (figure != nullptr) {
+    Figures parts;
+    parts.emplace_back(figure);
+    draw_parts(parts, "bartmachine", 1);
+  }
+}
+
+// Between two looks: until the build has ended, or for the seconds of time_delay_in_seconds(). Break ends it, and not the build
+void watch_wait() {
+  const Options options = read_options({{"name", "word"}, {"time_delay_in_seconds", "real"}, {"once", "flag"}}, false);
+  check(bart_build_wait(build_named(options).build.get(), watch_delay(options), nullptr));
+}
+
 // plot_y_vs_yhat [if] [in] [, intervals(none|credible|prediction) level(#) outofsample name(name) threads(#)]: R's function of this name
 void plot_y_vs_yhat() {
   Fitted& any = current(true);
@@ -6799,7 +6837,7 @@ void draw_figure() {
 }
 
 const std::map<std::string, std::function<void()>> COMMANDS = {
-    {"fit", fit}, {"progress", build_progress}, {"stop", build_stop}, {"wait", build_wait}, {"built_by", built_by}, {"predict", predict}, {"importance", importance}, {"interactions", interactions}, {"select", select}, {"permtest", permtest}, {"cv", cv},
+    {"fit", fit}, {"progress", build_progress}, {"watch", build_watch}, {"watch_wait", watch_wait}, {"stop", build_stop}, {"wait", build_wait}, {"built_by", built_by}, {"predict", predict}, {"importance", importance}, {"interactions", interactions}, {"select", select}, {"permtest", permtest}, {"cv", cv},
     {"fit_cv", fit_cv}, {"recurrent", recurrent}, {"records", records}, {"bcf", bcf}, {"curves", curves}, {"hazard_ratio", hazard_ratio}, {"check", check_assumption}, {"check_calibration", check_calibration}, {"log_predictive_density", log_predictive_density},
     {"check_posterior_predictive", check_posterior_predictive}, {"check_survival_predictions", check_survival_predictions}, {"check_causal_assumptions", check_causal_assumptions},
     {"check_systematic_error_regions", check_systematic_error_regions}, {"check_extrapolation", check_extrapolation},

@@ -44,6 +44,10 @@ async function background(): Promise<void> {
   const build = await bartMachine(x, [1, 2, 3], { numSamples: 1000, seed: 1, wait: false });
   const { progress, iterations, timeRemainingEstimate }: { progress: number; iterations: number[]; timeRemainingEstimate: number | null } = build.bartMachineProgress({ verbose: true });
   const model: BartMachine = await build.bartMachineStop().bartMachineWait({ signal: AbortSignal.timeout(1000) });
+  const watched = await build.bartMachineWatch({ timeDelayInSeconds: null, verbose: true, signal: AbortSignal.timeout(1000), onPlot: async (now) => now.numSamplesCompleted < 10 });
+  const drawn: Uint8Array | undefined = watched.figure?.png(), sigsq: Float64Array | undefined = watched.draws.sigsq, leaves: number = watched.draws.numLeaves[0];
+  await build.bartMachineWatch();
+  void [drawn, sigsq, leaves];
   const kind: string = (await (await bart.bartMachineExtended(x, [1, 2, 3], { heteroskedastic: true, wait: false })).bartMachineWait()).kind;
   const quantile: number | null = (await (await bartMachine(x, [1, 2, 3], { quantile: 0.5, wait: false })).bartMachineWait()).quantile;
   const waited: BartMachine = await bartMachine(x, [1, 2, 3], { wait: true });

@@ -66,6 +66,7 @@ the background, on threads of the engine:
 ```ruby
 build = BartMachine.bart_machine(x, y, num_samples: 100_000, seed: 1, num_chains: 4, wait: false)
 build.bart_machine_progress.progress                          # also num_samples_completed, time_remaining_estimate, convergence, sampling_error; puts build
+build.bart_machine_watch(time_delay_in_seconds: 1) { |now| now.figure.save("build.png") }   # plots the draws of every chain, again and again until they are done
 build.bart_machine_stop                                       # enough: use the draws that there are
 model = build.bart_machine_wait                               # other Ruby threads run meanwhile
 ```
@@ -74,7 +75,9 @@ A stopped model has the draws made after the burn-in, the same number from every
 `bart_machine_wait` raises. The forests of several classes, types of event or parts of a hurdle model stop with the same draws. A causal model needs its propensity scores and
 `bart_machine_cv` its choice of the setting: stopped before, there is no model; stopped later, only the outcome model or the last model has fewer draws. `bart_machine_wait` returns what
 `wait: true` returns, of `bart_machine_cv` a `FitCV`. The convergence and the sampling error are those of models with one forest, or with the parts of `bart_machine_extended` and
-`bart_machine_ordinal`; `convergence: false` leaves them out, as they can take a second or two when there are many draws.
+`bart_machine_ordinal`; `convergence: false` leaves them out, as they can take a second or two when there are many draws. The same models can be watched: `bart_machine_watch`, R's function of this
+name, gives its block the plot of sigma^2, or the number of leaves, of every chain by iteration until the build has ended or the block returns `false`. `time_delay_in_seconds: nil` plots once. It
+returns the last progress, with its `figure` and `draws`.
 
 ### Stopping, errors and files
 

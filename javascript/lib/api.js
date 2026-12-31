@@ -1843,6 +1843,9 @@ export function createApi(core, io) {
     bartMachineProgress({ verbose = false, convergence = true } = {}) {
       const now = guardedCore(() => this.#core.progress(convergence));
       if (verbose) say(core.build_text(now, false));
+      return BartMachineBuild.#progressOf(now);
+    }
+    static #progressOf(now) {
       const of = Object.fromEntries(now.map(([name, , values]) => [name, values])), known = (value) => (value === undefined || Number.isNaN(value) ? null : value);
       const { models = null } = of, single = (name) => of[`convergence_${name}`][0];
       return {
@@ -1856,6 +1859,29 @@ export function createApi(core, io) {
         },
         samplingError: known(of.sampling_error?.[0]),
       };
+    }
+    // R's bart_machine_watch(). What takes time is done on a thread of Node's pool, and only while it looks
+    async bartMachineWatch({ timeDelayInSeconds = 5, onPlot = null, verbose = false, signal } = {}) {
+      if (timeDelayInSeconds !== null && !(typeof timeDelayInSeconds === "number" && timeDelayInSeconds >= 0.1 && timeDelayInSeconds < Infinity)) {
+        throw invalid("timeDelayInSeconds must be a number of at least 0.1, or null to plot once");
+      }
+      if (isGiven(onPlot) && typeof onPlot !== "function") throw new TypeError("onPlot must be a function");
+      for (;;) {
+        signal?.throwIfAborted();
+        const [seen, picture] = await run({}, () => this.#core.look());
+        signal?.throwIfAborted();
+        if (verbose) say(core.build_text(seen, false));
+        const of = Object.fromEntries(seen.map(([name, , values]) => [name, values]));
+        const draws = { chain: of.draws_chain, iteration: of.draws_iteration, ...(of.draws_sigsq && { sigsq: of.draws_sigsq }), numLeaves: of.draws_num_leaves };
+        const now = { ...BartMachineBuild.#progressOf(seen), draws, figure: picture && new Figure([picture]) };
+        const goOn = now.figure === null || (await onPlot?.(now)) !== false;
+        if (now.done || timeDelayInSeconds === null || !goOn) return now;
+        const until = performance.now() + 1000 * timeDelayInSeconds;
+        while (performance.now() < until && !this.bartMachineProgress({ convergence: false }).done) {
+          signal?.throwIfAborted();
+          await new Promise((resolve) => setTimeout(resolve, Math.min(20, Math.max(1, until - performance.now()))));
+        }
+      }
     }
     // R's bart_machine_stop(), which returns at once
     bartMachineStop({ verbose = false } = {}) {

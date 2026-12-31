@@ -55,7 +55,9 @@ class ModelBuild {
   // (texts: "f(x)" and, if the model has a single one, "sigma^2") with convergence_rhat, _ess_bulk and _ess_tail, convergence_num_rows, _num_chains, _num_draws_per_chain,
   // _every and _reason (a text, why there are no numbers; "" if there are), and, but for ordinal models, sampling_error (NaN: none) and sampling_error_reason. It can take
   // a second or two when there are many draws. Later versions may add arrays.
-  Results progress(bool convergence = false) const;
+  // draws: also those of every iteration of every chain so far, burn-in included, for the same kinds: draws_chain (from 1), draws_iteration (from 0, the start),
+  // draws_sigsq (if the model has a single sigma^2) and draws_num_leaves (of all trees), of one length, and draws_num_burn_in. plot::build_draws() makes R's plot of them.
+  Results progress(bool convergence = false, bool draws = false) const;
   // What R prints of such a progress; whole: with the line of print() that says what this is
   static std::string text(const Results& progress, bool whole);
   // R's bart_machine_stop(): asks the chains to end early and returns at once; whether there was something to stop. stop_text(): what R prints then

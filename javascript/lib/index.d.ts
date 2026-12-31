@@ -227,6 +227,26 @@ export interface BuildProgress {
   samplingError: number | null;
 }
 
+/** What `bartMachineWatch` gives of a build: the progress at the time of the plot, the plot, and the draws in it */
+export interface WatchedProgress extends BuildProgress {
+  /**
+   * sigma^2, or the number of leaves of a model without a single one, of every chain by iteration, with a gray line at the end of the burn-in and the convergence so far as subtitle.
+   * null if no chain has begun
+   */
+  figure: Figure | null;
+  /** Columns with an element for every iteration of every chain so far, burn-in included */
+  draws: {
+    /** From 1 */
+    chain: Float64Array;
+    /** From 0, the start of the chain */
+    iteration: Float64Array;
+    /** Only if the model has a single sigma^2 */
+    sigsq?: Float64Array;
+    /** Of all trees */
+    numLeaves: Float64Array;
+  };
+}
+
 /**
  * The {@link BuildProgress} of several models that belong together: `propensity` and `outcome` of causal effects, `event_1`, `event_2`, ... of competing risks, `zero` and
  * `positive` of a hurdle model, the binary models of the multiclass method "sequential". `numSamplesCompleted` counts the draws that all of them have, of causal effects those of the
@@ -257,6 +277,18 @@ export class BartMachineBuild<Model = BartMachine | ExtendedModel> {
    * stopping when it looks good makes it too optimistic.
    */
   bartMachineProgress(options?: { verbose?: boolean; convergence?: boolean }): ProgressOf<Model>;
+  /**
+   * R's `bart_machine_watch()`: plots the draws so far until the build has ended. onPlot gets every plot, with the progress: it may send `now.figure.png()` to a page or write it to
+   * a file, is awaited, and ends the watching when it gives (or resolves to) false. It is not called before the first iteration. timeDelayInSeconds (5): the time between two plots, at
+   * least 0.1; null plots once. verbose: also print the progress every time, as R does. signal ends the watching, not the build, and rejects. Resolves to the last progress, with its figure.
+   * JavaScript is free meanwhile, and watching does not change the model. Rejects for the kinds of model that do not show their draws while they are built, those whose progress has no `convergence`.
+   */
+  bartMachineWatch(options?: {
+    timeDelayInSeconds?: number | null;
+    onPlot?: ((now: WatchedProgress) => unknown) | null;
+    verbose?: boolean;
+    signal?: AbortSignal;
+  }): Promise<WatchedProgress>;
   /**
    * R's `bart_machine_stop()`: ends the build early, and returns at once. `bartMachineWait` then gives the model with the draws that were made after the burn-in, the same number
    * from every chain: the chains behind the furthest one first catch up with it, and the last ones that are less than half as far are left out. It is the model that a run with its seed,

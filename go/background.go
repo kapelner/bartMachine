@@ -1,6 +1,6 @@
 package bartmachine
 
-// Models that are built in the background: R's wait = FALSE of every function that builds a model, bart_machine_progress(), bart_machine_stop() and bart_machine_wait(). A
+// Models that are built in the background: R's wait = FALSE of every function that builds a model, bart_machine_progress(), bart_machine_watch(), bart_machine_stop() and bart_machine_wait(). A
 // thread of the engine builds them, which calls nothing of Go and has a copy of the data.
 
 /*
@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 )
 
 // ErrBuildClosed is returned by the methods of a BartMachineBuild after Close.
@@ -35,6 +36,16 @@ type BuildConvergence struct {
 	Every int
 	// Reason says why there are no numbers; "" if there are.
 	Reason string
+}
+
+// BuildDraws are the draws so far, with an element for every iteration of every chain, the burn-in included, chain after chain: R's data frame draws.
+type BuildDraws struct {
+	// Chain counts from 1 and Iteration from 0, the start of the chain.
+	Chain, Iteration []int
+	// Sigsq is sigma^2; nil if the model has no single one.
+	Sigsq []float64
+	// NumLeaves is the number of leaves of all trees.
+	NumLeaves []int
 }
 
 // BuildProgress says how far a BartMachineBuild is: what R's bart_machine_progress() returns.
@@ -65,6 +76,9 @@ type BuildProgress struct {
 	// SamplingError is that of the mean prediction, as a share of the variance of the response; NaN where it is not known, without Convergence and for ordinal models. It
 	// falls as chains or draws are added and is no sign of convergence.
 	SamplingError float64
+	// Draws and Figure, the plot of them, are only of BartMachineWatch; else nil. Figure is nil before the first iteration too.
+	Draws  *BuildDraws
+	Figure *Figure
 }
 
 // A BartMachineBuild is a model that the engine is building in the background, made by the functions whose names end in NoWait (R's wait = FALSE). M is what the function
@@ -587,14 +601,18 @@ type buildState struct {
 	Results
 	models, quantities, reason []string
 	text                       string
+	figure                     *Figure // of the draws, if there are any
 }
 
-func (b *BartMachineBuild[M]) progress(convergence, withText, whole bool) (*buildState, error) {
+// progress asks the engine; draws: also for the draws so far and their figure, with the convergence.
+func (b *BartMachineBuild[M]) progress(convergence, draws, withText, whole bool) (*buildState, error) {
 	state := new(buildState)
 	err := b.use(context.Background(), func(s *session, build *C.bart_build) error {
 		var out *C.bart_results
 		var status C.bart_status
-		if convergence {
+		if draws {
+			status = C.bart_build_progress_draws(build, &out)
+		} else if convergence {
 			status = C.bart_build_progress_convergence(build, &out)
 		} else {
 			status = C.bart_build_progress(build, &out)
@@ -607,6 +625,12 @@ func (b *BartMachineBuild[M]) progress(convergence, withText, whole bool) (*buil
 			state.text, err = s.text(func(buffer *C.char, size *C.size_t) C.bart_status {
 				return C.bart_build_text(out, flag(whole), buffer, size)
 			})
+		}
+		if draws && err == nil {
+			var figure *C.bart_figure
+			if err = s.check(C.bart_plot_build(out, &figure)); figure != nil {
+				state.figure = ownFigure(figure)
+			}
 		}
 		state.models, state.quantities, state.reason = textsOf(out, "models"), textsOf(out, "convergence_quantity"), textsOf(out, "convergence_reason")
 		state.Results = takeResults(out)
@@ -642,11 +666,15 @@ func (b *BartMachineBuild[M]) BartMachineProgress() (*BuildProgress, error) {
 // BartMachineProgressWith is BartMachineProgress with R's argument convergence: whether to calculate the convergence and the sampling error. They only inform: a small
 // R-hat does not prove convergence, and stopping when it looks good makes it too optimistic.
 func (b *BartMachineBuild[M]) BartMachineProgressWith(convergence bool) (*BuildProgress, error) {
-	r, err := b.progress(convergence, b.verbose, false)
+	r, err := b.progress(convergence, false, b.verbose, false)
 	if err != nil {
 		return nil, err
 	}
 	printText(r.text)
+	return r.progress(), nil
+}
+
+func (r *buildState) progress() *BuildProgress {
 	p := &BuildProgress{
 		Iterations: r.counts("iterations"), NumIterationsByModel: r.counts("num_iterations"), Models: r.models, CrossValidated: r.number("cross_validated"),
 		NumSamplesCompleted: r.count("num_samples_completed"), NumSamples: r.count("num_samples"),
@@ -664,12 +692,59 @@ func (b *BartMachineBuild[M]) BartMachineProgressWith(convergence bool) (*BuildP
 			Every: r.count("convergence_every"), Reason: strings.Join(r.reason, ""),
 		}
 	}
-	return p, nil
+	if r.Values("draws_num_burn_in") != nil {
+		p.Draws = &BuildDraws{Chain: r.counts("draws_chain"), Iteration: r.counts("draws_iteration"), Sigsq: r.Values("draws_sigsq"), NumLeaves: r.counts("draws_num_leaves")}
+		p.Figure = r.figure
+	}
+	return p
+}
+
+// BartMachineWatch plots the draws so far until the build has ended (R's bart_machine_watch()): sigma^2, or the number of leaves of a model without a single one, of every chain
+// by iteration, with a gray line at the end of the burn-in and the convergence so far as subtitle. onPlot gets every plot, as the Figure of the progress, to show it or to write it to a file
+// again and again:
+//
+//	last, err := build.BartMachineWatch(ctx, time.Second, func(now *bartmachine.BuildProgress) error {
+//		png, err := now.Figure.PNG(800, 550, 1)
+//		if err != nil {
+//			return err
+//		}
+//		return os.WriteFile("build.png", png, 0o644)
+//	})
+//
+// It is called in this goroutine, not before the first iteration, and may be nil. An error that it returns ends the watching, not the build, and is returned with the last progress; so does
+// a ctx that is done. delay is the time between two plots, at least 0.1 seconds, 5 seconds in R; 0 plots once. With Options.Verbose the progress is also printed every time, as R does. The
+// result is the last progress, with its Figure and Draws. Watching does not change the model. It is an error for the kinds of model that do not show their draws while they are built, those
+// whose progress has no Convergence.
+func (b *BartMachineBuild[M]) BartMachineWatch(ctx context.Context, delay time.Duration, onPlot func(now *BuildProgress) error) (*BuildProgress, error) {
+	if delay != 0 && delay < 100*time.Millisecond {
+		return nil, invalid("the delay must be at least 0.1 seconds, or 0 to plot once")
+	}
+	for {
+		r, err := b.progress(true, true, b.verbose, false)
+		if err != nil {
+			return nil, err
+		}
+		printText(r.text)
+		now := r.progress()
+		if onPlot != nil && now.Figure != nil {
+			if err := onPlot(now); err != nil {
+				return now, err
+			}
+		}
+		if now.Done || delay == 0 {
+			return now, nil
+		}
+		if err := b.use(ctx, func(s *session, build *C.bart_build) error {
+			return s.check(C.bart_build_wait(build, C.double(delay.Seconds()), nil))
+		}); err != nil {
+			return now, err
+		}
+	}
 }
 
 // String is what R prints of the build: how far it is, with the convergence so far.
 func (b *BartMachineBuild[M]) String() string {
-	state, err := b.progress(true, true, true)
+	state, err := b.progress(true, false, true, true)
 	if err != nil {
 		return err.Error()
 	}

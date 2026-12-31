@@ -111,4 +111,73 @@ final class BackgroundTests: XCTestCase {
             }
         }
     }
+
+    private func watched<M>(_ build: BartMachineBuild<M>, ofSigsq: Bool) throws -> M {
+        var looks = 0
+        // the build may have ended before the first look
+        let last = try build.bartMachineWatch(timeDelayInSeconds: 0.1) { now in
+            looks += 1
+            return now.figure != nil
+        }
+        let draws = last.draws, n = 2 * (last.progress.numIterations + 1)
+        XCTAssertTrue(looks >= 1 && last.progress.done && !last.progress.failed)
+        XCTAssertEqual(last.progress.numSamplesCompleted, 300)
+        XCTAssertEqual([draws.chain.count, draws.iteration.count, draws.numLeaves.count], [n, n, n])
+        XCTAssertEqual([draws.chain[0], draws.iteration[0], draws.chain[n - 1], draws.iteration[n - 1]], [1, 0, 2, last.progress.numIterations])
+        XCTAssertEqual(draws.sigsq?.count, ofSigsq ? n : nil)
+        XCTAssertTrue(try last.figure!.json().contains(ofSigsq ? "Sigsq by MCMC Iteration" : "Number of Leaves by MCMC Iteration"))
+        XCTAssertEqual(Array(try last.figure!.png(width: 400, height: 300)[1..<4]), Array("PNG".utf8))
+        XCTAssertTrue(try build.bartMachineWatch().progress.done) // after the end: one look, whatever the delay
+        return try build.bartMachineWait()
+    }
+
+    func testABuildThatIsWatchedIsThatOfAFit() throws {
+        let x = try table(), o = options { $0.numSamples = 300 }
+        XCTAssertEqual(try watched(try Bart.bartMachineNoWait(x, .numeric(y), options: o, run: two), ofSigsq: true).serialized(),
+                       try Bart.bartMachine(x, .numeric(y), options: o, run: two).serialized())
+        let classes = try Response.classes(y.map { $0 > 4 ? "high" : "low" })
+        XCTAssertEqual(try watched(try Bart.bartMachineNoWait(x, classes, options: o, run: two), ofSigsq: false).serialized(),
+                       try Bart.bartMachine(x, classes, options: o, run: two).serialized())
+        var unequal = ExtendedOptions()
+        unequal.heteroskedastic = true
+        XCTAssertEqual(try watched(try Bart.bartMachineExtendedNoWait(x, .numeric(y), options: o, extendedOptions: unequal, run: two), ofSigsq: false).serialized(),
+                       try Bart.bartMachineExtended(x, .numeric(y), options: o, extendedOptions: unequal, run: two).serialized())
+        XCTAssertEqual(try watched(try Bart.bartMachineOrdinalNoWait(x, ordinal, labels: levels, options: o, run: two), ofSigsq: false).serialized(),
+                       try Bart.bartMachineOrdinal(x, ordinal, labels: levels, options: o, run: two).serialized())
+    }
+
+    func testWatchingABuildThatRuns() throws {
+        let x = try table(), build = try Bart.bartMachineNoWait(x, .numeric(y), options: options { $0.numSamples = long }, run: two)
+        _ = try untilSamples(build)
+        var calls = 0
+        let once = try build.bartMachineWatch(timeDelayInSeconds: nil) { _ in
+            calls += 1
+            return true
+        }
+        XCTAssertTrue(calls == 1 && !once.progress.done && once.progress.convergence != nil && once.draws.chain.count > 20)
+        try build.bartMachineWatch(timeDelayInSeconds: 0.1) { _ in // false ends the watching
+            calls += 1
+            return calls < 4
+        }
+        XCTAssertEqual(calls, 4)
+        struct Enough: Error {}
+        XCTAssertThrowsError(try build.bartMachineWatch { _ in throw Enough() }) { XCTAssertTrue($0 is Enough, "\($0)") }
+        let flag = StopFlag()
+        flag.request()
+        XCTAssertThrowsError(try build.bartMachineWatch(timeDelayInSeconds: 60, stop: flag)) {
+            guard case BartError.interrupted = $0 else { return XCTFail("\($0)") }
+        }
+        let now = try build.bartMachineProgress()
+        XCTAssertTrue(!now.done && !now.stopped) // and not the build
+        for wrong in [0, 0.05, -1, .nan, .infinity] {
+            XCTAssertThrowsError(try build.bartMachineWatch(timeDelayInSeconds: wrong)) { XCTAssertTrue("\($0)".contains("timeDelayInSeconds"), "\($0)") }
+        }
+        try build.bartMachineStop()
+        let model = try build.bartMachineWait()
+        XCTAssertEqual(try build.bartMachineWatch(timeDelayInSeconds: nil).draws.sigsq, try model.sigsqRecord().values)
+        let several = try Bart.bartMachineMulticlassNoWait(x, .classes(ordinal), options: options(), run: two)
+        XCTAssertThrowsError(try several.bartMachineWatch(timeDelayInSeconds: nil)) {
+            XCTAssertTrue("\($0)".contains("There is nothing to plot: this kind of model does not show its draws while it is built."), "\($0)")
+        }
+    }
 }

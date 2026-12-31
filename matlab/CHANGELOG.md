@@ -8,6 +8,8 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - Models built in the background, as in R: `'Wait', false` of all the functions that build a model (`bartMachine` and its relatives, `bartMachineCV`, and those for causal effects, survival,
   competing risks, recurrent events, hurdle models and counts) returns a `bartmachine.BartMachineBuild` at once. Its `bartMachineProgress` tells how far it is, with the convergence of the chains
   and the sampling error of the mean prediction so far, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` gives the model.
+- `bartMachineWatch` of a `BartMachineBuild`, R's `bart_machine_watch()`: plots sigma^2 (or the number of leaves) of every chain in a figure window while the model is built, and renews the
+  plot every `'TimeDelayInSeconds'` until the build has ended; with `'Once', true` it plots once.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summaryValues` has the number, `sampling_error`.
 - Quantile BART, as in R: the option `'Quantile'`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `'K'` is then 5 unless it is given. The errors, also of `bartPredictForTestData` and `kFoldCv`, are the check loss, the pseudo-R^1 and the share of

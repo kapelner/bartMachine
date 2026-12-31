@@ -19,6 +19,8 @@ Added since the first draft:
   (`BartMachineNoWait`, `BartMachineMulticlassNoWait`, `BartMachineCausalNoWait`, ...), which returns a `BartMachineBuild` at once. Its `BartMachineProgress` tells how far it is,
   with the convergence of the chains and the sampling error of the mean prediction so far (`BartMachineProgressWith(false)`: without them), `BartMachineStop` ends it early with the
   draws that there are, and `BartMachineWait` returns what the function without `NoWait` returns.
+- `BartMachineWatch` of a `BartMachineBuild`, R's `bart_machine_watch()`: plots sigma^2 (or the number of leaves) of every chain while the model is built. A function gets the plot, a `Figure`,
+  with the progress and the draws so far, at every delay until the build has ended; with a delay of 0 it plots once.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `SummaryValues` has the number, `sampling_error`.
 - R's checks of fitted models: `CheckCalibration`, `LogPredictiveDensity`, `CheckPosteriorPredictive` (with functions of yours, `Statistic`), `CheckSurvivalPredictions`,
   `CheckCausalAssumptions`, `CheckSystematicErrorRegions` and `CheckExtrapolation`, methods of the kinds of model that each is for, with a struct of options each

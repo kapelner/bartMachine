@@ -143,6 +143,11 @@ gives the same numbers, with `==`. `cpp_tests/test_nonparametric_errors.py` does
 per node with its place and its label, and the size of every PNG file that R writes. `cpp_tests/test_illustrations.py` compares all of it with `==`; the tests of the packages
 fit the model `small` and compare the names and sizes of their files.
 
+## The plot of a build that is watched (`watch/`)
+
+`plots.txt`, written by `make_watch_reference.R` (its header has the format): what R's `bart_machine_watch()` plots of six sets of draws, which are formulas that the test has too. The script needs
+ggplot2 and no installed bartMachine. `cpp_tests/test_bindings.cpp` compares the figure of `bart_plot_build()` with it.
+
 ## What is done with many ordinal models (`ordinal/`)
 
 Written by `make_ordinal_reference.R`, whose header lists every result, in the format of `nodes/`: `k_fold_cv()`, `bartMachineCV()` with its searches, `cov_importance_test()`, `pd_plot()`,

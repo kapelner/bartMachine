@@ -29,9 +29,14 @@ func newFigure(build func(s *session, out **C.bart_figure) error) (*Figure, erro
 	if err := run(context.Background(), func(s *session) error { return build(s, &figure) }); err != nil {
 		return nil, err
 	}
+	return ownFigure(figure), nil
+}
+
+// ownFigure takes over a figure of the engine.
+func ownFigure(figure *C.bart_figure) *Figure {
 	f := &Figure{figure: figure}
 	runtime.AddCleanup(f, func(figure *C.bart_figure) { C.bart_figure_free(figure) }, figure)
-	return f, nil
+	return f
 }
 
 // Image draws the figure with width x height pixels. scale enlarges text, marks and lines: 1, or 2 for screens of high density. It panics if the

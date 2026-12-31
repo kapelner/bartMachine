@@ -409,6 +409,8 @@ internal static unsafe partial class Native
     [LibraryImport(Library)] internal static partial int bart_build_stats(BuildHandle build, nint* results);
     [LibraryImport(Library)] internal static partial int bart_build_is_extended(BuildHandle build);
     [LibraryImport(Library)] internal static partial int bart_build_progress_convergence(BuildHandle build, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_build_progress_draws(BuildHandle build, nint* results);
+    [LibraryImport(Library)] internal static partial int bart_plot_build(nint progress, nint* figure);
     [LibraryImport(Library)] internal static partial int bart_fit_causal_start(TableHandle covariates, double* treatment, double* y, Options* options, WrapperOptions* wrapperOptions, int numThreads, nint* build);
     [LibraryImport(Library)] internal static partial int bart_fit_events_start(TableHandle covariates, double* time, int* events, Options* options, WrapperOptions* wrapperOptions, int numThreads, nint* build);
     [LibraryImport(Library)] internal static partial int bart_fit_recurrent_start(TableHandle covariates, int* offsets, double* eventTimes, double* endTime, Options* options, WrapperOptions* wrapperOptions, int numThreads, nint* build);

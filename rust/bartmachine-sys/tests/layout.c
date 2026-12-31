@@ -241,6 +241,8 @@ static int32_t (*fit_multiclass_cv_start)(const bart_table*, const int32_t*, con
 static void (*build_free)(bart_build*) = bart_build_free;
 static int32_t (*build_progress)(const bart_build*, bart_results**) = bart_build_progress;
 static int32_t (*build_progress_convergence)(const bart_build*, bart_results**) = bart_build_progress_convergence;
+static int32_t (*build_progress_draws)(const bart_build*, bart_results**) = bart_build_progress_draws;
+static int32_t (*plot_build)(const bart_results*, bart_figure**) = bart_plot_build;
 static int32_t (*build_text)(const bart_results*, int32_t, char*, size_t*) = bart_build_text;
 static int32_t (*build_stop)(bart_build*, int32_t*) = bart_build_stop;
 static const char* (*build_stop_text)(int32_t) = bart_build_stop_text;

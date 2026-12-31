@@ -186,6 +186,16 @@ def test_categories_lines_in_the_legend_and_like_lines_as_one_plot():
     assert plots[3] == 'connected p1_na p1_na, msymbol(O) mcolor("27 158 119") lcolor("27 158 119")'
 
 
+def test_a_line_is_cut_at_the_limits_of_the_axis():
+    """As ggplot2's coord_cartesian() does; Stata would widen the axis. The limits with their 5%: -0.5 to 10.5"""
+    line = layer("line", x=[0, 1, 2, 3, 4, 5], y=[21.5, -0.5, 5, 16, 5, None])
+    data, commands = host.graph_commands([{"panels": [panel([line], y_limits=[0, 10])]}])
+    check(data, commands, 1)
+    assert data["p1_l1_x"] == [0.5, 1, 2, 2.5, None, 3.5, 4, None] and data["p1_l1_y"] == [10.5, -0.5, 5, 10.5, None, 10.5, 5, None]
+    data, _ = host.graph_commands([{"panels": [panel([line])]}])
+    assert data["p1_l1_y"] == [21.5, -0.5, 5, 16, 5, None]
+
+
 def test_several_panels_and_parts_are_combined():
     one = {"panels": [panel([layer("hlines", y=[1])])]}
     two = {"panels": [panel([layer("points", x=[1], y=[1])]), panel([layer("points", x=[1, 2], y=[1, 2])])]}

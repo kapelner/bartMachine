@@ -100,6 +100,16 @@ its choice of the setting: stopped before, there is no model; stopped later, onl
 `bartMachineProgress(convergence: false)` leaves out, are those of a `BartModel` and an `ExtendedModel` without a cross-validation. A build that nothing refers to is given up.
 (`Bart.bartMachineAsync` waits for the whole model in a task, and cancelling it gives the fit up.)
 
+`bartMachineWatch`, R's `bart_machine_watch()`, is for the same models as the convergence. Its function gets the plot of sigma^2, or the number of leaves, of every chain by iteration, a `Figure`,
+with the progress and the draws, until the build has ended or the function returns `false`: to show it in a view, or to write a file again and again. `timeDelayInSeconds: nil` plots once.
+
+```swift
+try build.bartMachineWatch(timeDelayInSeconds: 1) { now in
+    try now.figure!.png(width: 800, height: 550).write(to: file)
+    return true
+}
+```
+
 ## Cross-validation as in R, and R's messages
 
 `Bart.bartMachineCV` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.

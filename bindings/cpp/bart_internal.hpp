@@ -218,6 +218,9 @@ std::string cv_setting_text(const CvGrid& grid, std::size_t g, const std::string
 // The positions of errors in increasing order, NaN last, ties in their order (R's order())
 std::vector<std::size_t> increasing(const std::vector<double>& errors);
 
+// R's background_convergence_line(), of what ModelBuild::progress(true) gives; "" without the convergence
+std::string convergence_line(const Results& progress);
+
 }  // namespace internal
 }  // namespace bart
 

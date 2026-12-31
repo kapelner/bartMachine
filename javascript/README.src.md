@@ -565,6 +565,10 @@ and `bartMachineWait` rejects. The forests of several classes, types of event or
 `bartMachineProgress` also has the `convergence` of the chains and the `samplingError` of the mean prediction so far, for models with one forest or with the parts of `bartMachineExtended` and
 `bartMachineOrdinal`. With many draws they can take a second or two, for which JavaScript waits: `convergence: false` leaves them out.
 
+`bartMachineWatch`, R's `bart_machine_watch()`, plots the draws of these models while they are made: sigma^2, or the number of leaves, of every chain by iteration. Its `onPlot` gets the plot every
+`timeDelayInSeconds` until the build has ended, as in `await build.bartMachineWatch({ timeDelayInSeconds: 1, onPlot: (now) => now.figure.save("build.png") })`; it could also send the picture to a
+web page. JavaScript is free meanwhile. `timeDelayInSeconds: null` plots once, and the promise gives the last progress with its `figure` and `draws`.
+
 ### In the browser
 
 The WebAssembly build has the same functions and gives the same numbers, with these differences:

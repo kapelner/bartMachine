@@ -362,6 +362,8 @@ final class Native {
     static final MethodHandle BUILD_STATS = returnsInt("bart_build_stats", ADDRESS, ADDRESS);
     static final MethodHandle BUILD_IS_EXTENDED = returnsInt("bart_build_is_extended", ADDRESS);
     static final MethodHandle BUILD_PROGRESS_CONVERGENCE = returnsInt("bart_build_progress_convergence", ADDRESS, ADDRESS);
+    static final MethodHandle BUILD_PROGRESS_DRAWS = returnsInt("bart_build_progress_draws", ADDRESS, ADDRESS);
+    static final MethodHandle PLOT_BUILD = returnsInt("bart_plot_build", ADDRESS, ADDRESS);
     static final MethodHandle FIT_CAUSAL_START = returnsInt("bart_fit_causal_start", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
     static final MethodHandle FIT_EVENTS_START = returnsInt("bart_fit_events_start", ADDRESS, ADDRESS, ADDRESS, ADDRESS, ADDRESS, JAVA_INT, ADDRESS);
     static final MethodHandle FIT_RECURRENT_START =

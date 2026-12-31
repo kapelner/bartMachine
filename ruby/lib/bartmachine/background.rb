@@ -13,8 +13,10 @@ module BartMachine
   # - `cross_validated`: of a cross-validation, about the share of it that is done; `iterations` and `num_samples_completed` are those of the model after it. Else nil
   # - `convergence`: a {BuildConvergence}; nil if it was not asked for, and for the kinds of model that do not show their draws
   # - `sampling_error`: of the mean prediction, as a share of the variance of y. It falls as chains or draws are added and is no sign of convergence. nil if it is not known
+  # - `draws` and `figure`: only of {BartMachineBuild#bart_machine_watch}, else nil: the draws of every iteration of every chain so far, burn-in included, as the columns "chain" (from 1),
+  #   "iteration" (from 0, the start), "sigsq" (if the model has a single sigma^2) and "num_leaves" (of all trees); and their plot, a {Figure}, nil before the first iteration
   BuildProgress = Struct.new(:iterations, :num_iterations, :num_samples_completed, :num_samples, :progress, :done, :stopped, :failed, :time_elapsed_in_min,
-                             :time_remaining_estimate, :models, :cross_validated, :convergence, :sampling_error, keyword_init: true)
+                             :time_remaining_estimate, :models, :cross_validated, :convergence, :sampling_error, :draws, :figure, keyword_init: true)
 
   # The convergence of the draws after the burn-in so far, the same number from every chain: the list `convergence` of R's bart_machine_progress().
   #
@@ -42,19 +44,37 @@ module BartMachine
     #   inform: a small R-hat does not prove convergence, and stopping when it looks good makes it too optimistic
     # @return [BuildProgress]
     def bart_machine_progress(verbose: false, convergence: true)
-      now = @core.progress(convergence ? true : false)
+      now = @core.progress(convergence ? true : false, false)
       $stdout.print(Core.build_text(now, false)) if verbose
-      of = now.to_h { |name, _, values| [name.to_sym, values.is_a?(Array) ? values : values.unpack("d*")] }
-      whole = ->(name) { of[name][0].to_i }
-      flag = ->(name) { of[name][0] != 0 }
-      known = ->(name) { of[name] && !of[name][0].nan? ? of[name][0] : nil }
-      iterations, num_iterations = of.values_at(:iterations, :num_iterations).map { |values| values.map(&:to_i) }
-      models = of[:models]
-      iterations = iterations.each_slice(iterations.size / models.size).to_a.transpose if models # a column per model
-      BuildProgress.new(iterations: iterations, num_iterations: models ? num_iterations : num_iterations[0], num_samples_completed: whole[:num_samples_completed],
-                        num_samples: whole[:num_samples], progress: of[:progress][0], done: flag[:done], stopped: flag[:stopped], failed: flag[:failed],
-                        time_elapsed_in_min: of[:time_elapsed_in_min][0], time_remaining_estimate: known[:time_remaining_estimate], models: models,
-                        cross_validated: known[:cross_validated], convergence: convergence_of(of), sampling_error: known[:sampling_error]).freeze
+      progress_of(now)
+    end
+
+    # Plots the draws so far until the build has ended (R's bart_machine_watch()): sigma^2, or the number of leaves of a model without a single one, of every chain by iteration, with
+    # a gray line at the end of the burn-in and the convergence so far as subtitle. The block gets every plot, and may show it or write it to a file again and again:
+    #
+    #     build.bart_machine_watch(time_delay_in_seconds: 1) { |now| now.figure.save("build.png") }
+    #
+    # Other threads of Ruby run meanwhile. Ctrl+C, Timeout and Thread#raise end the watching, not the build, and watching does not change the model. An ArgumentError for the kinds of model
+    # that do not show their draws while they are built, those whose progress has no `convergence`.
+    # @param time_delay_in_seconds [Numeric, nil] the time between two plots, at least 0.1; nil plots once
+    # @param verbose [Boolean] also print the progress every time, as R does
+    # @yieldparam now [BuildProgress] with its `figure` and `draws`; the block is not called before the first iteration
+    # @yieldreturn [Object] false ends the watching, not the build
+    # @return [BuildProgress] the last of them
+    def bart_machine_watch(time_delay_in_seconds: 5, verbose: false)
+      unless time_delay_in_seconds.nil? || (time_delay_in_seconds.is_a?(Numeric) && time_delay_in_seconds >= 0.1 && time_delay_in_seconds.to_f.finite?)
+        raise ArgumentError, "time_delay_in_seconds must be a number of at least 0.1, or nil to plot once"
+      end
+
+      loop do
+        seen = @core.progress(true, true)
+        $stdout.print(Core.build_text(seen, false)) if verbose
+        now = progress_of(seen, draws: true)
+        go_on = now.figure.nil? || !block_given? || yield(now)
+        return now if now.done || time_delay_in_seconds.nil? || go_on == false
+
+        @core.wait(time_delay_in_seconds.to_f)
+      end
     end
 
     # Ends the build early, and returns at once (R's bart_machine_stop()). {#bart_machine_wait} then gives the model with the draws that were made after the burn-in, the same number
@@ -77,7 +97,7 @@ module BartMachine
     # cross-validation.
     # @return [Model, ExtendedModel, MulticlassModel, WrapperModel, BcfModel, FitCV]
     def bart_machine_wait
-      @core.wait
+      @core.wait(-1.0)
       @mutex.synchronize do
         if @complete
           @model = @complete.call(built)
@@ -88,7 +108,7 @@ module BartMachine
     end
 
     # What R prints of the build
-    def to_s = Core.build_text(@core.progress(true), true).chomp
+    def to_s = Core.build_text(@core.progress(true, false), true).chomp
     alias inspect to_s
 
     # @private
@@ -102,6 +122,28 @@ module BartMachine
 
     # The model of the engine; -1: a cross-validation that was stopped before it chose the kind, whose error plain_model raises
     def built = @core.public_send(MODELS.fetch(@core.kind, :plain_model))
+
+    # What the engine says of a build, as the Struct
+    def progress_of(now, draws: false)
+      of = now.to_h { |name, _, values| [name.to_sym, values.is_a?(Array) ? values : values.unpack("d*")] }
+      figure = Figure.new([Core.figure_build_draws(now)]) if draws && of[:draws_chain] != [] # an ArgumentError for a kind of model that shows none
+      whole = ->(name) { of[name][0].to_i }
+      flag = ->(name) { of[name][0] != 0 }
+      known = ->(name) { of[name] && !of[name][0].nan? ? of[name][0] : nil }
+      iterations, num_iterations = of.values_at(:iterations, :num_iterations).map { |values| values.map(&:to_i) }
+      models = of[:models]
+      iterations = iterations.each_slice(iterations.size / models.size).to_a.transpose if models # a column per model
+      BuildProgress.new(iterations: iterations, num_iterations: models ? num_iterations : num_iterations[0], num_samples_completed: whole[:num_samples_completed],
+                        num_samples: whole[:num_samples], progress: of[:progress][0], done: flag[:done], stopped: flag[:stopped], failed: flag[:failed],
+                        time_elapsed_in_min: of[:time_elapsed_in_min][0], time_remaining_estimate: known[:time_remaining_estimate], models: models,
+                        cross_validated: known[:cross_validated], convergence: convergence_of(of), sampling_error: known[:sampling_error],
+                        **(draws ? { draws: draws_of(of), figure: figure } : {})).freeze
+    end
+
+    def draws_of(progress)
+      columns = %w[chain iteration sigsq num_leaves].select { |name| progress.key?(:"draws_#{name}") }
+      columns.to_h { |name| [name, name == "sigsq" ? progress[:draws_sigsq] : progress[:"draws_#{name}"].map(&:to_i)] }
+    end
 
     def convergence_of(progress)
       return unless progress.key?(:convergence_quantity)

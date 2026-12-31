@@ -2297,7 +2297,7 @@ Napi::Value fit_ordinal(const Napi::CallbackInfo& info) {
 class Build : public Napi::ObjectWrap<Build> {
  public:
   static Napi::Function define(Napi::Env env) {
-    return DefineClass(env, "Build", {InstanceMethod("progress", &Build::progress), InstanceMethod("stop", &Build::stop), InstanceMethod("model", &Build::model),
+    return DefineClass(env, "Build", {InstanceMethod("progress", &Build::progress), InstanceMethod("look", &Build::look), InstanceMethod("stop", &Build::stop), InstanceMethod("model", &Build::model),
                                       InstanceMethod("stats", &Build::stats), InstanceMethod("is_extended", &Build::is_extended), InstanceMethod("free", &Build::free)});
   }
   // { promise, stop } of the start, which prepares the data
@@ -2323,6 +2323,24 @@ class Build : public Napi::ObjectWrap<Build> {
   // (whether also the convergence so far, which can take a second or two when there are many draws)
   Napi::Value progress(const Napi::CallbackInfo& info) {
     return guarded(info, [&] { return results_of(info.Env(), build().progress(info[0].ToBoolean())); });
+  }
+  // { promise, stop } of what progress() gives with the convergence and the draws so far, and the figure of them (null: no iteration yet), on a thread of Node's pool
+  Napi::Value look(const Napi::CallbackInfo& info) {
+    return guarded(info, [&] {
+      const auto seen = std::make_shared<std::pair<bart::Results, bart::plot::Figure>>();
+      return Job::start(
+          info.Env(), info.Env().Null(),
+          [seen, b = build()](const bart::ShareDone&) {
+            seen->first = b.progress(true, true);
+            seen->second = bart::plot::build_draws(seen->first);
+          },
+          [seen](Napi::Env env) -> Napi::Value {
+            const auto out = Napi::Array::New(env, 2);
+            out.Set(0u, results_of(env, seen->first));
+            out.Set(1u, seen->second.panels.empty() ? env.Null() : Figure::make(env, std::move(seen->second)));
+            return out;
+          });
+    });
   }
   Napi::Value stop(const Napi::CallbackInfo& info) { return Napi::Boolean::New(info.Env(), build().stop()); }
   Napi::Value model(const Napi::CallbackInfo& info) {

@@ -148,6 +148,8 @@ int main(int argc, char** argv) {
   bart_options o;
   bart_model *model, *classifier;
   bart_figure* f;
+  bart_build* build;
+  bart_results* progress;
   if (argc != 2) {
     fprintf(stderr, "usage: plot_gallery <directory>\n");
     return 2;
@@ -203,6 +205,13 @@ int main(int argc, char** argv) {
   save(f, "sigsqs", 800, 550);
   CHECK(bart_plot_acceptance(model, &f));
   save(f, "acceptance", 800, 550);
+  CHECK(bart_fit_start(table, y, &o, 1, &build));
+  CHECK(bart_build_wait(build, -1, NULL));
+  CHECK(bart_build_progress_draws(build, &progress));
+  CHECK(bart_plot_build(progress, &f));
+  bart_results_free(progress);
+  bart_build_free(build);
+  save(f, "watch", 800, 550);
   CHECK(bart_plot_tree_num_nodes(model, &f));
   save(f, "tree_num_nodes", 800, 550);
   CHECK(bart_plot_tree_depths(model, &f));

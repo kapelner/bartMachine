@@ -64,6 +64,7 @@ threads of the engine:
 ```julia
 build = bart_machine(X, y; num_samples = 100_000, seed = 1, num_chains = 4, wait = false)
 bart_machine_progress(build).progress       # also iterations, num_samples_completed, time_remaining_estimate, convergence, sampling_error; print(build)
+bart_machine_watch(now -> display(now.figure), build; time_delay_in_seconds = 1)   # the draws of every chain, plotted again and again until they are done
 bart_machine_stop(build)                    # enough: use the draws that there are
 model = bart_machine_wait(build)            # Julia's other tasks run meanwhile
 ```

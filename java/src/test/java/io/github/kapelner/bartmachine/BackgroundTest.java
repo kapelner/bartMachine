@@ -7,8 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.Test;
 
@@ -158,5 +160,76 @@ class BackgroundTest {
         assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineNoWait(X, Response.classes(labels(v -> v < 3 ? "low" : v < 5 ? "mid" : "high")), options(), TWO));
         assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineNoWait(X, Response.numeric(Y), options(), TWO.withProgress(share -> true)));
         assertThrows(IllegalArgumentException.class, () -> Bart.bartMachineNoWait(X, Response.numeric(Y), options(b -> b.quantile(0.5)), TWO));
+    }
+
+    private static void watched(BartMachineBuild<? extends SavedModel> build, Supplier<SavedModel> fit, boolean ofSigsq) {
+        List<BuildProgress> seen = new ArrayList<>();
+        try (build) {
+            BuildProgress last = build.bartMachineWatch(0.1, seen::add); // the build may have ended before the first look
+            assertTrue(last.done() && !last.failed());
+            assertEquals(300, last.numSamplesCompleted());
+            assertSame(last, seen.get(seen.size() - 1));
+            BuildDraws draws = last.draws().orElseThrow();
+            assertEquals(2 * (last.numIterations() + 1), draws.chain().length);
+            assertEquals(ofSigsq, draws.sigsq() != null);
+            assertEquals(1, draws.chain()[0]);
+            assertEquals(0, draws.iteration()[0]);
+            assertEquals(2, draws.chain()[draws.chain().length - 1]);
+            assertEquals(last.numIterations(), draws.iteration()[draws.iteration().length - 1]);
+            for (BuildProgress now : seen) {
+                assertTrue(now.figure().orElseThrow().json().contains(ofSigsq ? "\"Sigsq by MCMC Iteration\"" : "\"Number of Leaves by MCMC Iteration\""));
+            }
+            assertEquals('P', last.figure().orElseThrow().png(400, 300, 1)[1]);
+            try (SavedModel model = build.bartMachineWait(); SavedModel waited = fit.get()) {
+                assertArrayEquals(waited.toBytes(), model.toBytes());
+            }
+            assertTrue(build.bartMachineWatch(null).done()); // after the end: one look, whatever the delay
+        }
+    }
+
+    @Test
+    void aBuildThatIsWatchedIsThatOfAFit() {
+        BartOptions o = options(b -> b.numSamples(300));
+        Response classes = Response.classes(labels(v -> v > 4 ? "high" : "low"));
+        ExtendedOptions noise = ExtendedOptions.builder().heteroskedastic(true).build();
+        String[] ordinal = labels(v -> v < 3 ? "low" : v < 5 ? "mid" : "high");
+        watched(Bart.bartMachineNoWait(X, Response.numeric(Y), o, TWO), () -> Bart.bartMachine(X, Response.numeric(Y), o, TWO), true);
+        watched(Bart.bartMachineNoWait(X, classes, o, TWO), () -> Bart.bartMachine(X, classes, o, TWO), false);
+        watched(Bart.bartMachineExtendedNoWait(X, Response.numeric(Y), o, noise, TWO), () -> Bart.bartMachineExtended(X, Response.numeric(Y), o, noise, TWO), false);
+        watched(Bart.bartMachineOrdinalNoWait(X, ordinal, LEVELS, o, NONE, TWO), () -> Bart.bartMachineOrdinal(X, ordinal, LEVELS, o, NONE, TWO), false);
+    }
+
+    @Test
+    void watchingABuildThatRuns() throws InterruptedException {
+        try (BartMachineBuild<BartModel> build = Bart.bartMachineNoWait(X, Response.numeric(Y), options(b -> b.numSamples(LONG)), TWO)) {
+            untilSamples(build);
+            int[] calls = new int[1];
+            BuildProgress once = build.bartMachineWatch(null, now -> ++calls[0] > 0);
+            assertEquals(1, calls[0]);
+            assertTrue(!once.done() && once.convergence().isPresent() && once.draws().orElseThrow().chain().length > 20);
+            assertTrue(build.bartMachineProgress().draws().isEmpty() && build.bartMachineProgress().figure().isEmpty());
+            build.bartMachineWatch(0.1, now -> ++calls[0] < 4); // false ends the watching
+            assertEquals(4, calls[0]);
+            assertThrows(IllegalStateException.class, () -> build.bartMachineWatch(now -> {
+                throw new IllegalStateException("enough");
+            }));
+            Thread.currentThread().interrupt();
+            assertThrows(BartInterruptedException.class, () -> build.bartMachineWatch(60.0, null));
+            Thread.interrupted();
+            BuildProgress after = build.bartMachineProgress();
+            assertTrue(!after.done() && !after.stopped()); // and not the build
+            for (double wrong : new double[] {0, 0.05, -1, Double.NaN, Double.POSITIVE_INFINITY}) {
+                assertThrows(IllegalArgumentException.class, () -> build.bartMachineWatch(wrong, null));
+            }
+            build.bartMachineStop();
+            try (BartModel model = build.bartMachineWait()) {
+                assertArrayEquals(model.sigsqRecord().toArray(), build.bartMachineWatch(null, null).draws().orElseThrow().sigsq());
+            }
+        }
+        Response three = Response.classes(labels(v -> v < 3 ? "low" : v < 5 ? "mid" : "high"));
+        try (BartMachineBuild<MulticlassModel> several = Bart.bartMachineMulticlassNoWait(X, three, options(), MulticlassOptions.builder().build(), TWO)) {
+            assertEquals("There is nothing to plot: this kind of model does not show its draws while it is built.",
+                    assertThrows(IllegalArgumentException.class, () -> several.bartMachineWatch(null, null)).getMessage());
+        }
     }
 }

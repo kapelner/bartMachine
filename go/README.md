@@ -119,12 +119,18 @@ followed by `NoWait`: `BartMachineNoWait`, `BartMachineMulticlassNoWait`, `BartM
 build, err := bartmachine.BartMachineNoWait(x, y, opts)
 now, err := build.BartMachineProgress()         // now.Progress, now.NumSamplesCompleted, now.TimeRemainingEstimate; fmt.Println(build)
                                                 // now.Convergence: R-hat and effective sizes so far; BartMachineProgressWith(false) in a loop, without them
+last, err := build.BartMachineWatch(ctx, time.Second, func(now *bartmachine.BuildProgress) error {
+	return show(now.Figure.Image(800, 550, 1))  // a plot of the draws of every chain, again and again until they are done
+})
 err = build.BartMachineStop()                   // enough: use the draws that there are
 model, err := build.BartMachineWait(ctx)        // a done ctx ends the waiting, not the build
 ```
 
 A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in, while
 propensity scores are estimated or during a cross-validation there is none, and `BartMachineWait` returns an error that says so. `Close` gives a build up.
+
+`BartMachineWatch`, R's `bart_machine_watch()`, is for the models of `BartMachineNoWait`, `BartMachineExtendedNoWait` and `BartMachineOrdinalNoWait`, as the convergence is. It gives your function the
+plot of sigma^2, or the number of leaves, of every chain by iteration, until the build has ended or the function returns an error; with a delay of 0 it plots once. `last.Figure` and `last.Draws` are the last ones.
 
 ## The assumptions about the noise, and a model as numbers
 

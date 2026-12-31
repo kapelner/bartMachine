@@ -96,6 +96,28 @@ public struct BuildProgress: Sendable, Equatable {
     }
 }
 
+/// The draws so far, with an element for every iteration of every chain, the burn-in included, chain after chain: R's data frame `draws`.
+public struct BuildDraws: Sendable, Equatable {
+    /// The chain of each, from 1.
+    public let chain: [Int]
+    /// Its iteration, from 0, the start of the chain.
+    public let iteration: [Int]
+    /// sigma^2; `nil` if the model has no single one.
+    public let sigsq: [Double]?
+    /// The number of leaves of all trees.
+    public let numLeaves: [Int]
+}
+
+/// What ``BartMachineBuild/bartMachineWatch(timeDelayInSeconds:verbose:stop:onPlot:)`` shows of a build.
+public struct WatchedProgress: Sendable {
+    /// What ``BartMachineBuild/bartMachineProgress(verbose:convergence:)`` gives, at the time of the plot.
+    public let progress: BuildProgress
+    /// The draws in the plot.
+    public let draws: BuildDraws
+    /// The plot; `nil` before the first iteration.
+    public let figure: Figure?
+}
+
 /// Owns the engine's build.
 private final class BuildHandle: @unchecked Sendable {
     let pointer: OpaquePointer
@@ -133,9 +155,9 @@ public final class BartMachineBuild<Model>: @unchecked Sendable {
     private var build: OpaquePointer { handle.pointer }
 
     /// Asks the engine how far the build is, and gives its answer to `body` for the time of the call.
-    private func now<R>(convergence: Bool, _ body: (OpaquePointer) throws -> R) throws -> R {
+    private func now<R>(convergence: Bool, draws: Bool = false, _ body: (OpaquePointer) throws -> R) throws -> R {
         var out: OpaquePointer?
-        try check(convergence ? bart_build_progress_convergence(build, &out) : bart_build_progress(build, &out))
+        try check(draws ? bart_build_progress_draws(build, &out) : convergence ? bart_build_progress_convergence(build, &out) : bart_build_progress(build, &out))
         defer { bart_results_free(out) }
         return try body(out!)
     }
@@ -149,12 +171,61 @@ public final class BartMachineBuild<Model>: @unchecked Sendable {
     public func bartMachineProgress(verbose: Bool = false, convergence: Bool = true) throws -> BuildProgress {
         try now(convergence: convergence) { results in
             if verbose { print(try textOf { bart_build_text(results, 0, $0, $1) }, terminator: "") }
-            var texts: [String: [String]] = [:]
-            for i in 0..<bart_results_count(results) {
-                let count = bart_results_num_texts(results, i)
-                if count > 0 { texts[String(cString: bart_results_name(results, i))] = (0..<count).map { String(cString: bart_results_text(results, i, $0)) } }
-            }
-            return try BuildProgress(Results(copying: results), texts: texts)
+            return try BuildProgress(Results(copying: results), texts: Self.texts(results))
+        }
+    }
+
+    private static func texts(_ results: OpaquePointer) -> [String: [String]] {
+        var texts: [String: [String]] = [:]
+        for i in 0..<bart_results_count(results) {
+            let count = bart_results_num_texts(results, i)
+            if count > 0 { texts[String(cString: bart_results_name(results, i))] = (0..<count).map { String(cString: bart_results_text(results, i, $0)) } }
+        }
+        return texts
+    }
+
+    private func look(verbose: Bool) throws -> WatchedProgress {
+        try now(convergence: true, draws: true) { results in
+            if verbose { print(try textOf { bart_build_text(results, 0, $0, $1) }, terminator: "") }
+            var figure: OpaquePointer?
+            try check(bart_plot_build(results, &figure))
+            let drawn = figure.map { Figure($0) }
+            let r = try Results(copying: results)
+            let draws = BuildDraws(chain: try r.integers("draws_chain"), iteration: try r.integers("draws_iteration"),
+                                   sigsq: r["draws_sigsq"] == nil ? nil : try r.vector("draws_sigsq"), numLeaves: try r.integers("draws_num_leaves"))
+            return WatchedProgress(progress: try BuildProgress(r, texts: Self.texts(results)), draws: draws, figure: drawn)
+        }
+    }
+
+    /// Plots the draws so far until the build has ended (R's `bart_machine_watch()`): sigma^2, or the number of leaves of a model without a single one, of every chain by iteration, with a
+    /// gray line at the end of the burn-in and the convergence so far as subtitle. Watching does not change the model.
+    ///
+    /// ```swift
+    /// try build.bartMachineWatch(timeDelayInSeconds: 1) { now in
+    ///     try now.figure!.png(width: 800, height: 550).write(to: file)    // or show it in a view
+    ///     return true
+    /// }
+    /// ```
+    ///
+    /// It throws ``BartError/invalidArgument(_:)`` for the kinds of model that do not show their draws while they are built, those whose progress has no ``BuildProgress/convergence``.
+    /// - Parameters:
+    ///   - timeDelayInSeconds: the time between two plots, at least 0.1; `nil` plots once
+    ///   - verbose: whether to also print the progress every time, as R does
+    ///   - stop: ends the watching with ``BartError/interrupted(_:)``, not the build
+    ///   - onPlot: gets every plot, on this thread, but none before the first iteration, and returns whether to go on; `false` ends the watching, not the build
+    /// - Returns: the last look, with its figure and draws
+    @discardableResult
+    public func bartMachineWatch(timeDelayInSeconds: Double? = 5, verbose: Bool = false, stop: StopFlag? = nil,
+                                 onPlot: ((WatchedProgress) throws -> Bool)? = nil) throws -> WatchedProgress {
+        if let seconds = timeDelayInSeconds, !(seconds >= 0.1 && seconds.isFinite) {
+            throw BartError.invalidArgument("timeDelayInSeconds must be at least 0.1, or nil to plot once")
+        }
+        while true {
+            let now = try look(verbose: verbose)
+            var goOn = true
+            if let onPlot, now.figure != nil { goOn = try onPlot(now) }
+            guard let seconds = timeDelayInSeconds, goOn, !now.progress.done else { return now }
+            try RunOptions(threads: 1, stop: stop).run { _, _ in try check(bart_build_wait(build, seconds, nil)) }
         }
     }
 

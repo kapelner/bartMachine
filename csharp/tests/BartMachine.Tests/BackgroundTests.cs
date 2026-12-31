@@ -124,4 +124,74 @@ public class BackgroundTests
         Assert.ThrowsAny<ArgumentException>(() => Bart.BartMachineNoWait(X(), Y, Options with { Quantile = 0.5 }));
         Assert.ThrowsAny<ArgumentException>(() => Bart.BartMachineNoWait(X(), Y, Options with { NumTrees = 0 }));
     }
+
+    private static void Watched<T>(BartMachineBuild<T> build, Func<T> fit, bool ofSigsq) where T : class, ISavedModel
+    {
+        using (build)
+        {
+            var seen = new List<BuildProgress>();
+            BuildProgress last = build.BartMachineWatch(0.1, now => { seen.Add(now); return true; }); // the build may have ended before the first look
+            Assert.True(last.Done && !last.Failed);
+            Assert.Equal(300, last.NumSamplesCompleted);
+            Assert.Same(last, seen[^1]);
+            BuildDraws draws = last.Draws!;
+            Assert.Equal(2 * (last.NumIterations + 1), draws.Chain.Length);
+            Assert.Equal(ofSigsq, draws.Sigsq != null);
+            Assert.Equal((1, 0, 2, last.NumIterations), (draws.Chain[0], draws.Iteration[0], draws.Chain[^1], draws.Iteration[^1]));
+            Assert.All(seen, now => Assert.Contains(ofSigsq ? "\"Sigsq by MCMC Iteration\"" : "\"Number of Leaves by MCMC Iteration\"", now.Figure!.Json()));
+            Assert.Equal((byte)'P', last.Figure!.Png(400, 300)[1]);
+            using (T model = build.BartMachineWait(), waited = fit())
+            {
+                Assert.Equal(waited.ToBytes(), model.ToBytes());
+            }
+            Assert.True(build.BartMachineWatch().Done); // after the end: one look, whatever the delay
+        }
+    }
+
+    [Fact]
+    public void ABuildThatIsWatchedIsThatOfAFit()
+    {
+        BartOptions o = Options with { NumSamples = 300 };
+        Response classes = Response.Classes(Y.Select(v => v > 4 ? "high" : "low"));
+        ExtendedOptions noise = new() { Heteroskedastic = true };
+        Watched(Bart.BartMachineNoWait(X(), Y, o, 2), () => Bart.BartMachine(X(), Y, o, 2), true);
+        Watched(Bart.BartMachineNoWait(X(), classes, o, 2), () => Bart.BartMachine(X(), classes, o, 2), false);
+        Watched(Bart.BartMachineExtendedNoWait(X(), Y, o, noise, 2), () => Bart.BartMachineExtended(X(), Y, o, noise, 2), false);
+        Watched(Bart.BartMachineOrdinalNoWait(X(), Ordinal, Levels, o, numThreads: 2), () => Bart.BartMachineOrdinal(X(), Ordinal, Levels, o, numThreads: 2), false);
+    }
+
+    [Fact]
+    public void WatchingABuildThatRuns()
+    {
+        using var build = Bart.BartMachineNoWait(X(), Y, Options with { NumSamples = Long }, 2);
+        UntilSamples(build);
+        int calls = 0;
+        BuildProgress once = build.BartMachineWatch(null, _ => ++calls > 0);
+        Assert.Equal(1, calls);
+        Assert.True(!once.Done && once.Convergence != null && once.Draws!.Chain.Length > 20);
+        Assert.True(build.BartMachineProgress() is { Draws: null, Figure: null });
+        build.BartMachineWatch(0.1, _ => ++calls < 4); // false ends the watching
+        Assert.Equal(4, calls);
+        Assert.Throws<InvalidOperationException>(() => build.BartMachineWatch(onPlot: _ => throw new InvalidOperationException("enough")));
+        using (var soon = new CancellationTokenSource(200))
+        {
+            Assert.ThrowsAny<OperationCanceledException>(() => build.BartMachineWatch(60, cancellationToken: soon.Token));
+        }
+        Assert.True(build.BartMachineProgress() is { Done: false, Stopped: false }); // and not the build
+        foreach (double wrong in new[] { 0, 0.05, -1, double.NaN, double.PositiveInfinity })
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => build.BartMachineWatch(wrong));
+        }
+        build.BartMachineStop();
+        using (BartModel model = build.BartMachineWait())
+        {
+            double[,] record = model.SigsqRecord();
+            double[] sigsq = build.BartMachineWatch(null).Draws!.Sigsq!;
+            Assert.Equal(record.Length, sigsq.Length);
+            Assert.Equal((record[0, 0], record[7, 0], record[record.GetLength(0) - 1, record.GetLength(1) - 1]), (sigsq[0], sigsq[7], sigsq[^1]));
+        }
+        using var several = Bart.BartMachineMulticlassNoWait(X(), Response.Classes(Ordinal), Options, numThreads: 2);
+        Assert.StartsWith("There is nothing to plot: this kind of model does not show its draws while it is built.",
+            Assert.ThrowsAny<ArgumentException>(() => several.BartMachineWatch(null)).Message);
+    }
 }

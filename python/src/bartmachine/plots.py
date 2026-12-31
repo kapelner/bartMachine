@@ -107,6 +107,46 @@ class Figure:
         return figure
 
 
+class LiveFigure:
+    """One matplotlib figure that is drawn again and again, for :meth:`bartmachine.BartMachineBuild.bart_machine_watch`"""
+
+    def __init__(self) -> None:
+        import matplotlib.pyplot as plt  # at once: nothing can be shown without it
+
+        self._plt = plt
+        self._figure: Any = None
+        self._output: Any = None  # of a notebook that shows figures as pictures
+
+    def show(self, part: _core.Figure) -> None:
+        plt = self._plt
+        if self._figure is None or not plt.fignum_exists(self._figure.number):  # the first, or the window was closed
+            self._figure = plt.figure(figsize=(8, 5.5), layout="constrained")
+        self._figure.clear()
+        Figure([part]).draw(self._figure.add_subplot())
+        backend = str(plt.get_backend()).lower()
+        if "inline" in backend:
+            from IPython.display import display
+
+            if self._output is None:
+                self._output = display(self._figure, display_id=True)
+            else:
+                self._output.update(self._figure)
+            return
+        if self._figure.canvas.required_interactive_framework is not None or "nbagg" in backend or "ipympl" in backend:
+            self._figure.show()
+        self._figure.canvas.draw()
+        self.answer()
+
+    def answer(self) -> None:
+        """Lets the window react, to being moved for instance"""
+        if self._figure is not None and self._plt.fignum_exists(self._figure.number):
+            self._figure.canvas.flush_events()
+
+    def finish(self) -> None:
+        if self._output is not None:  # else the notebook shows it a second time
+            self._plt.close(self._figure)
+
+
 def height_of(part: _core.Figure) -> int:
     """The pixels that a figure of the checks of models needs: about 230 per panel"""
     return max(600, 230 * len(json.loads(part.to_json())["panels"]))

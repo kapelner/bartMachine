@@ -77,6 +77,47 @@ export function backgroundSuite(name, bart) {
       await build.bartMachineWait();
       assert.match(printed(() => build.bartMachineStop({ verbose: true })), /^Nothing to stop/);
     });
+    for (const [kind, quantity] of [["regression", "sigsq"], ["linear", "sigsq"], ["classes", "numLeaves"], ["heteroskedastic", "numLeaves"], ["ordinal", "numLeaves"]]) {
+      test(`${kind}: a build that is watched is that of a fit`, async () => {
+        const build = await makes[kind]({ numSamples: 300, numChains: 2, wait: false }), seen = [];
+        const last = await build.bartMachineWatch({ timeDelayInSeconds: 0.1, onPlot: (now) => void seen.push(now) }); // it may have ended before the first look
+        assert.deepEqual([last.done, last.failed, last.numSamplesCompleted], [true, false, 300]);
+        assert.ok(seen.length >= 1 && seen.at(-1) === last && seen.every((now) => now.figure instanceof bart.Figure));
+        assert.deepEqual(Object.keys(last.draws), quantity === "sigsq" ? ["chain", "iteration", "sigsq", "numLeaves"] : ["chain", "iteration", "numLeaves"]);
+        assert.equal(last.draws.chain.length, 2 * (last.numIterations + 1));
+        const [{ panels: [panel] }] = last.figure.description;
+        assert.equal(panel.title, quantity === "sigsq" ? "Sigsq by MCMC Iteration" : "Number of Leaves by MCMC Iteration");
+        assert.deepEqual(panel.layers[0].y, Array.from(last.draws[quantity].slice(0, last.numIterations + 1)));
+        assert.equal(Buffer.from(last.figure.png()).subarray(1, 4).toString(), "PNG");
+        assert.ok(bytes(await build.bartMachineWait()).equals(bytes(await makes[kind]({ numSamples: 300, numChains: 2 }))));
+        assert.ok((await build.bartMachineWatch()).done); // after the end: one look, whatever the delay
+      });
+    }
+    test("watching a build that runs", async () => {
+      const build = await fit({ numSamples: LONG, wait: false }), once = { timeDelayInSeconds: null };
+      await untilSamples(build);
+      let calls = 0, ticks = 0;
+      const timer = setInterval(() => ticks++, 5);
+      const now = await build.bartMachineWatch({ ...once, onPlot: () => calls++ });
+      assert.ok(calls === 1 && !now.done && now.draws.iteration.length > 20 && now.convergence !== null);
+      assert.equal(build.bartMachineProgress().draws, undefined);
+      const early = await build.bartMachineWatch({ timeDelayInSeconds: 0.1, onPlot: async () => ++calls < 4 }); // false ends the watching
+      clearInterval(timer);
+      assert.ok(calls === 4 && !early.done && ticks > 0); // JavaScript was free
+      await assert.rejects(build.bartMachineWatch({ onPlot: () => { throw new Error("enough"); } }), /enough/);
+      await assert.rejects(build.bartMachineWatch({ signal: AbortSignal.timeout(200) }), { name: "TimeoutError" });
+      const after = build.bartMachineProgress();
+      assert.ok(!after.done && !after.stopped); // and not the build
+      const model = await build.bartMachineStop().bartMachineWait(), { draws } = await build.bartMachineWatch(once);
+      assert.deepEqual(Array.from(draws.sigsq), Array.from(model.samplerRecord().sigsqs.data));
+      for (const wrong of [0, 0.05, -1, Infinity, NaN, "5"]) await refused(build.bartMachineWatch({ timeDelayInSeconds: wrong }), "timeDelayInSeconds");
+      await assert.rejects(build.bartMachineWatch({ onPlot: 5 }), TypeError);
+      const several = await fit({ wait: false }, ORDINAL); // of three classes, so of several forests
+      await assert.rejects(several.bartMachineWatch(once),
+        { name: "BartError", code: "INVALID", message: "There is nothing to plot: this kind of model does not show its draws while it is built." });
+      build.free();
+      await assert.rejects(build.bartMachineWatch(once), /freed/);
+    });
     test("stopped in the burn-in there is no model", async () => {
       const build = await fit({ numBurnIn: LONG, wait: false });
       await assert.rejects(build.bartMachineStop().bartMachineWait(), { name: "BartError", code: "FAILED", message: /burn-in/ });

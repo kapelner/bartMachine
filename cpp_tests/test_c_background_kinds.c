@@ -414,6 +414,13 @@ int main(void) {
       OK(bart_build_progress_convergence(build, &r));
       CHECK(number_in(r, "progress") == 1 && number_in(r, "num_samples_completed") == 31 && number_in(r, "done") == 1 && number_in(r, "failed") == 0);
       CHECK(bart_results_index(r, "convergence_rhat") < 0 && bart_results_index(r, "sampling_error") < 0); /* as in R */
+      bart_results* seen;
+      bart_figure* f;
+      OK(bart_build_progress_draws(build, &seen));
+      CHECK(bart_results_count(seen) == bart_results_count(r));
+      CHECK(bart_plot_build(seen, &f) == BART_INVALID && f == NULL);
+      CHECK(strcmp(bart_last_error(), "There is nothing to plot: this kind of model does not show its draws while it is built.") == 0);
+      bart_results_free(seen);
       CHECK(cross_validates(kind) == (bart_results_index(r, "cross_validated") >= 0));
       if (num_chains == 2) {
         check_several_models(kind, r);

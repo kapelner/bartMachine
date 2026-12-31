@@ -123,12 +123,20 @@ followed by `_no_wait`: `bart_machine_no_wait`, `bart_machine_multiclass_no_wait
 let build = Options::new().num_samples(100_000).num_chains(4).seed(1).bart_machine_no_wait(&x, &y)?;
 let now = build.bart_machine_progress()?;       // now.progress, now.num_samples_completed, now.time_remaining_estimate; println!("{build}")
                                                 // now.convergence: R-hat and effective sizes so far; bart_machine_progress_with(false) in a loop, without them
+let last = build.bart_machine_watch(Some(1.0), |now| {
+    show(now.figure.as_ref());                  // a plot of the draws of every chain, again and again until they are done
+    ControlFlow::Continue(())
+})?;
 build.bart_machine_stop()?;                     // enough: use the draws that there are
 let model = build.bart_machine_wait()?;
 ```
 
 A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in, while
 propensity scores are estimated or during a cross-validation there is none, and `bart_machine_wait` is an error that says so. Dropping the build gives it up.
+
+`bart_machine_watch`, R's function of this name, is for the models of `bart_machine_no_wait`, `bart_machine_extended_no_wait` and `bart_machine_ordinal_no_wait`, as the convergence is. Your function gets
+the plot of sigma^2, or the number of leaves, of every chain by iteration, a `Figure`, until the build has ended or the function returns `ControlFlow::Break(())`; with `None` instead of the seconds between two plots
+there is one. `last.figure` and `last.draws` are the last ones.
 
 ## The assumptions about the noise, and a model as numbers
 

@@ -1,0 +1,34 @@
+text	thinned	Sigsq by MCMC Iteration	Split R-hat (ESS): f(x) 1.012 (812), sigma^2 1.005 (1503); 2 chains of 2051 draws	MCMC Iteration (gray line: the end of the burn-in)	Sigsq	Chain
+ylim	thinned	1.1668092896260709	3.0244009411196964
+chain	thinned	1	#F8766D	867	0	3	2598	1507.4104759735237
+chain	thinned	2	#00BFC4	767	0	3	2298	1440.3998605392624
+vline	thinned	250	gray
+text	burning_in	Number of Leaves by MCMC Iteration	Split R-hat: not known (too few draws after the burn-in)	MCMC Iteration (gray line: the end of the burn-in)	Number of leaves of all trees	Chain
+ylim	burning_in	62.609999999999999	150.38999999999999
+chain	burning_in	1	#F8766D	41	0	1	40	3747
+chain	burning_in	2	#00BA38	13	0	1	12	1330
+chain	burning_in	4	#619CFF	34	0	1	33	4129
+vline	burning_in	none	
+text	at_the_end_of_the_burn_in	Sigsq by MCMC Iteration		MCMC Iteration (gray line: the end of the burn-in)	Sigsq	Chain
+ylim	at_the_end_of_the_burn_in	1.3137523524018626	11.075520833333332
+chain	at_the_end_of_the_burn_in	1	#F8766D	251	0	1	250	601.53659802168318
+vline	at_the_end_of_the_burn_in	250	gray
+text	last_unthinned	Sigsq by MCMC Iteration	Split R-hat (ESS): f(x) 1.000 (1234567), sigma^2 NA (NA); the halves of 1 chain of 999\ndraws	MCMC Iteration (gray line: the end of the burn-in)	Sigsq	Chain
+ylim	last_unthinned	1.1823138591838112	4.7028721590909068
+chain	last_unthinned	1	#F8766D	1000	0	1	999	1856.847567537611
+vline	last_unthinned	0	gray
+text	first_thinned	Sigsq by MCMC Iteration	Split R-hat (ESS): f(x) 1.100 (11), sigma^2 1.200 (12); the halves of 1 chain of 901\ndraws	MCMC Iteration (gray line: the end of the burn-in)	Sigsq	Chain
+ylim	first_thinned	1.1907032472613459	4.9872159090909092
+chain	first_thinned	1	#F8766D	501	0	2	1000	944.92873568973062
+vline	first_thinned	100	gray
+text	many	Sigsq by MCMC Iteration	Split R-hat (ESS): f(x) 1.000 (16000), sigma^2 1.031 (912); 8 chains of 11346 draws, 1 of\nevery 5 used	MCMC Iteration (gray line: the end of the burn-in)	Sigsq	Chain
+ylim	many	1.2096262559960957	2.9585580802869114
+chain	many	1	#F8766D	950	0	13	12337	1587.8927240726086
+chain	many	2	#CD9600	950	0	13	12337	1704.9239740726086
+chain	many	3	#7CAE00	950	0	13	12337	1822.9552240726086
+chain	many	4	#00BE67	950	0	13	12337	1943.9864740726086
+chain	many	5	#00BFC4	950	0	13	12337	2061.0177240726089
+chain	many	6	#00A9FF	950	0	13	12337	2179.0489740726089
+chain	many	7	#C77CFF	950	0	13	12337	2300.0802240726089
+chain	many	8	#FF61CC	950	0	13	12337	2417.1114740726089
+vline	many	1000	gray

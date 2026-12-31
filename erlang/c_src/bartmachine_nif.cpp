@@ -2799,6 +2799,38 @@ ERL_NIF_TERM nif_build_progress(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) 
   });
 }
 
+// build_look(Build, CallerFlag) -> {ok, {Items, Text, Figure}}: as build_progress() with the convergence, and the draws so far with R's plot of them; Figure is undefined if no
+// chain has begun
+ERL_NIF_TERM nif_build_look(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
+  return guarded(env, [&] {
+    void* object;
+    Flags flags;
+    if (!enif_get_resource(env, argv[0], BUILD, &object) || !flags.read(env, argv[1], atom(env, "undefined"))) {
+      return enif_make_badarg(env);
+    }
+    const bart_build* build = static_cast<Build*>(object)->model;
+    Results now;
+    std::string message, text;
+    const bart_status status = on_thread(env, flags, &message, [&] { return bart_build_progress_draws(build, &now.r); });
+    if (status != BART_OK) {
+      return error_of(env, status, message);
+    }
+    if (!read_text([&](char* buffer, std::size_t* size) { return bart_build_text(now.r, 0, buffer, size); }, &text)) {
+      return error_of(env, BART_FAILED, bart_last_error());
+    }
+    bart_figure* figure = nullptr;
+    const bart_status drawn = bart_plot_build(now.r, &figure);
+    if (drawn == BART_OK && figure == nullptr) {
+      return ok(env, enif_make_tuple3(env, items_term(env, now.r), binary_of(env, text), atom(env, "undefined")));
+    }
+    const ERL_NIF_TERM made = new_figure(env, drawn, figure);  // {ok, Figure} or an error
+    const ERL_NIF_TERM* parts;
+    int arity;
+    const bool worked = enif_get_tuple(env, made, &arity, &parts) && is_atom(env, parts[0], "ok");
+    return worked ? ok(env, enif_make_tuple3(env, items_term(env, now.r), binary_of(env, text), parts[1])) : made;
+  });
+}
+
 ERL_NIF_TERM nif_extended_serialize(ErlNifEnv* env, int, const ERL_NIF_TERM argv[]) {
   return guarded(env, [&] {
     const bart_extended* m = extended_of(env, argv[0]);
@@ -3601,6 +3633,7 @@ ErlNifFunc functions[] = {
     {"stop_set", 2, nif_stop_set, 0},
     {"build_call", 2, nif_build_call, 0},
     {"build_progress", 4, nif_build_progress, ERL_NIF_DIRTY_JOB_CPU_BOUND},
+    {"build_look", 2, nif_build_look, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"fit", 7, nif_fit, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"serialize", 1, nif_serialize, ERL_NIF_DIRTY_JOB_CPU_BOUND},
     {"deserialize", 1, nif_deserialize, ERL_NIF_DIRTY_JOB_CPU_BOUND},

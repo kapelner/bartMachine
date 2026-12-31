@@ -84,6 +84,7 @@ set_tests_properties(gpu gpu_integrated PROPERTIES ENVIRONMENT "TSAN_OPTIONS=ign
 # the statistics and the number formatting of the bindings' own C++ files, against numbers from R
 add_executable(test_bindings test_bindings.cpp)
 target_link_libraries(test_bindings PRIVATE bart_cpp core catch2)
+target_compile_definitions(test_bindings PRIVATE BART_REFERENCE="${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference")
 add_test(NAME bindings COMMAND test_bindings)
 
 # the C interface from C and from Python (with nothing but its standard library)

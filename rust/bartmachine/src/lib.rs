@@ -83,7 +83,7 @@ mod table;
 mod tuning;
 mod wrappers;
 
-pub use background::{BartMachineBuild, BuildConvergence, BuildDiagnostics, BuildProgress};
+pub use background::{BartMachineBuild, BuildConvergence, BuildDiagnostics, BuildDraws, BuildProgress, WatchedProgress};
 pub use checks::{
     bart_machine_build_info, bart_machine_gpu_devices, bart_machine_gpu_status, set_bart_machine_gpu, AssumptionChecks, AssumptionTest, AverageEffect, FeatureUse, Glance, GpuDevice, HomoskedasticityOptions, IndependenceOptions, NormalityOptions, Residuals, SummaryValues,
     UnitEffect,

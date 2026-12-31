@@ -102,7 +102,7 @@ commands say so if it is not of their version.
 {synopt:{helpb bart_machine_save}}save the model in a file that every language of bartMachine reads{p_end}
 {synopt:{helpb bart_machine_save##bart_machine_load:bart_machine_load}}load a model from such a file{p_end}
 {synopt:{helpb bart_machine_save##bartmachine_drop:bartmachine_drop}}free models{p_end}
-{synopt:{helpb bart_machine##bart_machine_progress:bart_machine_progress}}how far a model is that is built in the background, with the option {opt nowait} of the commands that build a model; also {helpb bart_machine##bart_machine_stop:bart_machine_stop}, which ends it early, and {helpb bart_machine##bart_machine_wait:bart_machine_wait}, which waits for it{p_end}
+{synopt:{helpb bart_machine##bart_machine_progress:bart_machine_progress}}how far a model is that is built in the background, with the option {opt nowait} of the commands that build a model; also {helpb bart_machine##bart_machine_watch:bart_machine_watch}, which plots its draws until it is done, {helpb bart_machine##bart_machine_stop:bart_machine_stop}, which ends it early, and {helpb bart_machine##bart_machine_wait:bart_machine_wait}, which waits for it{p_end}
 {synopt:{helpb set_bart_machine_gpu}}whether predictions use a GPU; also {helpb set_bart_machine_gpu:bart_machine_gpu_status} (what is used, and why) and {helpb set_bart_machine_gpu:bart_machine_gpu_devices}{p_end}
 {synoptline}
 

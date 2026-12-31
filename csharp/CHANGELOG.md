@@ -12,6 +12,8 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
   (`BartMachineMulticlassNoWait`, `BartMachineCausalNoWait`, `BartMachineCVNoWait`, ...) return a `BartMachineBuild` at once. Its `BartMachineProgress` tells how far it is and,
   for plain, extended and ordinal models, how well the chains agree so far (`Convergence`, `SamplingError`); `BartMachineStop` ends it early with the draws that there are, and
   `BartMachineWait` returns the model or, of a cross-validation, the `CvFit`.
+- `BartMachineWatch` of a `BartMachineBuild`, R's `bart_machine_watch()`: plots sigma^2 (or the number of leaves) of every chain while the model is built. A function gets the plot, a `Figure`,
+  with the progress and the draws so far, every so many seconds until the build has ended; with `null` seconds it plots once.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `SummaryValues()` has the number, `sampling_error`.
 - Quantile BART, as in R: the option `Quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `K` is then 5 unless it is given. The errors, also of `BartPredictForTestData` and `KFoldCv`, are the check loss, the pseudo-R^1 and the share of

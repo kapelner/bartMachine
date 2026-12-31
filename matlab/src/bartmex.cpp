@@ -1918,6 +1918,17 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     if (nlhs > 1) {
       out[1] = text(bart::ModelBuild::text(now, scalar_of(in[2]) != 0));
     }
+  } else if (command == "kwatch") {  // (build): the progress with the convergence and the draws so far, R's text of it, and the figure of the draws in JSON ('': no chain has begun)
+    arguments(1);
+    const bart::Results now = build_of(in[1]).progress(true, true);
+    const bart::plot::Figure figure = bart::plot::build_draws(now);  // an error for a kind of model that does not show its draws
+    out[0] = results_of(now);
+    if (nlhs > 1) {
+      out[1] = text(bart::ModelBuild::text(now, false));
+    }
+    if (nlhs > 2) {
+      out[2] = text(figure.panels.empty() ? "" : figure.to_json());
+    }
   } else if (command == "kstop") {  // (build): what R prints
     arguments(1);
     out[0] = text(bart::ModelBuild::stop_text(build_of(in[1]).stop()));
