@@ -31,6 +31,7 @@ report what fails, and what works, at
 {synopt:{opt name(name)}}the name under which the model is kept; default {cmd:bartmachine}{p_end}
 {synopt:{opt threads(#)}}threads; default all processors{p_end}
 {synopt:{opt nolog}}no dots while the model is fitted{p_end}
+{synopt:{opt nowait}}return at once and build the model in the background; {cmd:bart_machine_wait} then posts it: see {help bart_machine##background:help bart_machine}; not with {opt generate()}{p_end}
 {synopt:{opt verbose}}taken as by {helpb bart_machine}, but R prints nothing when it builds this model, and neither does this command{p_end}
 {synopt:{it:engine options}}those of {helpb bart_machine} ({opt num_trees(#)}, {opt num_samples(#)}, {opt seed(#)}, {opt use_missing_data}, ...), for every forest; not {opt factor_orders()}. {opt sparse} is off here unless it is given{p_end}
 {synoptline}
@@ -98,6 +99,7 @@ _mu_1 (untreated and treated), _cate, _cate_sd, _cate_lower and _cate_upper (the
 {synopt:{cmd:e(indepvars)}}the covariates{p_end}
 {synopt:{cmd:e(factorvars)}}the covariates that are factors{p_end}
 {synopt:{cmd:e(model_name)}}the name of the model{p_end}
+{synopt:{cmd:e(has_esample)}}0 after {cmd:bart_machine_wait}, which stores the same but {cmd:e(sample)}; else not there{p_end}
 {synopt:{cmd:e(engine_version)}}the version of the engine{p_end}
 {synopt:{cmd:e(title)}}the title{p_end}
 {synopt:{cmd:e(predict)}}{cmd:bartmachine_p}{p_end}

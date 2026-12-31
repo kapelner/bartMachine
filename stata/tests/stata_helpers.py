@@ -235,3 +235,40 @@ def csv_equals(file, columns, path, name):
 def scalar_equals(scalar, path, name):
     got, want = sfi.Scalar.getValue(scalar), reference_values(path)[name][0]
     check(got == want, f"{scalar} equals {path}:{name} exactly ({got!r}, {want!r})")
+
+
+_estimates = {}
+
+
+def _all_of_e():
+    """Everything in e() but the functions: name -> value"""
+    out = {}
+    for kind in ("scalars", "macros", "matrices"):
+        sfi.SFIToolkit.stata(f"global BM_NAMES : e({kind})")
+        for name in sfi.Macro.getGlobal("BM_NAMES").split():
+            e = f"e({name})"
+            out[name] = (sfi.Scalar.getValue(e) if kind == "scalars" else sfi.Macro.getGlobal(e) if kind == "macros"
+                         else (sfi.Matrix.get(e), sfi.Matrix.getRowNames(e), sfi.Matrix.getColNames(e)))
+    return out
+
+
+def keep_estimates(key):
+    _estimates[key] = _all_of_e()
+
+
+def same_estimates(key, cmdline):
+    """e() after bart_machine_wait is what the waiting command posted (keep_estimates), but for the command line and that there is no e(sample)"""
+    want, got = dict(_estimates[key]), _all_of_e()
+    want.update(cmdline=cmdline, has_esample="0")
+    different = sorted(name for name in want.keys() | got.keys() if want.get(name) != got.get(name))
+    check(len(got) > 12 and not different, f"e() of {got.get('cmd')} is the same after bart_machine_wait ({len(got)} results; different: {different})")
+
+
+def same_text(a, b):
+    """Two text logs show the same, the time of a build masked"""
+    def shown(log):
+        lines = [masked(line.rstrip()) for line in Path(log).read_text(encoding="utf-8").splitlines()]
+        lines = lines[next(i for i, line in enumerate(lines) if line.startswith("  opened on:")) + 1:]
+        return [line for line in lines[:next(i for i, line in enumerate(lines) if line.startswith("      name:"))] if line and not line.startswith(("note: ", ". "))]
+    first, second = shown(a), shown(b)
+    check(len(first) > 5 and first == second, f"{a} and {b} show the same ({len(first)} lines; first difference: {next((p for p in zip(first, second) if p[0] != p[1]), None)})")

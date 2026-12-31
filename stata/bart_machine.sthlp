@@ -28,7 +28,7 @@ Please report what fails, and what works, at {browse "https://github.com/kapelne
 {cmd:bart_machine} [{cmd:,} {opt prob_rule_class(#)}]    (replay: the results of the last model again)
 
 {p 8 20 2}
-{cmd:bart_machine_progress} [{cmd:,} {opt name(name)}]    (after {cmd:bart_machine} with {opt nowait}, as the next two)
+{cmd:bart_machine_progress} [{cmd:,} {opt name(name)} {opt noconvergence}]    (after {opt nowait}, as the next two)
 
 {p 8 20 2}
 {cmd:bart_machine_stop} [{cmd:,} {opt name(name)}]
@@ -239,27 +239,35 @@ of this model.
 
 {pstd}
 With {opt nowait}, R's {cmd:wait = FALSE}, {cmd:bart_machine} returns at once, and threads of the plugin build the model while Stata is free for other work. The plugin has a copy of the data, which
-may change or be cleared meanwhile. {cmd:e()} is empty until {cmd:bart_machine_wait}.
+may change or be cleared meanwhile. {cmd:e()} is empty until {cmd:bart_machine_wait}. Every command that builds a model has this option: also {helpb bart_machine_cv}, {helpb bart_machine_causal},
+{helpb bart_machine_bcf}, {helpb bart_machine_survival}, {helpb bart_machine_survival##bart_machine_competing_risks:bart_machine_competing_risks},
+{helpb bart_machine_survival##bart_machine_recurrent:bart_machine_recurrent}, {helpb bart_machine_hurdle} and {helpb bart_machine_count}. The options that make variables of results, {opt generate()} and
+{opt genfolds()}, do not go with it, as the data may be others when the model is built: use {cmd:predict} afterwards, and give the folds in {opt folds_vec()}.
 
 {marker bart_machine_progress}{...}
 {phang}
 {cmd:bart_machine_progress} shows how many draws there are and how long the rest will take, as R's {cmd:bart_machine_progress()}.
+With several models that belong together (propensity scores and outcome, the types of event, the two parts of a hurdle model, the binary models of the sequential multiclass method) the share is about that of all
+the work; the draws are those that all of them have, for causal effects those of the outcome. A cross-validation comes first, and the draws are those of the model after it.
+For the models of {cmd:bart_machine} but those of three or more unordered classes it also shows the split R-hat and the effective sample size of the draws after the burn-in so far, of f(x) at 50
+observations (the largest and the smallest) and of sigma^2, and the sampling error of the mean prediction (with two chains or more, not for ordinal models). They only inform: a small R-hat does not prove
+convergence, and stopping when it looks good makes it too optimistic. With many draws they take a second or two: {opt noconvergence} leaves them out, for a loop that waits.
 
 {marker bart_machine_stop}{...}
 {phang}
 {cmd:bart_machine_stop} ends the build early, and returns at once. The model then has the draws that were made after the burn-in, the same number from every chain: the chains that are behind the
 furthest one first catch up with it, and the last ones that are less than half as far are left out. It is the model that a run with its {opt seed()}, {opt num_chains()} and {opt num_samples()} gives. If no chain was past
-its burn-in, there is no model, and {cmd:bart_machine_wait} is an error. (The Break key, in contrast, gives a fit up.)
+its burn-in, there is no model, and {cmd:bart_machine_wait} is an error. All forests of a model, as of all classes or types of event, have the same draws. Stopped while propensity scores are estimated or
+during a cross-validation there is no model either; a stop after them only shortens the outcome model, or the last model. (The Break key, in contrast, gives a fit up.)
 
 {marker bart_machine_wait}{...}
 {phang}
-{cmd:bart_machine_wait} waits until the model is built, makes it the current one and shows it, as {cmd:bart_machine} does. With a {opt seed()} it is the model of a fit without {opt nowait}. The Break key
+{cmd:bart_machine_wait} waits until the model is built, makes it the current one and shows it, as the command that began it does without {opt nowait}, with the same results in {cmd:e()}. With a {opt seed()} it is the model of a fit without {opt nowait}. The Break key
 ends the waiting, not the build. As the data may be others by then, there is no {cmd:e(sample)}, as after {helpb bart_machine_save##bart_machine_load:bart_machine_load}: commands that need the data of the fit take {it:if} and {it:in}, or use all
 observations.
 
 {pstd}
-{opt name(name)} is the name that the model has or will have, by default {cmd:bartmachine}. {helpb bart_machine_save##bartmachine_drop:bartmachine_drop} gives a build up, as does the end of Stata. {opt nowait} is not for responses of three
-or more unordered classes, for {helpb bart_machine_cv} and for the models built on the fits.
+{opt name(name)} is the name that the model has or will have, by default {cmd:bartmachine}. {helpb bart_machine_save##bartmachine_drop:bartmachine_drop} gives a build up, as does the end of Stata.
 
 
 {marker examples}{...}
@@ -287,6 +295,9 @@ or more unordered classes, for {helpb bart_machine_cv} and for the models built 
 {phang2}{cmd:. bart_machine_progress}{p_end}
 {phang2}{cmd:. bart_machine_stop}{p_end}
 {phang2}{cmd:. bart_machine_wait}{p_end}
+{phang2}{cmd:. bart_machine_cv price mpg weight, seed(1) num_chains(4) name(chosen) nowait}{p_end}
+{phang2}{cmd:. bart_machine_wait, name(chosen)}{p_end}
+{phang2}{cmd:. matrix list e(cv_stats)}{p_end}
 
 
 {marker results}{...}
@@ -337,21 +348,31 @@ Stata does not allow in such names replaced by _){p_end}
 {synopt:{cmd:e(sample)}}marks the estimation sample{p_end}
 
 {pstd}
-{cmd:bart_machine_wait} stores the same but {cmd:e(sample)}. {cmd:bart_machine_progress} stores the following in {cmd:r()}:
+{cmd:bart_machine_wait} stores what the command that began the build stores, but {cmd:e(sample)}. {cmd:bart_machine_progress} stores the following in {cmd:r()}:
 
 {synoptset 24 tabbed}{...}
 {p2col 5 24 28 2: Scalars}{p_end}
-{synopt:{cmd:r(num_iterations)}}iterations that each chain will do, burn-in included{p_end}
-{synopt:{cmd:r(num_samples_completed)}}draws after the burn-in so far, of all chains{p_end}
+{synopt:{cmd:r(num_iterations)}}iterations that each chain will do, burn-in included; with several models a matrix with a column for each{p_end}
+{synopt:{cmd:r(num_samples_completed)}}draws after the burn-in so far, of all chains; with several models those that all have, and for causal effects those of the outcome{p_end}
 {synopt:{cmd:r(num_samples)}}draws that were asked for{p_end}
-{synopt:{cmd:r(progress)}}share of the iterations that is done{p_end}
+{synopt:{cmd:r(progress)}}share of the iterations that is done; with several models or a cross-validation about that of all the work{p_end}
+{synopt:{cmd:r(cross_validated)}}of a cross-validation: about the share of it that is done{p_end}
 {synopt:{cmd:r(done)}}1 once nothing runs any more{p_end}
 {synopt:{cmd:r(stopped)}}1 if {cmd:bart_machine_stop} ended the build{p_end}
 {synopt:{cmd:r(failed)}}1 if an error did, which {cmd:bart_machine_wait} gives{p_end}
 {synopt:{cmd:r(time_elapsed_in_min)}}minutes since the build began, or that it took{p_end}
 {synopt:{cmd:r(time_remaining_estimate)}}minutes; missing before the first iteration, after a stop and when done{p_end}
+{synopt:{cmd:r(sampling_error)}}sampling error of the mean prediction so far, a share of the variance of {depvar}; not there if it is not known{p_end}
+{synopt:{cmd:r(convergence_num_rows)}}with {cmd:r(convergence)}: observations at which f(x) is compared{p_end}
+{synopt:{cmd:r(convergence_num_chains)}}chains that are compared{p_end}
+{synopt:{cmd:r(convergence_num_draws)}}draws of each that are compared{p_end}
+{synopt:{cmd:r(convergence_every)}}if more than 1, only 1 of every so many of these draws was used{p_end}
+{p2col 5 24 28 2: Macros}{p_end}
+{synopt:{cmd:r(models)}}the names of the models, if there are several that belong together{p_end}
+{synopt:{cmd:r(convergence_reason)}}why the convergence is not known; empty if it is{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
-{synopt:{cmd:r(iterations)}}iterations that each chain has done, a row per chain{p_end}
+{synopt:{cmd:r(iterations)}}iterations that each chain has done, a row per chain; with several models a column for each{p_end}
+{synopt:{cmd:r(convergence)}}the convergence so far: rows f_x and, if the model has a single one, sigsq; columns rhat, ess_bulk and ess_tail{p_end}
 
 {pstd}
 There is no {cmd:e(b)} and no {cmd:e(V)}: the model has no coefficients.

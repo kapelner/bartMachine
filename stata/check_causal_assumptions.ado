@@ -7,6 +7,10 @@ program define check_causal_assumptions, rclass
     * The observations are those of the fit
     tempvar touse
     quietly generate byte `touse' = e(sample)
+    * after bart_machine_wait: all, and the plugin compares them with those of the fit
+    if "`e(has_esample)'" == "0" {
+        quietly replace `touse' = 1
+    }
     local bm_touse `touse'
     local bm_model `"`e(model_name)'"'
     local bm_options `"`options'"'
