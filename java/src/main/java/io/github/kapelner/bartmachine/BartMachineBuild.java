@@ -8,14 +8,15 @@ import java.lang.foreign.MemorySegment;
 import java.util.function.Function;
 
 /**
- * A model that the engine is building in the background, on threads of its own, made by {@link Bart#bartMachineNoWait}, {@link Bart#bartMachineExtendedNoWait} or
- * {@link Bart#bartMachineOrdinalNoWait} (R's {@code bartMachine(wait = FALSE)}). It is no model yet: {@link #bartMachineWait} returns that. {@link #toString} is what R prints of it.
+ * A model that the engine is building in the background, on threads of its own, made by {@link Bart#bartMachineNoWait} and the other methods of {@link Bart} whose names end in
+ * {@code NoWait} (R's {@code wait = FALSE}). It is no model yet: {@link #bartMachineWait} returns that. {@link #toString} is what R prints of it.
  *
- * <p>Several threads can use it at once. {@link #close}, or the garbage collector some time after the last use, gives the build up; a model that it returned stays.
+ * <p>The engine has a copy of the data and the settings. Several threads can use the build at once. {@link #close}, or the garbage collector some time after the last use, gives it up; a
+ * model that it returned stays. While a thread is in {@link #bartMachineWait}, the build is in use: it is given up when that thread is done.
  *
- * @param <M> {@link BartModel} or {@link ExtendedModel}
+ * @param <M> what {@link #bartMachineWait} returns: a {@link SavedModel} or, of a cross-validation, a {@link CvFit}
  */
-public final class BartMachineBuild<M extends SavedModel> implements AutoCloseable {
+public final class BartMachineBuild<M extends AutoCloseable> implements AutoCloseable {
     private final ModelHandle handle;
     private final boolean verbose;
     private final Function<MemorySegment, M> complete;
@@ -33,24 +34,65 @@ public final class BartMachineBuild<M extends SavedModel> implements AutoCloseab
         return Native.text((buffer, size) -> (int) Native.BUILD_TEXT.invokeExact(progress, whole ? 1 : 0, buffer, size));
     }
 
+    /** Starts a build: a function of the engine that gives one in {@code out}. */
+    @FunctionalInterface
+    interface Start {
+        int run(MemorySegment out) throws Throwable;
+    }
+
+    /** Runs a function that starts a build. */
+    static MemorySegment start(Arena arena, Start start) {
+        MemorySegment out = arena.allocate(ADDRESS);
+        Native.call(() -> start.run(out));
+        return out.get(ADDRESS, 0);
+    }
+
+    /** The statistics of the cross-validation of a build that is done. They come before its model, as an error is then known before there is a model to free. */
+    static Results stats(MemorySegment build) {
+        return Results.take(BartModel.modelOf(build, Native.BUILD_STATS));
+    }
+
+    /** What R prints when a cross-validation starts in the background: not the settings that it tries. */
+    static void printCrossValidates(RunOptions run) {
+        if (run.verbose()) {
+            System.out.print("bartMachine cross-validates in the background...\n");
+        }
+    }
+
     /** The engine's results; the caller frees them. */
-    private MemorySegment progress() {
+    private MemorySegment progress(boolean convergence) {
         return handle.use(build -> {
             try (Arena arena = Arena.ofConfined()) {
                 MemorySegment out = arena.allocate(ADDRESS);
-                Native.call(() -> (int) Native.BUILD_PROGRESS.invokeExact(build, out));
+                if (convergence) {
+                    Native.call(() -> (int) Native.BUILD_PROGRESS_CONVERGENCE.invokeExact(build, out));
+                } else {
+                    Native.call(() -> (int) Native.BUILD_PROGRESS.invokeExact(build, out));
+                }
                 return out.get(ADDRESS, 0);
             }
         });
     }
 
     /**
-     * How far the model is (R's {@code bart_machine_progress()}). With {@link RunOptions#verbose} it is also printed, as R does.
+     * {@link #bartMachineProgress(boolean)} with the convergence, R's default.
      *
      * @return the progress
      */
     public BuildProgress bartMachineProgress() {
-        MemorySegment now = progress();
+        return bartMachineProgress(true);
+    }
+
+    /**
+     * How far the model is, and how well its chains agree so far (R's {@code bart_machine_progress()}). With {@link RunOptions#verbose} it is also printed, as R does.
+     *
+     * @param convergence whether to calculate {@link BuildProgress#convergence} and {@link BuildProgress#samplingError}, which can take a second or two when there are many draws: not
+     *     for a loop that only looks whether the build is done. Only the builds of {@link Bart#bartMachineNoWait}, {@link Bart#bartMachineExtendedNoWait} and
+     *     {@link Bart#bartMachineOrdinalNoWait} have them. They only inform: a small R-hat does not prove convergence, and stopping when it looks good makes it too optimistic
+     * @return the progress
+     */
+    public BuildProgress bartMachineProgress(boolean convergence) {
+        MemorySegment now = progress(convergence);
         String text = "";
         BuildProgress taken;
         try {
@@ -66,6 +108,9 @@ public final class BartMachineBuild<M extends SavedModel> implements AutoCloseab
      * Ends the build early, and returns at once (R's {@code bart_machine_stop()}). {@link #bartMachineWait} then gives the model with the draws that were made after the
      * burn-in, the same number from every chain: the chains behind the furthest one first catch up with it, and the last ones that are less than half as far are left out. It is the model that a
      * run with its seed, chains and samples gives. A build that has ended stays as it is.
+     *
+     * <p>The forests of all classes, of all types of event and of both parts of a hurdle model have the same draws after a stop. Causal effects need the propensity scores, and the model
+     * of a cross-validation the best setting: a stop before these are complete leaves no model, and one after them only shortens the outcome model, or the last model.
      *
      * @return this build
      */
@@ -86,11 +131,12 @@ public final class BartMachineBuild<M extends SavedModel> implements AutoCloseab
 
     /**
      * Waits until the model is built and returns it (R's {@code bart_machine_wait()}), the same object every time. With a seed it is the model of the method without
-     * {@code NoWait}.
+     * {@code NoWait}, and of a cross-validation the {@link CvFit} of that method.
      *
      * @return the model; close it
      * @throws BartInterruptedException if this thread is interrupted: that ends the waiting, not the build
-     * @throws BartException if the build failed, or was stopped before the burn-in was over, as there are no draws then
+     * @throws BartException if the build failed, or was stopped before there was a model: before the burn-in was over, while propensity scores were estimated or
+     *     during a cross-validation
      */
     public M bartMachineWait() {
         return handle.use(build -> {
@@ -112,7 +158,7 @@ public final class BartMachineBuild<M extends SavedModel> implements AutoCloseab
 
     @Override
     public String toString() {
-        MemorySegment now = progress();
+        MemorySegment now = progress(true);
         try {
             return text(now, true).stripTrailing();
         } finally {

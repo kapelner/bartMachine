@@ -188,6 +188,31 @@ public final class BartModel implements SavedModel {
         }
     }
 
+    /** {@link Bart#bartMachineCVNoWait}, and {@link Bart#bartMachineExtendedCVNoWait} where the choice is between kinds. shape: what the caller gets of the result. */
+    static <M extends AutoCloseable> BartMachineBuild<M> startCv(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run,
+            Function<CvFit<BartModel>, M> shape) {
+        run.refuseProgress();
+        checkCv(response, cvOptions);
+        MemorySegment[] build = new MemorySegment[1];
+        Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            MemorySegment cv = cvOptions.forCall(data.rows(), arena);
+            if (cvOptions.needsRegressionCv(response)) {
+                MemorySegment noise = cvOptions.noiseForCall(data.rows(), arena);
+                build[0] = BartMachineBuild.start(arena, out -> (int) Native.FIT_REGRESSION_CV_START.invokeExact(table, y, o, noise, cv, run.numThreads(), out));
+            } else {
+                build[0] = BartMachineBuild.start(arena, out -> (int) Native.FIT_CV_START.invokeExact(table, y, o, cv, run.numThreads(), out));
+            }
+        });
+        BartMachineBuild.printCrossValidates(run);
+        ClassLabels labels = response.classLabels();
+        return new BartMachineBuild<>(build[0], run.verbose(), done -> {
+            Results stats = BartMachineBuild.stats(done);
+            boolean isExtended = Native.get(() -> (int) Native.BUILD_IS_EXTENDED.invokeExact(done)) != 0;
+            return shape.apply(isExtended ? CvFit.of(null, new ExtendedModel(modelOf(done, Native.BUILD_EXTENDED)).illustrated(run), stats)
+                    : CvFit.of(completed(modelOf(done, Native.BUILD_MODEL), labels, run), stats));
+        });
+    }
+
     /** Draws the trees of a model that was just built to files in the working directory, if {@code run} asks for it. A failure closes the model that would be returned. */
     void printTreeIllustrations(RunOptions run, AutoCloseable built) {
         if (!run.printTreeIllustrations()) {
@@ -211,14 +236,18 @@ public final class BartModel implements SavedModel {
         }
     }
 
-    /** {@link Bart#bartMachineCV}. */
-    static CvFit<BartModel> fitCv(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+    private static void checkCv(Response response, CvOptions cvOptions) {
         if (response.isMulticlass()) {
             throw new IllegalArgumentException("the response has " + response.classes().size() + " classes: use Bart.bartMachineMulticlassCV() or Bart.bartMachineClassesCV()");
         }
         if (cvOptions.variancePriorGiven() && response.isClassification()) {
             throw new IllegalArgumentException("variancePriorSd needs a numeric response");
         }
+    }
+
+    /** {@link Bart#bartMachineCV}. */
+    static CvFit<BartModel> fitCv(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        checkCv(response, cvOptions);
         List<CvFit<BartModel>> result = new ArrayList<>();
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment cv = cvOptions.forCall(data.rows(), arena);
@@ -228,7 +257,7 @@ public final class BartModel implements SavedModel {
             MemorySegment out = arena.allocate(ADDRESS);
             MemorySegment other = arena.allocate(ADDRESS); // where the model is if it is an extended one; else NULL, as arenas give zeros
             MemorySegment stats = arena.allocate(ADDRESS);
-            if ((cvOptions.triesHeteroskedastic() || cvOptions.variancePriorGiven()) && !response.isClassification()) {
+            if (cvOptions.needsRegressionCv(response)) {
                 MemorySegment noise = cvOptions.noiseForCall(data.rows(), arena);
                 Native.call(() -> (int) Native.FIT_REGRESSION_CV.invokeExact(table, y, o, noise, cv, run.numThreads(), stub, MemorySegment.NULL, out, other, stats),
                         progress);
