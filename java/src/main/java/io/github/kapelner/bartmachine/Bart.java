@@ -280,7 +280,8 @@ public final class Bart {
 
     /**
      * {@link #bartMachine} in the background (R's {@code bartMachine(wait = FALSE)}): returns at once, while threads of the engine build the model. It has a name of its own as it
-     * returns another type. Every other method that builds a model has one too.
+     * returns another type.
+     * The other kinds of models and the cross-validations have theirs too; {@link #bartMachineClasses} and {@link #bartMachineClassesCV} have none: use that of the kind.
      *
      * @param data the predictors, which the engine copies
      * @param response what to predict, one value per row

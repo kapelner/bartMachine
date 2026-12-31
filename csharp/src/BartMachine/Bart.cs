@@ -247,7 +247,8 @@ public static unsafe partial class Bart
         BartModel.Fit(data, response, options, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
     /// <summary><see cref="BartMachine"/> in the background (R's <c>bartMachine(wait = FALSE)</c>): returns at once, while threads of the engine build the model. It has a name of
-    /// its own as it returns another type. Every other method that builds a model has one too.</summary>
+    /// its own as it returns another type. The other kinds of models and the cross-validations have theirs too; <see cref="BartMachineClasses"/> and
+    /// <see cref="BartMachineClassesCV"/> have none: use that of the kind.</summary>
     /// <param name="data">The predictors, which the engine copies.</param>
     /// <param name="response">What to predict, one value per row.</param>
     /// <param name="options">The settings; null for the defaults.</param>
