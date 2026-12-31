@@ -1,0 +1,89 @@
+# The crash corpus: every kind of model on awkward data, generated and real, with the options varied so that every pair of settings occurs. It looks for
+# crashes, hangs, silent missing values and results that change when they must not (scripts/crash_corpus/crash_corpus.R says what counts as a
+# failure and how to repeat one). Accuracy and calibration are calibration-study.yml's.
+#
+# Never a required check: it runs weekly, with a new seed every time, and by hand. The report is on the run's summary page.
+name: crash-corpus
+
+on:
+  schedule:
+    # Sundays, 04:23 UTC
+    - cron: '23 4 * * 0'
+  push:
+    branches: [crash-corpus]
+    paths:
+      - 'scripts/crash_corpus/**'
+      - '.github/workflows/crash-corpus.yml'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: 'Seed of the case set (empty: the number of the run)'
+        default: ''
+        type: string
+      datasets:
+        description: 'Data sets: generated, real, or names, separated by commas'
+        default: 'generated,real'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crash-corpus-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SEED: ${{ inputs.seed || github.run_number }}
+  DATASETS: ${{ inputs.datasets || (github.event_name == 'push' && 'generated' || 'generated,real') }}
+
+jobs:
+  cases:
+    runs-on: ubuntu-latest
+    name: cases (${{ matrix.shard }} of 4)
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      # the recommended packages (MASS, survival, ...), whose data are used, come with R
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::., any::jsonlite
+          dependencies: '"hard"'
+      - name: Run the cases
+        run: |
+          Rscript scripts/crash_corpus/crash_corpus.R --seed "$SEED" --datasets "$DATASETS" --shard "${{ matrix.shard }}/4" --cores "$(nproc)" \
+            --out "crash-corpus-${{ matrix.shard }}.csv"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: crash-corpus-${{ matrix.shard }}
+          path: crash-corpus-*.csv
+
+  report:
+    needs: cases
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: crash-corpus-*
+          merge-multiple: true
+      - name: One report of all the cases
+        run: Rscript scripts/crash_corpus/crash_corpus.R --seed "$SEED" --from "$(ls crash-corpus-*.csv | paste -sd,)" --report report.md; s=$?; cat report.md >> "$GITHUB_STEP_SUMMARY"; exit $s
+        shell: bash {0}
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: crash-corpus-report
+          path: report.md
