@@ -1554,7 +1554,7 @@ above which a quantity is flagged; `geweke_frac1` (0.1) and `geweke_frac2` (0.5)
 `max_rows_shown` (10), the most flagged rows that the text lists; `stop`.
 
 Returns `#{results, text}`: `text` is R's `print()` of the diagnostics, line for line (`print_convergence_diagnostics/1` prints it), and `results` has
-one entry per quantity (sigma^2, k, the number of leaves, then the rows): `quantity` (0 sigma^2, 1 k, 2 number of leaves, 3 f(x)), `row` (from 1;
+one entry per quantity (sigma^2, k, the number of leaves, then the rows): `quantity` (0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 5 tau^2 of random intercepts), `row` (from 1;
 `nan` but for f(x)), `rhat`,
 `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`, `geweke_z` (a row per quantity, a column per chain); and `max_rhat`, `converged`,
 `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f` (the chains used for f(x), from 1), `rows` (from 1), `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`,
@@ -2350,7 +2350,8 @@ response), `propensity` (causal: `true`, a propensity score is estimated and add
 competing risks, recurrent events: the times of the grid; 0: every distinct time), `log_transform` (hurdle: the positive part on the log scale),
 `family` (counts: `poisson` or, for counts that vary more, `negative_binomial`: the variance is mean + mean^2 / kappa), `exposure` (counts: `undefined`, 1 each, or a positive
 number per row, the time or the population that the counts are of), `prior_sd` (counts: the prior standard deviation of the logarithm of the rate; `undefined`: from the
-counts and `k`), `dispersion_prior` (negative binomial counts: `[A, B]`, kappa / (1 + kappa) ~ Beta(A, B)).
+counts and `k`), `dispersion_prior` (negative binomial counts: `[A, B]`, kappa / (1 + kappa) ~ Beta(A, B)), `sparse_covariates_only` (causal: `true` is the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each. For observational studies with a numeric response and many covariates of which few are expected to matter; it
+cannot be combined with `sparse => false` or `added_weights`).
 """.
 -spec default_wrapper_options() -> options().
 default_wrapper_options() -> (maps:remove(propensity_scores, bartmachine_nif:default_wrapper_options()))#{propensity => true}.
@@ -2447,6 +2448,7 @@ fit_wrapper(X, Opts, W, Added, Responses) ->
     WOptions = W#{conf_level => number(conf_level, maps:get(conf_level, W)),
                   added_weights => optional_doubles(added_weights, maps:get(added_weights, W)),
                   propensity_scores => optional_doubles(propensity_scores, maps:get(propensity_scores, W)),
+                  sparse_covariates_only => flag(sparse_covariates_only, W, false),
                   event_level => case maps:get(event_level, W) of undefined -> undefined; L -> text(L) end,
                   exposure => optional_doubles(exposure, maps:get(exposure, W)),
                   prior_sd => case maps:get(prior_sd, W) of undefined -> undefined; S -> number(prior_sd, S) end,

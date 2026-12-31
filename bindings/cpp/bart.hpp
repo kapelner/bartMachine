@@ -272,7 +272,8 @@ class BartModel {
  private:
   // convergence_diagnostics() with the draws of f(x) from f_draws, at the rows of the table it gets: rows x num_samples; probabilities: they are pnorm(f(x))
   using DrawsAt = std::function<std::vector<double>(const Table&)>;
-  Results convergence_with_f(const Table* training, const ConvergenceOptions& options, bool probabilities, const DrawsAt& f_draws) const;
+  Results convergence_with_f(const Table* training, const ConvergenceOptions& options, bool probabilities, const DrawsAt& f_draws,
+                             const std::vector<double>& tau_sq = {}) const;  // tau_sq: the kept draws of the variance of random intercepts, checked too if there are any
   // summary() and summary_values() with the R-hat and the sampling error of that f(x)
   std::string summary_with_f(const std::string& version, const std::vector<std::string>& labels, double prob_rule, const DrawsAt& f_draws) const;
   Results summary_values_with_f(double prob_rule, const DrawsAt& f_draws) const;

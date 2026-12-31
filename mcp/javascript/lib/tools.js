@@ -17,7 +17,7 @@ const R_ARGUMENTS = { load_model: { allow_rds: "reading RDS files" } };
 const R_VALUES = { "save_model format rds": "the format rds" };
 
 // What a Bayesian causal forest does not take (R's BCF_ARGUMENTS has the others)
-const NOT_FOR_BCF = ["sparse", "use_missing_data", "missing_indicators"];
+const NOT_FOR_BCF = ["sparse", "sparse_covariates_only", "use_missing_data", "missing_indicators"];
 // The names by which R's server takes a text column for true
 const TRUE_TEXTS = ["TRUE", "true", "1", "yes"];
 // The arguments that cross_validate takes for an ordinal model only
@@ -31,7 +31,7 @@ const BART_OPTIONS = {
   nu: "nu", sparse: "sparse", use_missing_data: "useMissingData", missing_indicators: "missingIndicators",
 };
 // The quantities of the convergence diagnostics by the package's codes, under R's names; 3 is f(x) at a training row
-const QUANTITIES = ["sigsq", "k", "num_leaves"];
+const QUANTITIES = { 0: "sigsq", 1: "k", 2: "num_leaves", 5: "tau_sq" };
 const MAX_DIAGNOSTICS = 20; // lines of the table in an answer, as in R's server
 const MAGIC = "BARTMOD\n";
 // Of a model of log(y) (response_transform log), whose predictions are on the scale of y and all else about log(y)
@@ -612,7 +612,7 @@ export class Session {
     if (groups.length !== 2) throw new ToolError(`treatment: the column must have two values, for control and treated; it has ${groups.length}`);
     const isTreated = treated.map((v) => Number(v === groups[1]));
     if (a.method === "bcf") return this.#fitBcf(a, X, isTreated, column);
-    const given = defined({ propensity: a.propensity, excludeFlagged: a.exclude_flagged });
+    const given = defined({ propensity: a.propensity, excludeFlagged: a.exclude_flagged, sparseCovariatesOnly: a.sparse_covariates_only });
     let y = column;
     if (isText(column)) {
       const levels = classesOf(column);

@@ -86,7 +86,7 @@ loaded has no record of its chains, which is an error.
 {p2col 5 24 28 2: Macros}{p_end}
 {synopt:{cmd:r(rows)}}the observations whose f(x) was checked{p_end}
 {p2col 5 24 28 2: Matrices}{p_end}
-{synopt:{cmd:r(diagnostics)}}a row per quantity: quantity (0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 4 the probability of a class), row, rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag and, of three or more classes, class (its number, from 1, in {cmd:e(classes)}) (not stored if there are more than 800 rows){p_end}
+{synopt:{cmd:r(diagnostics)}}a row per quantity: quantity (0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 4 the probability of a class, 5 the variance of random intercepts), row, rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag and, of three or more classes, class (its number, from 1, in {cmd:e(classes)}) (not stored if there are more than 800 rows){p_end}
 
 
 {hline}

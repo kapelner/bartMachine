@@ -373,8 +373,9 @@ struct ModelAssembly {
     }
     return BartModel(shared);
   }
-  static Results convergence_with_f(const BartModel& model, const Table* training, const ConvergenceOptions& o, bool probabilities, const BartModel::DrawsAt& f_draws) {
-    return model.convergence_with_f(training, o, probabilities, f_draws);
+  static Results convergence_with_f(const BartModel& model, const Table* training, const ConvergenceOptions& o, bool probabilities, const BartModel::DrawsAt& f_draws,
+                                    const std::vector<double>& tau_sq) {
+    return model.convergence_with_f(training, o, probabilities, f_draws, tau_sq);
   }
   static StoredForest stored(const BartModel& model) {
     const BartModel::Data& m = *model.data_;
@@ -1441,11 +1442,11 @@ std::string diagnostics_text(const Results& r, int max_rows_shown, const std::fu
   if (num_chains == 1) {
     out += "Only one chain: R-hat compares the two halves of the chain only.\n";
   }
-  for (int c = 0; c < 3; c++) {
+  for (const int c : {0, 1, 2, 5}) {
     for (std::size_t i = 0; i < q; i++) {
       if (static_cast<int>(code[i]) == c) {
         char line[512];
-        std::snprintf(line, sizeof line, "  %-12s R-hat %7s  ESS bulk %7s  ESS tail %7s  Geweke max|z| %5s", (c == 0 ? "sigsq" : c == 1 ? "k" : leaves_name(i)).c_str(), fmt_num(rhat[i], 3).c_str(),
+        std::snprintf(line, sizeof line, "  %-12s R-hat %7s  ESS bulk %7s  ESS tail %7s  Geweke max|z| %5s", (c == 0 ? "sigsq" : c == 1 ? "k" : c == 5 ? "tau_sq" : leaves_name(i)).c_str(), fmt_num(rhat[i], 3).c_str(),
                       fmt_num(ess_bulk[i], 0).c_str(), fmt_num(ess_tail[i], 0).c_str(), fmt_num(z_max[i], 2).c_str());
         out += line;
         out += flag[i] != 0 ? "  <-- R-hat > " + thr : "";
@@ -1554,7 +1555,8 @@ Results BartModel::convergence_diagnostics(const Table* training, const Converge
   return convergence_with_f(training, o, data_->scale_.classification, ModelAssembly::draws_of_trees(*this, num_threads));
 }
 
-Results BartModel::convergence_with_f(const Table* training, const ConvergenceOptions& o, bool probabilities, const DrawsAt& f_draws) const {
+Results BartModel::convergence_with_f(const Table* training, const ConvergenceOptions& o, bool probabilities, const DrawsAt& f_draws,
+                                      const std::vector<double>& tau_sq) const {
   const Data& m = *data_;
   const Settings& s = m.spec_.settings;
   internal::check_convergence_options(o);
@@ -1599,6 +1601,9 @@ Results BartModel::convergence_with_f(const Table* training, const ConvergenceOp
     quantities.push_back({2, NaN, internal::to_chains(leaves, layout), layout.length, layout.chains});
   }
   const int draws_per_chain = static_cast<int>(quantities.back().length);
+  if (!tau_sq.empty()) {
+    quantities.push_back({5, NaN, internal::to_chains(tau_sq, layout), layout.length, layout.chains});
+  }
 
   // f(x) at the rows: the posterior draws, on the probit scale for classification
   if (!rows.empty()) {
@@ -3651,7 +3656,8 @@ static std::function<std::vector<double>(const Table&)> draws_of_f(const Extende
 
 Results ExtendedModel::convergence_diagnostics(const Table* training, const ConvergenceOptions& o, int num_threads) const {
   const Data& d = *data_;
-  Results r = ModelAssembly::convergence_with_f(d.trees, training, o, classification(), draws_of_f(d, num_threads));
+  Results r = ModelAssembly::convergence_with_f(d.trees, training, o, classification(), draws_of_f(d, num_threads),
+                                                d.fit.num_groups > 0 ? linear_part_draws(d.fit).tau_sq : std::vector<double>());
   r.push_back(cv_vector("log_response", {d.fit.log_response ? 1.0 : 0.0}));
   return r;
 }

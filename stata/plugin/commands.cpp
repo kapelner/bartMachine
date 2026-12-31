@@ -2506,7 +2506,7 @@ void wrapper_fit(const std::string& kind) {
   Kinds own = with({{"name", "word"}, {"level", "real"}, {"verbose", "flag"}, {"nowait", "flag"}}, COMMON);  // verbose: R prints nothing when it builds these models
   if (kind == "causal") {
     own = with(own, {{"propensity", "word"}, {"nopropensity", "flag"}, {"binary", "flag"}, {"overlap_rule", "word"}, {"overlap_cut", "real"}, {"exclude_flagged", "flag"},
-                     {"generate", "word"}});
+                     {"sparse_covariates_only", "flag"}, {"generate", "word"}});
   } else if (kind == "hurdle") {
     own["nolog_transform"] = "flag";
   } else if (kind == "count") {
@@ -2551,6 +2551,7 @@ void wrapper_fit(const std::string& kind) {
   w.overlap_cut = options.number("overlap_cut", w.overlap_cut);
   w.binary = options.has("binary") ? 1 : w.binary;
   w.exclude_flagged = options.has("exclude_flagged") ? 1 : w.exclude_flagged;
+  w.sparse_covariates_only = options.has("sparse_covariates_only") ? 1 : w.sparse_covariates_only;
   w.num_time_points = options.integer("num_time_points", w.num_time_points);
   w.log_transform = options.has("nolog_transform") ? 0 : w.log_transform;
   w.propensity = options.has("nopropensity") ? BART_PROPENSITY_NONE : options.has("propensity") ? BART_PROPENSITY_GIVEN : w.propensity;
@@ -3851,8 +3852,8 @@ void convergence() {
     Texts stripe;
     const char* const labels[] = {"sigsq", "k", "num_leaves"};
     for (std::size_t i = 0; i < columns[0].size(); i++) {
-      const int quantity = static_cast<int>(columns[0][i]);  // 3 and, of a multiclass model, 4: at a row
-      stripe.push_back((quantity >= 3 ? "row" + shortest(columns[1][i]) : labels[quantity]) + of_class[i]);
+      const int quantity = static_cast<int>(columns[0][i]);  // 3 and, of a multiclass model, 4: at a row; 5: the variance of random intercepts
+      stripe.push_back((quantity == 5 ? "tau_sq" : quantity >= 3 ? "row" + shortest(columns[1][i]) : labels[quantity]) + of_class[i]);
     }
     s.add_matrix("m_diagnostics", across(columns), stripe, names);
     s.set("has_matrix", 1.0);

@@ -388,6 +388,7 @@ def bart_machine_causal(
     event_level: str | None = None,
     conf_level: float | None = None,
     added_weights: Sequence[float] | None = None,
+    sparse_covariates_only: bool | None = None,
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
@@ -410,6 +411,8 @@ def bart_machine_causal(
     :param conf_level: of the intervals at fitting time (R's ``conf_level``; 0.95 by default).
     :param added_weights: with ``cov_prior_vec``, the weights of the columns the model adds: ``treatment`` and, with a propensity score,
         ``propensity_score``.
+    :param sparse_covariates_only: the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each. For observational studies with a numeric response and many covariates of which few are expected to matter; off by default. It cannot
+        be combined with ``sparse=False`` or ``added_weights``.
     :param verbose: taken by all functions that fit, but R prints nothing when it builds this model or the others here, and neither does this.
     :param wait: as for :func:`bartmachine.bart_machine`: False returns a :class:`bartmachine.BartMachineBuild` at once, here and in the other functions.
     :param options: those of :func:`bartmachine.bart_machine` (:class:`bartmachine.Options`), for every forest; ``sparse`` is off here unless it is given; ``factor_orders`` is not taken. The groups
@@ -428,7 +431,8 @@ def bart_machine_causal(
         else:
             mode, scores = 2, _vector("propensity", propensity, rows)
     wrapper = _wrapper(binary=binary, propensity=mode, propensity_scores=scores, overlap_chisq=None if overlap_rule is None else overlap_rule == "chisq",
-                       overlap_cut=overlap_cut, exclude_flagged=exclude_flagged, event_level=event_level, conf_level=conf_level, added_weights=added_weights)
+                       overlap_cut=overlap_cut, exclude_flagged=exclude_flagged, event_level=event_level, conf_level=conf_level, added_weights=added_weights,
+                       sparse_covariates_only=sparse_covariates_only)
     args = (table, rows, _vector("treatment", treatment, rows), _vector("y", y, rows), given, wrapper, _threads(num_threads))
     return CausalModel(_core.WrapperModel.fit_causal(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_causal(*args), CausalModel)
 

@@ -24,7 +24,8 @@ class Options(c.Structure):
 class WrapperOptions(c.Structure):
     _fields_ = [("size", c.c_size_t), ("conf_level", D), ("added_weights", c.POINTER(D)), ("num_added_weights", I), ("binary", I),
                 ("propensity", I), ("propensity_scores", c.POINTER(D)), ("overlap_chisq", I), ("overlap_cut", D), ("exclude_flagged", I),
-                ("event_level", c.c_char_p), ("num_time_points", I), ("log_transform", I)]
+                ("event_level", c.c_char_p), ("num_time_points", I), ("log_transform", I),
+                ("negative_binomial", I), ("exposure", c.POINTER(D)), ("prior_sd", D), ("dispersion_prior", D * 2), ("sparse_covariates_only", I)]
 
 
 lib.bart_table_new.restype = c.c_void_p
@@ -130,6 +131,10 @@ def causal(model):
 
 
 finish("causal", m, causal)
+w.sparse_covariates_only = 1
+check(lib.bart_fit_causal(X, (D * n)(*z), (D * n)(*y), c.byref(o), c.byref(w), 1, None, None, c.byref(m)))
+finish("causal_sparse_x", m, causal)
+w.sparse_covariates_only = 0
 w.num_time_points = 8
 for name, codes in (("survival", event), ("competing_risks", cause)):
     check(lib.bart_fit_events(X, (D * n)(*time), (I * n)(*codes), c.byref(o), c.byref(w), 1, None, None, c.byref(m)))

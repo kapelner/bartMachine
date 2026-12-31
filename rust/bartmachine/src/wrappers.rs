@@ -184,6 +184,10 @@ pub struct WrapperOptions {
     pub prior_sd: Option<f64>,
     /// Negative binomial counts: kappa / (1 + kappa) ~ Beta(a, b)
     pub dispersion_prior: [f64; 2],
+    /// Causal: the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+    /// For observational studies with a numeric response and many covariates of which few are expected to matter; it cannot be combined with `sparse(false)` or
+    /// [`added_weights`](WrapperOptions#structfield.added_weights)
+    pub sparse_covariates_only: bool,
 }
 
 impl Default for WrapperOptions {
@@ -207,6 +211,7 @@ impl Default for WrapperOptions {
             exposure: None,
             prior_sd: Some(w.prior_sd).filter(|s| !s.is_nan()),
             dispersion_prior: w.dispersion_prior,
+            sparse_covariates_only: w.sparse_covariates_only != 0,
         }
     }
 }
@@ -235,7 +240,7 @@ impl WrapperOptions {
         WrapperOptions::default()
     }
     setters!(conf_level: f64, binary: bool, propensity: Propensity, overlap_rule: OverlapRule, exclude_flagged: bool, num_time_points: usize,
-        log_transform: bool, family: CountFamily, dispersion_prior: [f64; 2]);
+        log_transform: bool, family: CountFamily, dispersion_prior: [f64; 2], sparse_covariates_only: bool);
     /// Sets [`added_weights`](WrapperOptions#structfield.added_weights).
     #[must_use]
     pub fn added_weights(mut self, weights: impl Into<Vec<f64>>) -> Self {
@@ -314,6 +319,7 @@ impl<'w> RawWrapperOptions<'w> {
             c.prior_sd = prior_sd;
         }
         c.dispersion_prior = w.dispersion_prior;
+        c.sparse_covariates_only = w.sparse_covariates_only.into();
         Ok(RawWrapperOptions { options: c, _event_level: event_level, _borrowed: std::marker::PhantomData })
     }
 }

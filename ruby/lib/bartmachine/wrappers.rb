@@ -304,14 +304,16 @@ module BartMachine
     # @param conf_level [Float, nil] of the intervals at fitting time (R's conf_level; 0.95 by default)
     # @param added_weights [Array<Float>, nil] with cov_prior_vec, the weights of the columns the model adds: treatment and, with a propensity score,
     #   propensity_score
+    # @param sparse_covariates_only [Boolean, nil] the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+    #   For observational studies with a numeric response and many covariates of which few are expected to matter; off by default. It cannot be combined with sparse: false or added_weights
     # @param options those of {bart_machine} ({default_options}), for every forest; sparse is off here unless it is given, factor_orders is not taken, and `verbose:` prints nothing, as R does not for
     #   these models. The groups of interaction_constraints may
     #   name the columns the model adds ("treatment", "propensity_score"; "time"; "time", "num_previous", "time_since"), or number them after the
     #   covariates; an added column that no group names interacts with every column.
     # @param wait as in {bart_machine}: false returns a {BartMachineBuild} at once, here and in the functions below
     # @return [CausalModel, BartMachineBuild]
-    def bart_machine_causal(x, treatment, y, binary: nil, propensity: nil, overlap_rule: nil, overlap_cut: nil, exclude_flagged: nil, event_level: nil,
-                   conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, wait: true, **options)
+    def bart_machine_causal(x, treatment, y, binary: nil, propensity: nil, sparse_covariates_only: nil, overlap_rule: nil, overlap_cut: nil, exclude_flagged: nil,
+                   event_level: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, wait: true, **options)
       refuse_in_background(wait, progress)
       table, rows, given = covariates(x, options, ["treatment"] + (propensity == false ? [] : ["propensity_score"]))
       raise ArgumentError, 'overlap_rule must be "sd" or "chisq"' unless [nil, "sd", "chisq"].include?(overlap_rule&.to_s)
@@ -326,7 +328,8 @@ module BartMachine
       end
       wrapper = wrapper_options(binary: binary, propensity: mode, propensity_scores: scores,
                                 overlap_chisq: overlap_rule.nil? ? nil : overlap_rule.to_s == "chisq", overlap_cut: overlap_cut,
-                                exclude_flagged: exclude_flagged, event_level: event_level&.to_s, conf_level: conf_level, added_weights: added_weights)
+                                exclude_flagged: exclude_flagged, event_level: event_level&.to_s, conf_level: conf_level, added_weights: added_weights,
+                                sparse_covariates_only: sparse_covariates_only)
       fit_wrapper(CausalModel, :fit_causal, [table, WrapperModel.vector("treatment", treatment, rows), WrapperModel.vector("y", y, rows), given, wrapper, threads(num_threads)],
                   progress, wait)
     end

@@ -64,8 +64,8 @@ It is printed by its \code{print} method.
 }
 \description{
 Compares the MCMC (Gibbs) chains of a BART model by the rank-normalised split \eqn{\hat{R}}{R-hat} and the bulk and
-tail effective sample sizes (ESS) of Vehtari et al. (2021) for three kinds of quantities: \eqn{\sigma^2}
-(regression only), the number of leaves of the sum of trees at each Gibbs sweep, and the posterior draws of
+tail effective sample sizes (ESS) of Vehtari et al. (2021) for several quantities: \eqn{\sigma^2}
+(regression only), the number of leaves of the sum of trees at each Gibbs sweep, the variance of random intercepts, and the posterior draws of
 \eqn{f(x)} at a sample of training rows. Values of \eqn{\hat{R}}{R-hat} above \code{rhat_threshold} (1.01 by default,
 as recommended by Vehtari et al.) are flagged. It also reports the Geweke (1992) z-score of each chain for the same
 quantities.
@@ -95,6 +95,8 @@ The quantities:
   \item{\code{k}}{The draws of \code{k}, if the model was built with \code{sample_k = TRUE}.}
   \item{\code{num_leaves}}{The total number of leaves over the \code{num_trees} trees at each Gibbs sweep, a
     summary of the size of the sum of trees.}
+  \item{\code{tau_sq}}{The draws of \eqn{\tau^2}, the variance between the groups of \code{random_intercepts}, if the model has them. With many
+    small groups that differ little it mixes slowly, which hardly matters for \eqn{f(x)}: look at its ESS before using its interval.}
   \item{\code{f(x_i)}}{The posterior draws of \eqn{f(x_i)} at \code{num_rows} training rows \eqn{i}. For
     regression these are on the scale of the response. For classification they are on the latent probit scale,
     \eqn{\Phi^{-1}(\hat{p})}{qnorm(p_hat)} (the sum of trees), where the draws are closest to normal; the
@@ -106,7 +108,7 @@ Chain lengths: each chain runs \code{num_samples / num_chains} iterations after 
 up. When \code{num_samples} is not a multiple of the number of chains, the model keeps only the
 first \code{num_samples} of the pooled draws, so the trees kept from the last chain are cut short.
 \eqn{\sigma^2} and the number of leaves are available for every kept iteration of every chain, so they are compared over
-the full, equal-length chains. For \eqn{f(x_i)}, which are computed from the kept trees, all chains are cut to the
+the full, equal-length chains. For \eqn{f(x_i)} and \eqn{\tau^2}, whose draws are kept with the trees, all chains are cut to the
 length of the last chain if it has at least half the draws of the others; otherwise the last chain is left out.
 The chains and the number of draws per chain used are part of the result.
 

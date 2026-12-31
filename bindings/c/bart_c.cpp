@@ -1200,6 +1200,7 @@ static bart::CausalFitOptions causal_options(const bart::Table& t, const bart_op
   options.overlap_cut = w.overlap_cut;
   options.exclude_flagged = w.exclude_flagged != 0;
   options.event_level = w.event_level != nullptr ? w.event_level : "";
+  options.sparse_covariates_only = w.sparse_covariates_only != 0;
   return options;
 }
 

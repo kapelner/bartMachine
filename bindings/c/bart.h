@@ -413,6 +413,9 @@ typedef struct {
   const double* exposure;     /* NULL: 1 each; or a positive number per row, which multiplies the row's mean */
   double prior_sd;            /* the prior standard deviation of the logarithm of the rate; NaN: from the counts and k */
   double dispersion_prior[2]; /* negative binomial: kappa / (1 + kappa) ~ Beta(a, b): 5, 3 */
+  /* causal effects (since 2.4.0): 0 (default), or 1: the sparse prior for the covariates, in both models, but not for the treatment and the propensity
+   * score, which have the fixed share 1 / (number of covariates + 2) of the splits each. BART_INVALID with sparse = 0 or with added_weights */
+  int32_t sparse_covariates_only;
 } bart_wrapper_options;
 BART_API void bart_wrapper_options_default(bart_wrapper_options* options, size_t size);
 
@@ -597,7 +600,7 @@ BART_API bart_status bart_multiclass_summary(const bart_multiclass* model, char*
  * num_rows evenly spaced rows (R's unique(round(seq(1, n, length.out = min(num_rows, n)))); 0: f(x) is not checked), else num_rows row
  * numbers from 1. R's defaults: num_rows 50, rhat_threshold 1.01, geweke_frac1 0.1, geweke_frac2 0.5, geweke_z_threshold 1.96.
  * The results, one entry per quantity (Q in all, in the order sigma^2, k, number of leaves, then the rows): quantity (0 sigma^2, 1 k, 2 number
- * of leaves, 3 f(x)), row (from 1; NaN but for f(x)), rhat, ess_bulk, ess_tail, flag (1: rhat > rhat_threshold), geweke_z_max (the largest
+ * of leaves, 3 f(x), 5 tau^2), row (from 1; NaN but for f(x)), rhat, ess_bulk, ess_tail, flag (1: rhat > rhat_threshold), geweke_z_max (the largest
  * |z| over the chains), geweke_flag (1: geweke_z_max > geweke_z_threshold), geweke_z (Q x num_chains; NaN for a chain not used); and
  * max_rhat, converged (1, 0; NaN when no R-hat could be computed), num_chains, draws_per_chain, thin, draws_per_chain_f, chains_f (the
  * chains used for f(x), from 1), rows, rhat_threshold, geweke_frac (2 numbers), geweke_z_threshold, dispersed_starts, classification; and, only
@@ -912,7 +915,8 @@ BART_API bart_status bart_extended_predict(const bart_extended* model, const bar
                                            int32_t num_threads, bart_results** out);
 /* R's bart_machine_convergence_diagnostics() of the model: bart_convergence_diagnostics() with f(x) of the whole model, the linear part and the random
  * intercepts included, not of its trees alone (bart_extended_trees()): the latent mean of an ordinal model, on the logarithmic scale for a model of log(y),
- * on the probit scale for classification. training needs every column of the training data. The arguments and results are those of
+ * on the probit scale for classification. With random intercepts also the variance between the groups, tau^2 (quantity 5, after the number of leaves; its kept
+ * draws, in the chains used for f(x)). training needs every column of the training data. The arguments and results are those of
  * bart_convergence_diagnostics(), and log_response (1 or 0); bart_convergence_text() prints them. */
 BART_API bart_status bart_extended_convergence_diagnostics(const bart_extended* model, const bart_table* training, int32_t num_rows, const int32_t* rows,
                                                            double rhat_threshold, double geweke_frac1, double geweke_frac2, double geweke_z_threshold,

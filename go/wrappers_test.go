@@ -442,6 +442,40 @@ func TestWrapperOptionsReachTheEngine(t *testing.T) {
 	}
 }
 
+func TestSparsePriorForTheCovariatesOnly(t *testing.T) {
+	d := readWrapperData(t)
+	fit := func(threads int, change func(*Options, *WrapperOptions)) (*WrapperModel, error) {
+		opts, _ := wrapperOptions(t, threads)
+		w := DefaultWrapperOptions()
+		if w.SparseCovariatesOnly {
+			t.Error("SparseCovariatesOnly is set by default")
+		}
+		w.SparseCovariatesOnly = true
+		change(opts, w)
+		return BartMachineCausal(background, d.table(t, 0, d.n()), floats(t, d.columns["treatment"]), floats(t, d.columns["y"]), opts, w)
+	}
+	want := referenceFile(t, "wrappers", "causal_sparse_x.bart")
+	predicted := expectedWrapperPredictions(t, "causal_sparse_x")
+	for _, threads := range []int{1, 4} {
+		m := must(fit(threads, func(*Options, *WrapperOptions) {}))(t)
+		if !bytes.Equal(must(m.MarshalBinary())(t), want) {
+			t.Errorf("%d threads: the bytes of the saved model differ", threads)
+		}
+		sameLines(t, "causal_sparse_x", wrapperPredictions(t, d, "causal", m), predicted)
+	}
+	unset := must(fit(1, func(o *Options, _ *WrapperOptions) { o.Sparse = nil }))(t) // Sparse need not be given
+	if !bytes.Equal(must(unset.MarshalBinary())(t), want) {
+		t.Error("without Sparse: the bytes of the saved model differ")
+	}
+	if _, err := fit(1, func(o *Options, _ *WrapperOptions) { o.Sparse = Bool(false) }); err == nil || !strings.Contains(err.Error(), "cannot be combined with sparse = FALSE") {
+		t.Errorf("Sparse false: %v", err)
+	}
+	_, err := fit(1, func(o *Options, w *WrapperOptions) { o.CovPriorVec, w.AddedWeights = []float64{1, 1, 1}, []float64{1, 1} })
+	if err == nil || !strings.Contains(err.Error(), "of the covariates only") {
+		t.Errorf("AddedWeights: %v", err)
+	}
+}
+
 func TestSparseIsOffByDefaultForCausalEffectsOnly(t *testing.T) {
 	d := readWrapperData(t)
 	if DefaultOptions().Sparse != nil {

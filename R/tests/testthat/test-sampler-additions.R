@@ -66,6 +66,30 @@ test_that("classification with a linear part works through the latent variables"
 	expect_error(calc_prediction_intervals(bm, d$X[1 : 3, 1 : 3]), "Prediction intervals are for regression")
 })
 
+test_that("the prior of the random intercepts lets a small variance between groups be small, for every kind of response", {
+	d = additions_data(400)
+	fit = function(y) build_bart_machine(d$X, y, random_intercepts = "g", num_trees = 20, num_burn_in = 200, num_samples = 400, seed = 2, num_chains = 2, verbose = FALSE)
+	#groups that do not differ: the inverse gamma prior before 2.4.0 kept tau^2 far from 0
+	bm = fit(d$f + rnorm(400, 0, 0.3))
+	tau_sq = get_linear_part(bm)$tau_sq
+	expect_true(all(tau_sq > 0))
+	expect_lt(median(tau_sq), 0.05 * bm$sig_sq_est)
+	#large differences between the groups are found, also for two classes and for an ordinal response
+	y = d$f + 3 * d$effects[as.character(d$X$g)]
+	b = get_linear_part(fit(y + rnorm(400, 0, 0.3)))$random_intercepts
+	expect_gt(cor(colMeans(b), d$effects[colnames(b)]), 0.98)
+	for (response in list(factor(ifelse(y + rnorm(400) > median(y), "yes", "no"), levels = c("yes", "no")),
+			cut(y + rnorm(400), quantile(y, c(0, 0.3, 0.7, 1)) + c(-9, 0, 0, 9), ordered_result = TRUE))){
+		b = get_linear_part(fit(response))$random_intercepts
+		expect_gt(cor(colMeans(b), d$effects[colnames(b)]), 0.85)
+	}
+	#its R-hat and effective sample sizes are among the convergence diagnostics
+	conv = bart_machine_convergence_diagnostics(bm, num_rows = 2, verbose = FALSE)
+	expect_identical(conv$diagnostics$quantity[1 : 3], c("sigsq", "num_leaves", "tau_sq"))
+	expect_equal(unlist(conv$diagnostics[3, c("rhat", "ess_bulk", "ess_tail")]), bartMachine:::convergence_stats(matrix(tau_sq, ncol = 2)))
+	expect_output(print(conv), "tau_sq +R-hat")
+})
+
 test_that("the functions that predict at the training rows have the linear covariates and the groups", {
 	d = additions_data(120)
 	models = list(

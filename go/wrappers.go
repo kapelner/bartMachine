@@ -131,6 +131,9 @@ type WrapperOptions struct {
 	PriorSD float64
 	// DispersionPrior (negative binomial counts): a and b, kappa / (1 + kappa) ~ Beta(a, b)
 	DispersionPrior [2]float64
+	// SparseCovariatesOnly (causal): the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+	// For observational studies with a numeric response and many covariates of which few are expected to matter; it cannot be combined with Sparse false or AddedWeights.
+	SparseCovariatesOnly bool
 }
 
 // DefaultWrapperOptions returns the defaults of the engine.
@@ -141,6 +144,7 @@ func DefaultWrapperOptions() *WrapperOptions {
 		ConfLevel: float64(c.conf_level), Binary: c.binary != 0, Propensity: Propensity(c.propensity), OverlapCut: float64(c.overlap_cut),
 		ExcludeFlagged: c.exclude_flagged != 0, NumTimePoints: int(c.num_time_points), LogTransform: c.log_transform != 0,
 		PriorSD: float64(c.prior_sd), DispersionPrior: [2]float64{float64(c.dispersion_prior[0]), float64(c.dispersion_prior[1])},
+		SparseCovariatesOnly: c.sparse_covariates_only != 0,
 	}
 	if c.negative_binomial != 0 {
 		w.Family = NegativeBinomial
@@ -182,6 +186,7 @@ func (s *session) wrapperOptions(w *WrapperOptions) (*C.bart_wrapper_options, er
 	c.exposure = s.numbers(w.Exposure)
 	c.prior_sd = C.double(w.PriorSD)
 	c.dispersion_prior = [2]C.double{C.double(w.DispersionPrior[0]), C.double(w.DispersionPrior[1])}
+	c.sparse_covariates_only = flag(w.SparseCovariatesOnly)
 	return c, nil
 }
 

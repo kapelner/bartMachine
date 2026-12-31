@@ -20,6 +20,7 @@ struct CWrapperOptions
     exposure::Ptr{Cdouble}
     prior_sd::Cdouble
     dispersion_prior::NTuple{2, Cdouble}
+    sparse_covariates_only::Int32
 end
 
 function c_wrapper_defaults()
@@ -45,6 +46,7 @@ models take both as keywords.
 | `propensity` | causal: `true` (a model of the treatment estimates the propensity scores), `false` (none), or the scores, one per row |
 | `overlap_rule`, `overlap_cut` | causal: `:sd` or `:chisq`, and its cut (`nothing`: 1 for `:sd`, 0.05 for `:chisq`) |
 | `exclude_flagged` | causal: leave the rows without overlap out of the average effects |
+| `sparse_covariates_only` | causal: the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each. For observational studies with a numeric response and many covariates of which few are expected to matter; it cannot be combined with `sparse = false` or `added_weights` |
 | `event_level` | causal: for display, the level of a binary response coded 1 (`nothing`: none) |
 | `num_time_points` | survival, competing risks, recurrent events: the times of the grid; 0: every distinct time |
 | `log_transform` | hurdle: the positive part on the log scale |
@@ -60,6 +62,7 @@ function default_wrapper_options()
         overlap_rule = w.overlap_chisq != 0 ? :chisq : :sd, overlap_cut = isnan(w.overlap_cut) ? nothing : w.overlap_cut,
         exclude_flagged = w.exclude_flagged != 0, event_level = nothing, num_time_points = Int(w.num_time_points), log_transform = w.log_transform != 0,
         family = COUNT_FAMILIES[w.negative_binomial + 1], exposure = nothing, prior_sd = isnan(w.prior_sd) ? nothing : w.prior_sd, dispersion_prior = w.dispersion_prior,
+        sparse_covariates_only = w.sparse_covariates_only != 0,
     )
 end
 
@@ -95,7 +98,7 @@ function with_wrapper_options(f, w::NamedTuple)
             w.overlap_rule === :chisq, w.overlap_cut === nothing ? NaN : w.overlap_cut, w.exclude_flagged,
             w.event_level === nothing ? C_NULL : pointer(level), int32(:num_time_points, w.num_time_points), w.log_transform,
             w.family === :negative_binomial, w.exposure === nothing ? C_NULL : pointer(exposure), w.prior_sd === nothing ? NaN : w.prior_sd,
-            (Float64(w.dispersion_prior[1]), Float64(w.dispersion_prior[2])),
+            (Float64(w.dispersion_prior[1]), Float64(w.dispersion_prior[2])), w.sparse_covariates_only,
         )
         f(Ref(c))
     end

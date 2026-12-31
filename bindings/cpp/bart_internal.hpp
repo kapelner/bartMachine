@@ -28,7 +28,7 @@ std::vector<double> to_chains(const std::vector<double>& pooled, const KeptLayou
 
 // A quantity whose draws are compared: length x chains.size() of them
 struct Quantity {
-  int code;    // 0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 4 a class probability
+  int code;    // 0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 4 a class probability, 5 tau^2, the variance of the random intercepts
   double row;  // of the training data, from 1; NaN: none
   std::vector<double> draws;
   int length;

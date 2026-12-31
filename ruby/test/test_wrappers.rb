@@ -203,6 +203,18 @@ class TestWrappers < Minitest::Test
     assert_equal [3, 100], [draws["predictive_draws"].size, draws["predictive_draws"].first.size]
   end
 
+  def test_the_sparse_prior_for_the_covariates_only
+    file = File.join(FOLDER, "causal_sparse_x.bart")
+    [1, 4].each { |threads| assert_equal File.binread(file), fit("causal", num_threads: threads, sparse_covariates_only: true).to_bytes }
+    assert_equal expected("causal_sparse_x"), labelled(BartMachine.bart_machine_load(file), "causal")
+    assert_equal File.binread(file), fit("causal", num_threads: 1, sparse: nil, sparse_covariates_only: true).to_bytes # sparse need not be given
+    assert_equal File.binread(File.join(FOLDER, "causal.bart")), fit("causal", num_threads: 1, sparse_covariates_only: false).to_bytes
+    error = assert_raises(ArgumentError) { fit("causal", num_threads: 1, sparse: false, sparse_covariates_only: true) }
+    assert_match(/cannot be combined with sparse = FALSE/, error.message)
+    error = assert_raises(ArgumentError) { fit("causal", num_threads: 1, cov_prior_vec: [1, 1, 1], added_weights: [1.0, 1.0], sparse_covariates_only: true) }
+    assert_match(/of the covariates only/, error.message)
+  end
+
   def test_progress_and_stopping
     shares = []
     fit("hurdle", num_threads: 1, progress: ->(share) { shares << share })

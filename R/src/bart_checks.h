@@ -94,8 +94,6 @@ std::vector<double> some_draws(const std::vector<double>& draws, int n, int G, i
 std::vector<double> normal_replicates(const std::vector<double>& means, const std::vector<double>& variances, int n, int G, bool log_response, int R, std::int32_t seed);
 // Poisson, or with dispersion (kappa of every draw) negative binomial counts
 std::vector<double> count_replicates(const std::vector<double>& means, const std::vector<double>& dispersion, int n, int G, int R, std::int32_t seed);
-// A Poisson number: by inversion for a mean below 10, else Hoermann's (1993) transformed rejection
-double poisson(Rng& rng, double mean);
 
 // Statistics of the columns of an n x G matrix. variance: with n - 1; skewness: the third central moment over the 1.5th power of the second (NaN if constant)
 enum class SampleStatistic { mean, variance, skewness, min, max, share_zeros };

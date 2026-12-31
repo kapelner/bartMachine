@@ -43,7 +43,7 @@ class MulticlassOptions(c.Structure):
 class WrapperOptions(c.Structure):
     _fields_ = [("size", c.c_size_t), ("conf_level", f64), ("added_weights", ptr), ("num_added_weights", i32), ("binary", i32), ("propensity", i32),
                 ("propensity_scores", ptr), ("overlap_chisq", i32), ("overlap_cut", f64), ("exclude_flagged", i32), ("event_level", c.c_char_p),
-                ("num_time_points", i32), ("log_transform", i32), ("negative_binomial", i32), ("exposure", ptr), ("prior_sd", f64), ("dispersion_prior", f64 * 2)]
+                ("num_time_points", i32), ("log_transform", i32), ("negative_binomial", i32), ("exposure", ptr), ("prior_sd", f64), ("dispersion_prior", f64 * 2), ("sparse_covariates_only", i32)]
 
 
 for name in ("bart_table_new", "bart_results_values", "bart_results_name"):

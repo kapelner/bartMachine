@@ -315,7 +315,8 @@ model a nonlinear effect of such a column as well, add a copy of it under anothe
 returned by \code{\link{get_linear_part}}; predictions and intervals include the linear part. Default \code{NULL}: none.}
 
 \item{random_intercepts}{The name of a column of \code{X} (a factor or character column) whose groups get random intercepts
-\eqn{b_g \sim N(0, \tau^2)}, with an inverse gamma prior on \eqn{\tau^2}. The column is then not a predictor of the trees. New data must have
+\eqn{b_g \sim N(0, \tau^2)}, with a half-Cauchy prior on \eqn{\tau} whose scale is the square
+root of the prior estimate of \eqn{\sigma^2} (\code{sig_sq_est}), or 1 for classification and ordinal responses. The column is then not a predictor of the trees. New data must have
 the column; a group that was not in the training data gets the intercept 0, and its prediction intervals the extra variance \eqn{\tau^2}.
 Default \code{NULL}: none.}
 

@@ -481,7 +481,8 @@ WrapperModel WrapperModel::causal(const Table& covariates, const double* treatme
   const int mode = static_cast<int>(options.propensity);
   wrapper_require(mode >= 0 && mode <= 2, "the propensity score must be none, estimated or given");
   wrapper_options(options, t, mode == 0 ? 1 : 2, o);
-  if (o.sparse < 0) {
+  o.sparse_covariates_only = options.sparse_covariates_only;
+  if (o.sparse < 0 && !o.sparse_covariates_only) {
     o.sparse = 0;  // not chosen: off for causal effects, in both models, as in R (the prior shrinks small average effects); on for all others
   }
   o.binary = options.binary;

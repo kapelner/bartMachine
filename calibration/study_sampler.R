@@ -106,7 +106,7 @@ run_grouped <- function() {
     b_hat <- colMeans(lp$random_intercepts)
     metrics$b_cor_bartmachine <- cor(b_hat, b)
     # stan4bart is not run: its priors on the group sd (rstanarm's decov(), a gamma on the sd scaled by sigma) and on sigma
-    # (exponential) cannot be set to bartMachine's (inverse gamma on tau^2; scaled inverse chi-square on sigma^2)
+    # (exponential) cannot be set to bartMachine's (half-Cauchy on tau since 2.4.0; scaled inverse chi-square on sigma^2)
     if (r <= competitor_reps && has("dbarts")) {
       inputs <- list(X = X[tr, ], y = y[tr], X_test = X[te, ])
       mt <- timed(fit_predict_sp_ri_matched(inputs, NULL, NULL, seed, "", cores))
@@ -131,13 +131,13 @@ run_grouped <- function() {
 }
 
 fit_predict_sp_ri_matched <- function(X, y, X_test, seed, type, cores) fit_bm(X$X, X$y, seed, random_intercepts = "g", sparse = FALSE)
-# dbarts::rbart_vi with bartMachine's random-intercept model: tau^2 ~ inverse gamma(1, sigma-hat^2) (bartMachine's prior,
+# dbarts::rbart_vi with bartMachine's random-intercept model: tau ~ half-Cauchy(0, sigma-hat) (bartMachine's prior since 2.4.0,
 # given to rbart_vi as the log density of the sd), bartMachine's sigma-hat and every draw kept. Left unmatched: during burn-in
 # rbart_vi rescales its leaf prior to the range of y minus the intercepts (bartMachine: the range of y)
 fit_predict_sp_ri_rbart <- function(X, y, X_test, seed, type, cores) {
   s2 <- X$sig_sq_est
   if (is.null(s2)) s2 <- fit_predict_sp_ri_matched(X, y, X_test, seed, type, cores)$sig_sq_est
-  ri_prior <- eval(substitute(function(x, rel.scale) log(2) + log(S2) - 3 * log(x) - S2 / x^2, list(S2 = s2)))
+  ri_prior <- eval(substitute(function(x, rel.scale) log(2 / pi) - 0.5 * log(S2) - log1p(x^2 / S2), list(S2 = s2)))
   dat <- X$X; dat$y <- X$y
   eval(substitute(dbarts::rbart_vi(y ~ X1 + X2 + X3 + X4 + X5, data = DAT, test = TEST, group.by = G, group.by.test = GT,
     prior = PRIOR, sigest = SIGEST, n.thin = 1, n.trees = NUM_TREES, n.burn = BURN_IN, n.samples = ITER / NUM_CHAINS,

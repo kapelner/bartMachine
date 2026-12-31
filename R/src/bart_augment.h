@@ -33,11 +33,12 @@ struct Augmentation {
   int num_linear = 0;
   std::vector<double> linear_x;
   double linear_prior_var = 1;
-  // random intercepts: the group of every record, 0, ..., num_groups - 1; tau^2 ~ InvGamma(group_var_shape, group_var_rate) (rate NaN: the
-  // sample variance of the transformed response for regression, 1 for classification)
+  // random intercepts: the group of every record, 0, ..., num_groups - 1; b_g ~ N(0, tau^2), with the standard deviation
+  // tau ~ half-Cauchy(0, A), A^2 = group_scale_sq (NaN: the prior estimate of sigma^2, Response::sample_var_y, for regression, 1 for classification, whose latent noise has the variance 1)
   int num_groups = 0;
   std::vector<int> group;
-  double group_var_shape = 1, group_var_rate = NaN;
+  double group_scale_sq = NaN;
+  bool group_rescaling = true;  // for checks of the sampler: false leaves out the step that multiplies tau and the intercepts by one factor (the posterior is the same)
   // censored regression: the response of record i lies between y_i and upper_i, on the scale of y (upper_i == y_i: observed exactly; INF: right
   // censored). Empty: all are observed.
   std::vector<double> upper;
@@ -74,7 +75,7 @@ struct Augmentation {
   ErrorPrior errors;
   // for checks of the sampler: fixed weights of the records (record i has the variance sigma^2 / w_i, and tells nothing if w_i = 0), and a fixed sigma^2 (NaN:
   // sampled). sigma^2 is the variance at weight 1. What is estimated from the response ignores the weights: its range, and unless they are given
-  // Settings::sample_var_y, Settings::leaf_var_rate and group_var_rate. The latent responses of classification ignore them too: weights are for regression.
+  // Settings::sample_var_y, Settings::leaf_var_rate and group_scale_sq. The latent responses of classification ignore them too: weights are for regression.
   std::vector<double> weights;
   double fixed_sigsq = NaN;
 

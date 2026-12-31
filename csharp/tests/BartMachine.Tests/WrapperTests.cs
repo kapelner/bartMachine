@@ -152,6 +152,32 @@ public class WrapperTests
         Assert.NotEqual(Bytes(!byDefault), Bytes(null));
     }
 
+    [Fact]
+    public void TheSparsePriorForTheCovariatesOnly()
+    {
+        Assert.False(new WrapperOptions().SparseCovariatesOnly);
+        var only = new WrapperOptions { SparseCovariatesOnly = true };
+        string file = Path.Combine(Folder, "causal_sparse_x.bart");
+        byte[] expected = File.ReadAllBytes(file);
+        foreach (int threads in new[] { 1, 4 })
+        {
+            using WrapperModel model = Fit("causal", Settings.Options, only, threads);
+            Assert.Equal(expected, model.ToBytes());
+        }
+        using (WrapperModel loaded = (WrapperModel)Bart.BartMachineLoad(file))
+        {
+            CheckPredictions("causal_sparse_x", loaded, 1);
+        }
+        using (WrapperModel unset = Fit("causal", Settings.Options with { Sparse = null }, only, 1))
+        {
+            Assert.Equal(expected, unset.ToBytes()); // Sparse need not be given
+        }
+        Assert.Contains("cannot be combined with sparse = FALSE",
+            Assert.Throws<ArgumentException>(() => Fit("causal", Settings.Options with { Sparse = false }, only, 1)).Message);
+        Assert.Contains("of the covariates only", Assert.Throws<ArgumentException>(() => Fit("causal", Settings.Options with { CovPriorVec = [1, 1, 1] },
+            new WrapperOptions { SparseCovariatesOnly = true, AddedWeights = [1, 1] }, 1)).Message);
+    }
+
     [Theory]
     [InlineData("causal", 1)]
     [InlineData("causal", 4)]

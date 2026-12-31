@@ -48,6 +48,9 @@ struct CausalFitOptions : WrapperFitOptions {
   double overlap_cut = NaN;                       // NaN: 1 for sd, 0.05 for chisq
   bool exclude_flagged = false;                   // leave the units without overlap out of the averages
   std::string event_level;                        // for display: the level of a binary response coded 1 (empty: none)
+  // Since 2.4.0: the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share
+  // 1 / (number of covariates + 2) of the splits each. It cannot be combined with sparse = 0 or with added_weights
+  bool sparse_covariates_only = false;
 };
 
 struct EventFitOptions : WrapperFitOptions {

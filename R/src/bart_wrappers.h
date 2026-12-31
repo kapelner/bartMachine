@@ -104,6 +104,10 @@ struct CausalOptions : WrapperOptions {
   double overlap_cut = NaN;         // NaN: 1 for sd, 0.05 for chisq
   bool exclude_flagged = false;     // leave the flagged units out of the averages
   double coverage = 0.95;           // of the credible intervals
+  // The sparse prior for the covariates only (sparse must not be 0, and is then on in both models): the columns "treatment" and "propensity_score" of the outcome model
+  // are exempt from it, each with the fixed share 1 / (number of covariates + 2) of the splits, a factor counted once (Settings::fixed_split_probs). The share
+  // is the same without a propensity score. The weights of the predictors are then those of the covariates only. Study: calibration/causal/treatment_outside_sparse
+  bool sparse_covariates_only = false;
 };
 
 // The individual effects at some rows

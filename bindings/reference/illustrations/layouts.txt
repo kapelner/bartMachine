@@ -182,162 +182,184 @@ node	classification	40	9	2	1	-1	0.248
 node	classification	40	10	1.5	0	1	x2 <= 0.0643
 node	classification	40	10	1	1	-1	-0.944
 node	classification	40	10	2	1	-1	0.331
-size	mixed	1	3420	450
-node	mixed	1	1	1.75	0	1	x1 <= 0.614
-node	mixed	1	1	1	1	-1	1.18
-node	mixed	1	1	2.5	1	3	x1 <= 0.876
-node	mixed	1	1	2	2	-1	1.6
-node	mixed	1	1	3	2	-1	1.66
-node	mixed	1	2	2.875	0	1	x1 <= 0.577
-node	mixed	1	2	1.75	1	3	x1 <= 0.0247
-node	mixed	1	2	4	1	-1	1.84
-node	mixed	1	2	1	2	-1	1.73
-node	mixed	1	2	2.5	2	5	x1 <= 0.116
-node	mixed	1	2	2	3	-1	1.9
-node	mixed	1	2	3	3	-1	2.15
-node	mixed	1	3	1.5	0	1	x1 <= 0.252
-node	mixed	1	3	1	1	-1	1.46
-node	mixed	1	3	2	1	-1	1.69
-node	mixed	1	4	3.125	0	1	x1 <= 0.67
-node	mixed	1	4	2.25	1	3	x1 <= 0.364
-node	mixed	1	4	4	1	-1	1.85
-node	mixed	1	4	1.5	2	5	x1 <= 0.24
-node	mixed	1	4	3	2	-1	1.21
-node	mixed	1	4	1	3	-1	1.74
-node	mixed	1	4	2	3	-1	1.56
-node	mixed	1	5	1.5	0	1	x1 <= 0.884
-node	mixed	1	5	1	1	-1	1.64
-node	mixed	1	5	2	1	-1	0.971
-node	mixed	1	6	2.25	0	1	x1 <= 0.876
-node	mixed	1	6	1.5	1	3	x1 <= 0.292
-node	mixed	1	6	3	1	-1	2.08
-node	mixed	1	6	1	2	-1	1.32
-node	mixed	1	6	2	2	-1	1.69
-node	mixed	1	7	2.25	0	1	x1 <= 0.0763
-node	mixed	1	7	1.5	1	3	x1 <= 0.0254
-node	mixed	1	7	3	1	-1	1.72
-node	mixed	1	7	1	2	-1	1.93
-node	mixed	1	7	2	2	-1	1.73
-node	mixed	1	8	2.25	0	1	x1 <= 0.103
-node	mixed	1	8	1.5	1	3	x1 <= 0.0489
-node	mixed	1	8	3	1	-1	1.86
-node	mixed	1	8	1	2	-1	1.39
-node	mixed	1	8	2	2	-1	1.78
-node	mixed	1	9	1.75	0	1	x1 <= 0.502
-node	mixed	1	9	1	1	-1	1.5
-node	mixed	1	9	2.5	1	3	x1 <= 0.705
-node	mixed	1	9	2	2	-1	1.75
-node	mixed	1	9	3	2	-1	1.61
-node	mixed	1	10	1	0	-1	1.8
-size	mixed	40	2880	360
-node	mixed	40	1	1.5	0	1	x1 <= 0.805
-node	mixed	40	1	1	1	-1	1.85
-node	mixed	40	1	2	1	-1	1.74
-node	mixed	40	2	1.75	0	1	x1 <= 0.502
-node	mixed	40	2	1	1	-1	1.59
-node	mixed	40	2	2.5	1	3	x1 <= 0.884
-node	mixed	40	2	2	2	-1	1.74
-node	mixed	40	2	3	2	-1	1.32
-node	mixed	40	3	1.5	0	1	x1 <= 0.73
-node	mixed	40	3	1	1	-1	1.57
-node	mixed	40	3	2	1	-1	1.56
-node	mixed	40	4	1.5	0	1	x1 <= 0.457
-node	mixed	40	4	1	1	-1	2.02
-node	mixed	40	4	2	1	-1	1.48
-node	mixed	40	5	1.5	0	1	x1 <= 0.815
-node	mixed	40	5	1	1	-1	0.928
-node	mixed	40	5	2	1	-1	1.36
-node	mixed	40	6	1.5	0	1	x1 <= 0.73
-node	mixed	40	6	1	1	-1	1.38
-node	mixed	40	6	2	1	-1	1.48
-node	mixed	40	7	1.5	0	1	x1 <= 0.67
-node	mixed	40	7	1	1	-1	1.47
-node	mixed	40	7	2	1	-1	1.65
-node	mixed	40	8	1.5	0	1	x1 <= 0.259
-node	mixed	40	8	1	1	-1	1.35
-node	mixed	40	8	2	1	-1	1.73
-node	mixed	40	9	2.25	0	1	x1 <= 0.422
-node	mixed	40	9	1.5	1	3	x1 <= 0.0489
-node	mixed	40	9	3	1	-1	2.07
-node	mixed	40	9	1	2	-1	2.12
-node	mixed	40	9	2	2	-1	1.8
-node	mixed	40	10	1.5	0	1	x1 <= 0.116
-node	mixed	40	10	1	1	-1	1.58
-node	mixed	40	10	2	1	-1	1.8
-size	mixed_class	1	2970	360
-node	mixed_class	1	1	1	0	-1	-0.581
-node	mixed_class	1	2	1.5	0	1	x2 <= 0.0643
-node	mixed_class	1	2	1	1	-1	0.147
-node	mixed_class	1	2	2	1	-1	0.356
-node	mixed_class	1	3	2.25	0	1	x2 <= 0.453
-node	mixed_class	1	3	1.5	1	3	x2 <= 0.313
-node	mixed_class	1	3	3	1	-1	0.411
-node	mixed_class	1	3	1	2	-1	-0.558
-node	mixed_class	1	3	2	2	-1	-0.196
-node	mixed_class	1	4	2.25	0	1	x2 <= 0.597
-node	mixed_class	1	4	1.5	1	3	x2 <= 0.266
-node	mixed_class	1	4	3	1	-1	0.289
-node	mixed_class	1	4	1	2	-1	-0.0973
-node	mixed_class	1	4	2	2	-1	-0.2
-node	mixed_class	1	5	1.75	0	1	x2 <= 0.77
-node	mixed_class	1	5	1	1	-1	-0.0597
-node	mixed_class	1	5	2.5	1	3	x2 <= 0.95
-node	mixed_class	1	5	2	2	-1	0.327
-node	mixed_class	1	5	3	2	-1	-0.15
-node	mixed_class	1	6	1.5	0	1	x2 <= 0.0831
-node	mixed_class	1	6	1	1	-1	-0.309
-node	mixed_class	1	6	2	1	-1	0.337
-node	mixed_class	1	7	1.5	0	1	x2 <= 0.558
-node	mixed_class	1	7	1	1	-1	0.312
-node	mixed_class	1	7	2	1	-1	0.248
-node	mixed_class	1	8	2.25	0	1	x2 <= 0.523
-node	mixed_class	1	8	1.5	1	3	x2 <= 0.453
-node	mixed_class	1	8	3	1	-1	0.109
-node	mixed_class	1	8	1	2	-1	0.0968
-node	mixed_class	1	8	2	2	-1	0.147
-node	mixed_class	1	9	1.5	0	1	x2 <= 0.317
-node	mixed_class	1	9	1	1	-1	0.518
-node	mixed_class	1	9	2	1	-1	0.0632
-node	mixed_class	1	10	1.5	0	1	x2 <= 0.72
-node	mixed_class	1	10	1	1	-1	-0.041
-node	mixed_class	1	10	2	1	-1	-0.0522
+size	mixed	1	3060	360
+node	mixed	1	1	1.5	0	1	x1 <= 0.518
+node	mixed	1	1	1	1	-1	2.09
+node	mixed	1	1	2	1	-1	2
+node	mixed	1	2	1.5	0	1	x1 <= 0.502
+node	mixed	1	2	1	1	-1	1.34
+node	mixed	1	2	2	1	-1	1.87
+node	mixed	1	3	1	0	-1	1.47
+node	mixed	1	4	1.75	0	1	x1 <= 0.498
+node	mixed	1	4	1	1	-1	2.1
+node	mixed	1	4	2.5	1	3	x1 <= 0.506
+node	mixed	1	4	2	2	-1	1.53
+node	mixed	1	4	3	2	-1	1.65
+node	mixed	1	5	1.5	0	1	x1 <= 0.47
+node	mixed	1	5	1	1	-1	1.6
+node	mixed	1	5	2	1	-1	1.43
+node	mixed	1	6	2.5	0	1	x1 <= 0.886
+node	mixed	1	6	1.5	1	3	x1 <= 0.34
+node	mixed	1	6	3.5	1	5	x1 <= 0.987
+node	mixed	1	6	1	2	-1	1.59
+node	mixed	1	6	2	2	-1	2.09
+node	mixed	1	6	3	2	-1	1.94
+node	mixed	1	6	4	2	-1	2
+node	mixed	1	7	1.5	0	1	x1 <= 0.614
+node	mixed	1	7	1	1	-1	1.49
+node	mixed	1	7	2	1	-1	1.45
+node	mixed	1	8	1.5	0	1	x1 <= 0.292
+node	mixed	1	8	1	1	-1	1.18
+node	mixed	1	8	2	1	-1	1.88
+node	mixed	1	9	2.25	0	1	x1 <= 0.103
+node	mixed	1	9	1.5	1	3	x1 <= 0.0489
+node	mixed	1	9	3	1	-1	1.59
+node	mixed	1	9	1	2	-1	2.09
+node	mixed	1	9	2	2	-1	1.66
+node	mixed	1	10	2.25	0	1	x1 <= 0.111
+node	mixed	1	10	1.5	1	3	x1 <= 0.0254
+node	mixed	1	10	3	1	-1	1.67
+node	mixed	1	10	1	2	-1	1.59
+node	mixed	1	10	2	2	-1	1.99
+size	mixed	40	3510	450
+node	mixed	40	1	2.875	0	1	x1 <= 0.884
+node	mixed	40	1	1.75	1	3	x1 <= 0.751
+node	mixed	40	1	4	1	-1	1.96
+node	mixed	40	1	1	2	-1	1.7
+node	mixed	40	1	2.5	2	5	x1 <= 0.805
+node	mixed	40	1	2	3	-1	1.73
+node	mixed	40	1	3	3	-1	1.92
+node	mixed	40	2	2.25	0	1	x1 <= 0.622
+node	mixed	40	2	1.5	1	3	x1 <= 0.116
+node	mixed	40	2	3	1	-1	1.78
+node	mixed	40	2	1	2	-1	1.17
+node	mixed	40	2	2	2	-1	1.37
+node	mixed	40	3	1.75	0	1	x1 <= 0.548
+node	mixed	40	3	1	1	-1	1.77
+node	mixed	40	3	2.5	1	3	x1 <= 0.558
+node	mixed	40	3	2	2	-1	1.75
+node	mixed	40	3	3	2	-1	2.21
+node	mixed	40	4	1.75	0	1	x1 <= 0.502
+node	mixed	40	4	1	1	-1	1.71
+node	mixed	40	4	2.5	1	3	x1 <= 0.884
+node	mixed	40	4	2	2	-1	1.46
+node	mixed	40	4	3	2	-1	1.42
+node	mixed	40	5	1.75	0	1	x1 <= 0.34
+node	mixed	40	5	1	1	-1	1.32
+node	mixed	40	5	2.5	1	3	x1 <= 0.45
+node	mixed	40	5	2	2	-1	2.1
+node	mixed	40	5	3	2	-1	1.81
+node	mixed	40	6	1.75	0	1	x1 <= 0.601
+node	mixed	40	6	1	1	-1	1.94
+node	mixed	40	6	2.5	1	3	x1 <= 0.73
+node	mixed	40	6	2	2	-1	1.68
+node	mixed	40	6	3	2	-1	1.37
+node	mixed	40	7	1.75	0	1	x1 <= 0.704
+node	mixed	40	7	1	1	-1	1.66
+node	mixed	40	7	2.5	1	3	x1 <= 0.86
+node	mixed	40	7	2	2	-1	1.97
+node	mixed	40	7	3	2	-1	1.45
+node	mixed	40	8	1.5	0	1	x1 <= 0.601
+node	mixed	40	8	1	1	-1	1.9
+node	mixed	40	8	2	1	-1	1.47
+node	mixed	40	9	1.5	0	1	x1 <= 0.252
+node	mixed	40	9	1	1	-1	1.56
+node	mixed	40	9	2	1	-1	1.42
+node	mixed	40	10	1.75	0	1	x1 <= 0.711
+node	mixed	40	10	1	1	-1	1.38
+node	mixed	40	10	2.5	1	3	x1 <= 0.805
+node	mixed	40	10	2	2	-1	1.68
+node	mixed	40	10	3	2	-1	2.04
+size	mixed_class	1	3690	540
+node	mixed_class	1	1	3.6875	0	1	x1 <= 0.21
+node	mixed_class	1	1	1.875	1	3	x1 <= 0.0247
+node	mixed_class	1	1	5.5	1	5	x2 <= 0.492
+node	mixed_class	1	1	1	2	-1	-0.769
+node	mixed_class	1	1	2.75	2	7	x2 <= 0.785
+node	mixed_class	1	1	5	2	-1	0.182
+node	mixed_class	1	1	6	2	-1	0.189
+node	mixed_class	1	1	2	3	-1	0.529
+node	mixed_class	1	1	3.5	3	9	x2 <= 0.907
+node	mixed_class	1	1	3	4	-1	0.245
+node	mixed_class	1	1	4	4	-1	0.697
+node	mixed_class	1	2	1.5	0	1	x2 <= 0.515
+node	mixed_class	1	2	1	1	-1	-0.792
+node	mixed_class	1	2	2	1	-1	0.803
+node	mixed_class	1	3	2.25	0	1	x2 <= 0.449
+node	mixed_class	1	3	1.5	1	3	x2 <= 0.0844
+node	mixed_class	1	3	3	1	-1	-0.545
+node	mixed_class	1	3	1	2	-1	0.386
+node	mixed_class	1	3	2	2	-1	1.14
+node	mixed_class	1	4	1.5	0	1	x2 <= 0.635
+node	mixed_class	1	4	1	1	-1	0.0824
+node	mixed_class	1	4	2	1	-1	0.993
+node	mixed_class	1	5	2.875	0	1	x2 <= 0.808
+node	mixed_class	1	5	1.75	1	3	x2 <= 0.0141
+node	mixed_class	1	5	4	1	-1	0.402
+node	mixed_class	1	5	1	2	-1	-0.433
+node	mixed_class	1	5	2.5	2	5	x2 <= 0.306
+node	mixed_class	1	5	2	3	-1	0.0293
+node	mixed_class	1	5	3	3	-1	0.496
+node	mixed_class	1	6	2.5	0	1	x2 <= 0.558
+node	mixed_class	1	6	1.5	1	3	x2 <= 0.505
+node	mixed_class	1	6	3.5	1	5	x2 <= 0.689
+node	mixed_class	1	6	1	2	-1	0.642
+node	mixed_class	1	6	2	2	-1	0.188
+node	mixed_class	1	6	3	2	-1	-0.389
+node	mixed_class	1	6	4	2	-1	0.0713
+node	mixed_class	1	7	1.5	0	1	x1 <= 0.887
+node	mixed_class	1	7	1	1	-1	-0.579
+node	mixed_class	1	7	2	1	-1	-0.719
+node	mixed_class	1	8	1.875	0	1	x2 <= 0.915
+node	mixed_class	1	8	1	1	-1	0.183
+node	mixed_class	1	8	2.75	1	3	x2 <= 0.922
+node	mixed_class	1	8	2	2	-1	1.31
+node	mixed_class	1	8	3.5	2	5	x2 <= 0.935
+node	mixed_class	1	8	3	3	-1	0.645
+node	mixed_class	1	8	4	3	-1	-0.51
+node	mixed_class	1	9	1.5	0	1	x1 <= 0.685
+node	mixed_class	1	9	1	1	-1	0.27
+node	mixed_class	1	9	2	1	-1	-0.219
+node	mixed_class	1	10	1.5	0	1	x2 <= 0.453
+node	mixed_class	1	10	1	1	-1	0.306
+node	mixed_class	1	10	2	1	-1	0.444
 size	mixed_class	40	2970	450
-node	mixed_class	40	1	1.5	0	1	x2 <= 2e-04
-node	mixed_class	40	1	1	1	-1	0.307
-node	mixed_class	40	1	2	1	-1	0.0252
-node	mixed_class	40	2	2.25	0	1	x2 <= 0.511
-node	mixed_class	40	2	1.5	1	3	x2 <= 0.492
-node	mixed_class	40	2	3	1	-1	0.0822
-node	mixed_class	40	2	1	2	-1	0.0931
-node	mixed_class	40	2	2	2	-1	-0.226
-node	mixed_class	40	3	1.5	0	1	x2 <= 0.0331
-node	mixed_class	40	3	1	1	-1	-0.23
-node	mixed_class	40	3	2	1	-1	0.21
-node	mixed_class	40	4	1.5	0	1	x2 <= 0.748
-node	mixed_class	40	4	1	1	-1	0.486
-node	mixed_class	40	4	2	1	-1	-0.298
-node	mixed_class	40	5	1.5	0	1	x2 <= 0.498
-node	mixed_class	40	5	1	1	-1	-0.0681
-node	mixed_class	40	5	2	1	-1	-0.307
-node	mixed_class	40	6	1.5	0	1	x2 <= 0.689
-node	mixed_class	40	6	1	1	-1	-0.535
-node	mixed_class	40	6	2	1	-1	0.238
-node	mixed_class	40	7	1.75	0	1	x2 <= 0.558
-node	mixed_class	40	7	1	1	-1	-0.165
-node	mixed_class	40	7	2.5	1	3	x2 <= 0.922
-node	mixed_class	40	7	2	2	-1	0.308
-node	mixed_class	40	7	3	2	-1	0.105
-node	mixed_class	40	8	2.125	0	1	x2 <= 0.956
-node	mixed_class	40	8	1	1	-1	-0.373
-node	mixed_class	40	8	3.25	1	3	x2 <= 0.965
-node	mixed_class	40	8	2.5	2	5	x2 <= 0.958
-node	mixed_class	40	8	4	2	-1	0.216
-node	mixed_class	40	8	2	3	-1	0.285
-node	mixed_class	40	8	3	3	-1	0.226
-node	mixed_class	40	9	1.5	0	1	x2 <= 0.449
-node	mixed_class	40	9	1	1	-1	0.546
-node	mixed_class	40	9	2	1	-1	0.168
-node	mixed_class	40	10	1	0	-1	0.0902
+node	mixed_class	40	1	1.5	0	1	x2 <= 0.668
+node	mixed_class	40	1	1	1	-1	-0.24
+node	mixed_class	40	1	2	1	-1	0.611
+node	mixed_class	40	2	1.5	0	1	x2 <= 0.515
+node	mixed_class	40	2	1	1	-1	-0.168
+node	mixed_class	40	2	2	1	-1	0.604
+node	mixed_class	40	3	1.5	0	1	x2 <= 0.197
+node	mixed_class	40	3	1	1	-1	0.308
+node	mixed_class	40	3	2	1	-1	0.117
+node	mixed_class	40	4	1.5	0	1	x2 <= 0.453
+node	mixed_class	40	4	1	1	-1	0.507
+node	mixed_class	40	4	2	1	-1	-0.035
+node	mixed_class	40	5	1.5	0	1	x2 <= 0.876
+node	mixed_class	40	5	1	1	-1	0.0372
+node	mixed_class	40	5	2	1	-1	-0.926
+node	mixed_class	40	6	1.5	0	1	x2 <= 0.317
+node	mixed_class	40	6	1	1	-1	0.147
+node	mixed_class	40	6	2	1	-1	0.265
+node	mixed_class	40	7	1.5	0	1	x2 <= 0.498
+node	mixed_class	40	7	1	1	-1	0.0498
+node	mixed_class	40	7	2	1	-1	0.272
+node	mixed_class	40	8	3.375	0	1	x2 <= 0.915
+node	mixed_class	40	8	2.25	1	3	x2 <= 0.135
+node	mixed_class	40	8	4.5	1	5	x2 <= 0.922
+node	mixed_class	40	8	1.5	2	7	x2 <= 0.106
+node	mixed_class	40	8	3	2	-1	0.242
+node	mixed_class	40	8	4	2	-1	0.492
+node	mixed_class	40	8	5	2	-1	-0.0482
+node	mixed_class	40	8	1	3	-1	-0.484
+node	mixed_class	40	8	2	3	-1	0.426
+node	mixed_class	40	9	1.5	0	1	x2 <= 0.353
+node	mixed_class	40	9	1	1	-1	0.178
+node	mixed_class	40	9	2	1	-1	-0.171
+node	mixed_class	40	10	1.5	0	1	x2 <= 0.689
+node	mixed_class	40	10	1	1	-1	-0.34
+node	mixed_class	40	10	2	1	-1	-0.0611
 size	censored	1	3510	450
 node	censored	1	1	1.5	0	1	x2 <= 0.0643
 node	censored	1	1	1	1	-1	-1.67
@@ -662,84 +684,82 @@ node	of_log	40	9	2	1	-1	-1.82
 node	of_log	40	10	1.5	0	1	x2 <= 0.248
 node	of_log	40	10	1	1	-1	-1.67
 node	of_log	40	10	2	1	-1	-1.5
-size	of_log_mixed	1	3060	360
-node	of_log_mixed	1	1	2.5	0	1	x1 <= 0.705
-node	of_log_mixed	1	1	1.5	1	3	x1 <= 0.223
-node	of_log_mixed	1	1	3.5	1	5	x1 <= 0.884
-node	of_log_mixed	1	1	1	2	-1	-1.44
-node	of_log_mixed	1	1	2	2	-1	-1.28
-node	of_log_mixed	1	1	3	2	-1	-1.75
-node	of_log_mixed	1	1	4	2	-1	-2.05
-node	of_log_mixed	1	2	1.5	0	1	x1 <= 0.586
-node	of_log_mixed	1	2	1	1	-1	-1.9
-node	of_log_mixed	1	2	2	1	-1	-1.67
-node	of_log_mixed	1	3	1.5	0	1	x1 <= 0.223
-node	of_log_mixed	1	3	1	1	-1	-1.01
-node	of_log_mixed	1	3	2	1	-1	-1.08
-node	of_log_mixed	1	4	1.5	0	1	x1 <= 0.548
-node	of_log_mixed	1	4	1	1	-1	-1.58
-node	of_log_mixed	1	4	2	1	-1	-1.49
-node	of_log_mixed	1	5	1.75	0	1	x1 <= 0.103
-node	of_log_mixed	1	5	1	1	-1	-0.868
-node	of_log_mixed	1	5	2.5	1	3	x1 <= 0.73
-node	of_log_mixed	1	5	2	2	-1	-1.72
-node	of_log_mixed	1	5	3	2	-1	-1.36
-node	of_log_mixed	1	6	2.25	0	1	x1 <= 0.42
-node	of_log_mixed	1	6	1.5	1	3	x1 <= 0.223
-node	of_log_mixed	1	6	3	1	-1	-1.74
-node	of_log_mixed	1	6	1	2	-1	-1.87
-node	of_log_mixed	1	6	2	2	-1	-2.24
-node	of_log_mixed	1	7	1.5	0	1	x1 <= 0.887
-node	of_log_mixed	1	7	1	1	-1	-1.57
-node	of_log_mixed	1	7	2	1	-1	-0.962
-node	of_log_mixed	1	8	1.5	0	1	x1 <= 0.586
-node	of_log_mixed	1	8	1	1	-1	-1.32
-node	of_log_mixed	1	8	2	1	-1	-0.881
-node	of_log_mixed	1	9	1.5	0	1	x1 <= 0.685
-node	of_log_mixed	1	9	1	1	-1	-1.18
-node	of_log_mixed	1	9	2	1	-1	-2.5
-node	of_log_mixed	1	10	1.5	0	1	x1 <= 0.546
-node	of_log_mixed	1	10	1	1	-1	-1.46
-node	of_log_mixed	1	10	2	1	-1	-1.63
-size	of_log_mixed	40	3060	450
-node	of_log_mixed	40	1	1.5	0	1	x1 <= 0.502
-node	of_log_mixed	40	1	1	1	-1	-1.27
-node	of_log_mixed	40	1	2	1	-1	-0.981
-node	of_log_mixed	40	2	2.25	0	1	x1 <= 0.586
-node	of_log_mixed	40	2	1.5	1	3	x1 <= 0.116
-node	of_log_mixed	40	2	3	1	-1	-1.87
-node	of_log_mixed	40	2	1	2	-1	-1.92
-node	of_log_mixed	40	2	2	2	-1	-2.04
-node	of_log_mixed	40	3	1.5	0	1	x1 <= 0.292
-node	of_log_mixed	40	3	1	1	-1	-1.36
-node	of_log_mixed	40	3	2	1	-1	-1.63
-node	of_log_mixed	40	4	1.875	0	1	x1 <= 0.119
-node	of_log_mixed	40	4	1	1	-1	-1.25
-node	of_log_mixed	40	4	2.75	1	3	x1 <= 0.926
-node	of_log_mixed	40	4	2	2	-1	-1.19
-node	of_log_mixed	40	4	3.5	2	5	x1 <= 0.929
-node	of_log_mixed	40	4	3	3	-1	-1.1
-node	of_log_mixed	40	4	4	3	-1	-1.15
-node	of_log_mixed	40	5	1.5	0	1	x1 <= 0.502
-node	of_log_mixed	40	5	1	1	-1	-1.37
-node	of_log_mixed	40	5	2	1	-1	-2.48
-node	of_log_mixed	40	6	1.5	0	1	x1 <= 0.111
-node	of_log_mixed	40	6	1	1	-1	-0.849
-node	of_log_mixed	40	6	2	1	-1	-2.17
-node	of_log_mixed	40	7	1.75	0	1	x1 <= 0.8
-node	of_log_mixed	40	7	1	1	-1	-1.83
-node	of_log_mixed	40	7	2.5	1	3	x1 <= 0.86
-node	of_log_mixed	40	7	2	2	-1	-1.69
-node	of_log_mixed	40	7	3	2	-1	-1.35
-node	of_log_mixed	40	8	1.5	0	1	x1 <= 0.21
-node	of_log_mixed	40	8	1	1	-1	-1.23
-node	of_log_mixed	40	8	2	1	-1	-1.26
+size	of_log_mixed	1	3150	450
+node	of_log_mixed	1	1	1.5	0	1	x1 <= 0.614
+node	of_log_mixed	1	1	1	1	-1	-0.724
+node	of_log_mixed	1	1	2	1	-1	-1.01
+node	of_log_mixed	1	2	1.5	0	1	x1 <= 0.45
+node	of_log_mixed	1	2	1	1	-1	-0.881
+node	of_log_mixed	1	2	2	1	-1	-1.58
+node	of_log_mixed	1	3	2.25	0	1	x1 <= 0.917
+node	of_log_mixed	1	3	1	1	-1	-1.64
+node	of_log_mixed	1	3	3.5	1	3	x1 <= 0.93
+node	of_log_mixed	1	3	2.5	2	5	x1 <= 0.926
+node	of_log_mixed	1	3	4.5	2	7	x1 <= 0.987
+node	of_log_mixed	1	3	2	3	-1	-1.03
+node	of_log_mixed	1	3	3	3	-1	-1.38
+node	of_log_mixed	1	3	4	3	-1	-1.08
+node	of_log_mixed	1	3	5	3	-1	-1.26
+node	of_log_mixed	1	4	2.5	0	1	x1 <= 0.768
+node	of_log_mixed	1	4	1.5	1	3	x1 <= 0.704
+node	of_log_mixed	1	4	3.5	1	5	x1 <= 0.8
+node	of_log_mixed	1	4	1	2	-1	-1.54
+node	of_log_mixed	1	4	2	2	-1	-1.34
+node	of_log_mixed	1	4	3	2	-1	-1.87
+node	of_log_mixed	1	4	4	2	-1	-1.54
+node	of_log_mixed	1	5	1.75	0	1	x1 <= 0.887
+node	of_log_mixed	1	5	1	1	-1	-1.81
+node	of_log_mixed	1	5	2.5	1	3	x1 <= 0.929
+node	of_log_mixed	1	5	2	2	-1	-1.19
+node	of_log_mixed	1	5	3	2	-1	-2.03
+node	of_log_mixed	1	6	1	0	-1	-1.61
+node	of_log_mixed	1	7	1.5	0	1	x1 <= 0.548
+node	of_log_mixed	1	7	1	1	-1	-1.28
+node	of_log_mixed	1	7	2	1	-1	-1.43
+node	of_log_mixed	1	8	1.5	0	1	x1 <= 0.42
+node	of_log_mixed	1	8	1	1	-1	-1.25
+node	of_log_mixed	1	8	2	1	-1	-1.02
+node	of_log_mixed	1	9	1.5	0	1	x1 <= 0.116
+node	of_log_mixed	1	9	1	1	-1	-1.52
+node	of_log_mixed	1	9	2	1	-1	-1.37
+node	of_log_mixed	1	10	1.5	0	1	x1 <= 0.103
+node	of_log_mixed	1	10	1	1	-1	-1.74
+node	of_log_mixed	1	10	2	1	-1	-2.31
+size	of_log_mixed	40	2880	360
+node	of_log_mixed	40	1	1	0	-1	-1.37
+node	of_log_mixed	40	2	1.5	0	1	x1 <= 0.129
+node	of_log_mixed	40	2	1	1	-1	-1.14
+node	of_log_mixed	40	2	2	1	-1	-2.28
+node	of_log_mixed	40	3	1.75	0	1	x1 <= 0.502
+node	of_log_mixed	40	3	1	1	-1	-1.9
+node	of_log_mixed	40	3	2.5	1	3	x1 <= 0.586
+node	of_log_mixed	40	3	2	2	-1	-1.52
+node	of_log_mixed	40	3	3	2	-1	-1.31
+node	of_log_mixed	40	4	2.25	0	1	x1 <= 0.224
+node	of_log_mixed	40	4	1.5	1	3	x1 <= 0.103
+node	of_log_mixed	40	4	3	1	-1	-1.62
+node	of_log_mixed	40	4	1	2	-1	-1.36
+node	of_log_mixed	40	4	2	2	-1	-1.55
+node	of_log_mixed	40	5	1.5	0	1	x1 <= 0.73
+node	of_log_mixed	40	5	1	1	-1	-1.81
+node	of_log_mixed	40	5	2	1	-1	-2.22
+node	of_log_mixed	40	6	2.25	0	1	x1 <= 0.75
+node	of_log_mixed	40	6	1.5	1	3	x1 <= 0.622
+node	of_log_mixed	40	6	3	1	-1	-1.36
+node	of_log_mixed	40	6	1	2	-1	-1.44
+node	of_log_mixed	40	6	2	2	-1	-1.58
+node	of_log_mixed	40	7	1.5	0	1	x1 <= 0.8
+node	of_log_mixed	40	7	1	1	-1	-0.885
+node	of_log_mixed	40	7	2	1	-1	-1.12
+node	of_log_mixed	40	8	1.5	0	1	x1 <= 0.876
+node	of_log_mixed	40	8	1	1	-1	-1.44
+node	of_log_mixed	40	8	2	1	-1	-0.937
 node	of_log_mixed	40	9	1.5	0	1	x1 <= 0.711
-node	of_log_mixed	40	9	1	1	-1	-0.415
-node	of_log_mixed	40	9	2	1	-1	-1.44
-node	of_log_mixed	40	10	1.5	0	1	x1 <= 0.498
-node	of_log_mixed	40	10	1	1	-1	-2.05
-node	of_log_mixed	40	10	2	1	-1	-0.644
+node	of_log_mixed	40	9	1	1	-1	-0.625
+node	of_log_mixed	40	9	2	1	-1	-1.1
+node	of_log_mixed	40	10	1.5	0	1	x1 <= 0.929
+node	of_log_mixed	40	10	1	1	-1	-1.71
+node	of_log_mixed	40	10	2	1	-1	-1.92
 size	small	1	1080	360
 node	small	1	1	1.5	0	1	group_red <= 0
 node	small	1	1	1	1	-1	5.38

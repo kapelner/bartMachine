@@ -28,7 +28,7 @@ R_ARGUMENTS = {"load_model": {"allow_rds": "reading RDS files"}}
 R_VALUES = {("save_model", "format", "rds"): "the format rds"}
 
 #: What a Bayesian causal forest does not take (R's BCF_ARGUMENTS has the others)
-NOT_FOR_BCF = ("sparse", "use_missing_data", "missing_indicators")
+NOT_FOR_BCF = ("sparse", "sparse_covariates_only", "use_missing_data", "missing_indicators")
 #: The names by which R's server takes a text column for true
 TRUE_TEXTS = ("TRUE", "true", "1", "yes")
 #: The arguments that cross_validate takes for an ordinal model only
@@ -55,7 +55,7 @@ DENSITIES = ("log_density is a sum over the rows; compare it only between models
 SHOWN_LEVELS = (0.5, 0.8, 0.9, 0.95)  # of the coverage of the prediction intervals in an answer
 PD_QUANTILES = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 #: The quantities of the convergence diagnostics by the package's codes, under R's names; 3 is f(x) at a training row
-QUANTITIES = ("sigsq", "k", "num_leaves")
+QUANTITIES = {0: "sigsq", 1: "k", 2: "num_leaves", 5: "tau_sq"}
 MAX_DIAGNOSTICS = 20  # lines of the table in an answer, as in R's server
 MAGIC = b"BARTMOD\n"
 
@@ -689,7 +689,7 @@ class Session:
             raise ToolError(f"treatment: the column must have two values, for control and treated; it has {len(groups)}")
         if a.get("method") == "bcf":
             return self._fit_bcf(a, X, [float(v == groups[1]) for v in treated], column)
-        given: dict[str, Any] = {name: a[name] for name in ("propensity", "exclude_flagged") if name in a}
+        given: dict[str, Any] = {name: a[name] for name in ("propensity", "exclude_flagged", "sparse_covariates_only") if name in a}
         y: Any
         if is_text(column):
             levels = classes_of(list(column))

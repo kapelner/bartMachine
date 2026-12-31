@@ -31,6 +31,7 @@ c9d5d2ff46a3531a1c0a662c117628289b40a77c33aebf123724d7f6134aa4ff  regression/mod
 671fd49bc56fe0d107796dc5341e6b20794afa84a6f910ab5274454e6f8a75e1  regression/model_v1.bart
 ec1d3e84f3d4a7e7f8bb7f4d9fe6f481364171b42633606666167c81ab5e799f  classification/model_v1.bart
 991dfa0e58e4fdcea2d2fbfa54ac044f7431e3156ab9647c6610cd02d0ff440a  wrappers/causal.bart
+21f21beef3443dc8329794aba1e9398c470237aed9e27a8c07d121a135afd70b  wrappers/causal_sparse_x.bart
 7c2e0dd67fdaadc643bbe900caf8535a943efcfd93ca14d31feab365c90efcc4  wrappers/competing_risks.bart
 e75fb61d755ddb9920b712ed0234bf443a0b6899891b80796750e94c3ccae836  wrappers/hurdle.bart
 a038c381251000103a47b61abd2effa1c7507adfbf7d42cd14bf9979059bd826  wrappers/recurrent.bart
@@ -58,7 +59,8 @@ the settings; survival and competing risks also take `num_time_points = 8`, recu
 `<kind>.bart` is the model as saved (version 3 of the model file) and `<kind>_predictions.txt` the results at the first 10 rows (the
 hazard ratio: rows 1-10 against rows 11-20), one line per result, `<what>.<name>` and then its numbers, column-major, as the C interface
 names and orders them (`inf` is infinity: a median survival time where the curve never reaches 1/2). Coverage 0.95, the RMST to the last
-grid time, the hurdle model's predictive draws with the model's seed.
+grid time, the hurdle model's predictive draws with the model's seed. `causal_sparse_x.*` (the sparse prior for x only) are the causal model with the option
+`sparse_covariates_only` (since 2.4.0) as well.
 
 A test of a binding fits each kind with these data and settings and checks that saving gives the bytes of `<kind>.bart`, and loads each
 file and checks every number of `<kind>_predictions.txt` with `==`. `check_wrappers_in_r.R` does the same in R (the files are what
@@ -100,7 +102,7 @@ of samples 1 and 40, a row per node in the order and with the names of `bart_nod
 `cov_importance_test(covariates = "x2", num_permutations = 19, stop_alpha = 0.2)` (x2 matters, so no stop). `nodes/linearity.txt` is
 `linearity_test()` of `end_time` of `wrappers/data.csv` on `x1`, `x2`, `g` (seed 11, 10 trees, 50 burn-in, 100 samples, 2 chains, 19
 null draws, `stop_alpha = 0.2`; since 2.3.0 the null draws are sign flips of the residuals, `bart_linearity_test()`): `end_time` does not depend on
-them, so the test stops after 7 draws. A test of a binding fits
+them, so the test stops after 6 draws. A test of a binding fits
 these models, compares every number with `==` (`cpp_tests/test_c_nodes.c` does it in C), and gives the training table to the node
 functions, since a model does not keep it. The SHA-256 of the three files are in `SHA256SUMS`.
 

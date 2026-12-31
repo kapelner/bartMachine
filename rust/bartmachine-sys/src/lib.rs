@@ -188,6 +188,7 @@ pub struct bart_wrapper_options {
     pub exposure: *const c_double,
     pub prior_sd: c_double,
     pub dispersion_prior: [c_double; 2],
+    pub sparse_covariates_only: i32,
 }
 
 /// for the losses of cross-validation: `bart_k_fold_cv` and `bart_cv_options::loss`

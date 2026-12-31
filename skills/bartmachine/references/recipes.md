@@ -159,6 +159,9 @@ causal                                                    # ATE, ATT, ATC with c
 causal$estimates                                          # the same as a data frame
 head(causal$cate)                                         # conditional effects per row, with intervals
 cate_new <- predict(causal, X[test, ])                    # effects at new rows (the propensity is predicted too)
+# many covariates of which few matter, numeric response, not a randomized trial: the sparse prior, but not for the treatment (2.4.0)
+causal_sparse <- bart_machine_causal(X, z, y_obs, num_trees = 50, seed = 1, sparse_covariates_only = TRUE)
+causal_sparse$estimates
 bcf <- bart_machine_bcf(X, z, y_obs, num_trees = 50, num_effect_trees = 20, num_burn_in = 200, num_samples = 400,
                         seed = 1, verbose = FALSE)        # Bayesian causal forests: a separate forest for the effect
 mean(bcf$ate_draws)

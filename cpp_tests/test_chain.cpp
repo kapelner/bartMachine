@@ -61,6 +61,9 @@ TEST_CASE("the state of a chain is right after every iteration, with every optio
             if (option == 5) {
               s.cov_split_prior = {1, 5, 0.1, 2};
             }
+            if (option == 3) {
+              s.fixed_split_probs = {0, 0.3, 0, 0};  // exempt from the sparse prior; not used without it
+            }
             INFO("ties " << ties << " missing " << missing << " classes " << classes << " any node " << any_node << " option " << option);
             auto response = std::make_shared<const bart::Response>(d.y, s);
             bart::Chain chain(d.predictors(), response, s, 150, 140, bart::Rng(combination));
@@ -134,4 +137,28 @@ TEST_CASE("bad input is an error") {
   s.classification = true;
   CHECK_THROWS(chain({1, 0, 1, 2}));
   CHECK_NOTHROW(chain({1, 0, 1, 1}));
+}
+
+TEST_CASE("predictors exempt from the sparse prior keep their split probabilities") {
+  const Problem d = problem(80, 4, false, false, false, 3);
+  const auto fit = [&](std::vector<double> fixed) {
+    bart::Settings s;
+    s.num_trees = 10;
+    s.num_burn_in = 20;
+    s.sparse = true;
+    s.fixed_split_probs = std::move(fixed);
+    auto chain = std::make_unique<bart::Chain>(d.predictors(), std::make_shared<const bart::Response>(d.y, s), s, 120, 100, bart::Rng(5));
+    while (chain->iterate()) {
+    }
+    return chain;
+  };
+  const auto none = fit({}), zeros = fit({0, 0, 0, 0}), one = fit({0, 0, 0.25, 0});
+  CHECK(none->kept().value == zeros->kept().value);
+  CHECK(none->kept().value != one->kept().value);
+  const std::vector<double>& sums = one->split_prob_sums();
+  CHECK(sums[2] == Catch::Approx(25));
+  CHECK(sums[0] + sums[1] + sums[3] == Catch::Approx(75));
+  CHECK_THROWS_AS(fit({0.5, 0.5, 0, 0}), std::invalid_argument);
+  CHECK_THROWS_AS(fit({-0.1, 0, 0, 0}), std::invalid_argument);
+  CHECK_THROWS_AS(fit({0.1, 0}), std::invalid_argument);
 }

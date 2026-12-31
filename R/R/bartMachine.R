@@ -156,7 +156,8 @@
 #'   model a nonlinear effect of such a column as well, add a copy of it under another name. Works for regression, classification (on the probit scale) and the other response types. The draws of \eqn{\beta} are
 #'   returned by \code{\link{get_linear_part}}; predictions and intervals include the linear part. Default \code{NULL}: none.
 #' @param random_intercepts The name of a column of \code{X} (a factor or character column) whose groups get random intercepts
-#'   \eqn{b_g \sim N(0, \tau^2)}, with an inverse gamma prior on \eqn{\tau^2}. The column is then not a predictor of the trees. New data must have
+#'   \eqn{b_g \sim N(0, \tau^2)}, with a half-Cauchy prior on \eqn{\tau} whose scale is the square
+#'   root of the prior estimate of \eqn{\sigma^2} (\code{sig_sq_est}), or 1 for classification and ordinal responses. The column is then not a predictor of the trees. New data must have
 #'   the column; a group that was not in the training data gets the intercept 0, and its prediction intervals the extra variance \eqn{\tau^2}.
 #'   Default \code{NULL}: none.
 #' @param censored For regression: a logical vector, \code{TRUE} where the response is right-censored, i.e. only known to be at least \code{y}

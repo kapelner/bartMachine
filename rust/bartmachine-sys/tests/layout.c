@@ -447,6 +447,7 @@ int main(void) {
   WOPTION(exposure);
   WOPTION(prior_sd);
   WOPTION(dispersion_prior);
+  WOPTION(sparse_covariates_only);
   printf("bart_multiclass_options %zu\n", sizeof(bart_multiclass_options));
   MOPTION(size);
   MOPTION(method);

@@ -65,6 +65,7 @@ internal static unsafe partial class Native
         public double* Exposure;
         public double PriorSd;
         public double DispersionPriorA, DispersionPriorB; // an array of two in C
+        public int SparseCovariatesOnly;
     }
 
     /// <summary>bart_multiclass_options</summary>

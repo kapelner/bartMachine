@@ -1478,6 +1478,7 @@ ERL_NIF_TERM nif_default_wrapper_options(ErlNifEnv* env, int, const ERL_NIF_TERM
   put("exposure", atom(env, "undefined"));
   put("prior_sd", w.prior_sd == w.prior_sd ? enif_make_double(env, w.prior_sd) : atom(env, "undefined"));
   put("dispersion_prior", enif_make_list2(env, enif_make_double(env, w.dispersion_prior[0]), enif_make_double(env, w.dispersion_prior[1])));
+  put("sparse_covariates_only", flag(w.sparse_covariates_only));
   return map;
 }
 
@@ -1492,7 +1493,7 @@ struct WrapperOptions {
     const auto get = [&](const char* name) { return enif_get_map_value(env, map, atom(env, name), &value) != 0; };
     if (!(get("conf_level") && get_number(env, value, &w.conf_level)) || !(get("binary") && get_flag(env, value, &w.binary)) ||
         !(get("exclude_flagged") && get_flag(env, value, &w.exclude_flagged)) || !(get("num_time_points") && get_int(env, value, &w.num_time_points)) ||
-        !(get("log_transform") && get_flag(env, value, &w.log_transform))) {
+        !(get("log_transform") && get_flag(env, value, &w.log_transform)) || !(get("sparse_covariates_only") && get_flag(env, value, &w.sparse_covariates_only))) {
       return false;
     }
     if (!get("added_weights")) {

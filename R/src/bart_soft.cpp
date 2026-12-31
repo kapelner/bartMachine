@@ -160,6 +160,7 @@ void check_soft(const Settings& s, const SoftSettings& soft) {
   require(s.num_cuts == 0, "a grid of cuts (num_cuts)");
   require(!s.keep_leaf_y_avg, "keep_leaf_y_avg");
   require(!s.log_variance_leaves && !s.log_rate_leaves, "variance or rate leaves");
+  require(s.fixed_split_probs.empty(), "fixed split probabilities");
   if (!(soft.bandwidth_mean > 0) || std::isinf(soft.bandwidth_mean)) {
     throw std::invalid_argument("the mean of the bandwidths must be positive");
   }

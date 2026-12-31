@@ -1,0 +1,24 @@
+
+== earnings in 1978, dollars 
+experiment, difference of means: 1794  standard error 671 
+experiment                                           n =   445  sparse       ATT     1347  95% interval        0 to     2938  (sd over seeds 99)
+experiment                                           n =   445  uniform      ATT     1609  95% interval      309 to     2873  (sd over seeds 55)
+experiment                                           n =   445  exempt_u_ps  ATT     1688  95% interval      451 to     3019  (sd over seeds 89)
+treated and all CPS controls                         n = 16177  sparse       ATT     1697  95% interval      502 to     2881  (sd over seeds 40)
+treated and all CPS controls                         n = 16177  uniform      ATT     1573  95% interval      282 to     2823  (sd over seeds 39)
+treated and all CPS controls                         n = 16177  exempt_u_ps  ATT     1677  95% interval      495 to     2833  (sd over seeds 128)
+treated and CPS controls with low earlier earnings   n =  3583  sparse       ATT     2385  95% interval     1078 to     3673  (sd over seeds 166)
+treated and CPS controls with low earlier earnings   n =  3583  uniform      ATT     2511  95% interval     1182 to     3831  (sd over seeds 105)
+treated and CPS controls with low earlier earnings   n =  3583  exempt_u_ps  ATT     2485  95% interval     1240 to     3782  (sd over seeds 122)
+
+== any earnings in 1978 
+experiment, difference of means: 0.111  standard error 0.043 
+experiment                                           n =   445  sparse       ATT    0.088  95% interval    0.000 to    0.177  (sd over seeds 0.004)
+experiment                                           n =   445  uniform      ATT    0.093  95% interval    0.010 to    0.179  (sd over seeds 0.003)
+experiment                                           n =   445  exempt_u_ps  ATT    0.094  95% interval    0.012 to    0.180  (sd over seeds 0.000)
+treated and all CPS controls                         n = 16177  sparse       ATT    0.118  95% interval    0.039 to    0.196  (sd over seeds 0.007)
+treated and all CPS controls                         n = 16177  uniform      ATT    0.116  95% interval    0.042 to    0.190  (sd over seeds 0.008)
+treated and all CPS controls                         n = 16177  exempt_u_ps  ATT    0.118  95% interval    0.044 to    0.192  (sd over seeds 0.005)
+treated and CPS controls with low earlier earnings   n =  3583  sparse       ATT    0.141  95% interval    0.057 to    0.225  (sd over seeds 0.010)
+treated and CPS controls with low earlier earnings   n =  3583  uniform      ATT    0.145  95% interval    0.055 to    0.236  (sd over seeds 0.005)
+treated and CPS controls with low earlier earnings   n =  3583  exempt_u_ps  ATT    0.133  95% interval    0.045 to    0.216  (sd over seeds 0.003)
