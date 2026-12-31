@@ -184,7 +184,7 @@ TEST_CASE("Poisson numbers have the Poisson distribution, on both sides of the c
     const int draws = 40000;
     std::vector<double> y(draws), means(draws, mean);
     for (double& v : y) {
-      v = bart::poisson(rng, mean);
+      v = rng.poisson(mean);
     }
     const bart::PredictiveScores s = bart::count_scores(means, {}, y, 1, 4);
     CHECK(bart::uniformity_tests(bart::integral_transforms(s.below, s.at_most, 5)).omnibus.p_value > 0.001);

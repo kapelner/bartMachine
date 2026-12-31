@@ -347,37 +347,6 @@ std::vector<double> normal_replicates(const std::vector<double>& means, const st
   return out;
 }
 
-double poisson(Rng& rng, double mean) {
-  if (!(mean > 0)) {
-    return 0;
-  }
-  if (mean < 10) {
-    const double u = rng.uniform();
-    double probability = portable_exp(-mean), sum = probability, count = 0;
-    while (u > sum && count < 1000) {  // far beyond every quantile that a double can name
-      count++;
-      probability *= mean / count;
-      sum += probability;
-    }
-    return count;
-  }
-  const double ln_mean = portable_log(mean), b = 0.931 + 2.53 * std::sqrt(mean), a = -0.059 + 0.02483 * b;
-  const double ln_inverse_alpha = portable_log(1.1239 + 1.1328 / (b - 3.4)), v_r = 0.9277 - 3.6224 / (b - 2);
-  while (true) {
-    const double u = rng.uniform() - 0.5, v = rng.uniform(), us = 0.5 - std::fabs(u);
-    const double count = std::floor((2 * a / us + b) * u + mean + 0.43);
-    if (us >= 0.07 && v <= v_r) {
-      return count;
-    }
-    if (count < 0 || (us < 0.013 && v > us)) {
-      continue;
-    }
-    if (portable_log(v) + ln_inverse_alpha - portable_log(a / (us * us) + b) <= count * ln_mean - mean - log_gamma(count + 1)) {
-      return count;
-    }
-  }
-}
-
 std::vector<double> count_replicates(const std::vector<double>& means, const std::vector<double>& dispersion, int n, int G, int R, std::int32_t seed) {
   check_that(means.size() == static_cast<std::size_t>(n) * G && (dispersion.empty() || dispersion.size() == static_cast<std::size_t>(G)),
              "replicates: the sizes of the draws do not agree");
@@ -387,7 +356,7 @@ std::vector<double> count_replicates(const std::vector<double>& means, const std
     check_for_interrupt();
     for (int i = 0; i < n; i++) {
       const std::size_t k = static_cast<std::size_t>(g) * n + i;
-      out.push_back(poisson(rng, dispersion.empty() ? means[k] : means[k] * rng.std_gamma(dispersion[g]) / dispersion[g]));
+      out.push_back(rng.poisson(dispersion.empty() ? means[k] : means[k] * rng.std_gamma(dispersion[g]) / dispersion[g]));
     }
   }
   return out;

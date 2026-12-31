@@ -1737,11 +1737,20 @@ void Chain::sample_failed_picks(Node* node) {
     }
     return;
   }
-  // as many as expected of every predictor, up to a relative error of 1 / sqrt(their number)
+  // Draws at the times of a Poisson process: given the time of the first that can split the node, the numbers of the others are independent Poisson numbers. They are drawn as such, as a predictor
+  // of small probability is often not among them at all, and its expected number (0.1, say) would tell far more about its probability than the 0 or 1 it stands for. Numbers beyond a million are
+  // their mean, up to a relative error of 0.001
   const double ln_failures = std::isinf(failures) ? portable_log(waiting) - ln_p : portable_log(failures);
   for (int j : root_predictors_) {
     if (!std::binary_search(able.begin(), able.end(), j)) {
-      const double ln_more = ln_failures + ln_split_probs_[j];
+      double ln_more = ln_failures + ln_split_probs_[j];
+      if (ln_more < 13.8) {
+        const double number = rng_.poisson(portable_exp(ln_more));
+        if (!(number > 0)) {
+          continue;
+        }
+        ln_more = portable_log(number);
+      }
       double& ln_many = picks_[j].ln_many;
       ln_many = std::max(ln_many, ln_more) + portable_log1p(portable_exp(-std::fabs(ln_many - ln_more)));
     }
