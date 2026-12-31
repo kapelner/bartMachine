@@ -702,8 +702,9 @@ def bart_machine_bcf(
     num_threads: int | None = None,
     progress: Progress | None = None,
     verbose: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
-) -> BcfModel:
+) -> Any:
     """A Bayesian causal forest (R: ``bart_machine_bcf()``): the effect of a binary treatment has a forest of its own, with a prior of shallower trees, and
     the rest a forest mu of the covariates and the propensity score.
 
@@ -719,7 +720,9 @@ def bart_machine_bcf(
     :param exclude_flagged: leave the units without overlap out of the averages.
     :param conf_level: of the intervals at fitting time (0.95).
     :param verbose: print, as R, that the propensity scores are estimated, if they are.
+    :param wait: as for :func:`bart_machine_extended`.
     :param options: those of :func:`bartmachine.bart_machine`, for mu. Their defaults are R's of this model: 200 trees, 500 iterations of burn-in, 1000 samples."""
+    refuse_in_background(wait, progress)
     table, rows = training_table(X)
     if overlap_rule is not None and overlap_rule not in ("sd", "chisq"):
         raise ValueError('overlap_rule must be "sd" or "chisq"')
@@ -730,5 +733,5 @@ def bart_machine_bcf(
     given, bcf = _options(options, [c[0] for c in table]), {name: value for name, value in bcf.items() if value is not None}
     if verbose:
         _say(_core.BcfModel.fit_messages(given, bcf))
-    core = _core.BcfModel.fit(table, rows, z, response, given, bcf, _threads(num_threads), progress)
-    return BcfModel(core)
+    args = (table, rows, z, response, given, bcf, _threads(num_threads))
+    return BcfModel(_core.BcfModel.fit(*args, progress)) if wait else BartMachineBuild(_core.ModelBuild.fit_bcf(*args), BcfModel)

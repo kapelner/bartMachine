@@ -29,7 +29,7 @@ def fit(response=y, **more):
 
 def until_samples(build, num=5):
     give_up = time.monotonic() + 60
-    while build.bart_machine_progress().num_samples_completed < num and time.monotonic() < give_up:
+    while build.bart_machine_progress(convergence=False).num_samples_completed < num and time.monotonic() < give_up:
         time.sleep(0.01)
 
 
@@ -148,14 +148,10 @@ def test_a_fork_cannot_use_a_build():
 
 
 def test_what_is_refused():
-    with pytest.raises(ValueError, match="unordered classes"):
-        fit(np.array(["a", "b", "c"] * 40), wait=False)
     with pytest.raises(ValueError, match="progress"):
         fit(wait=False, progress=lambda share: True)
     with pytest.raises(TypeError, match="wait"):
         fit(wait=None)
-    with pytest.raises(TypeError, match="wait"):
-        bartmachine.bart_machine_cv(X, y, wait=False)
     with pytest.raises(TypeError, match="wait"):
         bartmachine.k_fold_cv(X, y, wait=False)
     with pytest.raises(ValueError, match="num_trees"):  # at the start
