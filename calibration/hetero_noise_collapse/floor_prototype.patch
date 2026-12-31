@@ -1,0 +1,65 @@
+diff --git a/R/src/bart_augment.cpp b/R/src/bart_augment.cpp
+index 9effbe1c..70bf2e6d 100644
+--- a/R/src/bart_augment.cpp
++++ b/R/src/bart_augment.cpp
+@@ -8,6 +8,7 @@
+ #include "bart_summaries.h"
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <stdexcept>
+ 
+ namespace bart {
+@@ -260,6 +261,9 @@ class Additions : public ChainExtension {
+         base_ = std::isnan(a_->variance_base) ? y_->sample_var_y : a_->variance_base;
+         ln_base_ = portable_log(base_);
+         s2_.assign(n_, base_);
++        if (const char* floor = std::getenv("BART_NOISE_FLOOR")) {  // PROTOTYPE: e = e1 + e2, e1 ~ N(0, s^2(x)), e2 ~ N(0, floor_)
++          floor_ = std::atof(floor) * std::atof(floor) * base_;
++        }
+       } else {
+         t.num_trees = a_->effect_trees;
+         t.alpha = a_->effect_alpha;
+@@ -286,9 +290,9 @@ class Additions : public ChainExtension {
+     }
+     if (hetero_) {
+       chain.fix_sigsq(1);
+-      std::vector<double> w(n_, 1 / base_);
++      std::vector<double> w(n_, 1 / (base_ + floor_));
+       chain.set_weights(w);
+-      precision_.assign(n_, 1 / base_);
++      precision_.assign(n_, 1 / (base_ + floor_));
+     }
+     if (mixture_) {
+       chain.fix_sigsq(1);
+@@ -371,7 +375,11 @@ class Additions : public ChainExtension {
+     }
+     if (hetero_) {
+       for (int i = 0; i < n_; i++) {
+-        const double e = ystar_[i] - offset_[i] - fit_[i];
++        double e = ystar_[i] - offset_[i] - fit_[i];
++        if (floor_ > 0) {  // e1 given e1 + e2 = e; the mean's trees and the linear part see e with the variance s^2(x) + floor_
++          const double share = s2_[i] / (s2_[i] + floor_);
++          e = e * share + std::sqrt(floor_ * share) * chain.rng().gaussian();
++        }
+         work_[i] = std::max(e * e, 1e-300);
+       }
+       kernels().logs(work_.data(), work_.data(), n_);
+@@ -384,7 +392,7 @@ class Additions : public ChainExtension {
+       kernels().exps(second_fit_.data(), s2_.data(), n_);
+       for (int i = 0; i < n_; i++) {
+         s2_[i] = base_ * s2_[i];
+-        precision_[i] = 1 / s2_[i];
++        precision_[i] = 1 / (s2_[i] + floor_);
+       }
+       chain.set_weights(precision_);
+     }
+@@ -686,7 +694,7 @@ class Additions : public ChainExtension {
+   std::vector<double> ln_gaps_, step_sd_, cuts_;
+   std::vector<double> terms_, proposal_terms_;  // of ln_likelihood
+   std::vector<int> tries_, accepted_;
+-  double base_ = 1, ln_base_ = 0;
++  double base_ = 1, ln_base_ = 0, floor_ = 0;
+   std::unique_ptr<const QuantileErrors> errors_;  // null: not a quantile model
+   double scale_shape_ = 0, scale_rate_ = 0;       // the prior of the scale of its errors
+   std::unique_ptr<Chain> second_;
