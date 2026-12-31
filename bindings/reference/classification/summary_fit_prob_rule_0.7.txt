@@ -6,6 +6,7 @@ training data size: n = 60 and p = 9
 built in 0 secs on 1 core, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
 
 split R-hat for f(x), largest of 50 training rows: 2.383 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
+sampling error of the mean prediction: 0.024 of the variance of y (2 chains)
 
 confusion matrix:
 

@@ -73,6 +73,7 @@ model with a censored response has none.
 {synopt:{cmd:r(time_to_build)}}the time that the fit took, in seconds{p_end}
 {synopt:{cmd:r(use_missing_data)}}1 if the trees take missing values{p_end}
 {synopt:{cmd:r(rhat)}}the largest split R-hat of f(x) at 50 observations of the fit (missing for a model from a file){p_end}
+{synopt:{cmd:r(sampling_error)}}the sampling error of the mean prediction there, as a share of the variance of the response (missing with one chain, a censored response or a model from a file){p_end}
 {synopt:{cmd:r(sig_sq_est)}}the estimate of sigma^2 for the prior{p_end}
 {synopt:{cmd:r(sigsq_mean)}}posterior mean of sigma^2{p_end}
 {synopt:{cmd:r(num_clusters_mean)}}with {cmd:nonparametric_errors}: the average number of clusters of the errors; {cmd:r(sigsq_mean)} is then the mean of their variance{p_end}

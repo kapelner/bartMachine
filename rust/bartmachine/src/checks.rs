@@ -371,7 +371,7 @@ pub struct SummaryValues {
     /// The method of a multiclass model by R's name
     pub multiclass_method: Option<&'static str>,
     /// The numbers by R's names: `n`, `p`, `num_trees`, `num_burn_in`, `num_samples`, `num_chains`, `thin`, `time_to_build` (seconds), `use_missing_data`,
-    /// `rhat`, `k` (if it was sampled: mean and 95% interval); regression: `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`, `rmse`, `PseudoRsq`,
+    /// `rhat`, `sampling_error` (that of the mean prediction, as a share of the variance of the response; NaN with one chain, a censored response or a loaded model), `k` (if it was sampled: mean and 95% interval); regression: `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`, `rmse`, `PseudoRsq`,
     /// `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `L1_err` on `quantile`, `prior_k`, `check_loss`, `PseudoR1`, `share_below`); classification: `confusion_matrix`, `misclassification_error`. NaN is R's `NA`. What the model does not know,
     /// as a loaded one its fit to the training data, is not there.
     pub values: Results,

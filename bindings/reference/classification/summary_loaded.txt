@@ -5,6 +5,7 @@ training data size: n = unknown (loaded from a model file) and p = 9
 built on 2 chains, 10 trees, 100 post. samples 
 
 split R-hat for f(x): NA (a loaded model has no training data)
+sampling error of the mean prediction: NA (a loaded model has no training data)
 
 no in-sample information available (a model file does not keep it)
 

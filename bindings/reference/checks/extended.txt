@@ -7,6 +7,7 @@ summary_mixed.num_chains 2
 summary_mixed.thin 1
 summary_mixed.use_missing_data 0
 summary_mixed.rhat 1.2526578324177078
+summary_mixed.sampling_error 0.0034573929977687922
 summary_mixed.sig_sq_est 1.069806175715214
 summary_mixed.sigsq_mean 0.65024494297351165
 summary_mixed.L1_err 52.352843902809582
@@ -33,6 +34,7 @@ summary_mixed_class.thin 1
 summary_mixed_class.use_missing_data 0
 summary_mixed_class.k 2.9263353139494495 2.0479109809456375 4.2308104644447964
 summary_mixed_class.rhat 1.7330284058646033
+summary_mixed_class.sampling_error 0.017650317530403435
 summary_mixed_class.confusion_matrix 61 19 0.23799999999999999 0 0 nan 0 1 0.23799999999999999
 summary_mixed_class.misclassification_error 0.23799999999999999
 errors_mixed_class.held_out_n 80
@@ -47,6 +49,7 @@ summary_censored.num_chains 2
 summary_censored.thin 1
 summary_censored.use_missing_data 0
 summary_censored.rhat 1.2776527512685276
+summary_censored.sampling_error nan
 summary_censored.sig_sq_est 1.2258528044764123
 summary_censored.sigsq_mean 1.5147413534775824
 summary_censored.L1_err 66.360991296019137
@@ -81,6 +84,7 @@ summary_heteroskedastic.num_chains 2
 summary_heteroskedastic.thin 1
 summary_heteroskedastic.use_missing_data 0
 summary_heteroskedastic.rhat 1.8123922850195864
+summary_heteroskedastic.sampling_error 0.019867331601872127
 summary_heteroskedastic.sig_sq_est 0.66379870942244446
 summary_heteroskedastic.sigsq_mean 16.455192249999985
 summary_heteroskedastic.L1_err 49.431133032118993
