@@ -49,12 +49,12 @@ module BackgroundKinds
     build.bart_machine_stop.bart_machine_wait
   end
 
-  # to_s: NaN is not equal to itself, and the text of a number has all of its bits
+  # In arrays, as assert_equal refuses nil. to_s: NaN is not equal to itself, and the text of a number has all of its bits
   def assert_same_model(expected, model)
     assert_instance_of expected.class, model
     assert expected.to_bytes == model.to_bytes, "the models differ"
     assert_equal expected.fit_results.to_s, model.fit_results.to_s if expected.respond_to?(:fit_results)
-    assert_equal expected.classes, model.classes if expected.respond_to?(:classes)
+    assert_equal [expected.classes], [model.classes] if expected.respond_to?(:classes)
   end
 end
 
