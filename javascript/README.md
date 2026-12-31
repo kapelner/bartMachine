@@ -807,12 +807,12 @@ More chains than threads take longer, since every chain repeats the burn-in; few
 
 ### Building in the background
 
-With `wait: false`, R's `wait = FALSE`, `bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` give a `BartMachineBuild` as soon as the data are prepared, and the model is built in
-the background, on threads of the engine. Unlike `onProgress` returning `false`, which gives a fit up, `bartMachineStop` keeps the draws that there are:
+With `wait: false`, R's `wait = FALSE`, `bartMachine` and the other functions that build a model, `bartMachineCV` among them, give a `BartMachineBuild` as soon as the data are prepared, and
+the model is built in the background, on threads of the engine. Unlike `onProgress` returning `false`, which gives a fit up, `bartMachineStop` keeps the draws that there are:
 
 ```js
 const build = await bart.bartMachine(xTrain, yTrain, { numSamples: 1_000_000, numChains: 2, seed: 1, wait: false });
-while (build.bartMachineProgress().numSamplesCompleted < 1000) await new Promise((resolve) => setTimeout(resolve, 10));
+while (build.bartMachineProgress({ convergence: false }).numSamplesCompleted < 1000) await new Promise((resolve) => setTimeout(resolve, 10));
 const shortened = await build.bartMachineStop().bartMachineWait();
 console.log(shortened.numSamples >= 1000, build.bartMachineProgress().stopped);
 ```
@@ -822,8 +822,12 @@ true true
 ```
 
 A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its `numSamples` and chains gives. Stopped in the burn-in there is none,
-and `bartMachineWait` rejects. `bartMachineWait` resolves without holding a thread meanwhile; its `signal` ends the waiting, not the build. Not for three or more unordered classes,
-cross-validation, causal forests and the models built on the fits, and in Node only: see below.
+and `bartMachineWait` rejects. The forests of several classes, types of event or parts of a hurdle model stop with the same draws. A causal model needs its propensity scores and
+`bartMachineCV` its choice of the setting: stopped before, there is no model; stopped later, only the outcome model or the last model has fewer draws. `bartMachineWait` resolves to what
+`wait: true` gives, without holding a thread meanwhile; its `signal` ends the waiting, not the build. In Node only: see below.
+
+`bartMachineProgress` also has the `convergence` of the chains and the `samplingError` of the mean prediction so far, for models with one forest or with the parts of `bartMachineExtended` and
+`bartMachineOrdinal`. With many draws they can take a second or two, for which JavaScript waits: `convergence: false` leaves them out.
 
 ### In the browser
 

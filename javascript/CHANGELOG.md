@@ -5,8 +5,9 @@
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
 engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
-- Models built in the background, as in R, in Node: `wait: false` of `bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` gives a `BartMachineBuild` at once. Its
-  `bartMachineProgress` tells how far it is, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` gives the model. WebAssembly has no threads for it.
+- Models built in the background, as in R, in Node: `wait: false` of all the functions that build a model (`bartMachine` and its relatives, `bartMachineCV`, and those for causal effects,
+  survival, competing risks, recurrent events, hurdle models and counts) gives a `BartMachineBuild` at once. Its `bartMachineProgress` tells how far it is, with the convergence of the chains and
+  the sampling error of the mean prediction so far, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` gives the model. WebAssembly has no threads for it.
 - R's checks of fitted models, as methods of every class of models: `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive` (its `statistics` may be functions),
   `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation`. A `ModelCheck` has R's tables as arrays of records, R's text (`text(digits)`,
   `String()`) and R's plots (`figure` or `figures`, and `plot()`).

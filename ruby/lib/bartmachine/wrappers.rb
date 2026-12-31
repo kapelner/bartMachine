@@ -308,9 +308,11 @@ module BartMachine
     #   these models. The groups of interaction_constraints may
     #   name the columns the model adds ("treatment", "propensity_score"; "time"; "time", "num_previous", "time_since"), or number them after the
     #   covariates; an added column that no group names interacts with every column.
-    # @return [CausalModel]
+    # @param wait as in {bart_machine}: false returns a {BartMachineBuild} at once, here and in the functions below
+    # @return [CausalModel, BartMachineBuild]
     def bart_machine_causal(x, treatment, y, binary: nil, propensity: nil, overlap_rule: nil, overlap_cut: nil, exclude_flagged: nil, event_level: nil,
-                   conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, **options)
+                   conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, wait: true, **options)
+      refuse_in_background(wait, progress)
       table, rows, given = covariates(x, options, ["treatment"] + (propensity == false ? [] : ["propensity_score"]))
       raise ArgumentError, 'overlap_rule must be "sd" or "chisq"' unless [nil, "sd", "chisq"].include?(overlap_rule&.to_s)
 
@@ -325,8 +327,8 @@ module BartMachine
       wrapper = wrapper_options(binary: binary, propensity: mode, propensity_scores: scores,
                                 overlap_chisq: overlap_rule.nil? ? nil : overlap_rule.to_s == "chisq", overlap_cut: overlap_cut,
                                 exclude_flagged: exclude_flagged, event_level: event_level&.to_s, conf_level: conf_level, added_weights: added_weights)
-      CausalModel.new(Core::Wrapper.fit_causal(table, WrapperModel.vector("treatment", treatment, rows), WrapperModel.vector("y", y, rows), given,
-                                               wrapper, threads(num_threads), progress))
+      fit_wrapper(CausalModel, :fit_causal, [table, WrapperModel.vector("treatment", treatment, rows), WrapperModel.vector("y", y, rows), given, wrapper, threads(num_threads)],
+                  progress, wait)
     end
 
     # A discrete-time survival model (Sparapani et al. 2016; R: bart_machine_survival()): a probit BART model of an event at each time of a grid,
@@ -336,16 +338,16 @@ module BartMachine
     # @param event [Array<Integer>] 1 for an event, 0 for censored
     # @param num_time_points [Integer, nil] the grid has so many quantiles of the times; by default every distinct time
     # @param added_weights [Array<Float>, nil] with cov_prior_vec, the weight of the column time
-    # @return [SurvivalModel]
-    def bart_machine_survival(x, time, event, num_time_points: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, **options)
-      fit_events(x, time, event, num_time_points, conf_level, added_weights, num_threads, progress, options, false)
+    # @return [SurvivalModel, BartMachineBuild]
+    def bart_machine_survival(x, time, event, num_time_points: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, wait: true, **options)
+      fit_events(x, time, event, num_time_points, conf_level, added_weights, num_threads, progress, wait, options, false)
     end
 
     # Competing risks (R: bart_machine_competing_risks()): as {bart_machine_survival}, with event 0 for censored and 1, ..., C for the type of event (each
     # must occur, C at least 2), a model per type.
-    # @return [SurvivalModel]
-    def bart_machine_competing_risks(x, time, event, num_time_points: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, **options)
-      fit_events(x, time, event, num_time_points, conf_level, added_weights, num_threads, progress, options, true)
+    # @return [SurvivalModel, BartMachineBuild]
+    def bart_machine_competing_risks(x, time, event, num_time_points: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, wait: true, **options)
+      fit_events(x, time, event, num_time_points, conf_level, added_weights, num_threads, progress, wait, options, true)
     end
 
     # Recurrent events (Sparapani et al. 2020; R: bart_machine_recurrent()): a probit BART model of an event at each time of a grid, given the
@@ -354,23 +356,25 @@ module BartMachine
     # @param event_times [Array<Array<Numeric>>] per subject (row of x), the times of its events, increasing and not after its end_time (possibly none)
     # @param end_time [Array<Numeric>] per subject, the end of its follow-up
     # @param added_weights [Array<Float>, nil] with cov_prior_vec, the weights of time, num_previous and time_since
-    # @return [RecurrentModel]
-    def bart_machine_recurrent(x, event_times, end_time, num_time_points: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, **options)
+    # @return [RecurrentModel, BartMachineBuild]
+    def bart_machine_recurrent(x, event_times, end_time, num_time_points: nil, conf_level: nil, added_weights: nil, num_threads: nil, progress: nil, wait: true, **options)
+      refuse_in_background(wait, progress)
       table, rows, given = covariates(x, options, %w[time num_previous time_since])
       histories = WrapperModel.histories(event_times, end_time, rows)
       wrapper = wrapper_options(num_time_points: num_time_points, conf_level: conf_level, added_weights: added_weights)
-      RecurrentModel.new(Core::Wrapper.fit_recurrent(table, rows, *histories, given, wrapper, threads(num_threads), progress))
+      fit_wrapper(RecurrentModel, :fit_recurrent, [table, rows, *histories, given, wrapper, threads(num_threads)], progress, wait)
     end
 
     # A two-part (hurdle) model (R: bart_machine_hurdle()): a probit BART model of whether y is zero, and a BART regression of the positive values.
     #
     # @param y [Array<Numeric>] not negative, with zeros and at least 5 positive values
     # @param log_transform [Boolean, nil] model the positive part on the log scale (the engine's default: true)
-    # @return [HurdleModel]
-    def bart_machine_hurdle(x, y, log_transform: nil, conf_level: nil, num_threads: nil, progress: nil, **options)
+    # @return [HurdleModel, BartMachineBuild]
+    def bart_machine_hurdle(x, y, log_transform: nil, conf_level: nil, num_threads: nil, progress: nil, wait: true, **options)
+      refuse_in_background(wait, progress)
       table, rows, given = covariates(x, options)
       wrapper = wrapper_options(log_transform: log_transform, conf_level: conf_level)
-      HurdleModel.new(Core::Wrapper.fit_hurdle(table, WrapperModel.vector("y", y, rows), given, wrapper, threads(num_threads), progress))
+      fit_wrapper(HurdleModel, :fit_hurdle, [table, WrapperModel.vector("y", y, rows), given, wrapper, threads(num_threads)], progress, wait)
     end
 
     # Regression of counts with log-linear BART (Murray 2021; R: bart_machine_count()): the logarithm of the rate is a sum of trees, and the mean of a row is its exposure
@@ -383,8 +387,9 @@ module BartMachine
     # @param dispersion_prior [Array<Numeric>, nil] negative binomial: two positive numbers a and b, kappa / (1 + kappa) ~ Beta(a, b); by default 5 and 3
     # @param options those of {bart_machine}, but sample_k: true, num_warm_start, dispersed_starts and those of the error variance (q, nu, s_sq_y, sig_sq_est), which a count model
     #   does not have
-    # @return [CountModel]
-    def bart_machine_count(x, y, family: "poisson", exposure: nil, prior_sd: nil, dispersion_prior: nil, conf_level: nil, num_threads: nil, progress: nil, **options)
+    # @return [CountModel, BartMachineBuild]
+    def bart_machine_count(x, y, family: "poisson", exposure: nil, prior_sd: nil, dispersion_prior: nil, conf_level: nil, num_threads: nil, progress: nil, wait: true, **options)
+      refuse_in_background(wait, progress)
       raise ArgumentError, "family must be one of #{CountModel::FAMILIES.join(", ")}" unless CountModel::FAMILIES.include?(family.to_s)
       raise ArgumentError, "dispersion_prior must be two positive numbers" unless dispersion_prior.nil? || dispersion_prior.size == 2
       raise ArgumentError, "prior_sd must be a positive number" unless prior_sd.nil? || prior_sd.positive?
@@ -393,7 +398,7 @@ module BartMachine
       a, b = dispersion_prior&.map { |v| Float(v) }
       wrapper = wrapper_options(negative_binomial: family.to_s == "negative_binomial", exposure: exposure && WrapperModel.vector("exposure", exposure, rows),
                                 prior_sd: prior_sd, dispersion_prior_a: a, dispersion_prior_b: b, conf_level: conf_level)
-      CountModel.new(Core::Wrapper.fit_count(table, WrapperModel.vector("y", y, rows), given, wrapper, threads(num_threads), progress))
+      fit_wrapper(CountModel, :fit_count, [table, WrapperModel.vector("y", y, rows), given, wrapper, threads(num_threads)], progress, wait)
     end
 
     # @private
@@ -425,7 +430,8 @@ module BartMachine
       end
     end
 
-    def fit_events(x, time, event, num_time_points, conf_level, added_weights, num_threads, progress, options, competing)
+    def fit_events(x, time, event, num_time_points, conf_level, added_weights, num_threads, progress, wait, options, competing)
+      refuse_in_background(wait, progress)
       table, rows, given = covariates(x, options, %w[time])
       codes = event.to_a
       raise ArgumentError, "event must have a value per row of the data (#{rows})" if codes.size != rows
@@ -438,8 +444,14 @@ module BartMachine
       end
 
       wrapper = wrapper_options(num_time_points: num_time_points, conf_level: conf_level, added_weights: added_weights)
-      SurvivalModel.new(Core::Wrapper.fit_events(table, WrapperModel.vector("time", time, rows), codes.pack("l*"), given, wrapper, threads(num_threads),
-                                                 progress))
+      fit_wrapper(SurvivalModel, :fit_events, [table, WrapperModel.vector("time", time, rows), codes.pack("l*"), given, wrapper, threads(num_threads)], progress, wait)
+    end
+
+    # The model of one of the functions of the engine, or its build
+    def fit_wrapper(kind, function, arguments, progress, wait)
+      return BartMachineBuild.new(Core::Build.public_send(function, *arguments)) { |core| kind.new(core) } unless wait
+
+      kind.new(Core::Wrapper.public_send(function, *arguments, progress))
     end
   end
 end
