@@ -49,15 +49,6 @@ All that R's bartMachine exports but what the next section lists:
 - `predict.bartMachine (keep_in_memory)`: The other languages keep nothing of the data between predictions, so there is nothing to choose.
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
 - `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default. Taking it further, and to the other languages, is not planned: on real data it showed no clear gain over ordinary trees (ROADMAP.md, "Not planned").
-- `bartMachine (wait multiclass)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bartMachineCV (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_causal (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_bcf (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_survival (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_competing_risks (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_recurrent (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_hurdle (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_count (wait)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->
 
 ## Where the 13 differ
@@ -66,6 +57,16 @@ All that R's bartMachine exports but what the next section lists:
 | R | not in | why |
 |---|---|---|
 | `mcp_serve` | Julia, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata | The MCP server is a program that an assistant starts, whatever the language of its user: npx -y bartmachine-mcp and uvx bartmachine-mcp need neither R nor a clone (mcp/README.md) |
+| `bart_machine_progress (convergence)` | Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata (planned: ROADMAP.md) |  |
+| `bartMachine (wait multiclass)` | Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata (planned: ROADMAP.md) |  |
+| `bartMachineCV (wait)` | Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata (planned: ROADMAP.md) |  |
+| `bart_machine_causal (wait)` | Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata (planned: ROADMAP.md) |  |
+| `bart_machine_bcf (wait)` | Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata (planned: ROADMAP.md) |  |
+| `bart_machine_survival (wait)` | Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata (planned: ROADMAP.md) |  |
+| `bart_machine_competing_risks (wait)` | Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata (planned: ROADMAP.md) |  |
+| `bart_machine_recurrent (wait)` | Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata (planned: ROADMAP.md) |  |
+| `bart_machine_hurdle (wait)` | Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata (planned: ROADMAP.md) |  |
+| `bart_machine_count (wait)` | Julia, JavaScript, MATLAB, Java, C#, Ruby, Rust, Go, PHP, Erlang, Swift, Stata (planned: ROADMAP.md) |  |
 <!-- end of differ -->
 
 Also:
@@ -227,7 +228,17 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `k_fold_cv (response_transform)` | `k_fold_cv` | `k_fold_cv` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
 | `bartMachineCV (heteroskedastic)` | `bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `Options::bart_machine_regression_cv` | `bart_machine_cv` |
 | `k_fold_cv (heteroskedastic)` | `k_fold_cv` | `k_fold_cv` | `k_fold_cv` | `Options::k_fold_cv_extended` | `k_fold_cv` |
+| `bart_machine_progress (convergence)` | `BartMachineBuild.bart_machine_progress` | **missing** | **missing** | **missing** | **missing** |
 | `bartMachine (wait)` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `Options::bart_machine_no_wait`, `Options::bart_machine_extended_no_wait`, `Options::bart_machine_ordinal_no_wait` | `wait` (option) |
+| `bartMachine (wait multiclass)` | `bart_machine_multiclass` | **missing** | **missing** | **missing** | **missing** |
+| `bartMachineCV (wait)` | `bart_machine_cv` | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_causal (wait)` | `bart_machine_causal` | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_bcf (wait)` | `bart_machine_bcf` | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_survival (wait)` | `bart_machine_survival` | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_competing_risks (wait)` | `bart_machine_competing_risks` | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_recurrent (wait)` | `bart_machine_recurrent` | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_hurdle (wait)` | `bart_machine_hurdle` | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_count (wait)` | `bart_machine_count` | **missing** | **missing** | **missing** | **missing** |
 | `bartMachine (nonparametric_errors)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `nonparametric_errors` (option) | `nonparametric_errors` (option) | `nonparametric_errors` (option) |
 | `bartMachine (multiclass_method logit)` | `bart_machine_multiclass` | `bart_machine_multiclass` | `bart_machine_multiclass` | `Options::bart_machine_multiclass` | `bart_machine_multiclass` |
 
@@ -356,7 +367,17 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `k_fold_cv (response_transform)` | `responseTransform` (option) | `bartmachine.kFoldCv` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
 | `bartMachineCV (heteroskedastic)` | `bartMachineCV` | `bartmachine.bartMachineCV` | `Bart.bartMachineCV` | `Bart::bartMachineCV` | `Bart.bartMachineClassesCV` |
 | `k_fold_cv (heteroskedastic)` | `kFoldCv` | `bartmachine.kFoldCv` | `Bart.kFoldCv` | `Bart::kFoldCv` | `Bart.kFoldCv` |
+| `bart_machine_progress (convergence)` | **missing** | **missing** | **missing** | **missing** | **missing** |
 | `bartMachine (wait)` | `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended`, `bartmachine.bartMachineOrdinal` | `Bart.bartMachineNoWait`, `Bart.bartMachineExtendedNoWait`, `Bart.bartMachineOrdinalNoWait` | `wait` (option) | `Bart.bartMachineNoWait`, `Bart.bartMachineExtendedNoWait`, `Bart.bartMachineOrdinalNoWait` |
+| `bartMachine (wait multiclass)` | **missing** | **missing** | **missing** | **missing** | **missing** |
+| `bartMachineCV (wait)` | **missing** | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_causal (wait)` | **missing** | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_bcf (wait)` | **missing** | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_survival (wait)` | **missing** | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_competing_risks (wait)` | **missing** | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_recurrent (wait)` | **missing** | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_hurdle (wait)` | **missing** | **missing** | **missing** | **missing** | **missing** |
+| `bart_machine_count (wait)` | **missing** | **missing** | **missing** | **missing** | **missing** |
 | `bartMachine (nonparametric_errors)` | `nonparametricErrors` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `nonparametricErrors` (option) | `nonparametricErrors` (option) | `nonparametricErrors` (option) |
 | `bartMachine (multiclass_method logit)` | `bartMachineMulticlass` | `bartmachine.bartMachineMulticlass` | `Bart.bartMachineMulticlass` | `Bart::bartMachineMulticlass` | `Bart.bartMachineMulticlass` |
 
@@ -485,7 +506,17 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `k_fold_cv (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `k_fold_cv, response_transform` |
 | `bartMachineCV (heteroskedastic)` | `Bart.BartMachineCV` | `BartMachineCV` | `bart_machine_cv, heteroskedastic` |
 | `k_fold_cv (heteroskedastic)` | `Bart.KFoldCv` | `KFoldCvExtended` | `k_fold_cv, heteroskedastic` |
+| `bart_machine_progress (convergence)` | **missing** | **missing** | **missing** |
 | `bartMachine (wait)` | `Bart.BartMachineNoWait`, `Bart.BartMachineExtendedNoWait`, `Bart.BartMachineOrdinalNoWait` | `BartMachineNoWait`, `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait` | `bart_machine, nowait` |
+| `bartMachine (wait multiclass)` | **missing** | **missing** | **missing** |
+| `bartMachineCV (wait)` | **missing** | **missing** | **missing** |
+| `bart_machine_causal (wait)` | **missing** | **missing** | **missing** |
+| `bart_machine_bcf (wait)` | **missing** | **missing** | **missing** |
+| `bart_machine_survival (wait)` | **missing** | **missing** | **missing** |
+| `bart_machine_competing_risks (wait)` | **missing** | **missing** | **missing** |
+| `bart_machine_recurrent (wait)` | **missing** | **missing** | **missing** |
+| `bart_machine_hurdle (wait)` | **missing** | **missing** | **missing** |
+| `bart_machine_count (wait)` | **missing** | **missing** | **missing** |
 | `bartMachine (nonparametric_errors)` | `NonparametricErrors` (option) | `NonparametricErrors` (option) | `bart_machine, nonparametric_errors` |
 | `bartMachine (multiclass_method logit)` | `Bart.BartMachineMulticlass` | `BartMachineMulticlass` | `bart_machine` |
 <!-- end of names -->
