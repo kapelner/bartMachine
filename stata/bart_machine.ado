@@ -3,8 +3,8 @@
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bart_machine, eclass
     version 14
-    local bm_built = replay() & strpos(`"`0'"', "built(") > 0
-    if replay() & !`bm_built' {
+    local was_built = replay() & strpos(`"`0'"', "built(") > 0
+    if replay() & !`was_built' {
         syntax [, prob_rule_class(real 0.5)]
         if "`e(cmd)'" != "bart_machine" {
             error 301
@@ -14,7 +14,7 @@ program define bart_machine, eclass
     }
 
     tempname bm_m_inclusion
-    if !`bm_built' {
+    if !`was_built' {
         * Everything after the comma is parsed in the plugin (plugin/commands.cpp), where the parsing is tested
         syntax anything(name=spec id="varlist") [if] [in] [, *]
 
@@ -92,7 +92,7 @@ program define bart_machine, eclass
         exit
     }
 
-    if `bm_built' {
+    if `was_built' {
         ereturn clear
         ereturn scalar N = `bm_n'
         ereturn local has_esample "0"

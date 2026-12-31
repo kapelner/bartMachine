@@ -3,9 +3,9 @@
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bart_machine_survival, eclass
     version 14
-    local bm_built = replay() & strpos(`"`0'"', "built(") > 0
+    local was_built = replay() & strpos(`"`0'"', "built(") > 0
     tempname bm_m_results
-    if !`bm_built' {
+    if !`was_built' {
         * Everything after the comma is parsed in the plugin (plugin/commands.cpp), where the parsing is tested
         syntax anything(name=spec id="varlist") [if] [in] [, *]
         gettoken depvar rest : spec
@@ -74,7 +74,7 @@ program define bart_machine_survival, eclass
         exit
     }
 
-    if `bm_built' {
+    if `was_built' {
         ereturn clear
         ereturn scalar N = `bm_n'
         ereturn local has_esample "0"

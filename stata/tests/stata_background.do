@@ -55,7 +55,7 @@ forvalues i = 1/19 {
     log using built.txt, text replace name(shown)
     bart_machine_wait, name(one)
     log close shown
-    python: h.same_estimates("`i'", "bart_machine_wait, name(one)")
+    python: h.same_estimates("`i'", "bart_machine_wait , name(one)")
     python: h.same_text("waited.txt", "built.txt")
     bart_machine_save using built, replace
     python: h.check(open("built.bart", "rb").read() == open("waited.bart", "rb").read(), "the model file is the same")

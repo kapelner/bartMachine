@@ -268,7 +268,7 @@ def same_text(a, b):
     """Two text logs show the same, the time of a build masked"""
     def shown(log):
         lines = [masked(line.rstrip()) for line in Path(log).read_text(encoding="utf-8").splitlines()]
-        lines = lines[next(i for i, line in enumerate(lines) if line.startswith("  opened on:")) + 1:]
+        lines = lines[next(i for i, line in enumerate(lines) if line.strip().startswith("opened on:")) + 1:]
         return [line for line in lines[:next(i for i, line in enumerate(lines) if line.startswith("      name:"))] if line and not line.startswith(("note: ", ". "))]
     first, second = shown(a), shown(b)
     check(len(first) > 5 and first == second, f"{a} and {b} show the same ({len(first)} lines; first difference: {next((p for p in zip(first, second) if p[0] != p[1]), None)})")
