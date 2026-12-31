@@ -168,7 +168,9 @@
 #' @param heteroskedastic If \code{TRUE}, heteroskedastic BART (Pratola et al. 2020): the noise variance is \eqn{s^2(x)}, the prior estimate of
 #'   \eqn{\sigma^2} times the product of the leaf values of a second forest of \code{num_variance_trees} trees with inverse gamma leaves, and
 #'   the leaf updates of the mean forest weight each row by \eqn{1 / s^2(x)}. Prediction intervals then use \eqn{s^2(x)} of each row; its
-#'   posterior is returned by \code{\link{bart_machine_get_sd_posterior}}. Regression only. Default \code{FALSE}.
+#'   posterior is returned by \code{\link{bart_machine_get_sd_posterior}}. Not for a response with many equal values, such as many zeros: where all responses of a region are equal,
+#'   \eqn{s(x)} can shrink to almost 0 there, and new responses that differ then have practically no density. Use \code{\link{bart_machine_hurdle}}, \code{\link{bart_machine_count}} or, for few
+#'   ordered levels, an ordered factor \code{y}. Regression only. Default \code{FALSE}.
 #' @param num_variance_trees The number of trees of the variance forest with \code{heteroskedastic = TRUE}. Default 50.
 #' @param variance_prior_sd For \code{heteroskedastic = TRUE} only: how much the standard deviation \eqn{s(x)} of the noise may vary a priori. It is the prior standard
 #'   deviation of \eqn{\log s^2(x)}{log s^2(x)}, whatever the number of variance trees, so that before seeing the data \eqn{s(x)} lies with a probability of about 95\% within a
