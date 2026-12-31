@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [php, csharp, go]
+        package: [php, csharp]
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -65,8 +65,8 @@ jobs:
       - name: php
         if: matrix.package == 'php'
         env:
-          CXXFLAGS: /Zi /EHsc
-          LDFLAGS: /DEBUG /OPT:REF
+          CXXFLAGS: -Zi -EHsc
+          LDFLAGS: -DEBUG -OPT:REF
         run: |
           python bindings/vendor.py php/engine
           cd php && composer install --no-interaction --no-progress && bash bin/bartmachine-build
@@ -74,8 +74,8 @@ jobs:
       - name: csharp
         if: matrix.package == 'csharp'
         env:
-          CXXFLAGS: /Zi /EHsc
-          LDFLAGS: /DEBUG /OPT:REF
+          CXXFLAGS: -Zi -EHsc
+          LDFLAGS: -DEBUG -OPT:REF
         run: |
           python bindings/vendor.py csharp/engine
           bash csharp/build_native.sh
