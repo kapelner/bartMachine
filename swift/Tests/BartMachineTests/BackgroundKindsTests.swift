@@ -234,7 +234,7 @@ final class BackgroundKindsTests: XCTestCase {
             refused("num_trees", kind.name) { _ = try kind.start(Self.options(10, trees: 0)) }
         }
         let cv = { (change: (inout CvOptions) -> Void) in var o = CvOptions(); change(&o); return o }
-        refused("", "k") { _ = try Bart.bartMachineCVNoWait(Self.x, .numeric(Self.y), cvOptions: cv { $0.kCvs = [-1] }) }
+        refused("k must be positive", "k") { _ = try Bart.bartMachineCVNoWait(Self.x, .numeric(Self.y), cvOptions: cv { $0.kCvs = [-1] }) }
         refused("grid only", "search") { _ = try Bart.bartMachineMulticlassCVNoWait(Self.x, .classes(Self.classes), cvOptions: cv { $0.search = .random }) }
         refused("progress", "progress") { _ = try Bart.bartMachineCVNoWait(Self.x, .numeric(Self.y), run: RunOptions(progress: { _ in true })) }
         refused("bartMachineClassesCV", "heteroskedastic") { _ = try Bart.bartMachineCVNoWait(Self.x, .numeric(Self.y), cvOptions: cv { $0.heteroskedasticCvs = [false, true] }) }

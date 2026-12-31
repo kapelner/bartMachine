@@ -238,7 +238,7 @@ final class BackgroundKindsTest extends TestCase
         $few = [...array_fill(0, self::N - 2, 0.0), 1.0, 2.0]; // which the engine finds
         self::fails(\InvalidArgumentException::class, 'at least 5 positive', static fn () => Bart::bartMachineHurdle(self::$x, $few, wait: false));
         $y = self::$of['y'];
-        self::fails(\InvalidArgumentException::class, '', static fn () => Bart::bartMachineCV(self::$x, $y, null, new CvOptions(kCvs: [-1.0]), wait: false));
+        self::fails(\InvalidArgumentException::class, 'k must be positive', static fn () => Bart::bartMachineCV(self::$x, $y, null, new CvOptions(kCvs: [-1.0]), wait: false));
         self::fails(\InvalidArgumentException::class, 'timeLimit', static fn () => Bart::bartMachineCV(self::$x, $y, timeLimit: 5.0, wait: false));
         self::fails(\InvalidArgumentException::class, 'grid only',
             static fn () => Bart::bartMachineMulticlassCV(self::$x, self::$of['classes'], null, null, new CvOptions(search: 'random'), wait: false));
