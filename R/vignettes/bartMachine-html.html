@@ -3733,7 +3733,7 @@ student, held out, it predicts much better:</p>
 <span id="cb26-8"><a href="#cb26-8" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">c</span>(<span class="at">plain =</span> <span class="fu">rmse</span>(plain_s, X_students),</span>
 <span id="cb26-9"><a href="#cb26-9" aria-hidden="true" tabindex="-1"></a>   <span class="at">random_intercepts =</span> <span class="fu">rmse</span>(ri_s, X_school)), <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>            plain random_intercepts 
-            2.616             1.234 </code></pre>
+            2.616             1.232 </code></pre>
 <p>The other two structures are given in the same way. Here the noise of 200 daily readings is autocorrelated, and the yields of 200
 plots of land share a smooth surface that the predictors do not know:</p>
 <div class="sourceCode" id="cb28" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="fu">set.seed</span>(<span class="dv">8</span>)</span>
@@ -23666,8 +23666,8 @@ default.</p>
 trees, as <strong>stan4bart</strong> <span class="citation" data-cites="Dorie2022">(<a href="#ref-Dorie2022" role="doc-biblioref">Dorie et al. 2022</a>)</span> does with Stan:
 <span class="math inline">\(Y = X_{\mathrm{lin}}\beta + b_{g} + f(\mathbfit{x}) + \mathcal{E}\)</span>, with
 <span class="math inline">\(\beta \sim \mathcal{N}(0, \mathbf{I})\)</span> on standardized covariates,
-<span class="math inline">\(b_g \sim \mathcal{N}(0, \tau^2)\)</span> and an inverse gamma prior on <span class="math inline">\(\tau^2\)</span>.
-Each iteration adds two conjugate Gibbs steps after the trees, so no Stan
+<span class="math inline">\(b_g \sim \mathcal{N}(0, \tau^2)\)</span> and a half-Cauchy prior on <span class="math inline">\(\tau\)</span>.
+Each iteration adds conjugate Gibbs steps after the trees, so no Stan
 is needed. The columns named in <code>linear_covariates</code> and
 <code>random_intercepts</code> are then not predictors of the trees, which keeps
 <span class="math inline">\(\beta\)</span> identified. Predictions, credible and prediction intervals include
@@ -23685,9 +23685,9 @@ and its prediction interval the extra variance <span class="math inline">\(\tau^
 <span id="cb117-10"><a href="#cb117-10" aria-hidden="true" tabindex="-1"></a>lp <span class="ot">&lt;-</span> <span class="fu">get_linear_part</span>(bm)</span>
 <span id="cb117-11"><a href="#cb117-11" aria-hidden="true" tabindex="-1"></a><span class="fu">quantile</span>(lp<span class="sc">$</span>beta[, <span class="st">&quot;x1&quot;</span>], <span class="fu">c</span>(<span class="fl">0.025</span>, <span class="fl">0.5</span>, <span class="fl">0.975</span>))</span></code></pre></div>
 <pre><code>    2.5%      50%    97.5% 
-2.806565 2.961763 3.117467 </code></pre>
+2.822310 2.975146 3.119302 </code></pre>
 <div class="sourceCode" id="cb119" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb119-1"><a href="#cb119-1" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(<span class="fu">cor</span>(b, <span class="fu">colMeans</span>(lp<span class="sc">$</span>random_intercepts)), <span class="dv">3</span>)</span></code></pre></div>
-<pre><code>[1] 0.999</code></pre>
+<pre><code>[1] 1</code></pre>
 <p>The true slope is 3. The same works for classification, where the linear part is on
 the probit scale and the latent variables of the probit model carry it.</p>
 </section>
