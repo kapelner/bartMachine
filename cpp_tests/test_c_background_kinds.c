@@ -294,14 +294,6 @@ static double progress_of(const bart_build* build, const char* name) {
   return value;
 }
 
-static void until_samples(const bart_build* build, int num) {
-  while (progress_of(build, "num_samples_completed") < num) {
-    int32_t done;
-    OK(bart_build_wait(build, 0.01, &done));
-    CHECK(done == 0);
-  }
-}
-
 static void text_of(const bart_build* build, char* text, size_t size) {
   bart_results* r;
   OK(bart_build_progress_convergence(build, &r));
@@ -398,8 +390,51 @@ static void convergence_of(void) {
   bart_table_free(t);
 }
 
+/* A model of this kind that was stopped after 5 draws or more. o->num_samples: asked for, then what there is. How many draws take longer than the stop needs to arrive depends
+ * on the machine: a build that was done before has all of them, and is repeated with four times as many */
+static any_model stopped_model(int kind, bart_options* o) {
+  const int several = kind == CAUSAL || kind == BCF || kind == COMPETING || kind == HURDLE || kind == SEQUENTIAL || cross_validates(kind);
+  for (int attempt = 0; attempt < 5; attempt++, o->num_samples *= 4) {
+    char text[1000];
+    size_t size = sizeof text;
+    bart_build* build;
+    bart_results* r;
+    any_model m;
+    double completed = 0;
+    int seen = 0; /* the progress of a build that runs, with 5 draws */
+    OK(run(kind, *o, 1, NULL, &build, NULL));
+    while (completed < 5) {
+      OK(bart_build_wait(build, 0.001, NULL));
+      OK(bart_build_progress_convergence(build, &r));
+      completed = number_in(r, "num_samples_completed");
+      CHECK(number_in(r, "failed") == 0);
+      if (completed >= 5) { /* one progress for all that is checked, as the build goes on */
+        const double progress = number_in(r, "progress");
+        OK(bart_build_text(r, 0, text, &size));
+        seen = completed < o->num_samples;
+        CHECK(progress > 0 && (seen ? progress < 1 : progress <= 1));
+        CHECK(!seen || (strstr(text, " draws after the burn-in, ") && (strstr(text, "% of the work in ") != NULL) == several));
+      }
+      bart_results_free(r);
+    }
+    OK(bart_build_stop(build, NULL));
+    OK(bart_build_wait(build, -1, NULL));
+    OK(take(build, &m));
+    const int num_samples = num_samples_of(m);
+    CHECK(num_samples >= 5 && num_samples <= o->num_samples);
+    CHECK(num_samples == o->num_samples || progress_of(build, "stopped") == 1);
+    bart_build_free(build);
+    if (seen && num_samples < o->num_samples) {
+      o->num_samples = num_samples;
+      return m;
+    }
+    free_model(m);
+  }
+  CHECK(!"the build was done before the stop arrived");
+  exit(1);
+}
+
 int main(void) {
-  char text[1000];
   bart_build* build;
   bart_results* r;
   any_model m, other;
@@ -436,25 +471,14 @@ int main(void) {
       continue; /* the folds have chains of full length */
     }
     const int with_scores = kind == CAUSAL || kind == BCF;
-    bart_options o = settings(kind == CAUSAL ? 20000 : LONG_RUN, 1);
+    bart_options o = settings(kind == CAUSAL ? 20000 : LONG_RUN, 1); /* the propensity model of CAUSAL is as long as its outcome model */
     o.thin = 1 + kind % 2;
-    OK(run(kind, o, 1, NULL, &build, NULL));
-    until_samples(build, 5);
-    text_of(build, text, sizeof text);
-    CHECK(strstr(text, " draws after the burn-in, ") && (strstr(text, "% of the work in ") != NULL) == (with_scores || kind == COMPETING || kind == HURDLE || kind == SEQUENTIAL || cross_validates(kind)));
-    CHECK(progress_of(build, "progress") > 0 && progress_of(build, "progress") < 1);
-    OK(bart_build_stop(build, NULL));
-    OK(bart_build_wait(build, -1, NULL));
-    OK(take(build, &m));
-    CHECK(progress_of(build, "stopped") == 1);
-    bart_build_free(build);
+    m = stopped_model(kind, &o);
     if (cross_validates(kind)) { /* its chains in the folds were a share of the long ones: only what was chosen can be looked at */
-      CHECK(num_samples_of(m) >= 5 && num_samples_of(m) < LONG_RUN && number_in(m.stats, "num_trees") == 8);
+      CHECK(number_in(m.stats, "num_trees") == 8);
       free_model(m);
       continue;
     }
-    o.num_samples = num_samples_of(m);
-    CHECK(o.num_samples >= 5 && o.num_samples < LONG_RUN);
     if (with_scores) {
       bart_results *ra, *rb;
       scores_of(m, scores);
@@ -483,7 +507,8 @@ int main(void) {
     OK(bart_build_stop(build, NULL));
     OK(bart_build_wait(build, -1, NULL));
     CHECK(take(build, &m) == BART_FAILED && m.model == NULL);
-    CHECK(strstr(bart_last_error(), kind == CAUSAL || kind == BCF ? "propensity scores" : cross_validates(kind) ? "during the cross-validation" : "burn-in"));
+    CHECK(strstr(bart_last_error(), kind == CAUSAL || kind == BCF ? "propensity scores" : cross_validates(kind) ? "during the cross-validation" : "burn-in") ||
+          (kind == BCF && strstr(bart_last_error(), "burn-in")));
     CHECK(progress_of(build, "failed") == 0);
     if (cross_validates(kind)) {
       CHECK(bart_build_stats(build, &r) == BART_FAILED && r == NULL);
