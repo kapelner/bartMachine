@@ -175,6 +175,11 @@ assert lib.bart_check_homoskedasticity(model, data, None, 0, 0, 19, 5, seed3, 1,
 summary_and_broom(want, model, True)
 assert call(lib.bart_summary_values, fit(data, y, seed=11, sig_sq_est=2.7), f64(0.5))["sig_sq_est"] == [2.7]
 held_out(want, model, data, y, "regression")
+# the sampling error of the mean prediction, where there is none: the reasons that R gives (its numbers are in the references)
+for m, reason in ((fit(data, y, seed=11, num_chains=1), "one chain cannot show it: see num_chains"), (loaded(model), "a loaded model has no training data"),
+                  (fit(data, y, seed=11, num_samples=4), "too few draws per chain")):
+    assert math.isnan(call(lib.bart_summary_values, m, f64(0.5))["sampling_error"][0]), reason
+    assert f"\nsampling error of the mean prediction: NA ({reason}) \n" in text_of(lib.bart_summary, m, None, None, f64(0.5)), reason
 assert len(compared) == len(want) - 2  # y_missing and order are given
 
 # classification
@@ -274,6 +279,8 @@ for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, nu
     else:
         check(lib.bart_fit_extended(data, array(f64, y), None, c.byref(o), c.byref(e), 2, None, None, c.byref(m)))
     reverse = array(f64, (level if y is None else y)[::-1])
+    if name == "ordinal":
+        assert "sampling error" not in text_of(lib.bart_extended_summary, m) and "sampling_error" not in call(lib.bart_extended_summary_values, m)
     if name != "ordinal":  # the rhat of the summary is the largest of f(x), with its linear part and random intercepts, of the diagnostics
         d = call(lib.bart_extended_convergence_diagnostics, m, data, 50, None, f64(1.01), f64(0.1), f64(0.5), f64(1.96), 2)
         of_f = max(v for v, q in zip(d["rhat"], d["quantity"]) if q == 3)
@@ -299,6 +306,7 @@ for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, nu
         refused(lib.bart_extended_held_out_errors(m, data, reverse, 1, c.byref(ptr())), "censored")
         text = text_of(lib.bart_extended_summary, m)  # so neither its R-hat line nor another points to that error
         assert "> 1.01, common for BART: see bart_machine_convergence_diagnostics() \n" in text and "held-out" not in text, text
+        assert "\nsampling error of the mean prediction: NA (the variance of a censored response is not known) \n" in text, text
     else:
         assert same(want, f"errors_{name}", call(lib.bart_extended_held_out_errors, m, data, reverse, 2)) == set()
         text = summary_with_errors(text_of(lib.bart_extended_summary, m), lambda out: lib.bart_extended_held_out_errors(m, data, reverse, 2, out))

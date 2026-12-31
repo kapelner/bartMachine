@@ -9,6 +9,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 sigsq est for y beforehand: 0.664 
 avg sigsq estimate after burn-in: 1.55449 
 split R-hat for f(x), largest of 50 training rows: 1.564 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+sampling error of the mean prediction: 0.0089 of the variance of y (2 chains) 
 
 in-sample statistics:
  check loss = 0.2295 
@@ -26,6 +27,7 @@ training data size: n = unknown (loaded from a model file) and p = 5
 built on 2 chains, 10 trees, 100 post. samples 
 avg sigsq estimate after burn-in: 1.55449 
 split R-hat for f(x): NA (a loaded model has no training data) 
+sampling error of the mean prediction: NA (a loaded model has no training data) 
 
 no in-sample information available (a model file does not keep it)
 
@@ -54,6 +56,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 sigsq est for y beforehand: 0.664 
 avg sigsq estimate after burn-in: 1.30953 
 split R-hat for f(x), largest of 50 training rows: 1.756 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+sampling error of the mean prediction: 0.01 of the variance of y (2 chains) 
 
 in-sample statistics:
  check loss = 0.2047 
@@ -71,6 +74,7 @@ training data size: n = unknown (loaded from a model file) and p = 5
 built on 2 chains, 10 trees, 100 post. samples 
 avg sigsq estimate after burn-in: 1.30953 
 split R-hat for f(x): NA (a loaded model has no training data) 
+sampling error of the mean prediction: NA (a loaded model has no training data) 
 
 no in-sample information available (a model file does not keep it)
 
@@ -99,6 +103,7 @@ built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. sa
 sigsq est for y beforehand: 1.07 
 avg sigsq estimate after burn-in: 0.97833 
 split R-hat for f(x), largest of 50 training rows: 1.275 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+sampling error of the mean prediction: 0.0022 of the variance of y (2 chains) 
 
 in-sample statistics:
  check loss = 0.259 
@@ -116,6 +121,7 @@ training data size: n = unknown (loaded from a model file) and p = 1
 built on 2 chains, 10 trees, 100 post. samples 
 avg sigsq estimate after burn-in: 0.97833 
 split R-hat for f(x): NA (a loaded model has no training data) 
+sampling error of the mean prediction: NA (a loaded model has no training data) 
 
 no in-sample information available (a model file does not keep it)
 

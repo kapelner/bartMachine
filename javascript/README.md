@@ -88,6 +88,7 @@ built in 0.1 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. sam
 sigsq est for y beforehand: 6.659 
 avg sigsq estimate after burn-in: 0.90149 
 split R-hat for f(x), largest of 50 training rows: 1.410 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+sampling error of the mean prediction: 0.0012 of the variance of y (4 chains) 
 
 in-sample statistics:
  L1 = 87.85 

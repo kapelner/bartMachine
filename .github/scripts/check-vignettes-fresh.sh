@@ -11,6 +11,6 @@ if diff -u "$manifest" <(.github/scripts/vignette-manifest.sh); then
 else
   echo "::error::The prebuilt vignettes are stale or were edited by hand (lines with - are recorded, + are now)." \
     "Run: Rscript scripts/vignette/build_web_vignette.R and commit R/vignettes/bartMachine.pdf," \
-    "R/vignettes/bartMachine-html.html and $manifest."
+    "R/vignettes/bartMachine-html.html, R/vignettes/burn-in.html and $manifest."
   exit 1
 fi

@@ -600,6 +600,8 @@ export interface SummaryValues {
   num_samples: number;
   num_chains?: number;
   rhat?: number;
+  /** The sampling error of the mean prediction, as a share of the variance of the response; NaN with one chain, a censored response or a loaded model */
+  sampling_error?: number;
   /** In seconds */
   time_to_build: number;
   [name: string]: string | number | boolean | Float64Array | Matrix | Label[] | undefined;
@@ -1877,7 +1879,7 @@ export class ExtendedModel {
   fitResults(): Results;
   /** R's `summary()` (and `print()`) of the model, line for line */
   summary(options?: HeldOutData): string;
-  /** The numbers of {@link summary}, as {@link BartMachine.summaryValues}. An ordinal model has no `rhat`, and its `misclassification_error` is not rounded. */
+  /** The numbers of {@link summary}, as {@link BartMachine.summaryValues}. An ordinal model has no `rhat` and no `sampling_error`, and its `misclassification_error` is not rounded. */
   summaryValues(options?: HeldOutData): SummaryValues;
   /** R's `tidy()` of the trees, as {@link BartMachine.tidy} */
   tidy(options?: { type?: CountType }): { term: string; inclusion_proportion: number; count: number }[];

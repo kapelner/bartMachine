@@ -45,7 +45,6 @@ All that R's bartMachine exports but what the next section lists:
 - `bart_machine_watch`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
-- `summary.bartMachine (sampling_error)`: not yet in the other languages. Planned (ROADMAP.md).
 - `predict.bartMachine (keep_in_memory)`: The other languages keep nothing of the data between predictions, so there is nothing to choose.
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
 - `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default. Taking it further, and to the other languages, is not planned: on real data it showed no clear gain over ordinary trees (ROADMAP.md, "Not planned").
@@ -191,6 +190,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_get_posterior (multiclass)` | `MulticlassModel.bart_machine_get_posterior` | `MulticlassModel#bart_machine_get_posterior` | `bart_machine_get_posterior(::BartMulticlassModel)` | `MulticlassModel::bart_machine_get_posterior` | `bart_machine_get_posterior(multiclass)` |
 | `bart_predict_for_test_data (multiclass)` | `MulticlassModel.bart_predict_for_test_data` | `MulticlassModel#bart_predict_for_test_data` | `bart_predict_for_test_data(::BartMulticlassModel)` | `MulticlassModel::bart_predict_for_test_data` | `bart_predict_for_test_data(multiclass)` |
 | `summary.bartMachine (new_data)` | `new_data` (option) | `new_data` (option) | `new_data` (option) | `Model::summary_held_out` | `new_data` (option) |
+| `summary.bartMachine (sampling_error)` | `BartMachine.summary_values` | `Model#summary_values` | `summary_values` | `Model::summary_values` | `summary_values` |
 | `predict.bartMachineCausal (draws)` | `CausalModel.predict` | `CausalModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_causal` | `predict(wrapper)` |
 | `predict.bartMachineHurdle (draws)` | `HurdleModel.predict` | `HurdleModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_hurdle` | `predict(wrapper)` |
 | `bcf_effects (draws of a bcf)` | `BcfModel.bcf_effects` | `BcfModel#bcf_effects` | `bcf_effects(::BartBcfModel)` | `BcfModel::bcf_effects` | `bcf_effects(bcf)` |
@@ -330,6 +330,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_get_posterior (multiclass)` | `MulticlassModel.bartMachineGetPosterior` | `MulticlassModel.bartMachineGetPosterior` | `MulticlassModel.bartMachineGetPosterior` | `MulticlassModel::bartMachineGetPosterior` | `MulticlassModel.bartMachineGetPosterior` |
 | `bart_predict_for_test_data (multiclass)` | `MulticlassModel.bartPredictForTestData` | `MulticlassModel.bartPredictForTestData` | `MulticlassModel.bartPredictForTestData` | `MulticlassModel::bartPredictForTestData` | `MulticlassModel.bartPredictForTestData` |
 | `summary.bartMachine (new_data)` | `newData` (option) | `NewData` (option) | `HeldOutData` | `newData` (option) | `HeldOutData` |
+| `summary.bartMachine (sampling_error)` | `BartMachine.summaryValues` | `BartModel.summaryValues` | `BartModel.summaryValues` | `Model::summaryValues` | `BartModel.summaryValues` |
 | `predict.bartMachineCausal (draws)` | `CausalModel.predict` | `WrapperModel.predict` | `WrapperModel.predictCausal` | `WrapperModel::predictCausal` | `WrapperModel.predictCausal` |
 | `predict.bartMachineHurdle (draws)` | `HurdleModel.predict` | `WrapperModel.predict` | `WrapperModel.predictHurdle` | `WrapperModel::predictHurdle` | `WrapperModel.predictHurdle` |
 | `bcf_effects (draws of a bcf)` | `BcfModel.bcfEffects` | `BcfModel.bcfEffects` | `BcfModel.bcfEffects` | `BcfModel::bcfEffects` | `BcfModel.bcfEffects` |
@@ -469,6 +470,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_get_posterior (multiclass)` | `MulticlassModel.BartMachineGetPosterior` | `MulticlassModel.BartMachineGetPosterior` | `predict, draws (multiclass)` |
 | `bart_predict_for_test_data (multiclass)` | `MulticlassModel.BartPredictForTestData` | `MulticlassModel.BartPredictForTestData` | `bart_predict_for_test_data (multiclass)` |
 | `summary.bartMachine (new_data)` | `HeldOutData` | `HeldOutData` | `bartmachine_summary` |
+| `summary.bartMachine (sampling_error)` | `BartModel.SummaryValues` | `Model.SummaryValues` | `bartmachine_summary` |
 | `predict.bartMachineCausal (draws)` | `WrapperModel.PredictCausal` | `WrapperModel.PredictCausal` | `predict, draws` |
 | `predict.bartMachineHurdle (draws)` | `WrapperModel.PredictHurdle` | `WrapperModel.PredictHurdle` | `predict, draws` |
 | `bcf_effects (draws of a bcf)` | `BcfModel.BcfEffects` | `BCFModel.BcfEffects` | `predict, draws` |

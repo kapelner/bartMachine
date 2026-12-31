@@ -7,7 +7,7 @@ namespace BartMachine;
 /// <param name="Classes">Multiclass: the classes; else empty.</param>
 /// <param name="MulticlassMethod">Multiclass: the method by R's name; else null.</param>
 /// <param name="Values">The numbers by R's names: "n", "p", "num_trees", "num_burn_in", "num_samples", "num_chains", "thin", "time_to_build" (seconds),
-/// "use_missing_data", "rhat", "k" (if it was sampled: mean and 95% interval); regression: "sig_sq_est", "sigsq_mean", "L1_err", "L2_err", "rmse", "PseudoRsq",
+/// "use_missing_data", "rhat", "sampling_error" (that of the mean prediction, as a share of the variance of the response; NaN with one chain, a censored response or a loaded model), "k" (if it was sampled: mean and 95% interval); regression: "sig_sq_est", "sigsq_mean", "L1_err", "L2_err", "rmse", "PseudoRsq",
 /// "normality_p_val", "zero_mean_p_val" (of a quantile instead of these from "L1_err" on "quantile", "prior_k", "check_loss", "PseudoR1", "share_below"); classification: "confusion_matrix", "misclassification_error"; with <see cref="HeldOutData"/> the held-out errors. NaN is R's NA. What the model does not know, as a loaded
 /// one its fit to the training data, is not there.</param>
 public sealed record SummaryValues(string Version, string PredType, string? RhatOf, IReadOnlyList<string> Classes, string? MulticlassMethod, NamedArrays Values)

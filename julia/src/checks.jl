@@ -210,11 +210,11 @@ with_held_out(list::NamedTuple, errors) = errors === nothing ? list : merge(list
 
 The numbers of [`summary`](@ref), unrounded, as a `NamedTuple`, for every kind of model. For the plain one they have the names of the list that R's `summary()` returns: `version`, `pred_type`, `rhat_of` (what
 `rhat` is of: `Symbol("f(x)")`, the largest split R-hat of f(x) at 50 training rows; `NaN` for a model read from a file), `n`, `p` (the features), `num_trees`, `num_burn_in`, `num_samples`, `num_chains`, `num_cores`, `thin`, `time_to_build`
-(seconds), `use_missing_data`, `rhat` and, if it was sampled, `k` (mean and 95% interval); for a regression `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`, `rmse`,
+(seconds), `use_missing_data`, `rhat`, `sampling_error` (that of the mean prediction, as a share of the variance of the response; `NaN` with one chain, a censored response or a model read from a file) and, if it was sampled, `k` (mean and 95% interval); for a regression `sig_sq_est`, `sigsq_mean`, `L1_err`, `L2_err`, `rmse`,
 `PseudoRsq`, `normality_p_val`, `zero_mean_p_val` (of a quantile model instead of these from `L1_err` on `quantile`, `prior_k`, `check_loss`, `PseudoR1` and `share_below`); for a classification `confusion_matrix` (3 × 3: the actual classes in rows, the target first, the shares of
 errors in the margins; `prob_rule_class` is its cut-off) and `misclassification_error`. What a model read from a file does not know is `NaN` or not there, as in R.
 
-A [`BartExtendedModel`](@ref) has the same; an ordinal one has no `rhat`. A `BartMulticlassModel` has `multiclass_method`, `classes`, `n`, `num_trees`, `num_burn_in`,
+A [`BartExtendedModel`](@ref) has the same; an ordinal one has neither `rhat` nor `sampling_error`. A `BartMulticlassModel` has `multiclass_method`, `classes`, `n`, `num_trees`, `num_burn_in`,
 `num_samples`, `time_to_build` and `confusion_matrix`.
 
 With `new_data`, rows that the model was not fitted to (this is not checked), and `new_y`, their responses, there are also `held_out_n` and, for a regression, `held_out_rmse` and

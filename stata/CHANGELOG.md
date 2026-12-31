@@ -9,6 +9,7 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
   effects, survival, competing risks, recurrent events, hurdle models and counts. `bart_machine_progress` shows how far the model is and how well its chains agree so far (`r(convergence)`,
   `r(sampling_error)`; not with `noconvergence`), `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` waits for it, makes it the current model and posts in `e()` what its
   command posts. `generate()` and `genfolds()` do not go with `nowait`.
+- The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `bartmachine_summary` stores the number in `r(sampling_error)`.
 - The checks of models of R 2.4.0, with R's numbers, text and plots: `check_calibration`, `log_predictive_density`, `check_posterior_predictive`, `check_survival_predictions`,
   `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, all in `help check_calibration`. Without an outcome they check the estimation sample out of fold, with one
   (`check_calibration y if !train`) new data. The tables are matrices in `r()`, and `generate(stub)` keeps what there is per observation. `check_posterior_predictive` has the statistics that R

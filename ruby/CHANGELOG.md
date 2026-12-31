@@ -8,6 +8,7 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - Models built in the background, as in R: `wait: false` of all the functions that build a model (`bart_machine` and its relatives, `bart_machine_cv`, and those for causal effects, survival,
   competing risks, recurrent events, hurdle models and counts) returns a `BartMachineBuild` at once. Its `bart_machine_progress` tells how far it is, with the convergence of the chains and the
   sampling error of the mean prediction so far, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
+- The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summary_values` has the number, `sampling_error`.
 - R's checks of fitted models, as methods of every class of models: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (its `statistics:` may be lambdas),
   `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`. A `ModelCheck` has R's tables as Hashes of columns, R's text (`puts check`,
   `text(digits:)`) and R's plots (`figure` or `figures`, and `plot`).
