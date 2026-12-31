@@ -386,6 +386,28 @@ func (cv *CVOptions) noise() (*C.bart_extended_options, error) {
 	return c, err
 }
 
+// noiseOf is noise if the engine's function for regressions with either kind of model is to be called, else nil.
+func (cv *CVOptions) noiseOf(y Response) (*C.bart_extended_options, error) {
+	if cv.VariancePriorSD != 0 && y.classification {
+		return nil, invalid("VariancePriorSD needs a numeric response")
+	}
+	if (cv.triesHeteroskedastic() || cv.VariancePriorSD != 0) && !y.classification { // the engine refuses the prior without heteroskedastic models
+		return cv.noise()
+	}
+	return nil, nil
+}
+
+// onlyExtended reports whether the settings of BartMachineExtendedCV are for BartMachineCV, whose model is an extended one then.
+func (cv *CVOptions) onlyExtended(y Response, opts *Options) (bool, error) {
+	if cv == nil || !cv.triesHeteroskedastic() || y.classification {
+		return false, nil
+	}
+	if (opts == nil || opts.ResponseTransform != LogTransform) && slices.Contains(cv.HeteroskedasticCVs, false) {
+		return false, invalid("the best model may be a plain one: use BartMachineCV")
+	}
+	return true, nil
+}
+
 func (s *session) cvOptions(cv *CVOptions, rows int) (*C.bart_cv_options, error) {
 	c := new(C.bart_cv_options)
 	C.bart_cv_options_default(c, C.sizeof_bart_cv_options)
@@ -495,6 +517,13 @@ type MulticlassCVFit struct {
 	CVResults
 }
 
+// A ClassesCVFit is what the build of BartMachineClassesCVNoWait gives.
+type ClassesCVFit struct {
+	// Model is a *Model for two classes, a *MulticlassModel for more.
+	Model AnyModel
+	CVResults
+}
+
 // fitCV runs a search: messages gives R's lines of the settings, before they are tried (stats nil) and of the chosen one, and fitMessages those of the model
 // that is built with it.
 func (s *session) fitCV(opts *Options, messages func(stats *C.bart_results, buffer *C.char, size *C.size_t) C.bart_status,
@@ -529,18 +558,12 @@ func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv 
 	if cv == nil {
 		cv = DefaultCVOptions()
 	}
-	if cv.VariancePriorSD != 0 && y.classification {
-		return nil, invalid("VariancePriorSD needs a numeric response")
-	}
-	var noise *C.bart_extended_options
-	if (cv.triesHeteroskedastic() || cv.VariancePriorSD != 0) && !y.classification { // the engine refuses the prior without heteroskedastic models
-		var err error
-		if noise, err = cv.noise(); err != nil {
-			return nil, err
-		}
+	noise, err := cv.noiseOf(y)
+	if err != nil {
+		return nil, err
 	}
 	var out *CVFit
-	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel) {
+	err = tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel) {
 		var model *C.bart_model
 		var extended *C.bart_extended // set instead of model if the chosen one is of this kind
 		var status C.bart_status
@@ -582,10 +605,11 @@ func BartMachineCV(ctx context.Context, x *Table, y Response, opts *Options, cv 
 // (CVOptions.Heteroskedastic). The errors of the settings are those of log(y), as in R, but LogDensityLoss is of the density of y; the predictions of the model are
 // on the scale of y. The other parts of extended models are not cross-validated.
 func BartMachineExtendedCV(ctx context.Context, x *Table, y Response, opts *Options, cv *CVOptions) (*ExtendedCVFit, error) {
-	if cv != nil && cv.triesHeteroskedastic() && !y.classification {
-		if (opts == nil || opts.ResponseTransform != LogTransform) && slices.Contains(cv.HeteroskedasticCVs, false) {
-			return nil, invalid("the best model may be a plain one: use BartMachineCV")
-		}
+	either, err := cv.onlyExtended(y, opts)
+	if err != nil {
+		return nil, err
+	}
+	if either {
 		fit, err := BartMachineCV(ctx, x, y, opts, cv)
 		if err != nil {
 			return nil, err
@@ -593,7 +617,7 @@ func BartMachineExtendedCV(ctx context.Context, x *Table, y Response, opts *Opti
 		return &ExtendedCVFit{Model: fit.Extended, CVResults: fit.CVResults}, nil
 	}
 	var out *ExtendedCVFit
-	err := tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel) {
+	err = tune(ctx, x, y, opts, cv, func(p *data, c *C.bart_cv_options, progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) (C.bart_status, useModel) {
 		var model *C.bart_extended
 		status := C.bart_fit_extended_cv(p.table, p.y, p.options, c, p.numThreads, progress, user, &model, stats)
 		return status, func(s *session, results CVResults, opts *Options, draw bool) error {
@@ -680,14 +704,10 @@ func BartMachineMulticlassCV(ctx context.Context, x *Table, labels []string, opt
 		}, func(progress C.bart_progress, user unsafe.Pointer, stats **C.bart_results) C.bart_status {
 			return C.bart_fit_multiclass_cv(p.table, p.codes, p.names, p.numClasses, p.options, p.multiclass, c, p.numThreads, progress, user, &model, stats)
 		}, func(Results) func(buffer *C.char, size *C.size_t) C.bart_status {
-			return func(buffer *C.char, size *C.size_t) C.bart_status {
-				return C.bart_multiclass_fit_messages(p.numClasses, p.multiclass, buffer, size)
-			}
+			return p.fitMessages
 		})
 		if model != nil {
-			fitted := newMulticlassModel(model, opts.NumThreads)
-			fitted.verbose = opts.Verbose
-			out = &MulticlassCVFit{Model: fitted, CVResults: cvResults(stats)}
+			out = &MulticlassCVFit{Model: fittedMulticlass(model, opts), CVResults: cvResults(stats)}
 		}
 		return err
 	})

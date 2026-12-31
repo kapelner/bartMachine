@@ -111,18 +111,20 @@ The documentation, with a guide and examples that are tests, is at <https://pkg.
 
 ## Building in the background
 
-R's `bartMachine(wait = FALSE)` is `BartMachineNoWait` (and `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait`), as it returns another type: a `BartMachineBuild`, at once, while
-threads of the engine build the model.
+R's `wait = FALSE` is a function of its own, as it returns another type: a `BartMachineBuild`, at once, while threads of the engine build the model. Every function that builds one has it, its name
+followed by `NoWait`: `BartMachineNoWait`, `BartMachineMulticlassNoWait`, `BartMachineCausalNoWait`, `BartMachineSurvivalNoWait`, `BartMachineCVNoWait`, ... `BartMachineWait` gives what the function without
+`NoWait` returns, a `*CVFit` for a cross-validation.
 
 ```go
 build, err := bartmachine.BartMachineNoWait(x, y, opts)
 now, err := build.BartMachineProgress()         // now.Progress, now.NumSamplesCompleted, now.TimeRemainingEstimate; fmt.Println(build)
+                                                // now.Convergence: R-hat and effective sizes so far; BartMachineProgressWith(false) in a loop, without them
 err = build.BartMachineStop()                   // enough: use the draws that there are
 model, err := build.BartMachineWait(ctx)        // a done ctx ends the waiting, not the build
 ```
 
-A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
-`BartMachineWait` returns an error. `Close` gives a build up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in, while
+propensity scores are estimated or during a cross-validation there is none, and `BartMachineWait` returns an error that says so. `Close` gives a build up.
 
 ## The assumptions about the noise, and a model as numbers
 

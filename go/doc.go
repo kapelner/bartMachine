@@ -40,7 +40,7 @@
 //   - Partial dependence: [Model.PdPlot].
 //   - Saving, and sharing models with other languages: [Model.BartMachineSave].
 //   - Stopping and progress: BartMachine (Context), Options (Progress).
-//   - Building in the background: [BartMachineNoWait], [BartMachineExtendedNoWait], [BartMachineOrdinalNoWait], [BartMachineBuild].
+//   - Building in the background: [BartMachineNoWait], [BartMachineCVNoWait] and the other functions that end in NoWait, [BartMachineBuild], [BuildProgress].
 //   - Causal effects, survival, competing risks, recurrent events, hurdle models and counts: [BartMachineCausal], [BartMachineSurvival], [BartMachineHurdle], [BartMachineCount].
 //   - A linear part, random intercepts, censored and ordinal responses, unequal noise: [BartMachineExtended], [BartMachineOrdinal].
 //   - Bayesian causal forests: [BartMachineBcf].
