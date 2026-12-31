@@ -149,13 +149,6 @@ jobs:
         run: python -m pip install ./python pandas matplotlib scipy nbconvert ipykernel
       - name: Make the notebook, run it in place, compare its numbers with R's
         run: python python/docs/check_vignette.py
-      - name: TEMPORARY, the guide
-        run: |
-          python python/docs/make_guide_notebook.py python/docs/guide.ipynb && python -m pip install scikit-learn && python -m nbconvert --to notebook --execute --inplace python/docs/guide.ipynb
-      - uses: actions/upload-artifact@v7
-        with:
-          name: guide-python
-          path: python/docs/guide.ipynb
       - name: Collect the page source
         run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" python/docs/vignette.ipynb
       - uses: actions/upload-artifact@v7
@@ -190,13 +183,6 @@ jobs:
       - name: Run the vignette (scripts/build_vignette.mjs), compare its numbers with R's
         working-directory: javascript
         run: python3 scripts/check_vignette.py
-      - name: TEMPORARY, the guide
-        run: |
-          cd javascript && node scripts/build_readme.mjs
-      - uses: actions/upload-artifact@v7
-        with:
-          name: guide-javascript
-          path: javascript/README.md
       - name: Collect the page sources and figures
         run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" javascript/docs/vignette.md javascript/docs/vignette_theory.md
       - uses: actions/upload-artifact@v7
@@ -321,13 +307,6 @@ jobs:
       - name: Run the vignette (guide/build_vignette.rb), compare its numbers with R's
         working-directory: ruby
         run: python3 guide/check_vignette.py
-      - name: TEMPORARY, the guide
-        run: |
-          cd ruby && bundle exec ruby -Ilib guide/build.rb
-      - uses: actions/upload-artifact@v7
-        with:
-          name: guide-ruby
-          path: ruby/guide/guide.md
       - name: Collect the page sources and figures
         run: python3 -c "$COLLECT" "$RUNNER_TEMP/vignette-artifact" ruby/guide/vignette.md ruby/guide/vignette_theory.md
       - uses: actions/upload-artifact@v7
