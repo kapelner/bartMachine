@@ -6,7 +6,7 @@
 #   weights    the variances held at given values, only the mean forest sampled (diagnostics.patch): those of the hetero fit itself, those of the fit with the good start,
 #              the hetero fit's with their range cut to a factor of 100 (in variance)
 #   prior      variance_prior_sd 0.3 and 0.75, 5 variance trees, k = 1 and 0.5, 200 mean trees, a floor of 0.01 sigma_0
-#   scale      log(y)
+#   scale      log(y): rmse is that of the median exp(E f), rmse_mean that of the mean E exp(f + s^2 / 2), which predict() gives with response_transform = "log"
 #   other      stochtree, constant and with a variance forest, from a root and from its grow-from-root start
 # Data sets: auction_verification with all of them; others with the main ones.
 # Usage, from the root: study.R <library with floor_prototype.patch and diagnostics.patch> <library of hetero-mean-first> <data directory of variance_prior_sd/fetch.R> <out> <shard> <shards> [processes] [replicates]
@@ -17,17 +17,21 @@ dir.create(out_dir, showWarnings = FALSE, recursive = TRUE); script_dir <- tempf
 sets <- c("auction_verification", "video_transcoding", "fps_benchmark", "naval_propulsion_plant", "socmob", "kings_county", "superconductivity", "energy_efficiency", "diamonds", "abalone")
 S <- function(name, what = "hetero", burn = 250, all = FALSE, ...) list(name = name, what = what, burn = burn, all = all, more = list(...))
 settings <- list(
-  S("constant", "constant", all = TRUE), S("constant, 2500", "constant", 2500, TRUE), S("constant, 25000", "constant", 25000), S("constant, 200 trees", "constant", 2500, num_trees = 200),
+  S("constant", "constant", all = TRUE), S("constant, 2500", "constant", 2500, TRUE), S("constant, 25000", "constant", 25000, TRUE), S("constant, 200 trees", "constant", 2500, num_trees = 200),
   S("hetero", all = TRUE), S("hetero, another seed", all = TRUE, seed = 5000), S("hetero, 2500", burn = 2500, all = TRUE), S("hetero, 25000", burn = 25000, all = TRUE), S("hetero, 100000", burn = 100000),
   S("good start, 250", "first", 250, TRUE), S("good start, 2500", "first", 2500, TRUE), S("good start, 25000", "first", 25000, TRUE), S("good start, 100000", "first", 100000),
-  S("held at its own", "held_own", 2500, TRUE), S("held at the good start's", "held_good", 2500, TRUE), S("held at its own, range 100", "held_cut", 2500, TRUE),
+  S("held at its own", "held_own", 2500, TRUE), S("held at the good start's", "held_good", 2500, TRUE), S("held at its own, 25000", "held_own", 25000), S("held at its own, range 100", "held_cut", 2500, TRUE),
   S("sd 0.75", variance_prior_sd = 0.75), S("sd 0.3", variance_prior_sd = 0.3, all = TRUE), S("5 variance trees", num_variance_trees = 5), S("k 1", k = 1), S("k 1, 2500", burn = 2500, k = 1), S("k 0.5, 2500", burn = 2500, k = 0.5),
   S("200 trees, 2500", burn = 2500, num_trees = 200), S("floor 0.01", "floor"), S("floor 0.01, 2500", "floor", 2500), S("floor 0.1, 2500", "floor0.1", 2500),
   S("change_any_node, 2500", burn = 2500, change_any_node = TRUE), S("not sparse", sparse = FALSE), S("not sparse, 2500", burn = 2500, sparse = FALSE),
-  S("log(y), constant", "log_constant", all = TRUE), S("log(y), hetero", "log_hetero", all = TRUE), S("log(y), constant, 2500", "log_constant", 2500), S("log(y), hetero, 2500", "log_hetero", 2500),
+  S("log(y), constant", "log_constant", all = TRUE), S("log(y), hetero", "log_hetero", all = TRUE), S("log(y), constant, 2500", "log_constant", 2500, TRUE), S("log(y), hetero, 2500", "log_hetero", 2500, TRUE),
+  S("log(y), hetero, floor 0.01", "log_floor", all = TRUE), S("log(y), hetero, floor 0.01, 2500", "log_floor", 2500, TRUE), S("log(y), hetero, 25000", "log_hetero", 25000),
   S("stochtree constant", "st_constant", 2500), S("stochtree hetero", "st_hetero", 2500), S("stochtree hetero, warm", "st_hetero_warm", 250), S("stochtree constant, warm", "st_constant_warm", 250))
 jobs <- do.call(rbind, lapply(sets, function(s) expand.grid(rep = seq_len(reps), i = which(s == sets[1] | vapply(settings, function(x) x$all, NA)), set = s, stringsAsFactors = FALSE)))
-cost <- vapply(settings, function(s) s$burn, 0); jobs <- jobs[order(-cost[jobs$i], jobs$i, jobs$set, jobs$rep), ]; jobs <- jobs[seq(shard, nrow(jobs), by = shards), ]
+cost <- vapply(settings, function(s) s$burn, 0); jobs <- jobs[order(-cost[jobs$i], jobs$i, jobs$set, jobs$rep), ]
+names_of <- vapply(settings, `[[`, "", "name")
+jobs <- jobs[!(jobs$set == "socmob" & startsWith(names_of[jobs$i], "log")) & grepl(Sys.getenv("ONLY", "."), names_of[jobs$i]), ]  # socmob has responses of 0. ONLY: a regular expression of the settings (the second run)
+jobs <- jobs[seq(shard, nrow(jobs), by = shards), ]
 
 make_data <- function(set, rep) {  # the split of hetero_noise_collapse/study.R
   id <- paste0("real-ctr23_", set); set.seed(100000L + 1000L * rep + sum(utf8ToInt(id))); d <- readRDS(file.path(data_dir, paste0("ctr23_", set, ".rds")))
@@ -50,7 +54,7 @@ run <- function(d, s, seed) {  # in a process of its own: which library is loade
       mean_forest_params = list(num_trees = 50)), if (hetero) list(variance_forest_params = list(num_trees = 50))))
     test <- list(f = m$y_hat_test, s = if (hetero) sqrt(m$sigma2_x_hat_test) else matrix(sqrt(m$sigma2_global_samples), nrow(m$y_hat_test), ncol(m$y_hat_test), byrow = TRUE)); inside <- list(f = m$y_hat_train, s = if (hetero) sqrt(m$sigma2_x_hat_train) else matrix(sqrt(m$sigma2_global_samples), nrow(m$y_hat_train), ncol(m$y_hat_train), byrow = TRUE))
   } else {
-    if (startsWith(s$what, "floor")) Sys.setenv(BART_NOISE_FLOOR = if (s$what == "floor") 0.01 else 0.1)
+    if (grepl("floor", s$what)) Sys.setenv(BART_NOISE_FLOOR = if (s$what == "floor0.1") 0.1 else 0.01)
     if (startsWith(s$what, "held")) {
       v <- if (s$what == "held_good") rowMeans(draws(fit(hetero = TRUE, constant_variance_share = 0.5), tr, TRUE)$s^2) else rowMeans(draws(fit(hetero = TRUE), tr, TRUE)$s^2)
       if (s$what == "held_cut") v <- pmax(v, max(v) / 100)
@@ -59,13 +63,13 @@ run <- function(d, s, seed) {  # in a process of its own: which library is loade
       Sys.setenv(BART_HOLD_VARIANCE = file)
     }
     m <- if (s$what == "first") fit(hetero = TRUE, constant_variance_share = 0.5) else fit(hetero = hetero); Sys.unsetenv(c("BART_NOISE_FLOOR", "BART_HOLD_VARIANCE"))
-    test <- draws(m, te, hetero); inside <- draws(m, tr, hetero); acceptance <- mean(unlist(lapply(engine$get_mh_acceptance_reject(m)[["a_r_after_burn_in"]], mean))); nodes <- mean(engine$bart_tree_shapes_cpp(m$fit$forest)$num_nodes)
+    test <- draws(m, te, hetero); inside <- draws(m, tr, hetero); if (grepl("floor", s$what)) { more <- (if (s$what == "floor0.1") 0.1 else 0.01)^2 * m$fit$augmented$variance_base * diff(range(y[tr]))^2; test$s <- sqrt(test$s^2 + more); inside$s <- sqrt(inside$s^2 + more) }; acceptance <- mean(unlist(lapply(engine$get_mh_acceptance_reject(m)[["a_r_after_burn_in"]], mean))); nodes <- mean(engine$bart_tree_shapes_cpp(m$fit$forest)$num_nodes)
   }
   secs <- proc.time()[["elapsed"]] - secs; f <- test$f; sd <- test$s; truth <- d$y[te]; set.seed(seed); z <- f + sd * rnorm(length(f)); l <- dnorm(y[te], f, sd, log = TRUE); top <- apply(l, 1, max); ln <- top + log(rowMeans(exp(l - top)))
-  if (logged) { ln <- ln - y[te]; z <- exp(z); y_hat <- rowMeans(exp(f + sd^2 / 2)) } else y_hat <- rowMeans(f)
+  if (logged) { ln <- ln - y[te]; z <- exp(z); y_hat <- exp(rowMeans(f)); y_mean <- rowMeans(exp(f + sd^2 / 2)) } else y_hat <- y_mean <- rowMeans(f)
   large <- truth > quantile(d$y[tr], 0.75); chain <- rep(1:4, each = ncol(f) / 4); r <- y_hat - truth; held <- startsWith(s$what, "held"); q <- apply(z, 1, quantile, c(0.025, 0.975))
-  data.frame(rmse = sqrt(mean(r^2)), rmse_large = sqrt(mean(r[large]^2)), rmse_other = sqrt(mean(r[!large]^2)), rmse_train = sqrt(mean(((if (logged) rowMeans(exp(inside$f + inside$s^2 / 2)) else rowMeans(inside$f)) - d$y[tr])^2)),
-    rmse_chain = mean(sapply(1:4, function(c) sqrt(mean(((if (logged) rowMeans(exp(f[, chain == c] + sd[, chain == c]^2 / 2)) else rowMeans(f[, chain == c])) - truth)^2)))),
+  data.frame(rmse = sqrt(mean(r^2)), rmse_mean = sqrt(mean((y_mean - truth)^2)), max_s = max(sd) / sd(y[tr]), rmse_large = sqrt(mean(r[large]^2)), rmse_other = sqrt(mean(r[!large]^2)), rmse_train = sqrt(mean(((if (logged) exp(rowMeans(inside$f)) else rowMeans(inside$f)) - d$y[tr])^2)),
+    rmse_chain = mean(sapply(1:4, function(c) sqrt(mean(((if (logged) exp(rowMeans(f[, chain == c])) else rowMeans(f[, chain == c])) - truth)^2)))),
     crps = if (held) NA else mean(crps_sample(z, truth)), cover = if (held) NA else 100 * mean(q[1, ] <= truth & truth <= q[2, ]), ln = if (held) NA else mean(ln), ln_train = if (held) NA else mean(colMeans(dnorm(y[tr], inside$f, inside$s, log = TRUE))) - if (logged) mean(y[tr]) else 0,
     s_large = median(sd[large, ]), s_other = median(sd[!large, ]), rhat = median(rhat(f)), rhat_large = median(rhat(f[large, ])), acceptance = acceptance, nodes = nodes, sd_y = sd(d$y[tr]), secs = secs, nonfinite = sum(!is.finite(f)) + sum(!is.finite(sd)))
 }
