@@ -1,4 +1,4 @@
-# TEMPORARY: the crashes of php, csharp and go on Windows. Removed before this branch is handed back.
+# TEMPORARY: the crashes of php, csharp and go on Windows. Removed before this branch is handed back. Second run: without extern "C" in bart_c.cpp
 name: tmp-background-diagnostic
 on:
   push:
