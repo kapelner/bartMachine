@@ -45,8 +45,8 @@
 # report (NEAR_MATCH_NOTES): BART never accepts a birth that leaves a child with fewer than 5 records (its bd.cpp);
 # BayesTree's tree prior grows a node of fewer than 5 records with probability 0.001 alpha / (1 + d)^beta; stochtree
 # centres f at the mean of y (standardize = FALSE diverges in 0.4.5) and its probit at qnorm(mean(y)). Split values
-# also differ (a grid of 100 cuts in BART, dbarts and BayesTree; continuous in flexBART; the node's distinct values in
-# bartMachine): a difference of the proposal, tolerated as before.
+# also differ (a grid of 100 cuts in BART, dbarts and BayesTree; continuous in flexBART; uniform over the node's range in
+# stochtree; the node's distinct values in bartMachine): a difference of the proposal, tolerated as before.
 NEAR_MATCH_NOTES <- c(
   bart = "BART never accepts a split that leaves a child with fewer than 5 records (fixed in its C++)",
   bayestree = "BayesTree's tree prior grows a node of fewer than 5 records with probability 0.001 alpha / (1 + depth)^beta",
