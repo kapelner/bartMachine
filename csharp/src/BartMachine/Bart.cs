@@ -247,7 +247,7 @@ public static unsafe partial class Bart
         BartModel.Fit(data, response, options, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
     /// <summary><see cref="BartMachine"/> in the background (R's <c>bartMachine(wait = FALSE)</c>): returns at once, while threads of the engine build the model. It has a name of
-    /// its own as it returns another type. There is none for three or more classes, cross-validation, causal forests and the models built on the fits.</summary>
+    /// its own as it returns another type. Every other method that builds a model has one too.</summary>
     /// <param name="data">The predictors, which the engine copies.</param>
     /// <param name="response">What to predict, one value per row.</param>
     /// <param name="options">The settings; null for the defaults.</param>
@@ -304,6 +304,22 @@ public static unsafe partial class Bart
         int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false) =>
         BartModel.FitCv(data, response, options, cvOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
 
+    /// <summary><c>BartMachineCV</c> in the background, as <see cref="BartMachineNoWait"/>. A stop while it cross-validates leaves no
+    /// model; one after that only shortens the last model.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">Numbers or two classes, one value per row.</param>
+    /// <param name="options">The settings that the cross-validation does not choose; null for the defaults.</param>
+    /// <param name="cvOptions">The settings to try, the folds, the loss and the search; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <param name="printTreeIllustrations">Whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees
+    /// side by side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow,
+    /// and there are as many files as samples: use it with few trees and samples. Of the model that is built.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model and what the cross-validation found.</returns>
+    public static BartMachineBuild<CvFit<BartModel>> BartMachineCVNoWait(BartData data, Response response, BartOptions? options = null, CvOptions? cvOptions = null,
+        int numThreads = 0, bool verbose = false, bool printTreeIllustrations = false) =>
+        BartModel.StartCv(data, response, options, cvOptions, numThreads, verbose, printTreeIllustrations, fit => fit);
+
     /// <summary><see cref="Bart.BartMachine"/> on a thread of its own.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">What to predict, one value per row.</param>
@@ -335,6 +351,18 @@ public static unsafe partial class Bart
         CancellationToken cancellationToken = default, bool verbose = false) =>
         MulticlassModel.Fit(data, response, options, multiclassOptions, numThreads, progress, cancellationToken, verbose);
 
+    /// <summary><see cref="BartMachineMulticlass"/> in the background, as <see cref="BartMachineNoWait"/>.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response"><see cref="Response.Classes(IEnumerable{string}, string?)"/> of three or more classes.</param>
+    /// <param name="options">The settings of the fits; null for the defaults.</param>
+    /// <param name="multiclassOptions">The method and its settings; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model.</returns>
+    public static BartMachineBuild<MulticlassModel> BartMachineMulticlassNoWait(BartData data, Response response, BartOptions? options = null,
+        MulticlassOptions? multiclassOptions = null, int numThreads = 0, bool verbose = false) =>
+        MulticlassModel.Start(data, response, options, multiclassOptions, numThreads, verbose);
+
     /// <summary>R's bartMachineCV() for three or more classes: tries every combination of numbers of trees, k and alpha by cross-validation and builds the model of
     /// all rows with the best one. The other values of <see cref="CvOptions"/> and the searches are for regression and two classes. The models of the folds have
     /// the settings of the model that is then built, so k is fixed unless <see cref="BartOptions.SampleK"/> is true.</summary>
@@ -353,6 +381,20 @@ public static unsafe partial class Bart
         CancellationToken cancellationToken = default, bool verbose = false) =>
         MulticlassModel.FitCv(data, response, options, multiclassOptions, cvOptions, numThreads, progress, cancellationToken, verbose);
 
+    /// <summary><see cref="BartMachineMulticlassCV"/> in the background, as <see cref="BartMachineNoWait"/>. A stop while it cross-validates leaves no
+    /// model; one after that only shortens the last model.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response"><see cref="Response.Classes(IEnumerable{string}, string?)"/> of three or more classes.</param>
+    /// <param name="options">The settings that the cross-validation does not choose; null for the defaults.</param>
+    /// <param name="multiclassOptions">The method and its settings; null for the defaults.</param>
+    /// <param name="cvOptions">The settings to try, the folds and the loss; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model and what the cross-validation found.</returns>
+    public static BartMachineBuild<CvFit<MulticlassModel>> BartMachineMulticlassCVNoWait(BartData data, Response response, BartOptions? options = null,
+        MulticlassOptions? multiclassOptions = null, CvOptions? cvOptions = null, int numThreads = 0, bool verbose = false) =>
+        MulticlassModel.StartCv(data, response, options, multiclassOptions, cvOptions, numThreads, verbose);
+
     /// <summary><c>BartMachineCV</c> of a model of log(y): the options must have <see cref="ResponseTransform.Log"/>, unless all models to try are heteroskedastic
     /// (<see cref="CvOptions.Heteroskedastic"/>). The errors of the settings are those of log(y), as in R, but <see cref="CvLoss.LogDensity"/> is of the density
     /// of y; the predictions of the model are on the scale of y. The other parts of <see cref="ExtendedOptions"/> are not cross-validated.</summary>
@@ -370,6 +412,21 @@ public static unsafe partial class Bart
     public static CvFit<ExtendedModel> BartMachineExtendedCV(BartData data, Response response, BartOptions options, CvOptions? cvOptions = null,
         int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false) =>
         ExtendedModel.FitCv(data, response, options, cvOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations);
+
+    /// <summary><see cref="BartMachineExtendedCV"/> in the background, as <see cref="BartMachineNoWait"/>. A stop while it cross-validates leaves no
+    /// model; one after that only shortens the last model.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">Numbers above 0, one per row.</param>
+    /// <param name="options">The settings that the cross-validation does not choose, with <see cref="ResponseTransform.Log"/>.</param>
+    /// <param name="cvOptions">The settings to try, the folds and the search; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <param name="printTreeIllustrations">Whether to also draw the trees to PNG files in the working directory, a file per posterior sample with its trees
+    /// side by side, as <see cref="BartMachineExtended"/> does.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model and what the cross-validation found.</returns>
+    public static BartMachineBuild<CvFit<ExtendedModel>> BartMachineExtendedCVNoWait(BartData data, Response response, BartOptions options, CvOptions? cvOptions = null,
+        int numThreads = 0, bool verbose = false, bool printTreeIllustrations = false) =>
+        ExtendedModel.StartCv(data, response, options, cvOptions, numThreads, verbose, printTreeIllustrations);
 
     /// <summary>Builds a model of numbers or two classes with at least one of the parts of <see cref="ExtendedOptions"/>, or with <see cref="ResponseTransform.Log"/> in the
     /// options, which combines with all of them but censoring, or with <see cref="BartOptions.Quantile"/>, which combines with linear covariates and random intercepts,
@@ -429,6 +486,20 @@ public static unsafe partial class Bart
         CancellationToken cancellationToken = default, bool verbose = false) =>
         WrapperModel.FitCausal(covariates, treatment, y, options, wrapperOptions, numThreads, progress, cancellationToken, verbose);
 
+    /// <summary><see cref="BartMachineCausal"/> in the background, as <see cref="BartMachineNoWait"/>. A stop while the propensity scores are estimated leaves
+    /// no model; one after that only shortens the outcome model.</summary>
+    /// <param name="covariates">The covariates.</param>
+    /// <param name="treatment">0 or 1 per row.</param>
+    /// <param name="y">The response.</param>
+    /// <param name="options">The settings of the fits (classification is not one of them; Sparse is false here unless it is given); null for the defaults.</param>
+    /// <param name="wrapperOptions">The settings of the model; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model.</returns>
+    public static BartMachineBuild<WrapperModel> BartMachineCausalNoWait(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y,
+        BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0, bool verbose = false) =>
+        WrapperModel.StartCausal(covariates, treatment, y, options, wrapperOptions, numThreads, verbose);
+
     /// <summary>Survival (R's bart_machine_survival()): a discrete-time BART model of the hazard on a grid of times.</summary>
     /// <param name="covariates">The covariates.</param>
     /// <param name="time">The positive time of every row.</param>
@@ -444,6 +515,19 @@ public static unsafe partial class Bart
         BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null,
         CancellationToken cancellationToken = default, bool verbose = false) =>
         WrapperModel.FitSurvival(covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary><see cref="BartMachineSurvival"/> in the background, as <see cref="BartMachineNoWait"/>.</summary>
+    /// <param name="covariates">The covariates.</param>
+    /// <param name="time">The positive time of every row.</param>
+    /// <param name="events">1 for an event, 0 for censoring, per row.</param>
+    /// <param name="options">The settings of the fit; null for the defaults.</param>
+    /// <param name="wrapperOptions">The settings of the model, such as <see cref="WrapperOptions.NumTimePoints"/>; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model.</returns>
+    public static BartMachineBuild<WrapperModel> BartMachineSurvivalNoWait(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events,
+        BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0, bool verbose = false) =>
+        WrapperModel.StartSurvival(covariates, time, events, options, wrapperOptions, numThreads, verbose);
 
     /// <summary>Competing risks (R's bart_machine_competing_risks()): a discrete-time BART model of the cause-specific hazards on a grid of times.</summary>
     /// <param name="covariates">The covariates.</param>
@@ -461,6 +545,19 @@ public static unsafe partial class Bart
         CancellationToken cancellationToken = default, bool verbose = false) =>
         WrapperModel.FitCompetingRisks(covariates, time, events, options, wrapperOptions, numThreads, progress, cancellationToken, verbose);
 
+    /// <summary><see cref="BartMachineCompetingRisks"/> in the background, as <see cref="BartMachineNoWait"/>.</summary>
+    /// <param name="covariates">The covariates.</param>
+    /// <param name="time">The positive time of every row.</param>
+    /// <param name="events">The type of event, 1, 2, ..., or 0 for censoring, per row; at least two types.</param>
+    /// <param name="options">The settings of the fits; null for the defaults.</param>
+    /// <param name="wrapperOptions">The settings of the model, such as <see cref="WrapperOptions.NumTimePoints"/>; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model.</returns>
+    public static BartMachineBuild<WrapperModel> BartMachineCompetingRisksNoWait(BartData covariates, IReadOnlyList<double> time, IReadOnlyList<int> events,
+        BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0, bool verbose = false) =>
+        WrapperModel.StartCompetingRisks(covariates, time, events, options, wrapperOptions, numThreads, verbose);
+
     /// <summary>Recurrent events (R's bart_machine_recurrent()): a BART model of the intensity of events given the history of each subject.</summary>
     /// <param name="covariates">The covariates, a row per subject.</param>
     /// <param name="eventTimes">The times of the events of every subject, increasing and not after its end time; empty for none.</param>
@@ -476,6 +573,19 @@ public static unsafe partial class Bart
         IReadOnlyList<double> endTime, BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false) =>
         WrapperModel.FitRecurrent(covariates, eventTimes, endTime, options, wrapperOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary><see cref="BartMachineRecurrent"/> in the background, as <see cref="BartMachineNoWait"/>.</summary>
+    /// <param name="covariates">The covariates, a row per subject.</param>
+    /// <param name="eventTimes">The times of the events of every subject, increasing and not after its end time; empty for none.</param>
+    /// <param name="endTime">The end of the observation of every subject.</param>
+    /// <param name="options">The settings of the fit; null for the defaults.</param>
+    /// <param name="wrapperOptions">The settings of the model, such as <see cref="WrapperOptions.NumTimePoints"/>; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model.</returns>
+    public static BartMachineBuild<WrapperModel> BartMachineRecurrentNoWait(BartData covariates, IReadOnlyList<IReadOnlyList<double>> eventTimes, IReadOnlyList<double> endTime,
+        BartOptions? options = null, WrapperOptions? wrapperOptions = null, int numThreads = 0, bool verbose = false) =>
+        WrapperModel.StartRecurrent(covariates, eventTimes, endTime, options, wrapperOptions, numThreads, verbose);
 
     /// <summary>
     /// A hurdle model (R's bart_machine_hurdle()) of a response that is zero or positive: a BART model of whether it is zero and one of its positive values.
@@ -493,6 +603,18 @@ public static unsafe partial class Bart
         WrapperOptions? wrapperOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
         bool verbose = false) =>
         WrapperModel.FitHurdle(covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary><see cref="BartMachineHurdle"/> in the background, as <see cref="BartMachineNoWait"/>.</summary>
+    /// <param name="covariates">The covariates.</param>
+    /// <param name="y">The response, not negative, with zeros and at least 5 positive values.</param>
+    /// <param name="options">The settings of the fits; null for the defaults.</param>
+    /// <param name="wrapperOptions">The settings of the model; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model.</returns>
+    public static BartMachineBuild<WrapperModel> BartMachineHurdleNoWait(BartData covariates, IReadOnlyList<double> y, BartOptions? options = null,
+        WrapperOptions? wrapperOptions = null, int numThreads = 0, bool verbose = false) =>
+        WrapperModel.StartHurdle(covariates, y, options, wrapperOptions, numThreads, verbose);
 
     /// <summary>
     /// Poisson or negative binomial regression of counts with log-linear BART (Murray 2021; R's bart_machine_count()): the logarithm of the rate is a sum of trees, and
@@ -513,6 +635,19 @@ public static unsafe partial class Bart
         bool verbose = false) =>
         WrapperModel.FitCount(covariates, y, options, wrapperOptions, numThreads, progress, cancellationToken);
 
+    /// <summary><see cref="BartMachineCount"/> in the background, as <see cref="BartMachineNoWait"/>.</summary>
+    /// <param name="covariates">The covariates.</param>
+    /// <param name="y">The counts: whole numbers, not negative and not all 0.</param>
+    /// <param name="options">The settings of the fit; null for the defaults. A count model does not have SampleK = true, NumWarmStart, DispersedStarts and the settings of the
+    /// error variance (Q, Nu, VarianceEstimate, SigSqEst).</param>
+    /// <param name="wrapperOptions">Family, Exposure, PriorSd, DispersionPrior and ConfLevel; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model.</returns>
+    public static BartMachineBuild<WrapperModel> BartMachineCountNoWait(BartData covariates, IReadOnlyList<double> y, BartOptions? options = null,
+        WrapperOptions? wrapperOptions = null, int numThreads = 0, bool verbose = false) =>
+        WrapperModel.StartCount(covariates, y, options, wrapperOptions, numThreads, verbose);
+
     /// <summary>Builds a Bayesian causal forest, R's bart_machine_bcf().</summary>
     /// <param name="covariates">The covariates, without missing values and without a column named "propensity".</param>
     /// <param name="treatment">0 or 1 per row, both present.</param>
@@ -528,6 +663,20 @@ public static unsafe partial class Bart
         BcfOptions? bcfOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
         bool verbose = false) =>
         BcfModel.Fit(covariates, treatment, y, options, bcfOptions, numThreads, progress, cancellationToken, verbose);
+
+    /// <summary><see cref="BartMachineBcf"/> in the background, as <see cref="BartMachineNoWait"/>. A stop while the propensity scores are estimated leaves
+    /// no model; one after that only shortens the outcome model.</summary>
+    /// <param name="covariates">The covariates, without missing values and without a column named "propensity".</param>
+    /// <param name="treatment">0 or 1 per row, both present.</param>
+    /// <param name="y">The response.</param>
+    /// <param name="options">The settings of the forest of mu and of the sampler; null for <see cref="BcfModel.DefaultOptions"/>, from which others should start.</param>
+    /// <param name="bcfOptions">The settings of the forest of the effect, the propensity scores and the average effects; null for the defaults.</param>
+    /// <param name="numThreads">The most threads the engine uses.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model.</returns>
+    public static BartMachineBuild<BcfModel> BartMachineBcfNoWait(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y,
+        BartOptions? options = null, BcfOptions? bcfOptions = null, int numThreads = 0, bool verbose = false) =>
+        BcfModel.Start(covariates, treatment, y, options, bcfOptions, numThreads, verbose);
 
     /// <summary>Reads a model file of any kind: a <see cref="BartModel"/> for regression and classification, a <see cref="WrapperModel"/> for the models built on
     /// the fits, a <see cref="MulticlassModel"/> for three or more classes, an <see cref="ExtendedModel"/> for those with more than trees, a

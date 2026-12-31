@@ -106,7 +106,18 @@ public sealed unsafe class BcfModel : ISavedModel
     /// <summary><see cref="Bart.BartMachineBcf"/>.</summary>
     internal static BcfModel Fit(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options = null,
         BcfOptions? bcfOptions = null, int numThreads = 0, IProgress<double>? progress = null, CancellationToken cancellationToken = default,
-        bool verbose = false)
+        bool verbose = false) =>
+        new(FitOrStart(false, covariates, treatment, y, options, bcfOptions, numThreads, progress, cancellationToken, verbose));
+
+    /// <summary><see cref="Bart.BartMachineBcfNoWait"/>.</summary>
+    internal static BartMachineBuild<BcfModel> Start(BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options, BcfOptions? bcfOptions,
+        int numThreads, bool verbose) =>
+        new(FitOrStart(true, covariates, treatment, y, options, bcfOptions, numThreads, null, default, verbose), verbose,
+            done => new BcfModel(Builds.Take(result => Native.bart_build_bcf(done, result))));
+
+    /// <summary>The engine's model or, with start, its build.</summary>
+    private static nint FitOrStart(bool start, BartData covariates, IReadOnlyList<double> treatment, IReadOnlyList<double> y, BartOptions? options, BcfOptions? bcfOptions,
+        int numThreads, IProgress<double>? progress, CancellationToken cancellationToken, bool verbose)
     {
         ArgumentNullException.ThrowIfNull(covariates);
         double[] z = treatment.ToArray();
@@ -124,13 +135,14 @@ public sealed unsafe class BcfModel : ISavedModel
                     nint result;
                     fixed (double* zs = z)
                     {
-                        int status = Native.bart_fit_bcf(table, zs, response, o, b, Bart.Threads(numThreads), run.Progress, user, &result);
+                        int status = start ? Native.bart_fit_bcf_start(table, zs, response, o, b, Bart.Threads(numThreads), &result)
+                            : Native.bart_fit_bcf(table, zs, response, o, b, Bart.Threads(numThreads), run.Progress, user, &result);
                         handle = result;
                         return status;
                     }
                 });
             }));
-        return new BcfModel(handle);
+        return handle;
     }
 
     internal static double[]? Scores(IReadOnlyList<double>? scores, int rows) => scores == null || scores.Count == rows ? scores?.ToArray()

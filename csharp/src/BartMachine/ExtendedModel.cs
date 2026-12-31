@@ -228,12 +228,55 @@ public sealed unsafe class ExtendedModel : ISavedModel
         return Building(build, verbose, printTreeIllustrations);
     }
 
-    private static BartMachineBuild<ExtendedModel> Building(nint build, bool verbose, bool printTreeIllustrations) => new(build, verbose, done =>
+    internal static ExtendedModel OfBuild(Native.BuildHandle done, bool verbose, bool printTreeIllustrations) =>
+        new ExtendedModel(Builds.Take(result => Native.bart_build_extended(done, result))).Illustrated(printTreeIllustrations, verbose, default);
+
+    private static BartMachineBuild<ExtendedModel> Building(nint build, bool verbose, bool printTreeIllustrations) =>
+        new(build, verbose, done => OfBuild(done, verbose, printTreeIllustrations));
+
+    private static BartMachineBuild<CvFit<ExtendedModel>> CrossValidating(nint build, bool verbose, bool printTreeIllustrations) => Builds.CrossValidating(build, verbose, done =>
     {
-        nint result;
-        Native.Check(Native.bart_build_extended(done, &result));
-        return new ExtendedModel(result).Illustrated(printTreeIllustrations, verbose, default);
+        NamedArrays stats = Builds.Stats(done);
+        return CvFit<ExtendedModel>.Of(OfBuild(done, verbose, printTreeIllustrations), stats);
     });
+
+    /// <summary>Whether heteroskedastic models are tried, which the cross-validation of <see cref="BartModel"/> does; an error if a plain model could be chosen.</summary>
+    private static bool ChoosesNoise(BartData data, Response response, BartOptions options, CvOptions? cvOptions, string instead)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(options);
+        if (cvOptions?.NoiseKinds is not { } kinds || !kinds.Contains(true) || response.Labels != null || response.ManyClasses != null)
+        {
+            return false;
+        }
+        return options.ResponseTransform == ResponseTransform.Log || !kinds.Contains(false) ? true : throw new ArgumentException("the best model may be a plain one: " + instead);
+    }
+
+    /// <summary><see cref="Bart.BartMachineExtendedCVNoWait"/>.</summary>
+    internal static BartMachineBuild<CvFit<ExtendedModel>> StartCv(BartData data, Response response, BartOptions options, CvOptions? cvOptions, int numThreads, bool verbose,
+        bool printTreeIllustrations)
+    {
+        if (ChoosesNoise(data, response, options, cvOptions, "use Bart.BartMachineCVNoWait()"))
+        {
+            return BartModel.StartCv(data, response, options, cvOptions, numThreads, verbose, printTreeIllustrations, fit => fit.OfExtended());
+        }
+        nint build = 0;
+        Bart.Call(data, response, options, null, default, (table, y, o, run) => (cvOptions ?? new CvOptions()).ForCall(data.Rows, cv =>
+            build = Builds.Take(result => Native.bart_fit_extended_cv_start(table, y, o, cv, Bart.Threads(numThreads), result))));
+        return CrossValidating(build, verbose, printTreeIllustrations);
+    }
+
+    /// <summary><c>Bart.BartMachineCVNoWait</c> of an ordinal response.</summary>
+    internal static BartMachineBuild<CvFit<ExtendedModel>> StartOrdinalCv(BartData data, IReadOnlyList<string> response, IReadOnlyList<string> labels, BartOptions? options,
+        ExtendedOptions? extendedOptions, CvOptions? cvOptions, int numThreads, bool verbose, bool printTreeIllustrations)
+    {
+        nint build = 0;
+        CallOrdinal(data, response, labels, options, extendedOptions, null, default, g => (cvOptions ?? new CvOptions()).ForCall(data.Rows, cv =>
+            build = Builds.Take(result => Native.bart_fit_ordinal_cv_start(g.Table, g.Level, g.Labels, g.NumLabels, g.Options, g.ExtendedOptions, cv, Bart.Threads(numThreads), result)),
+            CvLoss.Rps));
+        return CrossValidating(build, verbose, printTreeIllustrations);
+    }
 
     /// <summary><see cref="Bart.BartMachineOrdinalNoWait"/>.</summary>
     internal static BartMachineBuild<ExtendedModel> StartOrdinal(BartData data, IReadOnlyList<string> response, IReadOnlyList<string> labels, BartOptions? options,
@@ -254,15 +297,8 @@ public sealed unsafe class ExtendedModel : ISavedModel
     internal static CvFit<ExtendedModel> FitCv(BartData data, Response response, BartOptions options, CvOptions? cvOptions = null, int numThreads = 0,
         IProgress<double>? progress = null, CancellationToken cancellationToken = default, bool verbose = false, bool printTreeIllustrations = false)
     {
-        ArgumentNullException.ThrowIfNull(data);
-        ArgumentNullException.ThrowIfNull(response);
-        ArgumentNullException.ThrowIfNull(options);
-        if (cvOptions?.NoiseKinds is { } kinds && kinds.Contains(true) && response.Labels == null && response.ManyClasses == null)
+        if (ChoosesNoise(data, response, options, cvOptions, "use Bart.BartMachineCV() or Bart.BartMachineClassesCV()"))
         {
-            if (options.ResponseTransform != ResponseTransform.Log && kinds.Contains(false))
-            {
-                throw new ArgumentException("the best model may be a plain one: use Bart.BartMachineCV() or Bart.BartMachineClassesCV()");
-            }
             return BartModel.FitCv(data, response, options, cvOptions, numThreads, progress, cancellationToken, verbose, printTreeIllustrations).OfExtended();
         }
         nint handle = 0, stats = 0;
