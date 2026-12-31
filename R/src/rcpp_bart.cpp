@@ -1715,9 +1715,7 @@ std::shared_ptr<const bart::Augmentation> augmentation(const Rcpp::List& l) {
   a->linear_prior_var = optional_double(l, "linear_prior_var", a->linear_prior_var);
   a->group = optional_ints(l, "group");
   a->num_groups = static_cast<int>(optional_double(l, "num_groups", 0));
-  a->group_var_shape = optional_double(l, "group_var_shape", a->group_var_shape);
-  a->group_var_rate = optional_double(l, "group_var_rate", a->group_var_rate);
-  a->group_half_cauchy = optional_double(l, "group_half_cauchy", 0) != 0;
+  a->group_scale_sq = optional_double(l, "group_scale_sq", a->group_scale_sq);
   a->group_rescaling = optional_double(l, "group_rescaling", 1) != 0;
   a->upper = optional_doubles(l, "upper");
   a->level = optional_ints(l, "level");

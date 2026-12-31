@@ -3692,8 +3692,8 @@ void convergence() {
     Texts stripe;
     const char* const labels[] = {"sigsq", "k", "num_leaves"};
     for (std::size_t i = 0; i < columns[0].size(); i++) {
-      const int quantity = static_cast<int>(columns[0][i]);  // 3 and, of a multiclass model, 4: at a row
-      stripe.push_back((quantity >= 3 ? "row" + shortest(columns[1][i]) : labels[quantity]) + of_class[i]);
+      const int quantity = static_cast<int>(columns[0][i]);  // 3 and, of a multiclass model, 4: at a row; 5: the variance of random intercepts
+      stripe.push_back((quantity == 5 ? "tau_sq" : quantity >= 3 ? "row" + shortest(columns[1][i]) : labels[quantity]) + of_class[i]);
     }
     s.add_matrix("m_diagnostics", across(columns), stripe, names);
     s.set("has_matrix", 1.0);

@@ -603,7 +603,7 @@ which needs the school as a column of the training data. On every fifth student,
 io:format("out-of-sample RMSE: plain ~s, random intercepts ~s~n", [Fixed(PlainError, 3), Fixed(InterceptError, 3)]).
 ```
 ```text
-out-of-sample RMSE: plain 2.616, random intercepts 1.234
+out-of-sample RMSE: plain 2.616, random intercepts 1.232
 ```
 <!-- R: 1151 -->
 

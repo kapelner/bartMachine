@@ -1161,7 +1161,7 @@ R> round(c(plain = rmse(plain_s, X_students),
 \end{CodeInput}
 \begin{CodeOutput}
             plain random_intercepts 
-            2.616             1.234 
+            2.616             1.232 
 \end{CodeOutput}
 \end{CodeChunk}
 %
@@ -2878,8 +2878,8 @@ Version 2.3.0 can add a linear part and random intercepts to the sum of
 trees, as \pkg{stan4bart} \citep{Dorie2022} does with Stan:
 $Y = X_{\mathrm{lin}}\beta + b_{g} + f(\x) + \mathcal{E}$, with
 $\beta \sim \mathcal{N}(0, \mathbf{I})$ on standardized covariates,
-$b_g \sim \mathcal{N}(0, \tau^2)$ and an inverse gamma prior on $\tau^2$.
-Each iteration adds two conjugate Gibbs steps after the trees, so no Stan
+$b_g \sim \mathcal{N}(0, \tau^2)$ and a half-Cauchy prior on $\tau$.
+Each iteration adds conjugate Gibbs steps after the trees, so no Stan
 is needed. The columns named in \code{linear\_covariates} and
 \code{random\_intercepts} are then not predictors of the trees, which keeps
 $\beta$ identified. Predictions, credible and prediction intervals include
@@ -2902,13 +2902,13 @@ R> quantile(lp$beta[, "x1"], c(0.025, 0.5, 0.975))
 \end{CodeInput}
 \begin{CodeOutput}
     2.5%      50%    97.5% 
-2.806565 2.961763 3.117467 
+2.822310 2.975146 3.119302 
 \end{CodeOutput}
 \begin{CodeInput}
 R> round(cor(b, colMeans(lp$random_intercepts)), 3)
 \end{CodeInput}
 \begin{CodeOutput}
-[1] 0.999
+[1] 1
 \end{CodeOutput}
 \end{CodeChunk}
 %

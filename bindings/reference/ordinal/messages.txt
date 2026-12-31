@@ -29,7 +29,7 @@
   bartMachine CV win: k: 2 m: 5 
 == mixed.cv_random
   bartMachine CV searches (random) with the work of 3 settings for each of the 2 values of num_cuts
-  bartMachine CV win: k: 1.55 m: 8 alpha: 0.536 num_cuts: 20 
+  bartMachine CV win: k: 1.55 m: 8 alpha: 0.536 num_cuts: none 
 == mixed.cv_flags
   bartMachine CV try: k: 1 m: 5 sample_k: FALSE sparse: TRUE 
   bartMachine CV try: k: 1 m: 10 sample_k: FALSE sparse: TRUE 
@@ -43,7 +43,7 @@
   bartMachine CV try: k: 2 m: 10 sample_k: FALSE sparse: FALSE 
   bartMachine CV try: k: 2 m: 5 sample_k: TRUE sparse: FALSE 
   bartMachine CV try: k: 2 m: 10 sample_k: TRUE sparse: FALSE 
-  bartMachine CV win: k: 2 m: 5 sample_k: TRUE sparse: TRUE 
+  bartMachine CV win: k: 2 m: 10 sample_k: TRUE sparse: TRUE 
 == cloglog.cv
   bartMachine CV try: k: 2 m: 5 
   bartMachine CV try: k: 2 m: 10 

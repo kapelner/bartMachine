@@ -15,9 +15,9 @@ variance
 skewness
 max
 == regions.mixed
+x2 <= 0.8976 & x2 > 0.6789
 x2 > 0.8976
-x2 <= 0.8976 & x1 > 0.7506
-x2 <= 0.8976 & x1 <= 0.7506
+x2 <= 0.6789
 == regions.incomplete
 (x1 <= 0.2831 or missing) & g_b = 1
 x1 > 0.2831 & (g_a = 0 or missing)

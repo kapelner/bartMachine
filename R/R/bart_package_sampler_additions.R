@@ -62,13 +62,6 @@ setup_sampler_additions = function(X, y, linear_covariates, random_intercepts, c
 			stop("The groups of the random intercepts have missing values.", call. = FALSE)
 		}
 		out$group = list(name = random_intercepts, levels = levels(factor(g)))
-		#experimental and undocumented: another prior of the standard deviation of the intercepts (calibration/sampler_additions/group_variance/).
-		#Kept in the model, so that its refits have it too
-		prior = getOption("bartMachine.experimental_group_prior")
-		if (!is.null(prior)){
-			assert_choice(prior, c("half-cauchy", "half-cauchy-plain"), .var.name = "option bartMachine.experimental_group_prior")
-			out$group$prior = prior
-		}
 	}
 	if (!is.null(censored) || !is.null(y_upper)){
 		if (!is.null(censored) && !is.null(y_upper)){
@@ -132,12 +125,6 @@ additions_for_engine = function(additions, processed_data, ordinal_levels){
 	if (length(design$groups) > 0){
 		out$group = design$groups
 		out$num_groups = length(additions$group$levels)
-		if (!is.null(additions$group$prior)){
-			out$group_half_cauchy = 1
-			if (additions$group$prior == "half-cauchy-plain"){ #without the step that rescales tau and the intercepts together, for comparisons
-				out$group_rescaling = 0
-			}
-		}
 	}
 	if (!is.null(additions$upper)){
 		out$upper = additions$upper

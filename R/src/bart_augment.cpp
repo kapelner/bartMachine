@@ -45,8 +45,8 @@ void Augmentation::check(int n, const Settings& s) const {
       fail("a group is out of range");
     }
   }
-  if (!positive(group_var_shape) || !(std::isnan(group_var_rate) || positive(group_var_rate))) {
-    fail("the prior of the variance of the random intercepts needs a positive shape and rate");
+  if (!(std::isnan(group_scale_sq) || positive(group_scale_sq))) {
+    fail("the prior of the standard deviation of the random intercepts needs a positive scale");
   }
   if (!upper.empty() && (s.classification || upper.size() != size)) {
     fail("censoring needs a regression and an upper bound for every record");
@@ -226,8 +226,8 @@ class Additions : public ChainExtension {
     }
     beta_.assign(a_->num_linear, 0.0);
     b_.assign(a_->num_groups, 0.0);
-    group_rate_ = std::isnan(a_->group_var_rate) ? (s.classification ? 1.0 : y_->sample_var_y) : a_->group_var_rate;
-    tau2_ = group_rate_;
+    group_scale_sq_ = std::isnan(a_->group_scale_sq) ? (s.classification ? 1.0 : y_->sample_var_y) : a_->group_scale_sq;
+    tau2_ = group_scale_sq_;
     if (ordinal_) {
       const int k = a_->num_levels;
       ln_gaps_.assign(k, 0.0);
@@ -466,7 +466,7 @@ class Additions : public ChainExtension {
     chain.set_weights(precision_);
   }
 
-  // beta given everything else (conjugate normal), then the random intercepts, then tau^2 (conjugate inverse gamma)
+  // beta given everything else (conjugate normal), then the random intercepts, then their variance tau^2 (conjugate given one auxiliary variable), then both together
   void sample_linear_part(Chain& chain) {
     Rng& rng = chain.rng();
     const int q = a_->num_linear;
@@ -577,16 +577,12 @@ class Additions : public ChainExtension {
         b_[g] = rng.normal(sums[g] * variance, variance);
         squares += b_[g] * b_[g];
       }
-      if (a_->group_half_cauchy) {
-        // tau ~ half-Cauchy(0, A), A^2 = group_rate_, is tau^2 | aux ~ InvGamma(1/2, 1 / aux) with aux ~ InvGamma(1/2, 1 / A^2) (Wand et al. 2011).
-        // aux given tau^2 does not depend on the intercepts, so the old tau^2 is all the state that this needs
-        const double aux = rng.inverse_gamma(1, 1 / (1 / group_rate_ + 1 / tau2_));
-        tau2_ = rng.inverse_gamma(0.5 + 0.5 * g_count, 1 / (1 / aux + 0.5 * squares));
-        if (a_->group_rescaling) {
-          rescale_intercepts(rng, precisions, sums);
-        }
-      } else {
-        tau2_ = rng.inverse_gamma(a_->group_var_shape + 0.5 * g_count, 1 / (group_rate_ + 0.5 * squares));
+      // tau ~ half-Cauchy(0, A) is tau^2 | aux ~ InvGamma(1/2, 1 / aux) with aux ~ InvGamma(1/2, 1 / A^2) (Wand et al. 2011). aux given tau^2 does not depend on
+      // the intercepts, so the old tau^2 is all the state that this needs
+      const double aux = rng.inverse_gamma(1, 1 / (1 / group_scale_sq_ + 1 / tau2_));
+      tau2_ = rng.inverse_gamma(0.5 + 0.5 * g_count, 1 / (1 / aux + 0.5 * squares));
+      if (a_->group_rescaling) {
+        rescale_intercepts(rng, precisions, sums);
       }
     }
     for (int i = 0; i < n_; i++) {
@@ -599,7 +595,7 @@ class Additions : public ChainExtension {
   // y* less everything else is xi eta_g plus normal noise, so xi given the eta_g and w is normal; its sign goes to the intercepts. In terms of the factor r = xi / tau:
   // precision sum_g P_g b_g^2 + tau^2 / (A^2 w), mean sum_g S_g b_g over it, with P_g the precisions of group g's records and S_g their residuals times these (as above)
   void rescale_intercepts(Rng& rng, const std::vector<double>& precisions, const std::vector<double>& sums) {
-    const double relative = tau2_ / group_rate_, w = rng.inverse_gamma(1, 1 / (0.5 + 0.5 * relative));
+    const double relative = tau2_ / group_scale_sq_, w = rng.inverse_gamma(1, 1 / (0.5 + 0.5 * relative));
     double q = relative / w, s = 0;
     for (std::size_t g = 0; g < b_.size(); g++) {
       q += precisions[g] * b_[g] * b_[g];
@@ -713,7 +709,7 @@ class Additions : public ChainExtension {
   std::vector<double> ystar_, offset_, fit_, effect_, work_, precision_, second_fit_, s2_;
   std::vector<double> lower_, upper_;
   std::vector<double> beta_, b_;
-  double group_rate_, tau2_;
+  double group_scale_sq_, tau2_;
   std::vector<double> ln_gaps_, step_sd_, cuts_;
   std::vector<double> terms_, proposal_terms_;  // of ln_likelihood
   std::vector<int> tries_, accepted_;

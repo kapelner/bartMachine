@@ -30,7 +30,7 @@ checks none). R-hat above `rhat_threshold` and |z| above `geweke_z_threshold` fl
 `geweke_frac1` of each chain with that of its last `geweke_frac2`.
 
 Returns a [`ConvergenceDiagnostics`](@ref): its `text` is R's `print()` of the diagnostics, listing at most `max_rows_shown` flagged rows, and its
-`results` have one entry per quantity (sigma^2, k, the number of leaves, then the rows): `quantity` (0 sigma^2, 1 k, 2 number of leaves, 3 f(x)),
+`results` have one entry per quantity (sigma^2, k, the number of leaves, then the rows): `quantity` (0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 5 tau^2 of random intercepts),
 `row` (from 1, as `rows`; `NaN` but for f(x)), `rhat`, `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`, `geweke_z` (quantities × chains); and `max_rhat`, `converged`,
 `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f` (the chains used for f(x), from 1), `rows` (from 1), `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`,
 `dispersed_starts`, `classification`. `NaN` is R's `NA`.

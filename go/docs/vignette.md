@@ -797,7 +797,7 @@ fmt.Printf("out-of-sample RMSE: plain %.3f, random intercepts %.3f\n", Must(bart
 	Must(bartmachine.ErrorsOfRegression(newScores, interceptMean)).RMSE)
 ```
 ```text
-out-of-sample RMSE: plain 2.616, random intercepts 1.234
+out-of-sample RMSE: plain 2.616, random intercepts 1.232
 ```
 <!-- R: 1151 -->
 

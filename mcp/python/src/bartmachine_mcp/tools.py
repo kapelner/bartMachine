@@ -55,7 +55,7 @@ DENSITIES = ("log_density is a sum over the rows; compare it only between models
 SHOWN_LEVELS = (0.5, 0.8, 0.9, 0.95)  # of the coverage of the prediction intervals in an answer
 PD_QUANTILES = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
 #: The quantities of the convergence diagnostics by the package's codes, under R's names; 3 is f(x) at a training row
-QUANTITIES = ("sigsq", "k", "num_leaves")
+QUANTITIES = {0: "sigsq", 1: "k", 2: "num_leaves", 5: "tau_sq"}
 MAX_DIAGNOSTICS = 20  # lines of the table in an answer, as in R's server
 MAGIC = b"BARTMOD\n"
 

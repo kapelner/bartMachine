@@ -14,7 +14,7 @@ draws <- function(case, rescaling, seed) {
   s <- list(classification = classes, num_trees = 5L, num_burn_in = 2000L, thin = 1L, num_cuts = 0L, alpha = 0.95, beta = 2, k = 2, nu = 3, chisq_quantile = 0.584, sample_var_y = 0.05, prob_grow = 2.5 / 9, prob_prune = 2.5 / 9,
     dispersed_starts = FALSE, mem_cache_for_speed = TRUE, num_chains = 1L, num_samples = DRAWS, seed = seed)
   s["cov_split_prior"] <- list(NULL); s["interaction_groups"] <- list(NULL)
-  f <- engine$bart_build_augmented_cpp(X, response, s, c(CASES[[case]], list(group = g, num_groups = 6, group_half_cauchy = 1, group_rescaling = rescaling)), 1L, FALSE, FALSE)
+  f <- engine$bart_build_augmented_cpp(X, response, s, c(CASES[[case]], list(group = g, num_groups = 6, group_rescaling = rescaling)), 1L, FALSE, FALSE)
   d <- engine$bart_linear_part_cpp(f$forest, f$augmented); list(tau_sq = d$tau_sq, sum_b_sq = rowSums(d$random_intercepts^2))
 }
 probs <- c(0.025, 0.25, 0.5, 0.75, 0.975); res <- NULL

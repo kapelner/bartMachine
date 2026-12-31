@@ -1503,7 +1503,7 @@ above which a quantity is flagged; `geweke_frac1` (0.1) and `geweke_frac2` (0.5)
 `max_rows_shown` (10), the most flagged rows that the text lists; `stop`.
 
 Returns `#{results, text}`: `text` is R's `print()` of the diagnostics, line for line (`print_convergence_diagnostics/1` prints it), and `results` has
-one entry per quantity (sigma^2, k, the number of leaves, then the rows): `quantity` (0 sigma^2, 1 k, 2 number of leaves, 3 f(x)), `row` (from 1;
+one entry per quantity (sigma^2, k, the number of leaves, then the rows): `quantity` (0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 5 tau^2 of random intercepts), `row` (from 1;
 `nan` but for f(x)), `rhat`,
 `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`, `geweke_z` (a row per quantity, a column per chain); and `max_rhat`, `converged`,
 `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f` (the chains used for f(x), from 1), `rows` (from 1), `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`,

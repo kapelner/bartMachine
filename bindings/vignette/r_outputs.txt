@@ -342,10 +342,10 @@ round(c(plain = rmse(plain_s, X_students),
     random_intercepts = rmse(ri_s, X_school)), 3)
 ----- vignette
             plain random_intercepts 
-            2.616             1.234 
+            2.616             1.232 
 ----- now
             plain random_intercepts 
-            2.616             1.234 
+            2.616             1.232 
 ##### line 1172 (0.3 s) same
 set.seed(8)
 X_days <- data.frame(temperature = runif(200), wind = runif(200))
@@ -1058,16 +1058,16 @@ lp <- get_linear_part(bm)
 quantile(lp$beta[, "x1"], c(0.025, 0.5, 0.975))
 ----- vignette
     2.5%      50%    97.5% 
-2.806565 2.961763 3.117467 
+2.822310 2.975146 3.119302 
 ----- now
     2.5%      50%    97.5% 
-2.806565 2.961763 3.117467 
+2.822310 2.975146 3.119302 
 ##### line 2907 (0.0 s) same
 round(cor(b, colMeans(lp$random_intercepts)), 3)
 ----- vignette
-[1] 0.999
+[1] 1
 ----- now
-[1] 0.999
+[1] 1
 ##### line 2930 (0.5 s) same
 set.seed(2)
 n <- 400

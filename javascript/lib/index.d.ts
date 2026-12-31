@@ -268,7 +268,7 @@ export class ConvergenceDiagnostics {
   private constructor();
   /**
    * By R's names, a {@link Matrix} for a matrix: per quantity (sigma^2, k, number of leaves, then the rows) `quantity` (0 sigma^2, 1 k, 2 number of
-   * leaves, 3 f(x)), `row` (the row number from 0; NaN but for f(x)), `rhat`, `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`,
+   * leaves, 3 f(x), 5 tau^2 of random intercepts), `row` (the row number from 0; NaN but for f(x)), `rhat`, `ess_bulk`, `ess_tail`, `flag`, `geweke_z_max`, `geweke_flag`,
    * `geweke_z` (quantities x chains); and `max_rhat`, `converged`, `num_chains`, `draws_per_chain`, `thin`, `draws_per_chain_f`, `chains_f` (the
    * chains used for f(x), from 0), `rows` (from 0), `rhat_threshold`, `geweke_frac`, `geweke_z_threshold`, `dispersed_starts`, `classification`.
    * NaN is R's NA. The printed text numbers the rows from 1, as R's does.

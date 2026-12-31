@@ -634,7 +634,7 @@ which needs the school as a column of the training data. On every fifth student,
     out-of-sample RMSE, plain:             2.616
     Errors of intercept_mean for score (60 observations), as R's:
       L1_err = 57.52653   L2_err = 91.30064   rmse = 1.233563   PseudoRsq = 0.9012221
-    out-of-sample RMSE, random intercepts: 1.234
+    out-of-sample RMSE, random intercepts: 1.232
 
 
 {pstd}

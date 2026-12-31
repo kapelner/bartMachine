@@ -31,7 +31,7 @@ const BART_OPTIONS = {
   nu: "nu", sparse: "sparse", use_missing_data: "useMissingData", missing_indicators: "missingIndicators",
 };
 // The quantities of the convergence diagnostics by the package's codes, under R's names; 3 is f(x) at a training row
-const QUANTITIES = ["sigsq", "k", "num_leaves"];
+const QUANTITIES = { 0: "sigsq", 1: "k", 2: "num_leaves", 5: "tau_sq" };
 const MAX_DIAGNOSTICS = 20; // lines of the table in an answer, as in R's server
 const MAGIC = "BARTMOD\n";
 // Of a model of log(y) (response_transform log), whose predictions are on the scale of y and all else about log(y)

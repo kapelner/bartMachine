@@ -36,7 +36,7 @@ func DefaultConvergenceOptions() *ConvergenceOptions {
 // ConvergenceDiagnostics are R's bart_machine_convergence_diagnostics(): the numbers and the text that R's print() of them shows.
 type ConvergenceDiagnostics struct {
 	// Results has one entry per quantity checked (sigma^2, k, the number of leaves, then f(x) at each row): quantity (0 sigma^2, 1 k, 2 number of
-	// leaves, 3 f(x)), row, rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag, geweke_z (quantities x chains); and max_rhat, converged,
+	// leaves, 3 f(x), 5 tau^2 of random intercepts), row, rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag, geweke_z (quantities x chains); and max_rhat, converged,
 	// num_chains, draws_per_chain, thin, draws_per_chain_f, chains_f, rows, rhat_threshold, geweke_frac, geweke_z_threshold, dispersed_starts,
 	// classification. NaN is R's NA. row, rows (the training rows checked) and chains_f (the chains used for f(x)) count from 0, as Go indexes;
 	// row is NaN but for f(x). Of a multiclass model the quantities are the number of leaves of every forest (2) and the probability of every class at

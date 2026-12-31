@@ -338,7 +338,7 @@ What the model has beyond a plain random-intercept model:
   uses exactly the conditional normal model that the draw of the b_g uses, so it is valid wherever that is. Each is tested against long chains without the step (`additions_check.R`, and in `cpp_tests/test_augment.cpp`, with the treatment forest). The cloglog
   link and nonparametric errors have no random intercepts. **Found on the way:** with fixed case weights (`Augmentation::weights`) and a sigma^2 that is drawn, the two samplers give different posteriors. The reason is not the step:
   `Chain::sample_sigsq()` takes the plain sum of the squared residuals, not the weighted one, while everything else uses the variance sigma^2 / w_i, so there is no joint posterior that all draws belong to. `exact_check.R` has weights with a fixed sigma^2 only, which
-  is right. No function of R or of the bindings sets these weights, so no user's result is wrong; it should be repaired or refused before anything does.
+  is right. No function of R or of the bindings sets these weights, so no user's result is wrong. (Since repaired: 2.4.0 draws sigma^2 with the weights.)
 * **The mean of the intercepts against the level of the trees**: not touched. The step moves all b_g by one factor with the trees fixed; the slow exchange of a constant between the trees and few large intercepts stays as it is.
 
 On only with the half-Cauchy (`options(bartMachine.experimental_group_prior = "half-cauchy")`); `"half-cauchy-plain"` is the prior without the step, for comparisons.
@@ -460,3 +460,16 @@ As an option it needs an argument (`random_intercepts_prior`, see part 2) in R a
 | `cost.R`, `cost.csv` | the time of a sweep |
 
 Yu, Y. and Meng, X.-L. (2011). To center or not to center: that is not the question. Journal of Computational and Graphical Statistics 20(3), 531-570.
+
+---
+
+# Decision (2026-12-31)
+
+**The maintainer decided that the half-Cauchy prior with the interweaving step is the default from 2.4.0 on**, for all kinds of response, knowing that the rule of part 3 is narrowly missed. The rule and its verdict above stay as they were written. The reasons: the
+interval of tau^2 under the old prior never covers when the groups differ little; the predictions are never noticeably worse and up to 14% better; and 2.4.0 is the first 2.x on CRAN and the first release of the other languages, so that few users see a change.
+
+* There is no way back to the inverse gamma prior: an argument for it would have to be documented and exist in all 13 languages, and no result here speaks for the old prior. The experimental option of parts 2 and 3 is gone.
+* In the engine the scale is `Augmentation::group_scale_sq` (A^2), and `group_rescaling = false` leaves out the step, for the checks of the sampler only.
+* `bart_machine_convergence_diagnostics()` now reports R-hat, the effective sample sizes and Geweke's z of tau^2 (`tau_sq`), as it can mix slowly with many small groups that differ little.
+* `exact_tau.R`, `additions_check.R`, `reference.R`, `remedy.R` and `interweaving.R` run with the present engine (`exact_tau.R` has the half-Cauchy only; the checks of the inverse gamma prior are in part 1). `fits.R`, `compare.R`, `real_data.R`, `cost.R` and `rbart.R` compare with the
+  old prior or need the experimental option: run them with an install of commit 0b91ddba (`scripts/dev/run install LIB 0b91ddba`).

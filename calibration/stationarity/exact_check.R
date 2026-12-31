@@ -98,14 +98,15 @@ cached <- function(f) { seen <- new.env(); function(leaves) { key <- paste(sort(
   if (is.null(seen[[key]])) seen[[key]] <- f(leaves); seen[[key]] } }
 X_LIN <- c(0.3, -0.1, 0.5, -0.4, 0.2, -0.5); V_LIN <- 0.5
 XS <- (X_LIN - mean(X_LIN)) / sd(X_LIN)  # the engine standardizes the linear covariates; the prior N(0, V_LIN) is on their coefficients
-GROUP <- c(0L, 0L, 1L, 1L, 2L, 2L); TAU_SHAPE <- 1.5; TAU_RATE <- 0.1
+GROUP <- c(0L, 0L, 1L, 1L, 2L, 2L); TAU_SCALE_SQ <- 0.1  # tau ~ half-Cauchy(0, sqrt(TAU_SCALE_SQ))
 linear_part <- list(augment = list(linear_x = matrix(X_LIN), linear_prior_var = V_LIN),
   exact = cached(function(leaves) over_sigsq(function(s2) ln_dmvnorm(y_trans, diag(s2, 6) + leaf_cov(leaves, SIGSQ_MU) + V_LIN * XS %o% XS))))
-random_intercepts <- list(augment = list(group = GROUP, num_groups = 3, group_var_shape = TAU_SHAPE, group_var_rate = TAU_RATE),
+tau_prior <- function(lt) exp(0.5 * lt - 0.5 * log(TAU_SCALE_SQ) - log(pi) - log1p(exp(lt) / TAU_SCALE_SQ))  # the density of log(tau^2)
+random_intercepts <- list(augment = list(group = GROUP, num_groups = 3, group_scale_sq = TAU_SCALE_SQ),
   exact = cached(function(leaves) { Z <- outer(GROUP, GROUP, "==") * 1
     integrate(Vectorize(function(lt) { t2 <- exp(lt)
       over_sigsq(function(s2) ln_dmvnorm(y_trans, diag(s2, 6) + leaf_cov(leaves, SIGSQ_MU) + t2 * Z)) *
-        exp(TAU_SHAPE * log(TAU_RATE) - lgamma(TAU_SHAPE) - TAU_SHAPE * lt - TAU_RATE / t2) }), -12, 6, rel.tol = 1e-7)$value }))
+        tau_prior(lt) }), -24, 10, rel.tol = 1e-7)$value }))
 CENSORED <- 2L  # its response is only known to be above y[2]
 censoring <- list(augment = list(upper = replace(y, CENSORED, Inf)),
   exact = cached(function(leaves) over_sigsq(function(s2) {
@@ -125,8 +126,8 @@ weighted_linear <- list(augment = c(linear_part$augment, list(weights = WEIGHTS)
 weighted_intercepts <- list(augment = c(random_intercepts$augment, list(weights = WEIGHTS)),
   exact = cached(function(leaves) { Z <- outer(GROUP, GROUP, "==") * 1
     integrate(Vectorize(function(lt) { t2 <- exp(lt)
-      over_sigsq(some_weighted(leaves, t2 * Z)) * exp(TAU_SHAPE * log(TAU_RATE) - lgamma(TAU_SHAPE) - TAU_SHAPE * lt - TAU_RATE / t2) }),
-      -12, 6, rel.tol = 1e-7)$value }))
+      over_sigsq(some_weighted(leaves, t2 * Z)) * tau_prior(lt) }),
+      -24, 10, rel.tol = 1e-7)$value }))
 weighted_censoring <- list(augment = list(upper = replace(y, c(CENSORED, which(WEIGHTS == 0)), Inf), weights = WEIGHTS),  # the record of weight 0 is censored too
   exact = cached(function(leaves) over_sigsq(function(s2) {
     c <- CENSORED; o <- setdiff(which(WEIGHTS > 0), c); Sig <- diag(ifelse(WEIGHTS > 0, s2 / WEIGHTS, 0)) + leaf_cov(leaves, SIGSQ_MU)

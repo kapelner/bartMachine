@@ -4,7 +4,7 @@ classdef ConvergenceDiagnostics
     %   f(x) at rows of the training data, with the flags. disp(d), and typing its name, show R's print() of them; TEXT gives that text.
     %
     %   Results is a struct with a field per result of the engine, under R's names, in the engine's order: per quantity (sigma^2, k, the number
-    %   of leaves, then the rows) quantity (0 sigma^2, 1 k, 2 number of leaves, 3 f(x)), row (the row of the training data, from 1 as R's; NaN
+    %   of leaves, then the rows) quantity (0 sigma^2, 1 k, 2 number of leaves, 3 f(x), 5 tau^2 of random intercepts), row (the row of the training data, from 1 as R's; NaN
     %   but for f(x)), rhat, ess_bulk, ess_tail, flag, geweke_z_max, geweke_flag, geweke_z (quantities x chains); and max_rhat, converged,
     %   num_chains, draws_per_chain, thin, draws_per_chain_f, chains_f, rows, rhat_threshold, geweke_frac, geweke_z_threshold, dispersed_starts,
     %   classification. NaN is R's NA; vectors are columns. Of a bartmachine.MulticlassModel the quantities are the leaves of every forest and

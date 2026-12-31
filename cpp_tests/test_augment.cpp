@@ -182,7 +182,7 @@ WeightedDraws weighted_draws(const Data& d, const std::vector<double>& y, const 
   if (parts & 2) {
     a->num_groups = 4;
     a->group = d.group;
-    a->group_var_rate = 0.05;  // the default follows the prior variance
+    a->group_scale_sq = 0.05;  // the default follows the prior variance
   }
   if (parts & 4) {
     a->upper = d.upper;
@@ -401,9 +401,8 @@ TEST_CASE("the prior of the standard deviation of the random intercepts") {
   const Data d = data(24, 41);
   const auto x = std::make_shared<const bart::Predictors>(d.x, d.n, d.p);
   const double pi = 3.14159265358979323846;
-  for (const int prior : {0, 1, 2}) {  // the default; half-Cauchy; half-Cauchy without the step that rescales tau and the intercepts
-    const bool half_cauchy = prior > 0;
-    for (const double rate : {0.04, 9.0}) {
+  for (const bool rescaling : {true, false}) {  // with and without the step that rescales tau and the intercepts
+    for (const double scale_sq : {0.04, 9.0}) {
       bart::ModelSpec spec;
       spec.settings.num_trees = 1;
       spec.settings.num_burn_in = 200;
@@ -418,21 +417,19 @@ TEST_CASE("the prior of the standard deviation of the random intercepts") {
       }
       a.weights.assign(d.n, 0.0);
       a.fixed_sigsq = 1;
-      a.group_var_rate = rate;
-      a.group_half_cauchy = half_cauchy;
-      a.group_rescaling = prior == 1;
+      a.group_scale_sq = scale_sq;
+      a.group_rescaling = rescaling;
       const bart::AugmentedModel m = bart::build_augmented_model(spec, a, x, d.y, d.x.data(), 1, nullptr);
       const std::vector<double> tau_sq = bart::linear_part_draws(m.fit).tau_sq;
       const double range = m.fit.scale.y_max - m.fit.scale.y_min;
       REQUIRE(tau_sq.size() == 200000);
       for (const double p : {0.1, 0.25, 0.5, 0.75, 0.9}) {
-        // half-Cauchy: P(tau <= A tan(pi p / 2)) = p, A^2 = rate; InvGamma(1, rate): P(tau^2 <= rate / -ln p) = p
-        const double tan_half = std::tan(pi * p / 2), at = half_cauchy ? rate * tan_half * tan_half : rate / -std::log(p);
+        const double tan_half = std::tan(pi * p / 2), at = scale_sq * tan_half * tan_half;  // P(tau <= A tan(pi p / 2)) = p
         int below = 0;
         for (double t : tau_sq) {
           below += t / (range * range) <= at;
         }
-        INFO("prior " << prior << " rate " << rate << " p " << p << " share " << below / 200000.0);
+        INFO("rescaling " << rescaling << " A^2 " << scale_sq << " p " << p << " share " << below / 200000.0);
         CHECK(std::fabs(below / 200000.0 - p) < 0.015);
       }
     }
@@ -455,7 +452,6 @@ TEST_CASE("rescaling the random intercepts does not change the posterior of thei
     bart::Augmentation a;
     a.num_groups = 4;
     a.group = d.group;
-    a.group_half_cauchy = true;
     if (mode == 0 || mode == 4) {
       a.num_linear = 1;
       a.linear_x = d.linear;

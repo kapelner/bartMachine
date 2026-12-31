@@ -700,7 +700,7 @@ println!(
 );
 ```
 ```text
-out-of-sample RMSE: plain 2.616, random intercepts 1.234
+out-of-sample RMSE: plain 2.616, random intercepts 1.232
 ```
 <!-- R: 1151 -->
 

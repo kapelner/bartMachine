@@ -717,7 +717,7 @@ Console.WriteLine($"out-of-sample RMSE: plain {Bart.RegressionErrors(newScores, 
 ```
 
 ```text
-out-of-sample RMSE: plain 2.616, random intercepts 1.234
+out-of-sample RMSE: plain 2.616, random intercepts 1.232
 ```
 
 The other two structures are given in the same way. Here the noise of 200 daily readings of ozone is autocorrelated:
