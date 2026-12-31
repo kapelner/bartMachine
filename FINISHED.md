@@ -193,7 +193,7 @@ The table ends at 2.1.0; what 2.2.0 and later added is in their sections below.
       Real, not noise: dbarts is better on 47 of 50 folds (RMSE ratio 1.68 +- 0.11, pooled 1.30). The packages split
       by their split-point rule: those with a grid uniform in value space (dbarts, BayesTree, flexBART) are 1.6-1.7x
       better than bartMachine; those with data-based cut points (bartMachine; BART, which uses the distinct values
-      when a predictor has fewer than 100, as all of r_cpu's do; stochtree; both forests) are all worse than
+      when a predictor has fewer than 100, as all of r_cpu's do; both forests) and stochtree are all worse than
       bartMachine (0.71-0.89). dbarts with all distinct values loses its edge (pooled 1.30 -> 0.92); bartMachine with
       dbarts' grid (prototype) gains it (mean 1.64, pooled 1.17). r_cpu's predictors and response are heavy-tailed
       (MMAX 64-64000, half of a uniform grid's cuts between its two largest values), so a value-uniform grid isolates
@@ -205,6 +205,9 @@ The table ends at 2.1.0; what 2.2.0 and later added is in their sections below.
       (bartMachine better). log(y): 1.02-1.04 against dbarts, BayesTree and flexBART on either scale (CIs about
       +-25%). The 2.6x was half fold noise. dbarts with distinct-value cuts: 1.20 (pooled 0.94); with birth/death
       only: 1.56. So the gap is the grid, not the moves. Dispersed starts are not it (stumps pooled 1.02).
+      Corrected on 2026-12-31 (`calibration/centre_of_f/`): stochtree's split values are uniform over the node's range, not
+      data-based. It was worse here because of its default of at least 5 rows in a leaf (3.1 times the RMSE); with the same
+      priors as bartMachine its RMSE is 0.683 (SE 0.021) of bartMachine's, for its split values. `num_cuts = 100` gives 0.733 (0.021).
 - [x] **Smaller gaps** (sim-friedman n = 250, sim-step n = 250 / 1000, r_friedman_hd, r_ankara): Investigated on
       2026-12-16 (20 fresh replicates per simulation cell, SE of a paired ratio 0.6-1.5%; 30 folds of r_friedman_hd;
       10 folds of r_ankara; bartMachine also at git HEAD before the Metropolis-Hastings fix). sim-friedman n = 250:
