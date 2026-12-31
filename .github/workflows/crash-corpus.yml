@@ -34,7 +34,7 @@ concurrency:
 
 env:
   SEED: ${{ inputs.seed || github.run_number }}
-  DATASETS: ${{ inputs.datasets || (github.event_name == 'push' && 'generated' || 'generated,real') }}
+  DATASETS: ${{ inputs.datasets || 'generated,real' }}
 
 jobs:
   cases:

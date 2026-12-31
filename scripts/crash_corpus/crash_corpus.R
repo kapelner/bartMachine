@@ -24,7 +24,7 @@
 #   threads    fitted again on one thread, the predictions are exactly the same
 #
 # Failures: crash, timeout, error (one that R raised, not a message of the package), internal_warning (such as "NaNs produced"), not_finite,
-# mismatch, bad_interval. A refusal, an error message that the package wrote for the user, is no failure, except on the data set "plain" with
+# mismatch, bad_interval, refused_later (the package fitted the model but refuses a later step). A refusal of the data by the fit, an error message that the package wrote for the user, is no failure, except on the data set "plain" with
 # default options; the report lists the refusals, whose clarity only a person can judge. If a model refuses its options, not the data (it refuses
 # them on "plain" too), the case is repeated with the default options and the refusal is recorded as a conflict.
 # Exit status 1 if anything failed.
@@ -35,7 +35,7 @@ option <- function(name, default = NULL) {
   if (is.na(at)) default else arguments[at + 1L]
 }
 listed <- function(text) if (is.null(text)) NULL else strsplit(text, ",", fixed = TRUE)[[1]]
-FAILURES <- c("crash", "timeout", "error", "internal_warning", "not_finite", "mismatch", "bad_interval", "refused_plain")
+FAILURES <- c("crash", "timeout", "error", "internal_warning", "not_finite", "mismatch", "bad_interval", "refused_plain", "refused_later")
 SEED <- as.integer(option("seed", "1"))
 here <- dirname(normalizePath(sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1])))
 source(file.path(here, "data.R"), encoding = "UTF-8")
@@ -85,7 +85,7 @@ arguments_of <- function(args, X, model, seed) {
   if (!is.null(args$interaction_constraints)) args$interaction_constraints <- as.list(seq_along(X))
   out <- SMALL
   out[names(args)] <- args
-  c(out, list(seed = seed, verbose = FALSE))
+  c(out, list(seed = seed), if (!isFALSE(model$verbose)) list(verbose = FALSE))
 }
 
 # ---- one case, in its own process --------------------------------------------------------------------------------------------------------------
@@ -100,7 +100,7 @@ is_refusal <- function(e) {
   if (grepl("^Assertion on ", message)) return(TRUE)
   if (grepl(INTERNAL_MESSAGE, message)) return(FALSE)
   call <- conditionCall(e)
-  if (is.null(call)) return(TRUE)
+  if (is.null(call) || is.function(call[[1]])) return(TRUE) # a function: fitted with do.call()
   is.name(call[[1]]) && exists(as.character(call[[1]]), envir = asNamespace("bartMachine"), inherits = FALSE)
 }
 
@@ -186,6 +186,7 @@ run_steps <- function(case, picks, note) {
       default <- all(picks == 1L)
       if (default && case$dataset == "plain") status[[1]] <- "refused_plain" else if (!default && refit()) status[[1]] <- "conflict"
     }
+    if (status[[1]] == "refused" && name != "fit") status[[1]] <- "refused_later"
     note(name, status[[1]], status[[2]], proc.time()[[3]] - start)
     status[[1]]
   }
@@ -211,7 +212,7 @@ run_steps <- function(case, picks, note) {
     check(calc_credible_intervals(m, X[rows, , drop = FALSE]), "credible intervals")
     if (identical(m$pred_type, "regression") && case$model != "quantile") check(calc_prediction_intervals(m, X[rows, , drop = FALSE]), "prediction intervals")
   })
-  if (!is.null(all)) step("save", {
+  if (!is.null(all) && !isFALSE(model$save)) step("save", {
     loaded <- read_back(m, args)
     if (case$model == "recurrent") loaded[c("event_times", "end_time")] <- m[c("event_times", "end_time")]
     new <- X[rows, , drop = FALSE]
