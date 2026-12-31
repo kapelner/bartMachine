@@ -65,7 +65,9 @@ struct Augmentation {
   // nonparametric errors (bart_dpm.h): regression, with a linear part or without; the trees then see y* less the mean of the record's cluster, with the
   // weight 1 / its variance, sigma^2 being fixed at 1
   ErrorPrior errors;
-  // for checks of the sampler: fixed weights of the records (record i has the variance sigma^2 / w_i), and a fixed sigma^2 (NaN: sampled)
+  // for checks of the sampler: fixed weights of the records (record i has the variance sigma^2 / w_i, and tells nothing if w_i = 0), and a fixed sigma^2 (NaN:
+  // sampled). sigma^2 is the variance at weight 1. What is estimated from the response ignores the weights: its range, and unless they are given
+  // Settings::sample_var_y, Settings::leaf_var_rate and group_var_rate. The latent responses of classification ignore them too: weights are for regression.
   std::vector<double> weights;
   double fixed_sigsq = NaN;
 
