@@ -12,6 +12,8 @@
       to the fit that waits, and a stopped one to the shorter run, for every kind (`cpp_tests/test_c_background_kinds.c`, under both sanitizers, and a test file in each package).
       The sanitizers found two mistakes: a table of numbers of the engine (`log_gamma()`) and the state of the GPU were destroyed at the end of the program before a build that nobody waits for had
       ended, if that build was the first to use them (also possible for the kinds that there were before).
+      GitHub's Windows runners found two more. With MSVC a wrong argument of the wrappers and causal forests ended the program (C#, PHP), because the functions that read the options stood inside
+      `extern "C"`, where MSVC takes it that nothing throws. Go's tests did not start, because `std::promise` needs variables that the libstdc++ of Git for Windows, first on the PATH, does not have.
 
 ## ROADMAP
 - In "Building models in the background", the open item keeps only `bart_machine_watch()` in the other languages (no version planned); the rows `(wait)` of `bindings/parity.csv` are filled in for all 13 languages.
