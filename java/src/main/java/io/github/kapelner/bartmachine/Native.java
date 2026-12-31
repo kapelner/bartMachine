@@ -67,7 +67,7 @@ final class Native {
             JAVA_DOUBLE.withName("overlap_cut"), JAVA_INT.withName("exclude_flagged"), MemoryLayout.paddingLayout(4),
             ADDRESS.withName("event_level"), JAVA_INT.withName("num_time_points"), JAVA_INT.withName("log_transform"),
             JAVA_INT.withName("negative_binomial"), MemoryLayout.paddingLayout(4), ADDRESS.withName("exposure"), JAVA_DOUBLE.withName("prior_sd"),
-            MemoryLayout.sequenceLayout(2, JAVA_DOUBLE).withName("dispersion_prior"));
+            MemoryLayout.sequenceLayout(2, JAVA_DOUBLE).withName("dispersion_prior"), JAVA_INT.withName("sparse_covariates_only"), MemoryLayout.paddingLayout(4));
 
     /** bart_multiclass_options */
     static final MemoryLayout MULTICLASS_OPTIONS = MemoryLayout.structLayout(

@@ -12,12 +12,15 @@ function model = bartMachineCausal(X, treatment, y, varargin)
 %     'EventLevel'      for display: the level of a binary response coded 1
 %     'ConfLevel'       of the intervals at fitting time (R's conf_level; 0.95)
 %     'AddedWeights'    with CovPriorVec, the weights of the columns the model adds: treatment (and propensity_score)
+%     'SparseCovariatesOnly'  the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+%                       For observational studies with a numeric response and many covariates of which few are expected to matter; false by default. It cannot be combined with 'Sparse', false or 'AddedWeights'
 %   The groups of 'InteractionConstraints' may name the columns the model adds ('treatment', 'propensity_score'), or number them after the
 %   covariates; an added column that no group names interacts with every column.
 %   Empty values keep the engine's defaults.
 %
 %   See also bartmachine.WrapperModel, bartmachine.bartMachine.
-own = struct('Binary', [], 'Propensity', [], 'OverlapRule', [], 'OverlapCut', [], 'ExcludeFlagged', [], 'EventLevel', [], 'ConfLevel', [], 'AddedWeights', []);
+own = struct('Binary', [], 'Propensity', [], 'OverlapRule', [], 'OverlapCut', [], 'ExcludeFlagged', [], 'EventLevel', [], 'ConfLevel', [], 'AddedWeights', [], ...
+             'SparseCovariatesOnly', []);
 % the columns the model adds, which InteractionConstraints may name: no propensity_score with 'Propensity', false
 added = {'treatment', 'propensity_score'};
 for i = 1:2:numel(varargin) - 1
@@ -25,7 +28,8 @@ for i = 1:2:numel(varargin) - 1
 end
 [columns, engine, call] = bartmachine.internal.wrapperProblem(X, varargin, own, added);
 w = bartmachine.internal.wrapperOptions(call, struct('Binary', 'binary', 'OverlapCut', 'overlap_cut', 'ExcludeFlagged', 'exclude_flagged', ...
-                                                    'EventLevel', 'event_level', 'ConfLevel', 'conf_level', 'AddedWeights', 'added_weights'));
+                                                    'EventLevel', 'event_level', 'ConfLevel', 'conf_level', 'AddedWeights', 'added_weights', ...
+                                                    'SparseCovariatesOnly', 'sparse_covariates_only'));
 if ~isempty(call.OverlapRule)
     rule = char(call.OverlapRule);
     if ~any(strcmp(rule, {'sd', 'chisq'})), bartmachine.internal.fail('OverlapRule must be ''sd'' or ''chisq'''); end

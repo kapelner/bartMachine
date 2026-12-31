@@ -413,6 +413,9 @@ typedef struct {
   const double* exposure;     /* NULL: 1 each; or a positive number per row, which multiplies the row's mean */
   double prior_sd;            /* the prior standard deviation of the logarithm of the rate; NaN: from the counts and k */
   double dispersion_prior[2]; /* negative binomial: kappa / (1 + kappa) ~ Beta(a, b): 5, 3 */
+  /* causal effects (since 2.4.0): 0 (default), or 1: the sparse prior for the covariates, in both models, but not for the treatment and the propensity
+   * score, which have the fixed share 1 / (number of covariates + 2) of the splits each. BART_INVALID with sparse = 0 or with added_weights */
+  int32_t sparse_covariates_only;
 } bart_wrapper_options;
 BART_API void bart_wrapper_options_default(bart_wrapper_options* options, size_t size);
 

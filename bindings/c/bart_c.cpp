@@ -1207,6 +1207,7 @@ bart_status bart_fit_causal(const bart_table* covariates, const double* treatmen
     options.overlap_cut = w.overlap_cut;
     options.exclude_flagged = w.exclude_flagged != 0;
     options.event_level = w.event_level != nullptr ? w.event_level : "";
+    options.sparse_covariates_only = w.sparse_covariates_only != 0;
     *out = new bart_wrapper{bart::WrapperModel::fit_causal(t, treatment, y, options, num_threads, share_done(progress, user))};
   });
 }

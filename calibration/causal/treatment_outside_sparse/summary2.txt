@@ -1,0 +1,623 @@
+37800 fits; data sets per setting and arm: 100 100 
+            family    n         arm secs treated
+     real-x-binary  500 exempt_u_ps 1.57    0.50
+ real-x-continuous  500 exempt_u_ps 1.26    0.50
+        sim-binary  500 exempt_u_ps 1.51    0.48
+        sim-binary 1000 exempt_u_ps 2.35    0.49
+          sim-rare 1000 exempt_u_ps 2.29    0.49
+     real-x-binary  500      sparse 1.62    0.50
+ real-x-continuous  500      sparse 1.32    0.50
+        sim-binary  500      sparse 1.57    0.48
+        sim-binary 1000      sparse 2.43    0.49
+          sim-rare 1000      sparse 2.35    0.49
+     real-x-binary  500     uniform 1.46    0.50
+ real-x-continuous  500     uniform 1.15    0.50
+        sim-binary  500     uniform 1.42    0.48
+        sim-binary 1000     uniform 2.27    0.49
+          sim-rare 1000     uniform 2.21    0.49
+
+== sim-binary 
+         arm n_sets truth     bias      se  rmse cover found  pehe se_pehe  d_unif   se_du  dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse   3600 0.117 -0.00985 0.00066 0.043 0.938 0.421 0.049 0.00033 -0.0100 0.00029 -0.00083 0.0038 -0.775 -11.754  0.992  0.939
+     uniform   3600 0.117  0.00018 0.00062 0.044 0.939 0.520 0.052 0.00034  0.0000 0.00000  0.00000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps   3600 0.117 -0.00213 0.00061 0.042 0.944 0.516 0.050 0.00033 -0.0023 0.00019  0.00556 0.0028 -7.467 -13.505  0.957  0.962
+
+== sim-rare 
+         arm n_sets truth    bias      se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse   1800 0.057 -0.0074 0.00052 0.025 0.936 0.366 0.035 0.00028 -0.0053 0.00019 -0.0061 0.005  6.448  -3.686  1.085  0.980
+     uniform   1800 0.057 -0.0020 0.00049 0.023 0.942 0.469 0.036 0.00026  0.0000 0.00000  0.0000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps   1800 0.057 -0.0033 0.00048 0.022 0.942 0.456 0.035 0.00026 -0.0012 0.00014  0.0000 0.004 -2.369 -11.779  0.985  0.967
+
+== real-x-continuous 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse   3600 0.433 0.0056 0.0018 0.128 0.923 0.443 0.143  0.0012 -0.025 0.00091 -0.0042 0.0039  -6.675 -16.727  0.933  0.901
+     uniform   3600 0.433 0.0303 0.0019 0.137 0.927 0.506 0.158  0.0014  0.000 0.00000  0.0000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps   3600 0.433 0.0171 0.0017 0.120 0.944 0.498 0.143  0.0012 -0.013 0.00076  0.0164 0.0033 -14.024 -18.061  0.874  0.906
+
+== real-x-binary 
+         arm n_sets truth     bias      se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse   3600 0.117 -0.00038 0.00068 0.045 0.937 0.435 0.054 0.00038 -0.00086 0.00018 -0.0089 0.0028  4.695  -6.544  1.021  0.983
+     uniform   3600 0.117  0.00047 0.00065 0.044 0.946 0.476 0.055 0.00037  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps   3600 0.117  0.00027 0.00065 0.043 0.948 0.475 0.054 0.00037 -0.00020 0.00012  0.0019 0.0022 -3.029  -4.401  0.991  0.992
+
+== sim-binary, none 
+         arm n_sets truth   bias      se  rmse cover  found  pehe se_pehe  d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse   1200 0.000 0.0049 0.00055 0.021 0.998 0.0025 0.013 0.00048 -0.0098 0.00043   0.025 0.0044 -17.838 -32.602  0.576  0.482
+     uniform   1200 0.000 0.0147 0.00080 0.036 0.973 0.0275 0.027 0.00064  0.0000 0.00000   0.000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps   1200 0.000 0.0123 0.00077 0.033 0.978 0.0225 0.025 0.00061 -0.0024 0.00024   0.005 0.0033  -6.544  -6.970  0.924  0.935
+
+== sim-binary, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse   1200 0.100 -0.0222 0.0014 0.053 0.879 0.298 0.053 0.00070 -0.0190 0.00055 -0.0458 0.0088  9.237  10.333  1.151  1.134
+     uniform   1200 0.100 -0.0032 0.0012 0.046 0.925 0.540 0.046 0.00063  0.0000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps   1200 0.100 -0.0068 0.0011 0.044 0.932 0.527 0.045 0.00060 -0.0036 0.00035  0.0075 0.0057 -4.952  -5.692  0.959  0.966
+
+== sim-binary, large 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse   1200 0.250 -0.012 0.0014 0.049 0.938 0.962 0.081 0.00052 -0.0013 0.00051  0.0183 0.0060  1.183  -5.741  1.020  0.976
+     uniform   1200 0.250 -0.011 0.0012 0.048 0.919 0.992 0.083 0.00049  0.0000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps   1200 0.250 -0.012 0.0012 0.047 0.923 0.998 0.081 0.00047 -0.0010 0.00040  0.0042 0.0052 -2.722 -11.407  0.972  0.969
+
+== sim-rare, none 
+         arm n_sets truth   bias      se  rmse cover  found  pehe se_pehe   d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.000 0.0027 0.00045 0.012 0.993 0.0067 0.009 0.00041 -0.00335 0.00025  0.0183 0.0059 -11.646 -18.698  0.701  0.629
+     uniform    600 0.000 0.0060 0.00057 0.016 0.975 0.0250 0.014 0.00047  0.00000 0.00000  0.0000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps    600 0.000 0.0051 0.00056 0.016 0.978 0.0217 0.014 0.00046 -0.00092 0.00016  0.0033 0.0041  -3.649  -2.953  0.946  0.963
+
+== sim-rare, small 
+         arm n_sets truth    bias      se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.050 -0.0148 0.00098 0.028 0.897 0.195 0.037 0.00052 -0.0093 0.00037 -0.0400 0.011 11.821  10.901  1.218  1.128
+     uniform    600 0.050 -0.0055 0.00088 0.023 0.937 0.405 0.033 0.00044  0.0000 0.00000  0.0000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.050 -0.0069 0.00086 0.023 0.935 0.367 0.032 0.00045 -0.0014 0.00026 -0.0017 0.008 -1.109  -4.720  0.989  0.973
+
+== sim-rare, large 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.120 -0.0100 0.0011 0.030 0.918 0.895 0.059 0.00053 -0.0033 0.00037  0.0033 0.0088  4.408  -3.287  1.099  0.982
+     uniform    600 0.120 -0.0067 0.0010 0.027 0.915 0.977 0.060 0.00042  0.0000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.120 -0.0081 0.0010 0.027 0.913 0.978 0.058 0.00043 -0.0014 0.00029 -0.0017 0.0080 -0.416 -13.680  0.996  0.964
+
+== real-x-continuous, none 
+         arm n_sets truth  bias     se  rmse cover  found  pehe se_pehe d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse   1200 0.000 0.019 0.0017 0.069 0.993 0.0075 0.038  0.0018 -0.019 0.0016  0.0067 0.0033 -9.805 -24.487  0.645  0.494
+     uniform   1200 0.000 0.038 0.0025 0.108 0.986 0.0142 0.077  0.0023  0.000 0.0000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps   1200 0.000 0.025 0.0021 0.084 0.993 0.0067 0.064  0.0019 -0.013 0.0012  0.0075 0.0032 -6.949  -9.105  0.783  0.827
+
+== real-x-continuous, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse   1200 0.300 -0.0293 0.0043 0.169 0.844 0.320 0.159  0.0026 -0.046 0.0018  -0.042 0.0091  5.454   6.266  1.072  1.083
+     uniform   1200 0.300  0.0163 0.0039 0.158 0.886 0.504 0.147  0.0026  0.000 0.0000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps   1200 0.300  0.0039 0.0037 0.144 0.900 0.488 0.137  0.0024 -0.012 0.0015   0.014 0.0070 -7.897  -6.214  0.916  0.932
+
+== real-x-continuous, large 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse   1200 1.000 0.027 0.0030 0.125 0.932 1.000 0.231  0.0018 -0.010 0.0013   0.022 0.0066  -8.769 -16.214  0.888  0.919
+     uniform   1200 1.000 0.037 0.0032 0.141 0.910 1.000 0.252  0.0020  0.000 0.0000   0.000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps   1200 1.000 0.023 0.0030 0.123 0.938 1.000 0.230  0.0019 -0.014 0.0012   0.028 0.0064 -10.187 -17.797  0.872  0.914
+
+== real-x-binary, none 
+         arm n_sets truth  bias      se  rmse cover  found  pehe se_pehe   d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse   1200 0.000 0.010 0.00073 0.029 0.993 0.0067 0.019 0.00064 -0.00262 0.00029  0.0042 0.0028 -14.490 -26.286  0.839  0.741
+     uniform   1200 0.000 0.013 0.00085 0.034 0.989 0.0108 0.025 0.00068  0.00000 0.00000  0.0000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps   1200 0.000 0.013 0.00084 0.034 0.991 0.0092 0.025 0.00066 -0.00037 0.00017  0.0017 0.0023  -3.450  -1.999  0.976  0.986
+
+== real-x-binary, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse   1200 0.100 -0.0081 0.0014 0.054 0.885 0.303 0.053 0.00076 -0.00532 0.00036 -0.0267 0.0059 14.559  15.195  1.094  1.086
+     uniform   1200 0.100 -0.0028 0.0013 0.049 0.912 0.422 0.049 0.00071  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps   1200 0.100 -0.0032 0.0013 0.049 0.913 0.420 0.049 0.00071 -0.00034 0.00024  0.0017 0.0048 -1.098  -0.863  0.995  0.997
+
+== real-x-binary, large 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse   1200 0.250 -0.0033 0.0013 0.048 0.932 0.996 0.089 0.00054 0.00538 0.00028 -0.0042 0.0053  3.667  -2.518  1.028  0.995
+     uniform   1200 0.250 -0.0087 0.0012 0.047 0.936 0.997 0.089 0.00053 0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps   1200 0.250 -0.0086 0.0012 0.046 0.938 0.997 0.088 0.00052 0.00011 0.00023  0.0025 0.0040 -1.178  -5.298  0.994  0.991
+
+== sim-binary, confounded, none 
+         arm n_sets truth   bias     se  rmse cover  found  pehe se_pehe  d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.000 0.0021 0.0009 0.018 0.998 0.0025 0.012 0.00076 -0.0016 0.00061  0.0100 0.0050 -10.412 -18.307  0.684  0.581
+     uniform    400 0.000 0.0038 0.0013 0.027 0.988 0.0125 0.020 0.00090  0.0000 0.00000  0.0000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps    400 0.000 0.0026 0.0013 0.026 0.985 0.0150 0.020 0.00087 -0.0012 0.00027 -0.0025 0.0056  -1.902   0.025  0.976  1.000
+
+== sim-binary, randomized, none 
+         arm n_sets truth   bias      se  rmse cover  found   pehe se_pehe   d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.000 0.0004 0.00067 0.013 1.000 0.0000 0.0097 0.00054 -0.00089 0.00051  0.0025 0.0025 -11.494 -21.530  0.632  0.551
+     uniform    400 0.000 0.0013 0.00105 0.021 0.998 0.0025 0.0175 0.00068  0.00000 0.00000  0.0000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps    400 0.000 0.0014 0.00105 0.021 0.998 0.0025 0.0175 0.00069  0.00013 0.00022  0.0000 0.0000  -0.014  -0.375  1.000  0.995
+
+== sim-binary, targeted, none 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.000 0.012 0.0012 0.028 0.995 0.005 0.017  0.0011 -0.0269 0.00101   0.062 0.0120 -14.005 -22.296  0.534  0.407
+     uniform    400 0.000 0.039 0.0017 0.052 0.932 0.068 0.042  0.0016  0.0000 0.00000   0.000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps    400 0.000 0.033 0.0016 0.047 0.950 0.050 0.037  0.0015 -0.0061 0.00062   0.018 0.0082  -6.358  -8.020  0.897  0.880
+
+== sim-binary, confounded, small 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.100 -0.021 0.0023 0.050 0.890 0.345 0.050 0.00119 -0.0082 0.00073  -0.052 0.0137 12.246  12.960  1.242  1.182
+     uniform    400 0.100 -0.013 0.0019 0.040 0.943 0.465 0.043 0.00098  0.0000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.100 -0.016 0.0019 0.040 0.943 0.470 0.042 0.00097 -0.0026 0.00047   0.000 0.0087  0.322  -1.110  1.004  0.990
+
+== sim-binary, randomized, small 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.100 -0.027 0.0021 0.051 0.858 0.335 0.051 0.00115 -0.00563 0.00054  -0.043 0.012 11.4709  11.178  1.159  1.116
+     uniform    400 0.100 -0.021 0.0018 0.044 0.900 0.490 0.046 0.00095  0.00000 0.00000   0.000 0.000      NA      NA  1.000  1.000
+ exempt_u_ps    400 0.100 -0.022 0.0018 0.044 0.910 0.500 0.045 0.00098 -0.00024 0.00033   0.010 0.011 -0.0052  -1.604  1.000  0.990
+
+== sim-binary, targeted, small 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.100 -0.018 0.0027 0.057 0.890 0.215 0.057  0.0013 -0.0430 0.00137  -0.043 0.0191  2.478   3.403  1.086  1.109
+     uniform    400 0.100  0.025 0.0023 0.052 0.932 0.665 0.051  0.0013  0.0000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.100  0.017 0.0022 0.047 0.945 0.613 0.047  0.0012 -0.0078 0.00087   0.013 0.0097 -5.885  -5.651  0.901  0.923
+
+== sim-binary, confounded, large 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.250 -0.017 0.0020 0.044 0.940 0.975 0.079 0.00077 0.00810 0.00065   0.010 0.0061 -3.274  -6.223  0.943  0.970
+     uniform    400 0.250 -0.025 0.0019 0.046 0.930 0.985 0.082 0.00079 0.00000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.250 -0.024 0.0019 0.045 0.935 1.000 0.079 0.00075 0.00064 0.00062   0.005 0.0061 -1.286  -6.223  0.978  0.973
+
+== sim-binary, randomized, large 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.250 -0.017 0.0018 0.040 0.917 0.993 0.076 0.00072  0.00671 0.00037  0.0150 0.010 -6.033 -16.587  0.928  0.938
+     uniform    400 0.250 -0.023 0.0018 0.044 0.902 0.995 0.081 0.00070  0.00000 0.00000  0.0000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.250 -0.024 0.0018 0.044 0.900 0.995 0.078 0.00076 -0.00045 0.00036 -0.0025 0.009  0.564 -13.177  1.005  0.961
+
+== sim-binary, targeted, large 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.250 -0.0033 0.0030 0.061 0.955 0.917 0.089 0.00117 -0.0188 0.00135   0.030 0.014  3.526   1.569  1.126  1.017
+     uniform    400 0.250  0.0155 0.0026 0.054 0.925 0.995 0.087 0.00101  0.0000 0.00000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.250  0.0123 0.0025 0.051 0.935 0.998 0.085 0.00093 -0.0032 0.00097   0.010 0.011 -2.674  -4.580  0.945  0.972
+
+== sim-rare, confounded, none 
+         arm n_sets truth   bias      se   rmse cover found   pehe se_pehe   d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    200 0.000 0.0025 0.00064 0.0093 0.995 0.005 0.0074 0.00057 -0.00093 0.00035   0.010 0.007 -7.052 -10.452  0.758  0.680
+     uniform    200 0.000 0.0034 0.00084 0.0123 0.985 0.015 0.0109 0.00063  0.00000 0.00000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    200 0.000 0.0027 0.00086 0.0124 0.985 0.015 0.0114 0.00064 -0.00067 0.00020   0.000 0.000  0.499   1.606  1.008  1.037
+
+== sim-rare, randomized, none 
+         arm n_sets truth      bias      se   rmse cover found   pehe se_pehe    d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    200 0.000 -0.000113 0.00062 0.0088 1.000 0.000 0.0077 0.00052 -0.000045 0.00033   0.005 0.005 -7.734 -10.933  0.725  0.703
+     uniform    200 0.000 -0.000069 0.00086 0.0121 0.995 0.005 0.0110 0.00063  0.000000 0.00000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    200 0.000 -0.000309 0.00084 0.0118 0.990 0.010 0.0109 0.00062 -0.000240 0.00019  -0.005 0.005 -1.124  -0.391  0.978  0.992
+
+== sim-rare, targeted, none 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    200 0.000 0.0057 0.0010 0.015 0.985 0.015 0.012 0.00096 -0.0091 0.00059   0.040 0.016 -8.452 -12.659  0.676  0.563
+     uniform    200 0.000 0.0148 0.0012 0.023 0.945 0.055 0.021 0.00110  0.0000 0.00000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    200 0.000 0.0130 0.0012 0.021 0.960 0.040 0.019 0.00106 -0.0019 0.00038   0.015 0.011 -3.681  -4.599  0.917  0.909
+
+== sim-rare, confounded, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    200 0.050 -0.0121 0.0018 0.028 0.895 0.260 0.037 0.00091 -0.0049 0.00054  -0.050 0.017  9.713   8.499  1.219  1.112
+     uniform    200 0.050 -0.0072 0.0015 0.023 0.945 0.395 0.033 0.00074  0.0000 0.00000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    200 0.050 -0.0087 0.0015 0.023 0.925 0.340 0.032 0.00079 -0.0015 0.00039  -0.020 0.016  1.598  -1.691  1.024  0.985
+
+== sim-rare, randomized, small 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    200 0.050 -0.016 0.0015 0.027 0.870 0.210 0.037 0.00084 -0.0039 0.00043  -0.040 0.0171  9.438   7.981  1.168  1.078
+     uniform    200 0.050 -0.012 0.0014 0.023 0.910 0.380 0.034 0.00071  0.0000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    200 0.050 -0.012 0.0013 0.023 0.905 0.375 0.033 0.00074 -0.0004 0.00028  -0.005 0.0087 -0.264  -4.605  0.997  0.975
+
+== sim-rare, targeted, small 
+         arm n_sets truth     bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    200 0.050 -0.01646 0.0018 0.030 0.925 0.115 0.039 0.00096 -0.0192 0.00088  -0.030 0.021  5.942   6.180  1.260  1.197
+     uniform    200 0.050  0.00275 0.0017 0.024 0.955 0.440 0.032 0.00084  0.0000 0.00000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    200 0.050  0.00047 0.0016 0.023 0.975 0.385 0.031 0.00079 -0.0023 0.00060   0.020 0.016 -2.195  -2.944  0.948  0.959
+
+== sim-rare, confounded, large 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    200 0.120 -0.0054 0.0019 0.027 0.920 0.960 0.058 0.00077  0.0026 0.00044  -0.005 0.017  1.891  -4.994  1.037  0.974
+     uniform    200 0.120 -0.0080 0.0017 0.026 0.925 0.980 0.059 0.00070  0.0000 0.00000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    200 0.120 -0.0090 0.0018 0.027 0.930 0.985 0.057 0.00072 -0.0010 0.00041   0.005 0.015  1.580  -7.650  1.024  0.968
+
+== sim-rare, randomized, large 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    200 0.120 -0.013 0.0016 0.026 0.895 0.965 0.060 0.00079 0.00279 0.00031   0.035 0.015 -3.618 -15.661  0.950  0.942
+     uniform    200 0.120 -0.016 0.0016 0.027 0.860 0.985 0.063 0.00076 0.00000 0.00000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    200 0.120 -0.016 0.0016 0.027 0.850 0.970 0.061 0.00081 0.00031 0.00029  -0.010 0.014 -0.480 -13.659  0.994  0.954
+
+== sim-rare, targeted, large 
+         arm n_sets truth     bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    200 0.120 -0.01149 0.0023 0.035 0.940 0.760 0.060 0.00113 -0.0153 0.00097  -0.020 0.014  4.867   2.197  1.273  1.034
+     uniform    200 0.120  0.00381 0.0019 0.028 0.960 0.965 0.058 0.00071  0.0000 0.00000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    200 0.120  0.00047 0.0019 0.027 0.960 0.980 0.056 0.00070 -0.0033 0.00071   0.000 0.012 -1.279  -4.948  0.971  0.970
+
+== real-x-continuous, randomized, none 
+         arm n_sets truth     bias     se  rmse cover  found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.000 -0.00014 0.0014 0.034 0.998 0.0017 0.022  0.0015 0.00116 0.00138  0.0017 0.0017 -9.565 -18.899  0.633  0.464
+     uniform    600 0.000 -0.00131 0.0022 0.054 0.997 0.0033 0.046  0.0019 0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.000 -0.00043 0.0022 0.053 0.998 0.0017 0.047  0.0019 0.00087 0.00078  0.0017 0.0017 -0.472   0.779  0.989  1.021
+
+== real-x-continuous, targeted, none 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.000 0.039 0.0031 0.092 0.987 0.013 0.054  0.0032 -0.038 0.0028   0.012 0.0064 -8.630 -18.312  0.647  0.507
+     uniform    600 0.000 0.077 0.0044 0.142 0.975 0.025 0.107  0.0043  0.000 0.0000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.000 0.050 0.0035 0.107 0.988 0.012 0.080  0.0034 -0.027 0.0023   0.013 0.0062 -6.937 -10.431  0.750  0.744
+
+== real-x-continuous, randomized, small 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe   d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.300 -0.083 0.0055 0.161 0.848 0.238 0.153  0.0033 -0.03469 0.0023  -0.075 0.0121 13.082  12.368  1.238  1.208
+     uniform    600 0.300 -0.048 0.0048 0.130 0.923 0.403 0.127  0.0029  0.00000 0.0000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.300 -0.047 0.0048 0.129 0.910 0.413 0.126  0.0030  0.00077 0.0018  -0.013 0.0085 -1.176  -0.244  0.986  0.997
+
+== real-x-continuous, targeted, small 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.300 0.024 0.0067 0.176 0.840 0.402 0.165  0.0041 -0.056 0.0029 -0.0083 0.014 -1.346  -0.582  0.975  0.989
+     uniform    600 0.300 0.080 0.0060 0.181 0.848 0.605 0.167  0.0044  0.000 0.0000  0.0000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.300 0.055 0.0056 0.158 0.890 0.563 0.147  0.0038 -0.026 0.0024  0.0417 0.011 -8.080  -7.219  0.877  0.883
+
+== real-x-continuous, randomized, large 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe  d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 1.000 -0.022 0.0038 0.095 0.972 1.000 0.218  0.0023 0.00287 0.0014  0.0050 0.0050 -4.390 -10.948  0.936  0.931
+     uniform    600 1.000 -0.024 0.0040 0.101 0.967 1.000 0.235  0.0024 0.00000 0.0000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 1.000 -0.023 0.0038 0.097 0.960 1.000 0.219  0.0024 0.00094 0.0014 -0.0067 0.0041 -2.621 -10.522  0.960  0.935
+
+== real-x-continuous, targeted, large 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 1.000 0.075 0.0046 0.149 0.893 1.000 0.244  0.0029 -0.023 0.0021   0.040 0.012 -7.809 -12.073  0.870  0.909
+     uniform    600 1.000 0.098 0.0050 0.171 0.853 1.000 0.269  0.0032  0.000 0.0000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    600 1.000 0.069 0.0046 0.143 0.915 1.000 0.241  0.0029 -0.029 0.0020   0.062 0.012 -9.875 -14.354  0.839  0.896
+
+== real-x-binary, randomized, none 
+         arm n_sets truth   bias      se  rmse cover  found  pehe se_pehe   d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.000 0.0014 0.00074 0.018 1.000 0.0000 0.012 0.00060 -0.00010 0.00036  0.0033 0.0023 -10.975 -20.504  0.765  0.681
+     uniform    600 0.000 0.0015 0.00097 0.024 0.997 0.0033 0.018 0.00069  0.00000 0.00000  0.0000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps    600 0.000 0.0016 0.00097 0.024 0.992 0.0083 0.018 0.00068  0.00017 0.00017 -0.0050 0.0029  -0.439  -0.251  0.995  0.997
+
+== real-x-binary, targeted, none 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.000 0.019 0.0012 0.036 0.987 0.013 0.025  0.0011 -0.00514 0.00045  0.0050 0.0050 -10.719 -17.816  0.861  0.775
+     uniform    600 0.000 0.024 0.0014 0.042 0.982 0.018 0.032  0.0012  0.00000 0.00000  0.0000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps    600 0.000 0.024 0.0014 0.041 0.990 0.010 0.032  0.0011 -0.00091 0.00029  0.0083 0.0037  -3.528  -2.226  0.970  0.979
+
+== real-x-binary, randomized, small 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.100 -0.028 0.0018 0.053 0.863 0.205 0.054 0.00100 -0.00491 0.00039 -0.0367 0.0084 14.357  14.552  1.109  1.095
+     uniform    600 0.100 -0.023 0.0017 0.048 0.900 0.293 0.049 0.00093  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.100 -0.023 0.0017 0.048 0.903 0.290 0.049 0.00093  0.00013 0.00026  0.0033 0.0074 -1.643  -2.055  0.993  0.991
+
+== real-x-binary, targeted, small 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.100 0.012 0.0021 0.054 0.907 0.402 0.053  0.0011 -0.00573 0.00062  -0.017 0.0085  7.762   8.319  1.080  1.077
+     uniform    600 0.100 0.018 0.0019 0.050 0.923 0.550 0.049  0.0011  0.00000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.100 0.017 0.0019 0.050 0.923 0.550 0.049  0.0011 -0.00081 0.00041   0.000 0.0062 -0.310   0.388  0.998  1.002
+
+== real-x-binary, randomized, large 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.250 -0.021 0.0016 0.045 0.925 0.997 0.087 0.00073 0.004853 0.00027  0.0083 0.0069 -4.530  -8.122  0.964  0.979
+     uniform    600 0.250 -0.026 0.0016 0.047 0.917 0.995 0.089 0.00073 0.000000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.250 -0.026 0.0016 0.047 0.920 0.997 0.088 0.00073 0.000071 0.00023  0.0033 0.0053  0.081  -4.589  1.000  0.990
+
+== real-x-binary, targeted, large 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.250 0.0143 0.0020 0.051 0.938 0.995 0.091 0.00080 0.00590 0.00049 -0.0167 0.0082  6.882   3.119  1.086  1.010
+     uniform    600 0.250 0.0084 0.0019 0.047 0.955 0.998 0.090 0.00076 0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.250 0.0085 0.0018 0.046 0.957 0.997 0.089 0.00074 0.00016 0.00039  0.0017 0.0060 -1.376  -3.096  0.987  0.992
+
+== sim-binary, 100, none 
+         arm n_sets truth   bias      se  rmse cover  found   pehe se_pehe  d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.000 0.0036 0.00062 0.017 1.000 0.0000 0.0091 0.00056 -0.0100 0.00058  0.0100 0.0040 -10.088 -18.722  0.528  0.437
+     uniform    600 0.000 0.0136 0.00092 0.032 0.990 0.0100 0.0209 0.00084  0.0000 0.00000  0.0000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps    600 0.000 0.0103 0.00086 0.028 0.993 0.0067 0.0181 0.00079 -0.0033 0.00039  0.0033 0.0041  -4.731  -6.849  0.876  0.868
+
+== sim-binary, 20, none 
+         arm n_sets truth   bias      se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.000 0.0061 0.00091 0.024 0.995 0.005 0.017 0.00078 -0.0096 0.00063  0.0400 0.0078 -15.576 -27.939  0.606  0.512
+     uniform    600 0.000 0.0157 0.00130 0.040 0.955 0.045 0.032 0.00097  0.0000 0.00000  0.0000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps    600 0.000 0.0142 0.00129 0.038 0.962 0.038 0.032 0.00093 -0.0015 0.00027  0.0067 0.0052  -4.947  -2.396  0.954  0.979
+
+== sim-binary, 100, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.100 -0.0288 0.0020 0.057 0.842 0.235 0.056 0.00104 -0.0202 0.00088  -0.063 0.0139  6.774   7.067  1.147  1.129
+     uniform    600 0.100 -0.0085 0.0017 0.049 0.905 0.365 0.050 0.00095  0.0000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.100 -0.0131 0.0017 0.047 0.905 0.365 0.048 0.00091 -0.0046 0.00060   0.000 0.0097 -3.148  -3.896  0.961  0.963
+
+== sim-binary, 20, small 
+         arm n_sets truth     bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.100 -0.01560 0.0019 0.048 0.917 0.362 0.049 0.00094 -0.0177 0.00065  -0.028 0.011  6.315   7.617  1.155  1.139
+     uniform    600 0.100  0.00207 0.0015 0.042 0.945 0.715 0.043 0.00083  0.0000 0.00000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.100 -0.00047 0.0015 0.040 0.960 0.690 0.042 0.00079 -0.0025 0.00035   0.015 0.006 -4.565  -4.498  0.957  0.969
+
+== sim-binary, 100, large 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.250 -0.015 0.0020 0.052 0.925 0.952 0.084 0.00080 -0.00035 0.00089   0.027 0.0099  0.097  -5.933  1.003  0.959
+     uniform    600 0.250 -0.015 0.0018 0.052 0.898 0.983 0.087 0.00075  0.00000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.250 -0.016 0.0017 0.050 0.908 0.995 0.084 0.00070 -0.00120 0.00071   0.010 0.0088 -2.677  -8.754  0.956  0.960
+
+== sim-binary, 20, large 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.250 -0.0090 0.0018 0.046 0.950 0.972 0.078 0.00068 -0.00230 0.00052  0.0100 0.0066  2.745  -1.263  1.044  0.994
+     uniform    600 0.250 -0.0067 0.0016 0.044 0.940 1.000 0.079 0.00062  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.250 -0.0075 0.0016 0.044 0.938 1.000 0.077 0.00063 -0.00081 0.00038 -0.0017 0.0055 -0.616  -7.808  0.995  0.979
+
+== sim-rare, 100, none 
+         arm n_sets truth   bias      se   rmse cover  found   pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    300 0.000 0.0024 0.00046 0.0086 1.000 0.0000 0.0061 0.00045 -0.0032 0.00030  0.0067 0.0047 -7.122 -12.129  0.636  0.588
+     uniform    300 0.000 0.0056 0.00062 0.0135 0.993 0.0067 0.0103 0.00060  0.0000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    300 0.000 0.0044 0.00058 0.0122 0.997 0.0033 0.0096 0.00056 -0.0011 0.00024  0.0033 0.0033 -2.611  -2.336  0.901  0.936
+
+== sim-rare, 20, none 
+         arm n_sets truth   bias      se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    300 0.000 0.0030 0.00078 0.014 0.987 0.013 0.012 0.00069 -0.0035 0.00041  0.0300 0.0109 -9.228 -14.253  0.731  0.651
+     uniform    300 0.000 0.0065 0.00096 0.019 0.957 0.043 0.018 0.00073  0.0000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    300 0.000 0.0058 0.00095 0.018 0.960 0.040 0.018 0.00073 -0.0007 0.00020  0.0033 0.0075 -2.669  -1.805  0.967  0.978
+
+== sim-rare, 100, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    300 0.050 -0.0177 0.0014 0.030 0.857 0.153 0.040 0.00075 -0.0094 0.00055 -0.0633 0.018  7.857   6.499  1.187  1.104
+     uniform    300 0.050 -0.0083 0.0014 0.026 0.920 0.233 0.036 0.00064  0.0000 0.00000  0.0000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    300 0.050 -0.0101 0.0013 0.025 0.917 0.217 0.035 0.00064 -0.0018 0.00044 -0.0033 0.013 -0.919  -3.174  0.987  0.972
+
+== sim-rare, 20, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    300 0.050 -0.0120 0.0013 0.026 0.937 0.237 0.035 0.00073 -0.0093 0.00051  -0.017 0.0110  9.056   9.096  1.265  1.156
+     uniform    300 0.050 -0.0027 0.0011 0.021 0.953 0.577 0.030 0.00060  0.0000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    300 0.050 -0.0037 0.0011 0.020 0.953 0.517 0.029 0.00062 -0.0010 0.00027   0.000 0.0095 -0.624  -3.785  0.992  0.974
+
+== sim-rare, 100, large 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    300 0.120 -0.0129 0.0016 0.030 0.917 0.877 0.061 0.00074 -0.0041 0.00057 -0.0033 0.012  2.887  -3.695  1.104  0.970
+     uniform    300 0.120 -0.0089 0.0014 0.027 0.920 0.963 0.063 0.00056  0.0000 0.00000  0.0000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    300 0.120 -0.0109 0.0014 0.027 0.913 0.960 0.061 0.00057 -0.0021 0.00050 -0.0067 0.011 -0.580 -10.245  0.990  0.957
+
+== sim-rare, 20, large 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    300 0.120 -0.0070 0.0016 0.029 0.920 0.913 0.057 0.00075 -0.00252 0.00047  0.0100 0.013  3.629  -0.561  1.094  0.996
+     uniform    300 0.120 -0.0045 0.0015 0.026 0.910 0.990 0.057 0.00062  0.00000 0.00000  0.0000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    300 0.120 -0.0052 0.0015 0.027 0.913 0.997 0.055 0.00065 -0.00066 0.00030  0.0033 0.012  0.226  -9.280  1.002  0.971
+
+== real-x-continuous, dense, none 
+         arm n_sets truth  bias     se  rmse cover  found  pehe se_pehe  d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.000 0.023 0.0027 0.080 0.990 0.0100 0.047  0.0027 -0.0058 0.0016 -0.0017 0.0037 -3.746 -10.438  0.857  0.723
+     uniform    600 0.000 0.029 0.0031 0.093 0.992 0.0083 0.065  0.0029  0.0000 0.0000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.000 0.028 0.0031 0.092 0.992 0.0083 0.065  0.0029 -0.0011 0.0013  0.0000 0.0041 -0.463   0.034  0.985  1.001
+
+== real-x-continuous, sparse, none 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.000 0.015 0.0021 0.057 0.995 0.005 0.029  0.0023 -0.031 0.0027   0.015 0.0055 -9.086 -22.412  0.476  0.325
+     uniform    600 0.000 0.046 0.0038 0.120 0.980 0.020 0.089  0.0037  0.000 0.0000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.000 0.022 0.0027 0.076 0.995 0.005 0.062  0.0026 -0.025 0.0021   0.015 0.0049 -7.501 -10.964  0.633  0.700
+
+== real-x-continuous, dense, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.300 -0.0107 0.0058 0.160 0.880 0.355 0.148  0.0036 -0.0146 0.0023 -0.0167 0.0103  3.111   3.709  1.048  1.052
+     uniform    600 0.300  0.0040 0.0054 0.153 0.897 0.472 0.141  0.0035  0.0000 0.0000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.300  0.0067 0.0053 0.151 0.895 0.453 0.140  0.0035  0.0028 0.0021 -0.0017 0.0083 -0.849  -0.250  0.989  0.997
+
+== real-x-continuous, sparse, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.300 -0.0479 0.0065 0.178 0.808 0.285 0.170  0.0038 -0.076 0.0029  -0.067 0.015  4.486   5.086  1.094  1.112
+     uniform    600 0.300  0.0286 0.0055 0.162 0.875 0.537 0.153  0.0040  0.000 0.0000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.300  0.0011 0.0052 0.137 0.905 0.523 0.133  0.0033 -0.028 0.0022   0.030 0.011 -9.099  -7.439  0.845  0.873
+
+== real-x-continuous, dense, large 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe   d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 1.000 0.026 0.0043 0.132 0.930 1.000 0.247  0.0026  0.00180 0.0016  0.0000 0.0082  0.458  -0.467  1.008  0.997
+     uniform    600 1.000 0.024 0.0043 0.131 0.930 1.000 0.248  0.0026  0.00000 0.0000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 1.000 0.024 0.0042 0.130 0.937 1.000 0.246  0.0026 -0.00036 0.0015  0.0067 0.0082 -0.637  -1.659  0.991  0.991
+
+== real-x-continuous, sparse, large 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    600 1.000 0.028 0.0042 0.117 0.935 1.000 0.215  0.0026 -0.022 0.0020   0.045 0.0103 -11.402 -19.324  0.782  0.844
+     uniform    600 1.000 0.050 0.0047 0.149 0.890 1.000 0.255  0.0030  0.000 0.0000   0.000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps    600 1.000 0.021 0.0042 0.115 0.938 1.000 0.214  0.0026 -0.028 0.0019   0.048 0.0098 -11.636 -20.385  0.768  0.840
+
+== real-x-binary, dense, none 
+         arm n_sets truth   bias     se  rmse cover  found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.000 0.0089 0.0010 0.028 0.993 0.0067 0.018 0.00088 -0.00142 0.00036 -0.0033 0.0024 -8.376 -16.697  0.871  0.777
+     uniform    600 0.000 0.0104 0.0012 0.032 0.997 0.0033 0.023 0.00091  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.000 0.0107 0.0011 0.032 0.992 0.0083 0.023 0.00090  0.00033 0.00023 -0.0050 0.0029 -1.008  -0.678  0.990  0.993
+
+== real-x-binary, sparse, none 
+         arm n_sets truth  bias     se  rmse cover  found  pehe se_pehe  d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.000 0.012 0.0010 0.030 0.993 0.0067 0.019 0.00094 -0.0038 0.00046  0.0117 0.0050 -11.835 -20.302  0.813  0.710
+     uniform    600 0.000 0.016 0.0013 0.037 0.982 0.0183 0.027 0.00102  0.0000 0.00000  0.0000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps    600 0.000 0.014 0.0012 0.035 0.990 0.0100 0.026 0.00098 -0.0011 0.00025  0.0083 0.0037  -3.639  -2.086  0.965  0.979
+
+== real-x-binary, dense, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.100 -0.0101 0.0019 0.052 0.903 0.298 0.052 0.00101 -0.00442 0.00048 -0.0217 0.0083 10.728  11.131  1.096  1.084
+     uniform    600 0.100 -0.0057 0.0018 0.048 0.925 0.403 0.048 0.00095  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.100 -0.0054 0.0018 0.048 0.917 0.423 0.048 0.00095  0.00024 0.00034 -0.0083 0.0076  0.564   0.613  1.003  1.003
+
+== real-x-binary, sparse, small 
+         arm n_sets truth      bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.100 -0.006194 0.0020 0.055 0.867 0.308 0.055  0.0011 -0.00622 0.00054  -0.032 0.0085  9.978  10.464  1.092  1.087
+     uniform    600 0.100  0.000024 0.0018 0.051 0.898 0.440 0.051  0.0011  0.00000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.100 -0.000901 0.0018 0.050 0.910 0.417 0.050  0.0011 -0.00092 0.00035   0.012 0.0060 -2.032  -1.747  0.988  0.990
+
+== real-x-binary, dense, large 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.250 -0.0057 0.0018 0.047 0.928 0.995 0.090 0.00073 0.00519 0.00037 -0.0033 0.0078  1.954   0.415  1.020  1.001
+     uniform    600 0.250 -0.0109 0.0017 0.046 0.932 0.995 0.090 0.00072 0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.250 -0.0102 0.0017 0.046 0.935 0.993 0.090 0.00070 0.00065 0.00031  0.0033 0.0063 -1.095  -0.412  0.992  0.999
+
+== real-x-binary, sparse, large 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.250 -0.0010 0.0018 0.049 0.935 0.997 0.088 0.00080  0.00556 0.00041 -0.0050 0.0073  3.162  -3.613  1.035  0.988
+     uniform    600 0.250 -0.0066 0.0017 0.047 0.940 0.998 0.089 0.00077  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.250 -0.0070 0.0017 0.047 0.942 1.000 0.087 0.00077 -0.00042 0.00034  0.0017 0.0050 -0.591  -6.324  0.995  0.983
+
+== real-x-continuous, acic, none 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.000 0.017 0.0026 0.057 1.000 0.000 0.032  0.0027 -0.021 0.0025   0.015 0.0060 -5.935 -13.229  0.575  0.476
+     uniform    400 0.000 0.038 0.0040 0.099 0.985 0.015 0.068  0.0040  0.000 0.0000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.000 0.022 0.0033 0.072 0.995 0.005 0.051  0.0030 -0.016 0.0021   0.010 0.0061 -4.197  -6.685  0.728  0.746
+
+== real-x-continuous, crime, none 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.000 0.041 0.0041 0.100 0.980 0.020 0.054  0.0041 -0.028 0.0032  0.0025 0.0075 -5.945 -11.121  0.703  0.592
+     uniform    400 0.000 0.068 0.0052 0.142 0.978 0.022 0.091  0.0050  0.000 0.0000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.000 0.049 0.0043 0.110 0.988 0.013 0.071  0.0042 -0.019 0.0029  0.0100 0.0070 -5.080  -6.461  0.776  0.780
+
+== real-x-continuous, ihdp, none 
+         arm n_sets truth    bias     se  rmse cover  found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.000 0.00067 0.0018 0.036 0.998 0.0025 0.027  0.0021 -0.0071 0.00229  0.0025 0.0025 -9.568 -21.279  0.513  0.385
+     uniform    400 0.000 0.00772 0.0034 0.069 0.995 0.0050 0.071  0.0029  0.0000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.000 0.00339 0.0032 0.063 0.998 0.0025 0.069  0.0027 -0.0043 0.00096  0.0025 0.0025 -3.646  -1.479  0.911  0.965
+
+== real-x-continuous, acic, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.300 -0.0390 0.0074 0.158 0.845 0.300 0.149  0.0046 -0.049 0.0029  -0.048 0.017  2.101   1.799  1.054  1.046
+     uniform    400 0.300  0.0099 0.0068 0.150 0.892 0.450 0.142  0.0049  0.000 0.0000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.300 -0.0094 0.0064 0.134 0.922 0.435 0.126  0.0041 -0.019 0.0024   0.030 0.013 -5.326  -5.123  0.892  0.887
+
+== real-x-continuous, crime, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.300 -0.0033 0.0081 0.196 0.807 0.278 0.177  0.0050 -0.043 0.0039 -0.0325 0.018 -0.536   0.280  0.990  1.006
+     uniform    400 0.300  0.0394 0.0075 0.198 0.840 0.372 0.176  0.0051  0.000 0.0000  0.0000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.300  0.0288 0.0071 0.180 0.848 0.357 0.159  0.0049 -0.011 0.0036  0.0075 0.014 -5.668  -5.654  0.907  0.900
+
+== real-x-continuous, ihdp, small 
+         arm n_sets truth     bias     se  rmse cover found  pehe se_pehe  d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.300 -0.04555 0.0070 0.149 0.880 0.383 0.150  0.0038 -0.0451 0.0026  -0.045 0.0121 10.472   9.850  1.320  1.240
+     uniform    400 0.300 -0.00041 0.0056 0.113 0.925 0.690 0.121  0.0035  0.0000 0.0000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.300 -0.00767 0.0055 0.110 0.930 0.672 0.125  0.0033 -0.0073 0.0011   0.005 0.0079 -1.760   2.104  0.980  1.032
+
+== real-x-continuous, acic, large 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 1.000 0.017 0.0051 0.109 0.950 1.000 0.226  0.0032 -0.017 0.0022   0.040 0.010 -7.634 -10.801  0.821  0.900
+     uniform    400 1.000 0.033 0.0055 0.133 0.910 1.000 0.252  0.0036  0.000 0.0000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    400 1.000 0.012 0.0050 0.107 0.958 1.000 0.225  0.0032 -0.021 0.0020   0.048 0.011 -8.322 -11.477  0.802  0.893
+
+== real-x-continuous, crime, large 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 1.000 0.064 0.0059 0.163 0.880 1.000 0.278  0.0032 -0.010 0.0029   0.025 0.015 -4.989 -11.314  0.903  0.916
+     uniform    400 1.000 0.074 0.0064 0.180 0.855 1.000 0.304  0.0034  0.000 0.0000   0.000 0.000     NA      NA  1.000  1.000
+ exempt_u_ps    400 1.000 0.058 0.0059 0.159 0.892 1.000 0.282  0.0032 -0.016 0.0029   0.037 0.015 -6.164 -10.578  0.885  0.930
+
+== real-x-continuous, ihdp, large 
+         arm n_sets truth     bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 1.000 -0.00008 0.0044 0.091 0.968 1.000 0.189  0.0032 -0.0033 0.00103  0.0025 0.0075 -3.634  -5.402  0.953  0.949
+     uniform    400 1.000  0.00322 0.0046 0.095 0.965 1.000 0.200  0.0033  0.0000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 1.000 -0.00241 0.0044 0.091 0.963 1.000 0.183  0.0032 -0.0056 0.00091 -0.0025 0.0056 -3.634  -8.610  0.956  0.918
+
+== real-x-binary, acic, none 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.000 0.011 0.0013 0.029 0.990 0.010 0.018  0.0011 -0.00266 0.00045   0.000 0.0050 -7.591 -14.146  0.858  0.755
+     uniform    400 0.000 0.014 0.0014 0.034 0.990 0.010 0.023  0.0012  0.00000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.000 0.014 0.0014 0.033 0.995 0.005 0.023  0.0012  0.00005 0.00033   0.005 0.0035 -1.521  -2.416  0.977  0.965
+
+== real-x-binary, crime, none 
+         arm n_sets truth  bias     se  rmse cover  found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.000 0.013 0.0012 0.030 0.995 0.0050 0.018  0.0012 -0.00192 0.00042  0.0000 0.0035 -4.410  -8.627  0.905  0.829
+     uniform    400 0.000 0.015 0.0013 0.033 0.995 0.0050 0.021  0.0012  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.000 0.015 0.0013 0.032 0.998 0.0025 0.021  0.0012 -0.00011 0.00031  0.0025 0.0025 -2.054  -0.704  0.972  0.989
+
+== real-x-binary, ihdp, none 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.000 0.0072 0.0013 0.027 0.995 0.005 0.020  0.0010 -0.0033 0.00061  0.0125 0.0055 -13.490 -22.299  0.760  0.669
+     uniform    400 0.000 0.0105 0.0017 0.036 0.983 0.018 0.030  0.0011  0.0000 0.00000  0.0000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps    400 0.000 0.0095 0.0017 0.035 0.980 0.020 0.030  0.0011 -0.0010 0.00022 -0.0025 0.0055  -2.911  -0.117  0.978  0.999
+
+== real-x-binary, acic, small 
+         arm n_sets truth     bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.100 -0.00487 0.0025 0.053 0.910 0.302 0.052  0.0013 -0.00525 0.00064 -0.0050 0.0079  7.639   7.291  1.081  1.070
+     uniform    400 0.100  0.00039 0.0022 0.049 0.915 0.390 0.049  0.0013  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.100  0.00091 0.0022 0.049 0.917 0.400 0.049  0.0013  0.00052 0.00045  0.0025 0.0083 -0.363  -0.914  0.997  0.993
+
+== real-x-binary, crime, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.100 -0.0106 0.0025 0.058 0.868 0.260 0.058  0.0014 -0.00362 0.00070  -0.028 0.0108  7.595   7.200  1.078  1.067
+     uniform    400 0.100 -0.0070 0.0023 0.054 0.895 0.312 0.054  0.0013  0.00000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.100 -0.0079 0.0023 0.054 0.882 0.310 0.054  0.0013 -0.00092 0.00051  -0.013 0.0082  0.176   0.160  1.001  1.001
+
+== real-x-binary, ihdp, small 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.100 -0.0090 0.0024 0.050 0.877 0.347 0.051  0.0012 -0.00709 0.00054  -0.048 0.0118 10.145  11.955  1.133  1.125
+     uniform    400 0.100 -0.0019 0.0021 0.044 0.925 0.562 0.045  0.0011  0.00000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.100 -0.0025 0.0021 0.043 0.940 0.550 0.045  0.0011 -0.00063 0.00024   0.015 0.0086 -2.609  -0.976  0.984  0.995
+
+== real-x-binary, acic, large 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.250 -0.0034 0.0022 0.047 0.927 0.995 0.089 0.00097 0.003742 0.00045 -0.0025 0.0090  1.945  -0.860  1.020  0.997
+     uniform    400 0.250 -0.0072 0.0022 0.046 0.930 0.995 0.089 0.00097 0.000000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.250 -0.0071 0.0021 0.046 0.935 0.995 0.088 0.00096 0.000049 0.00041  0.0050 0.0079 -0.832  -2.203  0.992  0.994
+
+== real-x-binary, crime, large 
+         arm n_sets truth     bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.250 -0.00067 0.0022 0.052 0.932 0.993 0.099 0.00088 0.00804 0.00061  0.0000 0.0106  2.782  -1.292  1.044  0.995
+     uniform    400 0.250 -0.00871 0.0021 0.050 0.932 0.995 0.100 0.00081 0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.250 -0.00797 0.0021 0.050 0.935 0.995 0.100 0.00079 0.00074 0.00047  0.0025 0.0066 -0.039  -0.507  1.000  0.999
+
+== real-x-binary, ihdp, large 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    400 0.250 -0.0059 0.0021 0.044 0.935 1.000 0.078 0.00096  0.00435 0.00035  -0.010 0.0079  1.433  -2.173  1.014  0.991
+     uniform    400 0.250 -0.0102 0.0020 0.043 0.945 1.000 0.079 0.00095  0.00000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    400 0.250 -0.0107 0.0020 0.043 0.945 1.000 0.077 0.00094 -0.00045 0.00028   0.000 0.0061 -1.621  -6.327  0.987  0.978
+
+== real-x-continuous, acic, dense 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe  d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.433 -0.0028 0.0043 0.111 0.952 0.438 0.137  0.0027 -0.0052 0.0014  -0.005 0.0055  1.514  -0.197  1.022  0.998
+     uniform    600 0.433  0.0024 0.0042 0.108 0.957 0.460 0.137  0.0027  0.0000 0.0000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.433  0.0035 0.0041 0.108 0.962 0.453 0.137  0.0027  0.0011 0.0012   0.005 0.0065 -0.309   0.169  0.996  1.002
+
+== real-x-continuous, acic, sparse 
+         arm n_sets truth     bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif  se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.433 -0.00089 0.0046 0.121 0.912 0.428 0.135  0.0031 -0.052 0.0026   0.010 0.0125  -6.154 -11.568  0.821  0.791
+     uniform    600 0.433  0.05144 0.0049 0.147 0.902 0.517 0.171  0.0041  0.000 0.0000   0.000 0.0000      NA      NA  1.000  1.000
+ exempt_u_ps    600 0.433  0.01306 0.0041 0.107 0.955 0.507 0.130  0.0029 -0.038 0.0022   0.053 0.0099 -10.074 -14.470  0.725  0.763
+
+== real-x-continuous, crime, dense 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe  d_unif  se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.433 0.053 0.0051 0.167 0.888 0.443 0.181  0.0037 -0.0066 0.0027 -0.0050 0.0112 -1.055  -2.999  0.981  0.964
+     uniform    600 0.433 0.060 0.0052 0.171 0.893 0.458 0.188  0.0037  0.0000 0.0000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.433 0.061 0.0050 0.168 0.892 0.453 0.185  0.0037  0.0012 0.0025 -0.0017 0.0093 -0.912  -1.534  0.986  0.983
+
+== real-x-continuous, crime, sparse 
+         arm n_sets truth  bias     se  rmse cover found  pehe se_pehe d_unif  se_du dc_unif se_dc  z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.433 0.014 0.0050 0.148 0.890 0.422 0.158  0.0031 -0.047 0.0029  0.0017 0.012  -7.680 -12.515  0.827  0.821
+     uniform    600 0.433 0.061 0.0053 0.179 0.888 0.472 0.193  0.0038  0.000 0.0000  0.0000 0.000      NA      NA  1.000  1.000
+ exempt_u_ps    600 0.433 0.029 0.0046 0.135 0.927 0.460 0.157  0.0030 -0.032 0.0026  0.0383 0.011 -11.154 -14.828  0.754  0.813
+
+== real-x-continuous, ihdp, dense 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.433 -0.0119 0.0038 0.096 0.960 0.483 0.124  0.0025 -0.00683 0.00116 -0.0083 0.0055  2.867  -3.174  1.047  0.966
+     uniform    600 0.433 -0.0051 0.0037 0.091 0.968 0.562 0.128  0.0025  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.433 -0.0061 0.0036 0.090 0.970 0.555 0.129  0.0025 -0.00099 0.00064  0.0017 0.0050 -1.243   0.283  0.990  1.003
+
+== real-x-continuous, ihdp, sparse 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.434 -0.0181 0.0042 0.109 0.937 0.440 0.120  0.0026 -0.030 0.00211 -0.0183 0.0079  4.239  -5.280  1.129  0.907
+     uniform    600 0.434  0.0121 0.0038 0.097 0.955 0.568 0.133  0.0028  0.000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.434  0.0016 0.0036 0.090 0.957 0.562 0.122  0.0026 -0.010 0.00095  0.0017 0.0044 -4.978  -6.006  0.932  0.922
+
+== real-x-binary, acic, dense 
+         arm n_sets truth     bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.117 -0.00129 0.0016 0.043 0.945 0.430 0.053 0.00086 -0.00039 0.00041 -0.0033 0.0063  2.221  -0.906  1.024  0.995
+     uniform    600 0.117 -0.00090 0.0016 0.042 0.948 0.447 0.053 0.00086  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.117  0.00027 0.0016 0.042 0.953 0.465 0.053 0.00085  0.00117 0.00035  0.0050 0.0065 -0.915  -0.806  0.992  0.996
+
+== real-x-binary, acic, sparse 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.117 0.0031 0.0017 0.045 0.940 0.442 0.053   0.001 -0.00239 0.00044 -0.0017 0.0060  1.073  -4.240  1.010  0.974
+     uniform    600 0.117 0.0055 0.0016 0.045 0.942 0.483 0.054   0.001  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.117 0.0047 0.0016 0.045 0.945 0.468 0.053   0.001 -0.00075 0.00030  0.0033 0.0047 -1.270  -3.624  0.991  0.983
+
+== real-x-binary, crime, dense 
+         arm n_sets truth     bias     se  rmse cover found  pehe se_pehe    d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.117 -0.00076 0.0017 0.048 0.935 0.428 0.058 0.00094  0.001181 0.00045  -0.010 0.0078  3.611   0.772  1.039  1.004
+     uniform    600 0.117 -0.00194 0.0016 0.046 0.945 0.437 0.058 0.00092  0.000000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.117 -0.00197 0.0016 0.046 0.935 0.437 0.058 0.00091 -0.000027 0.00033  -0.010 0.0057  0.165   0.691  1.001  1.003
+
+== real-x-binary, crime, sparse 
+         arm n_sets truth   bias     se  rmse cover found  pehe se_pehe   d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.117 0.0017 0.0017 0.049 0.928 0.410 0.058 0.00096  0.00049 0.00051 -0.0083 0.0068  2.828  -1.548  1.036  0.990
+     uniform    600 0.117 0.0013 0.0016 0.047 0.937 0.438 0.059 0.00094  0.00000 0.00000  0.0000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.117 0.0011 0.0016 0.047 0.942 0.435 0.059 0.00091 -0.00017 0.00039  0.0050 0.0044 -1.161  -1.312  0.991  0.994
+
+== real-x-binary, ihdp, dense 
+         arm n_sets truth    bias     se  rmse cover found  pehe se_pehe    d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.117 -0.0048 0.0016 0.040 0.945 0.442 0.049 0.00083 -0.001441 0.00036  -0.015 0.0060  1.366  -3.442  1.013  0.980
+     uniform    600 0.117 -0.0033 0.0015 0.039 0.960 0.518 0.050 0.00081  0.000000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.117 -0.0032 0.0015 0.039 0.955 0.523 0.050 0.00081  0.000081 0.00017  -0.005 0.0055 -1.150  -0.237  0.995  0.999
+
+== real-x-binary, ihdp, sparse 
+         arm n_sets truth     bias     se  rmse cover found  pehe se_pehe  d_unif   se_du dc_unif  se_dc z_unif zp_unif r_rmse r_pehe
+      sparse    600 0.117 -0.00032 0.0017 0.043 0.927 0.460 0.051 0.00092 -0.0026 0.00047  -0.015 0.0082 -0.125  -6.220  0.999  0.955
+     uniform    600 0.117  0.00227 0.0016 0.043 0.942 0.535 0.053 0.00093  0.0000 0.00000   0.000 0.0000     NA      NA  1.000  1.000
+ exempt_u_ps    600 0.117  0.00077 0.0016 0.042 0.955 0.523 0.052 0.00091 -0.0015 0.00023   0.013 0.0058 -3.850  -5.187  0.975  0.976
+
+== The rule for exempt_u_ps
+sim-binary         1 coverage yes (+0.006, se 0.003)   2 shrinkage yes   3 gain yes (many covariates: RMSE x 0.945, z -5.6)   4 no harm yes 
+sim-rare           1 coverage yes (+0.000, se 0.004)   2 shrinkage yes   3 gain NO (many covariates: RMSE x 0.979, z -1.9)   4 no harm yes 
+real-x-continuous  1 coverage yes (+0.016, se 0.003)   2 shrinkage yes   3 gain yes (many covariates: RMSE x 0.858, z -13.4)   4 no harm yes 
+real-x-binary      1 coverage yes (+0.002, se 0.002)   2 shrinkage yes   3 gain NO (many covariates: RMSE x 0.994, z -1.6)   4 no harm yes 

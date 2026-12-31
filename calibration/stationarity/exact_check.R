@@ -78,9 +78,16 @@ enumerate <- function(X, S, d, path, o) {
 
 # with the sparse prior: the expectation over the split probabilities s and their concentration of the product of s_j / sum(s of the predictors that can split the node) over the
 # rules of a tree ("j and these predictors"), by a large sample from the prior
-sparse_prior <- function(trees, p, draws = 6e6) {
+# fixed: NULL, or a number per predictor, positive for those exempt from the Dirichlet distribution, whose s_j it is. The others share the rest
+sparse_prior <- function(trees, p, draws = 6e6, fixed = NULL) {
+  under <- if (is.null(fixed)) seq_len(p) else which(fixed == 0); p <- length(under)
   set.seed(1); g <- seq_len(1000) / 1001; theta <- p * g / (1 - g); theta <- sample(theta, draws, TRUE, g^-0.5)
   ln <- matrix(log(rgamma(draws * p, theta / p + 1)) + log(runif(draws * p)) / (theta / p), draws)  # the logarithms, as the numbers can be as small as exp(-1000)
+  if (!is.null(fixed)) {
+    largest <- do.call(pmax, lapply(seq_len(p), function(j) ln[, j]))
+    ln <- ln - largest - log(rowSums(exp(ln - largest))) + log(1 - sum(fixed))
+    every <- matrix(rep(log(fixed), each = draws), draws); every[, under] <- ln; ln <- every; rm(every, largest)
+  }
   rules <- unique(unlist(lapply(trees, `[[`, "rules")))
   ratio <- vapply(rules, function(r) { v <- as.integer(strsplit(r, " ")[[1]]); 1 / rowSums(exp(ln[, v[-1], drop = FALSE] - ln[, v[1]])) }, numeric(draws))
   seen <- new.env()
@@ -209,7 +216,7 @@ check <- function(name, o = list(), X = X0, settings = list(), mh = c(2.5, 2.5) 
   trees <- enumerate(X, seq_along(y), 0, integer(0), o)
   exact <- vapply(trees, function(t) t$w * (if (is.null(o$exact)) marginal_likelihood(t$leaves, o$leaf_var) else o$exact(t$leaves)), 0)
   names(exact) <- vapply(trees, `[[`, "", "key")
-  if (isTRUE(o$sparse)) exact <- exact * sparse_prior(trees, ncol(X))
+  if (isTRUE(o$sparse)) exact <- exact * sparse_prior(trees, ncol(X), fixed = o$fixed)
   # a predictor with nothing to split at (one distinct value and missing ones) counts as a predictor but gives no rule,
   # so the prior mass is below 1 only with missing data
   mass <- sum(vapply(trees, `[[`, 0, "w"))
@@ -221,6 +228,7 @@ check <- function(name, o = list(), X = X0, settings = list(), mh = c(2.5, 2.5) 
   s["interaction_groups"] <- list(if (!is.null(o$groups)) lapply(o$groups, function(g) g - 1L))
   if (!is.null(o$num_cuts)) s$num_cuts <- o$num_cuts
   if (isTRUE(o$sparse)) s$sparse <- TRUE
+  if (!is.null(o$fixed)) s$fixed_split_probs <- o$fixed
   if (!is.null(o$leaf_var)) s <- c(s, list(sample_k = TRUE, leaf_var_shape = o$leaf_var[1], leaf_var_rate = o$leaf_var[2]))
   s <- modifyList(s, as.list(o$settings))
   response <- if (is.null(o$y)) y else o$y
@@ -264,6 +272,7 @@ Xna <- X0; Xna[c(2, 5), 1] <- NA
 # often so many that it adds their expected numbers instead of drawing them. Both checks fail without these draws, and without the expected numbers alone. Two such predictors are no
 # check: by symmetry the frequencies stay right without the draws
 X3v <- cbind(c(0, 0, 0, 1, 1, 1), c(0, 1, 0, 1, 0, 1), c(0, 0, 1, 1, 1, 0))
+X4v <- cbind(X3v, c(0, 1, 1, 0, 0, 0))
 ok <- c(
   check("default"),
   check("unequal steps", mh = c(0.4, 0.2)),
@@ -287,6 +296,12 @@ ok <- c(
   check("sparse, change any node", X = X3, o = list(sparse = TRUE), settings = any_node),
   check("sparse, three two-valued predictors", X = X3v, o = list(sparse = TRUE)),
   check("sparse, two-valued predictors, change any node", X = X3v, o = list(sparse = TRUE), settings = any_node),
+  # predictors exempt from the sparse prior, as the treatment of a causal model can be
+  check("exempt from sparse: one of three", X = X3, o = list(sparse = TRUE, fixed = c(0, 0, 0.3))),
+  check("exempt from sparse: two of four, two-valued", X = X4v, o = list(sparse = TRUE, fixed = c(0.2, 0, 0, 0.1))),
+  check("exempt from sparse: one of four, two-valued", X = X4v, o = list(sparse = TRUE, fixed = c(0.3, 0, 0, 0))),
+  check("exempt from sparse: a large share", X = X4v, o = list(sparse = TRUE, fixed = c(0.9, 0, 0, 0)), settings = any_node),
+  check("exempt from sparse: constraints", X = X3, o = list(sparse = TRUE, fixed = c(0, 0.3, 0), groups = list(c(1, 2), c(1, 3)))),
   check("sampled k", o = list(leaf_var = c(3, 0.3))),  # rate 2 SIGSQ_MU: centred on k, the prior of classification since 2.3.0
   check("sampled k, a wide prior", o = list(leaf_var = c(1, 0.05))),
   check("linear part", o = linear_part),

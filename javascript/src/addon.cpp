@@ -813,6 +813,7 @@ O wrapper_options_of(const Napi::Value& v, const Napi::Value& w) {
     take("overlap_cut", o.overlap_cut);
     take("exclude_flagged", o.exclude_flagged);
     take("event_level", o.event_level);
+    take("sparse_covariates_only", o.sparse_covariates_only);
   }
   if constexpr (std::is_same_v<O, bart::EventFitOptions>) {
     take("num_time_points", o.num_time_points);
@@ -844,6 +845,7 @@ Napi::Value default_wrapper_options(const Napi::CallbackInfo& info) {
   out.Set("overlap_cut", c.overlap_cut);
   out.Set("exclude_flagged", c.exclude_flagged);
   out.Set("event_level", c.event_level);
+  out.Set("sparse_covariates_only", c.sparse_covariates_only);
   out.Set("num_time_points", e.num_time_points);
   out.Set("log_transform", h.log_transform);
   const bart::CountFitOptions n;

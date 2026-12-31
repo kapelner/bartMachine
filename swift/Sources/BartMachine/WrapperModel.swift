@@ -124,6 +124,9 @@ public struct WrapperOptions: Sendable {
     public var priorSd: Double?
     /// Negative binomial counts: the prior of the dispersion, kappa / (1 + kappa) ~ Beta(a, b).
     public var dispersionPrior: (Double, Double)
+    /// Causal effects: the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+    /// For observational studies with a numeric response and many covariates of which few are expected to matter; it cannot be combined with `sparse = false` or ``addedWeights``.
+    public var sparseCovariatesOnly: Bool
 
     /// The engine's defaults.
     public init() {
@@ -144,6 +147,7 @@ public struct WrapperOptions: Sendable {
         exposure = nil
         priorSd = w.prior_sd.isNaN ? nil : w.prior_sd
         dispersionPrior = (w.dispersion_prior.0, w.dispersion_prior.1)
+        sparseCovariatesOnly = w.sparse_covariates_only != 0
     }
 
     /// Makes the struct for a call. `propensity` may be given as a raw code, to test the engine's check.
@@ -162,6 +166,7 @@ public struct WrapperOptions: Sendable {
         w.negative_binomial = family.rawValue
         w.prior_sd = priorSd ?? .nan
         w.dispersion_prior = dispersionPrior
+        w.sparse_covariates_only = sparseCovariatesOnly ? 1 : 0
         let weights = (addedWeights ?? []) + [0], scores = (propensityScores ?? []) + [0], exposures = (exposure ?? []) + [0]
         let hasWeights = addedWeights != nil, hasScores = propensityScores != nil, hasExposure = exposure != nil
         let numWeights = Int32(addedWeights?.count ?? 0)

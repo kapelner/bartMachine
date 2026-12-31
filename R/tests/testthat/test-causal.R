@@ -153,3 +153,37 @@ test_that("the sparse prior is off by default here, in both models, and on in th
 	same_as_sparse(bart_machine_hurdle, X_causal, pmax(0, y_causal))
 	same_as_sparse(bart_machine_recurrent, X_causal, lapply(time, function(t) seq_len(t - 1)), time)
 })
+
+test_that("sparse_covariates_only: the sparse prior, but fixed shares of the splits for the treatment and the propensity score", {
+	only = causal_fit(sparse_covariates_only = TRUE)
+	on = causal_fit(sparse = TRUE)
+	expect_equal(only$outcome_model$split_probs[3:4], c(0.25, 0.25)) #1 / (2 covariates + 2)
+	expect_equal(sum(only$outcome_model$split_probs), 1)
+	expect_identical(only$propensity, on$propensity) #the propensity model has the sparse prior
+	expect_false(identical(only$cate_draws, on$cate_draws))
+	expect_true(only$settings$sparse && only$settings$sparse_covariates_only)
+	expect_null(on$settings$sparse_covariates_only)
+	expect_identical(causal_fit(sparse_covariates_only = TRUE, sparse = TRUE)$cate_draws, only$cate_draws)
+	expect_identical(causal_fit(sparse_covariates_only = FALSE)$cate_draws, causal_fit()$cate_draws)
+	expect_error(causal_fit(sparse_covariates_only = TRUE, sparse = FALSE), "cannot be combined with sparse = FALSE")
+	expect_error(causal_fit(sparse_covariates_only = NA), "sparse_covariates_only")
+	expect_error(causal_fit(sparse_covariates_only = TRUE, method = "bcf"), "s_learner")
+	expect_error(causal_fit(.fixed_split_shares = c(treatment = 0.2)), "Unknown argument")
+
+	#the same share without a propensity score and with given ones
+	none = causal_fit(sparse_covariates_only = TRUE, propensity = FALSE)
+	expect_equal(none$outcome_model$split_probs[3], 0.25)
+	given = causal_fit(sparse_covariates_only = TRUE, propensity = rep(c(0.3, 0.6), n_causal / 2))
+	expect_equal(given$outcome_model$split_probs[3:4], c(0.25, 0.25))
+
+	#a factor counts once; prior weights are those of the covariates; constraints and a binary response work
+	X = cbind(X_causal, g = factor(rep(c("a", "b", "c", "d"), n_causal / 4)))
+	fit = function(...) bart_machine_causal(X, z_causal, y_causal, num_trees = 10, num_burn_in = 20, num_samples = 40, num_chains = 1, seed = 5, sparse_covariates_only = TRUE, ...)
+	expect_equal(fit()$outcome_model$split_probs[7:8], c(0.2, 0.2))
+	expect_equal(fit(cov_prior_vec = c(3, 1, 1, 1, 1, 1))$outcome_model$split_probs[7:8], c(0.2, 0.2))
+	expect_error(fit(cov_prior_vec = c(3, 1, 1, 1, 1, 1, 2, 2)), "of the covariates only")
+	additive = fit(interaction_constraints = list(c(names(X), "propensity_score"), "treatment"))
+	expect_lt(max(apply(additive$cate_draws, 2, function(v) diff(range(v)))), 1e-9)
+	binary = bart_machine_causal(X, z_causal, y_causal > 1, num_trees = 10, num_burn_in = 20, num_samples = 40, num_chains = 1, seed = 5, sparse_covariates_only = TRUE)
+	expect_equal(binary$outcome_model$split_probs[7:8], c(0.2, 0.2))
+})

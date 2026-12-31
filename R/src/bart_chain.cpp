@@ -82,6 +82,17 @@ Chain::Chain(std::shared_ptr<const Predictors> x, std::shared_ptr<const Response
   if (!s_.cov_split_prior.empty() && static_cast<int>(s_.cov_split_prior.size()) != x_->p()) {
     throw std::invalid_argument("the covariate prior must have one weight per predictor");
   }
+  if (!s_.fixed_split_probs.empty()) {
+    double total = 0;
+    bool valid = static_cast<int>(s_.fixed_split_probs.size()) == x_->p();
+    for (const double prob : s_.fixed_split_probs) {
+      valid = valid && prob >= 0;
+      total += prob;
+    }
+    if (!valid || !(total < 1)) {
+      throw std::invalid_argument("the fixed split probabilities must be one per predictor, not negative and with a sum below 1");
+    }
+  }
   const double leaf_sd = (s_.classification ? 3 : RESPONSE_HALF_RANGE) / (s_.k * std::sqrt(static_cast<double>(s_.num_trees)));
   sigsq_mu_ = leaf_sd * leaf_sd;
   if (!s_.classification) {
@@ -1636,12 +1647,23 @@ double theta_at(int g, double num_predictors) {
   return num_predictors * share / (1 - share);
 }
 
+// Predictors with a fixed split probability are left out of it: s_j = f_j for them, and s_j = (1 - sum of the f) t_j with t ~ Dirichlet(theta base) for the others
 void Chain::start_sparse_prior() {
-  const std::size_t num = root_predictors_.size();
+  const auto fixed_prob = [&](int j) { return s_.fixed_split_probs.empty() ? 0.0 : s_.fixed_split_probs[j]; };
+  double fixed_total = 0;
+  dirichlet_predictors_.clear();
+  for (int j : root_predictors_) {
+    fixed_total += fixed_prob(j);
+    if (!(fixed_prob(j) > 0)) {
+      dirichlet_predictors_.push_back(j);
+    }
+  }
+  ln_dirichlet_share_ = fixed_total > 0 ? portable_log(1 - fixed_total) : 0;
+  const std::size_t num = dirichlet_predictors_.size();
   base_.assign(num, 1.0);
   if (!s_.cov_split_prior.empty()) {
     for (std::size_t i = 0; i < num; i++) {
-      base_[i] = s_.cov_split_prior[root_predictors_[i]];
+      base_[i] = s_.cov_split_prior[dirichlet_predictors_[i]];
     }
   }
   const double total = std::accumulate(base_.begin(), base_.end(), 0.0);
@@ -1669,8 +1691,14 @@ void Chain::start_sparse_prior() {
   ln_split_probs_.assign(x_->p(), -INF);
   std::vector<double> start(x_->p(), 0.0);
   for (std::size_t i = 0; i < num; i++) {
-    start[root_predictors_[i]] = base_[i];
-    ln_split_probs_[root_predictors_[i]] = portable_log(base_[i]);
+    start[dirichlet_predictors_[i]] = fixed_total > 0 ? (1 - fixed_total) * base_[i] : base_[i];
+    ln_split_probs_[dirichlet_predictors_[i]] = portable_log(base_[i]) + ln_dirichlet_share_;
+  }
+  for (int j : root_predictors_) {
+    if (fixed_prob(j) > 0) {
+      start[j] = fixed_prob(j);
+      ln_split_probs_[j] = portable_log(start[j]);
+    }
   }
   set_split_prior(std::move(start));
 }
@@ -1723,8 +1751,10 @@ void Chain::sample_failed_picks(Node* node) {
 // Draws the split probabilities given the trees, which is a Dirichlet distribution with the numbers of splits on the predictors added to its parameters, and then its concentration. In the
 // prior of a tree the predictor of a node is drawn until it can split the node, so the draws before are data too: they are drawn here, as they are not known. During the first half of the
 // burn-in the probabilities stay at their mean, so that the trees find the predictors that matter first (Linero 2018).
+// With predictors of fixed probability f_j, the draws have the likelihood prod f_j^(n_j) prod ((1 - sum f) t_j)^(n_j), whose factors with an f are constant in t: t is still Dirichlet with the
+// numbers n_j of the others added, and those of the exempt predictors are not used. (The draws themselves come from all predictors: an exempt one can fail, and can be the one that succeeds.)
 void Chain::sample_split_probabilities() {
-  const std::size_t num = root_predictors_.size();
+  const std::size_t num = dirichlet_predictors_.size();
   if (iteration_ <= s_.num_burn_in / 2 || num == 0) {
     return;
   }
@@ -1743,7 +1773,7 @@ void Chain::sample_split_probabilities() {
   const int count = static_cast<int>(num);
   std::vector<double> ln_gammas(num), ln_uniforms(num), shapes(num);
   for (std::size_t i = 0; i < num; i++) {
-    const Picks& picks = picks_[root_predictors_[i]];
+    const Picks& picks = picks_[dirichlet_predictors_[i]];
     if (picks.ln_many > 30) {
       shapes[i] = INF;
       ln_gammas[i] = ln_uniforms[i] = 1;
@@ -1758,7 +1788,7 @@ void Chain::sample_split_probabilities() {
   double largest = -INF;
   for (std::size_t i = 0; i < num; i++) {
     if (shapes[i] == INF) {  // a gamma number with a huge shape is this shape, up to a relative error of 1 / sqrt(shape)
-      ln_gammas[i] = picks_[root_predictors_[i]].ln_many;
+      ln_gammas[i] = picks_[dirichlet_predictors_[i]].ln_many;
     } else if (!(shapes[i] >= 1)) {
       ln_gammas[i] += ln_uniforms[i] / shapes[i];
     }
@@ -1775,16 +1805,20 @@ void Chain::sample_split_probabilities() {
   }
   const double ln_total = largest + portable_log(total);
   std::vector<double> probs(x_->p(), 0.0);
-  double mean_ln = 0;  // the mean of the logarithms of the probabilities, weighted by base_
+  double mean_ln = 0;  // the mean of the logarithms of the probabilities (of t, without the share of the exempt predictors), weighted by base_
   for (std::size_t i = 0; i < num; i++) {
     const double ln = ln_gammas[i] - ln_total;
     mean_ln += base_[i] * ln;
-    ln_split_probs_[root_predictors_[i]] = ln;
-    exps[i] = ln;
+    exps[i] = ln_split_probs_[dirichlet_predictors_[i]] = ln + ln_dirichlet_share_;
   }
   kernels().exps(exps.data(), exps.data(), count);
   for (std::size_t i = 0; i < num; i++) {
-    probs[root_predictors_[i]] = exps[i];
+    probs[dirichlet_predictors_[i]] = exps[i];
+  }
+  if (num < root_predictors_.size()) {
+    for (int j : root_predictors_) {
+      probs[j] = s_.fixed_split_probs[j] > 0 ? s_.fixed_split_probs[j] : probs[j];
+    }
   }
   set_split_prior(std::move(probs));
   // theta: its density on the grid

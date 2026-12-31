@@ -224,6 +224,7 @@ O wrapper_options(const py::dict& given, const py::dict& wrapper) {
     set("overlap_cut", o.overlap_cut);
     set("exclude_flagged", o.exclude_flagged);
     set("event_level", o.event_level);
+    set("sparse_covariates_only", o.sparse_covariates_only);
   }
   if constexpr (std::is_same_v<O, bart::EventFitOptions>) {
     set("num_time_points", o.num_time_points);
@@ -257,6 +258,7 @@ py::dict default_wrapper_options() {
   out["overlap_cut"] = c.overlap_cut;
   out["exclude_flagged"] = c.exclude_flagged;
   out["event_level"] = c.event_level;
+  out["sparse_covariates_only"] = c.sparse_covariates_only;
   out["num_time_points"] = e.num_time_points;
   out["log_transform"] = h.log_transform;
   const bart::CountFitOptions n;

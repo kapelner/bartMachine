@@ -502,6 +502,7 @@ O wrapper_options_of(const bart::FitOptions& base, const mxArray* given) {
     take("overlap_chisq", o.overlap_chisq);
     take("overlap_cut", o.overlap_cut);
     take("exclude_flagged", o.exclude_flagged);
+    take("sparse_covariates_only", o.sparse_covariates_only);
     take("event_level", o.event_level);
   }
   if constexpr (std::is_same_v<O, bart::EventFitOptions>) {

@@ -184,6 +184,17 @@ export function wrapperSuite(name, bart, { threaded }) {
       assert.deepEqual([draws.predictive_draws.rows, draws.predictive_draws.columns], [3, 100]);
     });
 
+    test("the sparse prior for the covariates only", async () => {
+      const file = readFileSync(join(FOLDER, "causal_sparse_x.bart"));
+      for (const numThreads of [1, many]) assert.ok(same((await fit("causal", { numThreads, sparseCovariatesOnly: true })).toBytes(), file));
+      assert.deepEqual(labelled(await predictions(bart.fromBytes(new Uint8Array(file)), "causal")), expected("causal_sparse_x"));
+      assert.ok(same((await fit("causal", { sparse: undefined, sparseCovariatesOnly: true })).toBytes(), file)); // sparse need not be given
+      assert.ok(same((await fit("causal", { sparseCovariatesOnly: false })).toBytes(), readFileSync(join(FOLDER, "causal.bart"))));
+      await assert.rejects(async () => fit("causal", { sparse: false, sparseCovariatesOnly: true }), /cannot be combined with sparse = FALSE/);
+      await assert.rejects(async () => fit("causal", { covPriorVec: [1, 1, 1], addedWeights: [1, 1], sparseCovariatesOnly: true }), /of the covariates only/);
+      await assert.rejects(async () => fit("hurdle", { sparseCovariatesOnly: true }), /sparseCovariatesOnly is not an option of this model/);
+    });
+
     test("progress and stopping", async () => {
       const shares = [];
       // long enough to report: on a fast machine a short fit ends before its first report

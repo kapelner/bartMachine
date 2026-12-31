@@ -1086,6 +1086,11 @@ export interface CausalFitOptions extends WrapperFitOptions {
   excludeFlagged?: boolean;
   /** For display: the level of a binary response that is coded 1. */
   eventLevel?: string;
+  /**
+   * The sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+   * For observational studies with a numeric response and many covariates of which few are expected to matter; false by default. It cannot be combined with `sparse: false` or `addedWeights`.
+   */
+  sparseCovariatesOnly?: boolean;
 }
 
 /** Of {@link bartMachineSurvival}, {@link bartMachineCompetingRisks} and {@link bartMachineRecurrent} */

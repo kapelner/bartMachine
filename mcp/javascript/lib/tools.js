@@ -17,7 +17,7 @@ const R_ARGUMENTS = { load_model: { allow_rds: "reading RDS files" } };
 const R_VALUES = { "save_model format rds": "the format rds" };
 
 // What a Bayesian causal forest does not take (R's BCF_ARGUMENTS has the others)
-const NOT_FOR_BCF = ["sparse", "use_missing_data", "missing_indicators"];
+const NOT_FOR_BCF = ["sparse", "sparse_covariates_only", "use_missing_data", "missing_indicators"];
 // The names by which R's server takes a text column for true
 const TRUE_TEXTS = ["TRUE", "true", "1", "yes"];
 // The arguments that cross_validate takes for an ordinal model only
@@ -612,7 +612,7 @@ export class Session {
     if (groups.length !== 2) throw new ToolError(`treatment: the column must have two values, for control and treated; it has ${groups.length}`);
     const isTreated = treated.map((v) => Number(v === groups[1]));
     if (a.method === "bcf") return this.#fitBcf(a, X, isTreated, column);
-    const given = defined({ propensity: a.propensity, excludeFlagged: a.exclude_flagged });
+    const given = defined({ propensity: a.propensity, excludeFlagged: a.exclude_flagged, sparseCovariatesOnly: a.sparse_covariates_only });
     let y = column;
     if (isText(column)) {
       const levels = classesOf(column);

@@ -2528,7 +2528,7 @@ void wrapper_fit(const std::string& kind) {
   Kinds own = with({{"name", "word"}, {"level", "real"}, {"verbose", "flag"}}, COMMON);  // verbose: R prints nothing when it builds these models
   if (kind == "causal") {
     own = with(own, {{"propensity", "word"}, {"nopropensity", "flag"}, {"binary", "flag"}, {"overlap_rule", "word"}, {"overlap_cut", "real"}, {"exclude_flagged", "flag"},
-                     {"generate", "word"}});
+                     {"sparse_covariates_only", "flag"}, {"generate", "word"}});
   } else if (kind == "hurdle") {
     own["nolog_transform"] = "flag";
   } else if (kind == "count") {
@@ -2572,6 +2572,7 @@ void wrapper_fit(const std::string& kind) {
   w.overlap_cut = options.number("overlap_cut", w.overlap_cut);
   w.binary = options.has("binary") ? 1 : w.binary;
   w.exclude_flagged = options.has("exclude_flagged") ? 1 : w.exclude_flagged;
+  w.sparse_covariates_only = options.has("sparse_covariates_only") ? 1 : w.sparse_covariates_only;
   w.num_time_points = options.integer("num_time_points", w.num_time_points);
   w.log_transform = options.has("nolog_transform") ? 0 : w.log_transform;
   w.propensity = options.has("nopropensity") ? BART_PROPENSITY_NONE : options.has("propensity") ? BART_PROPENSITY_GIVEN : w.propensity;

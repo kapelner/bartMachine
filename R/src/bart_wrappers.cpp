@@ -205,8 +205,9 @@ PlannedModel plan_one(const Options& user, int p, int C, const ModelMatrix& m, s
 [[noreturn]] void nothing_built() { throw NothingBuilt("The build was stopped before the burn-in was over, so there are no draws to make a model of."); }
 
 FittedModel fit_one(const Options& user, int p, int C, const ModelMatrix& m, std::vector<double> y, bool classification, int k, int num_threads,
-                    const BetweenSlices& between_slices, const std::atomic<bool>* stop = nullptr) {
+                    const BetweenSlices& between_slices, const std::atomic<bool>* stop = nullptr, std::vector<double> fixed_split_probs = {}) {
   PlannedModel plan = plan_one(user, p, C, m, std::move(y), classification, k, num_threads);
+  plan.build.spec.settings.fixed_split_probs = std::move(fixed_split_probs);
   FittedModel out;
   out.p = plan.p;
   out.result = build_model(plan.build.spec, plan.build.x, std::move(plan.build.y), false, num_threads, between_slices, stop, &out.spec);
@@ -494,8 +495,13 @@ BetweenSlices after_progress(const std::vector<int>& before, const BetweenSlices
 
 }  // namespace
 
-CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const double* treatment, const double* y, const CausalOptions& o,
+CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const double* treatment, const double* y, const CausalOptions& options,
                      int num_threads, const BetweenSlices& between_slices, const std::atomic<bool>* stop) {
+  CausalOptions o = options;
+  if (o.sparse_covariates_only) {
+    check_argument(o.sparse != 0, "sparse_covariates_only is the sparse prior for the covariates only, so it cannot be combined with sparse = FALSE");
+    o.sparse = 1;
+  }
   check_coverage(o.coverage);
   int treated = 0;
   for (int i = 0; i < n; i++) {
@@ -511,6 +517,9 @@ CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const dou
   const ModelMatrix m = covariate_matrix(covariates, n, o);
   const int p = static_cast<int>(m.names.size()), D = static_cast<int>(covariates.size());
   check_column_options(o, p, D, o.propensity.empty() && !o.estimate_propensity ? 1 : 2);
+  check_argument(!o.sparse_covariates_only || static_cast<int>(o.predictor_weights.size()) <= p,
+                 "with sparse_covariates_only the treatment and the propensity score have a fixed share of the splits, so the prior weights (cov_prior_vec) must be those "
+                 "of the covariates only");
   CausalFit out;
   out.features = m.names;
   const std::vector<double> z(treatment, treatment + n);
@@ -543,8 +552,13 @@ CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const dou
   if (!out.propensity.empty()) {
     append_column(design, "propensity_score", out.propensity);
   }
+  std::vector<double> fixed_split_probs;
+  if (o.sparse_covariates_only) {
+    fixed_split_probs.assign(design.names.size(), 0.0);
+    std::fill(fixed_split_probs.begin() + p, fixed_split_probs.end(), 1.0 / (D + 2));
+  }
   out.outcome = fit_one(o, p, D, design, std::vector<double>(y, y + n), o.binary, 0, num_threads,
-                        stop == nullptr ? between_slices : after_progress(scores_progress, between_slices), stop);
+                        stop == nullptr ? between_slices : after_progress(scores_progress, between_slices), stop, std::move(fixed_split_probs));
   out.effects = effects_on(view_of(out.outcome), m, out.propensity, o.coverage, num_threads);
   causal_summaries(out, z, n, out.outcome.view().num_samples, o, cut);
   return out;

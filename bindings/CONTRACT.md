@@ -93,7 +93,8 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
    `bart_fit_hurdle()`, `bart_fit_count()` and `bart_wrapper_*()` in `c/bart.h`): causal effects, survival and competing risks (one fit, by the number of event codes; name
    both as R does: `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`, `count`), recurrent events, hurdle models, and counts (Poisson or negative
    binomial, with the exposures). Each takes the covariates as data
-   (item 2), the response(s), every option of item 1 and those of `bart_wrapper_options`; each gives what R's `print()` / `$estimates` give
+   (item 2), the response(s), every option of item 1 and those of `bart_wrapper_options` (`sparse_covariates_only` of causal effects: pass `sparse` on as given or not given, as the engine
+   refuses it only with `sparse` off); each gives what R's `print()` / `$estimates` give
    (`bart_wrapper_summary()`), what only fitting gives (`bart_wrapper_fit_results()`), and its predictions (causal effects at new rows; survival
    curves, RMST and median survival, and the hazard ratio; recurrent events with new histories; hurdle predictions; expected counts with the intervals of new counts, `bart_wrapper_count()`, whose exposure is 1 when
    none is given). Results are named arrays: read

@@ -228,6 +228,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachineCV (heteroskedastic)` | `bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `Options::bart_machine_regression_cv` | `bart_machine_cv` |
 | `k_fold_cv (heteroskedastic)` | `k_fold_cv` | `k_fold_cv` | `k_fold_cv` | `Options::k_fold_cv_extended` | `k_fold_cv` |
 | `bartMachine (wait)` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `Options::bart_machine_no_wait`, `Options::bart_machine_extended_no_wait`, `Options::bart_machine_ordinal_no_wait` | `wait` (option) |
+| `bart_machine_causal (sparse_covariates_only)` | `sparse_covariates_only` (option) | `sparse_covariates_only` (option) | `sparse_covariates_only` (option) | `sparse_covariates_only` (option) | `sparse_covariates_only` (option) |
 | `bartMachine (nonparametric_errors)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `nonparametric_errors` (option) | `nonparametric_errors` (option) | `nonparametric_errors` (option) |
 | `bartMachine (multiclass_method logit)` | `bart_machine_multiclass` | `bart_machine_multiclass` | `bart_machine_multiclass` | `Options::bart_machine_multiclass` | `bart_machine_multiclass` |
 
@@ -358,6 +359,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachineCV (heteroskedastic)` | `bartMachineCV` | `bartmachine.bartMachineCV` | `Bart.bartMachineCV` | `Bart::bartMachineCV` | `Bart.bartMachineClassesCV` |
 | `k_fold_cv (heteroskedastic)` | `kFoldCv` | `bartmachine.kFoldCv` | `Bart.kFoldCv` | `Bart::kFoldCv` | `Bart.kFoldCv` |
 | `bartMachine (wait)` | `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended`, `bartmachine.bartMachineOrdinal` | `Bart.bartMachineNoWait`, `Bart.bartMachineExtendedNoWait`, `Bart.bartMachineOrdinalNoWait` | `wait` (option) | `Bart.bartMachineNoWait`, `Bart.bartMachineExtendedNoWait`, `Bart.bartMachineOrdinalNoWait` |
+| `bart_machine_causal (sparse_covariates_only)` | `sparseCovariatesOnly` (option) | `SparseCovariatesOnly` (option) | `sparseCovariatesOnly` (option) | `sparseCovariatesOnly` (option) | `sparseCovariatesOnly` (option) |
 | `bartMachine (nonparametric_errors)` | `nonparametricErrors` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `nonparametricErrors` (option) | `nonparametricErrors` (option) | `nonparametricErrors` (option) |
 | `bartMachine (multiclass_method logit)` | `bartMachineMulticlass` | `bartmachine.bartMachineMulticlass` | `Bart.bartMachineMulticlass` | `Bart::bartMachineMulticlass` | `Bart.bartMachineMulticlass` |
 
@@ -488,6 +490,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bartMachineCV (heteroskedastic)` | `Bart.BartMachineCV` | `BartMachineCV` | `bart_machine_cv, heteroskedastic` |
 | `k_fold_cv (heteroskedastic)` | `Bart.KFoldCv` | `KFoldCvExtended` | `k_fold_cv, heteroskedastic` |
 | `bartMachine (wait)` | `Bart.BartMachineNoWait`, `Bart.BartMachineExtendedNoWait`, `Bart.BartMachineOrdinalNoWait` | `BartMachineNoWait`, `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait` | `bart_machine, nowait` |
+| `bart_machine_causal (sparse_covariates_only)` | `SparseCovariatesOnly` (option) | `SparseCovariatesOnly` (option) | `bart_machine_causal, sparse_covariates_only` |
 | `bartMachine (nonparametric_errors)` | `NonparametricErrors` (option) | `NonparametricErrors` (option) | `bart_machine, nonparametric_errors` |
 | `bartMachine (multiclass_method logit)` | `Bart.BartMachineMulticlass` | `BartMachineMulticlass` | `bart_machine` |
 <!-- end of names -->

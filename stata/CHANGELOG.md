@@ -8,12 +8,15 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 - Models built in the background, R's `wait = FALSE`: with the option `nowait` `bart_machine` returns at once. `bart_machine_progress` shows how far the model is, `bart_machine_stop` ends it
   early with the draws that there are, and `bart_machine_wait` waits for it and makes it the current model.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `bartmachine_summary` stores the number in `r(sampling_error)`.
+- The convergence diagnostics of a model with random intercepts also check the variance between the groups, as R's: `tau_sq` in the text, quantity 5 in the results.
 - The checks of models of R 2.4.0, with R's numbers, text and plots: `check_calibration`, `log_predictive_density`, `check_posterior_predictive`, `check_survival_predictions`,
   `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, all in `help check_calibration`. Without an outcome they check the estimation sample out of fold, with one
   (`check_calibration y if !train`) new data. The tables are matrices in `r()`, and `generate(stub)` keeps what there is per observation. `check_posterior_predictive` has the statistics that R
   names; functions of the user's have no natural form in Stata.
 - Commands that belong together share a help file (survival models; saving, loading and dropping; selection by permutation; the nodes of the trees; numbers of splits; importance and
   interactions; convergence), as Stata installs at most 100 files of a package. `help bartmachine` links every command to its place.
+- `sparse_covariates_only` for `bart_machine_causal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies
+  with a numeric response and many covariates of which few matter; off by default.
 - Quantile BART, as in R: the option `quantile()`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
   covariates and random intercepts. `k()` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
   the responses at most their predictions (`r(check_loss)`, `r(PseudoR1)`, `r(share_below)`); there are credible but no prediction intervals.

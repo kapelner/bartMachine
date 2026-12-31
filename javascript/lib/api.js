@@ -1076,7 +1076,7 @@ export function createApi(core, io) {
   // The options that the fits of these models take besides those of bartMachine(), by their names in JavaScript and in C
   const WRAPPER_OPTIONS = {
     binary: "binary", overlapCut: "overlap_cut", excludeFlagged: "exclude_flagged", eventLevel: "event_level", confLevel: "conf_level",
-    addedWeights: "added_weights", numTimePoints: "num_time_points", logTransform: "log_transform", priorSd: "prior_sd",
+    addedWeights: "added_weights", numTimePoints: "num_time_points", logTransform: "log_transform", priorSd: "prior_sd", sparseCovariatesOnly: "sparse_covariates_only",
   };
 
   // Results of the core, [name, dimensions, numbers] each, as an object: a Float64Array for a vector, a Matrix for a matrix.
@@ -1315,7 +1315,7 @@ export function createApi(core, io) {
   const WRAPPER_CLASSES = { causal: CausalModel, survival: SurvivalModel, competing_risks: SurvivalModel, recurrent: RecurrentModel, hurdle: HurdleModel, count: CountModel };
 
   async function bartMachineCausal(x, treatment, y, options = {}) {
-    const p = wrapperProblem(x, options, ["binary", "propensity", "overlapRule", "overlapCut", "excludeFlagged", "eventLevel", "confLevel", "addedWeights"],
+    const p = wrapperProblem(x, options, ["binary", "propensity", "overlapRule", "overlapCut", "excludeFlagged", "eventLevel", "confLevel", "addedWeights", "sparseCovariatesOnly"],
       options.propensity === false ? ["treatment"] : ["treatment", "propensity_score"]);
     const { propensity, overlapRule } = options;
     if (overlapRule !== undefined && overlapRule !== null) {
