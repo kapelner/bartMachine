@@ -31,6 +31,7 @@ one <- function(r) {
   s0 <- if (REGRESSION) var(resid(lm(y ~ X1 + X2 + X3 + X4 + X5, data.frame(X, y)[tr, ]))) else 1
   do.call(rbind, lapply(PRIORS, function(prior) {
     change <<- if (prior == "small") list(group_var_shape = 0.5, group_var_rate = 0.05 * s0 / (if (REGRESSION) diff(range(y[tr]))^2 else 1))
+    if (prior == "known") { t2 <- max(TAU2, 0.01); change <<- list(group_var_shape = 1e6, group_var_rate = 1e6 * t2 / diff(range(y[tr]))^2) }  # a regression with tau^2 all but fixed at its true value (0.01 for 0)
     options(bartMachine.experimental_group_prior = switch(prior, "half-cauchy" = "half-cauchy-plain", interwoven = "half-cauchy"))
     seconds <- system.time(m <- bartMachine(X[tr, ], y[tr], num_trees = 200, num_burn_in = if (long) 5000 else 250, num_samples = 1000, num_chains = 4, thin = if (long) 20 else 1,
       seed = seed, verbose = FALSE, random_intercepts = "g", quantile = if (kind == "quantile") 0.5))[["elapsed"]]

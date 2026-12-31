@@ -12,9 +12,12 @@
       `cpp_tests/test_augment.cpp`; both fail for a deliberately wrong draw. Compared with today's prior by a rule written before the runs: with tau^2 = 0.1 it covers 0.92 to 0.94 where today's covers 0, the RMSE is 5.6% lower with
       100 groups of 5 records and nowhere more than 0.1% higher, and six real data sets show no difference. Two classes and ordinal responses have the defect too (coverage 0.11 to 0.26 with tau^2 = 0.1). It does not meet the rule: with
       100 small groups R-hat of tau^2 is above 1.05 in 95% of the fits (effective sample size 14), and the lower end of the interval is unreliable at the default length. `calibration/sampler_additions/group_variance/`, part 2.
+- [x] An interweaving step for the experimental half-Cauchy prior (always on with it): tau and the random intercepts are multiplied by one factor, two random numbers and a pass over the groups per sweep. With 100 groups of 5 records and tau^2 = 0.1 the effective sample size of tau^2 of 1,000 draws goes
+      from 14 to 46 (7 to 95 with tau^2 = 0; 27 to 96 with two classes), and the lower end of its interval from 2.6 times too high to within 11%. Coverage and RMSE do not change. Checked against the exact posterior (largest |z| 0.74; two wrong versions fail), and against chains without the step with every
+      other part of the model. At most 0.7% of a sweep, 3.9% with a group for every record. By the rule written before the runs it does not become the default: R-hat of the predictions is 0.015 above today's prior where 0.01 is allowed. `calibration/sampler_additions/group_variance/`, part 3.
 
 ## ROADMAP
 - Remove "Find out whether it is the prior of the variance, slow mixing or the definition of the true value in the study" (section "Random intercepts: the interval of the variance between groups"): answered. In its place:
-- [ ] (To be decided; no version planned.) Make the half-Cauchy prior of the standard deviation of the random intercepts mix well with many small groups, by interweaving or parameter expansion, and repeat the mixing designs of
-      `calibration/sampler_additions/group_variance/`. Expansion alone raised the effective sample size of tau^2 from 33 to 276 there without BART, but lowered it from 408 to 114 with 5 large groups. If the rule is then met, make it the
-      default (it changes the seeded results of all models with random intercepts), else a documented option `random_intercepts_prior` in R and the 13 languages.
+- [ ] (To be decided; no version planned.) The half-Cauchy prior of the standard deviation of the random intercepts, today experimental and undocumented: a documented option `random_intercepts_prior` in R and the 13 languages (recommended), or the default, which changes the seeded results of all models with
+      random intercepts, the reference models and the vignettes (the list is at the end of `calibration/sampler_additions/group_variance/README.md`).
+- [ ] (No version planned.) `bart_machine_convergence_diagnostics()` says nothing about the variance between groups, which can mix slowly; it should have its R-hat.

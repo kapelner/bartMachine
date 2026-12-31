@@ -4,7 +4,8 @@
 covers 1 in 0.82 (n = 500) and 0.77 (n = 2,000) of 100 replicates (standard error 0.04), and the posterior mean of tau^2 is 1.59
 and 1.60. Run on 2026-12-28 and 29 with commit 875387b5 (engine 2.3.1; the development line is now 2.4.0). No engine code and no default
 was changed for part 1. **Part 2** (below) builds the half-Cauchy prior proposed here as an option that is off by default, and tests it: it repairs
-tau^2, but mixes too slowly with many small groups to become the default as it is.
+tau^2, but mixes too slowly with many small groups to become the default as it is. **Part 3** adds a step that makes it mix
+three to thirteen times as well there; it still misses the rule for a default, narrowly.
 
 ## Answer
 
@@ -361,3 +362,101 @@ To make clause 3 less a matter of chance, the designs with 200 replicates in whi
 **Predictions.** 100 groups of 5, tau^2 = 0.1: effective sample size from 14 to about 50 to 150 (less than the 310 without BART: the trees move slowly too), R-hat above 1.05 in 5 to 40% of the fits instead of 95%. tau^2 = 0: from 7 to 60 to 150. 20 groups, 0.1: from 88 to
 about 250. 5 groups with tau^2 of 1 and 4: hardly any change, as the level of the trees is what is slow there; if a clause fails it is clause 3 with 5 groups and tau^2 = 1. The lower end of the interval right to 10%. Coverage and
 RMSE as H's. Cost not measurable.
+
+## Results of part 3
+
+**The rule is not met: clause 3 fails narrowly, and clause 6 in one extreme design. Everything else is met.** The step does what it is for: tau^2 mixes three times to thirteen times as well with many small groups, and the lower end of its interval is right at the
+default length. By the rule the half-Cauchy with the step stays an option.
+
+| clause | H+, the half-Cauchy with the step |
+|---|---|
+| 1 coverage of tau^2, regression | met: 0.925 to 0.965 in 11 designs |
+| 2 predictions, regression | met: RMSE at most 0.40% (0.22) above P's (n = 2,000, tau^2 = 1), 5.4% (0.2) below with 100 groups of 5 and tau^2 = 0.1; prediction intervals within 0.002 |
+| 3 mixing | **not met**: with 100 groups of 5 the largest R-hat of 100 predictions is 0.015 (0.006) above P's with tau^2 = 0.1 and 0.031 (0.005) with tau^2 = 0; the limit is 0.01. Met in the other designs in which it applies (5 groups; 20 groups, 0.1), on the long chains, and for the lower end of the interval (within a factor 0.89) |
+| 4 two classes and ordinal | met: coverage 0.935 to 0.960; RMSE of the probabilities at most 0.2% above P's |
+| 5 no loss against H | met: RMSE at most 0.35% (0.19) above H's, coverage at most 0.01 lower |
+| 6 cost | met in three designs (-0.3% to 0.7% of a sweep, standard error 0.6 to 0.7); **not met** with 500 groups of one record and 50 trees: 3.9% (0.7), of which 1.4% is the prior without the step |
+
+### Mixing before and after (the same data; `interwoven_mixing.csv`, `interwoven_long.csv`)
+
+| design | R-hat of tau^2 above 1.05: P | H | H+ | effective sample size of tau^2: P | H | H+ | largest R-hat of 100 predictions: P | H | H+ |
+|---|---|---|---|---|---|---|---|---|---|
+| 100 groups of 5, 0.1 | 5% | 95% | 73% | 246 | 14 | 46 | 1.289 | 1.309 | 1.304 |
+| 100 groups of 5, 0 | 1% | 100% | 41% | 280 | 7 | 95 | 1.293 | 1.334 | 1.325 |
+| 100 groups of 1 to 17, 0.1 | 6% | 91% | 61% | 212 | 19 | 61 | 1.29 | 1.31 | 1.30 |
+| 20 groups, 0.1 | 0% | 43% | 24% | 705 | 88 | 143 | 1.32 | 1.32 | 1.32 |
+| 5 groups, 0.1 | 12% | 42% | 28% | 654 | 89 | 125 | 1.33 | 1.33 | 1.33 |
+| 5 groups, 1 | 8% | 22% | 21% | 718 | 221 | 209 | 1.36 | 1.36 | 1.35 |
+| 5 groups, 4 | 4% | 9% | 11% | 885 | 565 | 577 | 1.42 | 1.41 | 1.41 |
+| two classes, 100 groups, 0.1 | 14% | 85% | 35% | 131 | 27 | 96 | 1.05 | 1.07 | 1.06 |
+| two classes, 20 groups, 0.1 | 0% | 20% | 2% | 499 | 146 | 294 | 1.07 | 1.07 | 1.07 |
+| ordinal, 100 groups, 0.1 | 4% | 54% | 6% | 194 | 71 | 205 | | | |
+| ordinal, 20 groups, 0.1 | 0% | 3% | 0% | 602 | 279 | 471 | | | |
+| median, 100 groups, 0.1 | 5% | 88% | 81% | 222 | 24 | 36 | 1.21 | 1.25 | 1.24 |
+| median, 20 groups, 0.1 | 5% | 57% | 44% | 551 | 65 | 85 | 1.28 | 1.29 | 1.29 |
+
+The lower end of the interval of tau^2, over that of chains 20 times as long (100 groups of 5, tau^2 = 0.1, 60 data sets): 2.56 times too high with H, 0.89 with H+. With 20 groups 1.28 and 1.02. The long chains lower the RMSE by 2.5% (0.2) with H+ and 2.7% (0.3) with P; with 20
+groups by 2.4% (0.4) and 3.4% (0.4), a difference of 0.98 points where 1 is allowed.
+
+In the engine the gain is smaller than without BART (46 against 310 in the first design): what is left is the slow exchange between the trees and the intercepts, which no step on (tau, b) alone can speed up.
+
+### What does the excess of clause 3 mean? (`interwoven_known.csv`; thought of after the results, so it does not change the verdict)
+
+R-hat of a prediction also depends on the posterior: P's intercepts vary more, as its tau^2 is too large, and this extra variation mixes fast and hides some of the slow mixing of the trees. So the same data were fitted with tau^2 all but fixed at the truth (0.01 for 0),
+where nothing is left of its mixing:
+
+| 100 groups of 5 | P | H | H+ | tau^2 fixed |
+|---|---|---|---|---|
+| tau^2 = 0.1: less P | 0 | 0.020 (0.005) | 0.015 (0.006) | 0.005 (0.005) |
+| tau^2 = 0: less P | 0 | 0.040 (0.006) | 0.031 (0.005) | 0.041 (0.005) |
+
+With tau^2 = 0 the excess is the posterior's and not that of the mixing: clause 3 asks for something there that no sampler could give. With tau^2 = 0.1 that explains a third at most (H+ is still 0.010 (0.006) above); the rest may be tau^2 or chance.
+
+### Is the step right?
+
+* The exact posterior of tau^2 in the small problem, 32 chains of 200,000 draws: largest |z| 0.74 of 14 (`exact_step.csv`). Two deliberately wrong versions fail: without the prior in the draw of r, |z| of 31 to 242; without rescaling the intercepts, 3.4 to 57 (`exact_step_wrong_*.csv`).
+* With and without the step the same posterior (`additions_check.R`, 24 chains of 50,000 draws each) for a linear part, fixed weights with a fixed sigma^2, right censoring, a variance forest, a treatment forest, two classes, ordinal responses and two quantile models: largest |z| 2.9 of 110. Only fixed weights with a
+  drawn sigma^2 differ (5.0), for the reason above.
+* `"half-cauchy-plain"` gives part 2's draws again, bit for bit. Off, every seeded result is that of 875387b5 (`bit-identity`).
+
+### Two things not studied before
+
+* **Unequal groups** (40 of 1 record, 30 of 3, 20 of 10, 10 of 17; tau^2 = 0.1; 200 replicates): P covers 0, H+ 0.955 (0.015); the RMSE is 6.4% (0.3) lower than P's.
+* **The median of a quantile model** with random intercepts (normal errors, tau^2 = 0.1, 150 replicates): P covers 0, H+ 0.973 (0.013) with 20 groups and 0.913 (0.023) with 100; the RMSE is 1.8% (0.2) and 5.4% (0.2) lower. The mixing gains least there.
+
+### Against the predictions
+
+Right: 5 groups unchanged, coverage and RMSE as H's, the lower end right to about 10%. Wrong: I expected R-hat above 1.05 in 5 to 40% of the fits in the first design (73%), an effective sample size of 50 to 150 (46), and about 250 with 20 groups (143); and the clause to fail with 5 groups if anywhere.
+
+### Recommendation
+
+An option, documented, with the step always on. By the rule not the default. The case for it all the same is accuracy: tau^2 is covered where P never covers it, and the RMSE is never visibly worse and up to 14% better. The case against is a tau^2 with an R-hat above 1.05 in most fits with many small groups that differ
+little, about which `bart_machine_convergence_diagnostics()` says nothing today, as it does not look at tau^2. Whether 0.005 above a limit of my own making, on an R-hat of 1.29 that the trees cause, should decide it is for the user.
+
+**What a change of the default would touch**
+
+* *Seeded results*: every model with `random_intercepts`: regression (also with a linear part, a quantile, censoring, `response_transform = "log"`, `heteroskedastic = TRUE`), two classes and ordinal. No model without them, and no saved model.
+* *Reference models* (`bindings/reference/`, with `SHA256SUMS`): `extended/` mixed, mixed_class, of_log_mixed (`.bart` and `.txt`); `ordinal/mixed.txt`; in `convergence/` mixed, mixed_rows, mixed_uneven, intercepts, mixed_class, of_log_mixed; in the checks' reference mixed, mixed_class and mixed_options. Written by
+  `make_extended_reference.R`, `make_ordinal_reference.R`, `make_convergence_reference.R` and `make_checks_reference.R`.
+* *Tests*: those that compare with these files, in all 13 languages (extended, checks, ordinal and convergence tests) and `cpp_tests/test_extended.py`, `test_checks.py`, `test_ordinal.py`. `test-fingerprints.R` has no model with random intercepts. The three groups fits of `scripts/dev/bit_identity_fits.R` will differ.
+* *Documents*: `random_intercepts` in `R/R/bartMachine.R` and its Rd ("an inverse gamma prior on tau^2"), the comment in `bart_augment.h`, NEWS (a changed default and changed seeded results), `R/vignettes/bartMachine.Rnw` with its printed outputs (the schools example and the one of `get_linear_part()`), its HTML and the copy on the site,
+  `bindings/vignette/r_outputs.txt` and the 13 languages' vignettes, `sim-grouped` in the calibration reports.
+* *Code*: the vendored engines, nothing in the bindings' own code.
+
+As an option it needs an argument (`random_intercepts_prior`, see part 2) in R and the 13 languages, the C interface and `bindings/parity.csv`, and changes no seeded result.
+
+### Doubts, and what was not run
+
+* The trees' own mixing sets the scale of R-hat here (1.3 to 1.7 for the worst of 100 predictions, with every prior). A longer burn-in would help all priors more than any step on tau^2.
+* Real data were not run again: the posterior is that of part 2. The languages' tests (`test-lang`) were not run.
+* The list above comes from searching the repository, not from making the change.
+
+| file of part 3 | what |
+|---|---|
+| `interweaving.R`, `interweaving.csv` | the simulation without BART |
+| `compare.R` (`PRIORS=interwoven`), `interwoven_tables.R`, `interwoven.csv`, `interwoven_mixing.csv`, `interwoven_long.csv`, `interwoven_known.csv` | the comparison |
+| `additions_check.R`, `additions_check.csv` | with and without the step, for every other part of the model |
+| `exact_step.csv`, `exact_step_wrong_*.csv` | the exact check, and of the wrong versions |
+| `cost.R`, `cost.csv` | the time of a sweep |
+
+Yu, Y. and Meng, X.-L. (2011). To center or not to center: that is not the question. Journal of Computational and Graphical Statistics 20(3), 531-570.

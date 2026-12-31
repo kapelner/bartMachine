@@ -1,0 +1,7 @@
+"design","prior","reps","rmse_change_pct","se","coverage","coverage_long","se_difference","lower_end_over_long","upper_end_over_long","lower_end_over_long_interwoven","rhat_over_1.05_long","ess_long"
+"regression-500-100-0.1","package",60,-2.71,0.2558,0,0,0,0.9976,1.004,NA,0,907.9
+"regression-500-100-0.1","half-cauchy",60,-2.756,0.2682,0.9667,0.9667,0.02377,2.556,0.9631,2.13,0.2167,240.9
+"regression-500-100-0.1","interwoven",60,-2.495,0.2477,0.9333,0.9667,0.02337,0.8934,0.9949,0.8934,0,609
+"regression-500-20-0.1","package",40,-3.377,0.353,0,0,0,1.003,1.001,NA,0,948.7
+"regression-500-20-0.1","half-cauchy",40,-2.936,0.4276,0.825,0.825,0,1.28,0.9914,1.363,0,691.7
+"regression-500-20-0.1","interwoven",40,-2.401,0.3584,0.825,0.85,0.025,1.023,1.012,1.023,0,821.1
