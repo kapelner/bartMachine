@@ -276,10 +276,10 @@ sparse_covariates_only_test_() ->
                   bartmachine:bart_machine_causal(rows(D, 1, 80), nums(maps:get(<<"treatment">>, D)), nums(maps:get(<<"y">>, D)),
                                                   maps:merge(O#{sparse_covariates_only => true}, More))
               end,
-        Want = bytes(causal_sparse_covariates_only),
+        Want = bytes(causal_sparse_x),
         [begin {ok, M} = Fit(#{num_threads => T}), ?assert(bartmachine:to_binary(M) =:= {ok, Want}) end || T <- [1, 4]],
         {ok, Loaded} = bartmachine:from_binary(Want),
-        Expected = expected(causal_sparse_covariates_only),
+        Expected = expected(causal_sparse_x),
         ?assert(predictions(D, H, causal, Loaded, [N || {N, _} <- Expected]) =:= Expected),
         {ok, Unset} = Fit(#{sparse => undefined}),  % sparse need not be given
         ?assert(bartmachine:to_binary(Unset) =:= {ok, Want}),

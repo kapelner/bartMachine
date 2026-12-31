@@ -20,7 +20,7 @@
       half of all covariates in the response: no gain and no loss. For binary responses no harm, but on real covariates a gain below 1%. The rule speaks for an option for continuous responses only.
 - [x] `sparse_covariates_only` of `bart_machine_causal()`: that prior as an option, off by default, in R, the C and C++ interfaces, all 13 languages (`bindings/parity.csv`) and the MCP servers. The shares are fixed at
       1 / (number of covariates + 2), a factor counted once. It is refused with `sparse = FALSE`, with prior weights for the treatment or the propensity score, and with `method = "bcf"`. The reference model
-      `bindings/reference/wrappers/causal_sparse_covariates_only.bart` is reproduced by every language's tests.
+      `bindings/reference/wrappers/causal_sparse_x.bart` is reproduced by every language's tests.
 
 ## ROADMAP
 - Remove the section "The treatment and the sparse prior in `bart_machine_causal()`" with its item (done, above).

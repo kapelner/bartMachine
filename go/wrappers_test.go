@@ -454,14 +454,14 @@ func TestSparsePriorForTheCovariatesOnly(t *testing.T) {
 		change(opts, w)
 		return BartMachineCausal(background, d.table(t, 0, d.n()), floats(t, d.columns["treatment"]), floats(t, d.columns["y"]), opts, w)
 	}
-	want := referenceFile(t, "wrappers", "causal_sparse_covariates_only.bart")
-	predicted := expectedWrapperPredictions(t, "causal_sparse_covariates_only")
+	want := referenceFile(t, "wrappers", "causal_sparse_x.bart")
+	predicted := expectedWrapperPredictions(t, "causal_sparse_x")
 	for _, threads := range []int{1, 4} {
 		m := must(fit(threads, func(*Options, *WrapperOptions) {}))(t)
 		if !bytes.Equal(must(m.MarshalBinary())(t), want) {
 			t.Errorf("%d threads: the bytes of the saved model differ", threads)
 		}
-		sameLines(t, "causal_sparse_covariates_only", wrapperPredictions(t, d, "causal", m), predicted)
+		sameLines(t, "causal_sparse_x", wrapperPredictions(t, d, "causal", m), predicted)
 	}
 	unset := must(fit(1, func(o *Options, _ *WrapperOptions) { o.Sparse = nil }))(t) // Sparse need not be given
 	if !bytes.Equal(must(unset.MarshalBinary())(t), want) {

@@ -157,7 +157,7 @@ public class WrapperTests
     {
         Assert.False(new WrapperOptions().SparseCovariatesOnly);
         var only = new WrapperOptions { SparseCovariatesOnly = true };
-        string file = Path.Combine(Folder, "causal_sparse_covariates_only.bart");
+        string file = Path.Combine(Folder, "causal_sparse_x.bart");
         byte[] expected = File.ReadAllBytes(file);
         foreach (int threads in new[] { 1, 4 })
         {
@@ -166,7 +166,7 @@ public class WrapperTests
         }
         using (WrapperModel loaded = (WrapperModel)Bart.BartMachineLoad(file))
         {
-            CheckPredictions("causal_sparse_covariates_only", loaded, 1);
+            CheckPredictions("causal_sparse_x", loaded, 1);
         }
         using (WrapperModel unset = Fit("causal", Settings.Options with { Sparse = null }, only, 1))
         {

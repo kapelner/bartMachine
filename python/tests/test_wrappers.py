@@ -250,11 +250,11 @@ def test_wrapper_options_change_the_model():
 
 
 def test_the_sparse_prior_for_the_covariates_only():
-    want = expected("causal_sparse_covariates_only")
+    want = expected("causal_sparse_x")
     for threads in (1, 4):
         model = fit("causal", num_threads=threads, sparse_covariates_only=True)
-        assert model.to_bytes() == (FOLDER / "causal_sparse_covariates_only.bart").read_bytes()
-    got = {f"effects.{name}": values for name, values in flat(predictions(bartmachine.bart_machine_load(FOLDER / "causal_sparse_covariates_only.bart"), "causal")["effects"]).items()}
+        assert model.to_bytes() == (FOLDER / "causal_sparse_x.bart").read_bytes()
+    got = {f"effects.{name}": values for name, values in flat(predictions(bartmachine.bart_machine_load(FOLDER / "causal_sparse_x.bart"), "causal")["effects"]).items()}
     assert got == want
     assert fit("causal", num_threads=1, sparse=None, sparse_covariates_only=True).to_bytes() == model.to_bytes()  # sparse need not be given
     assert fit("causal", num_threads=1, sparse_covariates_only=False).to_bytes() == (FOLDER / "causal.bart").read_bytes()

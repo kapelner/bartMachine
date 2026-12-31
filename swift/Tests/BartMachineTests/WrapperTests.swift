@@ -130,11 +130,11 @@ final class WrapperTests: XCTestCase {
         XCTAssertFalse(WrapperOptions().sparseCovariatesOnly)
         var only = WrapperOptions()
         only.sparseCovariatesOnly = true
-        let expected = try Data(contentsOf: r.directory.appendingPathComponent("causal_sparse_covariates_only.bart"))
+        let expected = try Data(contentsOf: r.directory.appendingPathComponent("causal_sparse_x.bart"))
         for threads in [1, 4] {
             let model = try fit("causal", r.options, only, RunOptions(threads: threads))
             XCTAssertEqual(expected, try model.serialized())
-            let numbers = try r.expected("causal_sparse_covariates_only_predictions.txt")
+            let numbers = try r.expected("causal_sparse_x_predictions.txt")
             let got = try predict(model, threads: threads).flatMap { (label, results) in results.map { ("\(label).\($0.name)", $0.values) } }
             XCTAssertEqual(got.map(\.0), numbers.map(\.0))
             for (a, b) in zip(got, numbers) {

@@ -120,11 +120,11 @@ def test_the_sparse_prior_for_the_covariates_only(stata, tmp_path):
         stata.ok("causal", options=f"{options} sparse_covariates_only", **fit)
         (tmp_path / "s.bart").unlink(missing_ok=True)
         stata.ok("save", model="bartmachine", file=str(tmp_path / "s.bart"), options="")
-        assert (tmp_path / "s.bart").read_bytes() == (WRAPPERS / "causal_sparse_covariates_only.bart").read_bytes()
+        assert (tmp_path / "s.bart").read_bytes() == (WRAPPERS / "causal_sparse_x.bart").read_bytes()
     stata.set_data(wrapper_data(), touse=[1] * 10 + [0] * 70)
-    stata.ok("use", file=str(WRAPPERS / "causal_sparse_covariates_only.bart"), options="name(loaded)", m_results="__res")
+    stata.ok("use", file=str(WRAPPERS / "causal_sparse_x.bart"), options="name(loaded)", m_results="__res")
     stata.ok("predict", model="loaded", newvars="p", options="cate level(95)")
-    assert stata.column("p")[:10] == expected(WRAPPERS / "causal_sparse_covariates_only_predictions.txt")["effects.cate_mean"]
+    assert stata.column("p")[:10] == expected(WRAPPERS / "causal_sparse_x_predictions.txt")["effects.cate_mean"]
     stata.set_data(wrapper_data())
     refused = stata.call("causal", options=f"{unset} nosparse sparse_covariates_only", **fit)
     assert refused.rc == 198 and "cannot be combined with sparse = FALSE" in refused.shown + refused.error

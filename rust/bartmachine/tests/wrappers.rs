@@ -306,15 +306,15 @@ fn the_sparse_prior_for_the_covariates_only() {
     let d = Data::read();
     let x = d.table(0, d.n());
     let fit = |o: &Options, w: WrapperOptions| o.bart_machine_causal(&x, &numbers(d.column("treatment")), &numbers(d.column("y")), &w.sparse_covariates_only(true));
-    let file = folder().join("causal_sparse_covariates_only.bart");
+    let file = folder().join("causal_sparse_x.bart");
     let want = fs::read(&file).unwrap();
     for threads in [1, 4] {
         assert!(fit(&options(threads).0, WrapperOptions::new()).unwrap().to_bytes().unwrap() == want, "{threads} threads");
     }
     let (mut o, _) = options(1);
     let model = fit(&o, WrapperOptions::new()).unwrap();
-    assert_eq!(predictions(&d, "causal", &WrapperModel::from_bytes(&want).unwrap()), expected("causal_sparse_covariates_only"));
-    assert_eq!(predictions(&d, "causal", &model), expected("causal_sparse_covariates_only"));
+    assert_eq!(predictions(&d, "causal", &WrapperModel::from_bytes(&want).unwrap()), expected("causal_sparse_x"));
+    assert_eq!(predictions(&d, "causal", &model), expected("causal_sparse_x"));
     let message = |r: Result<WrapperModel, Error>| r.err().expect("an error").to_string();
     assert!(message(fit(&o.clone().cov_prior_vec([1.0, 1.0, 1.0]), WrapperOptions::new().added_weights([1.0, 1.0]))).contains("of the covariates only"));
     o.sparse = None; // it need not be given

@@ -133,7 +133,7 @@ def causal(model):
 finish("causal", m, causal)
 w.sparse_covariates_only = 1
 check(lib.bart_fit_causal(X, (D * n)(*z), (D * n)(*y), c.byref(o), c.byref(w), 1, None, None, c.byref(m)))
-finish("causal_sparse_covariates_only", m, causal)
+finish("causal_sparse_x", m, causal)
 w.sparse_covariates_only = 0
 w.num_time_points = 8
 for name, codes in (("survival", event), ("competing_risks", cause)):

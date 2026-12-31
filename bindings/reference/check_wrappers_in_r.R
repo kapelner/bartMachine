@@ -34,8 +34,8 @@ p = predict(m, X[1:10, ]); e = expected("causal")
 same("causal effects", c(p$cate$estimate, p$cate$sd, p$cate$lower, p$cate$upper, p$cate_draws, p$mu_0, p$mu_1),
      c(e$effects.cate_mean, e$effects.cate_sd, e$effects.cate_lower, e$effects.cate_upper, e$effects.cate_draws, e$effects.mu_0, e$effects.mu_1))
 
-m = fitted("causal_sparse_covariates_only", do.call(bart_machine_causal, c(list(X, d$treatment, d$y, sparse_covariates_only = TRUE), s)))
-p = predict(m, X[1:10, ]); e = expected("causal_sparse_covariates_only")
+m = fitted("causal_sparse_x", do.call(bart_machine_causal, c(list(X, d$treatment, d$y, sparse_covariates_only = TRUE), s)))
+p = predict(m, X[1:10, ]); e = expected("causal_sparse_x")
 same("causal effects, sparse_covariates_only", c(p$cate$estimate, p$cate$sd, p$cate$lower, p$cate$upper, p$cate_draws, p$mu_0, p$mu_1),
      c(e$effects.cate_mean, e$effects.cate_sd, e$effects.cate_lower, e$effects.cate_upper, e$effects.cate_draws, e$effects.mu_0, e$effects.mu_1))
 

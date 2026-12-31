@@ -33,13 +33,13 @@ end
 function sparseCovariatesOnly()
 % the sparse prior for the covariates, but not for the treatment and the propensity score
 r = ref();
-file = fullfile(r.folder, 'causal_sparse_covariates_only.bart');
+file = fullfile(r.folder, 'causal_sparse_x.bart');
 for threads = [1 4]
     m = fitKind('causal', threads, 'SparseCovariatesOnly', true);
     assert(isequal(m.toBytes(), fileBytes(file)));
 end
 got = predictions(bartmachine.bartMachineLoad(file), 'causal', 1);
-want = readLines(fullfile(r.folder, 'causal_sparse_covariates_only_predictions.txt'));
+want = readLines(fullfile(r.folder, 'causal_sparse_x_predictions.txt'));
 for i = 1:numel(want)
     values = got{2}.(strrep(want(i).Label, 'effects.', ''));
     assert(isequal(values(:), want(i).Values(:)), '%s differs', want(i).Label);

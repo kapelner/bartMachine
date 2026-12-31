@@ -102,10 +102,10 @@ end
         options, _ = wrapper_settings()
         X = covariates(d, 1:80)
         fit(; more...) = bart_machine_causal(X, numbers(d["treatment"]), numbers(d["y"]); options..., more...)
-        want = read(joinpath(WRAPPERS, "causal_sparse_covariates_only.bart"))
+        want = read(joinpath(WRAPPERS, "causal_sparse_x.bart"))
         @test bytes(fit(; num_threads = 1, sparse_covariates_only = true)) == want
         @test bytes(fit(; num_threads = 4, sparse_covariates_only = true)) == want
-        @test wrapper_predictions(d, histories, "causal", bart_machine_load(joinpath(WRAPPERS, "causal_sparse_covariates_only.bart"))) == expected_predictions("causal_sparse_covariates_only")
+        @test wrapper_predictions(d, histories, "causal", bart_machine_load(joinpath(WRAPPERS, "causal_sparse_x.bart"))) == expected_predictions("causal_sparse_x")
         @test bytes(fit(; num_threads = 1, sparse = nothing, sparse_covariates_only = true)) == want  # sparse need not be given
         @test bytes(fit(; num_threads = 1, sparse_covariates_only = false)) == read(joinpath(WRAPPERS, "causal.bart"))
         @test_throws ArgumentError fit(; sparse = false, sparse_covariates_only = true)

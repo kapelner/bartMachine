@@ -92,8 +92,8 @@ test_that("causal effects: R saves the reference file and predicts its numbers",
 
 test_that("causal effects with the sparse prior for the covariates only: R saves the reference file and predicts its numbers", {
   model = do.call(bart_machine_causal, c(list(wrappers_X, wrappers_data$treatment, wrappers_data$y, sparse_covariates_only = TRUE), wrappers_settings))
-  p = predict(fit_saves_the_reference("wrappers", "causal_sparse_covariates_only", model), wrappers_X[1:10, ])
-  e = reference_numbers("wrappers", "causal_sparse_covariates_only")
+  p = predict(fit_saves_the_reference("wrappers", "causal_sparse_x", model), wrappers_X[1:10, ])
+  e = reference_numbers("wrappers", "causal_sparse_x")
   expect_same_numbers(c(p$cate$estimate, p$cate$sd, p$cate$lower, p$cate$upper, p$cate_draws, p$mu_0, p$mu_1),
     c(e$effects.cate_mean, e$effects.cate_sd, e$effects.cate_lower, e$effects.cate_upper, e$effects.cate_draws, e$effects.mu_0, e$effects.mu_1),
     "causal effects")

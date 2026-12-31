@@ -183,12 +183,12 @@ final class WrapperTest extends TestCase
     {
         self::assertFalse((new WrapperOptions())->sparseCovariatesOnly);
         $only = new WrapperOptions(sparseCovariatesOnly: true);
-        $file = self::$dir . '/causal_sparse_covariates_only.bart';
+        $file = self::$dir . '/causal_sparse_x.bart';
         $expected = file_get_contents($file);
         foreach ([1, 4] as $threads) {
             self::assertTrue($expected === self::fit('causal', self::$options, $only, $threads)->toBytes());
         }
-        self::checkPredictions('causal_sparse_covariates_only', Bart::bartMachineLoad($file), 1);
+        self::checkPredictions('causal_sparse_x', Bart::bartMachineLoad($file), 1);
         $o = self::$options;
         $with = static fn (?bool $sparse): Options => new Options(numTrees: $o->numTrees, numBurnIn: $o->numBurnIn, numSamples: $o->numSamples,
             numChains: $o->numChains, seed: $o->seed, sparse: $sparse);

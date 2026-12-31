@@ -185,9 +185,9 @@ export function wrapperSuite(name, bart, { threaded }) {
     });
 
     test("the sparse prior for the covariates only", async () => {
-      const file = readFileSync(join(FOLDER, "causal_sparse_covariates_only.bart"));
+      const file = readFileSync(join(FOLDER, "causal_sparse_x.bart"));
       for (const numThreads of [1, many]) assert.ok(same((await fit("causal", { numThreads, sparseCovariatesOnly: true })).toBytes(), file));
-      assert.deepEqual(labelled(await predictions(bart.fromBytes(new Uint8Array(file)), "causal")), expected("causal_sparse_covariates_only"));
+      assert.deepEqual(labelled(await predictions(bart.fromBytes(new Uint8Array(file)), "causal")), expected("causal_sparse_x"));
       assert.ok(same((await fit("causal", { sparse: undefined, sparseCovariatesOnly: true })).toBytes(), file)); // sparse need not be given
       assert.ok(same((await fit("causal", { sparseCovariatesOnly: false })).toBytes(), readFileSync(join(FOLDER, "causal.bart"))));
       await assert.rejects(async () => fit("causal", { sparse: false, sparseCovariatesOnly: true }), /cannot be combined with sparse = FALSE/);
