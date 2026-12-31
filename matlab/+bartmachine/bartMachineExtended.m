@@ -25,7 +25,7 @@ function model = bartMachineExtended(X, y, varargin)
 own = struct('LinearCovariates', [], 'RandomIntercepts', [], 'Censored', [], 'YUpper', [], 'Heteroskedastic', [], 'NumVarianceTrees', [], 'VariancePriorSd', [], 'ProbRuleClass', [], ...
              'PrintTreeIllustrations', false, 'Wait', true);
 [columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, own);
-wait = bartmachine.internal.waitOption(call);
+bartmachine.internal.waitOption(call);
 o = bartmachine.internal.extendedOptions(call);
 if ~isempty(call.Censored)
     if ~isempty(call.YUpper), bartmachine.internal.fail('give Censored or YUpper, not both'); end
@@ -50,9 +50,5 @@ if call.Verbose
     whole = isempty(classes) && isinteger(y) && ~(isfield(engine, 'response_transform') && strcmp(engine.response_transform, 'log'));
     bartmachine.internal.printText(bartmachine.internal.bartmex('xfit_messages', columns, engine, o, false, target, whole));
 end
-if wait
-    model = bartmachine.internal.completeModel(true, bartmachine.internal.bartmex('xfit', columns, numbers, engine, o), classes, call);
-else
-    model = bartmachine.BartMachineBuild(bartmachine.internal.bartmex('kxfit', columns, numbers, engine, o), true, classes, call);
-end
+model = bartmachine.internal.newModel('xfit', @(id) bartmachine.internal.completeModel(true, id, classes, call), call, columns, numbers, engine, o);
 end
