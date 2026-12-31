@@ -71,6 +71,24 @@ public sealed unsafe class NamedArrays : IReadOnlyDictionary<string, NamedArray>
         }
     }
 
+    /// <summary>The texts of an entry of the engine's results, null if there is none of this name. The copy of the results has no texts.</summary>
+    internal static string[]? Texts(nint results, string name)
+    {
+        for (int i = 0; i < Native.bart_results_count(results); i++)
+        {
+            if (Native.Text(Native.bart_results_name(results, i)) == name)
+            {
+                string[] texts = new string[Native.bart_results_num_texts(results, i)];
+                for (int j = 0; j < texts.Length; j++)
+                {
+                    texts[j] = Native.Text(Native.bart_results_text(results, i, j))!;
+                }
+                return texts;
+            }
+        }
+        return null;
+    }
+
     /// <summary>Copies the engine's results after a use of them, and frees them whatever happens in it.</summary>
     internal static NamedArrays After(nint results, Action use)
     {

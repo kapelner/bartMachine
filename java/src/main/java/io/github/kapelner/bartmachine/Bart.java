@@ -17,6 +17,7 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * What builds models, each function by R's name: the fits of every kind, reading a model file, cross-validation, the choice of the settings by it, the
@@ -279,7 +280,8 @@ public final class Bart {
 
     /**
      * {@link #bartMachine} in the background (R's {@code bartMachine(wait = FALSE)}): returns at once, while threads of the engine build the model. It has a name of its own as it
-     * returns another type. There is none for three or more classes, cross-validation, causal forests and the models built on the fits.
+     * returns another type.
+     * The other kinds of models and the cross-validations have theirs too; {@link #bartMachineClasses} and {@link #bartMachineClassesCV} have none: use that of the kind.
      *
      * @param data the predictors, which the engine copies
      * @param response what to predict, one value per row
@@ -339,6 +341,21 @@ public final class Bart {
     }
 
     /**
+     * {@link #bartMachineCV(DataTable, Response, BartOptions, CvOptions, RunOptions)} in the background, as {@link #bartMachineNoWait}.
+     * A stop while it cross-validates leaves no model; one after that only shortens the last model.
+     *
+     * @param data the predictors
+     * @param response numbers or two classes, one value per row
+     * @param options the settings that the cross-validation does not choose
+     * @param cvOptions the settings to try, the folds, the loss and the search
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model and what the cross-validation found
+     */
+    public static BartMachineBuild<CvFit<BartModel>> bartMachineCVNoWait(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        return BartModel.startCv(data, response, options, cvOptions, run, Function.identity());
+    }
+
+    /**
      * Builds a model of three or more classes, as R's {@code bartMachine()} with a factor of more than two levels.
      *
      * @param data the predictors
@@ -351,6 +368,21 @@ public final class Bart {
     public static MulticlassModel bartMachineMulticlass(DataTable data, Response response, BartOptions options,
             MulticlassOptions multiclassOptions, RunOptions run) {
         return MulticlassModel.fit(data, response, options, multiclassOptions, run);
+    }
+
+    /**
+     * {@link #bartMachineMulticlass} in the background, as {@link #bartMachineNoWait}.
+     *
+     * @param data the predictors
+     * @param response {@link Response#classes(String[])} of three or more classes
+     * @param options the settings of the fits
+     * @param multiclassOptions the method and its settings
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model
+     */
+    public static BartMachineBuild<MulticlassModel> bartMachineMulticlassNoWait(DataTable data, Response response, BartOptions options,
+            MulticlassOptions multiclassOptions, RunOptions run) {
+        return MulticlassModel.start(data, response, options, multiclassOptions, run);
     }
 
     /**
@@ -372,6 +404,23 @@ public final class Bart {
     }
 
     /**
+     * {@link #bartMachineMulticlassCV} in the background, as {@link #bartMachineNoWait}.
+     * A stop while it cross-validates leaves no model; one after that only shortens the last model.
+     *
+     * @param data the predictors
+     * @param response {@link Response#classes(String[])} of three or more classes
+     * @param options the settings that the cross-validation does not choose
+     * @param multiclassOptions the method and its settings
+     * @param cvOptions the settings to try, the folds and the loss
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model and what the cross-validation found
+     */
+    public static BartMachineBuild<CvFit<MulticlassModel>> bartMachineMulticlassCVNoWait(DataTable data, Response response, BartOptions options,
+            MulticlassOptions multiclassOptions, CvOptions cvOptions, RunOptions run) {
+        return MulticlassModel.startCv(data, response, options, multiclassOptions, cvOptions, run);
+    }
+
+    /**
      * {@link #bartMachineCV} of a model of log(y): the options must have {@link BartOptions.ResponseTransform#LOG}, unless all models to try are heteroskedastic
      * ({@link CvOptions.Builder#heteroskedastic}). The errors of the settings are those of log(y), as in R, but {@link CvOptions.Loss#LOG_DENSITY} is of the density of y;
      * the predictions of the model are on the scale of y. The other parts of {@link ExtendedOptions} are not cross-validated.
@@ -385,6 +434,21 @@ public final class Bart {
      */
     public static CvFit<ExtendedModel> bartMachineExtendedCV(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
         return ExtendedModel.fitCv(data, response, options, cvOptions, run);
+    }
+
+    /**
+     * {@link #bartMachineExtendedCV} in the background, as {@link #bartMachineNoWait}.
+     * A stop while it cross-validates leaves no model; one after that only shortens the last model.
+     *
+     * @param data the predictors
+     * @param response numbers above 0, one per row
+     * @param options the settings that the cross-validation does not choose
+     * @param cvOptions the settings to try, the folds and the search
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model and what the cross-validation found
+     */
+    public static BartMachineBuild<CvFit<ExtendedModel>> bartMachineExtendedCVNoWait(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        return ExtendedModel.startCv(data, response, options, cvOptions, run);
     }
 
     /**
@@ -437,6 +501,23 @@ public final class Bart {
     }
 
     /**
+     * {@link #bartMachineCausal} in the background, as {@link #bartMachineNoWait}.
+     * A stop while the propensity scores are estimated leaves no model; one after that only shortens the outcome model.
+     *
+     * @param covariates the covariates
+     * @param treatment 0 or 1 per row
+     * @param y the response
+     * @param options the settings of the fits; classification is not one of them, and sparse is false here unless it is given
+     * @param wrapperOptions the settings of the model
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model
+     */
+    public static BartMachineBuild<WrapperModel> bartMachineCausalNoWait(DataTable covariates, double[] treatment, double[] y, BartOptions options,
+            WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.startCausal(covariates, treatment, y, options, wrapperOptions, run);
+    }
+
+    /**
      * Survival (R's {@code bart_machine_survival()}): a discrete-time BART model of the hazard on a grid of times.
      *
      * @param covariates the covariates
@@ -450,6 +531,22 @@ public final class Bart {
     public static WrapperModel bartMachineSurvival(DataTable covariates, double[] time, int[] event, BartOptions options,
             WrapperOptions wrapperOptions, RunOptions run) {
         return WrapperModel.fitSurvival(covariates, time, event, options, wrapperOptions, run);
+    }
+
+    /**
+     * {@link #bartMachineSurvival} in the background, as {@link #bartMachineNoWait}.
+     *
+     * @param covariates the covariates
+     * @param time the positive time of every row
+     * @param event 1 for an event, 0 for censoring, per row
+     * @param options the settings of the fit; classification is not one of them
+     * @param wrapperOptions the settings of the model, such as the number of points of the grid
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model
+     */
+    public static BartMachineBuild<WrapperModel> bartMachineSurvivalNoWait(DataTable covariates, double[] time, int[] event, BartOptions options,
+            WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.startSurvival(covariates, time, event, options, wrapperOptions, run);
     }
 
     /**
@@ -469,6 +566,22 @@ public final class Bart {
     }
 
     /**
+     * {@link #bartMachineCompetingRisks} in the background, as {@link #bartMachineNoWait}.
+     *
+     * @param covariates the covariates
+     * @param time the positive time of every row
+     * @param event the type of event, 1, 2, ..., or 0 for censoring, per row; at least two types
+     * @param options the settings of the fits; classification is not one of them
+     * @param wrapperOptions the settings of the model, such as the number of points of the grid
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model
+     */
+    public static BartMachineBuild<WrapperModel> bartMachineCompetingRisksNoWait(DataTable covariates, double[] time, int[] event, BartOptions options,
+            WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.startCompetingRisks(covariates, time, event, options, wrapperOptions, run);
+    }
+
+    /**
      * Recurrent events (R's {@code bart_machine_recurrent()}): a BART model of the intensity of events given the history of each subject.
      *
      * @param covariates the covariates, a row per subject
@@ -485,6 +598,22 @@ public final class Bart {
     }
 
     /**
+     * {@link #bartMachineRecurrent} in the background, as {@link #bartMachineNoWait}.
+     *
+     * @param covariates the covariates, a row per subject
+     * @param eventTimes the times of the events of every subject, increasing and not after its end time; an empty array for none
+     * @param endTime the end of the observation of every subject
+     * @param options the settings of the fit; classification is not one of them
+     * @param wrapperOptions the settings of the model, such as the number of points of the grid
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model
+     */
+    public static BartMachineBuild<WrapperModel> bartMachineRecurrentNoWait(DataTable covariates, double[][] eventTimes, double[] endTime, BartOptions options,
+            WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.startRecurrent(covariates, eventTimes, endTime, options, wrapperOptions, run);
+    }
+
+    /**
      * A hurdle model (R's {@code bart_machine_hurdle()}) of a response that is zero or positive: a BART model of whether it is zero and one of
      * its positive values.
      *
@@ -497,6 +626,20 @@ public final class Bart {
      */
     public static WrapperModel bartMachineHurdle(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
         return WrapperModel.fitHurdle(covariates, y, options, wrapperOptions, run);
+    }
+
+    /**
+     * {@link #bartMachineHurdle} in the background, as {@link #bartMachineNoWait}.
+     *
+     * @param covariates the covariates
+     * @param y the response, not negative, with zeros and at least 5 positive values
+     * @param options the settings of the fits; classification is not one of them
+     * @param wrapperOptions the settings of the model
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model
+     */
+    public static BartMachineBuild<WrapperModel> bartMachineHurdleNoWait(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.startHurdle(covariates, y, options, wrapperOptions, run);
     }
 
     /**
@@ -516,6 +659,21 @@ public final class Bart {
     }
 
     /**
+     * {@link #bartMachineCount} in the background, as {@link #bartMachineNoWait}.
+     *
+     * @param covariates the covariates
+     * @param y the counts: whole numbers, not negative and not all 0
+     * @param options the settings of the fit, but {@code sampleK(true)}, {@code numWarmStart}, {@code dispersedStarts} and those of the error variance ({@code q},
+     *     {@code nu}, {@code varianceEstimate}, {@code sigSqEst}), which a count model does not have
+     * @param wrapperOptions {@code family}, {@code exposure}, {@code priorSd}, {@code dispersionPrior} and {@code confLevel}
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model
+     */
+    public static BartMachineBuild<WrapperModel> bartMachineCountNoWait(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.startCount(covariates, y, options, wrapperOptions, run);
+    }
+
+    /**
      * Builds a Bayesian causal forest, R's {@code bart_machine_bcf()}.
      *
      * @param covariates the covariates, without missing values and without a column named {@code propensity}
@@ -529,6 +687,23 @@ public final class Bart {
     public static BcfModel bartMachineBcf(DataTable covariates, double[] treatment, double[] y, BartOptions options, BcfOptions bcfOptions,
             RunOptions run) {
         return BcfModel.fit(covariates, treatment, y, options, bcfOptions, run);
+    }
+
+    /**
+     * {@link #bartMachineBcf} in the background, as {@link #bartMachineNoWait}.
+     * A stop while the propensity scores are estimated leaves no model; one after that only shortens the outcome model.
+     *
+     * @param covariates the covariates, without missing values and without a column named {@code propensity}
+     * @param treatment 0 or 1 per row, both present
+     * @param y the response
+     * @param options the settings of the forest of mu and of the sampler: {@link BcfModel#defaultOptions()}, changed as needed
+     * @param bcfOptions the settings of the forest of the effect, the propensity scores and the average effects
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model
+     */
+    public static BartMachineBuild<BcfModel> bartMachineBcfNoWait(DataTable covariates, double[] treatment, double[] y, BartOptions options, BcfOptions bcfOptions,
+            RunOptions run) {
+        return BcfModel.start(covariates, treatment, y, options, bcfOptions, run);
     }
 
     /**
@@ -1305,6 +1480,25 @@ public final class Bart {
     public static CvFit<ExtendedModel> bartMachineCV(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
             CvOptions cvOptions, RunOptions run) {
         return OrdinalFits.fitCv(data, response, labels, options, extendedOptions, cvOptions, run);
+    }
+
+    /**
+     * {@link #bartMachineCV(DataTable, String[], List, BartOptions, ExtendedOptions, CvOptions, RunOptions)} in the background, as {@link #bartMachineNoWait}.
+     * A stop while it cross-validates leaves no model; one after that only shortens the last model.
+     *
+     * @param data the predictors
+     * @param response the label of every row
+     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param options the settings that the cross-validation does not choose
+     * @param extendedOptions linear covariates, random intercepts and the link, or {@link ExtendedOptions#defaults()}
+     * @param cvOptions the settings to try, without pairs of {@code nu} and {@code q}, the folds, the loss (by default {@link CvOptions.Loss#RPS}) and the search; with the link
+     *     {@code CLOGLOG}, whose prior has no {@code k}, only one value of it
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model and what the cross-validation found
+     */
+    public static BartMachineBuild<CvFit<ExtendedModel>> bartMachineCVNoWait(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
+            CvOptions cvOptions, RunOptions run) {
+        return ExtendedModel.startOrdinalCv(data, response, labels, options, extendedOptions, cvOptions, run);
     }
 
     /**

@@ -73,8 +73,10 @@ label's probability. They compare models by the ranked probability score (`CvLos
 
 ## Building in the background
 
-R's `bartMachine(wait = FALSE)` is `Bart.BartMachineNoWait` (and `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait`), as it returns another type: a `BartMachineBuild`, at once, while
-threads of the engine build the model.
+R's `wait = FALSE` is a method of its own, as it returns another type: `Bart.BartMachineNoWait` returns a `BartMachineBuild` at once, while threads of the engine build the model.
+Every kind of model has one: `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait`, `BartMachineMulticlassNoWait`, `BartMachineCausalNoWait`, `BartMachineBcfNoWait`,
+`BartMachineSurvivalNoWait`, `BartMachineCompetingRisksNoWait`, `BartMachineRecurrentNoWait`, `BartMachineHurdleNoWait` and `BartMachineCountNoWait`, and the cross-validations
+`BartMachineCVNoWait`, `BartMachineMulticlassCVNoWait` and `BartMachineExtendedCVNoWait`, whose builds give a `CvFit`.
 
 ```csharp
 using var build = Bart.BartMachineNoWait(x, y, options);
@@ -83,8 +85,12 @@ build.BartMachineStop();                                  // enough: use the dra
 using BartModel model = build.BartMachineWait();          // its cancellation token ends the waiting, not the build
 ```
 
-A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
-`BartMachineWait` throws. Disposing of a build gives it up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+A stopped model has the draws made after the burn-in, the same number from every chain and in all of its forests: it is the model that a run with its samples and chains gives. Stopped in the
+burn-in, while the propensity scores of a causal model are estimated or during a cross-validation there is no model, and `BartMachineWait` throws. Disposing of a build gives it up.
+
+For plain, extended and ordinal models the progress also has `Convergence`, the split R-hat and the effective sample sizes of the draws so far, and `SamplingError`, that of the mean prediction.
+They can take a second or two when there are many draws: a loop that only looks whether the build is done calls `BartMachineProgress(false)`. For models with several forests `Models` names
+them and `IterationsByModel` has a column for each; `CrossValidated` is the share of a cross-validation that is done (null without one).
 
 ## Cross-validation as in R, and R's messages
 
