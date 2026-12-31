@@ -113,6 +113,19 @@ function engine(f; progress = nothing, stop::Union{Nothing, StopFlag} = nothing)
     return nothing
 end
 
+"""
+    @both name (types...) arguments...
+
+The functions `start` and `fit` of `fit_or_start()` for the function `name` of C, which has these arguments before the progress function, and for `name`_start, which has the same.
+"""
+macro both(name, types, arguments...)
+    start = QuoteNode(Symbol(name.value, :_start))
+    return esc(quote
+        (out -> ccall(sym($start), Int32, ($(types.args...), Ref{Ptr{Cvoid}}), $(arguments...), out)),
+        ((progress, user, out) -> ccall(sym($name), Int32, ($(types.args...), Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}), $(arguments...), progress, user, out))
+    end)
+end
+
 "The text that the call `f(buffer, size)` of a C function writes: first its size (`buffer` is then NULL), then the text"
 function engine_text(f)
     size = Ref{Csize_t}(0)

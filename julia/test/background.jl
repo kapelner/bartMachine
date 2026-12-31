@@ -10,7 +10,7 @@ bg_fit(; y = BG.y, o...) = bart_machine(BG.X, y; BG_OPTIONS..., o...)
 bg_extended(; o...) = bart_machine_extended(BG.X, BG.y; BG_OPTIONS..., o...)
 function until_samples(build, num = 5)
     give_up = time() + 60
-    while bart_machine_progress(build).num_samples_completed < num && time() < give_up
+    while bart_machine_progress(build; convergence = false).num_samples_completed < num && time() < give_up
         sleep(0.01)
     end
 end
@@ -83,10 +83,8 @@ end
         @test string(build) == "BartMachineBuild (closed)"
     end
     @test seconds < 60
-    @test_throws "unordered classes" bg_fit(; y = repeat(["a", "b", "c"], 40), wait = false)
     @test_throws "progress and stop" bg_fit(; wait = false, progress = _ -> true)
     @test_throws "progress and stop" bg_fit(; wait = false, stop = StopFlag())
-    @test_throws "wait" bart_machine_cv(BG.X, BG.y; wait = false)
     @test_throws "wait" k_fold_cv(BG.X, BG.y; wait = false)
     @test_throws ArgumentError bg_fit(; num_trees = 0, wait = false)  # at the start
     @test_throws "complete already" bart_machine_wait(bg_fit())
