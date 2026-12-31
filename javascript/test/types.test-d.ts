@@ -1,5 +1,5 @@
 // Checked by `npm run test:types`: the declarations accept what the guide shows and refuse what is wrong
-import bart, { bartMachine, bartMachineLoad, fromBytes, kFoldCv, covImportanceTest, varSelectionByPermute, defaultOptions, Matrix, BartError, type AssumptionCheck, ModelCheck, type BartMachine, type HurdleModel, type Results } from "../lib/index.js";
+import bart, { bartMachine, bartMachineLoad, fromBytes, kFoldCv, covImportanceTest, varSelectionByPermute, defaultOptions, Matrix, BartError, type AssumptionCheck, ModelCheck, type BartMachine, type BcfModel, type BuildConvergence, type CausalModel, type CountModel, type ExtendedModel, type HurdleModel, type MulticlassModel, type RecurrentModel, type SurvivalModel, type Results } from "../lib/index.js";
 
 async function uses(): Promise<void> {
   const controller = new AbortController();
@@ -47,6 +47,24 @@ async function background(): Promise<void> {
   const kind: string = (await (await bart.bartMachineExtended(x, [1, 2, 3], { heteroskedastic: true, wait: false })).bartMachineWait()).kind;
   const quantile: number | null = (await (await bartMachine(x, [1, 2, 3], { quantile: 0.5, wait: false })).bartMachineWait()).quantile;
   const waited: BartMachine = await bartMachine(x, [1, 2, 3], { wait: true });
+  const seen: BuildConvergence | null = build.bartMachineProgress({ convergence: true }).convergence;
+  const rhat: number | undefined = seen?.diagnostics.rhat[0], numIterations: number = build.bartMachineProgress().numIterations;
+  const y = [0, 1, 1], letters = ["a", "b", "c"];
+  const several = await bart.bartMachineCompetingRisks(x, [1, 2, 3], [0, 1, 2], { wait: false }), now = several.bartMachineProgress({ convergence: false });
+  const first: number = now.models === null ? now.iterations[0] : now.iterations.get(0, now.models.length - 1) + now.numIterations[0];
+  const models: [CausalModel, SurvivalModel, SurvivalModel, RecurrentModel, HurdleModel, CountModel, BcfModel, MulticlassModel] = [
+    await (await bart.bartMachineCausal(x, y, y, { wait: false, binary: true })).bartMachineWait(), await (await bart.bartMachineSurvival(x, [1, 2, 3], y, { wait: false })).bartMachineWait(),
+    await several.bartMachineWait(), await (await bart.bartMachineRecurrent(x, [[], [1], []], [2, 2, 2], { wait: false })).bartMachineWait(),
+    await (await bart.bartMachineHurdle(x, y, { wait: false })).bartMachineWait(), await (await bart.bartMachineCount(x, y, { wait: false })).bartMachineWait(),
+    await (await bart.bartMachineBcf(x, y, y, { wait: false })).bartMachineWait(), await (await bart.bartMachineMulticlass(x, letters, { wait: false })).bartMachineWait()];
+  const either: BartMachine | MulticlassModel = await (await bartMachine(x, letters, { multiclassMethod: "logit", wait: false })).bartMachineWait();
+  const cv = await bart.bartMachineCV(x, [1, 2, 3], { kCvs: [1, 2], wait: false });
+  const share: number | null = cv.bartMachineProgress().crossValidated, chosen: BartMachine = (await cv.bartMachineWait()).model, ofCv: number = cv.bartMachineProgress().numIterations;
+  const ofLog: ExtendedModel = (await (await bart.bartMachineCV(x, [1, 2, 3], { responseTransform: "log", wait: false })).bartMachineWait()).model;
+  const ofLevels: ExtendedModel = (await (await bart.bartMachineCV(x, letters, { levels: letters, wait: false })).bartMachineWait()).model;
+  const ofNoise: BartMachine | ExtendedModel = (await (await bart.bartMachineCV(x, [1, 2, 3], { heteroskedasticCvs: [true, false], wait: false })).bartMachineWait()).model;
+  const direct: BartMachine = (await bart.bartMachineCV(x, [1, 2, 3], { wait: true })).model;
+  void [rhat, numIterations, first, models, either, share, chosen, ofCv, ofLog, ofLevels, ofNoise, direct];
   void [progress, iterations, timeRemainingEstimate, model, kind, quantile, waited, build instanceof bart.BartMachineBuild, String(build)];
 }
 
