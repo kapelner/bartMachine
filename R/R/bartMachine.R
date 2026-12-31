@@ -390,9 +390,11 @@
 #' \code{num_burn_in} by R-hat alone. When \eqn{n} is large (thousands) or there are many predictors of which few may
 #' matter, compare a few values of \code{num_burn_in} (e.g. 250, 1000 and 2000) on held-out data, for example with
 #' \code{\link{k_fold_cv}}, and keep the one that predicts best. Several chains (see the previous section) also help.
+#' Why the package does not find the end of the burn-in by itself is told in \code{vignette("burn-in", package = "bartMachine")}.
 #'
 #' Since version 2.2.0, \code{num_warm_start} is often the better remedy: with 5 to 15 iterations that draw every tree from the root down, the RMSE on these two datasets was as low as after the longer
-#' burn-in or much lower, and it did not rise on smooth functions.
+#' burn-in or much lower. For most data it changes little: as a default, 5 to 60 such iterations had no clear gain on real data, and 5 raised the RMSE by 8\% on Friedman's
+#' function with \eqn{n = 200}.
 #'
 #' In classification with many records and a rare class (1\% or fewer), the level of the predicted probabilities moves slowly: use more burn-in iterations and samples, and look
 #' at \code{\link{bart_machine_convergence_diagnostics}}.

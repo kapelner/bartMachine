@@ -3830,6 +3830,20 @@ This version was called 2.3.1 until December 28, 2026; its branch v2.3.1 became 
     - Neither passes: on real data the gain is below 2 standard errors, `auction_verification` gets 36% worse with 8 chains, and the same work in fewer, longer chains does at least as well there. On one core 4 chains take 1.3 to 1.6 times as long, 8 chains 1.9 to 2.3 times.
     - What more chains do give: prediction intervals that cover 0.954 (4 chains) and 0.958 (8) on real regression data instead of 0.928, and predictions that vary less from seed to seed (0.66 and 0.53 of the spread).
     - A lead, noticed after the results and so to be confirmed on other data: 4 chains with 2,000 draws in all, or 2 with 2,500, had 3 to 4% less error on the real data for about twice the time.
+- [x] **A warm start stays off by default** (2026-12-30; `calibration/warm_start_default/REPORT.md`; the rule fixed beforehand). 15, 30 and 60 warm iterations failed on a screen of 26 real and 4 simulated data sets, 5 on 39 and 6:
+
+      | `num_warm_start` | real | simulated | time, real |
+      |---|---|---|---|
+      | 5 | 0.982 (SE 0.012) | 1.025 (0.023) | 1.26 |
+      | 15 | 0.998 (0.023) | 1.020 (0.019) | 1.58 |
+      | 30 | 0.971 (0.034) | 1.036 (0.039) | 2.08 |
+      | 60 | 0.978 (0.040) | 1.012 (0.034) | 3.02 |
+
+    - None is 2 standard errors below 1. With 60, prediction intervals cover 0.902 of the new responses instead of 0.920, and the same time spent on more draws gives about 6% less error on real regression data. "Not shown to be better", not "useless": the judging half was never fitted.
+    - *Why it was tried again after 2.2.0:* 60 warm iterations about halve the early bias on Friedman #1 (`calibration/two_starts/`). Less bias did not give better predictions.
+    - *A lead, noticed after the results:* classification with almost no error (three `monk` problems, `irish`, `tic_tac_toe`), 0.80 with 60 warm iterations.
+- [x] **The failed rules for the end of the burn-in are told to users** (2026-12-31): a short vignette of its own, `vignette("burn-in")` (`R/vignettes/burn-in.Rmd`; the figure from `calibration/two_starts/results/truth.csv` by `scripts/vignette/burn_in_figure.R`), with what to do
+      instead. `?bartMachine`, "Length of the burn-in", names it.
 
 ### Model diagnostics
 
