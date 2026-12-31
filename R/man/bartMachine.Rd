@@ -265,8 +265,8 @@ the node's observations, as dbarts (\code{numcut} with \code{usequants = FALSE})
 node's distinct values are used as by default. The tree prior is uniform over the same split values, so the sampler
 targets the posterior under that prior. Relative to the data, a grid that is uniform in value space has few cuts where a
 variable's values are dense and many among its extreme values, which it isolates more easily, so it suits heavy-tailed
-predictors: in our benchmarks a 100-cut grid gave 1.6 times lower
-RMSE on a dataset with heavy-tailed predictors (\code{cpu}) and 7\% lower on one classification dataset, but was 4--8\%
+predictors: in our benchmarks a 100-cut grid gave about 1.4 times lower
+RMSE on a small dataset with heavy-tailed predictors (\code{cpu}, 209 rows, one of which makes up most of the error) and 7\% lower on one classification dataset, but was 4--8\%
 worse on three others and neutral on five. It is therefore an option, not the default. A binary variable (e.g. a dummy of
 a factor) is split the same way by every cut. With \code{use_missing_data = TRUE}, the cuts are found from the node's
 non-missing values and the missing values are sent left or right as by default. Default is \code{NULL}: the node's

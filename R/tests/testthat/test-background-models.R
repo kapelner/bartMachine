@@ -23,6 +23,19 @@ stop_after_samples = function(build, num = 5){
 	bart_machine_stop(build, verbose = FALSE)
 	bart_machine_wait(build)
 }
+#A stopped model. How many draws take longer than the stop needs to arrive depends on the machine: a build that was done before has all of them, rightly without a
+#mark, and is repeated with four times as many. Whether a model that lacks draws is marked is for the caller to check
+stopped_in_time = function(kind, num_samples, ...){
+	for (attempt in 1 : 5){
+		model = stop_after_samples(kind$fit(num_samples = num_samples, ..., wait = FALSE))
+		if (kind$num_samples(model) < num_samples){
+			return(model)
+		}
+		expect_null(model$stopped_early)
+		num_samples = 4 * num_samples
+	}
+	stop("The build was done before the stop arrived, even with ", num_samples / 4, " draws.")
+}
 #models without what differs between two builds of the same model
 comparable = function(model){
 	if (is.list(model) && !is.data.frame(model)){
@@ -79,10 +92,9 @@ test_that("a model built in the background is the same as one that R waits for, 
 test_that("a stopped model is that of a shorter run, of every kind", {
 	for (kind in kinds){
 		for (num_chains in 1 : 2){
-			model = stop_after_samples(kind$fit(num_samples = LONG, num_chains = num_chains, wait = FALSE))
+			model = stopped_in_time(kind, LONG, num_chains = num_chains)
 			expect_true(model$stopped_early)
 			expect_gte(kind$num_samples(model), 2)
-			expect_lt(kind$num_samples(model), LONG)
 			expect_same_model(model, kind$fit(num_samples = kind$num_samples(model), num_chains = kind$num_chains(model)))
 		}
 		expect_output(kind$print_it(model))
@@ -92,7 +104,7 @@ test_that("a stopped model is that of a shorter run, of every kind", {
 test_that("a causal model stopped after its propensity scores is that of a shorter run with these scores", {
 	for (kind in causal){
 		#the propensity model of a Bayesian causal forest is short, that of the other learner as long as its outcome model
-		model = stop_after_samples(kind$fit(num_samples = if (identical(kind, causal$s_learner)) 40000 else LONG, num_chains = 1L, wait = FALSE))
+		model = stopped_in_time(kind, if (identical(kind, causal$s_learner)) 40000 else LONG, num_chains = 1L)
 		expect_true(model$stopped_early)
 		expect_false(is.null(model$propensity_model))
 		if (inherits(model, "bartMachineCausal")){

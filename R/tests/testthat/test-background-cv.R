@@ -125,19 +125,25 @@ test_that("a stop during the cross-validation is an error, one after it keeps it
 test_that("a stop leaves a model with a variance forest that is that of a shorter run", {
 	num_cores = bart_machine_num_cores()
 	on.exit(set_bart_machine_num_cores(num_cores, verbose = FALSE))
-	set_bart_machine_num_cores(2, verbose = FALSE) #so that both chains run
+	set_bart_machine_num_cores(2, verbose = FALSE) #so that both chains run, if there is OpenMP
 	for (num_chains in 1 : 2){ #integers, as the engine counts them
 		args = list(X, varying, num_trees_cvs = 4, k_cvs = c(1, 2), nu_q_cvs = list(c(3, 0.9)), k_folds = 2, num_burn_in = 20, seed = 3, num_chains = num_chains,
 			num_variance_trees = 5, heteroskedastic_cvs = c(FALSE, TRUE))
 		build = do.call(bartMachineCV, c(args, num_samples = LONG, cv_chain_share = 0.001, wait = FALSE))
-		until(build, function(p) p$num_samples_completed >= 5)
+		#on one core the second chain starts only when the first is done; on two, it could be behind for a moment, and a chain far behind is left out
+		both_run = num_chains == 1 || bart_machine_build_info()$openmp
+		until(build, function(p) p$num_samples_completed >= 5 && (!both_run || min(p$iterations) >= 0.75 * max(p$iterations)))
 		bart_machine_stop(build, verbose = FALSE)
 		model = bart_machine_wait(build)
 		expect_true(model$stopped_early)
 		expect_true(model$additions$heteroskedastic)
 		expect_equal(model$cv_loss_function, "log_density")
 		expect_equal(nrow(model$cv_stats), 4)
-		expect_equal(model$num_chains, num_chains) #without the second, the variance forest would have other random numbers, see ?bart_machine_progress
+		if (!both_run){ #without the second, the variance forest has other random numbers than that of a model of one chain, see ?bart_machine_progress
+			expect_equal(model$num_chains, 1)
+			next
+		}
+		expect_equal(model$num_chains, num_chains)
 		shorter = bartMachine(X, varying, num_trees = 4, k = model$k, nu = 3, q = 0.9, alpha = 0.95, num_burn_in = 20, seed = 3, num_chains = num_chains,
 			num_variance_trees = 5, heteroskedastic = TRUE, num_samples = model$num_iterations_after_burn_in, verbose = FALSE)
 		model[c("cv_stats", "cv_loss_function", "folds")] = NULL
