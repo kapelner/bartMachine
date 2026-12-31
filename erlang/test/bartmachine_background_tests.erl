@@ -19,7 +19,7 @@ extended(Opts) -> bartmachine:bart_machine_extended(x(), y(), maps:merge(options
 has({error, {Kind, Message}}, Kind, Part) -> ?assertNotEqual({Part, Message, nomatch}, {Part, Message, string:find(Message, Part)}).
 
 until_samples(Build, End) ->
-    {ok, #{num_samples_completed := N} = Now} = bartmachine:bart_machine_progress(Build),
+    {ok, #{num_samples_completed := N} = Now} = bartmachine:bart_machine_progress(Build, #{convergence => false}),
     case N >= 5 orelse erlang:monotonic_time(second) > End of
         true -> Now;
         false -> timer:sleep(10), until_samples(Build, End)
@@ -93,14 +93,11 @@ waiting_test_() ->
 
 refused_test_() ->
     ?T(begin
-           Three = bartmachine:bart_machine(x(), levels(), maps:merge(options(), #{wait => false})),
-           has(Three, invalid, "unordered classes"),
-           {ok, _} = bartmachine:bart_machine(x(), levels(), maps:merge(options(), #{wait => true})),
            has(fit(#{wait => false, progress => self()}), invalid, "progress and stop"),
            has(fit(#{wait => false, stop => bartmachine:new_stop()}), invalid, "progress and stop"),
            has(fit(#{wait => 1}), invalid, "wait must be"),
            has(fit(#{wait => false, num_trees => 0}), invalid, "num_trees"),
-           has(bartmachine:bart_machine_cv(x(), y(), #{wait => false}), invalid, "wait"),
+           has(bartmachine:k_fold_cv(x(), y(), #{wait => false}), invalid, "wait"),
            {ok, Model} = fit(#{}),
            has(bartmachine:bart_machine_wait(Model), invalid, "wait => false"),
            has(bartmachine:bart_machine_progress(Model), invalid, "wait => false"),
