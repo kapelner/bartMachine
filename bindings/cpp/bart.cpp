@@ -4689,6 +4689,11 @@ const char* ModelBuild::stop_text(bool was_running) {
 
 #if BART_HAS_BACKGROUND
 
+// Its members have types of this file only, which g++ warns of where the file is included by another, as Go does; that is the only one
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsubobject-linkage"
+#endif
 struct ModelBuild::State {
   using Clock = std::chrono::steady_clock;
   // What the thread does for the kinds of model that have no Problem; it has its own copy of what it was given, but for the table
@@ -4972,6 +4977,9 @@ struct ModelBuild::State {
     }
   }
 };
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 namespace {
 
