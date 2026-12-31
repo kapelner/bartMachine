@@ -9,6 +9,8 @@
 - [x] `bart_machine_watch()` in the other languages. The C interface has two more functions: `bart_build_progress_draws()`, the progress with the draws of every iteration so far, and `bart_plot_build()`, R's plot of
       them. `cpp_tests/test_bindings.cpp` compares the plot with R's own of six sets of draws (`bindings/reference/watch/`, `make_watch_reference.R`): texts, limits of the axis, colors, and the points that are left of
       long chains. A watched build gives the same bytes as a fit (`cpp_tests/test_c_background.c` for nine kinds of model, and the tests of the packages).
+      On GitHub on a17703e8: languages.yml 53045623728 (all languages and platforms), cpp-checks.yaml 53045626400 and parity.yml 53045629443, all passed. Not run: Stata itself (its plugin was
+      tested without it), and nobody has looked at the plots on a screen.
 
 ## ROADMAP
 - In "Building models in the background", remove `bart_machine_watch()` in the other languages from the open item (no version planned): it is done, and with `changes/background-models-languages.md` nothing of that item is left.
