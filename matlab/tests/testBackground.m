@@ -108,7 +108,7 @@ function refusals()
 groups = {'a', 'b', 'c'};
 expectError(@() bartmachine.bartMachine(X, y, options{:}, 'Wait', false, 'Progress', @(share) true), 'Progress', 'bartmachine:invalid');
 expectError(@() bartmachine.bartMachine(X, y, options{:}, 'Wait', 'no'), 'Wait must be', 'bartmachine:type');
-expectError(@() bartmachine.kFoldCv(X, y, options{:}, 'Wait', false), 'Wait', 'bartmachine:invalid');
+expectError(@() bartmachine.kFoldCv(X, y, struct(), options{:}, 'Wait', false), 'Wait', 'bartmachine:invalid');
 expectError(@() bartmachine.bartMachine(X, y, options{:}, 'NumTrees', 0, 'Wait', false), 'num_trees', 'bartmachine:invalid');
 model = bartmachine.bartMachine(X, groups(1 + mod(0:79, 3))', options{:}, 'Wait', true);
 assert(isa(model, 'bartmachine.MulticlassModel'));

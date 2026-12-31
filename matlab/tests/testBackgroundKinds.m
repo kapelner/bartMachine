@@ -62,7 +62,7 @@ function fit = one(name)
 fit = fits{strcmp(names, name)};
 end
 
-function until(build, reached)
+function waitUntil(build, reached)
 start = tic;
 while ~reached(bartMachineProgress(build, 'Convergence', false)) && toc(start) < 60
     pause(0.01);
@@ -70,7 +70,7 @@ end
 end
 
 function varargout = stopAfterSamples(build)
-until(build, @(p) p.NumSamplesCompleted >= 5);
+waitUntil(build, @(p) p.NumSamplesCompleted >= 5);
 bartMachineStop(build);
 varargout = cell(1, max(nargout, 1));
 [varargout{:}] = bartMachineWait(build);
@@ -144,7 +144,7 @@ for i = 1:2
     expectError(@() bartMachineWait(build), 'propensity scores', 'bartmachine:failed');
 end
 build = fits{2}({'NumSamples', 10, 'NumBurnIn', long(), 'NumChains', 1, 'Wait', false});  % the scores are there, but the outcome model is in its burn-in
-until(build, @(p) p.Iterations(1, 2) > 0);
+waitUntil(build, @(p) p.Iterations(1, 2) > 0);
 bartMachineStop(build);
 expectError(@() bartMachineWait(build), 'burn-in', 'bartmachine:failed');
 end
@@ -152,7 +152,7 @@ end
 function progressOfSeveral()
 fit = one('competing_risks');
 build = fit({'NumSamples', long(), 'NumChains', 2, 'Wait', false});
-until(build, @(p) p.NumSamplesCompleted > 0);
+waitUntil(build, @(p) p.NumSamplesCompleted > 0);
 p = bartMachineProgress(build);
 assert(isequal(p.Models, {'event_1', 'event_2'}) && isequal(size(p.Iterations), [2 2]) && numel(p.NumIterations) == 2);
 assert(p.Progress > 0 && p.Progress < 1 && p.TimeRemainingEstimate > 0);
@@ -161,7 +161,7 @@ assert(~isempty(strfind(evalc('disp(build)'), 'background')));
 delete(build);
 fit = one('causal');
 build = fit({'NumSamples', long(), 'NumChains', 1, 'Wait', false});
-until(build, @(p) p.Iterations(1, 1) > 100);
+waitUntil(build, @(p) p.Iterations(1, 1) > 100);
 p = bartMachineProgress(build);
 assert(isequal(p.Models, {'propensity', 'outcome'}) && p.NumSamplesCompleted == 0 && p.Progress > 0 && p.Progress < 0.5);
 delete(build);
