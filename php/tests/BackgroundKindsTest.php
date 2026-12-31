@@ -273,7 +273,7 @@ final class BackgroundKindsTest extends TestCase
         $seen = $now->convergence;
         self::assertSame(['f(x)', 'sigma^2'], $seen->diagnostics['quantity']);
         self::assertSame([null, 1, 50, 2, 30], [$seen->reason, $seen->every, $seen->numRows, $seen->numChains, $seen->numDrawsPerChain]);
-        self::assertSame($model->summaryValues()->rhat, $seen->diagnostics['rhat'][0]);
+        self::assertSame($model->summaryValues()->values->scalar('rhat'), $seen->diagnostics['rhat'][0]);
         self::assertGreaterThan(0, $now->samplingError);
         $now = $build->bartMachineProgress(convergence: false);
         self::assertSame([null, null], [$now->convergence, $now->samplingError]);
