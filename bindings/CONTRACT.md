@@ -175,7 +175,8 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
 17. The numbers of R's `summary()` as `summary_values` (`bart_summary_values()` and its relatives for the extended and multiclass models), `tidy` and `glance` as R's
     methods for the generics of broom (`bart.h` says how they are made of it), `tidy` and `augment` of a causal model and of a causal forest (whose ATE is that of `averaged_ate_draws`), and `bart_machine_build_info`. What R leaves out of the list, or gives as `NA`, is the
     language's missing value or not there. `rhat` is the largest split R-hat of f(x) at 50 training rows, for which a fitted model keeps those rows: the same number as the largest over f(x) of
-    `bart_machine_convergence_diagnostics` with its defaults, with the linear part and the random intercepts if the model has them. It is NaN for a loaded model, and the text says why. `summary` and `summary_values` take test data, `new_data` and `new_y` (one value of a
+    `bart_machine_convergence_diagnostics` with its defaults, with the linear part and the random intercepts if the model has them. It is NaN for a loaded model, and the text says why.
+    `sampling_error` is that of the mean prediction from the same draws, as a share of the variance of the response; also NaN with one chain or a censored response. `summary` and `summary_values` take test data, `new_data` and `new_y` (one value of a
     type of its own where the language has no optional arguments), and then have R's held-out errors, by `bart_held_out_errors()` and its relatives and `bart_summary_with_held_out()`.
 
 18. Models that are built in the background (2.4.0; `bart::ModelBuild` in `cpp/bart_build.hpp`; `bart_fit_start()` and its two relatives, and `bart_build_*()` in `c/bart.h`): plain, extended and

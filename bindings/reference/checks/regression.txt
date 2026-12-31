@@ -50,6 +50,7 @@ summary.num_chains 2
 summary.thin 1
 summary.use_missing_data 0
 summary.rhat 1.5719310740970915
+summary.sampling_error 0.0039205557334409937
 summary.sig_sq_est 2.9996148182815188
 summary.sigsq_mean 0.62723481808933601
 summary.L1_err 27.128272654787835
@@ -67,6 +68,7 @@ summary_loaded.num_chains 2
 summary_loaded.thin 1
 summary_loaded.use_missing_data 0
 summary_loaded.rhat nan
+summary_loaded.sampling_error nan
 summary_loaded.sigsq_mean 0.62723481808933601
 tidy.term 1 0 2 3 4
 tidy.inclusion_proportion 0.46296296296296297 0.35079365079365077 0.08835978835978836 0.079365079365079361 0.018518518518518517

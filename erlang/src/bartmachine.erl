@@ -3606,7 +3606,7 @@ summary_values(Model) -> summary_values(Model, #{}).
 -doc """
 The list that R's `summary()` returns, unrounded: the numbers behind `summary/1`, by R's names. Always `version` (of the engine), `pred_type` (`regression`,
 `classification`, `ordinal` or `multiclass`), `n`, `num_trees`, `num_burn_in`, `num_samples` and `time_to_build` (seconds), and but for a multiclass model `p`,
-`num_chains`, `num_cores`, `thin` and `use_missing_data`; `rhat` and `rhat_of` (`'f(x)'`: the largest split R-hat at 50 training rows; `nan` for a model from a file) for a regression or classification; `k` (posterior mean and
+`num_chains`, `num_cores`, `thin` and `use_missing_data`; `rhat` and `rhat_of` (`'f(x)'`: the largest split R-hat at 50 training rows; `nan` for a model from a file) and `sampling_error` (that of the mean prediction, as a share of the variance of the response; `nan` also with one chain or a censored response) for a regression or classification; `k` (posterior mean and
 95% interval) if it was sampled. Regression: `sig_sq_est`, `sigsq_mean`, `'L1_err'`, `'L2_err'`, `rmse`, `'PseudoRsq'`, `normality_p_val`, `zero_mean_p_val` (of a quantile instead of these from `'L1_err'` on `quantile`, `prior_k`, `check_loss`, `'PseudoR1'`, `share_below`);
 classification and multiclass: `confusion_matrix`; classification and ordinal: `misclassification_error`; multiclass: `classes` and `multiclass_method`. `nan` is R's
 `NA`. What a model does not know, as one from a file its fit to the training data, is not there. Option of a classification: `prob_rule_class` (0.5).

@@ -31,6 +31,7 @@ program define bartmachine_summary, rclass
     return scalar time_to_build = `bm_time_to_build'
     return scalar use_missing_data = `bm_use_missing_data'
     return scalar rhat = `bm_rhat'
+    return scalar sampling_error = `bm_sampling_error'
     return scalar sig_sq_est = `bm_sig_sq_est'
     return scalar sigsq_mean = `bm_sigsq_mean'
     return scalar num_clusters_mean = `bm_num_clusters_mean'

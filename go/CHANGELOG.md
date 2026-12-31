@@ -17,6 +17,7 @@ Added since the first draft:
 
 - Models built in the background, R's `bartMachine(wait = FALSE)`: `BartMachineNoWait`, `BartMachineExtendedNoWait` and `BartMachineOrdinalNoWait` return a `BartMachineBuild` at
   once. Its `BartMachineProgress` tells how far it is, `BartMachineStop` ends it early with the draws that there are, and `BartMachineWait` returns the model.
+- The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `SummaryValues` has the number, `sampling_error`.
 - R's checks of fitted models: `CheckCalibration`, `LogPredictiveDensity`, `CheckPosteriorPredictive` (with functions of yours, `Statistic`), `CheckSurvivalPredictions`,
   `CheckCausalAssumptions`, `CheckSystematicErrorRegions` and `CheckExtrapolation`, methods of the kinds of model that each is for, with a struct of options each
   (`DefaultCalibrationOptions`, ...). The results have R's tables, print as R prints them (`Text(digits)` for other digits) and have R's figures, which

@@ -8,6 +8,7 @@ summary.thin 1
 summary.use_missing_data 1
 summary.k 1.1943038678443165 0.35699108318129602 2.203783108921487
 summary.rhat 2.3825314906999688
+summary.sampling_error 0.024203595069300574
 summary.confusion_matrix 40 0 0 0 20 0 0 0 0
 summary.misclassification_error 0
 summary_loaded.n nan
@@ -19,6 +20,7 @@ summary_loaded.num_chains 2
 summary_loaded.thin 1
 summary_loaded.use_missing_data 1
 summary_loaded.rhat nan
+summary_loaded.sampling_error nan
 tidy.term 1 0 3 4 5 8 6 2 7
 tidy.inclusion_proportion 0.42350332594235035 0.33481152993348118 0.095343680709534362 0.059866962305986697 0.04878048780487805 0.021433850702143386 0.010347376201034738 0.0059127864005912786 0
 tidy.count 573 453 129 81 66 29 14 8 0

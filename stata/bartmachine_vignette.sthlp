@@ -158,6 +158,7 @@ CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00756 
     split R-hat for f(x), largest of 50 training rows: 1.401 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.00075 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 7.99 
@@ -194,6 +195,7 @@ varlist shows it again:{p_end}
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00756 
     split R-hat for f(x), largest of 50 training rows: 1.401 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.00075 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 7.99 
@@ -312,6 +314,7 @@ four. Points that differ only in (ν, q) share the models of their folds, whose 
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00696 
     split R-hat for f(x), largest of 50 training rows: 1.124 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.00016 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 7.3 
@@ -549,6 +552,7 @@ for each school (drawn by R and read from the file that R wrote, as the other si
     sigsq est for y beforehand: 5.741 
     avg sigsq estimate after burn-in: 5.28094 
     split R-hat for f(x), largest of 50 training rows: 1.053 (1 chain, halves only)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: NA (one chain cannot show it: see num_chains) 
     
     in-sample statistics:
      L1 = 530.64 
@@ -593,6 +597,7 @@ which needs the school as a column of the training data. On every fifth student,
     sigsq est for y beforehand: 5.595 
     avg sigsq estimate after burn-in: 5.00305 
     split R-hat for f(x), largest of 50 training rows: 1.090 (1 chain, halves only)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: NA (one chain cannot show it: see num_chains) 
     
     in-sample statistics:
      L1 = 407.66 
@@ -619,6 +624,7 @@ which needs the school as a column of the training data. On every fifth student,
     sigsq est for y beforehand: 5.595 
     avg sigsq estimate after burn-in: 0.81273 
     split R-hat for f(x), largest of 50 training rows: 1.074 (1 chain, halves only)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: NA (one chain cannot show it: see num_chains) 
     
     in-sample statistics:
      L1 = 133.5 
@@ -660,6 +666,7 @@ The other two structures are given in the same way. Here the noise of 200 daily 
     sigsq est for y beforehand: 1.327 
     avg sigsq estimate after burn-in: 1.06179 
     split R-hat for f(x), largest of 50 training rows: 1.106 (1 chain, halves only)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: NA (one chain cannot show it: see num_chains) 
     
     in-sample statistics:
      L1 = 141.4 
@@ -700,6 +707,7 @@ And the yields of 200 plots of land share a smooth surface over their places, ea
     sigsq est for y beforehand: 2.107 
     avg sigsq estimate after burn-in: 1.63565 
     split R-hat for f(x), largest of 50 training rows: 1.079 (1 chain, halves only)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: NA (one chain cannot show it: see num_chains) 
     
     in-sample statistics:
      L1 = 174.14 
@@ -792,6 +800,7 @@ We illustrate with the Friedman function (equation (6) below) with n = 500 and p
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.11491 
     split R-hat for f(x), largest of 50 training rows: 1.790 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.002 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 325.92 
@@ -842,6 +851,7 @@ trees and the prediction time do not change:{p_end}
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 0.99215 
     split R-hat for f(x), largest of 50 training rows: 1.304 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.00051 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 302.2 
@@ -1128,6 +1138,7 @@ estimation sample, so the model is fitted again on these data (the same seed giv
     sigsq est for y beforehand: 0.014 
     avg sigsq estimate after burn-in: 0.00696 
     split R-hat for f(x), largest of 50 training rows: 1.124 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.00016 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 7.3 
@@ -1448,6 +1459,7 @@ sends the rows with a missing value to the left or to the right, or splits on wh
     sigsq est for y beforehand: 0.016 
     avg sigsq estimate after burn-in: 0.00879 
     split R-hat for f(x), largest of 50 training rows: 1.524 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.00071 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 10.9 
@@ -1497,6 +1509,7 @@ indicators, and suppose that {cmd:curb_weight} and {cmd:symboling} of the 20th a
     sigsq est for y beforehand: 0.017 
     avg sigsq estimate after burn-in: 0.00923 
     split R-hat for f(x), largest of 50 training rows: 1.347 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.00064 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 11.2 
@@ -1594,6 +1607,7 @@ give the five true covariates ten times the weight of the others and compare the
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 2.12834 
     split R-hat for f(x), largest of 50 training rows: 1.806 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.0049 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 417.26 
@@ -1621,6 +1635,7 @@ give the five true covariates ten times the weight of the others and compare the
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 1.05519 
     split R-hat for f(x), largest of 50 training rows: 1.985 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.0032 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 286.99 
@@ -1648,6 +1663,7 @@ give the five true covariates ten times the weight of the others and compare the
     sigsq est for y beforehand: 5.267 
     avg sigsq estimate after burn-in: 1.04388 
     split R-hat for f(x), largest of 50 training rows: 1.902 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.0023 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 295.59 
@@ -1723,6 +1739,7 @@ below it, adding the counts of (j, k) and (k, j). Summed over the trees and the 
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
     split R-hat for f(x), largest of 50 training rows: 1.723 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.002 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 326.83 
@@ -1772,6 +1789,7 @@ default model on 1,000 test observations:{p_end}
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.0696 
     split R-hat for f(x), largest of 50 training rows: 1.919 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.0016 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 327.11 
@@ -1831,6 +1849,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     sigsq est for y beforehand: 0.944 
     avg sigsq estimate after burn-in: 1.21417 
     split R-hat for f(x), largest of 50 training rows: 2.000 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.000054 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 184.45 
@@ -1859,6 +1878,7 @@ linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
     sigsq est for y beforehand: 0.944 
     avg sigsq estimate after burn-in: 1.54963 
     split R-hat for f(x), largest of 50 training rows: 1.647 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.000026 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 261.07 
@@ -1926,6 +1946,7 @@ model's seed, and {cmd:predict_bartMachineArr} averages the predictions of the 1
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
     split R-hat for f(x), largest of 50 training rows: 1.723 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.002 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 326.83 
@@ -1983,6 +2004,7 @@ and saves it; the file written here is R's, byte for byte, so it has R's size, a
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
     split R-hat for f(x), largest of 50 training rows: 1.723 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.002 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 326.83 
@@ -2010,6 +2032,7 @@ and saves it; the file written here is R's, byte for byte, so it has R's size, a
     built on 4 chains, 50 trees, 1000 post. samples 
     avg sigsq estimate after burn-in: 1.09211 
     split R-hat for f(x): NA (a loaded model has no training data) 
+    sampling error of the mean prediction: NA (a loaded model has no training data) 
     
     no in-sample information available (a model file does not keep it)
     
@@ -2059,6 +2082,7 @@ the seed, so that with {cmd:num_chains()} a seeded model is the same for any num
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
     split R-hat for f(x), largest of 50 training rows: 1.723 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.002 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 326.83 
@@ -2086,6 +2110,7 @@ the seed, so that with {cmd:num_chains()} a seeded model is the same for any num
     sigsq est for y beforehand: 5.488 
     avg sigsq estimate after burn-in: 1.09211 
     split R-hat for f(x), largest of 50 training rows: 1.723 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+    sampling error of the mean prediction: 0.002 of the variance of y (4 chains) 
     
     in-sample statistics:
      L1 = 326.83 
@@ -2152,6 +2177,7 @@ models of the folds have four chains here:{p_end}
     built in 0.1 secs on 4 cores, 4 chains, 50 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
+    sampling error of the mean prediction: 0.00044 of the variance of y (4 chains)
     
     confusion matrix:
     
@@ -2180,6 +2206,7 @@ models of the folds have four chains here:{p_end}
     built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
+    sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
     
     confusion matrix:
     
@@ -2215,6 +2242,7 @@ error rates of the rows and of the columns. {cmd:bart_predict_for_test_data} mak
     built in 0.3 secs on 4 cores, 200 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.026 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
+    sampling error of the mean prediction: 0.00018 of the variance of y (4 chains)
     
     confusion matrix:
     
@@ -2250,6 +2278,7 @@ threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}
     built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
+    sampling error of the mean prediction: 0.00044 of the variance of y (4 chains)
     
     confusion matrix:
     
@@ -2275,6 +2304,7 @@ threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}
     built in 0.1 secs on 4 cores, 50 trees, 250 burn-in and 1500 post. samples 
     
     split R-hat for f(x), largest of 50 training rows: 1.087 (4 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error
+    sampling error of the mean prediction: 0.00044 of the variance of y (4 chains)
     
     confusion matrix:
     

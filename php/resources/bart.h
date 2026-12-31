@@ -1051,9 +1051,11 @@ BART_API bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart
 /* ---- The list of R's summary(), and the assumptions about the noise (added in 2.3.0) ------------------------------------------------------ */
 
 /* The numbers of the list that R's summary() returns, unrounded, under its names; what summary() leaves out is not there. Always: n, p (the features), num_trees,
- * num_burn_in, num_samples, num_chains, num_cores, thin, time_to_build (seconds), use_missing_data (1 or 0) and rhat (that of the line of the summary, R's
+ * num_burn_in, num_samples, num_chains, num_cores, thin, time_to_build (seconds), use_missing_data (1 or 0), rhat (that of the line of the summary, R's
  * rhat_of = "f(x)": the largest split R-hat of f(x) at the 50 training rows that bart_convergence_diagnostics() checks with num_rows 50, for which a fitted
- * model keeps these rows; of a bart_extended the whole f(x), as bart_extended_convergence_diagnostics() has it; NaN: too few draws or a loaded model); k (3 numbers:
+ * model keeps these rows; of a bart_extended the whole f(x), as bart_extended_convergence_diagnostics() has it; NaN: too few draws or a loaded model) and
+ * sampling_error (that of the mean prediction, from the same draws, as a share of the variance of the response: the variance between the chains' means over their number, on
+ * average over the rows; also NaN with one chain, a censored response or one that does not vary); k (3 numbers:
  * posterior mean and 95% interval) if it was sampled; variance_prior_sd of a heteroskedastic model that has another than the default 1.5. Regression:
  * sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val; of a quantile model quantile, prior_k (its k), check_loss, PseudoR1
  * and share_below in the place of all from L1_err on; with nonparametric errors num_clusters_mean after sigsq_mean, and no normality_p_val. Classification: confusion_matrix (3 x 3: actual classes in
@@ -1064,7 +1066,7 @@ BART_API bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart
  * bart_inclusion_shares() and the sums over the samples of bart_inclusion_counts(): a row per feature (term, inclusion_proportion, count) by
  * decreasing share, ties in the order of the features. */
 BART_API bart_status bart_summary_values(const bart_model* model, double prob_rule, bart_results** out);
-/* The same of the models with additions to the sampler: an ordinal model has no rhat nor what is of regression, but misclassification_error (not rounded) */
+/* The same of the models with additions to the sampler: an ordinal model has no rhat, no sampling_error nor what is of regression, but misclassification_error (not rounded) */
 BART_API bart_status bart_extended_summary_values(const bart_extended* model, bart_results** out);
 /* Multiclass: n, num_trees, num_burn_in, num_samples, time_to_build (NaN for a loaded model: n, num_burn_in, time_to_build) and, in sample,
  * confusion_matrix ((K + 1) x (K + 1)) */

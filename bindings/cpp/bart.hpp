@@ -221,7 +221,7 @@ class BartModel {
   Convergence convergence() const;
   // R's summary(): the text summary.bartMachine prints, for the engine version given. labels: none, or the names of a classification
   // model's levels coded 1 and 0 (R's y_levels; none: labels() or, without them, "1" and "0"); prob_rule: R's prob_rule_class, for the confusion matrix. A model
-  // fitted in this program keeps what R prints about its training data and build, and the 50 rows whose f(x) gives the R-hat; a loaded one, as in R, does not.
+  // fitted in this program keeps what R prints about its training data and build, and the 50 rows whose f(x) gives the R-hat and the sampling error of the mean prediction; a loaded one, as in R, does not.
   std::string summary(const std::string& version, const std::vector<std::string>& labels = {}, double prob_rule = 0.5) const;
   // The numbers of the list that R's summary() returns, by its names (bart.h, bart_summary_values(), lists them); glance() takes its row from them
   Results summary_values(double prob_rule = 0.5) const;
@@ -273,7 +273,7 @@ class BartModel {
   using DrawsAt = std::function<std::vector<double>(const Table&)>;
   Results convergence_with_f(const Table* training, const ConvergenceOptions& options, bool probabilities, const DrawsAt& f_draws,
                              const std::vector<double>& tau_sq = {}) const;  // tau_sq: the kept draws of the variance of random intercepts, checked too if there are any
-  // summary() and summary_values() with the R-hat of that f(x)
+  // summary() and summary_values() with the R-hat and the sampling error of that f(x)
   std::string summary_with_f(const std::string& version, const std::vector<std::string>& labels, double prob_rule, const DrawsAt& f_draws) const;
   Results summary_values_with_f(double prob_rule, const DrawsAt& f_draws) const;
   friend struct ModelAssembly;  // in bart.cpp: makes a model of what the engine built

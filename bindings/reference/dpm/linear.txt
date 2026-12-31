@@ -25,6 +25,7 @@ summary.num_chains 2
 summary.thin 1
 summary.use_missing_data 0
 summary.rhat 1.2951181291015803
+summary.sampling_error 0.0017375090627854755
 summary.sig_sq_est 1.0045842639683016
 summary.sigsq_mean 0.71727729787799577
 summary.num_clusters_mean 3.0800000000000001
