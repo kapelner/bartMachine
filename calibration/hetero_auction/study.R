@@ -7,6 +7,7 @@
 #              the hetero fit's with their range cut to a factor of 100 (in variance)
 #   prior      variance_prior_sd 0.3 and 0.75, 5 variance trees, k = 1 and 0.5, 200 mean trees, a floor of 0.01 sigma_0
 #   scale      log(y): rmse is that of the median exp(E f), rmse_mean that of the mean E exp(f + s^2 / 2), which predict() gives with response_transform = "log"
+#   sigma_0    sig_sq_est from a constant-variance fit (burn-in 2500) instead of the regression's: what a user can do today (third run)
 #   other      stochtree, constant and with a variance forest, from a root and from its grow-from-root start
 # Data sets: auction_verification with all of them; others with the main ones.
 # Usage, from the root: study.R <library with floor_prototype.patch and diagnostics.patch> <library of hetero-mean-first> <data directory of variance_prior_sd/fetch.R> <out> <shard> <shards> [processes] [replicates]
@@ -26,6 +27,7 @@ settings <- list(
   S("change_any_node, 2500", burn = 2500, change_any_node = TRUE), S("not sparse", sparse = FALSE), S("not sparse, 2500", burn = 2500, sparse = FALSE),
   S("log(y), constant", "log_constant", all = TRUE), S("log(y), hetero", "log_hetero", all = TRUE), S("log(y), constant, 2500", "log_constant", 2500, TRUE), S("log(y), hetero, 2500", "log_hetero", 2500, TRUE),
   S("log(y), hetero, floor 0.01", "log_floor", all = TRUE), S("log(y), hetero, floor 0.01, 2500", "log_floor", 2500, TRUE), S("log(y), hetero, 25000", "log_hetero", 25000),
+  S("sigma_0 of a constant fit", "sigma", all = TRUE), S("sigma_0 of a constant fit, 2500", "sigma", 2500, TRUE), S("sigma_0 of a constant fit, 25000", "sigma", 25000),
   S("stochtree constant", "st_constant", 2500), S("stochtree hetero", "st_hetero", 2500), S("stochtree hetero, warm", "st_hetero_warm", 250), S("stochtree constant, warm", "st_constant_warm", 250))
 jobs <- do.call(rbind, lapply(sets, function(s) expand.grid(rep = seq_len(reps), i = which(s == sets[1] | vapply(settings, function(x) x$all, NA)), set = s, stringsAsFactors = FALSE)))
 cost <- vapply(settings, function(s) s$burn, 0); jobs <- jobs[order(-cost[jobs$i], jobs$i, jobs$set, jobs$rep), ]
@@ -62,6 +64,7 @@ run <- function(d, s, seed) {  # in a process of its own: which library is loade
       if (first) { unloadNamespace("bartMachine"); return(held(d, s, seed, file)) }  # the hold is in the other library: in a new process
       Sys.setenv(BART_HOLD_VARIANCE = file)
     }
+    if (s$what == "sigma") s$more$sig_sq_est <- mean(fit(hetero = FALSE, burn = 2500)$fit$kept_sigsqs)
     m <- if (s$what == "first") fit(hetero = TRUE, constant_variance_share = 0.5) else fit(hetero = hetero); Sys.unsetenv(c("BART_NOISE_FLOOR", "BART_HOLD_VARIANCE"))
     test <- draws(m, te, hetero); inside <- draws(m, tr, hetero); if (grepl("floor", s$what)) { more <- (if (s$what == "floor0.1") 0.1 else 0.01)^2 * m$fit$augmented$variance_base * diff(range(y[tr]))^2; test$s <- sqrt(test$s^2 + more); inside$s <- sqrt(inside$s^2 + more) }; acceptance <- mean(unlist(lapply(engine$get_mh_acceptance_reject(m)[["a_r_after_burn_in"]], mean))); nodes <- mean(engine$bart_tree_shapes_cpp(m$fit$forest)$num_nodes)
   }
