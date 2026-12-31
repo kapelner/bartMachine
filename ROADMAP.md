@@ -163,6 +163,12 @@ return the model, as in YARF (FINISHED.md, 2.4.0). Open is:
 - [ ] (No version planned.) The default number of chains stays one per core: by the rule fixed beforehand neither 8 nor 4 chains passed against one (`calibration/num_chains/`; error ratio 0.979, SE 0.013, and 0.983, SE 0.011, on 77 real data sets;
       regression gains 5 to 7%, classification nothing). To confirm on data that this study did not use: 4 chains with 2,000 draws in all, or 2 with 2,500, which had 3 to 4% less error on the real data sets for about twice the time, but were noticed after the results.
 
+### Heteroskedastic models: a floor on the noise, and the error of the mean
+
+- [ ] (No version planned.) A floor on s(x) of 0.01 of the prior estimate of sigma (prototype: `calibration/hetero_noise_collapse/floor_prototype.patch`). Where many responses are equal, s(x) can shrink to almost 0. The floor did not pass the
+      rules fixed beforehand, but looked at afterwards it left 1 of 1,600 fits with huge intervals or a CRPS over twice that of the constant variance, instead of 83, and changed nothing on the 66 problems without a collapse. To test with a new rule on data that this study did not use.
+- [ ] (No version planned.) Find out why the held-out RMSE of the heteroskedastic model on `auction_verification` (OpenML-CTR23) is 3.1 times that of the constant variance, with the floor too. Its responses have no ties.
+
 ### Random intercepts: the interval of the variance between groups
 
 - [ ] (No version planned.) With 20 groups the 95% interval of the variance between groups covers 0.82 at n = 500 and 0.77 at n = 2,000 (100 replicates, standard error 0.04; `sim-grouped` in `calibration/REPORT-extended.md`). Predictions
