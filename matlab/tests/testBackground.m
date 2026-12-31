@@ -138,8 +138,8 @@ assert(~p.Done && ~p.Stopped);
 bartMachineStop(build);
 model = bartMachineWait(build);
 p = bartMachineWatch(build, 'Once', true);
-record = sigsqRecord(model);
-assert(isequal(reshape(p.Draws.sigsq, [], 1), record(:)));
+record = samplerRecord(model);
+assert(isequal(reshape(p.Draws.sigsq, [], 1), record.Sigsqs(:)));
 wrong = {0, 0.05, -1, NaN, Inf, 'x'};
 for i = 1:numel(wrong)
     expectError(@() bartMachineWatch(build, 'TimeDelayInSeconds', wrong{i}), 'TimeDelayInSeconds', 'bartmachine:invalid');
