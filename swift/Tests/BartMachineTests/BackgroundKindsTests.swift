@@ -190,7 +190,8 @@ final class BackgroundKindsTests: XCTestCase {
         for kind in Self.withScores {
             let build = try kind.start(Self.options(Self.long, burnIn: Self.long))
             try build.stop()
-            fails("propensity scores", kind.name) { _ = try build.wait() }
+            // the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
+            fails(kind.name == "causal" ? "propensity scores" : "The build was stopped", kind.name) { _ = try build.wait() }
         }
         let build = try Self.kind("bcf").start(Self.options(10, burnIn: Self.long)) // the scores are there, but the outcome model is in its burn-in
         try until(build) { $0.iterations[1] > 0 }

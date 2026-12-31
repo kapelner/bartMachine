@@ -259,7 +259,9 @@ fn stopped_before_there_is_a_model_is_an_error() {
     for kind in causal_kinds() {
         let build = (kind.start)(&settings(LONG, 1).num_burn_in(LONG)).unwrap();
         build.stop();
-        assert!(failure(build.wait()).contains("propensity scores"), "{}", kind.name);
+        // the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
+        let part = if kind.name == "causal" { "propensity scores" } else { "The build was stopped" };
+        assert!(failure(build.wait()).contains(part), "{}", kind.name);
     }
     // the scores are there, but the outcome model is in its burn-in
     let build = (named("bcf").start)(&settings(10, 1).num_burn_in(LONG)).unwrap();

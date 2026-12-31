@@ -197,7 +197,8 @@ final class BackgroundKindsTest extends TestCase
         }
         foreach (self::$withScores as $name => $fit) {
             $build = $fit(self::options(self::LONG, 1, self::LONG), wait: false)->bartMachineStop();
-            self::fails(BartException::class, 'propensity scores', $build->bartMachineWait(...), $name);
+            // the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
+            self::fails(BartException::class, $name === 'causal' ? 'propensity scores' : 'The build was stopped', $build->bartMachineWait(...), $name);
         }
         $build = self::$withScores['bcf'](self::options(10, 1, self::LONG), wait: false); // the scores are there, but the outcome model is in its burn-in
         self::until($build, static fn (BuildProgress $now): bool => $now->iterations[0][1] > 0);

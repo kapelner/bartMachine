@@ -248,9 +248,8 @@ class BackgroundKindsTest {
         for (Kind kind : KINDS.values()) {
             noModel("burn-in", kind.start(LONG, 10, 2));
         }
-        for (Kind kind : CAUSAL.values()) {
-            noModel("propensity scores", kind.start(LONG, LONG, 1));
-        }
+        noModel("propensity scores", CAUSAL.get("causal").start(LONG, LONG, 1));
+        noModel("The build was stopped", CAUSAL.get("bcf").start(LONG, LONG, 1)); // the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
         BartMachineBuild<?> build = CAUSAL.get("bcf").start(LONG, 10, 1); // the scores are there, but the outcome model is in its burn-in
         until(build, now -> now.iterationsByModel().get(0, 1) > 0);
         noModel("burn-in", build);

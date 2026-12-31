@@ -238,10 +238,8 @@ public class BackgroundKindsTests
         {
             NoModel("burn-in", Of(name).Start(Of(name).Options(Long, 10, 2), false));
         }
-        foreach (string name in WithScores)
-        {
-            NoModel("propensity scores", Of(name).Start(Of(name).Options(Long, Long, 1), false));
-        }
+        NoModel("propensity scores", Of("causal").Start(Of("causal").Options(Long, Long, 1), false));
+        NoModel("The build was stopped", Of("bcf").Start(Of("bcf").Options(Long, Long, 1), false)); // the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
         Started build = Of("bcf").Start(Of("bcf").Options(Long, 10, 1), false); // the scores are there, but the outcome model is in its burn-in
         Until(build.Progress, now => now.IterationsByModel[0, 1] > 0);
         NoModel("burn-in", build);

@@ -127,8 +127,9 @@ stopped_too_early_test_() ->
            [begin
                 {ok, Build} = Fit(#{num_samples => ?LONG, num_burn_in => ?LONG, num_chains => 1, wait => false}),
                 ok = bartmachine:bart_machine_stop(Build),
-                has(bartmachine:bart_machine_wait(Build), failed, "propensity scores")
-            end || {_, Fit} <- causal()],
+                %% the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
+                has(bartmachine:bart_machine_wait(Build), failed, case Name of "causal" -> "propensity scores"; _ -> "The build was stopped" end)
+            end || {Name, Fit} <- causal()],
            {ok, Bcf} = (fit_of("bcf"))(#{num_samples => 10, num_burn_in => ?LONG, num_chains => 1, wait => false}),
            until(Bcf, fun(#{iterations := [[_, Outcome]]}) -> Outcome > 0 end),  % the scores are there, but the outcome model is in its burn-in
            ok = bartmachine:bart_machine_stop(Bcf),

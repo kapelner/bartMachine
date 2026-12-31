@@ -75,9 +75,9 @@ end
         @test_throws "burn-in" bart_machine_wait(build)
         @test !bart_machine_progress(build).failed
     end
-    for (_, fit) in CAUSAL_FITS
+    for (name, fit) in CAUSAL_FITS  # the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
         build = fit(; num_samples = BG_LONG, num_burn_in = BG_LONG, num_chains = 1, wait = false)
-        @test_throws "propensity scores" bart_machine_wait(bart_machine_stop(build))
+        @test_throws (name == "causal" ? "propensity scores" : r"propensity scores|burn-in") bart_machine_wait(bart_machine_stop(build))
     end
     build = KIND_OF_FIT["bcf"](; num_samples = 10, num_burn_in = BG_LONG, num_chains = 1, wait = false)  # the scores are there, but the outcome model is in its burn-in
     wait_until(now -> now.iterations[1, 2] > 0, build)

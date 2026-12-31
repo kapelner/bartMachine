@@ -296,9 +296,9 @@ func TestBackgroundKindsStoppedTooEarly(t *testing.T) {
 	for _, kind := range kinds {
 		stop(kind.name, must(kind.start(long(10, 2)))(t), "burn-in")
 	}
-	for _, kind := range causal {
-		stop(kind.name, must(kind.start(long(longKinds, 1)))(t), "propensity scores")
-	}
+	stop("causal", must(kindNamed(causal, "causal").start(long(longKinds, 1)))(t), "propensity scores")
+	// the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
+	stop("bcf", must(kindNamed(causal, "bcf").start(long(longKinds, 1)))(t), "The build was stopped")
 	b := must(kindNamed(causal, "bcf").start(long(10, 1)))(t) // the scores are there, but the outcome model is in its burn-in
 	untilProgress(t, b.progress, func(p *BuildProgress) bool { return p.Iterations[1] > 0 })
 	stop("bcf", b, "burn-in")
