@@ -592,16 +592,21 @@ extension Bart {
     ///   - run: the number of threads, the progress function and the flag that stops the call
     public static func bartMachineCV(_ data: DataTable, _ response: Response, options: BartOptions = BartOptions(), cvOptions: CvOptions = CvOptions(),
                              run: RunOptions = RunOptions()) throws -> CvFit<BartModel> {
+        try checkPlainCV(response, cvOptions)
+        let fit = try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) },
+                                     model: { try BartModel($0, classLabels: response.classLabels) })
+        _ = try fit.model.illustrated(run)
+        return fit
+    }
+
+    /// Refuses what does not give a `BartModel`
+    static func checkPlainCV(_ response: Response, _ cvOptions: CvOptions) throws {
         if let classes = response.allClasses {
             throw BartError.invalidArgument("the response has \(classes.count) classes: use Bart.bartMachineMulticlassCV() or Bart.bartMachineClassesCV()")
         }
         if response.classLabels == nil, cvOptions.triesHeteroskedastic {
             throw BartError.invalidArgument("the chosen model can be heteroskedastic, which a BartModel is not: use Bart.bartMachineClassesCV()")
         }
-        let fit = try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) },
-                                     model: { try BartModel($0, classLabels: response.classLabels) })
-        _ = try fit.model.illustrated(run)
-        return fit
     }
 
     /// `fit`: the function of C for this kind of model, `bart_fit_cv()` or its like; `model`: the model that takes what it gives.
