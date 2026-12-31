@@ -26017,10 +26017,10 @@ class probability at the rows it checks.</p>
 <span id="cb181-3"><a href="#cb181-3" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
 <span id="cb181-4"><a href="#cb181-4" aria-hidden="true" tabindex="-1"></a><span class="fu">round</span>(cv<span class="sc">$</span>cv_stats[, <span class="fu">c</span>(<span class="st">&quot;k&quot;</span>, <span class="st">&quot;num_trees&quot;</span>, <span class="st">&quot;brier_score&quot;</span>, <span class="st">&quot;log_loss&quot;</span>)], <span class="dv">3</span>)</span></code></pre></div>
 <pre><code>     k num_trees brier_score log_loss
-[1,] 1        50       0.093    0.180
-[2,] 2        50       0.099    0.201
-[3,] 1        20       0.111    0.191
-[4,] 2        20       0.113    0.215</code></pre>
+[1,] 1        20       0.091    0.176
+[2,] 1        50       0.093    0.181
+[3,] 2        50       0.113    0.239
+[4,] 2        20       0.114    0.235</code></pre>
 <div class="sourceCode" id="cb183" data-language="R"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb183-1"><a href="#cb183-1" aria-hidden="true" tabindex="-1"></a>mc <span class="ot">=</span> <span class="fu">bartMachine</span>(iris[train, <span class="dv">1</span><span class="sc">:</span><span class="dv">4</span>], iris<span class="sc">$</span>Species[train], <span class="at">seed =</span> <span class="dv">1</span>,</span>
 <span id="cb183-2"><a href="#cb183-2" aria-hidden="true" tabindex="-1"></a>   <span class="at">num_chains =</span> <span class="dv">1</span>, <span class="at">verbose =</span> <span class="cn">FALSE</span>)</span>
 <span id="cb183-3"><a href="#cb183-3" aria-hidden="true" tabindex="-1"></a>pd <span class="ot">=</span> <span class="fu">pd_plot</span>(mc, <span class="at">j =</span> <span class="st">&quot;Petal.Length&quot;</span>, <span class="at">levs =</span> <span class="fu">c</span>(<span class="fl">0.1</span>, <span class="fl">0.5</span>, <span class="fl">0.9</span>),</span>

@@ -3809,10 +3809,10 @@ R> round(cv$cv_stats[, c("k", "num_trees", "brier_score", "log_loss")], 3)
 \end{CodeInput}
 \begin{CodeOutput}
      k num_trees brier_score log_loss
-[1,] 1        50       0.093    0.180
-[2,] 2        50       0.099    0.201
-[3,] 1        20       0.111    0.191
-[4,] 2        20       0.113    0.215
+[1,] 1        20       0.091    0.176
+[2,] 1        50       0.093    0.181
+[3,] 2        50       0.113    0.239
+[4,] 2        20       0.114    0.235
 \end{CodeOutput}
 \begin{CodeInput}
 R> mc = bartMachine(iris[train, 1:4], iris$Species[train], seed = 1,
