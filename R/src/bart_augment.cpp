@@ -340,7 +340,7 @@ class Additions : public ChainExtension {
       } else if (ordinal_) {
         const int l = a_->level[i];
         ystar_[i] = mean + truncated_standard_normal(rng, cuts_[l] - mean, cuts_[l + 1] - mean);
-      } else if (upper_[i] > lower_[i]) {
+      } else if (upper_[i] > lower_[i] && (a_->weights.empty() || a_->weights[i] > 0)) {  // of weight 0: nothing depends on y*_i, which stays finite
         const double sd = std::sqrt(chain.sigsq() * (hetero_ ? s2_[i] : 1) / (a_->weights.empty() ? 1 : a_->weights[i]));
         ystar_[i] = mean + sd * truncated_standard_normal(rng, (lower_[i] - mean) / sd, (upper_[i] - mean) / sd);
       }

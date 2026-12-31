@@ -770,10 +770,25 @@ void Chain::move_level_and_scale() {
   }
 }
 
+// With fixed weights the residuals are r_i ~ N(0, sigma^2 / w_i), so the likelihood of sigma^2 is, but for constant factors, the product of
+// (sigma^2)^(-1/2) exp(-w_i r_i^2 / (2 sigma^2)) over the records with w_i > 0: the draw takes sum w_i r_i^2 and the number of these records. A weight of 0
+// means that the record is not observed, as in the leaves, so it has no factor at all, not even (sigma^2)^(-1/2) (which every positive weight has, however
+// small). Weights that change from iteration to iteration (Chain::set_weights) never get here, as sigma^2 is then fixed or drawn by the extension.
 void Chain::sample_sigsq() {
   complete_residuals();
-  const double sse = kernels().sum_of_squares(residuals_.data(), n_);
-  sigsq_ = rng_.inverse_gamma((s_.nu + n_) / 2, 2 / (sse + s_.nu * lambda_));
+  double sse;
+  int num = n_;
+  if (weights_.empty()) {
+    sse = kernels().sum_of_squares(residuals_.data(), n_);
+  } else {
+    std::vector<double> scaled(n_);
+    for (int i = 0; i < n_; i++) {
+      scaled[i] = std::sqrt(weights_[i]) * residuals_[i];
+      num -= weights_[i] > 0 ? 0 : 1;
+    }
+    sse = kernels().sum_of_squares(scaled.data(), n_);
+  }
+  sigsq_ = rng_.inverse_gamma((s_.nu + num) / 2, 2 / (sse + s_.nu * lambda_));
   sigsqs_[iteration_] = sigsq_;
 }
 
