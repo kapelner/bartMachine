@@ -203,7 +203,7 @@ final class BackgroundKindsTests: XCTestCase {
         try until(build) { $0.numSamplesCompleted > 0 }
         var now = try build.progress(true)
         XCTAssertEqual(now.models, ["event_1", "event_2"])
-        XCTAssertTrue(now.iterations.count == 4 && now.numIterationsByModel == [now.numIterations, now.numIterations])
+        XCTAssertTrue(now.iterations.count == 4 && now.numIterationsByModel.count == 2 && now.numIterationsByModel.reduce(0, +) == now.numIterations)
         XCTAssertTrue(now.progress > 0 && now.progress < 1 && now.timeRemainingEstimate! > 0)
         XCTAssertTrue(build.text().contains("% of the work"), build.text())
         build = try Self.kind("causal").start(Self.options(Self.long))

@@ -269,6 +269,7 @@ class BackgroundKindsTest {
             assertEquals(2, now[0].iterationsByModel().rows());
             assertEquals(2, now[0].iterationsByModel().columns());
             assertEquals(2, now[0].numIterationsByModel().length);
+            assertEquals(now[0].numIterationsByModel()[0] + now[0].numIterationsByModel()[1], now[0].numIterations());
             assertTrue(now[0].numIterations() >= LONG / 2 && now[0].progress() > 0 && now[0].progress() < 1 && now[0].timeRemainingEstimate().getAsDouble() > 0);
             assertTrue(build.toString().contains("background"), build.toString());
         }

@@ -35,8 +35,8 @@ public sealed class BuildProgress
         }
     }
 
-    /// <summary>How many each will do; with several <see cref="Models"/>, those of the first one.</summary>
-    public int NumIterations => (int)results["num_iterations"].Values[0];
+    /// <summary>How many each will do; with several <see cref="Models"/>, the sum of <see cref="NumIterationsByModel"/>.</summary>
+    public int NumIterations => (int)results["num_iterations"].Values.Sum();
 
     /// <summary>How many iterations a chain of each model will do; one number for a single model.</summary>
     public int[] NumIterationsByModel => Array.ConvertAll(results["num_iterations"].Values, v => (int)v);

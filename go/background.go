@@ -40,11 +40,11 @@ type BuildConvergence struct {
 // BuildProgress says how far a BartMachineBuild is: what R's bart_machine_progress() returns.
 type BuildProgress struct {
 	// Iterations has what each chain has done, burn-in included, and NumIterations what each will do. With several Models, Iterations has those of all chains for the first
-	// model, then those for the second one, ..., and NumIterations is the sum of NumIterationsPerModel.
+	// model, then those for the second one, ..., and NumIterations is the sum of NumIterationsByModel.
 	Iterations    []int
 	NumIterations int
-	// NumIterationsPerModel has one number unless there are several Models.
-	NumIterationsPerModel []int
+	// NumIterationsByModel has one number unless there are several Models.
+	NumIterationsByModel []int
 	// Models are the names of the models that belong together, if there are several: propensity scores and outcome, the types of event, the two parts of a hurdle model, or
 	// the binary models of the multiclass method Sequential; else nil.
 	Models []string
@@ -648,12 +648,12 @@ func (b *BartMachineBuild[M]) BartMachineProgressWith(convergence bool) (*BuildP
 	}
 	printText(r.text)
 	p := &BuildProgress{
-		Iterations: r.counts("iterations"), NumIterationsPerModel: r.counts("num_iterations"), Models: r.models, CrossValidated: r.number("cross_validated"),
+		Iterations: r.counts("iterations"), NumIterationsByModel: r.counts("num_iterations"), Models: r.models, CrossValidated: r.number("cross_validated"),
 		NumSamplesCompleted: r.count("num_samples_completed"), NumSamples: r.count("num_samples"),
 		Progress: r.number("progress"), Done: r.number("done") != 0, Stopped: r.number("stopped") != 0, Failed: r.number("failed") != 0,
 		TimeElapsedInMin: r.number("time_elapsed_in_min"), TimeRemainingEstimate: r.number("time_remaining_estimate"), SamplingError: r.number("sampling_error"),
 	}
-	for _, n := range p.NumIterationsPerModel {
+	for _, n := range p.NumIterationsByModel {
 		p.NumIterations += n
 	}
 	if r.quantities != nil {

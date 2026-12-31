@@ -262,6 +262,7 @@ public class BackgroundKindsTests
             Assert.Equal(["event_1", "event_2"], now!.Models!);
             Assert.Equal((4, 2, 2, 2), (now.Iterations.Length, now.IterationsByModel.GetLength(0), now.IterationsByModel.GetLength(1), now.NumIterationsByModel.Length));
             Assert.Equal(now.Iterations[2], now.IterationsByModel[0, 1]);
+            Assert.Equal(now.NumIterationsByModel[0] + now.NumIterationsByModel[1], now.NumIterations);
             Assert.True(now.NumIterations >= Long / 2 && now.Progress is > 0 and < 1 && now.TimeRemainingEstimate > 0);
             Assert.Contains("background", build.Text());
         }

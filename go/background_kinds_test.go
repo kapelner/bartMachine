@@ -309,8 +309,8 @@ func TestBackgroundKindsProgress(t *testing.T) {
 	b := must(kindNamed(kinds, "competing_risks").start(kindsOptions(longKinds, 2)))(t)
 	untilProgress(t, b.progress, func(p *BuildProgress) bool { return p.NumSamplesCompleted > 0 })
 	p := must(b.progress(true))(t)
-	if !slices.Equal(p.Models, []string{"event_1", "event_2"}) || len(p.Iterations) != 4 || len(p.NumIterationsPerModel) != 2 ||
-		p.NumIterations != p.NumIterationsPerModel[0]+p.NumIterationsPerModel[1] || p.Progress <= 0 || p.Progress >= 1 || !(p.TimeRemainingEstimate > 0) {
+	if !slices.Equal(p.Models, []string{"event_1", "event_2"}) || len(p.Iterations) != 4 || len(p.NumIterationsByModel) != 2 ||
+		p.NumIterations != p.NumIterationsByModel[0]+p.NumIterationsByModel[1] || p.Progress <= 0 || p.Progress >= 1 || !(p.TimeRemainingEstimate > 0) {
 		t.Errorf("progress %+v", p)
 	}
 	if text := b.text(); !strings.Contains(text, "% of the work") || !strings.Contains(text, "background") {
@@ -328,7 +328,7 @@ func TestBackgroundKindsProgress(t *testing.T) {
 		if !slices.Equal(p.Models, models) {
 			t.Errorf("%s: %v", name, p.Models)
 		}
-		if models == nil && (len(p.Iterations) != 2 || p.NumIterations != 25 || !slices.Equal(p.NumIterationsPerModel, []int{25})) {
+		if models == nil && (len(p.Iterations) != 2 || p.NumIterations != 25 || !slices.Equal(p.NumIterationsByModel, []int{25})) {
 			t.Errorf("%s: progress %+v", name, p)
 		}
 	}

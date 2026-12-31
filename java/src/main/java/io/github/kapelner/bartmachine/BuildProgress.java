@@ -76,10 +76,10 @@ public final class BuildProgress {
     /**
      * What each chain will do.
      *
-     * @return the iterations of a chain, burn-in included; with several {@link #models}, those of the first one
+     * @return the iterations of a chain, burn-in included; with several {@link #models}, the sum of {@link #numIterationsByModel}
      */
     public int numIterations() {
-        return (int) number("num_iterations");
+        return java.util.Arrays.stream(numIterationsByModel()).sum();
     }
 
     /**

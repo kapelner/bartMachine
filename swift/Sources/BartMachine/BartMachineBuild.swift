@@ -33,7 +33,7 @@ public struct BuildConvergence: Sendable, Equatable {
 public struct BuildProgress: Sendable, Equatable {
     /// How many iterations each chain has done, burn-in included. With several ``models``, those of all chains for the first model, then for the second, ...
     public let iterations: [Int]
-    /// How many each will do. With several ``models``, those of the last one; ``numIterationsByModel`` has them all.
+    /// How many each will do. With several ``models``, the sum of ``numIterationsByModel``.
     public let numIterations: Int
     /// How many iterations each chain will do for every one of the ``models``; a single number without them.
     public let numIterationsByModel: [Int]
@@ -73,7 +73,7 @@ public struct BuildProgress: Sendable, Equatable {
         }
         iterations = try r.integers("iterations")
         numIterationsByModel = try r.integers("num_iterations")
-        numIterations = numIterationsByModel.last ?? 0
+        numIterations = numIterationsByModel.reduce(0, +)
         numSamplesCompleted = Int(try r.scalar("num_samples_completed"))
         numSamples = Int(try r.scalar("num_samples"))
         progress = try r.scalar("progress")

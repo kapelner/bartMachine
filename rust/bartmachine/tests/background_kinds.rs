@@ -275,8 +275,8 @@ fn the_progress_of_several_forests() {
     until(|| build.progress(false), |now| now.num_samples_completed > 0);
     let now = build.progress(true);
     assert_eq!(models(&*build), ["event_1", "event_2"]);
-    assert_eq!((now.iterations.len(), now.num_iterations_per_model.len()), (4, 2));
-    assert_eq!(now.num_iterations, now.num_iterations_per_model.iter().sum::<usize>());
+    assert_eq!((now.iterations.len(), now.num_iterations_by_model.len()), (4, 2));
+    assert_eq!(now.num_iterations, now.num_iterations_by_model.iter().sum::<usize>());
     assert!(now.progress > 0.0 && now.progress < 1.0 && now.time_remaining_estimate.unwrap() > 0.0);
     let text = build.print();
     assert!(text.contains("background") && text.contains("% of the work"), "{text}");
@@ -289,7 +289,7 @@ fn the_progress_of_several_forests() {
     assert_eq!(models(&*(named("sequential").start)(&short).unwrap()), ["a vs later", "b vs later"]);
     assert_eq!(models(&*(named("hurdle").start)(&short).unwrap()), ["zero", "positive"]);
     let one = (named("probit").start)(&short).unwrap().progress(false);
-    assert_eq!((one.models, one.iterations.len(), one.num_iterations, one.num_iterations_per_model), (None, 2, 25, vec![25]));
+    assert_eq!((one.models, one.iterations.len(), one.num_iterations, one.num_iterations_by_model), (None, 2, 25, vec![25]));
 }
 
 #[test]

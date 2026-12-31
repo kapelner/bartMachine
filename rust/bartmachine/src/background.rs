@@ -55,10 +55,10 @@ pub struct BuildProgress {
     /// those for the second one, ...
     pub iterations: Vec<usize>,
     /// How many each will do; with several models the sum of
-    /// [`num_iterations_per_model`](BuildProgress#structfield.num_iterations_per_model)
+    /// [`num_iterations_by_model`](BuildProgress#structfield.num_iterations_by_model)
     pub num_iterations: usize,
     /// The same for every model: one number unless there are several models
-    pub num_iterations_per_model: Vec<usize>,
+    pub num_iterations_by_model: Vec<usize>,
     /// The names of the models that belong together, if there are several: propensity scores and outcome, the types of event, the two parts of a hurdle model, or the binary
     /// models of [`MulticlassMethod::Sequential`](crate::MulticlassMethod::Sequential)
     pub models: Option<Vec<String>>,
@@ -207,11 +207,11 @@ impl<M> BartMachineBuild<M> {
         let count = |name: &str| number(name) as usize;
         let counts = |name: &str| values(name).iter().map(|&n| n as usize).collect::<Vec<_>>();
         let some = |texts: Vec<String>| Some(texts).filter(|t| !t.is_empty());
-        let num_iterations_per_model = counts("num_iterations");
+        let num_iterations_by_model = counts("num_iterations");
         Ok(BuildProgress {
             iterations: counts("iterations"),
-            num_iterations: num_iterations_per_model.iter().sum(),
-            num_iterations_per_model,
+            num_iterations: num_iterations_by_model.iter().sum(),
+            num_iterations_by_model,
             models: some(raw.texts("models")),
             cross_validated: known("cross_validated"),
             num_samples_completed: count("num_samples_completed"),
