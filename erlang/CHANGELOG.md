@@ -16,6 +16,7 @@ Added since the first draft:
 
 - Models built in the background, as in R: `wait => false` of `bart_machine/3`, `bart_machine_extended/3` and `bart_machine_ordinal/4` gives a build at once. `bart_machine_progress/1` tells
   how far it is, `bart_machine_stop/1` ends it early with the draws that there are, and `bart_machine_wait/1` gives the model.
+- The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summary_values` has the number, `sampling_error`.
 - R's checks of fitted models: `check_calibration/2,3`, `log_predictive_density/2,3`, `check_posterior_predictive/2,3` (with functions of yours as `statistics`),
   `check_survival_predictions/2,3`, `check_causal_assumptions/2,3`, `check_systematic_error_regions/2,3` and `check_extrapolation/3,4`, of every kind of model that R
   has them for. The maps they return have R's tables, `text` (what R prints: `print/1`, or `check_text/2` with other digits) and R's plots, which

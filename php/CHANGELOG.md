@@ -10,6 +10,7 @@ The first release, with the engine of bartMachine 2.4 and its model file. Versio
 
 - Models built in the background, as in R: `wait: false` of `Bart::bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` returns a `BartMachineBuild` at once. Its
   `bartMachineProgress` tells how far it is, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` returns the model.
+- The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summaryValues()` has the number, `sampling_error`.
 - R's checks of fitted models, as methods of every class of models (the trait `ModelChecks`): `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive` (its `statistics` may be
   functions), `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation`. A `ModelCheck` has R's tables as lists of rows, R's text (`echo $check`,
   `text($digits)`) and R's plots (`figure` or `figures`, and `plot()`).

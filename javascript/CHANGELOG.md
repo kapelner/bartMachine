@@ -7,6 +7,7 @@ engine of 2.4, gives the same results for a given seed and reads and writes R 2.
 
 - Models built in the background, as in R, in Node: `wait: false` of `bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` gives a `BartMachineBuild` at once. Its
   `bartMachineProgress` tells how far it is, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` gives the model. WebAssembly has no threads for it.
+- The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summaryValues()` has the number, `sampling_error`.
 - R's checks of fitted models, as methods of every class of models: `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive` (its `statistics` may be functions),
   `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation`. A `ModelCheck` has R's tables as arrays of records, R's text (`text(digits)`,
   `String()`) and R's plots (`figure` or `figures`, and `plot()`).

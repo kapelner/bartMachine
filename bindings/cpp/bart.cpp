@@ -13,6 +13,7 @@
 #include "bart_heteroskedasticity.h"
 #include "bart_independence.h"
 #include "bart_kernels.h"
+#include "bart_math.h"
 #include "bart_model.h"
 #include "bart_model_file.h"
 #include "bart_multiclass.h"
@@ -230,6 +231,7 @@ struct BartModel::Data {
   // their numbers; null: a loaded model
   std::shared_ptr<const internal::RowsOfTable> rows_of_f_;
   std::vector<int> row_numbers_of_f_;
+  double var_y_ = NaN;                // the variance of the response as it was modelled (of a classification 1 or 0), for the sampling error of the summary
   double build_seconds_ = NaN;
   PriorVariance prior_variance_;      // how the prior of sigma^2 is set from the data, for models of other data
   double sig_sq_est_ = NaN;           // the estimate of sigma^2 the prior is set from, on the scale of y
@@ -295,6 +297,7 @@ struct ModelAssembly {
     m.mh_record_ = std::move(result.mh_record);
     m.num_leaves_record_ = std::move(result.num_leaves);
     m.num_rows_ = problem.table.n;
+    m.var_y_ = sample_variance(problem.data.y.data(), static_cast<int>(problem.data.y.size()));
     m.num_threads_ = std::max(1, num_threads);
     m.chains_follow_threads_ = options.num_chains <= 0;
     m.build_seconds_ = build_seconds;
@@ -386,23 +389,25 @@ struct ModelAssembly {
     f.kept_sigsqs = m.kept_sigsqs_;
     return f;
   }
-  // The largest split R-hat of f(x) at the rows of the training data that R's bart_machine_convergence_diagnostics() checks by default, which R's
-  // summary() reports; NaN with a reason if there is none
-  struct RhatOfF {
-    double rhat = NaN;
+  // What R's summary() reports of the chains (convergence_summary_stats()), from the draws of f(x) at the rows of the training data that R's
+  // bart_machine_convergence_diagnostics() checks by default: the largest split R-hat, and the sampling error of the mean prediction as a share of the variance
+  // of the response; each NaN with a reason if there is none
+  struct ChainsOfF {
+    double rhat = NaN, sampling_error = NaN;
     int num_rows = 0, num_chains = 0;
-    std::string reason;
+    std::string reason, sampling_error_reason;
   };
-  static RhatOfF rhat_of_f(const BartModel& model, const BartModel::DrawsAt& f_draws) {
+  static ChainsOfF chains_of_f(const BartModel& model, const BartModel::DrawsAt& f_draws) {
     const BartModel::Data& m = *model.data_;
-    RhatOfF out;
+    ChainsOfF out;
     if (m.num_iterations_ == 0 || m.rows_of_f_ == nullptr) {
-      out.reason = "a loaded model has no training data";
+      out.reason = out.sampling_error_reason = "a loaded model has no training data";
       return out;
     }
     try {
       const internal::KeptLayout layout = internal::kept_layout(m.spec_.num_samples, m.spec_.num_chains);
-      for (const internal::Quantity& q : internal::f_at_rows(f_draws(m.rows_of_f_->table()), m.scale_.classification, m.row_numbers_of_f_, layout)) {
+      const std::vector<double> draws = f_draws(m.rows_of_f_->table());
+      for (const internal::Quantity& q : internal::f_at_rows(draws, m.scale_.classification, m.row_numbers_of_f_, layout)) {
         const double rhat = bart::convergence(q.draws.data(), q.length, static_cast<int>(q.chains.size())).rhat;
         if (!std::isnan(rhat) && !(out.rhat >= rhat)) {
           out.rhat = rhat;
@@ -411,13 +416,26 @@ struct ModelAssembly {
       out.num_rows = static_cast<int>(m.row_numbers_of_f_.size());
       out.num_chains = static_cast<int>(layout.chains.size());
       if (std::isnan(out.rhat)) {
-        out.reason = "too few draws per chain";
+        out.reason = out.sampling_error_reason = "too few draws per chain";
+        return out;
+      }
+      if (!m.censored_) {
+        std::vector<const double*> of_chains;
+        for (int c : layout.chains) {
+          of_chains.push_back(draws.data() + static_cast<std::size_t>(c) * layout.share * out.num_rows);
+        }
+        out.sampling_error = sampling_error_of_mean(of_chains, layout.length, out.num_rows, m.var_y_);
+      }
+      if (std::isnan(out.sampling_error)) {
+        out.sampling_error_reason = m.censored_          ? "the variance of a censored response is not known"
+                                    : out.num_chains < 2 ? "one chain cannot show it: see num_chains"
+                                                         : "y does not vary";
       }
     } catch (const Interrupted&) {
       throw;
     } catch (const std::exception& e) {
-      out.rhat = NaN;
-      out.reason = e.what();
+      out.rhat = out.sampling_error = NaN;
+      out.reason = out.sampling_error_reason = e.what();
     }
     return out;
   }
@@ -847,6 +865,22 @@ std::string fixed(double x, int digits) {
   return buffer;
 }
 
+// R's format(signif(x, digits), scientific = FALSE): these significant digits without zeros at the end, never with an exponent
+std::string signif_fixed(double x, int digits) {
+  char buffer[400];
+  std::snprintf(buffer, sizeof buffer, "%.*e", digits - 1, std::strtod(internal::r_signif(x, digits).c_str(), nullptr));
+  const int exponent = std::atoi(std::strchr(buffer, 'e') + 1);
+  std::snprintf(buffer, sizeof buffer, "%.*f", std::max(0, digits - 1 - exponent), std::strtod(buffer, nullptr));
+  std::string out = buffer;
+  if (out.find('.') != std::string::npos) {
+    out.erase(out.find_last_not_of('0') + 1);
+    if (out.back() == '.') {
+      out.pop_back();
+    }
+  }
+  return out;
+}
+
 // The regularized incomplete beta function I_x(a, b), by the continued fraction of Lentz's method. This is an altered version of incbeta() of Lewis Van
 // Winkle (https://github.com/codeplea/incbeta): the order of the arguments, the tolerances, the number of steps and the values at the ends differ. The
 // notice of the original:
@@ -1098,7 +1132,7 @@ std::string BartModel::summary_with_f(const std::string& version, const std::vec
   const bool built_here = m.num_iterations_ > 0;
   std::string out = m.summary_of_build(version, classification ? "classification" : "regression");
   // the convergence line, as R's convergence_summary_line()
-  const ModelAssembly::RhatOfF f = ModelAssembly::rhat_of_f(*this, f_draws);
+  const ModelAssembly::ChainsOfF f = ModelAssembly::chains_of_f(*this, f_draws);
   const std::string convergence_line =
       std::isnan(f.rhat) ? "split R-hat for f(x): NA (" + f.reason + ")"
                          : "split R-hat for f(x), largest of " + std::to_string(f.num_rows) + " training rows: " + fixed(f.rhat, 3) + " (" +
@@ -1106,6 +1140,11 @@ std::string BartModel::summary_with_f(const std::string& version, const std::vec
                                (f.rhat <= 1.01 ? ""
                                 : m.censored_  ? "  > 1.01, common for BART: see bart_machine_convergence_diagnostics()"
                                                : "  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error");
+  // and the one below it, as R's sampling_error_line()
+  const std::string sampling_error_line =
+      "sampling error of the mean prediction: " +
+      (std::isnan(f.sampling_error) ? "NA (" + f.sampling_error_reason + ")"
+                                    : signif_fixed(f.sampling_error, 2) + " of the variance of y (" + std::to_string(f.num_chains) + " chains)");
   const std::string no_in_sample = built_here ? "\nno in-sample information available (use option run_in_sample = TRUE next time)\n"
                                               : "\nno in-sample information available (a model file does not keep it)\n";
   const int n = static_cast<int>(m.y_.size());
@@ -1120,7 +1159,7 @@ std::string BartModel::summary_with_f(const std::string& version, const std::vec
       out += "nonparametric errors: avg variance after burn-in: " + r_text(r_round(sigsq, 5)) + " with avg number of clusters: " +
              r_text(r_round(m.mean_num_clusters_, 1)) + " \n";
     }
-    out += convergence_line + " \n";
+    out += convergence_line + " \n" + sampling_error_line + " \n";
     if (n > 0 && !std::isnan(m.quantile_)) {
       const QuantileFitErrors e = quantile_fit_errors(m.y_.data(), m.in_sample_.data(), n, m.quantile_);
       out += "\nin-sample statistics:\n check loss = " + internal::r_signif(e.check_loss, 4) + " \n Pseudo-R1 = " + r_cat(r_round(e.pseudo_r1, 4)) +
@@ -1138,7 +1177,7 @@ std::string BartModel::summary_with_f(const std::string& version, const std::vec
       out += no_in_sample;
     }
   } else {
-    out += "\n" + convergence_line + "\n";
+    out += "\n" + convergence_line + "\n" + sampling_error_line + "\n";
     if (n > 0) {
       const ClassificationErrors e = classification_errors(m.y_.data(), m.in_sample_.data(), n, prob_rule);
       const std::string first = labels.empty() ? "1" : labels[0], second = labels.empty() ? "0" : labels[1];
@@ -4020,7 +4059,9 @@ Results BartModel::summary_values_with_f(double prob_rule, const DrawsAt& f_draw
   require(std::isfinite(prob_rule) && prob_rule > 0 && prob_rule < 1, "prob_rule must be between 0 and 1");
   Results out = m.summary_values_of_build();
   const auto put = [&](const char* name, double v) { out.push_back(cv_vector(name, {v})); };
-  put("rhat", ModelAssembly::rhat_of_f(*this, f_draws).rhat);
+  const ModelAssembly::ChainsOfF f = ModelAssembly::chains_of_f(*this, f_draws);
+  put("rhat", f.rhat);
+  put("sampling_error", f.sampling_error);
   const int n = static_cast<int>(m.y_.size());
   if (!m.scale_.classification) {
     if (std::isfinite(m.sig_sq_est_)) {
@@ -4071,7 +4112,7 @@ Results ExtendedModel::summary_values() const {
   if (!d.ordinal) {
     Results out = ModelAssembly::summary_values_with_f(d.trees, d.prob_rule, draws_of_f(d, ModelAssembly::num_threads(d.trees)));
     if (const double sd = own_variance_prior_sd(d); !std::isnan(sd)) {
-      const auto at = std::find_if(out.begin(), out.end(), [](const NamedArray& r) { return r.name == "rhat"; });
+      const auto at = std::find_if(out.begin(), out.end(), [](const NamedArray& r) { return r.name == "sampling_error"; });
       out.insert(at == out.end() ? at : at + 1, cv_vector("variance_prior_sd", {sd}));
     }
     return out;

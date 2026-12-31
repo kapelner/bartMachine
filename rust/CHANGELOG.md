@@ -17,6 +17,7 @@ Added since the first draft:
 
 - Models built in the background, R's `bartMachine(wait = FALSE)`: `Options::bart_machine_no_wait`, `bart_machine_extended_no_wait` and `bart_machine_ordinal_no_wait` return a
   `BartMachineBuild` at once. Its `bart_machine_progress` tells how far it is, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
+- The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summary_values` has the number, `sampling_error`.
 - R's checks of fitted models: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (with functions of yours, `Statistic::function`),
   `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`, methods of the kinds of model that each is for, with a
   struct of options each (`CalibrationOptions`, ...). The results have R's tables, print as R prints them (`text(digits)` for other digits) and have R's figures, which
