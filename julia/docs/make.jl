@@ -24,7 +24,9 @@ makedocs(;
     modules = [BartMachine],
     authors = "Adam Kapelner",
     pages = ["Home" => "index.md", "Guide" => "guide.md", "Plots" => "plots.md", "MLJ" => "mlj.md", "Vignette" => "vignette.md", "Reference" => "reference.md"],
-    format = Documenter.HTML(; prettyurls = get(ENV, "CI", "false") == "true", edit_link = nothing, repolink = "https://github.com/kapelner/bartMachine"),
+    # the reference and the vignette are one page each, which are longer than Documenter's default limits (200 KiB, and a warning from 100)
+    format = Documenter.HTML(; prettyurls = get(ENV, "CI", "false") == "true", edit_link = nothing, repolink = "https://github.com/kapelner/bartMachine",
+        size_threshold = 400 * 1024, size_threshold_warn = 300 * 1024),
     remotes = nothing,
     checkdocs = :exports,
     warnonly = false,

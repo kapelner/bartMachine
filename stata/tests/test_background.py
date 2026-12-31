@@ -281,7 +281,8 @@ def test_stopped_too_early_there_is_no_model_of_several_forests(stata):
         stata.ok(command, depvar=depvar, secondvar=second, indepvars="a b", factorvars="", options=f"num_trees(8) {THREADS} {own} num_samples({LONG}) num_burn_in({LONG}) name(none) nowait")
         stata.ok("stop", options="name(none)")
         result = stata.call("wait", options="name(none)")
-        assert result.rc == 198 and "propensity scores" in result.error, kind
+        # the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
+        assert result.rc == 198 and ("propensity scores" in result.error or (kind == "bcf" and "burn-in" in result.error)), kind
     stata.ok("drop", names="none")
 
 

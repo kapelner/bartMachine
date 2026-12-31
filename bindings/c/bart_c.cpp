@@ -479,7 +479,9 @@ std::vector<bart::AssumptionTest> tests_given(const int32_t* tests, int32_t num_
 
 }  // namespace
 
-extern "C" {
+// The functions of the interface have the C linkage that bart.h gives them. There must be no extern "C" { } around their definitions: it would also hold for the
+// functions of this file between them, which throw, and MSVC (/EHsc) takes it that a function with C linkage never does. It then leaves out the catch
+// of guarded() around their calls, and a wrong argument ends the program.
 
 const char* bart_last_error(void) { return last_error.c_str(); }
 
@@ -960,8 +962,6 @@ bart_status bart_select_variables_with_cutoffs(const bart_table* data, const dou
   });
 }
 
-}  // extern "C"
-
 namespace {
 
 template <class F>
@@ -994,8 +994,6 @@ const bart::plot::Figure& figure_of(const bart_figure* f) {
 }
 
 }  // namespace
-
-extern "C" {
 
 void bart_figure_free(bart_figure* figure) { delete figure; }
 
@@ -3022,8 +3020,6 @@ void bart_check_options_default(bart_check_options* o, size_t size) {
   }
 }
 
-}  // extern "C"
-
 namespace {
 
 constexpr std::size_t FIRST_SIZE_OF_CHECK_OPTIONS = offsetof(bart_check_options, num_sign_flips) + sizeof(int32_t);
@@ -3111,8 +3107,6 @@ const bart::Results& check_given(const bart_results* check) {
 
 }  // namespace
 
-extern "C" {
-
 bart_status bart_check_calibration(int32_t type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads, bart_progress progress,
                                    void* user, bart_results** out) {
   return checked_model(bart::check_calibration, type, model, training, options, num_threads, progress, user, out);
@@ -3165,8 +3159,6 @@ int32_t bart_num_check_figures(const bart_results* check) {
 bart_status bart_plot_check(const bart_results* check, int32_t which, bart_figure** out) {
   return make_figure(out, [&] { return bart::check_figure(check_given(check), which); });
 }
-
-}  // extern "C"
 
 #ifdef _WIN32
 // Last in this file, since the macros of windows.h get in the way of C++

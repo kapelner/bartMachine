@@ -117,8 +117,8 @@ def test_stopped_before_there_is_a_model_is_an_error():
         with pytest.raises(RuntimeError, match="burn-in"):
             build.bart_machine_wait()
         assert build.bart_machine_progress().failed is False
-    for fit in CAUSAL.values():
-        with pytest.raises(RuntimeError, match="propensity scores"):
+    for name, fit in CAUSAL.items():  # the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
+        with pytest.raises(RuntimeError, match="propensity scores" if name == "causal" else "propensity scores|burn-in"):
             fit(num_samples=LONG, num_burn_in=LONG, num_chains=1, wait=False).bart_machine_stop().bart_machine_wait()
     build = CAUSAL["bcf"](num_samples=10, num_burn_in=LONG, num_chains=1, wait=False)  # the scores are there, but the outcome model is in its burn-in
     until(build, lambda now: now.iterations[0, 1] > 0)

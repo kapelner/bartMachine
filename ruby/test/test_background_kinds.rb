@@ -106,9 +106,9 @@ class TestBackgroundKinds < Minitest::Test
       assert_match(/burn-in/, assert_raises(RuntimeError) { build.bart_machine_wait }.message)
       refute build.bart_machine_progress.failed
     end
-    CAUSAL.each_value do |make|
+    CAUSAL.each do |name, make| # the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
       build = make.call(num_samples: LONG, num_burn_in: LONG, num_chains: 1, wait: false).bart_machine_stop
-      assert_match(/propensity scores/, assert_raises(RuntimeError) { build.bart_machine_wait }.message)
+      assert_match(name == "causal" ? /propensity scores/ : /propensity scores|burn-in/, assert_raises(RuntimeError) { build.bart_machine_wait }.message)
     end
     build = CAUSAL["bcf"].call(num_samples: 10, num_burn_in: LONG, num_chains: 1, wait: false) # the scores are there, but the outcome model is in its burn-in
     until_progress(build) { |at| at.iterations[0][1].positive? }

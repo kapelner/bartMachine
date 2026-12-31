@@ -122,9 +122,9 @@ export function backgroundKindsSuite(name, bart) {
         await wrong(build.bartMachineWait(), /burn-in/, "FAILED");
         assert.equal(build.bartMachineProgress().failed, false);
       }
-      for (const make of Object.values(BACKGROUND_CAUSAL)) {
+      for (const [kind, make] of Object.entries(BACKGROUND_CAUSAL)) { // the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
         const build = await make(bart, { numSamples: LONG, numBurnIn: LONG, numChains: 1, wait: false });
-        await wrong(build.bartMachineStop().bartMachineWait(), /propensity scores/, "FAILED");
+        await wrong(build.bartMachineStop().bartMachineWait(), kind === "causal" ? /propensity scores/ : /propensity scores|burn-in/, "FAILED");
       }
       // the scores are there, but the outcome model is in its burn-in
       const build = await BACKGROUND_CAUSAL.bcf(bart, { numSamples: 10, numBurnIn: LONG, numChains: 1, wait: false });

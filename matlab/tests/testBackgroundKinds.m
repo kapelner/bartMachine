@@ -138,10 +138,11 @@ for i = 1:numel(fits)
     assert(~p.Failed);
 end
 [~, fits] = causal();
+messages = {'propensity scores', 'propensity scores|burn-in'};  % the scores of a Bayesian causal forest are there soon: it can be in its burn-in already
 for i = 1:2
     build = fits{i}({'NumSamples', long(), 'NumBurnIn', long(), 'NumChains', 1, 'Wait', false});
     bartMachineStop(build);
-    expectError(@() bartMachineWait(build), 'propensity scores', 'bartmachine:failed');
+    expectError(@() bartMachineWait(build), messages{i}, 'bartmachine:failed');
 end
 build = fits{2}({'NumSamples', 10, 'NumBurnIn', long(), 'NumChains', 1, 'Wait', false});  % the scores are there, but the outcome model is in its burn-in
 waitUntil(build, @(p) p.Iterations(1, 2) > 0);

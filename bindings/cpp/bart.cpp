@@ -35,7 +35,7 @@
 #include "bart_background.h"
 #include "bart_watch.h"
 
-#include <future>
+#include <condition_variable>
 #endif
 
 #include <algorithm>
@@ -46,6 +46,7 @@
 #include <cstring>
 #include <numeric>
 #include <optional>
+#include <utility>
 
 namespace bart {
 
@@ -4729,6 +4730,34 @@ const char* ModelBuild::stop_text(bool was_running) {
 #endif
 struct ModelBuild::State {
   using Clock = std::chrono::steady_clock;
+  // What the thread says once to the one that started it. Not std::promise: with MinGW that uses std::call_once(), which needs variables of the DLL of libstdc++ that
+  // other DLLs of its name lack (MSYS2's, and so Git's for Windows); a program that finds such a one first on the PATH does not start
+  class Answer {
+   public:
+    // error: null if all is well. Only the first call counts
+    void give(std::exception_ptr error) {
+      const std::lock_guard<std::mutex> lock(mutex_);  // while it notifies too, so that nobody who has seen the answer destroys this meanwhile
+      if (!given_) {
+        given_ = true;
+        error_ = std::move(error);
+        changed_.notify_all();
+      }
+    }
+    // Throws the error, if it is one
+    void wait() {
+      std::unique_lock<std::mutex> lock(mutex_);
+      changed_.wait(lock, [this] { return given_; });
+      if (error_) {
+        std::rethrow_exception(std::exchange(error_, nullptr));
+      }
+    }
+
+   private:
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    bool given_ = false;
+    std::exception_ptr error_;
+  };
   // What the thread does for the kinds of model that have no Problem; it has its own copy of what it was given, but for the table
   using Work = std::function<void(State&, const internal::Followed&)>;
 
@@ -4761,8 +4790,7 @@ struct ModelBuild::State {
   std::atomic<double> cross_validated{NaN};      // the share of a cross-validation that is done; NaN: there is none
   std::atomic<double> cross_validation_work{0};  // relative to that of the model after it; known before the first report
   // The start waits for this: the arguments are checked, or wrong (the thread's exception)
-  std::promise<void> checked;
-  bool is_checked = false;  // of the thread only
+  Answer checked;
 #ifndef _WIN32
   const pid_t process = getpid();
   bool elsewhere() const { return getpid() != process; }  // in a fork, which does not have the thread
@@ -4799,12 +4827,7 @@ struct ModelBuild::State {
     const std::lock_guard<std::mutex> lock(mutex);
     plan = std::move(p);
   }
-  void tell_checked() {
-    if (!is_checked) {
-      is_checked = true;
-      checked.set_value();
-    }
-  }
+  void tell_checked() { checked.give(nullptr); }
   void unless_given_up() const {
     if (given_up.load()) {
       throw std::runtime_error("given up");
@@ -4978,10 +5001,7 @@ struct ModelBuild::State {
         run(stop, report);
         tell_checked();
       } catch (...) {
-        if (!is_checked) {
-          is_checked = true;
-          checked.set_exception(std::current_exception());
-        }
+        checked.give(std::current_exception());
         throw;
       }
     });
@@ -5089,9 +5109,8 @@ class Builds {
 
 std::shared_ptr<ModelBuild::State> start_build(std::unique_ptr<ModelBuild::State> made) {
   ModelBuild::State* const s = made.get();
-  std::future<void> checked = s->checked.get_future();
   s->begin();
-  checked.get();  // throws what is wrong with the arguments
+  s->checked.wait();  // throws what is wrong with the arguments
   Builds::all().add(s);
   return std::shared_ptr<ModelBuild::State>(made.release(), [](ModelBuild::State* state) { Builds::all().let_go(state); });
 }
