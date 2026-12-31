@@ -37,6 +37,14 @@ public final class WrapperOptions {
         CHISQ
     }
 
+    /** The distribution of the counts of {@link Bart#bartMachineCount} (R's {@code family}). */
+    public enum CountFamily {
+        /** Poisson ({@code "poisson"}, the default). */
+        POISSON,
+        /** Negative binomial, for counts that vary more: the variance is mean + mean<sup>2</sup> / kappa ({@code "negative_binomial"}). */
+        NEGATIVE_BINOMIAL
+    }
+
     private static final long SIZE = Native.WRAPPER_OPTIONS.byteSize();
 
     /** A bart_wrapper_options without its pointers, which are set for a call. */
@@ -44,6 +52,7 @@ public final class WrapperOptions {
     private final double[] addedWeights;
     private final double[] propensityScores;
     private final String eventLevel;
+    private final double[] exposure;
 
     private WrapperOptions(Builder b) {
         values = Arena.ofAuto().allocate(Native.WRAPPER_OPTIONS);
@@ -51,6 +60,7 @@ public final class WrapperOptions {
         addedWeights = b.addedWeights;
         propensityScores = b.propensityScores;
         eventLevel = b.eventLevel;
+        exposure = b.exposure;
     }
 
     /**
@@ -73,7 +83,7 @@ public final class WrapperOptions {
             Native.WRAPPER_OPTIONS_DEFAULT.invokeExact(values, SIZE);
             return null;
         });
-        return new Builder(values, null, null, null);
+        return new Builder(values, null, null, null, null);
     }
 
     /**
@@ -84,7 +94,7 @@ public final class WrapperOptions {
     public Builder toBuilder() {
         MemorySegment copy = Arena.ofAuto().allocate(Native.WRAPPER_OPTIONS);
         copy.copyFrom(values);
-        return new Builder(copy, addedWeights, propensityScores, eventLevel);
+        return new Builder(copy, addedWeights, propensityScores, eventLevel, exposure);
     }
 
     private static long at(String name) {
@@ -105,7 +115,14 @@ public final class WrapperOptions {
         if (eventLevel != null) {
             w.set(ADDRESS, at("event_level"), arena.allocateFrom(eventLevel));
         }
+        if (exposure != null) {
+            w.set(ADDRESS, at("exposure"), arena.allocateFrom(JAVA_DOUBLE, exposure.length == 0 ? new double[1] : exposure));
+        }
         return w;
+    }
+
+    double[] exposure() {
+        return exposure;
     }
 
     double[] propensityScores() {
@@ -140,12 +157,14 @@ public final class WrapperOptions {
         private double[] addedWeights;
         private double[] propensityScores;
         private String eventLevel;
+        private double[] exposure;
 
-        private Builder(MemorySegment values, double[] addedWeights, double[] propensityScores, String eventLevel) {
+        private Builder(MemorySegment values, double[] addedWeights, double[] propensityScores, String eventLevel, double[] exposure) {
             this.values = values;
             this.addedWeights = addedWeights;
             this.propensityScores = propensityScores;
             this.eventLevel = eventLevel;
+            this.exposure = exposure;
         }
 
         private Builder set(String name, int value) {
@@ -240,6 +259,18 @@ public final class WrapperOptions {
         }
 
         /**
+         * Causal effects: the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+         * For observational studies with a numeric response and many covariates of which few are expected to matter; it cannot be combined with {@code sparse(false)} or
+         * {@code addedWeights}.
+         *
+         * @param sparseCovariatesOnly whether to use it; not by default
+         * @return this builder
+         */
+        public Builder sparseCovariatesOnly(boolean sparseCovariatesOnly) {
+            return set("sparse_covariates_only", sparseCovariatesOnly ? 1 : 0);
+        }
+
+        /**
          * Causal effects: for display, the level of a binary response that is coded 1.
          *
          * @param level the level
@@ -268,6 +299,51 @@ public final class WrapperOptions {
          */
         public Builder logTransform(boolean logTransform) {
             return set("log_transform", logTransform ? 1 : 0);
+        }
+
+        /**
+         * Counts: their distribution.
+         *
+         * @param family Poisson (the default) or negative binomial
+         * @return this builder
+         */
+        public Builder family(CountFamily family) {
+            return set("negative_binomial", family == CountFamily.NEGATIVE_BINOMIAL ? 1 : 0);
+        }
+
+        /**
+         * Counts: the exposure of every row, the time or the population that its count is of, which multiplies its mean; 1 each if not given.
+         *
+         * @param exposure a positive number per row, or null for 1 each
+         * @return this builder
+         */
+        public Builder exposure(double[] exposure) {
+            this.exposure = exposure == null ? null : exposure.clone();
+            return this;
+        }
+
+        /**
+         * Counts: the prior standard deviation of the logarithm of the rate; NaN (the default): from the counts and {@code k}.
+         *
+         * @param priorSd positive, or NaN
+         * @return this builder
+         */
+        public Builder priorSd(double priorSd) {
+            values.set(JAVA_DOUBLE, at("prior_sd"), priorSd);
+            return this;
+        }
+
+        /**
+         * Negative binomial counts: the prior of the dispersion, kappa / (1 + kappa) ~ Beta(first, second); 5 and 3 by default.
+         *
+         * @param first positive
+         * @param second positive
+         * @return this builder
+         */
+        public Builder dispersionPrior(double first, double second) {
+            values.set(JAVA_DOUBLE, at("dispersion_prior"), first);
+            values.set(JAVA_DOUBLE, at("dispersion_prior") + JAVA_DOUBLE.byteSize(), second);
+            return this;
         }
 
         /**

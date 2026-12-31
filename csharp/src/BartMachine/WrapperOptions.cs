@@ -23,6 +23,16 @@ public enum OverlapRule
     Chisq = 1,
 }
 
+/// <summary>The distribution of the counts of <see cref="Bart.BartMachineCount"/> (R's family).</summary>
+public enum CountFamily
+{
+    /// <summary>Poisson ("poisson", the default).</summary>
+    Poisson = 0,
+
+    /// <summary>Negative binomial, for counts that vary more: the variance is mean + mean^2 / kappa ("negative_binomial").</summary>
+    NegativeBinomial = 1,
+}
+
 /// <summary>
 /// The settings of a <see cref="WrapperModel"/> besides those of its fits (<see cref="BartOptions"/>). The defaults are the engine's; the engine checks the
 /// settings when a model is built. Each setting is for some kinds only and is ignored by the others.
@@ -32,6 +42,7 @@ public sealed unsafe record WrapperOptions
     private Native.WrapperOptions o;
     private double[]? addedWeights;
     private double[]? propensityScores;
+    private double[]? exposure;
 
     /// <summary>The engine's defaults.</summary>
     public WrapperOptions()
@@ -81,6 +92,12 @@ public sealed unsafe record WrapperOptions
     /// <summary>Causal effects: whether the flagged units are left out of the average effects.</summary>
     public bool ExcludeFlagged { get => o.ExcludeFlagged != 0; init => o.ExcludeFlagged = value ? 1 : 0; }
 
+    /// <summary>
+    /// Causal effects: the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+    /// For observational studies with a numeric response and many covariates of which few are expected to matter; it cannot be combined with <see cref="BartOptions.Sparse"/> false or <see cref="AddedWeights"/>.
+    /// </summary>
+    public bool SparseCovariatesOnly { get => o.SparseCovariatesOnly != 0; init => o.SparseCovariatesOnly = value ? 1 : 0; }
+
     /// <summary>Causal effects: for display, the level of a binary response that is coded 1. Null: none.</summary>
     public string? EventLevel { get; init; }
 
@@ -90,6 +107,22 @@ public sealed unsafe record WrapperOptions
     /// <summary>Hurdle: whether the positive part is modelled on the log scale.</summary>
     public bool LogTransform { get => o.LogTransform != 0; init => o.LogTransform = value ? 1 : 0; }
 
+    /// <summary>Counts: their distribution.</summary>
+    public CountFamily Family { get => (CountFamily)o.NegativeBinomial; init => o.NegativeBinomial = value == CountFamily.NegativeBinomial ? 1 : 0; }
+
+    /// <summary>Counts: the exposure of every row, a positive number, the time or the population that its count is of, which multiplies its mean. Null: 1 each.</summary>
+    public IReadOnlyList<double>? Exposure { get => exposure; init => exposure = value?.ToArray(); }
+
+    /// <summary>Counts: the prior standard deviation of the logarithm of the rate; NaN (the default): from the counts and k.</summary>
+    public double PriorSd { get => o.PriorSd; init => o.PriorSd = value; }
+
+    /// <summary>Negative binomial counts: the prior of the dispersion, kappa / (1 + kappa) ~ Beta(A, B); (5, 3) by default.</summary>
+    public (double A, double B) DispersionPrior
+    {
+        get => (o.DispersionPriorA, o.DispersionPriorB);
+        init => (o.DispersionPriorA, o.DispersionPriorB) = value;
+    }
+
     internal delegate void Use(Native.WrapperOptions* options);
 
     /// <summary>Makes the struct for a call.</summary>
@@ -98,13 +131,15 @@ public sealed unsafe record WrapperOptions
         Native.WrapperOptions options = o;
         byte[]? level = EventLevel == null ? null : System.Text.Encoding.UTF8.GetBytes(EventLevel + "\0");
         double[] none = [0];
-        fixed (double* weights = addedWeights?.Length > 0 ? addedWeights : none, scores = propensityScores?.Length > 0 ? propensityScores : none)
+        fixed (double* weights = addedWeights?.Length > 0 ? addedWeights : none, scores = propensityScores?.Length > 0 ? propensityScores : none,
+            exposures = exposure?.Length > 0 ? exposure : none)
         fixed (byte* text = level)
         {
             options.AddedWeights = addedWeights == null ? null : weights;
             options.NumAddedWeights = addedWeights?.Length ?? 0;
             options.PropensityScores = propensityScores == null ? null : scores;
             options.EventLevel = text;
+            options.Exposure = exposure == null ? null : exposures;
             use(&options);
         }
     }

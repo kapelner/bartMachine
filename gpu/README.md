@@ -40,7 +40,7 @@ processor's cores were faster at every size. `intel` uses it anyway.
 ## Packages that need only the GPU's driver
 
 `.github/workflows/gpu-libraries.yml` builds one package for each system: the library with AdaptiveCpp's runtime, LLVM and what they use, so that users
-compile nothing. A package works wherever it is unpacked, in all 14 languages, with `BARTMACHINE_GPU_LIBRARY` naming the library in it; its `README.txt`
+compile nothing. For NVIDIA's GPUs they also run a script in the package once (below). A package works wherever it is unpacked, in all 14 languages, with `BARTMACHINE_GPU_LIBRARY` naming the library in it; its `README.txt`
 is for users.
 
 | Package | GPUs | Needs |
@@ -52,14 +52,20 @@ is for users.
 - `build_adaptivecpp.sh PREFIX WORK` builds AdaptiveCpp for them (its head says where to run it), `get_cuda.py` fetches the parts of the CUDA toolkit that this
   needs, and `package_linux.sh`, `package_macos.sh` and `package_windows.sh` make the packages. They fail if a file needs a library that is
   neither in the package nor in the system.
+- **NVIDIA's two files are not in the packages**: the CUDA runtime (`libcudart.so.13`, `cudart64_13.dll`) and `libdevice.10.bc`. NVIDIA's license allows
+  applications to distribute them, but not clearly a library that is downloaded by itself or that also serves other GPUs, and it asks for an indemnity. So
+  `get_nvidia_files.sh` (Linux) or `get_nvidia_files.cmd` (Windows, which starts the `.ps1`) in the package names the license, asks the user to accept it, downloads
+  NVIDIA's archives from NVIDIA (about 50 MB), checks their SHA-256 and puts the two files in place. Without them the package loads as well, but finds no GPU by
+  NVIDIA; those by Intel and AMD do not need them. The scripts that pack fail if the checksums are not those of the toolkit that AdaptiveCpp was built with: with
+  a new `VERSION` in `get_cuda.py`, change the versions and checksums in `get_nvidia_files.sh` and `.ps1` too.
 - **Without OpenMP.** AdaptiveCpp always has a part for the CPU, which bartMachine never uses. `no_openmp/omp.h` lets it be compiled without an OpenMP library,
   because two copies of LLVM's in one process, the package's and that of Python's scikit-learn for example, end it.
 - `check_package.py ENGINE PACKAGE` loads an unpacked package as a language does. It finds out whether everything is there, also on a machine without a GPU.
 - `Rscript test_from_R.R PACKAGE` compares the GPU's predictions with the CPU's from R. To try it on Windows before 2.3.0 is on CRAN, the workflow also keeps
   bartMachine for R on Windows (the artifacts `bartMachine-R-release-windows` and `bartMachine-R-devel-windows`), which installs without Rtools.
 - **A release**: the tag `gpu-v<version of the engine>` makes a draft of a GitHub release with the three packages. Before publishing it, run
-  `test_gpu "[real]"` (below) with the Linux and the Windows package on machines with such GPUs, as GitHub's have none, and read NVIDIA's license, which the
-  first two contain.
+  `test_gpu "[real]"` (below) with the Linux and the Windows package on machines with such GPUs, as GitHub's have none, after
+  `get_nvidia_files` in each.
 
 ## When the CPU is used
 

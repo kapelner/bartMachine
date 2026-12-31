@@ -111,6 +111,25 @@ def test_sparse_is_off_by_default_for_causal_effects_only(stata, tmp_path):
         assert saved(kind, "") == saved(kind, by_default) != saved(kind, other)
 
 
+def test_the_sparse_prior_for_the_covariates_only(stata, tmp_path):
+    stata.set_data(wrapper_data())
+    given = stata_options(WRAPPERS / "options.txt")
+    fit = dict(depvar="y", secondvar="treatment", indepvars="x1 x2 g", factorvars="g", m_results="__res")
+    unset = " ".join(w for w in given.split() if w != "sparse")
+    for options in (given, unset):  # sparse need not be given
+        stata.ok("causal", options=f"{options} sparse_covariates_only", **fit)
+        (tmp_path / "s.bart").unlink(missing_ok=True)
+        stata.ok("save", model="bartmachine", file=str(tmp_path / "s.bart"), options="")
+        assert (tmp_path / "s.bart").read_bytes() == (WRAPPERS / "causal_sparse_covariates_only.bart").read_bytes()
+    stata.set_data(wrapper_data(), touse=[1] * 10 + [0] * 70)
+    stata.ok("use", file=str(WRAPPERS / "causal_sparse_covariates_only.bart"), options="name(loaded)", m_results="__res")
+    stata.ok("predict", model="loaded", newvars="p", options="cate level(95)")
+    assert stata.column("p")[:10] == expected(WRAPPERS / "causal_sparse_covariates_only_predictions.txt")["effects.cate_mean"]
+    stata.set_data(wrapper_data())
+    refused = stata.call("causal", options=f"{unset} nosparse sparse_covariates_only", **fit)
+    assert refused.rc == 198 and "cannot be combined with sparse = FALSE" in refused.shown + refused.error
+
+
 def test_the_estimates_of_a_causal_model_and_the_grid_of_a_survival_model(stata):
     stata.set_data(wrapper_data())
     stata.ok("causal", depvar="y", secondvar="treatment", indepvars="x1 x2 g", factorvars="g", options=stata_options(WRAPPERS / "options.txt"),

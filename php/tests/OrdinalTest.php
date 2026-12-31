@@ -72,7 +72,7 @@ final class OrdinalTest extends TestCase
         };
     }
 
-    /** The settings of the reference cv, cv_more, random, halving, bayesopt or cv_random (that of the messages). */
+    /** The settings of the reference cv, cv_more, random, halving, bayesopt, cv_flags or cv_random (that of the messages). */
     private static function tuning(string $name, string $what): CvOptions
     {
         $more = in_array($what, ['cv_more', 'cv_random'], true);
@@ -85,7 +85,8 @@ final class OrdinalTest extends TestCase
                 'cv_random' => 3,
                 'random', 'halving', 'bayesopt' => 4,
                 default => null,
-            }, cvChainShare: $what === 'cv_more' ? 0.5 : null);
+            }, cvChainShare: $what === 'cv_more' ? 0.5 : null,
+            sampleKCvs: $what === 'cv_flags' && $name !== 'cloglog' ? [false, true] : null, sparseCvs: $what === 'cv_flags' ? [true, false] : null);
     }
 
     private function same(string $what, array $values): void
@@ -134,7 +135,7 @@ final class OrdinalTest extends TestCase
         $this->same('k_fold.phat', self::numbers($r->probabilities[1]));
         self::assertSame($r->logLoss, $r->oosError);
 
-        foreach (['cv', 'cv_more', 'random', 'halving', 'bayesopt'] as $what) {
+        foreach (['cv', 'cv_more', 'random', 'halving', 'bayesopt', 'cv_flags'] as $what) {
             $fit = Bart::bartMachineCV($x, $y, $options, self::tuning($name, $what), ...$given, numThreads: 2);
             self::assertSame(ModelKind::Ordinal, $fit->model->kind);
             $this->same("$what.prediction", $fit->model->predict(self::$nine, numThreads: 2)->values('class_probs'));
@@ -153,7 +154,7 @@ final class OrdinalTest extends TestCase
             [$what, $text] = explode("\n", $part, 2);
             $texts[$what] = rtrim($text, "\n");
         }
-        foreach (['cv', 'cv_random'] as $what) {
+        foreach (['cv', 'cv_random', 'cv_flags'] as $what) {
             ob_start();
             Bart::bartMachineCV($x, $y, $options, self::tuning($name, $what), ...$given, numThreads: 2, verbose: true);
             $said = preg_grep('/^  bartMachine CV/', explode("\n", ob_get_clean()));

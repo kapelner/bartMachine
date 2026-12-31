@@ -1,0 +1,48 @@
+== regions.regression
+x1 <= 0.2999
+x1 > 0.2999 & x1 <= 0.4791
+x1 > 0.4791
+== regions.class
+x2 > 0.09755 & x1 <= 0.5022
+x2 <= 0.09755
+x2 > 0.09755 & x1 > 0.5022
+== regions.poisson
+x2 <= 0.6621 & x1 > 0.593
+x2 > 0.6621 & x1 > 0.5538
+x2 > 0.6621 & x1 <= 0.5538
+x2 <= 0.6621 & x1 <= 0.593
+== regions.hurdle
+x1 <= 0.5022 & x2 > 0.2916
+x1 > 0.5022 & x2 > 0.6789
+x1 <= 0.5022 & x2 <= 0.2916
+x1 > 0.5022 & x2 <= 0.6789
+== regions.deep
+x2 > 0.4876 & x1 <= 0.1696
+x2 <= 0.4876 & g_c = 0 & x1 <= 0.1718
+x2 > 0.4876 & x1 > 0.1696 & x1 <= 0.8506
+x2 <= 0.4876 & g_c = 0 & x1 > 0.1718
+x2 <= 0.4876 & g_c = 1
+x2 > 0.4876 & x1 > 0.8506
+== regions.elsewhere
+time > 0.5155 & time <= 0.722
+time <= 0.5155 & time > 0.2785
+time <= 0.2785
+time > 0.722
+== extrapolation.regression
+x1
+
+x2
+x1, x2
+
+== extrapolation.multiclass
+x1
+
+x2
+x1, x2
+
+== extrapolation.mixed
+x1
+
+x2
+x1, x2
+

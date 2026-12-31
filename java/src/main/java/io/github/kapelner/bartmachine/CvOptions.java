@@ -7,6 +7,7 @@ import static java.lang.foreign.ValueLayout.JAVA_INT;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemoryLayout.PathElement;
 import java.lang.foreign.MemorySegment;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -15,16 +16,23 @@ import java.util.Map;
  * which is R's. The engine checks them.
  */
 public final class CvOptions {
-    /** The error that a choice among classification models minimizes (R's {@code loss_function}); for regression it is always the RMSE. */
+    /** The error that a choice among settings minimizes (R's {@code loss_function}). */
     public enum Loss {
-        /** The Brier score (the default). */
+        /** The Brier score, the default of classification. For regression this and the next two mean that none is given. */
         BRIER,
         /** The mean negative log likelihood. */
         LOG,
         /** The share of rows whose class is predicted wrongly. */
         MISCLASSIFICATION,
         /** Of ordinal responses only, whose default it is: the ranked probability score, the sum over the cutpoints of the Brier scores of P(y &lt;= level). */
-        RPS
+        RPS,
+        /** Of regression only, whose default it is unless both values of {@link Builder#heteroskedasticCvs} are compared: the root mean squared error. */
+        RMSE,
+        /**
+         * Of regression only: minus the mean log predictive density of the held-out responses, on the scale of y. It judges the whole predictive
+         * distribution, so also the noise, not only the mean, and can have any sign.
+         */
+        LOG_DENSITY
     }
 
     /** How the settings are found. */
@@ -40,11 +48,14 @@ public final class CvOptions {
     }
 
     private static final long SIZE = Native.CV_OPTIONS.byteSize();
+    private static final String HETEROSKEDASTIC = "heteroskedastic_cvs";
 
     private final MemorySegment values;
     private final Map<String, Object> arrays; // int[] or double[] by the name of the pointer
     private final int[] folds;
     private final boolean lossGiven;
+    private final ExtendedOptions noise;
+    private final boolean variancePriorGiven;
 
     private CvOptions(Builder b) {
         values = Arena.ofAuto().allocate(Native.CV_OPTIONS);
@@ -52,6 +63,36 @@ public final class CvOptions {
         arrays = new LinkedHashMap<>(b.arrays);
         folds = b.folds;
         lossGiven = b.lossGiven;
+        noise = b.noise.build();
+        variancePriorGiven = b.variancePriorGiven;
+        if (b.heteroskedastic != null) {
+            if (arrays.containsKey(HETEROSKEDASTIC)) {
+                throw new IllegalArgumentException("give heteroskedasticCvs or heteroskedastic, not both");
+            }
+            if (b.heteroskedastic) {
+                arrays.put(HETEROSKEDASTIC, new int[] {1});
+                values.set(JAVA_INT, at("num_" + HETEROSKEDASTIC), 1);
+            }
+        }
+    }
+
+    /** Whether some of the models to try are heteroskedastic, and whether all are. */
+    boolean triesHeteroskedastic() {
+        return arrays.get(HETEROSKEDASTIC) instanceof int[] kinds && Arrays.stream(kinds).anyMatch(v -> v == 1);
+    }
+
+    /** Whether the prior of the variance was given, which the engine refuses without heteroskedastic models. */
+    boolean variancePriorGiven() {
+        return variancePriorGiven;
+    }
+
+    boolean onlyHeteroskedastic() {
+        return arrays.get(HETEROSKEDASTIC) instanceof int[] kinds && Arrays.stream(kinds).allMatch(v -> v == 1);
+    }
+
+    /** The bart_extended_options of those models: the number of trees of their variance. */
+    MemorySegment noiseForCall(int rows, Arena arena) {
+        return noise.forCall(null, rows, arena);
     }
 
     /**
@@ -108,6 +149,9 @@ public final class CvOptions {
     public static final class Builder {
         private final MemorySegment values;
         private final Map<String, Object> arrays = new LinkedHashMap<>();
+        private final ExtendedOptions.Builder noise = ExtendedOptions.builder();
+        private Boolean heteroskedastic;
+        private boolean variancePriorGiven;
         private boolean lossGiven;
         private int[] folds;
 
@@ -135,7 +179,7 @@ public final class CvOptions {
         }
 
         /**
-         * The values of {@code k} (by default 2, 3 and 5 for regression and 0.5, 1 and 2 for classification, or only 2 if k is drawn).
+         * The values of {@code k} (by default 2, 3 and 5 for regression and 0.5, 1 and 2 for classification (1, 2 and 3.5 for LOGIT), or only 2 if k is drawn).
          *
          * @param k the values
          * @return this builder
@@ -184,6 +228,82 @@ public final class CvOptions {
         }
 
         /**
+         * {@code false, true} compares a k that is drawn with the trees with the fixed values of k: one more setting for each combination of the others
+         * (by default, whether it is drawn is that of the {@link BartOptions}). Not for multiclass models.
+         *
+         * @param sampleK the values
+         * @return this builder
+         */
+        public Builder sampleKCvs(boolean... sampleK) {
+            return array("sample_k_cvs", "num_sample_k_cvs", zeroOrOne(sampleK), sampleK.length);
+        }
+
+        /**
+         * {@code true, false} compares models with and without the sparse prior, twice the grid (by default that of the {@link BartOptions}). Not for
+         * multiclass models.
+         *
+         * @param sparse the values
+         * @return this builder
+         */
+        public Builder sparseCvs(boolean... sparse) {
+            return array("sparse_cvs", "num_sparse_cvs", zeroOrOne(sparse), sparse.length);
+        }
+
+        /**
+         * {@code false, true} compares regressions with a constant variance of the noise with heteroskedastic ones, by {@link Loss#LOG_DENSITY} unless
+         * {@link #lossFunction} says otherwise. nu and q have no effect on a heteroskedastic model, so only the first pair is tried with it.
+         *
+         * @param heteroskedastic the values
+         * @return this builder
+         */
+        public Builder heteroskedasticCvs(boolean... heteroskedastic) {
+            return array(HETEROSKEDASTIC, "num_" + HETEROSKEDASTIC, zeroOrOne(heteroskedastic), heteroskedastic.length);
+        }
+
+        /**
+         * Whether all models to try have a noise whose standard deviation depends on the predictors, as in {@link ExtendedOptions}. Regression only; not
+         * together with {@link #heteroskedasticCvs}.
+         *
+         * @param heteroskedastic yes or no
+         * @return this builder
+         */
+        public Builder heteroskedastic(boolean heteroskedastic) {
+            this.heteroskedastic = heteroskedastic;
+            return this;
+        }
+
+        /**
+         * The number of trees of the forest of the variance of the heteroskedastic models (50).
+         *
+         * @param numVarianceTrees at least 1
+         * @return this builder
+         */
+        public Builder numVarianceTrees(int numVarianceTrees) {
+            noise.numVarianceTrees(numVarianceTrees);
+            return this;
+        }
+
+        /**
+         * The prior of that forest, {@link ExtendedOptions.Builder#variancePriorSd} (1.5). Only if some of the models to try are heteroskedastic.
+         *
+         * @param variancePriorSd from 0.01 to 10
+         * @return this builder
+         */
+        public Builder variancePriorSd(double variancePriorSd) {
+            noise.variancePriorSd(variancePriorSd);
+            variancePriorGiven = true;
+            return this;
+        }
+
+        private static int[] zeroOrOne(boolean[] values) {
+            int[] out = new int[values.length];
+            for (int i = 0; i < out.length; i++) {
+                out[i] = values[i] ? 1 : 0;
+            }
+            return out;
+        }
+
+        /**
          * The number of random folds, which follow from the seed (5).
          *
          * @param kFolds at least 2
@@ -207,7 +327,8 @@ public final class CvOptions {
         }
 
         /**
-         * The error to minimize, for classification.
+         * The error to minimize: for classification the Brier score by default, for regression the RMSE, or the log density where
+         * {@link #heteroskedasticCvs} has both values.
          *
          * @param lossFunction the kind of error
          * @return this builder

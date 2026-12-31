@@ -64,7 +64,7 @@ let classifier = options.bart_machine(&train, Response::target_class(&label[..15
 let p_high = classifier.predict(&test)?;
 assert!(p_high.iter().all(|p| (0.0..=1.0).contains(p)));
 println!("{:?}", classifier.predict_class(&test, 0.5)?);
-// more than two classes: a multiclass model, rows x classes of probabilities
+// more than two classes: a multiclass model, rows x classes of probabilities; its multiclass method logit is multinomial logistic regression
 let level: Vec<&str> = x1.iter().map(|v| ["low", "mid", "high"][(3.0 * v) as usize]).collect();
 let multi = options.clone().num_trees(20).bart_machine_multiclass(&train, &level[..150], &MulticlassOptions::new())?;
 let p = multi.predict(&test)?;
@@ -224,6 +224,10 @@ let ordinal = options.bart_machine_ordinal(&train, &level[..150], &["low", "mid"
 println!("{:?}", ordinal.predict_class(&test, 0.5)?);
 let unequal = options.bart_machine_extended(&train, y_train, &ExtendedOptions::new().heteroskedastic(true))?;    // noise that depends on the predictors
 assert_eq!(unequal.bart_machine_get_sd_posterior(&test)?.num_rows(), 50);                           // the draws of its standard deviation
+let q90 = options.clone().quantile(0.9).bart_machine_extended(&train, y_train, &ExtendedOptions::new())?;    // not the mean of y; k is 5 by default here
+assert!(q90.bart_predict_for_test_data(&test, y_test)?.errors.check_loss > 0.0);                 // instead of the RMSE; no prediction intervals
+let free = options.clone().nonparametric_errors(true).bart_machine_extended(&train, y_train, &ExtendedOptions::new())?;    // errors of any distribution
+assert_eq!(free.get_error_density(None, 0.95)?["density"].values.len(), 201);                       // at "grid"; the prediction intervals are of it too
 ```
 
 ## 13. Bayesian causal forests
@@ -232,4 +236,33 @@ assert_eq!(unequal.bart_machine_get_sd_posterior(&test)?.num_rows(), 50);       
 let forest = Options::for_bcf().num_trees(50).num_burn_in(250).seed(1).bart_machine_bcf(&all, &z, &y_obs, &BcfOptions::new())?;    // R's bart_machine_bcf
 println!("{}\n{:?}", forest.summary()?, forest.summary_values()?["estimates"].to_matrix());    // ATE, ATT, ATC by mean, sd, lower, upper
 assert_eq!(forest.bcf_effects(&test, None, 0.95)?["cate_mean"].values.len(), 50);
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```rust
+let years: Vec<f64> = (0..n).map(|_| 1.0 + 3.0 * rng.uniform()).collect();        // the exposure: the time, or the population, of a count
+let claims: Vec<f64> = (0..n).map(|i| (years[i] * (x1[i] + x2[i]).exp() + rng.uniform()).floor()).collect();
+let own = WrapperOptions::new().family(CountFamily::NegativeBinomial).exposure(years[..150].to_vec());
+let counts = options.bart_machine_count(&train, &claims[..150], &own)?;
+let prediction = counts.predict_count(&test, Some(&[10.0]), 0.95, false)?;       // of a new count over 10 years: mean, lower, upper, pi_lower, ...
+assert!(prediction["mean"].values.iter().zip(&prediction["pi_upper"].values).all(|(mean, upper)| mean <= upper));
+```
+
+## 15. Is the model any good? R's checks of a fitted model
+
+```rust
+let calibration = fit.check_calibration(&train, &CalibrationOptions::new().new_data(&test).new_y(y_test))?;    // without new data: cross-validation
+println!("{calibration}");                                                  // R's text; small p-values: the prediction intervals are wrong
+let density = fit.log_predictive_density(&train, &LogPredictiveDensityOptions::new().new_data(&test).new_y(y_test))?;    // larger is better
+let largest = Statistic::function("largest", |y| y.iter().copied().fold(f64::MIN, f64::max));                   // a statistic of your own
+let simulated = fit.check_posterior_predictive(&train, &PosteriorPredictiveOptions::new().statistics(["mean".into(), largest]).num_draws(200))?;
+let regions = fit.check_systematic_error_regions(&train, &SystematicErrorRegionsOptions::new().new_data(&test).new_y(y_test))?;
+let far = fit.check_extrapolation(&train, &test, &ExtrapolationOptions::new())?;                 // far.table.flagged: rows unlike the training data
+println!("{density}\n{simulated}\n{regions}\n{:?}", far.table.flagged);
+let new = SurvivalPredictionsOptions::new().new_data(&all).new_time(obs_time.clone()).new_event(event.clone());    // better: data not used for the fit
+println!("{}", survival.check_survival_predictions(&all, &new)?);                                // Brier score, risk groups, curves
+let of_effects = causal.check_causal_assumptions(&all, &CausalAssumptionsOptions::new().propensity(CheckedPropensity::Model))?;
+println!("{of_effects}");                                                   // overlap, balance, sensitivity to an unobserved confounder
+assert!(calibration.figure.is_some() && of_effects.figures.is_some());      // R's plots, as Figure
 ```

@@ -10,7 +10,8 @@ covariates, 20% lower with 100 over all effect sizes. It met all five rules on t
 default has 0.920. See "Results".
 
 **The second study** (binary responses and real covariates, at the end) had a rule of its own for an option that is off by default: `exempt_u_ps` meets it for continuous responses, with an RMSE of the ATE 14% lower on real
-covariates with 58 and 99 columns, and does not meet it for binary ones, where it does no harm but gains less than 1% there. Today's default stays.
+covariates with 58 and 99 columns, and does not meet it for binary ones, where it does no harm but gains less than 1% there. Today's default stays. **The user then
+decided for the option: it is `sparse_covariates_only` of `bart_machine_causal()` since 2.4.0**, allowed for binary responses with a word of warning in the help.
 
 **The design and the rule below were written and committed (853e2b66) before any result was seen.**
 
@@ -163,8 +164,9 @@ Not covered: binary responses, other shares between 1 / (p + 2) and 0.2, correla
 
 ## The prototype and its checks
 
-`bart_machine_causal(..., sparse = TRUE, .fixed_split_shares = c(treatment = , propensity_score = ))`: an internal argument, in no help page, that may change or go. In the engine
-`Settings::fixed_split_probs`, one number per column, empty by default. The language packages and the model file know nothing of it.
+The studies were run with a prototype whose internal argument took any shares: `bart_machine_causal(..., sparse = TRUE, .fixed_split_shares = c(treatment = , propensity_score = ))`
+(commit 054bcfe5; `run_study.R`, `run_study2.R` and `nsw.R` need that version). Since 2.4.0 `exempt_u_ps` is the option `sparse_covariates_only = TRUE` in R and all other languages, and the argument of the
+prototype is gone. In the engine it is `Settings::fixed_split_probs`, one number per column, empty by default.
 
 `exact_check.R` with `ONLY="exempt"` compares the sampler with an enumerated posterior in five cases: all agree (mean z^2 0.97 to 1.29, 18 runs of 200,000 draws). Three wrong versions of the conditional were made
 on purpose, and each fails: failed draws of the exempt columns taken as successes (mean z^2 217 to 901 in the three cases with two-valued predictors; the other two cases do not see it), `log s` instead of

@@ -31,14 +31,17 @@
 //   - Missing values: Options (MissingValues).
 //   - Which variables matter, and tests of them: [CovImportanceTest], [VarSelectionByPermute]; the early stop and the linearity test: [LinearityTest].
 //   - The trees and their nodes, and the model matrix: [Model.ExtractRawNodeData].
-//   - Cross-validation over a grid: [KFoldCv]; tuning by it, on a grid or by a search: [BartMachineCV], [BartMachineMulticlassCV].
+//   - Cross-validation over a grid: [KFoldCv], [KFoldCvExtended]; tuning by it, on a grid or by a search: [BartMachineCV], [BartMachineMulticlassCV].
 //   - R's messages and warnings: Options (Verbose), [FitMessages].
 //   - The assumptions about the noise: [Model.CheckAssumptionHomoskedasticity], [Model.CheckAssumptionIndependence], [Model.CheckAssumptionErrorNormality].
+//   - The checks of a fitted model: [Model.CheckCalibration], [Model.LogPredictiveDensity], [Model.CheckPosteriorPredictive], [Model.CheckSystematicErrorRegions],
+//     [Model.CheckExtrapolation], [WrapperModel.CheckSurvivalPredictions], [WrapperModel.CheckCausalAssumptions].
 //   - A model as numbers: [Model.SummaryValues], [Model.Glance], [Model.Tidy]; the effects of a causal model: [WrapperModel.Tidy], [WrapperModel.Augment].
 //   - Partial dependence: [Model.PdPlot].
 //   - Saving, and sharing models with other languages: [Model.BartMachineSave].
 //   - Stopping and progress: BartMachine (Context), Options (Progress).
-//   - Causal effects, survival, competing risks, recurrent events and hurdle models: [BartMachineCausal], [BartMachineSurvival], [BartMachineHurdle].
+//   - Building in the background: [BartMachineNoWait], [BartMachineExtendedNoWait], [BartMachineOrdinalNoWait], [BartMachineBuild].
+//   - Causal effects, survival, competing risks, recurrent events, hurdle models and counts: [BartMachineCausal], [BartMachineSurvival], [BartMachineHurdle], [BartMachineCount].
 //   - A linear part, random intercepts, censored and ordinal responses, unequal noise: [BartMachineExtended], [BartMachineOrdinal].
 //   - Bayesian causal forests: [BartMachineBcf].
 //   - Three or more classes: [BartMachineMulticlass]; what the features do: [MulticlassModel.PdPlot], [MulticlassModel.InvestigateVarImportance],
@@ -92,11 +95,11 @@
 //
 // # Models built on the fits
 //
-// The models of R's bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent() and
-// bart_machine_hurdle() are [BartMachineCausal], [BartMachineSurvival], [BartMachineCompetingRisks], [BartMachineRecurrent] and [BartMachineHurdle]. Each takes the covariates as a
+// The models of R's bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(), bart_machine_recurrent(),
+// bart_machine_hurdle() and bart_machine_count() are [BartMachineCausal], [BartMachineSurvival], [BartMachineCompetingRisks], [BartMachineRecurrent], [BartMachineHurdle] and [BartMachineCount]. Each takes the covariates as a
 // [Table], its responses, the [Options] of every forest it builds and [WrapperOptions] for what is its own, and gives a [WrapperModel]. Its
 // results are [Results]: named arrays, column-major, with their dimensions, by R's names (SummaryValues for what R's print() and $estimates show,
-// FitResults for what only fitting gives, PredictCausal, PredictSurvival, BartMachineHazardRatio, PredictRecurrent and PredictHurdle for predictions). A WrapperModel is saved as
+// FitResults for what only fitting gives, PredictCausal, PredictSurvival, BartMachineHazardRatio, PredictRecurrent, PredictHurdle and PredictCount for predictions). A WrapperModel is saved as
 // version 3 of the model file, which R's bart_machine_save() also writes and bart_machine_load() reads.
 //
 // # Three or more classes

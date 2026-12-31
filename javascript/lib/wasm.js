@@ -24,6 +24,9 @@ class CoreModel {
   free() {
     this.#model.delete();
   }
+  check(...args) {
+    return job(() => this.#model.check(...args));
+  }
   info() {
     return this.#model.info();
   }
@@ -134,6 +137,9 @@ class CoreWrapper {
   free() {
     this.#model.delete();
   }
+  check(...args) {
+    return job(() => this.#model.check(...args));
+  }
   info() {
     return this.#model.info();
   }
@@ -167,6 +173,9 @@ class CoreWrapper {
   hurdle(...args) {
     return job(() => this.#model.hurdle(...args));
   }
+  count(...args) {
+    return job(() => this.#model.count(...args));
+  }
 }
 
 // A multiclass model
@@ -177,6 +186,9 @@ class CoreMulticlass {
   }
   free() {
     this.#model.delete();
+  }
+  check(...args) {
+    return job(() => this.#model.check(...args));
   }
   info() {
     return this.#model.info();
@@ -231,6 +243,9 @@ class CoreExtended {
   free() {
     this.#model.delete();
   }
+  check(...args) {
+    return job(() => this.#model.check(...args));
+  }
   info() {
     return this.#model.info();
   }
@@ -251,6 +266,9 @@ class CoreExtended {
   }
   partial_dependence(...args) {
     return job(() => this.#model.partial_dependence(...args));
+  }
+  error_density(...args) {
+    return job(() => this.#model.error_density(...args));
   }
   linear_part() {
     return unwrap(this.#model.linear_part());
@@ -283,6 +301,9 @@ class CoreBcf {
   }
   free() {
     this.#model.delete();
+  }
+  check(...args) {
+    return job(() => this.#model.check(...args));
   }
   info() {
     return this.#model.info();
@@ -344,8 +365,16 @@ export function createWasmApi(module, io) {
       return { promise: done.promise.then((models) => Array.from(models, (model) => new CoreModel(model))), stop() {} };
     },
     k_fold_cv: (...args) => job(() => module.k_fold_cv(...args)),
+    regression_k_fold_cv: (...args) => job(() => module.regression_k_fold_cv(...args)),
     fit_cv: (...args) => chosen(job(() => module.fit_cv(...args)), CoreModel),
     fit_extended_cv: (...args) => chosen(job(() => module.fit_extended_cv(...args)), CoreExtended),
+    fit_regression_cv(...args) {
+      const done = job(() => module.fit_regression_cv(...args));
+      return {
+        promise: done.promise.then(([model, entries, said, extended]) => [new (extended ? CoreExtended : CoreModel)(model), entries, said, extended]),
+        stop() {},
+      };
+    },
     fit_multiclass_cv: (...args) => chosen(job(() => module.fit_multiclass_cv(...args)), CoreMulticlass),
     select_variables_cv: (...args) => job(() => module.select_variables_cv(...args)),
     fit_messages: (...args) => unwrap(module.fit_messages(...args)),
@@ -365,6 +394,7 @@ export function createWasmApi(module, io) {
     reduce: (x, n, m, ofRows, mean, skipNan) => unwrap(module.reduce(x, n, m, ofRows, mean, skipNan)),
     average_prediction: (models, table, rows, threads) => job(() => module.average_prediction(models.map((m) => m.raw()), table, rows, threads)),
     regression_errors: (y, prediction) => unwrap(module.regression_errors(y, prediction)),
+    quantile_errors: (y, prediction, quantile) => unwrap(module.quantile_errors(y, prediction, quantile)),
     classification_errors: (y, prob, probRule) => unwrap(module.classification_errors(y, prob, probRule)),
     default_wrapper_options: () => module.default_wrapper_options(),
     kind_of: (bytes) => unwrap(module.kind_of(bytes)),
@@ -373,6 +403,7 @@ export function createWasmApi(module, io) {
     fit_events: (...args) => fitted(job(() => module.fit_events(...args))),
     fit_recurrent: (...args) => fitted(job(() => module.fit_recurrent(...args))),
     fit_hurdle: (...args) => fitted(job(() => module.fit_hurdle(...args))),
+    fit_count: (...args) => fitted(job(() => module.fit_count(...args))),
     fit_multiclass(...args) {
       const done = job(() => module.fit_multiclass(...args));
       return { promise: done.promise.then((model) => new CoreMulticlass(model)), stop() {} };
@@ -387,6 +418,9 @@ export function createWasmApi(module, io) {
     fit_bcf: (...args) => fitted(job(() => module.fit_bcf(...args)), CoreBcf),
     deserialize_bcf: (bytes) => new CoreBcf(unwrap(module.deserialize_bcf(bytes))),
     multiclass_errors: (...args) => unwrap(module.multiclass_errors(...args)),
+    check_text: (results, digits) => unwrap(module.check_text(results, digits)),
+    check_figures: (results) => unwrap(module.check_figures(results)).map((f) => new CoreFigure(f)),
+    finish_posterior_predictive: (...args) => unwrap(module.finish_posterior_predictive(...args)),
     convergence_text: (results, maxRowsShown) => unwrap(module.convergence_text(results, maxRowsShown)),
     summary_with_held_out: (summary, heldOut) => unwrap(module.summary_with_held_out(summary, heldOut)),
     extended_fit_messages: (...args) => unwrap(module.extended_fit_messages(...args)),

@@ -26,11 +26,11 @@ func extendedTexts(t *testing.T) map[string]string {
 	return texts
 }
 
-var timeOfBuild = regexp.MustCompile(`built in [0-9.e-]+ secs`)
+var timeOfBuild = regexp.MustCompile(`built in [0-9.e-]+ secs on [0-9]+ cores?,`)
 
 func sameMasked(t *testing.T, name, got, want string) {
 	t.Helper()
-	sameText(t, name, strings.TrimRight(timeOfBuild.ReplaceAllString(got, "built in <time> secs"), "\n"), want)
+	sameText(t, name, strings.TrimRight(timeOfBuild.ReplaceAllString(got, "built in <time> secs on 2 cores,"), "\n"), want)
 }
 
 // wrapperRows are the predictors of the data at some rows, with the groups.
@@ -119,6 +119,26 @@ func TestModelsOfLogYAreRs(t *testing.T) {
 	r.same("tuned.mean", must(tuned.Model.Predict(background, firstOf(t, d, 9), 0.95, false))(t).Values("mean")...)
 	if !tuned.Model.IsLogResponse() || !slices.Equal(tuned.Folds, fold) {
 		t.Error(tuned.Model.Kind(), tuned.Folds)
+	}
+	cv := must(KFoldCvExtended(background, x, Values(y), log(2), noiseOfFive(), nil, Folds{FoldsVec: fold, KFolds: 3}, LogDensityLoss))(t)
+	r.same("cv_hetero.y_hat", cv.Data...)
+	r.same("cv_hetero.L1_err", cv.RegressionErrors[0].L1)
+	r.same("cv_hetero.L2_err", cv.RegressionErrors[0].L2)
+	r.same("cv_hetero.rmse", cv.RegressionErrors[0].RMSE)
+	r.same("cv_hetero.PseudoRsq", cv.RegressionErrors[0].PseudoRsq)
+	r.same("cv_hetero.log_density", cv.LogDensity...)
+	r.same("cv_hetero.pointwise_log_density", cv.PointwiseLogDensity.Data...)
+	noise := *grid
+	noise.HeteroskedasticCVs, noise.NumVarianceTrees = []bool{false, true}, 5
+	best := must(BartMachineExtendedCV(background, x, Values(y), log(2), &noise))(t)
+	stats = nil
+	for _, name := range []string{"k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic"} {
+		stats = append(stats, best.CVStats.Values(name)...)
+	}
+	r.same("tuned_hetero.stats", stats...)
+	r.same("tuned_hetero.mean", must(best.Model.Predict(background, firstOf(t, d, 9), 0.95, false))(t).Values("mean")...)
+	if !best.Model.IsLogResponse() || best.Model.IsHeteroskedastic() != (best.CVStats.Values("heteroskedastic")[0] == 1) {
+		t.Error(best.Model.Kind(), best.CVStats)
 	}
 	r.nothingIsLeft()
 
@@ -212,6 +232,9 @@ func TestExtendedModelsAreRs(t *testing.T) {
 		{"ordinal", KindOrdinal, levels, ordinal(func(e *ExtendedOptions) { e.LinearCovariates = x2 })},
 		{"ordinal_cloglog", KindOrdinal, levels, ordinal(func(e *ExtendedOptions) { e.OrdinalLink = CloglogLink })},
 		{"heteroskedastic", KindHeteroskedastic, nil, extended(Values(y), func(e *ExtendedOptions) { e.Heteroskedastic, e.NumVarianceTrees = true, 5 })},
+		{"heteroskedastic_prior", KindHeteroskedastic, nil, extended(Values(y), func(e *ExtendedOptions) {
+			e.Heteroskedastic, e.NumVarianceTrees, e.VariancePriorSD = true, 5, 0.5
+		})},
 		{"of_log", KindLogResponse, nil, ofLog(extended(Values(floats(t, d["time"])), func(*ExtendedOptions) {}))},
 		{"of_log_mixed", KindLogResponse, nil, ofLog(extended(Values(floats(t, d["time"])), func(e *ExtendedOptions) {
 			e.LinearCovariates, e.RandomIntercepts, e.Heteroskedastic, e.NumVarianceTrees = x2, "g", true, 5
@@ -260,7 +283,7 @@ func TestExtendedModelsAreRs(t *testing.T) {
 					t.Error("there are draws that were not asked for")
 				}
 				sd, err := m.BartMachineGetSdPosterior(background, rows)
-				heteroskedastic := c.name == "heteroskedastic" || c.name == "of_log_mixed"
+				heteroskedastic := c.kind == KindHeteroskedastic || c.name == "of_log_mixed"
 				if heteroskedastic {
 					r.same("sd_draws", must(sd, err)(t).Data...)
 				} else {
@@ -598,7 +621,8 @@ func TestMessagesOfTheOptionsOfAnExtendedFit(t *testing.T) {
 
 func TestNamesOfTheExtendedKinds(t *testing.T) {
 	for kind, name := range map[Kind]string{KindLinearPart: "linear_part", KindRandomIntercepts: "random_intercepts", KindOrdinal: "ordinal",
-		KindHeteroskedastic: "heteroskedastic", KindBCF: "bcf", KindCensored: "censored", KindLogResponse: "log_response"} {
+		KindHeteroskedastic: "heteroskedastic", KindBCF: "bcf", KindCensored: "censored", KindLogResponse: "log_response",
+		KindQuantile: "quantile", KindNonparametricErrors: "nonparametric_errors"} {
 		if kind.String() != name {
 			t.Errorf("%d is %q, not %q", int(kind), kind, name)
 		}

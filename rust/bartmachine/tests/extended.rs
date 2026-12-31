@@ -19,12 +19,12 @@ fn texts() -> HashMap<String, String> {
     all.split("\n== ").skip(1).map(part).collect()
 }
 
-/// A text with "built in <time> secs" for the time that the build took, without the last ends of line
+/// A text with "built in <time> secs on 2 cores," for the time that the build took and the cores it used (one without OpenMP), without the last ends of line
 fn masked(text: &str) -> String {
     let mut text = text.trim_end_matches('\n').to_string();
     if let Some(start) = text.find("built in ").map(|i| i + "built in ".len()) {
-        let end = start + text[start..].find(" secs").unwrap();
-        text.replace_range(start..end, "<time>");
+        let end = start + text[start..].find(',').unwrap();
+        text.replace_range(start..end, "<time> secs on 2 cores");
     }
     text
 }
@@ -266,6 +266,18 @@ fn heteroskedastic_noise() {
         assert!(model.is_heteroskedastic());
         Ok(model)
     });
+    let noise = ExtendedOptions::new().heteroskedastic(true).num_variance_trees(5);
+    extended("heteroskedastic_prior", Kind::Heteroskedastic, |run| run.bart_machine_extended(&x, &y, &noise.clone().variance_prior_sd(0.5)));
+    assert_eq!(noise.variance_prior_sd, 1.5);
+    for wrong in [0.0, 0.001, 11.0, f64::NAN] {
+        assert!(message(small().bart_machine_extended(&x, &y, &noise.clone().variance_prior_sd(wrong))).contains("between 0.01 and 10"));
+    }
+    let alone = ExtendedOptions::new().variance_prior_sd(0.5);
+    assert!(message(small().bart_machine_extended(&x, &y, &alone.clone().random_intercepts("g"))).contains("needs heteroskedastic"));
+    assert!(message(small().k_fold_cv_extended(&x, &y, &alone, &Grid::new(), &Folds::KFolds(3), Loss::Rmse)).contains("needs heteroskedastic"));
+    let cv = CvOptions::new().num_trees_cvs([5]).k_cvs([2.0]).variance_prior_sd(0.5);
+    assert!(message(small().bart_machine_cv(&x, &y, &cv)).contains("needs heteroskedastic"));
+    assert!(message(small().bart_machine_regression_cv(&x, &y, &cv)).contains("needs heteroskedastic"));
 }
 
 #[test]
@@ -299,6 +311,25 @@ fn models_of_the_logarithm_of_the_response() {
     expected.same("tuned.stats", &stats);
     expected.same("tuned.mean", &tuned.model.predict(&data.first(9), 0.95, false).unwrap()["mean"].values);
     assert_eq!(tuned.model.kind(), Kind::LogResponse);
+
+    let noise = ExtendedOptions::new().heteroskedastic(true).num_variance_trees(5);
+    let cv = of_log(2).k_fold_cv_extended(&x, &time, &noise, &Grid::new(), &grid.folds, Loss::LogDensity).unwrap();
+    let errors = &cv.regression_errors[0];
+    expected.same("cv_hetero.y_hat", cv.predictions.as_slice());
+    expected.same("cv_hetero.L1_err", &[errors.l1]);
+    expected.same("cv_hetero.L2_err", &[errors.l2]);
+    expected.same("cv_hetero.rmse", &[errors.rmse]);
+    expected.same("cv_hetero.PseudoRsq", &[errors.pseudo_rsq]);
+    expected.same("cv_hetero.log_density", &cv.log_density);
+    expected.same("cv_hetero.pointwise_log_density", cv.pointwise_log_density.as_ref().unwrap().as_slice());
+    let compared = grid.clone().heteroskedastic_cvs([false, true]).num_variance_trees(5);
+    let tuned = of_log(2).bart_machine_extended_cv(&x, &time, &compared).unwrap();
+    let columns = ["k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic"];
+    let stats: Vec<f64> = columns.iter().flat_map(|name| tuned.cv_stats[name].values.clone()).collect();
+    expected.same("tuned_hetero.stats", &stats);
+    expected.same("tuned_hetero.mean", &tuned.model.predict(&data.first(9), 0.95, false).unwrap()["mean"].values);
+    assert_eq!(tuned.model.kind(), Kind::LogResponse);
+    assert_eq!(tuned.model.is_heteroskedastic(), tuned.cv_stats["heteroskedastic"].values[0] == 1.0);
     expected.nothing_is_left();
 
     let parts = ExtendedOptions::new;
@@ -425,6 +456,6 @@ fn the_defaults_of_a_causal_forest_are_its_own() {
 
 #[test]
 fn the_kinds_have_the_names_of_the_engine() {
-    let kinds = [Kind::LinearPart, Kind::RandomIntercepts, Kind::Ordinal, Kind::Heteroskedastic, Kind::Bcf, Kind::Censored, Kind::LogResponse];
-    assert_eq!(kinds.map(Kind::name), ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response"]);
+    let kinds = [Kind::LinearPart, Kind::RandomIntercepts, Kind::Ordinal, Kind::Heteroskedastic, Kind::Bcf, Kind::Censored, Kind::LogResponse, Kind::Quantile];
+    assert_eq!(kinds.map(Kind::name), ["linear_part", "random_intercepts", "ordinal", "heteroskedastic", "bcf", "censored", "log_response", "quantile"]);
 }

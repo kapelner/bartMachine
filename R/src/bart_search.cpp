@@ -295,7 +295,7 @@ std::vector<int> next_candidates(GaussianProcess process, const std::vector<doub
 // The search
 
 std::vector<Trial> search(SearchMethod method, const std::vector<SearchRange>& ranges, int budget, std::int32_t seed,
-                          const SearchObjective& objective) {
+                          const SearchObjective& objective, bool log_errors) {
   for (const SearchRange& r : ranges) {
     if (!(r.low <= r.high) || (r.scale == SearchRange::Scale::log && !(r.low > 0)) || (r.scale == SearchRange::Scale::log_complement && !(r.high < 1))) {
       throw std::invalid_argument("a range of the search is empty or not allowed on its scale");
@@ -359,9 +359,9 @@ std::vector<Trial> search(SearchMethod method, const std::vector<SearchRange>& r
     while (static_cast<int>(trials.size()) < budget) {
       std::vector<double> evaluated, values;
       for (const Trial& t : trials) {
-        if (t.error > 0 && std::isfinite(t.error)) {
+        if ((log_errors || t.error > 0) && std::isfinite(t.error)) {
           space.add_shares(t.point, evaluated);
-          values.push_back(portable_log(t.error));
+          values.push_back(log_errors ? t.error : portable_log(t.error));
         }
       }
       const int num = std::min(POINTS_AT_ONCE, budget - static_cast<int>(trials.size()));
@@ -393,6 +393,19 @@ std::vector<Trial> search(SearchMethod method, const std::vector<SearchRange>& r
     }
   }
   return trials;
+}
+
+double share_of_search(SearchMethod method, int budget, double num_trials) {
+  if (method != SearchMethod::halving) {
+    return std::min(1.0, num_trials / budget);
+  }
+  const int last = std::max(1, static_cast<int>(std::lround(budget / 3.0)));
+  double done = 0;  // each round is a third of the work, with a third as many trials as the one before it
+  for (int trials = last * SHORTER * SHORTER; trials >= last; trials /= SHORTER) {
+    done += std::min(1.0, std::max(0.0, num_trials / trials)) / 3;
+    num_trials -= trials;
+  }
+  return std::min(1.0, done);
 }
 
 int best_trial(const std::vector<Trial>& trials) {

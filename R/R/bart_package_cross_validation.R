@@ -13,6 +13,8 @@
 #'   Write its name, as that of every argument after \code{y}: \code{k} is the prior's.
 #' @param folds_vec An integer vector of indices specifying which fold each observation belongs to.
 #' @param verbose Prints information about progress of the algorithm to the screen.
+#' @param loss_function For regression: \code{"log_density"} returns the log predictive densities of the held-out responses too, which judge the whole predictive
+#'   distribution and not only its mean (see \code{\link{bartMachineCV}}). Default is \code{NULL}, the same as \code{"rmse"}: only the errors of the predictions.
 #' @param \dots Additional arguments to be passed to \code{build_bart_machine}, with its defaults: \code{k}, the prior's, is 2 by default, and 5 when \code{quantile} is
 #'   given; a \code{k} that you give is always used as it is.
 #'
@@ -23,6 +25,14 @@
 #'   \item{L2_err}{Aggregate L1 error across the folds.}
 #'   \item{rmse}{Aggregate RMSE across the folds.}
 #'   \item{folds}{Vector of indices specifying which fold each observation belonged to.}
+#'
+#' With \code{loss_function = "log_density"} also \code{log_density}, the mean over the observations of the out-of-fold log predictive density of the response, on the
+#' scale of \code{y} (larger is better; \code{\link{bartMachineCV}} minimizes its negative), and \code{pointwise_log_density}, that of each observation. With the same
+#' \code{seed}, folds and settings they are the numbers that \code{\link{log_predictive_density}} computes for a built model. The seeds of the folds' models are then
+#' those of that function, so the predictions differ from those without the argument as two seeds do. (With \code{response_transform = "log"} the
+#' models are those without the argument, and the numbers of \code{log_predictive_density()} come from other seeds.)
+#'
+#' Models with \code{heteroskedastic = TRUE} (in \code{\dots}, with \code{num_variance_trees} and \code{variance_prior_sd} if wanted) are cross-validated like others; the hyperparameters \code{nu} and \code{q} have no effect on them.
 #'
 #' With \code{quantile} (see the section ``Quantile regression'' in \code{\link{bartMachine}}), \code{y_hat} is the quantile and the errors are, instead of these three,
 #' \code{check_loss} (the mean check loss), \code{PseudoR1} (1 minus its ratio to that of the best constant) and \code{share_below} (the share of the
@@ -65,14 +75,19 @@
 #' print(k_fold_val$rmse)
 #' }
 #' @export
-k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE){
+k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE, loss_function = NULL){
   args = accept_old_names(list(...), pass_on = TRUE)
+  if (isFALSE(args$wait)){
+    stop("k_fold_cv() has no wait = FALSE: it returns errors, not a model, and a part of the folds would give none. bartMachineCV() has it.", call. = FALSE)
+  }
+  args$wait = NULL
   # Validate arguments
   assert_data_frame(X)
   assert_atomic_vector(y)
   assert_number(k_folds, lower = 2) # Inf: leave-one-out
   assert_integerish(folds_vec, null.ok = TRUE)
   assert_flag(verbose)
+  assert_choice(loss_function, REGRESSION_LOSSES, null.ok = TRUE)
 
 	
 	if (!inherits(X, "data.frame")){
@@ -85,6 +100,13 @@ k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE){
 	  stop("folds_vec must give the fold of each row: a vector of integers, one per row of X.", call. = FALSE)  
     }
 	
+	if (!is.null(loss_function) && !is.numeric(y)){
+		stop("loss_function is for regression: for a factor, k_fold_cv() returns every loss.", call. = FALSE)
+	}
+	density = identical(loss_function, "log_density")
+	if (density && !is.null(args$quantile)){
+		stop("loss_function = \"log_density\" does not support quantile: the model is one of a quantile, not of the distribution of the response. Compare check_loss.", call. = FALSE)
+	}
 	n = nrow(X)
 	if (k_folds == Inf){ #leave-one-out
 		k_folds = n
@@ -100,19 +122,22 @@ k_fold_cv = function(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE){
 	if (!is.null(args$response_transform)){
 		assert_choice(args$response_transform, RESPONSE_TRANSFORMS, .var.name = "response_transform")
 		if (args$response_transform != "none"){
-			return(k_fold_cv_transformed(X, y, folds_vec, args, verbose))
+			return(k_fold_cv_transformed(X, y, folds_vec, args, verbose, density))
 		}
 	}
 	if (!is.null(args$quantile)){
 		return(k_fold_cv_quantile(X, y, folds_vec, args, verbose))
 	}
 	#one point of a grid: the hyperparameters given, or the defaults of bartMachine
-	cv = cross_validate_grid(X, y, folds_vec, NULL, args, verbose)
+	cv = cross_validate_grid(X, y, folds_vec, NULL, args, verbose, density = density)
 	if (verbose){
 		cat("\n")
 	}
-	out_of_fold_results(cv$template, y, cv$y_hat[, 1], folds_vec)
+	out_of_fold_results(cv$template, y, cv$y_hat[, 1], folds_vec, if (density) cv$ln_density[, 1])
 }
+
+##the losses of a regression (loss_function of k_fold_cv and bartMachineCV)
+REGRESSION_LOSSES = c("rmse", "log_density")
 
 ##private: the folds the user gave or k_folds random ones, drawn in C++. They depend on the seed, if one is given, and otherwise
 ##on R's random numbers, so that set.seed() works.
@@ -133,8 +158,9 @@ seed_or_from_r = function(seed){
 ##private: the out-of-fold predictions at every point of a grid (a data frame with num_trees, k, nu, q and alpha; NULL: the single
 ##point given by args), a column each, and the template: a model of all the rows that is set up but not sampled, whose data and
 ##settings the fold models take. The engine builds all models, of all folds and points, in parallel. The prior on the error variance
-##of every fold model is computed from its training rows, as build_bart_machine computes it.
-cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share = 1, share_models = TRUE){
+##of every fold model is computed from its training rows, as build_bart_machine computes it. density: for regression, also ln_density, the log predictive
+##densities of the responses at every point, on the scale of y, by models with the seeds of log_predictive_density().
+cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share = 1, share_models = TRUE, density = FALSE){
 	first_point = if (is.null(grid)) NULL else as.list(grid[1, c("num_trees", "k", "nu", "q", "alpha")])
 	template = do.call(build_bart_machine_without_gibbs_sampling, c(list(X = X, y = y,
 			run_in_sample = FALSE, verbose = FALSE), first_point, args))
@@ -145,11 +171,13 @@ cross_validate_grid = function(X, y, folds_vec, grid, args, verbose, chain_share
 	assert_numeric(grid$q, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps, .var.name = "q")
 	quantiles = if (template$pred_type == "regression") bart_sigsq_prior_quantiles_cpp(grid$nu, grid$q) else rep(NA_real_, nrow(grid))
 	folds = sort(unique(folds_vec))
-	y_hat = bart_cross_validate_cpp(training_predictors(template), engine_response(template),
+	y_hat = cross_validate_by_engine("bart_cross_validate_cpp", template, training_predictors(template), engine_response(template),
 			refit_settings(template, one_chain = template$pred_type == "regression", chain_share = chain_share), prior_variance_settings(template),
 			match(folds_vec, folds), length(folds), cbind(grid$k, grid$nu, quantiles, grid$alpha, grid$num_trees), share_models,
-			as.integer(bart_machine_num_cores()), verbose)
-	list(y_hat = y_hat, template = template)
+			as.integer(bart_machine_num_cores()), verbose, variance_trees_of(template), models_log_response(template), density, variance_prior_sd_of(template$additions))
+	ln_density = attr(y_hat, "ln_density")
+	attr(y_hat, "ln_density") = NULL
+	list(y_hat = y_hat, template = template, ln_density = ln_density)
 }
 
 ##private: a search for the hyperparameters within the ranges of the values in a grid, by the engine. Returns a data frame with a row per
@@ -160,12 +188,16 @@ search_hyperparameters = function(X, y, folds_vec, grid, method, budget, loss, a
 	assert_numeric(grid$nu, lower = .Machine$double.eps, .var.name = "nu")
 	assert_numeric(grid$q, lower = .Machine$double.eps, upper = 1 - .Machine$double.eps, .var.name = "q")
 	folds = sort(unique(folds_vec))
-	trials = bart_search_hyperparameters_cpp(training_predictors(template), engine_response(template),
+	trials = cross_validate_by_engine("bart_search_hyperparameters_cpp", template, training_predictors(template), engine_response(template),
 			refit_settings(template, one_chain = template$pred_type == "regression", chain_share = chain_share), prior_variance_settings(template),
 			match(folds_vec, folds), length(folds), search_ranges(grid),
-			method, budget, loss, template$prob_rule_class, seed_or_from_r(args$seed), share_models, as.integer(bart_machine_num_cores()), verbose)
+			method, budget, loss, template$prob_rule_class, seed_or_from_r(args$seed), share_models, as.integer(bart_machine_num_cores()), verbose,
+			variance_trees_of(template), models_log_response(template), variance_prior_sd_of(template$additions))
 	trials_data_frame(trials)
 }
+##private: the number of trees of the variance forest, 0 without one
+variance_trees_of = function(bart_machine) if (isTRUE(bart_machine$additions$heteroskedastic)) bart_machine$additions$num_variance_trees else 0L
+
 ##private: the smallest and the largest value of every hyperparameter in a grid, and the trials of a search within them as a data frame
 search_ranges = function(grid) vapply(grid[c("k", "nu", "q", "alpha", "num_trees")], function(v) range(v) + 0, c(0, 0))
 trials_data_frame = function(trials){
@@ -173,12 +205,12 @@ trials_data_frame = function(trials){
 	as.data.frame(trials)
 }
 
-##private: what k_fold_cv returns, from the out-of-fold predictions
-out_of_fold_results = function(template, y, y_hat, folds_vec){
+##private: what k_fold_cv returns, from the out-of-fold predictions and, if they are wanted, log densities
+out_of_fold_results = function(template, y, y_hat, folds_vec, ln_density = NULL){
 	is_classification = template$pred_type == "classification"
 	errors = bart_errors_cpp(engine_response(template), y_hat, is_classification, template$prob_rule_class)
 	if (!is_classification){
-		return(c(list(y_hat = y_hat), errors, list(folds = folds_vec)))
+		return(c(list(y_hat = y_hat), errors, density_results(ln_density), list(folds = folds_vec)))
 	}
 	#y_hat is the probability of the model's first level, which is "1" when y's levels are 0 and 1, not necessarily levels(y)[1]
 	y_levels = levels(y)
@@ -187,4 +219,9 @@ out_of_fold_results = function(template, y, y_hat, folds_vec){
 	table_of_errors = confusion_matrix(matrix(errors$counts, 2)[in_order, in_order], y_levels)
 	list(y_hat = labels, phat = y_hat, confusion_matrix = table_of_errors, misclassification_error = table_of_errors[3, 3],
 		brier_score = errors$brier_score, log_loss = errors$log_loss, folds = folds_vec)
+}
+
+##private: the components of the log densities, none without them
+density_results = function(ln_density){
+	if (is.null(ln_density)) NULL else list(log_density = bart_log_score_cpp(ln_density)[["mean"]], pointwise_log_density = ln_density)
 }

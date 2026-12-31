@@ -1,13 +1,33 @@
 # Changelog
 
-## 2.3.1 (unreleased)
+## 2.4.0 (unreleased)
 
-The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
-engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
+The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
+engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
+- Models built in the background, as in R, in Node: `wait: false` of `bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` gives a `BartMachineBuild` at once. Its
+  `bartMachineProgress` tells how far it is, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` gives the model. WebAssembly has no threads for it.
+- R's checks of fitted models, as methods of every class of models: `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive` (its `statistics` may be functions),
+  `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation`. A `ModelCheck` has R's tables as arrays of records, R's text (`text(digits)`,
+  `String()`) and R's plots (`figure` or `figures`, and `plot()`).
+- `sparseCovariatesOnly: true` for `bartMachineCausal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies
+  with a numeric response and many covariates of which few matter; off by default.
+- Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
+  covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bartPredictForTestData` and `kFoldCv`, are the check loss, the pseudo-R^1 and the share of
+  the responses at most their predictions (`check_loss`, `PseudoR1`, `share_below`); there are credible but no prediction intervals.
+- `nonparametricErrors: true` of `bartMachine` and `bartMachineExtended`, with `errorPrior`, as in R: the errors of a regression are a Dirichlet-process mixture of normals
+  instead of normal. It gives an `ExtendedModel` (`nonparametricErrors`) whose prediction intervals are those of the mixture, with `getErrorDensity`; its file has a
+  kind of its own (38).
+- `bartMachineCount` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `"logit"`: multinomial logistic
+  regression. Model files of both, as R's.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary({ newData, newY })` and `summaryValues({ newData, newY })`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
+- The noise in cross-validation, as in R: the losses `"rmse"` and `"log_density"` of `kFoldCv` and `bartMachineCV` for regression, `heteroskedastic` and `numVarianceTrees` of both, and
+  `heteroskedasticCvs` of `bartMachineCV`, whose model is an `ExtendedModel` when the chosen one is heteroskedastic.
+- The option `variancePriorSd` of `bartMachineExtended`, `kFoldCv` and `bartMachineCV`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `printTreeIllustrations: true` of `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` and `bartMachineCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values. A browser has no files and refuses it.

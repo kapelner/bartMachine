@@ -9,14 +9,23 @@ module BartMachine
   # at every point, of models that did not see the row; `folds`: the fold of every row, from 0
   #
   # `errors`: R's k_fold_cv() errors under R's names, a value per point: "L1_err", "L2_err", "rmse" and "PseudoRsq"; for classification
-  # "confusion_matrix" ({ConfusionMatrix}), "misclassification_error" (rounded to 3 decimals, as R's), "brier_score" and "log_loss". `oos_error`: a value
-  # per point, the RMSE or the error that `loss_function` names; `best`: the number, from 0, of the point with the smallest (the first of ties; nil: none is defined)
-  CrossValidation = Struct.new(:points, :predictions, :folds, :errors, :oos_error, :best)
+  # "confusion_matrix" ({ConfusionMatrix}), "misclassification_error" (rounded to 3 decimals, as R's), "brier_score" and "log_loss"; with the
+  # option `quantile` "check_loss", "PseudoR1" and "share_below" ({ExtendedModel#bart_predict_for_test_data}); with `loss_function: "log_density"` also
+  # "log_density", the mean log predictive density of the responses (larger is better). `oos_error`: a value
+  # per point, the RMSE, the check loss or the error that `loss_function` names (minus "log_density"); `best`: the number, from 0, of the point with the
+  # smallest (the first of ties; nil: none is defined)
+  #
+  # `pointwise_log_density`: with `loss_function: "log_density"` a row per row of the data with the log predictive density of its response, on the scale of y, at every
+  # point; else nil
+  CrossValidation = Struct.new(:points, :predictions, :folds, :errors, :oos_error, :best, :pointwise_log_density)
 
-  # Of {BartMachine.bart_machine_cv}. `model`: of all rows with the best setting, a {Model} or {MulticlassModel} like any other
+  # Of {BartMachine.bart_machine_cv}. `model`: of all rows with the best setting, a {Model} or {MulticlassModel} like any other, or an
+  # {ExtendedModel} if it is of an ordinal response, of log(y) or heteroskedastic
   #
   # `cv_stats`: R's table of the settings tried, best first, as columns: "k", "nu", "q", "num_trees", "oos_error", "percent_diff" (the difference with
-  # the lowest error in percent), "alpha", "num_cuts" (nil: the values of the data) and "share" (of the length of the chains that the error is from).
+  # the lowest error in percent; for "log_density", whose errors can have any sign, that of their exponentials), "alpha", "num_cuts" (nil: the values
+  # of the data) and "share" (of the length of the chains that the error is from).
+  # With two values of sample_k_cvs, sparse_cvs or heteroskedastic_cvs also "sample_k", "sparse" or "heteroskedastic" (1 or 0).
   # Those of a multiclass model are "k", "num_trees", "alpha", "brier_score", "log_loss", "misclassification_error", "oos_error" and "percent_diff".
   #
   # `folds`: the fold of every row, from 0; `cv_trials`: of a search, its trials in their order, as columns: "k", "nu", "q", "alpha", "num_trees", "share",
@@ -32,8 +41,9 @@ module BartMachine
   # selection from all rows, as in {SelectedVariables}
   SelectedVariablesCV = Struct.new(:best_method, :important_vars_cv, :error_by_method, :folds, :inclusion_proportions, :local, :global_max, :global_se)
 
-  # The errors that a choice among classification models can minimize (R's loss_function), by their codes
-  LOSSES = %w[brier log misclassification].freeze
+  # The errors that a choice among settings can minimize (R's loss_function), by their codes; the engine checks which of them the response allows. "rps", the ranked
+  # probability score, is for ordinal responses, whose default it is: the sum over the cutpoints of the Brier scores of P(y <= level). "rmse" and "log_density" are for regression
+  LOSSES = %w[brier log misclassification rps rmse log_density].freeze
   # The ways to look for the best setting, by their codes
   SEARCHES = %w[grid random halving bayesopt].freeze
   SELECTION_RULES = %w[local global_max global_se].freeze
@@ -53,25 +63,42 @@ module BartMachine
     #   in the options
     # @param folds_vec [Array<Integer>, nil] the fold, 0, ..., k_folds - 1, of every row; by default at random, following from the seed
     # @param loss_function [String, Symbol] what `oos_error` and `best` are of, for classification: "brier" (the default), "log" or "misclassification"; for regression
-    #   it is always the RMSE; for an ordinal response also "rps", its default
+    #   "rmse" (the default) or "log_density", minus the mean log predictive density of the responses on the scale of y, which judges the whole predictive distribution, not only
+    #   its mean (the models of the folds then have other seeds, as in R); for an ordinal response also "rps", its default
+    # @param heteroskedastic [Boolean] for regression: the models have a noise whose standard deviation depends on the predictors, as in {bart_machine_extended}; `nu` and `q` have no
+    #   effect on them
+    # @param num_variance_trees [Integer, nil] the trees of the forest of that standard deviation (50)
+    # @param variance_prior_sd [Float, nil] the prior of that forest, as in {bart_machine_extended} (1.5)
     # @param prob_rule_class [Float] a class is predicted where its probability is above this
     # @return [CrossValidation]
-    def k_fold_cv(x, y, grid = {}, k_folds: 5, folds_vec: nil, loss_function: nil, prob_rule_class: 0.5, classification: nil, positive_class: nil,
-                  num_threads: nil, progress: nil, **options)
+    def k_fold_cv(x, y, grid = {}, k_folds: 5, folds_vec: nil, loss_function: nil, prob_rule_class: 0.5, heteroskedastic: false, num_variance_trees: nil,
+                  variance_prior_sd: nil, classification: nil, positive_class: nil, num_threads: nil, progress: nil, **options)
       ordinal = ordinal_problem(x, y, options, classification, positive_class)
       points, columns = grid_points(grid)
+      of_noise = heteroskedastic || !variance_prior_sd.nil? # the engine refuses the prior without heteroskedastic models
+      raise ArgumentError, "heteroskedastic needs a numeric response" if of_noise && ordinal
       return ordinal_k_fold_cv(ordinal, points, columns, k_folds, folds_vec, loss_function, num_threads, progress) if ordinal
 
       arguments, classes = problem(x, y, classification, positive_class, without_ordinal(options))
-      results = WrapperModel.results(Core.k_fold_cv(*arguments, columns, points.size, engine_folds(folds_vec, k_folds), k_folds,
-                                                    code_of(loss_function || "brier", LOSSES, "loss_function"), Float(prob_rule_class), threads(num_threads), progress))
-      errors = results.slice("L1_err", "L2_err", "rmse", "PseudoRsq", "confusion_matrix", "misclassification_error", "brier_score", "log_loss")
+      points_and_folds = [columns, points.size, engine_folds(folds_vec, k_folds), k_folds, code_of(loss_function || "brier", LOSSES, "loss_function")]
+      if of_noise
+        raise ArgumentError, "heteroskedastic needs a numeric response" if classes
+
+        table, response, _, given = arguments
+        entries = Core.regression_k_fold_cv(table, response, given, variance_forest(heteroskedastic, num_variance_trees, variance_prior_sd), *points_and_folds, threads(num_threads),
+                                            progress)
+      else
+        entries = Core.k_fold_cv(*arguments, *points_and_folds, Float(prob_rule_class), threads(num_threads), progress)
+      end
+      results = WrapperModel.results(entries)
+      errors = results.slice("L1_err", "L2_err", "rmse", "PseudoRsq", "log_density", "check_loss", "PseudoR1", "share_below", "confusion_matrix",
+                             "misclassification_error", "brier_score", "log_loss")
       if classes
         matrices = errors["confusion_matrix"]
         errors["confusion_matrix"] = points.each_index.map { |g| ConfusionMatrix.new(classes.reverse, matrices.map { |row| row[3 * g, 3] }) }
       end
       best = results["best"].first
-      CrossValidation.new(points, results["y_hat"], from_zero(results["folds"]), errors, results["oos_error"], best.nan? ? nil : best.to_i)
+      CrossValidation.new(points, results["y_hat"], from_zero(results["folds"]), errors, results["oos_error"], best.nan? ? nil : best.to_i, results["pointwise_log_density"])
     end
 
     # R's bartMachineCV(): tries settings of the hyperparameters by cross-validation and builds the model of all rows with the best one. A y with
@@ -82,13 +109,19 @@ module BartMachine
     # search and without nu_q_cvs; with the link "cloglog", whose prior has no k, k_cvs has one value.
     #
     # @param num_trees_cvs [Array<Integer>, nil] the numbers of trees to try (50 and 200)
-    # @param k_cvs [Array<Numeric>, nil] the values of k (2, 3, 5 for regression, 0.5, 1, 2 for classification and ordinal responses, only 2 if k is drawn)
+    # @param k_cvs [Array<Numeric>, nil] the values of k (2, 3, 5 for regression, 0.5, 1, 2 for classification and ordinal responses, 1, 2, 3.5 for "logit", only 2 if k is drawn)
     # @param nu_q_cvs [Array<Array(Numeric, Numeric)>, nil] pairs of nu and q, for regression only ([3, 0.9], [3, 0.99], [10, 0.75])
     # @param alpha_cvs [Array<Float>, nil] the values of alpha (that of the options)
     # @param num_cuts_cvs [Array<Integer, nil>, nil] the values of num_cuts; nil (or 0) in it: the values of the data
+    # @param sample_k_cvs [Array<Boolean>, nil] [false, true] compares a k that is drawn with the trees with the fixed values of k: one more setting for each
+    #   combination of the others (sample_k is that of the options). Not for multiclass models; nor is sparse_cvs
+    # @param sparse_cvs [Array<Boolean>, nil] [true, false] compares models with and without the sparse prior, twice the grid (sparse is that of the options)
+    # @param heteroskedastic_cvs [Array<Boolean>, nil] for regression: [false, true] compares models with a constant variance of the noise with those of `heteroskedastic`, by
+    #   "log_density" unless `loss_function` says otherwise. nu and q have no effect on the latter, so only the first pair of nu_q_cvs is tried with them
     # @param k_folds [Integer, nil] 5 by default
     # @param folds_vec [Array<Integer>, nil] the fold, 0, ..., k_folds - 1, of every row; by default at random, following from the seed
-    # @param loss_function [String, Symbol, nil] what a classification minimizes: "brier" (the default), "log" or "misclassification"; a regression the RMSE;
+    # @param loss_function [String, Symbol, nil] what a classification minimizes: "brier" (the default), "log" or "misclassification"; a regression "rmse" (the default)
+    #   or "log_density", minus the mean log predictive density of the held-out responses on the scale of y, which judges the whole predictive distribution, not only its mean;
     #   an ordinal response "rps", the ranked probability score (its default), or one of the others
     # @param prob_rule_class [Float, nil] of the misclassification loss (0.5)
     # @param search [String, Symbol, nil] "grid" (the default) tries every combination; "random", "halving" and "bayesopt" search between the smallest
@@ -96,22 +129,32 @@ module BartMachine
     # @param search_budget [Integer, nil] the work of a search, in settings; by default the size of the grid
     # @param cv_chain_share [Float, nil] the share of the burn-in and the samples that the models of the folds have (1)
     # @param share_models [Boolean, nil] let settings that differ in nu and q only share their models where that is accurate (true)
+    # @param heteroskedastic [Boolean] for regression: all models have a noise whose standard deviation depends on the predictors, as in {bart_machine_extended}
+    # @param num_variance_trees [Integer, nil] the trees of the forest of that standard deviation (50)
+    # @param variance_prior_sd [Float, nil] the prior of that forest, as in {bart_machine_extended} (1.5)
     # @param verbose [Boolean] print R's lines: the settings before they are tried, the one that was chosen, and the messages of the model that is built with it
     # @param print_tree_illustrations [Boolean] draw the trees of the model that is built, as in {bart_machine}
     # @param options those of {bart_machine}
-    # @return [FitCV] the model with the table of the settings. With `response_transform: "log"` it is an {ExtendedModel}, and the errors are those of log(y), as in R
-    def bart_machine_cv(x, y, num_trees_cvs: nil, k_cvs: nil, nu_q_cvs: nil, alpha_cvs: nil, num_cuts_cvs: nil, k_folds: nil, folds_vec: nil, loss_function: nil,
-               prob_rule_class: nil, search: nil, search_budget: nil, cv_chain_share: nil, share_models: nil, classification: nil, positive_class: nil,
+    # @return [FitCV] the model with the table of the settings. With `response_transform: "log"` it is an {ExtendedModel}, and the errors are those of log(y), as in R, but
+    #   "log_density" is of the density of y. It is one too if the chosen setting is heteroskedastic
+    def bart_machine_cv(x, y, num_trees_cvs: nil, k_cvs: nil, nu_q_cvs: nil, alpha_cvs: nil, num_cuts_cvs: nil, sample_k_cvs: nil, sparse_cvs: nil, heteroskedastic_cvs: nil,
+               k_folds: nil, folds_vec: nil, heteroskedastic: false, num_variance_trees: nil, variance_prior_sd: nil, loss_function: nil, prob_rule_class: nil, search: nil, search_budget: nil,
+               cv_chain_share: nil, share_models: nil, classification: nil, positive_class: nil,
                num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false, **options)
       raise ArgumentError, "nu_q_cvs must be pairs of nu and q" if nu_q_cvs && !nu_q_cvs.all? { |pair| pair.is_a?(Array) && pair.size == 2 }
+      raise ArgumentError, "give heteroskedastic_cvs or heteroskedastic, not both" if heteroskedastic && heteroskedastic_cvs
 
+      heteroskedastic_cvs = [true] if heteroskedastic
       engine_folds(nil, k_folds) if k_folds && folds_vec.nil?
       ordinal = ordinal_problem(x, y, options, classification, positive_class)
-      loss = ordinal ? code_of(loss_function || "rps", ORDINAL_LOSSES, "loss_function") : loss_function && code_of(loss_function, LOSSES, "loss_function")
+      loss_function ||= "rps" if ordinal
+      loss = loss_function && code_of(loss_function, LOSSES, "loss_function")
       cv = {
         "num_trees_cvs" => integers(num_trees_cvs, "num_trees_cvs"), "k_cvs" => floats(k_cvs, "k_cvs"),
         "nu_cvs" => floats(nu_q_cvs&.map(&:first), "nu_q_cvs"), "q_cvs" => floats(nu_q_cvs&.map(&:last), "nu_q_cvs"),
         "alpha_cvs" => floats(alpha_cvs, "alpha_cvs"), "num_cuts_cvs" => integers(num_cuts_cvs&.map { |v| v.nil? ? 0 : v }, "num_cuts_cvs"),
+        "sample_k_cvs" => flags(sample_k_cvs, "sample_k_cvs"), "sparse_cvs" => flags(sparse_cvs, "sparse_cvs"),
+        "heteroskedastic_cvs" => flags(heteroskedastic_cvs, "heteroskedastic_cvs"),
         "folds" => folds_vec && engine_folds(folds_vec, k_folds || 5), "num_folds" => k_folds, "loss" => loss,
         "prob_rule" => prob_rule_class, "search" => search && code_of(search, SEARCHES, "search"), "search_budget" => search_budget,
         "cv_chain_share" => cv_chain_share, "share_models" => share_models
@@ -132,16 +175,25 @@ module BartMachine
         kind = MulticlassModel
       else
         arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
+        raise ArgumentError, "variance_prior_sd needs a numeric response" if variance_prior_sd && classes
+
         messages = ->(stats) { Core.cv_messages(*arguments[2..], cv, stats) }
-        fitted = -> { Core.public_send(of_log?(options) ? :fit_extended_cv : :fit_cv, *arguments, cv, threads(num_threads), progress) }
+        fitted = lambda do
+          if !classes && (variance_prior_sd || heteroskedastic_cvs&.include?(true)) # the engine refuses the prior without heteroskedastic models
+            table, response, _, given = arguments
+            Core.fit_regression_cv(table, response, given, variance_forest(false, num_variance_trees, variance_prior_sd), cv, threads(num_threads), progress)
+          else
+            Core.public_send(of_log?(options) ? :fit_extended_cv : :fit_cv, *arguments, cv, threads(num_threads), progress)
+          end
+        end
         fit_messages = lambda do |best|
           table, _, classified, given = arguments
           fit_messages_of(table, classified, given.merge(best), classes, y)
         end
-        kind = of_log?(options) ? ExtendedModel : Model
       end
       say(messages.call(nil)) if verbose
       core, stats = fitted.call
+      kind ||= core.is_a?(Core::Extended) ? ExtendedModel : Model
       result = cv_result(kind.new(core, classes), stats)
       if verbose
         say(messages.call(stats))
@@ -229,6 +281,10 @@ module BartMachine
       names.index(value.to_s) || raise(ArgumentError, "#{what} must be one of #{names.join(", ")}")
     end
 
+    def variance_forest(heteroskedastic, num_variance_trees, variance_prior_sd)
+      extended_options(nil, nil, heteroskedastic: heteroskedastic, num_variance_trees: num_variance_trees, variance_prior_sd: variance_prior_sd && Float(variance_prior_sd))
+    end
+
     def floats(values, name) = values && given_values(values, name).map { |v| Float(v) }.pack("d*")
 
     def integers(values, name)
@@ -236,6 +292,13 @@ module BartMachine
       raise TypeError, "#{name} must be whole numbers" unless given_values(values, name).all?(Integer)
 
       values.to_a.pack("l*")
+    end
+
+    def flags(values, name)
+      return nil if values.nil?
+      raise TypeError, "#{name} must be true or false values" unless given_values(values, name).all? { |v| [true, false].include?(v) }
+
+      values.to_a.map { |v| v ? 1 : 0 }.pack("l*")
     end
 
     def given_values(values, name)

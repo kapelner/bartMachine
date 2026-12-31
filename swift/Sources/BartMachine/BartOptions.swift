@@ -28,6 +28,48 @@ public struct BartOptions: Sendable {
         case log = 1
     }
 
+    /// The prior of nonparametric errors (R's `error_prior`), a Dirichlet-process mixture of normals. A part that is `nil` is not given and has the value of George et al.
+    /// (2019). ``BartOptions/nu`` and ``BartOptions/q`` are not used with these errors.
+    public struct ErrorPrior: Sendable, Equatable {
+        /// The degrees of freedom of the prior of the variance of a cluster (10); above 2.
+        public var nu: Double?
+        /// The probability that this variance is below the rough estimate of the error variance (0.95).
+        public var q: Double?
+        /// The scale of the means of the clusters is the largest residual of the linear regression divided by this (10).
+        public var meanScale: Double?
+        /// The prior of the concentration reaches up to the value with which about so many clusters are the most likely number (a tenth of the number of rows, rounded
+        /// down, at least 2).
+        public var maxClusters: Int?
+        /// The power of that prior (0.5).
+        public var power: Double?
+        /// A fixed concentration; `nil`: it is sampled.
+        public var concentration: Double?
+
+        /// The parts that are given.
+        public init(nu: Double? = nil, q: Double? = nil, meanScale: Double? = nil, maxClusters: Int? = nil, power: Double? = nil, concentration: Double? = nil) {
+            self.nu = nu
+            self.q = q
+            self.meanScale = meanScale
+            self.maxClusters = maxClusters
+            self.power = power
+            self.concentration = concentration
+        }
+
+        func set(_ o: inout bart_options) throws {
+            func given(_ part: Double?) throws -> Double {
+                guard let part else { return .nan }
+                guard part.isFinite else { throw BartError.invalidArgument("the parts of the error prior must be finite numbers") }
+                return part
+            }
+            o.error_prior_nu = try given(nu)
+            o.error_prior_q = try given(q)
+            o.error_prior_mean_scale = try given(meanScale)
+            o.error_prior_max_clusters = try given(maxClusters.map(Double.init))
+            o.error_prior_power = try given(power)
+            o.error_prior_concentration = try given(concentration)
+        }
+    }
+
     /// The number of trees.
     public var numTrees: Int
     /// The number of iterations of each chain that are thrown away at its start.
@@ -44,8 +86,8 @@ public struct BartOptions: Sendable {
     public var alpha: Double
     /// How fast that probability falls with depth d: alpha (1 + d)^-beta.
     public var beta: Double
-    /// How strongly the values of the leaves are shrunk; larger is more.
-    public var k: Double
+    /// How strongly the values of the leaves are shrunk; larger is more. `nil` (the engine's default): 5 with a ``quantile``, else 2.
+    public var k: Double?
     /// The quantile of the prior of the error variance at which its rough estimate lies. Regression only.
     public var q: Double
     /// The degrees of freedom of the prior of the error variance. Regression only.
@@ -76,10 +118,21 @@ public struct BartOptions: Sendable {
     /// ``BartModel/extractRawNodeData(training:g:)``. It changes no draw, and the model file never holds them. Off by default.
     public var keepLeafYAvg: Bool
     /// `.log`: a regression of the logarithm of the response, for ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, which then needs none of its parts,
-    /// ``Bart/bartMachineExtendedCV(_:_:options:cvOptions:run:)`` and
-    /// ``Bart/kFoldCv(_:_:options:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are on the scale of the response. All other functions
+    /// ``Bart/bartMachineExtendedCV(_:_:options:extendedOptions:cvOptions:run:)`` and
+    /// ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are on the scale of the response. All other functions
     /// refuse it: give them the logarithm as the response.
     public var responseTransform: ResponseTransform
+    /// A probability strictly between 0 and 1: a regression of that quantile of the response instead of its mean, such as 0.5 for the median (quantile BART). `nil`: the mean.
+    /// For ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, which then needs none of its parts, and
+    /// ``Bart/kFoldCv(_:_:options:extendedOptions:grid:kFolds:foldsVec:lossFunction:probRuleClass:run:)``, whose errors are then the check loss. All other functions refuse it. Not to be
+    /// confused with ``q``.
+    public var quantile: Double?
+    /// R's `nonparametric_errors`: the errors of a regression are not assumed normal. Their distribution, the same at every x, is a Dirichlet-process mixture of normals,
+    /// estimated with the trees. For ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, with linear covariates or without; all other functions refuse it.
+    /// See ``ExtendedModel/getErrorDensity(grid:confLevel:threads:)``.
+    public var nonparametricErrors: Bool
+    /// The prior of nonparametric errors, only with ``nonparametricErrors``.
+    public var errorPrior = ErrorPrior()
     /// From what the rough estimate of the error variance is computed. Regression only.
     public var varianceEstimate: VarianceEstimate
     /// The rough estimate of the error variance, on the scale of the response squared. `nil`: it is computed. Regression only.
@@ -107,7 +160,7 @@ public struct BartOptions: Sendable {
         seed = o.has_seed != 0 ? o.seed : nil
         alpha = o.alpha
         beta = o.beta
-        k = o.k
+        k = o.k.isNaN ? nil : o.k
         q = o.q
         nu = o.nu
         mhProbSteps = (o.mh_prob_steps.0, o.mh_prob_steps.1, o.mh_prob_steps.2)
@@ -122,6 +175,8 @@ public struct BartOptions: Sendable {
         missingIndicators = o.missing_indicators != 0
         keepLeafYAvg = o.keep_leaf_y_avg != 0
         responseTransform = ResponseTransform(rawValue: o.response_transform) ?? .none
+        quantile = o.quantile.isNaN ? nil : o.quantile
+        nonparametricErrors = o.nonparametric_errors != 0
         varianceEstimate = VarianceEstimate(rawValue: o.s_sq_y) ?? .ols
         sigSqEst = o.sig_sq_est.isNaN ? nil : o.sig_sq_est
         covPriorVec = nil
@@ -163,7 +218,7 @@ public struct BartOptions: Sendable {
         o.seed = seed ?? 0
         o.alpha = alpha
         o.beta = beta
-        o.k = k
+        o.k = k ?? .nan
         o.q = q
         o.nu = nu
         o.mh_prob_steps = (mhProbSteps.grow, mhProbSteps.prune, mhProbSteps.change)
@@ -178,6 +233,10 @@ public struct BartOptions: Sendable {
         o.missing_indicators = missingIndicators ? 1 : 0
         o.keep_leaf_y_avg = keepLeafYAvg ? 1 : 0
         o.response_transform = responseTransform.rawValue
+        if let quantile, quantile.isNaN { throw BartError.invalidArgument("quantile must be strictly between 0 and 1.") } // NaN is C's "none"
+        o.quantile = quantile ?? .nan
+        o.nonparametric_errors = nonparametricErrors ? 1 : 0
+        try errorPrior.set(&o)
         o.s_sq_y = varianceEstimate.rawValue
         o.sig_sq_est = sigSqEst ?? .nan
         if let weights = covPriorVec, weights.count != data.names.count {
@@ -262,12 +321,12 @@ public struct RunOptions {
     /// Stops the call from elsewhere.
     public var stop: StopFlag?
     /// Whether what R prints with `verbose = TRUE` is printed, line for line: the messages of ``Bart/bartMachineClasses(_:_:options:run:)``,
-    /// ``Bart/bartMachineClassesCV(_:_:options:cvOptions:run:)`` and the functions that fit an ``ExtendedModel`` or a ``BcfModel`` to the standard output, and to the standard error the warning of
+    /// ``Bart/bartMachineClassesCV(_:_:options:extendedOptions:cvOptions:run:)`` and the functions that fit an ``ExtendedModel`` or a ``BcfModel`` to the standard output, and to the standard error the warning of
     /// ``Bart/varSelectionByPermute(_:_:options:numReplicates:numPermutations:numTrees:alpha:run:)`` and its cross-validated relative when the
     /// permutations are too few to select anything. Other calls print nothing, and neither does the building of a ``WrapperModel``.
     public var verbose: Bool
     /// Whether the trees of the model that ``Bart/bartMachine(_:_:options:run:)``, ``Bart/bartMachineCV(_:_:options:cvOptions:run:)``,
-    /// ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, ``Bart/bartMachineExtendedCV(_:_:options:cvOptions:run:)`` or ``Bart/bartMachineOrdinal(_:_:labels:options:extendedOptions:run:)`` builds are also drawn to PNG
+    /// ``Bart/bartMachineExtended(_:_:options:extendedOptions:run:)``, ``Bart/bartMachineExtendedCV(_:_:options:extendedOptions:cvOptions:run:)`` or ``Bart/bartMachineOrdinal(_:_:labels:options:extendedOptions:run:)`` builds are also drawn to PNG
     /// files in the working directory, a file per posterior sample with its trees side by side: `BART_sample_00001.png`, `BART_sample_00002.png`, ... (R's
     /// `print_tree_illustrations`). At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and there are as many files as
     /// samples: use it with few trees and samples. As in R, models of three or more classes and those built on the fits (causal effects, survival, ...)

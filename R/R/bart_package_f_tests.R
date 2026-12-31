@@ -337,6 +337,9 @@ columns_of_covariate = function(bart_machine, covariate){
 #' @export
 linearity_test = function(lin_mod = NULL, X = NULL, y = NULL, ..., num_permutations = 100, plot = TRUE, verbose = getOption("bartMachine.verbose", TRUE), stop_alpha = NULL){
   args = accept_old_names(list(...), pass_on = TRUE)
+  if (isFALSE(args$wait)){
+    stop("linearity_test() has no wait = FALSE: it tests with the model, so it has to wait for it.", call. = FALSE)
+  }
   assert_class(lin_mod, "lm", null.ok = TRUE)
   assert_data_frame(X, null.ok = TRUE)
   if (!is.null(y)) assert_atomic_vector(y)

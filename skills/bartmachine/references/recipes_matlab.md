@@ -42,7 +42,7 @@ labels = labels(1 + (X.x1 + 0.2 * randn(n, 1) > 0.5));
 classifier = bartmachine.bartMachine(Xtr, labels(train), 'PositiveClass', 'high', 'Seed', 1);   % predict gives the probability of this class
 p = predict(classifier, Xte);
 assert(all(p >= 0 & p <= 1) && all(ismember(predictClass(classifier, Xte, 'ProbRuleClass', 0.5), {'high', 'low'})))
-% more than two classes: a multiclass model, rows x classes of probabilities
+% more than two classes: a multiclass model, rows x classes of probabilities; its multiclass method logit is multinomial logistic regression
 three = {'low'; 'mid'; 'high'};
 three = three(min(3, 1 + floor(3 * X.x1)));
 multi = bartmachine.bartMachine(Xtr, three(train), 'Seed', 1, 'NumTrees', 20);
@@ -192,9 +192,15 @@ assert(all(r.prediction_lower <= r.lower))
 aft = bartmachine.bartMachineExtended(X, log(observedTime), 'Censored', event == 0, 'Seed', 1, 'NumTrees', 50);      % an accelerated failure time model
 curves = bartMachineAftSurvival(aft, Xte, [5 10 20]);
 assert(isequal(size(curves.survival_mean), [3 numel(test)]))
+free = bartmachine.bartMachine(Xtr, y(train), 'NonparametricErrors', true, 'Seed', 1, 'NumTrees', 50);     % errors of any distribution, the same at every x
+e = getErrorDensity(free);                                                    % e.density at e.grid; the prediction intervals are of the same mixture
+assert(numel(e.density) == 201)
 ordered = bartmachine.bartMachineOrdinal(Xtr, three(train), 'Levels', {'low', 'mid', 'high'}, 'Seed', 1, 'NumTrees', 50);   % from the lowest to the highest
 r = predict(ordered, Xte);
 assert(all(abs(sum(r.class_probs, 2) - 1) < 1e-9) && size(getCutpoints(ordered), 2) == 2)
+q90 = bartmachine.bartMachine(Xtr, y(train), 'Quantile', 0.9, 'Seed', 1, 'NumTrees', 50);      % the 0.9 quantile of y instead of its mean; K is 5 by default here
+tested = bartPredictForTestData(q90, Xte, y(test));                           % check_loss instead of rmse; no prediction intervals
+assert(tested.check_loss > 0)
 ```
 
 ## 13. A Bayesian causal forest
@@ -204,4 +210,33 @@ forest = bartmachine.bartMachineBcf(X, z, observed, 'Seed', 1, 'NumTrees', 50, '
 disp(estimates(forest))                                                       % ATE, ATT, ATC: estimate, sd, lower, upper, n (R's bart_machine_bcf)
 effects = bcfEffects(forest, Xte);
 assert(numel(effects.cate_mean) == numel(test))
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```matlab
+years = 1 + 3 * rand(n, 1);                                    % the exposure of each row: the time, or the population, that its count is of
+claims = floor(years .* exp(X.x1 + X.x2) + rand(n, 1));
+counts = bartmachine.bartMachineCount(Xtr, claims(train), 'Exposure', years(train), 'Family', 'negative_binomial', 'Seed', 1, 'NumTrees', 50);
+c = predict(counts, Xte, 'Exposure', 10);                      % of a new count over 10 years: mean, lower, upper, pi_lower, pi_upper, prob_zero
+assert(all(c.pi_lower <= c.mean & c.mean <= c.pi_upper))
+```
+
+## 15. Checking a fitted model
+
+R's checks of 2.4.0. `X` is the training data, which a model does not keep; with `'NewData'` and `'NewY'` it is not needed.
+
+```matlab
+model = bartmachine.bartMachine(Xtr, y(train), 'Seed', 1, 'NumTrees', 50);
+calibration = checkCalibration(model, Xtr, 'Seed', 1, 'Plot', false);        % are the predictive distributions right? small p-values: no
+disp(calibration)                                                            % what R prints; plot(calibration) draws R's figure
+density = logPredictiveDensity(model, 'NewData', Xte, 'NewY', y(test));      % to compare models: more is better
+disp(density.Table.log_density)
+simulated = checkPosteriorPredictive(model, Xtr, 'Statistics', struct('top', 'max', 'range', @(v) max(v) - min(v)), 'Seed', 1, 'Plot', false);
+assert(isequal(simulated.Table.statistic, {'top'; 'range'}))
+disp(checkSystematicErrorRegions(model, Xtr, 'Seed', 1, 'Plot', false))      % where the model errs in one direction
+new = checkExtrapolation(model, Xtr, Xte, 'Plot', false);                    % new rows unlike the training data
+assert(numel(new.Table.flagged) == numel(test))
+disp(checkCausalAssumptions(causal, X, 'Seed', 1, 'Plot', false))            % overlap, balance, sensitivity
+disp(checkSurvivalPredictions(survival, X, 'Seed', 1, 'Plot', false))
 ```

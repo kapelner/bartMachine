@@ -249,6 +249,21 @@ def test_wrapper_options_change_the_model():
     assert draws["predictive_draws"].shape == (3, 100)
 
 
+def test_the_sparse_prior_for_the_covariates_only():
+    want = expected("causal_sparse_covariates_only")
+    for threads in (1, 4):
+        model = fit("causal", num_threads=threads, sparse_covariates_only=True)
+        assert model.to_bytes() == (FOLDER / "causal_sparse_covariates_only.bart").read_bytes()
+    got = {f"effects.{name}": values for name, values in flat(predictions(bartmachine.bart_machine_load(FOLDER / "causal_sparse_covariates_only.bart"), "causal")["effects"]).items()}
+    assert got == want
+    assert fit("causal", num_threads=1, sparse=None, sparse_covariates_only=True).to_bytes() == model.to_bytes()  # sparse need not be given
+    assert fit("causal", num_threads=1, sparse_covariates_only=False).to_bytes() == (FOLDER / "causal.bart").read_bytes()
+    with pytest.raises(ValueError, match="cannot be combined with sparse = FALSE"):
+        fit("causal", num_threads=1, sparse=False, sparse_covariates_only=True)
+    with pytest.raises(ValueError, match="of the covariates only"):
+        fit("causal", num_threads=1, cov_prior_vec=[1, 1, 1], added_weights=[1, 1], sparse_covariates_only=True)
+
+
 def test_progress_and_stopping():
     shares = []
     fit("hurdle", num_threads=1, progress=shares.append)

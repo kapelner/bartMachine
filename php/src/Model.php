@@ -17,6 +17,8 @@ use FFI\CData;
  */
 final class Model
 {
+    use ModelChecks;
+
     private const NO_LABELS = 'the file of the model has no names of its classes: give them to Bart::bartMachineLoad()';
 
     private ?CData $model;
@@ -843,6 +845,12 @@ final class Model
     {
         $this->model = null; // it is the other object's
         throw new \LogicException('a model cannot be cloned: use unserialize(serialize($model))');
+    }
+
+    /** @return array{int, CData, ?list<string>} for ModelChecks: BART_OF_MODEL of bart.h, the model and the labels by their codes */
+    private function checked(): array
+    {
+        return [0, $this->handle(), $this->isClassification ? ($this->classLabels ?? ['0', '1']) : null];
     }
 
     /** @internal */

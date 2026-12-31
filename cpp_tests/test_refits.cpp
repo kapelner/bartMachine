@@ -1,5 +1,7 @@
 #include "bart_core.h"
 
+#include "bart_checks.h"
+#include "bart_held_out.h"
 #include "bart_math.h"
 #include "bart_refits.h"
 #include "bart_rng.h"
@@ -352,4 +354,101 @@ TEST_CASE("cross-validation shares models between priors of sigma^2 where the dr
   // an impossible demand on the draws makes every point get its own model after all
   CHECK(bart::cross_validate(s, d, fold, 4, grid, 4, count, 1) == own);
   CHECK(num_models == 16);
+}
+
+TEST_CASE("the log densities of cross-validation are those of held_out") {
+  const int n = 120;
+  const bart::TrainingData d = data(n, 3, false);
+  bart::ModelSpec s = spec(d, false, 1, 200);
+  s.has_seed = true;
+  s.seed = 11;
+  const std::vector<int> fold = bart::random_folds(n, 4, 7);
+  const std::vector<bart::GridPoint> grid = {{2, 3, bart::chisq_quantile(0.1, 3), 0.95, 10}, {2, 10, bart::chisq_quantile(0.25, 10), 0.95, 10},
+                                             {3, 3, bart::chisq_quantile(0.1, 3), 0.95, 5}};
+  for (const int variance_trees : {0, 5}) {
+    for (const bool log_response : {false, true}) {
+      const bart::CvNoise noise{variance_trees, log_response, log_response ? 0.5 : 1.5};
+      std::vector<double> own, again, shared;
+      const std::vector<double> y_hat = bart::cross_validate(s, d, fold, 4, grid, 1, SILENT, 2, noise, &own);
+      CHECK(y_hat == bart::cross_validate(s, d, fold, 4, grid, 3, SILENT, 2, noise, &again));
+      CHECK(own == again);
+      for (std::size_t g = 0; g < grid.size(); g++) {
+        bart::HeldOutData h;
+        h.x = d.x;
+        h.y = d.y;
+        h.prior_variance = d.prior_variance;
+        h.parts.variance_trees = variance_trees;
+        h.parts.variance_prior_sd = noise.variance_prior_sd;
+        h.log_response = log_response;
+        bart::HeldOutOptions o;
+        o.fold = fold;
+        o.num_folds = 4;
+        o.seed = 11;
+        bart::ModelSpec at = s;
+        at.settings.k = grid[g].k;
+        at.settings.nu = grid[g].nu;
+        at.settings.chisq_quantile = grid[g].chisq_quantile;
+        at.settings.num_trees = grid[g].num_trees;
+        const bart::HeldOut held_out = bart::held_out(at, h, o, 2, nullptr);
+        CHECK(std::equal(held_out.scores.ln_density.begin(), held_out.scores.ln_density.end(), own.begin() + g * n));
+        CHECK(std::equal(held_out.mean.begin(), held_out.mean.end(), y_hat.begin() + g * n));
+      }
+      // pairs of nu and the quantile that share models: near the densities of their own, or with a variance forest, where none are shared, the same
+      bart::cross_validate(s, d, fold, 4, grid, 2, SILENT, 0, noise, &shared);
+      if (variance_trees > 0) {
+        CHECK(shared == own);
+        continue;
+      }
+      CHECK(shared != own);
+      for (std::size_t g = 0; g < grid.size(); g++) {
+        const auto mean = [&](const std::vector<double>& ln) { return bart::log_score(std::vector<double>(ln.begin() + g * n, ln.begin() + (g + 1) * n)).mean; };
+        CHECK(std::fabs(mean(shared) - mean(own)) < 0.05);
+      }
+    }
+  }
+  std::vector<double> none;
+  CHECK_THROWS(bart::cross_validate(spec(data(n, 3, true), true, 1), data(n, 3, true), fold, 4, {grid[0]}, 1, SILENT, 0, {}, &none));
+  CHECK_THROWS(bart::cross_validate(spec(data(n, 3, true), true, 1), data(n, 3, true), fold, 4, {grid[0]}, 1, SILENT, 0, {5, false}));
+}
+
+TEST_CASE("log densities of normal mixtures, with weights and without") {
+  const std::vector<double> means = {0, 1, 2, 3, -1, 5}, variances = {1, 0.5, 4}, y = {0.3, 1.2};
+  CHECK(bart::normal_ln_density(means, variances, y, {}, 2) == bart::normal_scores(means, variances, y, {}, 3, 1).ln_density);
+  const std::vector<double> weights = {0.2, 0.7, 0.1}, weighted = bart::normal_ln_density(means, variances, y, weights, 1);
+  for (int i = 0; i < 2; i++) {
+    double density = 0;
+    for (int g = 0; g < 3; g++) {
+      const double z = y[i] - means[g * 2 + i];
+      density += weights[g] * std::exp(-0.5 * z * z / variances[g]) / std::sqrt(2 * 3.14159265358979323846 * variances[g]);
+    }
+    CHECK(weighted[i] == Catch::Approx(std::log(density)));
+  }
+  CHECK_THROWS(bart::normal_ln_density(means, variances, y, {1}, 1));
+}
+
+TEST_CASE("a search by log densities takes errors of any sign") {
+  const bart::TrainingData d = data(100, 3, false);
+  bart::ModelSpec s = spec(d, false, 1);
+  s.has_seed = true;
+  s.seed = 4;
+  const std::vector<int> fold = bart::random_folds(100, 4, 7);
+  bart::TrainingData small = d;
+  for (double& v : small.y) {
+    v *= 0.001;
+  }
+  using Scale = bart::SearchRange::Scale;
+  const bart::HyperparameterRanges ranges = {{1, 5, Scale::log}, {3, 3, Scale::log}, {0.9, 0.9, Scale::log_complement}, {0.95, 0.95}, {5, 20, Scale::log, true}};
+  for (const auto method : {bart::SearchMethod::random, bart::SearchMethod::halving, bart::SearchMethod::bayesian}) {
+    for (const int variance_trees : {0, 5}) {
+      const auto trials = bart::search_hyperparameters(s, small, fold, 4, ranges, method, 9, bart::Loss::log_density, 0.5, 3, 2, SILENT, 0, {variance_trees, false});
+      const int best = bart::best_trial(trials);
+      REQUIRE(best >= 0);
+      CHECK(trials[best].error < 0);
+      CHECK(trials.back().round > (method == bart::SearchMethod::random ? 0 : 2));
+      std::vector<double> ln_density;
+      const std::vector<double>& p = trials[best].point;
+      bart::cross_validate(s, small, fold, 4, {{p[0], p[1], bart::chisq_quantile(1 - p[2], p[1]), p[3], static_cast<int>(p[4])}}, 1, SILENT, 0, {variance_trees, false}, &ln_density);
+      CHECK(trials[best].error == Catch::Approx(-bart::log_score(ln_density).mean));
+    }
+  }
 }

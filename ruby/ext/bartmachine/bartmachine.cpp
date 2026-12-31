@@ -1,6 +1,8 @@
 // The compiled part of the gem: the engine's C++ interface (bart.hpp) for the Ruby code in lib/, which has checked and converted the arguments.
 // Numbers travel as binary strings (Array#pack). A table is an Array with [name, levels or nil, numbers ("d*") or codes ("l*")] per column.
+#include "bart_build.hpp"
 #include "bart_extended_models.hpp"
+#include "bart_model_checks.hpp"
 #include "bart_ordinal_call.hpp"
 #include "bart_option_names.hpp"
 #include "bart_plot.hpp"
@@ -16,6 +18,7 @@
 #include <exception>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <type_traits>
 
@@ -150,6 +153,21 @@ void set_options(VALUE given, bart::FitOptions& o) {
   if (!NIL_P(v)) {
     set_response_transform(o, bytes_of(v));
   }
+  v = look_up(given, "quantile");
+  if (!NIL_P(v)) {
+    set_quantile(o, number(v), !NIL_P(look_up(given, "k")));
+  }
+  v = look_up(given, "nonparametric_errors");
+  if (!NIL_P(v)) {
+    set(o.nonparametric_errors, v);
+  }
+  v = look_up(given, "error_prior");  // pairs of a name and a number
+  if (!NIL_P(v)) {
+    for (long i = 0; i < length(v); i++) {
+      VALUE part = rb_ary_entry(v, i);
+      set_error_prior(o, bytes_of(rb_ary_entry(part, 0)), number(rb_ary_entry(part, 1)));
+    }
+  }
   v = look_up(given, "sig_sq_est");
   if (!NIL_P(v)) {
     set_sig_sq_est(o, number(v));
@@ -199,7 +217,9 @@ VALUE options_as_hash(bart::FitOptions o) {
   add("keep_leaf_y_avg", o.keep_leaf_y_avg ? Qtrue : Qfalse);  // not in bart_option_names.hpp
   add("s_sq_y", text("mse"));
   add("response_transform", text("none"));
-  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints"}) {
+  add("nonparametric_errors", o.nonparametric_errors ? Qtrue : Qfalse);
+  add("error_prior", Qnil);
+  for (const char* name : {"sig_sq_est", "seed", "cov_prior_vec", "interaction_constraints", "quantile"}) {
     add(name, Qnil);
   }
   RB_GC_GUARD(steps);
@@ -470,7 +490,12 @@ bart::Results results_of(VALUE entries) {
     bart::NamedArray a;
     a.name = bytes_of(rb_ary_entry(entry, 0));
     a.dim = unpacked<int>(rb_ary_entry(entry, 1));
-    a.values = unpacked<double>(rb_ary_entry(entry, 2));
+    VALUE values = rb_ary_entry(entry, 2);
+    if (RB_TYPE_P(values, T_ARRAY)) {
+      a.texts = texts(values);
+    } else {
+      a.values = unpacked<double>(values);
+    }
     r.push_back(std::move(a));
   }
   return r;
@@ -496,12 +521,7 @@ VALUE new_data_warning(const M& model, VALUE columns, int num_rows) {
 
 bart::CvLoss loss_of(int loss) { return static_cast<bart::CvLoss>(loss); }
 
-// R's k_fold_cv() at the points of a grid; fold: from 1, or empty
-VALUE k_fold_cv(VALUE columns, VALUE y, bool classification, VALUE given, VALUE points, int num_points, VALUE fold, int num_folds, int loss,
-                double prob_rule, int num_threads, VALUE progress) {
-  const std::vector<double> response = unpacked<double>(y);
-  const Data data(columns, static_cast<int>(response.size()));
-  const bart::FitOptions o = options(given, classification);
+bart::Grid grid_of(VALUE points, int num_points) {
   bart::Grid grid;
   grid.num_points = num_points;
   const auto take = [&](const char* name, auto& to) {
@@ -515,6 +535,16 @@ VALUE k_fold_cv(VALUE columns, VALUE y, bool classification, VALUE given, VALUE 
   take("nu", grid.nu);
   take("alpha", grid.alpha);
   take("num_trees", grid.num_trees);
+  return grid;
+}
+
+// R's k_fold_cv() at the points of a grid; fold: from 1, or empty
+VALUE k_fold_cv(VALUE columns, VALUE y, bool classification, VALUE given, VALUE points, int num_points, VALUE fold, int num_folds, int loss,
+                double prob_rule, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  const bart::Grid grid = grid_of(points, num_points);
   const std::vector<int> folds = unpacked<int>(fold);
   bart::Results r;
   run_with_progress(progress, [&](const bart::ShareDone& report) {
@@ -546,6 +576,9 @@ bart::CvOptions cv_options(VALUE given) {
   take("q_cvs", cv.q_cvs);
   take("alpha_cvs", cv.alpha_cvs);
   take("num_cuts_cvs", cv.num_cuts_cvs);
+  take("sample_k_cvs", cv.sample_k_cvs);
+  take("sparse_cvs", cv.sparse_cvs);
+  take("heteroskedastic_cvs", cv.heteroskedastic_cvs);
   take("folds", cv.folds);
   take("num_folds", cv.num_folds);
   take("search_budget", cv.search_budget);
@@ -872,6 +905,15 @@ VALUE regression_errors(VALUE y, VALUE prediction) {
   return packed(bart::regression_error_values(a.data(), b.data(), static_cast<int>(a.size())));
 }
 
+// Of a quantile model: {mean check loss, pseudo R^1, share of y at most the prediction} packed
+VALUE quantile_errors(VALUE y, VALUE prediction, double quantile) {
+  const std::vector<double> a = unpacked<double>(y), b = unpacked<double>(prediction);
+  if (a.size() != b.size()) {
+    throw Rice::Exception(rb_eArgError, "there must be one prediction per value of y");
+  }
+  return packed(bart::quantile_error_values(a.data(), b.data(), static_cast<int>(a.size()), quantile));
+}
+
 VALUE classification_errors(VALUE y, VALUE prob, double prob_rule) {
   const std::vector<double> a = unpacked<double>(y), b = unpacked<double>(prob);
   if (a.size() != b.size()) {
@@ -1013,12 +1055,20 @@ O wrapper_options(VALUE given, VALUE wrapper) {
     take("overlap_cut", o.overlap_cut);
     take("exclude_flagged", o.exclude_flagged);
     take("event_level", o.event_level);
+    take("sparse_covariates_only", o.sparse_covariates_only);
   }
   if constexpr (std::is_same_v<O, bart::EventFitOptions>) {
     take("num_time_points", o.num_time_points);
   }
   if constexpr (std::is_same_v<O, bart::HurdleFitOptions>) {
     take("log_transform", o.log_transform);
+  }
+  if constexpr (std::is_same_v<O, bart::CountFitOptions>) {
+    take("negative_binomial", o.negative_binomial);
+    take("exposure", o.exposure);
+    take("prior_sd", o.prior_sd);
+    take("dispersion_prior_a", o.dispersion_prior_a);
+    take("dispersion_prior_b", o.dispersion_prior_b);
   }
   return o;
 }
@@ -1038,8 +1088,15 @@ VALUE default_wrapper_options() {
   add("overlap_cut", protect(rb_float_new, c.overlap_cut));
   add("exclude_flagged", c.exclude_flagged ? Qtrue : Qfalse);
   add("event_level", text(c.event_level));
+  add("sparse_covariates_only", c.sparse_covariates_only ? Qtrue : Qfalse);
   add("num_time_points", INT2NUM(e.num_time_points));
   add("log_transform", h.log_transform ? Qtrue : Qfalse);
+  const bart::CountFitOptions n;
+  add("negative_binomial", n.negative_binomial ? Qtrue : Qfalse);
+  add("exposure", Qnil);
+  add("prior_sd", protect(rb_float_new, n.prior_sd));
+  add("dispersion_prior_a", protect(rb_float_new, n.dispersion_prior_a));
+  add("dispersion_prior_b", protect(rb_float_new, n.dispersion_prior_b));
   RB_GC_GUARD(out);
   return out;
 }
@@ -1051,7 +1108,7 @@ VALUE results(const bart::Results& r) {
     protect(rb_ary_push, out, entry);
     protect(rb_ary_push, entry, text(a.name));
     protect(rb_ary_push, entry, packed(a.dim));
-    protect(rb_ary_push, entry, packed(a.values));
+    protect(rb_ary_push, entry, a.texts.empty() ? packed(a.values) : texts(a.texts));  // texts: of the checks of models only
   }
   RB_GC_GUARD(out);
   return out;
@@ -1114,6 +1171,13 @@ Wrapper fit_hurdle(VALUE columns, VALUE y, VALUE given, VALUE wrapper, int num_t
   const Data data(columns, static_cast<int>(response.size()));
   const auto o = wrapper_options<bart::HurdleFitOptions>(given, wrapper);
   return fit_wrapper(progress, [&](const bart::ShareDone& report) { return Wrapper::fit_hurdle(data.table, response.data(), o, num_threads, report); });
+}
+
+Wrapper fit_count(VALUE columns, VALUE y, VALUE given, VALUE wrapper, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const auto o = wrapper_options<bart::CountFitOptions>(given, wrapper);
+  return fit_wrapper(progress, [&](const bart::ShareDone& report) { return Wrapper::fit_count(data.table, response.data(), o, num_threads, report); });
 }
 
 Wrapper wrapper_deserialize(VALUE given) {
@@ -1190,6 +1254,18 @@ VALUE hurdle(const Wrapper& model, VALUE columns, int num_rows, double conf_leve
     s = integer(seed);
   }
   return computed([&] { return model.hurdle(data.table, conf_level, NIL_P(seed) ? nullptr : &s, keep_draws, num_threads); });
+}
+
+VALUE count(const Wrapper& model, VALUE columns, int num_rows, VALUE exposure, double conf_level, bool keep_draws, int num_threads) {
+  const Data data(columns, num_rows);
+  std::vector<double> given;
+  if (!NIL_P(exposure)) {
+    given = unpacked<double>(exposure);
+    if (given.size() != static_cast<std::size_t>(num_rows)) {
+      throw std::invalid_argument("there must be one exposure per row");
+    }
+  }
+  return computed([&] { return model.count(data.table, NIL_P(exposure) ? nullptr : given.data(), conf_level, keep_draws, num_threads); });
 }
 
 // ---- Multiclass classification (bart::Multiclass)
@@ -1363,6 +1439,8 @@ bart::ExtendedFitOptions extended_options(VALUE given, VALUE extended, bool clas
   if (!NIL_P(v)) set(o.heteroskedastic, v);
   v = look_up(extended, "num_variance_trees");
   if (!NIL_P(v)) set(o.num_variance_trees, v);
+  v = look_up(extended, "variance_prior_sd");
+  if (!NIL_P(v)) set(o.variance_prior_sd, v);
   v = look_up(extended, "ordinal_link");
   if (!NIL_P(v)) set(o.ordinal_link, v);
   v = look_up(extended, "labels");
@@ -1381,6 +1459,39 @@ Extended fit_extended(VALUE columns, VALUE y, bool classification, VALUE given, 
   return *model;
 }
 
+// R's bartMachineCV() of a regression whose models may be heteroskedastic: [the model, a Model or an Extended, its statistics]
+VALUE fit_regression_cv(VALUE columns, VALUE y, VALUE given, VALUE extended, VALUE cv_given, int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const auto o = extended_options(given, extended, false);
+  const bart::CvOptions cv = cv_options(cv_given);
+  std::optional<bart::RegressionCvModel> m;
+  run_with_progress(progress, [&](const bart::ShareDone& report) { m = bart::fit_regression_cv(data.table, response.data(), o, cv, num_threads, report); });
+  Rice::Array out;
+  if (m->extended) {
+    out.push(std::move(*m->extended));
+  } else {
+    out.push(std::move(*m->model));
+  }
+  protect(rb_ary_push, out.value(), results(m->stats));
+  return out.value();
+}
+
+// k_fold_cv() of a regression that may be heteroskedastic
+VALUE regression_k_fold_cv(VALUE columns, VALUE y, VALUE given, VALUE extended, VALUE points, int num_points, VALUE fold, int num_folds, int loss,
+                           int num_threads, VALUE progress) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const auto o = extended_options(given, extended, false);
+  const bart::Grid grid = grid_of(points, num_points);
+  const std::vector<int> folds = unpacked<int>(fold);
+  bart::Results r;
+  run_with_progress(progress, [&](const bart::ShareDone& report) {
+    r = bart::regression_k_fold_cv(data.table, response.data(), o, grid, folds, num_folds, loss_of(loss), num_threads, report);
+  });
+  return results(r);
+}
+
 Extended fit_ordinal(VALUE columns, VALUE level, VALUE given, VALUE extended, int num_threads, VALUE progress) {
   const std::vector<std::int32_t> codes = unpacked<std::int32_t>(level);
   const Data data(columns, static_cast<int>(codes.size()));
@@ -1388,6 +1499,45 @@ Extended fit_ordinal(VALUE columns, VALUE level, VALUE given, VALUE extended, in
   std::optional<Extended> model;
   run_with_progress(progress, [&](const bart::ShareDone& report) { model = Extended::fit_ordinal(data.table, codes.data(), o, num_threads, report); });
   return *model;
+}
+
+// ---- Models that are built in the background. Their thread never uses Ruby, has copies of the data, and is not waited for when a build is freed
+
+using Build = bart::ModelBuild;
+
+template <class F>
+Build started(F start) {
+  std::optional<Build> build;
+  run([&] { build = start(); });
+  return *build;
+}
+
+Build start_fit(VALUE columns, VALUE y, bool classification, VALUE given, int num_threads) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const bart::FitOptions o = options(given, classification);
+  return started([&] { return Build::fit(data.table, response.data(), o, num_threads); });
+}
+
+Build start_extended(VALUE columns, VALUE y, bool classification, VALUE given, VALUE extended, int num_threads) {
+  const std::vector<double> response = unpacked<double>(y);
+  const Data data(columns, static_cast<int>(response.size()));
+  const auto o = extended_options(given, extended, classification);
+  return started([&] { return Build::fit_extended(data.table, response.data(), o, num_threads); });
+}
+
+Build start_ordinal(VALUE columns, VALUE level, VALUE given, VALUE extended, int num_threads) {
+  const std::vector<std::int32_t> codes = unpacked<std::int32_t>(level);
+  const Data data(columns, static_cast<int>(codes.size()));
+  const auto o = extended_options(given, extended, false);
+  return started([&] { return Build::fit_ordinal(data.table, codes.data(), o, num_threads); });
+}
+
+VALUE build_progress(const Build& build) { return results(build.progress()); }
+VALUE build_text(VALUE progress, bool whole) { return text(Build::text(results_of(progress), whole)); }
+VALUE build_stop_text(bool was_running) { return text(Build::stop_text(was_running)); }
+void build_wait(const Build& build) {
+  run([&] { build.wait(-1); });
 }
 
 // ---- Many ordinal models: (columns, packed levels from 0, options, extended options, ...)
@@ -1464,6 +1614,10 @@ VALUE extended_groups(const Extended& m) { return texts(m.groups()); }
 Model extended_trees(const Extended& m) { return m.trees(); }
 VALUE extended_linear_part(const Extended& m) { return results(m.linear_part()); }
 VALUE extended_cutpoints(const Extended& m) { return results(m.cutpoints()); }
+VALUE extended_error_density(const Extended& m, VALUE grid, double conf_level, int num_threads) {
+  const std::vector<double> at = unpacked<double>(grid);
+  return computed([&] { return m.error_density(at, conf_level, num_threads); });
+}
 VALUE extended_fit_results(const Extended& m) { return results(m.fit_results()); }
 VALUE extended_summary(const Extended& m) { return text(m.summary(BART_VERSION)); }
 
@@ -1588,6 +1742,101 @@ VALUE assumption_tests() {
   return texts(out);
 }
 
+// ---- The checks of fitted models (bart_model_checks.hpp)
+
+// The table of [columns, number of rows], or null for nil
+std::unique_ptr<Data> optional_data(VALUE v) {
+  return NIL_P(v) ? nullptr : std::make_unique<Data>(rb_ary_entry(v, 0), integer(rb_ary_entry(v, 1)));
+}
+
+// The options by their names in bart_check_options; those that are not given keep R's defaults
+bart::CheckOptions check_options(VALUE given) {
+  bart::CheckOptions o;
+  const auto take = [&](const char* name, auto& to) {
+    VALUE v = look_up(given, name);
+    if (NIL_P(v)) {
+      return;
+    }
+    using T = std::decay_t<decltype(to)>;
+    if constexpr (std::is_same_v<T, std::vector<std::string>>) {
+      to = texts(v);
+    } else if constexpr (std::is_same_v<T, std::vector<double>>) {
+      to = unpacked<double>(v);
+    } else if constexpr (std::is_same_v<T, std::vector<int>>) {
+      to = unpacked<int>(v);
+    } else {
+      set(to, v);
+    }
+  };
+  take("new_y", o.new_y);
+  take("new_exposure", o.new_exposure);
+  take("new_y_upper", o.new_y_upper);
+  take("new_time", o.new_time);
+  take("new_event", o.new_event);
+  take("k_folds", o.k_folds);
+  take("folds_vec", o.folds_vec);
+  take("conf_level", o.conf_level);
+  take("num_bins", o.num_bins);
+  take("statistics", o.statistics);
+  take("statistic_names", o.statistic_names);
+  take("out_of_fold", o.out_of_fold);
+  take("num_draws", o.num_draws);
+  take("times", o.times);
+  take("num_groups", o.num_groups);
+  take("log_scale", o.log_scale);
+  take("estimand", o.estimand);
+  take("model_propensity", o.model_propensity);
+  take("propensity", o.propensity);
+  take("max_depth", o.max_depth);
+  take("min_size", o.min_size);
+  take("num_sign_flips", o.num_sign_flips);
+  set_seed(o, look_up(given, "seed"));
+  return o;
+}
+
+// name: R's, such as "check_calibration"; training: [columns, number of rows] or nil
+template <class M>
+VALUE check_model(const M& model, const std::string& name, VALUE training, VALUE given, int num_threads, VALUE progress) {
+  const auto old_data = optional_data(training), new_data = optional_data(look_up(given, "new_data")), search_in = optional_data(look_up(given, "search_in"));
+  bart::CheckOptions o = check_options(given);
+  o.new_data = new_data ? &new_data->table : nullptr;
+  o.search_in = search_in ? &search_in->table : nullptr;
+  const bart::Table* table = old_data ? &old_data->table : nullptr;
+  bart::Results r;
+  if (name == "check_extrapolation") {
+    run([&] { r = bart::check_extrapolation(model, table, o, num_threads); });
+    return results(r);
+  }
+  const auto f = name == "check_calibration"              ? bart::check_calibration
+                 : name == "log_predictive_density"         ? bart::log_predictive_density
+                 : name == "check_posterior_predictive"     ? bart::check_posterior_predictive
+                 : name == "check_survival_predictions"     ? bart::check_survival_predictions
+                 : name == "check_causal_assumptions"       ? bart::check_causal_assumptions
+                 : name == "check_systematic_error_regions" ? bart::check_systematic_error_regions
+                                                            : nullptr;
+  if (f == nullptr) {
+    throw std::invalid_argument("there is no check " + name);
+  }
+  run_with_progress(progress, [&](const bart::ShareDone& report) { r = f(model, table, o, num_threads, report); });
+  return results(r);
+}
+
+// digits: 0 for R's default
+VALUE check_text(VALUE entries, int digits) { return text(bart::check_text(results_of(entries), digits)); }
+
+VALUE check_figures(VALUE entries) {
+  const bart::Results check = results_of(entries);
+  Rice::Array out;
+  for (int which = 0; which < bart::num_check_figures(check); which++) {
+    out.push(bart::check_figure(check, which));
+  }
+  return out.value();
+}
+
+VALUE finish_posterior_predictive(VALUE entries, VALUE observed, VALUE replicated) {
+  return results(bart::finish_posterior_predictive(results_of(entries), unpacked<double>(observed), unpacked<double>(replicated)));
+}
+
 // draws: rows x num_draws, column-major; rows x 4: mean, sd, lower, upper
 VALUE summarize_draws(VALUE draws, int rows, int num_draws, double conf_level) {
   const std::vector<double> x = unpacked<double>(draws);
@@ -1703,6 +1952,11 @@ void Init_bartmachine() {
                                    Rice::Arg("num_threads"), given("progress"));
     core.define_singleton_function("fit_extended_cv", &fit_extended_cv, value, given("columns"), given("y"), Rice::Arg("classification"), given("options"),
                                    given("cv"), Rice::Arg("num_threads"), given("progress"));
+    core.define_singleton_function("fit_regression_cv", &fit_regression_cv, value, given("columns"), given("y"), given("options"), given("extended"),
+                                   given("cv"), Rice::Arg("num_threads"), given("progress"));
+    core.define_singleton_function("regression_k_fold_cv", &regression_k_fold_cv, value, given("columns"), given("y"), given("options"), given("extended"),
+                                   given("points"), Rice::Arg("num_points"), given("fold"), Rice::Arg("num_folds"), Rice::Arg("loss"), Rice::Arg("num_threads"),
+                                   given("progress"));
     core.define_singleton_function("cv_messages", &cv_messages, value, Rice::Arg("classification"), given("options"), given("cv"), given("stats"));
     core.define_singleton_function("select_variables_cv", &select_variables_cv, value, given("columns"), given("y"), Rice::Arg("classification"),
                                    given("options"), given("fold"), Rice::Arg("num_folds"), Rice::Arg("num_replicates"), Rice::Arg("num_permutations"),
@@ -1724,6 +1978,9 @@ void Init_bartmachine() {
                                    Rice::Arg("num_permutations"), Rice::Arg("num_threads"), given("progress"), Rice::Arg("stop_after"));
     core.define_singleton_function("permutation_stop_after", &bart::permutation_stop_after, Rice::Arg("stop_alpha"), Rice::Arg("num_permutations"));
     core.define_singleton_function("convergence_text", &convergence_text, value, given("entries"), Rice::Arg("max_rows_shown"));
+    core.define_singleton_function("check_text", &check_text, value, given("entries"), Rice::Arg("digits"));
+    core.define_singleton_function("check_figures", &check_figures, value, given("entries"));
+    core.define_singleton_function("finish_posterior_predictive", &finish_posterior_predictive, value, given("entries"), given("observed"), given("replicated"));
     core.define_singleton_function("summary_with_held_out", &summary_with_held_out, value, Rice::Arg("summary"), given("entries"));
     core.define_singleton_function("ols_residuals", &ols_residuals, value, given("columns"), given("y"));
     core.define_singleton_function("model_matrix", &model_matrix, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("classification"),
@@ -1746,6 +2003,7 @@ void Init_bartmachine() {
     core.define_singleton_function("average_prediction", &average_prediction, value, given("models"), given("columns"), Rice::Arg("num_rows"),
                                    Rice::Arg("num_threads"));
     core.define_singleton_function("regression_errors", &regression_errors, value, given("y"), given("prediction"));
+    core.define_singleton_function("quantile_errors", &quantile_errors, value, given("y"), given("prediction"), given("quantile"));
     core.define_singleton_function("classification_errors", &classification_errors, value, given("y"), given("prob"), Rice::Arg("prob_rule"));
     core.define_singleton_function("png_of", &png_of, value, given("pixels"), Rice::Arg("width"), Rice::Arg("height"));
     core.define_singleton_function("figure_residuals_qq", &figure_residuals_qq, given("residuals"));
@@ -1786,6 +2044,7 @@ void Init_bartmachine() {
     core.define_singleton_function("kind_of", &kind_of, given("bytes"));
     core.define_singleton_function("kind_name", &kind_name, value, Rice::Arg("kind"));
     Rice::define_class_under<Wrapper>(core, "Wrapper")
+        .define_method("check", &check_model<Wrapper>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit_causal", &fit_causal, given("columns"), given("treatment"), given("y"), given("options"), given("wrapper"),
                                    Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit_events", &fit_events, given("columns"), given("time"), given("event"), given("options"), given("wrapper"),
@@ -1793,6 +2052,8 @@ void Init_bartmachine() {
         .define_singleton_function("fit_recurrent", &fit_recurrent, given("columns"), Rice::Arg("num_rows"), given("offsets"), given("times"),
                                    given("end_time"), given("options"), given("wrapper"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit_hurdle", &fit_hurdle, given("columns"), given("y"), given("options"), given("wrapper"), Rice::Arg("num_threads"),
+                                   given("progress"))
+        .define_singleton_function("fit_count", &fit_count, given("columns"), given("y"), given("options"), given("wrapper"), Rice::Arg("num_threads"),
                                    given("progress"))
         .define_singleton_function("deserialize", &wrapper_deserialize, given("bytes"))
         .define_method("serialize", &wrapper_serialize, value)
@@ -1817,6 +2078,8 @@ void Init_bartmachine() {
         .define_method("recurrent", &recurrent, value, given("columns"), Rice::Arg("num_rows"), given("offsets"), given("times"), given("end_time"),
                        Rice::Arg("conf_level"), Rice::Arg("num_threads"))
         .define_method("hurdle", &hurdle, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("conf_level"), given("seed"), Rice::Arg("keep_draws"),
+                       Rice::Arg("num_threads"))
+        .define_method("count", &count, value, given("columns"), Rice::Arg("num_rows"), given("exposure"), Rice::Arg("conf_level"), Rice::Arg("keep_draws"),
                        Rice::Arg("num_threads"));
     core.define_singleton_function("default_bcf_options", &default_bcf_options, value);
     core.define_singleton_function("extended_fit_messages", &extended_fit_messages, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("classification"),
@@ -1828,7 +2091,21 @@ void Init_bartmachine() {
     core.define_singleton_function("set_gpu", &set_gpu, Rice::Arg("choice"));
     core.define_singleton_function("gpu_status", &gpu_status, value);
     core.define_singleton_function("gpu_devices", &gpu_devices, value);
+    Rice::define_class_under<Build>(core, "Build")
+        .define_singleton_function("fit", &start_fit, given("columns"), given("y"), Rice::Arg("classification"), given("options"), Rice::Arg("num_threads"))
+        .define_singleton_function("fit_extended", &start_extended, given("columns"), given("y"), Rice::Arg("classification"), given("options"), given("extended"),
+                                   Rice::Arg("num_threads"))
+        .define_singleton_function("fit_ordinal", &start_ordinal, given("columns"), given("level"), given("options"), given("extended"), Rice::Arg("num_threads"))
+        .define_method("progress", &build_progress, value)
+        .define_method("stop", &Build::stop)
+        .define_method("wait", &build_wait)
+        .define_method("extended?", &Build::is_extended)
+        .define_method("plain_model", &Build::model)
+        .define_method("extended_model", &Build::extended_model);
+    core.define_singleton_function("build_text", &build_text, value, given("progress"), Rice::Arg("whole"));
+    core.define_singleton_function("build_stop_text", &build_stop_text, value, Rice::Arg("was_running"));
     Rice::define_class_under<Extended>(core, "Extended")
+        .define_method("check", &check_model<Extended>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit", &fit_extended, given("columns"), given("y"), Rice::Arg("classification"), given("options"), given("extended"),
                                    Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit_ordinal", &fit_ordinal, given("columns"), given("level"), given("options"), given("extended"),
@@ -1840,6 +2117,8 @@ void Init_bartmachine() {
         .define_method("ordinal?", &Extended::ordinal)
         .define_method("censored?", &Extended::censored)
         .define_method("log_response?", &Extended::log_response)
+        .define_method("quantile", &Extended::quantile)
+        .define_method("nonparametric_errors?", &Extended::nonparametric_errors)
         .define_method("heteroskedastic?", &Extended::heteroskedastic)
         .define_method("num_samples", &Extended::num_samples)
         .define_method("labels", &extended_labels, value)
@@ -1852,6 +2131,7 @@ void Init_bartmachine() {
                        Rice::Arg("num_threads"))
         .define_method("linear_part", &extended_linear_part, value)
         .define_method("cutpoints", &extended_cutpoints, value)
+        .define_method("error_density", &extended_error_density, value, given("grid"), Rice::Arg("conf_level"), Rice::Arg("num_threads"))
         .define_method("partial_dependence", &extended_partial_dependence, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("feature"), given("values"),
                        Rice::Arg("num_threads"))
         .define_method("fit_results", &extended_fit_results, value)
@@ -1864,6 +2144,7 @@ void Init_bartmachine() {
         .define_method("aft_survival", &aft_survival, value, given("columns"), Rice::Arg("num_rows"), given("times"), Rice::Arg("log_scale"),
                        Rice::Arg("horizon"), Rice::Arg("conf_level"), Rice::Arg("keep_draws"), Rice::Arg("num_threads"));
     Rice::define_class_under<Bcf>(core, "Bcf")
+        .define_method("check", &check_model<Bcf>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit", &fit_bcf, given("columns"), given("treatment"), given("y"), given("options"), given("bcf"), Rice::Arg("num_threads"),
                                    given("progress"))
         .define_singleton_function("deserialize", &deserialized<Bcf>, given("bytes"))
@@ -1881,6 +2162,7 @@ void Init_bartmachine() {
                        Rice::Arg("num_threads"));
     core.define_singleton_function("multiclass_errors", &multiclass_errors, value, given("y"), given("prob"), Rice::Arg("num_classes"));
     Rice::define_class_under<Multi>(core, "Multiclass")
+        .define_method("check", &check_model<Multi>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit", &fit_multiclass, given("columns"), given("y"), given("labels"), given("options"), given("multiclass"),
                                    Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("deserialize", &multiclass_deserialize, given("bytes"))
@@ -1913,6 +2195,7 @@ void Init_bartmachine() {
         .define_method("credible_intervals", &multiclass_intervals, value, given("columns"), Rice::Arg("num_rows"), Rice::Arg("conf_level"),
                        Rice::Arg("num_threads"));
     Rice::define_class_under<Model>(core, "Model")
+        .define_method("check", &check_model<Model>, value, Rice::Arg("name"), given("training"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("fit", &fit, given("columns"), given("y"), Rice::Arg("classification"), given("options"), Rice::Arg("num_threads"), given("progress"))
         .define_singleton_function("replicates", &replicates, value, given("columns"), given("y"), Rice::Arg("classification"), given("options"),
                                    Rice::Arg("num_models"), Rice::Arg("num_threads"), given("progress"))

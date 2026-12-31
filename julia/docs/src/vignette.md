@@ -35,7 +35,7 @@ BART can be considered a sum-of-trees ensemble, with a novel estimation approach
 
 $$\begin{aligned}
 \boldsymbol{Y}= f(\boldsymbol{X}) + \boldsymbol{\mathcal{E}}\approx \mathcal{T}_{1}^{\mathcal{M}}(\boldsymbol{X}) + \mathcal{T}_{2}^{\mathcal{M}}(\boldsymbol{X}) + \ldots + \mathcal{T}_{m}^{\mathcal{M}}(\boldsymbol{X}) + \boldsymbol{\mathcal{E}}, \quad\quad \boldsymbol{\mathcal{E}}\sim \mathcal{N}_{n}\left(\boldsymbol{0},\,\sigma^2\boldsymbol{I}_n\right),
-\end{aligned}\tag{3}$$
+\end{aligned}\tag{1}$$
 
 where $\boldsymbol{Y}$ is the $n \times 1$ vector of responses, $\boldsymbol{X}$ is the $n \times p$ design matrix (the predictors column-joined) and $\boldsymbol{\mathcal{E}}$ is the $n \times 1$ vector of noise. Here we have $m$ distinct regression trees, each composed of a tree structure, denoted by $\mathcal{T}_{}$, and the parameters at the terminal nodes (also called leaves), denoted by $\mathcal{M}$. The two together, denoted as $\mathcal{T}_{}^{\mathcal{M}}$ represents an entire tree with both its structure and set of leaf parameters.
 
@@ -77,7 +77,7 @@ A Metropolis-within-Gibbs sampler (Geman and Geman 1984; Hastings 1970) is emplo
 
 $$\begin{aligned}
 \boldsymbol{R}_{-j} := \boldsymbol{y}- \sum_{t \neq j} \mathcal{T}_{t}^{\mathcal{M}}(\boldsymbol{X}).
-\end{aligned}\tag{4}$$
+\end{aligned}\tag{2}$$
 
 The sampler,
 
@@ -90,13 +90,13 @@ $$\begin{aligned}
 2m -1: && \mathcal{T}_{m} ~|~ \boldsymbol{R}_{-m}, \sigma^2\\\nonumber
 2m: && \mathcal{M}_m ~|~ \mathcal{T}_{m}, \boldsymbol{R}_{-m}, \sigma^2\\ \nonumber
 2m + 1: && ~\,\sigma^2~|~ \mathcal{T}_{1}, \mathcal{M}_1, \ldots, \mathcal{T}_{m}, \mathcal{M}_m, \boldsymbol{\mathcal{E}}, \nonumber
-\end{aligned}\tag{5}$$
+\end{aligned}\tag{3}$$
 
 proceeds by first proposing a change to the first tree's structure $\mathcal{T}_{}$ which is accepted or rejected via a Metropolis-Hastings step. Note that sampling from the posterior of the tree structure does not depend on the leaf parameters, as they can be analytically integrated out of the computation (see Appendix  *Grow Proposal*). Given the tree structure, samples from the posterior of the $b$ leaf parameters $\mathcal{M}_1 := \left\{\mu_1, \ldots, \mu_b\right\}$ are then drawn. This procedure progresses iteratively for each tree, using the updated set of partial residuals $\boldsymbol{R}_{-j}$. Finally, conditional on the updated set of tree structures and leaf parameters, a draw from the posterior of $\sigma^2$ is made based on the full model residuals $\boldsymbol{\mathcal{E}}:= \boldsymbol{y}- \sum_{t = 1}^m \mathcal{T}_{t}^{\mathcal{M}}(\boldsymbol{X})$.
 
-Within a given terminal node, since both the prior and likelihood are normally distributed, the posterior of each of the leaf parameters in $\mathcal{M}$ is conjugate normal with its mean being a weighted combination of the likelihood and prior parameters (lines $2,~4, \ldots, 2m$ in Equation set (5)). Due to the normal-inverse-gamma conjugacy, the posterior of $\sigma^2$ is inverse gamma as well (line $2m+1$ in Equation set (5)). The complete expressions for these posteriors can be found in Gelman et al. (2004).
+Within a given terminal node, since both the prior and likelihood are normally distributed, the posterior of each of the leaf parameters in $\mathcal{M}$ is conjugate normal with its mean being a weighted combination of the likelihood and prior parameters (lines $2,~4, \ldots, 2m$ in Equation set (3)). Due to the normal-inverse-gamma conjugacy, the posterior of $\sigma^2$ is inverse gamma as well (line $2m+1$ in Equation set (3)). The complete expressions for these posteriors can be found in Gelman et al. (2004).
 
-Lines $1,~3,\ldots,~2m-1$ in Equation set (5) rely on Metropolis-Hastings draws from the posterior of the tree distributions. These involve introducing small perturbations to the tree structure: growing a terminal node by adding two child nodes, pruning two child nodes (rendering their parent node terminal), or changing a split rule. We denote the three possible tree alterations as: GROW, PRUNE, and CHANGE.[^1] The mathematics associated with the Metropolis-Hastings step are tedious. Appendix *Sampling to Modify Tree Structure* contains the explicit calculations. Once again, over many MCMC iterations, trees evolve to capture the fit left currently unexplained.
+Lines $1,~3,\ldots,~2m-1$ in Equation set (3) rely on Metropolis-Hastings draws from the posterior of the tree distributions. These involve introducing small perturbations to the tree structure: growing a terminal node by adding two child nodes, pruning two child nodes (rendering their parent node terminal), or changing a split rule. We denote the three possible tree alterations as: GROW, PRUNE, and CHANGE.[^1] The mathematics associated with the Metropolis-Hastings step are tedious. Appendix *Sampling to Modify Tree Structure* contains the explicit calculations. Once again, over many MCMC iterations, trees evolve to capture the fit left currently unexplained.
 
 Pratola et al. (2013) argue that a CHANGE step is unnecessary for sufficient mixing of the Gibbs sampler. While we too observed this to be true for estimates of the posterior means, we found that omitting CHANGE can negatively impact the variable inclusion proportions (the feature introduced in Section *Variable Importance*). As a result, we implement a modified CHANGE step where we only propose new splits for nodes that are singly internal. These are nodes where both children nodes are terminal nodes (details are given in Appendix *Change Proposal*). After a singly internal node is selected we (1) select a new split attribute from the set of available predictors and (2) select a new split value from the multiset of available values (these two uniform splitting rules were explained in detail previously). We emphasize that the CHANGE step does not alter the tree structure.
 
@@ -123,7 +123,7 @@ Z_i~|~y_i=1 &\sim& \text{max}\left\{N\left(\sum_t \mathcal{T}_{t}^{\mathcal{M}}\
 Z_i~|~y_i = 0  &\sim& \text{min}\left\{N\left(\sum_t \mathcal{T}_{t}^{\mathcal{M}}\left(\boldsymbol{X}\right),1\right), \,0\right\}.
 \end{aligned}$$
 
-Next, $\boldsymbol{Z}$ is used as the response vector instead of $\boldsymbol{y}$ in all steps of Equation (5).
+Next, $\boldsymbol{Z}$ is used as the response vector instead of $\boldsymbol{y}$ in all steps of Equation (3).
 
 Upon obtaining a sufficient number of samples from the posterior, inferences can be made using the posterior distribution of conditional probabilities and classification can be undertaken by applying a threshold to the averages (or another summary) of these posterior probabilities. The relevant classification features of **bartMachine** are discussed in Section *sec:classification_features*.
 <!-- end of theory.md -->
@@ -140,8 +140,9 @@ options decide this:
   and `num_chains`, a model is the same for every number of threads and on every machine.
 
 R's vignette sets four cores with `set_bart_machine_num_cores(4)`, so that its models have four chains. To get its numbers, every model here sets
-`num_chains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed instead have a chain per
-thread on four threads (`num_threads = 4`), which is the same model, as R's summary mentions the chains only when they were set. The number of
+`num_chains = 4` where R leaves it to the number of cores, and the seeds that R gives. The models whose summary is printed, and those whose
+predictions are checked with models of folds, instead have a chain per thread on four threads (`num_threads = 4`), which is the same model, as R's
+summary mentions the chains only when they were set, and the models of the folds have one chain only when they were not. The number of
 threads is otherwise whatever the machine allows:
 
 ```@example vignette
@@ -238,7 +239,7 @@ The model is for regression because `y` is numbers. The REPL shows R's summary o
 ```@example vignette
 text = summary(bm)
 print(text)
-r_check(631, text) # hide
+r_check(634, text) # hide
 ```
 
 Line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time it took to
@@ -260,7 +261,7 @@ end
 r7(x) = map(v -> round(v; sigdigits = 7), x)   # as R prints numbers
 text = repr(r7(k_fold_errors(X, y; k_folds = 10, seed = 1, num_chains = 1)))
 println(text)
-r_check(683, text) # hide
+r_check(690, text) # hide
 ```
 
 The pseudo-$R^2$ is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).
@@ -292,14 +293,14 @@ function cross_validated(X, y; seed, num_trees_cvs = [50, 200], k_cvs = [2, 3, 5
     cv = k_fold_cv(X, y; grid, k_folds, seed, num_chains = 1, num_threads)
     oos_error = [rmse(cv.predictions[:, g], y) for g in eachindex(grid)]
     best = grid[argmin(oos_error)]
-    model = bart_machine(X, y; best..., seed, num_chains = 4, num_threads)
+    model = bart_machine(X, y; best..., seed, num_threads = 4)
     return (; model, best, grid, oos_error)
 end
 bm_cv = cross_validated(X, y; seed = 1)
 best = bm_cv.best
 text = "bartMachine CV win: k: $(best.k) nu, q: $(best.nu), $(best.q) m: $(best.num_trees)"
 println(text)
-r_check(769, text) # hide
+r_check(776, text) # hide
 ```
 
 The winning model has more trees. Its in-sample statistics are better than those of the default model, and so is its out-of-sample error, assessed
@@ -308,7 +309,7 @@ with the same folds (which favors it slightly, as its hyperparameters were chose
 ```@example vignette
 text = repr(r7(k_fold_errors(X, y; k_folds = 10, k = 2, nu = 3, q = 0.99, num_trees = 200, seed = 1, num_chains = 1)))
 println(text)
-r_check(793, text) # hide
+r_check(800, text) # hide
 ```
 
 The hyperparameter $\alpha$ of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too. Adding the value 0.5,
@@ -328,7 +329,7 @@ with_alpha = cross_validated(X, y; alpha_cvs = [0.5, 0.95], seed = 1)
 lowest(a) = minimum(with_alpha.oos_error[[p.alpha == a for p in with_alpha.grid]])
 text = "      0.5      0.95\n" * r_vector([lowest(0.5), lowest(0.95)])
 println(text)
-r_check(808, text) # hide
+r_check(815, text) # hide
 ```
 
 R's `bartMachineCV` can also search the ranges of the values instead of trying every point (`search = "random"`, `"halving"` or `"bayesopt"`), and
@@ -340,7 +341,7 @@ Predictions are made with `predict`. For the first seven automobiles (`r_vector`
 ```@example vignette
 text = r_vector(predict(bm_cv.model, map(c -> c[1:7], X)))
 println(text)
-r_check(860, text) # hide
+r_check(886, text) # hide
 ```
 
 ## Assumption checking
@@ -380,7 +381,7 @@ nothing # hide
 normality = check_assumption_error_normality(bm_cv.model)
 text = tests_table(normality)
 println(text)
-r_check(891, text) # hide
+r_check(917, text) # hide
 ```
 
 ```@example vignette
@@ -399,7 +400,7 @@ variance everywhere. Its figure shows the residuals against the fitted values:
 variance = check_assumption_homoskedasticity(bm_cv.model, X; seed = 1)
 text = tests_table(variance)
 println(text)
-r_check(951, text) # hide
+r_check(977, text) # hide
 ```
 
 ```@example vignette
@@ -474,7 +475,7 @@ The automobile data have no order, but cars of the same body style could share s
 ```@example vignette
 text = tests_table(check_assumption_independence(bm_cv.model; groups = X.body_style, seed = 1))
 println(text)
-r_check(1084, text) # hide
+r_check(1115, text) # hide
 ```
 
 There is no evidence of it. A group need not be a predictor: the next data are the scores of 300 students of 30 schools, simulated with a deviation
@@ -486,7 +487,7 @@ X_students = (; schools.hours, schools.prior)
 students = bart_machine(X_students, schools.score; seed = 7, num_chains = 1, num_threads)
 text = tests_table(check_assumption_independence(students; groups = schools.school, seed = 7))
 println(text)
-r_check(1098, text) # hide
+r_check(1129, text) # hide
 ```
 
 Both tests reject, each with the smallest $p$ value its permutations allow. The remedy is a random intercept for each school (`random_intercepts`),
@@ -503,7 +504,7 @@ means = (predict(plain_s, at(X_students, held_out)), extended_predictions(interc
 errors = [regression_errors(schools.score[held_out], m).rmse for m in means]
 text = @sprintf("out-of-sample RMSE: plain %.3f, random intercepts %.3f", errors...)
 println(text)
-r_check(1120, text) # hide
+r_check(1151, text) # hide
 ```
 
 The other two structures are given in the same way. Here the noise of 200 daily readings of ozone is autocorrelated:
@@ -513,7 +514,7 @@ readings = read_csv(joinpath(data_dir, "independence_order.csv"))
 day_model = bart_machine((; readings.temperature, readings.wind), readings.ozone; seed = 8, num_chains = 1, num_threads)
 text = tests_table(check_assumption_independence(day_model; order = 1:200, seed = 8))
 println(text)
-r_check(1141, text) # hide
+r_check(1172, text) # hide
 ```
 
 And the yields of 200 plots of land share a smooth surface over their places, east and north, that the predictors do not know:
@@ -523,7 +524,7 @@ land_plots = read_csv(joinpath(data_dir, "independence_coordinates.csv"))
 land = bart_machine((; land_plots.rain, land_plots.slope), land_plots.yield; seed = 8, num_chains = 1, num_threads)
 text = tests_table(check_assumption_independence(land; coordinates = [land_plots.east land_plots.north], seed = 8))
 println(text)
-r_check(1156, text) # hide
+r_check(1187, text) # hide
 ```
 
 Every test rejects. In R's plots the autocorrelations leave their 95% band at the first lags and fade, the intervals of most schools miss zero, and
@@ -541,7 +542,7 @@ size, also when the noise has not the same variance everywhere:
 ```@example vignette
 text = string(r7(linearity_test(X, y; num_permutations = 100, seed = 1, num_chains = 4, num_threads).p_value))
 println(text)
-r_check(1816, text) # hide
+r_check(2213, text) # hide
 ```
 
 None of the 100 models of null draws predicted them as well as the model of the actual residuals, which gives the smallest $p$ value
@@ -593,7 +594,7 @@ bm_fr = bart_machine(X_fr, y_fr; num_chains = 4, dispersed_starts = true, seed =
 c = convergence(bm_fr)
 text = @sprintf("sigsq  R-hat %.3f  ESS bulk %.0f  ESS tail %.0f", c.rhat, c.ess_bulk, c.ess_tail)
 println(text)
-r_check(1286, text) # hide
+r_check(1317, text) # hide
 ```
 
 `bart_machine_convergence_diagnostics` is R's `bart_machine_convergence_diagnostics`: the same for the number of leaves and for the posterior draws of
@@ -602,7 +603,7 @@ again:
 
 ```@example vignette
 diagnostics = bart_machine_convergence_diagnostics(bm_fr, X_fr)
-r_check(1286, diagnostics.text) # hide
+r_check(1317, diagnostics.text) # hide
 diagnostics
 ```
 
@@ -621,7 +622,7 @@ bm_thin = bart_machine(X_fr, y_fr; num_chains = 4, dispersed_starts = true, thin
 c = convergence(bm_thin)
 text = @sprintf("sigsq  rhat %.2f  ess_bulk %.2f  ess_tail %.2f", c.rhat, c.ess_bulk, c.ess_tail)
 println(text)
-r_check(1400, text) # hide
+r_check(1431, text) # hide
 ```
 
 The first two rows of R's table of the diagnostics, $\sigma^2$ and the number of leaves:
@@ -630,7 +631,7 @@ The first two rows of R's table of the diagnostics, $\sigma^2$ and the number of
 d = bart_machine_convergence_diagnostics(bm_thin, X_fr).results
 text = join((@sprintf("%d %.2f %.2f %.2f", i, d.rhat[i], d.ess_bulk[i], d.ess_tail[i]) for i in 1:2), "\n")
 println(text)
-r_check(1400, text) # hide
+r_check(1431, text) # hide
 ```
 
 $\hat{R}$ fell and the effective sample sizes rose, with the same 1,000 draws, but the chains still do not agree fully: thinning does not replace a
@@ -660,13 +661,13 @@ function by_rows(m, digits)
 end
 text = by_rows(calc_credible_intervals(bm_cv.model, row_100; conf_level = 0.95), 2)
 println(text)
-r_check(1450, text) # hide
+r_check(1664, text) # hide
 ```
 
 ```@example vignette
 text = by_rows(calc_prediction_intervals(bm_cv.model, row_100; conf_level = 0.95), 2)
 println(text)
-r_check(1458, text) # hide
+r_check(1672, text) # hide
 ```
 
 Both functions return a matrix with a row per row of the data, holding the lower and upper ends. The prediction interval is wider, as it has the
@@ -682,14 +683,14 @@ X_test, f_test, y_test = Base.structdiff(test, NamedTuple{(:y, :f)}), test.f, te
 ci = calc_credible_intervals(bm_fr, X_test)
 text = string(count(ci[:, 1] .<= f_test .<= ci[:, 2]) / 10_000)
 println(text)
-r_check(1496, text) # hide
+r_check(1710, text) # hide
 ```
 
 ```@example vignette
 pred = calc_prediction_intervals(bm_fr, X_test)
 text = string(count(pred[:, 1] .<= y_test .<= pred[:, 2]) / 10_000)
 println(text)
-r_check(1503, text) # hide
+r_check(1717, text) # hide
 ```
 
 The 95% credible intervals contain the true $f(\mathbf{x})$ for 97.33% of the new observations, and the 95% prediction intervals contain the new
@@ -709,6 +710,149 @@ plot_y_vs_yhat(y_test[shown], y_hat_test[shown]; intervals = pred[shown, :], kin
 the Friedman function, 95% credible intervals from one chain contained the true $f(\mathbf{x})$ only 89% of the time for $n = 250$ and 85% for
 $n = 1{,}000$; with `num_chains = 4` and the same number of draws, 97% for both. In R a model has one chain per core unless `num_chains` is set; in
 this package one per thread. Set `num_chains = 4` or more whenever intervals matter.
+
+## Checking the predictions
+
+The checks of *Assumption checking* ask whether the noise is as the model assumes. The functions of this section ask whether the predictions can be
+trusted: whether the intervals of every level contain what they should, whether data simulated from the model look like the real data, where the model
+is wrong on average, and which new rows it knows nothing about. They are new in version 2.4.0. Unless new data are given, the first and the third
+judge a model on rows it was not fitted to: the training data are divided into folds, and each fold is predicted by a model with the same settings
+(and one chain, unless `num_chains` was set) fitted to the others. In-sample predictions would look too good. A model does not keep its training data, so the checks take them
+again. A result has R's tables, R's text, which is what it prints, and R's plot.
+
+### Calibration
+
+If the predictive distribution is right, a central interval of *every* level contains the share of the responses that it states, not only the one of
+95%. Then the probability integral transform (PIT) of a response, the share of its predictive distribution that lies below it, is uniform between 0
+and 1 (Gneiting, Balabdaoui and Raftery 2007). [`check_calibration`](@ref) computes the PIT of every row and tests its uniformity. For the
+cross-validated model of the automobile data:
+
+```@example vignette
+text = summary(check_calibration(bm_cv.model, X; seed = 1))
+print(text)
+r_check(1813, text) # hide
+```
+
+The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
+responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
+of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 52.5%, 81.2% and 91.9% of the
+prices.
+
+The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise, quantiles or nonparametric
+errors, where a test of normal residuals does not apply, and for counts. We use counts to show a model that fails. [`bart_machine_count`](@ref) fits
+Poisson and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with `set.seed(1)` (in
+`data/counts.csv`), vary more than a Poisson distribution allows:
+
+```@example vignette
+count_data = read_csv(joinpath(data_dir, "counts.csv"))
+X_count = (x1 = count_data.x1, x2 = count_data.x2)
+poisson = bart_machine_count(X_count, count_data.y; seed = 1, num_threads = 4)
+negative_binomial = bart_machine_count(X_count, count_data.y; family = :negative_binomial, seed = 1, num_threads = 4)
+calibration = check_calibration(poisson, X_count; seed = 1)
+text = summary(calibration)
+print(text)
+r_check(1834, text) # hide
+```
+
+```@example vignette
+calibration.figure
+```
+
+The same figure of the negative binomial model:
+
+```@example vignette
+check_calibration(negative_binomial, X_count; seed = 1).figure
+```
+
+The large positive `spread` says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
+the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has $p = 0.90$, and the 95% intervals contain 94%.
+
+In each figure, the histogram of the PITs should be flat, within the band, and the share of the responses in the central interval of each level should
+follow the dashed line. The Poisson model's intervals are too narrow at every level.
+
+Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a
+model with one $\sigma^2$ are when the noise changes with a predictor; the tests of *Constant variance* look for that. In a small simulation in R (60
+data sets of 300 rows per model; `calibration/model_diagnostics/` in the repository) the tests rejected right models in 0 to 7% of the data sets at
+the 5% level and found overdispersed counts always.
+
+### Simulated against observed responses
+
+A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
+statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, [`check_posterior_predictive`](@ref) gives:
+
+```@example vignette
+text = summary(check_posterior_predictive(poisson, X_count; seed = 1))
+print(text)
+r_check(1892, text) # hide
+```
+
+The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
+(smallest $p$-value 0.79). `statistics` takes other choices, also a function of yours. By default the simulated responses are in sample, since
+out-of-fold ones, which need `k_folds` fits, found the same faults about equally often in the simulation.
+
+To choose between models that differ in their noise, [`log_predictive_density`](@ref) adds up the logarithms of the densities that the models of the
+other folds give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:
+
+```@example vignette
+# columns of a data frame, a named tuple of texts, as R prints them
+function columns_text(columns)
+    cells = [[string(name); values] for (name, values) in pairs(columns)]
+    return join((join((lpad(c[i], maximum(length, c)) for c in cells), " ") for i in eachindex(cells[1])), "\n")
+end
+densities = [log_predictive_density(m, X_count; seed = 1).table for m in (poisson, negative_binomial)]
+column(name) = test_column([only(d[name]) for d in densities])
+text = columns_text((; var"" = ["poisson", "negative_binomial"], log_density = column(:log_density), se = column(:se), mean = column(:mean),
+    n = [string(only(d.n)) for d in densities]))
+println(text)
+r_check(1912, text) # hide
+```
+
+The same seed gives both models the same folds, so the two can be compared row by row: `pointwise` of a result has the log density of every one. The
+negative binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling
+(Vehtari, Gelman and Gabry 2017), whose weights can be unstable for models as flexible as BART.
+
+### Where the model is wrong
+
+A model can be calibrated on the whole and still predict too low in one part of the data. [`check_systematic_error_regions`](@ref) fits a small tree
+to the held-out errors, which divides the rows into a few regions, and tests whether the mean error of each is more than such a search finds by
+chance: the same tree is fitted to the errors with random signs. For the automobile data no region stands out (all $p \geq 0.865$). In the next
+example, the model is given only one of three predictors. The response, in `data/error_regions.csv` (500 rows drawn by R with `set.seed(1)`), is
+$2 x_1$ plus 3 where $x_2 > 0.8$ and $x_3 > 0.7$, plus standard normal noise:
+
+```@example vignette
+region_data = read_csv(joinpath(data_dir, "error_regions.csv"))
+X_region = (; region_data.x1)
+without_x2_x3 = bart_machine(X_region, region_data.y; seed = 1, num_threads = 4)
+search_in = (; region_data.x1, region_data.x2, region_data.x3)
+regions = check_systematic_error_regions(without_x2_x3, X_region; search_in, seed = 1).table
+text = columns_text((; regions.region, n = string.(regions.n), mean_error = test_column(regions.mean_error), p_value = test_column(regions.p_value)))
+println(text)
+r_check(1934, text) # hide
+```
+
+The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. [`check_calibration`](@ref) finds nothing
+wrong with this model (omnibus $p = 0.33$): its $\sigma^2$ takes in what the mean leaves out. `search_in` is what finds the region, as the errors do
+not depend on the model's own predictor. Give it the variables that were left out, such as a time or a site. The test is exact for errors that are
+symmetric about 0. For others it is approximate: with a right model, the smallest $p$-value was below 0.05 in 13% of the simulated data sets for a
+binary response and in 10% for negative binomial counts, so for these take the regions as a hint.
+
+### New rows far from the training data
+
+Beyond the training data the predictions of trees stay constant, and their intervals do not widen as they should, so neither shows that a prediction
+is an extrapolation. [`check_extrapolation`](@ref) computes for each new row the dissimilarity index of Meyer and Pebesma (2021), its distance to the
+nearest training row relative to the average distance between training rows, in which each predictor counts by its share of the splits. It flags rows
+whose index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range.
+Three new cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:
+
+```@example vignette
+new_cars = (; map(c -> c[1:3], X)..., horsepower = [100, 200, 600], width = [66, 66, 90])
+text = summary(check_extrapolation(bm_cv.model, X, new_cars))
+print(text)
+r_check(1965, text) # hide
+```
+
+The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
+narrow its interval.
 
 ## Variable importance
 
@@ -732,7 +876,7 @@ by_trees = investigate_var_importance(X, y; num_replicates = 5, num_trees = 20, 
 top = sortperm(by_trees.mean; rev = true)[1:5]
 text = join(by_trees.features[top], " ") * "\n" * join(round.(by_trees.mean[top]; digits = 3), " ")
 println(text)
-r_check(1630, text) # hide
+r_check(2027, text) # hide
 ```
 
 `get_var_counts_over_chain(model)` gives the number of splits on each feature in each posterior draw, and `get_var_props_over_chain(model)` their shares.
@@ -754,7 +898,7 @@ top_10 = cov_test(["width", "curb_weight", "city_mpg", "length", "horsepower", "
 omnibus = cov_test(String[])
 text = join(("p_val =  $(r7(t.p_value))" for t in (width, body_style, top_10, omnibus)), "\n")
 println(text)
-r_check(1740, text) # hide
+r_check(2137, text) # hide
 ```
 
 `body_style` is a factor: its indicators are permuted together. Neither `width` nor `body_style` has a significant effect at the 5% level, and the
@@ -850,7 +994,7 @@ y_all = automobile.log_price
 bm_missing = bart_machine(X_all, y_all; use_missing_data = true, missing_indicators = true, seed = 1, num_threads = 4)
 text = summary(bm_missing)
 print(text)
-r_check(1996, text) # hide
+r_check(2393, text) # hide
 ```
 
 The model has the 41 rows with missing values, and $p$ rose from 41 to 50. The nine new predictors are two levels of `engine_location` and
@@ -868,14 +1012,14 @@ bm = bart_machine(X_all, y_all; use_missing_data = true, seed = 1, num_chains = 
 x_star = map(c -> c[20:20], X_all)
 text = by_rows(calc_credible_intervals(bm, x_star), 2)
 println(text)
-r_check(2061, text) # hide
+r_check(2460, text) # hide
 ```
 
 ```@example vignette
 x_star = merge(x_star, (curb_weight = [NaN], symboling = [NaN]))
 text = by_rows(calc_credible_intervals(bm, x_star), 2)
 println(text)
-r_check(2069, text) # hide
+r_check(2468, text) # hide
 ```
 
 To impute missing values instead, do so before fitting.
@@ -920,7 +1064,7 @@ cross-validation, and on these data it chooses the local rule. The package has i
 Prior information about the predictors can be given as weights: covariates believed to matter are then proposed more often for splitting rules. We
 demonstrate with the Friedman (1991) function,
 
-$$y = 10 \sin(\pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \qquad \varepsilon \sim \mathcal{N}_n(\mathbf{0}, \sigma^2 \mathbf{I}), \tag{6}$$
+$$y = 10 \sin(\pi x_1 x_2) + 20 (x_3 - 0.5)^2 + 10 x_4 + 5 x_5 + \varepsilon, \qquad \varepsilon \sim \mathcal{N}_n(\mathbf{0}, \sigma^2 \mathbf{I}), \tag{7}$$
 
 with 5 predictors that matter and 95 that do not, and $\sigma = 1$: 500 observations for training and 500 for testing (drawn by R with
 `set.seed(11)`). We give the five true covariates ten times the weight of the others and compare the RMSE on the test data:
@@ -936,7 +1080,7 @@ bm = bart_machine(X, y; sparse = false, seed = 1, num_chains = 4, num_threads)
 bm_informed = bart_machine(X, y; cov_prior_vec = prior, sparse = false, seed = 1, num_chains = 4, num_threads)
 text = "$(r7(rmse(predict(bm, Xtest), ytest)))\n$(r7(rmse(predict(bm_informed, Xtest), ytest)))"
 println(text)
-r_check([2255, 2264], text) # hide
+r_check([2654, 2663], text) # hide
 ```
 
 Both models turn off the sparse prior, which is on by default since bartMachine 2.3.0, so that the weights are the only prior information. A correctly
@@ -946,7 +1090,7 @@ informed prior improves the predictions substantially. Which predictors matter i
 bm_sparse = bart_machine(X, y; sparse = true, seed = 1, num_chains = 4, num_threads)
 text = string(r7(rmse(predict(bm_sparse, Xtest), ytest)))
 println(text)
-r_check(2282, text) # hide
+r_check(2681, text) # hide
 ```
 
 The posterior means of the weights (R's `bart_machine_sparse$fit$split_probs`) single out the five predictors that matter:
@@ -955,7 +1099,7 @@ The posterior means of the weights (R's `bart_machine_sparse$fit$split_probs`) s
 weights = sort(split_probabilities(bm_sparse); by = last, rev = true)[1:7]
 text = join(first.(weights), " ") * "\n" * join((@sprintf("%.3f", w) for w in last.(weights)), " ")
 println(text)
-r_check(2289, text) # hide
+r_check(2688, text) # hide
 ```
 
 By default the weights of the indicators of a factor's levels are divided by the number of levels, so that a factor has the weight of a
@@ -992,7 +1136,7 @@ bm_constrained = bart_machine(X, y; interaction_constraints = [["X1", "X2"], ["X
     num_threads)
 text = "$(r7(rmse(predict(bm, Xtest), ytest)))\n$(r7(rmse(predict(bm_constrained, Xtest), ytest)))"
 println(text)
-r_check([2404, 2415], text) # hide
+r_check([2803, 2814], text) # hide
 ```
 
 The noise predictors $x_6, \ldots, x_{10}$ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed
@@ -1013,7 +1157,7 @@ bm_grid = bart_machine(X_heavy, y_heavy; num_cuts = 100, seed = 2, num_chains = 
 X_heavy_test = Base.structdiff(test, NamedTuple{(:y,)})
 text = "$(r7(rmse(predict(bm_default, X_heavy_test), test.y)))\n$(r7(rmse(predict(bm_grid, X_heavy_test), test.y)))"
 println(text)
-r_check([2441, 2457], text) # hide
+r_check([2840, 2856], text) # hide
 ```
 
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was 3%
@@ -1038,7 +1182,7 @@ arr = [bm; replicates(X, y, 9; seed = 1, num_chains = 4, num_threads)]
 y_hat_arr = predict_bart_machine_arr(arr, Xtest)
 text = string(r7(rmse(y_hat_arr, ytest)))
 println(text)
-r_check(2809, text) # hide
+r_check(3208, text) # hide
 ```
 
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.
@@ -1055,7 +1199,7 @@ write("bart_demo.bart", bm)
 first_four = map(c -> c[1:4], X)
 text = string(r7(filesize("bart_demo.bart") / 1e6), "\n", predict(read("bart_demo.bart", BartModel), first_four) == predict(bm, first_four))
 println(text)
-r_check(2924, text) # hide
+r_check(3323, text) # hide
 ```
 
 In a new Julia session:
@@ -1064,7 +1208,7 @@ In a new Julia session:
 bm = read("bart_demo.bart", BartModel)
 text = r_vector(predict(bm, map(c -> c[1:4], X)))
 println(text)
-r_check(2847, text) # hide
+r_check(3246, text) # hide
 ```
 
 R's vignette goes on to move this model between languages: R saves it and writes the first four rows of its data to `x_new.csv` with `write.csv`,
@@ -1080,7 +1224,7 @@ open("x_new.csv", "w") do io
 end
 text = r_vector(predict(bm, read_csv("x_new.csv")))
 println(text)
-r_check(4525, text) # hide
+r_check(5111, text) # hide
 ```
 
 The functions that need the training data, such as `k_fold_cv` and `cov_importance_test`, take it as an argument, so they work with a model that was
@@ -1143,7 +1287,7 @@ end
 pima_cv = fit_cv_classification(X, y; seed = 1)
 text = "bartMachine CV win: k: $(@sprintf("%g", pima_cv.best.k)) m: $(pima_cv.best.num_trees)"
 println(text)
-r_check(3060, text) # hide
+r_check(3459, text) # hide
 ```
 
 R's summary of a classification model gives the split $\hat{R}$ of the number of leaves (there is no $\sigma^2$) and the confusion matrix of the
@@ -1164,7 +1308,7 @@ end
 model = pima_cv.model
 text = summary(model)
 print(text)
-r_check(3071, text) # hide
+r_check(3470, text) # hide
 ```
 
 The out-of-fold Brier score of each grid point, from the lowest:
@@ -1173,7 +1317,7 @@ The out-of-fold Brier score of each grid point, from the lowest:
 order = sortperm(pima_cv.oos_error)
 text = join((@sprintf("%g %d %.4f", pima_cv.grid[g].k, pima_cv.grid[g].num_trees, pima_cv.oos_error[g]) for g in order), "\n")
 println(text)
-r_check(3098, text) # hide
+r_check(3499, text) # hide
 ```
 
 With $k$ drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.
@@ -1186,7 +1330,7 @@ threshold does not change the model, only its labels:
 default_model = bart_machine(X, y; target = "No", seed = 1, num_threads = 4)
 text = summary(default_model; prob_rule_class = 0.7)
 print(text)
-r_check(3138, text) # hide
+r_check(3539, text) # hide
 ```
 
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
@@ -1197,7 +1341,7 @@ oos = k_fold_cv(X, y; k_folds = 10, target = "No", seed = 1, num_chains = 4, num
 oos_errors = classification_errors(Float64.(y .== "No"), oos)   # as R's k_fold_cv computes them
 text = confusion_matrix(oos, y) * "\n" * "brier_score $(r7(oos_errors.brier))\nlog_loss $(r7(oos_errors.log_loss))"
 println(text)
-r_check([3168, 3178], text) # hide
+r_check([3571, 3581], text) # hide
 ```
 
 Probabilities of "No" and class labels:
@@ -1206,7 +1350,7 @@ Probabilities of "No" and class labels:
 first_two = map(c -> c[1:2], X)
 text = join(fixed.(predict(model, first_two), 3), " ")
 println(text)
-r_check(3199, text) # hide
+r_check(3602, text) # hide
 ```
 
 ```@example vignette
@@ -1220,7 +1364,7 @@ of samples, again counting the model itself, with a *lower or equal* error. For 
 age = cov_importance_test(X, y; covariates = ["age"], num_permutations = 100, target = "No", pima_cv.best..., seed = 1, num_chains = 4, num_threads)
 text = "p_val =  $(r7(age.p_value))"
 println(text)
-r_check(3228, text) # hide
+r_check(3631, text) # hide
 ```
 
 ```@example vignette
@@ -1239,10 +1383,31 @@ Credible intervals are on the probability scale; prediction intervals do not exi
 ```@example vignette
 text = by_rows(calc_credible_intervals(model, first_two), 3)
 println(text)
-r_check(3276, text) # hide
+r_check(3679, text) # hide
 ```
 
 `bart_machine_get_posterior` returns the draws of the probabilities.
+
+Whether the probabilities mean what they say is checked by [`check_calibration`](@ref) (see *Calibration* above). For classification it compares the
+predicted probability of the target level with its observed share:
+
+```@example vignette
+calibration = check_calibration(model, X; seed = 1)
+text = summary(calibration)
+print(text)
+r_check(3698, text) # hide
+```
+
+```@example vignette
+calibration.figure
+```
+
+`location` compares the number of subjects with "No" with the sum of their probabilities, and `spread` is the test of Spiegelhalter (1986), which is
+positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
+and ordinal models there is a panel, and a pair of tests, for each level.
+
+The figure has the observed share of "No" in ten groups of subjects with similar out-of-fold probabilities, with 95% intervals. A calibrated model
+follows the dashed line.
 
 R's vignette then shows a model of three classes, the `iris` data of R, which are not among the data of this vignette; the package has multiclass
 classification ([`BartMulticlassModel`](@ref)), but this example is left out.
@@ -1286,7 +1451,7 @@ text = "n = $(integer(n)) ($(integer(treated)) treated), propensity score as cov
            "sd" => r_column(s.estimates[:, 2], 4; significant = true), "lower_95" => r_column(s.estimates[:, 3], 4; significant = true),
            "upper_95" => r_column(s.estimates[:, 4], 4; significant = true), "n" => counts])
 println(text)
-r_check(3501, text) # hide
+r_check(3929, text) # hide
 ```
 
 The effect of the treatment is $1 + x_2$, whose mean is 1.5. R's `generics::tidy()` gives the estimates as a data frame with more digits; here
@@ -1297,7 +1462,7 @@ text = r_table(["ATE", "ATT", "ATC"], ["estimate" => r_column(s.estimates[:, 1],
     "std.error" => r_column(s.estimates[:, 2], 7; significant = true), "conf.low" => r_column(s.estimates[:, 3], 7; significant = true),
     "conf.high" => r_column(s.estimates[:, 4], 7; significant = true), "n" => counts])
 println(text)
-r_check(3534, text) # hide
+r_check(3962, text) # hide
 ```
 
 [`predict`](@ref) gives the individual effects at new rows, and [`fit_results`](@ref) those at the training rows (`cate_mean`,
@@ -1324,6 +1489,39 @@ that interval excludes 0 (for no effect, that is an error). Each row is an avera
 engine: a randomized, a confounded and a targeted treatment, 200 or 500 records, 5 or 20 covariates (`calibration/causal/small_effects/` in the
 repository).
 
+**Checking the assumptions.** An effect estimated from data that were not randomized rests on three things: units of both kinds that can be compared,
+covariates that the adjustment balances, and no unmeasured confounder. [`check_causal_assumptions`](@ref) looks at the first two, and says for the
+third, which no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the
+average effect (ATE), and the observed covariates as benchmarks:
+
+```@example vignette
+assumptions = check_causal_assumptions(causal, (x1 = causal_data.x1, x2 = causal_data.x2); seed = 1)
+balance, benchmarks = assumptions.balance, assumptions.benchmarks
+ate = map(column -> test_column(column[1:1]), assumptions.sensitivity[(:estimate, :lower, :strength_estimate, :strength_interval)])   # its first row
+text = join([
+    columns_text((; balance.covariate, difference = test_column(balance.difference), weighted_difference = test_column(balance.weighted_difference))),
+    columns_text(ate),
+    columns_text((; benchmarks.covariate, map(test_column, benchmarks[(:difference, :effect, :bias)])...)),
+], "\n\n")
+println(text)
+r_check([4003, 4012, 4020], text) # hide
+```
+
+```@example vignette
+assumptions.figures.sensitivity
+```
+
+The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
+it is. Before weighting, the means of $x_1$ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves
+0.07, below the 0.1 that is commonly taken as balanced (Austin 2009). (The estimates of the model do not use these weights: the balance shows how much
+its response model has to adjust for, and whether the propensity scores capture it.) The sensitivity analysis uses the bias formula of VanderWeele and
+Arah (2011). To bring the interval of the average effect to 0, a confounder would have to differ between the arms by 0.75 standard deviations *and*
+change the response by 0.75 standard deviations for each of its own. The observed $x_1$ has 0.61 and 0.53, so a confounder stronger than the strongest
+observed covariate would be needed. The formula assumes that the confounder acts alike on all units, treated or not.
+
+In the figure, a confounder on the solid curve would explain the estimate away, and one on the dashed curve would bring its 95% interval to 0. The
+points are the observed covariates.
+
 ## Survival times
 
 The survival times of 227 patients with advanced lung cancer, `lung` of the R package survival, which is under the LGPL, so it is downloaded like
@@ -1345,14 +1543,14 @@ function lung_data()
 end
 lung = lung_data()
 X = (age = lung.age, sex = lung.sex, var"ph.ecog" = lung.ph_ecog)
-surv = bart_machine_survival(X, lung.time, lung.status .== 2; num_time_points = 20, seed = 1, num_chains = 4, num_threads)
+surv = bart_machine_survival(X, lung.time, lung.status .== 2; num_time_points = 20, seed = 1, num_threads = 4)
 new_patients = (age = [62, 62], sex = [1, 2], var"ph.ecog" = [1, 1])
 curves = predict(surv, new_patients; rmst_horizon = 365)
 times = curves.times
 text = join(string.(round.(Int, times[1:6])), " ") * "\n" *
        join(("[$i,] " * join(r_column(curves.survival_mean[1:6, i], 3), " ") for i in 1:2), "\n")
 println(text)
-r_check(3651, text) # hide
+r_check(4129, text) # hide
 ```
 
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time and its interval, which are times of the
@@ -1362,7 +1560,7 @@ grid:
 text = r_table(["1", "2"], ["estimate" => integer.(curves.median_estimate), "lower" => integer.(curves.median_lower),
     "upper" => integer.(curves.median_upper)])
 println(text)
-r_check(3666, text) # hide
+r_check(4144, text) # hide
 ```
 
 The restricted mean survival time up to 365 days, the expected days alive in the first year:
@@ -1371,7 +1569,7 @@ The restricted mean survival time up to 365 days, the expected days alive in the
 text = r_table(["1", "2"], ["estimate" => r_column(curves.rmst_mean, 1), "sd" => r_column(curves.rmst_sd, 1),
     "lower" => r_column(curves.rmst_lower, 1), "upper" => r_column(curves.rmst_upper, 1)])
 println(text)
-r_check(3674, text) # hide
+r_check(4152, text) # hide
 ```
 
 The hazard ratio of women to men compares the average hazard over all patients as women with that over all patients as men, at every time of the
@@ -1382,10 +1580,25 @@ as_sex(v) = (; X..., sex = fill(v, length(X.sex)))
 hr = bart_machine_hazard_ratio(surv, as_sex(2), as_sex(1))
 text = "$(length(times) + 1) average $(r7(hr.mean[end])) $(r7(hr.median[end])) $(r7(hr.lower[end])) $(r7(hr.upper[end]))"
 println(text)
-r_check(3693, text) # hide
+r_check(4171, text) # hide
 ```
 
 Women die at about two thirds of the rate of men.
+
+**Checking the predictions.** [`check_survival_predictions`](@ref) predicts every patient out of fold and compares with what happened:
+
+```@example vignette
+text = summary(check_survival_predictions(surv, X; seed = 1))
+print(text)
+r_check(4184, text) # hide
+```
+
+The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
+Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
+prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model
+separates the risk groups somewhat too much: fewer deaths than expected at the highest risk and more in the middle. A plot shows the predicted curves
+of the groups with their Kaplan-Meier curves. The function also takes regression models with right-censored times, but not competing risks or
+recurrent events.
 
 ## Competing risks
 
@@ -1401,7 +1614,7 @@ shown = [5, 10, 15]
 text = join((", , event_$c\n\n" * join(r_column(pred.times[shown], 7; significant = true), " ") * "\n" *
              join(("[$i,] " * join(r_column(pred.incidence_mean[shown, (c - 1) * 2 + i], 3), " ") for i in 1:2), "\n") for c in 1:2), "\n\n")
 println(text)
-r_check(3715, text) # hide
+r_check(4223, text) # hide
 ```
 
 ## Recurrent events
@@ -1421,7 +1634,7 @@ text = r_table(["1", "2", "3"], ["x" => first3(subjects.x), "end_time" => intege
     "observed" => string.(length.(event_times[1:3])), "estimate" => first3(expected.expected_mean), "sd" => first3(expected.expected_sd),
     "lower" => first3(expected.expected_lower), "upper" => first3(expected.expected_upper)])
 println(text)
-r_check(3752, text) # hide
+r_check(4260, text) # hide
 ```
 
 ## Responses with many zeros
@@ -1437,7 +1650,7 @@ text = r_table(["1", "2"], ["y_hat" => r_column(h.mean, 3), "ci_lower" => r_colu
     "pi_lower" => r_column(h.pi_lower, 3), "pi_upper" => r_column(h.pi_upper, 3), "prob_zero" => r_column(h.prob_zero, 3),
     "positive_mean" => r_column(h.positive_mean, 3)])
 println(text)
-r_check(3786, text) # hide
+r_check(4294, text) # hide
 ```
 
 The probability of a zero falls from 0.745 to 0.192 between the two rows.
@@ -1458,7 +1671,7 @@ text = r_table(["1 ATE", "2 ATT", "3 ATC"], ["estimate" => r_column(s.estimates[
     "sd" => r_column(s.estimates[:, 2], 7; significant = true), "lower" => r_column(s.estimates[:, 3], 7; significant = true),
     "upper" => r_column(s.estimates[:, 4], 7; significant = true), "n" => integer.([n, treated, n - treated])])
 println(text)
-r_check(3829, text) # hide
+r_check(4337, text) # hide
 ```
 
 The individual effects are all the same:
@@ -1466,7 +1679,7 @@ The individual effects are all the same:
 ```@example vignette
 text = join(r7(collect(extrema(fit_results(constrained).cate_mean))), " ")
 println(text)
-r_check(3847, text) # hide
+r_check(4355, text) # hide
 ```
 
 # Discussion
@@ -1477,13 +1690,13 @@ names, and what a function of R's returns, the one here returns too; `bindings/L
 <!-- theory.md: appendix (filled in by docs/make.jl from bindings/vignette/theory.md: do not edit by hand) -->
 # Sampling to Modify Tree Structure
 
-This section provides details on the implementation of Equation (5) (steps 1, 3, ..., $2m-1$), the Metropolis-Hastings step for sampling new trees. Recall from Section *Posterior Distribution and Prediction* that trees can be altered via growing new child nodes from an existing terminal node, pruning two terminal nodes such that their parent becomes terminal, or changing the splitting rule in a node.
+This section provides details on the implementation of Equation (3) (steps 1, 3, ..., $2m-1$), the Metropolis-Hastings step for sampling new trees. Recall from Section *Posterior Distribution and Prediction* that trees can be altered via growing new child nodes from an existing terminal node, pruning two terminal nodes such that their parent becomes terminal, or changing the splitting rule in a node.
 
 Below is the Metropolis ratio (Gelman et al. 2004, 291) where the parameter sampled is the tree and the data are the responses unexplained by other trees denoted by $\boldsymbol{R}$. We denote the new, proposal tree with an asterisk and the original tree without the asterisk.
 
 $$\begin{aligned}
 r = \frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)} \frac{\mathbb{P}\left(\mathcal{T}_{*}~|~\boldsymbol{R}, \sigma^2\right)}{\mathbb{P}\left(\mathcal{T}_{}~|~\boldsymbol{R}, \sigma^2\right)}.
-\end{aligned}\tag{9}$$
+\end{aligned}\tag{8}$$
 
 We accept a draw from the posterior distribution of trees if a draw from a standard uniform distribution is less than the value of $r$. Immediately we note that it is difficult (if not impossible) to calculate the posterior probabilities for the trees themselves. Instead, we employ Bayes' rule,
 
@@ -1491,7 +1704,7 @@ $$\begin{aligned}
 \mathbb{P}\left(\mathcal{T}_{}~|~\boldsymbol{R}, \sigma^2\right) = \frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right) \mathbb{P}\left(\mathcal{T}_{}~|~\sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\sigma^2\right)},
 \end{aligned}$$
 
-and plug the result into Equation (9) to obtain:
+and plug the result into Equation (8) to obtain:
 
 $$\begin{aligned}
 r &=& \underbrace{\frac{\mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right)}{\mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right)}}_{\text{transition ratio}} ~~~\times~~~ \underbrace{\frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right)}}_{\text{likelihood ratio}} ~~~\times \underbrace{\frac{\mathbb{P}\left(\mathcal{T}_{*}\right)}{\mathbb{P}\left(\mathcal{T}_{}\right)}}_{\text{tree structure ratio}}.
@@ -1512,7 +1725,7 @@ $$\begin{aligned}
 && \mathbb{P}\left(\text{selecting the $j$th attribute to split on}\right) \times \\ \nonumber
 && \mathbb{P}\left(\text{selecting the $i$th value to split on}\right) \\ \nonumber
 &=& \mathbb{P}\left(\text{GROW}\right) \frac{1}{|\mathcal{G}(\mathcal{T}_{})|} \frac{1}{p_{\text{adj}}(\eta)} \frac{1}{n_{j\cdot\text{adj}}(\eta)}.
-\end{aligned}\tag{10}$$
+\end{aligned}\tag{9}$$
 
 A terminal node is *growable* if it has at least two observations and some predictor has two or more distinct values among them; we write $g(\eta) = 1$ if $\eta$ is growable and $g(\eta) = 0$ otherwise, and $\mathcal{G}(\mathcal{T}_{})$ for the set of growable terminal nodes of $\mathcal{T}_{}$. We choose one of the $|\mathcal{G}(\mathcal{T}_{})|$ growable terminal nodes uniformly, which we denote the $\eta$th node, and then we pick an attribute and split point. $p_{\text{adj}}(\eta)$ denotes the number of predictors left available to split on. This can be less than $p$ if certain predictors do not have two or more unique values once the data reaches the $\eta$th node. For example, this regularly occurs if a dummy variable was split on in some node higher up in the lineage. $n_{j\cdot\text{adj}}(\eta)$ denotes the number of *unique* values left in the $p$th attribute after adjusting for parents' splits.
 
@@ -1540,7 +1753,7 @@ $$\begin{aligned}
 
 where each term on the right hand side is the probability of responses in one of the $b$ terminal nodes, which are independent by assumption. The $R_\ell$'s denote the data in the $\ell$th terminal node and where $n_\ell$ denotes how many observations are in each terminal node and $n = \sum_{\ell=1}^b n_\ell$.
 
-We now find an analytic expression for the node likelihood term. Remember, if the mean in each terminal node, which we denote $\mu_\ell$, was known, then we would have $R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}\,|\, \mu_\ell \sigma^2~~{\buildrel \text{iid} \over \sim}~$ $\mathcal{N}\left(\mu_\ell,\,\sigma^2\right)$. BART requires $\mu_\ell$ to be integrated out, allowing the Gibbs sampler in Equation (5) to avoid dealing with jumping between continuous spaces of varying dimensions (Chipman, George, and McCulloch 2010, 275). Recall that one of the BART model assumptions is a prior on the average value of $\mu \sim \mathcal{N}\left(0,\,\sigma^2_\mu\right)$ and thus,
+We now find an analytic expression for the node likelihood term. Remember, if the mean in each terminal node, which we denote $\mu_\ell$, was known, then we would have $R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}\,|\, \mu_\ell \sigma^2~~{\buildrel \text{iid} \over \sim}~$ $\mathcal{N}\left(\mu_\ell,\,\sigma^2\right)$. BART requires $\mu_\ell$ to be integrated out, allowing the Gibbs sampler in Equation (3) to avoid dealing with jumping between continuous spaces of varying dimensions (Chipman, George, and McCulloch 2010, 275). Recall that one of the BART model assumptions is a prior on the average value of $\mu \sim \mathcal{N}\left(0,\,\sigma^2_\mu\right)$ and thus,
 
 $$\begin{aligned}
 \mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right) = \int_\mathbb{R}\mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\mu_\ell, \sigma^2\right) \mathbb{P}\left(\mu_\ell; \sigma^2_\mu\right) d\mu_\ell,
@@ -1551,7 +1764,7 @@ which can be shown via completion of the square or convolution to be
 $$\begin{aligned}
 \mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right) &=& \frac{1}{\left(2\pi\sigma^2\right)^{n_\ell / 2}} \sqrt{ \frac{\sigma^2}{\sigma^2+ n_\ell \sigma^2_\mu}}  \times \\ 
 && \text{exp}\left(-\frac{1}{2\sigma^2} \left(\sum_{i=1}^{n_\ell} \left(R_{\ell_i} - \bar{R}_\ell\right)^2 - \frac{\bar{R}_\ell^2 n_\ell^2}{n_\ell + \frac{\sigma^2}{\sigma^2_\mu}}+ n_\ell \bar{R}_\ell^2\right)\right), \nonumber
-\end{aligned}\tag{11}$$
+\end{aligned}\tag{10}$$
 
 where $\bar{R}_\ell$ denotes the mean response in the node and $R_{\ell_i}$ denotes the observations $i=1\ldots n_\ell$ in the node.
 
@@ -1559,9 +1772,9 @@ Since the likelihoods are solely determined by the terminal nodes, the proposal 
 
 $$\begin{aligned}
 && \frac{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{*}, \sigma^2\right)}{\mathbb{P}\left(\boldsymbol{R}~|~\mathcal{T}_{}, \sigma^2\right)} = \frac{\mathbb{P}\left(R_{\ell_{L,1}}, \ldots, R_{\ell_{L, n_{\ell,L}}}~|~\sigma^2\right) \mathbb{P}\left(R_{\ell_{R,1}}, \ldots, R_{R,\ell_{n_{\ell,R}}}~|~\sigma^2\right)}{\mathbb{P}\left(R_{\ell_1}, \ldots, R_{\ell_{n_\ell}}~|~\sigma^2\right)}.
-\end{aligned}\tag{12}$$
+\end{aligned}\tag{11}$$
 
-Plugging Equation (11) into Equation (12) three times yields the ratio for the GROW step:
+Plugging Equation (10) into Equation (11) three times yields the ratio for the GROW step:
 
 $$\begin{aligned}
  \sqrt{\frac{\sigma^2\left(\sigma^2+ n_\ell \sigma^2_\mu\right)}{\left(\sigma^2+ n_{\ell_L} \sigma^2_\mu\right)\left(\sigma^2+ n_{\ell_R} \sigma^2_\mu\right)}}~~\text{exp}\left(\frac{\sigma^2_\mu}{2\sigma^2} \left(\frac{\left(\sum_{i=1}^{n_{\ell_L}} R_{\ell_L, i}\right)^2}{\sigma^2+ n_{\ell_L}\sigma^2_\mu} + \frac{\left(\sum_{i=1}^{n_{\ell_R}} R_{\ell_R, i}\right)^2}{\sigma^2+ n_{\ell_R}\sigma^2_\mu} - \frac{\left(\sum_{i=1}^{n_{\ell}} R_{\ell, i}\right)^2}{\sigma^2+ n_\ell \sigma^2_\mu}\right)\right),
@@ -1608,7 +1821,7 @@ $$\begin{aligned}
 \mathbb{P}\left(\mathcal{T}_{} \rightarrow \mathcal{T}_{*}\right) = \mathbb{P}\left(\text{PRUNE}\right) \mathbb{P}\left(\text{selecting $\eta$ to prune from}\right) =  \mathbb{P}\left(\text{PRUNE}\right)\frac{1}{w_2},
 \end{aligned}$$
 
-where $w_2$ denotes the number of singly internal parent nodes which have two terminal children (thus no grandchildren). To transition in the opposite direction, we are obligated to grow from node $\eta$. This is similar to Equation (10) with the growable terminal nodes of the pruned tree: those of the original tree less the child nodes of $\eta$ that are growable, plus $\eta$ itself, which is growable since it has a valid split rule, i.e., $|\mathcal{G}(\mathcal{T}_{*})| = |\mathcal{G}(\mathcal{T}_{})| - g(\eta_L) - g(\eta_R) + 1$:
+where $w_2$ denotes the number of singly internal parent nodes which have two terminal children (thus no grandchildren). To transition in the opposite direction, we are obligated to grow from node $\eta$. This is similar to Equation (9) with the growable terminal nodes of the pruned tree: those of the original tree less the child nodes of $\eta$ that are growable, plus $\eta$ itself, which is growable since it has a valid split rule, i.e., $|\mathcal{G}(\mathcal{T}_{*})| = |\mathcal{G}(\mathcal{T}_{})| - g(\eta_L) - g(\eta_R) + 1$:
 
 $$\begin{aligned}
 \mathbb{P}\left(\mathcal{T}_{*} \rightarrow \mathcal{T}_{}\right) &=&  \mathbb{P}\left(\text{GROW}\right) \frac{1}{|\mathcal{G}(\mathcal{T}_{*})|} \frac{1}{p_{\text{adj}}(\eta^*)} \frac{1}{n_{j^*\cdot\text{adj}}(\eta^*)},
@@ -1671,7 +1884,7 @@ $$\begin{aligned}
 
 where the responses denoted with an asterisk are the responses in the proposal tree's child nodes.
 
-Substituting Equation (11) four times and using some algebra, the following expression is obtained for the ratio:
+Substituting Equation (10) four times and using some algebra, the following expression is obtained for the ratio:
 
 $$\begin{aligned}
 && \sqrt{\frac{\left(\frac{\sigma^2}{\sigma^2_\mu} + n_1\right) \left(\frac{\sigma^2}{\sigma^2_\mu} + n_2\right)}{\left(\frac{\sigma^2}{\sigma^2_\mu} + n_1^*\right) \left(\frac{\sigma^2}{\sigma^2_\mu} + n_2^*\right)}} \times \\

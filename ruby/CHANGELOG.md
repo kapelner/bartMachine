@@ -1,10 +1,26 @@
 # Changelog
 
-## 2.3.1 (unreleased)
+## 2.4.0 (unreleased)
 
-The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
-engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
+The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
+engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
+- Models built in the background, as in R: `wait: false` of `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` returns a `BartMachineBuild` at once. Its
+  `bart_machine_progress` tells how far it is, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
+- R's checks of fitted models, as methods of every class of models: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (its `statistics:` may be lambdas),
+  `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`. A `ModelCheck` has R's tables as Hashes of columns, R's text (`puts check`,
+  `text(digits:)`) and R's plots (`figure` or `figures`, and `plot`).
+- `sparse_covariates_only: true` for `bart_machine_causal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies
+  with a numeric response and many covariates of which few matter; off by default.
+- Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
+  covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
+  the responses at most their predictions (`check_loss`, `PseudoR1`, `share_below`); there are credible but no prediction intervals.
+- `nonparametric_errors: true` of `bart_machine` and `bart_machine_extended`, with `error_prior:`, as in R: the errors of a regression are a Dirichlet-process mixture of normals
+  instead of normal. It gives an `ExtendedModel` (`nonparametric_errors?`) whose prediction intervals are those of the mixture, with `get_error_density`; its file has a
+  kind of its own (38).
+- `BartMachine.bart_machine_count` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `"logit"`: multinomial logistic
+  regression. Model files of both, as R's.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary(new_data:, new_y:)` and `summary_values(new_data:, new_y:)`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
@@ -18,6 +34,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - Every function that R's bartMachine has has R's name, and R's arguments: `BartMachine.bart_machine`, `bart_machine_cv`, `k_fold_cv`,
   `Model#calc_credible_intervals`, `#pd_plot`, .... `pd_plot` gives the averages and the figure, `bart_predict_for_test_data` the predictions of new data with their
   errors, `ExtendedModel#bart_machine_get_sd_posterior` the draws of the standard deviation of the noise of a heteroskedastic model.
+- `variance_prior_sd:` of `bart_machine_extended`, `k_fold_cv` and `bart_machine_cv`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - The models whose sampler does more than the trees: `BartMachine.bart_machine_extended` (`linear_covariates:`, `random_intercepts:`, `censored:` or `y_upper:`,
   `heteroskedastic:`, `num_variance_trees:`) and `bart_machine_ordinal` (`ordinal_link:` probit or cloglog) give an `ExtendedModel` with `predict`,
   `predict_class`, `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival` (R's `bart_machine_aft_survival()`), `trees` (the trees as a `Model`), `fit_results`,
@@ -45,6 +63,9 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
 - `BartMachine.bart_machine_cv` (R's `bartMachineCV()`): the model with the setting that cross-validates best, with `cv_stats`, the folds and, for
   `search: "random"`, `"halving"` or `"bayesopt"`, `cv_trials`; for three or more classes too. `BartMachine.var_selection_by_permute_cv` (R's
   `var_selection_by_permute_cv()`).
+- `loss_function: "rmse"` (the default) and `"log_density"` for regressions in `k_fold_cv` and `bart_machine_cv`: the latter is minus the mean log predictive density of the held-out
+  responses (`errors["log_density"]`, `pointwise_log_density`). Both cross-validate heteroskedastic models: `heteroskedastic: true` with `num_variance_trees:`, and
+  `heteroskedastic_cvs: [false, true]` of `bart_machine_cv` compares them with the others; `FitCV#model` is then an `ExtendedModel` if a heteroskedastic setting is chosen.
 - `BartMachine.k_fold_cv` is R's `k_fold_cv()` now: its result also has the `folds`, R's `errors` (with a `ConfusionMatrix` for a classification),
   `oos_error` by the chosen `loss_function:` (new, `"brier"` by default, with `prob_rule_class:`) and `best`, the number of the best point. **Changed:** without
   `num_chains:`, the folds' models of a regression have one chain, as in R (they had one per thread), so the predictions of such a call differ.

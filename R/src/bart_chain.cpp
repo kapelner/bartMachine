@@ -197,6 +197,14 @@ void Chain::accumulate_in_sample() {
 // ---------------------------------------------------------------------------------------------------------------------
 // The sweep over the trees
 
+void Chain::end_at(int iteration, int num_kept) {
+  if (iteration > num_iterations_ || iteration < iteration_ || num_kept < num_kept_so_far_) {
+    throw std::logic_error("a chain cannot end there");
+  }
+  end_ = iteration;
+  num_kept_ = std::min(num_kept_, num_kept);
+}
+
 bool Chain::iterate() {
   while (advance() && next_tree_ > 0) {
   }
@@ -399,6 +407,9 @@ void Chain::keep_if_wanted() {
   for (const Tree& tree : trees_) {
     flatten(tree.root);
   }
+  if (!watched_records_.empty()) {
+    record_watched();
+  }
   if (in_sample_) {
     complete_residuals();
     double* fit = scratch_y_left_.data();
@@ -419,6 +430,20 @@ void Chain::keep_if_wanted() {
   if (s_.sparse) {
     for (std::size_t j = 0; j < split_prob_sums_.size(); j++) {
       split_prob_sums_[j] += split_prior_[j];
+    }
+  }
+}
+
+// Adds the leaf values in the order in which a prediction adds them, so that the sums have the same bits
+void Chain::record_watched() {
+  const std::size_t num = watched_records_.size();
+  watched_.resize(watched_.size() + num, 0.0);
+  double* sums = watched_.data() + (watched_.size() - num);
+  for (const Tree& tree : trees_) {
+    const double* value = tree.value.data();
+    const std::uint16_t* leaf = tree.leaf_of.data();
+    for (std::size_t r = 0; r < num; r++) {
+      sums[r] += value[leaf[watched_records_[r]]];
     }
   }
 }
@@ -756,10 +781,25 @@ void Chain::move_level_and_scale() {
   }
 }
 
+// With fixed weights the residuals are r_i ~ N(0, sigma^2 / w_i), so the likelihood of sigma^2 is, but for constant factors, the product of
+// (sigma^2)^(-1/2) exp(-w_i r_i^2 / (2 sigma^2)) over the records with w_i > 0: the draw takes sum w_i r_i^2 and the number of these records. A weight of 0
+// means that the record is not observed, as in the leaves, so it has no factor at all, not even (sigma^2)^(-1/2) (which every positive weight has, however
+// small). Weights that change from iteration to iteration (Chain::set_weights) never get here, as sigma^2 is then fixed or drawn by the extension.
 void Chain::sample_sigsq() {
   complete_residuals();
-  const double sse = kernels().sum_of_squares(residuals_.data(), n_);
-  sigsq_ = rng_.inverse_gamma((s_.nu + n_) / 2, 2 / (sse + s_.nu * lambda_));
+  double sse;
+  int num = n_;
+  if (weights_.empty()) {
+    sse = kernels().sum_of_squares(residuals_.data(), n_);
+  } else {
+    std::vector<double> scaled(n_);
+    for (int i = 0; i < n_; i++) {
+      scaled[i] = std::sqrt(weights_[i]) * residuals_[i];
+      num -= weights_[i] > 0 ? 0 : 1;
+    }
+    sse = kernels().sum_of_squares(scaled.data(), n_);
+  }
+  sigsq_ = rng_.inverse_gamma((s_.nu + num) / 2, 2 / (sse + s_.nu * lambda_));
   sigsqs_[iteration_] = sigsq_;
 }
 

@@ -1,5 +1,5 @@
 % BARTMACHINE Bayesian additive regression trees (BART), for MATLAB and GNU Octave
-% Version 2.3.1 (engine of bartMachine 2.3.1)
+% Version 2.4.0 (engine of bartMachine 2.4.0)
 %
 % Building the MEX file, once
 %   make                          - compiles the engine (a C++17 compiler is needed)
@@ -10,6 +10,7 @@
 %   bartmachine.bartMachineLoad              - a model from a file that any language's package wrote
 %   bartmachine.fromBytes                    - a model from bytes
 %   bartmachine.defaultOptions               - the options of a model and their defaults
+%   bartmachine.BartMachineBuild             - a model that is built in the background ('Wait', false): bartMachineProgress, bartMachineStop, bartMachineWait
 %
 %   bartmachine.bartMachineMulticlass        - a model of three or more classes (bartMachine makes one when y has more than two)
 %   bartmachine.MulticlassModel              - its class: predict, predictClass, bartPredictForTestData, bartMachineGetPosterior, calcCredibleIntervals,
@@ -21,13 +22,14 @@
 %   bartmachine.bartMachineCompetingRisks    - competing risks
 %   bartmachine.bartMachineRecurrent         - recurrent events
 %   bartmachine.bartMachineHurdle            - a two-part model of a response with zeros
+%   bartmachine.bartMachineCount             - Poisson and negative binomial regression of counts
 %   bartmachine.WrapperModel                 - their class: predict, bartMachineHazardRatio, estimates, tidy, augment, summary, summaryValues, fitResults, toBytes,
 %                                              bartMachineSave
 %
 % Models whose sampler does more than the trees
-%   bartmachine.bartMachineExtended          - a linear part, random intercepts, censored responses, heteroskedastic noise
+%   bartmachine.bartMachineExtended          - a linear part, random intercepts, censored responses, heteroskedastic noise, nonparametric errors
 %   bartmachine.bartMachineOrdinal           - an ordinal response
-%   bartmachine.ExtendedModel                - their class: predict, predictClass, bartMachineGetSdPosterior, getLinearPart, getCutpoints, bartMachineAftSurvival,
+%   bartmachine.ExtendedModel                - their class: predict, predictClass, bartMachineGetSdPosterior, getLinearPart, getCutpoints, getErrorDensity, bartMachineAftSurvival,
 %                                              bartMachineConvergenceDiagnostics, treeModel, summary, summaryValues, fitResults
 %   bartmachine.bartMachineBcf               - a Bayesian causal forest (R's bart_machine_bcf)
 %   bartmachine.BcfModel                     - its class: bcfEffects, estimates, tidy, augment, summary, summaryValues, fitResults
@@ -38,6 +40,8 @@
 %   samplerRecord
 %   summary, summaryValues, tidy, glance (R's summary(), tidy() and glance())
 %   checkAssumptionHomoskedasticity, checkAssumptionIndependence, checkAssumptionErrorNormality (R's check_assumption_...)
+%   checkCalibration, logPredictiveDensity, checkPosteriorPredictive, checkSurvivalPredictions, checkCausalAssumptions, checkSystematicErrorRegions,
+%   checkExtrapolation (of every kind of model that R's functions take: help bartmachine.CheckedModel; each gives a bartmachine.ModelCheck, shown as R's print())
 %   bartMachineConvergenceDiagnostics (a bartmachine.ConvergenceDiagnostics, shown as R's print()), leaves,
 %   nodePredictionTrainingDataIndices, getProjectionWeights, extractRawNodeData
 %   toBytes, bartMachineSave, delete

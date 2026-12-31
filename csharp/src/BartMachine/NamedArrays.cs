@@ -37,24 +37,37 @@ public sealed unsafe class NamedArrays : IReadOnlyDictionary<string, NamedArray>
     {
         try
         {
-            int count = Native.bart_results_count(results);
-            for (int i = 0; i < count; i++)
-            {
-                string name = Native.Text(Native.bart_results_name(results, i))!;
-                long[] dims = new long[Native.bart_results_num_dims(results, i)];
-                for (int d = 0; d < dims.Length; d++)
-                {
-                    dims[d] = Native.bart_results_dim(results, i, d);
-                }
-                int length = Bart.CheckedSize(Native.bart_results_length(results, i));
-                double[] values = new ReadOnlySpan<double>(Native.bart_results_values(results, i), length).ToArray();
-                arrays[name] = new NamedArray(name, dims, values);
-                names.Add(name);
-            }
+            Copy(results);
         }
         finally
         {
             Native.bart_results_free(results);
+        }
+    }
+
+    /// <summary>Copies the engine's results, and leaves them.</summary>
+    internal static NamedArrays CopyOf(nint results)
+    {
+        var copy = new NamedArrays();
+        copy.Copy(results);
+        return copy;
+    }
+
+    private void Copy(nint results)
+    {
+        int count = Native.bart_results_count(results);
+        for (int i = 0; i < count; i++)
+        {
+            string name = Native.Text(Native.bart_results_name(results, i))!;
+            long[] dims = new long[Native.bart_results_num_dims(results, i)];
+            for (int d = 0; d < dims.Length; d++)
+            {
+                dims[d] = Native.bart_results_dim(results, i, d);
+            }
+            int length = Bart.CheckedSize(Native.bart_results_length(results, i));
+            double[] values = new ReadOnlySpan<double>(Native.bart_results_values(results, i), length).ToArray();
+            arrays[name] = new NamedArray(name, dims, values);
+            names.Add(name);
         }
     }
 

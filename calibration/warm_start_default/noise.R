@@ -1,0 +1,10 @@
+#!/usr/bin/env Rscript
+# Written after the results were seen: do gains go with little noise? Screen data, w = 60, 15 and 5 against 0. Noise: posterior mean of sigma^2 / var(y) and its OLS estimate (regression), Brier score / that of a constant (classification). Usage: noise.R <raw dir screen> <results dir>
+a <- commandArgs(trailingOnly = TRUE); D <- do.call(rbind, lapply(list.files(a[1], "[.]csv$", full.names = TRUE), read.csv)); b <- read.csv(file.path(a[2], "screen_by_data.csv")); b <- b[b$group == "real", ]
+g <- function(m) { d <- D[D$metric == m & D$arm == "w0", ]; tapply(d$value, d$data, mean) }; k <- function(x, y) { q <- b[b$arm == x & b$against == y, ]; setNames(exp(q$mean), q$data) }
+o <- data.frame(w5 = k("w5", "w0"), w15 = k("w15", "w0"), w60 = k("w60", "w0"), T60 = k("T60", "w0"), w60_T60 = k("w60", "T60")); n <- rownames(o); d <- D[D$arm == "w0", ]
+o <- cbind(data = n, o, ols = as.vector(tapply(d$ols_noise, d$data, mean)[n]), sigsq = as.vector(g("sigsq_rel")[n]), brier_share = as.vector((g("brier") / g("brier_const"))[n])); o[-1] <- lapply(o[-1], signif, 4); write.csv(o, file.path(a[2], "noise.csv"), row.names = FALSE)
+for (x in c("w5", "w15", "w60")) for (y in c("ols", "sigsq", "brier_share")) { i <- !is.na(o[[y]]); z <- suppressWarnings(cor.test(log(o[[x]][i]), o[[y]][i], method = "spearman")); cat(x, "with", y, " n", sum(i), " Spearman", round(z$estimate, 2), " p", round(z$p.value, 2), "\n") }
+cat("largest 5 gains of w60:\n"); print(o[order(o$w60), ][1:5, ], row.names = FALSE)
+lo <- which(o$brier_share < 0.15); cat("classification with Brier share < 0.15:", o$data[lo], " w60", exp(mean(log(o$w60[lo]))), " w5", exp(mean(log(o$w5[lo]))), " T60", exp(mean(log(o$T60[lo]))), "\n"); hi <- which(o$brier_share >= 0.15); cat("others: w60", exp(mean(log(o$w60[hi]))), "\n")
+lo <- which(o$sigsq < 0.05); hi <- which(o$sigsq >= 0.05); cat("regression sigsq share < 0.05 (", length(lo), "): w60", exp(mean(log(o$w60[lo]))), " others", exp(mean(log(o$w60[hi]))), "\n")

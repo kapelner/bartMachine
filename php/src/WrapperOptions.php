@@ -43,10 +43,23 @@ final class WrapperOptions
     public readonly int $numTimePoints;
     /** Hurdle: whether the positive part is modelled on the log scale */
     public readonly bool $logTransform;
+    /** Counts: their distribution, "poisson" or, for counts that vary more (the variance is mean + mean^2 / kappa), "negative_binomial" */
+    public readonly string $family;
+    /** @var ?list<float> counts: a positive number per row, the time or the population that its count is of, which multiplies its mean; null: 1 each */
+    public readonly ?array $exposure;
+    /** Counts: the prior standard deviation of the logarithm of the rate; null: from the counts and k */
+    public readonly ?float $priorSd;
+    /** @var array{float, float} negative binomial counts: a and b, kappa / (1 + kappa) ~ Beta(a, b) */
+    public readonly array $dispersionPrior;
+    /** Causal effects: the sparse prior for the covariates, in both models, but not for the treatment and the propensity score, which have the fixed share 1 / (number of covariates + 2) of the splits each.
+     * For observational studies with a numeric response and many covariates of which few are expected to matter; it cannot be combined with sparse: false or $addedWeights. */
+    public readonly bool $sparseCovariatesOnly;
 
     /**
      * @param ?list<float> $addedWeights
      * @param ?list<float> $propensityScores
+     * @param ?list<float> $exposure
+     * @param ?array{float, float} $dispersionPrior
      */
     public function __construct(
         ?float $confLevel = null,
@@ -60,6 +73,11 @@ final class WrapperOptions
         ?string $eventLevel = null,
         ?int $numTimePoints = null,
         ?bool $logTransform = null,
+        ?string $family = null,
+        ?array $exposure = null,
+        ?float $priorSd = null,
+        ?array $dispersionPrior = null,
+        ?bool $sparseCovariatesOnly = null,
     ) {
         $d = self::defaults();
         $this->confLevel = $confLevel ?? $d->conf_level;
@@ -76,6 +94,17 @@ final class WrapperOptions
         $this->eventLevel = $eventLevel === null ? null : Native::text($eventLevel, 'eventLevel');
         $this->numTimePoints = $numTimePoints ?? $d->num_time_points;
         $this->logTransform = $logTransform ?? $d->log_transform !== 0;
+        if ($family !== null && $family !== 'poisson' && $family !== 'negative_binomial') {
+            throw new \InvalidArgumentException('family must be "poisson" or "negative_binomial"');
+        }
+        $this->family = $family ?? ($d->negative_binomial !== 0 ? 'negative_binomial' : 'poisson');
+        $this->exposure = $exposure === null ? null : array_values($exposure);
+        $this->priorSd = $priorSd ?? (is_nan($d->prior_sd) ? null : $d->prior_sd);
+        if ($dispersionPrior !== null && count($dispersionPrior) !== 2) {
+            throw new \InvalidArgumentException('dispersionPrior must be two positive numbers');
+        }
+        $this->dispersionPrior = $dispersionPrior === null ? [$d->dispersion_prior[0], $d->dispersion_prior[1]] : array_map(floatval(...), array_values($dispersionPrior));
+        $this->sparseCovariatesOnly = $sparseCovariatesOnly ?? $d->sparse_covariates_only !== 0;
     }
 
     /**
@@ -136,6 +165,14 @@ final class WrapperOptions
         }
         $w->num_time_points = $this->numTimePoints;
         $w->log_transform = (int) $this->logTransform;
+        $w->negative_binomial = (int) ($this->family === 'negative_binomial');
+        if ($this->exposure !== null) {
+            $keep[] = $exposure = Native::doubles($this->exposure);
+            $w->exposure = $ffi->cast('const double*', FFI::addr($exposure));
+        }
+        $w->prior_sd = $this->priorSd ?? NAN;
+        [$w->dispersion_prior[0], $w->dispersion_prior[1]] = $this->dispersionPrior;
+        $w->sparse_covariates_only = (int) $this->sparseCovariatesOnly;
         return [$w, $keep];
     }
 }

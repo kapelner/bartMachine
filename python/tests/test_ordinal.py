@@ -62,8 +62,9 @@ def test_bart_machine_cv(name, want, given):
             texts[at].append(line)
     cv = dict(num_trees_cvs=[5, 10], k_folds=3, **({} if name == "cloglog" else {"k_cvs": [1, 2]}))
     more = dict(alpha_cvs=[0.95, 0.5], num_cuts_cvs=[None, 20])
+    flags = dict(sparse_cvs=[True, False], **({} if name == "cloglog" else {"sample_k_cvs": [False, True]}))
     for what, extra in {"cv": {}, "cv_more": {**more, "cv_chain_share": 0.5, "loss_function": "log"}, "random": {"search": "random", "search_budget": 4},
-                        "halving": {"search": "halving", "search_budget": 4}, "bayesopt": {"search": "bayesopt", "search_budget": 4}}.items():
+                        "halving": {"search": "halving", "search_budget": 4}, "bayesopt": {"search": "bayesopt", "search_budget": 4}, "cv_flags": flags}.items():
         r = bartmachine.bart_machine_cv(X, LEVEL, **cv, **extra, **given)
         assert isinstance(r.model, bartmachine.ExtendedModel) and r.model.ordinal and r.model.classes == LEVELS
         equal(want[what + ".folds"], r.folds + 1)
@@ -71,7 +72,7 @@ def test_bart_machine_cv(name, want, given):
         for column, values in {**r.cv_stats, **{"trial_" + c: v for c, v in (r.cv_trials or {}).items()}}.items():
             if f"{what}.{column}" in want:
                 equal(want[f"{what}.{column}"], values)
-    for what, extra in {"cv": {}, "cv_random": {**more, "search": "random", "search_budget": 3}}.items():
+    for what, extra in {"cv": {}, "cv_random": {**more, "search": "random", "search_budget": 3}, "cv_flags": flags}.items():
         said = io.StringIO()
         with contextlib.redirect_stdout(said):
             bartmachine.bart_machine_cv(X, LEVEL, verbose=True, **cv, **extra, **given)
@@ -143,7 +144,7 @@ def test_errors():
         bartmachine.k_fold_cv(X, LEVEL, levels=LEVELS, classification=True, **options)
     with pytest.raises(ValueError, match="nu and q"):
         bartmachine.k_fold_cv(X, LEVEL, {"nu": [3]}, levels=LEVELS, **options)
-    with pytest.raises(ValueError, match="loss"):
+    with pytest.raises(ValueError, match="for ordinal responses"):
         bartmachine.k_fold_cv(X, LEVEL == "low", loss_function="rps", **options)
     with pytest.raises(ValueError, match="k has no effect"):
         bartmachine.bart_machine_cv(X, LEVEL, levels=LEVELS, ordinal_link="cloglog", k_cvs=[1, 2], **SMALL)

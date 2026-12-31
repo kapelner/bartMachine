@@ -1,4 +1,4 @@
-*! version 2.3.1-beta  22dec2026  bartMachine for Stata: load a model from a file
+*! version 2.4.0-beta  22dec2026  bartMachine for Stata: load a model from a file
 *! BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bart_machine_load, eclass
@@ -17,7 +17,7 @@ program define bart_machine_load, eclass
     }
 
     if !inlist("`bm_kind'", "", "multiclass") {
-        * a model built on the fits: causal effects, survival, competing risks or a hurdle model
+        * a model built on the fits: causal effects, survival, competing risks, a hurdle model or counts
         ereturn clear
         ereturn scalar N = `bm_n'
         ereturn scalar num_trees = `bm_num_trees'
@@ -38,7 +38,7 @@ program define bart_machine_load, eclass
         ereturn local predict "bartmachine_p"
         ereturn local cmdline `"bart_machine_load `0'"'
         ereturn local cmd "bart_machine_`bm_kind'"
-        display as text "Model " as result "`bm_name'" as text " (`bm_kind', forests `bm_roles') loaded; see {help bart_machine_load}."
+        display as text "Model " as result "`bm_name'" as text " (`bm_kind', forests `bm_roles') loaded; see {help bart_machine_save##bart_machine_load:bart_machine_load}."
         * what print() of R shows of the model, from the engine
         local bm_model `bm_name'
         local bm_probrule 0.5

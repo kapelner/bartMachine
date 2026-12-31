@@ -78,8 +78,11 @@ void Augmentation::check(int n, const Settings& s) const {
   if (variance_trees < 0 || (variance_trees > 0 && s.classification)) {
     fail("a variance forest needs a regression");
   }
-  if (!positive(variance_prior_sd) || !(std::isnan(variance_base) || positive(variance_base))) {
-    fail("the prior of the variance forest needs a positive standard deviation and base");
+  if (!variance_prior_sd_in_range(variance_prior_sd)) {
+    fail("variance_prior_sd must be between 0.01 and 10");
+  }
+  if (!(std::isnan(variance_base) || positive(variance_base))) {
+    fail("the prior of the variance forest needs a positive base");
   }
   if (!treatment.empty() && (s.classification || treatment.size() != size)) {
     fail("a treatment forest needs a regression and the treatment of every record");
@@ -337,7 +340,7 @@ class Additions : public ChainExtension {
       } else if (ordinal_) {
         const int l = a_->level[i];
         ystar_[i] = mean + truncated_standard_normal(rng, cuts_[l] - mean, cuts_[l + 1] - mean);
-      } else if (upper_[i] > lower_[i]) {
+      } else if (upper_[i] > lower_[i] && (a_->weights.empty() || a_->weights[i] > 0)) {  // of weight 0: nothing depends on y*_i, which stays finite
         const double sd = std::sqrt(chain.sigsq() * (hetero_ ? s2_[i] : 1) / (a_->weights.empty() ? 1 : a_->weights[i]));
         ystar_[i] = mean + sd * truncated_standard_normal(rng, (lower_[i] - mean) / sd, (upper_[i] - mean) / sd);
       }
@@ -777,13 +780,23 @@ AugmentedFit AugmentedPlan::fit_of(const ModelResult& result) const {
 }
 
 AugmentedModel build_augmented_model(const ModelSpec& spec_in, Augmentation augmentation, std::shared_ptr<const Predictors> x, std::vector<double> y,
-                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {
+                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices,
+                                     const std::atomic<bool>* stop, ModelSpec* built) {
   const int n = x->n();
-  const AugmentedPlan plan = plan_augmented_model(spec_in, std::move(augmentation), n, std::move(y));
-  const ModelSpec& spec = plan.spec;
-  const Augmentation& a = *spec.augmentation;
+  AugmentedPlan plan = plan_augmented_model(spec_in, std::move(augmentation), n, std::move(y));
   AugmentedModel out;
-  out.result = build_model(spec, x, plan.y, false, num_threads, between_slices);
+  ModelSpec spec;  // of the model as it was built
+  out.result = build_model(plan.spec, x, plan.y, false, num_threads, between_slices, stop, &spec);
+  if (built != nullptr) {
+    *built = spec_in;
+    built->num_chains = spec.num_chains;
+    built->num_samples = spec.num_samples;
+  }
+  if (spec.num_samples == 0) {
+    return out;
+  }
+  plan.fit.num_samples = spec.num_samples;
+  const Augmentation& a = *spec.augmentation;
   out.fit = plan.fit_of(out.result);
   const AugmentedFit& fit = out.fit;
   if (in_sample_rows != nullptr) {

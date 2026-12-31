@@ -15,7 +15,9 @@ bart_machine_causal(
   overlap_cut = NULL,
   exclude_flagged = FALSE,
   method = "s_learner",
-  ...
+  ...,
+  sparse_covariates_only = FALSE,
+  wait = TRUE
 )
 }
 \arguments{
@@ -53,9 +55,16 @@ above. \code{"bcf"}: the Bayesian causal forest of \code{\link{bart_machine_bcf}
 \code{dispersed_starts}, \code{change_any_node}, \code{sample_k}, \code{num_warm_start}, \code{sparse}, \code{mem_cache_for_speed},
 \code{seed}, \code{s_sq_y}, \code{sig_sq_est}, \code{impute_for_lm}, \code{cov_prior_vec}, \code{interaction_constraints},
 \code{use_missing_data} and \code{missing_indicators} (see Details), with the same defaults but \code{sparse = FALSE}: the sparse
-prior shrinks small average effects towards 0, so that their intervals cover too rarely (\code{sparse = TRUE} is
+prior shrinks small average effects towards 0, so that their intervals cover too rarely (see \code{sparse_covariates_only}; \code{sparse = TRUE} is
 more accurate where there is no effect). The models use the cores set by
 \code{\link{set_bart_machine_num_cores}}.}
+
+\item{sparse_covariates_only}{If \code{TRUE} (not the default), the sparse prior of \code{\link{bartMachine}} is used for the covariates, in both models,
+but not for the treatment and the propensity score, which have fixed shares of the splits instead, so that small effects are not shrunk by it (see
+Details). It is meant for observational studies with a numeric response and many covariates of which few are expected to matter. Give the name in
+full. Only for \code{method = "s_learner"}; an error together with \code{sparse = FALSE}.}
+
+\item{wait}{If \code{FALSE}, the function returns at once and the models are built in the background: see \code{\link{bart_machine_progress}}.}
 }
 \value{
 An object of class \code{bartMachineCausal}, a list with
@@ -102,6 +111,17 @@ counterfactual and factual posterior standard deviations exceeds the \eqn{1 - } 
 distribution. The flags are always computed and reported; the units are left out of the averages only with \code{exclude_flagged = TRUE}.
 
 \strong{Seeds.} With \code{seed}, the response model has that seed and the propensity model one derived from it.
+
+\strong{The sparse prior for the covariates only.} With \code{sparse = TRUE} the treatment competes with all covariates for the weight of the sparse
+prior, which shrinks small effects. With \code{sparse_covariates_only = TRUE} the treatment and the propensity score are exempt from it: each has the fixed prior
+probability \eqn{1 / (p + 2)} of being chosen for a split, with \eqn{p} the number of columns of \code{X} (a factor counts once), about the share that it has
+with \code{sparse = FALSE}, and the covariates share the rest by the sparse prior. The share of the treatment is the same with \code{propensity = FALSE}. In
+simulations the root mean squared error of the ATE was 5 to 7\% lower than with the default for 5 and 20 covariates, about 20\% lower for 100, and 14\% lower on real
+covariates (58 and 99 columns) with simulated responses, with similar coverage of the intervals. That gain is largest where the treatment depends on the
+covariates and few of them matter; there was little in randomized trials with few covariates, none where half of the covariates matter, and next to none for
+binary responses, for which the option is allowed all the same. Fits take 7 to 10\% longer. The study is in
+\code{calibration/causal/treatment_outside_sparse} of the package's repository. \code{cov_prior_vec} then has the weights of the covariates only (weights for the added columns are
+an error), and \code{interaction_constraints} work as always: where they or the data leave out a column, the others share its probability.
 
 \strong{Prior weights, interaction constraints and missing values.} The arguments \code{cov_prior_vec},
 \code{interaction_constraints}, \code{use_missing_data} and \code{missing_indicators} of \code{\link{bartMachine}} work in all the

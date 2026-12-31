@@ -12,11 +12,6 @@ FROM_R = ("normality_p_val", "zero_mean_p_val")
 folder = reference / "checks"
 
 
-class ExtendedOptions(c.Structure):
-    _fields_ = [("size", c.c_size_t), ("linear_covariates", ptr), ("num_linear_covariates", i32), ("random_intercepts", c.c_char_p), ("y_upper", ptr),
-                ("heteroskedastic", i32), ("num_variance_trees", i32), ("ordinal_link", i32), ("prob_rule", f64)]
-
-
 class BcfOptions(c.Structure):
     _fields_ = [("size", c.c_size_t), ("num_effect_trees", i32), ("effect_alpha", f64), ("effect_beta", f64), ("effect_k", f64), ("propensity_scores", ptr),
                 ("overlap_chisq", i32), ("overlap_cut", f64), ("exclude_flagged", i32), ("conf_level", f64)]
@@ -71,7 +66,7 @@ def loaded(model):
 def summary_and_broom(want, model, regression):
     """summary(), and glance() and tidy() made of it as bart.h says"""
     s = call(lib.bart_summary_values, model, f64(0.5))
-    assert same(want, "summary", s) == {"time_to_build"} and s["time_to_build"][0] >= 0
+    assert same(want, "summary", s) == {"time_to_build", "num_cores"} and s["time_to_build"][0] >= 0
     from_file = loaded(model)
     s_loaded = call(lib.bart_summary_values, from_file, f64(0.5))
     assert same(want, "summary_loaded", s_loaded) <= {"time_to_build", "num_cores"} and math.isnan(s_loaded["time_to_build"][0])
@@ -284,7 +279,7 @@ for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, nu
         of_f = max(v for v, q in zip(d["rhat"], d["quantity"]) if q == 3)
         assert call(lib.bart_extended_summary_values, m)["rhat"] == [of_f], (name, of_f)
         assert f"split R-hat for f(x), largest of 50 training rows: {of_f:.3f} (2 chains)" in text_of(lib.bart_extended_summary, m), name
-    # k_fold_cv() refuses all but ordinal and of_log: the text names it only there
+    # k_fold_cv() refuses all but ordinal, heteroskedastic and of_log: the text names it only there
     size = c.c_size_t()
     check(lib.bart_extended_serialize(m, None, c.byref(size)))
     file = c.create_string_buffer(size.value)
@@ -292,7 +287,7 @@ for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, nu
     loaded = ptr()
     check(lib.bart_extended_deserialize(file, size, c.byref(loaded)))
     both = "can predict better or worse:\n  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.\n"
-    ends = {"censored": "can predict better or worse.\n", "ordinal": both, "of_log": both}
+    ends = {"censored": "can predict better or worse.\n", "ordinal": both, "heteroskedastic": both, "of_log": both}
     for model in (m, loaded):
         trees, d = ptr(), ptr()
         check(lib.bart_extended_trees(model, c.byref(trees)))
@@ -310,7 +305,7 @@ for name, y, given in (("mixed", columns["y"], dict(linear_covariates=linear, nu
         assert ("held-out statistics (n = 80, on the scale of y):" if name == "of_log" else "held-out statistics (n = 80):") in text, text
     if name == "of_log":
         continue
-    assert same(want, f"summary_{name}", call(lib.bart_extended_summary_values, m)) == {"time_to_build"}, name
+    assert same(want, f"summary_{name}", call(lib.bart_extended_summary_values, m)) == {"time_to_build", "num_cores"}, name
     said = text_of(lib.bart_extended_fit_messages, data, c.byref(o), c.byref(e), int(y is None), None, 0)
     assert said.rstrip("\n").split("\n") == texts[name], (name, said, texts[name])
     trees = ptr()
@@ -366,4 +361,13 @@ refused(lib.bart_summarize_draws(array(f64, rows), 3, 100, f64(1.5), out), "conf
 info = dict(line.split("=", 1) for line in text_of(lib.bart_build_info).splitlines())
 lib.bart_version.restype = c.c_char_p
 assert list(info) == ["version", "compiler", "openmp", "kernels", "fast_math"] and info["version"] == lib.bart_version().decode() and info["fast_math"] == "false"
+# the summary names the threads that the engine used: one without OpenMP, whatever it was given. The number of chains follows the number given, with and without it,
+# so that the results are the same, and the summary shows it where the two differ
+o = options_default(num_trees=5, num_burn_in=20, num_samples=30, has_seed=1, seed=3)
+three = ptr()
+check(lib.bart_fit(data, array(f64, columns["y"]), c.byref(o), 3, None, None, c.byref(three)))
+cores = 3 if info["openmp"] == "true" else 1
+assert (" on 3 cores, 5 trees," if cores == 3 else " on 1 core, 3 chains, 5 trees,") in text_of(lib.bart_summary, three, None, None, f64(0.5))
+s = call(lib.bart_summary_values, three, f64(0.5))
+assert s["num_cores"] == [cores] and s["num_chains"] == [3], (s["num_cores"], s["num_chains"])
 print("ok")

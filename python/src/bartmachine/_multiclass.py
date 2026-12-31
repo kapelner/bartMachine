@@ -19,11 +19,12 @@ from ._data import _missing, new_table, training_table
 from ._model import (
     ConvergenceDiagnostics, Options, PartialDependence, Progress, _both_given, _diagnose, _known_labels, _one_of, _options, _pd_plot, _say, _threads, _warn_of_new_data,
 )
+from ._model_checks import ModelChecks
 
 Floats = NDArray[np.float64]
 Results = dict[str, Floats]
 
-METHODS = ("sequential", "probit_independent", "probit")
+METHODS = ("sequential", "probit_independent", "probit", "logit")
 #: The options of multiclass models besides those of :class:`bartmachine.Options`
 MULTICLASS_OPTIONS = ("multiclass_method", "class_order", "reference_class", "gamma_variance", "phi_df", "phi_scale", "num_mc")
 
@@ -94,7 +95,7 @@ class MulticlassImportance:
         return self.figure(num_var_plot).draw(ax)
 
 
-class MulticlassModel:
+class MulticlassModel(ModelChecks):
     """A model of three or more classes, made by :func:`bart_machine_multiclass`, :func:`bartmachine.bart_machine` (with more than two classes in y),
     :func:`bartmachine.bart_machine_load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied. The file holds the labels of the
     classes as texts, so a loaded model has them. New data are as for :class:`bartmachine.BartMachine`."""
@@ -108,6 +109,9 @@ class MulticlassModel:
 
     def __str__(self) -> str:
         return self.summary()
+
+    def _labels_of_checks(self) -> Sequence[Any] | None:
+        return self._labels
 
     def _codes(self, y: Any) -> NDArray[np.int32]:
         index = {label: k for k, label in enumerate(self._labels)}
@@ -152,12 +156,12 @@ class MulticlassModel:
 
     @property
     def kind(self) -> str:
-        """``"multiclass_sequential"``, ``"multiclass_probit_independent"`` or ``"multiclass_probit"``."""
+        """``"multiclass_sequential"``, ``"multiclass_probit_independent"``, ``"multiclass_probit"`` or ``"multiclass_logit"``."""
         return _core.kind_name(self._core.kind)
 
     @property
     def method(self) -> str:
-        """``"sequential"``, ``"probit_independent"`` or ``"probit"``."""
+        """``"sequential"``, ``"probit_independent"``, ``"probit"`` or ``"logit"``."""
         return METHODS[self._core.method]
 
     @property
@@ -189,7 +193,7 @@ class MulticlassModel:
     @property
     def class_order(self) -> list[Any]:
         """The class of every forest, then the last class: for the sequential method the order of the binary models; for the probit the classes of the
-        utilities, then the reference class; for probit_independent the class of every forest."""
+        utilities, then the reference class; for probit_independent and logit the class of every forest."""
         return [self._labels[c] for c in self._core.class_order]
 
     @property
@@ -305,7 +309,7 @@ def _from_bytes_with_labels(data: bytes, labels: Sequence[Any]) -> MulticlassMod
 
 
 def is_multiclass_kind(data: bytes) -> bool:
-    return bool(_core.kind_of(data) in (20, 21, 22))
+    return bool(_core.kind_of(data) in (20, 21, 22, 23))
 
 
 class _MulticlassProblem:
@@ -371,7 +375,8 @@ def bart_machine_multiclass(
 
     :param y: the class of every row: texts or numbers, three or more different ones. They are sorted (texts by their bytes, numbers by value).
     :param multiclass_method: ``"probit_independent"`` (the engine's default, as R's): a probit BART model per class, normalized; ``"sequential"``: binary
-        models of one class against the rest, one after the other; ``"probit"``: the multinomial probit with correlated utilities.
+        models of one class against the rest, one after the other; ``"probit"``: the multinomial probit with correlated utilities; ``"logit"``: multinomial logistic
+        regression with log-linear BART (Murray 2021), which takes no ``sample_k=True``, ``num_warm_start`` or ``dispersed_starts``.
     :param class_order: the sequential method: the classes in the order of the binary models (all, or all but the last).
     :param reference_class: the probit method: the class whose utility is 0 (by default the last).
     :param gamma_variance: the probit method: with ``phi_df`` and ``phi_scale``, the prior of the covariance of the utilities (by default the

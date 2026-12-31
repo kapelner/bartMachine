@@ -34,7 +34,7 @@ texts() ->
                     || Part <- binary:split(<<"\n", Bin/binary>>, <<"\n== ">>, [global, trim_all])]).
 
 same_text(Name, State, {ok, Text}) ->
-    Masked = re:replace(Text, "built in [0-9.e-]+ secs", "built in <time> secs", [{return, binary}]),
+    Masked = re:replace(Text, "built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,", [{return, binary}]),
     Key = <<(atom_to_binary(Name))/binary, ".", State/binary>>,
     ?assertEqual({Key, maps:get(Key, texts())}, {Key, string:trim(Masked, trailing, "\n")}).
 
@@ -81,6 +81,7 @@ fit(Name, More) ->
                                                               heteroskedastic => true, num_variance_trees => 5}));
         ordinal -> bartmachine:bart_machine_ordinal(X, Level, [low, mid, high], With(#{linear_covariates => [x2]}));
         ordinal_cloglog -> bartmachine:bart_machine_ordinal(X, Level, [low, mid, high], With(#{ordinal_link => cloglog}));
+        heteroskedastic_prior -> bartmachine:bart_machine_extended(X, Y, With(#{heteroskedastic => true, num_variance_trees => 5, variance_prior_sd => 0.5}));
         heteroskedastic -> bartmachine:bart_machine_extended(X, Y, With(#{heteroskedastic => true, num_variance_trees => 5}))
     end,
     M.
@@ -101,7 +102,18 @@ has({error, {invalid, Message}}, Part) -> ?assertNotEqual({Part, Message, nomatc
 
 extended_test_() ->
     [?T(extended(Name, Kind)) || {Name, Kind} <- [{mixed, random_intercepts}, {mixed_class, random_intercepts}, {censored, censored}, {interval, linear_part},
-                                                  {ordinal, ordinal}, {ordinal_cloglog, ordinal}, {heteroskedastic, heteroskedastic}, {of_log, log_response}, {of_log_mixed, log_response}]].
+                                                  {ordinal, ordinal}, {ordinal_cloglog, ordinal}, {heteroskedastic, heteroskedastic},
+                                                  {heteroskedastic_prior, heteroskedastic}, {of_log, log_response}, {of_log_mixed, log_response}]].
+
+variance_prior_test_() -> ?T(begin
+    #{x := X, y := Y} = data(),
+    ?assert({ok, file(heteroskedastic)} =:= bartmachine:to_binary(fit(heteroskedastic, (options(2))#{variance_prior_sd => 1.5}))),
+    [has(bartmachine:bart_machine_extended(X, Y, (options(2))#{heteroskedastic => true, variance_prior_sd => Wrong}), "between 0.01 and 10") || Wrong <- [0, 0.001, 11]],
+    Few = #{num_burn_in => 5, num_samples => 10, num_chains => 1, seed => 1, variance_prior_sd => 0.5},
+    has(bartmachine:bart_machine_extended(X, Y, Few#{random_intercepts => g}), "needs heteroskedastic"),
+    has(bartmachine:k_fold_cv(X, Y, Few), "needs heteroskedastic"),
+    has(bartmachine:bart_machine_cv(X, Y, Few#{num_trees_cvs => [5], k_cvs => [2]}), "needs heteroskedastic")
+end).
 
 extended(Name, Kind) ->
     Want = expected(Name),
@@ -137,7 +149,7 @@ check_extended(Name, Kind, State, M, Want, Known, New) ->
            linear_covariates := Linear, random_intercepts := Group}} = bartmachine:extended_info(M),
     ?assertEqual(Kind, bartmachine:kind(M)),
     ?assertEqual(Kind =:= log_response, OfLog),
-    ?assertEqual({lists:member(Name, [censored, interval]), lists:member(Name, [heteroskedastic, of_log_mixed]), Name =:= mixed_class}, {Censored, Heteroskedastic, Classification}),
+    ?assertEqual({lists:member(Name, [censored, interval]), lists:member(Name, [heteroskedastic, heteroskedastic_prior, of_log_mixed]), Name =:= mixed_class}, {Censored, Heteroskedastic, Classification}),
     {ok, R} = bartmachine:predict(M, New, #{keep_draws => true}),
     [begin
          ?assertEqual({Key, is_map_key(Key, Want)}, {Key, is_map_key(Key, R)}),
@@ -202,7 +214,7 @@ check_extended(Name, Kind, State, M, Want, Known, New) ->
 
 %% the convergence diagnostics, whose f(x) is that of the whole model, against R's (convergence.txt and convergence_messages.txt)
 convergence_test_() ->
-    [?T(convergence(Name)) || Name <- [mixed, mixed_class, censored, interval, ordinal, ordinal_cloglog, heteroskedastic, of_log, of_log_mixed]].
+    [?T(convergence(Name)) || Name <- [mixed, mixed_class, censored, interval, ordinal, ordinal_cloglog, heteroskedastic, heteroskedastic_prior, of_log, of_log_mixed]].
 
 convergence(Name) ->
     #{x := X} = data(),
@@ -248,6 +260,19 @@ log_response_test_() ->
            {ok, #{mean := Mean}} = bartmachine:predict(Tuned, [{Name, lists:sublist(Values, 9)} || {Name, Values} <- X], #{}),
            same('tuned.mean', Want, Mean),
            ?assertEqual(log_response, bartmachine:kind(Tuned)),
+
+           {ok, #{predictions := [P], pointwise_log_density := [Pointwise]} = Hetero} =
+               bartmachine:k_fold_cv(X, Time, (O(2))#{folds_vec => Folds, heteroskedastic => true, num_variance_trees => 5, loss_function => log_density}),
+           same('cv_hetero.y_hat', Want, P),
+           same('cv_hetero.pointwise_log_density', Want, Pointwise),
+           [same(Key, Want, maps:get(Name, Hetero)) || {Key, Name} <- [{'cv_hetero.L1_err', l1}, {'cv_hetero.L2_err', l2}, {'cv_hetero.rmse', rmse},
+                                                                      {'cv_hetero.PseudoRsq', pseudo_rsq}, {'cv_hetero.log_density', log_density}]],
+           {ok, #{model := Either, cv_stats := Compared}} = bartmachine:bart_machine_cv(X, Time, Tries#{heteroskedastic_cvs => [false, true], num_variance_trees => 5}),
+           same('tuned_hetero.stats', Want, lists:append([maps:get(Key, Compared) || Key <- [k, nu, q, num_trees, oos_error, alpha, heteroskedastic]])),
+           {ok, #{mean := EitherMean}} = bartmachine:predict(Either, [{Name, lists:sublist(Values, 9)} || {Name, Values} <- X], #{}),
+           same('tuned_hetero.mean', Want, EitherMean),
+           {ok, #{log_response := true, heteroskedastic := IsHetero}} = bartmachine:extended_info(Either),
+           ?assertEqual(hd(maps:get(heteroskedastic, Compared)) == 1, IsHetero),
            WithZero = [0 | tl(Time)],
            has(bartmachine:bart_machine(X, WithZero, O(1)), "needs y > 0"),
            has(bartmachine:k_fold_cv(X, WithZero, O(1)), "needs y > 0"),

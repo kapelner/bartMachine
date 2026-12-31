@@ -1,14 +1,14 @@
 {smcl}
-{* *! version 2.3.1-beta  18dec2026}{...}
+{* *! version 2.4.0-beta  18dec2026}{...}
 {* Made by stata/tests/vignette_run.py from stata/tests/vignette.src.md (through vignette_help.smcl) and the outputs of bartmachine_vignette.do: do not edit.}{...}
 {vieweralsosee "bartmachine" "help bartmachine"}{...}
 {viewerjumpto "Fitting and checking a regression model" "bartmachine_vignette##regression"}{...}
 {viewerjumpto "Features for classification" "bartmachine_vignette##classification"}{...}
 {pstd}
-{err:BETA: this package and this vignette run in StataNow 19.5 MP on Linux and Windows, where the vignette's numbers equal R's;} {err:not yet tried in Stata 14 to 18 or on macOS.} The outputs below are those of the commands of {cmd:bartmachine_vignette.do}
-through the plugin that the ado files call, run with a stand-in for Stata by {cmd:stata/tests/vignette_run.py}. The outputs of Stata's own commands
-(import, generate, summarize, list, count, matrix list) were computed by that script in Python and are shown in a plain form, not in Stata's layout.
-Please report what fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
+{err:BETA: this package and this vignette run in StataNow 19.5 MP on Linux and Windows, where the vignette's numbers equal R's;} {err:not yet tried in Stata 14 to 18 or on macOS.} The outputs below are those of the commands of {cmd:bartmachine_vignette.do} through the
+plugin that the ado files call, run with a stand-in for Stata by {cmd:stata/tests/vignette_run.py}. The outputs of Stata's own commands (import, generate,
+summarize, list, count, matrix list) were computed by that script in Python and are shown in a plain form, not in Stata's layout. Please report what
+fails, and what works, at {browse "https://github.com/kapelner/bartMachine/issues"}.{p_end}
 
 {title:Title}
 
@@ -98,8 +98,9 @@ We illustrate the package with real and simulated data, first for regression.{p_
 {bf:Computing parameters.} R's vignette sets four cores with {cmd:set_bart_machine_num_cores(4)}, so that its models have four chains. To get its numbers, every model here sets
 {cmd:num_chains(4)} where R leaves it to the number of cores, and the seeds that R gives; the models that R's functions build with one chain (the models
 of the folds of cross-validation for a regression, the models of permuted responses of variable selection) get {cmd:num_chains(1)}. The models whose
-summary is printed instead have a chain per thread on four threads ({cmd:threads(4)}), which is the same model, as R's summary mentions the chains only
-when they were set.{p_end}
+summary is printed, and those whose predictions are checked with models of folds, instead have a chain per thread on four threads ({cmd:threads(4)}),
+which is the same model, as R's summary mentions the chains only when they were set, and the models of the folds have one chain only when they were
+not.{p_end}
 
 {pstd}
 The Break key stops a fit. A machine that runs several programs with bartMachine at once should give each of them a thread or two.{p_end}
@@ -119,7 +120,7 @@ original 25, 15 continuous and 10 nominal, the car company was dropped as it has
 price was logged to reduce its right skew). We first leave out the 41 rows with missing values, as R's {cmd:na.omit()} does, and keep the names of the
 predictors in a local macro:{p_end}
 
-{* block 580}
+{* block 582}
 
 {pstd}
 String variables are factors. After leaving out rows, a factor may lose levels: R drops them as well, so that the model has 41 features, as in R.{p_end}
@@ -128,14 +129,14 @@ String variables are factors. After leaving out rows, a factor may lose levels: 
 {bf:Model building.} The default hyperparameters follow Chipman, George and McCulloch (2010): m = 50 trees, α = 0.95, β = 2, k = 2, q = 0.9, ν = 3, and GROW / PRUNE /
 CHANGE proposals with probabilities 28% / 28% / 44%; 250 burn-in iterations and 1,000 posterior samples. The covariates are equally important {it:a priori}. A default model:{p_end}
 
-{* block 612}
+{* block 614}
 
 {pstd}
 The model is for regression because {cmd:classification} is not given. After its own header (the settings, and the R̂ and effective sample sizes of the
 draws of σ²), the command prints R's summary of a model (what R prints for {cmd:bart_machine}), line for line, from the engine; {cmd:bart_machine} without a
 varlist shows it again:{p_end}
 
-{* block 631}
+{* block 634}
 
 {pstd}
 In R's summary, line 3 gives the dimensions of the design matrix: 41 features, as the factors become an indicator per level. Line 4 records the time
@@ -150,7 +151,7 @@ Out-of-sample statistics show how much a model overfits. {helpb k_fold_cv} witho
 cross-validation ({cmd:generate()}); R's {cmd:k_fold_cv} adds the errors, which {helpb bart_predict_for_test_data} computes as R
 does. The folds are drawn from the seed, as in R. For regression, the models of the folds have one chain each, as in R:{p_end}
 
-{* block 683}
+{* block 690}
 
 {pstd}
 The pseudo-R² is lower out of sample than in sample: the model overfits slightly (and the training sets of the folds are 10% smaller).{p_end}
@@ -160,7 +161,7 @@ How does the number of trees m change the out-of-sample error? R's vignette answ
 and 200 random splits of the data, which takes about an hour on ten cores. The package has the same command,
 {helpb rmse_by_num_trees}; this page runs it with its defaults (up to 200 trees, 4 replicates):{p_end}
 
-{* block 722}
+{* block 729}
 
 {pstd}
 In R's figure the error falls quickly up to about m = 50 and only slowly after that: with 5,000 trees the RMSE is about 3% lower than with 50, at
@@ -173,13 +174,13 @@ default m ∈ {c -(}50, 200{c )-}, k ∈ {c -(}2, 3, 5{c )-} and (ν, q) ∈ {c 
 again. The grid has R's order, in which m changes fastest, as ties go to the first point; the models of the folds have one chain, the final model
 four. Points that differ only in (ν, q) share the models of their folds, whose draws are reweighted by the ratio of the priors of σ², as in R:{p_end}
 
-{* block 769}
+{* block 776}
 
 {pstd}
 The winning model has more trees. Its in-sample statistics are better than those of the default model, and so is its out-of-sample error, assessed
 with the same folds (which favors it slightly, as its hyperparameters were chosen on the same data):{p_end}
 
-{* block 793}
+{* block 800}
 
 {pstd}
 The hyperparameter α of the tree prior, which sets how likely nodes are to split a priori, can be cross-validated too ({cmd:alpha_cvs()}). Adding the
@@ -187,7 +188,7 @@ value 0.5, which favors smaller trees, doubles the grid to 36 points, run here a
 shared only by points that differ in (ν, q), so the errors are the same); the lowest out-of-sample RMSE at each value of α shows that the default
 wins:{p_end}
 
-{* block 808}
+{* block 815}
 
 {pstd}
 R's {cmd:bartMachineCV} can also search the ranges of the values instead of trying every point ({cmd:search = "random"}, {cmd:"halving"} or {cmd:"bayesopt"}), and
@@ -197,7 +198,7 @@ R's {cmd:bartMachineCV} can also search the ranges of the values instead of tryi
 {pstd}
 Predictions are made with {cmd:predict}. For the first seven automobiles:{p_end}
 
-{* block 860}
+{* block 886}
 
 {pstd}
 {bf:Assumption checking.} BART assumes that the noise has mean zero, is normal, has the same variance everywhere and is independent from row to row, and its results need a
@@ -211,7 +212,7 @@ would have been enough is a question about the linear model, not an assumption o
 one in the model's summary. It shows the tests, which are then in {cmd:r(tests)}, and draws the normal QQ-plot of the residuals, as R does ({cmd:noplot}
 leaves it out).{p_end}
 
-{* block 891}
+{* block 917}
 
 {pstd}
 The mean of the residuals is not significantly different from zero, and the Shapiro-Wilk test just rejects normality at the 5% level; the QQ-plot
@@ -221,7 +222,7 @@ shows a mild departure, mostly in the lower tail. Its dashed line passes through
 {bf:Constant variance.} {cmd:check_assumption homoskedasticity} tests in three ways whether the noise has the same variance everywhere. It draws the residuals against the fitted
 values:{p_end}
 
-{* block 951}
+{* block 977}
 
 {pstd}
 {cmd:df} is the number of linearly independent predictors after the factors are made dummies for the first test, and 2 for the second. The spread of the
@@ -293,29 +294,29 @@ against those of its neighbours. The package draws nothing here: {cmd:check_assu
 {pstd}
 The automobile data have no order, but cars of the same body style could share something that the predictors miss:{p_end}
 
-{* block 1084}
+{* block 1115}
 
 {pstd}
 There is no evidence of it. A group need not be a predictor: the next data are the scores of 300 students of 30 schools, simulated with a deviation
 for each school (drawn by R and read from the file that R wrote, as the other simulated data of this section). The schools are given only to the test:{p_end}
 
-{* block 1098}
+{* block 1129}
 
 {pstd}
 Both tests reject, each with the smallest p value its permutations allow. The remedy is a random intercept for each school ({cmd:random_intercepts()}),
 which needs the school as a column of the training data. On every fifth student, held out, it predicts much better:{p_end}
 
-{* block 1120}
+{* block 1151}
 
 {pstd}
 The other two structures are given in the same way. Here the noise of 200 daily readings of ozone is autocorrelated:{p_end}
 
-{* block 1141}
+{* block 1172}
 
 {pstd}
 And the yields of 200 plots of land share a smooth surface over their places, east and north, that the predictors do not know:{p_end}
 
-{* block 1156}
+{* block 1187}
 
 {pstd}
 Every test rejects. In R's plots the autocorrelations leave their 95% band at the first lags and fade, the intervals of most schools miss zero, and
@@ -335,7 +336,7 @@ its level when the noise has unequal variances, which permuting the residuals do
 Hemerik, Goeman and Finos 2020). The scaling gives each record the variance of its noise again (Davidson and Flachaire 2008), and the second
 regression makes the draws orthogonal to the design, as the residuals are (Freedman and Lane 1983).{p_end}
 
-{* block 1816}
+{* block 2213}
 
 {pstd}
 None of the 100 models of null draws predicted them as well as the model of the actual residuals (p = 1/101, the smallest p value possible with 100
@@ -348,7 +349,7 @@ iteration (the burn-in of the first chain, then the kept draws of each chain, wi
 Metropolis-Hastings proposals in each iteration (a color per chain), and the average number of nodes and the average depth of the trees in each kept
 draw:{p_end}
 
-{* block 1225}
+{* block 1256}
 
 {pstd}
 Each plot seems to show a stationary process, so the model seems to be burned in. Numerical diagnostics that compare several chains follow.{p_end}
@@ -365,7 +366,7 @@ We illustrate with the Friedman function (equation (6) below) with n = 500 and p
 {cmd:bart_machine} gives the rank-normalized split R̂ and the bulk and tail effective sample sizes (Vehtari et al. 2021) of the draws of σ² ({cmd:e(rhat)},
 {cmd:e(ess_bulk)}, {cmd:e(ess_tail)}):{p_end}
 
-{* block 1286}
+{* block 1317}
 
 {pstd}
 R's {cmd:bart_machine_convergence_diagnostics} computes the same for the number of leaves of the sum of trees in each iteration and for the posterior
@@ -384,7 +385,7 @@ Successive draws of a chain are strongly autocorrelated. With {cmd:thin(20)}, a 
 that the same number of draws covers a longer stretch of the chain. The sampling after burn-in takes about 20 times as long, but the memory for the
 trees and the prediction time do not change:{p_end}
 
-{* block 1400}
+{* block 1431}
 
 
 {pstd}
@@ -398,8 +399,8 @@ a much faster way to a good start.{p_end}
 normal around its prediction with that sample's σ², so the posterior predictive distribution is a mixture of as many normal distributions as there are
 samples, and the interval has its quantiles as ends. For the 100th automobile:{p_end}
 
-{* block 1450}
-{* block 1458}
+{* block 1664}
+{* block 1672}
 
 {pstd}
 The prediction interval is wider, as it has the noise too. The Stata package does not give the posterior draws of f(x) themselves;
@@ -410,20 +411,115 @@ How often do the intervals contain their target? When f is known this can be che
 prediction interval with responses that were not used to build the model. We use the model of the Friedman function from above and 10,000 new
 observations (drawn by R with {cmd:set.seed(13)}):{p_end}
 
-{* block 1496}
-{* block 1503}
+{* block 1710}
+{* block 1717}
 
 {pstd}
 The 95% credible intervals contain the true f(x) for 97.33% of the new observations, and the 95% prediction intervals contain the new response for
 97.05%. The plots show the first 500 of them, against y and against the true f(x):{p_end}
 
-{* block 1510}
+{* block 1724}
 
 {pstd}
 {bf:Use several chains for intervals.} With a single chain and the default of 50 trees, credible intervals are too narrow: over 40 simulated data sets
 of the Friedman function, 95% credible intervals from one chain contained the true f(x) only 89% of the time for n = 250 and 85% for n = 1,000; with
 four chains and the same number of draws, 97% for both. In R a model has one chain per core unless {cmd:num_chains} is set; in this package one per
 thread. Set {cmd:num_chains(4)} or more whenever intervals matter; the chains do not need several threads, although they run faster on them.{p_end}
+
+{pstd}
+{bf:Checking the predictions.} The checks of {it:Assumption checking} ask whether the noise is as the model assumes. The functions of this section ask whether the predictions can be
+trusted: whether the intervals of every level contain what they should, whether data simulated from the model look like the real data, where the model
+is wrong on average, and which new rows it knows nothing about. They are new in version 2.4.0. Unless new data are given, the first and the third
+judge a model on rows it was not fitted to: the training data are divided into folds, and each fold is predicted by a model with the same settings
+(and one chain, unless the number of chains was set) fitted to the others. In-sample predictions would look too good. The checks are of the model in
+memory; they show R's tables, which are then in {cmd:r()}, and draw R's plots ({cmd:noplot} leaves them out).{p_end}
+
+{pstd}
+{bf:Calibration.} If the predictive distribution is right, a central interval of {it:every} level contains the share of the responses that it states, not only the one of
+95%. Then the probability integral transform (PIT) of a response, the share of its predictive distribution that lies below it, is uniform between 0
+and 1 (Gneiting, Balabdaoui and Raftery 2007). {helpb check_calibration} computes the PIT of every row and tests its uniformity.
+For the cross-validated model of the automobile data:{p_end}
+
+{* block 1813}
+
+{pstd}
+The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. {cmd:location} is positive if the
+responses are higher than predicted, {cmd:spread} is positive if the intervals are too narrow and negative if they are too wide, and {cmd:omnibus} is the sum
+of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 52.5%, 81.2% and 91.9% of the
+prices.{p_end}
+
+{pstd}
+The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise, quantiles or nonparametric
+errors, where a test of normal residuals does not apply, and for counts. We use counts to show a model that fails. {cmd:bart_machine_count} fits Poisson
+and negative binomial models with the log-linear BART of Murray (2021). The data below, 400 counts drawn by R with {cmd:set.seed(1)} (in
+{cmd:data/counts.csv}), vary more than a Poisson distribution allows:{p_end}
+
+{* block 1834}
+
+{pstd}
+The large positive {cmd:spread} says that the intervals of the Poisson model are far too narrow. The figure shows it: the PITs pile up at both ends, and
+the 95% intervals contain only 67% of the counts. For the negative binomial model the omnibus test has p = 0.90, and the 95% intervals contain 94%.{p_end}
+
+{pstd}
+In each figure, the histogram of the PITs should be flat, within the band, and the share of the responses in the central interval of each level should
+follow the dashed line. The Poisson model's intervals are too narrow at every level.{p_end}
+
+{pstd}
+Calibration is an average over the rows. Intervals that are too wide for some rows and too narrow for others can be right on the whole, as those of a
+model with one σ² are when the noise changes with a predictor; the tests of {it:Constant variance} look for that. In a small simulation in R (60 data
+sets of 300 rows per model; {cmd:calibration/model_diagnostics/} in the repository) the tests rejected right models in 0 to 7% of the data sets at the 5%
+level and found overdispersed counts always.{p_end}
+
+{pstd}
+{bf:Simulated against observed responses.} A posterior predictive check (Gelman, Meng and Stern 1996) simulates new responses for the rows of the data from every posterior draw, and compares a
+statistic of them with that of the data. It says in which respect a model fails. For the Poisson model, {cmd:check_posterior_predictive} gives:{p_end}
+
+{* block 1892}
+
+{pstd}
+The data have 19% zeros, where the Poisson model expects 5%, and twice the variance. The negative binomial model reproduces all four statistics
+(smallest p-value 0.79). {cmd:statistics()} takes other choices. By default the simulated responses are in sample, since out-of-fold ones, which need
+{cmd:k_folds()} fits, found the same faults about equally often in the simulation.{p_end}
+
+{pstd}
+To choose between models that differ in their noise, {cmd:log_predictive_density} adds up the logarithms of the densities that the models of the other
+folds give to each held-out response; higher is better. The Poisson model comes first, the negative binomial model second:{p_end}
+
+{* block 1912}
+
+{pstd}
+The same seed gives both models the same folds, so the two can be compared row by row: {cmd:generate()} stores the log density of every one. The negative
+binomial model is better by 389, with a standard error of 49. This is cross-validation, not its approximation by importance sampling (Vehtari, Gelman
+and Gabry 2017), whose weights can be unstable for models as flexible as BART.{p_end}
+
+{pstd}
+{bf:Where the model is wrong.} A model can be calibrated on the whole and still predict too low in one part of the data. {cmd:check_systematic_error_regions} fits a small tree to the
+held-out errors, which divides the rows into a few regions, and tests whether the mean error of each is more than such a search finds by chance: the
+same tree is fitted to the errors with random signs. For the automobile data no region stands out (all p ≥ 0.865). In the next example, the model is
+given only one of three predictors. The response, in {cmd:data/error_regions.csv} (500 rows drawn by R with {cmd:set.seed(1)}), is 2 x₁ plus 3 where x₂ > 0.8
+and x₃ > 0.7, plus standard normal noise:{p_end}
+
+{* block 1934}
+
+{pstd}
+The first region is, nearly, where the missing term is 3, and the predictions there are too low by 2.7. {helpb check_calibration}
+finds nothing wrong with this model (omnibus p = 0.33): its σ² takes in what the mean leaves out. {cmd:search_in()} is what finds the region, as the
+errors do not depend on the model's own predictor. Give it the variables that were left out, such as a time or a site. The test is exact for errors
+that are symmetric about 0. For others it is approximate: with a right model, the smallest p-value was below 0.05 in 13% of the simulated data sets
+for a binary response and in 10% for negative binomial counts, so for these take the regions as a hint.{p_end}
+
+{pstd}
+{bf:New rows far from the training data.} Beyond the training data the predictions of trees stay constant, and their intervals do not widen as they should, so neither shows that a prediction
+is an extrapolation. {cmd:check_extrapolation} computes for each new row the dissimilarity index of Meyer and Pebesma (2021), its distance to the nearest
+training row relative to the average distance between training rows, in which each predictor counts by its share of the splits. It flags rows whose
+index is higher than those of the training rows among themselves (outliers aside), and names the predictors that are outside of their range. Three new
+cars are the first three of the training data, but with 100, 200 and 600 horsepower and a width of 66, 66 and 90 inches:{p_end}
+
+{* block 1965}
+
+{pstd}
+The third car has 600 horsepower and a width of 90 inches, where the training data end at 200 and 71.7. Its prediction should not be used, however
+narrow its interval.{p_end}
 
 {title:Understanding a model}
 
@@ -438,14 +534,14 @@ trees each and the other settings of the cross-validated model). {helpb investig
 and {cmd:bartmachine_graph investigate_var_importance} draws the averages with 95% confidence intervals. The commands that fit models again need the
 estimation sample, so the model is fitted again on these data (the same seed gives the same model):{p_end}
 
-{* block 1601}
+{* block 1998}
 
 {pstd}
 The predictors whose inclusion proportions are zero have a single value after the rows with missing values were dropped. Counting instead, for each
 predictor, the trees that use it in at least one splitting rule ({cmd:type(trees)}; R: {cmd:type = "trees"}), a predictor that a tree splits on many times (to
 fit a nonlinear effect, say) counts once:{p_end}
 
-{* block 1630}
+{* block 2027}
 
 {pstd}
 {cmd:bartmachine_draws, splits} writes the number of splits on each feature in each posterior draw.{p_end}
@@ -464,7 +560,7 @@ columns are permuted together, which keeps the relations between them; to test a
 null samples have the settings of the model, including its number of chains. {cmd:cov_importance_test} does this, and
 {cmd:bartmachine_graph cov_importance_test} shows the null samples and the model:{p_end}
 
-{* block 1740}
+{* block 2137}
 
 {pstd}
 {cmd:body_style} is a factor: its indicators are permuted together. Neither {cmd:width} (p = 0.98) nor {cmd:body_style} (p = 0.52) has a significant effect at the
@@ -492,7 +588,7 @@ is estimated by f̂ⱼ(xⱼ) = 1/n ∑ᵢ₌₁ⁿ f̂(xⱼ, x_(-j,i)), the aver
 distribution, each draw gives such an average, and their quantiles are credible bands. R's {cmd:pd_plot} evaluates it at the 5th, 10th, 20th, ..., 90th
 and 95th percentiles of the predictor, as {helpb pd_plot} does, which also draws it:{p_end}
 
-{* block 1873}
+{* block 2270}
 
 {pstd}
 Over most of the range of {cmd:horsepower}, the price is predicted to increase by about $2,180 (from $9,390 to $11,580, the exponentials of the partial
@@ -506,7 +602,7 @@ model is built, the trees of every posterior sample side by side into a PNG file
 wider with every leaf (up to 30,000 pixels), so this is meant for few trees and few samples. Here is a model of the automobile data with three trees
 and four posterior samples:{p_end}
 
-{* block 1925}
+{* block 2322}
 
 {pstd}
 A record starts at the top of each tree. At a split (black) it goes to the left if it satisfies the rule and to the right otherwise, until it reaches
@@ -534,21 +630,21 @@ sends the rows with a missing value to the left or to the right, or splits on wh
 (without it, a missing predictor is an error). With {cmd:missing_indicators}, indicators of the missing values are added to the predictors. A model of all
 201 automobiles:{p_end}
 
-{* block 1996}
+{* block 2393}
 
 {pstd}
 The model has the 41 rows with missing values, and p rose from 41 to 50. (For the least-squares estimate of σ² in the summary, a missing value is
 replaced by the mean of its column.) The nine new predictors are a level of {cmd:engine_location}, a level of {cmd:engine_type} and two levels of
 {cmd:fuel_system}, which only the rows with missing values have, and the indicators of the five predictors with missing values:{p_end}
 
-{* block 2028}
+{* block 2427}
 
 {pstd}
 Missing values in new data are handled the same way, and they widen the credible intervals. For the rest of this section we use a model without the
 indicators, and suppose that {cmd:curb_weight} and {cmd:symboling} of the 20th automobile were unknown:{p_end}
 
-{* block 2061}
-{* block 2069}
+{* block 2460}
+{* block 2468}
 
 {pstd}
 To impute missing values instead, do so before fitting.{p_end}
@@ -564,11 +660,11 @@ predictors, which raises the cutoffs until hardly anything is selected. {helpb v
 {cmd:bartmachine_graph var_selection_by_permute} draws the proportions and the cutoffs of the three rules. The models on permuted responses have one
 chain, as in R:{p_end}
 
-{* block 2099}
+{* block 2498}
 
 {pstd}
 Which rule is best depends on how sparse the problem is, which is usually unknown. R's {cmd:var_selection_by_permute_cv} chooses the rule by
-cross-validation, and here it chooses the local rule. The package has it as {helpb var_selection_by_permute_cv}, with
+cross-validation, and here it chooses the local rule. The package has it as {helpb var_selection_by_permute##var_selection_by_permute_cv:var_selection_by_permute_cv}, with
 R's results; it repeats the selection in every fold, so this page does not run it.{p_end}
 
 {title:Priors and interactions}
@@ -580,14 +676,14 @@ This section shapes the prior of the model: weights on the predictors, which of 
 {bf:Informed prior information on covariates.} Prior information about the predictors can be given as weights ({cmd:cov_prior_vec()}), which the engine normalizes into probabilities: covariates
 believed to matter are then proposed more often for splitting rules. We demonstrate with the Friedman (1991) function,{p_end}
 
-{p 8 8 2}y = 10 sin(π x₁ x₂) + 20 (x₃ - 0.5)² + 10 x₄ + 5 x₅ + ε, ε ~ Nₙ(0, σ² I),   (6){p_end}
+{p 8 8 2}y = 10 sin(π x₁ x₂) + 20 (x₃ - 0.5)² + 10 x₄ + 5 x₅ + ε, ε ~ Nₙ(0, σ² I),   (7){p_end}
 
 {pstd}
 with 5 predictors that matter and 95 that do not, and σ = 1: 500 observations for training and 500 for testing (drawn by R with {cmd:set.seed(11)}). We
 give the five true covariates ten times the weight of the others and compare the RMSE on the test data:{p_end}
 
-{* block 2255}
-{* block 2264}
+{* block 2654}
+{* block 2663}
 
 {pstd}
 Both models turn off the sparse prior ({cmd:nosparse}), which is on by default since bartMachine 2.3.0, so that the weights are the only prior
@@ -595,7 +691,7 @@ information. A correctly informed prior improves the predictions substantially. 
 are parameters with the sparse Dirichlet prior of Linero (2018), drawn in every Gibbs iteration from the second half of the burn-in on; weights given
 as above are then their prior means:{p_end}
 
-{* block 2282}
+{* block 2681}
 
 {pstd}
 In R the posterior means of the weights ({cmd:bart_machine_sparse$fit$split_probs}) single out the five predictors that matter: 0.284, 0.253, 0.158, 0.142
@@ -607,10 +703,10 @@ sets of levels, as in flexBART (Deshpande 2025).{p_end}
 {pstd}
 {bf:Interaction effect detection.} Two variables interact in a tree if they appear together on a path from the root to a leaf: for each splitting rule on xⱼ we count the rules on xₖ
 below it, adding the counts of (j, k) and (k, j). Summed over the trees and the posterior draws, and averaged over 25 models (of 20 trees, with
-{helpb interaction_investigator}), they show which interactions the model uses. On the Friedman function with 10 covariates
+{helpb investigate_var_importance##interaction_investigator:interaction_investigator}), they show which interactions the model uses. On the Friedman function with 10 covariates
 (500 observations, drawn by R with {cmd:set.seed(12)}):{p_end}
 
-{* block 2341}
+{* block 2740}
 
 {pstd}
 The interaction between x₁ and x₂ is by far the most important one: the model finds the single true interaction, sin(π x₁ x₂). Which of these
@@ -622,8 +718,8 @@ groups, a node may only split on a predictor that shares one group with all of t
 predictor makes its effect additive. In the Friedman function only x₁ and x₂ interact, so we allow that interaction alone, and compare with the
 default model on 1,000 test observations:{p_end}
 
-{* block 2404}
-{* block 2415}
+{* block 2803}
+{* block 2814}
 
 {pstd}
 The noise predictors x₆, …, x₁₀ belong to no group and remain unconstrained. Correct constraints improve the predictions, as an informed prior does.{p_end}
@@ -633,8 +729,8 @@ The noise predictors x₆, …, x₁₀ belong to no group and remain unconstrai
 that many evenly spaced cuts over the range of the predictor, which can help when predictors are heavy-tailed. Three log-normal predictors, two with a
 linear effect (drawn by R with {cmd:set.seed(2)}):{p_end}
 
-{* block 2441}
-{* block 2457}
+{* block 2840}
+{* block 2856}
 
 {pstd}
 Over 20 such data sets the grid had the lower RMSE in all 20, but the RMSE is dominated by a few extreme observations: the median absolute error was
@@ -654,7 +750,7 @@ several models averages over such modes. R's {cmd:bartMachineArr} builds 9 more 
 model's seed, and {cmd:predict_bartMachineArr} averages the predictions of the 10. {cmd:bart_machine_arr 10} builds R's 9 more, bit for bit (the names of the
 10 are in {cmd:r(arr)}), and {cmd:predict, average()} averages the predictions as R does, here at the 1,000 test observations of the interaction constraints:{p_end}
 
-{* block 2809}
+{* block 3208}
 
 {pstd}
 The RMSE is lower than the 1.218 of the single model, at ten times the cost.{p_end}
@@ -667,12 +763,12 @@ This section saves a model and reads it back, also in another language, and gets
 {pstd}
 {bf:Model persistence across sessions and languages.} A model is written to a file ({helpb bart_machine_save}) in the engine's own format, which the packages for every language read
 alike: R reads it with {cmd:bart_machine_load()}, and a model built here predicts the same in R, Python or Julia.
-{helpb bart_machine_load} loads a model and makes it the current one. The training data are not in the file; {cmd:bart_machine_save}
+{helpb bart_machine_save##bart_machine_load:bart_machine_load} loads a model and makes it the current one. The training data are not in the file; {cmd:bart_machine_save}
 writes the classes and the roles of the variables in a JSON file beside it. R's example fits {cmd:bartMachine(X, y, seed = 1)} to the Friedman data above
 and saves it; the file written here is R's, byte for byte, so it has R's size, and the model loaded from it predicts R's numbers:{p_end}
 
-{* block 2847}
-{* block 2924}
+{* block 3246}
+{* block 3323}
 
 {pstd}
 The commands that fit models again ({cmd:k_fold_cv}, {cmd:cov_importance_test}, ...) take the data in memory, so they work with a model that was loaded, given
@@ -683,7 +779,7 @@ burn-in and the acceptance of the proposals).{p_end}
 {bf:Reproducibility.} {cmd:seed()} makes a model reproducible. Each chain has its own stream of the xoshiro256++ random number generator (Blackman and Vigna 2021), started from
 the seed, so that with {cmd:num_chains()} a seeded model is the same for any number of threads, and on every platform:{p_end}
 
-{* block 3008}
+{* block 3407}
 
 {pstd}
 The seed also decides every random step of the commands that use it: the folds of {cmd:k_fold_cv}, the permutations of {cmd:cov_importance_test} and
@@ -708,7 +804,7 @@ bartMachine 2.3.0 a model for classification draws k ({cmd:sample_k}); its draws
 default instead of 1,000, about as many effective draws as 1,000 with a fixed k. As k is sampled, R tries only k = 2, the start of every chain; the
 models of the folds have four chains here:{p_end}
 
-{* block 3060}
+{* block 3459}
 
 {pstd}
 With k drawn in every model, the grid compares only the numbers of trees: 200 trees win on these data, by a little.{p_end}
@@ -717,44 +813,59 @@ With k drawn in every model, the grid compares only the numbers of trees: 200 tr
 R's summary of a classification model gives the largest split R̂ of f(x) at 50 training rows and the confusion matrix of the training data, with the
 error rates of the rows and of the columns. {cmd:bart_predict_for_test_data} makes the same counts of other predictions (the out-of-fold ones below):{p_end}
 
-{* block 3071}
+{* block 3470}
 
 {pstd}
 The model predicts "No" when the probability of "No" is above 0.5. With many "Yes" predicted as "No", we can raise that threshold to 0.7, which
 predicts more "Yes". As R's vignette, we do so with a model of the default settings ({cmd:bartMachine(X, y, prob_rule_class = 0.7, seed = 1)}); the
 threshold does not change the model, only its labels ({cmd:prob_rule_class(0.7)}):{p_end}
 
-{* block 3138}
+{* block 3539}
 
 {pstd}
 This lowers the error for "Yes" to 11%, at the expense of more errors for "No". The threshold can itself be cross-validated, on a loss that suits the
 problem. Out-of-sample statistics, from 10-fold cross-validation:{p_end}
 
-{* block 3168}
-{* block 3178}
+{* block 3571}
+{* block 3581}
 
 {pstd}
 Probabilities of "No" and class labels:{p_end}
 
-{* block 3199}
+{* block 3602}
 
 {pstd}
 In the permutation tests of {it:Does a variable matter?}, the share of misclassified rows takes the place of the pseudo-R², and the p value is the share
 of samples, again counting the model itself, with a {it:lower or equal} error. For {cmd:age}:{p_end}
 
-{* block 3228}
+{* block 3631}
 
 {pstd}
 Its effect, controlling for the other predictors, is not significant at the 5% level (p = 8/101 ≈ 0.079): 7 of the 100 null samples, built without the
 information in {cmd:age}, classify at least as well as the model. Partial dependence is on the probit scale of the probability of "No", which falls with
 glucose roughly linearly:{p_end}
 
-{* block 3250}
+{* block 3653}
 
 {pstd}
 Credible intervals are on the probability scale; prediction intervals do not exist for classification, as the probit model has no noise:{p_end}
 
-{* block 3276}
+{* block 3679}
+
+{pstd}
+Whether the probabilities mean what they say is checked by {helpb check_calibration} (see {it:Calibration} above). For classification
+it compares the predicted probability of the target level with its observed share:{p_end}
+
+{* block 3698}
+
+{pstd}
+{cmd:location} compares the number of subjects with "No" with the sum of their probabilities, and {cmd:spread} is the test of Spiegelhalter (1986), which is
+positive if the probabilities are too close to 0 and 1. Neither rejects, and in the figure the observed shares follow the dashed line. For multiclass
+and ordinal models there is a panel, and a pair of tests, for each level.{p_end}
+
+{pstd}
+The figure has the observed share of "No" in ten groups of subjects with similar out-of-fold probabilities, with 95% intervals. A calibrated model
+follows the dashed line.{p_end}
 
 {pstd}
 {bf:More than two classes.} R's vignette then shows a model of three classes, the {cmd:iris} data of R, which are not among the data of this vignette; the package has multiclass
@@ -772,7 +883,7 @@ are drawn with the trees. The package fits it by an option of {helpb bart_machin
 bartMachine 2.3.0 builds several models from the same forests: causal effects of a binary treatment, survival times, competing risks, recurrent events
 and responses with many zeros. Each derives data from the user's, fits one or more ordinary BART models to them and summarizes their posterior draws,
 all in the C++ engine. In Stata they are {helpb bart_machine_causal}, {helpb bart_machine_survival},
-{helpb bart_machine_competing_risks} and {helpb bart_machine_hurdle}, with {cmd:predict} after them;
+{helpb bart_machine_survival##bart_machine_competing_risks:bart_machine_competing_risks} and {helpb bart_machine_hurdle}, with {cmd:predict} after them;
 they take the options of {helpb bart_machine} ({cmd:num_trees()}, {cmd:num_samples()}, {cmd:seed()}, ...) for every forest, and {cmd:num_chains(4)}
 stands for R's 4 cores. R draws the data of its examples with its random numbers; the repository has them as CSV files.{p_end}
 
@@ -790,13 +901,13 @@ A binary treatment z whose effect grows with x₂, and a confounder x₁ that dr
 and one for the propensity score; the effects are differences of the outcome's posterior draws with the treatment set to 1 and to 0. Rows whose
 propensity score is far from those of the other group are flagged (the rule "sd"):{p_end}
 
-{* block 3501}
+{* block 3929}
 
 {pstd}
 The effect of the treatment is 1 + x₂, whose mean is 1.5. R's {cmd:generics::tidy()} gives the estimates as a data frame with more digits; here the same
 table:{p_end}
 
-{* block 3534}
+{* block 3962}
 
 {pstd}
 {cmd:predict} with {cmd:cate} gives the individual effects.{p_end}
@@ -830,6 +941,29 @@ engine: a randomized, a confounded and a targeted treatment, 200 or 500 records,
 repository).{p_end}
 
 {pstd}
+{bf:Checking the assumptions.} An effect estimated from data that were not randomized rests on three things: units of both kinds that can be compared,
+covariates that the adjustment balances, and no unmeasured confounder. {cmd:check_causal_assumptions} looks at the first two, and says for the third,
+which no data can show, how strong such a confounder would have to be. Of its results, the balance of the covariates, the sensitivity of the average
+effect (ATE), and the observed covariates as benchmarks:{p_end}
+
+{* block 4003}
+{* block 4012}
+{* block 4020}
+
+{pstd}
+The propensity scores are estimated out of fold here, since scores that a model gives to the units it was fitted to make the balance look better than
+it is. Before weighting, the means of x₁ differ by 0.64 standard deviations between the arms; weighting by the inverse propensity scores leaves 0.07,
+below the 0.1 that is commonly taken as balanced (Austin 2009). (The estimates of the model do not use these weights: the balance shows how much its
+response model has to adjust for, and whether the propensity scores capture it.) The sensitivity analysis uses the bias formula of VanderWeele and
+Arah (2011). To bring the interval of the average effect to 0, a confounder would have to differ between the arms by 0.75 standard deviations {it:and}
+change the response by 0.75 standard deviations for each of its own. The observed x₁ has 0.61 and 0.53, so a confounder stronger than the strongest
+observed covariate would be needed. The formula assumes that the confounder acts alike on all units, treated or not.{p_end}
+
+{pstd}
+In the figure, a confounder on the solid curve would explain the estimate away, and one on the dashed curve would bring its 95% interval to 0. The
+points are the observed covariates.{p_end}
+
+{pstd}
 {bf:Bayesian causal forests.} R's vignette goes on with the Bayesian causal forest of Hahn, Murray and Carvalho (2020), which models the response with one forest for the prognostic
 part and another for the effect of the treatment, in one Gibbs sampler (R's {cmd:bart_machine_bcf}, and {cmd:bart_machine_causal(method = "bcf")}). The
 package fits it by {helpb bart_machine_bcf}, with R's draws; for the example see R's vignette.{p_end}
@@ -845,20 +979,33 @@ The survival times of 227 patients with advanced lung cancer, {cmd:lung} of the 
 {cmd:Pima.te}; as in R, the rows with a missing value in the five columns used are left out, and the event is {cmd:status == 2}. The model is a discrete-time
 probit model on a grid of 20 times ({cmd:num_time_points(20)}), with the time as a covariate. {cmd:predict} gives the survival probability at a time of the
 grid ({cmd:survival(#)}), the median survival time and the restricted mean survival time (RMST) up to a horizon ({cmd:rmst_horizon()}) with its credible
-interval. The hazard ratio of two sets of rows is {helpb bart_machine_hazard_ratio}, and the standard deviation of the
+interval. The hazard ratio of two sets of rows is {helpb bart_machine_survival##bart_machine_hazard_ratio:bart_machine_hazard_ratio}, and the standard deviation of the
 RMST and the interval of the median are given by {helpb bartmachine_curves}.{p_end}
 
-{* block 3651}
+{* block 4129}
 
 {pstd}
 The first row is a man, the second a woman, both 62 years old with ECOG score 1. The median survival time, a time of the grid:{p_end}
 
-{* block 3666}
+{* block 4144}
 
 {pstd}
 The restricted mean survival time up to 365 days, the expected days alive in the first year, with its credible interval:{p_end}
 
-{* block 3674}
+{* block 4152}
+
+{pstd}
+{bf:Checking the predictions.} {cmd:check_survival_predictions} predicts every patient out of fold and compares with what happened:{p_end}
+
+{* block 4184}
+
+{pstd}
+The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
+Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
+prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model
+separates the risk groups somewhat too much: fewer deaths than expected at the highest risk and more in the middle. A plot shows the predicted curves
+of the groups with their Kaplan-Meier curves. The function also takes regression models with right-censored times, but not competing risks or
+recurrent events.{p_end}
 
 {pstd}
 {bf:Competing risks and recurrent events.} Two models for events beyond a single survival time: events of several types, the first of which ends the time at risk, and events that can happen
@@ -874,12 +1021,12 @@ subjects at risk who had none of the events of causes 1, …, c - 1 there (as R'
 cause follows ({cmd:predict, incidence(#)}). 400 subjects with two causes whose hazards grow with x₁ and x₂ (drawn by R with {cmd:set.seed(2)}), on R's grid
 of 15 times:{p_end}
 
-{* block 3715}
+{* block 4223}
 
 {pstd}
 {bf:Recurrent events.} Recurrent events are modeled as by Sparapani et al. (2020). Each subject has a list of event times and an end of follow-up; its records run to the end
 of follow-up and carry, besides the covariates and the grid time, the number of its earlier events and the time since the last one, so the intensity
-can depend on the history. The command is {helpb bart_machine_recurrent}, whose data are a history of event times per
+can depend on the history. The command is {helpb bart_machine_survival##bart_machine_recurrent:bart_machine_recurrent}, whose data are a history of event times per
 subject.{p_end}
 
 {pstd}
@@ -892,7 +1039,7 @@ zero with probability 1 - p(x) and log-normal otherwise.{p_end}
 {pstd}
 500 rows whose response is 0 with a probability that falls with x₁ (drawn by R with {cmd:set.seed(4)}), predicted at x₁ = 0.1 and 0.9 with x₂ = 0.5:{p_end}
 
-{* block 3786}
+{* block 4294}
 
 {pstd}
 {cmd:yhat} ({cmd:predict} with {cmd:mean}) is the posterior mean of E(y | x) with its credible interval; the prediction interval of a new response starts at zero
@@ -911,12 +1058,12 @@ weights ({cmd:cov_prior_vec()}) and interaction constraints, which may name the 
 rows with a constant effect of 1.5, of which a quarter miss x₂ (drawn by R with {cmd:set.seed(5)}); with the treatment in a group of its own, the effect
 cannot depend on the covariates:{p_end}
 
-{* block 3829}
+{* block 4337}
 
 {pstd}
 The individual effects are all the same:{p_end}
 
-{* block 3847}
+{* block 4355}
 
 {title:Calibration and other packages}
 
@@ -941,10 +1088,10 @@ Stata; {cmd:bindings/LANGUAGES.md} in the repository lists them, and the few thi
 {pstd}
 {bf:Future work.} R's vignette ends with what is planned for bartMachine; the versions and their order are a plan and may change, and {cmd:ROADMAP.md} in the repository has
 the details and the current state. New models will be optional: unless they are turned on, the engine keeps fitting the model described here. R's
-package already has quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for many classes; the other languages
-are to get them in version 2.3.1. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately
-({cmd:gpu/README.md} in the repository); it is off by default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs
-are planned for version 2.5.0.{p_end}
+package and those of the other languages already have quantile BART, errors from a Dirichlet-process mixture, and log-linear trees for counts and for
+many classes. Soft splits are a research project. Predictions can already use a GPU, with a library that is built separately ({cmd:gpu/README.md} in the
+repository); it is off by default, and models are always fitted on the CPU. Prebuilt libraries and tests on AMD and Apple GPUs are planned for version
+2.5.0.{p_end}
 
 
 {title:Also see}

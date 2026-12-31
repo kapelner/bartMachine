@@ -57,7 +57,7 @@ BartModel classifier = Bart.bartMachine(train, classes, options, run);
 double[] pHigh = classifier.predict(test);
 String[] predicted = classifier.predictClass(test, 0.5);
 assert Arrays.stream(pHigh).allMatch(p -> 0 <= p && p <= 1) && Set.of("high", "low").containsAll(List.of(predicted));
-// three or more classes: a multiclass model, a column of probabilities per class
+// three or more classes: a multiclass model, a column of probabilities per class; its multiclass method logit is multinomial logistic regression
 String[] level = Arrays.stream(x1).limit(150).mapToObj(v -> v < 1.0 / 3 ? "low" : v < 2.0 / 3 ? "mid" : "high").toArray(String[]::new);
 MulticlassModel multi = Bart.bartMachineMulticlass(train, Response.classes(level), options.toBuilder().numTrees(20).build(),
         MulticlassOptions.defaults(), run);
@@ -219,8 +219,14 @@ for (int i = 0; i < n; i++) {
 }
 ExtendedModel aft = Bart.bartMachineExtended(x, Response.numeric(logTime), options, ExtendedOptions.builder().censored(censored).build(), run);
 Results curves = aft.bartMachineAftSurvival(test, new double[] {5, 10, 20}, true, Double.NaN, 0.95, false, run);  // names as predictSurvival()
+BartOptions free = options.toBuilder().nonparametricErrors(true).build();      // errors of any distribution, the same at every x
+ExtendedModel mixture = Bart.bartMachineExtended(train, yTrain, free, ExtendedOptions.defaults(), run);
+assert mixture.getErrorDensity().get("density").length == 201;                   // at "grid"; the prediction intervals are of the same mixture
 ExtendedModel ordinal = Bart.bartMachineOrdinal(train, level, List.of("low", "mid", "high"), options, ExtendedOptions.defaults(), run);
 assert ordinal.predictClass(test, run).length == test.rows();                       // also ordinal.getCutpoints() and class_probs of predict()
+BartOptions ofQuantile = BartOptions.builder().seed(1).numChains(2).quantile(0.9).build();     // the 0.9 quantile of y instead of its mean; k is 5 by default here
+ExtendedModel q90 = Bart.bartMachineExtended(train, yTrain, ofQuantile, ExtendedOptions.defaults(), run);
+assert q90.bartPredictForTestData(test, yTest, run).errors().checkLoss() > 0;       // instead of the RMSE; no prediction intervals
 ```
 
 ## 13. Bayesian causal forests
@@ -233,4 +239,32 @@ BcfModel bcf = Bart.bartMachineBcf(x, z, yObserved, muOptions, BcfOptions.defaul
 System.out.print(bcf.summary());                                            // R's print()
 Matrix estimates = bcf.summaryValues().matrix("estimates");                           // ATE, ATT, ATC by mean, sd, lower, upper
 assert bcf.bcfEffects(test, null, 0.95, run).get("cate_mean").length == test.rows() && estimates.get(0, 2) < estimates.get(0, 3);
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```java
+double[] years = IntStream.range(0, 150).mapToDouble(i -> 1 + 3 * rng.nextDouble()).toArray();   // the exposure: the time, or the population, of a count
+double[] claims = IntStream.range(0, 150).mapToDouble(i -> Math.floor(years[i] * Math.exp(x1[i] + x2[i]) + rng.nextDouble())).toArray();
+WrapperModel counts = Bart.bartMachineCount(train, claims, options,
+        WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).exposure(years).build(), run);
+Results c = counts.predictCount(test, new double[] {10}, 0.95, false, 2);             // of a new count over 10 years: mean, lower, upper, pi_lower, ...
+assert IntStream.range(0, test.rows()).allMatch(i -> c.get("pi_lower")[i] <= c.get("mean")[i] && c.get("mean")[i] <= c.get("pi_upper")[i]);
+```
+
+## 15. Is the fitted model right? Calibration, posterior predictive checks, extrapolation
+
+Every model has `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive`, `checkSurvivalPredictions`, `checkCausalAssumptions`,
+`checkSystematicErrorRegions` and `checkExtrapolation`; those that a check is not for are refused with R's reason. The first argument is the training data (null for a loaded model, with new data).
+
+```java
+CheckOptions outOfFold = CheckOptions.builder().kFolds(3).seed(1).build();                       // or newData(test).newY(yTest) instead of folds
+ModelCheck calibration = model.checkCalibration(train, outOfFold, run);
+System.out.print(calibration);                                                                   // R's table: small p-values speak against the model
+assert calibration.coverage().rows() == 99 && calibration.figure() != null;                      // also .pit(), .histogram(); R's plot
+ModelCheck ownStatistic = model.checkPosteriorPredictive(train,
+        CheckOptions.builder().statistics("mean", "max").statistic("above_10", v -> Arrays.stream(v).filter(a -> a > 10).count()).seed(1).build(), run);
+System.out.println(ownStatistic.table().texts("statistic") + " " + Arrays.toString(ownStatistic.table().numbers("p_value")));
+Boolean[] far = model.checkExtrapolation(train, test).table().truths("flagged");                 // rows unlike the training data
+assert far.length == test.rows();
 ```

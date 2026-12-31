@@ -99,6 +99,18 @@ final class OrdinalFits
         return ExtendedModel::of($out);
     }
 
+    /** The engine's build of the model in the background. */
+    public function start(int $numThreads, bool $verbose): CData
+    {
+        if ($verbose) {
+            $this->printFitMessages($this->o);
+        }
+        $out = $this->ffi->new('bart_build*');
+        $this->data->use(fn (CData $table) => Native::check($this->ffi->bart_fit_ordinal_start($table, $this->level, $this->names, count($this->labels), FFI::addr($this->o),
+            FFI::addr($this->e), Native::threads($numThreads), FFI::addr($out))));
+        return $out;
+    }
+
     public function bartMachineCV(CvOptions $cvOptions, int $numThreads, ?callable $progress, ?float $timeLimit, bool $verbose): CvFit
     {
         [$cv, $keep] = $cvOptions->forCall($this->data->rows, 'rps');

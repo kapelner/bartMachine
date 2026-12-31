@@ -4,20 +4,7 @@
 
 KINDS[30], KINDS[31], KINDS[32] = :linear_part, :random_intercepts, :ordinal
 KINDS[33], KINDS[34], KINDS[35] = :heteroskedastic, :bcf, :censored
-KINDS[36] = :log_response
-
-# bart_extended_options of bart.h. The test compares its size with the library's.
-struct CExtendedOptions
-    size::Csize_t
-    linear_covariates::Ptr{Ptr{UInt8}}
-    num_linear_covariates::Int32
-    random_intercepts::Ptr{UInt8}
-    y_upper::Ptr{Cdouble}
-    heteroskedastic::Int32
-    num_variance_trees::Int32
-    ordinal_link::Int32
-    prob_rule::Cdouble
-end
+KINDS[36], KINDS[37], KINDS[38] = :log_response, :quantile, :nonparametric_errors
 
 function c_extended_defaults()
     e = Ref{CExtendedOptions}()
@@ -29,7 +16,7 @@ const LINKS = (probit = 0, cloglog = 1)
 
 "Calls `f(extended_options)` with the options of C"
 function with_extended_options(f; linear_covariates, random_intercepts, y_upper = nothing, heteroskedastic = false, num_variance_trees = nothing,
-        ordinal_link::Symbol = :probit, prob_rule_class = nothing)
+        variance_prior_sd = nothing, ordinal_link::Symbol = :probit, prob_rule_class = nothing)
     linear_covariates isa Union{AbstractString, Symbol} && (linear_covariates = [linear_covariates])
     linear = String[String(name) for name in linear_covariates]
     group = random_intercepts === nothing ? "" : String(random_intercepts)
@@ -40,6 +27,7 @@ function with_extended_options(f; linear_covariates, random_intercepts, y_upper 
             d.size, address(names), length(names), random_intercepts === nothing ? C_NULL : pointer(group), y_upper === nothing ? C_NULL : pointer(y_upper),
             heteroskedastic, num_variance_trees === nothing ? d.num_variance_trees : int32(:num_variance_trees, num_variance_trees),
             code_of(:ordinal_link, LINKS, ordinal_link), something(prob_rule_class, d.prob_rule),
+            something(variance_prior_sd, d.variance_prior_sd),
         )))
     end
 end
@@ -48,8 +36,9 @@ end
     BartExtendedModel
 
 A model whose sampler does more than the trees: with a linear part, random intercepts, a censored or an ordinal response, or heteroskedastic noise;
-[`kind`](@ref) says which (`:log_response`, `:ordinal`, `:heteroskedastic`, `:random_intercepts`, `:linear_part` or `:censored`, the first that applies). A model of
-log(y) (`response_transform = :log`, [`is_log_response`](@ref)) is one too. Make one with
+[`kind`](@ref) says which (`:quantile`, `:log_response`, `:ordinal`, `:nonparametric_errors`, `:heteroskedastic`, `:random_intercepts`, `:linear_part` or `:censored`, the first that applies). A model of
+log(y) (`response_transform = :log`, [`is_log_response`](@ref)) is one too, and so is one of a quantile of y (`quantile`, [`model_quantile`](@ref)) or with
+`nonparametric_errors = true` ([`has_nonparametric_errors`](@ref)). Make one with
 [`bart_machine_extended`](@ref) or [`bart_machine_ordinal`](@ref), or read one with [`bart_machine_load`](@ref), `read(path, BartExtendedModel)` or `BartExtendedModel(bytes)`.
 The garbage collector frees it; `close(model)` does so at once.
 """
@@ -100,27 +89,30 @@ num_samples(model::AugmentedModel) = count_of(model, "num_samples")
 
 """
     bart_machine_extended(X, y; linear_covariates = [], random_intercepts = nothing, censored = nothing, y_upper = nothing, heteroskedastic = false,
-                 num_variance_trees, prob_rule_class, target = nothing, progress = nothing, stop = nothing, verbose = false,
-                 print_tree_illustrations = false, options...)
+                 num_variance_trees, variance_prior_sd, prob_rule_class, target = nothing, progress = nothing, stop = nothing, verbose = false,
+                 print_tree_illustrations = false, wait = true, options...)
 
 A regression or, for `y` of two classes, a classification whose sampler does more than the trees, as R's `bartMachine()` with these arguments. At least one
-of the parts must be used, or `response_transform = :log`, and they can be combined; censoring and heteroskedastic noise need a regression, and a model of log(y)
-takes no censoring.
+of the parts must be used, or `response_transform = :log` or `quantile`, and they can be combined; a quantile only with linear covariates and random intercepts; censoring and heteroskedastic noise need a regression, and a model of log(y)
+takes no censoring. `nonparametric_errors = true` needs none of the parts either, and combines with `linear_covariates` only.
 
 - `linear_covariates`: names of columns of numbers that enter linearly; the trees do not split on them.
 - `random_intercepts`: the name of a factor whose levels are groups, each with an intercept of its own; the trees do not split on it either.
 - `censored`: a flag per row, `true` where the response is known only to be more than `y` (right censored); or
 - `y_upper`: the response of a row lies between `y` and `y_upper` (equal: observed exactly; `Inf`: right censored).
 - `heteroskedastic`: the standard deviation of the noise depends on the predictors, by a forest of `num_variance_trees` (50) trees.
+- `variance_prior_sd`: how much that standard deviation, s(x), may vary a priori: the prior standard deviation of log s²(x), from 0.01 to 10 (1.5). With a probability of
+  about 95% s(x) is a priori within a factor of `exp(variance_prior_sd)` of the prior estimate of σ: 4.5 for 1.5, 2.1 for 0.75. Heteroskedastic models only.
 - `prob_rule_class`: of a classification, the cut-off of the confusion matrix of the summary (0.5).
 
 `target` and `options` are those of [`bart_machine`](@ref); an ordinal response has [`bart_machine_ordinal`](@ref). `verbose = true` prints what R's
 `bartMachine(verbose = TRUE)` prints before the sampler starts, and `print_tree_illustrations` draws the trees of f(x), without the
-other parts of the model, as there. Returns a [`BartExtendedModel`](@ref).
+other parts of the model, as there. Returns a [`BartExtendedModel`](@ref) or, with `wait = false`, a [`BartMachineBuild`](@ref) at once, as [`bart_machine`](@ref).
 """
 function bart_machine_extended(X, y; linear_covariates = String[], random_intercepts = nothing, censored = nothing, y_upper = nothing, heteroskedastic::Bool = false,
-        num_variance_trees = nothing, prob_rule_class = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false,
-        print_tree_illustrations::Bool = false, options...)
+        num_variance_trees = nothing, variance_prior_sd = nothing, prob_rule_class = nothing, target = nothing, progress = nothing, stop = nothing, verbose::Bool = false,
+        print_tree_illustrations::Bool = false, wait::Bool = true, options...)
+    check_background(wait, progress, stop)
     o = merged(options)
     data, response = problem(X, y, target)
     y_given = y
@@ -134,26 +126,33 @@ function bart_machine_extended(X, y; linear_covariates = String[], random_interc
     upper === nothing || length(upper) == data.num_rows || throw(ArgumentError("y_upper has $(length(upper)) rows and the data have $(data.num_rows)"))
     labels = response.classes === nothing ? String[] : [string(response.classes[2]), string(response.classes[1])]  # that of the class coded 1 first
     names = [pointer(label) for label in labels]
-    out = Ref{Ptr{Cvoid}}(C_NULL)
+    made = nothing
     GC.@preserve labels names with_problem(data, response, o) do table, y, c, threads
-        with_extended_options(; linear_covariates, random_intercepts, y_upper = upper, heteroskedastic, num_variance_trees, prob_rule_class) do e
+        with_extended_options(; linear_covariates, random_intercepts, y_upper = upper, heteroskedastic, num_variance_trees, variance_prior_sd, prob_rule_class) do e
             whole_numbers = response.classes === nothing && o.response_transform !== :log && nonmissingtype(eltype(y_given)) <: Integer
             verbose && show_message(extended_fit_messages(table, c, e, false, isempty(labels) ? "1" : labels[1], whole_numbers))
-            engine(; progress, stop) do progress, user
-                ccall(sym(:bart_fit_extended), Int32,
+            made = fit_or_start(
+                out -> ccall(sym(:bart_fit_extended_start), Int32,
+                    (Ptr{Cvoid}, Ptr{Float64}, Ptr{Ptr{UInt8}}, Ref{COptions}, Ref{CExtendedOptions}, Int32, Ref{Ptr{Cvoid}}), table, y, address(names), c, e, threads, out),
+                (progress, user, out) -> ccall(sym(:bart_fit_extended), Int32,
                     (Ptr{Cvoid}, Ptr{Float64}, Ptr{Ptr{UInt8}}, Ref{COptions}, Ref{CExtendedOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
-                    table, y, address(names), c, e, threads, progress, user, out)
-            end
+                    table, y, address(names), c, e, threads, progress, user, out),
+                extended_completion(o, print_tree_illustrations, stop, verbose), wait, progress, stop)
         end
     end
-    model = BartExtendedModel(out[], o.num_threads)
-    print_tree_illustrations && illustrate(tree_model(model), stop, verbose)
+    return made
+end
+
+# What makes the model of the engine's
+extended_completion(o, illustrations, stop, verbose) = function (pointer)
+    model = BartExtendedModel(pointer, o.num_threads)
+    illustrations && illustrate(tree_model(model), stop, verbose)
     return model
 end
 
 """
     bart_machine_ordinal(X, y, levels; ordinal_link = :probit, linear_covariates = [], random_intercepts = nothing, progress = nothing, stop = nothing,
-                verbose = false, print_tree_illustrations = false, options...)
+                verbose = false, print_tree_illustrations = false, wait = true, options...)
 
 A model of an ordinal response, as R's `bartMachine()` of an ordered factor: `levels` are the values of `y` from the lowest to the highest, at least three, each of
 which occurs. A latent variable is cut at points that are drawn with the trees. `ordinal_link`: `:probit`, or `:cloglog` (cumulative complementary log-log),
@@ -161,20 +160,21 @@ which takes neither a linear part nor random intercepts. The other arguments are
 [`class_probabilities`](@ref), [`predict_class`](@ref) and [`get_cutpoints`](@ref).
 """
 function bart_machine_ordinal(X, y::AbstractVector, levels; ordinal_link::Symbol = :probit, linear_covariates = String[], random_intercepts = nothing,
-        progress = nothing, stop = nothing, verbose::Bool = false, print_tree_illustrations::Bool = false, options...)
+        progress = nothing, stop = nothing, verbose::Bool = false, print_tree_illustrations::Bool = false, wait::Bool = true, options...)
+    check_background(wait, progress, stop)
     o = merged(options)
-    out = Ref{Ptr{Cvoid}}(C_NULL)
+    made = nothing
     with_ordinal_problem(X, y, o; levels, ordinal_link, linear_covariates, random_intercepts) do table, codes, names, num_names, c, e, threads
         verbose && show_message(extended_fit_messages(table, c, e, true, "1", false))
-        engine(; progress, stop) do progress, user
-            ccall(sym(:bart_fit_ordinal), Int32,
+        made = fit_or_start(
+            out -> ccall(sym(:bart_fit_ordinal_start), Int32,
+                (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CExtendedOptions}, Int32, Ref{Ptr{Cvoid}}), table, codes, names, num_names, c, e, threads, out),
+            (progress, user, out) -> ccall(sym(:bart_fit_ordinal), Int32,
                 (Ptr{Cvoid}, Ptr{Int32}, Ptr{Ptr{UInt8}}, Int32, Ref{COptions}, Ref{CExtendedOptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
-                table, codes, names, num_names, c, e, threads, progress, user, out)
-        end
+                table, codes, names, num_names, c, e, threads, progress, user, out),
+            extended_completion(o, print_tree_illustrations, stop, verbose), wait, progress, stop)
     end
-    model = BartExtendedModel(out[], o.num_threads)
-    print_tree_illustrations && illustrate(tree_model(model), stop, verbose)
-    return model
+    return made
 end
 
 # What R prints before the sampler of these models starts
@@ -197,6 +197,39 @@ Whether it is a model of log(y) (`response_transform = :log`). Its predictions, 
 [`get_linear_part`](@ref), [`tree_model`](@ref) with its sigma^2, `in_sample_mean` of [`fit_results`](@ref) and the summary are on that of log(y).
 """
 is_log_response(model::BartExtendedModel) = count_of(model, "is_log_response") != 0
+"""
+    has_nonparametric_errors(model::BartExtendedModel)
+
+Whether the errors are a Dirichlet-process mixture of normals (`nonparametric_errors = true`). The predictions are then E(y | x), in every draw f(x) plus the mean of the
+errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is for normal errors ([`get_sigsqs`](@ref) of [`tree_model`](@ref)).
+"""
+has_nonparametric_errors(model::BartExtendedModel) = count_of(model, "has_nonparametric_errors") != 0
+
+"""
+    model_quantile(model::BartExtendedModel)
+
+The probability of the quantile that the model is of (`quantile`), or `nothing`. Its predictions, their draws and the credible intervals are of that quantile of y. The
+sigma^2 of its trees ([`tree_model`](@ref)) is the variance of the working (asymmetric Laplace) errors, not that of the noise. It has no prediction intervals: for an
+interval that contains a new response with probability 0.9, fit two models, with `quantile = 0.05` and `quantile = 0.95`, and take the predictions of both.
+"""
+function model_quantile(model::BartExtendedModel)
+    v = GC.@preserve model ccall(sym(:bart_extended_quantile), Cdouble, (Ptr{Cvoid},), handle(model))
+    return isnan(v) ? nothing : v
+end
+
+"""
+    bart_predict_for_test_data(model::BartExtendedModel, new_data, new_y; verbose = false)
+
+Of a quantile model ([`model_quantile`](@ref)): `y_hat`, the predicted quantiles, `e` (the errors `new_y - y_hat`), `check_loss`, the mean check loss, `pseudo_r1`, 1 minus
+its ratio to that of the sample quantile of `new_y`, and `share_below`, the share of the responses at most their predictions. The errors of the other models are those
+of [`summary_values`](@ref) with `new_data` and `new_y`.
+"""
+function bart_predict_for_test_data(model::BartExtendedModel, new_data, new_y::AbstractVector; verbose::Bool = false)
+    p = model_quantile(model)
+    p === nothing && throw(ArgumentError("bart_predict_for_test_data is for quantile models here: summary_values(model; new_data, new_y) has the errors of the others"))
+    y_hat = predict(model, new_data; verbose)
+    return merge((; y_hat, e = new_y .- y_hat), quantile_errors(new_y, y_hat, p))
+end
 
 # The levels of an ordinal model from the lowest; of a classification (other, target), as for a BartModel; the file holds them, as texts
 function class_names(model::BartExtendedModel)
@@ -242,7 +275,7 @@ classes_from_one(r::NamedTuple) = haskey(r, :class) ? merge(r, (; class = Int.(r
     extended_predictions(model::BartExtendedModel, X; conf_level = 0.95, keep_draws = false, verbose = false)
 
 Everything that the model predicts at the rows of `X`, which needs every column of the training data, as a `NamedTuple`: `mean` (the response, the probability
-of the target class, or the latent mean of an ordinal model) and `lower`, `upper`, its central credible interval; for a regression `prediction_lower`,
+of the target class, or the latent mean of an ordinal model) and `lower`, `upper`, its central credible interval; for a regression, but not of a quantile, `prediction_lower`,
 `prediction_upper`, the interval of a new response, and `sd_mean`, the posterior mean of the standard deviation of the noise; for an ordinal model `class_probs`
 (rows × levels) and `class`, the number of the most probable level, from 1. With `keep_draws` also `draws` (rows × draws), `sd_draws` (regression) and
 `class_draws` (ordinal: rows × draws × levels).
@@ -269,6 +302,9 @@ function calc_credible_intervals(model::BartExtendedModel, X; conf_level::Real =
 end
 function calc_prediction_intervals(model::BartExtendedModel, X; conf_level::Real = 0.95, verbose::Bool = false)
     class_names(model) === nothing || throw(ArgumentError("prediction intervals are for regression"))
+    p = model_quantile(model)
+    p === nothing || throw(ArgumentError("calc_prediction_intervals() does not support quantile models (this one was built with quantile = $p): for an interval that " *
+        "contains a new y with probability 0.9, fit two models, with quantile = 0.05 and quantile = 0.95, and take their predictions."))
     r = extended_predictions(model, X; conf_level, verbose)
     return [r.prediction_lower r.prediction_upper]
 end
@@ -315,6 +351,25 @@ get_linear_part(model::BartExtendedModel) =
 "R's `get_cutpoints()`: the draws of the cut points of the latent variable of an ordinal model, draws × (levels - 1)."
 get_cutpoints(model::BartExtendedModel) =
     results((m, _, out) -> ccall(sym(:bart_extended_cutpoints), Int32, (Ptr{Cvoid}, Ref{Ptr{Cvoid}}), m, out), model).cutpoints
+
+"""
+    get_error_density(model::BartExtendedModel; grid = nothing, conf_level = 0.95)
+
+R's `get_error_density()` of a model with `nonparametric_errors = true`: the density of the errors y - E(y | x), on the scale of the response, as a `NamedTuple`: `grid`, the
+errors at which it is (by default 201 equally spaced points between the 0.001 and the 0.999 quantile of an error); `density`, its posterior mean, which is the
+predictive density of an error; `intervals` (points × 2), its credible intervals; `density_posterior_samples` (points × draws); and by draw `num_clusters`, the number of
+clusters of the training rows, and `concentration`.
+"""
+function get_error_density(model::BartExtendedModel; grid = nothing, conf_level::Real = 0.95)
+    at = grid === nothing ? Float64[] : Vector{Float64}(grid)
+    grid !== nothing && isempty(at) && throw(ArgumentError("the grid must have a point"))
+    GC.@preserve at begin
+        results(model) do m, threads, out
+            ccall(sym(:bart_extended_error_density), Int32, (Ptr{Cvoid}, Ptr{Cdouble}, Int32, Cdouble, Int32, Ref{Ptr{Cvoid}}),
+                m, grid === nothing ? C_NULL : pointer(at), length(at), conf_level, threads, out)
+        end
+    end
+end
 
 """
     bart_machine_aft_survival(model::BartExtendedModel, X, times; log_scale = true, rmst_horizon = nothing, conf_level = 0.95, keep_draws = false, verbose = false)

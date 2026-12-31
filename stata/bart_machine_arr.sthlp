@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.1-beta  22dec2026}{...}
+{* *! version 2.4.0-beta  22dec2026}{...}
 {pstd}
 {err:BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS.} See {help bartmachine}; please
 report what fails, and what works, at
@@ -35,7 +35,7 @@ as {it:name}, {it:name}{cmd:_2}, ...; by default 10 models, as in R. For regress
 
 {pstd}
 {cmd:predict} {it:newvar}{cmd:, average(`r(arr)')} averages their predictions, as R's {cmd:predict()} of such an array. The data of the fit must be in memory; after
-{helpb bart_machine_load} all observations are taken for them.
+{helpb bart_machine_save##bart_machine_load:bart_machine_load} all observations are taken for them.
 
 
 {title:Examples}
@@ -60,4 +60,4 @@ as {it:name}, {it:name}{cmd:_2}, ...; by default 10 models, as in R. For regress
 {title:Also see}
 
 {pstd}
-{helpb bartmachine_p:predict}, {helpb bartmachine_drop}, {help bartmachine}, where the methods, the references and how to cite are.{p_end}
+{helpb bartmachine_p:predict}, {helpb bart_machine_save##bartmachine_drop:bartmachine_drop}, {help bartmachine}, where the methods, the references and how to cite are.{p_end}

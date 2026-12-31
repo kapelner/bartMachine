@@ -70,8 +70,11 @@ extension BartModel {
 }
 
 extension ExtendedModel {
+    /// The classes in the order of their codes; nil for a regression.
+    var codedClasses: [String]? { kind == .ordinal ? labels : isClassification ? [labels[1], labels[0]] : nil }
+
     func heldOut(_ test: HeldOutData, _ summary: String, _ threads: Int?) throws -> (values: Results, text: String) {
-        try test.errors(in: summary, classes: kind == .ordinal ? labels : isClassification ? [labels[1], labels[0]] : nil, threads: threads) {
+        try test.errors(in: summary, classes: codedClasses, threads: threads) {
             bart_extended_held_out_errors(model, $0, $1, $2, &$3)
         }
     }

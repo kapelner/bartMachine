@@ -1,13 +1,30 @@
 # Changelog
 
-## 2.3.1 (unreleased)
+## 2.4.0 (unreleased)
 
-The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
-engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
+The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
+engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
+- Models built in the background, as in R: `'Wait', false` of `bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` returns a `bartmachine.BartMachineBuild` at once. Its
+  `bartMachineProgress` tells how far it is, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` gives the model.
+- `'SparseCovariatesOnly', true` for `bartMachineCausal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies
+  with a numeric response and many covariates of which few matter; off by default.
+- Quantile BART, as in R: the option `'Quantile'`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
+  covariates and random intercepts. `'K'` is then 5 unless it is given. The errors, also of `bartPredictForTestData` and `kFoldCv`, are the check loss, the pseudo-R^1 and the share of
+  the responses at most their predictions (`check_loss`, `PseudoR1`, `share_below`); there are credible but no prediction intervals.
+- `'NonparametricErrors', true` of `bartMachine` and `bartMachineExtended`, with `'ErrorPrior'`, as in R: the errors of a regression are a Dirichlet-process mixture of normals
+  instead of normal. It gives an `ExtendedModel` (`NonparametricErrors`) whose prediction intervals are those of the mixture, with `getErrorDensity`; its file has a
+  kind of its own (38).
+- `bartmachine.bartMachineCount` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `'logit'`: multinomial logistic
+  regression. Model files of both, as R's.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary(model, 'NewData', X, 'NewY', y)` and `summaryValues` with these options: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
+- The noise in cross-validation, as in R: the losses `'rmse'` and `'log_density'` of `kFoldCv` and `bartMachineCV` for regression, `'Heteroskedastic'` and `'NumVarianceTrees'` of both, and
+  `'HeteroskedasticCvs'` of `bartMachineCV`, whose model is an `ExtendedModel` when the chosen one is heteroskedastic.
+- The option `'VariancePriorSd'` of `bartMachineExtended`, `kFoldCv` and `bartMachineCV`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `'PrintTreeIllustrations', true` of `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` and `bartMachineCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
@@ -15,6 +32,10 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   `kFoldCv`, `bartMachineCV`, `covImportanceTest`, `investigateVarImportance`, `interactionInvestigator`, `varSelectionByPermute` and `varSelectionByPermuteCv`, with
   `'OrdinalLink'`, `'LinearCovariates'` and `'RandomIntercepts'`; `pdPlot` of an `ExtendedModel`. The loss is
   the ranked probability score, `'LossFunction', 'rps'`, unless another is given.
+- The checks of a fitted model, R's functions of 2.4.0 with R's numbers and texts, as methods of every model: `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive` (also with
+  function handles of your own as statistics), `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation`. They return a `bartmachine.ModelCheck` with R's
+  tables, whose `disp` and `text(check, 'Digits', n)` are what R prints, and draw R's figures (`'Plot', false`: none; `plot(check)` later).
+- In Octave with gnuplot, titles and labels of several lines are drawn whole, and the names of variables keep their underscores.
 - The assumptions about the noise: `checkAssumptionHomoskedasticity(model, X)`, `checkAssumptionIndependence(model, 'Order', ..., 'Groups', ..., 'Coordinates', ...)` and
   `checkAssumptionErrorNormality(model)` of a fitted regression (R's `check_assumption_*()`). The checks of the variance and of normality
   draw R's plots of the residuals (`'Plot', false`: they do not).

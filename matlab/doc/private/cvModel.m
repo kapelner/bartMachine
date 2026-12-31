@@ -24,5 +24,5 @@ best = points(b);
 stats = [[points.K]', [points.Nu]', [points.Q]', [points.NumTrees]', [points.Alpha]', rmse(:)];
 [~, order] = sort(rmse);
 stats = stats(order, :);
-model = bartmachine.bartMachine(X, y, 'K', best.K, 'Nu', best.Nu, 'Q', best.Q, 'NumTrees', best.NumTrees, 'Alpha', best.Alpha, 'Seed', 1, 'NumChains', 4);
+model = bartmachine.bartMachine(X, y, 'K', best.K, 'Nu', best.Nu, 'Q', best.Q, 'NumTrees', best.NumTrees, 'Alpha', best.Alpha, 'Seed', 1, 'NumThreads', 4);
 end

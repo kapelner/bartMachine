@@ -2,7 +2,8 @@ function tests = testWrappers()
 %TESTWRAPPERS The models built on the existing fits against bindings/reference/wrappers: fitted, the bytes of <kind>.bart; loaded, every number of
 %<kind>_predictions.txt, exactly.
 tests = {@causalFits, @survivalFits, @competingRisksFits, @recurrentFits, @hurdleFits, @causalLoads, @survivalLoads, @competingRisksLoads, ...
-         @recurrentLoads, @hurdleLoads, @whatAModelHolds, @loadDispatches, @refusals, @optionsChangeTheModel, @sparseDefault, @progressAndStopping};
+         @recurrentLoads, @hurdleLoads, @whatAModelHolds, @loadDispatches, @refusals, @optionsChangeTheModel, @sparseDefault, @sparseCovariatesOnly, ...
+         @progressAndStopping};
 end
 
 function causalFits(), fitted('causal'); end
@@ -27,6 +28,28 @@ assert(isequal(unset, bytes('causal', false)) && isequal(unset, bytes('causal', 
 assert(isequal(bytes('causal', true), fileBytes(fullfile(r.folder, 'causal.bart'))) && ~isequal(unset, bytes('causal', true)));
 unset = toBytes(fitKindWithoutSparse('hurdle'));
 assert(isequal(unset, fileBytes(fullfile(r.folder, 'hurdle.bart'))) && isequal(unset, bytes('hurdle', true)) && ~isequal(unset, bytes('hurdle', false)));
+end
+
+function sparseCovariatesOnly()
+% the sparse prior for the covariates, but not for the treatment and the propensity score
+r = ref();
+file = fullfile(r.folder, 'causal_sparse_covariates_only.bart');
+for threads = [1 4]
+    m = fitKind('causal', threads, 'SparseCovariatesOnly', true);
+    assert(isequal(m.toBytes(), fileBytes(file)));
+end
+got = predictions(bartmachine.bartMachineLoad(file), 'causal', 1);
+want = readLines(fullfile(r.folder, 'causal_sparse_covariates_only_predictions.txt'));
+for i = 1:numel(want)
+    values = got{2}.(strrep(want(i).Label, 'effects.', ''));
+    assert(isequal(values(:), want(i).Values(:)), '%s differs', want(i).Label);
+end
+m = fitKind('causal', 1, 'Sparse', [], 'SparseCovariatesOnly', true);  % Sparse need not be given
+assert(isequal(m.toBytes(), fileBytes(file)));
+m = fitKind('causal', 1, 'SparseCovariatesOnly', false);
+assert(isequal(m.toBytes(), fileBytes(fullfile(r.folder, 'causal.bart'))));
+expectError(@() fitKind('causal', 1, 'Sparse', false, 'SparseCovariatesOnly', true), 'cannot be combined with sparse = FALSE');
+expectError(@() fitKind('causal', 1, 'CovPriorVec', [1 1 1], 'AddedWeights', [1 1], 'SparseCovariatesOnly', true), 'of the covariates only');
 end
 
 function model = fitKindWithoutSparse(kind)

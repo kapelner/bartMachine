@@ -51,18 +51,22 @@ from ._model import (
 )
 from ._wrappers import (
     CausalModel,
+    CountModel,
     HurdleModel,
     RecurrentModel,
     SurvivalModel,
     WrapperModel,
     bart_machine_causal,
     bart_machine_competing_risks,
+    bart_machine_count,
     bart_machine_hurdle,
     bart_machine_recurrent,
     bart_machine_survival,
 )
 from ._extended import BcfModel, ExtendedModel, bart_machine_bcf, bart_machine_extended, bart_machine_ordinal
+from ._background import BartMachineBuild, BuildProgress
 from ._checks import AssumptionCheck
+from ._model_checks import ModelCheck
 from ._multiclass import MulticlassImportance, MulticlassModel, bart_machine_multiclass
 from .plots import Figure
 
@@ -104,11 +108,15 @@ def bart_machine_gpu_devices() -> list[dict[str, str | bool | int]]:
 __all__ = [
     "AssumptionCheck",
     "BartMachine",
+    "BartMachineBuild",
+    "BuildProgress",
     "BcfModel",
     "CausalModel",
     "ExtendedModel",
+    "CountModel",
     "HurdleModel",
     "MulticlassImportance",
+    "ModelCheck",
     "MulticlassModel",
     "RecurrentModel",
     "SurvivalModel",
@@ -117,6 +125,7 @@ __all__ = [
     "bart_machine_causal",
     "bart_machine_competing_risks",
     "bart_machine_extended",
+    "bart_machine_count",
     "bart_machine_hurdle",
     "bart_machine_multiclass",
     "bart_machine_ordinal",

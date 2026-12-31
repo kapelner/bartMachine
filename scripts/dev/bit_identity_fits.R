@@ -50,6 +50,39 @@ if (exists("bart_machine_causal")) { # 2.3.0: the models built on the fits; spar
   res$hurdle <- predict(wrapper(bart_machine_hurdle, X, pmax(0, y - 5)), X)$summary
   res$bcf <- wrapper(bart_machine_bcf, X, z, y, verbose = FALSE)$ate_draws
 }
+if ("soft_splits" %in% names(formals(bartMachine))) { # 2.4.0: the samplers with several forests, the soft trees and cross-validation
+  y_three <- cut(y, quantile(y, 0:3 / 3), labels = c("low", "mid", "high"), include.lowest = TRUE)
+  three <- factor(as.character(y_three))
+  short <- list(num_burn_in = 50, num_samples = 60, num_chains = 2, seed = 7, verbose = FALSE)
+  for (method in c("sequential", "probit_independent", "probit", "logit")) {
+    m <- do.call(bartMachine, c(list(X, three, num_trees = 10, multiclass_method = method), short))
+    res[[paste0("multiclass_", method)]] <- list(predict(m, X), m$fit$num_leaves, m$fit$covariances)
+  }
+  m <- do.call(bartMachine, c(list(X, y, num_trees = 10, soft_splits = TRUE), short))
+  res$soft <- list(predict(m, X), m$fit$sigsqs, m$fit$mh_record)
+  res$count <- predict(wrapper(bart_machine_count, X, z + time, family = "negative_binomial"), X)$summary
+  res$competing_risks <- predict(wrapper(bart_machine_competing_risks, X, time, as.integer(three) - 1L), X)$incidence
+  res$recurrent <- predict(wrapper(bart_machine_recurrent, X, lapply(time, function(t) if (t > 2) c(1, 2) else numeric(0)), time))$records
+  cv <- function(y, ...) do.call(bartMachineCV, c(list(X, y, num_trees_cvs = c(5, 10), k_folds = 3, ...), short))[c("cv_stats", "p_hat_train", "y_hat_train")]
+  res$cv_short_regression <- cv(y)
+  res$cv_short_halving <- cv(y, search = "halving", search_budget = 3)
+  res$cv_short_classification <- cv(y_class)
+  res$cv_short_multiclass <- cv(three)
+  res$cv_short_multiclass_logit <- cv(three, multiclass_method = "logit")
+  res$cv_short_ordinal <- cv(factor(y_three, ordered = TRUE))
+}
+if (packageVersion("bartMachine") >= "2.3.0") { # cross-validation
+  cv <- list(num_burn_in = 50, num_samples = 200, num_chains = 1, seed = 7, sparse = FALSE, verbose = FALSE)
+  for (kind in c("regression", "classification")) {
+    response <- if (kind == "regression") y else y_class
+    folds <- do.call(k_fold_cv, c(list(X, response, num_trees = 20), cv))
+    res[[paste0("k_fold_cv_", kind)]] <- if (is.null(folds$phat)) folds$y_hat else folds$phat
+    for (search in c("grid", "halving", "bayesopt")) {
+      tuned <- do.call(bartMachineCV, c(list(X, response, num_trees_cvs = c(5, 10), k_cvs = c(2, 3), search = search), cv))
+      res[[paste("cv", search, kind, sep = "_")]] <- list(tuned$cv_stats, tuned$cv_trials, predict(tuned, X))
+    }
+  }
+}
 res <- res[!vapply(res, is.null, TRUE)]
 saveRDS(res, out)
 cat("saved", length(res), "results to", out, "\n")

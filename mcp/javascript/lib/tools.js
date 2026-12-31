@@ -17,13 +17,13 @@ const R_ARGUMENTS = { load_model: { allow_rds: "reading RDS files" } };
 const R_VALUES = { "save_model format rds": "the format rds" };
 
 // What a Bayesian causal forest does not take (R's BCF_ARGUMENTS has the others)
-const NOT_FOR_BCF = ["sparse", "use_missing_data", "missing_indicators"];
+const NOT_FOR_BCF = ["sparse", "sparse_covariates_only", "use_missing_data", "missing_indicators"];
 // The names by which R's server takes a text column for true
 const TRUE_TEXTS = ["TRUE", "true", "1", "yes"];
 // The arguments that cross_validate takes for an ordinal model only
 const ORDINAL_PARTS = ["ordinal_link", "linear_covariates", "random_intercepts"];
 // The arguments of fit_model that make the sampler do more than the trees
-const ADDITIONS = ["censored_column", "upper_column", "heteroskedastic", "linear_covariates", "random_intercepts"];
+const ADDITIONS = ["censored_column", "upper_column", "heteroskedastic", "nonparametric_errors", "error_prior", "linear_covariates", "random_intercepts"];
 
 // The options of the fits: their names in the tools and in the package
 const BART_OPTIONS = {
@@ -35,9 +35,23 @@ const QUANTITIES = ["sigsq", "k", "num_leaves"];
 const MAX_DIAGNOSTICS = 20; // lines of the table in an answer, as in R's server
 const MAGIC = "BARTMOD\n";
 // Of a model of log(y) (response_transform log), whose predictions are on the scale of y and all else about log(y)
+const NO_PREDICTION_INTERVALS = "intervals: a quantile model has no prediction intervals; for an interval that contains a new y with probability 0.9, fit two models, " +
+  "with quantile 0.05 and 0.95, and take their predictions";
+// The tools for the mean of y, which refuse a quantile model
+const NOT_FOR_QUANTILES = ["variable_importance", "variable_selection", "importance_test", "error_assumptions", "check_assumption_homoskedasticity",
+  "check_assumption_independence", "partial_dependence"];
+// The errors of a quantile model: the mean check loss, the pseudo R^1 and the share of the responses at most their prediction
+const QUANTILE_ERRORS = ["check_loss", "PseudoR1", "share_below"];
 const LOG_SCALE = "log(y): these numbers are about the model of log(y), so they do not compare with those of a model of y; predict and cross_validate are on the scale of y";
 const ORDINAL_DEPENDENCE = "average_prediction is the average probability of the level; in latent it is the average latent mean, whose larger values mean higher levels";
 const PLAIN = ["regression", "classification"];
+const CALIBRATED_CLASSES = "bins has groups of rows with similar probabilities: observed is the share with the level, with its interval; calibration_error is the mean distance of " +
+  "observed from predicted. location: is the level as frequent as predicted; spread: positive for probabilities too close to 0 and 1, negative for too cautious ones";
+const CALIBRATED_INTERVALS = "coverage: the share of the responses in the central prediction interval of each level, with its interval. location: positive for responses above their " +
+  "predictions; spread: positive for intervals that are too narrow, negative for too wide; omnibus: all together";
+const DENSITIES = "log_density is a sum over the rows; compare it only between models of the same rows and response, with the same seed and k_folds. A difference within about 2 of its " +
+  "difference_se of 0 decides nothing";
+const SHOWN_LEVELS = [0.5, 0.8, 0.9, 0.95]; // of the coverage of the prediction intervals in an answer
 
 /** The answer of a tool with its plot, as a PNG file */
 export class Drawn {
@@ -48,10 +62,10 @@ export class Drawn {
 }
 // The answer, and the figure if the call asks for it: not by default, since an image costs the client far more than the numbers
 const withPlot = async (a, answer, figure, width = 800, height = 600) => (a.plot ? new Drawn(answer, pngOf((await figure()).pixels({ width, height }))) : answer);
-// Figures one above the other, as one picture
-const stacked = (...figures) => ({
+// Figures one above the other, as one picture; heights: in pixels, by default all have the same share of the picture
+const stackedAt = (figures, heights) => ({
   pixels({ width, height }) {
-    const parts = figures.map((figure) => figure.pixels({ width, height: Math.floor(height / figures.length) }));
+    const parts = figures.map((figure, i) => figure.pixels({ width, height: heights?.[i] ?? Math.floor(height / figures.length) }));
     const data = new Uint8ClampedArray(sum(parts.map((part) => part.data.length)));
     let at = 0;
     for (const part of parts) {
@@ -61,6 +75,13 @@ const stacked = (...figures) => ({
     return { data, width, height: sum(parts.map((part) => part.height)) };
   },
 });
+const stacked = (...figures) => stackedAt(figures);
+// The answer with the plots of a check of a model, of these heights, if the call asks for them. plot() gives a figure, or several by their names
+const withPlots = (a, answer, check, ...heights) =>
+  withPlot(a, answer, () => {
+    const drawn = check.plot();
+    return stackedAt(typeof drawn.pixels === "function" ? [drawn] : Object.values(drawn), heights);
+  });
 // Room for a name per predictor under the axis
 function widthFor(f) {
   const trees = isExtended(f) ? f.model.trees() : f.model, { length } = trees.features;
@@ -201,11 +222,15 @@ const defined = (object) => Object.fromEntries(Object.entries(object).filter(([,
 const take = (table, rows) => new Map([...table].map(([name, column]) => [name, rows.map((i) => column[i])]));
 const namesOf = (model) => model.columns.map((c) => c.name);
 
-// Whether the package has it as an ExtendedModel: one with additions to the sampler, or a model of log(y)
+// Whether the package has it as an ExtendedModel: one with additions to the sampler, or a model of log(y) or of a quantile
 const isExtended = (f) => f.model instanceof bm.ExtendedModel;
-// Whether the sampler does more than the trees: a linear part, random intercepts, censoring, heteroskedastic noise, an ordinal response
+// Whether the sampler does more than the trees: a linear part, random intercepts, censoring, heteroskedastic noise, nonparametric errors, an ordinal
+// response
 const hasAdditions = (f) => isExtended(f) &&
-  (f.model.linearCovariates.length > 0 || f.model.randomIntercepts !== null || f.model.censored || f.model.heteroskedastic || f.model.ordinal);
+  (f.model.linearCovariates.length > 0 || f.model.randomIntercepts !== null || f.model.censored || f.model.heteroskedastic || f.model.nonparametricErrors
+    || f.model.ordinal);
+// The probability of a quantile model, else null
+const quantileOf = (f) => (isExtended(f) ? f.model.quantile : null);
 // The training response on the scale on which it is modelled
 const modelledOf = (f) => (f.log ? Array.from(f.y, Math.log) : f.y);
 // The answer, which says so if it is about log(y)
@@ -226,6 +251,19 @@ function wantsLog(a, column, regression) {
     throw new ToolError(`response_transform log needs a response above 0, but ${notPositive} of the ${column.length} values are not; for a response with zeros use fit_hurdle`);
   }
   return true;
+}
+// The option of a quantile model if the call asks for one, after checking that the other arguments and the response allow it
+function wantsQuantile(a, regression) {
+  if (a.quantile === undefined) return {};
+  if (!(a.quantile > 0 && a.quantile < 1)) throw new ToolError("quantile must be a number strictly between 0 and 1");
+  if (!regression) throw new ToolError("quantile: only for a regression");
+  if (a.censored_column !== undefined || a.upper_column !== undefined) throw new ToolError("quantile does not take censored_column or upper_column");
+  if (a.heteroskedastic) throw new ToolError("quantile does not take heteroskedastic: each quantile has trees of its own, so it needs no model of the variance");
+  if (a.response_transform === "log") {
+    throw new ToolError("quantile does not take response_transform log: give the logarithm of the response instead, and take exp() of the predictions and the credible intervals");
+  }
+  if (a.tune) throw new ToolError("quantile does not take tune: compare settings with cross_validate, which takes quantile and gives the check loss");
+  return { quantile: a.quantile };
 }
 // What use gives of the trees as a plain model
 async function withTrees(f, use) {
@@ -271,6 +309,9 @@ export class Session {
 
   #getWithData(a, tool, kinds) {
     const f = this.#get(a, tool, kinds);
+    if (quantileOf(f) !== null && NOT_FOR_QUANTILES.includes(tool)) {
+      throw new ToolError(`${tool} does not take quantile models; this one is of the ${text(quantileOf(f))} quantile`);
+    }
     if (!f.X) throw new ToolError(`${tool} needs the training data, which a loaded model does not have: fit the model again`);
     return f;
   }
@@ -278,7 +319,7 @@ export class Session {
   // A model that its data and settings give again, for the tools that fit more of them
   #getPlain(a, tool, kinds) {
     const f = this.#getWithData(a, tool, kinds);
-    if (hasAdditions(f) && f.kind !== "ordinal") throw new ToolError(`${tool} does not take models with linear_covariates, random_intercepts, censoring or heteroskedastic noise`);
+    if (hasAdditions(f) && f.kind !== "ordinal") throw new ToolError(`${tool} does not take models with linear_covariates, random_intercepts, censoring, heteroskedastic noise or nonparametric_errors`);
     return f;
   }
 
@@ -303,8 +344,14 @@ export class Session {
       };
       if (f.kind === "regression") {
         if (f.log) Object.assign(s, { response_transform: "log", scale: LOG_SCALE });
-        Object.assign(s, { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, sigma_estimate: Math.sqrt(mean(trees.getSigsqs())) });
+        Object.assign(s, quantileOf(f) === null
+          ? { training_rmse: f.errors.rmse, training_pseudo_r2: f.errors.PseudoRsq, sigma_estimate: Math.sqrt(mean(trees.getSigsqs())) }
+          : { // no sigma: that of the model is not the noise's
+            quantile: quantileOf(f), k: m.summaryValues().prior_k, training_check_loss: f.errors.check_loss, training_pseudo_r1: f.errors.PseudoR1,
+            training_share_below: f.errors.share_below,
+          });
         if (isExtended(f) && m.censored) s.censored = true;
+        if (isExtended(f) && m.nonparametricErrors) Object.assign(s, { nonparametric_errors: true, mean_num_clusters: m.summaryValues().num_clusters_mean });
       } else {
         Object.assign(s, f.kind === "multiclass" ? { classes: m.classes.map(text), multiclass_method: m.method }
           : f.kind === "ordinal" ? { classes: m.classes } : { target_level: f.labels[0] });
@@ -328,6 +375,12 @@ export class Session {
     }
     if (f.kind === "causal") Object.assign(s, { method: "s_learner", estimates: tableRows(m.estimates()), num_flagged: one("num_flagged") });
     else if (f.kind === "hurdle") Object.assign(s, { n: one("num_rows"), num_zeros: one("num_zeros"), log_transform: one("log_transform") !== 0 });
+    else if (f.kind === "count") {
+      Object.assign(s, { n: one("num_rows"), family: m.family, base_rate: one("base_rate"), prior_sd: one("prior_sd") });
+      if (m.family === "negative_binomial") {
+        Object.assign(s, { dispersion: one("dispersion_mean"), dispersion_lower: one("dispersion_lower"), dispersion_upper: one("dispersion_upper") });
+      }
+    }
     else {
       const counts = { subjects: one("num_subjects"), records: one("num_records") };
       if (f.kind === "recurrent") counts.events = one("num_events");
@@ -385,22 +438,25 @@ export class Session {
     };
     const parts = this.#parts(a, table, X), partsGiven = ADDITIONS.filter((name) => a[name] !== undefined).join(", "), hasParts = Object.keys(parts).length > 0;
     if (a.ordered_levels !== undefined) {
+      wantsQuantile(a, false);
       wantsLog(a, column, false);
       notMulticlass();
       if (a.prob_rule_class !== undefined) throw new ToolError("prob_rule_class is for a response of two classes");
       return this.#add(await this.#fitOrdinal(X, column, parts, settings, a));
     }
     if (a.ordinal_link !== undefined) throw new ToolError("ordinal_link is for an ordinal model: give ordered_levels, the levels of the response from lowest to highest");
-    if (hasParts && a.tune) throw new ToolError(`tune does not take models with ${partsGiven}: fit without tune`);
+    if (hasParts && a.tune && a.quantile === undefined) throw new ToolError(`tune does not take models with ${partsGiven}: fit without tune`);
     const probRule = a.prob_rule_class ?? 0.5;
     if (task === "regression" || (task === "auto" && !this.#labelled(column))) {
       if (isText(column)) throw new ToolError(`regression needs a numeric response; "${a.response}" is not`);
       notMulticlass();
       if (a.prob_rule_class !== undefined) throw new ToolError("prob_rule_class is for a response of two classes");
-      return this.#add(await this.#fitPlain({ kind: "regression", labels: [], probRule, X, y: column, settings, log: wantsLog(a, column, true) }, a, parts));
+      const quantile = wantsQuantile(a, true);
+      return this.#add(await this.#fitPlain({ kind: "regression", labels: [], probRule, X, y: column, settings, log: wantsLog(a, column, true) }, a, { ...parts, ...quantile }));
     }
+    wantsQuantile(a, false);
     wantsLog(a, column, false);
-    const onlyRegression = ["censored_column", "upper_column", "heteroskedastic"].filter((name) => a[name]);
+    const onlyRegression = ["censored_column", "upper_column", "heteroskedastic", "nonparametric_errors", "error_prior"].filter((name) => a[name]);
     if (onlyRegression.length) throw new ToolError(`${onlyRegression.join(", ")}: only for a regression`);
     const classes = this.#classes(column);
     if (hasParts && classes.length > 2) {
@@ -429,13 +485,11 @@ export class Session {
   #parts(a, table, X) {
     const out = {};
     if (a.censored_column !== undefined && a.upper_column !== undefined) throw new ToolError("give censored_column or upper_column, not both");
-    if (a.censored_column !== undefined) {
-      const flags = columnOf(table, a.censored_column, "censored_column");
-      if (flags.some(isMissing)) throw new ToolError("censored_column: the column has missing values: drop those rows first");
-      out.censored = flags.map((v) => (typeof v === "string" ? TRUE_TEXTS.includes(v) : v !== 0));
-    }
+    if (a.censored_column !== undefined) out.censored = this.#censored(table, a.censored_column);
     if (a.upper_column !== undefined) out.yUpper = numbersOf(table, a.upper_column, "upper_column");
     if (a.heteroskedastic) out.heteroskedastic = true;
+    if (a.nonparametric_errors) out.nonparametricErrors = true;
+    if (a.error_prior) out.errorPrior = Object.fromEntries(Object.entries(a.error_prior).map(([name, v]) => [name.replace(/_[a-z]/g, (c) => c[1].toUpperCase()), v]));
     const linear = a.linear_covariates ?? [], group = a.random_intercepts;
     for (const [argument, names] of [["linear_covariates", linear], ["random_intercepts", group === undefined ? [] : [group]]]) {
       const unknown = names.filter((name) => !X.has(name));
@@ -450,7 +504,7 @@ export class Session {
   }
 
   async #fitOrdinal(X, column, parts, settings, a) {
-    for (const name of ["censored_column", "upper_column", "heteroskedastic"]) if (a[name]) throw new ToolError(`${name}: only for a regression`);
+    for (const name of ["censored_column", "upper_column", "heteroskedastic", "nonparametric_errors", "error_prior"]) if (a[name]) throw new ToolError(`${name}: only for a regression`);
     const { y, ordinal } = this.#ordered(column, a, parts);
     let model;
     if (a.tune) { // R's bartMachineCV: the setting with the smallest out-of-fold ranked probability score
@@ -482,11 +536,16 @@ export class Session {
   async #fitPlain(f, a, parts) {
     if (a.tune) Object.assign(f.settings, await this.#tune(f, a.k_folds ?? 5));
     const options = { ...this.#response(f), ...f.settings };
+    f.yUpper = parts.censored ? parts.censored.map((c, i) => (c ? Infinity : f.y[i])) : parts.yUpper; // of a censored regression
     if (f.log || Object.keys(parts).length) {
       const more = { ...(f.log ? { responseTransform: "log" } : {}), ...(f.kind === "classification" ? { probRuleClass: f.probRule } : {}) };
       f.model = await bm.bartMachineExtended(f.X, f.y, { ...options, ...parts, ...more });
     } else f.model = await bm.bartMachine(f.X, f.y, options);
-    f.errors = this.#errors(f, modelledOf(f), await fittedOf(f));
+    if (quantileOf(f) === null) f.errors = this.#errors(f, modelledOf(f), await fittedOf(f));
+    else {
+      const found = f.model.fitResults();
+      f.errors = Object.fromEntries(QUANTILE_ERRORS.map((name) => [name, this.#firstOf(found[name])]));
+    }
     return f;
   }
 
@@ -553,7 +612,7 @@ export class Session {
     if (groups.length !== 2) throw new ToolError(`treatment: the column must have two values, for control and treated; it has ${groups.length}`);
     const isTreated = treated.map((v) => Number(v === groups[1]));
     if (a.method === "bcf") return this.#fitBcf(a, X, isTreated, column);
-    const given = defined({ propensity: a.propensity, excludeFlagged: a.exclude_flagged });
+    const given = defined({ propensity: a.propensity, excludeFlagged: a.exclude_flagged, sparseCovariatesOnly: a.sparse_covariates_only });
     let y = column;
     if (isText(column)) {
       const levels = classesOf(column);
@@ -564,7 +623,7 @@ export class Session {
       y = column.map((v) => Number(v === event));
     } else if (a.event_level !== undefined) throw new ToolError("event_level is only for a text or boolean response");
     const model = await bm.bartMachineCausal(X, isTreated, y, { confLevel: confLevelOf(a), ...given, ...bartSettings(a) });
-    return this.#add({ model, kind: "causal" });
+    return this.#add({ model, kind: "causal", X });
   }
 
   async #fitBcf(a, X, treated, y) {
@@ -574,7 +633,7 @@ export class Session {
     if (others.length) throw new ToolError(`method bcf does not take ${others.join(", ")}`);
     const confLevel = confLevelOf(a);
     const model = await bm.bartMachineBcf(X, treated, y, { confLevel, ...defined({ excludeFlagged: a.exclude_flagged }), ...bartSettings(a) });
-    return this.#add({ model, kind: "causal", confLevel });
+    return this.#add({ model, kind: "causal", X, confLevel });
   }
 
   #grid(a) {
@@ -591,7 +650,7 @@ export class Session {
     const X = predictorsOf(table, a.predictors, [a.time, a.event]);
     const competing = event.some((v) => v > 1);
     const model = await (competing ? bm.bartMachineCompetingRisks : bm.bartMachineSurvival)(X, time, event, this.#grid(a));
-    return this.#add({ model, kind: competing ? "competing_risks" : "survival" });
+    return this.#add({ model, kind: competing ? "competing_risks" : "survival", X });
   }
 
   async fit_recurrent(a) {
@@ -607,7 +666,16 @@ export class Session {
     const y = numbersOf(table, a.response, "response");
     const X = predictorsOf(table, a.predictors, [a.response]);
     const model = await bm.bartMachineHurdle(X, y, { confLevel: confLevelOf(a), ...defined({ logTransform: a.log_transform }), ...bartSettings(a) });
-    return this.#add({ model, kind: "hurdle" });
+    return this.#add({ model, kind: "hurdle", X, y });
+  }
+
+  async fit_count(a) {
+    const table = this.#frame(a);
+    const y = numbersOf(table, a.response, "response");
+    const X = predictorsOf(table, a.predictors, [a.response, a.exposure_column]);
+    const exposure = a.exposure_column === undefined ? undefined : numbersOf(table, a.exposure_column, "exposure_column");
+    const given = defined({ family: a.family, exposure, priorSd: a.prior_sd, dispersionPrior: a.dispersion_prior });
+    return this.#add({ model: await bm.bartMachineCount(X, y, { confLevel: confLevelOf(a), ...given, ...bartSettings(a) }), kind: "count", X, y });
   }
 
   // ---- Predictions
@@ -620,7 +688,7 @@ export class Session {
     const kindsOf = {
       intervals: ["regression"], type: ["classification", "multiclass", "ordinal"], propensity_column: ["causal", "bcf"],
       rmst_horizon: ["survival", "competing_risks", ...(a.times === undefined ? [] : ["regression"])],
-      end_time: ["recurrent"], event_times: ["recurrent"], event_times_column: ["recurrent"],
+      end_time: ["recurrent"], event_times: ["recurrent"], event_times_column: ["recurrent"], exposure_column: ["count"],
     };
     for (const [name, kinds] of Object.entries(kindsOf)) {
       if (a[name] !== undefined && !kinds.includes(f.kind) && a[name] !== "none") {
@@ -641,6 +709,7 @@ export class Session {
     if (f.kind === "regression") {
       const columns = { prediction: extended ? all.mean : await m.predict(X) };
       const intervals = a.intervals ?? "none";
+      if (intervals === "prediction" && quantileOf(f) !== null) throw new ToolError(NO_PREDICTION_INTERVALS);
       if (intervals !== "none") {
         const credible = intervals === "credible", prefix = credible ? "ci" : "pi", of = credible ? "" : "prediction_";
         const ends = extended ? null : await (credible ? m.calcCredibleIntervals(X, { confLevel }) : m.calcPredictionIntervals(X, { confLevel }));
@@ -648,7 +717,8 @@ export class Session {
           [`${prefix}_lower`]: extended ? all[`${of}lower`] : ends.column(0), [`${prefix}_upper`]: extended ? all[`${of}upper`] : ends.column(1),
         });
       }
-      [rows, note] = [tableRows(columns), f.log ? "posterior mean of E(y | x), on the scale of y (the model is one of log(y))" : "posterior mean of f(x)"];
+      [rows, note] = [tableRows(columns), f.log ? "posterior mean of E(y | x), on the scale of y (the model is one of log(y))"
+        : quantileOf(f) === null ? "posterior mean of f(x)" : `posterior mean of the ${text(quantileOf(f))} quantile of y given x`];
     } else if (f.kind === "classification") {
       const p = Array.from(extended ? all.mean : await m.predict(X));
       [rows, note] = asClass
@@ -687,6 +757,11 @@ export class Session {
         y_hat: r.mean, ci_lower: r.lower, ci_upper: r.upper, pi_lower: r.pi_lower, pi_upper: r.pi_upper, prob_zero: r.prob_zero, positive_mean: r.positive_mean,
       });
       note = "y_hat = E(y | x) with credible (ci_) and prediction (pi_) intervals, prob_zero = P(y = 0 | x), positive_mean = E(y | x, y > 0)";
+    } else if (f.kind === "count") {
+      const exposure = a.exposure_column === undefined ? undefined : numbersOf(table, a.exposure_column, "exposure_column");
+      const r = await m.predict(X, defined({ exposure, confLevel }));
+      rows = tableRows({ y_hat: r.mean, ci_lower: r.lower, ci_upper: r.upper, pi_lower: r.pi_lower, pi_upper: r.pi_upper, prob_zero: r.prob_zero });
+      note = `y_hat = expected count${exposure === undefined ? " for an exposure of 1" : ""} with credible (ci_) and prediction (pi_, of a new count) intervals, prob_zero = P(y = 0 | x)`;
     } else {
       const r = await m.predict(X, defined({ rmstHorizon: a.rmst_horizon, confLevel }));
       return this.#curves(f, a, X, extra, r, "survival curves: survival[row][time] at the grid times; also median survival (null: the curve stays above 1/2) and RMST per row");
@@ -831,7 +906,7 @@ export class Session {
   async error_assumptions(a) {
     const f = this.#getWithData(a, "error_assumptions", ["regression"]);
     if (hasAdditions(f) && a.plot) {
-      throw new ToolError("plot: not for models with linear_covariates, random_intercepts, censoring or heteroskedastic noise; call the tool without plot for the numbers");
+      throw new ToolError("plot: not for models with linear_covariates, random_intercepts, censoring, heteroskedastic noise or nonparametric_errors; call the tool without plot for the numbers");
     }
     const predicted = Array.from(await fittedOf(f)), y = modelledOf(f), residuals = predicted.map((v, i) => y[i] - v);
     const fitted = predicted.map((v) => Number(v.toPrecision(12))); // rows with the same trees, whose sums can differ in the last bit, share a bin
@@ -858,6 +933,19 @@ export class Session {
     // the plots of the package's two checks; the test that is not shown is the quickest
     const figure = async () => stacked(normality.figure, (await withTrees(f, (trees) => trees.checkAssumptionHomoskedasticity(f.X, { tests: "white" }))).figure);
     return withPlot(a, withScale(f, answer), figure, 700, 900);
+  }
+
+  async error_density(a) {
+    const f = this.#get(a, "error_density", ["regression"]);
+    if (!(isExtended(f) && f.model.nonparametricErrors)) throw new ToolError("error_density is for models fitted with nonparametric_errors");
+    const d = await f.model.getErrorDensity(defined({ grid: a.grid, confLevel: a.conf_level }));
+    const [lower, upper] = [0, 1].map((j) => d.intervals.column(j));
+    const rows = Array.from(d.grid, (error, i) => ({ error, density: d.density[i], lower: lower[i], upper: upper[i] }));
+    return {
+      density: a.grid === undefined ? rows.filter((_, i) => i % 10 === 0) : rows, error_sd: Math.sqrt(await withTrees(f, (trees) => mean(trees.getSigsqs()))),
+      mean_num_clusters: mean(d.num_clusters),
+      note: "density is the predictive density of an error; a normal density with standard deviation error_sd has its peak at 0 with the height 0.399 / error_sd",
+    };
   }
 
   async check_assumption_homoskedasticity(a) {
@@ -916,6 +1004,142 @@ export class Session {
     const check = await withTrees(f, (trees) =>
       trees.checkAssumptionIndependence({ ...structures, ...defined({ maxLag: a.max_lag }), kNeighbors, seed: a.seed ?? 1 }));
     return withScale(f, { tests: check.table, note: "a small p_value: the noise is not independent along that structure" });
+  }
+
+  // ---- The checks of fitted models: the engine says what a check cannot do
+
+  // Whether each row of a column of the data is right-censored
+  #censored(table, name) {
+    const flags = columnOf(table, name, "censored_column");
+    if (flags.some(isMissing)) throw new ToolError("censored_column: the column has missing values: drop those rows first");
+    return flags.map((v) => (typeof v === "string" ? TRUE_TEXTS.includes(v) : v !== 0));
+  }
+
+  // The data that a check shall predict, as the package takes them (none: the folds of the training data), and what is to be said of them
+  #checkedRows(f, a) {
+    if (a.data === undefined && a.data_csv_path === undefined) {
+      const idle = ["response", "exposure_column", "censored_column", "upper_column"].filter((name) => a[name] !== undefined);
+      if (idle.length) throw new ToolError(`${idle.join(", ")}: only with data`);
+      return [{}, {}];
+    }
+    if (a.response === undefined) throw new ToolError("response: with data, the column of the responses");
+    if (a.censored_column !== undefined && a.upper_column !== undefined) throw new ToolError("give censored_column or upper_column, not both");
+    const table = this.#frame(a), { X, warnings } = newPredictors(f.model.columns, table), y = columnOf(table, a.response, "response");
+    const rows = { newData: X, newY: ["classification", "multiclass", "ordinal"].includes(f.kind) ? y.map((v) => (isMissing(v) ? null : text(v))) : y };
+    if (a.exposure_column !== undefined) rows.newExposure = numbersOf(table, a.exposure_column, "exposure_column");
+    if (a.censored_column !== undefined) rows.newYUpper = this.#censored(table, a.censored_column).map((c, i) => (c ? Infinity : y[i]));
+    if (a.upper_column !== undefined) rows.newYUpper = numbersOf(table, a.upper_column, "upper_column");
+    return [rows, warnings.length ? { warnings } : {}];
+  }
+
+  #settingsOfCheck(a) {
+    return { kFolds: a.k_folds ?? 5, seed: a.seed ?? 1, confLevel: a.conf_level ?? 0.95, plot: false };
+  }
+
+  async check_calibration(a) {
+    const f = this.#get(a), [rows, extra] = this.#checkedRows(f, a);
+    const check = await f.model.checkCalibration(f.X ?? null, { ...rows, ...this.#settingsOfCheck(a) });
+    const answer = check.bins
+      ? { tests: check.table, bins: check.bins, calibration_error: check.calibrationError, note: CALIBRATED_CLASSES }
+      : { tests: check.table, coverage: check.coverage.filter((row) => SHOWN_LEVELS.includes(row.level)), pit_histogram: check.histogram, note: CALIBRATED_INTERVALS };
+    const panels = check.bins ? new Set(check.table.map((row) => row.level)).size : 2;
+    return withPlots(a, { ...answer, ...extra }, check, Math.max(600, 230 * panels));
+  }
+
+  // The densities of two models are compared row by row, so their training rows must be the same, in the same order
+  #sameResponses(one, other) {
+    if (one.y.length !== other.y.length) {
+      throw new ToolError(`compare_with: the models are of ${one.y.length} and ${other.y.length} rows; both must be of the same rows and response`);
+    }
+    const differ = (v, w) => v.some((value, i) => text(value) !== text(w[i]));
+    if (differ(one.y, other.y) || differ(one.yUpper ?? one.y, other.yUpper ?? other.y)) {
+      throw new ToolError("compare_with: the models have different responses, or the same in another order; both must be of the same rows and response");
+    }
+  }
+
+  async log_predictive_density(a) {
+    const fits = [a.model_id, a.compare_with].filter((id) => id !== undefined).map((id) => this.#get({ model_id: id }));
+    if (fits.length === 2 && a.data === undefined && a.data_csv_path === undefined && fits.every((f) => f.y)) this.#sameResponses(...fits);
+    const found = [], answer = {};
+    for (const f of fits) {
+      const [rows, extra] = this.#checkedRows(f, a);
+      found.push(await f.model.logPredictiveDensity(f.X ?? null, { ...rows, kFolds: a.k_folds ?? 5, seed: a.seed ?? 1 }));
+      Object.assign(answer, extra);
+    }
+    Object.assign(answer, found[0].table[0]);
+    if (found.length === 2) {
+      const [one, other] = found.map((check) => Array.from(check.pointwise));
+      const byRow = one.map((v, i) => v - other[i]), spread = sd(byRow);
+      Object.assign(answer, { compared_with: found[1].table, difference: sum(byRow), difference_se: spread === null ? null : Math.sqrt(byRow.length) * spread });
+    }
+    return { ...answer, note: DENSITIES };
+  }
+
+  async check_posterior_predictive(a) {
+    const f = this.#get(a);
+    const given = { confLevel: a.conf_level ?? 0.95, seed: a.seed ?? 1, plot: false, ...(a.statistics?.length ? { statistics: a.statistics } : {}) };
+    const check = await f.model.checkPosteriorPredictive(f.X ?? null, given);
+    const answer = {
+      statistics: check.table, note: "mean, lower and upper are of the simulated responses; a small p_value: the observed value is unusual among them",
+    };
+    return withPlots(a, answer, check, Math.max(600, 230 * check.table.length));
+  }
+
+  async check_survival_predictions(a) {
+    const f = this.#get(a), given = defined({ times: a.times, numGroups: a.num_groups, logScale: a.log_scale }), extra = {};
+    if (a.data !== undefined || a.data_csv_path !== undefined) {
+      if (a.time === undefined || a.event === undefined) throw new ToolError("time and event: with data, the columns of the times and of the events");
+      const table = this.#frame(a), { X, warnings } = newPredictors(f.model.columns, table);
+      const events = columnOf(table, a.event, "event").map((v) => (typeof v === "string" ? { TRUE: 1, FALSE: 0 }[v] ?? NaN : v ?? NaN));
+      Object.assign(given, { newData: X, newTime: numbersOf(table, a.time, "time"), newEvent: events });
+      if (warnings.length) extra.warnings = warnings;
+    } else if (a.time !== undefined || a.event !== undefined) throw new ToolError("time and event are for data");
+    const check = await f.model.checkSurvivalPredictions(f.X ?? null, { ...given, ...this.#settingsOfCheck(a) });
+    const answer = {
+      summary: check.summary, risk_groups: check.riskGroups, brier: check.brier,
+      note: "a scaled_brier of 0 or less: no better than the Kaplan-Meier curve; observed and expected are numbers of events by group of predicted risk, and a small p_value says " +
+        "that they disagree",
+      ...extra,
+    };
+    return withPlots(a, answer, check, 350, Math.max(300, 230 * new Set(check.curves.map((row) => row.group)).size));
+  }
+
+  async check_causal_assumptions(a) {
+    const f = this.#get(a, "check_causal_assumptions", ["causal"]);
+    const given = { ...without(this.#settingsOfCheck(a), "confLevel"), ...defined({ confLevel: a.conf_level }), estimand: a.estimand ?? "ATE" };
+    const check = await f.model.checkCausalAssumptions(f.X ?? null, given);
+    const answer = {
+      overlap: check.overlap, balance: check.balance, sensitivity: check.sensitivity, benchmarks: check.benchmarks,
+      note: "bias_estimate and bias_interval: the bias that would move the estimate, or the end of its interval, to 0 (0: the interval contains it); compare them with the bias " +
+        "that leaving out each covariate would give (benchmarks)",
+    };
+    return withPlots(a, answer, check, 350, Math.max(350, 100 + 25 * check.balance.length), 350);
+  }
+
+  async check_systematic_error_regions(a) {
+    const f = this.#get(a), [given, extra] = this.#checkedRows(f, a);
+    if (a.search_in?.length) {
+      const table = given.newData ? this.#frame(a) : f.X;
+      const unknown = a.search_in.filter((name) => table && !table.has(name)); // of a loaded model without data the engine says what is missing
+      if (unknown.length) throw new ToolError(`search_in: no column(s) ${unknown.join(", ")}`);
+      if (table) given.searchIn = new Map(a.search_in.map((name) => [name, table.get(name)]));
+    }
+    const check = await f.model.checkSystematicErrorRegions(f.X ?? null, { ...given, maxDepth: a.max_depth ?? 2, ...this.#settingsOfCheck(a) });
+    const answer = { regions: check.table, note: "mean_error is response minus prediction: positive where the model predicts too low" };
+    return withPlots(a, withScale(f, { ...answer, ...extra }), check, Math.max(600, 100 + 80 * check.table.length));
+  }
+
+  async check_extrapolation(a) {
+    const f = this.#get(a), { X, warnings } = newPredictors(f.model.columns, this.#frame(a));
+    const check = await f.model.checkExtrapolation(f.X ?? null, X, { plot: false });
+    const rows = check.table.map(({ dissimilarity, flagged, nearest, outside }, i) => ({ row: i + 1, dissimilarity, flagged, nearest_training_row: nearest + 1, outside }));
+    const answer = {
+      n: rows.length, num_flagged: rows.filter((row) => row.flagged).length, num_outside: rows.filter((row) => row.outside !== "").length, threshold: check.threshold,
+      rows: rows.filter((row) => row.flagged || row.outside !== ""),
+      note: "rows has the rows that are flagged (dissimilarity above threshold) or have predictors outside their training range (outside), numbered from 1 like the training rows",
+      ...(warnings.length ? { warnings } : {}),
+    };
+    return withPlots(a, answer, check, 600);
   }
 
   async convergence_diagnostics(a) {
@@ -989,7 +1213,10 @@ export class Session {
     const numFolds = a.k_folds ?? 5;
     this.#checkFolds(numFolds, column.length);
     const settings = { numTrees: 50, ...bartSettings(a) };
+    const noise = ["heteroskedastic", "log_density"].filter((name) => a[name]);
     if (a.ordered_levels !== undefined) {
+      if (noise.length) throw new ToolError(`${noise.join(", ")}: only for a regression`);
+      wantsQuantile(a, false);
       wantsLog(a, column, false);
       const { y, ordinal } = this.#ordered(column, a, this.#parts(a, table, X)), { levels } = ordinal;
       const { predictions: p, errors } = await bm.kFoldCv(X, y, {}, { kFolds: numFolds, ...ordinal, ...settings });
@@ -1006,15 +1233,21 @@ export class Session {
       throw new ToolError(`${onlyOrdinal.join(", ")}: cross_validate takes these for an ordinal model only: give ordered_levels, the levels of the response from lowest to highest`);
     }
     let f = { kind: "regression", labels: [], y: column };
-    const labelled = this.#labelled(column), given = wantsLog(a, column, !labelled) ? { responseTransform: "log" } : {};
+    const labelled = this.#labelled(column), quantile = wantsQuantile(a, !labelled), given = wantsLog(a, column, !labelled) ? { responseTransform: "log" } : {};
+    if (noise.length && labelled) throw new ToolError(`${noise.join(", ")}: only for a regression`);
+    if (noise.length && a.quantile !== undefined) {
+      throw new ToolError(`quantile does not take ${noise.join(", ")}: a quantile model is not one of the distribution of the response`);
+    }
+    const more = { ...(a.heteroskedastic ? { heteroskedastic: true } : {}), ...(a.log_density ? { lossFunction: "log_density" } : {}) };
     if (labelled) {
       const classes = this.#classes(column);
       if (classes.length > 2) return { task: "multiclass", ...(await this.#outOfFold(X, column, classes, settings, numFolds)) };
       f = { kind: "classification", labels: this.#labels(classes), probRule: 0.5, y: column.map(text) };
     }
-    const { predictions } = await bm.kFoldCv(X, f.y, {}, { kFolds: numFolds, ...this.#response(f), ...settings, ...given });
+    const { predictions, errors } = await bm.kFoldCv(X, f.y, {}, { kFolds: numFolds, ...this.#response(f), ...settings, ...given, ...quantile, ...more });
+    if (a.quantile !== undefined) return { task: f.kind, ...Object.fromEntries(QUANTILE_ERRORS.map((name) => [name, errors[name][0]])), ...quantile };
     return {
-      task: f.kind, ...this.#errors(f, f.y, predictions.column(0)),
+      task: f.kind, ...this.#errors(f, f.y, predictions.column(0)), ...(a.log_density ? { log_density: errors.log_density[0] } : {}),
       ...(given.responseTransform ? { response_transform: "log", scale: "y: the errors of predictions of y, which compare with those of a model of y" } : {}),
     };
   }

@@ -3,11 +3,15 @@
 
 #include "bart_core.h"
 
+#include "bart_augment.h"
+#include "bart_checks.h"
 #include "bart_model.h"
 #include "bart_model_file.h"
 #include "bart_preprocess.h"
 
+#include <atomic>
 #include <functional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -24,7 +28,13 @@ namespace bart {
 // regions with the progress of the chains (it may throw to stop, as for build_model). Seeds: with options.has_seed, the k-th model of a
 // wrapper (k = 0, 1, ...) has the seed itself for k = 0 and derive_seed(seed, k) after; the predictive draws of the hurdle model
 // take their own seed.
+// With stop (null: the model is not to be stopped) a fit ends early once it is true, as build_model does. The models of a fit whose draws are combined
+// (competing risks, hurdle) then advance together (build_together()), so that they end with the same samples; the result is that of a shorter run. The
+// num_samples of the fitted models say how many there are; if none was past its burn-in, the fit is stopped by the exception NothingBuilt.
 using BetweenSlices = std::function<void(const std::vector<int>&)>;
+struct NothingBuilt : std::runtime_error {
+  using std::runtime_error::runtime_error;
+};
 
 // What the options of every wrapper hold besides those of Options. Missing covariate values (NaN, R's NA, the level of a factor that
 // means missing) are allowed only with use_missing_data, and are then handled by the trees as in bartMachine (Kapelner and Bleich 2015):
@@ -93,9 +103,10 @@ struct CausalOptions : WrapperOptions {
   double overlap_cut = NaN;         // NaN: 1 for sd, 0.05 for chisq
   bool exclude_flagged = false;     // leave the flagged units out of the averages
   double coverage = 0.95;           // of the credible intervals
-  // Experimental, with sparse = 1 only: fixed shares of the splits of the outcome model for the columns "treatment" and "propensity_score", which are then exempt from the
-  // sparse Dirichlet prior of the covariates (Settings::fixed_split_probs). 0: not exempt
-  double treatment_share = 0, propensity_share = 0;
+  // The sparse prior for the covariates only (sparse must not be 0, and is then on in both models): the columns "treatment" and "propensity_score" of the outcome model
+  // are exempt from it, each with the fixed share 1 / (number of covariates + 2) of the splits, a factor counted once (Settings::fixed_split_probs). The share
+  // is the same without a propensity score. The weights of the predictors are then those of the covariates only. Study: calibration/causal/treatment_outside_sparse
+  bool sparse_covariates_only = false;
 };
 
 // The individual effects at some rows
@@ -122,8 +133,11 @@ struct CausalFit {
   std::vector<int> num_averaged;      // 3
 };
 // treatment: 0 or 1 per unit, with both present; y: the response (0/1 if binary)
+// With stop, between_slices gets the iterations of the chains of the propensity model, if there is one, and then of the outcome model too. The effects need the scores, so
+// stop during the propensity model throws NothingBuilt; later it ends the outcome model only. The result is then that of a shorter run that is given
+// these scores (options.propensity), which come from all the draws of the propensity model.
 CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const double* treatment, const double* y, const CausalOptions& options,
-                     int num_threads, const BetweenSlices& between_slices);
+                     int num_threads, const BetweenSlices& between_slices, const std::atomic<bool>* stop = nullptr);
 // The individual effects at new rows of covariates, which need the features. propensity_model: the fit's, if it has one; else
 // propensity: the scores of the rows, if the fit was given scores (else null)
 CausalEffects causal_effects(const ModelView& outcome, const ModelView* propensity_model, const double* propensity,
@@ -142,6 +156,26 @@ CausalFit causal_from_bcf(const ModelView& mu, const ForestView& effect, const d
                           int num_threads);
 // The effects of a Bayesian causal forest at rows x (as causal_effects)
 CausalEffects bcf_causal_effects(const ModelView& mu, const ForestView& effect, const double* x, int n, double coverage, int num_threads);
+
+// A Bayesian causal forest whose propensity scores are estimated first, in one call: the scores are the in-sample posterior means of a classification model
+// of the treatment, and become a column of the forest's predictors
+struct BcfPlan {
+  ModelSpec scores_spec;
+  std::vector<double> scores_x;   // n x (its predictors), column-major
+  ModelSpec spec;                 // of the forest; its sample_var_y is set by fit_bcf()
+  Augmentation additions;         // with the treatment and the forest of its effects
+  std::vector<double> x;          // n x (its predictors), column-major; the values of scores_column are set by fit_bcf()
+  int scores_column = 0;
+  std::vector<double> y;
+};
+struct BcfFit {
+  ModelResult scores_model;
+  double sample_var_y = NaN;
+  AugmentedModel model;
+};
+// between_slices gets the iterations of the chains of the propensity model and then those of the forest too. stop: as for fit_causal(); built, of
+// the forest, as for build_model()
+BcfFit fit_bcf(BcfPlan plan, int num_threads, const BetweenSlices& between_slices, const std::atomic<bool>* stop, ModelSpec* built);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Discrete-time survival and competing risks (Sparapani et al. 2016, 2020): every subject becomes a record for each time of a grid up to its
@@ -184,7 +218,7 @@ struct EventFit {
 };
 // time: positive; event: 0 (censored) or 1, ..., C, each of which occurs
 EventFit fit_events(const std::vector<DataColumn>& covariates, int n, const double* time, const int* event, const EventOptions& options,
-                    int num_threads, const BetweenSlices& between_slices);
+                    int num_threads, const BetweenSlices& between_slices, const std::atomic<bool>* stop = nullptr);
 
 // The summaries of C competing events (C = 1: survival) for n subjects at the K times of the grid. From the posterior draws of q_c, the
 // probability of event c at a time given at risk and none of the events 1, ..., c - 1 there: the hazard h_c = q_c (1 - q_1) ... (1 - q_{c-1}),
@@ -248,7 +282,7 @@ struct RecurrentFit {
   FittedModel model;
 };
 RecurrentFit fit_recurrent(const std::vector<DataColumn>& covariates, int n, const Histories& histories, const EventOptions& options,
-                           int num_threads, const BetweenSlices& between_slices);
+                           int num_threads, const BetweenSlices& between_slices, const std::atomic<bool>* stop = nullptr);
 
 // Sums of the draws of consecutive records of each subject (rows offsets[i], ..., offsets[i + 1] - 1 of an R x G matrix): the running
 // sum's posterior mean and central interval at every record, and the subject's total (n x G)
@@ -283,7 +317,7 @@ struct HurdleFit {
 };
 // y: non-negative, with zeros and at least 5 positive values; both models keep options.num_samples draws
 HurdleFit fit_hurdle(const std::vector<DataColumn>& covariates, int n, const double* y, const HurdleOptions& options, int num_threads,
-                     const BetweenSlices& between_slices);
+                     const BetweenSlices& between_slices, const std::atomic<bool>* stop = nullptr);
 
 // positive[i + g n], the probability that y_i > 0 in draw g; location and sigsqs: the regression of the positive part in the same draws.
 // mean: n x G draws of E(y | x) = p exp(mu + sigma^2 / 2) (or p mu); predictive: n x G draws of a new response, one per posterior draw
@@ -303,6 +337,10 @@ struct HurdlePrediction {
 };
 HurdlePrediction hurdle_at(const ModelView& zero_model, const ModelView& positive_model, bool log_transform, const std::vector<std::string>& features,
                            const std::vector<DataColumn>& covariates, int n, double coverage, std::int32_t seed, bool keep_draws, int num_threads);
+
+// The predictive distribution at the responses y of the rows (bart_checks.h: hurdle_scores)
+PredictiveScores hurdle_scores_at(const ModelView& zero_model, const ModelView& positive_model, bool log_transform, const std::vector<std::string>& features,
+                                  const std::vector<DataColumn>& covariates, int n, const std::vector<double>& y, int num_threads);
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Count regression with log-linear BART (Murray 2021; bart_log_linear.h): y_i is Poisson, or negative binomial with the variance mean + mean^2 / kappa,
@@ -325,7 +363,7 @@ struct CountFit {
 };
 // y: whole numbers, not negative and not all 0. Takes no sample_k = 1, num_warm_start or dispersed_starts
 CountFit fit_count(const std::vector<DataColumn>& covariates, int n, const double* y, const CountOptions& options, int num_threads,
-                   const BetweenSlices& between_slices);
+                   const BetweenSlices& between_slices, const std::atomic<bool>* stop = nullptr);
 
 struct CountPrediction {
   DrawSummary mean;                        // of the expected count exposure mu_0 f(x)

@@ -1,0 +1,6 @@
+# The packages compared with bartmachine, pinned so that two runs of the study differ only in bartmachine; raise them by hand (the vignette names the
+# versions). bartrs is pymc-bart's sampler.
+bartz==0.15.0
+pymc-bart==0.14.0
+bartrs==0.4.0
+pandas>=2

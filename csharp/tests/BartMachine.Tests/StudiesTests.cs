@@ -113,6 +113,8 @@ public class StudiesTests
         "misclassification_error" => cv.MisclassificationError!,
         "brier_score" => cv.BrierScore!,
         "log_loss" => cv.LogLoss!,
+        "log_density" => cv.LogDensity!,
+        "pointwise_log_density" => Flat(cv.PointwiseLogDensity!),
         _ => throw new ArgumentException(name),
     };
 
@@ -127,6 +129,36 @@ public class StudiesTests
         new() { NumTreesCvs = [5, 10], KCvs = [2, 3], NuQCvs = regression ? [(3, 0.9), (10, 0.75)] : null, KFolds = 3 };
 
     private static CvOptions More(bool regression) => Grid(regression) with { AlphaCvs = [0.95, 0.5], NumCutsCvs = [0, 20] };
+
+    /// <summary>The cross-validations by the log density and of heteroskedastic models, whose chosen model is of one of two kinds.</summary>
+    private static void NoiseCases(Reference r, BartData first, Expected expected)
+    {
+        CvOptions noise = Grid(true) with { HeteroskedasticCvs = [false, true], NumVarianceTrees = 5 };
+        var cases = new Dictionary<string, CvOptions>
+        {
+            ["cv_density"] = Grid(true) with { LossFunction = CvLoss.LogDensity },
+            ["density_bayesopt"] = Grid(true) with { LossFunction = CvLoss.LogDensity, Search = CvSearch.Bayesopt, SearchBudget = 6 },
+            ["cv_hetero"] = noise,
+            ["hetero_random"] = noise with { Search = CvSearch.Random, SearchBudget = 2, LossFunction = CvLoss.Rmse },
+            ["cv_hetero_prior"] = noise with { VariancePriorSd = 0.5 },
+            ["cv_all_hetero"] = Grid(true) with { Heteroskedastic = true, NumVarianceTrees = 5 },
+        };
+        foreach (var (name, options) in cases)
+        {
+            using CvFit<BartModel> fit = Bart.BartMachineCV(r.Data, r.Response, r.Options, options, Threads);
+            bool heteroskedastic = name == "cv_all_hetero" || (fit.CvStats.ContainsKey("heteroskedastic") && fit.CvStats.Vector("heteroskedastic")[0] == 1);
+            Assert.Equal(heteroskedastic, fit.Model is null);
+            Assert.Equal(!heteroskedastic, fit.Extended is null);
+            double[] prediction = heteroskedastic ? fit.Extended!.Predict(first).Vector("mean") : fit.Model!.Predict(first, Threads);
+            expected.All(name + ".", n => OfFit(fit, prediction, n));
+            using CvFit<ISavedModel> either = Bart.BartMachineClassesCV(r.Data, r.Response, r.Options, options, Threads);
+            Assert.Equal(heteroskedastic, either.Model is ExtendedModel);
+            Assert.Null(either.Extended);
+        }
+        using CvFit<ExtendedModel> all = Bart.BartMachineExtendedCV(r.Data, r.Response, r.Options, cases["cv_all_hetero"], Threads);
+        Assert.Equal(expected.Numbers["cv_all_hetero.prediction"], all.Model.Predict(first).Vector("mean"));
+        Refused("plain one", () => Bart.BartMachineExtendedCV(r.Data, r.Response, r.Options, noise, Threads));
+    }
 
     [Theory]
     [InlineData("regression")]
@@ -163,6 +195,20 @@ public class StudiesTests
             Assert.Equal(log.LogLoss!.Min(), log.LogLoss![log.Best]);
         }
 
+        Assert.True(oneChain.LogDensity == null && oneChain.PointwiseLogDensity == null);
+        if (regression)
+        {
+            CrossValidation density = Bart.KFoldCv(r.Data, r.Response, r.Options, one, 5, Threads, lossFunction: CvLoss.LogDensity);
+            expected.All("k_fold_density.", name => KFold(density, name));
+            CrossValidation hetero = Bart.KFoldCv(r.Data, r.Response, r.Options, one, 5, Threads, lossFunction: CvLoss.LogDensity, heteroskedastic: true, numVarianceTrees: 5);
+            expected.All("k_fold_hetero.", name => KFold(hetero, name));
+            CrossValidation prior = Bart.KFoldCv(r.Data, r.Response, r.Options, one, 5, Threads, lossFunction: CvLoss.LogDensity, heteroskedastic: true, numVarianceTrees: 5,
+                variancePriorSd: 0.5);
+            expected.All("k_fold_hetero_prior.", name => KFold(prior, name));
+            Assert.Equal(-hetero.LogDensity![0], hetero.OosError[0]);
+            NoiseCases(r, first, expected);
+        }
+
         var cases = new Dictionary<string, CvOptions>
         {
             ["cv"] = Grid(regression),
@@ -170,6 +216,8 @@ public class StudiesTests
             ["random"] = Grid(regression) with { Search = CvSearch.Random, SearchBudget = 6 },
             ["halving"] = Grid(regression) with { Search = CvSearch.Halving, SearchBudget = 6 },
             ["bayesopt"] = Grid(regression) with { Search = CvSearch.Bayesopt, SearchBudget = 6 },
+            ["cv_flags"] = Grid(regression) with { SampleKCvs = [false, true], SparseCvs = [true, false] },
+            ["flags_random"] = Grid(regression) with { SampleKCvs = [false, true], SparseCvs = [true, false], Search = CvSearch.Random, SearchBudget = 2 },
         };
         foreach (var (name, options) in cases)
         {
@@ -281,6 +329,12 @@ public class StudiesTests
         CvText(r, Grid(regression), kind + ".cv");
         CvOptions random = More(regression) with { Search = CvSearch.Random, SearchBudget = 3 };
         CvText(r, random, kind + ".cv_random");
+        if (regression)
+        {
+            CvOptions noise = Grid(true) with { HeteroskedasticCvs = [false, true], NumVarianceTrees = 5 };
+            CvText(r, noise, kind + ".cv_hetero");
+            CvText(r, noise with { NumCutsCvs = [0, 20], Search = CvSearch.Random, LossFunction = CvLoss.Rmse }, kind + ".hetero_random");
+        }
         Assert.Equal(("", ""), Printed(() =>
         {
             Bart.BartMachine(r.Data, r.Response, r.Options, Threads).Dispose();
@@ -401,6 +455,15 @@ public class StudiesTests
         Refused("regression only", () => Bart.BartMachineClassesCV(c.Data, c.Response, c.Options, new CvOptions { NuQCvs = [(3, 0.9)] }));
         Refused("one fold per row", () => Bart.BartMachineClassesCV(r.Data, r.Response, r.Options, new CvOptions { FoldsVec = [0, 1] }));
         Refused("num_folds", () => Bart.VarSelectionByPermuteCv(r.Data, r.Response, r.Options, kFolds: 1));
+        foreach (CvLoss loss in new[] { CvLoss.Rmse, CvLoss.LogDensity })
+        {
+            Refused("for regression", () => Bart.BartMachineCV(c.Data, c.Response, c.Options, new CvOptions { LossFunction = loss }));
+            Refused("for regression", () => Bart.KFoldCv(c.Data, c.Response, c.Options, new Grid(), 3, lossFunction: loss));
+        }
+        Refused("for regression", () => Bart.BartMachineCV(c.Data, c.Response, c.Options, new CvOptions { HeteroskedasticCvs = [false, true] }));
+        Refused("for regression", () => Bart.BartMachineCV(c.Data, c.Response, c.Options, new CvOptions { Heteroskedastic = true }));
+        Refused("numeric response", () => Bart.KFoldCv(c.Data, c.Response, c.Options, new Grid(), 3, heteroskedastic: true));
+        Refused("not both", () => Bart.BartMachineCV(r.Data, r.Response, r.Options, new CvOptions { HeteroskedasticCvs = [false, true], Heteroskedastic = true }));
         CvOptions small = Grid(true);
         var stopping = new Shares(0.3);
         Assert.Throws<OperationCanceledException>(() => Bart.BartMachineClassesCV(r.Data, r.Response, r.Options, small, 1, stopping, stopping.Stop.Token));

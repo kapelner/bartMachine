@@ -1,5 +1,14 @@
 # What was run
 
+## The checks of fitted models, 2026-12-30
+
+`scripts/dev/run test-lang julia` (branch `diagnostics-numeric`, Julia 1.13.5): **ok**, all tests passed, and the recipes ran. `julia/test/model_checks.jl` has 1416 of the tests: every number, text and
+refusal of `bindings/reference/diagnostics` for the seven functions and each kind of model (`==`, NaN equal to NaN), one thread against two, statistics of the user's own, models from files, stopped calls,
+and that every key of the reference was compared. Afterwards one helper of that file got another name, and the file alone ran again and passed.
+
+The ten figures were drawn with Plots.jl 1.41.11 and GR (not part of the tests, which only look at the recipe) and compared by eye with the pictures of `png_bytes`. That found, and corrected, small texts that Plots
+did not read, open marks that GR did not show, and vertical labels that ran into each other. The entries of a legend stand in the order of the layers, not of R's. Other backends of Plots were not tried.
+
 ## The model types of MLJ, 2026-12-24
 
 `scripts/dev/run test-lang julia` (Julia 1.13.5, MLJModelInterface 1.12.2, MLJBase 1.16.0): **ok**, all tests passed, and the recipes ran.

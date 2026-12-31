@@ -194,8 +194,16 @@ SoftChain::SoftChain(std::shared_ptr<const std::vector<double>> u, std::vector<i
   whole_.resize(n_);
 }
 
+void SoftChain::end_at(int iteration, int num_kept) {
+  if (iteration > num_iterations_ || iteration < iteration_ || num_kept < num_kept_so_far_) {
+    throw std::logic_error("a chain cannot end there");
+  }
+  end_ = iteration;
+  num_kept_ = std::min(num_kept_, num_kept);
+}
+
 bool SoftChain::advance() {
-  if (iteration_ >= num_iterations_ && next_tree_ == 0) {
+  if (iteration_ >= end_ && next_tree_ == 0) {
     return false;
   }
   if (iteration_ < 0) {  // iteration 0: stumps with the value 0, as the ordinary sampler starts
@@ -220,7 +228,7 @@ bool SoftChain::advance() {
       gram_of(tree.weights, 1, tree.gram);
     }
     keep();
-    return iteration_ < num_iterations_;
+    return iteration_ < end_;
   }
   if (next_tree_ == 0) {
     iteration_++;
@@ -241,7 +249,7 @@ bool SoftChain::advance() {
     sample_leaf_variance();
   }
   sample_sigsq();
-  return iteration_ < num_iterations_;
+  return iteration_ < end_;
 }
 
 void SoftChain::sample_tree(int m) {
@@ -759,7 +767,8 @@ void SoftChain::sample_split_probs() {
 // Models
 
 SoftModelResult build_soft_model(const ModelSpec& given, const SoftSettings& soft, const double* x, int n, int p, std::vector<double> y, bool in_sample,
-                                 int num_threads, const std::function<void(const std::vector<int>&)>& between_slices) {
+                                 int num_threads, const std::function<void(const std::vector<int>&)>& between_slices,
+                                 const std::atomic<bool>* stop, ModelSpec* built) {
   ModelSpec spec = given;
   const Settings& s = spec.settings;
   check_soft(s, soft);
@@ -801,6 +810,7 @@ SoftModelResult build_soft_model(const ModelSpec& given, const SoftSettings& sof
       return false;
     }
     int progress() const override { return chain_ ? chain_->iteration() : iterations_; }
+    void end_at(int iteration, int num_kept) override { chain_->end_at(iteration, num_kept); }
 
    private:
     std::unique_ptr<SoftChain>& result_;
@@ -808,19 +818,32 @@ SoftModelResult build_soft_model(const ModelSpec& given, const SoftSettings& sof
     int iterations_ = 0;
   };
   std::vector<std::unique_ptr<SoftChain>> chains(spec.num_chains);
-  run_jobs(spec.num_chains, num_threads, "Gibbs chain",
-           [&](int c) -> std::unique_ptr<Job> {
-             return std::make_unique<SoftJob>(chains[c], std::make_unique<SoftChain>(u, predictors, response, n, p, s, soft, spec.num_iterations(),
-                                                                                     spec.num_kept(c), in_sample, Rng(spec.seed, c)));
-           },
-           between_slices);
+  const EarlyEnd end = run_chains(
+      spec, num_threads,
+      [&](int c) -> std::unique_ptr<Job> {
+        return std::make_unique<SoftJob>(chains[c], std::make_unique<SoftChain>(u, predictors, response, n, p, s, soft, spec.num_iterations(), spec.num_kept(c),
+                                                                                in_sample, Rng(spec.seed, c)));
+      },
+      between_slices, stop);
+  spec.num_chains = end.built.num_chains;
+  spec.num_samples = end.built.num_samples;
+  tell_built(built, given, end);
+  if (spec.num_samples == 0) {
+    return {};
+  }
 
   // pools the chains, in their order
   const auto append = [](auto& to, const auto& from) { to.insert(to.end(), from.begin(), from.end()); };
   std::vector<double> sums(in_sample ? n : 0, 0.0);
   long long proposed = 0, accepted = 0;
+  const std::size_t rows = static_cast<std::size_t>(spec.num_iterations()) + 1;
   for (int c = 0; c < spec.num_chains; c++) {
-    SoftChain& chain = *chains[c];
+    SoftChain& chain = *chains[end.chains[c]];
+    for (std::vector<double>* v : {&chain.sigsqs, &chain.ks, &chain.concentrations}) {
+      keep_rows(*v, rows);
+    }
+    keep_rows(chain.num_leaves, rows);
+    keep_rows(chain.mh_record, rows, s.num_trees);
     SoftForest& f = out.forest;
     if (f.value.size() + chain.kept.value.size() > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
       throw std::runtime_error("the trees of this model have too many nodes: keep fewer samples or use fewer trees");
@@ -852,7 +875,7 @@ SoftModelResult build_soft_model(const ModelSpec& given, const SoftSettings& sof
     }
     proposed += chain.bandwidths_proposed;
     accepted += chain.bandwidths_accepted;
-    chains[c].reset();
+    chains[end.chains[c]].reset();
   }
   if (proposed > 0) {
     out.bandwidth_acceptance = static_cast<double>(accepted) / static_cast<double>(proposed);

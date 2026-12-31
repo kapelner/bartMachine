@@ -42,7 +42,7 @@ classifier = BartMachine.bart_machine(x_train, label[0...150], positive_class: "
 p_high = classifier.predict(x_test)                                       # of positive_class, by default the second label in sorted order
 check.call(p_high.all? { |p| p.between?(0, 1) })
 p classifier.predict_class(x_test, prob_rule_class: 0.5).tally
-# more than two classes: a multiclass model, a row of class probabilities per row
+# more than two classes: a multiclass model, a row of class probabilities per row; its multiclass method logit is multinomial logistic regression
 level = x["x1"].map { |v| %w[low mid high][(3 * v).floor] }
 multi = BartMachine.bart_machine(x_train, level[0...150], seed: 1, num_trees: 20)
 check.call(multi.predict(x_test).all? { |row| (row.sum - 1).abs < 1e-9 })
@@ -104,6 +104,19 @@ puts fit_chains.check_assumption_homoskedasticity(x_train, num_permutations: 19,
 puts fit_chains.check_assumption_independence(groups: x_train["g"], bart_permutations: 19, seed: 1)            # also order: and coordinates:
 p fit_chains.check_assumption_error_normality.p_values
 puts fit_chains.summary_values["rmse"], fit_chains.glance["r.squared"], fit_chains.tidy["term"].first
+```
+
+Is the model right? R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`new_data:`, `new_y:`, with `nil` for the training data):
+
+```ruby
+calibration = fit_chains.check_calibration(x_train, k_folds: 3, seed: 1)     # small p-values speak against the predictive distributions
+puts calibration                                                             # R's text; .table has the columns, .figure R's plot
+puts fit_chains.check_posterior_predictive(x_train, statistics: ["variance", { largest: ->(y) { y.max } }], seed: 1)     # a statistic of your own
+puts fit_chains.check_systematic_error_regions(x_train, k_folds: 3, seed: 1) # where the predictions are too low or too high
+puts fit_chains.check_extrapolation(x_train, x_test).table["flagged"].count(true)     # new rows unlike the training data
+puts fit_chains.log_predictive_density(nil, new_data: x_test, new_y: y_test).table["mean"].first     # to compare models
+# check_survival_predictions and check_causal_assumptions are for those models
+raise "calibration" unless calibration.table["p_value"].all? { |p| p >= 0 } && calibration.figure
 ```
 
 ## 6. Partial dependence
@@ -183,6 +196,10 @@ ordinal = BartMachine.bart_machine_ordinal(x_train, level[0...150], %w[low mid h
 p ordinal.predict_class(x_test).tally
 noisy = BartMachine.bart_machine_extended(x_train, y_train, heteroskedastic: true, seed: 1)     # noise whose standard deviation depends on the predictors
 check.call(noisy.bart_machine_get_sd_posterior(x_test).size == 50)               # its draws, a row per row
+q90 = BartMachine.bart_machine(x_train, y_train, quantile: 0.9, seed: 1)          # the 0.9 quantile of y instead of its mean; k is 5 by default here
+check.call(q90.bart_predict_for_test_data(x_test, y_test)["check_loss"] > 0)     # instead of rmse; no prediction intervals
+free = BartMachine.bart_machine(x_train, y_train, nonparametric_errors: true, seed: 1)          # errors of any distribution, the same at every x
+check.call(free.get_error_density["density"].size == 201)                        # their density at "grid"; the prediction intervals are of the same mixture
 ```
 
 ## 13. Bayesian causal forests
@@ -191,4 +208,14 @@ check.call(noisy.bart_machine_get_sd_posterior(x_test).size == 50)              
 forest = BartMachine.bart_machine_bcf(x, z, y_obs, num_trees: 50, num_burn_in: 250, seed: 1)          # R's bart_machine_bcf; the effect has trees of its own
 puts forest, forest.estimates                                                    # ATE, ATT, ATC
 check.call(forest.bcf_effects(x_test)["cate_mean"].size == 50)
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```ruby
+years = Array.new(n) { 1 + 3 * rng.rand }                                         # the exposure: the time, or the population, of a count
+claims = Array.new(n) { |i| (years[i] * Math.exp(x["x1"][i] + x["x2"][i]) + rng.rand).floor }
+counts = BartMachine.bart_machine_count(x_train, claims[0...150], exposure: years[0...150], family: "negative_binomial", seed: 1)
+prediction = counts.predict(x_test, exposure: 10)                                # of a new count over 10 years: mean, lower, upper, pi_lower, ...
+check.call(prediction["mean"].zip(prediction["pi_upper"]).all? { |mean, upper| mean <= upper })
 ```

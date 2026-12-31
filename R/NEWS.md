@@ -1,15 +1,77 @@
-# bartMachine 2.3.1
+# bartMachine 2.4.0
 
 ## Changes that break code
 
 * The R package is now in the folder `R/` of the repository, as the packages for the other languages are in `python/`, `julia/`, ... To install it from GitHub, give `subdir = "R"`:
   `remotes::install_github("kapelner/bartMachine", subdir = "R")`. For 2.3.0 and older versions (`ref = "v2.3.0"`) it is still `subdir = "bartMachine"`. The package keeps its name, and installing it from CRAN or R-universe does not change.
 
+## New functions and options
+
+* `check_calibration()` checks a model's predictions on records it was not fitted to (out of fold, or new data). For binary, multiclass and ordinal models it plots the observed shares against the predicted probabilities; for
+  regression, count and hurdle models it shows where the responses fall in their predictive distributions (the probability integral transform) and the coverage of the central intervals of every level, so one plot says
+  whether the intervals are too narrow, too wide or skewed. It takes heteroskedastic, nonparametric, logarithmic, censored and random-intercept models too.
+* `check_posterior_predictive()` compares simulated responses with the data on the share of zeros, the variance, the skewness, the maximum or a function of your own. A Poisson model of overdispersed counts shows too few zeros and too small a variance.
+* `check_survival_predictions()` gives the concordance index, the Brier score over time with censoring weights, and predicted against Kaplan-Meier survival by risk group, for `bart_machine_survival()` and for models with `censored`.
+* `check_causal_assumptions()` checks a model of `bart_machine_causal()`: a plot of the overlap of the propensity scores, the balance of the covariates before and after weighting, and how strong an unmeasured confounder would have to be to
+  explain the effect away (VanderWeele and Arah 2011), with the observed covariates for comparison.
+* `check_systematic_error_regions()` looks for regions of the predictors with systematic held-out errors, with a small tree and a test by random signs that allows for the search. `check_extrapolation()` flags new rows far from the
+  training data (the dissimilarity index of Meyer and Pebesma 2021), where the predictions and intervals of trees cannot be trusted.
+* `log_predictive_density()` scores a model by the out-of-fold log density of the responses, which compares models that differ in their noise, such as Poisson and negative binomial.
+* `bartMachine()` and `build_bart_machine()` have an argument `wait`. With `wait = FALSE` they return at once and the model is built in the background: `bart_machine_progress()` tells how far it is,
+  `bart_machine_stop()` ends it early and `bart_machine_wait()` returns the model. A stopped model keeps the draws made after the burn-in, the same number from every chain (chains that had hardly begun can be left out), and with a `seed` it is
+  the model that a run with that many draws and chains gives. The default, `wait = TRUE`, changes nothing.
+* `wait = FALSE` builds more kinds of models in the background: `bartMachine()` for more than two classes (every `multiclass_method`) and with `soft_splits = TRUE`, `bartMachineCV()`, `bart_machine_causal()` (both methods),
+  `bart_machine_bcf()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`. A stop leaves all forests that belong together with the
+  same draws, as in a shorter run. A stop before the propensity scores or the cross-validation are done is an error, as there is nothing to use yet. `bartMachineCV(wait = FALSE)` takes every loss, search and `_cvs` argument, `loss_function = "log_density"` and `heteroskedastic_cvs` included. `k_fold_cv()` and `linearity_test()` refuse `wait = FALSE`. The default, `wait = TRUE`,
+  changes nothing.
+* In the 13 other languages too, models can be built in the background, with R's `wait = FALSE`, `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()`: `wait` is an option of the functions that
+  fit in Python, Julia, Ruby, JavaScript, MATLAB, PHP and Erlang, `nowait` in Stata, and functions with `no_wait` in their names (`bartMachineNoWait()`) do it in Java, C#, Swift, Rust and Go. In JavaScript
+  it needs Node: WebAssembly has no threads for it. The C interface has it as `bart_fit_start()` and `bart_build_*()`.
+* `bart_machine_progress()` also tells how well the chains of a model that is built with `wait = FALSE` agree so far: the split R-hat and effective sample size of f(x) at 50 training rows (the R-hat that `summary()` of
+  the finished model reports) and of sigma^2, of the draws made after the burn-in, the same number from every chain. With `draws = TRUE` it returns sigma^2 and the number of leaves of every iteration so far.
+  The new function `bart_machine_watch()` plots them and renews the plot until the build has ended. They only inform: nothing stops by itself, and the draws are the same whether anybody looks or not.
+* `summary()` and `print()` of a model of two chains or more show the sampling error of the mean prediction, as a share of the variance of `y`: the variance between the chains' mean predictions divided by the number of
+  chains, averaged over 50 training rows (`sampling_error` in the list that `summary()` returns). `bart_machine_progress()` shows it for a model that is being built. It falls as chains or draws are added. It is
+  not a sign of convergence, as it does not see what is left of the burn-in.
+* `summary()` and `bart_machine_convergence_diagnostics()` calculate R-hat and the effective sample sizes on all cores that `set_bart_machine_num_cores()` allows, with the same results. This takes many seconds for
+  models with a hundred thousand draws or more.
+* `bartMachineCV()` and `k_fold_cv()` have the loss `loss_function = "log_density"` for regression: minus the mean log predictive density of the held-out responses, on the scale of `y`. Unlike the RMSE, the default, it judges the whole predictive distribution, so it also sees `nu`, `q` and whether the noise varies. With the same folds, seed and settings it is the number of `log_predictive_density()`. In `cv_stats` the column `% diff with lowest` then compares the exponentials of the errors, as these can have any sign. It works with every `search`; `k_fold_cv()` returns `log_density` and `pointwise_log_density` too.
+* `heteroskedastic_cvs = c(FALSE, TRUE)` of `bartMachineCV()` compares models of a constant noise variance with heteroskedastic ones, by the log density unless a loss is given. `heteroskedastic = TRUE` in `k_fold_cv()` and `bartMachineCV()`, which was an error, cross-validates these models alone, and `summary()` and the convergence diagnostics of such a model now name `k_fold_cv()`. `nu` and `q` have no effect on them, so only one pair is tried. All of this is in all 13 languages; `cross_validate` of the MCP servers takes `heteroskedastic` and `log_density`. By default nothing is compared, and results do not change.
+* `bartMachineCV()` has two new arguments. `sample_k_cvs = c(FALSE, TRUE)` compares models whose `k` is drawn along with the trees (`sample_k = TRUE`) with those of the fixed values in `k_cvs`: one more setting for each combination of the others. `sparse_cvs = c(TRUE, FALSE)` compares models with and without the sparse prior, which doubles the grid. Both work with every `search` and for ordinal models, and are in all 13 languages. By default neither is compared, and results do not change.
+
+## Corrections
+
+* `bartMachineCV()` for a response with three or more unordered classes cross-validated other models than the one it returned: those of the folds drew `k` along with the trees and had 1,500 draws, the final one kept `k` fixed and had 1,000 (except with
+  `multiclass_method = "logit"`). Now all keep `k` fixed unless `sample_k = TRUE` is given, and without `k_cvs` the values 0.5, 1 and 2 are compared, as documented and as in the other languages. **Seeded results of these cross-validations change**, and the default grid has three times as many settings.
+* A package compiled without OpenMP, as on macOS without extra steps, works on one core, but `summary()` and `print()` named the number that `set_bart_machine_num_cores()` had set, e.g. "built in 2.1 secs on 12 cores". They say "1 core" now, with the number of chains, `num_cores` of `summary()`'s
+  list is 1, and `set_bart_machine_num_cores()` says that there is no OpenMP. The setting still gives the default number of chains, so results do not change.
+
+## The other languages
+
+* Quantile BART (`quantile = p`) is in all 13 language packages, the C and C++ interfaces and the three MCP servers, under R's name in each language's case style, for `bart_machine`, `bart_machine_extended` and `k_fold_cv`,
+  with the same numbers, texts and model files as R (kind 37), and the same default `k` of 5 unless the user gives a `k`.
+* Nonparametric errors (`nonparametric_errors = TRUE` with `error_prior`, and `get_error_density()`) are in all 13 language packages and in the C and C++ interfaces, with R's numbers and R's model file; the MCP servers
+  have them as options of `fit_model` and as the tool `error_density`.
+* Counts (`bart_machine_count()`, Poisson and negative binomial, with exposures) and multinomial logistic classification (`multiclass_method = "logit"`) are in the C and C++ interfaces, the packages
+  for the 13 other languages (`bart_machine_count` in each language's case style; `CountModel` or `predict_count` for the expected counts, the prediction intervals of new counts and the
+  probability of a zero) and the MCP servers (`fit_count`). For the same data, options and seed they give R's numbers bit for bit, and they read and write R's model files.
+* The checks of fitted models (`check_calibration()`, `check_posterior_predictive()`, `check_survival_predictions()`, `check_causal_assumptions()`, `check_systematic_error_regions()`, `check_extrapolation()` and
+  `log_predictive_density()`) are in all 13 language packages, with R's numbers, printed texts and plots, for every kind of model but those with soft splits. The MCP servers have each as a tool, and there
+  `log_predictive_density` can compare two models of the same responses (`compare_with`).
+* The help of some of Stata's commands is a part of the page of a related one (`help bartmachine` links them all), as Stata installs at most 100 files of a package.
+* Plots by the packages themselves: Python draws the points over the lines, Octave every line of a title or label, and Julia (Plots.jl) the variables that were not selected as open marks.
+* Go stops at once when a progress function cancels the context, not only when the engine next looks.
+* The vignettes of the 13 other languages have R's section on checking the predictions, and the checks in the sections on classification, causal effects and survival times. Every number that they print is compared with R's.
+
 ## Other
 
 * `predict()` and the other functions that use a model's trees are faster when they are called one after the other, most of all for few rows: `predict()` of one row takes about half the time. The engine keeps the unpacked trees of
   the last models in memory, at most 64 MB, also after a model is removed from the session. Saved models are as small as before, and results do not change.
 * The package's compiled routines can only be called as R objects, not by their names (`R_forceSymbols()`), as `R CMD check` of R-devel asks for.
+* `predict()` has the argument `keep_in_memory`, which is `TRUE` up to 10,000 rows and `FALSE` above. What a prediction prepares stays in memory for the next call on the same data, such as
+  `calc_credible_intervals()`: `new_data` and its form for the engine, 8 bytes per row and predictor, which was about 400 MB for 1,000,000 rows and 26 predictors, for as long as nothing else was predicted.
+  With `FALSE` nothing stays. The functions for intervals and posterior draws follow the same limit, and use what `predict(keep_in_memory = TRUE)` kept. Results are the same.
+* The vignette compares bartMachine's Python package with bartz and pymc-bart, in Python (section "Packages in Python"). The monthly calibration study runs the comparison; its report is `calibration/REPORT-python.md`.
 
 # bartMachine 2.3.0
 
@@ -224,7 +286,7 @@ packages for the other languages read too. New defaults: `sparse = TRUE`, and `s
   (`heteroskedastic = TRUE`; a model of `log(y)` for a positive, right-skewed response), how to compare the models on the scale of `y`,
   and how to get the conditional mean of `y` from a model of `log(y)`.
 * The help pages of `automobile` and `benchmark_datasets` give the source, the terms (CC BY 4.0) and the changes of every data set.
-* The packages for the other 13 languages are in the repository and are not released with 2.3.0: their first releases are planned with 2.3.1. They (Python, JavaScript, MATLAB, Julia, Java, Ruby, C#, Rust, Go, PHP, Stata, Erlang and Swift) offer what R's bartMachine offers, with R's numbers for the same seed: also the models built on the fits, multiclass and ordinal
+* The packages for the other 13 languages are in the repository and are not released with 2.3.0: their first releases are planned with 2.4.0. They (Python, JavaScript, MATLAB, Julia, Java, Ruby, C#, Rust, Go, PHP, Stata, Erlang and Swift) offer what R's bartMachine offers, with R's numbers for the same seed: also the models built on the fits, multiclass and ordinal
   models, Bayesian causal forests, linear parts, random intercepts, censored responses, heteroskedastic noise, `bartMachineCV()` with its searches, variable selection, the checks of the assumptions
   about the noise, `tidy()`, `glance()`, R's messages and the trees drawn to PNG files (not in a browser). Only R has quantile models, nonparametric errors, count models, `multiclass_method = "logit"` and soft splits.
   Their functions have R's names, in each language's case style (`calc_credible_intervals`, `calcCredibleIntervals`, `CalcCredibleIntervals`), the same in all 13.

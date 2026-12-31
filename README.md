@@ -35,7 +35,7 @@ Department of Mathematics, Queens College, City University of New York
 
 bartMachine implements the algorithm of Chipman, George & McCulloch, [BART: Bayesian Additive Regression Trees. The Annals of Applied
 Statistics, 2010, 4(1): 266-298](http://projecteuclid.org/DPubS/Repository/1.0/Disseminate?view=body&id=pdfview_1&handle=euclid.aoas/1273584455 "PDF download of the BART paper"), and much more: classification with two or more classes, ordinal and censored responses, missing data,
-causal effects (including Bayesian causal forests), survival, competing risks and recurrent events, hurdle models, cross-validation,
+causal effects (including Bayesian causal forests), survival, competing risks and recurrent events, hurdle models, counts, cross-validation,
 variable importance and selection, interaction detection, partial dependence, and convergence diagnostics over several chains.
 
 All of it is computed in one engine written in C++17 ([`R/src`](R/src)). Each language package is a thin layer that checks
@@ -69,9 +69,9 @@ Languages
 | Erlang | `bartmachine` ([`erlang/`](erlang/)) | [`erlang/README.md`](erlang/README.md) |
 | Stata | `bartmachine` ([`stata/`](stata/)), a native plugin | [`stata/README.md`](stata/README.md) |
 
-Every package has the version of the engine it holds: the packages of 2.3.x hold an engine of 2.3, give the same results for a seed and
-read the model files of every earlier 2.3.x. A later 2.3.x may add features (a fix to one language alone raises only that package's last number). Version 2.3.0 is released for R only, on GitHub and
-R-universe; the others are to come to their registries (PyPI, npm, Maven Central, nuget.org, ...) with version 2.3.1: until then each README says how to
+Every package has the version of the engine it holds: the packages of 2.4.x hold an engine of 2.4, give the same results for a seed and
+read the model files of every earlier 2.4.x. A later 2.4.x may add features (a fix to one language alone raises only that package's last number). Version 2.3.0 is released for R only, on GitHub and
+R-universe; the others are to come to their registries (PyPI, npm, Maven Central, nuget.org, ...) with version 2.4.0: until then each README says how to
 build and install it from this repository, and
 [`scripts/install_all_language_packages.sh`](scripts/install_all_language_packages.sh) installs all of them for the current user.
 
@@ -194,7 +194,13 @@ remotes::install_github("kapelner/bartMachine", ref = "v2.3.0", subdir = "bartMa
 In versions after 2.3.0 the R package is in the folder `R/`, so the development version needs another `subdir`:
 `remotes::install_github("kapelner/bartMachine", subdir = "R")`.
 
-From a clone of this repository: `R CMD INSTALL R`. By default the same compiler flags are used everywhere, so that results
+From a clone of this repository:
+
+```sh
+R CMD INSTALL R   # R/ is the folder of the R package, bartMachine
+```
+
+By default the same compiler flags are used everywhere, so that results
 agree between machines; `BARTMACHINE_PORTABLE=0 R CMD INSTALL R` tunes the build to your processor (the other settings are at
 the top of [`R/configure`](R/configure), and `bart_machine_build_info()` shows how the installed package was built).
 The [manual](https://github.com/kapelner/bartMachine/blob/master/bartMachine.pdf?raw=true "BART package manual") describes every function.

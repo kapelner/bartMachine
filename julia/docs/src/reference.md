@@ -61,6 +61,7 @@ bart_machine_survival
 bart_machine_competing_risks
 bart_machine_recurrent
 bart_machine_hurdle
+bart_machine_count
 default_wrapper_options
 fit_results
 bart_machine_hazard_ratio
@@ -79,11 +80,16 @@ bart_machine_load
 BartExtendedModel
 bart_machine_extended
 bart_machine_ordinal
+BartMachineBuild
+bart_machine_progress
+bart_machine_stop
+bart_machine_wait
 extended_predictions
 bart_machine_get_sd_posterior
 class_probabilities
 get_linear_part
 get_cutpoints
+get_error_density
 bart_machine_aft_survival
 tree_model
 linear_covariates
@@ -91,6 +97,8 @@ random_intercepts
 is_censored
 is_heteroskedastic
 is_log_response
+model_quantile
+has_nonparametric_errors
 ```
 
 ## Bayesian causal forests
@@ -123,6 +131,20 @@ covariances
 check_assumption_homoskedasticity
 check_assumption_independence
 check_assumption_error_normality
+```
+
+## The checks of a fitted model
+
+```@docs
+BartCheck
+check_calibration
+log_predictive_density
+check_posterior_predictive
+check_survival_predictions
+check_causal_assumptions
+check_systematic_error_regions
+check_extrapolation
+summary(::BartCheck)
 ```
 
 ## The numbers of R's `summary()`, and the generics of broom
@@ -198,4 +220,10 @@ plot_interaction_investigator
 plot_rmse_by_num_trees
 plot_cov_importance_test
 plot_var_selection_by_permute
+plot_check_calibration
+plot_check_posterior_predictive
+plot_check_survival_predictions
+plot_check_causal_assumptions
+plot_check_systematic_error_regions
+plot_check_extrapolation
 ```

@@ -36,7 +36,7 @@ Two things are released, in this order: the binaries (`bartmachine_jll`, made by
    `julia/yggdrasil/build_tarballs.jl` is not the engine's. (The file in the repository keeps an older hash: a commit cannot hold its own.)
 2. Do not build the recipe here: Yggdrasil's servers build it for every platform in the pull request ("No local builds of the recipe" below).
 3. Fork <https://github.com/JuliaPackaging/Yggdrasil>, copy the recipe of step 1 to `B/bartmachine/build_tarballs.jl` on a fresh branch (not the fork's
-   default branch), and open a pull request titled `[bartmachine] New recipe, v2.3.0` (the engine's version, as `version` in the recipe; for
+   default branch), and open a pull request titled `[bartmachine] New recipe, v2.4.0` (the engine's version, as `version` in the recipe; for
    later engine versions, a pull request that changes version and commit hash). Answer the reviewers until it is merged; `bartmachine_jll` is
    then registered in General by itself.
 4. In `julia/Project.toml` delete the `[sources]` section, and delete `julia/dev/` (the stand-in) and the git-ignored `julia/Manifest.toml`,
@@ -107,7 +107,7 @@ compute it as `julia/yggdrasil/README.md` shows and change `Project.toml` and `s
 
 Every later engine version needs a new Yggdrasil pull request (version and commit hash), before the Julia package that needs it.
 
-`[compat] bartmachine_jll` in `julia/Project.toml` is `"2.3"`, which fits the recipe's `version`, 2.3.0. If the JLL is registered with another version, set it to that.
+`[compat] bartmachine_jll` in `julia/Project.toml` is `"2.4"`, which fits the recipe's `version`, 2.4.0. If the JLL is registered with another version, set it to that.
 
 ### No local builds of the recipe
 
@@ -158,8 +158,8 @@ The deployment has not run yet.
 ### Later releases, and withdrawing one
 
 - Raise `version` in `Project.toml`, comment `@JuliaRegistrator register subdir=julia` again. Versions must be the next patch, minor or major
-  (2.3.0 to 2.3.1, 2.4.0 or 3.0.0; nothing skipped). A breaking release must say "breaking" in its release notes or the automatic merge refuses.
-- Versions follow the engine: 2.3.x holds the engine of bartMachine 2.3 (DESCRIPTION's major.minor); a new engine that only adds may
+  (2.4.0 to 2.4.1, 2.5.0 or 3.0.0; nothing skipped). A breaking release must say "breaking" in its release notes or the automatic merge refuses.
+- Versions follow the engine: 2.4.x holds the engine of bartMachine 2.4 (DESCRIPTION's major.minor); a new engine that only adds may
   keep the minor number (README.md, "Versions"), and the patch number is the package's own (`scripts/sync_version.py` writes `Project.toml`).
 - A broken version is **yanked** by a pull request to General that adds `yanked = true` under that version in `B/BartMachine/Versions.toml`; Pkg
   then does not choose it, existing manifests still install it. Release a fixed patch version as well. A version can never be registered again

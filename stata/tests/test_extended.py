@@ -42,6 +42,7 @@ MODELS = {
     "ordinal": ("level", "ordinal linear_covariates(x2)"),
     "ordinal_cloglog": ("level", "ordinal ordinal_link(cloglog)"),
     "heteroskedastic": ("y", "heteroskedastic num_variance_trees(5)"),
+    "heteroskedastic_prior": ("y", "heteroskedastic num_variance_trees(5) variance_prior_sd(0.5)"),
     "of_log": ("time", "response_transform(log)"),
     "of_log_mixed": ("time", "response_transform(log) linear_covariates(x2) random_intercepts(g) heteroskedastic num_variance_trees(5)"),
 }
@@ -63,7 +64,7 @@ TEXTS = texts_file()
 
 def summary(stata, model):
     shown = stata.ok("summary", model=model, probrule="0.5").shown.strip("\n")
-    return re.sub(r"built in [0-9.e-]+ secs", "built in <time> secs", shown)
+    return re.sub(r"built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,", shown)
 
 
 def fit(stata, name, more="threads(2)"):
@@ -123,7 +124,8 @@ def test_the_models_are_rs(stata, name, tmp_path):
     want = values_file(FOLDER / f"{name}.txt")
     result = fit(stata, name)
     ordinal, binary = name.startswith("ordinal"), name == "mixed_class"
-    kind = {"mixed": "random_intercepts", "mixed_class": "random_intercepts", "interval": "linear_part", "of_log": "log_response", "of_log_mixed": "log_response"}.get(name, "ordinal" if ordinal else name)
+    kind = {"mixed": "random_intercepts", "mixed_class": "random_intercepts", "interval": "linear_part", "heteroskedastic_prior": "heteroskedastic", "of_log": "log_response",
+            "of_log_mixed": "log_response"}.get(name, "ordinal" if ordinal else name)
     assert result.macros["method"] == kind and result.macros["num_classes"] == ("3" if ordinal else "2" if binary else ".")
     stata.ok("save", model="bartmachine", file=str(tmp_path / "m.bart"), options="")
     assert (tmp_path / "m.bart").read_bytes() == (FOLDER / f"{name}.bart").read_bytes()
@@ -169,7 +171,7 @@ def test_the_models_are_rs(stata, name, tmp_path):
         assert abs(sum(v[0] for v in stata.matrix("m_importance")[0]) - 1) < 1e-12
         again = ordinal and model == "bartmachine"  # an ordinal model of this session, whose link is known, can be fitted again (test_ordinal.py)
         assert stata.call("importance", model=model, options="num_replicates(2)").rc == (0 if again else 198)
-        if name != "of_log":  # which k_fold_cv can fit again
+        if name not in ("of_log", "heteroskedastic", "heteroskedastic_prior"):  # which k_fold_cv can fit again
             assert stata.call("cv", model=model, options="k_folds(2)").rc == (0 if again else 198)
 
 
@@ -200,6 +202,23 @@ def test_models_of_the_logarithm_of_the_response(stata, tmp_path):
     assert [row[names.index(name)] for name in ("k", "nu", "q", "num_trees", "oos_error", "alpha") for row in stats] == want["tuned.stats"]
     stata.set_data({name: values[:9] for name, values in DATA.items()})
     assert predicted(stata, "bartmachine", "mean") == want["tuned.mean"]
+    # with noise that depends on the predictors
+    stata.set_data(with_folds)
+    noise = "heteroskedastic num_variance_trees(5) loss_function(log_density)"
+    stata.ok("cv", model="plain", options=f"folds_vec(fold) generate(oof) pointwise_log_density(ld) response_transform(log) {noise} nolog")
+    assert stata.column("oof1") == want["cv_hetero.y_hat"] and stata.column("ld1") == want["cv_hetero.pointwise_log_density"]
+    errors, _, names = stata.matrix("m_errors")
+    assert {f"cv_hetero.{name}": [value] for name, value in zip(names, errors[0])} == {
+        key: v for key, v in want.items() if key.startswith("cv_hetero.") and key not in ("cv_hetero.y_hat", "cv_hetero.pointwise_log_density")}
+    result = stata.ok("fit_cv", depvar="time", indepvars="x1 x2 g", factorvars="g",
+                      options="num_trees_cvs(5 10) k_cvs(2 3) nu_q_cvs(3 0.9) heteroskedastic_cvs(0 1) num_variance_trees(5) folds_vec(fold) response_transform(log) "
+                              "num_burn_in(50) num_samples(100) num_chains(2) seed(7) nolog")
+    stats, _, names = stata.matrix("m_cv_stats")
+    columns = ("k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic")
+    assert [row[names.index(name)] for name in columns for row in stats] == want["tuned_hetero.stats"]
+    assert ("heteroskedastic" in result.macros["best_options"].split()) == (want["tuned_hetero.stats"][6 * len(stats)] == 1)
+    stata.set_data({name: values[:9] for name, values in DATA.items()})
+    assert predicted(stata, "bartmachine", "mean") == want["tuned_hetero.mean"]
 
     # the residuals are those of the logarithm, and the check still sees that the data changed
     stata.set_data(DATA)
@@ -273,6 +292,8 @@ def test_refusals_and_stopping(stata):
     refused("ordinal ordinal_link(cloglog) linear_covariates(x2)", "", depvar="level")
     refused("ordinal_link(probit)", "needs option ordinal")
     refused("num_variance_trees(5)", "needs option heteroskedastic")
+    refused("variance_prior_sd(0.5)", "needs option heteroskedastic")
+    refused("heteroskedastic variance_prior_sd(11)", "between 0.01 and 10")
     refused("heteroskedastic array(2)", "not allowed")
     assert host.model_names() == set()
     stata.state.polls, stata.state.break_at_poll = 0, 3

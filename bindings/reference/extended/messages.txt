@@ -1,5 +1,5 @@
 == mixed.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = 80 and p = 1 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
@@ -19,7 +19,7 @@ p-val for zero-mean noise: 0.99111
 held-out error: summary(model, new_data = , new_y = )
 
 == mixed.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = unknown (loaded from a model file) and p = 1 
 built on 2 chains, 10 trees, 100 post. samples 
@@ -31,7 +31,7 @@ no in-sample information available (a model file does not keep it)
 held-out error: summary(model, new_data = , new_y = )
 
 == mixed_class.fit
-bartMachine v2.3.1 for classification
+bartMachine v2.4.0 for classification
 
 k sampled: posterior mean 2.93, 95% interval 2.05 to 4.23
 training data size: n = 80 and p = 2 
@@ -49,7 +49,7 @@ use errors       0.238         NaN        0.238
 held-out error: summary(model, new_data = , new_y = )
 
 == mixed_class.loaded
-bartMachine v2.3.1 for classification
+bartMachine v2.4.0 for classification
 
 training data size: n = unknown (loaded from a model file) and p = 2 
 built on 2 chains, 10 trees, 100 post. samples 
@@ -61,7 +61,7 @@ no in-sample information available (a model file does not keep it)
 held-out error: summary(model, new_data = , new_y = )
 
 == censored.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = 80 and p = 5 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
@@ -79,7 +79,7 @@ p-val for shapiro-wilk test of normality of residuals: 0.0156
 p-val for zero-mean noise: 0.04938 
 
 == censored.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = unknown (loaded from a model file) and p = 5 
 built on 2 chains, 10 trees, 100 post. samples 
@@ -89,7 +89,7 @@ split R-hat for f(x): NA (a loaded model has no training data)
 no in-sample information available (a model file does not keep it)
 
 == interval.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = 80 and p = 4 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
@@ -107,7 +107,7 @@ p-val for shapiro-wilk test of normality of residuals: 0.00152
 p-val for zero-mean noise: 0.29414 
 
 == interval.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = unknown (loaded from a model file) and p = 4 
 built on 2 chains, 10 trees, 100 post. samples 
@@ -117,7 +117,7 @@ split R-hat for f(x): NA (a loaded model has no training data)
 no in-sample information available (a model file does not keep it)
 
 == ordinal.fit
-bartMachine v2.3.1 for ordinal
+bartMachine v2.4.0 for ordinal
 
 training data size: n = 80 and p = 4 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
@@ -127,7 +127,7 @@ in-sample misclassification error (most probable level): 0.3875
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == ordinal.loaded
-bartMachine v2.3.1 for ordinal
+bartMachine v2.4.0 for ordinal
 
 training data size: n = unknown (loaded from a model file) and p = 4 
 built on 2 chains, 10 trees, 100 post. samples 
@@ -135,7 +135,7 @@ built on 2 chains, 10 trees, 100 post. samples
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == ordinal_cloglog.fit
-bartMachine v2.3.1 for ordinal
+bartMachine v2.4.0 for ordinal
 
 training data size: n = 80 and p = 5 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
@@ -145,7 +145,7 @@ in-sample misclassification error (most probable level): 0.375
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == ordinal_cloglog.loaded
-bartMachine v2.3.1 for ordinal
+bartMachine v2.4.0 for ordinal
 
 training data size: n = unknown (loaded from a model file) and p = 5 
 built on 2 chains, 10 trees, 100 post. samples 
@@ -153,7 +153,7 @@ built on 2 chains, 10 trees, 100 post. samples
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == heteroskedastic.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = 80 and p = 5 
 built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
@@ -170,10 +170,10 @@ in-sample statistics:
 p-val for shapiro-wilk test of normality of residuals: 0.00153 
 p-val for zero-mean noise: 0.85042 
 
-held-out error: summary(model, new_data = , new_y = )
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == heteroskedastic.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = unknown (loaded from a model file) and p = 5 
 built on 2 chains, 10 trees, 100 post. samples 
@@ -182,10 +182,44 @@ split R-hat for f(x): NA (a loaded model has no training data)
 
 no in-sample information available (a model file does not keep it)
 
-held-out error: summary(model, new_data = , new_y = )
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
+
+== heteroskedastic_prior.fit
+bartMachine v2.4.0 for regression
+
+Prior of the noise: standard deviation of log s^2(x) = 0.5 
+training data size: n = 80 and p = 5 
+built in <time> secs on 2 cores, 2 chains, 10 trees, 50 burn-in and 100 post. samples 
+
+sigsq est for y beforehand: 0.664 
+avg sigsq estimate after burn-in: 16.45519 
+split R-hat for f(x), largest of 50 training rows: 1.468 (2 chains)  > 1.01, common for BART: see bart_machine_convergence_diagnostics() and the held-out error 
+
+in-sample statistics:
+ L1 = 51.26 
+ L2 = 42.67 
+ rmse = 0.73 
+ Pseudo-Rsq = 0.5195
+p-val for shapiro-wilk test of normality of residuals: 0.00529 
+p-val for zero-mean noise: 0.94397 
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
+
+== heteroskedastic_prior.loaded
+bartMachine v2.4.0 for regression
+
+Prior of the noise: standard deviation of log s^2(x) = 0.5 
+training data size: n = unknown (loaded from a model file) and p = 5 
+built on 2 chains, 10 trees, 100 post. samples 
+avg sigsq estimate after burn-in: 16.45519 
+split R-hat for f(x): NA (a loaded model has no training data) 
+
+no in-sample information available (a model file does not keep it)
+
+held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == of_log.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)
 training data size: n = 80 and p = 5 
@@ -206,7 +240,7 @@ p-val for zero-mean noise: 0.87893
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == of_log.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)
 training data size: n = unknown (loaded from a model file) and p = 5 
@@ -219,7 +253,7 @@ no in-sample information available (a model file does not keep it)
 held-out error: summary(model, new_data = , new_y = ), or k_fold_cv()
 
 == of_log_mixed.fit
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)
 training data size: n = 80 and p = 1 
@@ -240,7 +274,7 @@ p-val for zero-mean noise: 0.939
 held-out error: summary(model, new_data = , new_y = )
 
 == of_log_mixed.loaded
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)
 training data size: n = unknown (loaded from a model file) and p = 1 

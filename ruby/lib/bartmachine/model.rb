@@ -96,6 +96,7 @@ module BartMachine
   class Model
     include Diagnosable
     include Checkable
+    include ModelCheckable
     include Broom
 
     # @private
@@ -387,6 +388,8 @@ module BartMachine
       y = classification? ? Broom.codes(new_y, classes) : new_y.to_a.map { |v| Float(v) }
       @core.held_out_errors(*table(new_data), y.pack("d*"), Float(prob_rule_class), BartMachine.threads(num_threads))
     end
+
+    def labels_by_code = classification? ? (classes || [0, 1]) : nil
 
     def table(x, verbose = false)
       data = Data.new_data(x, @core.columns)

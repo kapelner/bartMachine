@@ -40,6 +40,10 @@ usage: scripts/dev/run <task> [arguments]
   vignettes LANG...|all       each language's vignette end to end, as language-vignettes.yml runs them (python javascript
                               matlab java ruby csharp rust go php stata erlang swift), from a copy, numbers compared with
                               R's (scripts/dev/vignettes.sh); missing toolchains are skipped
+  clean-tmp [--delete] [--hours N]
+                              list, or with --delete remove, what tests and builds left in /tmp: only folders with automatic
+                              temp names that nothing changed for N hours (default 12) and no program uses
+                              (scripts/dev/clean_tmp.py). --delete works only outside of a sandbox
 EOF
 }
 
@@ -67,7 +71,7 @@ case "$task" in
     cd "$root" || exit 1
     failed=""
     for c in scripts/check_core_no_rcpp.py scripts/check_cpp_safety.py scripts/check_thread_determinism.py \
-             scripts/check_interrupts.py scripts/check_r_reductions.py scripts/check_parity.py scripts/test_checks.py; do
+             scripts/check_interrupts.py scripts/check_r_reductions.py scripts/check_parity.py scripts/test_checks.py scripts/test_clean_tmp.py; do
       [ -f "$c" ] || continue
       python3 "$c" || failed="$failed $(basename "$c")"
     done
@@ -186,6 +190,9 @@ case "$task" in
 
   vignettes)
     "$dev/vignettes.sh" "$@" ;;
+
+  clean-tmp)
+    python3 "$dev/clean_tmp.py" "$@" ;;
 
   ""|-h|--help|help) usage ;;
   *) echo "unknown task: $task" >&2; usage >&2; exit 2 ;;

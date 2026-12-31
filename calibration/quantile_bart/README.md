@@ -67,3 +67,4 @@ their normal errors. Coverage is of 95% credible intervals of the quantile, on a
   caller gives is always used. The evidence for it is this one simulation. The check loss of `k_fold_cv(quantile = ...)` compares other values.
 
 The correction of the posterior variance of Yang, Wang and He (2016) was tried on these intervals and does not repair them: [`interval_correction/`](interval_correction/README.md).
+Refits to resampled records were tried too: they raise the coverage at the 0.95 quantile from 0.71-0.81 to 0.80-0.92, not to 0.95, at the cost of 50 to 100 fits: [`bootstrap/`](bootstrap/README.md).

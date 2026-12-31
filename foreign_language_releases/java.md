@@ -59,7 +59,7 @@ and continue with step 5. The tag is pushed in either case.
 
 ## Explanations
 
-Coordinates: `io.github.kapelner:bartmachine:2.3.0`. Checked on 2026-12-18 against Sonatype's documentation (links below). "Not checked" marks what
+Coordinates: `io.github.kapelner:bartmachine:2.4.0`. Checked on 2026-12-18 against Sonatype's documentation (links below). "Not checked" marks what
 I could not verify.
 
 ### What the script does
@@ -143,7 +143,7 @@ Only `linux-x86_64` was built and tested here.
 - Until you press Publish nothing is public, so a deployment waiting as "Validated" is the dry run with the real registry.
   ([publishing with Maven](https://central.sonatype.org/publish/publish-portal-maven/); the plugin does not work with Maven 4.)
 - A test registry: Central has none, but **snapshots** work as one. Enable them for the namespace
-  (<https://central.sonatype.com/publishing/namespaces> > "Enable SNAPSHOTs"), set the version to `2.3.0-SNAPSHOT`, and `mvn deploy`. Snapshots
+  (<https://central.sonatype.com/publishing/namespaces> > "Enable SNAPSHOTs"), set the version to `2.4.0-SNAPSHOT`, and `mvn deploy`. Snapshots
   are not validated, can be overwritten, and are removed after about 90 days.
   ([snapshots](https://central.sonatype.org/publish/publish-portal-snapshots/))
 
@@ -164,6 +164,6 @@ verify against a key on a key server, and checksums. A failure is shown under "V
 
 - Raise the patch of `<version>` in the POM (the major.minor is the engine's: `scripts/sync_version.py` sets it from
   `R/DESCRIPTION`), add to `CHANGELOG.md`, run the script, tag, Publish.
-- **A published version cannot be changed or deleted**: "No" is Central's answer. Publish a fixed version (`2.3.1`) and say in the changelog
+- **A published version cannot be changed or deleted**: "No" is Central's answer. Publish a fixed version (`2.4.1`) and say in the changelog
   that the bad one should not be used. ([FAQ](https://central.sonatype.org/faq/can-i-change-a-component/))
 - A deployment that is validated but not yet published can be dropped, in the portal or through the API.

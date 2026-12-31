@@ -4,7 +4,15 @@
 \alias{k_fold_cv}
 \title{Estimate Out-of-sample Error with K-fold Cross validation}
 \usage{
-k_fold_cv(X, y, ..., k_folds = 5, folds_vec = NULL, verbose = FALSE)
+k_fold_cv(
+  X,
+  y,
+  ...,
+  k_folds = 5,
+  folds_vec = NULL,
+  verbose = FALSE,
+  loss_function = NULL
+)
 }
 \arguments{
 \item{X}{Data frame of predictors. Factors are automatically converted to dummies internally.}
@@ -21,6 +29,9 @@ Write its name, as that of every argument after \code{y}: \code{k} is the prior'
 \item{folds_vec}{An integer vector of indices specifying which fold each observation belongs to.}
 
 \item{verbose}{Prints information about progress of the algorithm to the screen.}
+
+\item{loss_function}{For regression: \code{"log_density"} returns the log predictive densities of the held-out responses too, which judge the whole predictive
+distribution and not only its mean (see \code{\link{bartMachineCV}}). Default is \code{NULL}, the same as \code{"rmse"}: only the errors of the predictions.}
 }
 \value{
 For regression models, a list with the following components is returned:
@@ -29,6 +40,14 @@ For regression models, a list with the following components is returned:
   \item{L2_err}{Aggregate L1 error across the folds.}
   \item{rmse}{Aggregate RMSE across the folds.}
   \item{folds}{Vector of indices specifying which fold each observation belonged to.}
+
+With \code{loss_function = "log_density"} also \code{log_density}, the mean over the observations of the out-of-fold log predictive density of the response, on the
+scale of \code{y} (larger is better; \code{\link{bartMachineCV}} minimizes its negative), and \code{pointwise_log_density}, that of each observation. With the same
+\code{seed}, folds and settings they are the numbers that \code{\link{log_predictive_density}} computes for a built model. The seeds of the folds' models are then
+those of that function, so the predictions differ from those without the argument as two seeds do. (With \code{response_transform = "log"} the
+models are those without the argument, and the numbers of \code{log_predictive_density()} come from other seeds.)
+
+Models with \code{heteroskedastic = TRUE} (in \code{\dots}, with \code{num_variance_trees} and \code{variance_prior_sd} if wanted) are cross-validated like others; the hyperparameters \code{nu} and \code{q} have no effect on them.
 
 With \code{quantile} (see the section ``Quantile regression'' in \code{\link{bartMachine}}), \code{y_hat} is the quantile and the errors are, instead of these three,
 \code{check_loss} (the mean check loss), \code{PseudoR1} (1 minus its ratio to that of the best constant) and \code{share_below} (the share of the

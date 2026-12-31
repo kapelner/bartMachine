@@ -74,29 +74,34 @@ The commands have the names of R's functions, without a prefix; the one that fit
 | `linearity_test` | whether the response is linear in the predictors (R's `linearity_test()`) |
 | `bart_machine_convergence` | R's `bart_machine_convergence_diagnostics()`, printed as R prints it |
 | `check_assumption error_normality\|homoskedasticity\|independence` | R's `check_assumption_*()`: tests of the assumptions about the noise; the first two draw R's plot of the residuals (`noplot`: they do not) |
+| `check_calibration`, `log_predictive_density`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation` | R's checks of a fitted model, with its numbers, text and plots (`noplot`: without); `check_calibration y if !train` checks new data. All are in `help check_calibration` |
 | `bartmachine_summary` | the numbers of R's `summary()` and `glance()` in `r()`, and `r(tidy)`, R's `tidy()` |
 | `extract_raw_node_data`, `node_prediction_training_data`, `get_projection_weights` | the nodes of the trees of a posterior sample, the leaves that observations reach and share, the projection weights of the training observations |
 | `dummify_data predictors, generate(stub)` | the model matrix that the trees split on (R's `dummify_data()`) |
 | `k_fold_cv` | cross-validation over a grid of hyperparameters (R's `k_fold_cv()` at every point) |
-| `bart_machine_cv depvar predictors` | the model with the best hyperparameters, over a grid or by a search (R's `bartMachineCV()`): `e(cv_stats)`, `e(cv_trials)` |
+| `bart_machine_cv depvar predictors` | the model with the best hyperparameters, over a grid or by a search (R's `bartMachineCV()`), also with `sample_k_cvs()`, `sparse_cvs()` and `heteroskedastic_cvs()`: `e(cv_stats)`, `e(cv_trials)` |
 | `rmse_by_num_trees` | RMSE by number of trees |
 | `bart_predict_for_test_data` | predictions of test data and their errors as R computes them, or the errors of given predictions (L1, L2, RMSE, pseudo R²; misclassification, Brier score, log loss) |
 | `plot_convergence_diagnostics`, `plot_y_vs_yhat` | how the sampler went; fitted against actual values |
 | `bartmachine_graph kind` | the other graphs of the R package: `sigsqs`, and the results of the commands above, by the name of the command: `investigate_var_importance`, `interaction_investigator`, `rmse_by_num_trees`, `cov_importance_test`, `var_selection_by_permute` |
+| `get_error_density` | the density of the errors of a model with `nonparametric_errors` |
 | `get_sigsqs`, `get_var_counts_over_chain`, `get_linear_part`, `get_cutpoints` | the posterior draws of sigma^2, of the counts of splits or of trees, of the linear part and the random intercepts, and of the cutpoints, as a CSV file |
 | `bartmachine_draws` | the draws of the concentration of the sparse prior, or of average effects, as a CSV file |
 | `bart_machine_build_info` | whether the installation works, and how the engine was compiled |
 | `set_bart_machine_gpu`, `bart_machine_gpu_status`, `bart_machine_gpu_devices` | prediction on a GPU: `auto`, `off` or a vendor; what is used, or why it is the CPU; the GPUs of this computer |
 | `bart_machine_save`, `bart_machine_load` | models in files that every language of bartMachine reads |
 | `bartmachine_drop` | frees models |
+| `bart_machine ..., nowait`, `bart_machine_progress`, `bart_machine_stop`, `bart_machine_wait` | a model built in the background (R's `wait = FALSE`): how far it is, its early end with the draws that there are, and the wait for it, which makes it the current model |
 | `bart_machine depvar predictors, classification` with three or more values | a model of three or more classes (`multiclass_method()`, `class_order()`, `reference_class()`); `predict p1 p2 p3, pr` and `predict c, class` |
 | `bart_machine_causal depvar treatvar covariates` | causal effects of a binary treatment (R's `bart_machine_causal()`): `e(estimates)`; `predict`: `cate`, `credible`, `mu0`, `mu1` |
 | `bart_machine_survival timevar eventvar covariates` | discrete-time survival (R's `bart_machine_survival()`): `e(times)`; `predict`: `rmst`, `credible`, `median`, `survival(#)` |
 | `bart_machine_competing_risks timevar eventvar covariates` | competing risks (R's `bart_machine_competing_risks()`), with the predictions of survival and `incidence(#)` with `cause(#)`, the cumulative incidence |
 | `bart_machine_hurdle depvar covariates` | a two-part model of a response with zeros (R's `bart_machine_hurdle()`); `predict`: `mean`, `credible`, `prediction`, `probzero`, `positive` |
+| `bart_machine_count depvar covariates, exposure() family()` | Poisson and negative binomial counts (R's `bart_machine_count()`); `predict`: `mean`, `credible`, `prediction`, `probzero`, `draws`, with `exposure()` |
 | `bart_machine_recurrent timevar eventvar covariates, id()` | recurrent events (R's `bart_machine_recurrent()`), an observation per event and one at the end of the follow-up; `predict`: `expected`, `credible`; `bartmachine_records` writes the intensities by subject and time |
 | `bart_machine_bcf depvar treatvar covariates` | Bayesian causal forests (R's `bart_machine_bcf()`): `e(estimates)`; `predict` as after `bart_machine_causal` |
 | `bart_machine depvar predictors, linear_covariates() random_intercepts() censored() y_upper() heteroskedastic ordinal` | a linear part, random intercepts, censored and ordinal responses, unequal variances; `predict` also has `sd` and, for an ordinal response, a probability per category |
+| `bart_machine depvar predictors, quantile(p) linear_covariates() random_intercepts()` | a regression of the `p` quantile of the response instead of its mean; `predict` and `credible` are of it, there are no prediction intervals, and `bart_predict_for_test_data` and `k_fold_cv` give the check loss |
 | `bart_machine_cv depvar predictors, ordinal` | an ordinal model tuned by the ranked probability score; `k_fold_cv`, `cov_importance_test`, `pd_plot`, the importance and the selection commands work after it |
 | `bartmachine_curves` | survival curves, cumulative incidences, median and restricted mean survival times, after `bart_machine_survival` and `bart_machine_competing_risks` |
 | `bart_machine_aft_survival, times()` | survival curves of a censored model (R's `bart_machine_aft_survival()`) |
@@ -104,7 +109,7 @@ The commands have the names of R's functions, without a prefix; the one that fit
 
 The guide is the help file, `help bartmachine` ([bartmachine.sthlp](bartmachine.sthlp)): the commands, a worked regression with
 intervals and checks of convergence, classification, missing values, importance and selection, cross-validation, partial dependence, saving and
-sharing models, and how to cite. Each command has a help file; that of `bart_machine` has the options of the models. [bartmachine_example.do](bartmachine_example.do) runs every
+sharing models, and how to cite. Every command has its help, some a topic with others (the overview links them all): Stata installs at most 100 files of a package; that of `bart_machine` has the options of the models. [bartmachine_example.do](bartmachine_example.do) runs every
 command on the automobile data. The vignette of R's package, with R's data, settings and seeds, is
 `help bartmachine_vignette` ([bartmachine_vignette.sthlp](bartmachine_vignette.sthlp)) with [bartmachine_vignette.do](bartmachine_vignette.do);
 its outputs come from the plugin run without Stata, and its theory is in [bartmachine_vignette_theory.md](bartmachine_vignette_theory.md).
@@ -177,7 +182,7 @@ R's summary, exactly), the models built on the fits, what only a plugin has to s
 
 ## Releasing
 
-A release is a tag `stata-v<version>` (this one: `stata-v2.3.1-beta`). It starts `.github/workflows/release-stata.yml`, which builds the plugin for the
+A release is a tag `stata-v<version>` (this one: `stata-v2.4.0-beta`). It starts `.github/workflows/release-stata.yml`, which builds the plugin for the
 four platforms, tests each, and puts the folder that `net install` reads on the branch `stata-net` and on the GitHub release. See
 [foreign_language_releases/stata.md](../foreign_language_releases/stata.md). Before the tag: `scripts/sync_version.py` writes the version, and the date in
 `bartmachine.pkg` and `CHANGELOG.md` are set by hand.

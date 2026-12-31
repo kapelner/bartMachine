@@ -14,6 +14,10 @@
 
 namespace bart {
 
+// Augmentation::variance_prior_sd
+constexpr double DEFAULT_VARIANCE_PRIOR_SD = 1.5, SMALLEST_VARIANCE_PRIOR_SD = 0.01, LARGEST_VARIANCE_PRIOR_SD = 10;
+inline bool variance_prior_sd_in_range(double d) { return d >= SMALLEST_VARIANCE_PRIOR_SD && d <= LARGEST_VARIANCE_PRIOR_SD; }  // false for NaN
+
 // The additions to the sampler of version 2.3.0: Gibbs steps besides the trees, and a second forest. Each is off while its data are empty, and a
 // model without any of them runs exactly as before (it has no extension). On the scale of the transformed response (or of the latent variable of
 // probit models) the model is
@@ -49,10 +53,13 @@ struct Augmentation {
   int ordinal_link = 0;
   double cloglog_prior_sd = 1.5;
   // heteroskedastic BART: the number of trees of the variance forest (0: none). Each exp(leaf value) ~ InvGamma(m / d^2 + 1/2, m / d^2), d =
-  // variance_prior_sd, so that log s^2(x) has the prior mean about log sigma_0^2 and the standard deviation about d (as stochtree's variance forest).
+  // variance_prior_sd, so that log s^2(x) has the prior mean about log sigma_0^2 and the standard deviation about d (as stochtree's variance forest) for any
+  // number of trees m (within 2% if m >= 2 d^2, else less than d: for m = 1 and d = 1.5 it is 1.34). s(x) is then a priori with a probability of about 95% between
+  // sigma_0 / exp(d) and sigma_0 exp(d): as log s(x) has the standard deviation d / 2, two of them are d. d must be in the range below: with smaller values the
+  // likelihoods of the leaves lose their digits (and the variance is constant in effect), larger ones are no prior.
   // sigma_0^2: variance_base, NaN: the prior estimate of sigma^2 (Response::sample_var_y)
   int variance_trees = 0;
-  double variance_prior_sd = 1.5;
+  double variance_prior_sd = DEFAULT_VARIANCE_PRIOR_SD;
   double variance_base = NaN;
   // Bayesian causal forests (regression): the treatment of every record (empty: none), and the settings of the forest h
   std::vector<double> treatment;
@@ -65,7 +72,9 @@ struct Augmentation {
   // nonparametric errors (bart_dpm.h): regression, with a linear part or without; the trees then see y* less the mean of the record's cluster, with the
   // weight 1 / its variance, sigma^2 being fixed at 1
   ErrorPrior errors;
-  // for checks of the sampler: fixed weights of the records (record i has the variance sigma^2 / w_i), and a fixed sigma^2 (NaN: sampled)
+  // for checks of the sampler: fixed weights of the records (record i has the variance sigma^2 / w_i, and tells nothing if w_i = 0), and a fixed sigma^2 (NaN:
+  // sampled). sigma^2 is the variance at weight 1. What is estimated from the response ignores the weights: its range, and unless they are given
+  // Settings::sample_var_y, Settings::leaf_var_rate and group_var_rate. The latent responses of classification ignore them too: weights are for regression.
   std::vector<double> weights;
   double fixed_sigsq = NaN;
 
@@ -142,8 +151,10 @@ AugmentedPlan plan_augmented_model(const ModelSpec& spec, Augmentation a, int n,
 // Builds a model with additions: standardizes the linear covariates, sets sigma_0^2 of a variance forest to the prior estimate of sigma^2 if it is not
 // given, makes the 0 / 1 response of an ordinal model from its levels, and samples. With in_sample_rows (the training rows, n x p column-major, as the
 // Predictors may not keep their values), result.in_sample_mean is the posterior mean of augmented_posterior there (groups as given).
+// stop and built: as for build_model(); a model without samples has an empty result and no fit.
 AugmentedModel build_augmented_model(const ModelSpec& spec, Augmentation a, std::shared_ptr<const Predictors> x, std::vector<double> y,
-                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices);
+                                     const double* in_sample_rows, int num_threads, const std::function<void(const std::vector<int>&)>& between_slices,
+                                     const std::atomic<bool>* stop = nullptr, ModelSpec* built = nullptr);
 
 // The posterior at n rows of a model with additions
 struct AugmentedPosterior {

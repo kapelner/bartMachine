@@ -22,6 +22,7 @@
 #' @param conf_level The posterior probability of the intervals.
 #' @param ... Arguments of \code{\link{bartMachine}} for both models, as listed in \code{\link{bart_machine_causal}};
 #'   \code{cov_prior_vec} and \code{interaction_constraints} apply to both, which have only the covariates' columns.
+#' @param wait If \code{FALSE}, the function returns at once and the models are built in the background: see \code{\link{bart_machine_progress}}.
 #'
 #' @return An object of class \code{bartMachineHurdle}: a list with the engine's models \code{zero_model} (classification of \eqn{y > 0}) and
 #'   \code{positive_model} (regression of the positive part), their \code{features}, and the data and settings. See
@@ -41,16 +42,19 @@
 #' head(predict(hurdle, X)$summary)
 #' }
 #' @export
-bart_machine_hurdle = function(X, y, log_transform = TRUE, conf_level = 0.95, ...){
+bart_machine_hurdle = function(X, y, log_transform = TRUE, conf_level = 0.95, ..., wait = TRUE){
+	assert_flag(wait)
 	settings = wrapper_settings(list(...), X)
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)
 	assert_numeric(y, lower = 0, finite = TRUE, any.missing = FALSE, len = nrow(X))
 	assert_flag(log_transform)
 	assert_number(conf_level, lower = 0, upper = 1)
-	fit = bart_hurdle_fit_cpp(columns, nrow(X), as.numeric(y), settings$options, settings$prior, log_transform, as.integer(bart_machine_num_cores()))
-	structure(list(zero_model = fit$zero_model, positive_model = fit$positive_model, features = fit$features, log_transform = log_transform,
-		X = X, y = y, conf_level = conf_level, seed = settings$arguments$seed, settings = settings$arguments, num_rows = length(y),
+	fit = bart_hurdle_fit_cpp(columns, nrow(X), as.numeric(y), settings$options, settings$prior, log_transform, as.integer(bart_machine_num_cores()),
+		background = !wait)
+	complete = function(fit, built) structure(list(zero_model = fit$zero_model, positive_model = fit$positive_model, features = fit$features, log_transform = log_transform,
+		X = X, y = y, conf_level = conf_level, seed = settings$arguments$seed, settings = settings_as_built(settings$arguments, built), num_rows = length(y),
 		num_zeros = sum(y == 0)), class = "bartMachineHurdle") #same bits: a count, exact
+	complete_or_background(wait, fit, complete, models = c("zero", "positive"), work = c(length(y), sum(y > 0))) #same bits: a count, exact
 }
 
 #' Predictions of a Two-Part (Hurdle) Model

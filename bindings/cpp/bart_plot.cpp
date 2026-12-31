@@ -281,6 +281,8 @@ const char* name_of(Shape s) {
       return "cross";
     case Shape::star:
       return "star";
+    case Shape::none:
+      return "none";
     default:
       return "circle";
   }
@@ -304,6 +306,8 @@ const char* name_of(Layer::Kind k) {
       return "errorbars";
     case Layer::Kind::ribbon:
       return "ribbon";
+    case Layer::Kind::texts:
+      return "texts";
     default:
       return "points";
   }
@@ -350,7 +354,8 @@ class Canvas {
   }
 
   // a line of the given width, with round ends; dash: lengths of on and off, 0 for a solid line
-  void segment(double x0, double y0, double x1, double y1, double width, std::uint32_t color, double alpha = 1, double dash = 0) {
+  // done: the length of the line before this segment, so that its dashes go on
+  void segment(double x0, double y0, double x1, double y1, double width, std::uint32_t color, double alpha = 1, double dash = 0, double done = 0) {
     if (!std::isfinite(x0 + y0 + x1 + y1)) {
       return;
     }
@@ -362,7 +367,7 @@ class Canvas {
       for (int x = std::max(bx0, static_cast<int>(clip_.x0)); x <= std::min(bx1, static_cast<int>(clip_.x1)); x++) {
         const double px = x + 0.5 - x0, py = y + 0.5 - y0;
         const double t = length > 0 ? std::clamp((px * dx + py * dy) / (length * length), 0.0, 1.0) : 0;
-        if (dash > 0 && std::fmod(t * length, 2 * dash) > dash) {
+        if (dash > 0 && std::fmod(done + t * length, 2 * dash) > dash) {
           continue;
         }
         const double d = std::hypot(px - t * dx, py - t * dy);
@@ -407,6 +412,8 @@ class Canvas {
         segment(cx - d, cy + d, cx + d, cy - d, w, color, alpha);
         break;
       }
+      case Shape::none:
+        break;
     }
   }
 
@@ -616,6 +623,9 @@ void limits_of(const Panel& p, double& x0, double& x1, double& y0, double& y1) {
   if (!y.ok()) {
     y.lo = 0, y.hi = 1;
   }
+  if (!p.y_categories.empty()) {
+    y.lo = 1, y.hi = static_cast<double>(p.y_categories.size());
+  }
   if (!p.categories.empty()) {
     x0 = 0.4;
     x1 = static_cast<double>(p.categories.size()) + 0.6;
@@ -625,8 +635,8 @@ void limits_of(const Panel& p, double& x0, double& x1, double& y0, double& y1) {
     x1 = x.hi + d;
   }
   const double d = y.hi > y.lo ? (y.hi - y.lo) * 0.05 : std::max(std::abs(y.lo), 1.0) * 0.05;
-  y0 = y.lo - d;
-  y1 = y.hi + d;
+  y0 = y.lo - (p.y_categories.empty() ? d : 0.6);
+  y1 = y.hi + (p.y_categories.empty() ? d : 0.6);
 }
 
 constexpr std::uint32_t PANEL_GRAY = 0xEBEBEB, GRID_MINIMAL = 0xEBEBEB, AXIS_TEXT = 0x4D4D4D, TICK = 0x333333;
@@ -640,7 +650,14 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
   const double gap = 5.5 * s;
   double x0, x1, y0, y1;
   limits_of(p, x0, x1, y0, y1);
-  const std::vector<double> y_ticks = pretty(y0, y1);
+  std::vector<double> y_ticks;
+  if (p.y_categories.empty()) {
+    y_ticks = pretty(y0, y1);
+  } else {
+    for (std::size_t i = 1; i <= p.y_categories.size(); i++) {
+      y_ticks.push_back(static_cast<double>(i));
+    }
+  }
   const double y_step = y_ticks.size() > 1 ? y_ticks[1] - y_ticks[0] : 0;
   std::vector<double> x_ticks;
   double x_step = 0;
@@ -648,6 +665,14 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
     x_ticks = pretty(x0, x1);
     x_step = x_ticks.size() > 1 ? x_ticks[1] - x_ticks[0] : 0;
   }
+
+  // the lines of the label of the y axis at a tick
+  const auto y_tick_lines = [&](double t) {
+    if (!p.y_categories.empty()) {  // at most 45% of the width
+      return wrapped_lines(p.y_categories[static_cast<std::size_t>(t) - 1], 0.45 * (area.x1 - area.x0), tick_font);
+    }
+    return std::vector<std::string>{tick_label(p.y_absolute ? std::abs(t) : t, y_step)};
+  };
 
   // the space for the texts around the panel
   double top = area.y0 + gap;
@@ -665,7 +690,9 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
   double y_tick_width = 0;
   for (double t : y_ticks) {
     if (t >= y0 && t <= y1) {
-      y_tick_width = std::max(y_tick_width, Canvas::width_of(tick_label(t, y_step), tick_font));
+      for (const std::string& line : y_tick_lines(t)) {
+        y_tick_width = std::max(y_tick_width, Canvas::width_of(line, tick_font));
+      }
     }
   }
   const double label_height = label_font.ascent + label_font.descent, tick_height = tick_font.ascent + tick_font.descent;
@@ -703,7 +730,7 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
     c.rect(panel, PANEL_GRAY);
   }
   const std::uint32_t grid = p.minimal ? GRID_MINIMAL : WHITE;
-  for (std::size_t i = 0; i + 1 < y_ticks.size(); i++) {
+  for (std::size_t i = 0; p.y_categories.empty() && i + 1 < y_ticks.size(); i++) {
     const double m = (y_ticks[i] + y_ticks[i + 1]) / 2;
     if (m > y0 && m < y1) {
       c.segment(panel.x0, Y(m), panel.x1, Y(m), 0.25 * mm, grid, p.minimal ? 0.6 : 1);
@@ -737,6 +764,7 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
   for (const Layer& l : p.layers) {
     const double lw = l.size * mm;
     const double dash = l.dashed ? 4 * s : 0;
+    double done = 0;  // the length of a line so far
     switch (l.kind) {
       case Layer::Kind::points:
         for (std::size_t i = 0; i < l.x.size() && i < l.y.size(); i++) {
@@ -749,7 +777,9 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
         break;
       case Layer::Kind::line:
         for (std::size_t i = 0; i + 1 < l.x.size() && i + 1 < l.y.size(); i++) {
-          c.segment(X(l.x[i]), Y(l.y[i]), X(l.x[i + 1]), Y(l.y[i + 1]), lw, l.color, l.alpha, dash);
+          const double x0 = X(l.x[i]), y0 = Y(l.y[i]), x1 = X(l.x[i + 1]), y1 = Y(l.y[i + 1]);
+          c.segment(x0, y0, x1, y1, lw, l.color, l.alpha, dash, done);
+          done += std::isfinite(x0 + y0 + x1 + y1) ? std::hypot(x1 - x0, y1 - y0) : 0;
         }
         break;
       case Layer::Kind::hlines:
@@ -810,6 +840,15 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
           }
         }
         break;
+      case Layer::Kind::texts: {
+        const font::Size& f = Canvas::size_of(11.3 * s);  // ggplot2's size 3
+        for (std::size_t i = 0; i < l.labels.size() && i < l.x.size(); i++) {
+          if (std::isfinite(l.x[i]) && std::isfinite(l.y[i])) {
+            c.text(X(l.x[i]) - Canvas::width_of(l.labels[i], f) / 2, Y(l.y[i]) - 1.4 * (f.ascent + f.descent), l.labels[i], f, l.color);
+          }
+        }
+        break;
+      }
     }
   }
   c.no_clip();
@@ -824,8 +863,12 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
   }
   for (double t : y_ticks) {
     if (t >= y0 && t <= y1) {
-      const std::string label = tick_label(t, y_step);
-      c.text(panel.x0 - 2.75 * s - 2 * s - Canvas::width_of(label, tick_font), Y(t) - tick_height / 2, label, tick_font, AXIS_TEXT);
+      const std::vector<std::string> labels = y_tick_lines(t);
+      double y = Y(t) - tick_height * static_cast<double>(labels.size()) / 2;
+      for (const std::string& label : labels) {
+        c.text(panel.x0 - 2.75 * s - 2 * s - Canvas::width_of(label, tick_font), y, label, tick_font, AXIS_TEXT);
+        y += tick_height;
+      }
     }
   }
   double below = panel.y1 + 2.75 * s + 2 * s;
@@ -882,7 +925,7 @@ void draw_panel(Canvas& c, const Panel& p, Rect area, double s) {
       }
       const std::uint32_t color = i < p.legend.colors.size() ? p.legend.colors[i] : BLACK;
       if (p.legend.lines) {
-        c.segment(x + 2 * s, y + key / 2, x + key - 2 * s, y + key / 2, 0.8 * mm, color);
+        c.segment(x + 2 * s, y + key / 2, x + key - 2 * s, y + key / 2, 0.8 * mm, color, 1, i < p.legend.dashed.size() && p.legend.dashed[i] ? 4 * s : 0);
       }
       c.mark(x + key / 2, y + key / 2, i < p.legend.shapes.size() ? p.legend.shapes[i] : Shape::circle, 1.6 * mm, color, 1);
       c.text(x + key + 5.5 * s, y + key / 2 - tick_height / 2, p.legend.labels[i], tick_font, BLACK);
@@ -1061,7 +1104,14 @@ std::string Figure::to_json() const {
       }
       j.text(p.categories[i]);
     }
-    j.raw("],\"layers\":[");
+    if (!p.y_categories.empty()) {
+      j.raw("],\"y_categories\":[");
+      for (std::size_t i = 0; i < p.y_categories.size(); i++) {
+        j.raw(i > 0 ? "," : "");
+        j.text(p.y_categories[i]);
+      }
+    }
+    j.raw(p.y_absolute ? "],\"y_absolute\":true,\"layers\":[" : "],\"layers\":[");
     for (std::size_t i = 0; i < p.layers.size(); i++) {
       const Layer& l = p.layers[i];
       if (i > 0) {
@@ -1111,6 +1161,14 @@ std::string Figure::to_json() const {
       j.raw(l.dashed ? "true" : "false");
       j.raw(",\"bar_width\":");
       j.number(l.bar_width);
+      if (!l.labels.empty()) {
+        j.raw(",\"labels\":[");
+        for (std::size_t c = 0; c < l.labels.size(); c++) {
+          j.raw(c > 0 ? "," : "");
+          j.text(l.labels[c]);
+        }
+        j.raw("]");
+      }
       j.raw("}");
     }
     j.raw("],\"legend\":");
@@ -1132,7 +1190,7 @@ std::string Figure::to_json() const {
         j.color(i < p.legend.colors.size() ? p.legend.colors[i] : BLACK);
         j.raw(",\"shape\":");
         j.text(name_of(i < p.legend.shapes.size() ? p.legend.shapes[i] : Shape::circle));
-        j.raw("}");
+        j.raw(i < p.legend.dashed.size() && p.legend.dashed[i] ? ",\"dashed\":true}" : "}");
       }
       j.raw("]}");
     }
@@ -1714,6 +1772,396 @@ Figure permutation_test(const PermutationTest& test, bool classification, int nu
 
 Figure ordinal_permutation_test(const PermutationTest& test, const std::string& title) {
   return null_samples(test, false, 0, title, "Ranked Probability Scores");
+}
+
+// ---- The checks of models
+
+namespace {
+
+constexpr std::uint32_t GRAY50 = 0x7F7F7F, GRAY60 = 0x999999, GRAY80 = 0xCCCCCC;
+
+Layer ribbon(std::vector<double> x, std::vector<double> lower, std::vector<double> upper, std::uint32_t fill, double alpha) {
+  Layer l;
+  l.kind = Layer::Kind::ribbon;
+  l.x = std::move(x);
+  l.y = std::move(lower);
+  l.y_end = std::move(upper);
+  l.fill = fill;
+  l.alpha = alpha;
+  return l;
+}
+
+Layer segments(std::vector<double> x, std::vector<double> y, std::vector<double> x_end, std::vector<double> y_end, std::uint32_t color) {
+  Layer l;
+  l.kind = Layer::Kind::segments;
+  l.x = std::move(x);
+  l.y = std::move(y);
+  l.x_end = std::move(x_end);
+  l.y_end = std::move(y_end);
+  l.color = color;
+  return l;
+}
+
+Layer bars_at(std::vector<double> x, std::vector<double> y, double width, std::uint32_t fill, double outline_width) {
+  Layer l;
+  l.kind = Layer::Kind::bars;
+  l.x = std::move(x);
+  l.y = std::move(y);
+  l.bar_width = width;
+  l.fill = fill;
+  l.color = WHITE;
+  l.outline = true;
+  l.size = outline_width;
+  return l;
+}
+
+// geom_step(): from each point to the right, then up or down to the next
+Layer steps(const std::vector<double>& x, const std::vector<double>& y, std::uint32_t color) {
+  std::vector<double> a, b;
+  for (std::size_t i = 0; i < x.size(); i++) {
+    if (i > 0) {
+      a.push_back(x[i]);
+      b.push_back(y[i - 1]);
+    }
+    a.push_back(x[i]);
+    b.push_back(y[i]);
+  }
+  return line(std::move(a), std::move(b), color);
+}
+
+std::string percent(double conf_level) { return internal::r_format({100 * conf_level}, 7)[0]; }
+
+// format(round(p, 3), trim = TRUE)
+std::vector<std::string> short_p_values(const std::vector<double>& p) {
+  std::vector<double> r;
+  for (const double v : p) {
+    r.push_back(std::isnan(v) ? v : internal::round_share(v));
+  }
+  std::vector<std::string> out = internal::r_format(r, 7);
+  for (std::string& s : out) {
+    s.erase(0, s.find_first_not_of(' '));
+  }
+  return out;
+}
+
+void same_sizes(std::initializer_list<std::size_t> sizes) {
+  for (const std::size_t s : sizes) {
+    require(s == *sizes.begin() && s > 0, "the columns of the table must have the same length, and at least one row");
+  }
+}
+
+// The panels of a facet_wrap(): the title above the first, the label of the x axis below the last, the names as subtitles
+void as_facets(Figure& f, const std::string& title, const std::string& x_label) {
+  f.panels.front().title = title;
+  f.panels.back().x_label = x_label;
+}
+
+}  // namespace
+
+Figure probability_calibration(const std::vector<std::string>& point_level, const std::vector<double>& predicted, const std::vector<double>& observed,
+                               const std::vector<double>& lower, const std::vector<double>& upper, const std::vector<std::string>& levels, double conf_level) {
+  same_sizes({point_level.size(), predicted.size(), observed.size(), lower.size(), upper.size()});
+  require(!levels.empty(), "there are no levels");
+  Figure out;
+  for (const std::string& level : levels) {
+    std::vector<double> x, y, lo, hi;
+    for (std::size_t i = 0; i < predicted.size(); i++) {
+      if (point_level[i] == level) {
+        x.push_back(predicted[i]);
+        y.push_back(observed[i]);
+        lo.push_back(lower[i]);
+        hi.push_back(upper[i]);
+      }
+    }
+    Panel p;
+    p.x_min = p.y_min = 0;
+    p.x_max = p.y_max = 1;
+    p.y_label = "Observed Share";
+    p.subtitle = levels.size() > 1 ? level : "";
+    p.layers = {abline(0, 1, true), line(x, y, GRAY60), segments(x, lo, x, hi, BLUE), points(x, y, BLUE)};
+    out.panels.push_back(std::move(p));
+  }
+  as_facets(out, "Assessment of Calibration\nHeld-out probabilities, with " + percent(conf_level) + "% intervals",
+            levels.size() == 1 ? "Predicted Probability of \"" + levels[0] + "\"" : "Predicted Probability");
+  return out;
+}
+
+Figure predictive_calibration(const std::vector<double>& density, double density_lower, double density_upper, const std::vector<double>& level,
+                              const std::vector<double>& coverage, const std::vector<double>& lower, const std::vector<double>& upper, double conf_level) {
+  require(!density.empty(), "the histogram has no bars");
+  same_sizes({level.size(), coverage.size(), lower.size(), upper.size()});
+  const double B = static_cast<double>(density.size());
+  std::vector<double> middle;
+  for (std::size_t b = 0; b < density.size(); b++) {
+    middle.push_back((static_cast<double>(b) + 0.5) / B);
+  }
+  Panel left, right;
+  left.title = "Assessment of the Predictive Distribution\nHeld-out responses, with " + percent(conf_level) + "% bands";
+  left.x_label = "PIT";
+  left.y_label = "Density of the PIT";
+  left.layers = {bars_at(middle, density, 1 / B, GRAY70, 0.5), ribbon({0, 1}, {density_lower, density_lower}, {density_upper, density_upper}, BLUE, 0.15), abline(1, 0, true)};
+  right.x_label = "Level of the Interval";
+  right.y_label = "Share of the responses in the\ncentral interval of each level";
+  right.layers = {ribbon(level, lower, upper, BLUE, 0.15), line(level, coverage, BLUE), abline(0, 1, true)};
+  Figure out;
+  out.panels = {std::move(left), std::move(right)};
+  return out;
+}
+
+Figure posterior_predictive(const std::vector<std::string>& statistic, const std::vector<double>& observed, const std::vector<double>& p_value,
+                            const std::vector<double>& replicated) {
+  same_sizes({statistic.size(), observed.size(), p_value.size()});
+  const std::size_t S = statistic.size(), R = replicated.size() / S;
+  require(R >= 1 && replicated.size() == S * R, "replicated must be sets x statistics");
+  const std::vector<std::string> p = short_p_values(p_value);
+  Figure out;
+  for (std::size_t s = 0; s < S; s++) {
+    const double* v = replicated.data() + s * R;
+    const double lo = *std::min_element(v, v + R), hi = *std::max_element(v, v + R);
+    // R's own bars, so that a statistic whose simulated values are all equal has one too
+    const double width = hi > lo ? (hi - lo) / 30 : std::max(std::abs(v[0]), 1.0) / 50;
+    double count[30] = {};
+    for (std::size_t g = 0; g < R; g++) {
+      count[static_cast<int>(std::min(std::floor((v[g] - lo) / width), 29.0))]++;
+    }
+    std::vector<double> x, y;
+    for (int b = 0; b < 30; b++) {
+      if (count[b] > 0) {
+        x.push_back(lo + (b + 0.5) * width);
+        y.push_back(count[b]);
+      }
+    }
+    Panel panel;
+    panel.subtitle = statistic[s] + " (p = " + p[s] + ")";
+    panel.y_label = "Number of Draws";
+    panel.layers = {bars_at(x, y, width, GRAY70, 0.2), vlines({observed[s]}, BLUE, 1)};
+    out.panels.push_back(std::move(panel));
+  }
+  as_facets(out, "Posterior Predictive Checks\nSimulated values, with the observed one in blue", "Value of the Statistic");
+  return out;
+}
+
+Figure brier_scores(const std::vector<double>& time, const std::vector<double>& brier, const std::vector<double>& brier_km) {
+  same_sizes({time.size(), brier.size(), brier_km.size()});
+  Panel p;
+  p.title = "Assessment of Survival Predictions\nBrier score with censoring weights (smaller is better)";
+  p.x_label = "Time";
+  p.y_label = "Brier Score";
+  p.y_min = 0;
+  Layer km = line(time, brier_km, BLACK);
+  km.dashed = true;
+  p.layers = {line(time, brier, BLUE), km, points(time, brier, BLUE, 0.8), points(time, brier_km, BLACK, 0.8)};
+  p.legend.labels = {"model", "Kaplan-Meier"};
+  p.legend.colors = {BLUE, BLACK};
+  p.legend.lines = true;
+  p.legend.dashed = {false, true};
+  Figure out;
+  out.panels = {std::move(p)};
+  return out;
+}
+
+Figure risk_groups(const std::vector<std::string>& group, const std::vector<double>& time, const std::vector<double>& predicted, const std::vector<double>& observed,
+                   const std::vector<double>& lower, const std::vector<double>& upper, double conf_level) {
+  same_sizes({group.size(), time.size(), predicted.size(), observed.size(), lower.size(), upper.size()});
+  Range times;
+  times.add(time);
+  Figure out;
+  for (std::size_t first = 0; first < group.size();) {
+    std::size_t last = first;
+    std::vector<double> t, s, km, at, lo, hi;
+    for (; last < group.size() && group[last] == group[first]; last++) {
+      t.push_back(time[last]);
+      s.push_back(predicted[last]);
+      km.push_back(observed[last]);
+      if (!std::isnan(lower[last])) {
+        at.push_back(time[last]);
+        lo.push_back(lower[last]);
+        hi.push_back(upper[last]);
+      }
+    }
+    Panel p;
+    p.subtitle = group[first];
+    p.y_label = "Survival Probability";
+    p.x_min = times.lo;
+    p.x_max = times.hi;
+    p.y_min = 0;
+    p.y_max = 1;
+    if (!at.empty()) {
+      p.layers.push_back(ribbon(at, lo, hi, GRAY80, 1));
+    }
+    p.layers.push_back(steps(t, km, BLACK));
+    p.layers.push_back(steps(t, s, BLUE));
+    out.panels.push_back(std::move(p));
+    first = last;
+  }
+  as_facets(out, "Assessment of Survival by Risk Group\nPredicted (blue), Kaplan-Meier with " + percent(conf_level) + "% intervals", "Time");
+  return out;
+}
+
+Figure propensity_overlap(const std::vector<double>& propensity, const std::vector<double>& treatment, const std::string& source) {
+  same_sizes({propensity.size(), treatment.size()});
+  std::vector<double> middle, treated(30, 0.0), control(30, 0.0);
+  for (int b = 0; b < 30; b++) {
+    middle.push_back((b + 0.5) / 30);
+  }
+  for (std::size_t i = 0; i < propensity.size(); i++) {
+    const double b = std::min(std::floor(propensity[i] * 30), 29.0);
+    if (b >= 0) {
+      (treatment[i] == 1 ? treated : control)[static_cast<std::size_t>(b)] += treatment[i] == 1 ? 1 : -1;
+    }
+  }
+  Panel p;
+  p.title = "Assessment of Overlap\nPropensity scores " + source;
+  p.x_label = "Propensity Score";
+  p.y_label = "Number of Units";
+  p.x_min = 0;
+  p.x_max = 1;
+  p.y_absolute = true;
+  p.layers = {bars_at(middle, treated, 1.0 / 30, BLUE, 0.2), bars_at(middle, control, 1.0 / 30, GRAY60, 0.2), hlines({0}, BLACK)};
+  p.legend.labels = {"treated", "control"};
+  p.legend.colors = {BLUE, GRAY60};
+  Figure out;
+  out.panels = {std::move(p)};
+  return out;
+}
+
+Figure covariate_balance(const std::vector<std::string>& covariate, const std::vector<double>& difference, const std::vector<double>& weighted_difference,
+                         const std::string& estimand) {
+  same_sizes({covariate.size(), difference.size(), weighted_difference.size()});
+  std::vector<std::size_t> order;
+  for (std::size_t j = 0; j < covariate.size(); j++) {
+    if (!std::isnan(difference[j])) {
+      order.push_back(j);
+    }
+  }
+  require(!order.empty(), "no covariate has a standardized difference");
+  std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return std::abs(difference[a]) < std::abs(difference[b]); });
+  Panel p;
+  std::vector<double> before, after, y;
+  for (const std::size_t j : order) {
+    p.y_categories.push_back(covariate[j]);
+    y.push_back(static_cast<double>(y.size() + 1));
+    before.push_back(std::abs(difference[j]));
+    after.push_back(std::abs(weighted_difference[j]));
+  }
+  p.title = "Assessment of Balance\nCovariates before and after weighting for the " + estimand;
+  p.x_label = "Absolute Standardized Mean Difference";
+  p.x_min = 0;
+  Layer rule = vlines({0.1}, BLACK);
+  rule.dashed = true;
+  p.layers = {rule, points(before, y, GRAY50, 2, 1, Shape::open_circle), points(after, y, BLUE, 2)};
+  p.legend.labels = {"unweighted", "weighted"};
+  p.legend.colors = {GRAY50, BLUE};
+  p.legend.shapes = {Shape::open_circle, Shape::circle};
+  Figure out;
+  out.panels = {std::move(p)};
+  return out;
+}
+
+Figure confounding_sensitivity(const std::string& estimand, double bias_estimate, double bias_interval, double strength_estimate, double sd_y,
+                               const std::vector<std::string>& covariate, const std::vector<double>& difference, const std::vector<double>& effect, const std::vector<double>& bias) {
+  same_sizes({covariate.size(), difference.size(), effect.size(), bias.size()});
+  Layer known = points({}, {}, BLACK), names;
+  names.kind = Layer::Kind::texts;
+  names.color = BLACK;
+  double most = std::max(1.5 * strength_estimate, 0.1);
+  for (std::size_t j = 0; j < covariate.size(); j++) {
+    if (!std::isnan(bias[j])) {
+      known.x.push_back(std::abs(difference[j]));
+      known.y.push_back(std::abs(effect[j]));
+      names.labels.push_back(covariate[j]);
+      most = std::max({most, known.x.back(), known.y.back()});
+    }
+  }
+  most *= 1.15;
+  names.x = known.x;
+  names.y = known.y;
+  Panel p;
+  p.title = "Sensitivity of the " + estimand + " to an Unmeasured Confounder\nObserved covariates as points, by their absolute values";
+  p.x_label = "Difference between the Arms (in sd of the confounder)";
+  p.y_label = "Effect on the Response\n(in sd, per sd of the confounder)";
+  p.x_min = p.y_min = 0;
+  p.x_max = p.y_max = most;
+  p.legend.lines = true;
+  for (const bool of_interval : {false, true}) {
+    const double needed = std::abs(of_interval ? bias_interval : bias_estimate) / sd_y;
+    if (!(needed > 0)) {
+      continue;  // it is 0 already
+    }
+    Layer curve = line({}, {}, BLUE);
+    curve.dashed = of_interval;
+    for (int i = 0; i < 200; i++) {
+      const double x = most / 200 + (most - most / 200) * i / 199, y = needed / x;
+      if (y <= 3 * most) {  // the rest is far above the panel
+        curve.x.push_back(x);
+        curve.y.push_back(y);
+      }
+    }
+    p.layers.push_back(std::move(curve));
+    p.legend.labels.push_back(of_interval ? "interval reaches 0" : "estimate becomes 0");
+    p.legend.colors.push_back(BLUE);
+    p.legend.shapes.push_back(Shape::none);
+    p.legend.dashed.push_back(of_interval);
+  }
+  p.layers.push_back(std::move(known));
+  p.layers.push_back(std::move(names));
+  Figure out;
+  out.panels = {std::move(p)};
+  return out;
+}
+
+Figure error_regions(const std::vector<std::string>& region, const std::vector<double>& n, const std::vector<double>& mean_error, const std::vector<double>& lower,
+                     const std::vector<double>& upper, const std::vector<double>& p_value, double conf_level) {
+  same_sizes({region.size(), n.size(), mean_error.size(), lower.size(), upper.size(), p_value.size()});
+  const std::vector<std::string> p_text = short_p_values(p_value);
+  Panel p;
+  std::vector<double> y;
+  for (std::size_t r = region.size(); r-- > 0;) {  // the first region on top
+    p.y_categories.push_back(region[r] + "\n(n = " + std::to_string(static_cast<long long>(n[r])) + ", p = " + p_text[r] + ")");
+    y.push_back(static_cast<double>(r + 1));
+  }
+  p.title = "Assessment of Systematic Error by Region\nMean held-out errors and " + percent(conf_level) + "% intervals";
+  p.x_label = "Mean Error (response minus prediction)";
+  p.layers = {vlines({0}, BLACK), segments(lower, y, upper, y, BLUE), points(mean_error, y, BLUE)};
+  Figure out;
+  out.panels = {std::move(p)};
+  return out;
+}
+
+Figure extrapolation(const std::vector<double>& dissimilarity, const std::vector<double>& flagged, const std::vector<double>& training, double threshold) {
+  same_sizes({dissimilarity.size(), flagged.size()});
+  Panel p;
+  p.title = "Assessment of Extrapolation\n" + std::to_string(std::count(flagged.begin(), flagged.end(), 1.0)) + " of " + std::to_string(flagged.size()) +
+            " new rows are beyond the threshold";
+  p.x_label = "Dissimilarity to the Nearest Training Row";
+  p.y_label = "Share of the Rows up to It";
+  p.legend.lines = true;
+  for (const bool fresh : {false, true}) {
+    std::vector<double> x, share;
+    for (const double v : fresh ? dissimilarity : training) {
+      if (!std::isnan(v)) {
+        x.push_back(v);
+      }
+    }
+    if (x.empty()) {
+      continue;
+    }
+    std::sort(x.begin(), x.end());
+    for (std::size_t i = 0; i < x.size(); i++) {
+      share.push_back(static_cast<double>(i + 1) / static_cast<double>(x.size()));
+    }
+    const std::uint32_t color = fresh ? BLUE : GRAY50;
+    p.layers.push_back(steps(x, share, color));
+    p.layers.push_back(points(x, share, color, 0.8));
+    p.legend.labels.insert(p.legend.labels.begin(), fresh ? "new" : "training");  // in the order of the alphabet, as R's
+    p.legend.colors.insert(p.legend.colors.begin(), color);
+  }
+  Layer rule = vlines({threshold}, BLACK);
+  rule.dashed = true;
+  p.layers.push_back(std::move(rule));
+  Figure out;
+  out.panels = {std::move(p)};
+  return out;
 }
 
 Figure variable_selection(const SelectedVariables& s, int num_plot) {

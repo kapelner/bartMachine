@@ -1,11 +1,13 @@
 #include "bart_core.h"
 
 #include "bart.hpp"
+#include "bart_build.hpp"
 #include "bart_extended_models.hpp"
 #include "bart_internal.hpp"
 #include "bart_plot.hpp"
 
 #include "bart_augment.h"
+#include "bart_checks.h"
 #include "bart_diagnostics.h"
 #include "bart_gpu.h"
 #include "bart_heteroskedasticity.h"
@@ -18,17 +20,28 @@
 #include "bart_options.h"
 #include "bart_parallel.h"
 #include "bart_preprocess.h"
+#include "bart_quantile.h"
 #include "bart_refits.h"
 #include "bart_rng.h"
 #include "bart_summaries.h"
 #include "bart_wrappers.h"
 
+// ModelBuild needs threads, which WebAssembly may not have
+#if defined(BART_NO_BACKGROUND) || (defined(__EMSCRIPTEN__) && !defined(__EMSCRIPTEN_PTHREADS__))
+#define BART_HAS_BACKGROUND 0
+#else
+#define BART_HAS_BACKGROUND 1
+#include "bart_background.h"
+#endif
+
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <numeric>
+#include <optional>
 
 namespace bart {
 
@@ -96,6 +109,24 @@ bool any_missing(const std::vector<double>& x) {
   return std::any_of(x.begin(), x.end(), [](double v) { return std::isnan(v); });
 }
 
+// R's check_quantile(): whether the other options allow a quantile, if there is one
+void check_quantile(const FitOptions& o, bool of_classes, bool censored, bool heteroskedastic) {
+  if (std::isnan(o.quantile)) {
+    return;
+  }
+  require(o.quantile > 0 && o.quantile < 1, "quantile must be strictly between 0 and 1.");
+  require(!of_classes, "quantile is for regression: y must be numeric.");
+  require(!censored, "quantile does not support censored or y_upper.");
+  require(!heteroskedastic, "quantile does not support heteroskedastic = TRUE: a quantile model needs no model of the variance, as each quantile has trees of its own.");
+  require(!o.log_response, "quantile does not support response_transform = \"log\": give log(y) as the response and take exp() of the predictions and the ends of the "
+                           "credible intervals, as the quantiles of y are exp() of those of log(y).");
+  require(o.num_warm_start == 0, "quantile does not support num_warm_start.");
+}
+
+void refuse_quantile_in_cv(const FitOptions& o) {
+  require(std::isnan(o.quantile), "bartMachineCV does not support quantile models: compare settings with k_fold_cv(quantile = ...), which returns the check loss.");
+}
+
 // The data and settings of a model to build
 struct Problem {
   EngineTable table;
@@ -109,6 +140,8 @@ struct Problem {
     }
     require(y != nullptr, "there is no response");
     require(!o.log_response, "response_transform = \"log\" is for a regression by bart_machine_extended, k_fold_cv, and bart_machine_extended_cv or, where there is none, bart_machine_cv: here, give log(y) as the response");
+    internal::refuse_quantile(o);
+    internal::refuse_nonparametric_errors(o);
     data.y.assign(y, y + table.n);
     for (double v : data.y) {
       require(std::isfinite(v), "the response has missing or infinite values");
@@ -137,6 +170,18 @@ void report(const ShareDone& progress, double share) {
   if (progress && !progress(std::min(share, 1.0))) {
     throw Interrupted();
   }
+}
+
+// What the sampler reports, the iterations of every chain, as the share of the work
+std::function<void(const std::vector<int>&)> iterations_done(const ShareDone& progress, const ModelSpec& spec) {
+  const double total = static_cast<double>(spec.num_iterations()) * spec.num_chains;
+  return [&progress, total](const std::vector<int>& iterations) {
+    double done = 0;
+    for (int i : iterations) {
+      done += std::max(i, 0);
+    }
+    report(progress, done / total);
+  };
 }
 
 Progress builds_done(const ShareDone& progress, int num_builds) {
@@ -178,6 +223,9 @@ struct BartModel::Data {
   bool whole_ = true;                 // false: the trees of an ExtendedModel, whose other parts are not here
   bool censored_ = false;             // the response is, so there is no held-out error, to which the texts then do not point
   bool k_fold_cv_ = true;             // R's k_fold_cv() supports such a model, so that the text of the diagnostics names it
+  double quantile_ = NaN;             // of a quantile model, whose sigma^2 is that of its working errors
+  double prior_k_ = NaN;              // and its k
+  double mean_num_clusters_ = NaN;    // of nonparametric errors: their number of clusters, on average over the draws; NaN: normal errors
   // the rows of the training data (every column, also those of a linear part and of random intercepts) whose f(x) gives the R-hat of the summary, and
   // their numbers; null: a loaded model
   std::shared_ptr<const internal::RowsOfTable> rows_of_f_;
@@ -202,9 +250,15 @@ struct BartModel::Data {
   void require_fit() const {              // what those checks need, as in R; the first two also a model without additions to the sampler
     require(!y_.empty(), "the check needs a model that was fitted in this program: a loaded model does not know its training data");
   }
-  void require_plain_fit() const {
-    require(whole_, "the tests of constant variance and of independence do not support models with a linear part, random intercepts, censoring, ordinal responses or "
-                                 "heteroskedastic noise");
+  // R's stop_if_quantile()
+  void not_of_a_quantile(const std::string& what, const std::string& advice = "") const {
+    require(std::isnan(quantile_), what + " does not support quantile models (this one was built with quantile = " + internal::r_number(quantile_) + ")" +
+                                       (advice.empty() ? "." : ": " + advice));
+  }
+  void require_plain_fit(const char* what) const {
+    not_of_a_quantile(what);
+    require(whole_, "the tests of constant variance and of independence do not support models with a linear part, random intercepts, censoring, ordinal responses, "
+                                 "heteroskedastic noise or nonparametric_errors");
     require_fit();
   }
   // that of the training data, which a model does not keep
@@ -218,9 +272,12 @@ struct BartModel::Data {
 // only the columns of the trees
 struct ModelAssembly {
   static BartModel make(const Problem& problem, const FitOptions& options, ModelResult&& result, int num_threads, double build_seconds = NaN,
-                        bool whole = true, const Table* training = nullptr, bool censored = false, bool k_fold_cv = true) {
+                        bool whole = true, const Table* training = nullptr, bool censored = false, bool k_fold_cv = true, double quantile = NaN,
+                        double mean_num_clusters = NaN) {
     const auto shared = std::make_shared<BartModel::Data>();
     BartModel::Data& m = *shared;
+    m.quantile_ = quantile;
+    m.prior_k_ = std::isnan(quantile) ? NaN : problem.spec.settings.k;
     for (const DataColumn& c : problem.table.columns) {
       m.columns_.push_back({c.name, c.is_factor, c.levels});
     }
@@ -244,6 +301,7 @@ struct ModelAssembly {
     m.whole_ = whole;
     m.censored_ = censored;
     m.k_fold_cv_ = k_fold_cv;
+    m.mean_num_clusters_ = mean_num_clusters;
     const auto keep_rows_of_f = [&m](const Table& data) {
       m.row_numbers_of_f_ = internal::convergence_rows(ConvergenceOptions(), &data, 0);
       m.rows_of_f_ = std::make_shared<const internal::RowsOfTable>(data, m.row_numbers_of_f_);
@@ -282,11 +340,15 @@ struct ModelAssembly {
 
   // The model of one forest of a model file of version 3
   static BartModel of_stored(const StoredForest& f, const std::vector<StoredColumn>& columns, bool use_missing_data, bool missing_indicators,
-                             bool censored = false, bool k_fold_cv = true) {
+                             bool censored = false, bool k_fold_cv = true, double quantile = NaN, double prior_k = NaN,
+                             double mean_num_clusters = NaN) {
     const auto shared = std::make_shared<BartModel::Data>();
     BartModel::Data& m = *shared;
+    m.quantile_ = quantile;
+    m.prior_k_ = prior_k;
     m.censored_ = censored;
     m.k_fold_cv_ = k_fold_cv;
+    m.mean_num_clusters_ = mean_num_clusters;
     m.spec_.settings.classification = f.classification;
     m.spec_.settings.num_trees = f.num_trees;
     m.spec_.num_samples = f.num_samples;
@@ -375,23 +437,38 @@ struct ModelAssembly {
   static Results summary_values_of_build(const BartModel& model) { return model.data_->summary_values_of_build(); }
   static const std::vector<double>& in_sample(const BartModel& model) { return model.data_->in_sample_; }
   static ForestView view(const BartModel& model) { return model.data_->view(); }
+  static const BartModel::Data& data(const BartModel& model) { return *model.data_; }
   static std::vector<double> encode(const BartModel& model, const Table& data) { return model.data_->encode(data); }
 };
 
+namespace {
+
+// How a build goes on: since when, whom it tells the iterations of its chains, and what ends it early (null: nothing), as for build_model()
+struct Course {
+  std::chrono::steady_clock::time_point start;
+  std::function<void(const std::vector<int>&)> report;
+  const std::atomic<bool>* stop = nullptr;
+  double seconds() const { return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count(); }
+};
+
+// The model of a problem, whose specification becomes that of the model as it was built; none if it was stopped in the burn-in
+std::optional<BartModel> build_plain(Problem& problem, const FitOptions& options, int num_threads, const Course& course) {
+  ModelSpec built;
+  // in_sample: the fit to the training data, for summary(), as R's run_in_sample = TRUE (it changes no draw)
+  ModelResult result = build_model(problem.spec, problem.data.x, problem.data.y, true, num_threads, course.report, course.stop, &built);
+  if (built.num_samples == 0) {
+    return std::nullopt;
+  }
+  problem.spec = built;
+  return ModelAssembly::make(problem, options, std::move(result), num_threads, course.seconds());
+}
+
+}  // namespace
+
 BartModel BartModel::fit(const Table& data, const double* y, const FitOptions& options, int num_threads, const ShareDone& progress) {
   const auto start = std::chrono::steady_clock::now();
-  const Problem problem(data, y, options, num_threads);
-  const double total = static_cast<double>(problem.spec.num_iterations()) * problem.spec.num_chains;
-  // in_sample: the fit to the training data, for summary(), as R's run_in_sample = TRUE (it changes no draw)
-  ModelResult result = build_model(problem.spec, problem.data.x, problem.data.y, true, num_threads, [&](const std::vector<int>& iterations) {
-    double done = 0;
-    for (int i : iterations) {
-      done += std::max(i, 0);
-    }
-    report(progress, done / total);
-  });
-  const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-  return ModelAssembly::make(problem, options, std::move(result), num_threads, seconds);
+  Problem problem(data, y, options, num_threads);
+  return *build_plain(problem, options, num_threads, {start, iterations_done(progress, problem.spec)});
 }
 
 std::vector<BartModel> BartModel::replicates(const Table& data, const double* y, const FitOptions& options, int num_models, int num_threads,
@@ -532,6 +609,8 @@ void BartModel::credible_intervals(const Table& data, double conf_level, int num
 
 void BartModel::prediction_intervals(const Table& data, double conf_level, int num_draws_per_row, int num_threads, double* ends) const {
   require(!data_->scale_.classification, "prediction intervals are not possible for classification");
+  data_->not_of_a_quantile("calc_prediction_intervals()", "for an interval that contains a new y with probability 0.9, fit two models, with quantile = 0.05 and "
+                                                          "quantile = 0.95, and take their predictions.");
   require(conf_level >= 0 && conf_level <= 1 && num_draws_per_row >= 0, "conf_level must be between 0 and 1 and num_draws_per_row not negative");
   const std::vector<double> x = data_->encode(data);
   bart::forest_prediction_intervals(data_->view(), data_->scale_, x.data(), data.num_rows, data_->kept_sigsqs_.data(),
@@ -577,6 +656,7 @@ void BartModel::same_leaf(const Table& training, const Table* new_data, unsigned
 
 void BartModel::projection_weights(const Table& training, const Table* new_data, int num_threads, double* weights) const {
   require(weights != nullptr, "there is nowhere to put the result");
+  data_->not_of_a_quantile("get_projection_weights()", "a quantile is not a weighted average of the responses.");
   const std::vector<double> x = data_->encode_training(training);
   const std::vector<double> x_star = new_data == nullptr ? x : data_->encode(*new_data);
   const std::vector<double> w = bart::projection_weights(data_->view(), x.data(), training.num_rows, x_star.data(),
@@ -617,9 +697,9 @@ NodeTable BartModel::node_table(const Table* training, int sample) const {
   const std::vector<double> x = training == nullptr ? std::vector<double>() : m.encode_training(*training);
   const bool classification = m.scale_.classification, built_here = m.num_iterations_ > 0;
   // as R's extract_raw_node_data(): sigma^2 of the iteration before the sample's and the prior variance of a leaf value, which a loaded model
-  // does not know
+  // does not know; nor is there one for a quantile model, whose records have latent weights that are not kept
   const Settings& s = m.spec_.settings;
-  const double sigsq = sigsq_before_kept_sample(classification, built_here && !classification ? m.sigsq_record_.data() : nullptr, m.spec_.num_samples,
+  const double sigsq = sigsq_before_kept_sample(classification, built_here && !classification && std::isnan(m.quantile_) ? m.sigsq_record_.data() : nullptr, m.spec_.num_samples,
                                                 m.spec_.num_chains, s.num_burn_in, s.thin, sample, m.scale_.y_max - m.scale_.y_min);
   const double sigsq_mu = built_here ? leaf_prior_variance(classification, s.k, s.num_trees) : NaN;
   const std::vector<std::vector<NodeDescription>> trees =
@@ -976,8 +1056,9 @@ std::string BartModel::Data::summary_of_build(const std::string& version, const 
   // the build (a loaded model knows neither its build time, nor its threads, nor its burn-in)
   std::vector<std::string> parts;
   if (built_here) {
-    std::string cores = std::to_string(m.num_threads_) + (m.num_threads_ == 1 ? " core," : " cores,");
-    if (!m.chains_follow_threads_) {
+    const int threads = threads_in_use(m.num_threads_);
+    std::string cores = std::to_string(threads) + (threads == 1 ? " core," : " cores,");
+    if (!m.chains_follow_threads_ || threads != m.num_threads_) {
       cores += " " + std::to_string(m.spec_.num_chains) + (m.spec_.num_chains == 1 ? " chain," : " chains,");
     }
     parts.push_back(cores);
@@ -1033,15 +1114,25 @@ std::string BartModel::summary_with_f(const std::string& version, const std::vec
       out += "\nsigsq est for y beforehand: " + r_text(r_round(m.sig_sq_est_, 3)) + " \n";
     }
     const double sigsq = reduce_matrix(m.kept_sigsqs_.data(), static_cast<int>(m.kept_sigsqs_.size()), 1, false, true, false)[0];
-    out += "avg sigsq estimate after burn-in: " + r_text(r_round(sigsq, 5)) + " \n";
+    if (std::isnan(m.mean_num_clusters_)) {
+      out += "avg sigsq estimate after burn-in: " + r_text(r_round(sigsq, 5)) + " \n";
+    } else {
+      out += "nonparametric errors: avg variance after burn-in: " + r_text(r_round(sigsq, 5)) + " with avg number of clusters: " +
+             r_text(r_round(m.mean_num_clusters_, 1)) + " \n";
+    }
     out += convergence_line + " \n";
-    if (n > 0) {
+    if (n > 0 && !std::isnan(m.quantile_)) {
+      const QuantileFitErrors e = quantile_fit_errors(m.y_.data(), m.in_sample_.data(), n, m.quantile_);
+      out += "\nin-sample statistics:\n check loss = " + internal::r_signif(e.check_loss, 4) + " \n Pseudo-R1 = " + r_cat(r_round(e.pseudo_r1, 4)) +
+             " \n share of y at most their fitted value = " + r_cat(r_round(e.share_below, 4)) + " \n";
+    } else if (n > 0) {
       const RegressionErrors e = regression_errors(m.y_.data(), m.in_sample_.data(), n);
       out += "\nin-sample statistics:\n L1 = " + r_text(r_round(e.l1, 2)) + " \n L2 = " + r_text(r_round(e.l2, 2)) + " \n rmse = " +
              r_text(r_round(e.rmse, 2)) + " \n Pseudo-Rsq = " + r_cat(r_round(e.pseudo_rsq, 4));
       // R tests 5000 of more residuals, evenly spaced, as plot_check_assumptions()
       const std::vector<double> residuals = m.residuals();
-      out += "\np-val for shapiro-wilk test of normality of residuals: " + r_cat(r_round(shapiro_wilk_of(residuals).p_value, 5)) + " \n";
+      out += !std::isnan(m.mean_num_clusters_) ? "\n"
+                                               : "\np-val for shapiro-wilk test of normality of residuals: " + r_cat(r_round(shapiro_wilk_of(residuals).p_value, 5)) + " \n";
       out += "p-val for zero-mean noise: " + r_cat(r_round(t_test(residuals).p_value, 5)) + " \n";
     } else {
       out += no_in_sample;
@@ -1494,7 +1585,8 @@ std::string BartModel::convergence_text(const Results& r, int max_rows_shown) {
 }
 
 std::vector<double> cross_validate(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold,
-                                   int num_folds, int num_threads, const ShareDone& progress) {
+                                   int num_folds, int num_threads, const ShareDone& progress, int num_variance_trees, std::vector<double>* ln_density,
+                                   double variance_prior_sd) {
   const Problem problem(data, y, options, num_threads);
   const int n = data.num_rows;
   require(num_folds >= 2 && num_folds <= n, "num_folds must be at least 2 and at most the number of rows");
@@ -1520,7 +1612,8 @@ std::vector<double> cross_validate(const Table& data, const double* y, const Fit
   }
   return bart::cross_validate(problem.spec, problem.data,
                               fold.empty() ? random_folds(n, num_folds, options.has_seed ? options.seed : fresh_seed()) : fold, num_folds, points,
-                              num_threads, builds_done(progress, num_folds * grid.num_points));
+                              num_threads, builds_done(progress, num_folds * grid.num_points), LEAST_SHARE,
+                              {num_variance_trees, false, variance_prior_sd}, ln_density);
 }
 
 PermutationTest permutation_test(const Table& data, const double* y, const FitOptions& options, const std::vector<int>& columns,
@@ -1758,6 +1851,25 @@ CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification,
   require(cv.nu_cvs.size() == cv.q_cvs.size(), "nu_cvs and q_cvs are pairs: they must have the same length");
   require(!classification || cv.nu_cvs.empty(), "nu_cvs and q_cvs are for regression only");
   require(!multiclass || cv.num_cuts_cvs.empty(), "num_cuts_cvs is not available for multiclass models: give num_cuts instead");
+  require(!multiclass || (cv.sample_k_cvs.size() < 2 && cv.sparse_cvs.size() < 2),
+          "sample_k_cvs and sparse_cvs are not available for multiclass models: give sample_k or sparse instead");
+  require(!multiclass || cv.loss != CvLoss::ranked_probability_score, "the ranked probability score is for ordinal responses");
+  require((!classification && !multiclass) || (cv.loss != CvLoss::rmse && cv.loss != CvLoss::log_density),
+          "the RMSE and the log density are losses for regression: the log loss is the counterpart of the log density for classes");
+  for (const auto& [name, values] : {std::pair<const char*, const std::vector<int>&>{"sample_k_cvs", cv.sample_k_cvs}, {"sparse_cvs", cv.sparse_cvs},
+                                     {"heteroskedastic_cvs", cv.heteroskedastic_cvs}}) {
+    require(values.size() <= 2 && std::all_of(values.begin(), values.end(), [](int v) { return v == 0 || v == 1; }) &&
+                (values.size() < 2 || values[0] != values[1]),
+            std::string(name) + " must be 0, 1 or both, none of them twice");
+  }
+  require((!classification && !multiclass) || std::find(cv.heteroskedastic_cvs.begin(), cv.heteroskedastic_cvs.end(), 1) == cv.heteroskedastic_cvs.end(),
+          "heteroskedastic_cvs is for regression: classes have no noise whose variance could depend on the predictors");
+  const std::vector<int> draws = or_else(cv.sample_k_cvs, std::vector<int>{options.sample_k});
+  const std::vector<int> sparse = or_else(cv.sparse_cvs, std::vector<int>{options.sparse});
+  const std::vector<int> kinds = or_else(cv.heteroskedastic_cvs, std::vector<int>{0});
+  if (!cv.sample_k_cvs.empty()) {
+    k_is_drawn = draws.size() == 1 && draws[0] == 1;
+  }
   const std::vector<int> trees = or_else(cv.num_trees_cvs, std::vector<int>{50, 200});
   const std::vector<double> ks = or_else(cv.k_cvs, k_is_drawn ? std::vector<double>{2} : classification ? std::vector<double>{0.5, 1, 2} : std::vector<double>{2, 3, 5});
   // for classification they are not used, and only have to be valid numbers
@@ -1775,10 +1887,16 @@ CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification,
   CvGrid out;
   out.show_alpha = alphas.size() > 1;
   out.show_cuts = cuts.size() > 1 || cuts[0] != 0;
-  for (int c : cuts) {
+  out.show_sample_k = draws.size() > 1;
+  out.show_sparse = sparse.size() > 1;
+  out.show_heteroskedastic = kinds.size() > 1;
+  const auto add_variant = [&](int num_cuts, int is_sparse, int sample_k, int heteroskedastic) {
+    out.starts.push_back(out.size());
+    // compared with fixed values, a drawn k is one setting: k is only where it starts
     for (double a : alphas) {
-      for (double k : ks) {
-        for (std::size_t j = 0; j < nus.size(); j++) {
+      for (double k : out.show_sample_k && sample_k == 1 ? std::vector<double>{2} : ks) {
+        // a variance forest takes the place of sigma^2 and its prior
+        for (std::size_t j = 0; j < (heteroskedastic == 1 ? 1 : nus.size()); j++) {
           for (int m : trees) {
             Options o = options;
             o.num_trees = m;
@@ -1786,15 +1904,29 @@ CvGrid cv_grid(const CvOptions& cv, const Options& options, bool classification,
             o.nu = nus[j];
             o.q = qs[j];
             o.alpha = a;
-            o.num_cuts = c;
+            o.num_cuts = num_cuts;
+            o.sample_k = sample_k;
+            o.sparse = is_sparse;
             check(o);
             out.num_trees.push_back(m);
             out.k.push_back(k);
             out.nu.push_back(nus[j]);
             out.q.push_back(qs[j]);
             out.alpha.push_back(a);
-            out.num_cuts.push_back(c);
+            out.num_cuts.push_back(num_cuts);
+            out.sample_k.push_back(sample_k);
+            out.sparse.push_back(is_sparse);
+            out.heteroskedastic.push_back(heteroskedastic);
           }
+        }
+      }
+    }
+  };
+  for (int c : cuts) {
+    for (int s : sparse) {
+      for (int d : draws) {
+        for (int h : kinds) {
+          add_variant(c, s, d, h);
         }
       }
     }
@@ -1817,7 +1949,10 @@ std::vector<int> cv_folds(const CvOptions& cv, int n, const Options& options) {
 std::string cv_setting_text(const CvGrid& grid, std::size_t g, const std::string& what, bool with_nu_q) {
   return "  bartMachine CV " + what + ": k: " + r_text(grid.k[g]) + (with_nu_q ? " nu, q: " + r_text(grid.nu[g]) + ", " + r_text(grid.q[g]) : "") +
          " m: " + std::to_string(grid.num_trees[g]) + (grid.show_alpha ? " alpha: " + r_text(grid.alpha[g]) : "") +
-         (grid.show_cuts ? " num_cuts: " + (grid.num_cuts[g] == 0 ? "none" : std::to_string(grid.num_cuts[g])) : "") + " \n";
+         (grid.show_cuts ? " num_cuts: " + (grid.num_cuts[g] == 0 ? "none" : std::to_string(grid.num_cuts[g])) : "") +
+         (grid.show_sample_k ? std::string(" sample_k: ") + (grid.sample_k[g] == 1 ? "TRUE" : "FALSE") : "") +
+         (grid.show_sparse ? std::string(" sparse: ") + (grid.sparse[g] == 1 ? "TRUE" : "FALSE") : "") +
+         (grid.show_heteroskedastic ? std::string(" heteroskedastic: ") + (grid.heteroskedastic[g] == 1 ? "TRUE" : "FALSE") : "") + " \n";
 }
 
 std::vector<std::size_t> increasing(const std::vector<double>& errors) {
@@ -1883,6 +2018,21 @@ Progress builds_of_runs(const ShareDone& progress, double total) {
     state->last = num_done;
     report(progress, (state->before + num_done) / total);
   };
+}
+
+// The loss of a regression: the one given, or by default the RMSE, but the log density where models with and without a variance forest are compared, which have
+// about the same mean
+CvLoss regression_loss(CvLoss given, bool compares_noise) {
+  return given == CvLoss::rmse || given == CvLoss::log_density ? given : compares_noise ? CvLoss::log_density : CvLoss::rmse;
+}
+
+// The means of the log densities (n per point) of each point
+std::vector<double> mean_log_densities(const std::vector<double>& ln_density, int n) {
+  std::vector<double> out;
+  for (auto at = ln_density.begin(); at != ln_density.end(); at += n) {
+    out.push_back(log_score(std::vector<double>(at, at + n)).mean);
+  }
+  return out;
 }
 
 void require_plain_loss(CvLoss loss) {
@@ -2023,19 +2173,40 @@ struct LevelsInUse {
   LevelsInUse& operator=(const LevelsInUse&) = delete;
 };
 
-// The out-of-fold predictions of models of log(y), on the scale of y, which need the sigma^2 of every draw: a model per fold and point, as R's k_fold_cv()
-static std::vector<double> cross_validate_log(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& folds,
-                                              int num_threads, const ShareDone& progress) {
+// used: whether any of the models has a variance forest. As R's check_variance_prior_sd()
+static void check_variance_forest(const ExtendedFitOptions& o, bool used) {
+  require(!used || o.num_variance_trees >= 1, "num_variance_trees must be at least 1");
+  require(variance_prior_sd_in_range(o.variance_prior_sd), "variance_prior_sd must be between 0.01 and 10");
+  require(used || o.variance_prior_sd == DEFAULT_VARIANCE_PRIOR_SD, "variance_prior_sd is the prior of the variance forest: it needs heteroskedastic = TRUE.");
+}
+
+// Of the parts of an extended regression, cross-validation supports the variance forest, as in R
+static void require_only_noise(const ExtendedFitOptions& o, bool compares_noise) {
+  require(o.linear_covariates.empty() && o.random_intercepts.empty() && o.y_upper.empty() && !o.nonparametric_errors,
+          "Cross-validation does not support models with linear_covariates, random_intercepts, censoring or nonparametric_errors = TRUE, unless the response is ordinal.");
+  check_variance_forest(o, o.heteroskedastic || compares_noise);
+}
+
+static Results k_fold_cv_of(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
+                            CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress);
+
+// The out-of-fold predictions of models of log(y), on the scale of y, which need the sigma^2 of every draw, and of quantile models: a model per fold and point, as
+// R's k_fold_cv()
+// ln_density: null, or for the log predictive densities of y
+static std::vector<double> cross_validate_extended(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid,
+                                                   const std::vector<int>& folds, int num_threads, const ShareDone& progress, std::vector<double>* ln_density) {
   const int n = data.num_rows, P = grid.num_points;
   std::vector<int> of_fold = folds;
   std::sort(of_fold.begin(), of_fold.end());
   of_fold.erase(std::unique(of_fold.begin(), of_fold.end()), of_fold.end());
   std::vector<double> y_hat(static_cast<std::size_t>(n) * P);
+  if (ln_density != nullptr) {
+    ln_density->resize(y_hat.size());
+  }
   const double total = static_cast<double>(of_fold.size()) * P;
   double done = 0;
   for (int g = 0; g < P; g++) {
-    ExtendedFitOptions o;
-    static_cast<FitOptions&>(o) = options;
+    ExtendedFitOptions o = options;
     const std::size_t at = static_cast<std::size_t>(g);
     o.k = grid.k.empty() ? o.k : grid.k[at];
     o.q = grid.q.empty() ? o.q : grid.q[at];
@@ -2055,9 +2226,20 @@ static std::vector<double> cross_validate_log(const Table& data, const double* y
         y_train.push_back(y[i - 1]);
       }
       const ShareDone part = !progress ? ShareDone() : ShareDone([&](double share) { return progress((done + share) / total); });
-      const std::vector<double> mean = find(ExtendedModel::fit(used.table, y_train.data(), o, num_threads, part).predict(test.table(), 0.95, false, num_threads), "mean").values;
+      const ExtendedModel model = ExtendedModel::fit(used.table, y_train.data(), o, num_threads, part);
+      const std::vector<double> mean = find(model.predict(test.table(), 0.95, false, num_threads), "mean").values;
+      std::vector<double> ln, y_test;
+      for (int i : out) {
+        y_test.push_back(y[i - 1]);
+      }
+      if (ln_density != nullptr) {
+        ln = model.log_density(test.table(), y_test.data(), num_threads);
+      }
       for (std::size_t j = 0; j < out.size(); j++) {
         y_hat[at * n + static_cast<std::size_t>(out[j] - 1)] = mean[j];
+        if (ln_density != nullptr) {
+          (*ln_density)[at * n + static_cast<std::size_t>(out[j] - 1)] = ln[j];
+        }
       }
       done++;
     }
@@ -2067,6 +2249,20 @@ static std::vector<double> cross_validate_log(const Table& data, const double* y
 
 Results k_fold_cv(const Table& data, const double* y, const FitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
                   CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress) {
+  ExtendedFitOptions o;
+  static_cast<FitOptions&>(o) = options;
+  return k_fold_cv_of(data, y, o, grid, fold, num_folds, loss, prob_rule, num_threads, progress);
+}
+
+Results regression_k_fold_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
+                             CvLoss loss, int num_threads, const ShareDone& progress) {
+  require(!options.classification, "heteroskedastic needs a numeric response");
+  require_only_noise(options, false);
+  return k_fold_cv_of(data, y, options, grid, fold, num_folds, loss, 0.5, num_threads, progress);
+}
+
+static Results k_fold_cv_of(const Table& data, const double* y, const ExtendedFitOptions& options, const Grid& grid, const std::vector<int>& fold, int num_folds,
+                            CvLoss loss, double prob_rule, int num_threads, const ShareDone& progress) {
   require_prob_rule(prob_rule);
   require_plain_loss(loss);
   CvOptions cv;
@@ -2074,22 +2270,43 @@ Results k_fold_cv(const Table& data, const double* y, const FitOptions& options,
   cv.num_folds = num_folds;
   require(data.num_rows > 0, "the data are empty");
   const std::vector<int> folds = internal::cv_folds(cv, data.num_rows, options);
+  const bool of_quantile = !std::isnan(options.quantile);
+  check_quantile(options, options.classification, false, options.heteroskedastic);
+  const bool of_density = loss == CvLoss::log_density;
+  require(!options.classification || (!of_density && loss != CvLoss::rmse), "the RMSE and the log density are losses for regression");
+  require(!of_density || !of_quantile, "the log density is not a loss for a quantile model, which is one of a quantile, not of the distribution of the response");
+  require(!of_quantile || y != nullptr, "there is no response");
   require(!options.log_response || (!options.classification && y != nullptr), "response_transform = \"log\" is for regression: y must be numeric");
   if (options.log_response) {
     log_of_response(y, data.num_rows);  // an error before the first model if a value is not positive
   }
-  std::vector<double> y_hat = options.log_response ? cross_validate_log(data, y, options_of_folds(options), grid, folds, num_threads, progress)
-                                                   : cross_validate(data, y, options_of_folds(options), grid, folds, num_folds, num_threads, progress);
+  ExtendedFitOptions of_folds = options;
+  static_cast<FitOptions&>(of_folds) = options_of_folds(options);
+  std::vector<double> ln_density;
+  std::vector<double>* const densities = of_density ? &ln_density : nullptr;
+  std::vector<double> y_hat = options.log_response || of_quantile
+                                  ? cross_validate_extended(data, y, of_folds, grid, folds, num_threads, progress, densities)
+                                  : cross_validate(data, y, of_folds, grid, folds, num_folds, num_threads, progress,
+                                                   options.heteroskedastic ? options.num_variance_trees : 0, densities, options.variance_prior_sd);
+  const std::vector<double> log_density = of_density ? mean_log_densities(ln_density, data.num_rows) : std::vector<double>();
   const int n = data.num_rows, P = grid.num_points;
   Results out;
   out.push_back(cv_vector("folds", cv_doubles(folds)));
   const auto values = [&](const auto& given, double otherwise) {
     return given.empty() ? std::vector<double>(static_cast<std::size_t>(P), otherwise) : cv_doubles(given);
   };
-  std::vector<double> l1, l2, rmse, rsq, confusion, misclassified, brier, log_loss, error;
+  std::vector<double> l1, l2, rmse, rsq, confusion, misclassified, brier, log_loss, error, check_loss, pseudo_r1, share_below;
   for (int g = 0; g < P; g++) {
     const double* at = y_hat.data() + static_cast<std::size_t>(g) * n;
-    error.push_back(cv_error(options.classification, loss, y, at, n, prob_rule));
+    if (of_quantile) {
+      const QuantileFitErrors e = quantile_fit_errors(y, at, n, options.quantile);
+      check_loss.push_back(e.check_loss);
+      pseudo_r1.push_back(e.pseudo_r1);
+      share_below.push_back(e.share_below);
+      error.push_back(e.check_loss);
+      continue;
+    }
+    error.push_back(of_density ? -log_density[static_cast<std::size_t>(g)] : cv_error(options.classification, loss, y, at, n, prob_rule));
     if (!options.classification) {
       const RegressionErrors e = regression_errors(y, at, n);
       l1.push_back(e.l1);
@@ -2119,11 +2336,19 @@ Results k_fold_cv(const Table& data, const double* y, const FitOptions& options,
     out.push_back(cv_vector("misclassification_error", misclassified));
     out.push_back(cv_vector("brier_score", brier));
     out.push_back(cv_vector("log_loss", log_loss));
+  } else if (of_quantile) {
+    out.push_back(cv_vector("check_loss", check_loss));
+    out.push_back(cv_vector("PseudoR1", pseudo_r1));
+    out.push_back(cv_vector("share_below", share_below));
   } else {
     out.push_back(cv_vector("L1_err", l1));
     out.push_back(cv_vector("L2_err", l2));
     out.push_back(cv_vector("rmse", rmse));
     out.push_back(cv_vector("PseudoRsq", rsq));
+  }
+  if (of_density) {
+    out.push_back(cv_vector("log_density", log_density));
+    out.push_back({"pointwise_log_density", std::move(ln_density), {n, P}});
   }
   const std::size_t best = internal::increasing(error)[0];
   out.push_back(cv_vector("best", {std::isnan(error[best]) ? NaN : static_cast<double>(best)}));
@@ -2136,7 +2361,7 @@ namespace {
 // What bartMachineCV() chooses, for every kind of model it tunes
 struct Tuned {
   double k, nu, q, alpha;
-  int num_trees, num_cuts;
+  int num_trees, num_cuts, sample_k, sparse, heteroskedastic;
   Results stats;
   double share_of_cv;  // of the work, the rest being the final model
   template <class O>
@@ -2147,49 +2372,52 @@ struct Tuned {
     options.alpha = alpha;
     options.num_trees = num_trees;
     options.num_cuts = num_cuts;
-    options.sparse = options.sparse != 0;  // resolved: -1, the default of the model, is on for all models that are tuned
+    options.sample_k = sample_k;
+    options.sparse = sparse != 0;  // resolved: -1, the default of the model, is on for all models that are tuned
   }
 };
 
-// num_cuts is a setting of the whole model, so the grid or the search is run once for each of its values, which are count points of the grid from start on.
+// The grid or the search is run once for each variant of the grid (see CvGrid), which is count points of it from start on.
 // errors_of: the out-of-fold errors at these points; trials_of: the trials of a search between them with a budget
 using ErrorsOf = std::function<std::vector<double>(std::size_t start, std::size_t count, const Progress&)>;
-using TrialsOf = std::function<std::vector<Trial>(std::size_t start, int budget, const Progress&)>;
+using TrialsOf = std::function<std::vector<Trial>(std::size_t start, std::size_t count, int budget, const Progress&)>;
+
+int budget_of(const CvOptions& cv, const internal::CvGrid& grid, std::size_t variant) {
+  return cv.search_budget > 0 ? cv.search_budget : static_cast<int>(grid.size_of(variant));
+}
 
 Tuned tune(const CvOptions& cv, const internal::CvGrid& grid, const std::vector<int>& folds, const ShareDone& progress, const ErrorsOf& errors_of,
            const TrialsOf& trials_of) {
   require(cv.cv_chain_share > 0 && cv.cv_chain_share <= 1, "cv_chain_share must be above 0 and at most 1");
   require(cv.search_budget >= 0 && (cv.search != CvSearch::grid || cv.search_budget == 0),
           "search_budget is for a search, not for a grid, which tries every one of its points, and must not be negative");
-  std::vector<std::size_t> starts;
-  for (std::size_t g = 0; g < grid.size(); g++) {
-    if (g == 0 || grid.num_cuts[g] != grid.num_cuts[g - 1]) {
-      starts.push_back(g);
-    }
+  double settings = 0;
+  for (std::size_t v = 0; v < grid.starts.size(); v++) {
+    settings += cv.search == CvSearch::grid ? static_cast<double>(grid.size_of(v)) : budget_of(cv, grid, v);
   }
-  const std::size_t per_cuts = grid.size() / starts.size();
-  const int budget = cv.search_budget > 0 ? cv.search_budget : static_cast<int>(per_cuts);
   // the final model is counted as one more. A search by halving makes about 3 + 1 + 1/3 models per setting of its budget
   const double builds_per_setting = cv.search == CvSearch::halving ? 4.4 : 1;
-  const double total = (cv.search == CvSearch::grid ? static_cast<double>(grid.size()) : builds_per_setting * budget * static_cast<double>(starts.size())) * cv.num_folds + 1;
+  const double total = builds_per_setting * settings * cv.num_folds + 1;
   const Progress done = builds_of_runs(progress ? ShareDone([&](double share) { return progress(std::min(share, (total - 1) / total)); }) : nullptr, total);
 
   struct Tried {
     double k, nu, q, alpha, num_trees, num_cuts, share, error, round;
+    std::size_t start;  // of its variant
   };
   std::vector<Tried> trials, tried;
-  for (std::size_t start : starts) {
+  for (std::size_t v = 0; v < grid.starts.size(); v++) {
+    const std::size_t start = grid.starts[v], count = grid.size_of(v);
     if (cv.search == CvSearch::grid) {
-      const std::vector<double> errors = errors_of(start, per_cuts, done);
-      for (std::size_t g = start; g < start + per_cuts; g++) {
+      const std::vector<double> errors = errors_of(start, count, done);
+      for (std::size_t g = start; g < start + count; g++) {
         tried.push_back({grid.k[g], grid.nu[g], grid.q[g], grid.alpha[g], static_cast<double>(grid.num_trees[g]), static_cast<double>(grid.num_cuts[g]), 1,
-                         errors[g - start], 0});
+                         errors[g - start], 0, start});
       }
       continue;
     }
-    for (const Trial& t : trials_of(start, budget, done)) {
+    for (const Trial& t : trials_of(start, count, budget_of(cv, grid, v), done)) {
       trials.push_back({t.point[0], t.point[1], t.point[2], t.point[3], t.point[4], static_cast<double>(grid.num_cuts[start]), t.share, t.error,
-                        static_cast<double>(t.round)});
+                        static_cast<double>(t.round), start});
     }
   }
   if (cv.search != CvSearch::grid) {
@@ -2198,7 +2426,7 @@ Tuned tune(const CvOptions& cv, const internal::CvGrid& grid, const std::vector<
     std::stable_sort(sorted.begin(), sorted.end(), [](const Tried& a, const Tried& b) { return a.share != b.share ? a.share > b.share : a.round < b.round; });
     for (const Tried& t : sorted) {
       const bool known = std::any_of(tried.begin(), tried.end(), [&](const Tried& u) {
-        return u.k == t.k && u.nu == t.nu && u.q == t.q && u.num_trees == t.num_trees && u.alpha == t.alpha && u.num_cuts == t.num_cuts;
+        return u.k == t.k && u.nu == t.nu && u.q == t.q && u.num_trees == t.num_trees && u.alpha == t.alpha && u.start == t.start;
       });
       if (!known) {
         tried.push_back(t);
@@ -2221,15 +2449,35 @@ Tuned tune(const CvOptions& cv, const internal::CvGrid& grid, const std::vector<
     return cv_vector(name, std::move(v));
   };
   const auto cuts = [](const Tried& t) { return t.num_cuts == 0 ? NaN : t.num_cuts; };
+  const auto draws_k_at = [&](const Tried& t) { return static_cast<double>(grid.sample_k[t.start]); };
+  const auto sparse_at = [&](const Tried& t) { return static_cast<double>(grid.sparse[t.start]); };
+  const auto heteroskedastic_at = [&](const Tried& t) { return static_cast<double>(grid.heteroskedastic[t.start]); };
+  const bool log_errors = cv.loss == CvLoss::log_density;
   const double lowest = tried[0].error;
   stats.push_back(column(tried, "k", [](const Tried& t) { return t.k; }));
   stats.push_back(column(tried, "nu", [](const Tried& t) { return t.nu; }));
   stats.push_back(column(tried, "q", [](const Tried& t) { return t.q; }));
   stats.push_back(column(tried, "num_trees", [](const Tried& t) { return t.num_trees; }));
   stats.push_back(column(tried, "oos_error", [](const Tried& t) { return t.error; }));
-  stats.push_back(column(tried, "percent_diff", [&](const Tried& t) { return (t.error - lowest) / lowest * 100; }));
+  stats.push_back(column(tried, "percent_diff", [&](const Tried& t) {
+    double difference = t.error - lowest;
+    if (log_errors) {  // of the exponentials, which are on the scale of y
+      exp_in_place(&difference, 1);
+      return (difference - 1) * 100;
+    }
+    return difference / lowest * 100;
+  }));
   stats.push_back(column(tried, "alpha", [](const Tried& t) { return t.alpha; }));
   stats.push_back(column(tried, "num_cuts", cuts));
+  if (grid.show_sample_k) {
+    stats.push_back(column(tried, "sample_k", draws_k_at));
+  }
+  if (grid.show_sparse) {
+    stats.push_back(column(tried, "sparse", sparse_at));
+  }
+  if (grid.show_heteroskedastic) {
+    stats.push_back(column(tried, "heteroskedastic", heteroskedastic_at));
+  }
   stats.push_back(column(tried, "share", [](const Tried& t) { return t.share; }));
   stats.push_back(cv_vector("folds", cv_doubles(folds)));
   if (cv.search != CvSearch::grid) {
@@ -2242,16 +2490,27 @@ Tuned tune(const CvOptions& cv, const internal::CvGrid& grid, const std::vector<
     stats.push_back(column(trials, "trial_oos_error", [](const Tried& t) { return t.error; }));
     stats.push_back(column(trials, "trial_round", [](const Tried& t) { return t.round; }));
     stats.push_back(column(trials, "trial_num_cuts", cuts));
+    if (grid.show_sample_k) {
+      stats.push_back(column(trials, "trial_sample_k", draws_k_at));
+    }
+    if (grid.show_sparse) {
+      stats.push_back(column(trials, "trial_sparse", sparse_at));
+    }
+    if (grid.show_heteroskedastic) {
+      stats.push_back(column(trials, "trial_heteroskedastic", heteroskedastic_at));
+    }
   }
-  return {tried[0].k, tried[0].nu, tried[0].q, tried[0].alpha, static_cast<int>(tried[0].num_trees), static_cast<int>(tried[0].num_cuts), std::move(stats),
+  return {tried[0].k, tried[0].nu, tried[0].q, tried[0].alpha, static_cast<int>(tried[0].num_trees), static_cast<int>(tried[0].num_cuts),
+          grid.sample_k[tried[0].start], grid.sparse[tried[0].start], grid.heteroskedastic[tried[0].start], std::move(stats),
           (total - 1) / total};
 }
 
-// The ranges of a search: the ends of the values in the grid
-HyperparameterRanges ranges_of(const internal::CvGrid& grid) {
+// The ranges of a search: the ends of the values in the count points of the grid from start on
+HyperparameterRanges ranges_of(const internal::CvGrid& grid, std::size_t start, std::size_t count) {
   using Scale = SearchRange::Scale;
   const auto range = [&](const auto& values, Scale scale, bool whole) {
-    const auto ends = std::minmax_element(values.begin(), values.end());
+    const auto first = values.begin() + static_cast<std::ptrdiff_t>(start);
+    const auto ends = std::minmax_element(first, first + static_cast<std::ptrdiff_t>(count));
     return SearchRange{static_cast<double>(*ends.first), static_cast<double>(*ends.second), scale, whole};
   };
   return {range(grid.k, Scale::log, false), range(grid.nu, Scale::log, false), range(grid.q, Scale::log_complement, false),
@@ -2266,6 +2525,8 @@ SearchMethod method_of(CvSearch search) {
 template <class O>
 O options_at(O options, const internal::CvGrid& grid, std::size_t g) {
   options.num_cuts = grid.num_cuts[g];
+  options.sample_k = grid.sample_k[g];
+  options.sparse = grid.sparse[g];
   options.num_trees = grid.num_trees[g];
   options.k = grid.k[g];
   options.nu = grid.nu[g];
@@ -2281,9 +2542,17 @@ ShareDone rest_of(const ShareDone& progress, double share_of_cv) {
 
 }  // namespace
 
-CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
-  require_prob_rule(cv.prob_rule);
-  require_plain_loss(cv.loss);
+// What fit_cv() chooses. num_variance_trees, variance_prior_sd: of the models with a variance forest. log_response: y is the logarithm of the response
+static Tuned tune_plain(const Table& data, const double* y, const FitOptions& options, const CvOptions& given, int num_variance_trees, double variance_prior_sd,
+                        bool log_response, int num_threads, const ShareDone& progress) {
+  refuse_quantile_in_cv(options);
+  require_prob_rule(given.prob_rule);
+  require_plain_loss(given.loss);
+  CvOptions cv = given;
+  if (!options.classification) {
+    cv.loss = regression_loss(given.loss, given.heteroskedastic_cvs.size() > 1);
+  }
+  const bool of_density = cv.loss == CvLoss::log_density;
   const internal::CvGrid grid = internal::cv_grid(cv, options, options.classification, draws_k(options), false);
   const std::vector<int> folds = internal::cv_folds(cv, data.num_rows, options);
   const int n = data.num_rows;
@@ -2293,25 +2562,40 @@ CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, co
     shorten(problem->spec, cv.cv_chain_share);
     return problem;
   };
-  Tuned best = tune(cv, grid, folds, progress, [&](std::size_t start, std::size_t count, const Progress& done) {
+  const auto noise_at = [&](std::size_t start) { return CvNoise{grid.heteroskedastic[start] == 1 ? num_variance_trees : 0, log_response, variance_prior_sd}; };
+  return tune(cv, grid, folds, progress, [&](std::size_t start, std::size_t count, const Progress& done) {
     const auto problem = problem_at(start);
     std::vector<GridPoint> points;
     for (std::size_t g = start; g < start + count; g++) {
       points.push_back({grid.k[g], grid.nu[g], options.classification ? 1 : sigsq_prior_quantile(grid.nu[g], grid.q[g]), grid.alpha[g], grid.num_trees[g]});
     }
-    const std::vector<double> y_hat = bart::cross_validate(problem->spec, problem->data, folds, cv.num_folds, points, num_threads, done, least_share);
+    std::vector<double> ln_density;
+    const std::vector<double> y_hat = bart::cross_validate(problem->spec, problem->data, folds, cv.num_folds, points, num_threads, done, least_share,
+                                                           noise_at(start), of_density ? &ln_density : nullptr);
     std::vector<double> errors;
+    if (of_density) {
+      for (const double mean : mean_log_densities(ln_density, n)) {
+        errors.push_back(-mean);
+      }
+      return errors;
+    }
     for (std::size_t g = 0; g < count; g++) {
       errors.push_back(cv_error(options.classification, cv.loss, y, y_hat.data() + g * n, n, cv.prob_rule));
     }
     return errors;
-  }, [&](std::size_t start, int budget, const Progress& done) {
+  }, [&](std::size_t start, std::size_t count, int budget, const Progress& done) {
     const auto problem = problem_at(start);
     return search_hyperparameters(
-        problem->spec, problem->data, folds, cv.num_folds, ranges_of(grid), method_of(cv.search), budget,
-        !options.classification ? Loss::rmse : cv.loss == CvLoss::brier ? Loss::brier : cv.loss == CvLoss::log ? Loss::log : Loss::misclassified, cv.prob_rule,
-        options.has_seed ? options.seed : fresh_seed(), num_threads, done, least_share);
+        problem->spec, problem->data, folds, cv.num_folds, ranges_of(grid, start, count), method_of(cv.search), budget,
+        of_density ? Loss::log_density : !options.classification ? Loss::rmse : cv.loss == CvLoss::brier ? Loss::brier : cv.loss == CvLoss::log ? Loss::log : Loss::misclassified, cv.prob_rule,
+        options.has_seed ? options.seed : fresh_seed(), num_threads, done, least_share, noise_at(start));
   });
+}
+
+CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
+  require(options.classification || std::find(cv.heteroskedastic_cvs.begin(), cv.heteroskedastic_cvs.end(), 1) == cv.heteroskedastic_cvs.end(),
+          "heteroskedastic_cvs needs the function for a regression whose chosen model may have a variance forest (bart_fit_regression_cv)");
+  Tuned best = tune_plain(data, y, options, cv, 0, DEFAULT_VARIANCE_PRIOR_SD, false, num_threads, progress);
   FitOptions chosen = options;
   best.set(chosen);
   BartModel model = BartModel::fit(data, y, chosen, num_threads, rest_of(progress, best.share_of_cv));
@@ -2327,11 +2611,27 @@ std::string cv_try_messages(const FitOptions& options, const CvOptions& cv) {
     }
     return out;
   }
-  const std::size_t num_cuts = std::max<std::size_t>(1, cv.num_cuts_cvs.size());
-  const int budget = cv.search_budget > 0 ? cv.search_budget : static_cast<int>(grid.size() / num_cuts);
+  std::vector<int> budgets;
+  for (std::size_t v = 0; v < grid.starts.size(); v++) {
+    const int budget = budget_of(cv, grid, v);
+    if (std::find(budgets.begin(), budgets.end(), budget) == budgets.end()) {
+      budgets.push_back(budget);
+    }
+  }
+  std::string work, compared;
+  for (int budget : budgets) {
+    work += (work.empty() ? "" : " or ") + std::to_string(budget);
+  }
+  int num_compared = 0;
+  for (const auto& [name, shown] : {std::pair<const char*, bool>{"num_cuts", cv.num_cuts_cvs.size() > 1}, {"sample_k", grid.show_sample_k}, {"sparse", grid.show_sparse},
+                                    {"heteroskedastic", grid.show_heteroskedastic}}) {
+    if (shown) {
+      compared += (num_compared++ > 0 ? ", " : "") + std::string(name);
+    }
+  }
   static const char* const names[] = {"grid", "random", "halving", "bayesopt"};
-  return std::string("  bartMachine CV searches (") + names[static_cast<int>(cv.search)] + ") with the work of " + std::to_string(budget) + " settings" +
-         (num_cuts > 1 ? " for each of the " + std::to_string(num_cuts) + " values of num_cuts" : "") + "\n";
+  return std::string("  bartMachine CV searches (") + names[static_cast<int>(cv.search)] + ") with the work of " + work + " settings" +
+         (num_compared > 0 ? " for each of the " + std::to_string(grid.starts.size()) + (num_compared == 1 ? " values of " : " combinations of ") + compared : "") + "\n";
 }
 
 std::string cv_win_message(const FitOptions& options, const CvOptions& cv, const Results& stats) {
@@ -2350,6 +2650,12 @@ std::string cv_win_message(const FitOptions& options, const CvOptions& cv, const
   best.num_cuts = {std::isnan(first("num_cuts")) ? 0 : static_cast<int>(first("num_cuts"))};
   best.show_alpha = tried.show_alpha;
   best.show_cuts = tried.show_cuts;
+  best.show_sample_k = tried.show_sample_k;
+  best.show_sparse = tried.show_sparse;
+  best.sample_k = {tried.show_sample_k ? static_cast<int>(first("sample_k")) : 0};
+  best.sparse = {tried.show_sparse ? static_cast<int>(first("sparse")) : 0};
+  best.show_heteroskedastic = tried.show_heteroskedastic;
+  best.heteroskedastic = {tried.show_heteroskedastic ? static_cast<int>(first("heteroskedastic")) : 0};
   return internal::cv_setting_text(best, 0, "win", !options.classification);
 }
 
@@ -2424,6 +2730,13 @@ struct ExtendedModel::Data {
   bool censored = false, ordinal = false;
   double prob_rule = 0.5;
   Results fit_results;
+  // for models of parts of the training data (check_subject()), only in the program that built the model: what it was fitted with, but the data
+  struct Fitted {
+    ExtendedFitOptions options;
+    std::vector<double> y;
+    std::vector<std::int32_t> level;
+  };
+  std::shared_ptr<const Fitted> fitted;
 
   explicit Data(BartModel t) : trees(std::move(t)) {}
 };
@@ -2593,7 +2906,7 @@ struct ExtendedProblem {
   ExtendedFitOptions options;       // for the trees: the weights and constraints of their columns
   Augmentation parts;
   std::vector<std::string> groups;  // the names of the groups of the random intercepts
-  std::unique_ptr<const Problem> trees;
+  std::unique_ptr<Problem> trees;
 
   ExtendedProblem(const Table& data, const double* y, const std::int32_t* level, const ExtendedFitOptions& given, int num_threads);
   OrdinalData ordinal() const { return {trees->data.x, parts}; }
@@ -2601,14 +2914,41 @@ struct ExtendedProblem {
   OrdinalColumns columns_of_data(const Table& data, const std::vector<int>& columns) const;
 };
 
+// What R's check_error_prior() refuses
+void check_nonparametric_errors(const ExtendedFitOptions& given, bool ordinal) {
+  if (!given.nonparametric_errors) {
+    internal::refuse_nonparametric_errors(given);  // an error_prior without them
+    return;
+  }
+  require(!given.classification && !ordinal, "nonparametric_errors needs a numeric response.");
+  std::string refused;
+  const auto refuse = [&](bool used, const char* what) {
+    if (used) {
+      refused += (refused.empty() ? "" : ", nor with ") + std::string(what);
+    }
+  };
+  refuse(given.heteroskedastic, "heteroskedastic = TRUE (the mixture and s(x) would both give the scale of the errors)");
+  refuse(!given.random_intercepts.empty(), "random_intercepts");
+  refuse(!given.y_upper.empty(), "censored or y_upper");
+  refuse(!std::isnan(given.quantile), "quantile (its errors are asymmetric Laplace)");
+  refuse(given.log_response, "response_transform = \"log\" (the errors have t-like tails, so E(y | x) would be infinite)");
+  refuse(given.num_warm_start > 0, "num_warm_start");
+  require(refused.empty(), "nonparametric_errors = TRUE does not go with " + refused + ".");
+  given.error_prior.check();
+}
+
 // Checks what does not need the columns. Whether the model has a part besides its trees; without one it must be a model of log(y)
 bool has_extended_parts(const Table& data, const std::int32_t* level, const ExtendedFitOptions& given) {
   const bool ordinal = level != nullptr;
   require(data.num_rows > 0, "the data are empty");
-  const bool has_parts = given.linear_covariates.size() + (given.random_intercepts.empty() ? 0 : 1) + given.y_upper.size() > 0 || given.heteroskedastic || ordinal;
+  const bool has_parts = given.linear_covariates.size() + (given.random_intercepts.empty() ? 0 : 1) + given.y_upper.size() > 0 || given.heteroskedastic || ordinal ||
+                         !std::isnan(given.quantile) || given.nonparametric_errors;
+  check_quantile(given, given.classification || ordinal, !given.y_upper.empty(), given.heteroskedastic);
+  check_nonparametric_errors(given, ordinal);
   require(has_parts || given.log_response,
           "none of the parts of an extended model is used: fit a plain model");
   require(given.num_variance_trees >= 1, "num_variance_trees must be at least 1");
+  check_variance_forest(given, given.heteroskedastic);
   require(ordinal || given.ordinal_link == 0, "ordinal_link is for ordinal responses");
   require(given.ordinal_link == 0 || given.ordinal_link == 1, "ordinal_link must be 0 (probit) or 1 (cloglog)");
   require_prob_rule(given.prob_rule);
@@ -2628,6 +2968,10 @@ ExtendedProblem::ExtendedProblem(const Table& data, const double* y, const std::
   has_extended_parts(data, level, given);
   o.classification = o.classification || ordinal;
   o.log_response = false;  // the response below is log(y) then
+  a.quantile = given.quantile;
+  o.quantile = NaN;
+  o.nonparametric_errors = false;  // they are in parts
+  o.error_prior = ErrorPriorParts();
   std::vector<std::string> not_of_trees = given.linear_covariates;
   a.linear_x = linear_columns(data, given.linear_covariates);
   a.num_linear = static_cast<int>(given.linear_covariates.size());
@@ -2686,9 +3030,25 @@ ExtendedProblem::ExtendedProblem(const Table& data, const double* y, const std::
     a.upper = given.y_upper;
   }
   a.variance_trees = given.heteroskedastic ? given.num_variance_trees : 0;
+  a.variance_prior_sd = given.variance_prior_sd;
 
   const Table of_trees = without_columns(data, not_of_trees, &o);
-  trees = std::make_unique<const Problem>(of_trees, response.data(), o, num_threads);
+  trees = std::make_unique<Problem>(of_trees, response.data(), o, num_threads);
+  if (given.nonparametric_errors) {
+    const ErrorPriorParts& e = given.error_prior;
+    const auto set = [](double& part, double value) { part = std::isnan(value) ? part : value; };
+    a.errors.on = true;
+    set(a.errors.nu, e.nu);
+    set(a.errors.q, e.q);
+    set(a.errors.mean_scale, e.mean_scale);
+    set(a.errors.most_clusters, e.max_clusters);
+    set(a.errors.power, e.power);
+    set(a.errors.concentration, e.concentration);
+    // the scale of the clusters' means, from the residuals of the regression behind sig_sq_est, as in R
+    const ModelMatrix& m = trees->matrix;
+    a.errors.largest_residual = largest_residual(Columns(m.x.data(), n, static_cast<int>(m.names.size())), trees->data.y, o.prior_variance.impute,
+                                                 o.prior_variance.from == PriorVariance::From::variance);
+  }
 }
 
 OrdinalColumns ExtendedProblem::columns_of_data(const Table& data, const std::vector<int>& columns) const {
@@ -2718,38 +3078,43 @@ OrdinalColumns ExtendedProblem::columns_of_data(const Table& data, const std::ve
 
 }  // namespace
 
-static ExtendedModel::Data fit_extended(const Table& data, const double* y, const std::int32_t* level, const ExtendedFitOptions& given, int num_threads,
-                                        const ShareDone& progress) {
-  const auto start = std::chrono::steady_clock::now();
-  if (!has_extended_parts(data, level, given)) {
-    require(y != nullptr, "there is no response");
-    require(given.labels.empty(), "labels are for an ordinal response, or the two classes of a classification");
-    FitOptions plain = given;
-    plain.log_response = false;  // of log(y)
-    return model_of_log(BartModel::fit(data, log_of_response(y, data.num_rows).data(), plain, num_threads, progress), plain, given.prob_rule, given.num_variance_trees);
-  }
-  const ExtendedProblem extended(data, y, level, given, num_threads);
-  const Problem& problem = *extended.trees;
+// NaN for normal errors
+static double mean_num_clusters(const ErrorDraws& errors) {
+  const std::vector<double> k(errors.num_clusters.begin(), errors.num_clusters.end());
+  return errors.any() ? reduce_matrix(k.data(), static_cast<int>(k.size()), 1, false, true, false)[0] : NaN;
+}
+
+// The options of the plain model of log(y) that a model of log(y) without other parts is
+static FitOptions plain_of_log(const double* y, const ExtendedFitOptions& given) {
+  require(y != nullptr, "there is no response");
+  require(given.labels.empty(), "labels are for an ordinal response, or the two classes of a classification");
+  FitOptions plain = given;
+  plain.log_response = false;  // of log(y)
+  return plain;
+}
+
+// The model of a problem made of the other arguments; none if it was stopped in the burn-in
+static std::optional<ExtendedModel::Data> build_extended(ExtendedProblem& extended, const Table& data, const double* y, const std::int32_t* level,
+                                                         const ExtendedFitOptions& given, int num_threads, const Course& course) {
+  Problem& problem = *extended.trees;
   const ExtendedFitOptions& o = extended.options;
   const Augmentation& a = extended.parts;
   const bool ordinal = level != nullptr;
   const int n = data.num_rows;
-  const double total = static_cast<double>(problem.spec.num_iterations()) * problem.spec.num_chains;
-  AugmentedModel m = build_augmented_model(problem.spec, a, problem.data.x, problem.data.y, problem.matrix.x.data(), num_threads, [&](const std::vector<int>& iterations) {
-    double done = 0;
-    for (int i : iterations) {
-      done += std::max(i, 0);
-    }
-    report(progress, done / total);
-  });
+  ModelSpec built;
+  AugmentedModel m = build_augmented_model(problem.spec, a, problem.data.x, problem.data.y, problem.matrix.x.data(), num_threads, course.report, course.stop, &built);
+  if (built.num_samples == 0) {
+    return std::nullopt;
+  }
+  problem.spec = built;
   const std::vector<double> in_sample = m.result.in_sample_mean;
   if (ordinal) {
     m.result.in_sample_mean.clear();  // a latent mean, which is not a prediction of the 0 / 1 response
   }
   ForestArrays variance = std::move(m.result.second_forest);
-  const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-  ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, seconds, false, &data, !a.upper.empty(),
-                                             ordinal || (given.linear_covariates.empty() && given.random_intercepts.empty() && a.upper.empty() && !given.heteroskedastic)));
+  ExtendedModel::Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads, course.seconds(), false, &data, !a.upper.empty(),
+                                             ordinal || (given.linear_covariates.empty() && given.random_intercepts.empty() && a.upper.empty() && !given.nonparametric_errors),
+                                             given.quantile, mean_num_clusters(m.fit.errors)));
   d.fit = std::move(m.fit);
   d.fit.log_response = given.log_response;
   d.censored = !a.upper.empty();
@@ -2771,8 +3136,14 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
   }
   store_augmented_fit(d.fit, s);
   s.numbers["num_variance_trees"] = {static_cast<double>(given.num_variance_trees)};
+  if (given.heteroskedastic && given.variance_prior_sd != DEFAULT_VARIANCE_PRIOR_SD) {  // the default is not named, so that such files keep their bytes
+    s.numbers["variance_prior_sd"] = {given.variance_prior_sd};
+  }
   s.numbers["prob_rule_class"] = {given.prob_rule};
   s.numbers["censored"] = {d.censored ? 1.0 : 0.0};
+  if (!std::isnan(given.quantile)) {
+    s.numbers["k"] = {problem.spec.settings.k};
+  }
   s.texts["pred_type"] = {ordinal ? "ordinal" : o.classification ? "classification" : "regression"};
   if (o.classification) {
     s.texts["y_levels"] = d.labels;
@@ -2785,6 +3156,12 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
     s.texts["group_levels"] = d.groups;
   }
   d.fit_results.push_back(cv_vector("in_sample_mean", in_sample));
+  if (!std::isnan(given.quantile)) {
+    const QuantileFitErrors e = quantile_fit_errors(y, in_sample.data(), n, given.quantile);
+    d.fit_results.push_back(cv_vector("check_loss", {e.check_loss}));
+    d.fit_results.push_back(cv_vector("PseudoR1", {e.pseudo_r1}));
+    d.fit_results.push_back(cv_vector("share_below", {e.share_below}));
+  }
   if (ordinal) {
     const int K = a.num_levels;
     const std::vector<double> probs = extended_posterior(d, data, false, num_threads).class_probs;
@@ -2800,14 +3177,29 @@ static ExtendedModel::Data fit_extended(const Table& data, const double* y, cons
   return d;
 }
 
+static ExtendedModel::Data fit_extended(const Table& data, const double* y, const std::int32_t* level, const ExtendedFitOptions& given, int num_threads,
+                                        const ShareDone& progress) {
+  const auto start = std::chrono::steady_clock::now();
+  if (!has_extended_parts(data, level, given)) {
+    const FitOptions plain = plain_of_log(y, given);
+    return model_of_log(BartModel::fit(data, log_of_response(y, data.num_rows).data(), plain, num_threads, progress), plain, given.prob_rule, given.num_variance_trees);
+  }
+  ExtendedProblem extended(data, y, level, given, num_threads);
+  return *build_extended(extended, data, y, level, given, num_threads, {start, iterations_done(progress, extended.trees->spec)});
+}
+
 ExtendedModel ExtendedModel::fit(const Table& data, const double* y, const ExtendedFitOptions& options, int num_threads, const ShareDone& progress) {
-  return ExtendedModel(std::make_shared<const Data>(fit_extended(data, y, nullptr, options, num_threads, progress)));
+  Data d = fit_extended(data, y, nullptr, options, num_threads, progress);
+  d.fitted = std::make_shared<const Data::Fitted>(Data::Fitted{options, std::vector<double>(y, y + data.num_rows), {}});
+  return ExtendedModel(std::make_shared<const Data>(std::move(d)));
 }
 
 ExtendedModel ExtendedModel::fit_ordinal(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, int num_threads,
                                          const ShareDone& progress) {
   require(level != nullptr, "there is no response");
-  return ExtendedModel(std::make_shared<const Data>(fit_extended(data, nullptr, level, options, num_threads, progress)));
+  Data d = fit_extended(data, nullptr, level, options, num_threads, progress);
+  d.fitted = std::make_shared<const Data::Fitted>(Data::Fitted{options, {}, std::vector<std::int32_t>(level, level + data.num_rows)});
+  return ExtendedModel(std::make_shared<const Data>(std::move(d)));
 }
 
 // ---- Many ordinal models (bart_ordinal.h)
@@ -2827,6 +3219,7 @@ OrdinalLoss ordinal_loss(CvLoss loss) {
 // The grid of bartMachineCV() for an ordinal model: that of a classification, without a k for the cloglog link
 internal::CvGrid ordinal_grid(const CvOptions& cv, const ExtendedFitOptions& options) {
   require(options.ordinal_link != 1 || cv.k_cvs.size() <= 1, "k has no effect with the cloglog link: leave k_cvs out");
+  require(options.ordinal_link != 1 || cv.sample_k_cvs.empty(), "k has no effect with the cloglog link: leave sample_k_cvs out");
   FitOptions o = options;
   o.classification = true;
   return internal::cv_grid(cv, o, true, options.ordinal_link == 1 || options.sample_k == 1, false);
@@ -2839,6 +3232,7 @@ Results ordinal_k_fold_cv(const Table& data, const std::int32_t* level, const Ex
   require(data.num_rows > 0, "the data are empty");
   require(grid.num_points >= 1, "the grid has no points");
   require(grid.nu.empty() && grid.q.empty(), "an ordinal model has no nu and q");
+  require(loss != CvLoss::rmse && loss != CvLoss::log_density, "the RMSE and the log density are losses for regression");
   CvOptions cv;
   cv.folds = fold;
   cv.num_folds = num_folds;
@@ -2936,9 +3330,9 @@ OrdinalCvModel fit_ordinal_cv(const Table& data, const std::int32_t* level, cons
       errors.push_back(loss_of(ordinal_errors(level, prob.data() + g * static_cast<std::size_t>(n) * K, n, K), ordinal_loss(cv.loss)));
     }
     return errors;
-  }, [&](std::size_t start, int budget, const Progress& done) {
+  }, [&](std::size_t start, std::size_t count, int budget, const Progress& done) {
     const auto [problem, spec] = problem_at(start);
-    return ordinal_search_hyperparameters(spec, problem.ordinal(), folds, cv.num_folds, ranges_of(grid), method_of(cv.search), budget, ordinal_loss(cv.loss),
+    return ordinal_search_hyperparameters(spec, problem.ordinal(), folds, cv.num_folds, ranges_of(grid, start, count), method_of(cv.search), budget, ordinal_loss(cv.loss),
                                           options.has_seed ? options.seed : fresh_seed(), num_threads, done);
   });
   ExtendedFitOptions chosen = options;
@@ -3062,12 +3456,12 @@ ExtendedModel ExtendedModel::deserialize(const unsigned char* bytes, std::size_t
   require(bytes != nullptr, "this is not a file of a bartMachine model");
   StoredModel s = deserialize_model(bytes, size);
   const int kind = static_cast<int>(s.kind);
-  require(s.kind != ModelKind::quantile, "the file holds a quantile model (R's bartMachine(quantile = ...)), which this package cannot use yet");
-  require(kind == KIND_CENSORED || kind == KIND_LOG_RESPONSE || (kind >= KIND_LINEAR_PART && kind <= KIND_HETEROSKEDASTIC), "the file holds another kind of model, not an extended one");
+  require(kind == KIND_CENSORED || kind == KIND_LOG_RESPONSE || kind == KIND_QUANTILE || kind == KIND_NONPARAMETRIC_ERRORS || (kind >= KIND_LINEAR_PART && kind <= KIND_HETEROSKEDASTIC), "the file holds another kind of model, not an extended one");
   const bool censored = number_of(s, "censored", 0) == 1;
   AugmentedFit fit = augmented_fit_of(s, "model");
   Data d(ModelAssembly::of_stored(s.forest("model"), s.columns, s.use_missing_data, s.missing_indicators, censored,
-                                  fit.num_levels > 0 || (fit.num_linear == 0 && fit.num_groups == 0 && !censored && !fit.heteroskedastic)));
+                                  fit.num_levels > 0 || (fit.num_linear == 0 && fit.num_groups == 0 && !censored && !fit.errors.any()), fit.quantile,
+                                  number_of(s, "k", NaN), mean_num_clusters(fit.errors)));
   d.fit = std::move(fit);
   d.ordinal = d.fit.num_levels > 0;
   d.censored = censored;
@@ -3094,6 +3488,9 @@ bool ExtendedModel::ordinal() const { return data_->ordinal; }
 bool ExtendedModel::censored() const { return data_->censored; }
 bool ExtendedModel::heteroskedastic() const { return data_->fit.heteroskedastic; }
 bool ExtendedModel::log_response() const { return data_->fit.log_response; }
+double ExtendedModel::quantile() const { return data_->fit.quantile; }
+double ExtendedModel::prior_k() const { return number_of(data_->stored, "k", NaN); }
+bool ExtendedModel::nonparametric_errors() const { return data_->fit.errors.any(); }
 int ExtendedModel::num_samples() const { return data_->fit.num_samples; }
 const std::vector<std::string>& ExtendedModel::labels() const { return data_->labels; }
 const std::vector<std::string>& ExtendedModel::linear_covariates() const { return data_->linear_names; }
@@ -3121,10 +3518,26 @@ static AugmentedPosterior extended_posterior(const ExtendedModel::Data& d, const
                              group.empty() ? nullptr : group.data(), class_draws, num_threads);
 }
 
+std::vector<double> ExtendedModel::log_density(const Table& data, const double* y, int num_threads) const {
+  const Data& d = *data_;
+  require(!classification() && !d.ordinal && !d.censored && std::isnan(d.fit.quantile) && !d.fit.errors.any(), "the log density is for a regression with normal errors");
+  require(y != nullptr, "there is no response");
+  const AugmentedPosterior p = extended_posterior(d, data, false, num_threads);
+  const std::vector<double> modelled = d.fit.log_response ? log_of_response(y, p.n) : std::vector<double>(y, y + p.n);
+  std::vector<double> out = normal_scores(p.draws, p.noise_variance, modelled, {}, p.num_samples, num_threads).ln_density;
+  for (int i = 0; d.fit.log_response && i < p.n; i++) {
+    out[static_cast<std::size_t>(i)] -= modelled[static_cast<std::size_t>(i)];
+  }
+  return out;
+}
+
 Results ExtendedModel::predict(const Table& data, double conf_level, bool keep_draws, int num_threads) const {
   const Data& d = *data_;
   require(conf_level >= 0 && conf_level <= 1, "conf_level must be between 0 and 1");
   AugmentedPosterior p = extended_posterior(d, data, keep_draws && d.ordinal, num_threads);
+  if (!std::isnan(d.fit.quantile)) {
+    p.noise_variance.clear();  // that of the working errors, not of y
+  }
   const int n = p.n, S = p.num_samples;
   std::vector<double> of_response;
   if (!p.noise_variance.empty()) {
@@ -3132,7 +3545,7 @@ Results ExtendedModel::predict(const Table& data, double conf_level, bool keep_d
       of_response.resize(static_cast<std::size_t>(n) * 2);
       d.trees.prediction_intervals(data, conf_level, 0, num_threads, of_response.data());
     } else {
-      of_response = mixture_intervals(p.draws, p.noise_variance, n, S, conf_level, num_threads);
+      of_response = response_intervals(d.fit, p, conf_level, num_threads);
     }
   }
   if (d.fit.log_response) {
@@ -3200,6 +3613,19 @@ Results ExtendedModel::cutpoints() const {
   return {cv_matrix("cutpoints", cutpoint_draws(data_->fit), data_->fit.num_samples)};
 }
 
+Results ExtendedModel::error_density(const std::vector<double>& grid, double conf_level, int num_threads) const {
+  const AugmentedFit& fit = data_->fit;
+  require(fit.errors.any(), "This model was not built with nonparametric_errors = TRUE.");
+  require(conf_level > 0 && conf_level < 1, "conf_level must be between 0 and 1");
+  require(std::all_of(grid.begin(), grid.end(), [](double v) { return std::isfinite(v); }), "the points of the grid must be finite numbers");
+  ErrorDensity e = bart::error_density(fit.errors, grid, fit.scale.y_max - fit.scale.y_min, conf_level, num_threads);
+  const int points = static_cast<int>(e.grid.size());
+  return {cv_vector("grid", std::move(e.grid)), cv_vector("density", std::move(e.mean)), cv_matrix("intervals", std::move(e.intervals), points),
+          cv_matrix("density_posterior_samples", std::move(e.draws), points),
+          cv_vector("num_clusters", std::vector<double>(fit.errors.num_clusters.begin(), fit.errors.num_clusters.end())),
+          cv_vector("concentration", fit.errors.concentration)};
+}
+
 Results ExtendedModel::aft_survival(const Table& data, const std::vector<double>& times, bool log_scale, double horizon, double conf_level, bool keep_draws,
                                     int num_threads) const {
   const Data& d = *data_;
@@ -3230,16 +3656,31 @@ Results ExtendedModel::aft_survival(const Table& data, const std::vector<double>
   return r;
 }
 
+// The variance_prior_sd of a heteroskedastic model that has another than the default; else NaN
+static double own_variance_prior_sd(const ExtendedModel::Data& d) {
+  const auto sd = d.stored.numbers.find("variance_prior_sd");
+  return sd == d.stored.numbers.end() ? NaN : sd->second[0];
+}
+
 std::string ExtendedModel::summary(const std::string& version) const {
   const Data& d = *data_;
-  const std::string hint = d.censored ? "" : internal::held_out_hint(d.ordinal || (d.linear_names.empty() && d.group_name.empty() && !d.fit.heteroskedastic));
+  const std::string hint = d.censored ? "" : !std::isnan(d.fit.quantile) ? "\nheld-out check loss: bart_predict_for_test_data(), or k_fold_cv()\n"
+                                             : internal::held_out_hint(d.ordinal || (d.linear_names.empty() && d.group_name.empty() && !d.fit.errors.any()));
   if (!d.ordinal) {
     std::string text = ModelAssembly::summary_with_f(d.trees, version, classification() ? d.labels : std::vector<std::string>(), d.prob_rule,
                                                      draws_of_f(d, ModelAssembly::num_threads(d.trees)));
     const std::string of_trees = internal::held_out_hint(true);
     text.replace(text.rfind(of_trees), of_trees.size(), hint);
+    if (const double sd = own_variance_prior_sd(d); !std::isnan(sd)) {
+      text.insert(text.find("\n\n") + 2, "Prior of the noise: standard deviation of log s^2(x) = " + r_cat(sd) + " \n");
+    }
     if (d.fit.log_response) {  // after the title and the empty line below it
       text.insert(text.find("\n\n") + 2, "Model of log(y): predictions are on the scale of y, the statistics below on that of log(y)\n");
+    }
+    if (!std::isnan(d.fit.quantile)) {
+      const double k = prior_k();
+      text.insert(text.find("\n\n") + 2, "Model of the " + r_cat(d.fit.quantile) + " quantile of y " + (std::isnan(k) ? "" : "with k = " + r_text(k) + " ") +
+                                             "\nsigsq is the variance of its asymmetric Laplace errors\n");
     }
     return text;
   }
@@ -3251,16 +3692,54 @@ std::string ExtendedModel::summary(const std::string& version) const {
 }
 
 ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
+  refuse_quantile_in_cv(options);
   require(options.log_response, "none of the parts that are cross-validated is used: this is for response_transform = \"log\"");
   require(!options.classification, "response_transform = \"log\" is for regression: y must be numeric");
   require(y != nullptr && data.num_rows > 0, "there is no response");
-  FitOptions o = options;
-  o.log_response = false;
-  CvModel m = fit_cv(data, log_of_response(y, data.num_rows).data(), o, cv, num_threads, progress);
-  m.options.log_response = true;
-  const ExtendedFitOptions defaults;
-  return {ExtendedModel(std::make_shared<const ExtendedModel::Data>(model_of_log(std::move(m.model), o, defaults.prob_rule, defaults.num_variance_trees))), m.options,
-          std::move(m.stats)};
+  ExtendedFitOptions o;
+  static_cast<FitOptions&>(o) = options;
+  RegressionCvModel m = fit_regression_cv(data, y, o, cv, num_threads, progress);
+  return {std::move(*m.extended), m.options, std::move(m.stats)};
+}
+
+RegressionCvModel fit_regression_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const CvOptions& given, int num_threads,
+                                    const ShareDone& progress) {
+  refuse_quantile_in_cv(options);
+  require(!options.classification, "this cross-validation is for regression: y must be numeric");
+  require(y != nullptr && data.num_rows > 0, "there is no response");
+  require_only_noise(options, std::find(given.heteroskedastic_cvs.begin(), given.heteroskedastic_cvs.end(), 1) != given.heteroskedastic_cvs.end());
+  CvOptions cv = given;
+  if (options.heteroskedastic) {
+    require(cv.heteroskedastic_cvs.empty(), "give heteroskedastic_cvs or heteroskedastic, not both");
+    cv.heteroskedastic_cvs = {1};
+  }
+  FitOptions modelled = options;
+  modelled.log_response = false;
+  const std::vector<double> response = options.log_response ? log_of_response(y, data.num_rows) : std::vector<double>(y, y + data.num_rows);
+  Tuned best = tune_plain(data, response.data(), modelled, cv, options.num_variance_trees, options.variance_prior_sd, options.log_response, num_threads, progress);
+  RegressionCvModel out;
+  out.options = options;
+  best.set(out.options);
+  out.options.heteroskedastic = best.heteroskedastic == 1;
+  if (!out.options.heteroskedastic) {
+    out.options.variance_prior_sd = DEFAULT_VARIANCE_PRIOR_SD;
+  }
+  if (out.options.heteroskedastic) {
+    out.extended = std::make_unique<ExtendedModel>(ExtendedModel::fit(data, y, out.options, num_threads, rest_of(progress, best.share_of_cv)));
+  } else {
+    best.set(modelled);
+    BartModel model = BartModel::fit(data, response.data(), modelled, num_threads, rest_of(progress, best.share_of_cv));
+    if (options.log_response) {
+      ExtendedModel::Data d = model_of_log(std::move(model), modelled, options.prob_rule, options.num_variance_trees);
+      // for the checks of models, as ExtendedModel::fit() keeps it
+      d.fitted = std::make_shared<const ExtendedModel::Data::Fitted>(ExtendedModel::Data::Fitted{out.options, std::vector<double>(y, y + data.num_rows), {}});
+      out.extended.reset(new ExtendedModel(std::make_shared<const ExtendedModel::Data>(std::move(d))));
+    } else {
+      out.model = std::make_unique<BartModel>(std::move(model));
+    }
+  }
+  out.stats = std::move(best.stats);
+  return out;
 }
 
 std::string ExtendedModel::new_data_warning(const Table& data) const {
@@ -3273,6 +3752,7 @@ struct BcfModel::Data {
   BartModel mu;                         // the last of its columns is the propensity
   std::unique_ptr<BartModel> propensity;
   Results summary, fit_results;
+  internal::CausalSubject fitted;  // for check_causal_assumptions(), but for the propensity scores and the draws
 
   explicit Data(BartModel m) : mu(std::move(m)) {}
   ForestView effect_view() const { return stored.forest("effect").view(); }
@@ -3315,6 +3795,7 @@ BcfModel BcfModel::fit(const Table& covariates, const double* treatment, const d
   require(n > 0 && !covariates.columns.empty(), "the data are empty");
   require(treatment != nullptr && y != nullptr, "there is no treatment or no response");
   require(!options.classification, "a Bayesian causal forest is a regression: classification must be false");
+  internal::refuse_quantile(options);
   require(!options.use_missing_data, "bart_machine_bcf does not take missing values in X.");
   require(options.conf_level > 0 && options.conf_level < 1, "conf_level must be between 0 and 1");
   for (const Column& c : covariates.columns) {
@@ -3406,6 +3887,21 @@ BcfModel BcfModel::fit(const Table& covariates, const double* treatment, const d
   d.fit_results.push_back(cv_vector("sd_counterfactual", f.sd_counterfactual));
   d.fit_results.push_back(cv_vector("flagged", cv_doubles(f.flagged)));
   d.fit_results.push_back(cv_vector("propensity", scores));
+  internal::CausalSubject& fitted = d.fitted;
+  fitted.has_fit = true;
+  fitted.treatment.assign(treatment, treatment + n);
+  fitted.y.assign(y, y + n);
+  fitted.propensity_given = !estimate;
+  fitted.conf_level = options.conf_level;
+  // R passes on to the models of the treatment what its user gave of these; here only a value other than the default can be told apart
+  const BcfFitOptions defaults;
+  const auto given = [](auto value, auto otherwise, auto& to) { to = value != otherwise ? value : to; };
+  given(options.num_trees, defaults.num_trees, fitted.propensity_options.num_trees);
+  given(options.num_burn_in, defaults.num_burn_in, fitted.propensity_options.num_burn_in);
+  given(options.num_samples, defaults.num_samples, fitted.propensity_options.num_samples);
+  fitted.propensity_options.alpha = options.alpha;
+  fitted.propensity_options.beta = options.beta;
+  fitted.propensity_options.k = options.k;
   return BcfModel(std::make_shared<const Data>(std::move(d)));
 }
 
@@ -3503,7 +3999,7 @@ Results BartModel::Data::summary_values_of_build() const {
   put("num_burn_in", built_here ? spec_.settings.num_burn_in : NaN);
   put("num_samples", spec_.num_samples);
   put("num_chains", spec_.num_chains);
-  put("num_cores", built_here ? num_threads_ : NaN);
+  put("num_cores", built_here ? threads_in_use(num_threads_) : NaN);
   put("thin", spec_.settings.thin);
   put("time_to_build", build_seconds_);
   put("use_missing_data", use_missing_data_ ? 1 : 0);
@@ -3531,14 +4027,30 @@ Results BartModel::summary_values_with_f(double prob_rule, const DrawsAt& f_draw
       put("sig_sq_est", m.sig_sq_est_);
     }
     put("sigsq_mean", reduce_matrix(m.kept_sigsqs_.data(), static_cast<int>(m.kept_sigsqs_.size()), 1, false, true, false)[0]);
-    if (n > 0) {
+    if (!std::isnan(m.mean_num_clusters_)) {
+      put("num_clusters_mean", m.mean_num_clusters_);
+    }
+    if (!std::isnan(m.quantile_)) {
+      put("quantile", m.quantile_);
+      if (!std::isnan(m.prior_k_)) {
+        put("prior_k", m.prior_k_);
+      }
+      if (n > 0) {
+        const QuantileFitErrors e = quantile_fit_errors(m.y_.data(), m.in_sample_.data(), n, m.quantile_);
+        put("check_loss", e.check_loss);
+        put("PseudoR1", e.pseudo_r1);
+        put("share_below", e.share_below);
+      }
+    } else if (n > 0) {
       const RegressionErrors e = regression_errors(m.y_.data(), m.in_sample_.data(), n);
       put("L1_err", e.l1);
       put("L2_err", e.l2);
       put("rmse", e.rmse);
       put("PseudoRsq", e.pseudo_rsq);
       const std::vector<double> residuals = m.residuals();
-      put("normality_p_val", shapiro_wilk_of(residuals).p_value);
+      if (std::isnan(m.mean_num_clusters_)) {
+        put("normality_p_val", shapiro_wilk_of(residuals).p_value);
+      }
       put("zero_mean_p_val", t_test(residuals).p_value);
     }
   } else if (n > 0) {
@@ -3557,7 +4069,12 @@ Results BartModel::summary_values_with_f(double prob_rule, const DrawsAt& f_draw
 Results ExtendedModel::summary_values() const {
   const Data& d = *data_;
   if (!d.ordinal) {
-    return ModelAssembly::summary_values_with_f(d.trees, d.prob_rule, draws_of_f(d, ModelAssembly::num_threads(d.trees)));
+    Results out = ModelAssembly::summary_values_with_f(d.trees, d.prob_rule, draws_of_f(d, ModelAssembly::num_threads(d.trees)));
+    if (const double sd = own_variance_prior_sd(d); !std::isnan(sd)) {
+      const auto at = std::find_if(out.begin(), out.end(), [](const NamedArray& r) { return r.name == "rhat"; });
+      out.insert(at == out.end() ? at : at + 1, cv_vector("variance_prior_sd", {sd}));
+    }
+    return out;
   }
   Results out = ModelAssembly::summary_values_of_build(d.trees);
   if (!d.fit_results.empty()) {
@@ -3601,6 +4118,40 @@ const char* const LOG_RESPONSE_LINE = "Model of log(y): ";
 
 }  // namespace
 
+double default_k(double quantile) { return std::isnan(quantile) ? 2 : 5; }
+
+void internal::refuse_quantile(const FitOptions& options) {
+  require(std::isnan(options.quantile), "this function does not support quantile models: quantile is for a regression by bart_machine or bart_machine_extended, and for "
+                                        "k_fold_cv");
+}
+
+std::vector<double> quantile_error_values(const double* y, const double* prediction, int n, double quantile) {
+  require(y != nullptr && prediction != nullptr && n >= 1, "there are no responses or no predictions");
+  require(quantile > 0 && quantile < 1, "quantile must be strictly between 0 and 1.");
+  const QuantileFitErrors e = quantile_fit_errors(y, prediction, n, quantile);
+  return {e.check_loss, e.pseudo_r1, e.share_below};
+}
+
+bool ErrorPriorParts::any() const {
+  return !std::isnan(nu) || !std::isnan(q) || !std::isnan(mean_scale) || !std::isnan(max_clusters) || !std::isnan(power) || !std::isnan(concentration);
+}
+
+void ErrorPriorParts::check() const {
+  const auto part = [](double v, bool ok, const char* message) { require(std::isnan(v) || (std::isfinite(v) && ok), std::string("error_prior: ") + message); };
+  part(nu, nu > 2, "nu must be above 2, as the errors have no variance otherwise.");
+  part(q, q > 0 && q < 1, "q must be between 0 and 1");
+  part(mean_scale, mean_scale > 0, "mean_scale must be positive");
+  part(max_clusters, max_clusters >= 2 && max_clusters == std::floor(max_clusters) && max_clusters <= INT_MAX, "max_clusters must be a whole number, at least 2");
+  part(power, power >= 0, "power must not be negative");
+  part(concentration, concentration > 0, "concentration must be positive");
+}
+
+void internal::refuse_nonparametric_errors(const FitOptions& options) {
+  require(!options.nonparametric_errors, "nonparametric_errors = TRUE is for one regression by bart_machine or, where the kind of the model must be known, "
+                                         "bart_machine_extended: other kinds of model and the functions that fit many models do not support it");
+  require(!options.error_prior.any(), "error_prior is only used with nonparametric_errors = TRUE.");
+}
+
 std::string internal::held_out_hint(bool with_cv) {
   return std::string(HELD_OUT_HINT) + "summary(model, new_data = , new_y = )" + (with_cv ? ", or k_fold_cv()" : "") + "\n";
 }
@@ -3622,6 +4173,8 @@ Results BartModel::held_out_errors(const Table& data, const double* y, double pr
 Results ExtendedModel::held_out_errors(const Table& data, const double* y, int num_threads) const {
   const Data& d = *data_;
   require(!d.censored, "The held-out error is not available for a model with a censored response: the error at a censored value is not that of the prediction.");
+  require(std::isnan(d.fit.quantile), "The held-out error of summary() does not support quantile models (this one was built with quantile = " + r_text(d.fit.quantile) +
+                                          "): bart_predict_for_test_data() gives the check loss at test data.");
   check_held_out(data, y, classification());
   const int n = data.num_rows, K = d.fit.num_levels;
   std::vector<int> level;
@@ -3790,7 +4343,7 @@ const char* assumption_test_structure(AssumptionTest test) { return info_of(test
 Results BartModel::check_homoskedasticity(const Table& training, const HomoskedasticityOptions& o, int num_threads, const ShareDone& progress) const {
   const Data& m = *data_;
   require(!m.scale_.classification, "the check of constant variance is for regression models");
-  m.require_plain_fit();
+  m.require_plain_fit("check_assumption_homoskedasticity()");
   require(o.num_folds == 0 || (o.num_folds >= 2 && o.num_folds <= m.num_rows_), "num_folds must be 0 (in-sample residuals), or at least 2 and at most the number of rows");
   require(o.num_permutations >= 1 && o.num_trees >= 1, "there must be at least one permutation and one tree");
   const std::vector<AssumptionTest> tests =
@@ -3848,7 +4401,7 @@ Results BartModel::check_homoskedasticity(const Table& training, const Homoskeda
 Results BartModel::check_independence(const IndependenceOptions& o, int num_threads, const ShareDone& progress) const {
   const Data& m = *data_;
   require(!m.scale_.classification, "the check of independence is for regression models");
-  m.require_plain_fit();
+  m.require_plain_fit("check_assumption_independence()");
   const int n = m.num_rows_;
   const std::size_t rows = static_cast<std::size_t>(n);
   const auto finite = [](const std::vector<double>& v) { return std::none_of(v.begin(), v.end(), [](double x) { return std::isnan(x); }); };
@@ -3943,7 +4496,10 @@ Results BartModel::check_independence(const IndependenceOptions& o, int num_thre
 Results BartModel::check_error_normality() const {
   const Data& m = *data_;
   require(!m.scale_.classification, "the check of normality is for regression models: a classification model has no residuals to check");
+  m.not_of_a_quantile("check_assumption_error_normality()", "it does not assume normal errors.");
   m.require_fit();
+  require(std::isnan(m.mean_num_clusters_), "check_assumption_error_normality(): a model with nonparametric_errors = TRUE does not assume normal errors. "
+                                            "get_error_density() shows their distribution.");
   std::vector<double> residuals = m.residuals();
   const plot::ShapiroWilk shapiro = shapiro_wilk_of(residuals);
   const TTest centered = t_test(residuals);
@@ -3955,6 +4511,616 @@ Results BartModel::check_error_normality() const {
   out.erase(out.begin() + 2);  // df: R's data frame has none here
   out.push_back(cv_vector("residuals", std::move(residuals)));
   return out;
+}
+
+// ---- Models that are built in the background
+
+namespace {
+
+// R's duration_text(): a time for a message, in seconds up to two minutes
+std::string duration_text(double minutes) {
+  return minutes < 2 ? internal::r_number(std::nearbyint(60 * minutes)) + " seconds" : internal::r_number(std::nearbyint(10 * minutes) / 10) + " minutes";
+}
+
+}  // namespace
+
+std::string ModelBuild::text(const Results& progress, bool whole) {
+  const auto number = [&](const char* name) { return find(progress, name).values.at(0); };
+  const auto whole_number = [&](const char* name) { return std::to_string(static_cast<long long>(number(name))); };
+  const std::string out = whole ? "A bartMachine model built in the background; bart_machine_wait() returns the model.\n" : "";
+  if (number("failed") != 0) {
+    return out + "The build failed: bart_machine_wait() gives the error.\n";
+  }
+  const bool done = number("done") != 0, stopped = number("stopped") != 0;
+  const double remaining = number("time_remaining_estimate");
+  return out + whole_number("num_samples_completed") + " / " + whole_number("num_samples") + " draws after the burn-in, " +
+         internal::r_number(std::nearbyint(1000 * number("progress")) / 10) + "% of the iterations in " + duration_text(number("time_elapsed_in_min")) +
+         (stopped ? done ? " (stopped)" : " (stopping)" : done ? " (done)" : "") + ".\n" +
+         (std::isnan(remaining) ? "" : "Estimated time until completion: " + duration_text(remaining) + ".\n");
+}
+
+bool ModelBuild::supported() { return BART_HAS_BACKGROUND != 0; }
+
+const char* ModelBuild::stop_text(bool was_running) {
+  return was_running ? "Stopping: bart_machine_wait() returns the model with the draws that there are.\n" : "Nothing to stop: the build has ended.\n";
+}
+
+#if BART_HAS_BACKGROUND
+
+struct ModelBuild::State {
+  using Clock = std::chrono::steady_clock;
+
+  // what was given
+  std::unique_ptr<const internal::RowsOfTable> data;
+  std::vector<double> y;
+  std::vector<std::int32_t> level;
+  ExtendedFitOptions options;
+  bool of_log = false;  // a plain model of log(y)
+  int num_threads = 1;
+  const Clock::time_point start = Clock::now();
+  // what is made of it; one of the two, which the thread uses up
+  std::unique_ptr<Problem> plain;
+  std::unique_ptr<ExtendedProblem> extended;
+  std::shared_ptr<ExtendedModel::Data::Fitted> fitted;  // for the checks of an extended model, as ExtendedModel::fit() keeps it
+  ModelSpec asked;
+  bool is_extended = false;
+  // written by the thread, and read once it has ended; both empty: stopped in the burn-in
+  std::optional<BartModel> model;
+  std::shared_ptr<const ExtendedModel::Data> extended_model;
+
+  std::atomic<bool> stopped{false}, given_up{false};
+#ifndef _WIN32
+  const pid_t process = getpid();
+  bool elsewhere() const { return getpid() != process; }  // in a fork, which does not have the thread
+#else
+  bool elsewhere() const { return false; }
+#endif
+  mutable std::mutex mutex;                // of the next two
+  Background::Status last;                 // once its thread has been waited for
+  std::unique_ptr<Background> background;  // null then. The last member: its thread uses the others
+
+  State(const Table& table, const double* response, const std::int32_t* levels, const ExtendedFitOptions& given, int threads) : options(given), num_threads(threads) {
+    require(table.num_rows > 0 && !table.columns.empty(), "the data are empty");
+    require(response != nullptr || levels != nullptr, "there is no response");
+    std::vector<int> all(static_cast<std::size_t>(table.num_rows));
+    std::iota(all.begin(), all.end(), 1);
+    data = std::make_unique<const internal::RowsOfTable>(table, all);
+    if (response != nullptr) {
+      y.assign(response, response + table.num_rows);
+    } else {
+      level.assign(levels, levels + table.num_rows);
+    }
+  }
+
+  void prepare(bool with_parts) {
+    const Table& table = data->table();
+    const std::int32_t* levels = level.empty() ? nullptr : level.data();
+    is_extended = with_parts;
+    if (with_parts) {
+      fitted = std::make_shared<ExtendedModel::Data::Fitted>(ExtendedModel::Data::Fitted{options, y, level});
+    }
+    if (with_parts && has_extended_parts(table, levels, options)) {
+      extended = std::make_unique<ExtendedProblem>(table, y.data(), levels, options, num_threads);
+      asked = extended->trees->spec;
+      return;
+    }
+    if (with_parts) {
+      static_cast<FitOptions&>(options) = plain_of_log(y.data(), options);
+      y = log_of_response(y.data(), table.num_rows);
+      of_log = true;
+    }
+    plain = std::make_unique<Problem>(table, y.data(), options, num_threads);
+    asked = plain->spec;
+  }
+
+  void run(const std::atomic<bool>& stop, const Background::Report& report) {
+    const Course course = {start,
+                           [&](const std::vector<int>& iterations) {
+                             if (given_up.load()) {
+                               throw std::runtime_error("given up");
+                             }
+                             report(iterations);
+                           },
+                           &stop};
+    const auto keep = [&](ExtendedModel::Data d, const ModelSpec& built) {
+      if (built.num_samples != asked.num_samples || built.num_chains != asked.num_chains) {  // stopped: the models that the checks build are like the one there is
+        fitted->options.num_samples = built.num_samples;
+        fitted->options.num_chains = fitted->options.num_chains > 0 ? built.num_chains : fitted->options.num_chains;
+      }
+      d.fitted = std::move(fitted);
+      extended_model = std::make_shared<const ExtendedModel::Data>(std::move(d));
+    };
+    if (plain) {
+      model = build_plain(*plain, options, num_threads, course);
+      if (of_log && model) {
+        keep(model_of_log(std::move(*model), options, options.prob_rule, options.num_variance_trees), plain->spec);
+        model.reset();
+      }
+    } else {
+      std::optional<ExtendedModel::Data> built =
+          build_extended(*extended, data->table(), y.empty() ? nullptr : y.data(), level.empty() ? nullptr : level.data(), options, num_threads, course);
+      if (built) {
+        keep(std::move(*built), extended->trees->spec);
+      }
+    }
+  }
+
+  void begin() {
+    const std::lock_guard<std::mutex> lock(mutex);
+    background = std::make_unique<Background>([this](const std::atomic<bool>& stop, const Background::Report& report) {
+      struct FreeInputs {  // however it ends
+        State* s;
+        ~FreeInputs() {
+          s->plain.reset();
+          s->extended.reset();
+          s->data.reset();
+        }
+      } const at_end{this};
+      run(stop, report);
+    });
+  }
+  Background::Status status() const {
+    const std::lock_guard<std::mutex> lock(mutex);
+    return background ? background->status() : last;
+  }
+  // Whether it has ended; if so, its thread has too
+  bool ended() {
+    const std::lock_guard<std::mutex> lock(mutex);
+    if (background) {
+      Background::Status now = background->status();
+      if (now.running) {
+        return false;
+      }
+      last = std::move(now);
+      background.reset();
+    }
+    return true;
+  }
+  void end_early() const {
+    const std::lock_guard<std::mutex> lock(mutex);
+    if (background) {
+      background->stop();
+    }
+  }
+};
+
+namespace {
+
+// Every build whose thread has not been waited for. The object is never freed, as threads of the language may still ask when the program ends
+class Builds {
+ public:
+  static Builds& all() {
+    static Builds* const builds = new Builds;
+    static const AtEnd at_end;
+    static_cast<void>(at_end);
+    return *builds;
+  }
+
+  void add(ModelBuild::State* s) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    wait_for_ended();
+    used_.push_back(s);
+  }
+
+  // Nothing refers to s any more. This does not wait for its thread: a language may call it from its garbage collector
+  void let_go(ModelBuild::State* s) {
+    if (s->elsewhere()) {
+      return;  // it is the parent's, and the memory of a fork is a copy
+    }
+    const std::lock_guard<std::mutex> lock(mutex_);
+    s->given_up.store(true);
+    used_.erase(std::remove(used_.begin(), used_.end(), s), used_.end());
+    given_up_.push_back(s);
+    wait_for_ended();
+  }
+
+  void end_all() {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    for (ModelBuild::State* s : used_) {
+      s->given_up.store(true);
+    }
+    for (ModelBuild::State* s : used_) {
+      while (!s->elsewhere() && !s->ended()) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      }
+    }
+    for (ModelBuild::State* s : given_up_) {
+      if (!s->elsewhere()) {
+        delete s;
+      }
+    }
+    given_up_.clear();
+  }
+
+ private:
+  struct AtEnd {
+    ~AtEnd() {
+#ifndef _WIN32  // where the threads are gone by then, perhaps with a lock
+      all().end_all();
+#endif
+    }
+  };
+
+  void wait_for_ended() {
+    given_up_.erase(std::remove_if(given_up_.begin(), given_up_.end(),
+                                   [](ModelBuild::State* s) {
+                                     if (s->elsewhere() || !s->ended()) {
+                                       return false;
+                                     }
+                                     delete s;
+                                     return true;
+                                   }),
+                    given_up_.end());
+  }
+
+  std::mutex mutex_;
+  std::vector<ModelBuild::State*> used_, given_up_;
+};
+
+std::shared_ptr<ModelBuild::State> start_build(std::unique_ptr<ModelBuild::State> made, bool with_parts) {
+  made->prepare(with_parts);
+  ModelBuild::State* const s = made.get();
+  s->begin();
+  Builds::all().add(s);
+  return std::shared_ptr<ModelBuild::State>(made.release(), [](ModelBuild::State* state) { Builds::all().let_go(state); });
+}
+
+}  // namespace
+
+ModelBuild ModelBuild::fit(const Table& data, const double* y, const FitOptions& options, int num_threads) {
+  require(y != nullptr, "there is no response");
+  ExtendedFitOptions o;
+  static_cast<FitOptions&>(o) = options;
+  return ModelBuild(start_build(std::make_unique<State>(data, y, nullptr, o, num_threads), false));
+}
+
+ModelBuild ModelBuild::fit_extended(const Table& data, const double* y, const ExtendedFitOptions& options, int num_threads) {
+  require(y != nullptr, "there is no response");
+  return ModelBuild(start_build(std::make_unique<State>(data, y, nullptr, options, num_threads), true));
+}
+
+ModelBuild ModelBuild::fit_ordinal(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, int num_threads) {
+  require(level != nullptr, "there is no response");
+  return ModelBuild(start_build(std::make_unique<State>(data, nullptr, level, options, num_threads), true));
+}
+
+Results ModelBuild::progress() const {
+  const Background::Status status = state_->status();
+  const ModelSpec& asked = state_->asked;
+  std::vector<double> iterations(static_cast<std::size_t>(asked.num_chains));
+  double done = 0, num_samples = 0;
+  for (std::size_t c = 0; c < iterations.size(); c++) {
+    const int i = c < status.progress.size() ? std::max(0, status.progress[c]) : 0;
+    iterations[c] = i;
+    done += i;
+    num_samples += std::max(0, i + 1 - asked.settings.num_burn_in) / asked.settings.thin;  // every thin-th iteration after the burn-in
+  }
+  const double share = done / (static_cast<double>(asked.num_iterations()) * asked.num_chains), minutes = status.seconds / 60;
+  const bool stopped = state_->stopped.load();
+  return {cv_vector("iterations", std::move(iterations)),
+          cv_vector("num_iterations", {static_cast<double>(asked.num_iterations())}),
+          cv_vector("num_samples", {static_cast<double>(asked.num_samples)}),
+          cv_vector("num_samples_completed", {std::min(num_samples, static_cast<double>(asked.num_samples))}),
+          cv_vector("progress", {share}),
+          cv_vector("done", {status.running ? 0.0 : 1.0}),
+          cv_vector("stopped", {stopped ? 1.0 : 0.0}),
+          cv_vector("failed", {status.error.empty() ? 0.0 : 1.0}),
+          cv_vector("time_elapsed_in_min", {minutes}),
+          cv_vector("time_remaining_estimate", {share > 0 && status.running && !stopped ? minutes * (1 - share) / share : NaN})};
+}
+
+bool ModelBuild::stop() const {
+  if (state_->ended()) {
+    return false;
+  }
+  state_->stopped.store(true);
+  state_->end_early();
+  return true;
+}
+
+bool ModelBuild::wait(double seconds) const {
+  const auto start = State::Clock::now();
+  while (!state_->ended()) {
+    if (seconds >= 0 && std::chrono::duration<double>(State::Clock::now() - start).count() >= seconds) {
+      return false;
+    }
+    check_for_interrupt();
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  return true;
+}
+
+bool ModelBuild::is_extended() const { return state_->is_extended; }
+
+// Throws unless there is a model
+static void require_model(const Background::Status& status, bool there_is_one) {
+  if (status.running) {
+    throw std::runtime_error("the model is still being built");
+  }
+  if (!status.error.empty()) {
+    throw std::runtime_error(status.error);
+  }
+  if (!there_is_one) {
+    throw std::runtime_error("The build was stopped before the burn-in was over, so there are no draws to make a model of.");
+  }
+}
+
+BartModel ModelBuild::model() const {
+  require(!state_->is_extended, "this build is of an extended model");
+  const Background::Status status = state_->status();
+  require_model(status, !status.running && state_->model.has_value());
+  return *state_->model;
+}
+
+ExtendedModel ModelBuild::extended_model() const {
+  require(state_->is_extended, "this build is of a plain model");
+  const Background::Status status = state_->status();
+  require_model(status, !status.running && state_->extended_model != nullptr);
+  return ExtendedModel(state_->extended_model);
+}
+
+void ModelBuild::end_all() { Builds::all().end_all(); }
+
+#else  // no threads
+
+struct ModelBuild::State {};
+
+[[noreturn]] static void no_background() {
+  throw std::runtime_error("building a model in the background (wait = FALSE) is not supported here: this build of bartMachine's engine has no threads");
+}
+ModelBuild ModelBuild::fit(const Table&, const double*, const FitOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_extended(const Table&, const double*, const ExtendedFitOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_ordinal(const Table&, const std::int32_t*, const ExtendedFitOptions&, int) { no_background(); }
+Results ModelBuild::progress() const { no_background(); }
+bool ModelBuild::stop() const { no_background(); }
+bool ModelBuild::wait(double) const { no_background(); }
+bool ModelBuild::is_extended() const { no_background(); }
+BartModel ModelBuild::model() const { no_background(); }
+ExtendedModel ModelBuild::extended_model() const { no_background(); }
+void ModelBuild::end_all() {}
+
+#endif
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What the checks of bart_model_checks.cpp ask of a model (its functions hold the model)
+
+internal::PlainMatrix internal::plain_matrix(const Table& data, const std::vector<TrainingColumn>& columns) {
+  Table chosen;
+  chosen.num_rows = data.num_rows;
+  for (const TrainingColumn& c : columns) {
+    chosen.columns.push_back(column_named(data, c.name));
+  }
+  const EngineTable table(columns.empty() ? data : chosen);
+  ModelMatrix m = model_matrix(table.columns, table.n, false, nullptr, 0);
+  return {std::move(m.x), std::move(m.names), std::move(m.data_column)};
+}
+
+// Of a regression or classification that is its trees alone. log_response: they are of log(y)
+static internal::CheckSubject subject_of_trees(const BartModel& model, bool log_response) {
+  using internal::CheckSubject;
+  const auto& m = ModelAssembly::data(model);
+  CheckSubject s;
+  const bool classification = m.scale_.classification;
+  s.kind = classification ? CheckSubject::Kind::classes : CheckSubject::Kind::regression;
+  if (classification) {
+    s.pred_type = "classification";
+    s.levels = model.labels().empty() ? std::vector<std::string>{"1", "0"} : model.labels();
+  }
+  s.quantile = m.quantile_;
+  s.log_response = log_response;
+  s.use_missing_data = m.use_missing_data_;
+  s.has_fit = !m.y_.empty();
+  s.num_rows = m.num_rows_;
+  s.y = m.y_;
+  for (double& v : s.y) {
+    v = classification ? 1 - v : v;
+  }
+  s.num_features = static_cast<int>(m.features_.size());
+  s.feature_shares = model.inclusion_shares(false);
+  for (const TrainingColumn& c : m.columns_) {
+    if (!c.is_factor) {
+      s.numeric_columns.push_back(c.name);
+    }
+  }
+  s.design = [model](const Table& data) {
+    const auto& d = ModelAssembly::data(model);
+    return CheckSubject::Design{d.encode(data), d.features_};
+  };
+  s.at_new = [model, classification, log_response](const Table& data, const std::vector<double>& y, const std::vector<double>& upper, const double*, int num_threads) {
+    const std::size_t n = static_cast<std::size_t>(data.num_rows);
+    CheckSubject::AtNew out;
+    out.mean.resize(n);
+    model.predict(data, num_threads, out.mean.data());
+    if (classification) {
+      out.probabilities = out.mean;
+      for (const double p : out.mean) {
+        out.probabilities.push_back(1 - p);
+      }
+      return out;
+    }
+    std::vector<double> draws(n * static_cast<std::size_t>(model.num_samples()));
+    model.posterior(data, num_threads, draws.data());
+    out.scores = normal_scores(draws, model.sigsqs(), y, upper, model.num_samples(), num_threads);
+    for (std::size_t i = 0; log_response && i < n; i++) {
+      out.scores.ln_density[i] -= y[i];  // log(y), whose density times 1 / y is that of y
+    }
+    return out;
+  };
+  s.replicates = [model, log_response](const Table& training, int num_draws, std::int32_t seed, int num_threads) {
+    std::vector<double> draws(static_cast<std::size_t>(training.num_rows) * static_cast<std::size_t>(model.num_samples()));
+    model.posterior(training, num_threads, draws.data());
+    return normal_replicates(draws, model.sigsqs(), training.num_rows, model.num_samples(), log_response, num_draws, seed);
+  };
+  s.held_out = [model, log_response](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+    const auto& d = ModelAssembly::data(model);
+    ModelSpec spec = d.spec_;
+    if (d.chains_follow_threads_) {
+      spec.num_chains = 1;  // so that the result does not depend on the number of threads
+    }
+    HeldOutData data;
+    data.x = std::make_shared<const Predictors>(d.encode_training(training), d.num_rows_, static_cast<int>(d.features_.size()), num_threads);
+    data.y = d.y_;
+    data.prior_variance = d.prior_variance_;
+    data.variance_only = d.prior_variance_.from == PriorVariance::From::variance;
+    data.log_response = log_response;
+    return held_out(spec, data, o, num_threads, builds_done(progress, o.num_folds));
+  };
+  s.held_out_probabilities = [held = s.held_out](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+    std::vector<double> p = held(training, o, num_threads, progress).mean;
+    const std::size_t n = p.size();
+    for (std::size_t i = 0; i < n; i++) {
+      p.push_back(1 - p[i]);
+    }
+    return p;
+  };
+  return s;
+}
+
+internal::CheckSubject BartModel::check_subject() const {
+  require(data_->whole_, "these are the trees of a model that has other parts too: give the check the whole model");
+  return subject_of_trees(*this, false);
+}
+
+internal::CheckSubject ExtendedModel::check_subject() const {
+  using internal::CheckSubject;
+  const std::shared_ptr<const Data> shared = data_;
+  const Data& d = *shared;
+  const bool trees_alone = d.fit.num_linear == 0 && d.fit.num_groups == 0 && !d.fit.heteroskedastic && !d.fit.errors.any() && !d.censored && !d.ordinal &&
+                           std::isnan(d.fit.quantile);  // a model of log(y)
+  CheckSubject s = subject_of_trees(d.trees, d.fit.log_response);
+  const bool classification = this->classification();
+  s.quantile = d.fit.quantile;
+  s.censored = d.censored;
+  if (d.ordinal || classification) {
+    s.kind = CheckSubject::Kind::classes;
+    s.pred_type = d.ordinal ? "ordinal" : "classification";
+    s.levels = d.labels;
+  }
+  s.numeric_columns.insert(s.numeric_columns.end(), d.linear_names.begin(), d.linear_names.end());
+  s.has_fit = d.fitted != nullptr;
+  if (trees_alone) {
+    return s;
+  }
+  if (s.has_fit) {
+    const Data::Fitted& f = *d.fitted;
+    s.y = d.ordinal ? std::vector<double>(f.level.begin(), f.level.end()) : f.options.log_response ? log_of_response(f.y.data(), static_cast<int>(f.y.size())) : f.y;
+    for (double& v : s.y) {
+      v = classification ? 1 - v : v;
+    }
+    s.upper = f.options.y_upper;
+  }
+  s.design = [shared](const Table& data) {
+    CheckSubject::Design out;
+    out.x = ModelAssembly::encode(shared->trees, without_columns(data, not_of_the_trees(*shared), nullptr));
+    out.names = shared->trees.features();
+    const std::vector<double> linear = linear_columns(data, shared->linear_names);
+    out.x.insert(out.x.end(), linear.begin(), linear.end());
+    out.names.insert(out.names.end(), shared->linear_names.begin(), shared->linear_names.end());
+    return out;
+  };
+  const auto range = [shared] { return shared->fit.scale.y_max - shared->fit.scale.y_min; };
+  s.at_new = [shared, range, classification](const Table& data, const std::vector<double>& y, const std::vector<double>& upper, const double*, int num_threads) {
+    const Data& m = *shared;
+    AugmentedPosterior p = extended_posterior(m, data, false, num_threads);
+    CheckSubject::AtNew out;
+    if (m.ordinal) {
+      out.probabilities = std::move(p.class_probs);
+      return out;
+    }
+    out.mean = reduce_matrix(p.draws.data(), p.n, p.num_samples, true, true, false);
+    if (classification) {
+      out.probabilities = out.mean;
+      for (const double first : out.mean) {
+        out.probabilities.push_back(1 - first);
+      }
+      return out;
+    }
+    out.scores = m.fit.errors.any() ? error_mixture_scores(m.fit.errors, p.draws, y, range(), num_threads)
+                                    : normal_scores(p.draws, p.noise_variance, y, upper, p.num_samples, num_threads);
+    for (std::size_t i = 0; m.fit.log_response && i < y.size(); i++) {
+      out.scores.ln_density[i] -= y[i];
+    }
+    return out;
+  };
+  s.replicates = [shared, range](const Table& training, int num_draws, std::int32_t seed, int num_threads) {
+    const Data& m = *shared;
+    const AugmentedPosterior p = extended_posterior(m, training, false, num_threads);
+    return m.fit.errors.any() ? error_mixture_replicates(m.fit.errors, p.draws, p.n, range(), num_draws, seed)
+                              : normal_replicates(p.draws, p.noise_variance, p.n, p.num_samples, m.fit.log_response, num_draws, seed);
+  };
+  // the settings and parts of the model again, from the training data
+  const auto problem_of = [shared](const Table& training, int num_threads) {
+    const Data::Fitted& f = *shared->fitted;
+    require(training.num_rows == static_cast<int>(f.y.size() + f.level.size()), "the training data must have the rows the model was fitted to");
+    return ExtendedProblem(training, f.level.empty() ? f.y.data() : nullptr, f.level.empty() ? nullptr : f.level.data(), f.options, num_threads);
+  };
+  const auto spec_of = [shared](const ExtendedProblem& problem) {
+    ModelSpec spec = problem.trees->spec;
+    if (shared->fitted->options.num_chains <= 0) {
+      spec.num_chains = 1;
+    }
+    return spec;
+  };
+  s.held_out = [shared, problem_of, spec_of](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+    const ExtendedProblem problem = problem_of(training, num_threads);
+    HeldOutData data;
+    data.x = problem.trees->data.x;
+    data.y = problem.trees->data.y;
+    data.prior_variance = problem.trees->data.prior_variance;
+    data.variance_only = data.prior_variance.from == PriorVariance::From::variance;
+    data.parts = problem.parts;
+    data.log_response = shared->fitted->options.log_response;
+    return held_out(spec_of(problem), data, o, num_threads, builds_done(progress, o.num_folds));
+  };
+  if (d.ordinal) {
+    s.held_out_probabilities = [problem_of, spec_of](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+      const ExtendedProblem problem = problem_of(training, num_threads);
+      const ModelSpec spec = seeded(spec_of(problem), o.seed);
+      return ordinal_cross_validate(spec, problem.ordinal(), o.fold, o.num_folds, {{spec.settings.k, spec.settings.alpha, spec.settings.num_trees}}, num_threads,
+                                    builds_done(progress, o.num_folds));
+    };
+  } else {
+    s.held_out_probabilities = [held = s.held_out](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+      std::vector<double> p = held(training, o, num_threads, progress).mean;
+      const std::size_t n = p.size();
+      for (std::size_t i = 0; i < n; i++) {
+        p.push_back(1 - p[i]);
+      }
+      return p;
+    };
+  }
+  s.survival_at = [shared](const Table& data, const std::vector<double>& time, const std::vector<double>& times, bool log_scale, int num_threads) {
+    const AugmentedPosterior p = extended_posterior(*shared, data, false, num_threads);
+    const int G = p.num_samples, K = static_cast<int>(times.size());
+    const std::vector<double> y = log_scale ? log_of_response(time.data(), p.n) : time;
+    HeldOut out;
+    out.cumulative_hazard = normal_scores(p.draws, p.noise_variance, y, std::vector<double>(time.size(), INF), G, num_threads).ln_density;
+    for (double& h : out.cumulative_hazard) {
+      h = -h;
+    }
+    out.hazard_variance = out.cumulative_hazard;
+    const EventCurves curves = aft_curves(p.draws, p.noise_variance, p.n, G, times, log_scale, NaN, 0.95, num_threads);
+    for (int j = 0; j < K; j++) {
+      for (int i = 0; i < p.n; i++) {
+        out.survival.push_back(curves.survival_mean[static_cast<std::size_t>(i) * K + j]);
+      }
+    }
+    return out;
+  };
+  return s;
+}
+
+internal::CausalSubject BcfModel::causal_subject() const {
+  internal::CausalSubject s = data_->fitted;
+  s.columns = data_->columns;
+  if (s.has_fit) {
+    s.propensity = find(data_->fit_results, "propensity").values;
+    s.flagged = find(data_->fit_results, "flagged").values;
+    for (const char* name : {"averaged_ate_draws", "att_draws", "atc_draws"}) {
+      s.effect_draws.push_back(find(data_->summary, name).values);
+    }
+  }
+  return s;
 }
 
 }  // namespace bart

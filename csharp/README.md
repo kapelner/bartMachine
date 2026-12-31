@@ -20,10 +20,10 @@ model.BartMachineSave("model.bart");
 The functions and their arguments have R's names, with capitals instead of underscores: `Bart.BartMachine` is `bartMachine()`, `model.CalcCredibleIntervals`
 is `calc_credible_intervals()`, `Bart.VarSelectionByPermute` is `var_selection_by_permute()`.
 
-## Causal effects, survival, competing risks, recurrent events, hurdle models
+## Causal effects, survival, competing risks, recurrent events, hurdle models, counts
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `NamedArrays`, arrays by R's
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`. Their results are `NamedArrays`, arrays by R's
 names; the files they save are read by R and every other package, and `Bart.BartMachineLoad` reads a file of any kind.
 
 ```csharp
@@ -35,6 +35,8 @@ if (Bart.BartMachineLoad("causal.bart") is WrapperModel loaded)
 {
     Console.WriteLine(loaded.Kind);                                 // Causal
 }
+using WrapperModel counts = Bart.BartMachineCount(x, claims, options, new WrapperOptions { Family = CountFamily.NegativeBinomial, Exposure = years });
+double[] upper = counts.PredictCount(newData, exposure: [10]).Vector("pi_upper");   // of a new count over 10 years
 ```
 
 A response of three or more classes makes a `MulticlassModel` (`Bart.BartMachineClasses` or `Bart.BartMachineMulticlass`), as in R's `bartMachine()`, whose file
@@ -50,8 +52,10 @@ class, `InvestigateVarImportance` by forest, and `MulticlassModel.CovImportanceT
 
 ## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
 
-`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` (`GetErrorDensity()`), or an ordered factor
 as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `NamedArrays`, and `Bart.BartMachineLoad` reads their files too.
+Only `Bart.BartMachineExtended` takes nonparametric errors (`BartOptions.NonparametricErrors`): `Bart.BartMachine` and all other functions refuse them.
+A quantile of the response instead of its mean (`BartOptions.Quantile`) is for `Bart.BartMachineExtended` and `Bart.KFoldCv`, whose errors are then the check loss; it has credible but no prediction intervals.
 
 ```csharp
 using ExtendedModel mixed = Bart.BartMachineExtended(x, y, options, new ExtendedOptions { LinearCovariates = ["age"], RandomIntercepts = "clinic" });
@@ -67,6 +71,21 @@ What R does with many ordinal models takes the same labels: `Bart.KFoldCv`, `Bar
 `VarSelectionByPermute` and `VarSelectionByPermuteCv` have forms with the labels and the `ExtendedOptions`, and `ExtendedModel.PdPlot` gives the partial dependence of every
 label's probability. They compare models by the ranked probability score (`CvLoss.Rps`), which is aware of the order of the labels.
 
+## Building in the background
+
+R's `bartMachine(wait = FALSE)` is `Bart.BartMachineNoWait` (and `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait`), as it returns another type: a `BartMachineBuild`, at once, while
+threads of the engine build the model.
+
+```csharp
+using var build = Bart.BartMachineNoWait(x, y, options);
+double share = build.BartMachineProgress().Progress;      // also NumSamplesCompleted, TimeRemainingEstimate; Console.WriteLine(build)
+build.BartMachineStop();                                  // enough: use the draws that there are
+using BartModel model = build.BartMachineWait();          // its cancellation token ends the waiting, not the build
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`BartMachineWait` throws. Disposing of a build gives it up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+
 ## Cross-validation as in R, and R's messages
 
 `Bart.BartMachineClassesCV` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
@@ -77,6 +96,11 @@ using CvFit<BartModel> tuned = Bart.BartMachineCV(x, y, options, tries, verbose:
 double[] errors = tuned.CvStats.Vector("oos_error");               // of the settings tried, best first
 double[] mean = tuned.Model.Predict(newData);
 ```
+
+`CvOptions` also has `AlphaCvs`, `NumCutsCvs`, `SampleKCvs`, `SparseCvs` and `HeteroskedasticCvs`. For regression the RMSE decides or, with
+`LossFunction = CvLoss.LogDensity`, minus the mean log predictive density of the held-out responses, which judges the noise too, not only the mean.
+`HeteroskedasticCvs = [false, true]` compares models with a constant variance of the noise with heteroskedastic ones, by that density unless another loss is given.
+If a heteroskedastic model is chosen, it is `tuned.Extended`, an `ExtendedModel`, and `tuned.Model` is null; `Bart.BartMachineClassesCV` gives either kind as its `Model`.
 
 `Bart.KFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.VarSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `verbose: true` prints R's messages and warnings; without it nothing is printed.
@@ -101,6 +125,32 @@ IReadOnlyList<FeatureUse> use = model.Tidy();                        // how much
 `SummaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `Tidy` and `Augment`.
 `BartPredictForTestData(newData, newY)` gives the predictions of new data and their errors in one call.
 
+## Checks of a fitted model
+
+R's seven checks of 2.4.0 are methods of every kind of model (`ISavedModel`), which refuse, with R's reason, the kinds they are not for. Except for `CheckExtrapolation` they
+predict each fold of the training data by a model of the others, or new data that you give, and all return a `ModelCheck`.
+
+```csharp
+var options = new CheckOptions { KFolds = 5, Seed = 1 };        // R's arguments; what is not set has R's default
+using ModelCheck check = model.CheckCalibration(x, options);    // x: the data the model was fitted to
+Console.Write(check);                                           // what R prints; check.Text(5) with 5 digits
+double[] pValues = check.Table!.Numbers("p_value");             // R's tables and arrays by name; those that a check does not have are null
+check.Figure!.SavePng("calibration.png", 800, 700);             // R's plot, unless Plot is false
+```
+
+| Method | Question |
+|---|---|
+| `CheckCalibration` | Are the predictive distributions, or the probabilities of the classes, right? |
+| `LogPredictiveDensity` | How likely are new responses? To compare models with |
+| `CheckPosteriorPredictive` | Are statistics of the responses, also your own (`new Statistic("name", y => ...)`), like those of simulated ones? |
+| `CheckSurvivalPredictions` | How good are predicted survival curves? |
+| `CheckCausalAssumptions` | Do the propensity scores overlap, are the covariates balanced, how strong would a hidden confounder have to be? |
+| `CheckSystematicErrorRegions` | Where are the predictions wrong on average? |
+| `CheckExtrapolation` | Which new rows are unlike the training data? |
+
+A model loaded from a file has no training data: give null for them and new data, `NewData` with `NewY` (`CheckSurvivalPredictions`: `NewTime` and `NewEvent`).
+The other three checks need a model that was fitted in this program.
+
 ## Indexing
 
 Every index this package takes or returns counts from 0, as C#'s arrays do: rows (the `Rows` of `ConvergenceOptions`, and the `row`,
@@ -108,7 +158,8 @@ Every index this package takes or returns counts from 0, as C#'s arrays do: rows
 nodes, daughters, features (`ExtractRawNodeData`'s `tree`, `node`, `left`, `split_feature`; the leaves of `Leaves`) and points of a grid. The depth
 of a node is a count, 0 at the root. `record_time` of the person-time records (`WrapperModel.FitResults()`, `WrapperModel.PredictRecurrent`) is the
 position in the grid of times from 0, as every other index. R's printed texts (`ConvergenceDiagnostics.Text`) keep R's row numbers, from 1.
-Event types are codes (1, 2, ...), not indexes.
+Event types are codes (1, 2, ...), not indexes. `nearest` of `CheckExtrapolation` is an index of a training row, from 0; the folds and the regions of a `ModelCheck` are numbers as
+R prints them, from 1.
 
 ## Requirements and installing
 
@@ -118,7 +169,7 @@ Event types are codes (1, 2, ...), not indexes.
 dotnet add package BartMachine
 ```
 
-Version 2.3.1 is not on nuget.org yet. Until it is, build it here (below).
+Version 2.4.0 is not on nuget.org yet. Until it is, build it here (below).
 
 ## The native library
 
@@ -143,7 +194,7 @@ The engine uses OpenMP for its threads, so its runtime (`libgomp` on Linux) must
 ```sh
 ./build_native.sh                      # compiles the engine for this machine into runtimes/<rid>/native/ (Python, CMake, a C++17 compiler)
 dotnet test                            # builds for net8.0 and runs the tests on the newest runtime that is installed
-dotnet pack src/BartMachine -c Release # artifacts/BartMachine.2.3.1.nupkg and .snupkg
+dotnet pack src/BartMachine -c Release # artifacts/BartMachine.2.4.0.nupkg and .snupkg
 python3 docs/run_guide.py --check
 ```
 

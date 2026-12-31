@@ -54,7 +54,7 @@ entry added to `csharp/CHANGELOG.md`, committed, clean `git status`).
 
 ## Explanations
 
-Package id: `BartMachine`, version 2.3.0. Checked on 2026-12-18 against Microsoft's documentation (links below). "Not checked" marks what I
+Package id: `BartMachine`, version 2.4.0. Checked on 2026-12-18 against Microsoft's documentation (links below). "Not checked" marks what I
 could not verify.
 
 ### What the script does

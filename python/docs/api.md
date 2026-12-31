@@ -28,6 +28,8 @@
    :members:
 .. autoclass:: bartmachine.AssumptionCheck
    :members:
+.. autoclass:: bartmachine.ModelCheck
+   :members:
 .. autoclass:: bartmachine.PartialDependence
    :members:
 .. autofunction:: bartmachine.dummify_data
@@ -37,7 +39,26 @@
 .. autoexception:: bartmachine.Interrupted
 ```
 
+The checks of fitted models (`check_calibration` and its relatives) are methods of every class of models; a check that a kind of model does not have is refused with R's message.
+
+```{eval-rst}
+.. autoclass:: bartmachine._model_checks.ModelChecks
+   :members:
+```
+
 `Interrupted` is raised when a `progress` function stopped the work by returning `False`.
+
+## Building in the background
+
+R's `wait = FALSE`, with `bart_machine_progress()`, `bart_machine_stop()` and `bart_machine_wait()`.
+
+```{eval-rst}
+.. autoclass:: bartmachine.BartMachineBuild
+   :members:
+.. autoclass:: bartmachine.BuildProgress
+   :members:
+   :undoc-members:
+```
 
 ## More than two classes
 
@@ -49,10 +70,10 @@
    :members:
 ```
 
-## Causal effects, survival, recurrent events and hurdle models
+## Causal effects, survival, recurrent events, hurdle models and counts
 
 The models built on the fits (R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`,
-`bart_machine_recurrent()`, `bart_machine_hurdle()`). Their results are dicts of NumPy arrays by the engine's names; {func}`bartmachine.bart_machine_load` and
+`bart_machine_recurrent()`, `bart_machine_hurdle()`, `bart_machine_count()`). Their results are dicts of NumPy arrays by the engine's names; {func}`bartmachine.bart_machine_load` and
 {func}`bartmachine.from_bytes` return the class of a file's kind.
 
 ```{eval-rst}
@@ -61,6 +82,7 @@ The models built on the fits (R's `bart_machine_causal()`, `bart_machine_surviva
 .. autofunction:: bartmachine.bart_machine_competing_risks
 .. autofunction:: bartmachine.bart_machine_recurrent
 .. autofunction:: bartmachine.bart_machine_hurdle
+.. autofunction:: bartmachine.bart_machine_count
 .. autoclass:: bartmachine.WrapperModel
    :members:
 .. autoclass:: bartmachine.CausalModel
@@ -71,12 +93,14 @@ The models built on the fits (R's `bart_machine_causal()`, `bart_machine_surviva
    :members: times, predict
 .. autoclass:: bartmachine.HurdleModel
    :members: predict
+.. autoclass:: bartmachine.CountModel
+   :members: family, predict
 ```
 
-## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise
+## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, nonparametric errors
 
 The models whose sampler does more than the trees (R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
-`heteroskedastic`, or an ordered factor). {func}`bartmachine.bart_machine` makes them too, when it is given one of these options or an ordered pandas categorical.
+`heteroskedastic`, `nonparametric_errors`, or an ordered factor). {func}`bartmachine.bart_machine` makes them too, when it is given one of these options or an ordered pandas categorical.
 
 ```{eval-rst}
 .. autofunction:: bartmachine.bart_machine_extended
@@ -153,9 +177,9 @@ a {class}`bartmachine.Figure`, which needs no plotting library.
 .. automodule:: bartmachine.sklearn
    :no-members:
 .. autoclass:: bartmachine.sklearn.BartRegressor
-   :members: fit, predict, calc_prediction_intervals, calc_credible_intervals, bart_machine_get_posterior, feature_importances_
+   :members: fit, predict, calc_prediction_intervals, calc_credible_intervals, bart_machine_get_posterior, feature_importances_, check_calibration, log_predictive_density, check_systematic_error_regions, check_extrapolation, check_posterior_predictive
 .. autoclass:: bartmachine.sklearn.BartClassifier
-   :members: fit, predict, predict_proba, calc_credible_intervals, bart_machine_get_posterior, feature_importances_
+   :members: fit, predict, predict_proba, calc_credible_intervals, bart_machine_get_posterior, feature_importances_, check_calibration, log_predictive_density, check_systematic_error_regions, check_extrapolation
 ```
 
 The estimators also have what scikit-learn gives every estimator: `score`, `get_params`, `set_params`.

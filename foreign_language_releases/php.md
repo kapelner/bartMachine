@@ -25,20 +25,20 @@ commit (version in `CHANGELOG.md`, clean `git status`).
 4. Tag and push the release in this repository:
 
    ```sh
-   v=$(sed -n 's/^Version: *//p' R/DESCRIPTION)   # the engine's version, 2.3.0
+   v=$(sed -n 's/^Version: *//p' R/DESCRIPTION)   # the engine's version, 2.4.0
    patch=0                                                   # this package's own patch number: 0, then 1, 2, ...
    git tag php-v${v%.*}.$patch && git push origin php-v${v%.*}.$patch
    ```
 
    `split-php-swift.yml` then builds the five libraries (`native-libraries.yml`), splits `php/`, commits `lib/<os>-<arch>/` and `engine/` on top of
-   the split, and tags that commit `2.3.0` (for `php-v2.3.0`) in the split repository. It refuses if `php/CHANGELOG.md` does not mention the
+   the split, and tags that commit `2.4.0` (for `php-v2.4.0`) in the split repository. It refuses if `php/CHANGELOG.md` does not mention the
    version or if the tag exists there already. It also refuses a tag whose major.minor is not that of `R/DESCRIPTION`: the package
    carries the engine's major.minor, and only the patch is its own. Watch the run.
 5. First release only: log in at <https://packagist.org> through GitHub, submit `https://github.com/kapelner/bartmachine-php` at
    <https://packagist.org/packages/submit>, and check that the package's page says "This package is auto-updated" (see "One-time setup on
    Packagist" below).
-6. Check what Composer downloads, in a clone of the split repository: `git archive 2.3.0 --format zip -o check.zip`, then `unzip -l check.zip`.
-7. Check the install as a user, in an empty folder: `composer require kapelner/bartmachine:2.3.0`, then run a fit (FFI enabled).
+6. Check what Composer downloads, in a clone of the split repository: `git archive 2.4.0 --format zip -o check.zip`, then `unzip -l check.zip`.
+7. Check the install as a user, in an empty folder: `composer require kapelner/bartmachine:2.4.0`, then run a fit (FFI enabled).
 8. Make a GitHub release in the split repository, and announce (see "Announcing").
 
 9. First release only, once the package page is up: add its download badges at the top of the repository's `README.md`,
@@ -53,7 +53,7 @@ commit (version in `CHANGELOG.md`, clean `git status`).
 
 ### The name
 
-Package name: `kapelner/bartmachine`, version 2.3.0. Checked on 2026-12-18 against the documentation of Packagist, Composer and PHP (links
+Package name: `kapelner/bartmachine`, version 2.4.0. Checked on 2026-12-18 against the documentation of Packagist, Composer and PHP (links
 below). "Not checked" marks what I could not verify.
 
 `https://repo.packagist.org/p2/kapelner/bartmachine.json` answered 404 and `https://packagist.org/packages/list.json?vendor=kapelner` an
@@ -106,9 +106,9 @@ No tokens are needed to release after that: there is no upload. A release is a t
 
 ### Versions and the archive
 
-`composer.json` has no `version` on purpose: Packagist takes versions from tags (`2.3.0` or `v2.3.0`). `.gitattributes` keeps the tests and
+`composer.json` has no `version` on purpose: Packagist takes versions from tags (`2.4.0` or `v2.4.0`). `.gitattributes` keeps the tests and
 docs out of the archive that Composer downloads (`export-ignore`); the script applies the same rules to its preview, and
-`git archive 2.3.0 --format zip -o check.zip` in the split repository shows the real archive.
+`git archive 2.4.0 --format zip -o check.zip` in the split repository shows the real archive.
 
 ### A dry run and a test registry
 
@@ -137,7 +137,7 @@ installs. Say plainly on top of the README that FFI must be enabled and that web
 ### Later releases, and a bad one
 
 - A new tag `php-vX.Y.Z` here makes a new tag `X.Y.Z` in the split repository, which is a new version; Packagist sees it through the hook.
-- A bad one: **delete the tag** (`git push --delete origin 2.3.0` in the split repository) if nobody can have installed it yet, and Packagist
+- A bad one: **delete the tag** (`git push --delete origin 2.4.0` in the split repository) if nobody can have installed it yet, and Packagist
   drops the version on its next crawl; a version that people have in their `composer.lock` should stay, and get a fixed successor instead.
   Never move a tag: Composer's caches and lock files hold the old commit (the workflow refuses to). To withdraw the whole package, mark it
   abandoned on its Packagist page (optionally naming a replacement); Packagist's rules on deleting a package with installs are not on the

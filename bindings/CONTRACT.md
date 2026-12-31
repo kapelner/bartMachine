@@ -27,8 +27,10 @@ What a language's rules or types forbid is the only reason to differ, and its do
 - **The kinds of model** that R makes with arguments of `bartMachine()` have functions of their own: `bart_machine_multiclass`, `bart_machine_extended` (additions to the sampler), `bart_machine_ordinal`. Where the
   type of the model must be known when the program is compiled (Java, C#, Swift, Rust, Go), `bart_machine` gives a model of a regression or of two classes, and `bart_machine_classes` the one that the
   labels ask for. In Stata they are options of `bart_machine`, as in R.
-- **`predict`** is R's generic. For causal, survival, recurrent and hurdle models it is `predict` where the language finds the kind when it runs, and `predict_causal`, `predict_survival`, `predict_recurrent`,
-  `predict_hurdle` in Java, C#, PHP, Swift, Rust and Go. R's `predict(type = "class")` is `predict_class` in all.
+- **`wait = FALSE`**, which returns a build instead of a model, is the option `wait` of the functions that fit. Where the type of the result must be known when the program is
+  compiled (Java, C#, Swift, Rust, Go) it is a function of its own, `bart_machine_no_wait`, with `bart_machine_extended_no_wait` and `bart_machine_ordinal_no_wait`. In Stata it is the option `nowait`.
+- **`predict`** is R's generic. For causal, survival, recurrent, hurdle and count models it is `predict` where the language finds the kind when it runs, and `predict_causal`, `predict_survival`, `predict_recurrent`,
+  `predict_hurdle`, `predict_count` in Java, C#, PHP, Swift, Rust and Go. R's `predict(type = "class")` is `predict_class` in all.
 - **`summary`** is the text that R prints and `summary_values` the numbers, for every kind of model. `tidy`, `augment` and `glance` keep their names.
 - **Without overloads** (Rust, Go) the covariate test of three or more classes is `cov_importance_test_multiclass`.
 - **MATLAB's class** is `BartModel`: a class BartMachine and a function bartMachine would be one file where the file system ignores case.
@@ -87,19 +89,22 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
 8. Errors as the language's own exceptions or error values, with the engine's message. Ctrl+C, a cancel token or a flag stops any long call where
    the language allows it. Models are freed by the garbage collector or a destructor and, where usual, by an explicit close.
 
-9. The models built on the existing fits (2.3.0; `cpp/bart_wrapper_models.hpp`, or `bart_fit_causal()`, `bart_fit_events()`, `bart_fit_recurrent()`,
-   `bart_fit_hurdle()` and `bart_wrapper_*()` in `c/bart.h`): causal effects, survival and competing risks (one fit, by the number of event codes; name
-   both as R does: `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`), recurrent events, hurdle models. Each takes the covariates as data
-   (item 2), the response(s), every option of item 1 and those of `bart_wrapper_options`; each gives what R's `print()` / `$estimates` give
+9. The models built on the existing fits (2.3.0; counts 2.4.0; `cpp/bart_wrapper_models.hpp`, or `bart_fit_causal()`, `bart_fit_events()`, `bart_fit_recurrent()`,
+   `bart_fit_hurdle()`, `bart_fit_count()` and `bart_wrapper_*()` in `c/bart.h`): causal effects, survival and competing risks (one fit, by the number of event codes; name
+   both as R does: `causal`, `survival`, `competing_risks`, `recurrent`, `hurdle`, `count`), recurrent events, hurdle models, and counts (Poisson or negative
+   binomial, with the exposures). Each takes the covariates as data
+   (item 2), the response(s), every option of item 1 and those of `bart_wrapper_options` (`sparse_covariates_only` of causal effects: pass `sparse` on as given or not given, as the engine
+   refuses it only with `sparse` off); each gives what R's `print()` / `$estimates` give
    (`bart_wrapper_summary()`), what only fitting gives (`bart_wrapper_fit_results()`), and its predictions (causal effects at new rows; survival
-   curves, RMST and median survival, and the hazard ratio; recurrent events with new histories; hurdle predictions). Results are named arrays: read
+   curves, RMST and median survival, and the hazard ratio; recurrent events with new histories; hurdle predictions; expected counts with the intervals of new counts, `bart_wrapper_count()`, whose exposure is 1 when
+   none is given). Results are named arrays: read
    them once, by name, into the language's own types (a data frame or table where the language has one, else a record of arrays), and keep R's names
    where R has them. Save and load as for item 5: version 3 of the file, which R also reads; loading any file first asks `bart_kind_of()`, so that one
    `bart_machine_load` of the package returns the right kind of model. The text of R's `print()` (`bart_wrapper_summary_text()`) is `summary`, and what printing the model shows;
    the numbers (`bart_wrapper_summary()`) are `summary_values`.
 
 10. Multiclass classification (`bart::Multiclass`, `bart_fit_multiclass()` and `bart_multiclass_*()`): a response with more than two class labels makes a
-    multiclass model, as in R, with the method (probit_independent by default), class order and reference class as options. It gives the class
+    multiclass model, as in R, with the method (`sequential`, `probit_independent`, the default, `probit` or, since 2.4.0, `logit`), class order and reference class as options. It gives the class
     probabilities (means and draws), their credible intervals, the predicted class, the in-sample errors, and the text of R's `summary()` (`bart_multiclass_summary()`). Partial
     dependence, variable importance (by forest and their mean) and the permutation test of covariates by the Brier score, as R's (`bart_multiclass_partial_dependence()`,
     `bart_multiclass_inclusion()`, `bart_multiclass_permutation_test()`), with their plots. The file stores the class
@@ -120,8 +125,11 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
       loss), the folds, `oos_error` by the chosen `loss_function`, and `best`, the point with the smallest (from 0 or 1 as the language counts).
     - `bart_machine_cv` is R's `bartMachineCV()`: it returns the model of all rows with the best setting, a model like any other, together with the table of the settings
       tried (`cv_stats`, best first), the folds and, of a search, its trials (`cv_trials`). Arguments as R's: `num_trees_cvs`, `k_cvs`, `nu_q_cvs`, `alpha_cvs`,
-      `num_cuts_cvs`, `k_folds`, `folds_vec`, `loss_function` (brier, log, misclassification), `prob_rule_class`, `search` (grid, random, halving, bayesopt), `search_budget`,
+      `num_cuts_cvs`, `sample_k_cvs`, `sparse_cvs`, `heteroskedastic_cvs`, `k_folds`, `folds_vec`, `loss_function` (brier, log, misclassification; for regression rmse, log_density), `prob_rule_class`, `search` (grid, random, halving, bayesopt), `search_budget`,
       `cv_chain_share`, `share_models`; what is not given has the engine's default. A response of more than two classes goes to `bart_fit_multiclass_cv()`.
+    - A regression with `heteroskedastic` (with `num_variance_trees` and `variance_prior_sd`) or with 1 in `heteroskedastic_cvs` goes to `bart_fit_regression_cv()`, whose model is a plain or an extended one,
+      whichever kind was chosen, and `k_fold_cv` with `heteroskedastic` to `bart_regression_k_fold_cv()`. With the loss log_density `k_fold_cv` also gives `log_density` and
+      `pointwise_log_density`.
     - `var_selection_by_permute_cv` (`bart_select_variables_cv()`): the best rule by name (local, global_max, global_se), the names of
       the features it selects, the errors by fold and rule, the folds.
 
@@ -132,7 +140,7 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
 
 14. The models whose sampler does more than the trees (`bart_fit_extended()`, `bart_fit_ordinal()`, `bart_extended_*()` in `c/bart.h`; `bart::ExtendedModel` in
     `cpp/bart_extended_models.hpp`): options `linear_covariates` (names), `random_intercepts` (a name), `censored` (a flag per row: right censored) or `y_upper`,
-    `heteroskedastic`, `num_variance_trees`, and an ordinal response with `ordinal_link` (probit, cloglog) on the function that fits, or on one of its own
+    `heteroskedastic`, `num_variance_trees`, `variance_prior_sd` (an error if it is not its default, 1.5, and no model is heteroskedastic), and an ordinal response with `ordinal_link` (probit, cloglog) on the function that fits, or on one of its own
     (`bart_machine_extended`, `bart_machine_ordinal`) where the language's types ask for it. An ordinal response is the language's ordered factor where it has one, else the labels in
     order are given. The model gives predictions, credible and (regression) prediction intervals, the posterior of the noise's standard deviation (`bart_machine_get_sd_posterior`), the class
     probabilities and classes (ordinal), all with their draws on request; `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`;
@@ -141,6 +149,16 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     The common option `response_transform` ("none" or "log") makes a model of log(y) of this kind too, alone or with the other parts but censoring. Its predictions, their draws and intervals are on
     the scale of y and all else on that of log(y); an accessor says so (`bart_extended_is_log_response()`). `k_fold_cv` takes the option, and `bart_machine_cv` gives such a model
     (`bart_fit_extended_cv()`), by a function of its own (`bart_machine_extended_cv`) where the type of the model must be known when the program is compiled. Whatever else takes the options refuses it.
+    The common option `quantile` (a probability strictly between 0 and 1; NaN in C: none) makes a regression of that quantile of y, alone or with a linear part and random intercepts; the other
+    parts, `response_transform = "log"` and `num_warm_start` are refused, with R's words. The default of `k` is then 5 instead of 2, and a `k` that the user gives always wins, also a `k` of 2:
+    the engine cannot tell, so a binding must keep apart "not given" and "2" (`k` NaN in `bart_options`, which is its default; `bart::default_k()` in C++). The predictions, their draws and
+    credible intervals are of the quantile; there are no prediction intervals and no standard deviation of the noise, and asking for them is an error that says how to get an interval from two
+    models. The errors are the mean check loss, the pseudo R^1 and the share of the y at most their prediction (`check_loss`, `PseudoR1`, `share_below`: `bart_quantile_errors()`) in the
+    place of L1, L2, rmse and pseudo R^2: of the fit, of `bart_predict_for_test_data`, of the lists of `summary` and `glance`, and of `k_fold_cv`, whose `oos_error` is the check loss.
+    An accessor gives the quantile (`bart_extended_quantile()`). Whatever else takes the options refuses it. A test of a binding compares with `reference/quantile/` and tests the default of `k`.
+    The common options `nonparametric_errors` and `error_prior` (R's parts by name; what is not given is the engine's) make a regression whose errors are a Dirichlet-process mixture of
+    normals, with `linear_covariates` or without, of this kind too: its prediction intervals are those of the mixture, `get_error_density` (`bart_extended_error_density()`) gives the
+    density, and the variance of the errors is where sigma^2 is otherwise. Whatever else takes the options refuses them.
     An ordinal model also has `pd_plot` (the probability of every level and the latent mean; also for a linear covariate), and `k_fold_cv`, `bart_machine_cv`, `cov_importance_test`,
     `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv` take an ordinal response, given as for the fit
     (`bart_ordinal_*()` and `bart_fit_ordinal_cv()` in `c/bart.h`). Their default loss is the ranked probability score.
@@ -161,8 +179,105 @@ expects it, with `README.md`, `CHANGELOG.md`, `LICENSE`, the guide (below), test
     `bart_machine_convergence_diagnostics` with its defaults, with the linear part and the random intercepts if the model has them. It is NaN for a loaded model, and the text says why. `summary` and `summary_values` take test data, `new_data` and `new_y` (one value of a
     type of its own where the language has no optional arguments), and then have R's held-out errors, by `bart_held_out_errors()` and its relatives and `bart_summary_with_held_out()`.
 
+18. Models that are built in the background (2.4.0; `bart::ModelBuild` in `cpp/bart_build.hpp`; `bart_fit_start()` and its two relatives, and `bart_build_*()` in `c/bart.h`): plain, extended and
+    ordinal models; whatever else is asked for with `wait = FALSE` is refused. The handle has R's class name, `BartMachineBuild`, and `bart_machine_progress`, `bart_machine_stop` and
+    `bart_machine_wait` as methods (functions in Julia, Erlang and Stata). The thread is the engine's and never calls the language: it takes no progress function, stop flag or cancel token, which are refused where the
+    types allow them. The start gives wrong arguments as errors, and has a copy of the data. Progress is a record of what `bart_build_progress()` names (which may name more later: read by name); R's
+    text of it (`bart_build_text()`) is what printing the handle shows. The option `verbose` of progress and stop, off by default, prints what R prints. That a build failed, which R's
+    `bart_machine_progress()` warns of, is a field of the record, `failed`; `bart_machine_wait` gives the error. Waiting gives the same model every time, lets the language's other threads or tasks
+    run, and can be ended as a fit can, which does not end the build. Dropping the handle gives the build up: `bart_build_free()` does not wait for the thread, so that a finalizer may call it. A library that
+    is unloaded before the program ends calls `ModelBuild::end_all()` first. A stop keeps the draws, whereas the progress functions and flags of item 1 give a fit up.
+    WebAssembly has no threads (`bart_build_supported()` is 0): JavaScript has all this in Node only, and in a browser `wait: false` is an error that says so.
+
 Look out for: the numbers of a table are not copied by the C interface, so they must be pinned or kept alive until the table is freed; `bart_last_error()`
 belongs to the thread; no exception may leave a callback into C; matrices are column-major.
+
+## The checks of models
+
+R's seven functions of 2.4.0 that check a fitted model, and `print()` of their results. Everything R decides is in the shared layer (`cpp/bart_model_checks.hpp`, `bart_check_*()` in `c/bart.h`): which
+numbers go with which model, the folds, the defaults, the refusals and R's words for them, the tables, the text and the figures. A language passes the arguments and shapes what comes back; it checks no
+argument itself but what it needs for the conversion, and computes nothing.
+
+| R | C | arguments besides the model, with R's defaults |
+|---|---|---|
+| `check_calibration` | `bart_check_calibration` | `new_data`, `new_y`, `new_exposure`, `new_y_upper`, `k_folds` 5, `folds_vec`, `num_bins` 10, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
+| `log_predictive_density` | `bart_log_predictive_density` | `new_data`, `new_y`, `new_exposure`, `new_y_upper`, `k_folds` 5, `folds_vec`, `seed`, `verbose` false |
+| `check_posterior_predictive` | `bart_check_posterior_predictive`, `bart_finish_posterior_predictive` | `statistics`, `predictions` "in_sample" (or "out_of_fold"), `k_folds` 5, `folds_vec`, `num_draws` 1000, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
+| `check_survival_predictions` | `bart_check_survival_predictions` | `new_data`, `new_time`, `new_event`, `times`, `num_groups` 3, `log_scale` true, `k_folds` 5, `folds_vec`, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
+| `check_causal_assumptions` | `bart_check_causal_assumptions` | `estimand` "ATE" (or "ATT", "ATC"), `propensity` (scores, or "model"), `k_folds` 5, `folds_vec`, `conf_level` that of the model, `seed`, `plot` true |
+| `check_systematic_error_regions` | `bart_check_systematic_error_regions` | `new_data`, `new_y`, `new_exposure`, `search_in`, `max_depth` 2, `min_size`, `num_sign_flips` 199, `k_folds` 5, `folds_vec`, `conf_level` 0.95, `seed`, `plot` true, `verbose` false |
+| `check_extrapolation` | `bart_check_extrapolation` | `new_data` (needed), `plot` true |
+| `print.bartMachine_check` | `bart_check_text` | `digits` 3 |
+
+**The call.** All take the same arguments: the kind of the pointer (`BART_OF_MODEL`, ...), the model, the table it was fitted to, one struct `bart_check_options`, the threads, progress, and the results.
+Fill the struct with `bart_check_options_default()` and set only what the user gave, so that the defaults stay the engine's. What each kind of model is refused for comes back as `BART_INVALID` with R's message.
+
+- `training`: the table of the fit, with the linear covariates and the random intercepts (causal, survival, counts, hurdle: the covariates). The model keeps the rest (the response, settings, exposures, censoring).
+  Pass it whenever the package has it. A loaded model has none: pass NULL and leave the refusal to the engine; new data still work with `check_calibration`, `log_predictive_density`,
+  `check_systematic_error_regions` and `check_survival_predictions`.
+- `new_y`: numbers; of a classification 1 for the class whose probability is predicted, else 0; of an ordinal or multiclass model the level's number from 0. Codes come from the labels, as for the held-out errors
+  of `summary`; a label that the model does not have is the language's error, `new_y has levels the model was not trained on: <labels>.`
+- `propensity` = "model" is `model_propensity` 1; scores go into `propensity`. `estimand` is 0, 1, 2 and `predictions` = "out_of_fold" is `out_of_fold` 1; another text is the language's error.
+- `k_folds` may be infinite (leave-one-out). `folds_vec` is of any numbers, one per training row, and `seed` not given leaves `has_seed` 0.
+- `verbose` prints progress: a language gives its progress function, if it has one, or accepts and ignores it.
+- `search_in` is any table with a row per record; its columns need not be the model's.
+
+**The results** are one object per call, with R's names. A result `<table>.<column>` is a column of a table, in R's order; the table called `table` is the data frame that R returns, and the others are R's attributes
+or list elements of that name. So one generic conversion does for all seven: split the names at the first point, take a column of texts where `bart_results_num_texts()` is above 0, make each table what the
+language calls a data frame (or a record of arrays), and keep the rest as vectors and matrices (column-major).
+
+| Function | Tables | Besides |
+|---|---|---|
+| `check_calibration`, classes | `table`: `level`, `test`, `statistic`, `df`, `p_value`, `n`; `bins`: `level`, `predicted`, `observed`, `lower`, `upper`, `n` | `calibration_error` (one per `shown_levels`), `p_hat` (records x `levels`) |
+| `check_calibration`, others | `table`: as above without `level`; `histogram`: `from`, `to`, `density`, `lower`, `upper`; `coverage`: `level`, `coverage`, `lower`, `upper` (99 rows) | `pit` (records) |
+| `log_predictive_density` | `table`: `log_density`, `se`, `mean`, `n` (one row) | `pointwise` (records) |
+| `check_posterior_predictive` | `table`: `statistic`, `observed`, `mean`, `lower`, `upper`, `p_value`, `num_draws` | `replicated` (sets x statistics) |
+| `check_survival_predictions` | `summary`: `measure`, `estimate`, `lower`, `upper`; `risk_groups`: `group`, `n`, `observed`, `expected`, `statistic`, `p_value`; `brier`: `time`, `brier`, `brier_km`, `scaled_brier`; `curves`: `group`, `time`, `predicted`, `observed`, `lower`, `upper`, `at_risk` | `survival` (subjects x times), `title` |
+| `check_causal_assumptions` | `overlap`: `arm`, `n`, `effective_n`, `min`, `median`, `max`, `outside`, `flagged`; `balance`: `covariate`, `mean_treated`, `mean_control`, `difference`, `weighted_difference`, `variance_ratio`, `weighted_variance_ratio`; `sensitivity`: `estimand`, `estimate`, `lower`, `upper`, `bias_estimate`, `bias_interval`, `strength_estimate`, `strength_interval`; `benchmarks`: `covariate`, `difference`, `effect`, `bias` | `propensity`, `weights` (units), `title` |
+| `check_systematic_error_regions` | `table`: `region`, `n`, `mean_error`, `lower`, `upper`, `statistic`, `p_value`, `share_of_mse` | `errors`, `region_of_record` (from 1) |
+| `check_extrapolation` | `table`: `dissimilarity`, `flagged`, `nearest`, `outside` | `threshold`, `training`, `weights` (per name in `features`) |
+
+`folds` (one per training row, from 1) is there where folds were used, but, as in R, not of `check_posterior_predictive` and `check_causal_assumptions`. NaN is the language's missing value; `flagged` of extrapolation is a truth value or missing. Regions, folds and `nearest` count from 1 in C;
+a language that counts from 0 gives `nearest`, which is an index of a row, in its own way and says so, and leaves the numbers of folds and regions as they are. What else the results have (`check`, `conf_level`, `shown_levels`,
+`treatment`, `sd_y`, `propensity_source`, `estimand`) is for the text and the figures, and need not be offered.
+
+**The result object** has the tables and arrays as members with these names in the language's case style, its text, and its figures.
+- The text is `bart_check_text(results, digits)`, with digits 0 for R's default: for survival and causal checks what `print.bartMachine_check()` prints, for the others the data frame as R prints it. It is what printing or
+  converting the object to text gives, and a method where the language has no such protocol.
+- The figures are `bart_plot_check(results, 0 ...)`, their number `bart_num_check_figures()`; survival `brier`, `risk_groups`; causal `overlap`, `balance`, `sensitivity`, in this order. They are drawn with
+  `plot` on, as items 7 and 16 say: by the language's own graphics from the JSON, or as `figure` (one) or `figures` (by these names) of the result.
+- Python, MATLAB, Julia and Stata draw from the JSON themselves and have to learn its new keys (`plot/README.md`): of a panel `y_categories` (labels of a discrete y axis, from below, with line breaks) and `y_absolute`
+  (numbers without their sign); the layer type `texts` with `labels`, centered above the points; of a legend's entry `dashed` and the shape `none`. They are absent where not used, so read them with a default. A dashed `line`
+  has many short pieces: draw it as one path, or it looks solid.
+- R's panels side by side are one above the other here, and the "unweighted" marks of the balance are open circles (R: triangles for "weighted"). Give figures of several panels about 230 pixels of height per panel.
+- Both read the C results, so make them before these are freed, or keep the handle in the object and free it with it. The second lets the user ask for other digits or draw later, and is the better one.
+
+**Errors.** The engine makes them all but three, and with R's words where R has its own: a wrong kind of model, a loaded model without training data, folds, levels, lengths and ranges are `BART_INVALID`
+(the message from `bart_last_error()`), a progress function that asks to stop is `BART_INTERRUPTED`. The language's own three are a label the model does not have, an unknown text for `estimand`, `predictions` or `propensity`,
+and a user's statistic that does not return one number. The kinds that are refused:
+
+| Function | Refuses |
+|---|---|
+| `check_calibration`, `log_predictive_density` | quantile, survival and causal models |
+| `check_posterior_predictive` | these, classes of every kind and censored responses |
+| `check_systematic_error_regions` | these but binary classes, i.e. quantile, survival, causal, ordinal, multiclass and censored ones (the last take new data) |
+| `check_survival_predictions` | all but `bart_fit_events()` with one type of event and regressions with censoring; interval-censored training data |
+| `check_causal_assumptions` | all but causal models and `bcf` |
+| `check_extrapolation` | counts, hurdle, survival and causal models |
+
+`new_y_upper` is taken by a censored model, also by one that was loaded from a file.
+
+**A user's own statistics** (`statistics` of `check_posterior_predictive`: names, functions, or both, with or without names). The engine never calls back. Give `statistics` a name for a built-in one and NULL for a function, and
+`statistic_names` the user's names or NULL (the engine makes R's names of the rest). If one is NULL, the results are not finished: they have `y`, the responses, and `replicates`, records x sets. Apply each function, in order, to `y`
+and to every column of `replicates`, and give the values to `bart_finish_posterior_predictive()`, which makes the results that a call without functions gives. A function that does not return one number is the
+language's error: `The statistic "<name>" must return one number for a vector of responses.` (the names are in `statistics`); a NaN is the engine's.
+
+**Names** by the rule above: `check_calibration`, `checkCalibration`, `CheckCalibration`, and so on, methods or functions like `check_assumption_homoskedasticity`. In Stata they are subcommands of a command, as
+`check_assumption` is, where 32 characters do not hold the name. They are of every kind of model that the table of `bart.h` lists: plain, extended, ordinal, multiclass, count, hurdle, survival, causal and `bcf`
+(R's `bart_machine_causal(method = "bcf")`; its own `bart_machine_bcf()` has no such check).
+
+**Tests.** `reference/diagnostics/` (its script's header says what is in it) against the package's own functions, with `==`: one model of each kind per function and the printed texts are enough, since
+`cpp_tests/test_model_checks.py` compares all of it with the shared layer; copy the arguments from there. Also a loaded model's refusal, and a statistic of the user's (`predictive.functions`).
 
 ## Tests
 
@@ -171,8 +286,9 @@ and so do `model_v1.bart` (the version 1 file of 2.2) and `classification/model_
 `model_v2.bart`; that labels that contradict the file, and damaged ones (one, three, two equal, not UTF-8), are errors; the five models of
 `reference/wrappers/` and the three of `reference/multiclass/` (fitted: the same bytes; loaded: every number of the predictions file, exactly; both: the
 printed summary of `summary_*.txt`, the build time masked); the results of `reference/studies/` for items 11 to 13
-(exactly, the scaled weights to 1e-10), and those of `reference/extended/` for items 14 and 15 (exactly, the files' bytes included); those of `reference/ordinal/` for the functions that build many models, given an ordinal response (exactly); those of `reference/checks/` for items 16 and 17 (exactly, but the
-Shapiro-Wilk and t-tests, which R computes itself, to 1e-9); 1 and 4 threads give the same (but variable selection for classification, by permutation and by cross-validation, where, as in R, the selecting models have one chain per thread); every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
+(exactly, the scaled weights to 1e-10), and those of `reference/extended/` for items 14 and 15 (exactly, the files' bytes included); those of `reference/ordinal/` for the functions that build many models, given an ordinal response (exactly); those of `reference/dpm/` for nonparametric errors (exactly, the files' bytes included); those of `reference/checks/` for items 16 and 17 (exactly, but the
+Shapiro-Wilk and t-tests, which R computes itself, to 1e-9); 1 and 4 threads give the same (but variable selection for classification, by permutation and by cross-validation, where, as in R, the selecting models have one chain per thread); for item 18 that the bytes are those of the fit that waits, that a stopped model has the bytes of a run with its number of samples, an error after a stop in the burn-in, and handles
+dropped while they run; every function of the list at least once; errors (a bad option, the wrong columns, a missing value without
 `use_missing_data`); stopping a fit; using a model after it is closed, where the language can close one (in Rust the compiler forbids it: a `compile_fail` doc test; Swift's ownership makes it impossible; Erlang has no close).
 
 ## The guide

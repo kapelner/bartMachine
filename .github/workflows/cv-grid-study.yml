@@ -1,0 +1,83 @@
+# Study of bartMachineCV's default grid (calibration/cv_grid_study/sample_k_sparse.R): should it also compare a drawn k (sample_k_cvs), models without
+# the sparse prior (sparse_cvs) or k = 7? One job per group of problems, then sample_k_sparse_analyze.R, whose tables are on the run's summary page and in
+# the cv-grid-report artifact with the records. By hand, or on a push to a branch cv-grid-study* (workflow_dispatch works only once this file is on
+# master). It changes no file and is never a required check.
+on:
+  push:
+    branches: ['cv-grid-study*']
+  workflow_dispatch:
+    inputs:
+      reps:
+        description: 'Replicates or splits per problem'
+        default: '6'
+        type: string
+
+name: cv-grid-study
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    runs-on: ubuntu-latest
+    name: problems (${{ matrix.problems }})
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        problems:
+          - '^sim-friedman'
+          - '^sim-linear'
+          - '^sim-step'
+          - '^sim-sparse'
+          - '^sim-hetero'
+          - '^sim-highdim'
+          - 'r_boston|r_ozone|r_cpu'
+          - 'r_concretedata|r_triazine'
+          - 'r_wine_red|r_baseballsalary'
+          - 'r_ankara'
+          - 'r_forestfires'
+          - 'r_parkinsonstotal'
+          - '^real-c_'
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: R
+          extra-packages: local::.
+          dependencies: '"hard"'
+      - run: Rscript datasets/download_data.R
+      - name: Fit every point
+        run: |
+          Rscript calibration/cv_grid_study/sample_k_sparse.R "$(Rscript -e 'cat(.libPaths()[1])')" records '${{ matrix.problems }}' "$(nproc)" "${{ inputs.reps || '6' }}"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cv-grid-${{ strategy.job-index }}
+          path: records/
+
+  analyze:
+    needs: shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: r-lib/actions/setup-r@v2
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: cv-grid-*
+          path: records
+      - run: |
+          Rscript calibration/cv_grid_study/sample_k_sparse_analyze.R records > results_sample_k_sparse.txt
+          cat results_sample_k_sparse.txt | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cv-grid-report
+          path: |
+            results_sample_k_sparse.txt
+            records/

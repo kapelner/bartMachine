@@ -10,7 +10,8 @@ bart_machine_recurrent(
   end_time,
   conf_level = 0.95,
   ...,
-  num_time_points = NULL
+  num_time_points = NULL,
+  wait = TRUE
 )
 }
 \arguments{
@@ -29,6 +30,8 @@ after the covariates (see the Details there).}
 
 \item{num_time_points}{If given, the grid is this many quantiles of the times, and every time moves up to the next grid point. It
 must be given by its full name.}
+
+\item{wait}{If \code{FALSE}, the function returns at once and the model is built in the background: see \code{\link{bart_machine_progress}}.}
 }
 \value{
 An object of class \code{bartMachineRecurrent} (and \code{bartMachineSurvival}). Use \code{\link{predict.bartMachineRecurrent}}.

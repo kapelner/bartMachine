@@ -1,12 +1,15 @@
 #include "bart_core.h"
 #include "bart_refits.h"
 
+#include "bart_augment.h"
+#include "bart_checks.h"
 #include "bart_diagnostics.h"
 #include "bart_elementary.h"
 #include "bart_gpu.h"
 #include "bart_least_squares.h"
 #include "bart_math.h"
 #include "bart_options.h"
+#include "bart_ordinal.h"
 #include "bart_parallel.h"
 #include "bart_rng.h"
 
@@ -16,6 +19,7 @@
 #include <functional>
 #include <mutex>
 #include <numeric>
+#include <set>
 #include <tuple>
 
 namespace bart {
@@ -468,13 +472,19 @@ double reweight_sigsq_prior(const std::vector<double>& sigsqs, const SigsqPrior&
 }
 
 std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& fold, int num_folds,
-                                   const std::vector<GridPoint>& grid, int num_threads, const Progress& between_slices, double least_share) {
+                                   const std::vector<GridPoint>& grid, int num_threads, const Progress& between_slices, double least_share,
+                                   const CvNoise& noise, std::vector<double>* ln_density) {
   const int n = data.x->n(), p = data.x->p(), num_points = static_cast<int>(grid.size());
+  const bool heteroskedastic = noise.variance_trees > 0;
+  if (spec.settings.classification && (heteroskedastic || ln_density != nullptr)) {
+    throw std::invalid_argument("a variance forest and the log predictive density are for regression");
+  }
   Folds folds(data, fold, num_folds, spec.settings.classification);
   // the seeds of a fold are the same for every point; they are drawn here as an unseeded model has fresh ones
   std::vector<std::int32_t> seeds(num_folds);
+  const std::int32_t base = ln_density == nullptr ? 0 : spec.has_seed ? spec.seed : fresh_seed();
   for (int f = 0; f < num_folds; f++) {
-    seeds[f] = BuildSeeds(spec, f).model;
+    seeds[f] = ln_density != nullptr ? refit_seed(base, f + 1LL) : BuildSeeds(spec, f).model;
   }
   // points that differ only in the prior of sigma^2 share the models of the one with the middle prior (by the mean of sigma^2 that nu lambda / nu implies)
   struct Group {
@@ -492,7 +502,7 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
       while (end < num_points && key(order[end]) == key(order[first])) {
         end++;
       }
-      if (spec.settings.classification || least_share > 1) {
+      if (spec.settings.classification || heteroskedastic || least_share > 1) {
         end = first + 1;
       }
       std::vector<int> members(order.begin() + first, order.begin() + end);
@@ -509,6 +519,9 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
   }
 
   std::vector<double> out(static_cast<std::size_t>(n) * num_points, NaN);
+  if (ln_density != nullptr) {
+    ln_density->assign(out.size(), NaN);
+  }
   std::vector<std::vector<char>> refit(num_folds, std::vector<char>(num_points, 0));  // where the weights are too uneven
   struct Task {
     int f, group, point;  // group: -1 for a point fitted by itself
@@ -534,14 +547,42 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
           s.sample_var_y = data_of_fold->sample_var_y;
           build.x = data_of_fold->x;
           build.y = data_of_fold->y;
-          build.use = [&, task, spec = build.spec, data_of_fold](const ModelResult& r) {
+          std::shared_ptr<const AugmentedPlan> plan;
+          if (heteroskedastic) {
+            Augmentation parts;
+            parts.variance_trees = noise.variance_trees;
+            parts.variance_prior_sd = noise.variance_prior_sd;
+            plan = std::make_shared<const AugmentedPlan>(plan_augmented_model(build.spec, parts, build.x->n(), build.y));
+            build.spec = plan->spec;
+            build.y = plan->y;
+          }
+          build.use = [&, task, plan, spec = build.spec, data_of_fold](const ModelResult& r) {
             const int num_test = static_cast<int>(data_of_fold->test.size());
+            const auto store_density = [&](int g, const std::vector<double>& ln) {
+              for (int i = 0; i < num_test; i++) {
+                (*ln_density)[static_cast<std::size_t>(g) * n + data_of_fold->test[i]] = noise.log_response ? ln[i] - data_of_fold->y_test[i] : ln[i];
+              }
+            };
             const auto store = [&](int g, const std::vector<double>& mean) {
               for (int i = 0; i < num_test; i++) {
                 out[static_cast<std::size_t>(g) * n + data_of_fold->test[i]] = mean[i];
               }
             };
-            if (task.group < 0 || groups[task.group].others.empty()) {
+            if (plan) {
+              const CpuOnly same_bits;
+              const AugmentedFit fit = plan->fit_of(r);
+              const ForestArrays& a = r.second_forest;
+              const ForestView second = {spec.num_samples, noise.variance_trees, p, a.tree_start.data(), a.split_attribute.data(), a.value.data(), a.left_child.data(),
+                                         a.missing_right.data()};
+              const AugmentedPosterior q = augmented_posterior(r.view(spec, p), &second, fit, data_of_fold->x_test.data(), num_test, nullptr, nullptr, false, 1);
+              store(task.point, q.mean);
+              if (ln_density != nullptr) {
+                store_density(task.point, normal_scores(q.draws, q.noise_variance, data_of_fold->y_test, {}, spec.num_samples, 1).ln_density);
+              }
+              return;
+            }
+            const bool alone = task.group < 0 || groups[task.group].others.empty();
+            if (alone && ln_density == nullptr) {
               store(task.point, posterior_mean(r, spec, p, data_of_fold->x_test, num_test));
               return;
             }
@@ -549,6 +590,12 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
             const CpuOnly same_bits;
             predict(r.view(spec, p), r.scale, data_of_fold->x_test.data(), num_test, 1, draws.data(), mean.data());
             store(task.point, mean);
+            if (ln_density != nullptr) {
+              store_density(task.point, normal_ln_density(draws, r.kept_sigsqs, data_of_fold->y_test, {}, 1));
+            }
+            if (alone) {
+              return;
+            }
             const double variance = data_of_fold->sample_var_y * (r.scale.y_max - r.scale.y_min) * (r.scale.y_max - r.scale.y_min);
             const auto prior = [&](int g) { return SigsqPrior{grid[g].nu, grid[g].chisq_quantile * std::max(variance, 0.0)}; };
             for (int g : groups[task.group].others) {
@@ -565,6 +612,9 @@ std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& da
                 }
               }
               store(g, mean);
+              if (ln_density != nullptr) {
+                store_density(g, normal_ln_density(draws, r.kept_sigsqs, data_of_fold->y_test, weights, 1));
+              }
             }
           };
           return build;
@@ -607,8 +657,10 @@ double loss_of(Loss loss, const double* y, const double* prediction, int n, doub
 
 std::vector<Trial> search_hyperparameters(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& fold, int num_folds,
                                           const HyperparameterRanges& ranges, SearchMethod method, int budget, Loss loss, double prob_rule,
-                                          std::int32_t seed, int num_threads, const Progress& between_slices, double least_share) {
+                                          std::int32_t seed, int num_threads, const Progress& between_slices, double least_share,
+                                          const CvNoise& noise) {
   const int n = data.x->n();
+  const bool of_density = loss == Loss::log_density;
   int num_before = 0;  // models of the rounds that are done
   return search(method, {ranges.k, ranges.nu, ranges.q, ranges.alpha, ranges.num_trees}, budget, seed,
                 [&](const std::vector<std::vector<double>>& points, double share) {
@@ -618,18 +670,21 @@ std::vector<Trial> search_hyperparameters(const ModelSpec& spec, const TrainingD
       grid.push_back({p[0], p[1], spec.settings.classification ? spec.settings.chisq_quantile : sigsq_prior_quantile(p[1], p[2]), p[3],
                       static_cast<int>(p[4])});
     }
+    std::vector<double> ln_density;
     const std::vector<double> y_hat = cross_validate(shorter, data, fold, num_folds, grid, num_threads, [&](int num_done) {
       if (between_slices) {
         between_slices(num_before + num_done);
       }
-    }, least_share);
+    }, least_share, noise, of_density ? &ln_density : nullptr);
     num_before += num_folds * static_cast<int>(grid.size());
     std::vector<double> errors;
     for (std::size_t g = 0; g < grid.size(); g++) {
-      errors.push_back(loss_of(loss, data.y.data(), y_hat.data() + g * n, n, prob_rule));
+      errors.push_back(of_density ? -log_score(std::vector<double>(ln_density.begin() + static_cast<std::ptrdiff_t>(g * n),
+                                                                   ln_density.begin() + static_cast<std::ptrdiff_t>((g + 1) * n))).mean
+                                  : loss_of(loss, data.y.data(), y_hat.data() + g * n, n, prob_rule));
     }
     return errors;
-  });
+  }, of_density);
 }
 
 namespace {
@@ -821,6 +876,38 @@ std::vector<double> cross_validate_selection(const SelectionCvSettings& s, const
       },
       between_slices);
   return loss;
+}
+
+Choice cross_validate_and_choose(const std::vector<CrossValidation>& all, const std::function<void(double)>& report) {
+  double total = 0, before = 0;
+  for (const CrossValidation& cv : all) {
+    total += cv.work;
+  }
+  Choice out;
+  for (std::size_t v = 0; v < all.size(); v++) {
+    const std::vector<Candidate> candidates = all[v].evaluate([&](int num_done) { report((before + all[v].work * std::min(1.0, all[v].share_done(num_done))) / total); });
+    for (const Candidate& c : candidates) {
+      if (c.share == 1 && !std::isnan(c.error) &&
+          (out.cross_validation < 0 || c.error < out.best.error || (c.error == out.best.error && c.round < out.best.round))) {
+        out.cross_validation = static_cast<int>(v);
+        out.best = c;
+      }
+    }
+    before += all[v].work;
+  }
+  report(1);
+  return out;
+}
+
+int num_models_of_grid(const std::vector<GridPoint>& grid, int num_folds, bool classification, double least_share) {
+  if (classification || least_share > 1) {
+    return num_folds * static_cast<int>(grid.size());
+  }
+  std::set<std::tuple<double, double, int>> groups;
+  for (const GridPoint& g : grid) {
+    groups.insert(std::make_tuple(g.k, g.alpha, g.num_trees));
+  }
+  return num_folds * static_cast<int>(groups.size());
 }
 
 }  // namespace bart

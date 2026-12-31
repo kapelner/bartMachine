@@ -1,5 +1,5 @@
 v 3
-d bartmachine 2.3.1-beta: Bayesian additive regression trees (BART) for regression and classification
+d bartmachine 2.4.0-beta: Bayesian additive regression trees (BART) for regression and classification
 d
 d BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS.
 d Please report what fails, and what works: https://github.com/kapelner/bartMachine/issues
@@ -32,10 +32,14 @@ f bart_machine_gpu_devices.ado
 f bart_machine_gpu_status.ado
 f bart_machine_hazard_ratio.ado
 f bart_machine_hurdle.ado
+f bart_machine_count.ado
 f bart_machine_load.ado
+f bart_machine_progress.ado
 f bart_machine_recurrent.ado
 f bart_machine_save.ado
+f bart_machine_stop.ado
 f bart_machine_survival.ado
+f bart_machine_wait.ado
 f bart_predict_for_test_data.ado
 f bartmachine_curves.ado
 f bartmachine_draws.ado
@@ -45,10 +49,17 @@ f bartmachine_p.ado
 f bartmachine_records.ado
 f bartmachine_summary.ado
 f check_assumption.ado
+f check_calibration.ado
+f check_causal_assumptions.ado
+f check_extrapolation.ado
+f check_posterior_predictive.ado
+f check_survival_predictions.ado
+f check_systematic_error_regions.ado
 f cov_importance_test.ado
 f dummify_data.ado
 f extract_raw_node_data.ado
 f get_cutpoints.ado
+f get_error_density.ado
 f get_linear_part.ado
 f get_projection_weights.ado
 f get_sigsqs.ado
@@ -58,6 +69,7 @@ f interaction_investigator.ado
 f investigate_var_importance.ado
 f k_fold_cv.ado
 f linearity_test.ado
+f log_predictive_density.ado
 f node_prediction_training_data.ado
 f pd_plot.ado
 f plot_convergence_diagnostics.ado
@@ -67,52 +79,40 @@ f set_bart_machine_gpu.ado
 f var_selection_by_permute.ado
 f var_selection_by_permute_cv.ado
 f bart_machine.sthlp
-f bart_machine_aft_survival.sthlp
 f bart_machine_arr.sthlp
 f bart_machine_bcf.sthlp
 f bart_machine_build_info.sthlp
 f bart_machine_causal.sthlp
-f bart_machine_competing_risks.sthlp
 f bart_machine_convergence.sthlp
 f bart_machine_cv.sthlp
-f bart_machine_hazard_ratio.sthlp
 f bart_machine_hurdle.sthlp
-f bart_machine_load.sthlp
-f bart_machine_recurrent.sthlp
+f bart_machine_count.sthlp
 f bart_machine_save.sthlp
 f bart_machine_survival.sthlp
 f bart_predict_for_test_data.sthlp
 f bartmachine.sthlp
 f bartmachine_curves.sthlp
 f bartmachine_draws.sthlp
-f bartmachine_drop.sthlp
 f bartmachine_graph.sthlp
 f bartmachine_p.sthlp
 f bartmachine_records.sthlp
 f bartmachine_summary.sthlp
 f bartmachine_vignette.sthlp
 f check_assumption.sthlp
+f check_calibration.sthlp
 f cov_importance_test.sthlp
 f dummify_data.sthlp
 f extract_raw_node_data.sthlp
-f get_cutpoints.sthlp
-f get_linear_part.sthlp
-f get_projection_weights.sthlp
 f get_sigsqs.sthlp
 f get_var_counts_over_chain.sthlp
-f get_var_props_over_chain.sthlp
-f interaction_investigator.sthlp
 f investigate_var_importance.sthlp
 f k_fold_cv.sthlp
 f linearity_test.sthlp
-f node_prediction_training_data.sthlp
 f pd_plot.sthlp
-f plot_convergence_diagnostics.sthlp
 f plot_y_vs_yhat.sthlp
 f rmse_by_num_trees.sthlp
 f set_bart_machine_gpu.sthlp
 f var_selection_by_permute.sthlp
-f var_selection_by_permute_cv.sthlp
 f bartmachine_example.do
 f bartmachine_vignette.do
 g WIN64 bartmachine_win64.plugin bartmachine.plugin

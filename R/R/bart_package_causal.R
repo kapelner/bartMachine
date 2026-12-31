@@ -33,6 +33,17 @@
 #'
 #' \strong{Seeds.} With \code{seed}, the response model has that seed and the propensity model one derived from it.
 #'
+#' \strong{The sparse prior for the covariates only.} With \code{sparse = TRUE} the treatment competes with all covariates for the weight of the sparse
+#' prior, which shrinks small effects. With \code{sparse_covariates_only = TRUE} the treatment and the propensity score are exempt from it: each has the fixed prior
+#' probability \eqn{1 / (p + 2)} of being chosen for a split, with \eqn{p} the number of columns of \code{X} (a factor counts once), about the share that it has
+#' with \code{sparse = FALSE}, and the covariates share the rest by the sparse prior. The share of the treatment is the same with \code{propensity = FALSE}. In
+#' simulations the root mean squared error of the ATE was 5 to 7\% lower than with the default for 5 and 20 covariates, about 20\% lower for 100, and 14\% lower on real
+#' covariates (58 and 99 columns) with simulated responses, with similar coverage of the intervals. That gain is largest where the treatment depends on the
+#' covariates and few of them matter; there was little in randomized trials with few covariates, none where half of the covariates matter, and next to none for
+#' binary responses, for which the option is allowed all the same. Fits take 7 to 10\% longer. The study is in
+#' \code{calibration/causal/treatment_outside_sparse} of the package's repository. \code{cov_prior_vec} then has the weights of the covariates only (weights for the added columns are
+#' an error), and \code{interaction_constraints} work as always: where they or the data leave out a column, the others share its probability.
+#'
 #' \strong{Prior weights, interaction constraints and missing values.} The arguments \code{cov_prior_vec},
 #' \code{interaction_constraints}, \code{use_missing_data} and \code{missing_indicators} of \code{\link{bartMachine}} work in all the
 #' models built on the fits (this function, \code{\link{bart_machine_survival}}, \code{\link{bart_machine_competing_risks}},
@@ -80,9 +91,14 @@
 #'   \code{dispersed_starts}, \code{change_any_node}, \code{sample_k}, \code{num_warm_start}, \code{sparse}, \code{mem_cache_for_speed},
 #'   \code{seed}, \code{s_sq_y}, \code{sig_sq_est}, \code{impute_for_lm}, \code{cov_prior_vec}, \code{interaction_constraints},
 #'   \code{use_missing_data} and \code{missing_indicators} (see Details), with the same defaults but \code{sparse = FALSE}: the sparse
-#'   prior shrinks small average effects towards 0, so that their intervals cover too rarely (\code{sparse = TRUE} is
+#'   prior shrinks small average effects towards 0, so that their intervals cover too rarely (see \code{sparse_covariates_only}; \code{sparse = TRUE} is
 #'   more accurate where there is no effect). The models use the cores set by
 #'   \code{\link{set_bart_machine_num_cores}}.
+#' @param sparse_covariates_only If \code{TRUE} (not the default), the sparse prior of \code{\link{bartMachine}} is used for the covariates, in both models,
+#'   but not for the treatment and the propensity score, which have fixed shares of the splits instead, so that small effects are not shrunk by it (see
+#'   Details). It is meant for observational studies with a numeric response and many covariates of which few are expected to matter. Give the name in
+#'   full. Only for \code{method = "s_learner"}; an error together with \code{sparse = FALSE}.
+#' @param wait If \code{FALSE}, the function returns at once and the models are built in the background: see \code{\link{bart_machine_progress}}.
 #'
 #' @return An object of class \code{bartMachineCausal}, a list with
 #'   \item{estimates}{A data frame with a row for each of ATE, ATT and ATC: the posterior mean, the posterior standard deviation, the
@@ -127,20 +143,25 @@
 #' }
 #' @export
 bart_machine_causal = function(X, treatment, y, propensity = TRUE, event_level = NULL, conf_level = 0.95,
-		overlap_rule = "sd", overlap_cut = NULL, exclude_flagged = FALSE, method = "s_learner", ...){
+		overlap_rule = "sd", overlap_cut = NULL, exclude_flagged = FALSE, method = "s_learner", ..., sparse_covariates_only = FALSE, wait = TRUE){
+	assert_flag(wait)
 	assert_number(conf_level, lower = 0, upper = 1)
 	assert_choice(overlap_rule, c("sd", "chisq"))
 	assert_number(overlap_cut, lower = 0, null.ok = TRUE)
 	assert_flag(exclude_flagged)
 	assert_choice(method, c("s_learner", "bcf"))
+	assert_flag(sparse_covariates_only)
 	if (method == "bcf"){
-		return(causal_bcf(X, treatment, y, propensity, event_level, conf_level, overlap_rule, overlap_cut, exclude_flagged, list(...)))
+		if (sparse_covariates_only){
+			stop("sparse_covariates_only is only for method = \"s_learner\": the Bayesian causal forest has no sparse prior.", call. = FALSE)
+		}
+		return(causal_bcf(X, treatment, y, propensity, event_level, conf_level, overlap_rule, overlap_cut, exclude_flagged, list(...), wait))
 	}
-	dots = list(...)
-	shares = causal_split_shares(dots$.fixed_split_shares) #experimental, see there
-	dots$.fixed_split_shares = NULL
-	settings = wrapper_settings(dots, X, if (isFALSE(propensity)) "treatment" else c("treatment", "propensity_score"),
-		own_defaults = list(sparse = FALSE)) #the sparse prior shrinks small average effects (calibration/causal/small_effects)
+	settings = wrapper_settings(list(...), X, if (isFALSE(propensity)) "treatment" else c("treatment", "propensity_score"),
+		#the sparse prior shrinks small average effects (calibration/causal/small_effects), unless it is for the covariates only (treatment_outside_sparse); the
+		#engine refuses sparse = FALSE with it
+		own_defaults = list(sparse = sparse_covariates_only))
+	if (sparse_covariates_only) settings$arguments$sparse_covariates_only = TRUE
 	columns = wrapper_columns(X, allow_missing = settings$arguments$use_missing_data)
 	n = nrow(X)
 	z = binary_treatment(treatment, n)
@@ -158,18 +179,21 @@ bart_machine_causal = function(X, treatment, y, propensity = TRUE, event_level =
 	fit = bart_causal_fit_cpp(columns, n, as.numeric(z), response$y, settings$options, settings$prior,
 		list(binary = response$outcome == "binary", estimate_propensity = isTRUE(propensity), propensity = given, overlap_rule = overlap_rule,
 			overlap_cut = if (is.null(overlap_cut)) NA_real_ else overlap_cut, exclude_flagged = exclude_flagged, coverage = conf_level,
-			fixed_split_shares = shares),
-		as.integer(bart_machine_num_cores()))
-	estimates = data.frame(estimand = c("ATE", "ATT", "ATC"), estimate = fit$estimates[, 1], sd = fit$estimates[, 2], lower = fit$estimates[, 3],
-		upper = fit$estimates[, 4], n = fit$num_averaged)
-	cate = data.frame(summary_frame(fit$effects$cate), sd_factual = fit$sd_factual, sd_counterfactual = fit$sd_counterfactual, flagged = as.logical(fit$flagged))
-	structure(list(estimates = estimates, ate_draws = fit$average_draws[, 1], att_draws = fit$average_draws[, 2], atc_draws = fit$average_draws[, 3],
-		cate = cate, cate_draws = fit$effects$cate_draws, mu_0 = fit$effects$mu_0, mu_1 = fit$effects$mu_1, num_flagged = fit$num_flagged,
-		outcome_model = fit$outcome, propensity_model = fit$propensity_model, propensity = fit$propensity, features = fit$features,
-		X = X, treatment = z, y = y, outcome = response$outcome, event_level = response$event_level, conf_level = conf_level,
-		overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) (if (overlap_rule == "sd") 1 else 0.05) else overlap_cut,
-		exclude_flagged = exclude_flagged, num_units = n, num_treated = sum(z), settings = settings$arguments, method = "s_learner"), #same bits: a count of 0/1 values
-		class = "bartMachineCausal")
+			sparse_covariates_only = sparse_covariates_only),
+		as.integer(bart_machine_num_cores()), background = !wait)
+	complete = function(fit, built){
+		estimates = data.frame(estimand = c("ATE", "ATT", "ATC"), estimate = fit$estimates[, 1], sd = fit$estimates[, 2], lower = fit$estimates[, 3],
+			upper = fit$estimates[, 4], n = fit$num_averaged)
+		cate = data.frame(summary_frame(fit$effects$cate), sd_factual = fit$sd_factual, sd_counterfactual = fit$sd_counterfactual, flagged = as.logical(fit$flagged))
+		structure(list(estimates = estimates, ate_draws = fit$average_draws[, 1], att_draws = fit$average_draws[, 2], atc_draws = fit$average_draws[, 3],
+			cate = cate, cate_draws = fit$effects$cate_draws, mu_0 = fit$effects$mu_0, mu_1 = fit$effects$mu_1, num_flagged = fit$num_flagged,
+			outcome_model = fit$outcome, propensity_model = fit$propensity_model, propensity = fit$propensity, features = fit$features,
+			X = X, treatment = z, y = y, outcome = response$outcome, event_level = response$event_level, conf_level = conf_level,
+			overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) (if (overlap_rule == "sd") 1 else 0.05) else overlap_cut,
+			exclude_flagged = exclude_flagged, num_units = n, num_treated = sum(z), settings = settings_as_built(settings$arguments, built), method = "s_learner"), #same bits: a count of 0/1 values
+			class = "bartMachineCausal")
+	}
+	complete_or_background(wait, fit, complete, models = if (isTRUE(propensity)) c("propensity", "outcome"), counted = if (isTRUE(propensity)) 2 else 1)
 }
 
 ##the arguments of bart_machine_bcf that bart_machine_causal(method = "bcf") takes in ...
@@ -178,7 +202,7 @@ BCF_ARGUMENTS = c("num_trees", "num_effect_trees", "num_burn_in", "num_samples",
 
 ##private: bart_machine_causal with the Bayesian causal forest: the model of bart_machine_bcf (the engine's second forest), and the effects,
 ##overlap flags and averages of the engine (bart::causal_from_bcf), with f(x, 0) = mu(x) and f(x, 1) = mu(x) + b(x)
-causal_bcf = function(X, treatment, y, propensity, event_level, conf_level, overlap_rule, overlap_cut, exclude_flagged, dots){
+causal_bcf = function(X, treatment, y, propensity, event_level, conf_level, overlap_rule, overlap_cut, exclude_flagged, dots, wait){
 	unknown = setdiff(names(dots), BCF_ARGUMENTS)
 	if (length(unknown) || (length(dots) && any(names(dots) == ""))){
 		stop("With method = \"bcf\", ... takes the arguments of bart_machine_bcf(): ", paste(BCF_ARGUMENTS, collapse = ", "), ".", call. = FALSE)
@@ -199,36 +223,37 @@ causal_bcf = function(X, treatment, y, propensity, event_level, conf_level, over
 	} else {
 		assert_flag(propensity)
 	}
-	bcf = do.call(bart_machine_bcf, c(list(X = X, treatment = z, y = y, propensity = given, verbose = FALSE), dots))
-	x = pre_process_training_data(bcf$X)$data
-	storage.mode(x) = "double"
-	fit = bart_causal_bcf_cpp(list(forest = bcf$fit$forest, kept_sigsqs = bcf$fit$kept_sigsqs), bcf$fit$second_forest, unname(x), as.numeric(z),
-		list(overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) NA_real_ else overlap_cut, exclude_flagged = exclude_flagged,
-			coverage = conf_level), as.integer(bart_machine_num_cores()))
-	estimates = data.frame(estimand = c("ATE", "ATT", "ATC"), estimate = fit$estimates[, 1], sd = fit$estimates[, 2], lower = fit$estimates[, 3],
-		upper = fit$estimates[, 4], n = fit$num_averaged)
-	cate = data.frame(summary_frame(fit$effects$cate), sd_factual = fit$sd_factual, sd_counterfactual = fit$sd_counterfactual, flagged = as.logical(fit$flagged))
-	structure(list(estimates = estimates, ate_draws = fit$average_draws[, 1], att_draws = fit$average_draws[, 2], atc_draws = fit$average_draws[, 3],
-		cate = cate, cate_draws = fit$effects$cate_draws, mu_0 = fit$effects$mu_0, mu_1 = fit$effects$mu_1, num_flagged = fit$num_flagged,
-		outcome_model = NULL, propensity_model = bcf$propensity_model, propensity = bcf$propensity, features = colnames(X), bcf = bcf,
-		X = X, treatment = z, y = y, outcome = "continuous", event_level = NULL, conf_level = conf_level,
-		overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) (if (overlap_rule == "sd") 1 else 0.05) else overlap_cut,
-		exclude_flagged = exclude_flagged, num_units = n, num_treated = sum(z), settings = c(list(use_missing_data = FALSE), dots), method = "bcf"), #same bits: a count of 0/1 values
-		class = "bartMachineCausal")
-}
-
-##private, experimental (calibration/causal/treatment_outside_sparse/): .fixed_split_shares, an argument in ... of bart_machine_causal that is not
-##documented for users and may change or go: c(treatment = , propensity_score = ), the fixed shares of the splits of the columns that are exempt from
-##the sparse prior of the covariates (sparse = TRUE). One left out or 0 is not exempt. NULL, the default, or both numbers for the engine
-causal_split_shares = function(shares){
-	if (is.null(shares)){
-		return(NULL)
+	bcf = do.call(bart_machine_bcf, c(list(X = X, treatment = z, y = y, propensity = given, verbose = FALSE, wait = wait), dots))
+	complete = function(bcf){
+		x = pre_process_training_data(bcf$X)$data
+		storage.mode(x) = "double"
+		fit = bart_causal_bcf_cpp(list(forest = bcf$fit$forest, kept_sigsqs = bcf$fit$kept_sigsqs), bcf$fit$second_forest, unname(x), as.numeric(z),
+			list(overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) NA_real_ else overlap_cut, exclude_flagged = exclude_flagged,
+				coverage = conf_level), as.integer(bart_machine_num_cores()))
+		estimates = data.frame(estimand = c("ATE", "ATT", "ATC"), estimate = fit$estimates[, 1], sd = fit$estimates[, 2], lower = fit$estimates[, 3],
+			upper = fit$estimates[, 4], n = fit$num_averaged)
+		cate = data.frame(summary_frame(fit$effects$cate), sd_factual = fit$sd_factual, sd_counterfactual = fit$sd_counterfactual, flagged = as.logical(fit$flagged))
+		structure(list(estimates = estimates, ate_draws = fit$average_draws[, 1], att_draws = fit$average_draws[, 2], atc_draws = fit$average_draws[, 3],
+			cate = cate, cate_draws = fit$effects$cate_draws, mu_0 = fit$effects$mu_0, mu_1 = fit$effects$mu_1, num_flagged = fit$num_flagged,
+			outcome_model = NULL, propensity_model = bcf$propensity_model, propensity = bcf$propensity, features = colnames(X), bcf = bcf,
+			X = X, treatment = z, y = y, outcome = "continuous", event_level = NULL, conf_level = conf_level,
+			overlap_rule = overlap_rule, overlap_cut = if (is.null(overlap_cut)) (if (overlap_rule == "sd") 1 else 0.05) else overlap_cut,
+			exclude_flagged = exclude_flagged, num_units = n, num_treated = sum(z), settings = c(list(use_missing_data = FALSE), if (is.null(bcf$stopped_early)) dots else settings_as_built(dots, bcf$engine_settings)), method = "bcf"), #same bits: a count of 0/1 values
+			class = "bartMachineCausal")
 	}
-	assert_numeric(shares, lower = 0, upper = 1, any.missing = FALSE, min.len = 1, names = "unique", .var.name = ".fixed_split_shares")
-	assert_subset(names(shares), c("treatment", "propensity_score"), .var.name = "names(.fixed_split_shares)")
-	both = c(treatment = 0, propensity_score = 0)
-	both[names(shares)] = shares
-	as.numeric(both)
+	if (wait){
+		return(complete(bcf))
+	}
+	#the same build with one step more at its end
+	complete_bcf = bcf$complete
+	bcf$complete = function(result, seconds){
+		model = complete_bcf(result, seconds)
+		stopped_early = model$stopped_early
+		model = complete(model)
+		model$stopped_early = stopped_early #NULL, and so absent, unless it was
+		model
+	}
+	bcf
 }
 
 ##private: the treatment as 0 and 1

@@ -1,21 +1,26 @@
 //! Cross-validation as in R: `k_fold_cv()`, `bartMachineCV()` and `var_selection_by_permute_cv()` (bartMachine 2.3.0), and R's messages
 
 use crate::engine::{c_text, int, say, warn, with_progress, RawTable};
-use crate::error::{invalid, Result};
+use crate::error::{invalid, Error, Result};
+use crate::extended::RawExtendedOptions;
 use crate::model::{some_text, text_of};
 use crate::multiclass::{RawClasses, RawMulticlassOptions};
 use crate::options::RawOptions;
 use crate::run::{checked, names_of_features};
 use crate::wrappers::RawResults;
-use crate::{AnyModel, ExtendedModel, Folds, Grid, GridPoint, Matrix, Model, MulticlassModel, MulticlassOptions, Options, RegressionErrors, Response, Results, Run, Table};
+use crate::{
+    AnyModel, ExtendedModel, ExtendedOptions, Folds, Grid, GridPoint, Matrix, Model, MulticlassModel, MulticlassOptions, Options, QuantileErrors, RegressionErrors, Response,
+    ResponseTransform, Results, Run, Table,
+};
 use bartmachine_sys as ffi;
 use std::collections::BTreeSet;
 
-/// The error that a choice among classification models minimizes (R's `loss_function`); for regression it is always the RMSE
+/// The error that a choice among settings minimizes (R's `loss_function`)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum Loss {
-    /// That of R: the Brier score of two or more classes, the ranked probability score of an ordinal response
+    /// That of R: the Brier score of two or more classes, the ranked probability score of an ordinal response, the RMSE of a regression or, where
+    /// [`heteroskedastic_cvs`](CvOptions#structfield.heteroskedastic_cvs) has both values, the log density
     #[default]
     Default,
     /// The Brier score (R's default)
@@ -26,6 +31,11 @@ pub enum Loss {
     Misclassification,
     /// The ranked probability score, for ordinal responses only: the sum over the cutpoints of the Brier scores of P(y <= level)
     RankedProbability,
+    /// The root mean squared error, for regression only
+    Rmse,
+    /// Minus the mean log predictive density of the held-out responses, on the scale of y, for regression only. It judges the whole predictive distribution, so also
+    /// the noise, not only the mean, and can have any sign
+    LogDensity,
 }
 
 impl Loss {
@@ -42,6 +52,8 @@ impl Loss {
             Loss::RankedProbability => ffi::BART_LOSS_RPS,
             Loss::Log => ffi::BART_LOSS_LOG,
             Loss::Misclassification => ffi::BART_LOSS_MISCLASSIFICATION,
+            Loss::Rmse => ffi::BART_LOSS_RMSE,
+            Loss::LogDensity => ffi::BART_LOSS_LOG_DENSITY,
         }
     }
 }
@@ -104,9 +116,16 @@ pub struct CrossValidation {
     pub folds: Vec<i32>,
     /// The errors of every point of a regression; else empty
     pub regression_errors: Vec<RegressionErrors>,
+    /// The errors of every point of a regression of a [`quantile`](Options#structfield.quantile), which has no `regression_errors`; else empty
+    pub quantile_errors: Vec<QuantileErrors>,
     /// The errors of every point of a classification; else empty
     pub classification_errors: Vec<CvClassificationErrors>,
-    /// The error of every point that [`best`](CrossValidation::best) compares: the RMSE, or what the [`Loss`] says
+    /// With [`Loss::LogDensity`]: the mean log predictive density of the responses at every point, on the scale of y (larger is better); else empty
+    pub log_density: Vec<f64>,
+    /// With [`Loss::LogDensity`]: the log predictive density of every response: a row per row of the data, a column per point; else `None`
+    pub pointwise_log_density: Option<Matrix<f64>>,
+    /// The error of every point that [`best`](CrossValidation::best) compares: the RMSE, the check loss of a quantile, or what the [`Loss`] says
+    /// (minus `log_density`)
     pub oos_error: Vec<f64>,
     /// The point with the smallest error, the first of ties; `None` if no error is a number
     pub best: Option<usize>,
@@ -131,7 +150,7 @@ impl std::ops::Deref for CrossValidation {
 pub struct CvOptions {
     /// The numbers of trees to try; empty: 50 and 200
     pub num_trees_cvs: Vec<usize>,
-    /// The values of `k` to try; empty: 2, 3, 5 for regression and 0.5, 1, 2 for classification, or only 2 if `k` is drawn
+    /// The values of `k` to try; empty: 2, 3, 5 for regression and 0.5, 1, 2 for classification (1, 2, 3.5 for `Logit`), or only 2 if `k` is drawn
     pub k_cvs: Vec<f64>,
     /// Pairs of `nu` and `q` to try (regression only); empty: (3, 0.9), (3, 0.99), (10, 0.75)
     pub nu_q_cvs: Vec<(f64, f64)>,
@@ -139,9 +158,25 @@ pub struct CvOptions {
     pub alpha_cvs: Vec<f64>,
     /// The values of `num_cuts` to try, 0 being the values of the data; empty: that of the [`Options`]
     pub num_cuts_cvs: Vec<usize>,
+    /// `[false, true]` compares a `k` that is drawn with the trees with the fixed values of `k`: one more setting for each combination of the others; empty: that
+    /// of the [`Options`]. Not for multiclass models
+    pub sample_k_cvs: Vec<bool>,
+    /// `[true, false]` compares models with and without the sparse prior, twice the grid; empty: that of the [`Options`]. Not for multiclass models
+    pub sparse_cvs: Vec<bool>,
+    /// `[false, true]` compares regressions with a constant variance of the noise with heteroskedastic ones, by [`Loss::LogDensity`] unless
+    /// [`loss_function`](CvOptions#structfield.loss_function) says otherwise; empty: none is heteroskedastic. `nu` and `q` have no effect on a heteroskedastic model, so
+    /// only the first pair is tried with it. For [`Options::bart_machine_regression_cv`], as either kind of model can be the best
+    pub heteroskedastic_cvs: Vec<bool>,
+    /// Regression, instead of `heteroskedastic_cvs`: the noise of all models to try has a standard deviation that depends on the predictors, as with
+    /// [`ExtendedOptions`]
+    pub heteroskedastic: bool,
+    /// The trees of the forest of the variance of the heteroskedastic models
+    pub num_variance_trees: usize,
+    /// The prior of that forest, as in [`ExtendedOptions`]; only if some of the models to try are heteroskedastic
+    pub variance_prior_sd: f64,
     /// 5 random folds by default
     pub folds: Folds,
-    /// What a classification minimizes
+    /// The error that is minimized
     pub loss_function: Loss,
     /// The probability above which a class is predicted, for [`Loss::Misclassification`]
     pub prob_rule_class: f64,
@@ -170,6 +205,12 @@ impl Default for CvOptions {
             nu_q_cvs: Vec::new(),
             alpha_cvs: Vec::new(),
             num_cuts_cvs: Vec::new(),
+            sample_k_cvs: Vec::new(),
+            sparse_cvs: Vec::new(),
+            heteroskedastic_cvs: Vec::new(),
+            heteroskedastic: false,
+            num_variance_trees: ExtendedOptions::default().num_variance_trees,
+            variance_prior_sd: ExtendedOptions::default().variance_prior_sd,
             folds: Folds::KFolds(c.num_folds.max(0) as usize),
             loss_function: Loss::default(),
             prob_rule_class: c.prob_rule,
@@ -198,13 +239,25 @@ impl CvOptions {
         CvOptions::default()
     }
     setters!(CvOptions; num_trees_cvs: impl Into<Vec<usize>>, k_cvs: impl Into<Vec<f64>>, nu_q_cvs: impl Into<Vec<(f64, f64)>>,
-        alpha_cvs: impl Into<Vec<f64>>, num_cuts_cvs: impl Into<Vec<usize>>, folds: Folds, loss_function: Loss, prob_rule_class: f64, search: Search,
+        alpha_cvs: impl Into<Vec<f64>>, num_cuts_cvs: impl Into<Vec<usize>>, sample_k_cvs: impl Into<Vec<bool>>,
+        sparse_cvs: impl Into<Vec<bool>>, heteroskedastic_cvs: impl Into<Vec<bool>>, heteroskedastic: bool, num_variance_trees: usize, variance_prior_sd: f64, folds: Folds, loss_function: Loss, prob_rule_class: f64, search: Search,
         cv_chain_share: f64, share_models: bool);
     /// Sets [`search_budget`](CvOptions#structfield.search_budget).
     #[must_use]
     pub fn search_budget(mut self, settings: usize) -> Self {
         self.search_budget = Some(settings);
         self
+    }
+    /// Whether some of the models to try are heteroskedastic
+    fn tries_heteroskedastic(&self) -> bool {
+        self.heteroskedastic || self.heteroskedastic_cvs.contains(&true)
+    }
+    /// For the functions of the engine that do not know the prior of the variance forest: it is an error without such a forest
+    fn no_variance_prior(&self) -> Result<()> {
+        if self.variance_prior_sd != ExtendedOptions::default().variance_prior_sd {
+            return invalid("variance_prior_sd is the prior of the variance forest: it needs heteroskedastic models");
+        }
+        Ok(())
     }
 }
 
@@ -260,7 +313,7 @@ impl RawGrid {
 /// The options of C with the arrays they point to
 pub(crate) struct RawCvOptions {
     pub(crate) options: ffi::bart_cv_options,
-    _integers: [Vec<i32>; 3],
+    _integers: [Vec<i32>; 6],
     _numbers: [Vec<f64>; 4],
 }
 
@@ -269,6 +322,12 @@ impl RawCvOptions {
         let integers = |name: &str, values: &[usize]| values.iter().map(|&v| int(name, v)).collect::<Result<Vec<i32>>>();
         let (folds, num_folds) = raw_folds(&cv.folds, rows)?;
         let (trees, cuts) = (integers("num_trees_cvs", &cv.num_trees_cvs)?, integers("num_cuts_cvs", &cv.num_cuts_cvs)?);
+        let flags = |values: &[bool]| values.iter().map(|&v| i32::from(v)).collect::<Vec<i32>>();
+        let (drawn, sparse) = (flags(&cv.sample_k_cvs), flags(&cv.sparse_cvs));
+        if cv.heteroskedastic && !cv.heteroskedastic_cvs.is_empty() {
+            return invalid("give heteroskedastic_cvs or heteroskedastic, not both");
+        }
+        let noise = if cv.heteroskedastic { vec![1] } else { flags(&cv.heteroskedastic_cvs) };
         let (nu, q): (Vec<f64>, Vec<f64>) = cv.nu_q_cvs.iter().copied().unzip();
         let (k, alpha) = (cv.k_cvs.clone(), cv.alpha_cvs.clone());
         let count = |n: usize| int("the number of values", n);
@@ -278,6 +337,9 @@ impl RawCvOptions {
         (c.nu_cvs, c.q_cvs, c.num_nu_q_cvs) = (pointer(&nu), pointer(&q), count(nu.len())?);
         (c.alpha_cvs, c.num_alpha_cvs) = (pointer(&alpha), count(alpha.len())?);
         (c.num_cuts_cvs, c.num_num_cuts_cvs) = (pointer(&cuts), count(cuts.len())?);
+        (c.sample_k_cvs, c.num_sample_k_cvs) = (pointer(&drawn), count(drawn.len())?);
+        (c.sparse_cvs, c.num_sparse_cvs) = (pointer(&sparse), count(sparse.len())?);
+        (c.heteroskedastic_cvs, c.num_heteroskedastic_cvs) = (pointer(&noise), count(noise.len())?);
         (c.folds, c.num_folds) = (pointer(&folds), num_folds);
         c.search = cv.search.code();
         c.search_budget = int("search_budget", cv.search_budget.unwrap_or(0))?;
@@ -286,7 +348,7 @@ impl RawCvOptions {
         c.cv_chain_share = cv.cv_chain_share;
         c.share_models = cv.share_models.into();
         // moving the vectors does not move what they point to
-        Ok(RawCvOptions { options: c, _integers: [folds, trees, cuts], _numbers: [k, nu, q, alpha] })
+        Ok(RawCvOptions { options: c, _integers: [folds, trees, cuts, drawn, sparse, noise], _numbers: [k, nu, q, alpha] })
     }
 }
 
@@ -297,8 +359,9 @@ pub struct CvFit<M = Model> {
     /// The model of all rows with the best setting, a model like any other
     pub model: M,
     /// The settings tried, best first, the first being the model's (R's `cv_stats`): `k`, `nu`, `q`, `num_trees`, `oos_error`, `percent_diff` (the
-    /// difference with the lowest error in percent), `alpha`, `num_cuts` (NaN: the values of the data) and `share` (of the length of the chains
-    /// that the error is from). For a multiclass model: `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`,
+    /// difference with the lowest error in percent; for [`Loss::LogDensity`] that of the exponentials), `alpha`, `num_cuts` (NaN: the values of the data) and `share` (of the length of the chains
+    /// that the error is from), and with two values of `sample_k_cvs`, `sparse_cvs` or `heteroskedastic_cvs` also `sample_k`, `sparse` or
+    /// `heteroskedastic` (1 or 0). For a multiclass model: `k`, `num_trees`, `alpha`, `brier_score`, `log_loss`, `misclassification_error`,
     /// `oos_error`, `percent_diff`.
     pub cv_stats: Results,
     /// The fold of every row, from 0
@@ -328,18 +391,17 @@ impl<M> CvFit<M> {
     }
 }
 
-/// `bart_fit_cv()` or its like for another kind of model
-type FitCv<C> = unsafe extern "C" fn(
-    *const ffi::bart_table,
-    *const f64,
-    *const ffi::bart_options,
-    *const ffi::bart_cv_options,
-    i32,
-    ffi::bart_progress,
-    *mut std::ffi::c_void,
-    *mut *mut C,
-    *mut *mut ffi::bart_results,
-) -> ffi::bart_status;
+/// The arguments of `bart_fit_cv()` and its like for other kinds of models, without the place of the model
+struct CvCall {
+    data: *const ffi::bart_table,
+    y: *const f64,
+    options: *const ffi::bart_options,
+    cv_options: *const ffi::bart_cv_options,
+    num_threads: i32,
+    progress: ffi::bart_progress,
+    user: *mut std::ffi::c_void,
+    stats: *mut *mut ffi::bart_results,
+}
 
 /// The folds of the engine, from 1, as Rust counts
 pub(crate) fn from_0(folds: &[f64]) -> Vec<i32> {
@@ -446,8 +508,8 @@ impl Options {
         self.run().k_fold_cv(data, response, grid, folds)
     }
 
-    /// [`k_fold_cv`](Options::k_fold_cv) with the error that the best point of a classification minimizes, and the probability above which a
-    /// class is predicted (R's `prob_rule_class`, 0.5)
+    /// [`k_fold_cv`](Options::k_fold_cv) with the error that the best point minimizes, and the probability above which a class is predicted (R's
+    /// `prob_rule_class`, 0.5). With [`Loss::LogDensity`] the models of the folds have other seeds than with the others, as in R
     pub fn k_fold_cv_with<'y>(
         &self,
         data: &Table<'_>,
@@ -460,7 +522,33 @@ impl Options {
         self.run().k_fold_cv_with(data, response, grid, folds, loss_function, prob_rule_class)
     }
 
+    /// [`k_fold_cv`](Options::k_fold_cv) of a regression whose noise has a standard deviation that depends on the predictors: `heteroskedastic` and
+    /// `num_variance_trees` and `variance_prior_sd` of `extended`, whose other parts are not cross-validated. `nu` and `q` have no effect on such models. `loss_function` is
+    /// [`Loss::Default`], [`Loss::Rmse`] or [`Loss::LogDensity`].
+    ///
+    /// ```
+    /// use bartmachine::{ExtendedOptions, Folds, Grid, Loss, Options, Table};
+    /// let x: Vec<f64> = (0..50).map(|i| f64::from(i) / 50.0).collect();
+    /// let options = Options::new().num_trees(5).num_samples(100).num_threads(1).seed(1);
+    /// let noise = ExtendedOptions::new().heteroskedastic(true).num_variance_trees(5);
+    /// let cv = options.k_fold_cv_extended(&Table::new().numbers("x", &x)?, &x, &noise, &Grid::new(), &Folds::KFolds(5), Loss::LogDensity)?;
+    /// assert_eq!(cv.oos_error[0], -cv.log_density[0]);
+    /// # Ok::<(), bartmachine::Error>(())
+    /// ```
+    pub fn k_fold_cv_extended<'y>(
+        &self,
+        data: &Table<'_>,
+        response: impl Into<Response<'y>>,
+        extended: &ExtendedOptions,
+        grid: &Grid,
+        folds: &Folds,
+        loss_function: Loss,
+    ) -> Result<CrossValidation> {
+        self.run().k_fold_cv_extended(data, response, extended, grid, folds, loss_function)
+    }
+
     /// R's `bartMachineCV()`: tries settings by cross-validation, on a grid or by a [`Search`], and builds the model of all rows with the best one.
+    /// Heteroskedastic models are another kind: [`bart_machine_regression_cv`](Options::bart_machine_regression_cv) tries them too.
     ///
     /// ```
     /// use bartmachine::{CvOptions, Options, Table};
@@ -476,8 +564,32 @@ impl Options {
         self.run().bart_machine_cv(data, response, cv)
     }
 
+    /// [`bart_machine_cv`](Options::bart_machine_cv) of a regression whose models to try may be heteroskedastic
+    /// ([`heteroskedastic_cvs`](CvOptions#structfield.heteroskedastic_cvs) or [`heteroskedastic`](CvOptions#structfield.heteroskedastic)). The model is an
+    /// [`AnyModel::Extended`] if the best one is heteroskedastic or one of the logarithm of the response, else an [`AnyModel::Plain`].
+    ///
+    /// ```
+    /// use bartmachine::{AnyModel, CvOptions, Options, Table};
+    /// let x: Vec<f64> = (0..50).map(|i| f64::from(i) / 50.0).collect();
+    /// let table = Table::new().numbers("x", &x)?;
+    /// let options = Options::new().num_samples(100).num_chains(1).num_threads(1).seed(1);
+    /// let cv = CvOptions::new().num_trees_cvs([5]).k_cvs([2.0]).nu_q_cvs([(3.0, 0.9)]).heteroskedastic_cvs([false, true]).num_variance_trees(5);
+    /// let fit = options.bart_machine_regression_cv(&table, &x, &cv)?;    // by the log density, as both kinds are compared
+    /// let mean = match &fit.model {
+    ///     AnyModel::Extended(model) => model.predict(&table, 0.95, false)?["mean"].values.clone(),
+    ///     AnyModel::Plain(model) => model.predict(&table)?,
+    ///     _ => unreachable!(),
+    /// };
+    /// assert_eq!(mean.len(), 50);
+    /// # Ok::<(), bartmachine::Error>(())
+    /// ```
+    pub fn bart_machine_regression_cv<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit<AnyModel>> {
+        self.run().bart_machine_regression_cv(data, response, cv)
+    }
+
     /// [`bart_machine_cv`](Options::bart_machine_cv) of a model of the logarithm of the response, which needs
-    /// [`response_transform`](Options#structfield.response_transform). As in R the errors in `cv_stats` are on the logarithmic scale.
+    /// [`response_transform`](Options#structfield.response_transform), or of models that are all [`heteroskedastic`](CvOptions#structfield.heteroskedastic). As in R
+    /// the errors in `cv_stats` are on the logarithmic scale, but [`Loss::LogDensity`] is of the density of the response itself.
     pub fn bart_machine_extended_cv<'y>(&self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit<ExtendedModel>> {
         self.run().bart_machine_extended_cv(data, response, cv)
     }
@@ -525,27 +637,74 @@ impl Run<'_> {
         loss_function: Loss,
         prob_rule_class: f64,
     ) -> Result<CrossValidation> {
+        self.k_fold_of(data, checked(data, response)?, None, grid, folds, loss_function, prob_rule_class)
+    }
+
+    pub fn k_fold_cv_extended<'y>(
+        &mut self,
+        data: &Table<'_>,
+        response: impl Into<Response<'y>>,
+        extended: &ExtendedOptions,
+        grid: &Grid,
+        folds: &Folds,
+        loss_function: Loss,
+    ) -> Result<CrossValidation> {
         let response = checked(data, response)?;
+        if response.classes.is_some() {
+            return invalid("heteroskedastic needs a numeric response");
+        }
+        let extended = RawExtendedOptions::new(extended, Some(&response.y), data.num_rows())?;
+        self.k_fold_of(data, response, Some(&extended), grid, folds, loss_function, raw_default().prob_rule)
+    }
+
+    /// `extended`: `None` for plain models
+    #[allow(clippy::too_many_arguments)]
+    fn k_fold_of(
+        &mut self,
+        data: &Table<'_>,
+        response: Response<'_>,
+        extended: Option<&RawExtendedOptions>,
+        grid: &Grid,
+        folds: &Folds,
+        loss_function: Loss,
+        prob_rule_class: f64,
+    ) -> Result<CrossValidation> {
         let table = RawTable::new(data)?;
         let o = RawOptions::new(self.options, data, response.classes.is_some())?;
         let raw = RawGrid::new(grid)?;
         let (fold, num_folds) = raw_folds(folds, data.num_rows())?;
         let mut out = RawResults::none();
         with_progress(&mut self.progress, |progress, user| unsafe {
-            ffi::bart_k_fold_cv(
-                table.as_ptr(),
-                response.y.as_ptr(),
-                &o.options,
-                &raw.grid,
-                pointer(&fold),
-                num_folds,
-                loss_function.code(),
-                prob_rule_class,
-                o.num_threads,
-                progress,
-                user,
-                out.place(),
-            )
+            match extended {
+                Some(e) => ffi::bart_regression_k_fold_cv(
+                    table.as_ptr(),
+                    response.y.as_ptr(),
+                    &o.options,
+                    &e.options,
+                    &raw.grid,
+                    pointer(&fold),
+                    num_folds,
+                    loss_function.code(),
+                    o.num_threads,
+                    progress,
+                    user,
+                    out.place(),
+                ),
+                None => ffi::bart_k_fold_cv(
+                    table.as_ptr(),
+                    response.y.as_ptr(),
+                    &o.options,
+                    &raw.grid,
+                    pointer(&fold),
+                    num_folds,
+                    loss_function.code(),
+                    prob_rule_class,
+                    o.num_threads,
+                    progress,
+                    user,
+                    out.place(),
+                ),
+            }
         })?;
         let r = out.copy();
         let of = |name: &str| r[name].values.clone();
@@ -553,7 +712,10 @@ impl Run<'_> {
             predictions: Matrix::from_columns(data.num_rows(), raw.points.len(), of("y_hat")),
             folds: from_0(&r["folds"].values),
             regression_errors: Vec::new(),
+            quantile_errors: Vec::new(),
             classification_errors: Vec::new(),
+            log_density: r.get("log_density").map_or_else(Vec::new, |a| a.values.clone()),
+            pointwise_log_density: r.get("pointwise_log_density").map(|a| a.to_matrix()),
             oos_error: of("oos_error"),
             best: Some(r["best"].values[0]).filter(|b| !b.is_nan()).map(|b| b as usize),
             points: raw.points,
@@ -569,6 +731,9 @@ impl Run<'_> {
                     log_loss: log_loss[j],
                 });
             }
+        } else if self.options.quantile.is_some() {
+            let (loss, r1, below) = (of("check_loss"), of("PseudoR1"), of("share_below"));
+            cv.quantile_errors = (0..loss.len()).map(|j| QuantileErrors { check_loss: loss[j], pseudo_r1: r1[j], share_below: below[j] }).collect();
         } else {
             let (l1, l2, rmse, rsq) = (of("L1_err"), of("L2_err"), of("rmse"), of("PseudoRsq"));
             cv.regression_errors = (0..l1.len()).map(|j| RegressionErrors { l1: l1[j], l2: l2[j], rmse: rmse[j], pseudo_rsq: rsq[j] }).collect();
@@ -577,33 +742,91 @@ impl Run<'_> {
     }
 
     pub fn bart_machine_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit> {
-        let fit = self.cross_validated(data, response, cv, ffi::bart_fit_cv, |model, classes, options| {
-            let mut model = Model::from_raw(model, classes, options.num_threads)?;
-            model.set_verbose(options.verbose);
-            Ok(model)
-        })?;
+        let response = response.into();
+        if cv.tries_heteroskedastic() && response.classes.is_none() {
+            return invalid("the best model may be a heteroskedastic one, which is an ExtendedModel: use bart_machine_regression_cv");
+        }
+        cv.no_variance_prior()?;
+        let fit = self.cross_validated(
+            data,
+            response,
+            cv,
+            std::ptr::null_mut::<ffi::bart_model>(),
+            |c, model| unsafe { ffi::bart_fit_cv(c.data, c.y, c.options, c.cv_options, c.num_threads, c.progress, c.user, model, c.stats) },
+            |model, classes, options| {
+                let mut model = Model::from_raw(model, classes, options.num_threads)?;
+                model.set_verbose(options.verbose);
+                Ok(model)
+            },
+        )?;
         self.illustrate(&fit.model)?;
         Ok(fit)
     }
 
+    pub fn bart_machine_regression_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit<AnyModel>> {
+        let noise = ExtendedOptions::new().num_variance_trees(cv.num_variance_trees).variance_prior_sd(cv.variance_prior_sd);
+        let noise = RawExtendedOptions::new(&noise, None, data.num_rows())?;
+        let fit = self.cross_validated(
+            data,
+            response,
+            cv,
+            // the engine sets one of the two
+            (std::ptr::null_mut::<ffi::bart_model>(), std::ptr::null_mut::<ffi::bart_extended>()),
+            |c, (model, extended)| unsafe {
+                ffi::bart_fit_regression_cv(c.data, c.y, c.options, &noise.options, c.cv_options, c.num_threads, c.progress, c.user, model, extended, c.stats)
+            },
+            |(model, extended), classes, options| {
+                if !extended.is_null() {
+                    return Ok(AnyModel::Extended(ExtendedModel::from_raw(extended, options.num_threads, options.verbose)?));
+                }
+                let mut model = Model::from_raw(model, classes, options.num_threads)?;
+                model.set_verbose(options.verbose);
+                Ok(AnyModel::Plain(model))
+            },
+        )?;
+        match &fit.model {
+            AnyModel::Plain(model) => self.illustrate(model)?,
+            AnyModel::Extended(model) if self.options.print_tree_illustrations => self.illustrate(&model.trees()?)?,
+            _ => {}
+        }
+        Ok(fit)
+    }
+
     pub fn bart_machine_extended_cv<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, cv: &CvOptions) -> Result<CvFit<ExtendedModel>> {
-        let fit = self.cross_validated(data, response, cv, ffi::bart_fit_extended_cv, |model, _, options| {
-            ExtendedModel::from_raw(model, options.num_threads, options.verbose)
-        })?;
+        if cv.tries_heteroskedastic() {
+            if self.options.response_transform != ResponseTransform::Log && cv.heteroskedastic_cvs.contains(&false) {
+                return invalid("the best model may be a plain one: use bart_machine_regression_cv");
+            }
+            let CvFit { model, cv_stats, folds, cv_trials } = self.bart_machine_regression_cv(data, response, cv)?;
+            return match model {
+                AnyModel::Extended(model) => Ok(CvFit { model, cv_stats, folds, cv_trials }),
+                _ => Err(Error::Failed("the engine gave a model of another kind".into())),
+            };
+        }
+        cv.no_variance_prior()?;
+        let fit = self.cross_validated(
+            data,
+            response,
+            cv,
+            std::ptr::null_mut::<ffi::bart_extended>(),
+            |c, model| unsafe { ffi::bart_fit_extended_cv(c.data, c.y, c.options, c.cv_options, c.num_threads, c.progress, c.user, model, c.stats) },
+            |model, _, options| ExtendedModel::from_raw(model, options.num_threads, options.verbose),
+        )?;
         if self.options.print_tree_illustrations {
             self.illustrate(&fit.model.trees()?)?;
         }
         Ok(fit)
     }
 
-    /// `fit`: the function of C for this kind of model; `model`: the model from what it gives
-    fn cross_validated<'y, C, M>(
+    /// `place`: where C puts the model, NULL so far; `fit`: calls the function of C for this kind of model; `model_of`: the model from what is then in the place
+    fn cross_validated<'y, P, M>(
         &mut self,
         data: &Table<'_>,
         response: impl Into<Response<'y>>,
         cv: &CvOptions,
-        fit: FitCv<C>,
-        model_of: impl FnOnce(*mut C, Option<[String; 2]>, &Options) -> Result<M>,
+        mut place: P,
+        fit: impl FnOnce(CvCall, &mut P) -> ffi::bart_status,
+        model_of: impl FnOnce(P, Option<[String; 2]>, &Options) -> Result<M>,
     ) -> Result<CvFit<M>> {
         let response = checked(data, response)?;
         let table = RawTable::new(data)?;
@@ -613,11 +836,21 @@ impl Run<'_> {
         if self.options.verbose {
             say(&messages(std::ptr::null())?);
         }
-        let (mut model, mut stats) = (std::ptr::null_mut(), RawResults::none());
-        with_progress(&mut self.progress, |progress, user| unsafe {
-            fit(table.as_ptr(), response.y.as_ptr(), &o.options, &c.options, o.num_threads, progress, user, &mut model, stats.place())
+        let mut stats = RawResults::none();
+        with_progress(&mut self.progress, |progress, user| {
+            let call = CvCall {
+                data: table.as_ptr(),
+                y: response.y.as_ptr(),
+                options: &o.options,
+                cv_options: &c.options,
+                num_threads: o.num_threads,
+                progress,
+                user,
+                stats: stats.place(),
+            };
+            fit(call, &mut place)
         })?;
-        let fit = CvFit::new(model_of(model, response.classes.clone(), self.options)?, stats.copy());
+        let fit = CvFit::new(model_of(place, response.classes.clone(), self.options)?, stats.copy());
         if self.options.verbose {
             say(&messages(stats.as_ptr())?);
             // the messages of the model that is built with the chosen setting

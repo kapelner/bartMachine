@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.1-beta  18dec2026}{...}
+{* *! version 2.4.0-beta  18dec2026}{...}
 {pstd}
 {err:BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS.} See {help bartmachine}; please
 report what fails, and what works, at
@@ -36,7 +36,7 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 Tests whether the named predictors of the model matter for the response, given the others (R's cov_importance_test()): their values are permuted together over the observations, the model is fitted again, and its fit (pseudo R-squared; for a classification, the share misclassified; for three or more classes, the multiclass Brier score) is compared with that of the model of the data. Without {it:predictors} the response is permuted, which tests all of them at once.
 
 {pstd}
-The p-value is (b + 1) / (permutations + 1), where b of the permuted models fit at least as well. The models are fitted with the variables and the options of the fit of {helpb bart_machine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_load} there is no estimation sample, and all observations are used.
+The p-value is (b + 1) / (permutations + 1), where b of the permuted models fit at least as well. The models are fitted with the variables and the options of the fit of {helpb bart_machine}, changed by the options given here. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_save##bart_machine_load:bart_machine_load} there is no estimation sample, and all observations are used.
 
 {pstd}
 {cmd:bartmachine_graph cov_importance_test} draws the last result.

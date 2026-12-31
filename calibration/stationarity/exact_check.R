@@ -123,6 +123,22 @@ WEIGHTS <- c(1, 2, 0.5, 0, 3, 1); FIXED_SIGSQ <- 0.05
 weighted <- list(augment = list(weights = WEIGHTS, fixed_sigsq = FIXED_SIGSQ),
   exact = cached(function(leaves) { w <- WEIGHTS > 0  # a record of weight 0 tells nothing
     exp(ln_dmvnorm(y_trans[w], diag(FIXED_SIGSQ / WEIGHTS[w]) + leaf_cov(leaves, SIGSQ_MU)[w, w])) }))
+# the same with sigma^2 drawn, alone and with each addition whose parameters are drawn given the weights. The marginal likelihood of the records of positive weight
+some_weighted <- function(leaves, more = 0) { w <- WEIGHTS > 0
+  function(s2) ln_dmvnorm(y_trans[w], diag(s2 / WEIGHTS[w]) + (leaf_cov(leaves, SIGSQ_MU) + more)[w, w]) }
+weighted_sigsq <- list(augment = list(weights = WEIGHTS), exact = cached(function(leaves) over_sigsq(some_weighted(leaves))))
+weighted_linear <- list(augment = c(linear_part$augment, list(weights = WEIGHTS)),
+  exact = cached(function(leaves) over_sigsq(some_weighted(leaves, V_LIN * XS %o% XS))))
+weighted_intercepts <- list(augment = c(random_intercepts$augment, list(weights = WEIGHTS)),
+  exact = cached(function(leaves) { Z <- outer(GROUP, GROUP, "==") * 1
+    integrate(Vectorize(function(lt) { t2 <- exp(lt)
+      over_sigsq(some_weighted(leaves, t2 * Z)) * exp(TAU_SHAPE * log(TAU_RATE) - lgamma(TAU_SHAPE) - TAU_SHAPE * lt - TAU_RATE / t2) }),
+      -12, 6, rel.tol = 1e-7)$value }))
+weighted_censoring <- list(augment = list(upper = replace(y, c(CENSORED, which(WEIGHTS == 0)), Inf), weights = WEIGHTS),  # the record of weight 0 is censored too
+  exact = cached(function(leaves) over_sigsq(function(s2) {
+    c <- CENSORED; o <- setdiff(which(WEIGHTS > 0), c); Sig <- diag(ifelse(WEIGHTS > 0, s2 / WEIGHTS, 0)) + leaf_cov(leaves, SIGSQ_MU)
+    k <- solve(Sig[o, o], Sig[o, c]); m <- sum(k * y_trans[o]); v <- Sig[c, c] - sum(k * Sig[o, c])
+    ln_dmvnorm(y_trans[o], Sig[o, o]) + pnorm(y_trans[c], m, sqrt(v), lower.tail = FALSE, log.p = TRUE) })))
 VAR_SHAPE <- 3; VAR_RATE <- 0.5  # exp(y_trans) / s^2 ~ chi^2_1 with s^2 ~ InvGamma(3, 0.5) in each leaf
 variance_leaves <- list(settings = list(log_variance_leaves = TRUE, variance_leaf_shape = VAR_SHAPE, variance_leaf_rate = VAR_RATE),
   exact = cached(function(leaves) exp(sum(vapply(leaves, function(S) { a <- VAR_SHAPE + length(S) / 2
@@ -293,6 +309,11 @@ ok <- c(
   check("right censoring", o = censoring),
   check("weighted leaves (fixed weights, one 0)", o = weighted),
   check("weighted leaves, change any node", o = weighted, settings = any_node),
+  check("weights, sigma^2 drawn", o = weighted_sigsq),
+  check("weights, sigma^2 drawn, change any node", o = weighted_sigsq, settings = any_node),
+  check("weights, sigma^2 drawn, linear part", o = weighted_linear),
+  check("weights, sigma^2 drawn, random intercepts", o = weighted_intercepts),
+  check("weights, sigma^2 drawn, censoring", o = weighted_censoring),
   check("variance leaves", o = variance_leaves),
   check("variance leaves, change any node", o = variance_leaves, settings = any_node),
   check("probit with a linear part", o = probit_linear),

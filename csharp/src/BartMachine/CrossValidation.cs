@@ -1,9 +1,9 @@
 namespace BartMachine;
 
-/// <summary>The error that a choice among classification models minimizes (R's <c>loss_function</c>); for regression it is always the RMSE.</summary>
+/// <summary>The error that a choice among settings minimizes (R's <c>loss_function</c>).</summary>
 public enum CvLoss
 {
-    /// <summary>The Brier score (the default).</summary>
+    /// <summary>The Brier score, the default of classification. For regression this and the next two mean that none is given.</summary>
     Brier = 0,
 
     /// <summary>The mean negative log likelihood.</summary>
@@ -14,6 +14,14 @@ public enum CvLoss
 
     /// <summary>Of ordinal responses only, whose default it is: the ranked probability score, the sum over the cutpoints of the Brier scores of P(y &lt;= level).</summary>
     Rps = 3,
+
+    /// <summary>Of regression only, whose default it is unless both values of <see cref="CvOptions.HeteroskedasticCvs"/> are compared: the root mean squared
+    /// error.</summary>
+    Rmse = 4,
+
+    /// <summary>Of regression only: minus the mean log predictive density of the held-out responses, on the scale of y. It judges the whole predictive
+    /// distribution, so also the noise, not only the mean, and can have any sign.</summary>
+    LogDensity = 5,
 }
 
 /// <summary>How <see cref="Bart.BartMachineClassesCV"/> finds the settings.</summary>
@@ -52,6 +60,7 @@ public sealed record CrossValidation
         L2Err = r.VectorOrNull("L2_err");
         Rmse = r.VectorOrNull("rmse");
         PseudoRsq = r.VectorOrNull("PseudoRsq");
+        QuantileErrors = r.VectorOrNull("check_loss")?.Select((loss, g) => new QuantileErrors(loss, r.Vector("PseudoR1")[g], r.Vector("share_below")[g])).ToArray();
         if (labels != null)
         {
             ConfusionMatrix = r.Vector("confusion_matrix").Chunk(9)
@@ -60,6 +69,8 @@ public sealed record CrossValidation
         MisclassificationError = r.VectorOrNull("misclassification_error");
         BrierScore = r.VectorOrNull("brier_score");
         LogLoss = r.VectorOrNull("log_loss");
+        LogDensity = r.VectorOrNull("log_density");
+        PointwiseLogDensity = r.ContainsKey("pointwise_log_density") ? r.Matrix("pointwise_log_density") : null;
         OosError = r.Vector("oos_error");
         double best = r.Scalar("best");
         Best = double.IsNaN(best) ? -1 : (int)best;
@@ -84,6 +95,9 @@ public sealed record CrossValidation
     /// <summary>Regression: the pseudo R^2 (PseudoRsq).</summary>
     public double[]? PseudoRsq { get; }
 
+    /// <summary>Regression of a quantile (<see cref="BartOptions.Quantile"/>), for which the four above are null: the errors at every point.</summary>
+    public IReadOnlyList<QuantileErrors>? QuantileErrors { get; }
+
     /// <summary>Classification: a confusion matrix per point.</summary>
     public IReadOnlyList<ConfusionMatrix>? ConfusionMatrix { get; }
 
@@ -96,7 +110,15 @@ public sealed record CrossValidation
     /// <summary>Classification: the mean negative log likelihood.</summary>
     public double[]? LogLoss { get; }
 
-    /// <summary>The error that decides at every point: the RMSE or, for classification, what the <see cref="CvLoss"/> names (the Brier score by default).</summary>
+    /// <summary>With <see cref="CvLoss.LogDensity"/>: the mean log predictive density of the responses, on the scale of y (larger is better); else null.</summary>
+    public double[]? LogDensity { get; }
+
+    /// <summary>With <see cref="CvLoss.LogDensity"/>: the log predictive density of every response (first index) at every point of the grid (second index); else
+    /// null.</summary>
+    public double[,]? PointwiseLogDensity { get; }
+
+    /// <summary>The error that decides at every point: the RMSE, the check loss of a quantile or what the <see cref="CvLoss"/> names (for classification the Brier score by
+    /// default; for <see cref="CvLoss.LogDensity"/> minus <see cref="LogDensity"/>).</summary>
     public double[] OosError { get; }
 
     /// <summary>The error that decides at every point: <see cref="OosError"/>.</summary>
@@ -179,7 +201,7 @@ public sealed unsafe record CvOptions
     /// <summary>The numbers of trees; null: 50 and 200.</summary>
     public IReadOnlyList<int>? NumTreesCvs { get; init; }
 
-    /// <summary>The values of k; null: 2, 3 and 5 for regression and 0.5, 1 and 2 for classification, or only 2 if k is drawn.</summary>
+    /// <summary>The values of k; null: 2, 3 and 5 for regression and 0.5, 1 and 2 for classification (1, 2 and 3.5 for Logit), or only 2 if k is drawn.</summary>
     public IReadOnlyList<double>? KCvs { get; init; }
 
     /// <summary>The pairs of nu and q; null: (3, 0.9), (3, 0.99) and (10, 0.75). Regression only.</summary>
@@ -191,13 +213,42 @@ public sealed unsafe record CvOptions
     /// <summary>The numbers of split points per feature, 0 for the values of the data (R's NULL); null: that of the <see cref="BartOptions"/>.</summary>
     public IReadOnlyList<int>? NumCutsCvs { get; init; }
 
+    /// <summary>[false, true] compares a k that is drawn with the trees with the fixed values of k: one more setting for each combination of the others; null: that of
+    /// the <see cref="BartOptions"/>. Not for multiclass models.</summary>
+    public IReadOnlyList<bool>? SampleKCvs { get; init; }
+
+    /// <summary>[true, false] compares models with and without the sparse prior, twice the grid; null: that of the <see cref="BartOptions"/>. Not for multiclass
+    /// models.</summary>
+    public IReadOnlyList<bool>? SparseCvs { get; init; }
+
+    /// <summary>[false, true] compares regressions with a constant variance of the noise with heteroskedastic ones, by <see cref="CvLoss.LogDensity"/> unless
+    /// <see cref="LossFunction"/> says otherwise; null: none is heteroskedastic. Nu and q have no effect on a heteroskedastic model, so only the first pair is
+    /// tried with it.</summary>
+    public IReadOnlyList<bool>? HeteroskedasticCvs { get; init; }
+
+    /// <summary>Whether all models to try have a noise whose standard deviation depends on the predictors, as in <see cref="ExtendedOptions"/>. Regression only;
+    /// not together with <see cref="HeteroskedasticCvs"/>.</summary>
+    public bool? Heteroskedastic { get; init; }
+
+    /// <summary>The number of trees of the forest of the variance of the heteroskedastic models; null: 50.</summary>
+    public int? NumVarianceTrees { get; init; }
+
+    /// <summary>The prior of that forest, <see cref="ExtendedOptions.VariancePriorSd"/>; null: 1.5. Only if some of the models to try are heteroskedastic.</summary>
+    public double? VariancePriorSd { get; init; }
+
+    /// <summary>The kinds of noise to try, whichever way they were given; null: only a constant variance.</summary>
+    internal IReadOnlyList<bool>? NoiseKinds => HeteroskedasticCvs != null && Heteroskedastic != null
+        ? throw new ArgumentException("give HeteroskedasticCvs or Heteroskedastic, not both")
+        : Heteroskedastic == true ? [true] : HeteroskedasticCvs;
+
     /// <summary>The number of random folds, which follow from the seed. Ignored with <see cref="FoldsVec"/>.</summary>
     public int KFolds { get => o.NumFolds; init => o.NumFolds = value; }
 
     /// <summary>The fold of every row, from 0 to the number of folds - 1; null for random ones.</summary>
     public IReadOnlyList<int>? FoldsVec { get; init; }
 
-    /// <summary>The error to minimize, for classification.</summary>
+    /// <summary>The error to minimize: for classification the Brier score by default, for regression the RMSE, or the log density where
+    /// <see cref="HeteroskedasticCvs"/> has both values.</summary>
     public CvLoss LossFunction { get => (CvLoss)o.Loss; init => (o.Loss, lossGiven) = ((int)value, true); }
 
     /// <summary>The probability above which the positive class is predicted, for the misclassification error.</summary>
@@ -225,12 +276,15 @@ public sealed unsafe record CvOptions
         static T[]? With<T>(IEnumerable<T>? values) where T : struct => values?.Append(default).ToArray();
         int[]? numTrees = With(NumTreesCvs), numCuts = With(NumCutsCvs), folds = FoldsVec == null ? null : Bart.FoldsFromOne(FoldsVec, rows);
         double[]? k = With(KCvs), nu = With(NuQCvs?.Select(p => p.Nu)), q = With(NuQCvs?.Select(p => p.Q)), alpha = With(AlphaCvs);
+        int[]? drawn = With(SampleKCvs?.Select(v => v ? 1 : 0)), sparse = With(SparseCvs?.Select(v => v ? 1 : 0));
+        IReadOnlyList<bool>? kinds = NoiseKinds;
+        int[]? noise = With(kinds?.Select(v => v ? 1 : 0));
         Native.CvOptions options = o;
         if (!lossGiven && defaultLoss != null)
         {
             options.Loss = (int)defaultLoss;
         }
-        fixed (int* trees = numTrees, cuts = numCuts, fold = folds)
+        fixed (int* trees = numTrees, cuts = numCuts, fold = folds, draws = drawn, sparses = sparse, noises = noise)
         fixed (double* ks = k, nus = nu, qs = q, alphas = alpha)
         {
             (options.NumTreesCvs, options.NumNumTreesCvs) = ((nint)trees, NumTreesCvs?.Count ?? 0);
@@ -238,6 +292,9 @@ public sealed unsafe record CvOptions
             (options.NuCvs, options.QCvs, options.NumNuQCvs) = ((nint)nus, (nint)qs, NuQCvs?.Count ?? 0);
             (options.AlphaCvs, options.NumAlphaCvs) = ((nint)alphas, AlphaCvs?.Count ?? 0);
             (options.NumCutsCvs, options.NumNumCutsCvs) = ((nint)cuts, NumCutsCvs?.Count ?? 0);
+            (options.SampleKCvs, options.NumSampleKCvs) = ((nint)draws, SampleKCvs?.Count ?? 0);
+            (options.SparseCvs, options.NumSparseCvs) = ((nint)sparses, SparseCvs?.Count ?? 0);
+            (options.HeteroskedasticCvs, options.NumHeteroskedasticCvs) = ((nint)noises, kinds?.Count ?? 0);
             if (folds != null)
             {
                 (options.Folds, options.NumFolds) = ((nint)fold, folds.Max());
@@ -249,28 +306,40 @@ public sealed unsafe record CvOptions
 
 /// <summary>The result of <see cref="Bart.BartMachineClassesCV"/>, R's bartMachineCV(): the model of all rows with the best setting, and what the cross-validation found.
 /// Disposing of it disposes of the model.</summary>
+/// <remarks><c>Bart.BartMachineCV</c> chooses a heteroskedastic model only if the <see cref="CvOptions"/> have some to try: then <c>Model</c> is null and
+/// <c>Extended</c> has it.</remarks>
 /// <typeparam name="TModel">The kind of model.</typeparam>
-/// <param name="Model">The model, one like any other.</param>
+/// <param name="Model">The model, one like any other; null if <c>Extended</c> has it.</param>
 /// <param name="CvStats">The settings tried, the chosen one first and the others in the order of their errors (R's cv_stats), an array per column: "k", "nu",
-/// "q", "num_trees", "oos_error", "percent_diff" (from the lowest error), "alpha", "num_cuts" (NaN: the values of the data) and "share" (of the length of the
-/// chains that the error is from; only settings with 1 are chosen). Of a <see cref="MulticlassModel"/>: "k", "num_trees", "alpha", "brier_score", "log_loss",
+/// "q", "num_trees", "oos_error", "percent_diff" (from the lowest error; for <see cref="CvLoss.LogDensity"/> that of the exponentials), "alpha", "num_cuts" (NaN: the values of the data) and "share" (of the length of the
+/// chains that the error is from; only settings with 1 are chosen), and with two values of SampleKCvs, SparseCvs or HeteroskedasticCvs also "sample_k", "sparse" or
+/// "heteroskedastic" (1 or 0). Of a <see cref="MulticlassModel"/>: "k", "num_trees", "alpha", "brier_score", "log_loss",
 /// "misclassification_error", "oos_error", "percent_diff".</param>
 /// <param name="Folds">The fold of every row, from 0.</param>
 /// <param name="CvTrials">What a search tried, in its order (R's cv_trials): "k", "nu", "q", "alpha", "num_trees", "share", "oos_error", "round" (the first is
 /// 1) and "num_cuts"; null for a grid.</param>
-public sealed record CvFit<TModel>(TModel Model, NamedArrays CvStats, int[] Folds, NamedArrays? CvTrials) : IDisposable where TModel : ISavedModel
+/// <param name="Extended">The chosen model of <c>Bart.BartMachineCV</c> if it is heteroskedastic or one of log(y), else null.</param>
+public sealed record CvFit<TModel>(TModel Model, NamedArrays CvStats, int[] Folds, NamedArrays? CvTrials, ExtendedModel? Extended = null) : IDisposable
+    where TModel : ISavedModel
 {
     private const string Trial = "trial_";
 
-    internal static CvFit<TModel> Of(TModel model, NamedArrays all)
+    internal static CvFit<TModel> Of(TModel model, NamedArrays all, ExtendedModel? extended = null)
     {
         NamedArrays trials = all.Renamed(name => name.StartsWith(Trial, StringComparison.Ordinal) ? name[Trial.Length..] : null);
         return new CvFit<TModel>(model, all.Renamed(name => name.StartsWith(Trial, StringComparison.Ordinal) || name == "folds" ? null : name),
-            all.Shifted(-1, "folds").Integers("folds"), trials.Count == 0 ? null : trials);
+            all.Shifted(-1, "folds").Integers("folds"), trials.Count == 0 ? null : trials, extended);
     }
 
+    /// <summary>The same with the extended model as the model.</summary>
+    internal CvFit<ExtendedModel> OfExtended() => new(Extended!, CvStats, Folds, CvTrials);
+
     /// <summary>Disposes of the model.</summary>
-    public void Dispose() => Model.Dispose();
+    public void Dispose()
+    {
+        Model?.Dispose();
+        Extended?.Dispose();
+    }
 }
 
 /// <summary>The rules of <c>Bart.VarSelectionByPermute</c> (Bleich et al. 2014).</summary>

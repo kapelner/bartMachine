@@ -21,7 +21,7 @@ pub struct HeldOutSummary {
 }
 
 /// The labels of a response of classes, whichever way it was made
-fn labels_of(y: &Response<'_>) -> Option<Vec<String>> {
+pub(crate) fn labels_of(y: &Response<'_>) -> Option<Vec<String>> {
     match (&y.labels, &y.classes) {
         (Some(labels), _) => Some(labels.clone()),
         (None, Some([first, second])) => Some(y.y.iter().map(|&v| if v == 1.0 { second.clone() } else { first.clone() }).collect()),

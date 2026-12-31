@@ -14,7 +14,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -30,11 +29,6 @@ class OrdinalTest {
     private static final List<String> LABELS = List.of("low", "mid", "high");
 
     /** The data of ExtendedTest, which may run later or not at all. */
-    @BeforeAll
-    static void read() throws IOException {
-        ExtendedTest.read();
-    }
-
     private static String[] response() throws IOException {
         double[] y = Reference.numbers(WrapperTest.csvOf(Reference.DIRECTORY.resolve("wrappers/data.csv")).get("y"));
         return Arrays.stream(y).mapToObj(v -> v <= 0.8 ? "low" : v <= 1.6 ? "mid" : "high").toArray(String[]::new);
@@ -99,6 +93,8 @@ class OrdinalTest {
         Map<String, CvOptions.Builder> cases = new LinkedHashMap<>();
         cases.put("cv", grid(name));
         cases.put("cv_more", grid(name).alphaCvs(0.95, 0.5).numCutsCvs(0, 20).cvChainShare(0.5).lossFunction(Loss.LOG));
+        CvOptions.Builder flags = grid(name).sparseCvs(true, false);
+        cases.put("cv_flags", name.equals("cloglog") ? flags : flags.sampleKCvs(false, true));
         for (CvOptions.Search search : List.of(CvOptions.Search.RANDOM, CvOptions.Search.HALVING, CvOptions.Search.BAYESOPT)) {
             cases.put(search.name().toLowerCase(java.util.Locale.ROOT), grid(name).search(search).searchBudget(4));
         }
@@ -116,8 +112,8 @@ class OrdinalTest {
                 assertEquals(c.getKey().startsWith("cv"), fit.cvTrials() == null);
             }
         }
-        for (String what : List.of("cv", "cv_random")) {
-            CvOptions options = what.equals("cv") ? grid(name).build()
+        for (String what : List.of("cv", "cv_random", "cv_flags")) {
+            CvOptions options = !what.equals("cv_random") ? cases.get(what).build()
                     : grid(name).alphaCvs(0.95, 0.5).numCutsCvs(0, 20).search(CvOptions.Search.RANDOM).searchBudget(3).build();
             DataTable data = ExtendedTest.all();
             String[] y = response();

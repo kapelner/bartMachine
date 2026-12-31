@@ -12,22 +12,25 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.OptionalDouble;
 
 /**
  * A model whose sampler does more than the trees, as R's {@code bartMachine()} with {@code linear_covariates}, {@code random_intercepts},
- * {@code censored} or {@code y_upper}, {@code heteroskedastic}, or an ordered factor of three or more levels as the response: see
+ * {@code censored} or {@code y_upper}, {@code heteroskedastic}, {@code nonparametric_errors}, or an ordered factor of three or more levels as the response: see
  * {@link ExtendedOptions}. It can be used by several threads at once; {@link #close()} frees its memory, as for {@link BartModel}.
  *
  * <p>Results are {@link Results}, named arrays that are listed in {@code bindings/c/bart.h} at {@code bart_extended_predict()} and the functions after
  * it. The model is saved as version 3 of the model file, which R reads.
  */
 public final class ExtendedModel implements SavedModel {
-    private final ModelHandle handle;
+    final ModelHandle handle;
     private final ModelKind kind;
     private final boolean classification;
     private final boolean censored;
     private final boolean heteroskedastic;
     private final boolean logResponse;
+    private final double quantile;
+    private final boolean nonparametricErrors;
     private final int numDraws;
     private final List<String> labels;
     private final List<String> linearCovariates;
@@ -42,6 +45,8 @@ public final class ExtendedModel implements SavedModel {
         censored = Native.get(() -> (int) Native.EXTENDED_IS_CENSORED.invokeExact(model)) != 0;
         heteroskedastic = Native.get(() -> (int) Native.EXTENDED_IS_HETEROSKEDASTIC.invokeExact(model)) != 0;
         logResponse = Native.get(() -> (int) Native.EXTENDED_IS_LOG_RESPONSE.invokeExact(model)) != 0;
+        quantile = Native.get(() -> (double) Native.EXTENDED_QUANTILE.invokeExact(model));
+        nonparametricErrors = Native.get(() -> (int) Native.EXTENDED_HAS_NONPARAMETRIC_ERRORS.invokeExact(model)) != 0;
         numDraws = Native.get(() -> (int) Native.EXTENDED_NUM_SAMPLES.invokeExact(model));
         labels = texts(Native.get(() -> (int) Native.EXTENDED_NUM_LABELS.invokeExact(model)),
                 i -> Native.get(() -> Native.string((MemorySegment) Native.EXTENDED_LABEL.invokeExact(model, i))));
@@ -58,7 +63,22 @@ public final class ExtendedModel implements SavedModel {
 
     /** {@link Bart#bartMachineExtended}. */
     static ExtendedModel fit(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, RunOptions run) {
-        MemorySegment[] model = new MemorySegment[1];
+        return new ExtendedModel(fitOrStart(data, response, options, extendedOptions, run, false)).illustrated(run);
+    }
+
+    /** {@link Bart#bartMachineExtendedNoWait}. */
+    static BartMachineBuild<ExtendedModel> start(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, RunOptions run) {
+        run.refuseProgress();
+        return building(fitOrStart(data, response, options, extendedOptions, run, true), run);
+    }
+
+    private static BartMachineBuild<ExtendedModel> building(MemorySegment build, RunOptions run) {
+        return new BartMachineBuild<>(build, run.verbose(), done -> new ExtendedModel(BartModel.modelOf(done, Native.BUILD_EXTENDED)).illustrated(run));
+    }
+
+    /** The engine's model or, with start, its build. */
+    private static MemorySegment fitOrStart(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, RunOptions run, boolean start) {
+        MemorySegment[] made = new MemorySegment[1];
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment e = extendedOptions.forCall(response.isClassification() ? null : response.values(), data.rows(), arena);
             MemorySegment names = MemorySegment.NULL;
@@ -68,14 +88,24 @@ public final class ExtendedModel implements SavedModel {
             MemorySegment given = names;
             printFitMessages(table, o, e, 0, response.isClassification() ? response.classLabels().positive() : null, run, arena);
             MemorySegment out = arena.allocate(ADDRESS);
-            Native.call(() -> (int) Native.FIT_EXTENDED.invokeExact(table, y, given, o, e, run.numThreads(), stub, MemorySegment.NULL, out), progress);
-            model[0] = out.get(ADDRESS, 0);
+            if (start) {
+                Native.call(() -> (int) Native.FIT_EXTENDED_START.invokeExact(table, y, given, o, e, run.numThreads(), out));
+            } else {
+                Native.call(() -> (int) Native.FIT_EXTENDED.invokeExact(table, y, given, o, e, run.numThreads(), stub, MemorySegment.NULL, out), progress);
+            }
+            made[0] = out.get(ADDRESS, 0);
         });
-        return new ExtendedModel(model[0]).illustrated(run);
+        return made[0];
     }
 
     /** {@link Bart#bartMachineExtendedCV}. */
     static CvFit<ExtendedModel> fitCv(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
+        if (cvOptions.triesHeteroskedastic() && !response.isClassification()) {
+            if (options.responseTransform() != BartOptions.ResponseTransform.LOG && !cvOptions.onlyHeteroskedastic()) {
+                throw new IllegalArgumentException("the best model may be a plain one: use Bart.bartMachineCV() or Bart.bartMachineClassesCV()");
+            }
+            return BartModel.fitCv(data, response, options, cvOptions, run).ofExtended();
+        }
         List<CvFit<ExtendedModel>> result = new ArrayList<>();
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment cv = cvOptions.forCall(data.rows(), arena);
@@ -117,6 +147,19 @@ public final class ExtendedModel implements SavedModel {
                     g.stub(), MemorySegment.NULL, out), g.progress());
             return new ExtendedModel(out.get(ADDRESS, 0));
         }).illustrated(run);
+    }
+
+    /** {@link Bart#bartMachineOrdinalNoWait}. */
+    static BartMachineBuild<ExtendedModel> startOrdinal(DataTable data, String[] response, List<String> labels, BartOptions options, ExtendedOptions extendedOptions,
+            RunOptions run) {
+        run.refuseProgress();
+        return building(OrdinalFits.call(data, response, labels, options, extendedOptions, run, g -> {
+            printFitMessages(g.table(), g.options(), g.extendedOptions(), 1, null, run, g.arena());
+            MemorySegment out = g.arena().allocate(ADDRESS);
+            Native.call(() -> (int) Native.FIT_ORDINAL_START.invokeExact(g.table(), g.level(), g.labels(), g.numLabels(), g.options(), g.extendedOptions(),
+                    run.numThreads(), out));
+            return out.get(ADDRESS, 0);
+        }), run);
     }
 
     /** Draws the trees to files, if {@code run} asks for it. */
@@ -178,7 +221,7 @@ public final class ExtendedModel implements SavedModel {
     }
 
     /**
-     * Which kind of model it is, the first that applies of a log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored.
+     * Which kind of model it is, the first that applies of a log response, ordinal, with nonparametric errors, heteroskedastic, with random intercepts, with a linear part, censored.
      *
      * @return the kind
      */
@@ -223,6 +266,28 @@ public final class ExtendedModel implements SavedModel {
      */
     public boolean isLogResponse() {
         return logResponse;
+    }
+
+    /**
+     * The quantile of the response that the model is of ({@link BartOptions#quantile()}). {@code mean}, {@code lower}, {@code upper} and {@code draws} of {@link #predict} are then of
+     * it, and the sigma^2 of {@link #trees()} is the variance of the working (asymmetric Laplace) errors, not that of the noise. There is no prediction interval: for one that
+     * contains a new response with probability 0.9, build two models, of the quantiles 0.05 and 0.95, and take the predictions of both.
+     *
+     * @return its probability; empty for the other models
+     */
+    public OptionalDouble quantile() {
+        return Double.isNaN(quantile) ? OptionalDouble.empty() : OptionalDouble.of(quantile);
+    }
+
+    /**
+     * Whether the errors are a Dirichlet-process mixture of normals ({@link BartOptions.Builder#nonparametricErrors}). {@code mean} of {@link #predict} is then E(y | x), in
+     * every draw f(x) plus the mean of the errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is for normal
+     * errors.
+     *
+     * @return yes or no
+     */
+    public boolean hasNonparametricErrors() {
+        return nonparametricErrors;
     }
 
     /**
@@ -279,7 +344,7 @@ public final class ExtendedModel implements SavedModel {
      * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
      * @return {@code mean} (the response, the probability of the positive class, or the latent mean of an ordinal model), {@code lower} and {@code upper}
      *     (its credible interval); regression: {@code prediction_lower}, {@code prediction_upper} (the interval of a new response) and {@code sd_mean} (the
-     *     standard deviation of the noise); ordinal: {@code class_probs} (rows x labels) and {@code class} (the place of the most probable label in
+     *     standard deviation of the noise), but not of a {@link #quantile()}; ordinal: {@code class_probs} (rows x labels) and {@code class} (the place of the most probable label in
      *     {@link #labels()}, from 0). With {@code keepDraws} also {@code draws} (rows x draws), {@code sd_draws}, {@code class_draws} (rows x (draws *
      *     labels), label after label)
      */
@@ -288,6 +353,39 @@ public final class ExtendedModel implements SavedModel {
         int keep = keepDraws ? 1 : 0;
         return handle.results(data, (model, table, out, arena) ->
                 (int) Native.EXTENDED_PREDICT.invokeExact(model, table, confLevel, keep, run.numThreads(), out));
+    }
+
+    /**
+     * R's {@code bart_predict_for_test_data()} of a model of a {@link #quantile()}: the predictions for data whose response is known, and their errors. Those of the other models
+     * are in {@link #summaryValues(HeldOutData)}.
+     *
+     * @param newData new data
+     * @param newY the responses, one per row
+     * @return the predicted quantiles and their errors
+     */
+    public QuantileTestPredictions bartPredictForTestData(DataTable newData, double[] newY) {
+        return bartPredictForTestData(newData, newY, RunOptions.defaults());
+    }
+
+    /**
+     * {@link #bartPredictForTestData(DataTable, double[])} with a number of threads.
+     *
+     * @param newData new data
+     * @param newY the responses, one per row
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the predicted quantiles and their errors
+     */
+    public QuantileTestPredictions bartPredictForTestData(DataTable newData, double[] newY, RunOptions run) {
+        if (Double.isNaN(quantile)) {
+            throw new IllegalStateException("bartPredictForTestData is for quantile models here: summaryValues with HeldOutData has the errors of the others");
+        }
+        if (newY.length != newData.rows()) {
+            throw new IllegalArgumentException("there are " + newY.length + " responses and " + newData.rows() + " rows");
+        }
+        double[] yHat = predict(newData, 0.95, false, run).get("mean");
+        double[] e = new double[newY.length];
+        Arrays.setAll(e, i -> newY[i] - yHat[i]);
+        return new QuantileTestPredictions(yHat, e, Bart.quantileErrors(newY, yHat, quantile));
     }
 
     /**
@@ -434,6 +532,36 @@ public final class ExtendedModel implements SavedModel {
     }
 
     /**
+     * {@link #getErrorDensity(double[], double, RunOptions)} with R's defaults: 201 equally spaced points between the 0.001 and the 0.999 quantile of an error, and 95%
+     * credible intervals.
+     *
+     * @return the density of the errors
+     */
+    public Results getErrorDensity() {
+        return getErrorDensity(null, 0.95, RunOptions.defaults());
+    }
+
+    /**
+     * R's {@code get_error_density()} of a model with nonparametric errors: the density of the errors y - E(y | x), on the scale of the response.
+     *
+     * @param grid the errors at which the density is wanted, or null for the default
+     * @param confLevel the probability of the credible intervals of the density, such as 0.95
+     * @param run the number of threads
+     * @return {@code grid}; {@code density} (its posterior mean, the predictive density of an error); {@code intervals} (points x 2);
+     *     {@code density_posterior_samples} (points x draws); and by draw {@code num_clusters}, the number of clusters of the training rows, and {@code concentration}
+     */
+    public Results getErrorDensity(double[] grid, double confLevel, RunOptions run) {
+        if (grid != null && grid.length == 0) {
+            throw new IllegalArgumentException("the grid must have a point");
+        }
+        int points = grid == null ? 0 : grid.length;
+        return handle.results((model, out, arena) -> {
+            MemorySegment at = grid == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_DOUBLE, grid);
+            return (int) Native.EXTENDED_ERROR_DENSITY.invokeExact(model, at, points, confLevel, run.numThreads(), out);
+        });
+    }
+
+    /**
      * R's {@code bart_machine_aft_survival()}: survival curves of a censored model of a time or of its logarithm (an accelerated failure time model).
      *
      * @param data new data
@@ -503,7 +631,7 @@ public final class ExtendedModel implements SavedModel {
     }
 
     /** The classes in the order of their codes; null for a regression. */
-    private List<String> codedClasses() {
+    List<String> codedClasses() {
         return kind == ModelKind.ORDINAL ? labels : classification ? List.of(labels.get(1), labels.get(0)) : null;
     }
 

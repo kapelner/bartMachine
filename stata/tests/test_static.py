@@ -13,10 +13,22 @@ ADOS = sorted(p for p in STATA.glob("*.ado") if not p.name.startswith("_"))  # t
 HELPERS = sorted(STATA.glob("_*.ado"))  # _bartmachine_run
 HELPS = sorted(STATA.glob("*.sthlp"))
 # commands without a help file of their own, as Stata installs only so many files: MOST_FILES
-SHARED_HELP = {"bart_machine_gpu_status": "set_bart_machine_gpu", "bart_machine_gpu_devices": "set_bart_machine_gpu"}
+SHARED_HELP = {"bart_machine_gpu_status": "set_bart_machine_gpu", "bart_machine_gpu_devices": "set_bart_machine_gpu",
+               "get_error_density": "get_sigsqs", "get_linear_part": "bartmachine_draws", "get_cutpoints": "bartmachine_draws",
+               "bart_machine_progress": "bart_machine", "bart_machine_stop": "bart_machine", "bart_machine_wait": "bart_machine",
+               "bart_machine_competing_risks": "bart_machine_survival", "bart_machine_recurrent": "bart_machine_survival",
+               "bart_machine_hazard_ratio": "bart_machine_survival", "bart_machine_aft_survival": "bart_machine_survival",
+               "bart_machine_load": "bart_machine_save", "bartmachine_drop": "bart_machine_save", "var_selection_by_permute_cv": "var_selection_by_permute",
+               "node_prediction_training_data": "extract_raw_node_data", "get_projection_weights": "extract_raw_node_data",
+               "get_var_props_over_chain": "get_var_counts_over_chain", "interaction_investigator": "investigate_var_importance",
+               "plot_convergence_diagnostics": "bart_machine_convergence", "log_predictive_density": "check_calibration",
+               "check_posterior_predictive": "check_calibration", "check_survival_predictions": "check_calibration", "check_causal_assumptions": "check_calibration",
+               "check_systematic_error_regions": "check_calibration", "check_extrapolation": "check_calibration"}
 # StataNow 19.5 installs at most 100 files of a package: more are refused with "package file too long", r(640). The files that count are the lines f and
 # the plugin of the user's computer; the lines g of other computers, h and d do not. (Each measured with packages of 95 to 107 files, 2026-12-24.)
 MOST_FILES = 100
+# The lines f that bartmachine.pkg may have: below MOST_FILES in all, with the plugin of the user's computer and the licenses that the release adds
+MOST_LISTED = 97
 ISSUES = "https://github.com/kapelner/bartMachine/issues"
 SOURCE = (STATA / "plugin" / "commands.cpp").read_text(encoding="utf-8")
 CALLS = """    _bartmachine_run load
@@ -36,8 +48,8 @@ def commands_of(path):
 
 def function_of(command):
     """The source of the function of a command (commands.cpp)"""
-    name = {"fit": "fit_model", "fit_cv": "fit_model", "causal": "wrapper_fit", "survival": "wrapper_fit", "competing_risks": "wrapper_fit", "hurdle": "wrapper_fit",
-            "check": "check_assumption"}.get(command, command)
+    name = {"fit": "fit_model", "fit_cv": "fit_model", "causal": "wrapper_fit", "survival": "wrapper_fit", "competing_risks": "wrapper_fit", "hurdle": "wrapper_fit", "count": "wrapper_fit",
+            "check": "check_assumption", "progress": "build_progress", "stop": "build_stop", "wait": "build_wait"}.get(command, command)
     return re.search(rf"^void {name}\([^{{]*\) \{{\n(.*?)^\}}", SOURCE, re.M | re.S).group(1)
 
 
@@ -50,19 +62,20 @@ def options_of(command):
         first, rest = source.split("if (by_cv) {", 1)
         chosen, rest = rest.split("} else {", 1)
         source = first + (chosen if command == "fit_cv" else rest.split("}", 1)[0])
-    kinds = {"causal": ("causal",), "hurdle": ("hurdle",), "survival": (), "competing_risks": ()}
-    if command in kinds:  # one function for the four, with the options of each in a branch
+    kinds = {"causal": ("causal",), "hurdle": ("hurdle",), "count": ("count",), "survival": (), "competing_risks": ()}
+    if command in kinds:  # one function for the five, with the options of each in a branch
         first, rest = source.split('if (kind == "causal") {', 1)
         causal, rest = rest.split('} else if (kind == "hurdle") {', 1)
-        hurdle, rest = rest.split("} else {", 1)
-        source = first + (causal if command == "causal" else hurdle if command == "hurdle" else rest.split("}", 1)[0])
+        hurdle, rest = rest.split('} else if (kind == "count") {', 1)
+        count, rest = rest.split("} else {", 1)
+        source = first + (causal if command == "causal" else hurdle if command == "hurdle" else count if command == "count" else rest.split("}", 1)[0])
     options = set(re.findall(r'\{"(\w+)", "(?:int|real|reals|ints|flag|word|words)"\}', source)) | set(re.findall(r'own\["(\w+)"\]', source))
     return options - set(host.COMMON_OPTIONS)
 
 
 def test_there_are_ado_and_help_files():
     # besides the help file of every command, the overview (help bartmachine) and that of the vignette
-    assert len(ADOS) == 47 and len(HELPERS) == 1 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
+    assert len(ADOS) == 59 and len(HELPERS) == 1 and {p.stem for p in ADOS} - set(SHARED_HELP) | {"bartmachine", "bartmachine_vignette"} == {p.stem for p in HELPS}
     assert (STATA / "bart_machine.ado").exists() and (STATA / "bartmachine_p.ado").exists()
     assert all(len(p.stem) <= 32 for p in ADOS)  # Stata's limit
 
@@ -79,7 +92,7 @@ def test_the_names_are_rs():
     shortened = {"check_assumption", "bart_machine_convergence", "node_prediction_training_data"}
     assert names - own - shortened <= snake, names - own - shortened - snake
     old = ["cv", "fit_cv", "select", "select_cv", "permtest", "linearity", "importance", "interactions", "rmse", "dummify", "errors", "pd", "nodes", "leaves", "weights",
-           "convergence", "check", "save", "use", "causal", "survival", "competing_risks", "recurrent", "hurdle", "bcf", "hazard_ratio"]
+           "convergence", "check", "save", "use", "causal", "survival", "competing_risks", "recurrent", "hurdle", "count", "bcf", "hazard_ratio"]
     assert not names & ({f"bartmachine_{name}" for name in old} | {"bartmachine"})
     texts = "".join(p.read_text(encoding="utf-8") for p in [*STATA.glob("*.ado"), *STATA.glob("*.sthlp"), *STATA.glob("*.do"), *STATA.glob("*.md"), STATA / "plugin" / "commands.cpp"])
     assert not re.findall(r"\bbartmachine_(?:%s)\b" % "|".join(old), texts)
@@ -93,10 +106,9 @@ def test_the_package_file_lists_every_file():
         assert (STATA / name).is_file(), name
     installed = {p.name for pattern in ("*.ado", "*.sthlp", "*.do") for p in STATA.glob(pattern)}
     assert set(listed) == installed
-    # those listed, the plugin of the user's computer, and bartmachine_licenses.sthlp, which scripts/place_stata_package.sh adds
-    count = len(listed) + 2
-    assert count <= MOST_FILES, (f"the package installs {count} files, and Stata's net install takes at most {MOST_FILES} (r(640)): let a new command share a help "
-                                 "file (SHARED_HELP)")
+    assert len(listed) <= MOST_LISTED and MOST_LISTED + 2 < MOST_FILES, (
+        f"the package lists {len(listed)} files, and may list {MOST_LISTED}, as Stata's net install takes at most {MOST_FILES} (r(640)) with the plugin of the user's "
+        "computer and bartmachine_licenses.sthlp, which scripts/place_stata_package.sh adds: let a new command share a help file (SHARED_HELP)")
     # a plugin for every platform of Stata, under one name on the user's computer, without which nothing is installed
     plugins = dict(re.findall(r"^g (\S+) (\S+) bartmachine\.plugin$", "\n".join(lines), re.M))
     assert set(plugins) == {"WIN64", "WIN64A", "LINUX64", "LINUX64P", "MACARM64", "OSX.ARM64", "MACINTEL64", "OSX.X8664"}
@@ -216,8 +228,9 @@ def test_help_file(path):
     for directive in re.findall(r"\{([a-z_0-9*.]+)", text):
         assert directive in known, directive
     # every help file that is linked exists; every command has the title of its file
-    for target in re.findall(r"\{(?:help|helpb|manhelp|opt help) (\w+)", text):
+    for target, marker in re.findall(r"\{(?:help|helpb|manhelp|opt help) (\w+)(?:##(\w+))?", text):
         assert (STATA / f"{target}.sthlp").exists() or target in STATAS_HELP, target
+        assert not marker or f"{{marker {marker}}}" in (STATA / f"{target}.sthlp").read_text(encoding="utf-8"), (target, marker)
     assert f"{{cmd:{path.stem}}}" in text or f"{{bf:{path.stem}}}" in text or f"{{cmd:predict}}" in text
     if path.stem != "bartmachine":
         assert "{help bartmachine}" in text or "{helpb bartmachine}" in text
@@ -230,7 +243,7 @@ def test_the_main_help_file_documents_everything():
         assert re.search(r"\{opt(?:h)? %s[}(]" % name, text) or f"{{opt {name}}}" in text, f"option {name} is not in the help file"
     for path in ADOS:
         if path.stem != "bartmachine_p":
-            assert f"{{{'cmd:' if path.stem in SHARED_HELP else 'helpb '}{path.stem}}}" in overview, path.stem
+            assert re.search(r"\{helpb %s\}" % path.stem if path.stem not in SHARED_HELP else r"\{helpb %s(##%s)?:%s\}" % (SHARED_HELP[path.stem], path.stem, path.stem), overview), path.stem
     assert "{cmd:bart_machine}" in overview.split("{title:Title}")[1].split("{title:")[0]  # the first section says what the command is called
     for title in ("Syntax", "Description", "Options", "Examples", "Stored results"):
         assert f"{{title:{title}" in text, title
@@ -324,7 +337,9 @@ def test_the_defaults_that_the_help_files_state_are_those_of_the_plugin():
     def stated(command):
         names = {"select": "var_selection_by_permute", "select_cv": "var_selection_by_permute_cv", "permtest": "cov_importance_test", "linearity": "linearity_test",
                  "rmse": "rmse_by_num_trees", "cv": "k_fold_cv", "fit_cv": "bart_machine_cv"}
-        return (STATA / f"{names[command]}.sthlp").read_text(encoding="utf-8")
+        file = SHARED_HELP.get(names[command], names[command])
+        text = (STATA / f"{file}.sthlp").read_text(encoding="utf-8")
+        return text if file == names[command] else text.split(f"{{marker {names[command]}}}")[1]
 
     assert f"{{opt num_replicates(#)}}}}models of the data; default {default('select', 'num_replicates')}{{" in stated("select")
     assert f"models of permuted data; default {default('select', 'num_permutations')}" in stated("select")

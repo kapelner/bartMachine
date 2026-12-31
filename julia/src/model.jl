@@ -51,7 +51,7 @@ function handle(model::BartModel)
 end
 
 """
-    bart_machine(X, y; target = nothing, progress = nothing, stop = nothing, verbose = false, print_tree_illustrations = false, options...)
+    bart_machine(X, y; target = nothing, progress = nothing, stop = nothing, verbose = false, print_tree_illustrations = false, wait = true, options...)
 
 Builds a model of `y` at the rows of `X`.
 
@@ -59,7 +59,8 @@ Builds a model of `y` at the rows of `X`.
   numbers are numbers, all others factors. `missing` and `NaN` are missing values, which need `use_missing_data = true`.
 - `y`: real numbers for regression. Anything else, such as strings or `Bool`, for classification: with two classes the model predicts the
   probability of `target`, by default the second when their texts are sorted (`"yes"`, `true`); more than two classes (and no `target`) give a
-  [`BartMulticlassModel`](@ref), as R's `bartMachine()` does. With `response_transform = :log` a regression is a [`BartExtendedModel`](@ref) of log(y).
+  [`BartMulticlassModel`](@ref), as R's `bartMachine()` does. With `response_transform = :log` a regression is a [`BartExtendedModel`](@ref) of log(y), with `quantile` one of that quantile of y,
+  and with `nonparametric_errors = true` it is one too.
 - `progress`: a function that is called now and then with the share of the work that is done. If it returns `false`, the call stops with an
   `InterruptException`.
 - `stop`: a [`StopFlag`](@ref), with which another task stops the call. Ctrl+C stops it too.
@@ -67,6 +68,8 @@ Builds a model of `y` at the rows of `X`.
 - `print_tree_illustrations`: also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by side:
   `BART_sample_00001.png`, `BART_sample_00002.png`, .... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and there
   are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
+- `wait`: with `false` the call returns a [`BartMachineBuild`](@ref) at once and the model is built in the background: [`bart_machine_progress`](@ref) tells how far it is,
+  [`bart_machine_stop`](@ref) ends it early and [`bart_machine_wait`](@ref) returns the model. Not for more than two unordered classes, and without `progress` and `stop`.
 - `options`: see [`default_options`](@ref), for example `num_trees = 100, seed = 1`.
 
 ```jldoctest
@@ -92,24 +95,30 @@ bart_machine(X, y; options...) = fit(BartModel, X, y; options...)
 
 "The method of `StatsAPI.fit` that [`bart_machine`](@ref) calls."
 function StatsAPI.fit(::Type{BartModel}, X, y; target = nothing, progress = nothing, stop = nothing, verbose::Bool = false, print_tree_illustrations::Bool = false,
-        options...)
+        wait::Bool = true, options...)
+    check_background(wait, progress, stop)
+    is_multiclass(y, target) && !wait && throw(ArgumentError("wait = FALSE does not go with a response of more than two unordered classes."))
     is_multiclass(y, target) && print_tree_illustrations && no_illustrations()
     is_multiclass(y, target) && return fit(BartMulticlassModel, X, y; progress, stop, verbose, options...)
     o = merged(options)
-    o.response_transform === :log && return bart_machine_extended(X, y; target, progress, stop, verbose, print_tree_illustrations, options...)
+    (o.response_transform === :log || o.quantile !== nothing || o.nonparametric_errors) && return bart_machine_extended(X, y; target, progress, stop, verbose, print_tree_illustrations, wait, options...)
     data, response = problem(X, y, target)
-    out = Ref{Ptr{Cvoid}}(C_NULL)
     whole_numbers = nonmissingtype(eltype(y)) <: Integer
+    function complete(pointer)
+        model = BartModel(pointer, response.classes, o.num_threads)
+        print_tree_illustrations && illustrate(model, stop, verbose)
+        return model
+    end
+    made = nothing
     with_problem(data, response, o) do table, y, c, threads
         verbose && show_message(fit_messages(table, c, response.classes, whole_numbers))
-        engine(; progress, stop) do progress, user
-            ccall(sym(:bart_fit), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
-                table, y, c, threads, progress, user, out)
-        end
+        made = fit_or_start(
+            out -> ccall(sym(:bart_fit_start), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Int32, Ref{Ptr{Cvoid}}), table, y, c, threads, out),
+            (progress, user, out) -> ccall(sym(:bart_fit), Int32, (Ptr{Cvoid}, Ptr{Float64}, Ref{COptions}, Int32, Ptr{Cvoid}, Ptr{Cvoid}, Ref{Ptr{Cvoid}}),
+                table, y, c, threads, progress, user, out),
+            complete, wait, progress, stop)
     end
-    model = BartModel(out[], response.classes, o.num_threads)
-    print_tree_illustrations && illustrate(model, stop, verbose)
-    return model
+    return made
 end
 
 # Whether a model of y is a multiclass model: more than two classes, as for R's bartMachine()

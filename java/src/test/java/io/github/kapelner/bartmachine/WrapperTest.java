@@ -192,6 +192,28 @@ class WrapperTest {
         }
     }
 
+    @Test
+    void theSparsePriorForTheCovariatesOnly() throws IOException {
+        WrapperOptions only = WrapperOptions.builder().sparseCovariatesOnly(true).build();
+        byte[] expected = Files.readAllBytes(DIRECTORY.resolve("causal_sparse_covariates_only.bart"));
+        for (int threads : new int[] {1, 4}) {
+            try (WrapperModel model = fit("causal", options, only, RunOptions.threads(threads))) {
+                assertArrayEquals(expected, model.toBytes());
+            }
+        }
+        try (WrapperModel model = (WrapperModel) Bart.bartMachineLoad(DIRECTORY.resolve("causal_sparse_covariates_only.bart"))) {
+            checkPredictions("causal_sparse_covariates_only", model, 1);
+        }
+        try (WrapperModel model = fit("causal", options.toBuilder().sparse(null).build(), only, RunOptions.threads(1))) {
+            assertArrayEquals(expected, model.toBytes()); // sparse need not be given
+        }
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> fit("causal", options.toBuilder().sparse(false).build(), only, RunOptions.threads(1)))
+                .getMessage().contains("cannot be combined with sparse = FALSE"));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> fit("causal", options.toBuilder().covPriorVec(1, 1, 1).build(),
+                WrapperOptions.builder().sparseCovariatesOnly(true).addedWeights(1, 1).build(), RunOptions.threads(1)))
+                .getMessage().contains("of the covariates only"));
+    }
+
     private static byte[] bytes(String kind, Boolean sparse) {
         try (WrapperModel model = fit(kind, options.toBuilder().sparse(sparse).build(), wrapperOptions(kind), RunOptions.threads(1))) {
             return model.toBytes();

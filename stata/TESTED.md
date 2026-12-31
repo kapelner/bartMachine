@@ -11,6 +11,11 @@ three searches, the covariate test, partial dependence, importance, interactions
 additions, with a linear covariate and random intercepts, and with the cloglog link; every number with `==` but the means that the commands compute, to 1e-12. Also refusals. The same run covers the trees drawn to files of a model of log(y) and of the
 models that the cross-validations of an ordinal response and of log(y) build: once each, with the sizes of R's files (`small_log` of `bindings/reference/illustrations`).
 
+**The checks of models (2026-12-30).** `check_calibration`, `log_predictive_density`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`,
+`check_systematic_error_regions` and `check_extrapolation`, with the engine of 2.4.0. Against the stand-in, `test_model_checks.py` compares every number and text of `bindings/reference/diagnostics`
+that Stata can reach, with `==` (not: soft splits, the probit method with another number of simulated vectors, and statistics that are functions), the refusals, loaded models, Break, and one thread with two. In StataNow 19.5 on Linux `model_checks`, `example`, `recipes` and `help`
+passed, and the ten graphs were looked at. Not run on Windows or macOS.
+
 ## Run in real Stata
 
 **The trees drawn to files** (`print_tree_illustrations`, 2026-12-23), `scripts/dev/run test-lang stata` (the plugin against the stand-in for Stata; all tests passed): `test_studies.py` checks the names of the files in the working directory and that each decodes to the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
@@ -27,6 +32,7 @@ these sessions only for the tests, to compare numbers.
 | `reference` | `bindings/reference/{regression,classification}`: the fit saves the bytes of `model.bart` and prints R's summary; `bart_machine_load` of `model.bart` and of the version 1 file predicts `predictions.csv` exactly; saving the loaded model gives its bytes again |
 | `wrappers` | causal, survival, competing risks and hurdle models of `bindings/reference/wrappers`: the bytes of each `.bart`, and `predict` equal to its `_predictions.txt`; saved and used again |
 | `diagnostics` | convergence diagnostics, the early stop of the permutation test, the linearity test, the nodes and the projection weights, equal to `bindings/reference/nodes` and R's `print()` |
+| `model_checks` | the seven checks of models: numbers and printed text equal to `bindings/reference/diagnostics` for a regression, three classes, counts, survival and causal effects, out of fold and at new data; what `generate()` keeps; data in another order; a loaded model; and their ten graphs exported to PNG |
 | `studies` | `bart_machine_cv` over the grid and by each search, `k_fold_cv`, `var_selection_by_permute_cv`, the shares of trees and the split probabilities, the scaled projection weights (to 1e-10), `node_prediction_training_data`, `dummify_data`, and the diagnostics and cross-validation of three classes, equal to `bindings/reference/studies` and `nodes`; the texts of `verbose` |
 | `extended` | the models with more than trees and causal forests of `bindings/reference/extended`, recurrent events and the curves of `wrappers`, and `bart_machine_hazard_ratio` |
 | `recipes` | the recipes of the Agent Skill (`skills/bartmachine/references/recipes_stata.md`) from start to end |

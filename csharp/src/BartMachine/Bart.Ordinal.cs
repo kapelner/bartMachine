@@ -53,7 +53,7 @@ public static unsafe partial class Bart
         {
             throw new ArgumentException("the grid has no points", nameof(grid));
         }
-        double[] k = points.Select(o => o.K).ToArray(), alpha = points.Select(o => o.Alpha).ToArray();
+        double[] k = points.Select(o => o.K ?? double.NaN).ToArray(), alpha = points.Select(o => o.Alpha).ToArray();
         double[]? q = grid.HasNuOrQ ? points.Select(o => o.Q).ToArray() : null, nu = grid.HasNuOrQ ? points.Select(o => o.Nu).ToArray() : null; // which the engine refuses
         int[] numTrees = points.Select(o => o.NumTrees).ToArray();
         NamedArrays? results = null;

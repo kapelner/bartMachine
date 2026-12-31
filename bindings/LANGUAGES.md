@@ -18,10 +18,10 @@ don't yet".
 | Java | `io.github.kapelner:bartmachine` | a Maven `<dependency>` (not on Maven Central yet: `mvn install` in `java/`); JDK 22 or later | `java/docs/` |
 | C# | `BartMachine` | `dotnet add package BartMachine` | `csharp/docs/` (DocFX) |
 | Ruby | `bartmachine` | `gem install bartmachine` | `ruby/guide/`, `ruby/doc/` (YARD) |
-| Rust | `bartmachine` | `bartmachine = "2.3"` in `[dependencies]` | https://docs.rs/bartmachine (module `guide`), `rust/docs/vignette.md` |
+| Rust | `bartmachine` | `bartmachine = "2.4"` in `[dependencies]` | https://docs.rs/bartmachine (module `guide`), `rust/docs/vignette.md` |
 | Go | `github.com/kapelner/bartMachine/go/v2` | `go get github.com/kapelner/bartMachine/go/v2` | https://pkg.go.dev/github.com/kapelner/bartMachine/go/v2, `go/docs/vignette.md` |
 | PHP | `kapelner/bartmachine` | `composer require kapelner/bartmachine` (FFI; preloading on web servers: `php/docs/web-servers.md`) | `php/docs/` |
-| Erlang / Elixir | `bartmachine` | from Hex: `{deps, [bartmachine]}.`, or `{:bartmachine, "~> 2.3"}` | `erlang/guides/` (ex_doc) |
+| Erlang / Elixir | `bartmachine` | from Hex: `{deps, [bartmachine]}.`, or `{:bartmachine, "~> 2.4"}` | `erlang/guides/` (ex_doc) |
 | Swift | `BartMachine` | `.package(path: "<repo>/swift")` (the split repository `kapelner/bartMachine-swift` does not exist yet); tested on Linux only | `swift/Sources/BartMachine/BartMachine.docc` |
 | Stata | `bartmachine` | `net install bartmachine, from("https://raw.githubusercontent.com/kapelner/bartMachine/stata-net/")` (`stata/README.md`); a plugin with the engine, Stata 14.1 or later | `help bartmachine`, `stata/bartmachine_vignette.do` |
 
@@ -42,19 +42,22 @@ All that R's bartMachine exports but what the next section lists:
 ## What only R has
 
 <!-- generated from parity.csv by scripts/check_parity.py --write: only-r -->
-- `get_error_density`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_count`: not yet in the other languages. Planned (ROADMAP.md).
-- `predict.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
-- `print.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
-- `summary.bartMachineCount`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_watch`: not yet in the other languages. Planned (ROADMAP.md).
 - `bart_machine_num_cores`: The caller gives the number of threads with the call, the options or the model, so there is no setting of a session to ask for; the number that a fit used is num_cores of summary_values.
 - `bart_machine_upgrade`: It returns the model as it is and exists only so that R scripts written for bartMachine 1.x still run.
+- `summary.bartMachine (sampling_error)`: not yet in the other languages. Planned (ROADMAP.md).
+- `predict.bartMachine (keep_in_memory)`: The other languages keep nothing of the data between predictions, so there is nothing to choose.
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
-- `bartMachine (quantile)`: not yet in the other languages. Planned (ROADMAP.md).
-- `k_fold_cv (quantile)`: not yet in the other languages. Planned (ROADMAP.md).
 - `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default. Taking it further, and to the other languages, is not planned: on real data it showed no clear gain over ordinary trees (ROADMAP.md, "Not planned").
-- `bartMachine (nonparametric_errors)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bartMachine (multiclass_method logit)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bartMachine (wait multiclass)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bartMachineCV (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_causal (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_bcf (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_survival (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_competing_risks (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_recurrent (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_hurdle (wait)`: not yet in the other languages. Planned (ROADMAP.md).
+- `bart_machine_count (wait)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->
 
 ## Where the 13 differ
@@ -128,6 +131,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_var_props_over_chain` | `BartMachine.get_var_props_over_chain` | `Model#get_var_props_over_chain` | `get_var_props_over_chain` | `Model::get_var_props_over_chain` | `get_var_props_over_chain` |
 | `get_linear_part` | `ExtendedModel.get_linear_part` | `ExtendedModel#get_linear_part` | `get_linear_part(::BartExtendedModel)` | `ExtendedModel::get_linear_part` | `get_linear_part(extended)` |
 | `get_cutpoints` | `ExtendedModel.get_cutpoints` | `ExtendedModel#get_cutpoints` | `get_cutpoints(::BartExtendedModel)` | `ExtendedModel::get_cutpoints` | `get_cutpoints(extended)` |
+| `get_error_density` | `ExtendedModel.get_error_density` | `ExtendedModel#get_error_density` | `get_error_density(::BartExtendedModel)` | `ExtendedModel::get_error_density` | `get_error_density(extended)` |
 | `bart_machine_aft_survival` | `ExtendedModel.bart_machine_aft_survival` | `ExtendedModel#bart_machine_aft_survival` | `bart_machine_aft_survival(::BartExtendedModel)` | `ExtendedModel::bart_machine_aft_survival` | `bart_machine_aft_survival(extended)` |
 | `extract_raw_node_data` | `BartMachine.extract_raw_node_data` | `Model#extract_raw_node_data` | `extract_raw_node_data` | `Model::extract_raw_node_data` | `extract_raw_node_data` |
 | `node_prediction_training_data_indices` | `BartMachine.node_prediction_training_data_indices` | `Model#node_prediction_training_data_indices` | `node_prediction_training_data_indices` | `Model::node_prediction_training_data_indices` | `node_prediction_training_data_indices` |
@@ -138,6 +142,13 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `check_assumption_error_normality` | `BartMachine.check_assumption_error_normality` | `Model#check_assumption_error_normality` | `check_assumption_error_normality` | `Model::check_assumption_error_normality` | `check_assumption_error_normality` |
 | `check_assumption_homoskedasticity` | `BartMachine.check_assumption_homoskedasticity` | `Model#check_assumption_homoskedasticity` | `check_assumption_homoskedasticity` | `Model::check_assumption_homoskedasticity` | `check_assumption_homoskedasticity` |
 | `check_assumption_independence` | `BartMachine.check_assumption_independence` | `Model#check_assumption_independence` | `check_assumption_independence` | `Model::check_assumption_independence` | `check_assumption_independence` |
+| `check_calibration` | `BartMachine.check_calibration` | `Model#check_calibration` | `check_calibration` | `Model::check_calibration` | `check_calibration` |
+| `check_posterior_predictive` | `BartMachine.check_posterior_predictive` | `Model#check_posterior_predictive` | `check_posterior_predictive` | `Model::check_posterior_predictive` | `check_posterior_predictive` |
+| `check_survival_predictions` | `SurvivalModel.check_survival_predictions` | `SurvivalModel#check_survival_predictions` | `check_survival_predictions` | `WrapperModel::check_survival_predictions` | `check_survival_predictions` |
+| `check_causal_assumptions` | `CausalModel.check_causal_assumptions` | `CausalModel#check_causal_assumptions` | `check_causal_assumptions` | `WrapperModel::check_causal_assumptions` | `check_causal_assumptions` |
+| `check_systematic_error_regions` | `BartMachine.check_systematic_error_regions` | `Model#check_systematic_error_regions` | `check_systematic_error_regions` | `Model::check_systematic_error_regions` | `check_systematic_error_regions` |
+| `check_extrapolation` | `BartMachine.check_extrapolation` | `Model#check_extrapolation` | `check_extrapolation` | `Model::check_extrapolation` | `check_extrapolation` |
+| `log_predictive_density` | `BartMachine.log_predictive_density` | `Model#log_predictive_density` | `log_predictive_density` | `Model::log_predictive_density` | `log_predictive_density` |
 | `summary.bartMachine` | `BartMachine.summary_values` | `Model#summary_values` | `summary_values` | `Model::summary_values` | `summary_values` |
 | `tidy.bartMachine` | `BartMachine.tidy` | `Model#tidy` | `tidy` | `Model::tidy` | `tidy` |
 | `glance.bartMachine` | `BartMachine.glance` | `Model#glance` | `glance` | `Model::glance` | `glance` |
@@ -149,11 +160,16 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_competing_risks` | `bart_machine_competing_risks` | `bart_machine_competing_risks` | `bart_machine_competing_risks` | `Options::bart_machine_competing_risks` | `bart_machine_competing_risks` |
 | `bart_machine_recurrent` | `bart_machine_recurrent` | `bart_machine_recurrent` | `bart_machine_recurrent` | `Options::bart_machine_recurrent` | `bart_machine_recurrent` |
 | `bart_machine_hurdle` | `bart_machine_hurdle` | `bart_machine_hurdle` | `bart_machine_hurdle` | `Options::bart_machine_hurdle` | `bart_machine_hurdle` |
+| `bart_machine_count` | `bart_machine_count` | `bart_machine_count` | `bart_machine_count` | `Options::bart_machine_count` | `bart_machine_count` |
+| `bart_machine_progress` | `BartMachineBuild.bart_machine_progress` | `BartMachineBuild#bart_machine_progress` | `bart_machine_progress` | `BartMachineBuild::bart_machine_progress` | `bart_machine_progress` |
+| `bart_machine_stop` | `BartMachineBuild.bart_machine_stop` | `BartMachineBuild#bart_machine_stop` | `bart_machine_stop` | `BartMachineBuild::bart_machine_stop` | `bart_machine_stop` |
+| `bart_machine_wait` | `BartMachineBuild.bart_machine_wait` | `BartMachineBuild#bart_machine_wait` | `bart_machine_wait` | `BartMachineBuild::bart_machine_wait` | `bart_machine_wait` |
 | `bart_machine_hazard_ratio` | `SurvivalModel.bart_machine_hazard_ratio` | `SurvivalModel#bart_machine_hazard_ratio` | `bart_machine_hazard_ratio` | `WrapperModel::bart_machine_hazard_ratio` | `bart_machine_hazard_ratio` |
 | `predict.bartMachineCausal` | `CausalModel.predict` | `CausalModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_causal` | `predict(wrapper)` |
 | `predict.bartMachineSurvival` | `SurvivalModel.predict` | `SurvivalModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_survival` | `predict(wrapper)` |
 | `predict.bartMachineRecurrent` | `RecurrentModel.predict` | `RecurrentModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_recurrent` | `predict(wrapper)` |
 | `predict.bartMachineHurdle` | `HurdleModel.predict` | `HurdleModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_hurdle` | `predict(wrapper)` |
+| `predict.bartMachineCount` | `CountModel.predict` | `CountModel#predict` | `predict(::BartWrapperModel)` | `WrapperModel::predict_count` | `predict(wrapper)` |
 | `bart_machine_bcf` | `bart_machine_bcf` | `bart_machine_bcf` | `bart_machine_bcf` | `Options::bart_machine_bcf` | `bart_machine_bcf` |
 | `bcf_effects` | `BcfModel.bcf_effects` | `BcfModel#bcf_effects` | `bcf_effects` | `BcfModel::bcf_effects` | `bcf_effects` |
 | `bart_machine_save` | `BartMachine.bart_machine_save`, `BartMachine.to_bytes` | `Model#bart_machine_save`, `Model#to_bytes` | `bart_machine_save`, `bytes` | `Model::bart_machine_save`, `Model::to_bytes` | `bart_machine_save`, `to_binary` |
@@ -162,10 +178,14 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_import` | `bart_machine_load`, `from_bytes` | `bart_machine_load`, `from_bytes` | `bart_machine_load` | `bart_machine_load`, `from_bytes` | `bart_machine_load`, `from_binary` |
 | `print.bartMachine` | `BartMachine.summary` | `Model#summary` | `summary(::BartModel)` | `Model::summary` | `summary`, `print` |
 | `print.bartMachine_convergence` | `ConvergenceDiagnostics.text` | `ConvergenceDiagnostics#text` | `show(::ConvergenceDiagnostics)` | `ConvergenceDiagnostics::text` | `print_convergence_diagnostics` |
+| `print.bartMachine_check` | `ModelCheck.text` | `ModelCheck#text` | `summary(::BartCheck)` | `CalibrationCheck::text` | `check_text` |
 | `print.bartMachineCausal` | `CausalModel.summary` | `CausalModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
 | `summary.bartMachineCausal` | `CausalModel.summary_values` | `CausalModel#summary_values` | `summary_values(::BartWrapperModel)` | `WrapperModel::summary_values` | `summary_values(wrapper)` |
 | `print.bartMachineSurvival` | `SurvivalModel.summary` | `SurvivalModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
 | `print.bartMachineHurdle` | `HurdleModel.summary` | `HurdleModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
+| `print.bartMachineCount` | `CountModel.summary` | `CountModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
+| `print.bartMachineBuild` | `BartMachineBuild.__str__` | `BartMachineBuild#to_s` | `show(::BartMachineBuild)` | `BartMachineBuild` | `print` |
+| `summary.bartMachineCount` | `CountModel.summary` | `CountModel#summary` | `summary(::BartWrapperModel)` | `WrapperModel::summary` | `summary(wrapper)` |
 | `print.bartMachineBCF` | `BcfModel.summary` | `BcfModel#summary` | `summary(::BartBcfModel)` | `BcfModel::summary` | `summary(bcf)` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) |
 | `set_bart_machine_num_cores` | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) | `num_threads` (option) |
@@ -200,9 +220,17 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `interaction_investigator (ordinal)` | `interaction_investigator` | `interaction_investigator` | `interaction_investigator` | `Options::interaction_investigator_ordinal` | `interaction_investigator` |
 | `var_selection_by_permute (ordinal)` | `var_selection_by_permute` | `var_selection_by_permute` | `var_selection_by_permute` | `Options::var_selection_by_permute_ordinal` | `var_selection_by_permute` |
 | `var_selection_by_permute_cv (ordinal)` | `var_selection_by_permute_cv` | `var_selection_by_permute_cv` | `var_selection_by_permute_cv` | `Options::var_selection_by_permute_cv_ordinal` | `var_selection_by_permute_cv` |
+| `bartMachine (quantile)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `quantile` (option) | `quantile` (option) | `quantile` (option) |
+| `k_fold_cv (quantile)` | `k_fold_cv` | `k_fold_cv` | `quantile` (option) | `quantile` (option) | `quantile` (option) |
 | `bartMachine (response_transform)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
 | `bartMachineCV (response_transform)` | `bart_machine_cv` | `bart_machine_cv` | `response_transform` (option) | `Options::bart_machine_extended_cv` | `response_transform` (option) |
 | `k_fold_cv (response_transform)` | `k_fold_cv` | `k_fold_cv` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
+| `bartMachineCV (heteroskedastic)` | `bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `Options::bart_machine_regression_cv` | `bart_machine_cv` |
+| `k_fold_cv (heteroskedastic)` | `k_fold_cv` | `k_fold_cv` | `k_fold_cv` | `Options::k_fold_cv_extended` | `k_fold_cv` |
+| `bartMachine (wait)` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `Options::bart_machine_no_wait`, `Options::bart_machine_extended_no_wait`, `Options::bart_machine_ordinal_no_wait` | `wait` (option) |
+| `bart_machine_causal (sparse_covariates_only)` | `sparse_covariates_only` (option) | `sparse_covariates_only` (option) | `sparse_covariates_only` (option) | `sparse_covariates_only` (option) | `sparse_covariates_only` (option) |
+| `bartMachine (nonparametric_errors)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `nonparametric_errors` (option) | `nonparametric_errors` (option) | `nonparametric_errors` (option) |
+| `bartMachine (multiclass_method logit)` | `bart_machine_multiclass` | `bart_machine_multiclass` | `bart_machine_multiclass` | `Options::bart_machine_multiclass` | `bart_machine_multiclass` |
 
 | R | JavaScript | MATLAB | Java | PHP | Swift |
 |---|---|---|---|---|---|
@@ -233,6 +261,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_var_props_over_chain` | `BartMachine.getVarPropsOverChain` | `BartModel.getVarPropsOverChain` | `BartModel.getVarPropsOverChain` | `Model::getVarPropsOverChain` | `BartModel.getVarPropsOverChain` |
 | `get_linear_part` | `ExtendedModel.getLinearPart` | `ExtendedModel.getLinearPart` | `ExtendedModel.getLinearPart` | `ExtendedModel::getLinearPart` | `ExtendedModel.getLinearPart` |
 | `get_cutpoints` | `ExtendedModel.getCutpoints` | `ExtendedModel.getCutpoints` | `ExtendedModel.getCutpoints` | `ExtendedModel::getCutpoints` | `ExtendedModel.getCutpoints` |
+| `get_error_density` | `ExtendedModel.getErrorDensity` | `ExtendedModel.getErrorDensity` | `ExtendedModel.getErrorDensity` | `ExtendedModel::getErrorDensity` | `ExtendedModel.getErrorDensity` |
 | `bart_machine_aft_survival` | `ExtendedModel.bartMachineAftSurvival` | `ExtendedModel.bartMachineAftSurvival` | `ExtendedModel.bartMachineAftSurvival` | `ExtendedModel::bartMachineAftSurvival` | `ExtendedModel.bartMachineAftSurvival` |
 | `extract_raw_node_data` | `BartMachine.extractRawNodeData` | `BartModel.extractRawNodeData` | `BartModel.extractRawNodeData` | `Model::extractRawNodeData` | `BartModel.extractRawNodeData` |
 | `node_prediction_training_data_indices` | `BartMachine.nodePredictionTrainingDataIndices` | `BartModel.nodePredictionTrainingDataIndices` | `BartModel.nodePredictionTrainingDataIndices` | `Model::nodePredictionTrainingDataIndices` | `BartModel.nodePredictionTrainingDataIndices` |
@@ -243,6 +272,13 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `check_assumption_error_normality` | `BartMachine.checkAssumptionErrorNormality` | `BartModel.checkAssumptionErrorNormality` | `BartModel.checkAssumptionErrorNormality` | `Model::checkAssumptionErrorNormality` | `BartModel.checkAssumptionErrorNormality` |
 | `check_assumption_homoskedasticity` | `BartMachine.checkAssumptionHomoskedasticity` | `BartModel.checkAssumptionHomoskedasticity` | `BartModel.checkAssumptionHomoskedasticity` | `Model::checkAssumptionHomoskedasticity` | `BartModel.checkAssumptionHomoskedasticity` |
 | `check_assumption_independence` | `BartMachine.checkAssumptionIndependence` | `BartModel.checkAssumptionIndependence` | `BartModel.checkAssumptionIndependence` | `Model::checkAssumptionIndependence` | `BartModel.checkAssumptionIndependence` |
+| `check_calibration` | `BartMachine.checkCalibration` | `BartModel.checkCalibration` | `SavedModel.checkCalibration` | `ModelChecks::checkCalibration` | `FittedModel.checkCalibration` |
+| `check_posterior_predictive` | `BartMachine.checkPosteriorPredictive` | `BartModel.checkPosteriorPredictive` | `SavedModel.checkPosteriorPredictive` | `ModelChecks::checkPosteriorPredictive` | `FittedModel.checkPosteriorPredictive` |
+| `check_survival_predictions` | `WrapperModel.checkSurvivalPredictions` | `WrapperModel.checkSurvivalPredictions` | `SavedModel.checkSurvivalPredictions` | `ModelChecks::checkSurvivalPredictions` | `FittedModel.checkSurvivalPredictions` |
+| `check_causal_assumptions` | `WrapperModel.checkCausalAssumptions` | `WrapperModel.checkCausalAssumptions` | `SavedModel.checkCausalAssumptions` | `ModelChecks::checkCausalAssumptions` | `FittedModel.checkCausalAssumptions` |
+| `check_systematic_error_regions` | `BartMachine.checkSystematicErrorRegions` | `BartModel.checkSystematicErrorRegions` | `SavedModel.checkSystematicErrorRegions` | `ModelChecks::checkSystematicErrorRegions` | `FittedModel.checkSystematicErrorRegions` |
+| `check_extrapolation` | `BartMachine.checkExtrapolation` | `BartModel.checkExtrapolation` | `SavedModel.checkExtrapolation` | `ModelChecks::checkExtrapolation` | `FittedModel.checkExtrapolation` |
+| `log_predictive_density` | `BartMachine.logPredictiveDensity` | `BartModel.logPredictiveDensity` | `SavedModel.logPredictiveDensity` | `ModelChecks::logPredictiveDensity` | `FittedModel.logPredictiveDensity` |
 | `summary.bartMachine` | `BartMachine.summaryValues` | `BartModel.summaryValues` | `BartModel.summaryValues` | `Model::summaryValues` | `BartModel.summaryValues` |
 | `tidy.bartMachine` | `BartMachine.tidy` | `BartModel.tidy` | `BartModel.tidy` | `Model::tidy` | `BartModel.tidy` |
 | `glance.bartMachine` | `BartMachine.glance` | `BartModel.glance` | `BartModel.glance` | `Model::glance` | `BartModel.glance` |
@@ -254,11 +290,16 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_competing_risks` | `bartMachineCompetingRisks` | `bartmachine.bartMachineCompetingRisks` | `Bart.bartMachineCompetingRisks` | `Bart::bartMachineCompetingRisks` | `Bart.bartMachineCompetingRisks` |
 | `bart_machine_recurrent` | `bartMachineRecurrent` | `bartmachine.bartMachineRecurrent` | `Bart.bartMachineRecurrent` | `Bart::bartMachineRecurrent` | `Bart.bartMachineRecurrent` |
 | `bart_machine_hurdle` | `bartMachineHurdle` | `bartmachine.bartMachineHurdle` | `Bart.bartMachineHurdle` | `Bart::bartMachineHurdle` | `Bart.bartMachineHurdle` |
+| `bart_machine_count` | `bartMachineCount` | `bartmachine.bartMachineCount` | `Bart.bartMachineCount` | `Bart::bartMachineCount` | `Bart.bartMachineCount` |
+| `bart_machine_progress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild::bartMachineProgress` | `BartMachineBuild.bartMachineProgress` |
+| `bart_machine_stop` | `BartMachineBuild.bartMachineStop` | `BartMachineBuild.bartMachineStop` | `BartMachineBuild.bartMachineStop` | `BartMachineBuild::bartMachineStop` | `BartMachineBuild.bartMachineStop` |
+| `bart_machine_wait` | `BartMachineBuild.bartMachineWait` | `BartMachineBuild.bartMachineWait` | `BartMachineBuild.bartMachineWait` | `BartMachineBuild::bartMachineWait` | `BartMachineBuild.bartMachineWait` |
 | `bart_machine_hazard_ratio` | `SurvivalModel.bartMachineHazardRatio` | `WrapperModel.bartMachineHazardRatio` | `WrapperModel.bartMachineHazardRatio` | `WrapperModel::bartMachineHazardRatio` | `WrapperModel.bartMachineHazardRatio` |
 | `predict.bartMachineCausal` | `CausalModel.predict` | `WrapperModel.predict` | `WrapperModel.predictCausal` | `WrapperModel::predictCausal` | `WrapperModel.predictCausal` |
 | `predict.bartMachineSurvival` | `SurvivalModel.predict` | `WrapperModel.predict` | `WrapperModel.predictSurvival` | `WrapperModel::predictSurvival` | `WrapperModel.predictSurvival` |
 | `predict.bartMachineRecurrent` | `RecurrentModel.predict` | `WrapperModel.predict` | `WrapperModel.predictRecurrent` | `WrapperModel::predictRecurrent` | `WrapperModel.predictRecurrent` |
 | `predict.bartMachineHurdle` | `HurdleModel.predict` | `WrapperModel.predict` | `WrapperModel.predictHurdle` | `WrapperModel::predictHurdle` | `WrapperModel.predictHurdle` |
+| `predict.bartMachineCount` | `CountModel.predict` | `WrapperModel.predict` | `WrapperModel.predictCount` | `WrapperModel::predictCount` | `WrapperModel.predictCount` |
 | `bart_machine_bcf` | `bartMachineBcf` | `bartmachine.bartMachineBcf` | `Bart.bartMachineBcf` | `Bart::bartMachineBcf` | `Bart.bartMachineBcf` |
 | `bcf_effects` | `BcfModel.bcfEffects` | `BcfModel.bcfEffects` | `BcfModel.bcfEffects` | `BcfModel::bcfEffects` | `BcfModel.bcfEffects` |
 | `bart_machine_save` | `BartMachine.bartMachineSave`, `BartMachine.toBytes` | `BartModel.bartMachineSave`, `BartModel.toBytes` | `BartModel.bartMachineSave`, `BartModel.toBytes` | `Model::bartMachineSave`, `Model::toBytes` | `BartModel.bartMachineSave`, `BartModel.serialized` |
@@ -267,10 +308,14 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_import` | `bartMachineLoad`, `fromBytes` | `bartmachine.bartMachineLoad`, `bartmachine.fromBytes` | `Bart.bartMachineLoad`, `Bart.fromBytes` | `Bart::bartMachineLoad`, `Bart::fromBytes` | `Bart.bartMachineLoad` |
 | `print.bartMachine` | `BartMachine.summary` | `BartModel.summary` | `BartModel.summary` | `Model::summary` | `BartModel.summary` |
 | `print.bartMachine_convergence` | `ConvergenceDiagnostics.text` | `ConvergenceDiagnostics.text` | `ConvergenceDiagnostics.text` | `ConvergenceDiagnostics::text` | `ConvergenceDiagnostics.text` |
+| `print.bartMachine_check` | `ModelCheck.text` | `ModelCheck.text` | `ModelCheck.text` | `ModelCheck::text` | `ModelCheck.text` |
 | `print.bartMachineCausal` | `CausalModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
 | `summary.bartMachineCausal` | `CausalModel.summaryValues` | `WrapperModel.summaryValues` | `WrapperModel.summaryValues` | `WrapperModel::summaryValues` | `WrapperModel.summaryValues` |
 | `print.bartMachineSurvival` | `SurvivalModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
 | `print.bartMachineHurdle` | `HurdleModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
+| `print.bartMachineCount` | `CountModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
+| `print.bartMachineBuild` | `BartMachineBuild.toString` | `BartMachineBuild.disp` | `BartMachineBuild.toString` | `BartMachineBuild::__toString` | `BartMachineBuild` |
+| `summary.bartMachineCount` | `CountModel.summary` | `WrapperModel.summary` | `WrapperModel.summary` | `WrapperModel::summary` | `WrapperModel.summary` |
 | `print.bartMachineBCF` | `BcfModel.summary` | `BcfModel.summary` | `BcfModel.summary` | `BcfModel::summary` | `BcfModel.summary` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `Verbose` (option) | `verbose` (option) | `verbose` (option) | `verbose` (option) |
 | `set_bart_machine_num_cores` | `numThreads` (option) | `NumThreads` (option) | `RunOptions.threads` | `numThreads` (option) | `threads` (option) |
@@ -305,9 +350,17 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `interaction_investigator (ordinal)` | `interactionInvestigator` | `bartmachine.interactionInvestigator` | `Bart.interactionInvestigator` | `Bart::interactionInvestigator` | `Bart.interactionInvestigator` |
 | `var_selection_by_permute (ordinal)` | `varSelectionByPermute` | `bartmachine.varSelectionByPermute` | `Bart.varSelectionByPermute` | `Bart::varSelectionByPermute` | `Bart.varSelectionByPermute` |
 | `var_selection_by_permute_cv (ordinal)` | `varSelectionByPermuteCv` | `bartmachine.varSelectionByPermuteCv` | `Bart.varSelectionByPermuteCv` | `Bart::varSelectionByPermuteCv` | `Bart.varSelectionByPermuteCv` |
+| `bartMachine (quantile)` | `quantile` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `quantile` (option) | `quantile` (option) | `quantile` (option) |
+| `k_fold_cv (quantile)` | `quantile` (option) | `bartmachine.kFoldCv` | `quantile` (option) | `quantile` (option) | `quantile` (option) |
 | `bartMachine (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
 | `bartMachineCV (response_transform)` | `responseTransform` (option) | `bartmachine.bartMachineCV` | `Bart.bartMachineExtendedCV` | `Bart::bartMachineExtendedCV` | `Bart.bartMachineExtendedCV` |
 | `k_fold_cv (response_transform)` | `responseTransform` (option) | `bartmachine.kFoldCv` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
+| `bartMachineCV (heteroskedastic)` | `bartMachineCV` | `bartmachine.bartMachineCV` | `Bart.bartMachineCV` | `Bart::bartMachineCV` | `Bart.bartMachineClassesCV` |
+| `k_fold_cv (heteroskedastic)` | `kFoldCv` | `bartmachine.kFoldCv` | `Bart.kFoldCv` | `Bart::kFoldCv` | `Bart.kFoldCv` |
+| `bartMachine (wait)` | `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended`, `bartmachine.bartMachineOrdinal` | `Bart.bartMachineNoWait`, `Bart.bartMachineExtendedNoWait`, `Bart.bartMachineOrdinalNoWait` | `wait` (option) | `Bart.bartMachineNoWait`, `Bart.bartMachineExtendedNoWait`, `Bart.bartMachineOrdinalNoWait` |
+| `bart_machine_causal (sparse_covariates_only)` | `sparseCovariatesOnly` (option) | `SparseCovariatesOnly` (option) | `sparseCovariatesOnly` (option) | `sparseCovariatesOnly` (option) | `sparseCovariatesOnly` (option) |
+| `bartMachine (nonparametric_errors)` | `nonparametricErrors` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `nonparametricErrors` (option) | `nonparametricErrors` (option) | `nonparametricErrors` (option) |
+| `bartMachine (multiclass_method logit)` | `bartMachineMulticlass` | `bartmachine.bartMachineMulticlass` | `Bart.bartMachineMulticlass` | `Bart::bartMachineMulticlass` | `Bart.bartMachineMulticlass` |
 
 | R | C# | Go | Stata |
 |---|---|---|---|
@@ -338,6 +391,7 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `get_var_props_over_chain` | `BartModel.GetVarPropsOverChain` | `Model.GetVarPropsOverChain` | `get_var_props_over_chain` |
 | `get_linear_part` | `ExtendedModel.GetLinearPart` | `ExtendedModel.GetLinearPart` | `get_linear_part` |
 | `get_cutpoints` | `ExtendedModel.GetCutpoints` | `ExtendedModel.GetCutpoints` | `get_cutpoints` |
+| `get_error_density` | `ExtendedModel.GetErrorDensity` | `ExtendedModel.GetErrorDensity` | `get_error_density` |
 | `bart_machine_aft_survival` | `ExtendedModel.BartMachineAftSurvival` | `ExtendedModel.BartMachineAftSurvival` | `bart_machine_aft_survival` |
 | `extract_raw_node_data` | `BartModel.ExtractRawNodeData` | `Model.ExtractRawNodeData` | `extract_raw_node_data` |
 | `node_prediction_training_data_indices` | `BartModel.NodePredictionTrainingDataIndices` | `Model.NodePredictionTrainingDataIndices` | `node_prediction_training_data` |
@@ -348,6 +402,13 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `check_assumption_error_normality` | `BartModel.CheckAssumptionErrorNormality` | `Model.CheckAssumptionErrorNormality` | `check_assumption error_normality` |
 | `check_assumption_homoskedasticity` | `BartModel.CheckAssumptionHomoskedasticity` | `Model.CheckAssumptionHomoskedasticity` | `check_assumption homoskedasticity` |
 | `check_assumption_independence` | `BartModel.CheckAssumptionIndependence` | `Model.CheckAssumptionIndependence` | `check_assumption independence` |
+| `check_calibration` | `ModelChecks.CheckCalibration` | `Model.CheckCalibration` | `check_calibration` |
+| `check_posterior_predictive` | `ModelChecks.CheckPosteriorPredictive` | `Model.CheckPosteriorPredictive` | `check_posterior_predictive` |
+| `check_survival_predictions` | `ModelChecks.CheckSurvivalPredictions` | `WrapperModel.CheckSurvivalPredictions` | `check_survival_predictions` |
+| `check_causal_assumptions` | `ModelChecks.CheckCausalAssumptions` | `WrapperModel.CheckCausalAssumptions` | `check_causal_assumptions` |
+| `check_systematic_error_regions` | `ModelChecks.CheckSystematicErrorRegions` | `Model.CheckSystematicErrorRegions` | `check_systematic_error_regions` |
+| `check_extrapolation` | `ModelChecks.CheckExtrapolation` | `Model.CheckExtrapolation` | `check_extrapolation` |
+| `log_predictive_density` | `ModelChecks.LogPredictiveDensity` | `Model.LogPredictiveDensity` | `log_predictive_density` |
 | `summary.bartMachine` | `BartModel.SummaryValues` | `Model.SummaryValues` | `bartmachine_summary` |
 | `tidy.bartMachine` | `BartModel.Tidy` | `Model.Tidy` | `bartmachine_summary` |
 | `glance.bartMachine` | `BartModel.Glance` | `Model.Glance` | `bartmachine_summary` |
@@ -359,11 +420,16 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_competing_risks` | `Bart.BartMachineCompetingRisks` | `BartMachineCompetingRisks` | `bart_machine_competing_risks` |
 | `bart_machine_recurrent` | `Bart.BartMachineRecurrent` | `BartMachineRecurrent` | `bart_machine_recurrent` |
 | `bart_machine_hurdle` | `Bart.BartMachineHurdle` | `BartMachineHurdle` | `bart_machine_hurdle` |
+| `bart_machine_count` | `Bart.BartMachineCount` | `BartMachineCount` | `bart_machine_count` |
+| `bart_machine_progress` | `BartMachineBuild.BartMachineProgress` | `BartMachineBuild.BartMachineProgress` | `bart_machine_progress` |
+| `bart_machine_stop` | `BartMachineBuild.BartMachineStop` | `BartMachineBuild.BartMachineStop` | `bart_machine_stop` |
+| `bart_machine_wait` | `BartMachineBuild.BartMachineWait` | `BartMachineBuild.BartMachineWait` | `bart_machine_wait` |
 | `bart_machine_hazard_ratio` | `WrapperModel.BartMachineHazardRatio` | `WrapperModel.BartMachineHazardRatio` | `bart_machine_hazard_ratio` |
 | `predict.bartMachineCausal` | `WrapperModel.PredictCausal` | `WrapperModel.PredictCausal` | `predict, cate` |
 | `predict.bartMachineSurvival` | `WrapperModel.PredictSurvival` | `WrapperModel.PredictSurvival` | `bartmachine_curves` |
 | `predict.bartMachineRecurrent` | `WrapperModel.PredictRecurrent` | `WrapperModel.PredictRecurrent` | `predict`, `bartmachine_records` |
 | `predict.bartMachineHurdle` | `WrapperModel.PredictHurdle` | `WrapperModel.PredictHurdle` | `predict` |
+| `predict.bartMachineCount` | `WrapperModel.PredictCount` | `WrapperModel.PredictCount` | `predict` |
 | `bart_machine_bcf` | `Bart.BartMachineBcf` | `BartMachineBcf` | `bart_machine_bcf` |
 | `bcf_effects` | `BcfModel.BcfEffects` | `BCFModel.BcfEffects` | `predict, cate` |
 | `bart_machine_save` | `BartModel.BartMachineSave`, `BartModel.ToBytes` | `Model.BartMachineSave`, `Model.MarshalBinary` | `bart_machine_save` |
@@ -372,10 +438,14 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `bart_machine_import` | `Bart.BartMachineLoad`, `Bart.FromBytes` | `BartMachineLoad`, `UnmarshalAny` | `bart_machine_load` |
 | `print.bartMachine` | `BartModel.Summary` | `Model.Summary` | `bart_machine` |
 | `print.bartMachine_convergence` | `ConvergenceDiagnostics.Text` | `ConvergenceDiagnostics.Text` | `bart_machine_convergence` |
+| `print.bartMachine_check` | `ModelCheck.Text` | `CalibrationCheck.Text` | `check_calibration` |
 | `print.bartMachineCausal` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_causal` |
 | `summary.bartMachineCausal` | `WrapperModel.SummaryValues` | `WrapperModel.SummaryValues` | `bart_machine_causal` |
 | `print.bartMachineSurvival` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_survival` |
 | `print.bartMachineHurdle` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_hurdle` |
+| `print.bartMachineCount` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_count` |
+| `print.bartMachineBuild` | `BartMachineBuild.ToString` | `BartMachineBuild.String` | `bart_machine_progress` |
+| `summary.bartMachineCount` | `WrapperModel.Summary` | `WrapperModel.Summary` | `bart_machine_count` |
 | `print.bartMachineBCF` | `BcfModel.Summary` | `BCFModel.Summary` | `bart_machine_bcf` |
 | `options(bartMachine.verbose)` | `verbose` (option) | `Verbose` (option) | `bart_machine, verbose` |
 | `set_bart_machine_num_cores` | `numThreads` (option) | `NumThreads` (option) | `bart_machine, threads` |
@@ -410,9 +480,17 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `interaction_investigator (ordinal)` | `Bart.InteractionInvestigator` | `InteractionInvestigatorOrdinal` | `interaction_investigator (ordinal)` |
 | `var_selection_by_permute (ordinal)` | `Bart.VarSelectionByPermute` | `VarSelectionByPermuteOrdinal` | `var_selection_by_permute (ordinal)` |
 | `var_selection_by_permute_cv (ordinal)` | `Bart.VarSelectionByPermuteCv` | `VarSelectionByPermuteCvOrdinal` | `var_selection_by_permute_cv (ordinal)` |
+| `bartMachine (quantile)` | `Quantile` (option) | `Quantile` (option) | `bart_machine, quantile` |
+| `k_fold_cv (quantile)` | `Quantile` (option) | `Quantile` (option) | `k_fold_cv, quantile` |
 | `bartMachine (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `bart_machine, response_transform` |
 | `bartMachineCV (response_transform)` | `Bart.BartMachineExtendedCV` | `BartMachineExtendedCV` | `bart_machine_cv, response_transform` |
 | `k_fold_cv (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `k_fold_cv, response_transform` |
+| `bartMachineCV (heteroskedastic)` | `Bart.BartMachineCV` | `BartMachineCV` | `bart_machine_cv, heteroskedastic` |
+| `k_fold_cv (heteroskedastic)` | `Bart.KFoldCv` | `KFoldCvExtended` | `k_fold_cv, heteroskedastic` |
+| `bartMachine (wait)` | `Bart.BartMachineNoWait`, `Bart.BartMachineExtendedNoWait`, `Bart.BartMachineOrdinalNoWait` | `BartMachineNoWait`, `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait` | `bart_machine, nowait` |
+| `bart_machine_causal (sparse_covariates_only)` | `SparseCovariatesOnly` (option) | `SparseCovariatesOnly` (option) | `bart_machine_causal, sparse_covariates_only` |
+| `bartMachine (nonparametric_errors)` | `NonparametricErrors` (option) | `NonparametricErrors` (option) | `bart_machine, nonparametric_errors` |
+| `bartMachine (multiclass_method logit)` | `Bart.BartMachineMulticlass` | `BartMachineMulticlass` | `bart_machine` |
 <!-- end of names -->
 
 ## For agents without a language

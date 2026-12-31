@@ -9,6 +9,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.invoke.MethodHandle;
 import java.lang.ref.Cleaner;
 import java.lang.ref.Reference;
 import java.nio.charset.StandardCharsets;
@@ -140,9 +141,7 @@ public final class BartModel implements SavedModel {
 
     /** {@link Bart#bartMachine}. */
     static BartModel fit(DataTable data, Response response, BartOptions options, RunOptions run) {
-        if (response.isMulticlass()) {
-            throw new IllegalArgumentException("the response has " + response.classes().size() + " classes: use Bart.bartMachineMulticlass() or Bart.bartMachineClasses()");
-        }
+        refuseMulticlass(response);
         MemorySegment[] model = new MemorySegment[1];
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             printFitMessages(table, o, response, run, arena);
@@ -150,9 +149,43 @@ public final class BartModel implements SavedModel {
             Native.call(() -> (int) Native.FIT.invokeExact(table, y, o, run.numThreads(), stub, MemorySegment.NULL, out), progress);
             model[0] = out.get(ADDRESS, 0);
         });
-        BartModel built = new BartModel(model[0], response.classLabels());
+        return completed(model[0], response.classLabels(), run);
+    }
+
+    private static void refuseMulticlass(Response response) {
+        if (response.isMulticlass()) {
+            throw new IllegalArgumentException("the response has " + response.classes().size() + " classes: use Bart.bartMachineMulticlass() or Bart.bartMachineClasses()");
+        }
+    }
+
+    private static BartModel completed(MemorySegment model, ClassLabels labels, RunOptions run) {
+        BartModel built = new BartModel(model, labels);
         built.printTreeIllustrations(run, built);
         return built;
+    }
+
+    /** {@link Bart#bartMachineNoWait}. */
+    static BartMachineBuild<BartModel> start(DataTable data, Response response, BartOptions options, RunOptions run) {
+        run.refuseProgress();
+        refuseMulticlass(response);
+        MemorySegment[] build = new MemorySegment[1];
+        Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
+            printFitMessages(table, o, response, run, arena);
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.call(() -> (int) Native.FIT_START.invokeExact(table, y, o, run.numThreads(), out));
+            build[0] = out.get(ADDRESS, 0);
+        });
+        ClassLabels labels = response.classLabels();
+        return new BartMachineBuild<>(build[0], run.verbose(), done -> completed(modelOf(done, Native.BUILD_MODEL), labels, run));
+    }
+
+    /** The engine's model of a build that is done. */
+    static MemorySegment modelOf(MemorySegment build, MethodHandle get) {
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment out = arena.allocate(ADDRESS);
+            Native.call(() -> (int) get.invokeExact(build, out));
+            return out.get(ADDRESS, 0);
+        }
     }
 
     /** Draws the trees of a model that was just built to files in the working directory, if {@code run} asks for it. A failure closes the model that would be returned. */
@@ -183,6 +216,9 @@ public final class BartModel implements SavedModel {
         if (response.isMulticlass()) {
             throw new IllegalArgumentException("the response has " + response.classes().size() + " classes: use Bart.bartMachineMulticlassCV() or Bart.bartMachineClassesCV()");
         }
+        if (cvOptions.variancePriorGiven() && response.isClassification()) {
+            throw new IllegalArgumentException("variancePriorSd needs a numeric response");
+        }
         List<CvFit<BartModel>> result = new ArrayList<>();
         Bart.call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment cv = cvOptions.forCall(data.rows(), arena);
@@ -190,25 +226,39 @@ public final class BartModel implements SavedModel {
                 Native.message((buffer, size) -> (int) Native.CV_MESSAGES.invokeExact(o, cv, MemorySegment.NULL, buffer, size));
             }
             MemorySegment out = arena.allocate(ADDRESS);
+            MemorySegment other = arena.allocate(ADDRESS); // where the model is if it is an extended one; else NULL, as arenas give zeros
             MemorySegment stats = arena.allocate(ADDRESS);
-            Native.call(() -> (int) Native.FIT_CV.invokeExact(table, y, o, cv, run.numThreads(), stub, MemorySegment.NULL, out, stats), progress);
+            if ((cvOptions.triesHeteroskedastic() || cvOptions.variancePriorGiven()) && !response.isClassification()) {
+                MemorySegment noise = cvOptions.noiseForCall(data.rows(), arena);
+                Native.call(() -> (int) Native.FIT_REGRESSION_CV.invokeExact(table, y, o, noise, cv, run.numThreads(), stub, MemorySegment.NULL, out, other, stats),
+                        progress);
+            } else {
+                Native.call(() -> (int) Native.FIT_CV.invokeExact(table, y, o, cv, run.numThreads(), stub, MemorySegment.NULL, out, stats), progress);
+            }
             MemorySegment found = stats.get(ADDRESS, 0);
+            boolean isExtended = other.get(ADDRESS, 0).address() != 0;
             BartModel model;
+            ExtendedModel extended;
             Results copied;
             try {
-                model = new BartModel(out.get(ADDRESS, 0), response.classLabels());
+                model = isExtended ? null : new BartModel(out.get(ADDRESS, 0), response.classLabels());
+                extended = isExtended ? new ExtendedModel(other.get(ADDRESS, 0)) : null;
                 if (run.verbose()) {
                     Native.message((buffer, size) -> (int) Native.CV_MESSAGES.invokeExact(o, cv, found, buffer, size));
                 }
             } finally {
                 copied = Results.take(found);
             }
-            CvFit<BartModel> fit = CvFit.of(model, copied);
+            CvFit<BartModel> fit = CvFit.of(model, extended, copied);
             if (run.verbose()) { // R's order: the settings, the chosen one, the messages of its model
                 BartOptions.setBest(o, fit.cvStats(), !response.isClassification());
                 printFitMessages(table, o, response, run, arena);
             }
-            model.printTreeIllustrations(run, model);
+            if (isExtended) {
+                extended.illustrated(run);
+            } else {
+                model.printTreeIllustrations(run, model);
+            }
             result.add(fit);
         });
         return result.get(0);

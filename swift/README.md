@@ -21,10 +21,10 @@ print(try model.summary(), terminator: "")   // R's summary(): the settings, the
 try model.bartMachineSave(to: URL(fileURLWithPath: "model.bart"))
 ```
 
-## Causal effects, survival, competing risks, recurrent events, hurdle models, three or more classes
+## Causal effects, survival, competing risks, recurrent events, hurdle models, counts, three or more classes
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`; their results are `Results`, arrays by R's names. A
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`; their results are `Results`, arrays by R's names. A
 response of three or more classes makes a `MulticlassModel` (`Bart.bartMachineClasses` or `Bart.bartMachineMulticlass`), as in R's `bartMachine()`. The files they
 save are read by R and every other package, and `Bart.bartMachineLoad(contentsOf:)` reads a file of any kind. A multiclass model has R's other studies too: `pdPlot` (its figure has a panel per
 class), `investigateVarImportance` by forest, and `MulticlassModel.covImportanceTest`.
@@ -37,6 +37,10 @@ try causal.bartMachineSave(to: URL(fileURLWithPath: "causal.bart"))
 if case .wrapper(let loaded) = try Bart.bartMachineLoad(contentsOf: URL(fileURLWithPath: "causal.bart")) {
     print(loaded.kind.label)                                // causal
 }
+var own = WrapperOptions()
+(own.family, own.exposure) = (.negativeBinomial, years)
+let counts = try Bart.bartMachineCount(x, y: claims, options: options, wrapperOptions: own)
+let upper = try counts.predictCount(newData, exposure: [10]).vector("pi_upper")   // of a new count over 10 years
 ```
 
 - [The vignette](Sources/BartMachine/BartMachine.docc/Vignette.md), an article of the DocC documentation: the counterpart of the R package's
@@ -49,9 +53,11 @@ if case .wrapper(let loaded) = try Bart.bartMachineLoad(contentsOf: URL(fileURLW
 
 ## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
 
-`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` (`getErrorDensity()`), or an ordered factor
 as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart.bartMachineLoad(contentsOf:)` reads their
 files too.
+Only `Bart.bartMachineExtended` takes nonparametric errors (`BartOptions.nonparametricErrors`): `Bart.bartMachine` and all other functions refuse them.
+A quantile of the response instead of its mean (`BartOptions.quantile`) is for `Bart.bartMachineExtended` and `Bart.kFoldCv`, whose errors are then the check loss; it has credible but no prediction intervals.
 
 ```swift
 var parts = ExtendedOptions()
@@ -76,13 +82,29 @@ let test = try Bart.covImportanceTest(x, grade, labels: ["low", "middle", "high"
 let shown = try tuned.pdPlot(x, j: "age", values: [30, 50, 70])    // shown.averages["high"], shown.figure
 ```
 
+## Building in the background
+
+R's `bartMachine(wait = FALSE)` is `Bart.bartMachineNoWait` (and `bartMachineExtendedNoWait`, `bartMachineOrdinalNoWait`), as it returns another type: a `BartMachineBuild`, at once, while
+threads of the engine build the model.
+
+```swift
+let build = try Bart.bartMachineNoWait(x, .numeric(y), options: options)
+let share = try build.bartMachineProgress().progress    // also numSamplesCompleted, timeRemainingEstimate; print(build)
+try build.bartMachineStop()                             // enough: use the draws that there are
+let model = try build.bartMachineWait()                 // its StopFlag ends the waiting, not the build
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`bartMachineWait` throws. A build that nothing refers to is given up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+(`Bart.bartMachineAsync` waits for the whole model in a task, and cancelling it gives the fit up.)
+
 ## Cross-validation as in R, and R's messages
 
 `Bart.bartMachineCV` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
 
 ```swift
 var tries = CvOptions()
-(tries.numTreesCvs, tries.kCvs, tries.kFolds) = ([50, 200], [2, 3, 5], 5)                // or tries.search = .bayesopt
+(tries.numTreesCvs, tries.kCvs, tries.kFolds) = ([50, 200], [2, 3, 5], 5)                // or tries.search = .bayesopt; also sampleKCvs, sparseCvs, heteroskedasticCvs
 let tuned = try Bart.bartMachineCV(x, .numeric(y), options: options, cvOptions: tries, run: RunOptions(verbose: true))
 let errors = try tuned.cvStats.vector("oos_error")                 // of the settings tried, best first
 let mean = try tuned.model.predict(newData)
@@ -90,6 +112,12 @@ let mean = try tuned.model.predict(newData)
 
 `Bart.kFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.varSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `verbose` prints R's messages and warnings; without it nothing is printed.
+
+For regression, the loss `.logDensity` of both chooses by minus the mean log predictive density of the held-out responses, on the scale of the response, which judges the whole
+predictive distribution, not only its mean (`logDensity` and `pointwiseLogDensity` of `kFoldCv`). `CvOptions.heteroskedasticCvs = [false, true]` compares models with a constant
+variance of the noise with heteroskedastic ones, by that loss unless another is given. The chosen model can then be of two kinds, so this is for `Bart.bartMachineClassesCV`, whose
+model is `.bart` or `.extended`. `ExtendedOptions.heteroskedastic` as `extendedOptions:` of `kFoldCv`, `bartMachineClassesCV` or `bartMachineExtendedCV` makes all models
+heteroskedastic.
 `RunOptions(printTreeIllustrations: true)` draws the trees of a new model to PNG files in the working directory, one per posterior
 sample.
 
@@ -136,6 +164,31 @@ let use = try model.tidy()                                           // how much
 
 `summaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy` and `augment`.
 
+## Checks of a fitted model
+
+R's seven checks of 2.4.0 are methods of every kind of model (`FittedModel`), which refuse, with R's reason, the kinds they are not for. Except for `checkExtrapolation` they
+predict each fold of the training data by a model of the others, or new data that you give, and all return a `ModelCheck`.
+
+```swift
+let check = try model.checkCalibration(training: x, kFolds: 5, seed: 1)     // x: the data the model was fitted to; R's arguments and defaults
+print(check)                                                              // what R prints; check.text(digits: 5) with 5 digits
+let pValues = try check.table?.numbers("p_value")                         // R's tables and arrays by name; those that a check does not have are nil
+let png = try check.figure?.png(width: 800, height: 700)                  // R's plot, unless plot is false
+```
+
+| Method | Question |
+|---|---|
+| `checkCalibration` | Are the predictive distributions, or the probabilities of the classes, right? |
+| `logPredictiveDensity` | How likely are new responses? To compare models with |
+| `checkPosteriorPredictive` | Are statistics of the responses, also your own (`Statistic(name: "name") { y in ... }`), like those of simulated ones? |
+| `checkSurvivalPredictions` | How good are predicted survival curves? |
+| `checkCausalAssumptions` | Do the propensity scores overlap, are the covariates balanced, how strong would a hidden confounder have to be? |
+| `checkSystematicErrorRegions` | Where are the predictions wrong on average? |
+| `checkExtrapolation` | Which new rows are unlike the training data? |
+
+A model loaded from a file has no training data: leave `training` out and give new data, `newData` with `newY` (`checkSurvivalPredictions`: `newTime` and `newEvent`).
+The other three checks need a model that was fitted in this program.
+
 ## Indexing
 
 Every index the package takes or returns counts from 0, as Swift does: posterior draws, trees, nodes (0 is the root) and their `left`
@@ -143,7 +196,8 @@ daughters, `split_feature` and other features, the leaves of `BartModel.leaves`,
 rows and chains of `BartModel.bartMachineConvergenceDiagnostics` (its `rows:`, and `row`, `rows`, `chains_f` in its values), and `record_time` of the
 person-time records of `WrapperModel.fitResults()` and `WrapperModel.recurrent` (the position in the grid `times` of `summary()`). Where R or
 the C interface counts from 1 the package converts. The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a
-leaf, is NaN. The printed text of the convergence diagnostics is R's, so it numbers rows from 1.
+leaf, is NaN. The printed text of the convergence diagnostics is R's, so it numbers rows from 1. `nearest` of `checkExtrapolation` is an index of a training row, from 0; the folds and the regions of a `ModelCheck` are numbers as
+R prints them, from 1.
 
 ## For AI coding agents
 

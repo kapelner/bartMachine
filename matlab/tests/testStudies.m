@@ -174,6 +174,22 @@ if ref.classification
     logs = bartmachine.kFoldCv(ref.X, ref.y, [], ref.options{:}, 'KFolds', 3, 'LossFunction', 'log');
     assert(isequal(logs.oos_error, logs.log_loss));
     expectError(@() bartmachine.kFoldCv(ref.X, ref.y, [], ref.options{:}, 'LossFunction', 'other'), 'LossFunction must be one of', 'bartmachine:invalid');
+    for loss = {'rmse', 'log_density'}
+        expectError(@() bartmachine.kFoldCv(ref.X, ref.y, [], ref.options{:}, 'LossFunction', loss{1}), 'for regression', 'bartmachine:invalid');
+    end
+    expectError(@() bartmachine.kFoldCv(ref.X, ref.y, [], ref.options{:}, 'Heteroskedastic', true), 'numeric response', 'bartmachine:invalid');
+else
+    for run = {{'k_fold_density', {}}, {'k_fold_hetero', {'Heteroskedastic', true, 'NumVarianceTrees', 5}}, ...
+               {'k_fold_hetero_prior', {'Heteroskedastic', true, 'NumVarianceTrees', 5, 'VariancePriorSd', 0.5}}}
+        cv = bartmachine.kFoldCv(ref.X, ref.y, [], ref.options{:}, 'KFolds', 5, 'NumThreads', threadsOf(), 'LossFunction', 'log_density', run{1}{2}{:});
+        found = cv;
+        found.y_hat = cv.Predictions;
+        found.folds = cv.Folds;
+        sameAll(kind, run{1}{1}, found);
+        assert(isequal(cv.oos_error, -cv.log_density) && isequal(size(cv.pointwise_log_density), [60 1]));
+    end
+    cv = bartmachine.kFoldCv(ref.X, ref.y, [], ref.options{:}, 'KFolds', 3, 'LossFunction', 'rmse');
+    assert(~isfield(cv, 'log_density') && ~isfield(cv, 'pointwise_log_density'));
 end
 end
 
@@ -183,7 +199,15 @@ loss = 'log';
 if ~ref.classification, loss = []; end
 cases = {'cv', {}; 'cv_more', {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20], 'CvChainShare', 0.5, 'LossFunction', loss}; ...
          'random', {'Search', 'random', 'SearchBudget', 6}; 'halving', {'Search', 'halving', 'SearchBudget', 6}; ...
-         'bayesopt', {'Search', 'bayesopt', 'SearchBudget', 6}};
+         'bayesopt', {'Search', 'bayesopt', 'SearchBudget', 6}; 'cv_flags', {'SampleKCvs', [false true], 'SparseCvs', [true false]}; ...
+         'flags_random', {'SampleKCvs', [false true], 'SparseCvs', [true false], 'Search', 'random', 'SearchBudget', 2}};
+if ~ref.classification
+    noise = {'HeteroskedasticCvs', [false true], 'NumVarianceTrees', 5};
+    cases = [cases; {'cv_density', {'LossFunction', 'log_density'}; 'density_bayesopt', {'LossFunction', 'log_density', 'Search', 'bayesopt', 'SearchBudget', 6}; ...
+                     'cv_hetero', noise; 'hetero_random', [noise, {'Search', 'random', 'SearchBudget', 2, 'LossFunction', 'rmse'}]; ...
+                     'cv_hetero_prior', [noise, {'VariancePriorSd', 0.5}]; ...
+                     'cv_all_hetero', {'Heteroskedastic', true, 'NumVarianceTrees', 5}}];
+end
 grid = gridOf(kind);
 for i = 1:size(cases, 1)
     shares('reset');
@@ -191,9 +215,17 @@ for i = 1:size(cases, 1)
     text = evalc('[model, cv] = bartmachine.bartMachineCV(ref.X, ref.y, ref.options{:}, grid{:}, cases{i, 2}{:}, ''NumThreads'', 2, ''Progress'', @shares);');
     seen = shares('get');
     assert(isempty(text) && ~isempty(seen) && issorted(seen) && seen(1) >= 0 && seen(end) <= 1);
-    assert(isa(model, 'bartmachine.BartModel') && model.Classification == ref.classification);
-    sameAll(kind, cases{i, 1}, foundBy(cv, predictionOf(model, ref.X)));
-    assert(isempty(cv.CvTrials) == (i <= 2) && model.NumTrees == cv.CvStats.num_trees(1));
+    tried = columnsOf(cv.CvStats);
+    trees = model;
+    prediction = predictionOf(model, ref.X);
+    if strcmp(cases{i, 1}, 'cv_all_hetero') || (isfield(tried, 'heteroskedastic') && tried.heteroskedastic(1) == 1)
+        assert(isa(model, 'bartmachine.ExtendedModel') && model.Heteroskedastic);
+        trees = treeModel(model);
+        prediction = prediction.mean;
+    end
+    assert(isa(trees, 'bartmachine.BartModel') && trees.Classification == ref.classification);
+    sameAll(kind, cases{i, 1}, foundBy(cv, prediction));
+    assert(isempty(cv.CvTrials) == ~any(strcmp('Search', cases{i, 2}(1:2:end))) && trees.NumTrees == cv.CvStats.num_trees(1));
 end
 % the folds given are the folds used
 [model, cv] = bartmachine.bartMachineCV(ref.X, ref.y, ref.options{:}, grid{:}, 'KFolds', [], 'FoldsVec', cv.Folds);
@@ -203,8 +235,14 @@ end
 function fitCvPrints(kind)
 ref = reference(kind);
 o = [ref.options, gridOf(kind), {'NumThreads', threadsOf(), 'Verbose', true}];
-cases = {'cv', {}; 'cv_random', {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20], 'Search', 'random', 'SearchBudget', 3}};
-for i = 1:2
+cases = {'cv', {}; 'cv_random', {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20], 'Search', 'random', 'SearchBudget', 3}; ...
+         'cv_flags', {'SampleKCvs', [false true], 'SparseCvs', [true false]}; ...
+         'flags_random', {'SampleKCvs', [false true], 'SparseCvs', [true false], 'NumCutsCvs', [0 20], 'Search', 'random'}};
+if ~ref.classification
+    noise = {'HeteroskedasticCvs', [false true], 'NumVarianceTrees', 5};
+    cases = [cases; {'cv_hetero', noise; 'hetero_random', [noise, {'NumCutsCvs', [0 20], 'Search', 'random', 'LossFunction', 'rmse'}]}];
+end
+for i = 1:size(cases, 1)
     cv = [];
     text = evalc('[~, cv] = bartmachine.bartMachineCV(ref.X, ref.y, o{:}, cases{i, 2}{:});');
     % R's lines about the settings, and then what R prints of the model with the chosen one
@@ -233,8 +271,12 @@ expectError(@() fitCv('NuQCvs', [3 10 2]), 'row \[nu q\] per pair', 'bartmachine
 expectError(@() fitCv('NoSuchOption', 1), 'there is no option');
 expectError(@() fitCv('Progress', @(share) false), 'stopped', 'bartmachine:interrupted');
 expectError(@() fitCv('Progress', @(share) error('oh no')), 'oh no', 'bartmachine:progress');
+expectError(@() fitCv('Heteroskedastic', true, 'HeteroskedasticCvs', [false true]), 'not both', 'bartmachine:invalid');
 two = reference('classification');
 expectError(@() bartmachine.bartMachineCV(two.X, two.y, two.options{:}, 'NuQCvs', [3 0.9]), 'regression only', 'bartmachine:invalid');
+for given = {{'LossFunction', 'rmse'}, {'LossFunction', 'log_density'}, {'Heteroskedastic', true}, {'HeteroskedasticCvs', [false true]}}
+    expectError(@() bartmachine.bartMachineCV(two.X, two.y, two.options{:}, given{1}{:}), 'for regression', 'bartmachine:invalid');
+end
 end
 
 function selection(kind)

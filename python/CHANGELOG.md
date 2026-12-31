@@ -1,10 +1,26 @@
 # Changelog
 
-## 2.3.1 (unreleased)
+## 2.4.0 (unreleased)
 
-The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: every 2.3.x holds the
-engine of 2.3, gives the same results for a given seed and reads and writes R 2.3's model file; the patch number is this package's own.
+The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
+engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
+- Models built in the background, as in R: `wait=False` of `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` returns a `BartMachineBuild` at once. Its
+  `bart_machine_progress` tells how far it is, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
+- R's checks of fitted models, as methods of every kind of model: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (also with functions of one's own as
+  statistics), `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions` and `check_extrapolation`. They give R's numbers for the same seed, in a `ModelCheck` with R's
+  tables as dicts of columns, its text (`print()`) and its plots, drawn with matplotlib or, without it, by the engine. The estimators of `bartmachine.sklearn` have those that fit them.
+- `sparse_covariates_only=True` for `bart_machine_causal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies
+  with a numeric response and many covariates of which few matter; off by default.
+- Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
+  covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
+  the responses at most their predictions (`check_loss`, `PseudoR1`, `share_below`); there are credible but no prediction intervals.
+- `nonparametric_errors=True` of `bart_machine` and `bart_machine_extended`, with `error_prior`, as in R: the errors of a regression are a Dirichlet-process mixture of normals
+  instead of normal. It gives an `ExtendedModel` (`nonparametric_errors`) whose prediction intervals are those of the mixture, with `get_error_density`; its file has a
+  kind of its own (38).
+- `bart_machine_count` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `logit`: multinomial logistic
+  regression. Model files of both, as R's.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary(new_data=, new_y=)` and `summary_values(new_data=, new_y=)`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
@@ -20,6 +36,8 @@ engine of 2.3, gives the same results for a given seed and reads and writes R 2.
   standard deviation of the noise, class probabilities, draws), `predict_class`, `bart_machine_get_sd_posterior`, `get_linear_part`, `get_cutpoints`, `bart_machine_aft_survival`, `trees`, R's `summary()`,
   `bart_machine_save`, `to_bytes` and pickle. An ordered pandas categorical with three or more categories makes an ordinal model in `bart_machine`, as R's
   ordered factor does, and `bart_machine_cv` tunes it (above).
+- The argument `variance_prior_sd` of `bart_machine`, `bart_machine_extended`, `k_fold_cv` and `bart_machine_cv`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `response_transform="log"` of `bart_machine`, `bart_machine_extended`, `bart_machine_cv` and `k_fold_cv`, as in R: a model of log(y) for a response above 0 that predicts on the scale
   of y, as `exp(f(x) + sigma^2 / 2)` averaged over the draws. It is an `ExtendedModel` (`log_response`), and its file has a kind of its own (36).
 - Bayesian causal forests, R's `bart_machine_bcf()`: `bart_machine_bcf`, with given or estimated propensity scores, and `BcfModel` with `estimates`,

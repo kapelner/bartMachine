@@ -8,10 +8,13 @@ function result = kFoldCv(X, y, grid, varargin)
 %     Points       a struct array with the combinations
 %     Predictions  the out-of-fold predictions, rows x points (for classification, probabilities)
 %     Folds        the fold of every row
-%     and the errors, one per point, under R's names. Regression: L1_err, L2_err, rmse, PseudoRsq. Classification: confusion_matrix (3 x 3 x
+%     and the errors, one per point, under R's names. Regression: L1_err, L2_err, rmse, PseudoRsq, or with 'Quantile' check_loss,
+%     PseudoR1 and share_below (see bartPredictForTestData of bartmachine.ExtendedModel). Classification: confusion_matrix (3 x 3 x
 %     points: actual classes in rows, predicted ones in columns, in the order of Classes, the one whose probability is predicted first, and the
 %     shares of errors in the margins), misclassification_error (rounded to 3 decimals as in R), brier_score, log_loss
-%     oos_error    the one to compare: rmse or, for classification, the one of 'LossFunction'
+%                  With 'LossFunction', 'log_density' also log_density, the mean log predictive density of the responses on the scale of y (larger is
+%                  better), and pointwise_log_density, that of every response, rows x points
+%     oos_error    the one to compare: rmse, check_loss or the one of 'LossFunction' (minus log_density)
 %     Best         the number of the point with the smallest oos_error ([] if none is defined)
 %   As in R, a fold's model of a regression has one chain unless 'NumChains' is given. bartmachine.bartMachineCV also builds the model with the best setting.
 %
@@ -21,7 +24,11 @@ function result = kFoldCv(X, y, grid, varargin)
 %   Options, besides those of bartmachine.bartMachine:
 %     'KFolds'  5 by default
 %     'FoldsVec'  the fold, 1, ..., KFolds, of every row; by default at random
-%     'LossFunction'  for classification: 'brier' (the default), 'log' or 'misclassification'; for an ordinal response also 'rps', its default
+%     'LossFunction'  for classification: 'brier' (the default), 'log' or 'misclassification'; for an ordinal response also 'rps', its default.
+%                     For regression 'rmse' (the default) or 'log_density', minus the mean log predictive density, which judges the whole predictive
+%                     distribution and not only the mean; the models of the folds then have other seeds, as in R
+%     'Heteroskedastic'  true for regressions with a noise whose standard deviation depends on the predictors, by a forest of 'NumVarianceTrees' (50)
+%                     trees with the prior 'VariancePriorSd' (1.5), as in bartmachine.bartMachineExtended; Nu and Q have no effect on them
 %     'ProbRuleClass'  the probability above which the class is predicted (0.5)
 %
 %   An ordinal response is an ordinal categorical, or any y with its values from the lowest to the highest as 'Levels'; the options of
@@ -32,7 +39,8 @@ function result = kFoldCv(X, y, grid, varargin)
 %   See also bartmachine.bartMachineCV, bartmachine.bartMachine.
 if nargin < 3 || isempty(grid), grid = struct(); end
 if ~isstruct(grid) || isempty(grid), error('bartmachine:type', 'the grid must be a struct'); end
-own = struct('KFolds', 5, 'FoldsVec', [], 'LossFunction', 'brier', 'ProbRuleClass', 0.5);
+own = struct('KFolds', 5, 'FoldsVec', [], 'LossFunction', 'brier', 'ProbRuleClass', 0.5, 'Heteroskedastic', false, 'NumVarianceTrees', [], ...
+             'VariancePriorSd', []);
 ordinal = bartmachine.internal.isOrdinal(y, varargin);
 if ordinal
     own.LossFunction = 'rps';
@@ -40,6 +48,9 @@ if ordinal
 else
     [columns, numbers, engine, call, classes] = bartmachine.internal.problem(X, y, varargin, own);
 end
+heteroskedastic = ~isempty(call.Heteroskedastic) && logical(call.Heteroskedastic);
+ofNoise = heteroskedastic || ~isempty(call.VariancePriorSd);  % the engine refuses the prior without heteroskedastic models
+if ofNoise && (ordinal || ~isempty(classes)), bartmachine.internal.fail('Heteroskedastic needs a numeric response'); end
 allowed = {'K', 'Q', 'Nu', 'Alpha', 'NumTrees'};
 names = fieldnames(grid);
 points = struct();
@@ -81,7 +92,7 @@ for i = 1:numel(names)
 end
 if ordinal
     a = struct('num_points', numel(points), 'folds', double(call.FoldsVec(:)'), 'num_folds', call.KFolds, ...
-               'loss', bartmachine.internal.choice(call.LossFunction, {'brier', 'log', 'misclassification', 'rps'}, 'LossFunction'));
+               'loss', bartmachine.internal.lossCode(call.LossFunction, true));
     names = fieldnames(given);
     for i = 1:numel(names), a.(['grid_' names{i}]) = given.(names{i}); end
     r = bartmachine.internal.ordinalCall('k_fold_cv', columns, codes, engine, o, a);
@@ -94,14 +105,27 @@ if ordinal
     if isnan(r.best), result.Best = []; end
     return
 end
-r = bartmachine.internal.bartmex('cv', columns, numbers, engine, given, double(call.FoldsVec(:)'), call.KFolds, ...
-                                 bartmachine.internal.choice(call.LossFunction, {'brier', 'log', 'misclassification'}, 'LossFunction'), double(call.ProbRuleClass));
+command = 'cv';
+last = double(call.ProbRuleClass);
+if ofNoise
+    command = 'xcv';
+    last = struct('heteroskedastic', double(heteroskedastic));
+    if ~isempty(call.NumVarianceTrees), last.num_variance_trees = double(call.NumVarianceTrees); end
+    if ~isempty(call.VariancePriorSd), last.variance_prior_sd = double(call.VariancePriorSd); end
+end
+r = bartmachine.internal.bartmex(command, columns, numbers, engine, given, double(call.FoldsVec(:)'), call.KFolds, ...
+                                 bartmachine.internal.lossCode(call.LossFunction, false), last);
 result = struct('Points', {points}, 'Predictions', r.y_hat, 'Folds', r.folds);
 errors = {'L1_err', 'L2_err', 'rmse', 'PseudoRsq'};
+if isfield(r, 'check_loss'), errors = {'check_loss', 'PseudoR1', 'share_below'}; end
 if ~isempty(classes)
     errors = {'misclassification_error', 'brier_score', 'log_loss'};
     result.Classes = classes([2 1]);
     result.confusion_matrix = reshape(r.confusion_matrix, 3, 3, []);
+end
+if isfield(r, 'log_density')
+    errors{end + 1} = 'log_density';
+    result.pointwise_log_density = r.pointwise_log_density;
 end
 for i = 1:numel(errors), result.(errors{i}) = r.(errors{i})'; end
 result.oos_error = r.oos_error';

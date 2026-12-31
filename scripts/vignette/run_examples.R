@@ -4,7 +4,7 @@
 #
 #   Rscript scripts/vignette/run_examples.R <output file> [library]
 #
-# The vignette shortens some outputs, so it is not edited here. Skipped: q("no") and the examples with files of old versions.
+# The vignette shortens some outputs, so it is not edited here. Skipped: q("no"), the examples with files of old versions and the installation of an old version.
 a <- commandArgs(trailingOnly = TRUE)
 if (length(a) > 1) .libPaths(c(a[2], .libPaths()))
 root <- normalizePath(file.path(dirname(sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[1])), "..", ".."))
@@ -25,7 +25,7 @@ skip <- Sys.getenv("SKIP")
 source(file.path(root, "scripts", "vignette", "patch_bartman.R"))
 for (b in seq_along(starts)) {
   code <- lines[seq(starts[b] + 1, ends[b] - 1)]
-  if (any(grepl("old_model|portable\\.rds", code))) next
+  if (any(grepl("old_model|portable\\.rds|install_github", code))) next
   if (nzchar(skip) && any(grepl(skip, code))) next
   if (!grepl("^R> ", code[1])) next  # code of another language (Python, Ruby, ...)
   code <- sub("^(R> |\\+)", "", code)
@@ -42,6 +42,9 @@ for (b in seq_along(starts)) {
     }
   }))[["elapsed"]]
   printed <- printed[!grepl("^Iteration [0-9]+/|^bartMachine (vars|factors|before|after|sigsq|CV try)", printed)]
+  # the other languages' summaries do not have this line yet (ROADMAP.md, "Convergence: what a build shows"), and their vignettes are checked
+  # against this file line by line: take this out when they have it
+  printed <- printed[!grepl("^sampling error of the mean prediction:", printed)]
   writeLines(c(sprintf("##### line %d (%.1f s)%s", starts[b], time, if (identical(trimws(shown), trimws(printed))) " same" else ""), code,
     "----- vignette", shown, "----- now", if (length(printed) > 300) c(printed[1:150], "...", utils::tail(printed, 150)) else printed), out)
   flush(out)

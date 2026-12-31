@@ -13,6 +13,9 @@ public enum MulticlassMethod
 
     /// <summary>The multinomial probit with correlated utilities and their covariance.</summary>
     Probit = 2,
+
+    /// <summary>Multinomial logistic regression (Murray 2021), which takes no drawn k, warm start or dispersed starts.</summary>
+    Logit = 3,
 }
 
 /// <summary>The settings of a <see cref="MulticlassModel"/> besides those of its fits (<see cref="BartOptions"/>). The defaults are the engine's.</summary>
@@ -79,7 +82,7 @@ public sealed unsafe record MulticlassOptions
 /// </summary>
 public sealed unsafe class MulticlassModel : ISavedModel
 {
-    private readonly Native.MulticlassHandle model;
+    internal readonly Native.MulticlassHandle model;
     private readonly string[] labels;
 
     private MulticlassModel(nint handle)
@@ -492,6 +495,7 @@ public sealed unsafe class MulticlassModel : ISavedModel
         {
             MulticlassMethod.Sequential => "sequential",
             MulticlassMethod.Probit => "probit",
+            MulticlassMethod.Logit => "logit",
             _ => "probit_independent",
         };
         var values = new NamedArrays(result);

@@ -179,6 +179,33 @@ final class WrapperTest extends TestCase
         }
     }
 
+    public function testTheSparsePriorForTheCovariatesOnly(): void
+    {
+        self::assertFalse((new WrapperOptions())->sparseCovariatesOnly);
+        $only = new WrapperOptions(sparseCovariatesOnly: true);
+        $file = self::$dir . '/causal_sparse_covariates_only.bart';
+        $expected = file_get_contents($file);
+        foreach ([1, 4] as $threads) {
+            self::assertTrue($expected === self::fit('causal', self::$options, $only, $threads)->toBytes());
+        }
+        self::checkPredictions('causal_sparse_covariates_only', Bart::bartMachineLoad($file), 1);
+        $o = self::$options;
+        $with = static fn (?bool $sparse): Options => new Options(numTrees: $o->numTrees, numBurnIn: $o->numBurnIn, numSamples: $o->numSamples,
+            numChains: $o->numChains, seed: $o->seed, sparse: $sparse);
+        self::assertTrue($expected === self::fit('causal', $with(null), $only, 1)->toBytes()); // sparse need not be given
+        $message = static function (callable $f): string {
+            try {
+                $f();
+            } catch (\InvalidArgumentException $e) {
+                return $e->getMessage();
+            }
+            return 'no error';
+        };
+        self::assertStringContainsString('cannot be combined with sparse = FALSE', $message(static fn () => self::fit('causal', $with(false), $only, 1)));
+        self::assertStringContainsString('of the covariates only', $message(static fn () => self::fit('causal',
+            self::$options->with(covPriorVec: [1.0, 1.0, 1.0]), new WrapperOptions(addedWeights: [1.0, 1.0], sparseCovariatesOnly: true), 1)));
+    }
+
     public static function fits(): array
     {
         $out = [];

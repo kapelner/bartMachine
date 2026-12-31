@@ -85,7 +85,7 @@ for _, p := range must(classifier.Predict(ctx, test)) {
 	check(0 <= p && p <= 1)
 }
 fmt.Println(must(classifier.PredictClass(ctx, test, 0.5)))
-// more than two classes: a multiclass model, rows x classes of probabilities
+// more than two classes: a multiclass model, rows x classes of probabilities, probit (Logit in MulticlassOptions: logistic)
 multi := must(bartmachine.BartMachineMulticlass(ctx, train, level[:150], opts, nil))
 fmt.Println(multi.ClassLabels(), must(multi.Predict(ctx, test)).Row(0))
 used := must(multi.InvestigateVarImportance(bartmachine.CountSplits)) // used.Mean: the share of the splits by feature, used.ByForest: by forest (class) and feature
@@ -283,6 +283,14 @@ unequal := bartmachine.DefaultExtendedOptions() // noise whose standard deviatio
 unequal.Heteroskedastic = true
 sd := must(must(bartmachine.BartMachineExtended(ctx, train, yTrain, opts, unequal)).BartMachineGetSdPosterior(ctx, test)) // rows x draws
 check(sd.Rows == 50)
+ofQuantile := *opts // the 0.9 quantile of y instead of its mean; K is 5 by default here
+ofQuantile.Quantile = 0.9
+q90 := must(bartmachine.BartMachineExtended(ctx, train, yTrain, &ofQuantile, nil))
+check(must(q90.BartPredictForTestData(ctx, test, bartmachine.Values(yTest))).CheckLoss > 0) // instead of the RMSE; no prediction intervals
+free := *opts // errors of any distribution, the same at every x
+free.NonparametricErrors = true
+density := must(must(bartmachine.BartMachineExtended(ctx, train, yTrain, &free, nil)).GetErrorDensity(ctx, nil, 0.95))
+check(len(density.Values("density")) == 201) // at Values("grid"); the prediction intervals are of the same mixture
 ```
 
 ## 13. Bayesian causal forests
@@ -293,4 +301,46 @@ mu.NumTrees, mu.NumBurnIn, mu.Seed = 50, 250, bartmachine.Seed(1)
 forest := must(bartmachine.BartMachineBcf(ctx, all, z, yObs, mu, nil)) // R's bart_machine_bcf
 fmt.Println(must(forest.Summary()), must(forest.SummaryValues()).Get("estimates").Matrix()) // ATE, ATT, ATC by mean, sd, lower, upper
 check(len(must(forest.BcfEffects(ctx, test, nil, 0.95)).Values("cate_mean")) == 50)
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```go
+years, claims := make([]float64, n), make([]float64, n) // the exposure of each row: the time, or the population, that its count is of
+for i := range n {
+	years[i] = 1 + 3*rng.Float64()
+	claims[i] = math.Floor(years[i]*math.Exp(x1[i]+x2[i]) + rng.Float64())
+}
+own := bartmachine.DefaultWrapperOptions()
+own.Family, own.Exposure = bartmachine.NegativeBinomial, years[:150]
+counts := must(bartmachine.BartMachineCount(ctx, train, claims[:150], opts, own))
+ofTen := must(counts.PredictCount(ctx, test, []float64{10}, 0.95, false)) // of a new count over 10 years: mean, lower, upper, pi_lower, ...
+check(ofTen.Values("mean")[0] <= ofTen.Values("pi_upper")[0])
+```
+
+## 15. Is the model any good? R's checks of a fitted model
+
+```go
+ofNew := bartmachine.DefaultCalibrationOptions() // without new data: cross-validation
+ofNew.NewData, ofNew.NewY = test, yTest
+calibration := must(fitChains.CheckCalibration(ctx, train, ofNew)) // a model that is open: section 5
+fmt.Println(calibration) // R's text; small p-values: the prediction intervals are wrong
+densityOfNew := bartmachine.DefaultLogPredictiveDensityOptions()
+densityOfNew.NewData, densityOfNew.NewY = test, yTest
+fmt.Println(must(fitChains.LogPredictiveDensity(ctx, train, densityOfNew))) // to compare models: larger is better
+ownStatistics := bartmachine.DefaultPosteriorPredictiveOptions()
+ownStatistics.Statistics = []bartmachine.Statistic{{Statistic: "mean"}, {Name: "largest", Function: func(y []float64) float64 { return slices.Max(y) }}}
+fmt.Println(must(fitChains.CheckPosteriorPredictive(ctx, train, ownStatistics)))
+where := bartmachine.DefaultSystematicErrorRegionsOptions()
+where.NewData, where.NewY = test, yTest
+fmt.Println(must(fitChains.CheckSystematicErrorRegions(ctx, train, where)))
+fmt.Println(must(fitChains.CheckExtrapolation(ctx, train, test, nil)).Table.Dissimilarity) // Flagged: rows unlike the training data
+events := bartmachine.DefaultSurvivalPredictionsOptions()
+events.NewData, events.NewTime, events.NewEvent = all, obsTime, event // better: data not used for the fit
+fmt.Println(must(survival.CheckSurvivalPredictions(ctx, all, events)))
+assumptions := bartmachine.DefaultCausalAssumptionsOptions()
+assumptions.Propensity = "model"
+ofEffects := must(causal.CheckCausalAssumptions(ctx, all, assumptions))
+fmt.Println(ofEffects) // overlap, balance, sensitivity to an unobserved confounder
+check(calibration.Figure != nil && ofEffects.Figures.Balance != nil) // R's plots, as Figure
 ```

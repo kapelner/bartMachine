@@ -1,0 +1,75 @@
+== r_cpu and forestfires, paired over the splits
+real-r_cpu 50 0.30 RMSE 1.069 (0.045) median 1.070; ln -372.4 (133.4) median -83.2
+real-r_cpu 50 0.50 RMSE 1.122 (0.082) median 1.143; ln -539.3 (300.9) median -47.5
+real-r_cpu 50 0.75 RMSE 1.178 (0.076) median 1.147; ln -316.9 (133.5) median -37.4
+real-r_cpu 50 1.00 RMSE 1.176 (0.157) median 1.087; ln -76.6 (41.1) median -15.3
+real-r_cpu 50 2.00 RMSE 0.884 (0.114) median 0.977; ln 18.9 (5.6) median 19.4
+real-r_cpu 200 0.30 RMSE 0.836 (0.244) median 0.916; ln -621.2 (255.6) median -125.3
+real-r_cpu 200 0.50 RMSE 0.843 (0.296) median 0.859; ln -1370.2 (566.7) median -63.4
+real-r_cpu 200 0.75 RMSE 0.813 (0.285) median 0.978; ln -1871.6 (797.1) median -763.7
+real-r_cpu 200 1.00 RMSE 0.682 (0.327) median 0.884; ln -32.4 (11.3) median -24.1
+real-r_cpu 200 2.00 RMSE 0.685 (0.327) median 0.975; ln -5.2 (4.0) median -10.9
+real-r_forestfires 50 0.30 RMSE 0.967 (0.009) median 0.969; ln -75.4 (122.8) median -43.3
+real-r_forestfires 50 0.50 RMSE 0.981 (0.006) median 0.989; ln -20.8 (79.4) median -21.0
+real-r_forestfires 50 0.75 RMSE 0.996 (0.004) median 0.998; ln 21.3 (59.6) median -10.4
+real-r_forestfires 50 1.00 RMSE 0.995 (0.004) median 0.998; ln 12.2 (38.7) median -11.6
+real-r_forestfires 50 2.00 RMSE 0.994 (0.004) median 0.997; ln 43.7 (41.1) median 4.2
+real-r_forestfires 200 0.30 RMSE 0.983 (0.014) median 0.983; ln -110.2 (89.8) median -48.2
+real-r_forestfires 200 0.50 RMSE 0.975 (0.013) median 0.990; ln -53.3 (43.1) median -23.0
+real-r_forestfires 200 0.75 RMSE 0.998 (0.007) median 0.997; ln -38.7 (21.8) median -12.8
+real-r_forestfires 200 1.00 RMSE 1.001 (0.004) median 0.998; ln -42.6 (27.0) median -7.0
+real-r_forestfires 200 2.00 RMSE 1.007 (0.006) median 1.000; ln -2.6 (8.6) median -4.2
+== splits whose mean log density (x 100) is 300 or more below the constant variance's
+50 0.3 2 : real-ctr23_brazilian_houses 1, real-r_cpu 1 
+50 0.5 2 : real-ctr23_brazilian_houses 1, real-r_cpu 1 
+50 0.75 2 : real-ctr23_brazilian_houses 1, real-r_cpu 1 
+50 1 2 : real-ctr23_brazilian_houses 1, real-r_forestfires 1 
+50 1.5 4 : real-ctr23_solar_flare 3, real-r_forestfires 1 
+50 2 11 : real-ctr23_solar_flare 8, real-r_forestfires 1, real-r_wine_red 2 
+200 0.3 1 : real-ctr23_brazilian_houses 1 
+200 0.5 1 : real-ctr23_brazilian_houses 1 
+200 0.75 2 : real-ctr23_brazilian_houses 1, real-r_cpu 1 
+200 1 2 : real-ctr23_brazilian_houses 1, real-r_forestfires 1 
+200 1.5 2 : real-ctr23_solar_flare 2 
+200 2 8 : real-ctr23_solar_flare 8 
+== and 300 above
+0.3 5 : real-r_cpu 3, real-r_forestfires 2 
+0.75 5 : real-r_cpu 3, real-r_forestfires 2 
+1.5 5 : real-r_cpu 3, real-r_forestfires 2 
+== by problem: medians, trimmed 10%, shares
+choice 50 const | all: ln median -10.86 trimmed -15.86 higher in 8 of 28; RMSE median 0.997 lower in 16 | real: ln median -12.10 trimmed -40.55 higher in 0 of 10; RMSE median 0.990 lower in 6 
+choice 50 0.3 | all: ln median -4.94 trimmed -7.87 higher in 6 of 28; RMSE median 0.994 lower in 19 | real: ln median -12.76 trimmed -21.00 higher in 0 of 10; RMSE median 0.996 lower in 6 
+choice 50 0.5 | all: ln median -2.61 trimmed -3.51 higher in 9 of 28; RMSE median 0.990 lower in 22 | real: ln median -7.75 trimmed -9.26 higher in 0 of 10; RMSE median 0.992 lower in 8 
+choice 50 0.75 | all: ln median -0.30 trimmed -1.13 higher in 12 of 28; RMSE median 0.990 lower in 22 | real: ln median -4.44 trimmed -4.11 higher in 3 of 10; RMSE median 0.994 lower in 6 
+choice 50 1 | all: ln median -0.16 trimmed -0.40 higher in 11 of 28; RMSE median 0.997 lower in 21 | real: ln median -1.71 trimmed -2.10 higher in 2 of 10; RMSE median 0.999 lower in 7 
+choice 50 2 | all: ln median -0.28 trimmed -0.23 higher in 11 of 28; RMSE median 1.002 lower in 8 | real: ln median -0.34 trimmed 2.32 higher in 4 of 10; RMSE median 1.003 lower in 2 
+choice 200 const | all: ln median -14.63 trimmed -17.56 higher in 7 of 28; RMSE median 0.991 lower in 18 | real: ln median -17.45 trimmed -44.01 higher in 0 of 10; RMSE median 0.990 lower in 7 
+choice 200 0.3 | all: ln median -2.78 trimmed -6.71 higher in 9 of 28; RMSE median 0.984 lower in 24 | real: ln median -13.99 trimmed -25.13 higher in 1 of 10; RMSE median 0.987 lower in 8 
+choice 200 0.5 | all: ln median -1.05 trimmed -2.32 higher in 12 of 28; RMSE median 0.980 lower in 26 | real: ln median -6.34 trimmed -12.66 higher in 1 of 10; RMSE median 0.987 lower in 8 
+choice 200 0.75 | all: ln median -0.15 trimmed -0.31 higher in 14 of 28; RMSE median 0.991 lower in 26 | real: ln median -3.19 trimmed -7.61 higher in 3 of 10; RMSE median 0.996 lower in 8 
+choice 200 1 | all: ln median 0.69 trimmed 0.48 higher in 19 of 28; RMSE median 0.988 lower in 25 | real: ln median -0.74 trimmed -5.12 higher in 3 of 10; RMSE median 0.997 lower in 7 
+choice 200 2 | all: ln median -0.94 trimmed -1.35 higher in 8 of 28; RMSE median 1.005 lower in 7 | real: ln median 0.10 trimmed -0.69 higher in 6 of 10; RMSE median 1.003 lower in 4 
+confirm 50 const | all: ln median -8.21 trimmed -12.06 higher in 9 of 50; RMSE median 0.984 lower in 34 | real: ln median -10.69 trimmed -20.24 higher in 2 of 32; RMSE median 0.970 lower in 24 
+confirm 50 0.3 | all: ln median -4.91 trimmed -4.58 higher in 10 of 50; RMSE median 0.985 lower in 40 | real: ln median -5.69 trimmed -6.76 higher in 3 of 32; RMSE median 0.979 lower in 29 
+confirm 50 0.5 | all: ln median -2.13 trimmed -2.23 higher in 13 of 50; RMSE median 0.987 lower in 40 | real: ln median -3.20 trimmed -3.39 higher in 4 of 32; RMSE median 0.984 lower in 29 
+confirm 50 0.75 | all: ln median -0.92 trimmed -1.08 higher in 18 of 50; RMSE median 0.991 lower in 43 | real: ln median -1.75 trimmed -1.95 higher in 6 of 32; RMSE median 0.989 lower in 30 
+confirm 50 1 | all: ln median -0.23 trimmed -0.42 higher in 18 of 50; RMSE median 0.993 lower in 42 | real: ln median -0.67 trimmed -0.91 higher in 7 of 32; RMSE median 0.990 lower in 28 
+confirm 50 2 | all: ln median 0.16 trimmed 0.15 higher in 29 of 50; RMSE median 1.005 lower in 12 | real: ln median 0.52 trimmed 0.58 higher in 24 of 32; RMSE median 1.005 lower in 10 
+confirm 200 const | all: ln median -8.45 trimmed -12.12 higher in 11 of 50; RMSE median 0.989 lower in 35 | real: ln median -11.69 trimmed -20.43 higher in 3 of 32; RMSE median 0.985 lower in 25 
+confirm 200 0.3 | all: ln median -4.39 trimmed -4.42 higher in 11 of 50; RMSE median 0.981 lower in 45 | real: ln median -5.52 trimmed -7.06 higher in 3 of 32; RMSE median 0.978 lower in 28 
+confirm 200 0.5 | all: ln median -1.78 trimmed -1.96 higher in 15 of 50; RMSE median 0.984 lower in 47 | real: ln median -3.28 trimmed -3.60 higher in 3 of 32; RMSE median 0.985 lower in 29 
+confirm 200 0.75 | all: ln median -0.80 trimmed -0.80 higher in 18 of 50; RMSE median 0.985 lower in 46 | real: ln median -1.66 trimmed -1.86 higher in 4 of 32; RMSE median 0.987 lower in 28 
+confirm 200 1 | all: ln median -0.13 trimmed -0.13 higher in 25 of 50; RMSE median 0.991 lower in 45 | real: ln median -0.76 trimmed -0.81 higher in 10 of 32; RMSE median 0.992 lower in 27 
+confirm 200 2 | all: ln median -0.13 trimmed -0.07 higher in 23 of 50; RMSE median 1.006 lower in 7 | real: ln median 0.45 trimmed 0.48 higher in 21 of 32; RMSE median 1.005 lower in 6 
+both 50 const | all: ln median -9.60 trimmed -13.53 higher in 17 of 78; RMSE median 0.986 lower in 50 | real: ln median -10.99 trimmed -22.23 higher in 2 of 42; RMSE median 0.982 lower in 30 
+both 50 0.3 | all: ln median -4.91 trimmed -5.61 higher in 16 of 78; RMSE median 0.988 lower in 59 | real: ln median -6.53 trimmed -8.65 higher in 3 of 42; RMSE median 0.981 lower in 35 
+both 50 0.5 | all: ln median -2.29 trimmed -2.60 higher in 22 of 78; RMSE median 0.988 lower in 62 | real: ln median -3.64 trimmed -4.52 higher in 4 of 42; RMSE median 0.986 lower in 37 
+both 50 0.75 | all: ln median -0.72 trimmed -1.08 higher in 30 of 78; RMSE median 0.990 lower in 65 | real: ln median -2.28 trimmed -2.38 higher in 9 of 42; RMSE median 0.990 lower in 36 
+both 50 1 | all: ln median -0.23 trimmed -0.40 higher in 29 of 78; RMSE median 0.995 lower in 63 | real: ln median -0.77 trimmed -1.11 higher in 9 of 42; RMSE median 0.993 lower in 35 
+both 50 2 | all: ln median 0.04 trimmed 0.01 higher in 40 of 78; RMSE median 1.004 lower in 20 | real: ln median 0.47 trimmed 0.57 higher in 28 of 42; RMSE median 1.003 lower in 12 
+both 200 const | all: ln median -9.01 trimmed -14.09 higher in 18 of 78; RMSE median 0.989 lower in 53 | real: ln median -12.56 trimmed -22.92 higher in 3 of 42; RMSE median 0.985 lower in 32 
+both 200 0.3 | all: ln median -3.88 trimmed -5.10 higher in 20 of 78; RMSE median 0.984 lower in 69 | real: ln median -6.58 trimmed -8.83 higher in 4 of 42; RMSE median 0.980 lower in 36 
+both 200 0.5 | all: ln median -1.78 trimmed -1.97 higher in 27 of 78; RMSE median 0.982 lower in 73 | real: ln median -3.68 trimmed -4.53 higher in 4 of 42; RMSE median 0.985 lower in 37 
+both 200 0.75 | all: ln median -0.69 trimmed -0.55 higher in 32 of 78; RMSE median 0.987 lower in 72 | real: ln median -1.74 trimmed -2.16 higher in 7 of 42; RMSE median 0.991 lower in 36 
+both 200 1 | all: ln median 0.19 trimmed 0.15 higher in 44 of 78; RMSE median 0.990 lower in 70 | real: ln median -0.74 trimmed -0.96 higher in 13 of 42; RMSE median 0.992 lower in 34 
+both 200 2 | all: ln median -0.27 trimmed -0.49 higher in 31 of 78; RMSE median 1.005 lower in 14 | real: ln median 0.30 trimmed 0.33 higher in 27 of 42; RMSE median 1.005 lower in 10 

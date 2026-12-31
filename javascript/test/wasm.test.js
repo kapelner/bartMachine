@@ -1,4 +1,5 @@
 // The WebAssembly build, which is made for browsers, run here in Node. It is skipped if wasm/ was not built (npm run build:wasm).
+import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";
 
@@ -9,8 +10,12 @@ import { multiclassSuite } from "./multiclass.js";
 import { diagnosticsSuite } from "./diagnostics.js";
 import { studiesSuite } from "./studies.js";
 import { extendedSuite } from "./extended.js";
+import { quantileSuite } from "./quantile.js";
 import { checksSuite } from "./checks.js";
+import { nonparametricErrorsSuite } from "./nonparametric_errors.js";
 import { ordinalSuite } from "./ordinal.js";
+import { logLinearSuite } from "./log_linear.js";
+import { modelChecksSuite } from "./model_checks.js";
 
 if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   const bart = await import("../lib/browser.js");
@@ -21,8 +26,18 @@ if (existsSync(new URL("../wasm/bartmachine.mjs", import.meta.url))) {
   diagnosticsSuite("wasm", bart, { threaded: false });
   studiesSuite("wasm", bart, { threaded: false });
   extendedSuite("wasm", bart, { threaded: false });
+  quantileSuite("wasm", bart, { threaded: false });
   checksSuite("wasm", bart);
   ordinalSuite("wasm", bart);
+  nonparametricErrorsSuite("wasm", bart, { threaded: false });
+  logLinearSuite("wasm", bart);
+  test("wasm: no models in the background, as there are no threads", async () => {
+    const refusal = { name: "BartError", code: "FAILED", message: /Web Worker/ };
+    await assert.rejects(bart.bartMachine([[1], [2]], [1, 2], { wait: false }), refusal);
+    await assert.rejects(bart.bartMachineExtended([[1], [2]], [1, 2], { heteroskedastic: true, wait: false }), refusal);
+    await assert.rejects(bart.bartMachineOrdinal([[1], [2], [3]], [1, 2, 3], [1, 2, 3], { wait: false }), refusal);
+  });
+  modelChecksSuite("wasm", bart, { threaded: false });
 } else {
   test("wasm", { skip: "wasm/ was not built" }, () => {});
 }

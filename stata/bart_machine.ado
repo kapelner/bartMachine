@@ -1,4 +1,4 @@
-*! version 2.3.1-beta  22dec2026  bartMachine for Stata: Bayesian additive regression trees
+*! version 2.4.0-beta  22dec2026  bartMachine for Stata: Bayesian additive regression trees
 *! BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bart_machine, eclass
@@ -68,6 +68,11 @@ program define bart_machine, eclass
     plugin call _bartmachine_plugin, finish
     if "`bm_rc'" != "0" {
         exit `bm_rc'
+    }
+    if "`bm_building'" == "1" {
+        * the option nowait: there is no model yet, which bart_machine_wait posts
+        ereturn clear
+        exit
     }
 
     ereturn post, esample(`touse') obs(`bm_n')

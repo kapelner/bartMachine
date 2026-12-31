@@ -4,8 +4,6 @@ module BartMachine
   # {BartMachine.var_selection_by_permute} and {BartMachine.var_selection_by_permute_cv} in the Hash of the options of the models: `levels`, the values of y from the
   # lowest to the highest, which every ordinal response needs, and `ordinal_link`, `linear_covariates` and `random_intercepts`.
   ORDINAL_OPTIONS = %i[levels ordinal_link linear_covariates random_intercepts].freeze
-  # The losses of an ordinal response, by their codes. "rps", the ranked probability score, is the default: the sum over the cutpoints of the Brier scores of P(y <= level)
-  ORDINAL_LOSSES = (LOSSES + %w[rps]).freeze
 
   # An ordinal response with its data and options, as the compiled part takes them
   OrdinalProblem = Struct.new(:table, :codes, :given, :extended, :levels) do
@@ -56,7 +54,7 @@ module BartMachine
 
     def ordinal_k_fold_cv(problem, points, columns, k_folds, folds_vec, loss_function, num_threads, progress)
       arguments = { "num_points" => points.size, "folds" => engine_folds(folds_vec, k_folds), "num_folds" => k_folds,
-                    "loss" => code_of(loss_function || "rps", ORDINAL_LOSSES, "loss_function"), **columns.transform_keys { |name| "grid_#{name}" } }
+                    "loss" => code_of(loss_function || "rps", LOSSES, "loss_function"), **columns.transform_keys { |name| "grid_#{name}" } }
       _, results = ordinal_function(problem, "k_fold_cv", arguments, num_threads, progress)
       size = problem.levels.size
       errors = results.slice("misclassification_error", "ranked_probability_score", "brier_score", "log_loss")

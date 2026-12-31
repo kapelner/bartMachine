@@ -12,6 +12,7 @@ for (i in 1 : 500){
 #' @param num_cores Number of cores to use. With a \code{seed} (see \code{\link{bartMachine}}), model construction is reproducible for
 #'   a given number of cores, but by default the results differ between numbers of cores, as each core runs its own Gibbs chain.
 #'   Set \code{num_chains} in \code{\link{bartMachine}} to get the same results whatever the number of cores.
+#'   A package that was compiled without OpenMP, as on macOS without extra steps, uses one core whatever is set (see \code{\link{bart_machine_build_info}}); the default number of chains still follows this setting.
 #'   In the processes of \code{parallel::mclapply} every function uses one core whatever is set here. In workers that start R anew (\code{parallel::makeCluster}, the multisession plan of the package
 #'   future) one core is the default; if you set more there, the workers together use as many as their number times this one.
 #' @param verbose If TRUE, prints the updated core count. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).
@@ -37,8 +38,17 @@ set_bart_machine_num_cores = function(num_cores, verbose = getOption("bartMachin
 
 	assign("BART_NUM_CORES", num_cores, bartMachine_globals)
 	if (verbose){
-		cat("bartMachine now using", num_cores, "cores.\n")
+		if (cores_in_use(num_cores) == num_cores){
+			cat("bartMachine now using", num_cores, "cores.\n")
+		} else {
+			cat("bartMachine was compiled without OpenMP and uses one core. By default a model has", num_cores, "chains now.\n")
+		}
 	}
+}
+
+##private: the number of cores that the engine works on when num_cores are set: one if it was compiled without OpenMP. For what tells the user only
+cores_in_use = function(num_cores){
+	if (bart_machine_build_info()$openmp) num_cores else 1L
 }
 
 #' Predict on a GPU

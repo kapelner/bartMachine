@@ -11,6 +11,9 @@ a change, from setup to pull request, is in [`CONTRIBUTING.md`](CONTRIBUTING.md)
 - **One release line per checkout.** This checkout follows the line under development. Work on an older line (1.4.x, the last
   Java release) goes in its own worktree, from its tag or commit, never by switching this checkout.
 - **Never stage, commit or revert files you did not change.** Stage by name, never `git add -A`. Commit or push only when asked.
+- **Merge locally.** A finished branch is merged into the release branch (such as `v2.4.0`) in the main checkout
+  (`git -C <main checkout> merge <branch>`), one session at a time and with a clean working tree. Only that checkout pushes the
+  release branch, and only when the maintainer asks. Worktrees push only their own branch, for example to test it on GitHub.
 - **Turn the hooks on once per clone**: `git config core.hooksPath scripts`. `pre-push` runs the static checks and the tests
   against a private install; `post-merge` and `post-rewrite` refresh the graft index after pulls. No hook reinstalls the package.
 
@@ -50,9 +53,10 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
 | `scripts/dev/run sanitize [address\|thread]`, `fuzz [SECONDS]` | the engine under sanitizers, the fuzz harnesses (clang) |
 | `scripts/dev/run check` | `R CMD check --as-cran` on a copy, vignette included |
 | `scripts/dev/run bit-identity BEFORE AFTER` | same seeded fits in two versions (a commit, or `tree`), compared with `identical()` |
-| `scripts/dev/run test-lang LANG\|all` | a language's package tests (or all 13), as CI runs them, from a copy; missing toolchains are skipped |
+| `scripts/dev/run test-lang LANG\|all` | a language's package tests (or all 13) on this machine, from a copy; missing toolchains are skipped. Only for what GitHub does not run ("Tests" below) |
 | `scripts/dev/run calibration-smoke`, `revdep-direct OUT.rds`, `bench`, `llms-txt DIR`, `skill-recipes`, `mcp-test` | as named |
 | `scripts/dev/run vignettes LANG\|all` | every language's vignette end to end, as CI runs them, numbers compared with R's (`scripts/dev/vignettes.sh`) |
+| `scripts/dev/run clean-tmp [--delete] [--hours N]` | list or delete idle folders with automatic temp names in `/tmp` (in memory here); never a folder that somebody named or that is in use |
 | `scripts/dev/compute_slot.sh [--threads N] CMD...` | run CMD holding a machine-wide compute slot |
 | `scripts/dev/run_copy.sh PARENT SCRIPT [ARGS]` | run a long job from a copy of its script, in a new run directory with its provenance |
 | `scripts/dev/claims [PATH...]` | the current claims, or who claims PATH |
@@ -103,7 +107,10 @@ Use these instead of calling `R CMD INSTALL`, `cmake` or `testthat` by hand. Eac
   fails a test. `NOT_CRAN=true` runs the full suite; `N_TEST`, `P_TEST`, `N_CLASS_TEST` and `P_CLASS_TEST` change the size of
   the test data.
 - C++: `scripts/dev/run test-cpp`. Run `sanitize` and `checks` before handing back an engine change.
-- The other languages: `scripts/dev/run test-lang LANG` (or `all`). Every engine change reaches all 13 packages: see
+- The other languages: on GitHub, not on this machine, whose two compute slots are needed for other work. Push your branch (when asked or allowed to push) and start
+  the workflow by hand: `gh workflow run languages.yml --ref BRANCH -f languages="python go"` (without `-f`: all 13 and the C interface), then `gh run list
+  --workflow languages.yml --branch BRANCH`. It also starts by itself on pushes to `master` and `v*`. Locally only what GitHub does not run: the recipes of `skills/`,
+  real Stata, and one quick test file while you work on it. Every engine change reaches all 13 packages: see
   "Engine changes and the bindings" below.
 - Whether the sampler draws from the right posterior: `calibration/stationarity/exact_check.R`.
 
@@ -136,7 +143,7 @@ to the engine, the C or C++ interface or the model file:
   `R/tests/testthat/fixtures/make_reference_kinds.R`, whose copies R's tests read.
 - A change to the engine's version (`R/DESCRIPTION`) is copied to every manifest by `scripts/sync_version.py`
   (`checks` fails until then).
-- Run `scripts/dev/run test-lang all` before handing the change back, and say which languages were skipped.
+- Have all languages pass on GitHub (`gh workflow run languages.yml --ref BRANCH`) before handing the change back, and give the number of the run.
 
 ## Shared documents
 

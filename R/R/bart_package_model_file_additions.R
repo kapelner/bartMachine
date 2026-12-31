@@ -66,6 +66,8 @@ stored_additions = function(object){
 		numbers = c(augmented_numbers(augmented), list(num_variance_trees = as.numeric(additions$num_variance_trees),
 			prob_rule_class = if (is.null(object$prob_rule_class)) 0.5 else object$prob_rule_class,
 			censored = as.numeric(!is.null(additions$upper) || isTRUE(additions$censored))),
+			#the prior of the variance forest if it is not the default, whose files keep their bytes
+			if (isTRUE(additions$heteroskedastic) && variance_prior_sd_of(additions) != DEFAULT_VARIANCE_PRIOR_SD) list(variance_prior_sd = as.numeric(additions$variance_prior_sd)),
 			#the cloglog link of an ordinal model (2.3.0d); absent for the probit link, whose files keep their bytes
 			if (!is.null(augmented$ordinal_link)) list(ordinal_link = as.numeric(augmented$ordinal_link)),
 			if (!is.null(augmented$quantile)) c(list(quantile = as.numeric(augmented$quantile)), if (!is.null(object$k)) list(k = as.numeric(object$k))),
@@ -98,6 +100,9 @@ loaded_additions = function(model, prob_rule_class){
 		censored = isTRUE(numbers$censored == 1))
 	if (model$kind == MODEL_KINDS[["log_response"]]){
 		description$response_transform = "log"
+	}
+	if (augmented$heteroskedastic){
+		description$variance_prior_sd = variance_prior_sd_of(numbers)
 	}
 	if (!is.null(numbers$ordinal_link)){
 		augmented$ordinal_link = as.integer(numbers$ordinal_link)

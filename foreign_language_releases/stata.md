@@ -29,8 +29,8 @@ commit, with a clean `git status`.
 
    ```sh
    git status --short            # must print nothing
-   git tag -a stata-v2.3.0-beta -m "bartmachine 2.3.0-beta for Stata, run in StataNow 19.5 MP on Linux"
-   git push origin stata-v2.3.0-beta
+   git tag -a stata-v2.4.0-beta -m "bartmachine 2.4.0-beta for Stata, run in StataNow 19.5 MP on Linux"
+   git push origin stata-v2.4.0-beta
    ```
 
    The workflow runs again and, as it was started by a tag, puts the folder on the branch `stata-net` (one commit, the latest release only) and, as a
@@ -43,9 +43,9 @@ commit, with a clean `git status`.
 ### SSC (later)
 
 7. The tests pass in Stata 19.5 on Linux and on Windows (see "A. Runs in Stata"); repeat them if the package changed, and fix what they show, as further
-   betas. Then drop "beta": version `2.3.0`, written into the files as in step 1, committed, and the script run
+   betas. Then drop "beta": version `2.4.0`, written into the files as in step 1, committed, and the script run
    again. Stata 14 to 18 and macOS are not required: the package says that they are untested.
-8. Tag `stata-v2.3.0` and check the raw URLs as in steps 3 and 4.
+8. Tag `stata-v2.4.0` and check the raw URLs as in steps 3 and 4.
 9. E-mail `temp_install/stata/out/bartmachine.zip` to SSC's maintainer, marked as **new** (later **revised**), with the package name, title
    line and description, and ask for one plugin per platform (see "B. The e-mail to SSC's maintainer").
 10. When the maintainer writes that the archive was updated, check `ssc describe bartmachine`, `ssc install bartmachine` and `ssc new`, then
@@ -68,7 +68,7 @@ Notes for the maintainer. Package: `stata/` in kapelner/bartMachine: `bart_machi
 
 The project has one Stata, StataNow 19.5 on Linux and Windows, where all tests pass. The release has two parts:
 
-- **Part 1, now:** a beta, version `2.3.0-beta`, installed with `net install` from GitHub, announced on Statalist as run in one Stata only (19.5 MP on
+- **Part 1, now:** a beta, version `2.4.0-beta`, installed with `net install` from GitHub, announced on Statalist as run in one Stata only (19.5 MP on
   Linux and Windows).
 - **Part 2, later:** the submission to SSC, and then a Stata Journal article.
 
@@ -121,7 +121,7 @@ Neither exists. `net install` reads whatever is at the URL: the branch `stata-ne
 
 #### The version, `stata.toc` and `bartmachine.pkg`
 
-The `*! version 2.3.0-beta  18dec2026` first line of an ado-file is a convention that `which` shows (not checked). The format of the two
+The `*! version 2.4.0-beta  18dec2026` first line of an ado-file is a convention that `which` shows (not checked). The format of the two
 files ([help usersite](https://www.stata.com/help.cgi?usersite)): in `stata.toc`, a `v` version line, the first `d` line the title, further
 `d` lines text, and `p pkgname description`, one line per package; in `bartmachine.pkg`, `d` lines of description and one `f` line per file.
 Files with an installable suffix such as `.ado`, `.sthlp`, `.plugin` go to the ado path; other files such as an example `.do` or `.dta` are
@@ -129,14 +129,14 @@ ancillary and are fetched with `net get`. The files in `stata/` follow this; a m
 
 ```text
 v 3
-d bartMachine: Bayesian additive regression trees for Stata (2.3.0-beta)
+d bartMachine: Bayesian additive regression trees for Stata (2.4.0-beta)
 d BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS. Reports: https://github.com/kapelner/bartMachine/issues
-p bartmachine Bayesian additive regression trees (BART), with the engine of bartMachine. Version 2.3.0-beta
+p bartmachine Bayesian additive regression trees (BART), with the engine of bartMachine. Version 2.4.0-beta
 ```
 
 ```text
 v 3
-d bartmachine. Bayesian additive regression trees (BART). Version 2.3.0-beta
+d bartmachine. Bayesian additive regression trees (BART). Version 2.4.0-beta
 d BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS. Reports: https://github.com/kapelner/bartMachine/issues
 d Requires Stata 14.1 or later
 d Distribution-Date: 20261218
@@ -198,7 +198,7 @@ Nobody reviews a `net install` from GitHub, and the authors have run this beta i
 
 #### Later beta versions and withdrawing a bad one
 
-- A new beta: new version (`2.3.0-beta.2` or `2.3.1-beta`), a new `Distribution-Date`, the script, a new tag, the checks of step 4, and a
+- A new beta: new version (`2.4.0-beta.2` or `2.4.1-beta`), a new `Distribution-Date`, the script, a new tag, the checks of step 4, and a
   reply in the Statalist thread with the new install line.
 - Users update with `ado update bartmachine, update` or by repeating `net install ..., replace`, and restart Stata: the plugin in memory stays that of
   before (the commands say so).
@@ -245,7 +245,7 @@ ssc type bart_machine.ado
 ```
 
 Fix what the runs show, release the fixes as further betas (Part 1), and repeat until the tests pass on Windows and Linux. Then drop "beta":
-version `2.3.0`, and update the sentence on what was tried in `stata.toc`, `bartmachine.pkg`, `bartmachine_example.do` and `stata/TESTED.md`; it keeps
+version `2.4.0`, and update the sentence on what was tried in `stata.toc`, `bartmachine.pkg`, `bartmachine_example.do` and `stata/TESTED.md`; it keeps
 saying that Stata 14 to 18 and macOS are untested.
 
 #### B. The e-mail to SSC's maintainer

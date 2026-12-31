@@ -144,7 +144,8 @@ test_that("without test data one line says how to get the held-out error", {
   expect_match(hint(m), "summary(model, new_data = , new_y = ), or k_fold_cv()", fixed = TRUE)
   expect_false(any(grepl("held_out", names(summary(m, verbose = FALSE)))))
   #what k_fold_cv() does not support
-  expect_no_match(hint(cov_fit(s$X, s$y, heteroskedastic = TRUE)), "k_fold_cv")
+  expect_no_match(hint(cov_fit(s$X, s$y, linear_covariates = names(s$X)[1])), "k_fold_cv")
+  expect_match(hint(cov_fit(s$X, s$y, heteroskedastic = TRUE)), "k_fold_cv")
 })
 
 test_that("bad or unusable test data are errors", {
@@ -220,13 +221,62 @@ test_that("the diagnostics name k_fold_cv() only for models that it supports", {
   test_data_only <- list(advice = "  compare settings by their held-out error (test data), not by R-hat.", k_fold_cv = FALSE)
   expect_identical(said(s$X, s$y, linear_covariates = names(s$X)[1]), test_data_only)
   expect_identical(said(group, s$y, random_intercepts = "g"), test_data_only)
-  expect_identical(said(s$X, s$y, heteroskedastic = TRUE), test_data_only)
-  expect_error(k_fold_cv(s$X, s$y, heteroskedastic = TRUE), "Cross-validation does not support")
+  expect_error(k_fold_cv(group, s$y, random_intercepts = "g"), "Cross-validation does not support")
   level <- cut(s$y, 3, labels = c("low", "mid", "high"), ordered_result = TRUE)
   both <- list(advice = "  compare settings by their held-out error (k_fold_cv() or test data), not by R-hat.", k_fold_cv = TRUE)
   for (y in list(s$y, level)) {
     expect_identical(said(s$X, y), both)
   }
+  expect_identical(said(s$X, s$y, heteroskedastic = TRUE), both)
   #k_fold_cv() takes ordinal models with these additions
   expect_identical(said(group, level, linear_covariates = names(s$X)[1], random_intercepts = "g"), both)
+})
+
+test_that("summary() has the sampling error of the mean prediction, from the variance between the chains", {
+  set.seed(4)
+  n <- 80
+  X <- data.frame(matrix(runif(n * 3), ncol = 3))
+  y <- 4 * X[, 1] + rnorm(n, sd = 0.3)
+  build <- function(y, ...) bartMachine(X, y, num_trees = 15, num_burn_in = 30, seed = 2, verbose = FALSE, ...)
+  # directly: the chains and draws of each that R-hat compares; y is the response that the draws belong to
+  direct <- function(m, y, draws_per_chain, chains, share = draws_per_chain) {
+    rows <- unique(round(seq(1, n, length.out = 50)))
+    draws <- bart_machine_get_posterior(m, X[rows, , drop = FALSE], verbose = FALSE)$y_hat_posterior_samples
+    means <- sapply(seq_len(chains), function(k) rowMeans(draws[, (k - 1) * share + seq_len(draws_per_chain)]))
+    mean(apply(means, 1, var)) / chains / var(y)
+  }
+  label <- factor(ifelse(y > 2, "a", "b"))
+  cases <- list(
+    list(build(y, num_samples = 90, num_chains = 3), direct = function(m) direct(m, y, 30, 3)),
+    list(build(y, num_samples = 50, num_chains = 3), direct = function(m) direct(m, y, 16, 3, share = 17)), # 17, 17 and 16
+    list(build(y, num_samples = 17, num_chains = 4), direct = function(m) direct(m, y, 5, 3)),              # 5, 5, 5 and 2: without the last
+    list(build(label, num_samples = 60, num_chains = 2), direct = function(m) direct(m, as.numeric(label == "a"), 30, 2)),
+    list(build(y, num_samples = 60, num_chains = 2, heteroskedastic = TRUE), direct = function(m) direct(m, y, 30, 2)),
+    list(build(y, num_samples = 60, num_chains = 2, quantile = 0.7), direct = function(m) direct(m, y, 30, 2)),
+    list(build(y, num_samples = 60, num_chains = 2, soft_splits = TRUE), direct = function(m) direct(m, y, 30, 2)))
+  for (case in cases) {
+    m <- case[[1]]
+    e <- summary(m, verbose = FALSE)$sampling_error
+    expect_equal(e, case$direct(m), tolerance = 1e-8)
+    expect_output(summary(m), "sampling error of the mean prediction: [0-9.]+ of the variance of y \\([23] chains\\)")
+  }
+  # of log(y), where the model is
+  positive <- exp(y)
+  logged <- summary(build(positive, num_samples = 60, num_chains = 2, response_transform = "log"), verbose = FALSE)$sampling_error
+  expect_equal(logged, summary(build(log(positive), num_samples = 60, num_chains = 2), verbose = FALSE)$sampling_error, tolerance = 1e-6)
+
+  # where there is none
+  one <- build(y, num_samples = 30, num_chains = 1)
+  expect_true(is.na(summary(one, verbose = FALSE)$sampling_error))
+  expect_output(summary(one), "sampling error of the mean prediction: NA (one chain cannot show it: see num_chains)", fixed = TRUE)
+  censored <- build(pmin(y, 3), num_samples = 60, num_chains = 2, censored = y > 3)
+  expect_output(summary(censored), "sampling error of the mean prediction: NA (the variance of a censored response", fixed = TRUE)
+  ordinal <- build(cut(y, c(-Inf, 1.5, 3, Inf), labels = c("l", "m", "h"), ordered_result = TRUE), num_samples = 60, num_chains = 2)
+  expect_null(summary(ordinal, verbose = FALSE)$sampling_error)
+  expect_false(any(grepl("sampling error", capture.output(summary(ordinal)))))
+  expect_output(summary(build(y, num_samples = 4, num_chains = 2)), "sampling error of the mean prediction: NA (too few draws per chain)", fixed = TRUE)
+  file <- tempfile()
+  on.exit(unlink(file))
+  bart_machine_export(cases[[1]][[1]], file)
+  expect_output(summary(bart_machine_import(file)), "sampling error of the mean prediction: NA (a loaded model has no training data)", fixed = TRUE)
 })

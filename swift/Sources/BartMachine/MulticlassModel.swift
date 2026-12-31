@@ -11,6 +11,8 @@ public struct MulticlassOptions: Sendable {
         case probitIndependent = 1
         /// The multinomial probit with correlated utilities and their covariance.
         case probit = 2
+        /// Multinomial logistic regression (Murray 2021), which takes no drawn `k`, warm start or dispersed starts.
+        case logit = 3
     }
 
     /// The method.

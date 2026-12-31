@@ -1,4 +1,4 @@
-*! version 2.3.1-beta  22dec2026  bartMachine for Stata: the leaves that observations reach, and share with the training observations
+*! version 2.4.0-beta  22dec2026  bartMachine for Stata: the leaves that observations reach, and share with the training observations
 *! BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define node_prediction_training_data, rclass

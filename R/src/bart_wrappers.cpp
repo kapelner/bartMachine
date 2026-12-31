@@ -173,18 +173,21 @@ ModelMatrix select_rows(const ModelMatrix& m, const std::vector<int>& rows) {
   return out;
 }
 
-// One model of a wrapper on the matrix m, whose first p columns are the covariates' (from C columns of data)
-FittedModel fit_one(const Options& user, int p, int C, const ModelMatrix& m, std::vector<double> y, bool classification, int k, bool in_sample,
-                    int num_threads, const BetweenSlices& between_slices, std::vector<double> fixed_split_probs = {}) {
+// One model of a wrapper on the matrix m, whose first p columns are the covariates' (from C columns of data), to be built
+struct PlannedModel {
+  Build build;
+  int p = 0;
+};
+PlannedModel plan_one(const Options& user, int p, int C, const ModelMatrix& m, std::vector<double> y, bool classification, int k, int num_threads) {
   const ModelColumns columns = model_columns(user, m, p, C);
   const Options& options = columns.options;
-  FittedModel out;
-  out.spec = model_spec(options, m, classification, num_threads);
-  out.spec.num_samples = num_samples_of(options, false);  // the same for every model, as their draws are combined
-  out.spec.settings.interaction_groups = columns.groups;
-  out.spec.settings.fixed_split_probs = std::move(fixed_split_probs);
-  if (out.spec.has_seed && k > 0) {
-    out.spec.seed = derive_seed(options.seed, k);
+  PlannedModel out;
+  ModelSpec& spec = out.build.spec;
+  spec = model_spec(options, m, classification, num_threads);
+  spec.num_samples = num_samples_of(options, false);  // the same for every model, as their draws are combined
+  spec.settings.interaction_groups = columns.groups;
+  if (spec.has_seed && k > 0) {
+    spec.seed = derive_seed(options.seed, k);
   }
   out.p = static_cast<int>(m.names.size());
   if (!classification) {
@@ -192,10 +195,48 @@ FittedModel fit_one(const Options& user, int p, int C, const ModelMatrix& m, std
     if (prior.from == PriorVariance::From::ols && out.p >= m.n) {
       prior.from = PriorVariance::From::variance;  // as bartMachine does when the linear model cannot be fitted
     }
-    out.spec.settings.sample_var_y = prior.estimate(Columns(m.x.data(), m.n, out.p), y, num_threads);
+    spec.settings.sample_var_y = prior.estimate(Columns(m.x.data(), m.n, out.p), y, num_threads);
   }
-  out.result = build_model(out.spec, std::make_shared<const Predictors>(Predictors::without_values(m.x.data(), m.n, out.p, num_threads)),
-                           std::move(y), in_sample, num_threads, between_slices);
+  out.build.x = std::make_shared<const Predictors>(Predictors::without_values(m.x.data(), m.n, out.p, num_threads));
+  out.build.y = std::move(y);
+  return out;
+}
+
+[[noreturn]] void nothing_built() { throw NothingBuilt("The build was stopped before the burn-in was over, so there are no draws to make a model of."); }
+
+FittedModel fit_one(const Options& user, int p, int C, const ModelMatrix& m, std::vector<double> y, bool classification, int k, int num_threads,
+                    const BetweenSlices& between_slices, const std::atomic<bool>* stop = nullptr, std::vector<double> fixed_split_probs = {}) {
+  PlannedModel plan = plan_one(user, p, C, m, std::move(y), classification, k, num_threads);
+  plan.build.spec.settings.fixed_split_probs = std::move(fixed_split_probs);
+  FittedModel out;
+  out.p = plan.p;
+  out.result = build_model(plan.build.spec, plan.build.x, std::move(plan.build.y), false, num_threads, between_slices, stop, &out.spec);
+  if (out.spec.num_samples == 0) {
+    nothing_built();
+  }
+  return out;
+}
+
+// Models whose draws are combined, so that they end together
+std::vector<FittedModel> fit_together(std::vector<PlannedModel> plans, int num_threads, const BetweenSlices& between_slices, const std::atomic<bool>* stop) {
+  std::vector<FittedModel> out(plans.size());
+  std::vector<Build> builds;
+  for (std::size_t c = 0; c < plans.size(); c++) {
+    out[c].spec = plans[c].build.spec;
+    out[c].p = plans[c].p;
+    builds.push_back(std::move(plans[c].build));
+  }
+  plans.clear();
+  ModelSpec built;
+  std::vector<ModelResult> results = build_together(std::move(builds), num_threads, "Model", between_slices, stop, &built);
+  if (built.num_samples == 0) {
+    nothing_built();
+  }
+  for (std::size_t c = 0; c < out.size(); c++) {
+    out[c].spec.num_chains = built.num_chains;
+    out[c].spec.num_samples = built.num_samples;
+    out[c].result = std::move(results[c]);
+  }
   return out;
 }
 
@@ -434,8 +475,33 @@ CausalEffects bcf_causal_effects(const ModelView& mu, const ForestView& effect, 
   return effects_from_draws(f_0, f_1, n, G, coverage, num_threads);
 }
 
-CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const double* treatment, const double* y, const CausalOptions& o,
-                     int num_threads, const BetweenSlices& between_slices) {
+namespace {
+
+[[noreturn]] void throw_no_scores() {
+  throw NothingBuilt("The build was stopped while the propensity scores were estimated, so there is nothing yet to estimate the effects from.");
+}
+
+// between_slices with the progress of a model after that of the one before it
+BetweenSlices after_progress(const std::vector<int>& before, const BetweenSlices& between_slices) {
+  if (!between_slices) {
+    return between_slices;
+  }
+  return [before, &between_slices](const std::vector<int>& progress) {
+    std::vector<int> all = before;
+    all.insert(all.end(), progress.begin(), progress.end());
+    between_slices(all);
+  };
+}
+
+}  // namespace
+
+CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const double* treatment, const double* y, const CausalOptions& options,
+                     int num_threads, const BetweenSlices& between_slices, const std::atomic<bool>* stop) {
+  CausalOptions o = options;
+  if (o.sparse_covariates_only) {
+    check_argument(o.sparse != 0, "sparse_covariates_only is the sparse prior for the covariates only, so it cannot be combined with sparse = FALSE");
+    o.sparse = 1;
+  }
   check_coverage(o.coverage);
   int treated = 0;
   for (int i = 0; i < n; i++) {
@@ -448,17 +514,16 @@ CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const dou
   check_argument(o.overlap_rule == OverlapRule::sd ? cut >= 0 : cut > 0 && cut < 1,
                  "overlap_cut must be at least 0 for the sd rule and in (0, 1) for the chisq rule");
 
-  check_argument(o.treatment_share >= 0 && o.propensity_share >= 0 && o.treatment_share + o.propensity_share < 1,
-                 "the fixed shares of the splits must not be negative and their sum must be below 1");
-  check_argument((o.treatment_share == 0 && o.propensity_share == 0) || o.sparse == 1, "fixed shares of the splits need sparse = TRUE");
-  check_argument(o.propensity_share == 0 || !o.propensity.empty() || o.estimate_propensity, "a share for the propensity score needs a propensity score");
-
   const ModelMatrix m = covariate_matrix(covariates, n, o);
   const int p = static_cast<int>(m.names.size()), D = static_cast<int>(covariates.size());
   check_column_options(o, p, D, o.propensity.empty() && !o.estimate_propensity ? 1 : 2);
+  check_argument(!o.sparse_covariates_only || static_cast<int>(o.predictor_weights.size()) <= p,
+                 "with sparse_covariates_only the treatment and the propensity score have a fixed share of the splits, so the prior weights (cov_prior_vec) must be those "
+                 "of the covariates only");
   CausalFit out;
   out.features = m.names;
   const std::vector<double> z(treatment, treatment + n);
+  std::vector<int> scores_progress;  // of the propensity model
   if (!o.propensity.empty()) {
     check_argument(static_cast<int>(o.propensity.size()) == n, "there must be a propensity score per unit");
     for (const double e : o.propensity) {
@@ -466,7 +531,15 @@ CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const dou
     }
     out.propensity = o.propensity;
   } else if (o.estimate_propensity) {
-    out.propensity_model = fit_one(o, p, D, m, z, true, 1, false, num_threads, between_slices);
+    out.propensity_model = fit_one(o, p, D, m, z, true, 1, num_threads, [&](const std::vector<int>& progress) {
+      if (stop != nullptr && stop->load()) {
+        throw_no_scores();
+      }
+      scores_progress = progress;
+      if (between_slices) {
+        between_slices(progress);
+      }
+    });
     out.has_propensity_model = true;
     // the posterior mean as predictions at new rows compute it, so that a unit predicted again gets exactly its score (the trees split at
     // the scores' values, so a difference in the last bit could send it to another leaf)
@@ -480,16 +553,47 @@ CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const dou
     append_column(design, "propensity_score", out.propensity);
   }
   std::vector<double> fixed_split_probs;
-  if (o.treatment_share > 0 || o.propensity_share > 0) {
+  if (o.sparse_covariates_only) {
     fixed_split_probs.assign(design.names.size(), 0.0);
-    fixed_split_probs[p] = o.treatment_share;
-    if (!out.propensity.empty()) {
-      fixed_split_probs[p + 1] = o.propensity_share;
-    }
+    std::fill(fixed_split_probs.begin() + p, fixed_split_probs.end(), 1.0 / (D + 2));
   }
-  out.outcome = fit_one(o, p, D, design, std::vector<double>(y, y + n), o.binary, 0, false, num_threads, between_slices, std::move(fixed_split_probs));
+  out.outcome = fit_one(o, p, D, design, std::vector<double>(y, y + n), o.binary, 0, num_threads,
+                        stop == nullptr ? between_slices : after_progress(scores_progress, between_slices), stop, std::move(fixed_split_probs));
   out.effects = effects_on(view_of(out.outcome), m, out.propensity, o.coverage, num_threads);
   causal_summaries(out, z, n, out.outcome.view().num_samples, o, cut);
+  return out;
+}
+
+BcfFit fit_bcf(BcfPlan plan, int num_threads, const BetweenSlices& between_slices, const std::atomic<bool>* stop, ModelSpec* built) {
+  const std::vector<double>& treatment = plan.additions.treatment;
+  const int n = static_cast<int>(plan.y.size());
+  check_argument(n >= 1 && treatment.size() == plan.y.size() && plan.x.size() % plan.y.size() == 0 && plan.scores_x.size() % plan.y.size() == 0,
+                 "the predictors, the treatment and the response have different numbers of records");
+  const int p = static_cast<int>(plan.x.size() / plan.y.size());
+  check_argument(plan.scores_column >= 0 && plan.scores_column < p, "there is no such column for the propensity scores");
+  BcfFit out;
+  std::vector<int> scores_progress;
+  out.scores_model = build_model(
+      plan.scores_spec, std::make_shared<const Predictors>(Predictors::without_values(plan.scores_x.data(), n, static_cast<int>(plan.scores_x.size() / n), num_threads)),
+      treatment, true, num_threads, [&](const std::vector<int>& progress) {
+        if (stop != nullptr && stop->load()) {
+          throw_no_scores();
+        }
+        scores_progress = progress;
+        if (between_slices) {
+          between_slices(progress);
+        }
+      });
+  std::copy(out.scores_model.in_sample_mean.begin(), out.scores_model.in_sample_mean.end(), plan.x.begin() + static_cast<std::ptrdiff_t>(plan.scores_column) * n);
+  // the prior of sigma^2 comes from the regression on the treatment too
+  std::vector<double> design = plan.x;
+  design.insert(design.end(), treatment.begin(), treatment.end());
+  PriorVariance prior;
+  prior.from = p + 1 < n ? PriorVariance::From::ols : PriorVariance::From::variance;
+  prior.impute = true;
+  out.sample_var_y = plan.spec.settings.sample_var_y = prior.estimate(Columns(design.data(), n, p + 1), plan.y, num_threads);
+  out.model = build_augmented_model(plan.spec, plan.additions, std::make_shared<const Predictors>(Predictors::without_values(plan.x.data(), n, p, num_threads)),
+                                    plan.y, nullptr, num_threads, after_progress(scores_progress, between_slices), stop, built);
   return out;
 }
 
@@ -797,7 +901,7 @@ void curves_of_block(const std::vector<const double*>& conditional, int first, i
 }  // namespace
 
 EventFit fit_events(const std::vector<DataColumn>& covariates, int n, const double* time, const int* event, const EventOptions& o,
-                    int num_threads, const BetweenSlices& between_slices) {
+                    int num_threads, const BetweenSlices& between_slices, const std::atomic<bool>* stop) {
   check_coverage(o.coverage);
   check_argument(o.num_time_points >= 0 && o.num_time_points != 1, "num_time_points must be 0 (all times) or at least 2");
   int C = 0;
@@ -822,6 +926,7 @@ EventFit fit_events(const std::vector<DataColumn>& covariates, int n, const doub
   out.times = grid.times;
   out.records = expand_survival(grid.position.data(), event, n);
   const ModelMatrix records = records_matrix(subjects, out.records, out.times);
+  std::vector<PlannedModel> plans;
   for (int c = 1; c <= C; c++) {
     std::vector<int> rows;
     std::vector<double> y;
@@ -832,7 +937,15 @@ EventFit fit_events(const std::vector<DataColumn>& covariates, int n, const doub
         y.push_back(code == c ? 1.0 : 0.0);
       }
     }
-    out.models.push_back(fit_one(o, p, D, c == 1 ? records : select_rows(records, rows), y, true, c - 1, false, num_threads, between_slices));
+    const ModelMatrix at_risk = c == 1 ? records : select_rows(records, rows);
+    if (stop != nullptr && C > 1) {
+      plans.push_back(plan_one(o, p, D, at_risk, y, true, c - 1, num_threads));
+    } else {
+      out.models.push_back(fit_one(o, p, D, at_risk, y, true, c - 1, num_threads, between_slices, stop));
+    }
+  }
+  if (!plans.empty()) {
+    out.models = fit_together(std::move(plans), num_threads, between_slices, stop);
   }
   return out;
 }
@@ -1026,7 +1139,7 @@ HistoryOnGrid on_grid(const std::vector<double>& grid, const Histories& h, int n
 }  // namespace
 
 RecurrentFit fit_recurrent(const std::vector<DataColumn>& covariates, int n, const Histories& h, const EventOptions& o, int num_threads,
-                           const BetweenSlices& between_slices) {
+                           const BetweenSlices& between_slices, const std::atomic<bool>* stop) {
   check_coverage(o.coverage);
   check_argument(o.num_time_points >= 0 && o.num_time_points != 1, "num_time_points must be 0 (all times) or at least 2");
   const ModelMatrix subjects = covariate_matrix(covariates, n, o);
@@ -1040,7 +1153,7 @@ RecurrentFit fit_recurrent(const std::vector<DataColumn>& covariates, int n, con
   const HistoryOnGrid g = on_grid(out.times, h, n);
   out.records = expand_recurrent(g.end.data(), g.offsets.data(), g.events.data(), n, out.times.data());
   std::vector<double> y(out.records.y.begin(), out.records.y.end());
-  out.model = fit_one(o, p, D, records_matrix(subjects, out.records, out.times), y, true, 0, false, num_threads, between_slices);
+  out.model = fit_one(o, p, D, records_matrix(subjects, out.records, out.times), y, true, 0, num_threads, between_slices, stop);
   return out;
 }
 
@@ -1091,7 +1204,7 @@ RecurrentPrediction recurrent_at(const ModelView& model, const std::vector<std::
 // Two-part (hurdle) model
 
 HurdleFit fit_hurdle(const std::vector<DataColumn>& covariates, int n, const double* y, const HurdleOptions& o, int num_threads,
-                     const BetweenSlices& between_slices) {
+                     const BetweenSlices& between_slices, const std::atomic<bool>* stop) {
   check_coverage(o.coverage);
   std::vector<double> positive(n);
   std::vector<int> rows;
@@ -1110,8 +1223,17 @@ HurdleFit fit_hurdle(const std::vector<DataColumn>& covariates, int n, const dou
   check_column_options(o, p, D, 0);
   HurdleFit out;
   out.features = m.names;
-  out.zero_model = fit_one(o, p, D, m, positive, true, 0, false, num_threads, between_slices);
-  out.positive_model = fit_one(o, p, D, select_rows(m, rows), y_positive, false, 1, false, num_threads, between_slices);
+  if (stop != nullptr) {
+    std::vector<PlannedModel> plans;
+    plans.push_back(plan_one(o, p, D, m, positive, true, 0, num_threads));
+    plans.push_back(plan_one(o, p, D, select_rows(m, rows), y_positive, false, 1, num_threads));
+    std::vector<FittedModel> models = fit_together(std::move(plans), num_threads, between_slices, stop);
+    out.zero_model = std::move(models[0]);
+    out.positive_model = std::move(models[1]);
+    return out;
+  }
+  out.zero_model = fit_one(o, p, D, m, positive, true, 0, num_threads, between_slices);
+  out.positive_model = fit_one(o, p, D, select_rows(m, rows), y_positive, false, 1, num_threads, between_slices);
   return out;
 }
 
@@ -1175,11 +1297,21 @@ HurdlePrediction hurdle_at(const ModelView& zero_model, const ModelView& positiv
   return out;
 }
 
+PredictiveScores hurdle_scores_at(const ModelView& zero_model, const ModelView& positive_model, bool log_transform, const std::vector<std::string>& features,
+                                  const std::vector<DataColumn>& covariates, int n, const std::vector<double>& y, int num_threads) {
+  const int G = zero_model.forest.num_samples;
+  check_argument(positive_model.forest.num_samples == G && positive_model.kept_sigsqs != nullptr && static_cast<int>(y.size()) == n,
+                 "the two parts must have the same number of posterior samples, and there must be a response per row");
+  const ModelMatrix m = covariate_matrix(covariates, n, &features);
+  return hurdle_scores(draws_of(zero_model, m, num_threads), draws_of(positive_model, m, num_threads),
+                       std::vector<double>(positive_model.kept_sigsqs, positive_model.kept_sigsqs + G), log_transform, y, num_threads);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Count regression
 
 CountFit fit_count(const std::vector<DataColumn>& covariates, int n, const double* y, const CountOptions& o, int num_threads,
-                   const BetweenSlices& between_slices) {
+                   const BetweenSlices& between_slices, const std::atomic<bool>* stop) {
   const ModelMatrix m = covariate_matrix(covariates, n, o);
   const int p = static_cast<int>(m.names.size()), D = static_cast<int>(covariates.size());
   check_column_options(o, p, D, 0);
@@ -1192,8 +1324,13 @@ CountFit fit_count(const std::vector<DataColumn>& covariates, int n, const doubl
   spec.prior_sd = o.prior_sd;
   spec.dispersion_a = o.dispersion_a;
   spec.dispersion_b = o.dispersion_b;
+  ModelSpec built;
   CountResult r = build_count(spec, std::make_shared<const Predictors>(Predictors::without_values(m.x.data(), m.n, p, num_threads)),
-                              std::vector<double>(y, y + n), num_threads, between_slices);
+                              std::vector<double>(y, y + n), num_threads, between_slices, stop, &built);
+  if (built.num_samples == 0) {
+    nothing_built();
+  }
+  spec.model = built;
   CountFit out;
   out.features = m.names;
   out.model.spec = spec.model;
