@@ -177,6 +177,15 @@ BetweenSlices progress_of(const ShareDone& progress, int num_models, const Optio
   };
 }
 
+// Tells a build in the background what is fitted, before the engine starts (nobody, if followed is null)
+void begin_with(const internal::Followed* followed, const Options& o, int num_threads, std::vector<std::string> models = {}, std::vector<double> work = {},
+                std::size_t first_counted = 0) {
+  if (followed != nullptr) {
+    followed->begin(internal::BuildPlan(o, num_samples_of(o, false), num_threads, std::move(models), std::move(work), first_counted));
+  }
+}
+const std::atomic<bool>* stop_of(const internal::Followed* followed) { return followed != nullptr ? followed->stop : nullptr; }
+
 // exposures of a count model: positive numbers, one per row (null: 1 each)
 void check_exposure(const double* exposure, int n) {
   for (int i = 0; exposure != nullptr && i < n; i++) {
@@ -390,6 +399,18 @@ std::string text_table(const std::vector<std::string>& row_names, const std::vec
 std::vector<std::string> internal::r_format(const std::vector<double>& x, int digits) { return text_format(x, digits); }
 std::string internal::r_signif(double x, int digits) { return text_number(text_signif(x, digits), 15); }
 
+internal::BuildPlan::BuildPlan(const Options& o, int num_samples_, int num_threads, std::vector<std::string> models_, std::vector<double> work_,
+                               std::size_t first_counted_)
+    : num_chains(o.num_chains > 0 ? o.num_chains : std::max(1, num_threads)),
+      num_burn_in(o.num_burn_in),
+      num_samples(num_samples_),
+      thin(o.thin),
+      models(std::move(models_)),
+      work(std::move(work_)),
+      first_counted(first_counted_) {
+  num_iterations.assign(std::max<std::size_t>(1, models.size()), num_burn_in + thin * ((num_samples - 1) / num_chains + 1));
+}
+
 struct WrapperModel::Data {
   StoredModel stored;
   std::vector<TrainingColumn> columns;
@@ -449,6 +470,11 @@ struct WrapperModel::Data {
 
 WrapperModel WrapperModel::fit_causal(const Table& covariates, const double* treatment, const double* y, const CausalFitOptions& options,
                                       int num_threads, const ShareDone& progress) {
+  return causal(covariates, treatment, y, options, num_threads, progress, nullptr);
+}
+
+WrapperModel WrapperModel::causal(const Table& covariates, const double* treatment, const double* y, const CausalFitOptions& options,
+                                      int num_threads, const ShareDone& progress, const internal::Followed* followed) {
   const WrapperTable t(covariates);
   wrapper_require(treatment != nullptr && y != nullptr, "there is no treatment or no response");
   CausalOptions o;
@@ -470,7 +496,9 @@ WrapperModel WrapperModel::fit_causal(const Table& covariates, const double* tre
   o.overlap_cut = options.overlap_cut;
   o.exclude_flagged = options.exclude_flagged;
   o.coverage = options.conf_level;  // the engine calls it coverage
-  CausalFit f = bart::fit_causal(t.columns, t.n, treatment, y, o, num_threads, progress_of(progress, mode == 1 ? 2 : 1, o));
+  begin_with(followed, o, num_threads, mode == 1 ? std::vector<std::string>{"propensity", "outcome"} : std::vector<std::string>(), {}, mode == 1 ? 1 : 0);
+  CausalFit f = bart::fit_causal(t.columns, t.n, treatment, y, o, num_threads, followed != nullptr ? followed->report : progress_of(progress, mode == 1 ? 2 : 1, o),
+                                 stop_of(followed));
 
   const auto shared = std::make_shared<Data>();
   Data& d = *shared;
@@ -528,6 +556,11 @@ WrapperModel WrapperModel::fit_causal(const Table& covariates, const double* tre
 
 WrapperModel WrapperModel::fit_events(const Table& covariates, const double* time, const std::int32_t* event, const EventFitOptions& options,
                                       int num_threads, const ShareDone& progress) {
+  return events(covariates, time, event, options, num_threads, progress, nullptr);
+}
+
+WrapperModel WrapperModel::events(const Table& covariates, const double* time, const std::int32_t* event, const EventFitOptions& options,
+                                      int num_threads, const ShareDone& progress, const internal::Followed* followed) {
   const WrapperTable t(covariates);
   wrapper_require(time != nullptr && event != nullptr, "there are no times or no events");
   EventOptions o;
@@ -539,7 +572,13 @@ WrapperModel WrapperModel::fit_events(const Table& covariates, const double* tim
   for (int e : events) {
     C = std::max(C, e);
   }
-  EventFit f = bart::fit_events(t.columns, t.n, time, events.data(), o, num_threads, progress_of(progress, std::max(C, 1), o));
+  std::vector<std::string> names;
+  for (int c = 1; C > 1 && c <= C; c++) {
+    names.push_back("event_" + std::to_string(c));
+  }
+  begin_with(followed, o, num_threads, std::move(names));
+  EventFit f = bart::fit_events(t.columns, t.n, time, events.data(), o, num_threads, followed != nullptr ? followed->report : progress_of(progress, std::max(C, 1), o),
+                                stop_of(followed));
 
   const auto shared = std::make_shared<Data>();
   Data& d = *shared;
@@ -567,6 +606,9 @@ WrapperModel WrapperModel::fit_events(const Table& covariates, const double* tim
   add_records(d.fit_results, f.records, false);
   Data::Fitted fitted;
   fitted.events = o;
+  if (followed != nullptr) {
+    internal::as_built(fitted.events, f.models[0].spec.num_samples, f.models[0].spec.num_chains);
+  }
   fitted.y.assign(time, time + t.n);
   fitted.event = events;
   d.fitted = std::make_shared<const Data::Fitted>(std::move(fitted));
@@ -575,6 +617,11 @@ WrapperModel WrapperModel::fit_events(const Table& covariates, const double* tim
 
 WrapperModel WrapperModel::fit_recurrent(const Table& covariates, const EventHistories& histories, const EventFitOptions& options, int num_threads,
                                          const ShareDone& progress) {
+  return recurrent_events(covariates, histories, options, num_threads, progress, nullptr);
+}
+
+WrapperModel WrapperModel::recurrent_events(const Table& covariates, const EventHistories& histories, const EventFitOptions& options, int num_threads,
+                                         const ShareDone& progress, const internal::Followed* followed) {
   const WrapperTable t(covariates);
   wrapper_require(histories.offsets != nullptr && histories.end_time != nullptr, "there are no histories");
   wrapper_require(histories.offsets[0] == 0, "the offsets of the histories must start at 0");
@@ -591,7 +638,8 @@ WrapperModel WrapperModel::fit_recurrent(const Table& covariates, const EventHis
   h.offsets = offsets.data();
   h.times = histories.event_times;
   h.end_time = histories.end_time;
-  RecurrentFit f = bart::fit_recurrent(t.columns, t.n, h, o, num_threads, progress_of(progress, 1, o));
+  begin_with(followed, o, num_threads);
+  RecurrentFit f = bart::fit_recurrent(t.columns, t.n, h, o, num_threads, followed != nullptr ? followed->report : progress_of(progress, 1, o), stop_of(followed));
 
   const auto shared = std::make_shared<Data>();
   Data& d = *shared;
@@ -614,13 +662,20 @@ WrapperModel WrapperModel::fit_recurrent(const Table& covariates, const EventHis
 
 WrapperModel WrapperModel::fit_hurdle(const Table& covariates, const double* y, const HurdleFitOptions& options, int num_threads,
                                       const ShareDone& progress) {
+  return two_parts(covariates, y, options, num_threads, progress, nullptr);
+}
+
+WrapperModel WrapperModel::two_parts(const Table& covariates, const double* y, const HurdleFitOptions& options, int num_threads,
+                                      const ShareDone& progress, const internal::Followed* followed) {
   const WrapperTable t(covariates);
   wrapper_require(y != nullptr, "there is no response");
   HurdleOptions o;
   wrapper_options(options, t, 0, o);
   o.log_transform = options.log_transform;
   o.coverage = options.conf_level;  // the engine calls it coverage
-  HurdleFit f = bart::fit_hurdle(t.columns, t.n, y, o, num_threads, progress_of(progress, 2, o));
+  const auto num_positive = static_cast<double>(std::count_if(y, y + t.n, [](double v) { return v > 0; }));
+  begin_with(followed, o, num_threads, {"zero", "positive"}, {static_cast<double>(t.n), num_positive});
+  HurdleFit f = bart::fit_hurdle(t.columns, t.n, y, o, num_threads, followed != nullptr ? followed->report : progress_of(progress, 2, o), stop_of(followed));
 
   const auto shared = std::make_shared<Data>();
   Data& d = *shared;
@@ -643,6 +698,9 @@ WrapperModel WrapperModel::fit_hurdle(const Table& covariates, const double* y, 
   d.finish(t);
   Data::Fitted fitted;
   fitted.hurdle = o;
+  if (followed != nullptr) {
+    internal::as_built(fitted.hurdle, f.zero_model.spec.num_samples, f.zero_model.spec.num_chains);
+  }
   fitted.y.assign(y, y + t.n);
   d.fitted = std::make_shared<const Data::Fitted>(std::move(fitted));
   return WrapperModel(shared);
@@ -650,6 +708,11 @@ WrapperModel WrapperModel::fit_hurdle(const Table& covariates, const double* y, 
 
 WrapperModel WrapperModel::fit_count(const Table& covariates, const double* y, const CountFitOptions& options, int num_threads,
                                      const ShareDone& progress) {
+  return counts(covariates, y, options, num_threads, progress, nullptr);
+}
+
+WrapperModel WrapperModel::counts(const Table& covariates, const double* y, const CountFitOptions& options, int num_threads,
+                                     const ShareDone& progress, const internal::Followed* followed) {
   const WrapperTable t(covariates);
   wrapper_require(y != nullptr, "there is no response");
   // R refuses these arguments whenever they are given; here only another value than the default can be told apart
@@ -683,7 +746,8 @@ WrapperModel WrapperModel::fit_count(const Table& covariates, const double* y, c
   o.prior_sd = options.prior_sd;
   o.dispersion_a = options.dispersion_prior_a;
   o.dispersion_b = options.dispersion_prior_b;
-  CountFit f = bart::fit_count(t.columns, t.n, y, o, num_threads, progress_of(progress, 1, o));
+  begin_with(followed, o, num_threads);
+  CountFit f = bart::fit_count(t.columns, t.n, y, o, num_threads, followed != nullptr ? followed->report : progress_of(progress, 1, o), stop_of(followed));
 
   const auto shared = std::make_shared<Data>();
   Data& d = *shared;
@@ -701,6 +765,9 @@ WrapperModel WrapperModel::fit_count(const Table& covariates, const double* y, c
   }
   Data::Fitted fitted;
   fitted.count = o;
+  if (followed != nullptr) {
+    internal::as_built(fitted.count, f.model.spec.num_samples, f.model.spec.num_chains);
+  }
   fitted.count.prior_sd = f.prior_sd;  // as R's checks: the folds have that of the whole data
   fitted.y.assign(y, y + t.n);
   d.fitted = std::make_shared<const Data::Fitted>(std::move(fitted));
@@ -1185,6 +1252,11 @@ MulticlassProblem::MulticlassProblem(const Table& data, const std::int32_t* y, c
 
 Multiclass Multiclass::fit(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels, const MulticlassFitOptions& options,
                            int num_threads, const ShareDone& progress) {
+  return build(data, y, class_labels, options, num_threads, progress, nullptr);
+}
+
+Multiclass Multiclass::build(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels, const MulticlassFitOptions& options,
+                           int num_threads, const ShareDone& progress, const internal::Followed* followed) {
   const auto start = std::chrono::steady_clock::now();
   const MulticlassProblem problem(data, y, class_labels, options, num_threads);
   const WrapperTable& t = problem.table;
@@ -1193,15 +1265,36 @@ Multiclass Multiclass::fit(const Table& data, const std::int32_t* y, const std::
   const bool indicators = problem.indicators;
   const ModelMatrix& matrix = problem.matrix;
   const Options& o = problem.o;
-  const MulticlassSpec& spec = problem.spec;
+  MulticlassSpec spec = problem.spec;
   const int num_models = options.method == MulticlassType::sequential ? K - 1 : 1;
   const auto shared = std::make_shared<Data>();
   Data& d = *shared;
-  BetweenSlices between_slices = progress_of(progress, num_models, o);
+  BetweenSlices between_slices = followed != nullptr ? followed->report : progress_of(progress, num_models, o);
   if (!between_slices) {
     between_slices = [](const std::vector<int>&) {};  // build_multiclass calls it without checking
   }
-  d.model = build_multiclass(spec, matrix.x.data(), t.n, static_cast<int>(matrix.names.size()), classes, num_threads, between_slices);
+  if (followed != nullptr) {
+    std::vector<std::string> names;
+    std::vector<double> work;
+    if (options.method == MulticlassType::sequential) {  // every binary model has the records of the classes that are left
+      double left = t.n;
+      for (int f = 0; f < K - 1; f++) {
+        const int c = spec.class_order.empty() ? f : spec.class_order[f];
+        names.push_back(class_labels[c] + " vs later");
+        work.push_back(left);
+        left -= static_cast<double>(std::count(classes.begin(), classes.end(), c));
+      }
+    }
+    followed->begin(internal::BuildPlan(o, spec.model.num_samples, num_threads, std::move(names), std::move(work)));
+    followed->ready();
+  }
+  ModelSpec built;
+  d.model = build_multiclass(spec, matrix.x.data(), t.n, static_cast<int>(matrix.names.size()), classes, num_threads, between_slices, stop_of(followed), &built);
+  if (built.num_samples == 0) {
+    throw NothingBuilt("The build was stopped before the burn-in was over, so there are no draws to make a model of.");
+  }
+  spec.model.num_samples = built.num_samples;  // less than asked for if it was stopped
+  spec.model.num_chains = built.num_chains;
   d.columns = training_columns(t);
   d.info.class_labels = class_labels;
   d.info.features = matrix.names;
@@ -1229,6 +1322,9 @@ Multiclass Multiclass::fit(const Table& data, const std::int32_t* y, const std::
   }
   d.num_rows = t.n;
   d.options = options;
+  if (followed != nullptr) {
+    internal::as_built(d.options, built.num_samples, built.num_chains);
+  }
   d.classes.assign(y, y + t.n);
   d.num_burn_in = spec.model.settings.num_burn_in;
   d.num_iterations = spec.model.num_iterations();
@@ -1564,8 +1660,9 @@ internal::CvGrid multiclass_cv_grid(const MulticlassFitOptions& options, CvOptio
 
 }  // namespace
 
-MulticlassCvModel fit_multiclass_cv(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels,
-                                    const MulticlassFitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
+internal::MulticlassChoice internal::choose_multiclass(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels,
+                                                       const MulticlassFitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress,
+                                                       const std::function<void()>& ready) {
   wrapper_require(cv.search == CvSearch::grid && cv.search_budget == 0, "Multiclass models are cross-validated on a grid only (search = \"grid\").");
   wrapper_require(cv.cv_chain_share == 1, "cv_chain_share is not available for multiclass models");
   const internal::CvGrid grid = multiclass_cv_grid(options, cv);
@@ -1579,6 +1676,9 @@ MulticlassCvModel fit_multiclass_cv(const Table& data, const std::int32_t* y, co
     settings.push_back(MulticlassProblem(data, y, class_labels, at, num_threads).spec.model);
   }
   const MulticlassProblem problem(data, y, class_labels, options, num_threads);
+  if (ready) {
+    ready();
+  }
   const int num_fits = static_cast<int>(grid.size()) * cv.num_folds;
   const double share_of_cv = static_cast<double>(num_fits) / (num_fits + 1);
   // the iterations of all chains of the folds' models
@@ -1621,11 +1721,18 @@ MulticlassCvModel fit_multiclass_cv(const Table& data, const std::int32_t* y, co
     oos.push_back(error[g]);
     diff.push_back((error[g] - error[order[0]]) / error[order[0]] * 100);
   }
-  Multiclass model = Multiclass::fit(data, y, class_labels, chosen, num_threads,
-                                     progress ? ShareDone([&](double share) { return progress(share_of_cv + share * (1 - share_of_cv)); }) : nullptr);
-  return {std::move(model), std::move(chosen),
+  return {std::move(chosen),
           {vec("k", k), vec("num_trees", num_trees), vec("alpha", alpha), vec("brier_score", brier), vec("log_loss", log_loss),
-           vec("misclassification_error", misclassified), vec("oos_error", oos), vec("percent_diff", diff), vec_of("folds", folds)}};
+           vec("misclassification_error", misclassified), vec("oos_error", oos), vec("percent_diff", diff), vec_of("folds", folds)}, share_of_cv};
+}
+
+MulticlassCvModel fit_multiclass_cv(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels,
+                                    const MulticlassFitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
+  internal::MulticlassChoice best = internal::choose_multiclass(data, y, class_labels, options, cv, num_threads, progress, nullptr);
+  const double share_of_cv = best.share_of_cv;
+  Multiclass model = Multiclass::fit(data, y, class_labels, best.options, num_threads,
+                                     progress ? ShareDone([&](double share) { return progress(share_of_cv + share * (1 - share_of_cv)); }) : nullptr);
+  return {std::move(model), std::move(best.options), std::move(best.stats)};
 }
 
 std::string multiclass_cv_message(const MulticlassFitOptions& options, const CvOptions& cv, const Results* stats) {
