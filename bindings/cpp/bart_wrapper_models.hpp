@@ -157,6 +157,19 @@ class WrapperModel {
   struct Data;
 
  private:
+  friend class ModelBuild;  // bart_build.hpp
+  // the fits, followed by a ModelBuild (progress is not used then) or not (null)
+  static WrapperModel causal(const Table& covariates, const double* treatment, const double* y, const CausalFitOptions& options, int num_threads,
+                             const ShareDone& progress, const internal::Followed* followed);
+  static WrapperModel events(const Table& covariates, const double* time, const std::int32_t* event, const EventFitOptions& options, int num_threads,
+                             const ShareDone& progress, const internal::Followed* followed);
+  static WrapperModel recurrent_events(const Table& covariates, const EventHistories& histories, const EventFitOptions& options, int num_threads,
+                                       const ShareDone& progress, const internal::Followed* followed);
+  static WrapperModel two_parts(const Table& covariates, const double* y, const HurdleFitOptions& options, int num_threads, const ShareDone& progress,
+                                const internal::Followed* followed);
+  static WrapperModel counts(const Table& covariates, const double* y, const CountFitOptions& options, int num_threads, const ShareDone& progress,
+                             const internal::Followed* followed);
+
   explicit WrapperModel(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
   std::shared_ptr<const Data> data_;
 };
@@ -240,6 +253,11 @@ class Multiclass {
   struct Data;
 
  private:
+  friend class ModelBuild;  // bart_build.hpp
+  // fit(), followed by a ModelBuild (progress is not used then) or not (null)
+  static Multiclass build(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels, const MulticlassFitOptions& options,
+                          int num_threads, const ShareDone& progress, const internal::Followed* followed);
+
   explicit Multiclass(std::shared_ptr<const Data> data) : data_(std::move(data)) {}
   std::shared_ptr<const Data> data_;
 };
@@ -259,6 +277,17 @@ struct MulticlassCvModel {
 };
 MulticlassCvModel fit_multiclass_cv(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels,
                                     const MulticlassFitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress = nullptr);
+namespace internal {
+// The first part of it: options, those of the best setting, and stats. share_of_cv: of all the work, what this part of it is; ready, if not null, is called once
+// the arguments are checked
+struct MulticlassChoice {
+  MulticlassFitOptions options;
+  Results stats;
+  double share_of_cv = 0;
+};
+MulticlassChoice choose_multiclass(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels, const MulticlassFitOptions& options,
+                                   const CvOptions& cv, int num_threads, const ShareDone& progress, const std::function<void()>& ready);
+}  // namespace internal
 // What R prints of it (verbose = TRUE): before the settings are tried (stats null), and of the chosen one
 std::string multiclass_cv_message(const MulticlassFitOptions& options, const CvOptions& cv, const Results* stats);
 // What R prints when it starts to build a multiclass model

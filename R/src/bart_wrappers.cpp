@@ -204,10 +204,20 @@ PlannedModel plan_one(const Options& user, int p, int C, const ModelMatrix& m, s
 
 [[noreturn]] void nothing_built() { throw NothingBuilt("The build was stopped before the burn-in was over, so there are no draws to make a model of."); }
 
+// A fit that can be stopped calls between_slices, without any progress, when its arguments are checked and only the sampling is left
+void tell_ready(const BetweenSlices& between_slices, bool can_be_stopped) {
+  if (can_be_stopped && between_slices) {
+    between_slices({});
+  }
+}
+
+// can_be_stopped: of the fit that this model is a part of, also where a stop is not for this model
 FittedModel fit_one(const Options& user, int p, int C, const ModelMatrix& m, std::vector<double> y, bool classification, int k, int num_threads,
-                    const BetweenSlices& between_slices, const std::atomic<bool>* stop = nullptr, std::vector<double> fixed_split_probs = {}) {
+                    const BetweenSlices& between_slices, const std::atomic<bool>* stop = nullptr, bool can_be_stopped = false,
+                    std::vector<double> fixed_split_probs = {}) {
   PlannedModel plan = plan_one(user, p, C, m, std::move(y), classification, k, num_threads);
   plan.build.spec.settings.fixed_split_probs = std::move(fixed_split_probs);
+  tell_ready(between_slices, can_be_stopped || stop != nullptr);
   FittedModel out;
   out.p = plan.p;
   out.result = build_model(plan.build.spec, plan.build.x, std::move(plan.build.y), false, num_threads, between_slices, stop, &out.spec);
@@ -227,6 +237,7 @@ std::vector<FittedModel> fit_together(std::vector<PlannedModel> plans, int num_t
     builds.push_back(std::move(plans[c].build));
   }
   plans.clear();
+  tell_ready(between_slices, stop != nullptr);
   ModelSpec built;
   std::vector<ModelResult> results = build_together(std::move(builds), num_threads, "Model", between_slices, stop, &built);
   if (built.num_samples == 0) {
@@ -539,7 +550,7 @@ CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const dou
       if (between_slices) {
         between_slices(progress);
       }
-    });
+    }, nullptr, stop != nullptr);
     out.has_propensity_model = true;
     // the posterior mean as predictions at new rows compute it, so that a unit predicted again gets exactly its score (the trees split at
     // the scores' values, so a difference in the last bit could send it to another leaf)
@@ -558,7 +569,7 @@ CausalFit fit_causal(const std::vector<DataColumn>& covariates, int n, const dou
     std::fill(fixed_split_probs.begin() + p, fixed_split_probs.end(), 1.0 / (D + 2));
   }
   out.outcome = fit_one(o, p, D, design, std::vector<double>(y, y + n), o.binary, 0, num_threads,
-                        stop == nullptr ? between_slices : after_progress(scores_progress, between_slices), stop, std::move(fixed_split_probs));
+                        stop == nullptr ? between_slices : after_progress(scores_progress, between_slices), stop, false, std::move(fixed_split_probs));
   out.effects = effects_on(view_of(out.outcome), m, out.propensity, o.coverage, num_threads);
   causal_summaries(out, z, n, out.outcome.view().num_samples, o, cut);
   return out;
@@ -1324,6 +1335,7 @@ CountFit fit_count(const std::vector<DataColumn>& covariates, int n, const doubl
   spec.prior_sd = o.prior_sd;
   spec.dispersion_a = o.dispersion_a;
   spec.dispersion_b = o.dispersion_b;
+  tell_ready(between_slices, stop != nullptr);
   ModelSpec built;
   CountResult r = build_count(spec, std::make_shared<const Predictors>(Predictors::without_values(m.x.data(), m.n, p, num_threads)),
                               std::vector<double>(y, y + n), num_threads, between_slices, stop, &built);

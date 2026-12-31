@@ -441,7 +441,7 @@ const M& found_in(const std::map<double, M>& all, const mxArray* number) {
   return found->second;
 }
 
-// Results as a struct with a field per name: a vector as a column, a matrix as a matrix
+// Results as a struct with a field per name: a vector as a column, a matrix as a matrix, texts as a cell
 mxArray* results_of(const bart::Results& r) {
   std::vector<const char*> names;
   for (const bart::NamedArray& a : r) {
@@ -450,7 +450,7 @@ mxArray* results_of(const bart::Results& r) {
   mxArray* out = mxCreateStructMatrix(1, 1, static_cast<int>(names.size()), names.data());
   for (const bart::NamedArray& a : r) {
     const std::size_t rows = a.dim.size() == 2 ? a.dim[0] : a.values.size(), columns = a.dim.size() == 2 ? a.dim[1] : 1;
-    mxSetField(out, 0, a.name.c_str(), matrix(a.values, rows, columns));
+    mxSetField(out, 0, a.name.c_str(), a.texts.empty() ? matrix(a.values, rows, columns) : texts(a.texts));
   }
   return out;
 }
@@ -987,6 +987,10 @@ std::vector<double> from_one(std::vector<double> v) {
   return v;
 }
 
+// Whether a command is this one that fits, or this one with a k before it, which starts it in the background: the same arguments, but out[0] is the number of the
+// build, whose thread never uses MATLAB, and there are no others
+bool fits(const std::string& command, const char* name) { return command == name || (command[0] == 'k' && command.compare(1, std::string::npos, name) == 0); }
+
 // The second half of the commands, a function of its own: Visual C++ takes no chain of more than 128 else-ifs
 void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]);
 
@@ -994,6 +998,7 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   require(nrhs >= 1, "a command is missing");
   const std::string command = text_of(in[0]);
   const auto arguments = [&](int n) { require(nrhs == n + 1, "the number of arguments is wrong"); };
+  const bool waits = command.empty() || command[0] != 'k';  // for the commands of fits()
   (void)nlhs;
 
   if (command == "version") {
@@ -1003,11 +1008,12 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "levels") {  // the different texts, sorted by their bytes
     arguments(1);
     out[0] = texts(sorted_levels(texts_of(in[1])));
-  } else if (command == "fit") {  // (data, y, options)
+  } else if (fits(command, "fit")) {  // (data, y, options)
     arguments(3);
     const Problem p(in[1], in[2], in[3]);
     watched(p.call.progress, [&](const bart::ShareDone& report) {
-      out[0] = keep(bart::BartModel::fit(p.data.table, p.y.data(), p.call.options, p.call.num_threads, report));
+      out[0] = waits ? keep(bart::BartModel::fit(p.data.table, p.y.data(), p.call.options, p.call.num_threads, report))
+                     : keep_build(bart::ModelBuild::fit(p.data.table, p.y.data(), p.call.options, p.call.num_threads));
     });
   } else if (command == "replicates") {  // (data, y, options, number of models): the numbers of so many more models (R's bartMachineArr)
     arguments(4);
@@ -1379,25 +1385,35 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "permutations_warning") {  // (permutations, alpha): R's warning, or an empty text
     arguments(2);
     out[0] = text(bart::permutations_warning(integer_of(in[1], "NumPermutations"), scalar_of(in[2])));
-  } else if (command == "fit_cv") {  // (data, y, options, options of the cross-validation): the model and the results
+  } else if (fits(command, "fit_cv")) {  // (data, y, options, options of the cross-validation): the model and the results
     arguments(4);
     const Problem p(in[1], in[2], in[3]);
     const bart::CvOptions cv = cv_options_of(in[4]);
     watched(p.call.progress, [&](const bart::ShareDone& report) {
+      if (!waits) {
+        out[0] = keep_build(bart::ModelBuild::fit_cv(p.data.table, p.y.data(), p.call.options, cv, p.call.num_threads));
+        return;
+      }
       bart::CvModel m = bart::fit_cv(p.data.table, p.y.data(), p.call.options, cv, p.call.num_threads, report);
       out[0] = keep(std::move(m.model));
       out[1] = results_of(m.stats);
     });
-  } else if (command == "xfit_cv") {  // (as fit_cv): the same for a model of log(y)
+  } else if (fits(command, "xfit_cv")) {  // (as fit_cv): the same for a model of log(y)
     arguments(4);
     const Problem p(in[1], in[2], in[3]);
     const bart::CvOptions cv = cv_options_of(in[4]);
     watched(p.call.progress, [&](const bart::ShareDone& report) {
+      if (!waits) {
+        bart::ExtendedFitOptions o;
+        static_cast<bart::FitOptions&>(o) = p.call.options;
+        out[0] = keep_build(bart::ModelBuild::fit_regression_cv(p.data.table, p.y.data(), o, cv, p.call.num_threads));
+        return;
+      }
       bart::ExtendedCvModel m = bart::fit_extended_cv(p.data.table, p.y.data(), p.call.options, cv, p.call.num_threads, report);
       out[0] = keep_extended(std::move(m.model));
       out[1] = results_of(m.stats);
     });
-  } else if (command == "xfit_regression_cv") {
+  } else if (fits(command, "xfit_regression_cv")) {
     // (data, y, options, extended options, options of the cross-validation): the model of a regression that may be heteroskedastic, the results, and
     // whether the model is an extended one
     arguments(5);
@@ -1405,6 +1421,10 @@ void run(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     const bart::ExtendedFitOptions o = extended_options_of(p.call.options, in[4], p.data.table.num_rows);
     const bart::CvOptions cv = cv_options_of(in[5]);
     watched(p.call.progress, [&](const bart::ShareDone& report) {
+      if (!waits) {
+        out[0] = keep_build(bart::ModelBuild::fit_regression_cv(p.data.table, p.y.data(), o, cv, p.call.num_threads));
+        return;
+      }
       bart::RegressionCvModel m = bart::fit_regression_cv(p.data.table, p.y.data(), o, cv, p.call.num_threads, report);
       const bool extended = m.extended != nullptr;
       out[0] = extended ? keep_extended(std::move(*m.extended)) : keep(std::move(*m.model));
@@ -1557,6 +1577,7 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   require(nrhs >= 1, "a command is missing");
   const std::string command = text_of(in[0]);
   const auto arguments = [&](int n) { require(nrhs == n + 1, "the number of arguments is wrong"); };
+  const bool waits = command.empty() || command[0] != 'k';  // for the commands of fits()
   (void)nlhs;
 
   if (command == "inclusion") {  // (data, y, options, models, whether trees are counted)
@@ -1600,7 +1621,7 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     arguments(1);
     require(mxIsUint8(in[1]), "the bytes of a model must be uint8");
     out[0] = mxCreateDoubleScalar(bart::model_kind_of(static_cast<const unsigned char*>(mxGetData(in[1])), mxGetNumberOfElements(in[1])));
-  } else if (command == "wfit_causal" || command == "wfit_events" || command == "wfit_hurdle" || command == "wfit_count" || command == "wfit_recurrent") {
+  } else if (fits(command, "wfit_causal") || fits(command, "wfit_events") || fits(command, "wfit_hurdle") || fits(command, "wfit_count") || fits(command, "wfit_recurrent")) {
     // causal (data, treatment, y, options, wrapper); events (data, time, event, options, wrapper); hurdle and count (data, y, options, wrapper);
     // recurrent (data, offsets, times, end times, options, wrapper)
     const Data data(in[1]);
@@ -1610,7 +1631,7 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
         throw std::invalid_argument(std::string(name) + " must have an element per row of the data");
       }
     };
-    if (command == "wfit_causal") {
+    if (fits(command, "wfit_causal")) {
       arguments(5);
       const std::vector<double> z = numbers_of(in[2]), y = numbers_of(in[3]);
       length(z, "treatment");
@@ -1618,9 +1639,10 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       const Call c = call_of(in[4]);
       const auto o = wrapper_options_of<bart::CausalFitOptions>(c.options, in[5]);
       watched(c.progress, [&](const bart::ShareDone& report) {
-        out[0] = keep_wrapper(bart::WrapperModel::fit_causal(data.table, z.data(), y.data(), o, c.num_threads, report));
+        out[0] = waits ? keep_wrapper(bart::WrapperModel::fit_causal(data.table, z.data(), y.data(), o, c.num_threads, report))
+                       : keep_build(bart::ModelBuild::fit_causal(data.table, z.data(), y.data(), o, c.num_threads));
       });
-    } else if (command == "wfit_events") {
+    } else if (fits(command, "wfit_events")) {
       arguments(5);
       const std::vector<double> time = numbers_of(in[2]);
       length(time, "time");
@@ -1634,25 +1656,28 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       const Call c = call_of(in[4]);
       const auto o = wrapper_options_of<bart::EventFitOptions>(c.options, in[5]);
       watched(c.progress, [&](const bart::ShareDone& report) {
-        out[0] = keep_wrapper(bart::WrapperModel::fit_events(data.table, time.data(), event.data(), o, c.num_threads, report));
+        out[0] = waits ? keep_wrapper(bart::WrapperModel::fit_events(data.table, time.data(), event.data(), o, c.num_threads, report))
+                       : keep_build(bart::ModelBuild::fit_events(data.table, time.data(), event.data(), o, c.num_threads));
       });
-    } else if (command == "wfit_hurdle") {
+    } else if (fits(command, "wfit_hurdle")) {
       arguments(4);
       const std::vector<double> y = numbers_of(in[2]);
       length(y, "y");
       const Call c = call_of(in[3]);
       const auto o = wrapper_options_of<bart::HurdleFitOptions>(c.options, in[4]);
       watched(c.progress, [&](const bart::ShareDone& report) {
-        out[0] = keep_wrapper(bart::WrapperModel::fit_hurdle(data.table, y.data(), o, c.num_threads, report));
+        out[0] = waits ? keep_wrapper(bart::WrapperModel::fit_hurdle(data.table, y.data(), o, c.num_threads, report))
+                       : keep_build(bart::ModelBuild::fit_hurdle(data.table, y.data(), o, c.num_threads));
       });
-    } else if (command == "wfit_count") {
+    } else if (fits(command, "wfit_count")) {
       arguments(4);
       const std::vector<double> y = numbers_of(in[2]);
       length(y, "y");
       const Call c = call_of(in[3]);
       const auto o = wrapper_options_of<bart::CountFitOptions>(c.options, in[4]);
       watched(c.progress, [&](const bart::ShareDone& report) {
-        out[0] = keep_wrapper(bart::WrapperModel::fit_count(data.table, y.data(), o, c.num_threads, report));
+        out[0] = waits ? keep_wrapper(bart::WrapperModel::fit_count(data.table, y.data(), o, c.num_threads, report))
+                       : keep_build(bart::ModelBuild::fit_count(data.table, y.data(), o, c.num_threads));
       });
     } else {
       arguments(6);
@@ -1660,7 +1685,8 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       const Call c = call_of(in[5]);
       const auto o = wrapper_options_of<bart::EventFitOptions>(c.options, in[6]);
       watched(c.progress, [&](const bart::ShareDone& report) {
-        out[0] = keep_wrapper(bart::WrapperModel::fit_recurrent(data.table, h.view, o, c.num_threads, report));
+        out[0] = waits ? keep_wrapper(bart::WrapperModel::fit_recurrent(data.table, h.view, o, c.num_threads, report))
+                       : keep_build(bart::ModelBuild::fit_recurrent(data.table, h.view, o, c.num_threads));
       });
     }
   } else if (command == "wdeserialize") {
@@ -1755,20 +1781,25 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
         out[0] = results_of(m.hurdle(data.table, scalar_of(in[4]), given ? &seed : nullptr, scalar_of(in[6]) != 0, threads));
       }
     });
-  } else if (command == "mfit") {  // (data, class codes from 0, labels, options, multiclass options)
+  } else if (fits(command, "mfit")) {  // (data, class codes from 0, labels, options, multiclass options)
     arguments(5);
     const MulticlassProblem p(in[1], in[2], in[3], in[4], in[5]);
     watched(p.call.progress, [&](const bart::ShareDone& report) {
-      out[0] = keep_multiclass(bart::Multiclass::fit(p.data.table, p.codes.data(), p.labels, p.options, p.call.num_threads, report));
+      out[0] = waits ? keep_multiclass(bart::Multiclass::fit(p.data.table, p.codes.data(), p.labels, p.options, p.call.num_threads, report))
+                     : keep_build(bart::ModelBuild::fit_multiclass(p.data.table, p.codes.data(), p.labels, p.options, p.call.num_threads));
     });
   } else if (command == "mfit_messages") {  // (number of classes, multiclass options): what R prints before it builds one
     arguments(2);
     out[0] = text(bart::multiclass_fit_messages(integer_of(in[1], "the number of classes"), multiclass_options_of(bart::FitOptions(), in[2])));
-  } else if (command == "mfit_cv") {  // (as mfit, options of the cross-validation): the model and the results
+  } else if (fits(command, "mfit_cv")) {  // (as mfit, options of the cross-validation): the model and the results
     arguments(6);
     const MulticlassProblem p(in[1], in[2], in[3], in[4], in[5]);
     const bart::CvOptions cv = cv_options_of(in[6]);
     watched(p.call.progress, [&](const bart::ShareDone& report) {
+      if (!waits) {
+        out[0] = keep_build(bart::ModelBuild::fit_multiclass_cv(p.data.table, p.codes.data(), p.labels, p.options, cv, p.call.num_threads));
+        return;
+      }
       bart::MulticlassCvModel m = bart::fit_multiclass_cv(p.data.table, p.codes.data(), p.labels, p.options, cv, p.call.num_threads, report);
       out[0] = keep_multiclass(std::move(m.model));
       out[1] = results_of(m.stats);
@@ -1881,13 +1912,9 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     }
     require(is_numbers(in[2]) && mxGetM(in[2]) == codes.size(), "the probabilities must have a row per element of y");
     out[0] = results_of(bart::Multiclass::errors(codes.data(), mxGetPr(in[2]), static_cast<int>(codes.size()), static_cast<int>(mxGetN(in[2]))));
-  } else if (command == "kfit") {  // (as fit): the number of a build in the background, whose thread never uses MATLAB
+  } else if (command == "kprogress") {  // (build, whether the text is whole, whether with the convergence): the progress and R's text of it
     arguments(3);
-    const Problem p(in[1], in[2], in[3]);
-    watched(nullptr, [&](const bart::ShareDone&) { out[0] = keep_build(bart::ModelBuild::fit(p.data.table, p.y.data(), p.call.options, p.call.num_threads)); });
-  } else if (command == "kprogress") {  // (build, whether the text is whole): the progress and R's text of it
-    arguments(2);
-    const bart::Results now = build_of(in[1]).progress();
+    const bart::Results now = build_of(in[1]).progress(scalar_of(in[3]) != 0);
     out[0] = results_of(now);
     if (nlhs > 1) {
       out[1] = text(bart::ModelBuild::text(now, scalar_of(in[2]) != 0));
@@ -1895,16 +1922,28 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "kstop") {  // (build): what R prints
     arguments(1);
     out[0] = text(bart::ModelBuild::stop_text(build_of(in[1]).stop()));
-  } else if (command == "kmodel") {  // (build that is done): the number of the model
+  } else if (command == "kmodel") {  // (build that is done): the number of the model, its class (bart::BuildKind) and the statistics of a cross-validation (no fields: there was none)
     arguments(1);
     const bart::ModelBuild& build = build_of(in[1]);
-    out[0] = build.is_extended() ? keep_extended(build.extended_model()) : keep(build.model());
+    const bart::BuildKind kind = build.kind();
+    switch (kind) {
+      case bart::BuildKind::extended: out[0] = keep_extended(build.extended_model()); break;
+      case bart::BuildKind::multiclass: out[0] = keep_multiclass(build.multiclass_model()); break;
+      case bart::BuildKind::wrapper: out[0] = keep_wrapper(build.wrapper_model()); break;
+      case bart::BuildKind::bcf: out[0] = keep_causal_forest(build.bcf_model()); break;
+      default: out[0] = keep(build.model());  // if it is undecided there is no model, and this has the error
+    }
+    if (nlhs > 1) {
+      out[1] = mxCreateDoubleScalar(static_cast<int>(kind));
+    }
+    if (nlhs > 2) {
+      out[2] = results_of(build.stats());
+    }
   } else if (command == "kfree") {
     arguments(1);
     builds().erase(scalar_of(in[1]));
     unlock_if_none();
-  } else if (command == "xfit" || command == "xfit_ordinal" || command == "kxfit" || command == "kxfit_ordinal") {
-    // (data, y or the levels from 0, options, extended options); k: a build in the background
+  } else if (fits(command, "xfit") || fits(command, "xfit_ordinal")) {  // (data, y or the levels from 0, options, extended options)
     arguments(4);
     const Data data(in[1]);
     const std::vector<double> y = numbers_of(in[2]);
@@ -1914,7 +1953,7 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     const Call c = call_of(in[3]);
     const bart::ExtendedFitOptions o = extended_options_of(c.options, in[4], data.table.num_rows);
     std::vector<std::int32_t> level;
-    const bool ordinal = command == "xfit_ordinal" || command == "kxfit_ordinal", waits = command[0] == 'x';
+    const bool ordinal = fits(command, "xfit_ordinal");
     if (ordinal) {
       for (const int v : integers_of(in[2], "the levels")) {
         level.push_back(v);
@@ -1938,11 +1977,15 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
     if (nlhs > 1) {
       out[1] = texts(bart::ordinal_features_of(p.data.table, p.options));
     }
-  } else if (command == "xfit_ordinal_cv") {  // (data, the levels from 0, options, extended options, options of the cross-validation): the model and the results
+  } else if (fits(command, "xfit_ordinal_cv")) {  // (data, the levels from 0, options, extended options, options of the cross-validation): the model and the results
     arguments(5);
     const OrdinalProblem p(in[1], in[2], in[3], in[4]);
     const bart::CvOptions cv = cv_options_of(in[5]);
     watched(p.call.progress, [&](const bart::ShareDone& report) {
+      if (!waits) {
+        out[0] = keep_build(bart::ModelBuild::fit_ordinal_cv(p.data.table, p.level.data(), p.options, cv, p.call.num_threads));
+        return;
+      }
       bart::OrdinalCvModel m = bart::fit_ordinal_cv(p.data.table, p.level.data(), p.options, cv, p.call.num_threads, report);
       out[0] = keep_extended(std::move(m.model));
       if (nlhs > 1) {
@@ -2060,7 +2103,7 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
   } else if (command == "bfit_messages") {  // (options, options of the causal forest)
     arguments(2);
     out[0] = text(bart::BcfModel::fit_messages(bcf_options_of(call_of(in[1], bart::BcfFitOptions()).options, in[2])));
-  } else if (command == "bfit") {  // (data, treatment, y, options, options of the causal forest)
+  } else if (fits(command, "bfit")) {  // (data, treatment, y, options, options of the causal forest)
     arguments(5);
     const Data data(in[1]);
     const std::vector<double> z = numbers_of(in[2]), y = numbers_of(in[3]);
@@ -2071,7 +2114,8 @@ void run_more(int nlhs, mxArray* out[], int nrhs, const mxArray* in[]) {
       throw std::invalid_argument("treatment, y and the propensity scores must have an element per row of the data");
     }
     watched(c.progress, [&](const bart::ShareDone& report) {
-      out[0] = keep_causal_forest(bart::BcfModel::fit(data.table, z.data(), y.data(), o, c.num_threads, report));
+      out[0] = waits ? keep_causal_forest(bart::BcfModel::fit(data.table, z.data(), y.data(), o, c.num_threads, report))
+                     : keep_build(bart::ModelBuild::fit_bcf(data.table, z.data(), y.data(), o, c.num_threads));
     });
   } else if (command == "binfo") {
     arguments(1);

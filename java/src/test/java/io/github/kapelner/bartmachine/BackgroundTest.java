@@ -52,10 +52,10 @@ class BackgroundTest {
 
     private static BuildProgress untilSamples(BartMachineBuild<?> build) throws InterruptedException {
         long end = System.nanoTime() + 60_000_000_000L;
-        BuildProgress now = build.bartMachineProgress();
+        BuildProgress now = build.bartMachineProgress(false);
         while (now.numSamplesCompleted() < 5 && System.nanoTime() < end) {
             Thread.sleep(10);
-            now = build.bartMachineProgress();
+            now = build.bartMachineProgress(false);
         }
         return now;
     }

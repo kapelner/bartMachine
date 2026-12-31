@@ -54,6 +54,7 @@ report what fails, and what works, at
 {synopt:{opt print_tree_illustrations}}draw the trees of the model that is built to PNG files in the working directory, as for {helpb bart_machine}{p_end}
 {synopt:{opt threads(#)}}number of threads; by default all processors{p_end}
 {synopt:{opt nolog}}do not show the progress{p_end}
+{synopt:{opt nowait}}return at once, and cross-validate and build the model in the background; {cmd:bart_machine_wait} then posts both: see {help bart_machine##background:help bart_machine}; not with {opt genfolds()}{p_end}
 {synopt:{it:options of the models}}any other option of {helpb bart_machine}; not {opt num_trees()}, {opt k()}, {opt nu()} and {opt q()}, which are chosen here{p_end}
 {synoptline}
 {p 4 6 2}
@@ -123,7 +124,7 @@ The results of {helpb bart_machine}: {cmd:e(N)}, {cmd:e(classification)}, {cmd:e
 {cmd:e(num_chains)}, {cmd:e(num_burn_in)}, {cmd:e(thin)}, {cmd:e(num_features)}, {cmd:e(rhat)}, {cmd:e(sigsq_mean)}, {cmd:e(ess_bulk)}, {cmd:e(ess_tail)},
 {cmd:e(usemissing)}, {cmd:e(num_classes)}, {cmd:e(classes)}, {cmd:e(method)}, {cmd:e(engine_version)}, {cmd:e(features)}, {cmd:e(factorvars)},
 {cmd:e(indepvars)}, {cmd:e(depvar)}, {cmd:e(model_name)}, {cmd:e(title)}, {cmd:e(predict)}, {cmd:e(has_esample)}, {cmd:e(cmdline)}, {cmd:e(cmd)},
-{cmd:e(inclusion)} and {cmd:e(sample)}.
+{cmd:e(inclusion)} and {cmd:e(sample)}. With {opt nowait} {cmd:bart_machine_wait} stores all of them but {cmd:e(sample)}.
 
 
 {title:Also see}

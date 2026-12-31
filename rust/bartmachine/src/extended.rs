@@ -257,6 +257,49 @@ pub(crate) fn say_extended(table: &RawTable<'_>, o: &RawOptions, e: &RawExtended
     Ok(())
 }
 
+/// The arguments that the functions of the engine for a Bayesian causal forest share
+pub(crate) struct RawBcf<'a> {
+    pub table: RawTable<'a>,
+    pub options: RawOptions<'a>,
+    pub bcf: ffi::bart_bcf_options, // points to the scores of the BcfOptions
+    _scores: std::marker::PhantomData<&'a [f64]>,
+}
+
+impl<'a> RawBcf<'a> {
+    pub fn new(options: &'a Options, covariates: &'a Table<'_>, treatment: &[f64], y: &[f64], bcf: &'a BcfOptions) -> Result<Self> {
+        let rows = |name: &str, n: usize| {
+            if n == covariates.num_rows() {
+                return Ok(());
+            }
+            invalid(format!("{name} has {n} rows and the data have {}", covariates.num_rows()))
+        };
+        options.refuse_illustrations("Bayesian causal forests")?;
+        rows("treatment", treatment.len())?;
+        rows("y", y.len())?;
+        let table = RawTable::new(covariates)?;
+        let o = RawOptions::new(options, covariates, false)?;
+        let mut b = raw_bcf().1;
+        b.num_effect_trees = int("num_effect_trees", bcf.num_effect_trees)?;
+        (b.effect_alpha, b.effect_beta, b.effect_k) = (bcf.effect_alpha, bcf.effect_beta, bcf.effect_k);
+        if let Some(scores) = &bcf.propensity {
+            rows("the propensity scores", scores.len())?;
+            b.propensity_scores = scores.as_ptr();
+        }
+        b.overlap_chisq = (bcf.overlap_rule == OverlapRule::Chisq).into();
+        if let Some(cut) = bcf.overlap_cut {
+            b.overlap_cut = cut;
+        }
+        b.exclude_flagged = bcf.exclude_flagged.into();
+        b.conf_level = bcf.conf_level;
+        Ok(RawBcf { table, options: o, bcf: b, _scores: std::marker::PhantomData })
+    }
+    /// Prints what R prints before the sampler starts: nothing if the scores are given
+    pub fn say(&self) -> Result<()> {
+        some_text(|buffer, size| unsafe { ffi::bart_bcf_fit_messages(&self.bcf, buffer, size) })?.iter().for_each(|text| say(text));
+        Ok(())
+    }
+}
+
 impl Run<'_> {
     pub fn bart_machine_extended<'y>(&mut self, data: &Table<'_>, response: impl Into<Response<'y>>, extended: &ExtendedOptions) -> Result<ExtendedModel> {
         let response = checked(data, response)?;
@@ -304,37 +347,13 @@ impl Run<'_> {
     }
 
     pub fn bart_machine_bcf(&mut self, covariates: &Table<'_>, treatment: &[f64], y: &[f64], bcf: &BcfOptions) -> Result<BcfModel> {
-        let rows = |name: &str, n: usize| {
-            if n == covariates.num_rows() {
-                return Ok(());
-            }
-            invalid(format!("{name} has {n} rows and the data have {}", covariates.num_rows()))
-        };
-        self.options.refuse_illustrations("Bayesian causal forests")?;
-        rows("treatment", treatment.len())?;
-        rows("y", y.len())?;
-        let table = RawTable::new(covariates)?;
-        let o = RawOptions::new(self.options, covariates, false)?;
-        let mut b = raw_bcf().1;
-        b.num_effect_trees = int("num_effect_trees", bcf.num_effect_trees)?;
-        (b.effect_alpha, b.effect_beta, b.effect_k) = (bcf.effect_alpha, bcf.effect_beta, bcf.effect_k);
-        if let Some(scores) = &bcf.propensity {
-            rows("the propensity scores", scores.len())?;
-            b.propensity_scores = scores.as_ptr();
-        }
-        b.overlap_chisq = (bcf.overlap_rule == OverlapRule::Chisq).into();
-        if let Some(cut) = bcf.overlap_cut {
-            b.overlap_cut = cut;
-        }
-        b.exclude_flagged = bcf.exclude_flagged.into();
-        b.conf_level = bcf.conf_level;
+        let raw = RawBcf::new(self.options, covariates, treatment, y, bcf)?;
         if self.options.verbose {
-            // no text if the scores are given
-            some_text(|buffer, size| unsafe { ffi::bart_bcf_fit_messages(&b, buffer, size) })?.iter().for_each(|text| say(text));
+            raw.say()?;
         }
         let mut model = std::ptr::null_mut();
         with_progress(&mut self.progress, |progress, user| unsafe {
-            ffi::bart_fit_bcf(table.as_ptr(), treatment.as_ptr(), y.as_ptr(), &o.options, &b, o.num_threads, progress, user, &mut model)
+            ffi::bart_fit_bcf(raw.table.as_ptr(), treatment.as_ptr(), y.as_ptr(), &raw.options.options, &raw.bcf, raw.options.num_threads, progress, user, &mut model)
         })?;
         BcfModel::from_raw(model, self.options.num_threads, self.options.verbose)
     }

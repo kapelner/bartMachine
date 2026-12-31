@@ -33,6 +33,9 @@
 #else
 #define BART_HAS_BACKGROUND 1
 #include "bart_background.h"
+#include "bart_watch.h"
+
+#include <condition_variable>
 #endif
 
 #include <algorithm>
@@ -43,6 +46,7 @@
 #include <cstring>
 #include <numeric>
 #include <optional>
+#include <utility>
 
 namespace bart {
 
@@ -479,6 +483,7 @@ std::optional<BartModel> build_plain(Problem& problem, const FitOptions& options
     return std::nullopt;
   }
   problem.spec = built;
+  problem.spec.watch = nullptr;  // it was for this build only, not for those that the model's checks make
   return ModelAssembly::make(problem, options, std::move(result), num_threads, course.seconds());
 }
 
@@ -2586,9 +2591,12 @@ ShareDone rest_of(const ShareDone& progress, double share_of_cv) {
 
 }  // namespace
 
+// ready, if not null, is called once the arguments are checked, perhaps several times
+using Ready = std::function<void()>;
+
 // What fit_cv() chooses. num_variance_trees, variance_prior_sd: of the models with a variance forest. log_response: y is the logarithm of the response
 static Tuned tune_plain(const Table& data, const double* y, const FitOptions& options, const CvOptions& given, int num_variance_trees, double variance_prior_sd,
-                        bool log_response, int num_threads, const ShareDone& progress) {
+                        bool log_response, int num_threads, const ShareDone& progress, const Ready& ready = nullptr) {
   refuse_quantile_in_cv(options);
   require_prob_rule(given.prob_rule);
   require_plain_loss(given.loss);
@@ -2604,6 +2612,9 @@ static Tuned tune_plain(const Table& data, const double* y, const FitOptions& op
   const auto problem_at = [&](std::size_t start) {
     auto problem = std::make_unique<Problem>(data, y, options_at(options_of_folds(options), grid, start), num_threads);
     shorten(problem->spec, cv.cv_chain_share);
+    if (ready) {
+      ready();
+    }
     return problem;
   };
   const auto noise_at = [&](std::size_t start) { return CvNoise{grid.heteroskedastic[start] == 1 ? num_variance_trees : 0, log_response, variance_prior_sd}; };
@@ -2636,9 +2647,13 @@ static Tuned tune_plain(const Table& data, const double* y, const FitOptions& op
   });
 }
 
-CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
+static void refuse_heteroskedastic_cvs(const FitOptions& options, const CvOptions& cv) {
   require(options.classification || std::find(cv.heteroskedastic_cvs.begin(), cv.heteroskedastic_cvs.end(), 1) == cv.heteroskedastic_cvs.end(),
           "heteroskedastic_cvs needs the function for a regression whose chosen model may have a variance forest (bart_fit_regression_cv)");
+}
+
+CvModel fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
+  refuse_heteroskedastic_cvs(options, cv);
   Tuned best = tune_plain(data, y, options, cv, 0, DEFAULT_VARIANCE_PRIOR_SD, false, num_threads, progress);
   FitOptions chosen = options;
   best.set(chosen);
@@ -3151,6 +3166,7 @@ static std::optional<ExtendedModel::Data> build_extended(ExtendedProblem& extend
     return std::nullopt;
   }
   problem.spec = built;
+  problem.spec.watch = nullptr;  // it was for this build only, not for those that the model's checks make
   const std::vector<double> in_sample = m.result.in_sample_mean;
   if (ordinal) {
     m.result.in_sample_mean.clear();  // a latent mean, which is not a prediction of the 0 / 1 response
@@ -3350,8 +3366,8 @@ Results ordinal_k_fold_cv(const Table& data, const std::int32_t* level, const Ex
           cv_vector("oos_error", error)};
 }
 
-OrdinalCvModel fit_ordinal_cv(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, const CvOptions& cv, int num_threads,
-                              const ShareDone& progress) {
+static Tuned tune_ordinal(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, const CvOptions& cv, int num_threads,
+                          const ShareDone& progress, const Ready& ready = nullptr) {
   const internal::CvGrid grid = ordinal_grid(cv, options);
   const std::vector<int> folds = internal::cv_folds(cv, data.num_rows, options);
   const int n = data.num_rows;
@@ -3359,9 +3375,12 @@ OrdinalCvModel fit_ordinal_cv(const Table& data, const std::int32_t* level, cons
     ExtendedProblem problem = ordinal_problem(data, level, options_at(options, grid, start), num_threads);
     ModelSpec spec = problem.trees->spec;
     shorten(spec, cv.cv_chain_share);
+    if (ready) {
+      ready();
+    }
     return std::make_pair(std::move(problem), std::move(spec));
   };
-  Tuned best = tune(cv, grid, folds, progress, [&](std::size_t start, std::size_t count, const Progress& done) {
+  return tune(cv, grid, folds, progress, [&](std::size_t start, std::size_t count, const Progress& done) {
     const auto [problem, spec] = problem_at(start);
     std::vector<OrdinalGridPoint> points;
     for (std::size_t g = start; g < start + count; g++) {
@@ -3379,6 +3398,11 @@ OrdinalCvModel fit_ordinal_cv(const Table& data, const std::int32_t* level, cons
     return ordinal_search_hyperparameters(spec, problem.ordinal(), folds, cv.num_folds, ranges_of(grid, start, count), method_of(cv.search), budget, ordinal_loss(cv.loss),
                                           options.has_seed ? options.seed : fresh_seed(), num_threads, done);
   });
+}
+
+OrdinalCvModel fit_ordinal_cv(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, const CvOptions& cv, int num_threads,
+                              const ShareDone& progress) {
+  Tuned best = tune_ordinal(data, level, options, cv, num_threads, progress);
   ExtendedFitOptions chosen = options;
   best.set(chosen);
   ExtendedModel model = ExtendedModel::fit_ordinal(data, level, chosen, num_threads, rest_of(progress, best.share_of_cv));
@@ -3747,11 +3771,15 @@ ExtendedCvModel fit_extended_cv(const Table& data, const double* y, const FitOpt
   return {std::move(*m.extended), m.options, std::move(m.stats)};
 }
 
-RegressionCvModel fit_regression_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const CvOptions& given, int num_threads,
-                                    const ShareDone& progress) {
-  refuse_quantile_in_cv(options);
-  require(!options.classification, "this cross-validation is for regression: y must be numeric");
+// y, or its logarithm where the model is of that
+static std::vector<double> response_to_tune(const Table& data, const double* y, const FitOptions& options) {
   require(y != nullptr && data.num_rows > 0, "there is no response");
+  return options.log_response ? log_of_response(y, data.num_rows) : std::vector<double>(y, y + data.num_rows);
+}
+
+// What fit_regression_cv() chooses: the options become those of the model. response: response_to_tune()
+static Tuned tune_regression(const Table& data, const std::vector<double>& response, ExtendedFitOptions& options, const CvOptions& given, int num_threads,
+                             const ShareDone& progress, const Ready& ready = nullptr) {
   require_only_noise(options, std::find(given.heteroskedastic_cvs.begin(), given.heteroskedastic_cvs.end(), 1) != given.heteroskedastic_cvs.end());
   CvOptions cv = given;
   if (options.heteroskedastic) {
@@ -3760,15 +3788,25 @@ RegressionCvModel fit_regression_cv(const Table& data, const double* y, const Ex
   }
   FitOptions modelled = options;
   modelled.log_response = false;
-  const std::vector<double> response = options.log_response ? log_of_response(y, data.num_rows) : std::vector<double>(y, y + data.num_rows);
-  Tuned best = tune_plain(data, response.data(), modelled, cv, options.num_variance_trees, options.variance_prior_sd, options.log_response, num_threads, progress);
+  Tuned best = tune_plain(data, response.data(), modelled, cv, options.num_variance_trees, options.variance_prior_sd, options.log_response, num_threads, progress, ready);
+  best.set(options);
+  options.heteroskedastic = best.heteroskedastic == 1;
+  if (!options.heteroskedastic) {
+    options.variance_prior_sd = DEFAULT_VARIANCE_PRIOR_SD;
+  }
+  return best;
+}
+
+RegressionCvModel fit_regression_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const CvOptions& given, int num_threads,
+                                    const ShareDone& progress) {
+  refuse_quantile_in_cv(options);
+  require(!options.classification, "this cross-validation is for regression: y must be numeric");
+  const std::vector<double> response = response_to_tune(data, y, options);
   RegressionCvModel out;
   out.options = options;
-  best.set(out.options);
-  out.options.heteroskedastic = best.heteroskedastic == 1;
-  if (!out.options.heteroskedastic) {
-    out.options.variance_prior_sd = DEFAULT_VARIANCE_PRIOR_SD;
-  }
+  Tuned best = tune_regression(data, response, out.options, given, num_threads, progress);
+  FitOptions modelled = options;
+  modelled.log_response = false;
   if (out.options.heteroskedastic) {
     out.extended = std::make_unique<ExtendedModel>(ExtendedModel::fit(data, y, out.options, num_threads, rest_of(progress, best.share_of_cv)));
   } else {
@@ -3836,6 +3874,11 @@ void check_scores(const double* scores, int n) {
 
 BcfModel BcfModel::fit(const Table& covariates, const double* treatment, const double* y, const BcfFitOptions& options, int num_threads,
                        const ShareDone& progress) {
+  return build(covariates, treatment, y, options, num_threads, progress, nullptr);
+}
+
+BcfModel BcfModel::build(const Table& covariates, const double* treatment, const double* y, const BcfFitOptions& options, int num_threads,
+                         const ShareDone& progress, const internal::Followed* followed) {
   const int n = covariates.num_rows;
   require(n > 0 && !covariates.columns.empty(), "the data are empty");
   require(treatment != nullptr && y != nullptr, "there is no treatment or no response");
@@ -3857,6 +3900,34 @@ BcfModel BcfModel::fit(const Table& covariates, const double* treatment, const d
   std::unique_ptr<BartModel> propensity_model;
   std::vector<double> scores = options.propensity_scores;
   const double share_before = estimate ? 0.2 : 0;
+  FitOptions o = options;
+  if (!o.column_weights.empty() && o.column_weights.size() == covariates.columns.size()) {
+    o.column_weights.push_back(1);  // of the propensity
+  }
+  std::vector<int> scores_iterations;  // of the propensity model, for followed
+  if (followed != nullptr) {
+    if (!estimate) {
+      require(static_cast<int>(scores.size()) == n, "there must be one propensity score per row");
+      check_scores(scores.data(), n);
+    }
+    // the options are checked now, with any scores, and not after the propensity model
+    const std::vector<double> any_scores = estimate ? std::vector<double>(treatment, treatment + n) : scores;
+    const Table any = with_propensity(covariates, any_scores);  // points to the scores
+    const ModelSpec asked = Problem(any, y, o, num_threads).spec;
+    internal::BuildPlan plan(o, asked.num_samples, num_threads);
+    if (estimate) {
+      plan.models = {"propensity", "outcome"};
+      // the effect forest has the treated only
+      plan.work = {static_cast<double>(FitOptions().num_trees), options.num_trees + options.num_effect_trees * num_treated / n};
+      plan.first_counted = 1;
+      FitOptions p;
+      p.num_chains = options.num_chains;
+      p.classification = true;
+      plan.num_iterations.insert(plan.num_iterations.begin(), Problem(covariates, treatment, p, num_threads).spec.num_iterations());
+    }
+    followed->begin(plan);
+    followed->ready();
+  }
   if (estimate) {  // a probit model with the defaults
     FitOptions p;
     p.classification = true;
@@ -3864,18 +3935,26 @@ BcfModel BcfModel::fit(const Table& covariates, const double* treatment, const d
     p.seed = options.seed;
     p.num_chains = options.num_chains;
     p.keep_leaf_y_avg = options.keep_leaf_y_avg;
-    propensity_model = std::make_unique<BartModel>(
-        BartModel::fit(covariates, treatment, p, num_threads, progress ? ShareDone([&](double share) { return progress(share * share_before); }) : nullptr));
+    if (followed != nullptr) {
+      Problem of_scores(covariates, treatment, p, num_threads);
+      const auto report_scores = [&](const std::vector<int>& iterations) {
+        if (followed->stop->load()) {
+          throw NothingBuilt("The build was stopped while the propensity scores were estimated, so there is nothing yet to estimate the effects from.");
+        }
+        scores_iterations = iterations;
+        followed->report(iterations);
+      };
+      propensity_model = std::make_unique<BartModel>(*build_plain(of_scores, p, num_threads, {std::chrono::steady_clock::now(), report_scores}));
+    } else {
+      propensity_model = std::make_unique<BartModel>(
+          BartModel::fit(covariates, treatment, p, num_threads, progress ? ShareDone([&](double share) { return progress(share * share_before); }) : nullptr));
+    }
     scores = ModelAssembly::in_sample(*propensity_model);
   }
   require(static_cast<int>(scores.size()) == n, "there must be one propensity score per row");
   check_scores(scores.data(), n);
 
   const Table table = with_propensity(covariates, scores);
-  FitOptions o = options;
-  if (!o.column_weights.empty() && o.column_weights.size() == covariates.columns.size()) {
-    o.column_weights.push_back(1);  // of the propensity
-  }
   Problem problem(table, y, o, num_threads);
   // the prior of sigma^2 also takes the treatment into account
   const int p = static_cast<int>(problem.matrix.names.size());
@@ -3889,13 +3968,25 @@ BcfModel BcfModel::fit(const Table& covariates, const double* treatment, const d
   a.effect_beta = options.effect_beta;
   a.effect_k = options.effect_k;
   const double total = static_cast<double>(problem.spec.num_iterations()) * problem.spec.num_chains;
+  ModelSpec built;
   AugmentedModel m = build_augmented_model(problem.spec, a, problem.data.x, problem.data.y, nullptr, num_threads, [&](const std::vector<int>& iterations) {
+    if (followed != nullptr) {
+      std::vector<int> all = scores_iterations;
+      all.insert(all.end(), iterations.begin(), iterations.end());
+      followed->report(all);
+      return;
+    }
     double done = 0;
     for (int i : iterations) {
       done += std::max(i, 0);
     }
     report(progress, share_before + (1 - share_before) * std::min(1.0, done / total));
-  });
+  }, followed != nullptr ? followed->stop : nullptr, &built);
+  if (built.num_samples == 0) {
+    throw NothingBuilt("The build was stopped before the burn-in was over, so there are no draws to make a model of.");
+  }
+  problem.spec.num_samples = built.num_samples;  // less than asked for if it was stopped
+  problem.spec.num_chains = built.num_chains;
   ForestArrays effect = std::move(m.result.second_forest);
   Data d(ModelAssembly::make(problem, o, std::move(m.result), num_threads));
   d.columns = d.mu.columns();
@@ -4569,6 +4660,40 @@ std::string duration_text(double minutes) {
   return minutes < 2 ? internal::r_number(std::nearbyint(60 * minutes)) + " seconds" : internal::r_number(std::nearbyint(10 * minutes) / 10) + " minutes";
 }
 
+const NamedArray* find_if_any(const Results& results, const char* name) {
+  const auto at = std::find_if(results.begin(), results.end(), [&](const NamedArray& a) { return a.name == name; });
+  return at == results.end() ? nullptr : &*at;
+}
+
+// R's background_convergence_line() and sampling_error_line(), "" without the arrays of ModelBuild::progress(true)
+std::string convergence_lines(const Results& progress) {
+  std::string out;
+  if (find_if_any(progress, "convergence_quantity") == nullptr) {
+    return out;
+  }
+  const auto number = [&](const char* name) { return static_cast<long long>(find(progress, name).values.at(0)); };
+  const long long num_chains = number("convergence_num_chains"), every = number("convergence_every");
+  if (const std::string reason = find(progress, "convergence_reason").texts.at(0); !reason.empty()) {
+    out += "Split R-hat: not known (" + reason + ").\n";
+  } else {
+    const auto text = [](double x, int digits) { return std::isnan(x) ? std::string("NA") : fixed(x, digits); };
+    const std::vector<std::string>& quantities = find(progress, "convergence_quantity").texts;
+    const std::vector<double>&rhat = find(progress, "convergence_rhat").values, &ess = find(progress, "convergence_ess_bulk").values;
+    for (std::size_t i = 0; i < quantities.size(); i++) {
+      out += (i == 0 ? "Split R-hat (ESS): " : ", ") + quantities[i] + " " + text(rhat.at(i), 3) + " (" + text(ess.at(i), 0) + ")";
+    }
+    out += "; " + (num_chains == 1 ? std::string("the halves of 1 chain") : std::to_string(num_chains) + " chains") + " of " +
+           std::to_string(number("convergence_num_draws_per_chain")) + " draws" + (every > 1 ? ", 1 of every " + std::to_string(every) + " used" : "") + ".\n";
+  }
+  if (const NamedArray* error = find_if_any(progress, "sampling_error"); error != nullptr) {
+    const double value = error->values.at(0);
+    out += "Sampling error of the mean prediction: " +
+           (std::isnan(value) ? "NA (" + find(progress, "sampling_error_reason").texts.at(0) + ")"
+                              : signif_fixed(value, 2) + " of the variance of y (" + std::to_string(num_chains) + " chains)") + ".\n";
+  }
+  return out;
+}
+
 }  // namespace
 
 std::string ModelBuild::text(const Results& progress, bool whole) {
@@ -4580,10 +4705,12 @@ std::string ModelBuild::text(const Results& progress, bool whole) {
   }
   const bool done = number("done") != 0, stopped = number("stopped") != 0;
   const double remaining = number("time_remaining_estimate");
+  // several models, or a cross-validation before the model
+  const bool several = find(progress, "num_iterations").values.size() > 1 || find_if_any(progress, "cross_validated") != nullptr;
   return out + whole_number("num_samples_completed") + " / " + whole_number("num_samples") + " draws after the burn-in, " +
-         internal::r_number(std::nearbyint(1000 * number("progress")) / 10) + "% of the iterations in " + duration_text(number("time_elapsed_in_min")) +
+         internal::r_number(std::nearbyint(1000 * number("progress")) / 10) + (several ? "% of the work in " : "% of the iterations in ") + duration_text(number("time_elapsed_in_min")) +
          (stopped ? done ? " (stopped)" : " (stopping)" : done ? " (done)" : "") + ".\n" +
-         (std::isnan(remaining) ? "" : "Estimated time until completion: " + duration_text(remaining) + ".\n");
+         (std::isnan(remaining) ? "" : "Estimated time until completion: " + duration_text(remaining) + ".\n") + convergence_lines(progress);
 }
 
 bool ModelBuild::supported() { return BART_HAS_BACKGROUND != 0; }
@@ -4594,8 +4721,43 @@ const char* ModelBuild::stop_text(bool was_running) {
 
 #if BART_HAS_BACKGROUND
 
+// Its members have types of this file only, which g++ warns of where the file is included by another, as Go does; that is the only one
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wsubobject-linkage"
+#endif
 struct ModelBuild::State {
   using Clock = std::chrono::steady_clock;
+  // What the thread says once to the one that started it. Not std::promise: with MinGW that uses std::call_once(), which needs variables of the DLL of libstdc++ that
+  // other DLLs of its name lack (MSYS2's, and so Git's for Windows); a program that finds such a one first on the PATH does not start
+  class Answer {
+   public:
+    // error: null if all is well. Only the first call counts
+    void give(std::exception_ptr error) {
+      const std::lock_guard<std::mutex> lock(mutex_);  // while it notifies too, so that nobody who has seen the answer destroys this meanwhile
+      if (!given_) {
+        given_ = true;
+        error_ = std::move(error);
+        changed_.notify_all();
+      }
+    }
+    // Throws the error, if it is one
+    void wait() {
+      std::unique_lock<std::mutex> lock(mutex_);
+      changed_.wait(lock, [this] { return given_; });
+      if (error_) {
+        std::rethrow_exception(std::exchange(error_, nullptr));
+      }
+    }
+
+   private:
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    bool given_ = false;
+    std::exception_ptr error_;
+  };
+  // What the thread does for the kinds of model that have no Problem; it has its own copy of what it was given, but for the table
+  using Work = std::function<void(State&, const internal::Followed&)>;
 
   // what was given
   std::unique_ptr<const internal::RowsOfTable> data;
@@ -4604,25 +4766,38 @@ struct ModelBuild::State {
   ExtendedFitOptions options;
   bool of_log = false;  // a plain model of log(y)
   int num_threads = 1;
-  const Clock::time_point start = Clock::now();
+  Clock::time_point start = Clock::now();  // of the model, after its cross-validation
   // what is made of it; one of the two, which the thread uses up
   std::unique_ptr<Problem> plain;
   std::unique_ptr<ExtendedProblem> extended;
   std::shared_ptr<ExtendedModel::Data::Fitted> fitted;  // for the checks of an extended model, as ExtendedModel::fit() keeps it
   ModelSpec asked;
-  bool is_extended = false;
-  // written by the thread, and read once it has ended; both empty: stopped in the burn-in
+  Work work;  // null for plain and extended
+  std::atomic<BuildKind> kind{BuildKind::undecided};
+  std::shared_ptr<Watch> watch;  // null: the draws of this kind of model are not shown, as in R
+  // written by the thread, and read once it has ended. All empty: there is no model, and nothing says why (else: stopped in the burn-in)
   std::optional<BartModel> model;
   std::shared_ptr<const ExtendedModel::Data> extended_model;
+  std::optional<WrapperModel> wrapper;
+  std::optional<BcfModel> bcf;
+  std::optional<Multiclass> multiclass;
+  Results stats;  // of a cross-validation
+  std::string nothing;
 
   std::atomic<bool> stopped{false}, given_up{false};
+  std::atomic<double> cross_validated{NaN};      // the share of a cross-validation that is done; NaN: there is none
+  std::atomic<double> cross_validation_work{0};  // relative to that of the model after it; known before the first report
+  // The start waits for this: the arguments are checked, or wrong (the thread's exception)
+  Answer checked;
 #ifndef _WIN32
   const pid_t process = getpid();
   bool elsewhere() const { return getpid() != process; }  // in a fork, which does not have the thread
 #else
   bool elsewhere() const { return false; }
 #endif
-  mutable std::mutex mutex;                // of the next two
+  mutable std::mutex mutex;                // of the next four
+  internal::BuildPlan plan;
+  mutable std::optional<Results> convergence;  // of the complete model
   Background::Status last;                 // once its thread has been waited for
   std::unique_ptr<Background> background;  // null then. The last member: its thread uses the others
 
@@ -4639,10 +4814,93 @@ struct ModelBuild::State {
     }
   }
 
+  State(const Table& table, BuildKind k, int threads, Work w) : num_threads(threads), work(std::move(w)), kind(k) {
+    require(table.num_rows > 0 && !table.columns.empty(), "the data are empty");
+    std::vector<int> all(static_cast<std::size_t>(table.num_rows));
+    std::iota(all.begin(), all.end(), 1);
+    data = std::make_unique<const internal::RowsOfTable>(table, all);
+  }
+
+  void set_plan(internal::BuildPlan p) {
+    const std::lock_guard<std::mutex> lock(mutex);
+    plan = std::move(p);
+  }
+  void tell_checked() { checked.give(nullptr); }
+  void unless_given_up() const {
+    if (given_up.load()) {
+      throw std::runtime_error("given up");
+    }
+  }
+
   void prepare(bool with_parts) {
+    prepare_problem(with_parts);
+    internal::BuildPlan p;
+    p.num_chains = asked.num_chains;
+    p.num_burn_in = asked.settings.num_burn_in;
+    p.num_samples = asked.num_samples;
+    p.thin = asked.settings.thin;
+    p.num_iterations = {asked.num_iterations()};
+    set_plan(std::move(p));
+    kind.store(with_parts ? BuildKind::extended : BuildKind::model);
+  }
+  // Shows the draws, those of f(x) at the rows that summary() takes too. After prepare(), before the thread starts
+  void show_draws() {
+    std::vector<int> rows = internal::convergence_rows(ConvergenceOptions(), &data->table(), 0);
+    for (int& i : rows) {
+      i--;
+    }
+    watch = std::make_shared<Watch>(std::move(rows));
+    (plain ? *plain : *extended->trees).spec.watch = watch;
+  }
+  // The arrays that progress(true) adds: R's background_convergence()
+  Results convergence_so_far(bool running) const {
+    if (!running) {
+      const std::lock_guard<std::mutex> lock(mutex);
+      if (convergence) {
+        return *convergence;
+      }
+    }
+    const Watch::Seen seen = watch->convergence(running ? 1 : num_threads);
+    const std::string behind = seen.state == Watch::State::too_few        ? "too few draws after the burn-in"
+                               : seen.state == Watch::State::chain_behind ? "chain " + std::to_string(seen.behind + 1) + " has far fewer draws than another"
+                                                                          : "";
+    std::vector<std::string> quantities = {"f(x)"};
+    std::vector<double> rhat = {seen.f.rhat}, ess_bulk = {seen.f.ess_bulk}, ess_tail = {seen.f.ess_tail};
+    if (seen.has_sigsq) {
+      quantities.push_back("sigma^2");
+      rhat.push_back(seen.sigsq.rhat);
+      ess_bulk.push_back(seen.sigsq.ess_bulk);
+      ess_tail.push_back(seen.sigsq.ess_tail);
+    }
+    const int num_quantities = static_cast<int>(quantities.size());
+    const auto text = [](const char* name, std::string value) { return NamedArray{name, {}, {1}, {std::move(value)}}; };
+    Results out = {{"convergence_quantity", {}, {num_quantities}, std::move(quantities)},
+                   cv_vector("convergence_rhat", std::move(rhat)),
+                   cv_vector("convergence_ess_bulk", std::move(ess_bulk)),
+                   cv_vector("convergence_ess_tail", std::move(ess_tail)),
+                   cv_vector("convergence_num_rows", {static_cast<double>(watch->rows().size())}),
+                   cv_vector("convergence_num_chains", {static_cast<double>(seen.num_chains)}),
+                   cv_vector("convergence_num_draws_per_chain", {static_cast<double>(seen.num_draws)}),
+                   cv_vector("convergence_every", {static_cast<double>(seen.every)}),
+                   text("convergence_reason", behind.empty() && std::isnan(seen.f.rhat) ? "the draws do not vary" : behind)};
+    if (!seen.ordinal) {
+      const double error = behind.empty() ? seen.sampling_error : NaN;
+      out.push_back(cv_vector("sampling_error", {error}));
+      out.push_back(text("sampling_error_reason", !std::isnan(error)    ? ""
+                                                  : !behind.empty()     ? behind
+                                                  : seen.censored       ? "the variance of a censored response is not known"
+                                                  : seen.num_chains < 2 ? "one chain cannot show it: see num_chains"
+                                                                        : "y does not vary"));
+    }
+    if (!running) {
+      const std::lock_guard<std::mutex> lock(mutex);
+      convergence = out;
+    }
+    return out;
+  }
+  void prepare_problem(bool with_parts) {
     const Table& table = data->table();
     const std::int32_t* levels = level.empty() ? nullptr : level.data();
-    is_extended = with_parts;
     if (with_parts) {
       fitted = std::make_shared<ExtendedModel::Data::Fitted>(ExtendedModel::Data::Fitted{options, y, level});
     }
@@ -4660,19 +4918,52 @@ struct ModelBuild::State {
     asked = plain->spec;
   }
 
+  // The cross-validation before a model. choose, with the arguments progress and ready of tune_plain(), does it and says how much of all the work that was
+  void cross_validate(const internal::Followed& followed, const std::function<double(const ShareDone&, const Ready&)>& choose) {
+    double reported = 0;  // a share of all the work
+    const double share_of_cv = choose([&](double share) {
+      unless_given_up();
+      if (followed.stop->load()) {
+        throw NothingBuilt("The build was stopped during the cross-validation, so no setting has been chosen yet and there is no model.");
+      }
+      reported = std::max(reported, std::min(share, 0.999));  // 1 is for the end
+      cross_validated.store(reported);
+      return true;
+    }, followed.ready);
+    cross_validation_work.store(share_of_cv / (1 - share_of_cv));
+    cross_validated.store(1);
+    start = Clock::now();
+  }
+
   void run(const std::atomic<bool>& stop, const Background::Report& report) {
-    const Course course = {start,
-                           [&](const std::vector<int>& iterations) {
-                             if (given_up.load()) {
-                               throw std::runtime_error("given up");
-                             }
-                             report(iterations);
-                           },
-                           &stop};
+    internal::Followed followed;
+    followed.begin = [&](const internal::BuildPlan& p) { set_plan(p); };
+    followed.ready = [&] { tell_checked(); };
+    followed.report = [&](const std::vector<int>& iterations) {
+      unless_given_up();
+      report(iterations);
+      tell_checked();
+    };
+    followed.stop = &stop;
+    if (work) {
+      try {
+        work(*this, followed);
+      } catch (const NothingBuilt& e) {
+        nothing = e.what();
+      }
+    } else {
+      tell_checked();
+    }
+    if (plain || extended) {  // perhaps made by work
+      build(followed);
+    }
+  }
+
+  void build(const internal::Followed& followed) {
+    const Course course = {start, followed.report, followed.stop};
     const auto keep = [&](ExtendedModel::Data d, const ModelSpec& built) {
       if (built.num_samples != asked.num_samples || built.num_chains != asked.num_chains) {  // stopped: the models that the checks build are like the one there is
-        fitted->options.num_samples = built.num_samples;
-        fitted->options.num_chains = fitted->options.num_chains > 0 ? built.num_chains : fitted->options.num_chains;
+        internal::as_built(fitted->options, built.num_samples, built.num_chains);
       }
       d.fitted = std::move(fitted);
       extended_model = std::make_shared<const ExtendedModel::Data>(std::move(d));
@@ -4700,10 +4991,17 @@ struct ModelBuild::State {
         ~FreeInputs() {
           s->plain.reset();
           s->extended.reset();
+          s->work = nullptr;
           s->data.reset();
         }
       } const at_end{this};
-      run(stop, report);
+      try {
+        run(stop, report);
+        tell_checked();
+      } catch (...) {
+        checked.give(std::current_exception());
+        throw;
+      }
     });
   }
   Background::Status status() const {
@@ -4730,6 +5028,9 @@ struct ModelBuild::State {
     }
   }
 };
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 
 namespace {
 
@@ -4804,12 +5105,23 @@ class Builds {
   std::vector<ModelBuild::State*> used_, given_up_;
 };
 
-std::shared_ptr<ModelBuild::State> start_build(std::unique_ptr<ModelBuild::State> made, bool with_parts) {
-  made->prepare(with_parts);
+std::shared_ptr<ModelBuild::State> start_build(std::unique_ptr<ModelBuild::State> made) {
   ModelBuild::State* const s = made.get();
   s->begin();
+  s->checked.wait();  // throws what is wrong with the arguments
   Builds::all().add(s);
   return std::shared_ptr<ModelBuild::State>(made.release(), [](ModelBuild::State* state) { Builds::all().let_go(state); });
+}
+
+std::shared_ptr<ModelBuild::State> start_build(std::unique_ptr<ModelBuild::State> made, bool with_parts) {
+  made->prepare(with_parts);
+  made->show_draws();
+  return start_build(std::move(made));
+}
+
+std::vector<double> copy_of(const double* values, const Table& data, const char* missing) {
+  require(values != nullptr, missing);
+  return std::vector<double>(values, values + data.num_rows);
 }
 
 }  // namespace
@@ -4831,29 +5143,197 @@ ModelBuild ModelBuild::fit_ordinal(const Table& data, const std::int32_t* level,
   return ModelBuild(start_build(std::make_unique<State>(data, nullptr, level, options, num_threads), true));
 }
 
-Results ModelBuild::progress() const {
+ModelBuild ModelBuild::fit_causal(const Table& covariates, const double* treatment, const double* y, const CausalFitOptions& options, int num_threads) {
+  return ModelBuild(start_build(std::make_unique<State>(
+      covariates, BuildKind::wrapper, num_threads,
+      [=, z = copy_of(treatment, covariates, "there is no treatment"), response = copy_of(y, covariates, "there is no response")](State& s, const internal::Followed& followed) {
+        s.wrapper = WrapperModel::causal(s.data->table(), z.data(), response.data(), options, num_threads, nullptr, &followed);
+      })));
+}
+
+ModelBuild ModelBuild::fit_events(const Table& covariates, const double* time, const std::int32_t* event, const EventFitOptions& options, int num_threads) {
+  require(event != nullptr, "there are no events");
+  return ModelBuild(start_build(std::make_unique<State>(
+      covariates, BuildKind::wrapper, num_threads,
+      [=, times = copy_of(time, covariates, "there are no times"), events = std::vector<std::int32_t>(event, event + covariates.num_rows)](
+          State& s, const internal::Followed& followed) {
+        s.wrapper = WrapperModel::events(s.data->table(), times.data(), events.data(), options, num_threads, nullptr, &followed);
+      })));
+}
+
+ModelBuild ModelBuild::fit_recurrent(const Table& covariates, const EventHistories& histories, const EventFitOptions& options, int num_threads) {
+  require(histories.offsets != nullptr, "there are no histories");
+  const std::vector<std::int32_t> offsets(histories.offsets, histories.offsets + covariates.num_rows + 1);
+  require(offsets.front() == 0 && std::is_sorted(offsets.begin(), offsets.end()), "the offsets of the histories must start at 0 and not decrease");
+  require(offsets.back() == 0 || histories.event_times != nullptr, "there are no event times");
+  return ModelBuild(start_build(std::make_unique<State>(
+      covariates, BuildKind::wrapper, num_threads,
+      [=, times = std::vector<double>(histories.event_times, histories.event_times + offsets.back()),
+       ends = copy_of(histories.end_time, covariates, "there are no ends of the histories")](State& s, const internal::Followed& followed) {
+        s.wrapper = WrapperModel::recurrent_events(s.data->table(), {offsets.data(), times.data(), ends.data()}, options, num_threads, nullptr, &followed);
+      })));
+}
+
+ModelBuild ModelBuild::fit_hurdle(const Table& covariates, const double* y, const HurdleFitOptions& options, int num_threads) {
+  return ModelBuild(start_build(std::make_unique<State>(
+      covariates, BuildKind::wrapper, num_threads, [=, response = copy_of(y, covariates, "there is no response")](State& s, const internal::Followed& followed) {
+        s.wrapper = WrapperModel::two_parts(s.data->table(), response.data(), options, num_threads, nullptr, &followed);
+      })));
+}
+
+ModelBuild ModelBuild::fit_count(const Table& covariates, const double* y, const CountFitOptions& options, int num_threads) {
+  return ModelBuild(start_build(std::make_unique<State>(
+      covariates, BuildKind::wrapper, num_threads, [=, response = copy_of(y, covariates, "there is no response")](State& s, const internal::Followed& followed) {
+        s.wrapper = WrapperModel::counts(s.data->table(), response.data(), options, num_threads, nullptr, &followed);
+      })));
+}
+
+ModelBuild ModelBuild::fit_bcf(const Table& covariates, const double* treatment, const double* y, const BcfFitOptions& options, int num_threads) {
+  return ModelBuild(start_build(std::make_unique<State>(
+      covariates, BuildKind::bcf, num_threads,
+      [=, z = copy_of(treatment, covariates, "there is no treatment"), response = copy_of(y, covariates, "there is no response")](State& s, const internal::Followed& followed) {
+        s.bcf = BcfModel::build(s.data->table(), z.data(), response.data(), options, num_threads, nullptr, &followed);
+      })));
+}
+
+ModelBuild ModelBuild::fit_multiclass(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels, const MulticlassFitOptions& options,
+                                      int num_threads) {
+  require(y != nullptr, "there is no response");
+  return ModelBuild(start_build(std::make_unique<State>(
+      data, BuildKind::multiclass, num_threads, [=, classes = std::vector<std::int32_t>(y, y + data.num_rows)](State& s, const internal::Followed& followed) {
+        s.multiclass = Multiclass::build(s.data->table(), classes.data(), class_labels, options, num_threads, nullptr, &followed);
+      })));
+}
+
+// draws_k: for the number of draws that the progress tells before the cross-validation is done, which can choose another one
+static std::shared_ptr<ModelBuild::State> start_cv(std::unique_ptr<ModelBuild::State> made, const Options& options, bool draws_k, int num_threads) {
+  made->set_plan(internal::BuildPlan(options, num_samples_of(options, draws_k), num_threads));
+  made->cross_validated.store(0);
+  return start_build(std::move(made));
+}
+
+ModelBuild ModelBuild::fit_cv(const Table& data, const double* y, const FitOptions& options, const CvOptions& cv, int num_threads) {
+  refuse_heteroskedastic_cvs(options, cv);
+  auto made = std::make_unique<State>(data, BuildKind::model, num_threads, [=](State& s, const internal::Followed& followed) {
+    s.cross_validate(followed, [&](const ShareDone& progress, const Ready& ready) {
+      Tuned best = tune_plain(s.data->table(), s.y.data(), options, cv, 0, DEFAULT_VARIANCE_PRIOR_SD, false, num_threads, progress, ready);
+      static_cast<FitOptions&>(s.options) = options;
+      best.set(s.options);
+      s.stats = std::move(best.stats);
+      return best.share_of_cv;
+    });
+    s.prepare(false);
+  });
+  made->y = copy_of(y, data, "there is no response");
+  return ModelBuild(start_cv(std::move(made), options, options.classification && draws_k(options), num_threads));
+}
+
+ModelBuild ModelBuild::fit_regression_cv(const Table& data, const double* y, const ExtendedFitOptions& options, const CvOptions& cv, int num_threads) {
+  refuse_quantile_in_cv(options);
+  require(!options.classification, "this cross-validation is for regression: y must be numeric");
+  const BuildKind kind = options.log_response || options.heteroskedastic ? BuildKind::extended : BuildKind::undecided;
+  auto made = std::make_unique<State>(data, kind, num_threads, [=](State& s, const internal::Followed& followed) {
+    s.cross_validate(followed, [&](const ShareDone& progress, const Ready& ready) {
+      s.options = options;
+      Tuned best = tune_regression(s.data->table(), response_to_tune(s.data->table(), s.y.data(), options), s.options, cv, num_threads, progress, ready);
+      s.stats = std::move(best.stats);
+      return best.share_of_cv;
+    });
+    s.prepare(s.options.heteroskedastic || s.options.log_response);
+  });
+  made->y = copy_of(y, data, "there is no response");
+  return ModelBuild(start_cv(std::move(made), options, false, num_threads));
+}
+
+ModelBuild ModelBuild::fit_ordinal_cv(const Table& data, const std::int32_t* level, const ExtendedFitOptions& options, const CvOptions& cv, int num_threads) {
+  require(level != nullptr, "there is no response");
+  auto made = std::make_unique<State>(data, BuildKind::extended, num_threads, [=](State& s, const internal::Followed& followed) {
+    s.cross_validate(followed, [&](const ShareDone& progress, const Ready& ready) {
+      Tuned best = tune_ordinal(s.data->table(), s.level.data(), options, cv, num_threads, progress, ready);
+      s.options = options;
+      best.set(s.options);
+      s.stats = std::move(best.stats);
+      return best.share_of_cv;
+    });
+    s.prepare(true);
+  });
+  made->level.assign(level, level + data.num_rows);
+  return ModelBuild(start_cv(std::move(made), options, options.sample_k == 1, num_threads));
+}
+
+ModelBuild ModelBuild::fit_multiclass_cv(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels, const MulticlassFitOptions& options,
+                                         const CvOptions& cv, int num_threads) {
+  require(y != nullptr, "there is no response");
+  auto made = std::make_unique<State>(
+      data, BuildKind::multiclass, num_threads, [=, classes = std::vector<std::int32_t>(y, y + data.num_rows)](State& s, const internal::Followed& followed) {
+        MulticlassFitOptions chosen;
+        s.cross_validate(followed, [&](const ShareDone& progress, const Ready& ready) {
+          internal::MulticlassChoice best = internal::choose_multiclass(s.data->table(), classes.data(), class_labels, options, cv, num_threads, progress, ready);
+          chosen = std::move(best.options);
+          s.stats = std::move(best.stats);
+          return best.share_of_cv;
+        });
+        s.multiclass = Multiclass::build(s.data->table(), classes.data(), class_labels, chosen, num_threads, nullptr, &followed);
+      });
+  return ModelBuild(start_cv(std::move(made), options, options.sample_k == 1, num_threads));
+}
+
+Results ModelBuild::progress(bool convergence) const {
   const Background::Status status = state_->status();
-  const ModelSpec& asked = state_->asked;
-  std::vector<double> iterations(static_cast<std::size_t>(asked.num_chains));
-  double done = 0, num_samples = 0;
-  for (std::size_t c = 0; c < iterations.size(); c++) {
-    const int i = c < status.progress.size() ? std::max(0, status.progress[c]) : 0;
-    iterations[c] = i;
-    done += i;
-    num_samples += std::max(0, i + 1 - asked.settings.num_burn_in) / asked.settings.thin;  // every thin-th iteration after the burn-in
+  const double cross_validated = state_->cross_validated.load(), cross_validation_work = state_->cross_validation_work.load();
+  internal::BuildPlan plan;  // read last, so that it is not older than the iterations
+  {
+    const std::lock_guard<std::mutex> lock(state_->mutex);
+    plan = state_->plan;
   }
-  const double share = done / (static_cast<double>(asked.num_iterations()) * asked.num_chains), minutes = status.seconds / 60;
+  const std::size_t C = static_cast<std::size_t>(plan.num_chains), M = plan.num_iterations.size();
+  std::vector<double> iterations(C * M), num_iterations(plan.num_iterations.begin(), plan.num_iterations.end());
+  double work_done = 0, work = 0, completed = plan.num_samples;
+  for (std::size_t m = 0; m < M; m++) {
+    double done = 0, num_samples = 0;
+    for (std::size_t c = 0; c < C; c++) {
+      const int i = m * C + c < status.progress.size() ? std::max(0, status.progress[m * C + c]) : 0;
+      iterations[m * C + c] = i;
+      done += i;
+      num_samples += std::max(0, i + 1 - plan.num_burn_in) / plan.thin;  // every thin-th iteration after the burn-in
+    }
+    const double of_iteration = plan.work.empty() ? 1 : plan.work[m];
+    work_done += of_iteration * done;
+    work += of_iteration * num_iterations[m] * plan.num_chains;
+    if (m >= plan.first_counted) {
+      completed = std::min(completed, num_samples);
+    }
+  }
+  double share = work_done / work;
+  const bool cross_validates = !std::isnan(cross_validated);
+  if (cross_validates) {  // until it is done, this is a share of all the work already
+    share = cross_validated < 1 ? cross_validated : (cross_validation_work + share) / (cross_validation_work + 1);
+  }
+  const double minutes = status.seconds / 60;
   const bool stopped = state_->stopped.load();
-  return {cv_vector("iterations", std::move(iterations)),
-          cv_vector("num_iterations", {static_cast<double>(asked.num_iterations())}),
-          cv_vector("num_samples", {static_cast<double>(asked.num_samples)}),
-          cv_vector("num_samples_completed", {std::min(num_samples, static_cast<double>(asked.num_samples))}),
-          cv_vector("progress", {share}),
-          cv_vector("done", {status.running ? 0.0 : 1.0}),
-          cv_vector("stopped", {stopped ? 1.0 : 0.0}),
-          cv_vector("failed", {status.error.empty() ? 0.0 : 1.0}),
-          cv_vector("time_elapsed_in_min", {minutes}),
-          cv_vector("time_remaining_estimate", {share > 0 && status.running && !stopped ? minutes * (1 - share) / share : NaN})};
+  Results out = {cv_vector("iterations", std::move(iterations)),
+                 cv_vector("num_iterations", std::move(num_iterations)),
+                 cv_vector("num_samples", {static_cast<double>(plan.num_samples)}),
+                 cv_vector("num_samples_completed", {completed}),
+                 cv_vector("progress", {share}),
+                 cv_vector("done", {status.running ? 0.0 : 1.0}),
+                 cv_vector("stopped", {stopped ? 1.0 : 0.0}),
+                 cv_vector("failed", {status.error.empty() ? 0.0 : 1.0}),
+                 cv_vector("time_elapsed_in_min", {minutes}),
+                 cv_vector("time_remaining_estimate", {share > 0 && status.running && !stopped ? minutes * (1 - share) / share : NaN})};
+  if (!plan.models.empty()) {
+    out[0].dim = {plan.num_chains, static_cast<int>(M)};
+    out.push_back({"models", {}, {static_cast<int>(M)}, std::move(plan.models)});
+  }
+  if (cross_validates) {
+    out.push_back(cv_vector("cross_validated", {cross_validated}));
+  }
+  if (convergence && state_->watch != nullptr && status.error.empty()) {
+    for (NamedArray& a : state_->convergence_so_far(status.running)) {
+      out.push_back(std::move(a));
+    }
+  }
+  return out;
 }
 
 bool ModelBuild::stop() const {
@@ -4877,7 +5357,8 @@ bool ModelBuild::wait(double seconds) const {
   return true;
 }
 
-bool ModelBuild::is_extended() const { return state_->is_extended; }
+BuildKind ModelBuild::kind() const { return state_->kind.load(); }
+bool ModelBuild::is_extended() const { return kind() == BuildKind::extended; }
 
 // Throws unless there is a model
 static void require_model(const Background::Status& status, bool there_is_one) {
@@ -4892,18 +5373,32 @@ static void require_model(const Background::Status& status, bool there_is_one) {
   }
 }
 
-BartModel ModelBuild::model() const {
-  require(!state_->is_extended, "this build is of an extended model");
-  const Background::Status status = state_->status();
-  require_model(status, !status.running && state_->model.has_value());
-  return *state_->model;
+// What a build has made, if it is of this kind. made, nothing: written by the thread, and read only if it has ended
+template <class M>
+static const M& model_of(const Background::Status& status, BuildKind kind, BuildKind wanted, const M& made, const std::string& nothing) {
+  static const char* const names[] = {"a plain model", "an extended model", "a multiclass model", "a model of one of the wrappers", "a Bayesian causal forest"};
+  require(kind == wanted || kind == BuildKind::undecided, std::string("this build is of ") + names[std::max(0, static_cast<int>(kind))]);
+  if (!status.running && status.error.empty() && !nothing.empty()) {
+    throw std::runtime_error(nothing);
+  }
+  require_model(status, !status.running && static_cast<bool>(made));
+  return made;
 }
 
+BartModel ModelBuild::model() const { return *model_of(state_->status(), kind(), BuildKind::model, state_->model, state_->nothing); }
 ExtendedModel ModelBuild::extended_model() const {
-  require(state_->is_extended, "this build is of a plain model");
-  const Background::Status status = state_->status();
-  require_model(status, !status.running && state_->extended_model != nullptr);
-  return ExtendedModel(state_->extended_model);
+  return ExtendedModel(model_of(state_->status(), kind(), BuildKind::extended, state_->extended_model, state_->nothing));
+}
+Multiclass ModelBuild::multiclass_model() const { return *model_of(state_->status(), kind(), BuildKind::multiclass, state_->multiclass, state_->nothing); }
+WrapperModel ModelBuild::wrapper_model() const { return *model_of(state_->status(), kind(), BuildKind::wrapper, state_->wrapper, state_->nothing); }
+BcfModel ModelBuild::bcf_model() const { return *model_of(state_->status(), kind(), BuildKind::bcf, state_->bcf, state_->nothing); }
+
+Results ModelBuild::stats() const {
+  require_model(state_->status(), true);
+  if (state_->stats.empty() && !state_->nothing.empty()) {  // stopped before the choice
+    throw std::runtime_error(state_->nothing);
+  }
+  return state_->stats;
 }
 
 void ModelBuild::end_all() { Builds::all().end_all(); }
@@ -4918,12 +5413,30 @@ struct ModelBuild::State {};
 ModelBuild ModelBuild::fit(const Table&, const double*, const FitOptions&, int) { no_background(); }
 ModelBuild ModelBuild::fit_extended(const Table&, const double*, const ExtendedFitOptions&, int) { no_background(); }
 ModelBuild ModelBuild::fit_ordinal(const Table&, const std::int32_t*, const ExtendedFitOptions&, int) { no_background(); }
-Results ModelBuild::progress() const { no_background(); }
+ModelBuild ModelBuild::fit_causal(const Table&, const double*, const double*, const CausalFitOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_events(const Table&, const double*, const std::int32_t*, const EventFitOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_recurrent(const Table&, const EventHistories&, const EventFitOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_hurdle(const Table&, const double*, const HurdleFitOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_count(const Table&, const double*, const CountFitOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_bcf(const Table&, const double*, const double*, const BcfFitOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_multiclass(const Table&, const std::int32_t*, const std::vector<std::string>&, const MulticlassFitOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_cv(const Table&, const double*, const FitOptions&, const CvOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_regression_cv(const Table&, const double*, const ExtendedFitOptions&, const CvOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_ordinal_cv(const Table&, const std::int32_t*, const ExtendedFitOptions&, const CvOptions&, int) { no_background(); }
+ModelBuild ModelBuild::fit_multiclass_cv(const Table&, const std::int32_t*, const std::vector<std::string>&, const MulticlassFitOptions&, const CvOptions&, int) {
+  no_background();
+}
+Results ModelBuild::progress(bool) const { no_background(); }
 bool ModelBuild::stop() const { no_background(); }
 bool ModelBuild::wait(double) const { no_background(); }
+BuildKind ModelBuild::kind() const { no_background(); }
 bool ModelBuild::is_extended() const { no_background(); }
 BartModel ModelBuild::model() const { no_background(); }
 ExtendedModel ModelBuild::extended_model() const { no_background(); }
+Multiclass ModelBuild::multiclass_model() const { no_background(); }
+WrapperModel ModelBuild::wrapper_model() const { no_background(); }
+BcfModel ModelBuild::bcf_model() const { no_background(); }
+Results ModelBuild::stats() const { no_background(); }
 void ModelBuild::end_all() {}
 
 #endif

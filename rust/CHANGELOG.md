@@ -15,8 +15,10 @@ Also: `Grid::from_points`, a grid of its points, for settings that go together, 
 
 Added since the first draft:
 
-- Models built in the background, R's `bartMachine(wait = FALSE)`: `Options::bart_machine_no_wait`, `bart_machine_extended_no_wait` and `bart_machine_ordinal_no_wait` return a
-  `BartMachineBuild` at once. Its `bart_machine_progress` tells how far it is, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
+- Models built in the background, R's `wait = FALSE`: every function that builds a model, `bart_machine_cv` and its relatives included, has one whose name ends in `_no_wait`
+  (`Options::bart_machine_no_wait`, `bart_machine_multiclass_no_wait`, `bart_machine_causal_no_wait`, ...), which returns a `BartMachineBuild` at once. Its `bart_machine_progress`
+  tells how far it is, with the convergence of the chains and the sampling error of the mean prediction so far (`bart_machine_progress_with(false)`: without them),
+  `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns what the function without `_no_wait` returns.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summary_values` has the number, `sampling_error`.
 - The convergence diagnostics of a model with random intercepts also check the variance between the groups, as R's: `tau_sq` in the text, quantity 5 in the results.
 - R's checks of fitted models: `check_calibration`, `log_predictive_density`, `check_posterior_predictive` (with functions of yours, `Statistic::function`),

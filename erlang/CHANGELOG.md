@@ -14,8 +14,9 @@ Also: `k_fold_cv/3` takes a grid as a list of its points (`[#{nu => 3, q => 0.9}
 
 Added since the first draft:
 
-- Models built in the background, as in R: `wait => false` of `bart_machine/3`, `bart_machine_extended/3` and `bart_machine_ordinal/4` gives a build at once. `bart_machine_progress/1` tells
-  how far it is, `bart_machine_stop/1` ends it early with the draws that there are, and `bart_machine_wait/1` gives the model.
+- Models built in the background, as in R: `wait => false` of all the functions that build a model (`bart_machine/3` and its relatives, `bart_machine_cv/3`, and those for causal effects,
+  survival, competing risks, recurrent events, hurdle models and counts) gives a build at once. `bart_machine_progress/1` tells how far it is, with the convergence of the chains and the
+  sampling error of the mean prediction so far, `bart_machine_stop/1` ends it early with the draws that there are, and `bart_machine_wait/1` gives the model.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summary_values` has the number, `sampling_error`.
 - The convergence diagnostics of a model with random intercepts also check the variance between the groups, as R's: `tau_sq` in the text, quantity 5 in the results.
 - R's checks of fitted models: `check_calibration/2,3`, `log_predictive_density/2,3`, `check_posterior_predictive/2,3` (with functions of yours as `statistics`),

@@ -8,8 +8,10 @@ version.
 
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor.
 
-- Models built in the background, R's `bartMachine(wait = FALSE)`: `Bart.bartMachineNoWait`, `bartMachineExtendedNoWait` and `bartMachineOrdinalNoWait` return a
-  `BartMachineBuild` at once. Its `bartMachineProgress` tells how far it is, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` returns the model.
+- Models built in the background, R's `wait = FALSE`: `Bart.bartMachineNoWait` and such a method for every other kind of model and the cross-validations
+  (`bartMachineMulticlassNoWait`, `bartMachineCausalNoWait`, `bartMachineCVNoWait`, ...) return a `BartMachineBuild` at once. Its `bartMachineProgress` tells how far it is and,
+  for plain, extended and ordinal models, how well the chains agree so far (`convergence()`, `samplingError()`); `bartMachineStop` ends it early with the draws that there are, and
+  `bartMachineWait` returns the model or, of a cross-validation, the `CvFit`.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summaryValues()` has the number, `sampling_error`.
 - The convergence diagnostics of a model with random intercepts also check the variance between the groups, as R's: `tau_sq` in the text, quantity 5 in the results.
 - `WrapperOptions.Builder.sparseCovariatesOnly` for `bartMachineCausal`, as in R: the sparse prior for the covariates, but not for the treatment and the propensity score, whose small effects it would shrink. For observational studies

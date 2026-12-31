@@ -93,19 +93,20 @@ bartmachine.bart_machine_cv(X, y, search="halving", search_budget=8, seed=1).cv_
 
 ### Building in the background
 
-With `wait=False`, `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` return a `BartMachineBuild` at once and the chains run in the background, on threads of the
-engine, while Python is free. Its `bart_machine_wait` returns the model, which with a `seed` is the one that `wait=True` gives.
+With `wait=False`, `bart_machine` and the other functions that build a model, `bart_machine_cv` among them, return a `BartMachineBuild` at once and the chains run in the background, on threads
+of the engine, while Python is free. Its `bart_machine_wait` returns what `wait=True` returns, a model or, for `bart_machine_cv`, a `CvFit`, which with a `seed` is the one that `wait=True` gives.
 
 ```python
 build = bartmachine.bart_machine(X, y, num_samples=100_000, seed=1, num_chains=4, wait=False)
-build.bart_machine_progress().progress                                     # also iterations, num_samples_completed, time_remaining_estimate; print(build)
+build.bart_machine_progress().progress                                     # also iterations, num_samples_completed, time_remaining_estimate, convergence, sampling_error; print(build)
 build.bart_machine_stop()                                                  # enough: use the draws that there are
 model = build.bart_machine_wait()
 ```
 
 A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its `num_samples` and chains gives. Stopped in the burn-in, it has
-none, and `bart_machine_wait` raises. A build ends when nothing refers to it any more. Not for three or more unordered classes, cross-validation, causal forests and the models
-built on the fits. Unlike a stop, a `progress` function that returns `False` gives a fit up.
+none, and `bart_machine_wait` raises. The forests of several classes, types of event or parts of a hurdle model stop with the same draws. A causal model needs its propensity scores and
+`bart_machine_cv` its choice of the setting: stopped before, there is no model; stopped later, only the outcome model or the last model has fewer draws. A build ends when nothing refers to
+it any more. The convergence and the sampling error are those of models with one forest, or with the parts of `bart_machine_extended` and `bart_machine_ordinal`. Unlike a stop, a `progress` function that returns `False` gives a fit up.
 
 ### Messages
 

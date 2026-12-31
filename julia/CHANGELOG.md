@@ -18,8 +18,9 @@ Every function that R's bartMachine has has R's name, and R's arguments: `bart_m
 
 Added since the first draft:
 
-- Models built in the background, as in R: `wait = false` of `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` returns a `BartMachineBuild` at once.
-  `bart_machine_progress` tells how far it is, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
+- Models built in the background, as in R: `wait = false` of all the functions that build a model (`bart_machine` and its relatives, `bart_machine_cv`, and those for causal effects, survival,
+  competing risks, recurrent events, hurdle models and counts) returns a `BartMachineBuild` at once. `bart_machine_progress` tells how far it is, with the convergence of the chains and the
+  sampling error of the mean prediction so far, `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` returns the model.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `summary_values` has the number, `sampling_error`.
 - The convergence diagnostics of a model with random intercepts also check the variance between the groups, as R's: `tau_sq` in the text, quantity 5 in the results.
 - The plot of `var_selection_by_permute` drawn by Plots.jl shows the variables that were not selected as open marks; they were filled like the selected ones.

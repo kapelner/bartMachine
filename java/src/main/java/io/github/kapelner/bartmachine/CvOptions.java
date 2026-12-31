@@ -90,6 +90,11 @@ public final class CvOptions {
         return arrays.get(HETEROSKEDASTIC) instanceof int[] kinds && Arrays.stream(kinds).allMatch(v -> v == 1);
     }
 
+    /** Whether the engine's cross-validation of regressions that may be heteroskedastic is needed. */
+    boolean needsRegressionCv(Response response) {
+        return (triesHeteroskedastic() || variancePriorGiven) && !response.isClassification();
+    }
+
     /** The bart_extended_options of those models: the number of trees of their variance. */
     MemorySegment noiseForCall(int rows, Arena arena) {
         return noise.forCall(null, rows, arena);

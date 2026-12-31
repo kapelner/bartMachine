@@ -10,6 +10,11 @@ Last run: 2026-12-19, on one machine: Ubuntu 26.04 under WSL2, x64. Nothing here
 
 ## Run, and passed
 
+**Every kind of model in the background (2026-12-31).** Only the background tests (`FullyQualifiedName~Background`), from a copy of the package on branch `background-models-java-csharp`: 59 passed, 0 failed (.NET 10 runtime, two threads). The whole
+suite was not run. New: `BackgroundKindsTests.cs`. Models of three classes (four methods), survival, competing risks, recurrent events, hurdle, counts, causal effects and Bayesian causal forests have the bytes and
+`fit_results()` of the fit that waits, with one and two chains, and stopped ones those of a shorter run; the three messages of a stop that is too early; the progress of several forests; the convergence so far;
+cross-validations of every kind, also stopped; builds that nothing refers to, freed by the garbage collector while they run.
+
 **The checks of fitted models (2026-12-30).** `scripts/dev/run test-lang csharp` on branch `diagnostics-typed`: **ok**, 196 passed, 0 failed, and the program of
 `skills/bartmachine/references/recipes_csharp.md` ran to its end. New: `ModelChecksTests.cs` compares the seven checks with `bindings/reference/diagnostics` (what R gives), every number
 with `==`, and R's texts and refusals: calibration and log predictive density of 19 models at the folds and at new data, posterior predictive checks with R's statistics and with the user's own

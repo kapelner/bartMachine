@@ -84,25 +84,30 @@ final class WrapperModel
     }
 
     /**
+     * @param string $function the engine's function, bart_fit_causal or its like
+     * @param list<CData> $arguments its arguments between the table and the options
      * @param list<string> $added
-     * @param callable(FFI, CData, CData, CData, ?CData, CData): int $call gets the library, the table, the options, the model's options, the
-     *     progress function and where the model goes
+     * @param bool $wait false: starts the function in the background and gives its build
      * @internal
      */
-    public static function build(DataTable $covariates, int $numValues, ?Options $options, ?WrapperOptions $wrapperOptions, ?callable $progress,
-        ?float $timeLimit, array $added, callable $call): self
+    public static function build(string $function, DataTable $covariates, array $arguments, int $numValues, ?Options $options, ?WrapperOptions $wrapperOptions, int $numThreads,
+        ?callable $progress, ?float $timeLimit, array $added, bool $wait): self|BartMachineBuild
     {
+        if (!$wait) {
+            BartMachineBuild::check($progress, $timeLimit);
+            $function .= '_start';
+        }
         if ($numValues !== $covariates->rows) {
             throw new \InvalidArgumentException("the response has $numValues values, the covariates {$covariates->rows} rows");
         }
         $ffi = Library::ffi();
         [$o, $keep] = ($options ?? new Options())->forCall($covariates, false, $added);
         [$w, $keepToo] = ($wrapperOptions ?? new WrapperOptions())->forCall();
-        $out = $ffi->new('bart_wrapper*');
-        $covariates->use(static fn (CData $table) => Native::run(static fn (?CData $callback): int =>
-            $call($ffi, $table, FFI::addr($o), FFI::addr($w), $callback, FFI::addr($out)), $progress, $timeLimit));
+        $out = $ffi->new($wait ? 'bart_wrapper*' : 'bart_build*');
+        $covariates->use(static fn (CData $table) => Native::run(static fn (?CData $callback): int => $ffi->$function(
+            ...[$table, ...$arguments, FFI::addr($o), FFI::addr($w), Native::threads($numThreads), ...($wait ? [$callback, null] : []), FFI::addr($out)]), $progress, $timeLimit));
         unset($keep, $keepToo);
-        return new self($out);
+        return $wait ? new self($out) : new BartMachineBuild($out, static fn (CData $build): self => new self(BartMachineBuild::made($build, 'wrapper')));
     }
 
     /**

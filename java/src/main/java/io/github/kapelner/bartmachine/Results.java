@@ -70,6 +70,19 @@ public final class Results {
         return new Results(arrays);
     }
 
+    /** The texts of an entry of the engine's results, null if there is none of this name. The copy of the results has no texts. */
+    static List<String> texts(MemorySegment results, String name) {
+        int count = Native.get(() -> (int) Native.RESULTS_COUNT.invokeExact(results));
+        for (int i = 0; i < count; i++) {
+            int at = i;
+            if (name.equals(Native.get(() -> Native.string((MemorySegment) Native.RESULTS_NAME.invokeExact(results, at))))) {
+                long length = Native.get(() -> (long) Native.RESULTS_NUM_TEXTS.invokeExact(results, at));
+                return ExtendedModel.texts((int) length, j -> Native.get(() -> Native.string((MemorySegment) Native.RESULTS_TEXT.invokeExact(results, at, (long) j))));
+            }
+        }
+        return null;
+    }
+
     /**
      * The same results with {@code by} added to every number of the named arrays that are present (NaN stays NaN): the engine numbers some
      * indexes from 1, as R does, and this package numbers every index from 0.

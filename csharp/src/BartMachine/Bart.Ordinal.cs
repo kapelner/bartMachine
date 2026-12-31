@@ -124,6 +124,24 @@ public static unsafe partial class Bart
         return result;
     }
 
+    /// <summary><c>BartMachineCV</c> of an ordinal response in the background, as <see cref="BartMachineNoWait"/>. A stop while it cross-validates leaves no
+    /// model; one after that only shortens the last model.</summary>
+    /// <param name="data">The predictors.</param>
+    /// <param name="response">The label of every row.</param>
+    /// <param name="labels">The labels from the lowest to the highest, at least three, each of which occurs.</param>
+    /// <param name="options">The settings that the cross-validation does not choose.</param>
+    /// <param name="extendedOptions">Linear covariates, random intercepts and the link.</param>
+    /// <param name="cvOptions">The settings to try, without NuQCvs, the folds, the loss (by default <see cref="CvLoss.Rps"/>) and the search; with the link Cloglog, whose
+    /// prior has no k, only one value of it.</param>
+    /// <param name="numThreads">The most threads the engine uses; 0 for one per processor.</param>
+    /// <param name="verbose">Whether to print what R prints with <c>verbose = TRUE</c>, now and when the build is asked or stopped.</param>
+    /// <param name="printTreeIllustrations">Whether to also draw the trees of the model to PNG files in the working directory, as <see cref="BartMachineOrdinal"/> does.</param>
+    /// <returns>The build, whose <see cref="BartMachineBuild{TModel}.BartMachineWait"/> returns the model and what the cross-validation found.</returns>
+    public static BartMachineBuild<CvFit<ExtendedModel>> BartMachineCVNoWait(BartData data, IReadOnlyList<string> response, IReadOnlyList<string> labels,
+        BartOptions? options = null, ExtendedOptions? extendedOptions = null, CvOptions? cvOptions = null, int numThreads = 0, bool verbose = false,
+        bool printTreeIllustrations = false) =>
+        ExtendedModel.StartOrdinalCv(data, response, labels, options, extendedOptions, cvOptions, numThreads, verbose, printTreeIllustrations);
+
     /// <summary>R's cov_importance_test() of an ordinal response: the fits are in-sample ranked probability scores, small for a good fit.</summary>
     /// <param name="data">The predictors.</param>
     /// <param name="response">The label of every row.</param>

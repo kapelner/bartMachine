@@ -3,7 +3,8 @@
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bart_machine, eclass
     version 14
-    if replay() {
+    local was_built = replay() & strpos(`"`0'"', "built(") > 0
+    if replay() & !`was_built' {
         syntax [, prob_rule_class(real 0.5)]
         if "`e(cmd)'" != "bart_machine" {
             error 301
@@ -12,62 +13,78 @@ program define bart_machine, eclass
         exit
     }
 
-    * Everything after the comma is parsed in the plugin (plugin/commands.cpp), where the parsing is tested
-    syntax anything(name=spec id="varlist") [if] [in] [, *]
-
-    * The response and the predictors. A predictor is a variable or i.variable (a factor); string variables are factors.
-    * Other factor-variable and time-series operators are not understood.
-    gettoken depvar rest : spec
-    unab depvar : `depvar', max(1)
-    capture confirm numeric variable `depvar'
-    if _rc {
-        display as error "the response `depvar' must be a numeric variable"
-        exit 109
-    }
-    local indepvars
-    local factorvars
-    while `"`rest'"' != "" {
-        gettoken term rest : rest
-        local isfactor 0
-        if substr(`"`term'"', 1, 2) == "i." {
-            local term = substr(`"`term'"', 3, .)
-            local isfactor 1
-        }
-        if strpos(`"`term'"', ".") | strpos(`"`term'"', "#") | strpos(`"`term'"', "(") {
-            display as error `"`term': a predictor is written as varname or i.varname; other operators are not allowed"'
-            exit 198
-        }
-        unab vars : `term'
-        foreach v of local vars {
-            capture confirm string variable `v'
-            if `isfactor' | !_rc {
-                local factorvars `factorvars' `v'
-            }
-            local indepvars `indepvars' `v'
-        }
-    }
-    local indepvars : list uniq indepvars
-    local factorvars : list uniq factorvars
-
-    * The observations: those of if and in with a response. Missing predictors are an error unless the option use_missing_data is given.
-    marksample touse, novarlist
-    markout `touse' `depvar'
-
-    * whether the response has a storage type of integers, for the messages of verbose
-    local bm_integer = inlist("`: type `depvar''", "byte", "int", "long")
-    local bm_depvar `depvar'
-    local bm_indepvars `indepvars'
-    local bm_factorvars `factorvars'
-    local bm_touse `touse'
-    local bm_options `"`options'"'
     tempname bm_m_inclusion
-    * The work is done by the plugin: _bartmachine_run.ado explains the four calls
-    _bartmachine_run load
-    plugin call _bartmachine_plugin, begin fit
-    _bartmachine_run
-    plugin call _bartmachine_plugin, finish
-    if "`bm_rc'" != "0" {
-        exit `bm_rc'
+    if !`was_built' {
+        * Everything after the comma is parsed in the plugin (plugin/commands.cpp), where the parsing is tested
+        syntax anything(name=spec id="varlist") [if] [in] [, *]
+
+        * The response and the predictors. A predictor is a variable or i.variable (a factor); string variables are factors.
+        * Other factor-variable and time-series operators are not understood.
+        gettoken depvar rest : spec
+        unab depvar : `depvar', max(1)
+        capture confirm numeric variable `depvar'
+        if _rc {
+            display as error "the response `depvar' must be a numeric variable"
+            exit 109
+        }
+        local indepvars
+        local factorvars
+        while `"`rest'"' != "" {
+            gettoken term rest : rest
+            local isfactor 0
+            if substr(`"`term'"', 1, 2) == "i." {
+                local term = substr(`"`term'"', 3, .)
+                local isfactor 1
+            }
+            if strpos(`"`term'"', ".") | strpos(`"`term'"', "#") | strpos(`"`term'"', "(") {
+                display as error `"`term': a predictor is written as varname or i.varname; other operators are not allowed"'
+                exit 198
+            }
+            unab vars : `term'
+            foreach v of local vars {
+                capture confirm string variable `v'
+                if `isfactor' | !_rc {
+                    local factorvars `factorvars' `v'
+                }
+                local indepvars `indepvars' `v'
+            }
+        }
+        local indepvars : list uniq indepvars
+        local factorvars : list uniq factorvars
+
+        * The observations: those of if and in with a response. Missing predictors are an error unless the option use_missing_data is given.
+        marksample touse, novarlist
+        markout `touse' `depvar'
+
+        * whether the response has a storage type of integers, for the messages of verbose
+        local bm_integer = inlist("`: type `depvar''", "byte", "int", "long")
+        local bm_depvar `depvar'
+        local bm_indepvars `indepvars'
+        local bm_factorvars `factorvars'
+        local bm_touse `touse'
+        local bm_options `"`options'"'
+        * The work is done by the plugin: _bartmachine_run.ado explains the four calls
+        _bartmachine_run load
+        plugin call _bartmachine_plugin, begin fit
+        _bartmachine_run
+        plugin call _bartmachine_plugin, finish
+        if "`bm_rc'" != "0" {
+            exit `bm_rc'
+        }
+    }
+    else {
+        * built(name), from bart_machine_wait: that model was built in the background, and is posted as one that was waited for. There is no e(sample),
+        * as the data in memory may be others by now
+        syntax, built(name)
+        local bm_options name(`built')
+        * The work is done by the plugin: _bartmachine_run.ado explains the four calls
+        _bartmachine_run load
+        plugin call _bartmachine_plugin, begin wait
+        _bartmachine_run
+        plugin call _bartmachine_plugin, finish
+        if "`bm_rc'" != "0" {
+            exit `bm_rc'
+        }
     }
     if "`bm_building'" == "1" {
         * the option nowait: there is no model yet, which bart_machine_wait posts
@@ -75,7 +92,15 @@ program define bart_machine, eclass
         exit
     }
 
-    ereturn post, esample(`touse') obs(`bm_n')
+    if `was_built' {
+        ereturn clear
+        ereturn scalar N = `bm_n'
+        ereturn local has_esample "0"
+    }
+    else {
+        ereturn post, esample(`touse') obs(`bm_n')
+        ereturn local has_esample "1"
+    }
     ereturn scalar classification = `bm_classification'
     ereturn scalar class0 = `bm_class0'
     ereturn scalar class1 = `bm_class1'
@@ -102,7 +127,6 @@ program define bart_machine, eclass
     ereturn local title "Bayesian additive regression trees"
     ereturn local predict "bartmachine_p"
     ereturn matrix inclusion = `bm_m_inclusion'
-    ereturn local has_esample "1"
     ereturn local cmdline `"bart_machine `0'"'
     ereturn local cmd "bart_machine"
     Display

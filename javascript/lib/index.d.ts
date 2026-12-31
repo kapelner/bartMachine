@@ -178,6 +178,22 @@ export interface IllustrationOptions {
   printTreeIllustrations?: boolean;
 }
 
+/** The convergence of the draws after the burn-in so far, the same number from every chain: the list `convergence` of R's `bart_machine_progress()` */
+export interface BuildConvergence {
+  /**
+   * Of `"f(x)"`, the largest split R-hat and the smallest effective sizes of `numRows` training rows, and, if the model has a single one, of `"sigma^2"`: a column for each number,
+   * NaN where there is none
+   */
+  diagnostics: { quantity: string[]; rhat: Float64Array; essBulk: Float64Array; essTail: Float64Array };
+  numRows: number;
+  numChains: number;
+  numDrawsPerChain: number;
+  /** If more than 1, only 1 of every so many of these draws was used */
+  every: number;
+  /** Why there are no numbers; null if there are */
+  reason: string | null;
+}
+
 /** How far a {@link BartMachineBuild} is: what R's `bart_machine_progress()` returns */
 export interface BuildProgress {
   /** How many iterations each chain has done, burn-in included */
@@ -188,7 +204,7 @@ export interface BuildProgress {
   numSamplesCompleted: number;
   /** The draws that were asked for */
   numSamples: number;
-  /** The share of the iterations that is done */
+  /** The share of the iterations that is done; of several models or a cross-validation about the share of all the work */
   progress: number;
   /** Whether nothing runs any more */
   done: boolean;
@@ -199,26 +215,61 @@ export interface BuildProgress {
   timeElapsedInMin: number;
   /** In minutes; null before the first iteration, after a stop and when done */
   timeRemainingEstimate: number | null;
+  /** The names of the models, if there are several: see {@link SeveralModelsProgress} */
+  models: null;
+  /** Of a cross-validation, about the share of it that is done; `iterations` and `numSamplesCompleted` are those of the model after it. Else null */
+  crossValidated: number | null;
+  /** null for the kinds of model that do not show their draws, and if it was not asked for */
+  convergence: BuildConvergence | null;
+  /**
+   * Of the mean prediction, as a share of the variance of y. It falls as chains or draws are added and is no sign of convergence. null if it is not known
+   */
+  samplingError: number | null;
 }
 
 /**
- * A model that the engine is building in the background, on threads of its own, made by `wait: false` of {@link bartMachine}, {@link bartMachineExtended} and
- * {@link bartMachineOrdinal} (R's `wait = FALSE`), in Node only. It is no model yet: `bartMachineWait` gives that. `String(build)` is what R prints of it. The build ends with the
+ * The {@link BuildProgress} of several models that belong together: `propensity` and `outcome` of causal effects, `event_1`, `event_2`, ... of competing risks, `zero` and
+ * `positive` of a hurdle model, the binary models of the multiclass method "sequential". `numSamplesCompleted` counts the draws that all of them have, of causal effects those of the
+ * outcome model.
+ */
+export interface SeveralModelsProgress extends Omit<BuildProgress, "iterations" | "numIterations" | "models"> {
+  /** A row for each chain and a column for each model */
+  iterations: Matrix;
+  /** Of each model */
+  numIterations: number[];
+  models: string[];
+}
+
+/** What `bartMachineProgress` of a build of this model gives: where there can be several models, `models` tells which of the two it is */
+export type ProgressOf<Model> = [Model] extends [BartMachine | ExtendedModel | CvFit<BartMachine | ExtendedModel>] ? BuildProgress : BuildProgress | SeveralModelsProgress;
+
+/**
+ * A model that the engine is building in the background, on threads of its own, made by `wait: false` of {@link bartMachine} and the other functions that build a model
+ * (R's `wait = FALSE`), in Node only. It is no model yet: `bartMachineWait` gives that. `String(build)` is what R prints of it. The build ends with the
  * program, some time after nothing refers to it any more, or with `free()`.
  */
 export class BartMachineBuild<Model = BartMachine | ExtendedModel> {
   private constructor();
-  /** R's `bart_machine_progress()`. verbose: also print it (`console.log`), as R does */
-  bartMachineProgress(options?: { verbose?: boolean }): BuildProgress;
+  /**
+   * R's `bart_machine_progress()`: how far the model is, and how well its chains agree so far. verbose: also print it (`console.log`), as R does. convergence (true): whether to
+   * calculate the convergence and the sampling error, which can take a second or two when there are many draws, and JavaScript waits for it: give false to ask often. Only the models of
+   * {@link bartMachine} for up to two classes, {@link bartMachineExtended} and {@link bartMachineOrdinal} have them. They only inform: a small R-hat does not prove convergence, and
+   * stopping when it looks good makes it too optimistic.
+   */
+  bartMachineProgress(options?: { verbose?: boolean; convergence?: boolean }): ProgressOf<Model>;
   /**
    * R's `bart_machine_stop()`: ends the build early, and returns at once. `bartMachineWait` then gives the model with the draws that were made after the burn-in, the same number
    * from every chain: the chains behind the furthest one first catch up with it, and the last ones that are less than half as far are left out. It is the model that a run with its seed,
    * chains and samples gives. A build that has ended stays as it is.
+   *
+   * The forests of all classes, of all types of event and of both parts of a hurdle model have the same draws after a stop. Causal effects need the propensity scores, and the model of a
+   * cross-validation the best setting: a stop before these are complete leaves no model, and one after them only shortens the outcome model, or the last model.
    */
   bartMachineStop(options?: { verbose?: boolean }): this;
   /**
-   * R's `bart_machine_wait()`: resolves to the model when it is built, the same one every time. With a seed it is the model that `wait: true` gives. signal ends the waiting,
-   * not the build. Rejects with a {@link BartError} of code `FAILED` if the build failed, or was stopped before the burn-in was over, as there are no draws then.
+   * R's `bart_machine_wait()`: resolves, when the model is built, to what the function that started it gives with `wait: true` (a {@link CvFit} of {@link bartMachineCV}), the same one
+   * every time. With a seed it is the model that `wait: true` gives. signal ends the waiting, not the build. Rejects with a {@link BartError} of code `FAILED` if the build failed, or was
+   * stopped before there was a model: before the burn-in was over, while propensity scores were estimated or during a cross-validation.
    */
   bartMachineWait(options?: { signal?: AbortSignal }): Promise<Model>;
   /** Gives the build up, if it still runs, and frees it. A model that it gave stays. */
@@ -226,11 +277,11 @@ export class BartMachineBuild<Model = BartMachine | ExtendedModel> {
   toString(): string;
 }
 
-/** Of {@link bartMachine}, {@link bartMachineExtended} and {@link bartMachineOrdinal} */
+/** Of {@link bartMachine} and the other functions that build a model */
 export interface WaitOptions {
   /**
    * false resolves to a {@link BartMachineBuild} as soon as the data are prepared, while the model is built in the background: ask it, stop it or wait for it. In Node only, as
-   * WebAssembly has no threads here; not for three or more classes that have no order, and without `onProgress` and `signal`. The default is true.
+   * WebAssembly has no threads here, and without `onProgress` and `signal`. The default is true.
    */
   wait?: boolean;
 }
@@ -914,6 +965,7 @@ export function defaultOptions(): Required<ModelOptions>;
 /** With `wait: false`, {@link bartMachine} resolves to a {@link BartMachineBuild}, of an {@link ExtendedModel} where it would make one. */
 export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { wait: false } & ({ quantile: number } | { responseTransform: "log" } | { nonparametricErrors: true })): Promise<BartMachineBuild<ExtendedModel>>;
 export function bartMachine(x: Data, y: ArrayLike<Label>, options: FitOptions & IllustrationOptions & { wait: false }): Promise<BartMachineBuild<BartMachine>>;
+export function bartMachine(x: Data, y: ArrayLike<Label>, options: MulticlassFitOptions & { wait: false }): Promise<BartMachineBuild<BartMachine | MulticlassModel>>;
 /** With `quantile`, {@link bartMachine} makes an {@link ExtendedModel} of that quantile of y, as {@link bartMachineExtended}. */
 export function bartMachine(x: Data, y: ArrayLike<number>, options: ExtendedFitOptions & { quantile: number }): Promise<ExtendedModel>;
 /** With `responseTransform: "log"`, {@link bartMachine} makes an {@link ExtendedModel} of log(y), as {@link bartMachineExtended}. */
@@ -941,7 +993,7 @@ export function fromBytes(bytes: Uint8Array, options?: { classes?: [Label, Label
 // ---- Classification with three or more classes (bartMachine 2.3.0; R's bartMachine() with a factor of more than two levels)
 
 /** Of {@link bartMachineMulticlass}; every option the engine's default when it is left out. */
-export interface MulticlassFitOptions extends ModelOptions, CallOptions, VerboseOptions {
+export interface MulticlassFitOptions extends ModelOptions, CallOptions, VerboseOptions, WaitOptions {
   classification?: boolean;
   onProgress?: (share: number) => boolean | void;
   /** "probit_independent" (the default, as R's): a probit BART model per class, normalized; "sequential": binary models one after the other; "probit": the multinomial probit; "logit": multinomial logistic regression (Murray 2021), without `sampleK: true`, `numWarmStart` and `dispersedStarts` */
@@ -1048,6 +1100,7 @@ export class MulticlassModel {
 }
 
 /** A model of three or more classes (R: bartMachine() with a factor of more than two levels). Numbers are classes too. */
+export function bartMachineMulticlass(x: Data, y: ArrayLike<Label>, options: MulticlassFitOptions & { wait: false }): Promise<BartMachineBuild<MulticlassModel>>;
 export function bartMachineMulticlass(x: Data, y: ArrayLike<Label>, options?: MulticlassFitOptions): Promise<MulticlassModel>;
 
 // ---- The models built on the existing fits (bartMachine 2.3.0): R's bart_machine_causal(), bart_machine_survival(), bart_machine_competing_risks(),
@@ -1060,7 +1113,7 @@ export function bartMachineMulticlass(x: Data, y: ArrayLike<Label>, options?: Mu
 export type Results = Record<string, Float64Array | Matrix>;
 
 /** What the fits of these models take besides {@link FitOptions}; `factorOrders` and `classification` are not taken. */
-export interface WrapperFitOptions extends ModelOptions, CallOptions, VerboseOptions {
+export interface WrapperFitOptions extends ModelOptions, CallOptions, VerboseOptions, WaitOptions {
   /** Called as for {@link bartMachine}; returning false stops the fit. */
   onProgress?: (share: number) => boolean | void;
   /** Of the intervals at fitting time (R's conf_level); 0.95 by default. */
@@ -1238,16 +1291,22 @@ export class CountModel extends WrapperModel {
 }
 
 /** Causal effects (R: bart_machine_causal()). treatment: 0 or 1 per row; y: the response (0/1 with `binary`). */
+export function bartMachineCausal(x: Data, treatment: ArrayLike<number>, y: ArrayLike<number>, options: CausalFitOptions & { wait: false }): Promise<BartMachineBuild<CausalModel>>;
 export function bartMachineCausal(x: Data, treatment: ArrayLike<number>, y: ArrayLike<number>, options?: CausalFitOptions): Promise<CausalModel>;
 /** Survival (R: bart_machine_survival()). time: positive; event: 1 for an event, 0 for censored. */
+export function bartMachineSurvival(x: Data, time: ArrayLike<number>, event: ArrayLike<number>, options: EventFitOptions & { wait: false }): Promise<BartMachineBuild<SurvivalModel>>;
 export function bartMachineSurvival(x: Data, time: ArrayLike<number>, event: ArrayLike<number>, options?: EventFitOptions): Promise<SurvivalModel>;
 /** Competing risks (R: bart_machine_competing_risks()). event: 0 for censored, else the type of event 1, ..., C (C at least 2). */
+export function bartMachineCompetingRisks(x: Data, time: ArrayLike<number>, event: ArrayLike<number>, options: EventFitOptions & { wait: false }): Promise<BartMachineBuild<SurvivalModel>>;
 export function bartMachineCompetingRisks(x: Data, time: ArrayLike<number>, event: ArrayLike<number>, options?: EventFitOptions): Promise<SurvivalModel>;
 /** Recurrent events (R: bart_machine_recurrent()). eventTimes: per subject its event times, increasing; endTime: the end of its follow-up. */
+export function bartMachineRecurrent(x: Data, eventTimes: ArrayLike<number>[], endTime: ArrayLike<number>, options: EventFitOptions & { wait: false }): Promise<BartMachineBuild<RecurrentModel>>;
 export function bartMachineRecurrent(x: Data, eventTimes: ArrayLike<number>[], endTime: ArrayLike<number>, options?: EventFitOptions): Promise<RecurrentModel>;
 /** A hurdle model (R: bart_machine_hurdle()). y: not negative, with zeros and at least 5 positive values. */
+export function bartMachineHurdle(x: Data, y: ArrayLike<number>, options: HurdleFitOptions & { wait: false }): Promise<BartMachineBuild<HurdleModel>>;
 export function bartMachineHurdle(x: Data, y: ArrayLike<number>, options?: HurdleFitOptions): Promise<HurdleModel>;
 /** A model of counts (R: bart_machine_count()). y: whole numbers, not negative and not all 0. */
+export function bartMachineCount(x: Data, y: ArrayLike<number>, options: CountFitOptions & { wait: false }): Promise<BartMachineBuild<CountModel>>;
 export function bartMachineCount(x: Data, y: ArrayLike<number>, options?: CountFitOptions): Promise<CountModel>;
 
 export interface Grid {
@@ -1328,7 +1387,7 @@ export function kFoldCv(
 export type OrdinalModelOptions = Omit<FitOptions, "classification" | "positiveClass"> & OrdinalResponse;
 
 /** Of {@link bartMachineCV}: R's arguments of `bartMachineCV()`; what is left out has the engine's default, which is R's. */
-export interface CvOptions {
+export interface CvOptions extends WaitOptions {
   /** Numbers of trees (50 and 200) */
   numTreesCvs?: ArrayLike<number>;
   /** Values of k (2, 3, 5; for classification 0.5, 1, 2, for "logit" 1, 2, 3.5, or only 2 if k is drawn) */
@@ -1395,6 +1454,33 @@ export interface CvFit<M = BartMachine | MulticlassModel | ExtendedModel> {
    */
   cvTrials: Record<string, Float64Array> | null;
 }
+/** With `wait: false`, {@link bartMachineCV} resolves to a {@link BartMachineBuild}, whose `bartMachineWait` gives the {@link CvFit}. */
+export function bartMachineCV(
+  x: Data,
+  y: ArrayLike<number>,
+  options: CvFitOptions & CvOptions & IllustrationOptions & NoiseCvOptions & { responseTransform: "log" } & { wait: false },
+): Promise<BartMachineBuild<CvFit<ExtendedModel>>>;
+export function bartMachineCV(
+  x: Data,
+  y: ArrayLike<number>,
+  options: CvFitOptions & CvOptions & IllustrationOptions & Omit<NoiseCvOptions, "heteroskedasticCvs"> & { heteroskedastic: true } & { wait: false },
+): Promise<BartMachineBuild<CvFit<ExtendedModel>>>;
+export function bartMachineCV(
+  x: Data,
+  y: ArrayLike<number>,
+  options: CvFitOptions & CvOptions & IllustrationOptions & Omit<NoiseCvOptions, "heteroskedastic"> & { heteroskedasticCvs: ArrayLike<boolean> } & { wait: false },
+): Promise<BartMachineBuild<CvFit<BartMachine | ExtendedModel>>>;
+export function bartMachineCV(
+  x: Data,
+  y: ArrayLike<Label>,
+  options: Omit<OrdinalModelOptions, "numTrees" | "k" | "nu" | "q"> & Omit<CvOptions, "nuQCvs" | "lossFunction"> & { lossFunction?: OrdinalLoss } & IllustrationOptions & { wait: false },
+): Promise<BartMachineBuild<CvFit<ExtendedModel>>>;
+export function bartMachineCV(x: Data, y: ArrayLike<number>, options: CvFitOptions & CvOptions & IllustrationOptions & { wait: false }): Promise<BartMachineBuild<CvFit<BartMachine>>>;
+export function bartMachineCV(
+  x: Data,
+  y: ArrayLike<Label>,
+  options: (CvFitOptions | Omit<MulticlassFitOptions, "numTrees" | "k" | "nu" | "q">) & CvOptions & IllustrationOptions & NoiseCvOptions & { wait: false },
+): Promise<BartMachineBuild<CvFit>>;
 /**
  * R's `bartMachineCV()`: tries settings of the hyperparameters by cross-validation and builds the model of all rows with the best one. The other options are
  * those of {@link bartMachine}, but for numTrees, k, nu and q, which are chosen here. A y of three or more classes gives a multiclass model (whose options it then
@@ -1862,7 +1948,7 @@ export function bartMachineOrdinal(x: Data, y: ArrayLike<Label>, levels: Label[]
 export function bartMachineOrdinal(x: Data, y: ArrayLike<Label>, levels: Label[], options?: OrdinalFitOptions): Promise<ExtendedModel>;
 
 /** Of {@link bartMachineBcf}. The options of {@link bartMachine} are those of mu, with R's defaults of this model: 200 trees, 500 iterations of burn-in, 1000 samples. */
-export interface BcfFitOptions extends ModelOptions, CallOptions, VerboseOptions {
+export interface BcfFitOptions extends ModelOptions, CallOptions, VerboseOptions, WaitOptions {
   onProgress?: (share: number) => boolean | void;
   /** The propensity scores of the rows; by default a probit model of the treatment estimates them */
   propensity?: ArrayLike<number>;
@@ -1923,6 +2009,7 @@ export class BcfModel {
   free(): void;
 }
 /** A Bayesian causal forest. treatment: 0 or 1 per row (both must occur). x: without missing values and without a column called "propensity". */
+export function bartMachineBcf(x: Data, treatment: ArrayLike<number>, y: ArrayLike<number>, options: BcfFitOptions & { wait: false }): Promise<BartMachineBuild<BcfModel>>;
 export function bartMachineBcf(x: Data, treatment: ArrayLike<number>, y: ArrayLike<number>, options?: BcfFitOptions): Promise<BcfModel>;
 
 declare const api: {

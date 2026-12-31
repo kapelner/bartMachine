@@ -30,7 +30,8 @@ namespace bart {
 // take their own seed.
 // With stop (null: the model is not to be stopped) a fit ends early once it is true, as build_model does. The models of a fit whose draws are combined
 // (competing risks, hurdle) then advance together (build_together()), so that they end with the same samples; the result is that of a shorter run. The
-// num_samples of the fitted models say how many there are; if none was past its burn-in, the fit is stopped by the exception NothingBuilt.
+// num_samples of the fitted models say how many there are; if none was past its burn-in, the fit is stopped by the exception NothingBuilt. Such a fit
+// calls between_slices with no progress (an empty vector) once its arguments are checked and its data are prepared.
 using BetweenSlices = std::function<void(const std::vector<int>&)>;
 struct NothingBuilt : std::runtime_error {
   using std::runtime_error::runtime_error;

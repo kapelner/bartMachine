@@ -1,7 +1,7 @@
 require_relative "helper"
 require "timeout"
 
-# Models that are built in the background: wait: false and BartMachineBuild
+# Models that are built in the background: wait: false and BartMachineBuild (test_background_kinds.rb has those of several forests and the cross-validations)
 class TestBackground < Minitest::Test
   LONG = 2_000_000 # far more samples than any test waits for
   XB = { "a" => (1..120).map { |i| i * 0.6180339887 % 1 }, "b" => (1..120).map { |i| i * 0.7548776662 % 1 } }.freeze
@@ -14,7 +14,7 @@ class TestBackground < Minitest::Test
 
   def until_samples(build)
     give_up = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 60
-    sleep 0.01 while build.bart_machine_progress.num_samples_completed < 5 && Process.clock_gettime(Process::CLOCK_MONOTONIC) < give_up
+    sleep 0.01 while build.bart_machine_progress(convergence: false).num_samples_completed < 5 && Process.clock_gettime(Process::CLOCK_MONOTONIC) < give_up
   end
 
   { "regression" => ->(t, **o) { t.fit(**o) }, "thin" => ->(t, **o) { t.fit(thin: 2, **o) },
@@ -85,10 +85,8 @@ class TestBackground < Minitest::Test
   end
 
   def test_what_is_refused
-    assert_match(/unordered classes/, assert_raises(ArgumentError) { fit(ORDINAL, wait: false) }.message)
     assert_match(/progress/, assert_raises(ArgumentError) { fit(wait: false, progress: ->(_) { true }) }.message)
     assert_match(/wait/, assert_raises(ArgumentError) { fit(wait: nil) }.message)
-    assert_match(/wait/, assert_raises(ArgumentError) { BartMachine.bart_machine_cv(XB, YB, wait: false) }.message)
     assert_raises(ArgumentError) { BartMachine.bart_machine(XB, YB, num_trees: 0, wait: false) } # at the start
     assert_raises(TypeError) { Marshal.dump(fit(wait: false)) }
   end

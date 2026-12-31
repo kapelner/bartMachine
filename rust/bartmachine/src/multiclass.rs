@@ -201,6 +201,31 @@ impl RawMulticlassOptions {
     }
 }
 
+/// The arguments that all functions of the engine for a multiclass model share
+pub(crate) struct RawMulticlassCall<'a> {
+    pub table: RawTable<'a>,
+    pub classes: RawClasses,
+    pub options: RawOptions<'a>,
+    pub multiclass: RawMulticlassOptions,
+}
+
+impl<'a> RawMulticlassCall<'a> {
+    pub fn new<S: AsRef<str>>(options: &'a Options, data: &'a Table<'_>, labels: &[S], multiclass: &MulticlassOptions) -> Result<Self> {
+        options.refuse_illustrations("models of three or more classes")?;
+        let classes = RawClasses::new(data, labels)?;
+        Ok(RawMulticlassCall {
+            table: RawTable::new(data)?,
+            options: RawOptions::new(options, data, false)?,
+            multiclass: RawMulticlassOptions::new(multiclass, &classes.classes)?,
+            classes,
+        })
+    }
+    /// What R prints before the sampler starts
+    pub fn messages(&self) -> Result<String> {
+        text_of(|buffer, size| unsafe { ffi::bart_multiclass_fit_messages(self.classes.count(), &self.multiclass.options, buffer, size) })
+    }
+}
+
 fn code_of(classes: &[String], label: &str) -> Result<i32> {
     match classes.iter().position(|c| c == label) {
         Some(k) => Ok(k as i32),
@@ -240,14 +265,11 @@ impl Options {
 
 impl Run<'_> {
     pub fn bart_machine_multiclass<S: AsRef<str>>(&mut self, data: &Table<'_>, labels: &[S], multiclass: &MulticlassOptions) -> Result<MulticlassModel> {
-        self.options.refuse_illustrations("models of three or more classes")?;
-        let classes = RawClasses::new(data, labels)?;
-        let table = RawTable::new(data)?;
-        let o = RawOptions::new(self.options, data, false)?;
-        let m = RawMulticlassOptions::new(multiclass, &classes.classes)?;
+        let raw = RawMulticlassCall::new(self.options, data, labels, multiclass)?;
         if self.options.verbose {
-            say(&text_of(|buffer, size| unsafe { ffi::bart_multiclass_fit_messages(classes.count(), &m.options, buffer, size) })?);
+            say(&raw.messages()?);
         }
+        let RawMulticlassCall { table, classes, options: o, multiclass: m } = &raw;
         let mut model = std::ptr::null_mut();
         with_progress(&mut self.progress, |progress, user| unsafe {
             ffi::bart_fit_multiclass(
@@ -263,9 +285,7 @@ impl Run<'_> {
                 &mut model,
             )
         })?;
-        let mut model = MulticlassModel::from_raw(model, self.options.num_threads)?;
-        model.set_verbose(self.options.verbose);
-        Ok(model)
+        MulticlassModel::fitted(model, self.options)
     }
 
     pub fn cov_importance_test_multiclass<S: AsRef<str>>(
@@ -381,6 +401,12 @@ impl MulticlassModel {
             Some(pointer) => Ok(MulticlassModel { pointer: Arc::new(RawMulticlass(pointer)), num_threads, verbose: false }),
             None => Err(Error::Failed("the engine gave no model".into())),
         }
+    }
+    /// One that was just built, with the settings that a model keeps
+    pub(crate) fn fitted(pointer: *mut ffi::bart_multiclass, options: &Options) -> Result<Self> {
+        let mut model = MulticlassModel::from_raw(pointer, options.num_threads)?;
+        model.verbose = options.verbose;
+        Ok(model)
     }
     pub(crate) fn raw(&self) -> *const ffi::bart_multiclass {
         self.pointer.as_ptr()

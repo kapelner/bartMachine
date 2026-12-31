@@ -215,15 +215,44 @@ static int32_t (*fit_extended_start)(const bart_table*, const double*, const cha
                                      bart_build**) = bart_fit_extended_start;
 static int32_t (*fit_ordinal_start)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_extended_options*, int32_t,
                                     bart_build**) = bart_fit_ordinal_start;
+static int32_t (*fit_causal_start)(const bart_table*, const double*, const double*, const bart_options*, const bart_wrapper_options*, int32_t,
+                                   bart_build**) = bart_fit_causal_start;
+static int32_t (*fit_events_start)(const bart_table*, const double*, const int32_t*, const bart_options*, const bart_wrapper_options*, int32_t,
+                                   bart_build**) = bart_fit_events_start;
+static int32_t (*fit_recurrent_start)(const bart_table*, const int32_t*, const double*, const double*, const bart_options*, const bart_wrapper_options*,
+                                      int32_t, bart_build**) = bart_fit_recurrent_start;
+static int32_t (*fit_hurdle_start)(const bart_table*, const double*, const bart_options*, const bart_wrapper_options*, int32_t,
+                                   bart_build**) = bart_fit_hurdle_start;
+static int32_t (*fit_count_start)(const bart_table*, const double*, const bart_options*, const bart_wrapper_options*, int32_t,
+                                  bart_build**) = bart_fit_count_start;
+static int32_t (*fit_bcf_start)(const bart_table*, const double*, const double*, const bart_options*, const bart_bcf_options*, int32_t,
+                                bart_build**) = bart_fit_bcf_start;
+static int32_t (*fit_multiclass_start)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_multiclass_options*,
+                                       int32_t, bart_build**) = bart_fit_multiclass_start;
+static int32_t (*fit_cv_start)(const bart_table*, const double*, const bart_options*, const bart_cv_options*, int32_t, bart_build**) = bart_fit_cv_start;
+static int32_t (*fit_extended_cv_start)(const bart_table*, const double*, const bart_options*, const bart_cv_options*, int32_t,
+                                        bart_build**) = bart_fit_extended_cv_start;
+static int32_t (*fit_regression_cv_start)(const bart_table*, const double*, const bart_options*, const bart_extended_options*, const bart_cv_options*, int32_t,
+                                          bart_build**) = bart_fit_regression_cv_start;
+static int32_t (*fit_ordinal_cv_start)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_extended_options*,
+                                       const bart_cv_options*, int32_t, bart_build**) = bart_fit_ordinal_cv_start;
+static int32_t (*fit_multiclass_cv_start)(const bart_table*, const int32_t*, const char* const*, int32_t, const bart_options*, const bart_multiclass_options*,
+                                          const bart_cv_options*, int32_t, bart_build**) = bart_fit_multiclass_cv_start;
 static void (*build_free)(bart_build*) = bart_build_free;
 static int32_t (*build_progress)(const bart_build*, bart_results**) = bart_build_progress;
+static int32_t (*build_progress_convergence)(const bart_build*, bart_results**) = bart_build_progress_convergence;
 static int32_t (*build_text)(const bart_results*, int32_t, char*, size_t*) = bart_build_text;
 static int32_t (*build_stop)(bart_build*, int32_t*) = bart_build_stop;
 static const char* (*build_stop_text)(int32_t) = bart_build_stop_text;
 static int32_t (*build_wait)(const bart_build*, double, int32_t*) = bart_build_wait;
+static int32_t (*build_kind)(const bart_build*) = bart_build_kind;
 static int32_t (*build_is_extended)(const bart_build*) = bart_build_is_extended;
 static int32_t (*build_model)(const bart_build*, bart_model**) = bart_build_model;
 static int32_t (*build_extended)(const bart_build*, bart_extended**) = bart_build_extended;
+static int32_t (*build_multiclass)(const bart_build*, bart_multiclass**) = bart_build_multiclass;
+static int32_t (*build_wrapper)(const bart_build*, bart_wrapper**) = bart_build_wrapper;
+static int32_t (*build_bcf)(const bart_build*, bart_bcf**) = bart_build_bcf;
+static int32_t (*build_stats)(const bart_build*, bart_results**) = bart_build_stats;
 static int32_t (*fit_extended_cv_)(const bart_table*, const double*, const bart_options*, const bart_cv_options*, int32_t, int (*)(double, void*),
                                    void*, bart_extended**, bart_results**) = bart_fit_extended_cv;
 static int32_t (*fit_regression_cv_)(const bart_table*, const double*, const bart_options*, const bart_extended_options*, const bart_cv_options*, int32_t,

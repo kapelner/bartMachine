@@ -5,8 +5,10 @@
 The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: every 2.4.x holds the
 engine of 2.4, gives the same results for a given seed and reads and writes R 2.4's model file; the patch number is this package's own.
 
-- Models built in the background, R's `wait = FALSE`: with the option `nowait` `bart_machine` returns at once. `bart_machine_progress` shows how far the model is, `bart_machine_stop` ends it
-  early with the draws that there are, and `bart_machine_wait` waits for it and makes it the current model.
+- Models built in the background, R's `wait = FALSE`: with the option `nowait` every command that builds a model returns at once, also of three or more classes, `bart_machine_cv` and the models of causal
+  effects, survival, competing risks, recurrent events, hurdle models and counts. `bart_machine_progress` shows how far the model is and how well its chains agree so far (`r(convergence)`,
+  `r(sampling_error)`; not with `noconvergence`), `bart_machine_stop` ends it early with the draws that there are, and `bart_machine_wait` waits for it, makes it the current model and posts in `e()` what its
+  command posts. `generate()` and `genfolds()` do not go with `nowait`.
 - The summary has R's line on the sampling error of the mean prediction, a share of the variance of the response, for a model of two chains or more, and `bartmachine_summary` stores the number in `r(sampling_error)`.
 - The convergence diagnostics of a model with random intercepts also check the variance between the groups, as R's: `tau_sq` in the text, quantity 5 in the results.
 - The checks of models of R 2.4.0, with R's numbers, text and plots: `check_calibration`, `log_predictive_density`, `check_posterior_predictive`, `check_survival_predictions`,

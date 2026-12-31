@@ -3,7 +3,7 @@ function model = bartMachineCausal(X, treatment, y, varargin)
 %   model = bartmachine.bartMachineCausal(X, treatment, y) fits a BART model of y given the covariates X and the treatment (0 or 1 per row, both present) and,
 %   by default, a probit model of the propensity score. X is as for bartmachine.bartMachine. It returns a bartmachine.WrapperModel of kind 'causal'.
 %
-%   bartmachine.bartMachineCausal(..., Name, Value) takes every option of bartmachine.bartMachine (for every forest; not FactorOrders; Sparse is off here unless it is given), 'NumThreads', 'Progress', and:
+%   bartmachine.bartMachineCausal(..., Name, Value) takes every option of bartmachine.bartMachine (for every forest; not FactorOrders; Sparse is off here unless it is given), 'NumThreads', 'Progress', 'Wait', and:
 %     'Binary'          y is 0/1 and the effects are differences of P(y = 1)
 %     'Propensity'      true (the default): estimate it; false: none; or the propensity scores of the rows
 %     'OverlapRule'     'sd' (the default) or 'chisq' (Hill and Su 2013)
@@ -20,7 +20,7 @@ function model = bartMachineCausal(X, treatment, y, varargin)
 %
 %   See also bartmachine.WrapperModel, bartmachine.bartMachine.
 own = struct('Binary', [], 'Propensity', [], 'OverlapRule', [], 'OverlapCut', [], 'ExcludeFlagged', [], 'EventLevel', [], 'ConfLevel', [], 'AddedWeights', [], ...
-             'SparseCovariatesOnly', []);
+             'SparseCovariatesOnly', [], 'Wait', true);
 % the columns the model adds, which InteractionConstraints may name: no propensity_score with 'Propensity', false
 added = {'treatment', 'propensity_score'};
 for i = 1:2:numel(varargin) - 1
@@ -42,5 +42,5 @@ elseif ~isempty(p)
     w.propensity = 2;
     w.propensity_scores = double(p(:))';
 end
-model = bartmachine.WrapperModel(bartmachine.internal.bartmex('wfit_causal', columns, double(treatment(:)), double(y(:)), engine, w));
+model = bartmachine.internal.newModel('wfit_causal', @(id) bartmachine.WrapperModel(id), call, columns, double(treatment(:)), double(y(:)), engine, w);
 end

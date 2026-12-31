@@ -222,6 +222,9 @@ display "share done: " r(progress)
 bart_machine_stop, name(early)
 bart_machine_wait, name(early)
 display "draws: " e(num_samples)
+bart_machine_cv price mpg weight i.foreign, k_cvs(2 5) num_trees_cvs(20 50) seed(1) num_chains(2) name(chosen) nowait
+bart_machine_wait, name(chosen)
+matrix list e(cv_stats)
 
 generate repairs = cond(runiform() < 0.4, 0, exp(rnormal(mpg / 20, 0.3)))
 bart_machine_hurdle repairs mpg weight i.foreign, seed(1) num_chains(4) name(hurdle)

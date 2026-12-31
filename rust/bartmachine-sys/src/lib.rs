@@ -1473,15 +1473,131 @@ extern "C" {
         num_threads: i32,
         out: *mut *mut bart_build,
     ) -> bart_status;
+    pub fn bart_fit_causal_start(
+        covariates: *const bart_table,
+        treatment: *const c_double,
+        y: *const c_double,
+        options: *const bart_options,
+        wrapper_options: *const bart_wrapper_options,
+        num_threads: i32,
+        out: *mut *mut bart_build,
+    ) -> bart_status;
+    pub fn bart_fit_events_start(
+        covariates: *const bart_table,
+        time: *const c_double,
+        event: *const i32,
+        options: *const bart_options,
+        wrapper_options: *const bart_wrapper_options,
+        num_threads: i32,
+        out: *mut *mut bart_build,
+    ) -> bart_status;
+    pub fn bart_fit_recurrent_start(
+        covariates: *const bart_table,
+        offsets: *const i32,
+        event_times: *const c_double,
+        end_time: *const c_double,
+        options: *const bart_options,
+        wrapper_options: *const bart_wrapper_options,
+        num_threads: i32,
+        out: *mut *mut bart_build,
+    ) -> bart_status;
+    pub fn bart_fit_hurdle_start(
+        covariates: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        wrapper_options: *const bart_wrapper_options,
+        num_threads: i32,
+        out: *mut *mut bart_build,
+    ) -> bart_status;
+    pub fn bart_fit_count_start(
+        covariates: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        wrapper_options: *const bart_wrapper_options,
+        num_threads: i32,
+        out: *mut *mut bart_build,
+    ) -> bart_status;
+    pub fn bart_fit_bcf_start(
+        covariates: *const bart_table,
+        treatment: *const c_double,
+        y: *const c_double,
+        options: *const bart_options,
+        bcf_options: *const bart_bcf_options,
+        num_threads: i32,
+        out: *mut *mut bart_build,
+    ) -> bart_status;
+    pub fn bart_fit_multiclass_start(
+        data: *const bart_table,
+        y: *const i32,
+        class_labels: *const *const c_char,
+        num_classes: i32,
+        options: *const bart_options,
+        multiclass_options: *const bart_multiclass_options,
+        num_threads: i32,
+        out: *mut *mut bart_build,
+    ) -> bart_status;
+    pub fn bart_fit_cv_start(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        out: *mut *mut bart_build,
+    ) -> bart_status;
+    pub fn bart_fit_extended_cv_start(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        out: *mut *mut bart_build,
+    ) -> bart_status;
+    pub fn bart_fit_regression_cv_start(
+        data: *const bart_table,
+        y: *const c_double,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        out: *mut *mut bart_build,
+    ) -> bart_status;
+    pub fn bart_fit_ordinal_cv_start(
+        data: *const bart_table,
+        level: *const i32,
+        labels: *const *const c_char,
+        num_labels: i32,
+        options: *const bart_options,
+        extended_options: *const bart_extended_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        out: *mut *mut bart_build,
+    ) -> bart_status;
+    pub fn bart_fit_multiclass_cv_start(
+        data: *const bart_table,
+        y: *const i32,
+        class_labels: *const *const c_char,
+        num_classes: i32,
+        options: *const bart_options,
+        multiclass_options: *const bart_multiclass_options,
+        cv_options: *const bart_cv_options,
+        num_threads: i32,
+        out: *mut *mut bart_build,
+    ) -> bart_status;
     pub fn bart_build_free(build: *mut bart_build);
     pub fn bart_build_progress(build: *const bart_build, out: *mut *mut bart_results) -> bart_status;
+    pub fn bart_build_progress_convergence(build: *const bart_build, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_build_text(progress: *const bart_results, whole: i32, buffer: *mut c_char, size: *mut usize) -> bart_status;
     pub fn bart_build_stop(build: *mut bart_build, was_running: *mut i32) -> bart_status;
     pub fn bart_build_stop_text(was_running: i32) -> *const c_char;
     pub fn bart_build_wait(build: *const bart_build, seconds: c_double, done: *mut i32) -> bart_status;
+    pub fn bart_build_kind(build: *const bart_build) -> i32;
     pub fn bart_build_is_extended(build: *const bart_build) -> i32;
     pub fn bart_build_model(build: *const bart_build, out: *mut *mut bart_model) -> bart_status;
     pub fn bart_build_extended(build: *const bart_build, out: *mut *mut bart_extended) -> bart_status;
+    pub fn bart_build_multiclass(build: *const bart_build, out: *mut *mut bart_multiclass) -> bart_status;
+    pub fn bart_build_wrapper(build: *const bart_build, out: *mut *mut bart_wrapper) -> bart_status;
+    pub fn bart_build_bcf(build: *const bart_build, out: *mut *mut bart_bcf) -> bart_status;
+    pub fn bart_build_stats(build: *const bart_build, out: *mut *mut bart_results) -> bart_status;
     pub fn bart_plot_ordinal_permutation_test(
         fit: c_double,
         permuted_fits: *const c_double,

@@ -52,6 +52,18 @@ public final class BcfModel implements SavedModel {
 
     /** {@link Bart#bartMachineBcf}. */
     static BcfModel fit(DataTable covariates, double[] treatment, double[] y, BartOptions options, BcfOptions bcfOptions, RunOptions run) {
+        return new BcfModel(fitOrStart(covariates, treatment, y, options, bcfOptions, run, false));
+    }
+
+    /** {@link Bart#bartMachineBcfNoWait}. */
+    static BartMachineBuild<BcfModel> start(DataTable covariates, double[] treatment, double[] y, BartOptions options, BcfOptions bcfOptions, RunOptions run) {
+        run.refuseProgress();
+        return new BartMachineBuild<>(fitOrStart(covariates, treatment, y, options, bcfOptions, run, true), run.verbose(),
+                done -> new BcfModel(BartModel.modelOf(done, Native.BUILD_BCF)));
+    }
+
+    /** The engine's model or, with start, its build. */
+    private static MemorySegment fitOrStart(DataTable covariates, double[] treatment, double[] y, BartOptions options, BcfOptions bcfOptions, RunOptions run, boolean start) {
         run.refuseTreeIllustrations("Bayesian causal forests");
         if (treatment.length != y.length) {
             throw new IllegalArgumentException("the treatment has " + treatment.length + " values, the response " + y.length);
@@ -64,10 +76,11 @@ public final class BcfModel implements SavedModel {
                 Native.message((buffer, size) -> (int) Native.BCF_FIT_MESSAGES.invokeExact(b, buffer, size));
             }
             MemorySegment out = arena.allocate(ADDRESS);
-            Native.call(() -> (int) Native.FIT_BCF.invokeExact(table, z, response, o, b, run.numThreads(), stub, MemorySegment.NULL, out), progress);
+            Native.call(() -> start ? (int) Native.FIT_BCF_START.invokeExact(table, z, response, o, b, run.numThreads(), out)
+                    : (int) Native.FIT_BCF.invokeExact(table, z, response, o, b, run.numThreads(), stub, MemorySegment.NULL, out), progress);
             model[0] = out.get(ADDRESS, 0);
         });
-        return new BcfModel(model[0]);
+        return model[0];
     }
 
     /**

@@ -76,8 +76,10 @@ label's probability. They compare models by the ranked probability score (`Loss.
 
 ## Building in the background
 
-R's `bartMachine(wait = FALSE)` is `Bart.bartMachineNoWait` (and `bartMachineExtendedNoWait`, `bartMachineOrdinalNoWait`), as it returns another type: a `BartMachineBuild`, at once, while
-threads of the engine build the model.
+R's `wait = FALSE` is a method of its own, as it returns another type: `Bart.bartMachineNoWait` returns a `BartMachineBuild` at once, while threads of the engine build the model.
+Every kind of model has one: `bartMachineExtendedNoWait`, `bartMachineOrdinalNoWait`, `bartMachineMulticlassNoWait`, `bartMachineCausalNoWait`, `bartMachineBcfNoWait`,
+`bartMachineSurvivalNoWait`, `bartMachineCompetingRisksNoWait`, `bartMachineRecurrentNoWait`, `bartMachineHurdleNoWait` and `bartMachineCountNoWait`, and the cross-validations
+`bartMachineCVNoWait`, `bartMachineMulticlassCVNoWait` and `bartMachineExtendedCVNoWait`, whose builds give a `CvFit`.
 
 ```java
 try (BartMachineBuild<BartModel> build = Bart.bartMachineNoWait(x, Response.numeric(y), options, RunOptions.defaults())) {
@@ -87,8 +89,12 @@ try (BartMachineBuild<BartModel> build = Bart.bartMachineNoWait(x, Response.nume
 }
 ```
 
-A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
-`bartMachineWait` throws. Closing a build gives it up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+A stopped model has the draws made after the burn-in, the same number from every chain and in all of its forests: it is the model that a run with its samples and chains gives. Stopped in the
+burn-in, while the propensity scores of a causal model are estimated or during a cross-validation there is no model, and `bartMachineWait` throws. Closing a build gives it up.
+
+For plain, extended and ordinal models the progress also has `convergence()`, the split R-hat and the effective sample sizes of the draws so far, and `samplingError()`, that of the mean prediction.
+They can take a second or two when there are many draws: a loop that only looks whether the build is done calls `bartMachineProgress(false)`. For models with several forests `models()` names
+them and `iterationsByModel()` has a column for each; `crossValidated()` is the share of a cross-validation that is done (empty without one).
 
 ## Cross-validation as in R, and R's messages
 

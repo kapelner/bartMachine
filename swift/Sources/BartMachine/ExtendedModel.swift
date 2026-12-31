@@ -413,10 +413,7 @@ extension Bart {
         if response.classLabels != nil || response.allClasses != nil {
             try refuseHeteroskedastic(extendedOptions)
         } else if extendedOptions != nil || cvOptions.triesHeteroskedastic {
-            let all = extendedOptions?.heteroskedastic == true || cvOptions.heteroskedasticCvs == [true]
-            guard options.responseTransform == .log || all else {
-                throw BartError.invalidArgument("without responseTransform = .log the chosen model can be a BartModel: use Bart.bartMachineClassesCV()")
-            }
+            try checkExtendedCV(options, extendedOptions, cvOptions)
             let fit = try regressionCrossValidated(data, response, options, extendedOptions ?? ExtendedOptions(), cvOptions, run)
             guard case .extended(let model) = fit.model else { throw BartError.invalidArgument("the chosen model is no ExtendedModel") }
             return fit.with(model)
@@ -424,6 +421,13 @@ extension Bart {
         let fit = try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_extended_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) }, model: ExtendedModel.init)
         if run.printTreeIllustrations { _ = try fit.model.trees().illustrated(run) }
         return fit
+    }
+
+    /// Refuses a choice between kinds of models that may not give an `ExtendedModel`
+    static func checkExtendedCV(_ options: BartOptions, _ extendedOptions: ExtendedOptions?, _ cvOptions: CvOptions) throws {
+        guard options.responseTransform == .log || extendedOptions?.heteroskedastic == true || cvOptions.heteroskedasticCvs == [true] else {
+            throw BartError.invalidArgument("without responseTransform = .log the chosen model can be a BartModel: use Bart.bartMachineClassesCV()")
+        }
     }
 
     /// Builds a model of an ordinal response, as R's `bartMachine()` with an ordered factor: a cumulative probit or cloglog model of the level.

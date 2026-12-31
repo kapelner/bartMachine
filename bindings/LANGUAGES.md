@@ -48,15 +48,6 @@ All that R's bartMachine exports but what the next section lists:
 - `predict.bartMachine (keep_in_memory)`: The other languages keep nothing of the data between predictions, so there is nothing to choose.
 - `bart_machine_export (keep_leaf_y_avg)`: The averages of the leaves are only in R's own .rds format; the model file that all languages share does not hold them, whoever writes it.
 - `bartMachine (soft_splits)`: An experimental prototype for regression in R only, off by default. Taking it further, and to the other languages, is not planned: on real data it showed no clear gain over ordinary trees (ROADMAP.md, "Not planned").
-- `bartMachine (wait multiclass)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bartMachineCV (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_causal (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_bcf (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_survival (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_competing_risks (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_recurrent (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_hurdle (wait)`: not yet in the other languages. Planned (ROADMAP.md).
-- `bart_machine_count (wait)`: not yet in the other languages. Planned (ROADMAP.md).
 <!-- end of only-r -->
 
 ## Where the 13 differ
@@ -227,8 +218,18 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `k_fold_cv (response_transform)` | `k_fold_cv` | `k_fold_cv` | `response_transform` (option) | `response_transform` (option) | `response_transform` (option) |
 | `bartMachineCV (heteroskedastic)` | `bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `Options::bart_machine_regression_cv` | `bart_machine_cv` |
 | `k_fold_cv (heteroskedastic)` | `k_fold_cv` | `k_fold_cv` | `k_fold_cv` | `Options::k_fold_cv_extended` | `k_fold_cv` |
+| `bart_machine_progress (convergence)` | `BartMachineBuild.bart_machine_progress` | `BartMachineBuild#bart_machine_progress` | `bart_machine_progress` | `BartMachineBuild::bart_machine_progress`, `BartMachineBuild::bart_machine_progress_with` | `bart_machine_progress` |
 | `bartMachine (wait)` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `bart_machine`, `bart_machine_extended`, `bart_machine_ordinal` | `Options::bart_machine_no_wait`, `Options::bart_machine_extended_no_wait`, `Options::bart_machine_ordinal_no_wait` | `wait` (option) |
+| `bartMachine (wait multiclass)` | `bart_machine_multiclass` | `bart_machine_multiclass` | `bart_machine_multiclass` | `Options::bart_machine_multiclass_no_wait`, `Options::bart_machine_classes_no_wait` | `bart_machine_multiclass` |
+| `bartMachineCV (wait)` | `bart_machine_cv` | `bart_machine_cv` | `bart_machine_cv` | `Options::bart_machine_cv_no_wait`, `Options::bart_machine_regression_cv_no_wait`, `Options::bart_machine_extended_cv_no_wait`, `Options::bart_machine_ordinal_cv_no_wait`, `Options::bart_machine_multiclass_cv_no_wait`, `Options::bart_machine_classes_cv_no_wait` | `bart_machine_cv` |
 | `bart_machine_causal (sparse_covariates_only)` | `sparse_covariates_only` (option) | `sparse_covariates_only` (option) | `sparse_covariates_only` (option) | `sparse_covariates_only` (option) | `sparse_covariates_only` (option) |
+| `bart_machine_causal (wait)` | `bart_machine_causal` | `bart_machine_causal` | `bart_machine_causal` | `Options::bart_machine_causal_no_wait` | `bart_machine_causal` |
+| `bart_machine_bcf (wait)` | `bart_machine_bcf` | `bart_machine_bcf` | `bart_machine_bcf` | `Options::bart_machine_bcf_no_wait` | `bart_machine_bcf` |
+| `bart_machine_survival (wait)` | `bart_machine_survival` | `bart_machine_survival` | `bart_machine_survival` | `Options::bart_machine_survival_no_wait` | `bart_machine_survival` |
+| `bart_machine_competing_risks (wait)` | `bart_machine_competing_risks` | `bart_machine_competing_risks` | `bart_machine_competing_risks` | `Options::bart_machine_competing_risks_no_wait` | `bart_machine_competing_risks` |
+| `bart_machine_recurrent (wait)` | `bart_machine_recurrent` | `bart_machine_recurrent` | `bart_machine_recurrent` | `Options::bart_machine_recurrent_no_wait` | `bart_machine_recurrent` |
+| `bart_machine_hurdle (wait)` | `bart_machine_hurdle` | `bart_machine_hurdle` | `bart_machine_hurdle` | `Options::bart_machine_hurdle_no_wait` | `bart_machine_hurdle` |
+| `bart_machine_count (wait)` | `bart_machine_count` | `bart_machine_count` | `bart_machine_count` | `Options::bart_machine_count_no_wait` | `bart_machine_count` |
 | `bartMachine (nonparametric_errors)` | `bart_machine`, `bart_machine_extended` | `bart_machine`, `bart_machine_extended` | `nonparametric_errors` (option) | `nonparametric_errors` (option) | `nonparametric_errors` (option) |
 | `bartMachine (multiclass_method logit)` | `bart_machine_multiclass` | `bart_machine_multiclass` | `bart_machine_multiclass` | `Options::bart_machine_multiclass` | `bart_machine_multiclass` |
 
@@ -358,8 +359,18 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `k_fold_cv (response_transform)` | `responseTransform` (option) | `bartmachine.kFoldCv` | `responseTransform` (option) | `responseTransform` (option) | `responseTransform` (option) |
 | `bartMachineCV (heteroskedastic)` | `bartMachineCV` | `bartmachine.bartMachineCV` | `Bart.bartMachineCV` | `Bart::bartMachineCV` | `Bart.bartMachineClassesCV` |
 | `k_fold_cv (heteroskedastic)` | `kFoldCv` | `bartmachine.kFoldCv` | `Bart.kFoldCv` | `Bart::kFoldCv` | `Bart.kFoldCv` |
+| `bart_machine_progress (convergence)` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild.bartMachineProgress` | `BartMachineBuild::bartMachineProgress` | `BartMachineBuild.bartMachineProgress` |
 | `bartMachine (wait)` | `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal` | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended`, `bartmachine.bartMachineOrdinal` | `Bart.bartMachineNoWait`, `Bart.bartMachineExtendedNoWait`, `Bart.bartMachineOrdinalNoWait` | `wait` (option) | `Bart.bartMachineNoWait`, `Bart.bartMachineExtendedNoWait`, `Bart.bartMachineOrdinalNoWait` |
+| `bartMachine (wait multiclass)` | `bartMachineMulticlass` | `bartmachine.bartMachineMulticlass` | `Bart.bartMachineMulticlassNoWait` | `wait` (option) | `Bart.bartMachineMulticlassNoWait`, `Bart.bartMachineClassesNoWait` |
+| `bartMachineCV (wait)` | `bartMachineCV` | `bartmachine.bartMachineCV` | `Bart.bartMachineCVNoWait`, `Bart.bartMachineMulticlassCVNoWait`, `Bart.bartMachineExtendedCVNoWait` | `wait` (option) | `Bart.bartMachineCVNoWait`, `Bart.bartMachineMulticlassCVNoWait`, `Bart.bartMachineExtendedCVNoWait`, `Bart.bartMachineClassesCVNoWait` |
 | `bart_machine_causal (sparse_covariates_only)` | `sparseCovariatesOnly` (option) | `SparseCovariatesOnly` (option) | `sparseCovariatesOnly` (option) | `sparseCovariatesOnly` (option) | `sparseCovariatesOnly` (option) |
+| `bart_machine_causal (wait)` | `bartMachineCausal` | `bartmachine.bartMachineCausal` | `Bart.bartMachineCausalNoWait` | `wait` (option) | `Bart.bartMachineCausalNoWait` |
+| `bart_machine_bcf (wait)` | `bartMachineBcf` | `bartmachine.bartMachineBcf` | `Bart.bartMachineBcfNoWait` | `wait` (option) | `Bart.bartMachineBcfNoWait` |
+| `bart_machine_survival (wait)` | `bartMachineSurvival` | `bartmachine.bartMachineSurvival` | `Bart.bartMachineSurvivalNoWait` | `wait` (option) | `Bart.bartMachineSurvivalNoWait` |
+| `bart_machine_competing_risks (wait)` | `bartMachineCompetingRisks` | `bartmachine.bartMachineCompetingRisks` | `Bart.bartMachineCompetingRisksNoWait` | `wait` (option) | `Bart.bartMachineCompetingRisksNoWait` |
+| `bart_machine_recurrent (wait)` | `bartMachineRecurrent` | `bartmachine.bartMachineRecurrent` | `Bart.bartMachineRecurrentNoWait` | `wait` (option) | `Bart.bartMachineRecurrentNoWait` |
+| `bart_machine_hurdle (wait)` | `bartMachineHurdle` | `bartmachine.bartMachineHurdle` | `Bart.bartMachineHurdleNoWait` | `wait` (option) | `Bart.bartMachineHurdleNoWait` |
+| `bart_machine_count (wait)` | `bartMachineCount` | `bartmachine.bartMachineCount` | `Bart.bartMachineCountNoWait` | `wait` (option) | `Bart.bartMachineCountNoWait` |
 | `bartMachine (nonparametric_errors)` | `nonparametricErrors` (option) | `bartmachine.bartMachine`, `bartmachine.bartMachineExtended` | `nonparametricErrors` (option) | `nonparametricErrors` (option) | `nonparametricErrors` (option) |
 | `bartMachine (multiclass_method logit)` | `bartMachineMulticlass` | `bartmachine.bartMachineMulticlass` | `Bart.bartMachineMulticlass` | `Bart::bartMachineMulticlass` | `Bart.bartMachineMulticlass` |
 
@@ -489,8 +500,18 @@ argument of the calls; –: not there, for the reason above. MATLAB's functions 
 | `k_fold_cv (response_transform)` | `ResponseTransform` (option) | `ResponseTransform` (option) | `k_fold_cv, response_transform` |
 | `bartMachineCV (heteroskedastic)` | `Bart.BartMachineCV` | `BartMachineCV` | `bart_machine_cv, heteroskedastic` |
 | `k_fold_cv (heteroskedastic)` | `Bart.KFoldCv` | `KFoldCvExtended` | `k_fold_cv, heteroskedastic` |
+| `bart_machine_progress (convergence)` | `BartMachineBuild.BartMachineProgress` | `BartMachineBuild.BartMachineProgress`, `BartMachineBuild.BartMachineProgressWith` | `bart_machine_progress` |
 | `bartMachine (wait)` | `Bart.BartMachineNoWait`, `Bart.BartMachineExtendedNoWait`, `Bart.BartMachineOrdinalNoWait` | `BartMachineNoWait`, `BartMachineExtendedNoWait`, `BartMachineOrdinalNoWait` | `bart_machine, nowait` |
+| `bartMachine (wait multiclass)` | `Bart.BartMachineMulticlassNoWait` | `BartMachineMulticlassNoWait`, `BartMachineClassesNoWait` | `bart_machine, nowait` |
+| `bartMachineCV (wait)` | `Bart.BartMachineCVNoWait`, `Bart.BartMachineMulticlassCVNoWait`, `Bart.BartMachineExtendedCVNoWait` | `BartMachineCVNoWait`, `BartMachineExtendedCVNoWait`, `BartMachineOrdinalCVNoWait`, `BartMachineMulticlassCVNoWait`, `BartMachineClassesCVNoWait` | `bart_machine_cv, nowait` |
 | `bart_machine_causal (sparse_covariates_only)` | `SparseCovariatesOnly` (option) | `SparseCovariatesOnly` (option) | `bart_machine_causal, sparse_covariates_only` |
+| `bart_machine_causal (wait)` | `Bart.BartMachineCausalNoWait` | `BartMachineCausalNoWait` | `bart_machine_causal, nowait` |
+| `bart_machine_bcf (wait)` | `Bart.BartMachineBcfNoWait` | `BartMachineBcfNoWait` | `bart_machine_bcf, nowait` |
+| `bart_machine_survival (wait)` | `Bart.BartMachineSurvivalNoWait` | `BartMachineSurvivalNoWait` | `bart_machine_survival, nowait` |
+| `bart_machine_competing_risks (wait)` | `Bart.BartMachineCompetingRisksNoWait` | `BartMachineCompetingRisksNoWait` | `bart_machine_competing_risks, nowait` |
+| `bart_machine_recurrent (wait)` | `Bart.BartMachineRecurrentNoWait` | `BartMachineRecurrentNoWait` | `bart_machine_recurrent, nowait` |
+| `bart_machine_hurdle (wait)` | `Bart.BartMachineHurdleNoWait` | `BartMachineHurdleNoWait` | `bart_machine_hurdle, nowait` |
+| `bart_machine_count (wait)` | `Bart.BartMachineCountNoWait` | `BartMachineCountNoWait` | `bart_machine_count, nowait` |
 | `bartMachine (nonparametric_errors)` | `NonparametricErrors` (option) | `NonparametricErrors` (option) | `bart_machine, nonparametric_errors` |
 | `bartMachine (multiclass_method logit)` | `Bart.BartMachineMulticlass` | `BartMachineMulticlass` | `bart_machine` |
 <!-- end of names -->
