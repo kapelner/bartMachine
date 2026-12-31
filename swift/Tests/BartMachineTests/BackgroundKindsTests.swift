@@ -75,7 +75,7 @@ final class BackgroundKindsTests: XCTestCase {
 
     private static let kinds: [Kind] = {
         let response = try! Response.classes(classes), hurdle = zip(classes, y).map { $0 == "a" ? 0 : abs($1) + 0.1 }
-        let single = zip(other, a).map { $0 < 0.7 ? 1 : 0 }.map { Int($0) }, types = c.map { Int($0 * 3) }
+        let single = other.map { $0 < 0.7 ? 1 : 0 }, types = c.map { Int($0 * 3) }
         var negative = WrapperOptions()
         negative.family = .negativeBinomial
         let w = WrapperOptions(), family = negative
@@ -249,7 +249,7 @@ final class BackgroundKindsTests: XCTestCase {
         XCTAssertEqual(seen.diagnostics.map(\.quantity), ["f(x)", "sigma^2"])
         XCTAssertTrue(seen.reason == nil && seen.every == 1)
         XCTAssertEqual([seen.numRows, seen.numChains, seen.numDrawsPerChain], [50, 2, 30])
-        XCTAssertEqual(seen.diagnostics[0].rhat, try model.summaryValues().rhat)
+        XCTAssertEqual(seen.diagnostics[0].rhat, try model.summaryValues().values.scalar("rhat"))
         XCTAssertGreaterThan(try XCTUnwrap(now.samplingError), 0)
         XCTAssertTrue(build.description.contains("Split R-hat (ESS): f(x) ") && build.description.contains("Sampling error of the mean prediction: 0."), build.description)
         now = try build.bartMachineProgress(convergence: false)
