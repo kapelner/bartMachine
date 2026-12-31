@@ -881,7 +881,7 @@ ok = bartmachine:print(CVCalibration).
 
 The first three tests are the components of Neyman's smooth test (Neyman 1937), standard normal if the model is right. `location` is positive if the
 responses are higher than predicted, `spread` is positive if the intervals are too narrow and negative if they are too wide, and `omnibus` is the sum
-of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 52.5%, 81.2% and 91.9% of the
+of the three squares. None of them finds anything here: the 50%, 80% and 95% intervals of the held-out rows contain 53.1%, 81.2% and 91.9% of the
 prices.
 
 The check does not depend on the kind of noise, so it also serves for models with censored responses, unequal noise, quantiles or nonparametric
@@ -1104,7 +1104,7 @@ p_val =  0.00990099
 ```
 <!-- R: 2137 -->
 
-`body_style` is a factor: its indicators are permuted together. Neither `width` ($p = 0.98$) nor `body_style` ($p = 0.52$) has a significant effect at
+`body_style` is a factor: its indicators are permuted together. Neither `width` ($p = 0.98$) nor `body_style` ($p = 0.53$) has a significant effect at
 the 5% level, and the ten most split-on variables together have an effect ($p = 0.03$), but not a strong one, although they clearly matter. Permuting
 `width` leaves its information in the other predictors: this is an easy prediction problem with many collinear predictors, and the model recovers it
 from `length`, `curb_weight`, `wheel_base` and the other size-related predictors. The other reason is the test statistic, the *in-sample*
@@ -2064,9 +2064,9 @@ risk groups:
 The concordance index (Harrell, Lee and Mark 1996) is the share of the pairs of patients whose order the model predicts, where 0.5 is chance. The
 Brier score, averaged over time and weighted for censoring (Graf et al. 1999), is 5% lower than that of the Kaplan-Meier curve as everyone's
 prediction. So three covariates say something about survival in these data, but not much. The number of deaths is right on the whole, but the model
-separates the risk groups somewhat too much: fewer deaths than expected at the highest risk and more in the middle. A plot shows the predicted curves
-of the groups with their Kaplan-Meier curves. The function also takes regression models with right-censored times, but not competing risks or
-recurrent events.
+may separate the risk groups somewhat too much: fewer deaths than expected at the highest risk and more in the middle, neither significant at 5%. A
+plot shows the predicted curves of the groups with their Kaplan-Meier curves. The function also takes regression models with right-censored times, but
+not competing risks or recurrent events.
 
 ## Competing risks and recurrent events
 
