@@ -120,10 +120,10 @@ Nothing may follow. The entries a kind needs are checked when it is written and 
 | 30 | linear part (and possibly censoring) | 3 | `model` (the mean forest) | the `AugmentedFit` of `bart_augment.h` (`num_samples`, `num_linear`, `linear_center`, `linear_scale`, `num_groups`, `num_levels`, `heteroskedastic`, `variance_base`, `has_effect_forest`, `draws`: per kept sample beta, then the intercepts and tau^2, then the cutpoints; `kept_sigsqs`), `num_variance_trees`, `prob_rule_class`, `censored` | `pred_type` (`regression`, `classification` or `ordinal`), `y_levels` (classification and ordinal: the labels in order, the first the class coded 1), `linear_names` (the training columns of the linear part), `group_name`, `group_levels` (in code order) |
 | 31 | random intercepts (and possibly a linear part) | 3 | as 30 | as 30 | as 30 |
 | 32 | ordinal (cumulative probit, K >= 3 levels; any of the parts above) | 3 | as 30 (on the probit scale) | as 30 | as 30; `y_levels` required |
-| 33 | heteroskedastic (any of the parts above) | 3 | `model`, `variance` (the variance forest: `y_min` -0.5, `y_max` 0.5, no sigma^2 draws, samples aligned with `model`'s) | as 30 | as 30 |
+| 33 | heteroskedastic (any of the parts above) | 3 | `model`, `variance` (the variance forest: `y_min` -0.5, `y_max` 0.5, no sigma^2 draws, samples aligned with `model`'s) | as 30, and `variance_prior_sd` (since 2.4.0, for display; absent: the default, 1.5) | as 30 |
 | 34 | Bayesian causal forest | 3 | `mu` (regression; its last feature `propensity`), `effect` (the effect forest, as `variance` above; effect = sum x (y_max - y_min) of `mu`), `propensity` (the probit model of the treatment on the covariates, if the propensities were estimated) | the `AugmentedFit` (`has_effect_forest` 1), `num_units`, `num_treated`, `ate_draws`, `num_effect_trees` | `features` (of `mu`) |
 | 35 | censored regression (AFT or interval censoring) without the other parts | 3 | `model` | as 30, `censored` 1 | as 30 |
-| 36 | regression of log(y) that predicts on the scale of y (`response_transform = "log"`), with any of the parts of 30, 31 and 33 or none | 3 | `model`, and `variance` if heteroskedastic | as 30, `censored` 0 | as 30 |
+| 36 | regression of log(y) that predicts on the scale of y (`response_transform = "log"`), with any of the parts of 30, 31 and 33 or none | 3 | `model`, and `variance` if heteroskedastic | as 30 or 33, `censored` 0 | as 30 |
 | 37 | regression of a quantile (`quantile` in R), with any of the parts of 30 and 31 or none | 3 | `model` | as 30, `censored` 0, and `quantile`, strictly between 0 and 1 (no other kind has it), and `k`, the `k` of its prior (for display; optional) | as 30 |
 | 38 | regression with nonparametric errors (`nonparametric_errors = TRUE`), with a linear part or without | 3 | `model` | as 30 (`kept_sigsqs`: the variances of the errors), and `error_base` (4), `error_concentration` (one per sample), `error_num_clusters` (one per sample) and `error_clusters` (size, mean and variance of every cluster, sample after sample), as in `export_format.md` ("Nonparametric errors") | as 30 | |
 | 39 | reserved: additions to the sampler | | | | |
@@ -143,7 +143,7 @@ sequential order of the classes is `forest_class` followed by `last_class`; the 
 **Kind 15.** A draw of the mean count at a row with the exposure `e` is `e exp(ln_base_rate + f)`, `f` the draw's sum of trees; the count is Poisson, or negative binomial
 with the variance mean + mean^2 / kappa, kappa the draw's `dispersion`.
 
-Versions before 2.3.0 refuse kinds 15 and 23 as unknown, and so far only R reads them (the packages of the other languages refuse them by name).
+Versions before 2.3.0 refuse kinds 15 and 23 as unknown.
 
 **Kind 38.** The numbers of the error distributions have a variable length: a reader checks that every count is an integer from 1 to the number of records, that `error_clusters` holds
 exactly three numbers for each of the clusters that `error_num_clusters` counts, and that the sizes of a sample's clusters add up to the number of records (`bart::error_draws_of`).

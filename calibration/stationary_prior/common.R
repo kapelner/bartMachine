@@ -7,7 +7,7 @@ WORKERS <- as.integer(Sys.getenv("BARTMACHINE_THREADS", "4"))  # the threads of 
 
 STUDY_NAMES <- c("friedman", "uniform_X", "correlated_X", "t3_noise", "dgps", "read_regression", "missing_design", "impute_means",
   "MISSING_SYNTHETIC", "add_missingness", "read_real_missing", "EXTERNAL_MAX_N", "with_retries", "download_to_temp", "read_arff", "clean_external",
-  "CTR23_STUDY", "PMLB_RAW", "PMLB_DATA")
+  "CTR23_STUDY", "openml", "openml_source", "read_ctr23", "PMLB_RAW", "PMLB_DATA")
 load_study_definitions <- function(root) {
   for (e in as.list(parse(file.path(root, "calibration", "run_study.R"))))
     if (is.call(e) && identical(e[[1]], as.name("<-")) && is.name(e[[2]]) && as.character(e[[2]]) %in% STUDY_NAMES) eval(e, globalenv())

@@ -81,10 +81,10 @@ final class StudiesTests: XCTestCase {
     private func printed(_ call: () throws -> Void) throws -> (out: String, error: String) { try Self.printed(call) }
 
     /// The settings, the chosen one and then the messages of a fit with it.
-    private func cvText(_ r: Reference, _ cv: CvOptions, _ name: String) throws {
+    private func cvText(_ r: Reference, _ cv: CvOptions, _ name: String, extendedOptions: ExtendedOptions? = nil) throws {
         var best = r.options
         let text = try printed {
-            let stats = try Bart.bartMachineClassesCV(r.data, r.response, options: r.options, cvOptions: cv, run: verbose).cvStats
+            let stats = try Bart.bartMachineClassesCV(r.data, r.response, options: r.options, extendedOptions: extendedOptions, cvOptions: cv, run: verbose).cvStats
             best = try best.withBest(stats, regression: r.response.classLabels == nil)
             XCTAssertEqual(best.numTrees, Int(try stats.vector("num_trees")[0]))
         }.out
@@ -128,6 +128,8 @@ final class StudiesTests: XCTestCase {
         case "misclassification_error": return cv.misclassificationError!
         case "brier_score": return cv.brierScore!
         case "log_loss": return cv.logLoss!
+        case "log_density": return cv.logDensity!
+        case "pointwise_log_density": return cv.pointwiseLogDensity!.values
         default: fatalError(name)
         }
     }
@@ -145,6 +147,49 @@ final class StudiesTests: XCTestCase {
         if more { (cv.alphaCvs, cv.numCutsCvs) = ([0.95, 0.5], [0, 20]) }
         change(&cv)
         return cv
+    }
+
+    private func forest(all: Bool = false, prior: Double = 1.5) -> ExtendedOptions {
+        var e = ExtendedOptions()
+        (e.heteroskedastic, e.numVarianceTrees, e.variancePriorSd) = (all, 5, prior)
+        return e
+    }
+
+    /// The log density as the loss, and heteroskedastic models
+    private func noiseIsRs(_ r: Reference, _ expected: Expected, _ first: DataTable) throws {
+        let cases: [(name: String, parts: ExtendedOptions?, cvOptions: CvOptions)] = [
+            ("cv_density", nil, grid(true) { $0.lossFunction = .logDensity }),
+            ("density_bayesopt", nil, grid(true) { ($0.lossFunction, $0.search, $0.searchBudget) = (.logDensity, .bayesopt, 6) }),
+            ("cv_hetero", forest(), grid(true) { $0.heteroskedasticCvs = [false, true] }),
+            ("hetero_random", forest(), grid(true) {
+                ($0.heteroskedasticCvs, $0.search, $0.searchBudget, $0.lossFunction) = ([false, true], .random, 2, .rmse)
+            }),
+            ("cv_hetero_prior", forest(prior: 0.5), grid(true) { $0.heteroskedasticCvs = [false, true] }),
+            ("cv_all_hetero", forest(all: true), grid(true)),
+        ]
+        for (name, parts, cvOptions) in cases {
+            let fit = try Bart.bartMachineClassesCV(r.data, r.response, options: r.options, extendedOptions: parts, cvOptions: cvOptions, run: two)
+            let heteroskedastic = name == "cv_all_hetero" || fit.cvStats["heteroskedastic"]?.values[0] == 1
+            let prediction: [Double]
+            switch fit.model {
+            case .bart(let model):
+                XCTAssertFalse(heteroskedastic, name)
+                prediction = try model.predict(first)
+            case .extended(let model):
+                XCTAssertTrue(heteroskedastic && model.isHeteroskedastic, name)
+                prediction = try model.predict(first).vector("mean")
+            default: return XCTFail(name)
+            }
+            try expected.all("\(name).") { try ofFit(fit, prediction, $0) }
+        }
+        for (name, parts) in [("k_fold_density", nil), ("k_fold_hetero", forest(all: true)),
+                              ("k_fold_hetero_prior", forest(all: true, prior: 0.5))] as [(String, ExtendedOptions?)] {
+            let cv = try Bart.kFoldCv(r.data, r.response, options: r.options, extendedOptions: parts, grid: Grid(k: [2]), lossFunction: .logDensity, run: two)
+            expected.all("\(name).") { kFold(cv, $0) }
+            XCTAssertEqual(cv.oosError, cv.logDensity!.map { -$0 })
+        }
+        let cv = try Bart.kFoldCv(r.data, r.response, options: r.options, grid: Grid(k: [2]), kFolds: 2, lossFunction: .rmse, run: two)
+        XCTAssertTrue(cv.logDensity == nil && cv.pointwiseLogDensity == nil)
     }
 
     func testTheStudiesAreRs() throws {
@@ -180,6 +225,10 @@ final class StudiesTests: XCTestCase {
                 "random": grid(regression) { ($0.search, $0.searchBudget) = (.random, 6) },
                 "halving": grid(regression) { ($0.search, $0.searchBudget) = (.halving, 6) },
                 "bayesopt": grid(regression) { ($0.search, $0.searchBudget) = (.bayesopt, 6) },
+                "cv_flags": grid(regression) { ($0.sampleKCvs, $0.sparseCvs) = ([false, true], [true, false]) },
+                "flags_random": grid(regression) {
+                    ($0.sampleKCvs, $0.sparseCvs, $0.search, $0.searchBudget) = ([false, true], [true, false], .random, 2)
+                },
             ]
             for (name, cvOptions) in cases {
                 var shares: [Double] = []
@@ -193,6 +242,8 @@ final class StudiesTests: XCTestCase {
                 XCTAssertEqual(shares, shares.sorted())
                 XCTAssertTrue(shares.first! >= 0 && shares.last! <= 1)
             }
+
+            if regression { try noiseIsRs(r, expected, first) }
 
             let plain = try Bart.varSelectionByPermute(r.data, r.response, options: r.options, numReplicates: 2, numPermutations: 39, numTrees: 10, run: two)
             var chosen: [Double] = []
@@ -279,6 +330,14 @@ final class StudiesTests: XCTestCase {
             try cvText(r, grid(regression), "\(kind).cv")
             let random = grid(regression, more: true) { ($0.search, $0.searchBudget) = (.random, 3) }
             try cvText(r, random, "\(kind).cv_random")
+            try cvText(r, grid(regression) { ($0.sampleKCvs, $0.sparseCvs) = ([false, true], [true, false]) }, "\(kind).cv_flags")
+            let flags = grid(regression) { ($0.sampleKCvs, $0.sparseCvs, $0.numCutsCvs, $0.search) = ([false, true], [true, false], [0, 20], .random) }
+            try cvText(r, flags, "\(kind).flags_random")
+            if regression {
+                try cvText(r, grid(true) { $0.heteroskedasticCvs = [false, true] }, "\(kind).cv_hetero", extendedOptions: forest())
+                let random = grid(true) { ($0.heteroskedasticCvs, $0.numCutsCvs, $0.search, $0.lossFunction) = ([false, true], [0, 20], .random, .rmse) }
+                try cvText(r, random, "\(kind).hetero_random", extendedOptions: forest())
+            }
             let quiet = try printed {
                 _ = try Bart.bartMachine(r.data, r.response, options: r.options, run: two)
                 _ = try Bart.bartMachineCV(r.data, r.response, options: r.options, cvOptions: grid(regression), run: two)
@@ -401,6 +460,19 @@ final class StudiesTests: XCTestCase {
             _ = try Bart.bartMachineClassesCV(c.data, c.response, options: c.options, cvOptions: options { $0.nuQCvs = [(nu: 3, q: 0.9)] })
         }
         refused("num_folds") { _ = try Bart.varSelectionByPermuteCv(r.data, r.response, options: r.options, kFolds: 1) }
+        refused("for ordinal responses") { _ = try fit(options { $0.lossFunction = .rankedProbability }) }
+        let compared = options { $0.heteroskedasticCvs = [false, true] }, all = forest(all: true)
+        refused("not both") { _ = try Bart.bartMachineClassesCV(r.data, r.response, options: r.options, extendedOptions: all, cvOptions: compared) }
+        refused("none of them twice") { _ = try fit(options { $0.heteroskedasticCvs = [true, true] }) }
+        refused("bartMachineClassesCV") { _ = try Bart.bartMachineCV(r.data, r.response, options: r.options, cvOptions: compared) }
+        refused("bartMachineClassesCV") { _ = try Bart.bartMachineExtendedCV(r.data, r.response, options: r.options, cvOptions: compared) }
+        for loss in [CvOptions.Loss.rmse, .logDensity] {
+            refused("for regression") { _ = try Bart.bartMachineCV(c.data, c.response, options: c.options, cvOptions: options { $0.lossFunction = loss }) }
+            refused("for regression") { _ = try Bart.kFoldCv(c.data, c.response, options: c.options, grid: Grid(k: [2]), lossFunction: loss) }
+        }
+        refused("for regression") { _ = try Bart.bartMachineClassesCV(c.data, c.response, options: c.options, cvOptions: compared) }
+        refused("for regression") { _ = try Bart.bartMachineClassesCV(c.data, c.response, options: c.options, extendedOptions: all) }
+        refused("for regression") { _ = try Bart.kFoldCv(c.data, c.response, options: c.options, extendedOptions: all, grid: Grid(k: [2])) }
         let small = grid(true)
         var shares: [Double] = []
         interrupted { _ = try fit(small, RunOptions(threads: 1, progress: { shares.append($0); return $0 < 0.3 })) }

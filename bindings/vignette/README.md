@@ -9,7 +9,7 @@ every language, so every number in another language's vignette equals the number
 | `theory.md` | the sections that do not depend on the language: the overview of BART (model, priors, posterior, classification) and the appendix on the Metropolis-Hastings steps, as Markdown with `$...$` math. Made by `make_theory.py` from the `.Rnw`; every vignette includes it (copied by a script, never by hand) |
 | `vignette.src.md`, `vignette_names.json` | the one source of the vignettes of every language but R (Go, Rust, Java, C#, PHP, Erlang, Ruby, JavaScript, Swift, Python, MATLAB, Stata): the prose once, `{{go rust: ...}}` spans and `<!-- only ... -->` regions where a language differs, `{{name}}` for API names (their spelling per language in `vignette_names.json`), and every language's code blocks. `scripts/vignette/vignette_source.py assemble` writes each language's vignette from it (they say so in a comment; never edit them; for Ruby, JavaScript, Python, MATLAB and Stata it writes the `vignette.src.md` their builders read; for Ruby, JavaScript, Swift and Stata, whose documentation tools show no formulas, inline math becomes Unicode text); `add LANG` brings a new language in; `check` fails if one was edited by hand (CI runs it). Then run the language's own runner, which writes the outputs and checks the numbers against R's |
 | `data/` | the data sets of R's vignette as CSV, made by `export_data.R`: `automobile` (UCI, CC BY 4.0) and the simulated data, drawn with R's random numbers as the vignette draws them, with 17 significant digits |
-| `r_outputs.txt` | what every code block of R's vignette prints, run with the engine of this tree (`scripts/vignette/run_examples.R`): the numbers the other vignettes must give |
+| `r_outputs.txt` | what every code block of R's vignette prints, run with the engine of this tree (`scripts/vignette/run_examples.R`): the numbers the other vignettes must give. The vignettes name R's blocks by their lines in the `.Rnw`, as this file does: after an edit of the `.Rnw`, `scripts/vignette/r_lines.py` moves every reference and checks that each still names the same code |
 
 ## Pima.te, downloaded
 
@@ -45,11 +45,12 @@ In the order of R's vignette, with its section titles:
 2. Overview of BART: `theory.md`, its first part.
 3. The parameters that matter for speed and threads in this language (R's "Speed Improvements and Parallelization" and "Computing Parameters").
 4. The features for regression, on `automobile` and the simulated data: model building (and its out-of-sample error by cross-validation), assumption
-   checking (the three checks; `data/independence_groups.csv`, `data/independence_order.csv` and `data/independence_coordinates.csv` for independence), multiple chains and convergence diagnostics, credible and prediction intervals, variable importance, variable effects (the
+   checking (the three checks; `data/independence_groups.csv`, `data/independence_order.csv` and `data/independence_coordinates.csv` for independence), multiple chains and convergence diagnostics, credible and prediction intervals, checking the predictions (calibration and posterior predictive checks on
+   `data/counts.csv`, regions of systematic error on `data/error_regions.csv`, extrapolation), variable importance, variable effects (the
    permutation tests), partial dependence, drawing the trees, missing data, variable selection, informed priors on covariates (with the sparse prior), interaction
    detection, interaction constraints, split values from a grid, averaging several models, reproducibility (seeds; and saving a model, read by
    every other language: the counterpart of R's "Backwards Compatibility").
-5. The features for classification, on `Pima.te`.
+5. The features for classification, on `Pima.te`, with the calibration of its probabilities.
 6. Models built on the fits (R's Section "Models Built on the Fits"): causal effects (`data/causal.csv`; the tidy summary as this language shows a
    table), survival times (`lung`, downloaded; the curves, median survival, RMST to 365 and the hazard ratio of sex 2 to sex 1), competing risks
    (`data/competing_risks.csv`), recurrent events (`data/recurrent.csv` with the event times of `data/recurrent_events.csv`), responses with many

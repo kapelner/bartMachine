@@ -1,0 +1,16 @@
+*! version 2.4.0-beta  29dec2026  bartMachine for Stata: end a model early that is built in the background
+*! BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS. Reports are welcome.
+*! Please report what fails: https://github.com/kapelner/bartMachine/issues
+program define bart_machine_stop
+    version 14
+    syntax [, *]
+    local bm_options `"`options'"'
+    * The work is done by the plugin: _bartmachine_run.ado explains the four calls
+    _bartmachine_run load
+    plugin call _bartmachine_plugin, begin stop
+    _bartmachine_run
+    plugin call _bartmachine_plugin, finish
+    if "`bm_rc'" != "0" {
+        exit `bm_rc'
+    }
+end

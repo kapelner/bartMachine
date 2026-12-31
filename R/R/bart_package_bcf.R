@@ -20,6 +20,7 @@
 #' @param num_trees,alpha,beta,k The number of trees and the prior of the trees of \eqn{\mu}, as in \code{\link{build_bart_machine}}.
 #' @param num_effect_trees,effect_alpha,effect_beta,effect_k The same for the treatment effect \eqn{b(x)}.
 #' @param num_burn_in,num_samples,q,nu,num_chains,seed,verbose,keep_leaf_y_avg As in \code{\link{build_bart_machine}}.
+#' @param wait If \code{FALSE}, the function returns at once and the models are built in the background: see \code{\link{bart_machine_progress}}.
 #'
 #' @return An object of class ``bartMachineBCF'': a list with \code{cate} (the posterior means of the effects \eqn{b(x_i)} of the training
 #'   rows), \code{cate_draws} (a row per training row, a column per kept sample), \code{ate_draws} (the draws of their mean) and the fit. Use
@@ -44,7 +45,7 @@
 #' @export
 bart_machine_bcf = function(X, treatment, y, propensity = NULL, num_trees = 200, num_effect_trees = 50, num_burn_in = 500,
 		num_samples = 1000, alpha = 0.95, beta = 2, k = 2, effect_alpha = 0.25, effect_beta = 3, effect_k = 2, q = 0.9, nu = 3,
-		num_chains = NULL, seed = NULL, verbose = getOption("bartMachine.verbose", TRUE), keep_leaf_y_avg = FALSE){
+		num_chains = NULL, seed = NULL, verbose = getOption("bartMachine.verbose", TRUE), keep_leaf_y_avg = FALSE, wait = TRUE){
 	assert_data_frame(X, min.cols = 1, min.rows = 2)
 	if (is.logical(treatment)) treatment = as.numeric(treatment)
 	assert_numeric(treatment, len = nrow(X), any.missing = FALSE)
@@ -64,39 +65,69 @@ bart_machine_bcf = function(X, treatment, y, propensity = NULL, num_trees = 200,
 	assert_int(seed, null.ok = TRUE)
 	assert_flag(verbose)
 	assert_flag(keep_leaf_y_avg)
+	assert_flag(wait)
 	if (anyNA(X)){
 		stop("bart_machine_bcf does not take missing values in X.", call. = FALSE)
 	}
-	propensity_model = NULL
+	propensity_model = scores_plan = NULL
 	if (is.null(propensity)){
-		if (verbose) cat("estimating the propensity scores...\n")
-		propensity_model = build_bart_machine(X, factor(treatment, levels = c(1, 0)), num_trees = 50, seed = seed, num_chains = num_chains,
-			keep_leaf_y_avg = keep_leaf_y_avg,
+		scores_arguments = list(X, factor(treatment, levels = c(1, 0)), num_trees = 50, seed = seed, num_chains = num_chains, keep_leaf_y_avg = keep_leaf_y_avg,
 			verbose = FALSE)
-		propensity = propensity_model$p_hat_train
+		if (wait){
+			if (verbose) cat("estimating the propensity scores...\n")
+			propensity_model = do.call(build_bart_machine, scores_arguments)
+			propensity = propensity_model$p_hat_train
+		} else { #the engine fits both models, and puts the scores where these are
+			scores_plan = do.call(plan_of_build, scores_arguments)
+			propensity = rep(0.5, nrow(X))
+		}
 	}
 	Xp = cbind(X, propensity = propensity)
 	pre = pre_process_training_data(Xp)
 	m = pre$data
 	storage.mode(m) = "double"
 	num_cores = bart_machine_num_cores()
-	sample_var_y = bart_prior_variance_cpp(unname(cbind(m, treatment)), as.double(y), list(s_sq_y = if (ncol(m) + 1 < nrow(m)) "mse" else "var",
-		impute = TRUE, sig_sq_est = NULL), as.integer(num_cores))
+	sample_var_y = if (is.null(scores_plan)) bart_prior_variance_cpp(unname(cbind(m, treatment)), as.double(y), list(s_sq_y = if (ncol(m) + 1 < nrow(m)) "mse" else "var",
+		impute = TRUE, sig_sq_est = NULL), as.integer(num_cores)) else NA_real_
 	settings = bart_settings_cpp(list(num_trees = num_trees, num_burn_in = num_burn_in, num_iterations_after_burn_in = num_samples, alpha = alpha,
 		beta = beta, k = k, q = q, nu = nu, mh_prob_steps = c(2.5, 2.5, 4) / 9, num_chains = if (is.null(num_chains)) NULL else num_chains,
 		thin = 1L, dispersed_starts = FALSE, change_any_node = FALSE, mem_cache_for_speed = TRUE, seed = seed, keep_leaf_y_avg = keep_leaf_y_avg), pre, FALSE, sample_var_y,
 		as.integer(num_cores))
-	fit = bart_build_augmented_cpp(unname(m), as.double(y), settings, list(treatment = as.double(treatment), effect_trees = num_effect_trees,
-		effect_alpha = effect_alpha, effect_beta = effect_beta, effect_k = effect_k), as.integer(num_cores), FALSE, verbose)
-	object = list(fit = fit, engine_settings = settings, X = Xp, treatment = treatment, y = y, propensity = propensity,
-		propensity_model = propensity_model, training_data_features = colnames(m), use_missing_data = FALSE,
-		use_missing_data_dummies_as_covars = FALSE, num_trees = num_trees, num_effect_trees = num_effect_trees)
-	class(object) = "bartMachineBCF"
-	effects = bcf_effects(object)
-	object$cate = effects$cate
-	object$cate_draws = effects$cate_draws
-	object$ate_draws = effects$ate_draws
-	object
+	additions = list(treatment = as.double(treatment), effect_trees = num_effect_trees, effect_alpha = effect_alpha, effect_beta = effect_beta, effect_k = effect_k)
+	#the rest needs the draws. built: the chains and draws of a model that was stopped early
+	complete = function(fit, built){
+		if (!is.null(built)){
+			settings$num_chains = built$num_chains
+			settings$num_samples = built$num_samples
+		}
+		object = list(fit = fit, engine_settings = settings, X = Xp, treatment = treatment, y = y, propensity = propensity,
+			propensity_model = propensity_model, training_data_features = colnames(m), use_missing_data = FALSE,
+			use_missing_data_dummies_as_covars = FALSE, num_trees = num_trees, num_effect_trees = num_effect_trees)
+		class(object) = "bartMachineBCF"
+		effects = bcf_effects(object)
+		object$cate = effects$cate
+		object$cate_draws = effects$cate_draws
+		object$ate_draws = effects$ate_draws
+		object
+	}
+	if (wait){
+		return(complete(bart_build_augmented_cpp(unname(m), as.double(y), settings, additions, as.integer(num_cores), FALSE, verbose), NULL))
+	}
+	if (is.null(scores_plan)){
+		started = list(id = bart_background_start_cpp(unname(m), as.double(y), settings, additions, as.integer(num_cores), FALSE), num_burn_in = num_burn_in,
+			num_samples = settings$num_samples, num_chains = settings$num_chains, thin = 1L)
+		return(new_background_fit(started, function(fit, built, seconds) complete(fit, built)))
+	}
+	scores = scores_plan$inputs
+	started = bart_background_bcf_cpp(unname(m), max(which(colnames(m) == "propensity")) - 1L, as.double(y), settings, additions, scores$x, scores$settings,
+		as.integer(num_cores))
+	new_background_fit(started, function(fit, built, seconds){
+		propensity_model <<- scores_plan$complete(list(fit = fit$scores_fit, num_chains = scores$settings$num_chains, num_samples = scores$settings$num_samples), seconds)
+		propensity <<- propensity_model$p_hat_train
+		Xp[[ncol(Xp)]] <<- propensity
+		settings$sample_var_y <<- fit$sample_var_y
+		complete(fit$fit, built)
+	}, models = c("propensity", "outcome"), work = c(50, num_trees + num_effect_trees * sum(treatment) / length(treatment)), counted = 2) #same bits: for a message
 }
 
 #' Treatment Effects of a Bayesian Causal Forest

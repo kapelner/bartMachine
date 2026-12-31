@@ -82,7 +82,7 @@ final class ModelTest extends TestCase
         $o = new Options();
         self::assertSame(50, $o->numTrees);
         self::assertSame(0.95, $o->alpha);
-        self::assertSame(2.0, $o->k);
+        self::assertSame([null, null], [$o->k, $o->quantile]);
         self::assertNull($o->seed);
         self::assertNull($o->sigSqEst);
         self::assertSame(VarianceEstimate::Ols, $o->varianceEstimate);

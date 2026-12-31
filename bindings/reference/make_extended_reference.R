@@ -10,6 +10,7 @@
 #   ordinal          y cut at 0.8 and 1.6 into low < mid < high, linear_covariates = "x2"
 #   ordinal_cloglog  the same response with ordinal_link = "cloglog" and no linear part
 #   heteroskedastic  y, heteroskedastic = TRUE
+#   heteroskedastic_prior  the same with variance_prior_sd = 0.5
 #   of_log              time, response_transform = "log"
 #   of_log_mixed        the same with linear_covariates = "x2", random_intercepts = "g" and heteroskedastic = TRUE
 #   bcf, bcf_given   bart_machine_bcf(X, treatment, y); the second with propensity = 0.3 + 0.4 x1
@@ -20,7 +21,9 @@
 #   bcf: ate_draws and cate, cate_draws, lower, upper (bcf_effects() at the 9 rows), and causal.<what> (bart_machine_causal(method = "bcf"))
 #   of of_log and of_log_mixed mean, lower, upper, draws and the prediction interval are on the scale of the response, all else on that of its logarithm
 # extended/of_log_cv.txt: k_fold_cv() of the model of_log in the folds 1, 2, 3, 1, ... (cv.<what>), and bartMachineCV() with num_trees_cvs = c(5, 10), k_cvs = c(2, 3),
-#   nu_q_cvs = list(c(3, 0.9)) in the same folds: tuned.stats (cv_stats without "% diff with lowest", column-major) and tuned.mean, predict() at the 9 rows
+#   nu_q_cvs = list(c(3, 0.9)) in the same folds: tuned.stats (cv_stats without "% diff with lowest", column-major) and tuned.mean, predict() at the 9 rows;
+#   cv_hetero.<what>, the same k_fold_cv() with heteroskedastic = TRUE, num_variance_trees = 5 and loss_function = "log_density", and tuned_hetero.<what>, the same
+#   bartMachineCV() with heteroskedastic_cvs = c(FALSE, TRUE), num_variance_trees = 5
 # extended/censored_response.txt: the response of censored, a line "log_time" and its numbers: the tests read it, as the log() of other platforms and languages
 #   can differ from R's here in the last bit, and then the model does too
 # extended/messages.txt: summary() or print() of every model, fitted and loaded, each after a line "== <name>.fit" or "== <name>.loaded" (the build time is masked)
@@ -91,14 +94,20 @@ build("interval", y, y_upper = y + ifelse(seq_along(y) %% 3 == 1, 0.5, 0), linea
 build("ordinal", level, linear_covariates = "x2")
 build("ordinal_cloglog", level, ordinal_link = "cloglog")
 build("heteroskedastic", y, heteroskedastic = TRUE, num_variance_trees = 5)
+build("heteroskedastic_prior", y, heteroskedastic = TRUE, num_variance_trees = 5, variance_prior_sd = 0.5)
 build("of_log", d$time, response_transform = "log")
 build("of_log_mixed", d$time, response_transform = "log", linear_covariates = "x2", random_intercepts = "g", heteroskedastic = TRUE, num_variance_trees = 5)
 folds = rep(1:3, length.out = nrow(X))
-cv = k_fold_cv(X, d$time, folds_vec = folds, response_transform = "log", num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7)
-tuned = bartMachineCV(X, d$time, num_trees_cvs = c(5, 10), k_cvs = c(2, 3), nu_q_cvs = list(c(3, 0.9)), folds_vec = folds, response_transform = "log",
-	num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7, verbose = FALSE)
-writeLines(c(unlist(lapply(c("y_hat", "L1_err", "L2_err", "rmse", "PseudoRsq"), function(what) line(paste0("cv.", what), cv[[what]]))),
-	line("tuned.stats", tuned$cv_stats[, colnames(tuned$cv_stats) != "% diff with lowest"]), line("tuned.mean", predict(tuned, X[1:9, ]))),
+cv_of_log = function(...) k_fold_cv(X, d$time, folds_vec = folds, response_transform = "log", num_trees = 10, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7, ...)
+tuned_of_log = function(...) bartMachineCV(X, d$time, num_trees_cvs = c(5, 10), k_cvs = c(2, 3), nu_q_cvs = list(c(3, 0.9)), folds_vec = folds,
+	response_transform = "log", num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7, verbose = FALSE, ...)
+fold_lines = function(name, cv) unlist(lapply(intersect(c("y_hat", "L1_err", "L2_err", "rmse", "PseudoRsq", "log_density", "pointwise_log_density"), names(cv)),
+	function(what) line(paste0(name, ".", what), cv[[what]])))
+tuned_lines = function(name, tuned) c(line(paste0(name, ".stats"), tuned$cv_stats[, colnames(tuned$cv_stats) != "% diff with lowest"]),
+	line(paste0(name, ".mean"), predict(tuned, X[1:9, ])))
+writeLines(c(fold_lines("cv", cv_of_log()), tuned_lines("tuned", tuned_of_log()),
+	fold_lines("cv_hetero", cv_of_log(heteroskedastic = TRUE, num_variance_trees = 5, loss_function = "log_density")),
+	tuned_lines("tuned_hetero", tuned_of_log(heteroskedastic_cvs = c(FALSE, TRUE), num_variance_trees = 5))),
 	file.path(here, "extended", "of_log_cv.txt"), useBytes = TRUE)
 build_bcf = function(name, propensity, new_propensity) {
 	settings = list(num_trees = 10, num_effect_trees = 5, num_burn_in = 50, num_samples = 100, num_chains = 2, seed = 7)

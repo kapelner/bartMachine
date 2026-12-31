@@ -76,7 +76,7 @@ Run the script on the release commit (`version` set in `javascript/package.json`
 
 ### The package and the sources of this file
 
-Package: `javascript/` in kapelner/bartMachine, npm package `bartmachine` 2.3.0: ESM, a Node addon (node-addon-api, node-gyp, `prebuilds/` made
+Package: `javascript/` in kapelner/bartMachine, npm package `bartmachine` 2.4.0: ESM, a Node addon (node-addon-api, node-gyp, `prebuilds/` made
 by prebuildify and loaded by node-gyp-build) and a WebAssembly build (Emscripten, `wasm/`). Everything here was checked against the linked pages
 on 2026-12-18 unless a sentence is marked "(not checked)" or "(could not verify: ...)". npm changed its publishing rules several times in 2025
 and 2026: re-read the linked page before you rely on a step.
@@ -255,9 +255,9 @@ that has one (not checked); and the file list.
 2. The CDNs serve the files of public npm packages without registration, so the wasm build is available once the version is published:
 
    ```text
-   https://cdn.jsdelivr.net/npm/bartmachine@2.3.0/wasm/bartmachine.mjs
-   https://cdn.jsdelivr.net/npm/bartmachine@2.3.0/wasm/bartmachine.wasm
-   https://unpkg.com/bartmachine@2.3.0/wasm/bartmachine.mjs
+   https://cdn.jsdelivr.net/npm/bartmachine@2.4.0/wasm/bartmachine.mjs
+   https://cdn.jsdelivr.net/npm/bartmachine@2.4.0/wasm/bartmachine.wasm
+   https://unpkg.com/bartmachine@2.4.0/wasm/bartmachine.mjs
    ```
 
    URL forms from [jsDelivr](https://github.com/jsdelivr/jsdelivr) and [UNPKG](https://unpkg.com/). jsDelivr does not serve packages over 150 MB
@@ -278,14 +278,14 @@ that has one (not checked); and the file list.
   1. Publish the fix as a new version, then deprecate the bad one. It stays installable, and every install prints your message:
 
      ```sh
-     npm deprecate bartmachine@2.3.0 "wrong results in ...; use 2.3.1"
-     npm deprecate bartmachine@2.3.0 ""          # takes the deprecation back
+     npm deprecate bartmachine@2.4.0 "wrong results in ...; use 2.4.1"
+     npm deprecate bartmachine@2.4.0 ""          # takes the deprecation back
      ```
   2. Unpublish, only for what must not stay public. Within 72 hours of publishing it is allowed if no other public package depends on it; after
      72 hours only if, in addition, the package had fewer than 300 downloads in the last week and has a single owner:
 
      ```sh
-     npm unpublish bartmachine@2.3.0
+     npm unpublish bartmachine@2.4.0
      ```
 
      It cannot be undone. `npm unpublish bartmachine --force` removes every version; after that no version can be published under the name for

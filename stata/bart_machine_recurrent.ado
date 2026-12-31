@@ -1,4 +1,4 @@
-*! version 2.3.1-beta  22dec2026  bartMachine for Stata: recurrent events
+*! version 2.4.0-beta  22dec2026  bartMachine for Stata: recurrent events
 *! BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS. Reports are welcome.
 *! Please report what fails: https://github.com/kapelner/bartMachine/issues
 program define bart_machine_recurrent, eclass
@@ -74,7 +74,7 @@ program define bart_machine_recurrent, eclass
     display ""
     display as text "BART: a model of recurrent events (`bm_kind')" _col(58) "Number of obs = " as result %8.0f e(N)
     display as text "Forests: " as result "`bm_roles'" as text "   trees = " as result e(num_trees) as text "   draws = " as result e(num_samples)
-    display as text "Model " as result "`bm_name'" as text " is in memory; see {help bart_machine_recurrent} for predict."
+    display as text "Model " as result "`bm_name'" as text " is in memory; see {help bart_machine_survival##bart_machine_recurrent:bart_machine_recurrent} for predict."
     * what print() of R shows of the model, from the engine
     local bm_model `bm_name'
     local bm_probrule 0.5

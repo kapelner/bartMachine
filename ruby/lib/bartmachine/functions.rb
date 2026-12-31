@@ -162,25 +162,35 @@ module BartMachine
     # @param print_tree_illustrations [Boolean] also draw the trees to PNG files in the working directory, a file per posterior sample with its trees side by
     #   side: BART_sample_00001.png, BART_sample_00002.png, ... At a split is its rule, which sends a row to the left, at a leaf its value. This is slow, and
     #   there are as many files as samples: use it with few trees and samples. Not for more than two classes, as in R.
+    # @param wait [Boolean] false returns a {BartMachineBuild} at once, while the model is built in the background: its bart_machine_progress tells how far it is,
+    #   bart_machine_stop ends it early and bart_machine_wait returns the model. Not for more than two classes that have no order, and without progress.
     # @param options see {default_options}. With `seed` and `num_chains` the model is the same on every machine and for any number of threads.
-    # @return [Model, MulticlassModel, ExtendedModel] a {MulticlassModel} if y has more than two classes (as {bart_machine_multiclass}, whose options it then takes);
-    #   an {ExtendedModel} of log(y) with `response_transform: "log"`
-    def bart_machine(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false, **options)
+    # @return [Model, MulticlassModel, ExtendedModel, BartMachineBuild] a {MulticlassModel} if y has more than two classes (as {bart_machine_multiclass}, whose options it then takes);
+    #   an {ExtendedModel} of log(y) with `response_transform: "log"`, of a quantile of y with `quantile`, and one with `nonparametric_errors: true`
+    def bart_machine(x, y, classification: nil, positive_class: nil, num_threads: nil, progress: nil, verbose: false, print_tree_illustrations: false,
+                     wait: true, **options)
+      refuse_in_background(wait, progress)
       if multiclass?(y, classification, positive_class)
+        raise ArgumentError, "wait = FALSE does not go with a response of more than two unordered classes." unless wait
+
         refuse_illustrations if print_tree_illustrations
         return bart_machine_multiclass(x, y, num_threads: num_threads, progress: progress, verbose: verbose, **options)
       end
 
-      if of_log?(options)
+      if of_log?(options) || !options[:quantile].nil? || options[:nonparametric_errors]
         return bart_machine_extended(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress,
-                                           verbose: verbose, print_tree_illustrations: print_tree_illustrations, **without_multiclass(options))
+                                           verbose: verbose, print_tree_illustrations: print_tree_illustrations, wait: wait, **without_multiclass(options))
       end
 
       arguments, classes = problem(x, y, classification, positive_class, without_multiclass(options))
       say(fit_messages_of(arguments[0], arguments[2], arguments[3], classes, y)) if verbose
-      core = Core::Model.fit(*arguments, threads(num_threads), progress)
-      illustrate(core, verbose) if print_tree_illustrations
-      Model.new(core, classes)
+      complete = lambda do |core|
+        illustrate(core, verbose) if print_tree_illustrations
+        Model.new(core, classes)
+      end
+      return BartMachineBuild.new(Core::Build.fit(*arguments, threads(num_threads)), &complete) unless wait
+
+      complete.call(Core::Model.fit(*arguments, threads(num_threads), progress))
     end
 
     # R's bartMachineArr(bartMachine(x, y, ...), R = num_models): the model that {bart_machine} gives and num_models - 1 more of the same data and options with
@@ -192,6 +202,8 @@ module BartMachine
       raise ArgumentError, "num_models must be at least 1" if num_models < 1
       raise ArgumentError, "an array of models is for regressions and classifications of two classes" if multiclass?(y, classification, positive_class)
       raise ArgumentError, "response_transform is not for an array of models: give the logarithm of y" if of_log?(options)
+      raise ArgumentError, "bart_machine_arr does not support quantile models" unless options[:quantile].nil?
+      raise ArgumentError, "nonparametric_errors is not for an array of models" if options[:nonparametric_errors]
 
       arguments, classes = problem(x, y, classification, positive_class, options.except(*MULTICLASS_OPTIONS))
       first = bart_machine(x, y, classification: classification, positive_class: positive_class, num_threads: num_threads, progress: progress,
@@ -203,7 +215,7 @@ module BartMachine
 
     # A model from a file that {Model#bart_machine_save} (or that of a model of another kind), this engine in another language or R's bart_machine_save()
     # wrote, of any kind: a {Model} for a regression or classification, else the class of its kind ({CausalModel},
-    # {SurvivalModel}, {RecurrentModel}, {HurdleModel}, {MulticlassModel}, {ExtendedModel}, {BcfModel}).
+    # {SurvivalModel}, {RecurrentModel}, {HurdleModel}, {CountModel}, {MulticlassModel}, {ExtendedModel}, {BcfModel}).
     # @param classes [Array, nil] the two labels of a classification whose file has none (of bartMachine 2.2, or saved with version 1 or 2), the one whose
     #   probability is predicted last. For a file with labels they are not needed, and must be the same in the same order, else it is an error; the model then
     #   has them with their types, such as numbers.
@@ -214,7 +226,7 @@ module BartMachine
     # @param classes as in {bart_machine_load}
     # @return [Model, WrapperModel]
     def from_bytes(bytes, classes: nil)
-      own = { 20..22 => MulticlassModel, 30..33 => ExtendedModel, 34..34 => BcfModel, 35..36 => ExtendedModel }.find { |kinds, _| kinds.cover?(Core.kind_of(bytes)) }
+      own = { 20..23 => MulticlassModel, 30..33 => ExtendedModel, 34..34 => BcfModel, 35..38 => ExtendedModel }.find { |kinds, _| kinds.cover?(Core.kind_of(bytes)) }
       if own
         raise ArgumentError, "the file of such a model holds the labels of its classes, if it has any" unless classes.nil?
 

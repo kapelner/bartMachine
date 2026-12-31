@@ -12,8 +12,9 @@ module BartMachine
   #     figure.image            # a ChunkyPNG::Image if that gem is loaded, else a BartMachine::Image
   class Figure
     # @private
-    def initialize(parts, columns: 1)
+    def initialize(parts, columns: 1, height: 600)
       @parts = parts
+      @height = height # where none is asked for
       @columns = columns.clamp(1, parts.size)
     end
 
@@ -25,7 +26,7 @@ module BartMachine
 
     # @param scale [Numeric] enlarges texts, marks and lines (2 for screens of high density)
     # @return [String] width x height x 4 bytes: red, green, blue and alpha of every pixel, row by row from the top
-    def pixels(width: 800, height: 600, scale: 1.0)
+    def pixels(width: 800, height: @height, scale: 1.0)
       return @parts.first.render(width, height, scale.to_f) if @parts.size == 1
 
       rows = (@parts.size.to_f / @columns).ceil
@@ -46,7 +47,7 @@ module BartMachine
     end
 
     # @return [String] a PNG file of {#pixels}
-    def png(width: 800, height: 600, scale: 1.0)
+    def png(width: 800, height: @height, scale: 1.0)
       bytes = pixels(width: width, height: height, scale: scale)
       w, h = size(width, height)
       rows = String.new(capacity: bytes.bytesize + h, encoding: Encoding::BINARY)
@@ -58,13 +59,13 @@ module BartMachine
 
     # Writes {#png} to a file.
     # @return [void]
-    def save(path, width: 800, height: 600, scale: 1.0)
+    def save(path, width: 800, height: @height, scale: 1.0)
       File.binwrite(path, png(width: width, height: height, scale: scale))
       nil
     end
 
     # @return [ChunkyPNG::Image, Image] the pixels as an image of the gem chunky_png if it is loaded (`require "chunky_png"`), else as an {Image}
-    def image(width: 800, height: 600, scale: 1.0)
+    def image(width: 800, height: @height, scale: 1.0)
       bytes = pixels(width: width, height: height, scale: scale)
       w, h = size(width, height)
       return ChunkyPNG::Image.from_rgba_stream(w, h, bytes) if defined?(ChunkyPNG::Image)

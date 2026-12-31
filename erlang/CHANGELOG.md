@@ -1,9 +1,9 @@
 # Changes
 
-## 2.3.1 (unreleased)
+## 2.4.0 (unreleased)
 
-The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: a 2.3.x package
-holds the engine of 2.3 and gives the same results for a seed; the patch number is the package's own.
+The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: a 2.4.x package
+holds the engine of 2.4 and gives the same results for a seed; the patch number is the package's own.
 
 It has models for regression and classification with every option of the engine; predictions, posterior draws, credible and prediction
 intervals, partial dependence; what is in a model; saving and loading in the engine's format; cross-validation, permutation tests, variable
@@ -14,6 +14,23 @@ Also: `k_fold_cv/3` takes a grid as a list of its points (`[#{nu => 3, q => 0.9}
 
 Added since the first draft:
 
+- Models built in the background, as in R: `wait => false` of `bart_machine/3`, `bart_machine_extended/3` and `bart_machine_ordinal/4` gives a build at once. `bart_machine_progress/1` tells
+  how far it is, `bart_machine_stop/1` ends it early with the draws that there are, and `bart_machine_wait/1` gives the model.
+- R's checks of fitted models: `check_calibration/2,3`, `log_predictive_density/2,3`, `check_posterior_predictive/2,3` (with functions of yours as `statistics`),
+  `check_survival_predictions/2,3`, `check_causal_assumptions/2,3`, `check_systematic_error_regions/2,3` and `check_extrapolation/3,4`, of every kind of model that R
+  has them for. The maps they return have R's tables, `text` (what R prints: `print/1`, or `check_text/2` with other digits) and R's plots, which
+  `plot_check_calibration/1` and its relatives draw again.
+- Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
+  covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bart_predict_for_test_data` and `k_fold_cv`, are the check loss, the pseudo-R^1 and the share of
+  the responses at most their predictions (`check_loss`, `pseudo_r1`, `share_below`); there are credible but no prediction intervals.
+- `k` in `default_options()` is now `undefined`, "not given": the engine then takes 2, or 5 with a quantile, so models without one are the same as before. Code that reads it as a number has to
+  allow for that.
+- `nonparametric_errors => true` of `bart_machine/3` and `bart_machine_extended/3`, with `error_prior`, as in R: the errors of a regression are a Dirichlet-process mixture of
+  normals instead of normal. The prediction intervals are those of the mixture, `get_error_density/2` gives its density, and the file has a kind of its own
+  (38, `nonparametric_errors`).
+- `bart_machine_count/3` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `logit`: multinomial logistic
+  regression. Model files of both, as R's.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary/2` and `summary_values/2` with the options `new_data` and `new_y`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
@@ -66,6 +83,8 @@ Added since the first draft:
   `bart_machine_load/1` reads every kind.
 - `pd_plot/4,5` returns the averages and R's plot, `plot_convergence_diagnostics/1,2` R's four plots, `bart_predict_for_test_data/3,4` the predictions of a test
   set and their errors, and `bart_machine_get_sd_posterior/2,3` the draws of the standard deviation of heteroskedastic noise.
+- The option `variance_prior_sd` of `bart_machine_extended/3`, `k_fold_cv/3` and `bart_machine_cv/3`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `summary/1` and `print/1` also take a model built on the fits (R's `print()` of it) and a multiclass model (R's `summary()`), line for line.
 - `bart_machine_convergence_diagnostics/2,3`: R's `bart_machine_convergence_diagnostics()`, numbers equal to R's, with R's options (`num_rows`, `rows`,
   `rhat_threshold`, `geweke_frac1`, `geweke_frac2`, `geweke_z_threshold`) and `max_rows_shown` of its `print()`: `#{results, text}`;
@@ -84,6 +103,9 @@ Added since the first draft:
   in R, instead of one per thread, so such predictions differ from before; with `num_chains` they are the same.
 - `bart_machine_cv/3`: R's `bartMachineCV()`, with a grid or a search (`search => random`, `halving` or `bayesopt`), for regression, two classes and more:
   `#{model, cv_stats, folds, cv_trials}`. `var_selection_by_permute_cv/3`: R's `var_selection_by_permute_cv()`.
+- `loss_function` `rmse` (the default) and `log_density` of regressions in `k_fold_cv/3` and `bart_machine_cv/3`: the latter is minus the mean log predictive density of the held-out
+  responses (`log_density`, `pointwise_log_density`). Both cross-validate heteroskedastic models (`heteroskedastic`, `num_variance_trees`), and `heteroskedastic_cvs => [false, true]` of
+  `bart_machine_cv/3` compares them with the others; its model is then one of `bart_machine_extended/3` if a heteroskedastic setting is chosen.
 - The option `verbose` (`false` by default) prints R's messages (`bart_machine/3`, `bart_machine_arr/3,4`, `bart_machine_multiclass/3`, `bart_machine_cv/3`) and gives R's warnings
   through `logger`: features of new data that the training data did not have (every function that predicts at new data) and too few permutations
   (`var_selection_by_permute/3`, `var_selection_by_permute_cv/3`). `predict_class/3` takes options.

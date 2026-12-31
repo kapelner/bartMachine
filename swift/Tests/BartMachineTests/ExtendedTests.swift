@@ -49,7 +49,7 @@ final class ExtendedTests: XCTestCase {
 
     /// The tests may run with one core, as an engine that the package manager compiled does; the texts are of 2.
     private func sameText(_ name: String, _ text: String, line: UInt = #line) {
-        let masked = text.replacingOccurrences(of: "built in [0-9.e-]+ secs", with: "built in <time> secs", options: .regularExpression)
+        let masked = text.replacingOccurrences(of: "built in [0-9.e-]+ secs on [0-9]+ cores?,", with: "built in <time> secs on 2 cores,", options: .regularExpression)
         XCTAssertEqual(Self.texts[name], masked, name, line: line)
     }
 
@@ -89,6 +89,7 @@ final class ExtendedTests: XCTestCase {
             return try ofLog { ($0.linearCovariates, $0.randomIntercepts, $0.heteroskedastic, $0.numVarianceTrees) = (["x2"], "g", true, 5) }
         case "ordinal": return try ordinal { $0.linearCovariates = ["x2"] }
         case "ordinal_cloglog": return try ordinal { $0.ordinalLink = .cloglog }
+        case "heteroskedastic_prior": return try of(.numeric(y)) { ($0.heteroskedastic, $0.numVarianceTrees, $0.variancePriorSd) = (true, 5, 0.5) }
         default: return try of(.numeric(y)) { ($0.heteroskedastic, $0.numVarianceTrees) = (true, 5) }
         }
     }
@@ -100,7 +101,7 @@ final class ExtendedTests: XCTestCase {
     }
 
     func testTheConvergenceDiagnosticsAreOfTheWholeModel() throws {
-        for name in ["mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic", "of_log", "of_log_mixed"] {
+        for name in ["mixed", "mixed_class", "censored", "interval", "ordinal", "ordinal_cloglog", "heteroskedastic", "heteroskedastic_prior", "of_log", "of_log_mixed"] {
             let model = try fit(name, two)
             try sameDiagnostics(name, try model.bartMachineConvergenceDiagnostics(training: try all(), threads: 2))
             if ["mixed", "ordinal", "of_log"].contains(name) {
@@ -121,7 +122,7 @@ final class ExtendedTests: XCTestCase {
     func testTheExtendedModelsAreRs() throws {
         let kinds: [(String, ModelKind)] = [
             ("mixed", .randomIntercepts), ("mixed_class", .randomIntercepts), ("censored", .censored), ("interval", .linearPart), ("ordinal", .ordinal),
-            ("ordinal_cloglog", .ordinal), ("heteroskedastic", .heteroskedastic), ("of_log", .logResponse), ("of_log_mixed", .logResponse),
+            ("ordinal_cloglog", .ordinal), ("heteroskedastic", .heteroskedastic), ("heteroskedastic_prior", .heteroskedastic), ("of_log", .logResponse), ("of_log_mixed", .logResponse),
         ]
         for (name, kind) in kinds {
             let want = try numbersOf(Self.folder.appendingPathComponent("\(name).txt"))
@@ -140,7 +141,7 @@ final class ExtendedTests: XCTestCase {
                 XCTAssertEqual(m.numDraws, 100)
                 XCTAssertEqual(m.isClassification, name == "mixed_class")
                 XCTAssertEqual(m.isCensored, name == "censored" || name == "interval")
-                XCTAssertEqual(m.isHeteroskedastic, name == "heteroskedastic" || name == "of_log_mixed")
+                XCTAssertEqual(m.isHeteroskedastic, name.hasPrefix("heteroskedastic") || name == "of_log_mixed")
                 XCTAssertEqual(m.isLogResponse, kind == .logResponse)
                 XCTAssertEqual(m.labels, kind == .ordinal ? Self.labels : m.isClassification ? ["1", "0"] : [])
                 XCTAssertEqual(m.randomIntercepts, mixed ? "g" : nil)
@@ -218,6 +219,22 @@ final class ExtendedTests: XCTestCase {
         assertSame(want, "tuned.stats", try ["k", "nu", "q", "num_trees", "oos_error", "alpha"].flatMap { try tuned.cvStats.vector($0) })
         assertSame(want, "tuned.mean", try tuned.model.predict(try table(Array(0..<9))).vector("mean"))
         XCTAssertEqual(tuned.model.kind, .logResponse)
+
+        let forest = extendedOptions { $0.numVarianceTrees = 5 }, all = extendedOptions { ($0.heteroskedastic, $0.numVarianceTrees) = (true, 5) }
+        let cv = try Bart.kFoldCv(every, .numeric(time), options: logOptions, extendedOptions: all, grid: Grid(), foldsVec: folds, lossFunction: .logDensity, run: two)
+        assertSame(want, "cv_hetero.y_hat", cv.predictions.values)
+        assertSame(want, "cv_hetero.pointwise_log_density", try XCTUnwrap(cv.pointwiseLogDensity).values)
+        for (name, errors) in [("L1_err", cv.l1Err), ("L2_err", cv.l2Err), ("rmse", cv.rmse), ("PseudoRsq", cv.pseudoRsq), ("log_density", cv.logDensity)] {
+            assertSame(want, "cv_hetero.\(name)", try XCTUnwrap(errors))
+        }
+        var compared = tries
+        compared.heteroskedasticCvs = [false, true]
+        let either = try Bart.bartMachineExtendedCV(every, .numeric(time), options: logOptions, extendedOptions: forest, cvOptions: compared, run: two)
+        assertSame(want, "tuned_hetero.stats",
+                   try ["k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic"].flatMap { try either.cvStats.vector($0) })
+        assertSame(want, "tuned_hetero.mean", try either.model.predict(try table(Array(0..<9))).vector("mean"))
+        XCTAssertTrue(either.model.isLogResponse)
+        XCTAssertEqual(either.model.isHeteroskedastic, try either.cvStats.vector("heteroskedastic")[0] == 1)
 
         var withZero = time
         withZero[0] = 0

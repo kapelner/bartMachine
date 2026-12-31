@@ -20,7 +20,7 @@ import java.util.function.Function;
 
 /**
  * A model built on BART fits, as R's {@code bart_machine_causal()}, {@code bart_machine_survival()}, {@code bart_machine_competing_risks()},
- * {@code bart_machine_recurrent()} and {@code bart_machine_hurdle()}: one class for the five {@linkplain ModelKind kinds}, whose methods for another
+ * {@code bart_machine_recurrent()}, {@code bart_machine_hurdle()} and {@code bart_machine_count()}: one class for the six {@linkplain ModelKind kinds}, whose methods for another
  * kind throw {@link IllegalArgumentException} with the engine's message. It can be used by several threads at once.
  *
  * <p>Results are {@link Results}: named arrays, with R's names. {@link #summaryValues()} is what R's {@code print()} and {@code $estimates} show,
@@ -211,6 +211,17 @@ public final class WrapperModel implements SavedModel {
                         out));
     }
 
+    /** {@link Bart#bartMachineCount}. */
+    static WrapperModel fitCount(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        double[] exposure = wrapperOptions.exposure();
+        if (exposure != null && exposure.length != covariates.rows()) {
+            throw new IllegalArgumentException("the exposure has " + exposure.length + " values, the covariates " + covariates.rows() + " rows");
+        }
+        return fit(covariates, y.length, options, wrapperOptions, run, List.of(), (table, o, w, stub, out, arena) ->
+                (int) Native.FIT_COUNT.invokeExact(table, arena.allocateFrom(JAVA_DOUBLE, y), o, w, run.numThreads(), stub, MemorySegment.NULL,
+                        out));
+    }
+
     private static MemorySegment offsets(double[][] eventTimes, Arena arena) {
         int[] offsets = new int[eventTimes.length + 1];
         for (int i = 0; i < eventTimes.length; i++) {
@@ -363,7 +374,9 @@ public final class WrapperModel implements SavedModel {
     /**
      * What the model holds besides its forests: what R's {@code print()} and {@code $estimates} show. Causal effects: {@code estimates} (3 x 4: ATE,
      * ATT, ATC by mean, sd, lower, upper), {@code ate_draws}, {@code att_draws}, {@code atc_draws}, the counts and the settings; survival, competing
-     * risks and recurrent events: {@code times}, the counts; hurdle: the counts and the settings. Every kind has {@code conf_level}.
+     * risks and recurrent events: {@code times}, the counts; hurdle: the counts and the settings; counts:
+     * {@code base_rate} (the overall rate), {@code prior_sd} (as used), {@code negative_binomial} (0 or 1), {@code dispersion} (the draws of kappa, none for
+     * Poisson) and, negative binomial, {@code dispersion_mean}, {@code dispersion_lower}, {@code dispersion_upper}. Every kind has {@code conf_level}.
      *
      * @return the results
      */
@@ -384,7 +397,7 @@ public final class WrapperModel implements SavedModel {
     /**
      * What only fitting gives, at the training rows: causal {@code cate_draws}, {@code cate_mean}, ... and {@code flagged}; survival and the
      * others the person-time records ({@code record_subject}, from 0, {@code record_time}, the position in the grid of times, from 0,
-     * {@code record_y}, ...). None after loading.
+     * {@code record_y}, ...); negative binomial counts {@code dispersion_trace}, kappa in every iteration of every chain. None after loading.
      *
      * @return the results, empty for a model that was loaded
      */
@@ -596,6 +609,49 @@ public final class WrapperModel implements SavedModel {
         return predictHurdle(covariates, confLevel, seed, keepDraws, run.numThreads());
     }
 
+    /**
+     * Counts: the expected count at new rows ({@code mean}, {@code sd}, {@code lower}, {@code upper}), the prediction interval of a new count ({@code pi_lower},
+     * {@code pi_upper}: whole numbers, from its exact predictive distribution, so it covers at least {@code confLevel}), the probability that it is 0
+     * ({@code prob_zero}), and with {@code keepDraws} {@code mean_draws} (rows x draws).
+     *
+     * @param covariates new rows
+     * @param exposure a positive number per row, one number for all, or null for 1 each: the expected count is then the rate
+     * @param confLevel the probability of the intervals; R's default is that of the model, {@code summaryValues().scalar("conf_level")}
+     * @param keepDraws whether to return the draws
+     * @param numThreads the most threads the engine uses
+     * @return the results
+     */
+    public Results predictCount(DataTable covariates, double[] exposure, double confLevel, boolean keepDraws, int numThreads) {
+        if (exposure != null && exposure.length != 1 && exposure.length != covariates.rows()) {
+            throw new IllegalArgumentException("the exposure has " + exposure.length + " values, the covariates " + covariates.rows() + " rows");
+        }
+        double[] each = exposure == null || exposure.length != 1 ? exposure : new double[covariates.rows()];
+        if (each != exposure) {
+            java.util.Arrays.fill(each, exposure[0]);
+        }
+        int threads = threads(numThreads);
+        int keep = keepDraws ? 1 : 0;
+        return results(covariates, (model, table, out, arena) -> {
+            MemorySegment given = each == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_DOUBLE, each);
+            return (int) Native.WRAPPER_COUNT.invokeExact(model, table, given, confLevel, keep, threads, out);
+        });
+    }
+
+    /**
+     * {@link #predictCount(DataTable, double[], double, boolean, int)}, with R's warning if asked for.
+     *
+     * @param covariates new rows
+     * @param exposure a positive number per row, one number for all, or null for 1 each
+     * @param confLevel the probability of the intervals
+     * @param keepDraws whether to return the draws
+     * @param run the number of threads and whether R's warning about new columns and levels is printed ({@link RunOptions#withVerbose})
+     * @return the results
+     */
+    public Results predictCount(DataTable covariates, double[] exposure, double confLevel, boolean keepDraws, RunOptions run) {
+        warnOfNewData(covariates, run);
+        return predictCount(covariates, exposure, confLevel, keepDraws, run.numThreads());
+    }
+
     /** Frees the model's memory, after the calls that still use it. Closing it again does nothing. */
     @Override
     public void close() {
@@ -607,7 +663,7 @@ public final class WrapperModel implements SavedModel {
         return "WrapperModel[" + kind.label() + ", forests " + roles + ", " + numDraws + " draws, " + features.size() + " features]";
     }
 
-    private <T> T use(Function<MemorySegment, T> call) {
+    <T> T use(Function<MemorySegment, T> call) {
         handle.enter();
         try {
             return call.apply(handle.model);

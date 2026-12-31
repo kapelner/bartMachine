@@ -75,7 +75,8 @@ const char* const INPUTS[] = {"depvar", "secondvar", "indepvars", "factorvars", 
                               "feature", "kind", "file", "names", "probrule", "stata", "integer", "m_inclusion", "m_results", "m_importance", "m_mean", "m_sd", "m_select",
                               "m_permuted", "m_cv", "m_rmse", "m_pd", "m_latent", "m_diagnostics", "m_nodes", "m_weights", "m_counts",
                               "m_cv_stats", "m_cv_trials", "m_errors", "m_confusion", "m_leaves", "m_same", "m_survival", "m_incidence", "m_rmst",
-                              "m_tests", "m_tidy", "m_k"};
+                              "m_tests", "m_tidy", "m_k", "m_iterations", "m_table", "m_bins", "m_histogram", "m_coverage", "m_calibration_error", "m_replicated",
+                              "m_summary", "m_risk_groups", "m_brier", "m_curves", "m_overlap", "m_balance", "m_sensitivity", "m_benchmarks", "m_feature_weights"};
 
 }  // namespace
 

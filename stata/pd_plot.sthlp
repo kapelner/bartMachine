@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.1-beta  18dec2026}{...}
+{* *! version 2.4.0-beta  18dec2026}{...}
 {pstd}
 {err:BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS.} See {help bartmachine}; please
 report what fails, and what works, at
@@ -40,7 +40,7 @@ After a model of three or more classes the averages are of the probability of ev
 with the column {cmd:class}, the number of the class in {cmd:e(classes)}. The graph has a panel per class.
 
 {pstd}
-Without {opt values()}, a numeric predictor is evaluated at its quantiles 5%, 10%, 20%, ..., 90%, 95% in these observations (as R does) and an indicator at 0 and 1. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_load} there is no estimation sample, and all observations are used. Observations that the model cannot predict (a missing predictor, without {opt use_missing_data}) are left out.
+Without {opt values()}, a numeric predictor is evaluated at its quantiles 5%, 10%, 20%, ..., 90%, 95% in these observations (as R does) and an indicator at 0 and 1. The observations are those of the estimation sample or, if {it:if} or {it:in} is given, those. After {helpb bart_machine_save##bart_machine_load:bart_machine_load} there is no estimation sample, and all observations are used. Observations that the model cannot predict (a missing predictor, without {opt use_missing_data}) are left out.
 
 {pstd}
 It also draws the averages with their interval, unless {opt noplot} is given; {helpb bartmachine_graph} says how the graphs are made.

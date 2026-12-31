@@ -40,7 +40,7 @@ public class ExtendedTests
     private static BartData Extra() => new() { { "x1", new[] { 0.5 } }, { "x2", new[] { 0.5 } }, { "g", new[] { "a" } }, { "extra", new double[1] } };
 
     private static void SameText(string name, string text) => Assert.Equal(Texts[name],
-        Regex.Replace(Regex.Replace(text, "built in [0-9.e-]+ secs", "built in <time> secs"), "\n\\z", "").Split('\n'));
+        Regex.Replace(Regex.Replace(text, "built in [0-9.e-]+ secs on [0-9]+ cores?,", "built in <time> secs on 2 cores,"), "\n\\z", "").Split('\n'));
 
     private static double[] Flat(double[,] m) => (from j in Enumerable.Range(0, m.GetLength(1)) from i in Enumerable.Range(0, m.GetLength(0)) select m[i, j]).ToArray();
 
@@ -59,6 +59,7 @@ public class ExtendedTests
             "ordinal" => Ordinal(new() { LinearCovariates = ["x2"] }),
             "ordinal_cloglog" => Ordinal(new() { OrdinalLink = OrdinalLink.Cloglog }),
             "heteroskedastic" => Of(Y, new() { Heteroskedastic = true, NumVarianceTrees = 5 }),
+            "heteroskedastic_prior" => Of(Y, new() { Heteroskedastic = true, NumVarianceTrees = 5, VariancePriorSd = 0.5 }),
             "of_log" => Of(Numbers("time"), new(), ResponseTransform.Log),
             "of_log_mixed" => Of(Numbers("time"), new() { LinearCovariates = ["x2"], RandomIntercepts = "g", Heteroskedastic = true, NumVarianceTrees = 5 }, ResponseTransform.Log),
             _ => throw new ArgumentException(name),
@@ -80,6 +81,7 @@ public class ExtendedTests
     [InlineData("ordinal")]
     [InlineData("ordinal_cloglog")]
     [InlineData("heteroskedastic")]
+    [InlineData("heteroskedastic_prior")]
     [InlineData("of_log")]
     [InlineData("of_log_mixed")]
     public void TheConvergenceDiagnosticsAreOfTheWholeModel(string name)
@@ -109,6 +111,7 @@ public class ExtendedTests
     [InlineData("ordinal", ModelKind.Ordinal)]
     [InlineData("ordinal_cloglog", ModelKind.Ordinal)]
     [InlineData("heteroskedastic", ModelKind.Heteroskedastic)]
+    [InlineData("heteroskedastic_prior", ModelKind.Heteroskedastic)]
     [InlineData("of_log", ModelKind.LogResponse)]
     [InlineData("of_log_mixed", ModelKind.LogResponse)]
     public void TheExtendedModelsAreRs(string name, ModelKind kind)
@@ -130,7 +133,7 @@ public class ExtendedTests
             Assert.Equal(file, m.ToBytes());
             Assert.Equal((kind, 100, name == "mixed_class"), (m.Kind, m.NumDraws, m.IsClassification));
             Assert.Equal(name is "censored" or "interval", m.IsCensored);
-            Assert.Equal(name is "heteroskedastic" or "of_log_mixed", m.IsHeteroskedastic);
+            Assert.Equal(name is "heteroskedastic" or "heteroskedastic_prior" or "of_log_mixed", m.IsHeteroskedastic);
             Assert.Equal(kind == ModelKind.LogResponse, m.IsLogResponse);
             Assert.Equal(kind == ModelKind.Ordinal ? Labels : m.IsClassification ? ["1", "0"] : [], m.Labels);
             Assert.Equal(mixed ? "g" : null, m.RandomIntercepts);
@@ -231,6 +234,44 @@ public class ExtendedTests
         Assert.Equal(want["tuned.mean"], tuned.Model.Predict(Table(Enumerable.Range(0, 9).ToArray())).Vector("mean"));
         Assert.True(tuned.Model.IsLogResponse);
         Assert.Equal(folds, tuned.Folds);
+
+        CrossValidation hetero = Bart.KFoldCv(All(), time, options, new Grid(), folds, 2, lossFunction: CvLoss.LogDensity, heteroskedastic: true, numVarianceTrees: 5);
+        Assert.Equal(want["cv_hetero.y_hat"], Flat(hetero.Predictions));
+        Assert.Equal(want["cv_hetero.L1_err"], hetero.L1Err);
+        Assert.Equal(want["cv_hetero.L2_err"], hetero.L2Err);
+        Assert.Equal(want["cv_hetero.rmse"], hetero.Rmse);
+        Assert.Equal(want["cv_hetero.PseudoRsq"], hetero.PseudoRsq);
+        Assert.Equal(want["cv_hetero.log_density"], hetero.LogDensity);
+        Assert.Equal(want["cv_hetero.pointwise_log_density"], Flat(hetero.PointwiseLogDensity!));
+        CvOptions noise = grid with { HeteroskedasticCvs = [false, true], NumVarianceTrees = 5 };
+        using CvFit<ExtendedModel> best = Bart.BartMachineExtendedCV(All(), time, options, noise, 2);
+        Assert.Equal(want["tuned_hetero.stats"],
+            new[] { "k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic" }.SelectMany(best.CvStats.Vector));
+        Assert.Equal(want["tuned_hetero.mean"], best.Model.Predict(Table(Enumerable.Range(0, 9).ToArray())).Vector("mean"));
+        Assert.True(best.Model.IsLogResponse);
+        Assert.Equal(best.CvStats.Vector("heteroskedastic")[0] == 1, best.Model.IsHeteroskedastic);
+        using CvFit<BartModel> same = Bart.BartMachineCV(All(), time, options, noise, 2);
+        Assert.True(same.Model is null && same.Extended!.IsLogResponse);
+    }
+
+    [Fact]
+    public void ThePriorOfTheVarianceForest()
+    {
+        ExtendedModel Of(double sd) => Bart.BartMachineExtended(All(), Y, Options, new() { Heteroskedastic = true, NumVarianceTrees = 5, VariancePriorSd = sd }, 2);
+        Assert.Equal(1.5, new ExtendedOptions().VariancePriorSd);
+        using (ExtendedModel same = Of(1.5), other = Fit("heteroskedastic_prior", 2))
+        {
+            Assert.Equal(File.ReadAllBytes(Path.Combine(Folder, "heteroskedastic.bart")), same.ToBytes());
+            Assert.False(same.SummaryValues().Values.ContainsKey("variance_prior_sd"));
+            Assert.Equal([0.5], other.SummaryValues().Values.Vector("variance_prior_sd"));
+        }
+        foreach (double wrong in new[] { 0, 0.001, 11, double.NaN })
+        {
+            Refused("between 0.01 and 10", () => Of(wrong));
+        }
+        Refused("needs heteroskedastic", () => Bart.BartMachineExtended(All(), Y, Options, new() { RandomIntercepts = "g", VariancePriorSd = 0.5 }));
+        Refused("needs heteroskedastic", () => Bart.KFoldCv(All(), Y, Options, new Grid(), 3, variancePriorSd: 0.5));
+        Refused("needs heteroskedastic", () => Bart.BartMachineCV(All(), Y, Options, new() { VariancePriorSd = 0.5 }));
     }
 
     [Fact]

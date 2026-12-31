@@ -16,20 +16,22 @@ echo $model->summary();   // R's summary(): the settings, the fit, the convergen
 $model->bartMachineSave('model.bart');
 ```
 
-## Causal effects, survival, competing risks, recurrent events, hurdle models
+## Causal effects, survival, competing risks, recurrent events, hurdle models, counts
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `Results`, arrays by R's names;
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`. Their results are `Results`, arrays by R's names;
 the files they save are read by R and every other package, and `Bart::bartMachineLoad()` reads a file of any kind.
 
 ```php
-use Kapelner\BartMachine\{Bart, Options};
+use Kapelner\BartMachine\{Bart, Options, WrapperOptions};
 
 $causal = Bart::bartMachineCausal($x, $treatment, $y, new Options(numChains: 4, seed: 1), numThreads: 4);
 $estimates = $causal->summaryValues()['estimates'];                     // a Matrix: ATE, ATT, ATC by mean, sd, lower, upper
 $cate = $causal->predictCausal($newData)['cate_mean'];
 $causal->bartMachineSave('causal.bart');
 echo Bart::bartMachineLoad('causal.bart')->kind->label(), "\n";              // causal
+$counts = Bart::bartMachineCount($x, $claims, new Options(seed: 1), new WrapperOptions(family: 'negative_binomial', exposure: $years));
+$upper = $counts->predictCount($newData, exposure: 10.0)['pi_upper'];     // of a new count over 10 years
 ```
 
 A response of three or more classes makes a `MulticlassModel` (`Bart::bartMachine()` or `Bart::bartMachineMulticlass()`), as in R's `bartMachine()`, whose
@@ -47,8 +49,10 @@ class), `investigateVarImportance` by forest, and `MulticlassModel::covImportanc
 
 ## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
 
-`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` (`getErrorDensity()`), or an ordered factor
 as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart::bartMachineLoad()` reads their files too.
+Only `Bart::bartMachineExtended()` takes nonparametric errors (`Options::$nonparametricErrors`): `Bart::bartMachine()` and all other functions refuse them.
+A quantile of the response instead of its mean (`Options::$quantile`) is for `Bart::bartMachineExtended()` and `Bart::kFoldCv()`, whose errors are then the check loss; it has credible but no prediction intervals.
 
 ```php
 $mixed = Bart::bartMachineExtended($x, $y, $options, new ExtendedOptions(linearCovariates: ['age'], randomIntercepts: 'clinic'));
@@ -72,12 +76,27 @@ $test = Bart::covImportanceTest($x, $grade, $options, ['age'], 100, labels: $lev
 $shown = $tuned->pdPlot($x, 'age', [30, 50, 70]);                                      // $shown->averages['high'], $shown->figure
 ```
 
+## Building in the background
+
+With `wait: false`, R's `wait = FALSE`, `Bart::bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` return a `BartMachineBuild` at once, while threads of the engine build the model.
+
+```php
+$build = Bart::bartMachine($x, $y, $options, numThreads: 4, wait: false);
+$share = $build->bartMachineProgress()->progress;   // also numSamplesCompleted, timeRemainingEstimate; echo $build
+$build->bartMachineStop();                          // enough: use the draws that there are
+$model = $build->bartMachineWait();                 // timeLimit: ends the waiting, not the build
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`bartMachineWait` throws. A build ends when its object does, so at the latest with the script or the request. Not for three or more unordered classes, cross-validation, causal forests and
+the models built on the fits.
+
 ## Cross-validation as in R, and R's messages
 
 `Bart::bartMachineCV()` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
 
 ```php
-$tries = new CvOptions(numTreesCvs: [50, 200], kCvs: [2, 3, 5], kFolds: 5);                      // or search: 'bayesopt'
+$tries = new CvOptions(numTreesCvs: [50, 200], kCvs: [2, 3, 5], kFolds: 5);                      // or search: 'bayesopt'; also sampleKCvs, sparseCvs, heteroskedasticCvs
 $tuned = Bart::bartMachineCV($x, $y, new Options(seed: 1), $tries, numThreads: 4, verbose: true);
 $errors = $tuned->cvStats['oos_error'];                            // of the settings tried, best first
 $mean = $tuned->model->predict($newData);
@@ -87,6 +106,11 @@ $mean = $tuned->model->predict($newData);
 `Bart::varSelectionByPermuteCv()` is `var_selection_by_permute_cv()`. `printTreeIllustrations: true` draws the trees of a new
 model to PNG files in the working directory, one per posterior sample. `verbose: true` prints R's messages and raises its warnings as `E_USER_WARNING`;
 without it nothing is printed.
+
+For regression, `lossFunction: 'log_density'` of both chooses by minus the mean log predictive density of the held-out responses, on the scale of y, which judges the whole
+predictive distribution, not only its mean (`$logDensity`, `$pointwiseLogDensity` of `kFoldCv()`). `heteroskedasticCvs: [false, true]` of `CvOptions` compares models with a
+constant variance of the noise with heteroskedastic ones, by that loss unless another is given, and `extendedOptions: new ExtendedOptions(heteroskedastic: true)` of both functions
+makes all models heteroskedastic. The tuned model is an `ExtendedModel` if the chosen setting is heteroskedastic.
 
 ## The assumptions about the noise, and a model as numbers
 
@@ -105,6 +129,23 @@ $rmse = $model->bartPredictForTestData($newData, $newY)->regressionErrors->rmse;
 
 `summaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy()` and `augment()`.
 
+## Is the model right?
+
+R's checks of fitted models are methods of every class of models. They predict each row by models of the other folds, or predict new data (`newData:`, `newY:`), and give R's numbers for the same
+seed. `echo $check` prints what R prints; its tables are lists of rows (`$check->table`), and `figure`, or `figures`, has R's plots.
+
+| Method | What it shows |
+|---|---|
+| `checkCalibration($x)` | whether predicted probabilities are the shares that occur, or the responses are where their predictive distributions have them |
+| `logPredictiveDensity($x)` | the log density of held-out responses, to compare models |
+| `checkPosteriorPredictive($x, $statistics)` | statistics of the responses, your own functions too, against those of responses that the model simulates |
+| `checkSystematicErrorRegions($x)` | regions of the predictors where the predictions are too low or too high on average |
+| `checkExtrapolation($x, $newData)` | which new rows are unlike the training data |
+| `checkSurvivalPredictions($x)` | discrimination, Brier score and calibration of a survival model |
+| `checkCausalAssumptions($x)` | overlap, balance and sensitivity of a causal model |
+
+`$x` is the training data, which a model does not keep; it can be null where new data are given. A model that a check does not support is an `InvalidArgumentException` that says why.
+
 ## Indexing
 
 Every index this package takes or returns counts from 0, as PHP's lists do: rows (the `rows` of `Model::bartMachineConvergenceDiagnostics()` and the
@@ -112,7 +153,8 @@ Every index this package takes or returns counts from 0, as PHP's lists do: rows
 nodes, daughters, features (`extractRawNodeData()`'s `tree`, `node`, `left`, `split_feature`; the leaves of `leaves()`) and points of a grid. The
 depth of a node is a count, 0 at the root. `record_time` of the person-time records (`WrapperModel::fitResults()`,
 `WrapperModel::predictRecurrent()`) is the position in the grid of times from 0, as every other index. R's printed texts
-(`ConvergenceDiagnostics::$text`) keep R's row numbers, from 1. Event types are codes (1, 2, ...), not indexes.
+(`ConvergenceDiagnostics::$text`) keep R's row numbers, from 1. Event types are codes (1, 2, ...), not indexes. So are the numbers of folds
+and regions in the results of the checks of fitted models, from 1 as in R; `nearest` of `checkExtrapolation()` is an index of a row, from 0.
 
 ## Requirements and installing
 
@@ -123,7 +165,7 @@ composer require kapelner/bartmachine
 vendor/bin/bartmachine-build     # compiles the engine into the package, if it has no library for your platform (CMake, a C++17 compiler)
 ```
 
-Version 2.3.1 is not on Packagist yet.
+Version 2.4.0 is not on Packagist yet.
 
 ## The native library
 

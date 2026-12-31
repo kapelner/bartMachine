@@ -7,7 +7,7 @@ every language that the engine has a package for.
 
 ```toml
 [dependencies]
-bartmachine = "2.3"
+bartmachine = "2.4"
 ```
 
 The build compiles the engine: it needs a C++17 compiler and nothing else.
@@ -39,9 +39,15 @@ let cv = options.k_fold_cv(&table, &price, &Grid::new().k([2.0, 3.0, 5.0]), &Fol
 println!("{:?} {:?}", cv.oos_error, cv.best);                // R's k_fold_cv() of every point: predictions, errors, the best
 ```
 
+`CvOptions` also has `nu_q_cvs`, `alpha_cvs`, `num_cuts_cvs`, `sample_k_cvs`, `sparse_cvs` and `heteroskedastic_cvs`. For regression the RMSE decides or, with
+`loss_function(Loss::LogDensity)`, minus the mean log predictive density of the held-out responses, which judges the noise too, not only the mean.
+`heteroskedastic_cvs([false, true])` compares models with a constant variance of the noise with heteroskedastic ones, by that density unless another loss is given. As
+the best model can then be of either kind, `bart_machine_regression_cv` takes it, whose model is an `AnyModel::Plain` or an `AnyModel::Extended`. `k_fold_cv_with` takes
+the loss, `k_fold_cv_extended` heteroskedastic models.
+
 `Options::print_tree_illustrations(true)` draws the trees of a new model to PNG files in the working directory, one per posterior sample.
 
-## Causal effects, survival, competing risks, recurrent events, hurdles
+## Causal effects, survival, competing risks, recurrent events, hurdles, counts
 
 The models of bartMachine 2.3.0 that are built on the same forests, as R's `bart_machine_causal()`, `bart_machine_survival()`, ...:
 
@@ -57,15 +63,17 @@ survival.bart_machine_save("survival.bart")?;                           // versi
 if let AnyModel::Wrapper(model) = bartmachine::bart_machine_load("survival.bart")? { assert_eq!(model.kind().name(), "survival"); }
 ```
 
-Also `bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`. Three or more classes: `options.bart_machine_classes(&table, &labels)` gives an
+Also `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` and `bart_machine_count` (Poisson and negative binomial counts with exposures). Three or more classes: `options.bart_machine_classes(&table, &labels)` gives an
 `AnyModel::Multiclass` as R's `bartMachine()` does, and `bart_machine_multiclass` takes `MulticlassOptions` (the probit with independent utilities by
-default, the correlated probit, or sequential models). What the features do in it: `pd_plot` and `investigate_var_importance` of the model and
+default, the correlated probit, the multinomial logit, or sequential models). What the features do in it: `pd_plot` and `investigate_var_importance` of the model and
 `options.cov_importance_test_multiclass`, R's `pd_plot()`, `investigate_var_importance()` and `cov_importance_test()`, with the plots
 `MulticlassPartialDependence::figure`, `plot::investigate_var_importance_multiclass` and `plot::cov_importance_test_multiclass`. `Model::save_version(path, 1)` writes a plain model for readers of bartMachine 2.2.
 
 ## Linear parts, groups, censored and ordinal responses, unequal noise, causal forests
 
-R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`:
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`.
+Only `bart_machine_extended` takes nonparametric errors (`Options::nonparametric_errors`): `bart_machine` and all other functions refuse them.
+A quantile of the response instead of its mean (`Options::quantile`) is for `bart_machine_extended` and `k_fold_cv`, whose errors are then the check loss; it has credible but no prediction intervals.
 
 ```rust
 use bartmachine::{BcfOptions, ConvergenceOptions, CvOptions, ExtendedOptions, Options};
@@ -75,6 +83,8 @@ let mixed = options.bart_machine_extended(&table, &y, &ExtendedOptions::new().li
 let predictions = mixed.predict(&new_rows, 0.95, false)?;    // mean, lower, upper, prediction_lower, prediction_upper, sd_mean
 let slopes = &mixed.get_linear_part()?["beta"];                  // their draws; mixed.trees()? is the model of the trees
 println!("{}", mixed.bart_machine_convergence_diagnostics(Some(&table), &ConvergenceOptions::new())?);    // R's text; f(x) has the linear part and the intercepts
+let skewed = options.clone().nonparametric_errors(true).bart_machine_extended(&table, &y, &ExtendedOptions::new())?;    // errors that are not normal: ErrorPrior
+let density = &skewed.get_error_density(None, 0.95)?["density"];    // of the errors; the prediction intervals are of the same mixture
 let aft = options.bart_machine_extended(&table, &log_time, &ExtendedOptions::new().censored(lost))?;
 let curves = aft.bart_machine_aft_survival(&new_rows, &[1.0, 2.0, 5.0], true, None, 0.95, false)?;    // curves["survival_mean"]: times x rows
 let ordinal = options.bart_machine_ordinal(&table, &grade, &["low", "middle", "high"], &ExtendedOptions::new())?;
@@ -103,6 +113,21 @@ To cite: Kapelner, A. and Bleich, J. (2016). bartMachine: Machine Learning with 
 
 MIT license.
 
+## Building in the background
+
+R's `bartMachine(wait = FALSE)` is `bart_machine_no_wait` (and `bart_machine_extended_no_wait`, `bart_machine_ordinal_no_wait`), as it returns another type: a `BartMachineBuild`, at once,
+while threads of the engine build the model.
+
+```rust
+let build = Options::new().num_samples(100_000).num_chains(4).seed(1).bart_machine_no_wait(&x, &y)?;
+let now = build.bart_machine_progress()?;       // now.progress, now.num_samples_completed, now.time_remaining_estimate; println!("{build}")
+build.bart_machine_stop()?;                     // enough: use the draws that there are
+let model = build.bart_machine_wait()?;
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`bart_machine_wait` is an error. Dropping the build gives it up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+
 ## The assumptions about the noise, and a model as numbers
 
 R's `check_assumption_homoskedasticity()`, `check_assumption_independence()` and `check_assumption_error_normality()` test, for a regression that was just fitted,
@@ -119,6 +144,25 @@ let used = model.tidy(CountType::Splits)?;                                      
 
 `summary_values` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy` and `augment`.
 
+## The checks of a fitted model
+
+R's `check_calibration()`, `log_predictive_density()`, `check_posterior_predictive()`, `check_survival_predictions()`, `check_causal_assumptions()`,
+`check_systematic_error_regions()` and `check_extrapolation()`, methods of the kinds of model that each is for. Printed, a result is what R prints; `figure` (or `figures`) is R's plot.
+
+```rust
+let calibration = model.check_calibration(&x, &CalibrationOptions::new().seed(1))?;    // by cross-validation; or new_data(&test).new_y(&y_test)
+println!("{calibration}");                                                             // calibration.table.p_value, .pit, .coverage, ...
+let density = model.log_predictive_density(&x, &LogPredictiveDensityOptions::new().seed(1))?;    // to compare models: larger is better
+let range = Statistic::function("range", |y| y.iter().copied().fold(f64::MIN, f64::max) - y.iter().copied().fold(f64::MAX, f64::min));
+let simulated = model.check_posterior_predictive(&x, &PosteriorPredictiveOptions::new().statistics(["mean".into(), range]))?;
+let regions = model.check_systematic_error_regions(&x, &SystematicErrorRegionsOptions::new().seed(1))?;
+let far = model.check_extrapolation(&x, &new_homes, &ExtrapolationOptions::new())?;    // far.table.flagged
+let of_survival = survival.check_survival_predictions(&covariates, &SurvivalPredictionsOptions::new().k_folds(5))?;
+let of_effects = causal.check_causal_assumptions(&covariates, &CausalAssumptionsOptions::new())?;
+```
+
+A loaded model does not have its training data: it can check its predictions of new data (`None` for the training data), and refuses the rest.
+
 ## Indexing
 
 Every index the crate takes or returns counts from 0, as Rust does: posterior samples, trees, nodes (0 is the root) and their `left` daughters,
@@ -126,7 +170,8 @@ Every index the crate takes or returns counts from 0, as Rust does: posterior sa
 of the convergence diagnostics (`ConvergenceOptions::rows`, and `row`, `rows`, `chains_f` in its results), and `record_time` of the person-time
 records of `WrapperModel::fit_results` and `WrapperModel::recurrent` (the position in the grid `times` of `WrapperModel::summary`). Where R or
 the C interface counts from 1 the crate converts. The depth of a node is a count, 0 at the root, not an index. "None", as the `left` and `split_feature` of a leaf, is NaN. The
-printed text of the convergence diagnostics is R's, so it numbers rows from 1.
+printed text of the convergence diagnostics is R's, so it numbers rows from 1. In the checks of a fitted model `nearest` of `check_extrapolation` is a row from 0, while the
+numbers of folds and regions (`folds`, `region_of_record`) are R's, from 1.
 
 ## For AI coding agents
 

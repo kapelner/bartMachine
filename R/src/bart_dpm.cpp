@@ -134,15 +134,19 @@ void ErrorDraws::check(int num_samples) const {
 std::vector<double> ErrorDraws::means() const {
   std::vector<double> out;
   out.reserve(num_clusters.size());
-  const double* c = clusters.data();
+  std::size_t first = 0;
   for (std::size_t s = 0; s < num_clusters.size(); s++) {
-    double sum = 0;
-    for (int j = 0; j < num_clusters[s]; j++, c += 3) {
-      sum += c[0] * c[1];
-    }
-    out.push_back(sum / (num_records + concentration[s]));
+    out.push_back(mean_of(s, first));
   }
   return out;
+}
+
+double ErrorDraws::mean_of(std::size_t sample, std::size_t& first) const {
+  double sum = 0;
+  for (int j = 0; j < num_clusters[sample]; j++, first += 3) {
+    sum += clusters[first] * clusters[first + 1];
+  }
+  return sum / (num_records + concentration[sample]);
 }
 
 void store_error_draws(const ErrorDraws& errors, std::map<std::string, std::vector<double>>& numbers) {
@@ -510,6 +514,31 @@ double t_cdf(double t, double nu, double ln_factor) {
 
 double student_t_cdf(double t, double nu) { return t_cdf(t, nu, ln_t_factor(nu)); }
 
+double student_t_quantile(double p, double nu) {
+  if (!(p > 0 && p < 1 && nu > 0)) {
+    return NaN;
+  }
+  if (p < 0.5) {
+    return -student_t_quantile(1 - p, nu);
+  }
+  double low = 0, high = 1;
+  while (student_t_cdf(high, nu) < p && high < 1e300) {
+    high *= 2;
+  }
+  for (int i = 0; i < 200; i++) {
+    const double middle = low + (high - low) / 2;
+    if (!(middle > low && middle < high)) {
+      break;
+    }
+    if (student_t_cdf(middle, nu) < p) {
+      low = middle;
+    } else {
+      high = middle;
+    }
+  }
+  return high;
+}
+
 namespace {
 
 // The distributions of a new error of every sample on the scale of the response, each with the mean 0, as one list of normals and one of t distributions. The
@@ -609,6 +638,69 @@ std::vector<double> error_mixture_intervals(const ErrorDraws& errors, const std:
       }
     };
   });
+  return out;
+}
+
+PredictiveScores error_mixture_scores(const ErrorDraws& errors, const std::vector<double>& means, const std::vector<double>& y, double range, int num_cores) {
+  const int samples = static_cast<int>(errors.num_clusters.size()), n = static_cast<int>(y.size());
+  errors.check(samples);
+  if (!errors.any() || means.size() != y.size() * samples || !positive_finite(range)) {
+    throw std::invalid_argument("error mixture scores: wrong sizes");
+  }
+  const ErrorComponents all(errors, range);
+  const int num = static_cast<int>(all.weight.size());
+  const double ln_factor = ln_t_factor(all.nu);
+  const double normal_constant = portable_exp(-0.5 * (DPM_LN_PI + portable_log(2.0)));
+  const double ln_t = log_gamma((all.nu + 1) / 2) - log_gamma(all.nu / 2) - 0.5 * (DPM_LN_PI + portable_log(all.nu)) - portable_log(all.new_scale);
+  PredictiveScores out(n);
+  parallel_blocks(n, num_cores, [&]() {
+    return [&](int i) {
+      double cdf = 0, density = 0;
+      for (int k = 0; k < num; k++) {
+        const double z = (y[i] - means[static_cast<std::size_t>(all.sample[k]) * n + i] - all.mean[k]) * all.precision[k];
+        cdf += all.weight[k] * normal_cdf_unclamped(z);
+        density += all.weight[k] * all.precision[k] * normal_constant * portable_exp(-0.5 * z * z);
+      }
+      for (int s = 0; s < samples; s++) {
+        const double t = (y[i] - means[static_cast<std::size_t>(s) * n + i] - all.new_mean[s]) / all.new_scale;
+        cdf += all.new_weight[s] * t_cdf(t, all.nu, ln_factor);
+        density += all.new_weight[s] * portable_exp(ln_t - (all.nu + 1) / 2 * portable_log(1 + t * t / all.nu));
+      }
+      out.below[i] = out.at_most[i] = std::min(1.0, cdf);
+      out.ln_density[i] = portable_log(density);  // the t distributions keep it far from 0
+    };
+  });
+  return out;
+}
+
+std::vector<double> error_mixture_replicates(const ErrorDraws& errors, const std::vector<double>& means, int n, double range, int R, std::int32_t seed) {
+  const int samples = static_cast<int>(errors.num_clusters.size());
+  errors.check(samples);
+  if (!errors.any() || means.size() != static_cast<std::size_t>(n) * samples || !positive_finite(range)) {
+    throw std::invalid_argument("error mixture replicates: wrong sizes");
+  }
+  const ErrorComponents all(errors, range);
+  std::vector<int> first(samples + 1, 0);
+  for (int s = 0; s < samples; s++) {
+    first[s + 1] = first[s] + errors.num_clusters[s];
+  }
+  Rng rng(seed);
+  std::vector<double> out;
+  for (const int s : spaced_draws(samples, R)) {
+    check_for_interrupt();
+    for (int i = 0; i < n; i++) {
+      double u = rng.uniform() / samples;  // the weights of a sample add up to 1 / samples
+      int k = first[s];
+      while (k < first[s + 1] && u >= all.weight[k]) {
+        u -= all.weight[k];
+        k++;
+      }
+      const double e = rng.gaussian();
+      const double error = k < first[s + 1] ? all.mean[k] + e / all.precision[k]
+                                            : all.new_mean[s] + all.new_scale * e / std::sqrt(2 * rng.std_gamma(all.nu / 2) / all.nu);
+      out.push_back(means[static_cast<std::size_t>(s) * n + i] + error);
+    }
+  }
   return out;
 }
 

@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.1-beta  22dec2026}{...}
+{* *! version 2.4.0-beta  22dec2026}{...}
 {pstd}
 {err:BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS.} See {help bartmachine}; please
 report what fails, and what works, at
@@ -32,10 +32,10 @@ Options are written in full and in lowercase; they cannot be abbreviated.{p_end}
 {title:Description}
 
 {pstd}
-After {helpb bart_machine_recurrent}: a row per subject and time of the grid up to the end of its follow-up, with id, time, event (whether it had one), num_previous (its
+After {helpb bart_machine_survival##bart_machine_recurrent:bart_machine_recurrent}: a row per subject and time of the grid up to the end of its follow-up, with id, time, event (whether it had one), num_previous (its
 events before), time_since (the time since the last), intensity (the posterior mean of the probability of an event at that time) with intensity_sd, intensity_lower and
 intensity_upper, and cumulative (the expected number of events up to that time) with its interval; to be read with {cmd:import delimited}. The observations are those of
-{it:if} and {it:in}, by default the estimation sample, in the form that {helpb bart_machine_recurrent} describes. Without an extension, {cmd:.csv} is added.
+{it:if} and {it:in}, by default the estimation sample, in the form that {helpb bart_machine_survival##bart_machine_recurrent:bart_machine_recurrent} describes. Without an extension, {cmd:.csv} is added.
 
 
 

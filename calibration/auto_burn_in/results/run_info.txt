@@ -1,0 +1,28 @@
+commit: 875387b5a7bc7770f16d0e356f680a9e4f1494f1
+uncommitted_edits: yes
+started: 2026-12-28T23:13:16Z
+script: /home/kapelner/workspace/bartMachine/.claude/worktrees/async-build/calibration/auto_burn_in/study.R
+arguments: /tmp/claude-1000/s/255860918812/scratchpad/auto_burn_in/main/units /home/kapelner/workspace/bartMachine/.claude/worktrees/async-build 4 64 16 200000
+R_LIBS: /home/kapelner/R/bartMachine_async_build
+R: R Under development (unstable) (2026-10-13 r90668) 
+bartMachine_from: /home/kapelner/R/bartMachine_async_build/bartMachine 
+bartMachine_version: 2.3.1 
+library_commit: 875387b5a7bc7770f16d0e356f680a9e4f1494f1
+library_uncommitted_edits: yes
+library_installed: 2026-12-28T19:11:25Z
+build: build_timestamp=2026-12-28 21:09:55 IST build_host=LAPTOP-J2T9TGGB r_version=R Under development (unstable) (2026-10-13 r90668) -- "Unsuffered Consequences" r_cxx=g++ -std=gnu++20 r_cxxflags=-O
+finished: 2026-12-29T00:52:03Z exit 0
+commit: 875387b5a7bc7770f16d0e356f680a9e4f1494f1
+uncommitted_edits: yes
+started: 2026-12-29T00:52:03Z
+script: /home/kapelner/workspace/bartMachine/.claude/worktrees/async-build/calibration/auto_burn_in/analyze.R
+arguments: /tmp/claude-1000/s/255860918812/scratchpad/auto_burn_in/main/units /home/kapelner/workspace/bartMachine/.claude/worktrees/async-build /home/kapelner/workspace/bartMachine/.claude/worktrees/
+R_LIBS: /home/kapelner/R/bartMachine_async_build
+R: R Under development (unstable) (2026-10-13 r90668) 
+bartMachine_from: /home/kapelner/R/bartMachine_async_build/bartMachine 
+bartMachine_version: 2.3.1 
+library_commit: 875387b5a7bc7770f16d0e356f680a9e4f1494f1
+library_uncommitted_edits: yes
+library_installed: 2026-12-28T19:11:25Z
+build: build_timestamp=2026-12-28 21:09:55 IST build_host=LAPTOP-J2T9TGGB r_version=R Under development (unstable) (2026-10-13 r90668) -- "Unsuffered Consequences" r_cxx=g++ -std=gnu++20 r_cxxflags=-O
+finished: 2026-12-29T01:09:13Z exit 0

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import math
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Unpack
 
@@ -14,10 +14,12 @@ from numpy.typing import NDArray
 
 from . import _core
 from . import plots as _plots
+from ._background import BartMachineBuild, refuse_in_background
 from ._checks import AssumptionCheck, draw_or_warn, error_normality, glance_of, summary_values_of
 from ._data import Table, _is_frame, _pandas, new_table, training_table
 from ._model import (BartMachine, ConvergenceDiagnostics, Options, PartialDependence, Progress, _both_given, _codes_of_two_classes, _column_number, _diagnose,
                      _illustrate, _known_labels, _label, _numbers, _options, _Problem, _say, _threads, _warn_of_new_data)
+from ._model_checks import ModelChecks
 from ._wrappers import Results, _vector, augment_effects, tidy_effects
 
 Floats = NDArray[np.float64]
@@ -25,8 +27,8 @@ Ints = NDArray[np.int32]
 
 LINKS = ("probit", "cloglog")
 #: The options of these models besides those of :class:`bartmachine.Options`, which :func:`bartmachine.bart_machine` takes too
-EXTENDED_OPTIONS = ("linear_covariates", "random_intercepts", "censored", "y_upper", "heteroskedastic", "num_variance_trees", "ordinal_link")
-_EXTENDED_KINDS = (30, 31, 32, 33, 35, 36)
+EXTENDED_OPTIONS = ("linear_covariates", "random_intercepts", "censored", "y_upper", "heteroskedastic", "num_variance_trees", "variance_prior_sd", "ordinal_link")
+_EXTENDED_KINDS = (30, 31, 32, 33, 35, 36, 37, 38)
 _BCF_KIND = 34
 
 
@@ -69,7 +71,7 @@ class _NewData:
         return text
 
 
-class ExtendedModel:
+class ExtendedModel(ModelChecks):
     """A model whose sampler does more than the trees, made by :func:`bart_machine_extended`, :func:`bart_machine_ordinal`, :func:`bartmachine.bart_machine` (with their options, or an
     ordered categorical), :func:`bartmachine.bart_machine_load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied.
 
@@ -108,7 +110,7 @@ class ExtendedModel:
 
     @property
     def kind(self) -> str:
-        """The most specific part: ``"log_response"``, ``"ordinal"``, ``"heteroskedastic"``, ``"random_intercepts"``, ``"linear_part"`` or ``"censored"``, in this order. The parts
+        """The most specific part: ``"quantile"``, ``"log_response"``, ``"ordinal"``, ``"nonparametric_errors"``, ``"heteroskedastic"``, ``"random_intercepts"``, ``"linear_part"`` or ``"censored"``, in this order. The parts
         can be combined: see the other properties."""
         return _core.kind_name(self._core.kind)
 
@@ -134,6 +136,19 @@ class ExtendedModel:
         """Whether it is a model of log(y) (``response_transform="log"``): the predictions, their draws and the intervals are on the scale of y; the standard deviation of
         the noise, the linear part, :attr:`trees`, the summary and the checks of the noise are on that of log(y)."""
         return self._core.log_response
+
+    @property
+    def quantile(self) -> float | None:
+        """The probability of the quantile that a quantile model (``quantile``) is of, else None: the predictions, their draws and the credible intervals are of that
+        quantile of y. The sigma^2 of :attr:`trees` is then the variance of the working (asymmetric Laplace) errors, not that of the noise."""
+        value = self._core.quantile
+        return None if math.isnan(value) else value
+
+    @property
+    def nonparametric_errors(self) -> bool:
+        """Whether the errors are a Dirichlet-process mixture of normals (``nonparametric_errors=True``). ``mean`` of the predictions is then E(y | x), in every draw f(x)
+        plus the mean of the errors; the prediction intervals are quantiles of the mixture; and where sigma^2 is for normal errors is the variance of the errors."""
+        return self._core.nonparametric_errors
 
     @property
     def num_samples(self) -> int:
@@ -199,9 +214,21 @@ class ExtendedModel:
         """R's ``get_cutpoints()``: the draws of the cutpoints of an ordinal model, ``num_samples`` x (levels - 1)."""
         return _results(self._core.cutpoints())["cutpoints"]
 
+    def get_error_density(self, grid: Sequence[float] | Floats | None = None, *, conf_level: float = 0.95, num_threads: int | None = None) -> Results:
+        """R's ``get_error_density()`` of a model with ``nonparametric_errors=True``: the density of the errors y - E(y | x), on the scale of the response. The results:
+        ``grid``; ``density``, its posterior mean at the grid, which is the predictive density of an error; ``intervals`` (points x 2), its central credible intervals;
+        ``density_posterior_samples`` (points x ``num_samples``); and by draw ``num_clusters``, the number of clusters of the training rows, and ``concentration``.
+
+        :param grid: the errors at which the density is wanted; by default 201 equally spaced points between the 0.001 and the 0.999 quantile of an error.
+        :param conf_level: of the credible intervals of the density."""
+        at = [] if grid is None else np.asarray(grid, dtype=np.float64).ravel().tolist()
+        if grid is not None and not at:
+            raise ValueError("the grid must have a point")
+        return _results(self._core.error_density(at, float(conf_level), _threads(num_threads)))
+
     def fit_results(self) -> Results:
         """What only fitting gives (empty after loading): ``in_sample_mean`` and, for an ordinal model, ``class_probs`` (rows x levels), ``class`` (from 0)
-        and ``misclassification_error``."""
+        and ``misclassification_error``; for a quantile model ``check_loss``, ``PseudoR1`` and ``share_below`` (see :meth:`bart_predict_for_test_data`)."""
         return _results(self._core.fit_results())
 
     def _held_out(self, new_data: Any, new_y: Any, num_threads: int | None) -> list[tuple[str, Floats]] | None:
@@ -220,7 +247,8 @@ class ExtendedModel:
         """R's ``summary()`` (and ``print()``) of the model, line for line. ``print(model)`` shows it.
 
         :param new_data: rows that the model was not fitted to, for the held-out errors, as in :meth:`bartmachine.BartMachine.summary`: on the scale of y for a
-            model of log(y); an ordinal model has the share misclassified and the multiclass Brier score; an error for a censored model.
+            model of log(y); an ordinal model has the share misclassified and the multiclass Brier score; an error for a censored model and for a quantile model, whose
+            errors :meth:`bart_predict_for_test_data` gives.
         :param new_y: their responses, for classes the labels of :attr:`classes`."""
         held_out = self._held_out(new_data, new_y, num_threads)
         return self._core.summary() if held_out is None else _core.summary_with_held_out(self._core.summary(), held_out)
@@ -242,10 +270,19 @@ class ExtendedModel:
 
     # ---- Predictions
 
+    def _table(self, X: Any, verbose: bool = False) -> tuple[Table, int]:
+        return self._new.table(X, verbose)
+
+    def _labels_of_checks(self) -> Sequence[Any] | None:
+        if not self.ordinal and not self.classification:
+            return None
+        return (0, 1) if self._classes is None else self._classes
+
     def predict(self, X: Any, *, conf_level: float = 0.95, keep_draws: bool = False, num_threads: int | None = None, verbose: bool = False) -> Results:
         """At the rows of X: ``mean`` (the response, the probability of ``classes[1]``, or the latent mean of an ordinal model) and its credible interval
         ``lower``, ``upper``. Regression: ``prediction_lower``, ``prediction_upper``, the interval of a new response, and ``sd_mean``, the posterior mean of the
-        standard deviation of the noise. Ordinal: ``class_probs`` (rows x levels) and ``class`` (the most probable level, from 0).
+        standard deviation of the noise. A quantile model has none of these three: for an interval that contains a new response with probability 0.9, fit two models,
+        with ``quantile=0.05`` and ``quantile=0.95``, and take the predictions of both. Ordinal: ``class_probs`` (rows x levels) and ``class`` (the most probable level, from 0).
 
         :param keep_draws: also ``draws`` (rows x ``num_samples``), ``sd_draws`` (regression, the same shape) and ``class_draws`` (ordinal, rows x
             (``num_samples`` * levels), level after level).
@@ -260,6 +297,18 @@ class ExtendedModel:
         r = _results(self._core.predict(*self._new.table(X, verbose), 0.95, False, _threads(num_threads)))
         labels: NDArray[Any] = np.array(self._classes)[(r["class"] if self.ordinal else r["mean"] > prob_rule_class).astype(int)]
         return labels
+
+    def bart_predict_for_test_data(self, new_data: Any, new_y: Any, *, num_threads: int | None = None, verbose: bool = False) -> dict[str, Any]:
+        """R's ``bart_predict_for_test_data()`` of a quantile model: ``y_hat``, the predicted quantile at rows whose response is known; ``check_loss``, the mean check loss;
+        ``PseudoR1``, 1 minus its ratio to that of the sample quantile of new_y (Koenker and Machado 1999); ``share_below``, the share of the responses at most their
+        prediction, about :attr:`quantile` for a good model; and ``e``, the errors ``new_y - y_hat``. The errors of the other models are those of
+        :meth:`summary_values` with new_data and new_y."""
+        if self.quantile is None:
+            raise ValueError("bart_predict_for_test_data is for quantile models here: summary_values(new_data=, new_y=) has the errors of the others")
+        y = _numbers(new_y, "new_y")
+        predicted = self.predict(new_data, num_threads=num_threads, verbose=verbose)["mean"]
+        errors = _core.quantile_errors(y, predicted, self.quantile)
+        return {"y_hat": predicted, **dict(zip(("check_loss", "PseudoR1", "share_below"), errors)), "e": y - predicted}
 
     def bart_machine_get_sd_posterior(self, new_data: Any, *, num_threads: int | None = None, verbose: bool = False) -> Floats:
         """R's ``bart_machine_get_sd_posterior()``: the posterior draws of the standard deviation of the noise of a heteroskedastic model at each row, rows x
@@ -356,6 +405,14 @@ def _parts(linear_covariates: Sequence[str] | str | None, random_intercepts: str
     return out
 
 
+def _completion(classes: Sequence[Any] | None, names: Sequence[str], illustrations: bool, verbose: bool) -> Callable[[_core.ExtendedModel], ExtendedModel]:
+    """What makes the model of what the engine built"""
+    def complete(core: _core.ExtendedModel) -> ExtendedModel:
+        _illustrate(core.trees(), illustrations, verbose)
+        return ExtendedModel(core, classes, names)
+    return complete
+
+
 def bart_machine_extended(
     X: Any,
     y: Any,
@@ -366,6 +423,7 @@ def bart_machine_extended(
     y_upper: Sequence[float] | Floats | None = None,
     heteroskedastic: bool = False,
     num_variance_trees: int | None = None,
+    variance_prior_sd: float | None = None,
     prob_rule_class: float | None = None,
     classification: bool | None = None,
     positive_class: Any = None,
@@ -373,11 +431,13 @@ def bart_machine_extended(
     progress: Progress | None = None,
     verbose: bool = False,
     print_tree_illustrations: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
-) -> ExtendedModel:
+) -> Any:
     """R's ``bartMachine()`` with a linear part, random intercepts, a censored response or heteroskedastic noise. The parts can be combined, but censoring
     and heteroskedastic noise need a regression. :func:`bartmachine.bart_machine` calls it when it is given one of these options; an ordinal response is
-    :func:`bart_machine_ordinal`'s. At least one part must be given, or ``response_transform="log"``, which combines with all but censoring.
+    :func:`bart_machine_ordinal`'s. At least one part must be given, or ``response_transform="log"``, which combines with all but censoring, or
+    ``quantile``, which combines with linear covariates and random intercepts, or ``nonparametric_errors=True``, which combines with linear covariates only.
 
     :param linear_covariates: names of numeric columns that enter linearly; the trees do not split on them.
     :param random_intercepts: the name of a factor (texts or a categorical) whose levels have random intercepts; the trees do not split on it either.
@@ -385,11 +445,16 @@ def bart_machine_extended(
     :param y_upper: instead, the response of each row lies between y and this: equal where it is observed exactly, infinite where it is right censored.
     :param heteroskedastic: the standard deviation of the noise depends on the predictors, by a forest of its own.
     :param num_variance_trees: the trees of that forest (50).
+    :param variance_prior_sd: how much the standard deviation s(x) of the noise may vary a priori: the prior standard deviation of log s^2(x), from 0.01 to 10 (1.5). With a
+        probability of about 95% s(x) is a priori within a factor of exp(variance_prior_sd) of the prior estimate of sigma: 4.5 for 1.5, 2.1 for 0.75. Heteroskedastic
+        models only.
     :param prob_rule_class: for two classes: the probability above which the class is predicted in the confusion matrix of the summary (0.5).
     :param verbose: print what R's ``bartMachine(verbose = TRUE)`` prints before the sampler starts.
     :param print_tree_illustrations: as for :func:`bartmachine.bart_machine`: the trees of f(x), without the other parts of the model.
+    :param wait: as for :func:`bartmachine.bart_machine`: False returns a :class:`BartMachineBuild` at once.
     :param options: those of :func:`bartmachine.bart_machine`. ``cov_prior_vec`` and ``interaction_constraints`` are on all columns of X; the constraints must not
         name one that the trees do not split on."""
+    refuse_in_background(wait, progress)
     problem = _Problem(X, y, classification, positive_class, options)
     extended = _parts(linear_covariates, random_intercepts, problem.names)
     if censored is not None:
@@ -405,6 +470,8 @@ def bart_machine_extended(
         extended["heteroskedastic"] = True
     if num_variance_trees is not None:
         extended["num_variance_trees"] = int(num_variance_trees)
+    if variance_prior_sd is not None:
+        extended["variance_prior_sd"] = float(variance_prior_sd)
     if prob_rule_class is not None:
         extended["prob_rule"] = float(prob_rule_class)
     if problem.classes is not None:
@@ -413,9 +480,10 @@ def bart_machine_extended(
         table, y_values, classes, given = problem.args
         _say(_core.ExtendedModel.fit_messages(table, len(y_values), classes, given, extended, False, problem.target_level,
                                               problem.integer_response and given.get("response_transform") != "log"))
-    core = _core.ExtendedModel.fit(*problem.args, extended, _threads(num_threads), progress)
-    _illustrate(core.trees(), print_tree_illustrations, verbose)
-    return ExtendedModel(core, problem.classes, problem.names)
+    complete = _completion(problem.classes, problem.names, print_tree_illustrations, verbose)
+    if not wait:
+        return BartMachineBuild(_core.ModelBuild.fit_extended(*problem.args, extended, _threads(num_threads)), complete)
+    return complete(_core.ExtendedModel.fit(*problem.args, extended, _threads(num_threads), progress))
 
 
 class _OrdinalProblem:
@@ -479,8 +547,9 @@ def bart_machine_ordinal(
     progress: Progress | None = None,
     verbose: bool = False,
     print_tree_illustrations: bool = False,
+    wait: bool = True,
     **options: Unpack[Options],
-) -> ExtendedModel:
+) -> Any:
     """A model of an ordinal response with three or more levels (R's ``bartMachine()`` with an ordered factor). :func:`bartmachine.bart_machine` calls it when y is an
     ordered pandas categorical.
 
@@ -490,16 +559,19 @@ def bart_machine_ordinal(
     :param random_intercepts: as for :func:`bart_machine_extended`.
     :param verbose: as for :func:`bart_machine_extended`.
     :param print_tree_illustrations: as for :func:`bart_machine_extended`.
+    :param wait: as for :func:`bart_machine_extended`.
     :param options: those of :func:`bartmachine.bart_machine`."""
+    refuse_in_background(wait, progress)
     problem = _OrdinalProblem(X, y, levels, ordinal_link, linear_covariates, random_intercepts, options)
     if verbose:
         _say(_core.ExtendedModel.fit_messages(problem.table, len(problem.codes), False, problem.options, problem.extended, True, "1", False))
-    core = _core.ExtendedModel.fit_ordinal(*problem.args, _threads(num_threads), progress)
-    _illustrate(core.trees(), print_tree_illustrations, verbose)
-    return ExtendedModel(core, problem.labels, problem.names)
+    complete = _completion(problem.labels, problem.names, print_tree_illustrations, verbose)
+    if not wait:
+        return BartMachineBuild(_core.ModelBuild.fit_ordinal(*problem.args, _threads(num_threads)), complete)
+    return complete(_core.ExtendedModel.fit_ordinal(*problem.args, _threads(num_threads), progress))
 
 
-class BcfModel:
+class BcfModel(ModelChecks):
     """A Bayesian causal forest (Hahn, Murray and Carvalho 2020; R: ``bart_machine_bcf()``), y = mu(x, propensity) + b(x) * treatment + noise, made by
     :func:`bart_machine_bcf`, :func:`bartmachine.bart_machine_load` or :func:`bartmachine.from_bytes`. It cannot be changed, and can be pickled and copied."""
 
@@ -589,6 +661,9 @@ class BcfModel:
     def summary(self) -> str:
         """The text that R prints, line for line. ``print(model)`` shows it."""
         return self._core.summary_text()
+
+    def _table(self, X: Any, verbose: bool = False) -> tuple[Table, int]:
+        return self._new.table(X, verbose)
 
     def bcf_effects(self, X: Any, *, propensity: Sequence[float] | Floats | None = None, conf_level: float = 0.95, num_threads: int | None = None,
                 verbose: bool = False) -> Results:

@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.3.1-beta  18dec2026}{...}
+{* *! version 2.4.0-beta  18dec2026}{...}
 {pstd}
 {err:BETA: run in StataNow 19.5 MP on Linux and Windows; not yet tried in Stata 14 to 18 or on macOS.} See {help bartmachine}; please
 report what fails, and what works, at
@@ -41,10 +41,10 @@ Options that are not given keep the engine's defaults.{p_end}
 
 {pstd}
 The engine computes everything; the model is the one that R and the packages for other languages fit for the same data, settings and seed,
-and {helpb bart_machine_save} writes the file that they read. {helpb bart_machine_load} loads it again.
+and {helpb bart_machine_save} writes the file that they read. {helpb bart_machine_save##bart_machine_load:bart_machine_load} loads it again.
 
 {pstd}
-The output ends with what R's {cmd:print()} shows of the model, line for line, from the engine; {helpb bart_machine_load} shows it for a model from a file.{p_end}
+The output ends with what R's {cmd:print()} shows of the model, line for line, from the engine; {helpb bart_machine_save##bart_machine_load:bart_machine_load} shows it for a model from a file.{p_end}
 
 
 {title:Postestimation}
@@ -98,4 +98,4 @@ The output ends with what R's {cmd:print()} shows of the model, line for line, f
 {title:Also see}
 
 {pstd}
-{help bartmachine}, {helpb bart_machine_save}, {helpb bart_machine_load}
+{help bartmachine}, {helpb bart_machine_save}, {helpb bart_machine_save##bart_machine_load:bart_machine_load}

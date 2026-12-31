@@ -160,6 +160,180 @@ TEST_CASE("the state of a chain with additions is right after every iteration") 
   }
 }
 
+// Fixed weights of the records together with a sigma^2 that is drawn (Chain::sample_sigsq)
+namespace {
+
+struct WeightedDraws {
+  std::vector<double> sigsqs, additions;
+};
+
+// parts: 1, a linear part; 2, random intercepts; 4, censoring
+WeightedDraws weighted_draws(const Data& d, const std::vector<double>& y, const std::vector<double>& weights, double prior_variance, int parts) {
+  bart::Settings s;
+  s.num_trees = 5;
+  s.num_burn_in = 50;
+  s.sample_var_y = prior_variance;
+  auto a = std::make_shared<bart::Augmentation>();
+  a->weights = weights;
+  if (parts & 1) {
+    a->num_linear = 1;
+    a->linear_x = d.linear;
+  }
+  if (parts & 2) {
+    a->num_groups = 4;
+    a->group = d.group;
+    a->group_var_rate = 0.05;  // the default follows the prior variance
+  }
+  if (parts & 4) {
+    a->upper = d.upper;
+    for (int i = 0; i < d.n; i++) {
+      a->upper[i] = std::max(a->upper[i], y[i]);
+    }
+  }
+  const auto response = std::make_shared<const bart::Response>(y, s);
+  const auto x = std::make_shared<const bart::Predictors>(d.x, d.n, d.p);
+  bart::Chain chain(x, response, s, 250, 200, bart::Rng(3));
+  if (a->any()) {
+    chain.set_extension(bart::make_extension(a, s, x, response, 250, 200, bart::Rng(3, 5)));
+  }
+  while (chain.iterate()) {
+    REQUIRE(bart::ChainInspector::check(chain) == "");
+  }
+  WeightedDraws out;
+  out.sigsqs = chain.sigsqs();
+  if (chain.extension() != nullptr) {
+    out.additions = chain.extension()->kept_draws();
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("sigma^2 with fixed weights: the unit of the weights, weights of 1 and of 0") {
+  const Data d = data(60, 21);
+  std::vector<double> w(d.n), four_times(d.n);
+  for (int i = 0; i < d.n; i++) {
+    w[i] = i % 7 == 0 ? 0 : 0.5 + d.x[i];
+    four_times[i] = 4 * w[i];
+  }
+  const int highest = static_cast<int>(std::max_element(d.y.begin(), d.y.end()) - d.y.begin());
+  const int lowest = static_cast<int>(std::min_element(d.y.begin(), d.y.end()) - d.y.begin());
+  std::vector<double> changed = d.y;  // other responses of the records of weight 0, in the same range
+  for (int i = 0; i < d.n; i += 7) {
+    if (i != highest && i != lowest) {
+      changed[i] = 0.5 * (d.y[highest] + d.y[lowest]);
+    }
+  }
+  REQUIRE(changed != d.y);
+  for (int parts = 0; parts < 8; parts++) {
+    INFO("parts " << parts);
+    const WeightedDraws draws = weighted_draws(d, d.y, w, 0.02, parts);
+    for (double v : draws.sigsqs) {
+      REQUIRE((v > 0 && std::isfinite(v)));
+    }
+    // only sigma^2 / w_i matters: with 4 times the weights, and that in the prior, sigma^2 is 4 times as large, to the bit as 4 is a power of 2
+    const WeightedDraws other_unit = weighted_draws(d, d.y, four_times, 0.08, parts);
+    std::vector<double> expected = draws.sigsqs;
+    for (double& v : expected) {
+      v *= 4;
+    }
+    CHECK(other_unit.sigsqs == expected);
+    CHECK(other_unit.additions == draws.additions);
+    // the response of a record of weight 0 matters to nothing
+    if (!(parts & 4)) {
+      const WeightedDraws other_response = weighted_draws(d, changed, w, 0.02, parts);
+      CHECK(other_response.sigsqs == draws.sigsqs);
+      CHECK(other_response.additions == draws.additions);
+    }
+  }
+  // Weights of 1: the draws without weights, but for rounding, as the sums of the leaves add their records in another order
+  const WeightedDraws none = weighted_draws(d, d.y, {}, 0.02, 0), ones = weighted_draws(d, d.y, std::vector<double>(d.n, 1.0), 0.02, 0);
+  REQUIRE(none.sigsqs.size() == ones.sigsqs.size());
+  double worst = 0;
+  for (std::size_t i = 0; i < none.sigsqs.size(); i++) {
+    worst = std::max(worst, std::fabs(ones.sigsqs[i] / none.sigsqs[i] - 1));
+  }
+  CHECK(worst < 1e-9);
+}
+
+TEST_CASE("the draws of sigma^2 with fixed weights follow their exact posterior") {
+  // One tree that cannot split (constant predictor), so that given sigma^2 the response is normal with the covariance diag(sigma^2 / w) + v 1 1' + V x x' over the
+  // records of positive weight, V the prior variance of the slope of a linear part. The posterior of log(sigma^2) is computed on a grid.
+  const std::vector<double> y = {-1.0, 0.4, 0.2, 1.5, -0.6, -0.3, 0.9}, w = {1, 6, 0.2, 0, 4, 1, 0.5}, linear = {0.3, -0.1, 0.5, -0.4, 0.2, -0.5, 0.1};
+  const int n = static_cast<int>(y.size());
+  for (const bool with_linear : {false, true}) {
+    INFO("linear part " << with_linear);
+    bart::Settings s;
+    s.num_trees = 1;
+    s.num_burn_in = 100;
+    s.sample_var_y = 0.05;
+    auto a = std::make_shared<bart::Augmentation>();
+    a->weights = w;
+    if (with_linear) {
+      a->num_linear = 1;
+      a->linear_x = linear;
+      a->linear_prior_var = 0.5;
+    }
+    const auto response = std::make_shared<const bart::Response>(y, s);
+    const double leaf_sd = 0.5 / s.k, rate = 0.5 * s.chisq_quantile * s.sample_var_y;
+    std::vector<double> ln_sigsq, cumulative;
+    double largest = -bart::INF;
+    for (double l = -10; l < 6; l += 0.002) {
+      const double sigsq = std::exp(l);
+      // Two updates of rank one of the diagonal matrix (Sherman and Morrison): the determinant and the quadratic form
+      std::vector<std::vector<double>> columns = {std::vector<double>(n, leaf_sd)};
+      if (with_linear) {
+        columns.push_back(linear);
+        for (double& v : columns.back()) {
+          v *= std::sqrt(a->linear_prior_var);
+        }
+      }
+      double g[2][2] = {{1, 0}, {0, 1}}, h[2] = {0, 0}, ln_density = -0.5 * s.nu * l - rate / sigsq;  // the prior of log(sigma^2)
+      for (int i = 0; i < n; i++) {
+        if (w[i] > 0) {
+          const double p = w[i] / sigsq, r = response->y_trans[i];
+          ln_density += 0.5 * std::log(p) - 0.5 * p * r * r;
+          for (std::size_t j = 0; j < columns.size(); j++) {
+            h[j] += p * columns[j][i] * r;
+            for (std::size_t k = 0; k < columns.size(); k++) {
+              g[j][k] += p * columns[j][i] * columns[k][i];
+            }
+          }
+        }
+      }
+      const double determinant = g[0][0] * g[1][1] - g[0][1] * g[1][0];
+      ln_density += -0.5 * std::log(determinant) + 0.5 * (g[1][1] * h[0] * h[0] - 2 * g[0][1] * h[0] * h[1] + g[0][0] * h[1] * h[1]) / determinant;
+      ln_sigsq.push_back(l);
+      cumulative.push_back(ln_density);
+      largest = std::max(largest, ln_density);
+    }
+    double total = 0;
+    for (double& c : cumulative) {
+      total += std::exp(c - largest);
+      c = total;
+    }
+#ifdef BART_TESTS_SANITIZED
+    const int draws = 20000;
+#else
+    const int draws = 200000;
+#endif
+    const auto x = std::make_shared<const bart::Predictors>(std::vector<double>(n, 1.0), n, 1);
+    bart::Chain chain(x, response, s, draws + 100, draws, bart::Rng(8));
+    chain.set_extension(bart::make_extension(a, s, x, response, draws + 100, draws, bart::Rng(8, 5)));
+    while (chain.iterate()) {
+    }
+    // the shares of the draws below the 10%, 30%, ..., 90% quantiles; the draws are nearly independent
+    for (const double q : {0.1, 0.3, 0.5, 0.7, 0.9}) {
+      const std::size_t at = std::lower_bound(cumulative.begin(), cumulative.end(), q * total) - cumulative.begin();
+      const double quantile = std::exp(ln_sigsq[at]);
+      const auto from = chain.sigsqs().end() - draws;
+      const double share = static_cast<double>(std::count_if(from, chain.sigsqs().end(), [&](double v) { return v < quantile; })) / draws;
+      INFO("quantile " << q << ", share " << share);
+      CHECK(std::fabs(share - q) < 8 * std::sqrt(q * (1 - q) / draws) + 0.001);
+    }
+  }
+}
+
 TEST_CASE("the linear part finds the slope") {
   // the trees split on another predictor, so that they cannot take over the linear trend
   bart::Rng rng(4);
@@ -513,6 +687,17 @@ TEST_CASE("the entry points after the fit: posterior, intervals, linear part, cu
     std::vector<double> rows = {0.5, 0.5, 0.5, 0.5, 0.05, 0.95};  // two rows, x_2 low and high
     const bart::AugmentedPosterior p = bart::augmented_posterior(m.result.view(spec, d.p), &second, m.fit, rows.data(), 2, nullptr, nullptr, false, 1);
     CHECK(p.noise_sd_mean[1] > p.noise_sd_mean[0]);
+    // the prior of the variance forest: a small standard deviation leaves the noise nearly constant
+    a.variance_prior_sd = 0.05;
+    const bart::AugmentedModel tight = bart::build_augmented_model(spec, a, x, d.y, nullptr, 1, nullptr);
+    const bart::ForestArrays& g = tight.result.second_forest;
+    const bart::ForestView second_of_tight = {200, 10, d.p, g.tree_start.data(), g.split_attribute.data(), g.value.data(), g.left_child.data(), g.missing_right.data()};
+    const bart::AugmentedPosterior q = bart::augmented_posterior(tight.result.view(spec, d.p), &second_of_tight, tight.fit, rows.data(), 2, nullptr, nullptr, false, 1);
+    CHECK(std::fabs(std::log(q.noise_sd_mean[1] / q.noise_sd_mean[0])) < 0.5 * std::log(p.noise_sd_mean[1] / p.noise_sd_mean[0]));
+    for (const double wrong : {0.0, -1.0, 0.009, 10.1, bart::NaN, bart::INF}) {
+      a.variance_prior_sd = wrong;
+      CHECK_THROWS_WITH(bart::build_augmented_model(spec, a, x, d.y, nullptr, 1, nullptr), Catch::Matchers::ContainsSubstring("between 0.01 and 10"));
+    }
   }
   SECTION("treatment effects") {
     bart::Augmentation a;

@@ -1,8 +1,15 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-24.
+Nothing here is called tested that was not run. Last run: 2026-12-30.
 
 ## Run
+
+**The checks of fitted models (2026-12-30).** `scripts/dev/run test-lang python` (a copy of the tree of branch `diagnostics-python`, CPython 3.14, g++ 15 with OpenMP): **ok**, 573 passed, 5 skipped, and the program of `recipes_python.md` ran to its end.
+`python/tests/test_model_checks.py` compares every number, text and region of the seven checks with `bindings/reference/diagnostics` (what R gives) with `==`: for each check a model of every kind
+that it takes, out of fold and with new data, folds given, leave-one-out, the printed texts also with 5 digits. Also functions of the user as statistics, loaded models, labels, the refusals in R's
+words, a progress function that stops and one that raises, one thread against more, the defaults against the engine's, copies and pickles. The 11 figures were drawn with matplotlib and looked at
+beside those of the engine. `mypy` 2.5.0 in strict mode: the 9 errors that it had before the change (3 of them for matplotlib, not installed there), none new. `docs/guide.ipynb` was run again: all
+cells without error. `sphinx-build`: the API pages were built; its 5 warnings are of the inventories of other projects, which could not be reached, and of `vignette.src.md`, which is in no table of contents.
 
 **Many ordinal models (2026-12-24).** `scripts/dev/run test-lang python` (a copy of the tree of branch `integration-230`, CPython 3.14, g++ 15 with OpenMP): **ok**, 433 passed, 5 skipped, and the program of `skills/bartmachine/references/recipes_python.md` ran to its end. `python/tests/test_ordinal.py` compares cross-validation, the grid and the
 three searches, the covariate test, partial dependence, importance, interactions and both variable selections of an ordinal response with `bindings/reference/ordinal` (what R gives): without

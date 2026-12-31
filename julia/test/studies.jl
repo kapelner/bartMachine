@@ -75,14 +75,29 @@ end
                 @test round(cv.oos_error[1]; digits = 3) == round(cv[error][1]; digits = 3)
             end
             @test_throws ArgumentError k_fold_cv(X, y; loss_function = :other, options...)
+            for loss_function in (:rmse, :log_density)
+                @test occursin("for regression", message(() -> k_fold_cv(X, y; loss_function, options...)))
+            end
+            @test occursin("numeric response", message(() -> k_fold_cv(X, y; heteroskedastic = true, options...)))
+        else
+            for (name, given) in ("k_fold_density" => (;), "k_fold_hetero" => (; heteroskedastic = true, num_variance_trees = 5),
+                    "k_fold_hetero_prior" => (; heteroskedastic = true, num_variance_trees = 5, variance_prior_sd = 0.5))
+                cv = k_fold_cv(X, y; k_folds = 5, loss_function = :log_density, options..., given...)
+                same_study(kind, expected, name, Dict("y_hat" => cv.predictions, "folds" => cv.folds, "L1_err" => cv.L1, "L2_err" => cv.L2, "rmse" => cv.rmse, "PseudoRsq" => cv.pseudo_rsq,
+                                                      "log_density" => cv.log_density, "pointwise_log_density" => cv.pointwise_log_density))
+                @test cv.oos_error == -cv.log_density && size(cv.pointwise_log_density) == (60, 1)
+            end
+            @test !haskey(k_fold_cv(X, y; k_folds = 3, loss_function = :rmse, options...), :log_density)
         end
     end
 
     grid = (; num_trees_cvs = [5, 10], k_cvs = [2, 3], k_folds = 3, (regression ? (; nu_q_cvs = [(3, 0.9), (10, 0.75)]) : (;))...)
+    flags = (; sample_k_cvs = [false, true], sparse_cvs = [true, false])
     more = (; alpha_cvs = [0.95, 0.5], num_cuts_cvs = [nothing, 20])
     @testset "fit_cv: $name" for (name, given) in ("cv" => (;), "cv_more" => (; more..., cv_chain_share = 0.5, loss_function = regression ? :brier : :log),
             "random" => (; search = :random, search_budget = 6), "halving" => (; search = :halving, search_budget = 6),
-            "bayesopt" => (; search = :bayesopt, search_budget = 6))
+            "bayesopt" => (; search = :bayesopt, search_budget = 6), "cv_flags" => flags,
+            "flags_random" => (; flags..., search = :random, search_budget = 2))
         shares = Float64[]
         text, cv = printed(() -> bart_machine_cv(X, y; grid..., given..., progress = share -> push!(shares, share), options...))
         @test text == "" && issorted(shares) && 0 <= first(shares) && last(shares) <= 1
@@ -90,8 +105,20 @@ end
         same_study(kind, expected, name, found_by_cv(cv, predict(cv.model, first_9)))
         @test (cv.cv_trials === nothing) == startswith(name, "cv") && num_trees(cv.model) == cv.cv_stats.num_trees[1]
     end
+    noise = (; heteroskedastic_cvs = [false, true], num_variance_trees = 5)
+    regression && @testset "the noise in bart_machine_cv: $name" for (name, given) in ("cv_density" => (; loss_function = :log_density),
+            "density_bayesopt" => (; loss_function = :log_density, search = :bayesopt, search_budget = 6), "cv_hetero" => noise,
+            "hetero_random" => (; noise..., search = :random, search_budget = 2, loss_function = :rmse), "cv_all_hetero" => (; heteroskedastic = true, num_variance_trees = 5),
+            "cv_hetero_prior" => (; noise..., variance_prior_sd = 0.5))
+        cv = bart_machine_cv(X, y; grid..., given..., options...)
+        heteroskedastic = name == "cv_all_hetero" || (haskey(cv.cv_stats, :heteroskedastic) && cv.cv_stats.heteroskedastic[1] == 1)
+        @test cv.model isa (heteroskedastic ? BartExtendedModel : BartModel) && (!heteroskedastic || is_heteroskedastic(cv.model))
+        same_study(kind, expected, name, found_by_cv(cv, predict(cv.model, first_9)))
+    end
     @testset "what bart_machine_cv prints" begin
-        for (name, given) in ("cv" => (;), "cv_random" => (; more..., search = :random, search_budget = 3))
+        for (name, given) in ("cv" => (;), "cv_random" => (; more..., search = :random, search_budget = 3), "cv_flags" => flags,
+                "flags_random" => (; flags..., num_cuts_cvs = [nothing, 20], search = :random),
+                (regression ? ("cv_hetero" => noise, "hetero_random" => (; noise..., num_cuts_cvs = [nothing, 20], search = :random, loss_function = :rmse)) : ())...)
             text, cv = printed(() -> bart_machine_cv(X, y; grid..., given..., verbose = true, options...))
             # R's lines about the settings, and then what R prints of the model with the chosen one
             cuts = cv.cv_stats.num_cuts[1]
@@ -108,7 +135,13 @@ end
         @test occursin("search", message(() -> bart_machine_cv(X, y; search = :other, options...)))
         @test occursin("k_cvs is empty", message(() -> bart_machine_cv(X, y; k_cvs = [], options...)))
         @test occursin("pairs", message(() -> bart_machine_cv(X, y; nu_q_cvs = [3, 10], options...)))
-        regression || @test occursin("regression only", message(() -> bart_machine_cv(X, y; nu_q_cvs = [(3, 0.9)], options...)))
+        @test occursin("not both", message(() -> bart_machine_cv(X, y; heteroskedastic = true, heteroskedastic_cvs = [false, true], options...)))
+        if !regression
+            @test occursin("regression only", message(() -> bart_machine_cv(X, y; nu_q_cvs = [(3, 0.9)], options...)))
+            for given in ((; loss_function = :rmse), (; loss_function = :log_density), (; heteroskedastic = true), (; heteroskedastic_cvs = [false, true]))
+                @test occursin("for regression", message(() -> bart_machine_cv(X, y; given..., options...)))
+            end
+        end
         @test_throws InterruptException bart_machine_cv(X, y; grid..., progress = _ -> false, options...)
         @test_throws DomainError bart_machine_cv(X, y; grid..., progress = share -> sqrt(-share - 1), options...)
         # the folds given are the folds used

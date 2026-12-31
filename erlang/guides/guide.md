@@ -15,7 +15,7 @@ This application is a NIF over the C++ engine of the R package [bartMachine](htt
 
 ## Installing
 
-`{deps, [bartmachine]}.` in `rebar.config`, or `{:bartmachine, "~> 2.3"}` in `mix.exs`. The build compiles the engine with `make` and a C++17
+`{deps, [bartmachine]}.` in `rebar.config`, or `{:bartmachine, "~> 2.4"}` in `mix.exs`. The build compiles the engine with `make` and a C++17
 compiler, which takes a few minutes. Erlang/OTP 27 or later.
 
 ## Data
@@ -233,6 +233,24 @@ There are `plot_check_assumption_error_normality/1`, `plot_check_assumption_homo
 `plot_sigsqs_histogram/2`, `plot_investigate_var_importance/2`, `plot_interaction_investigator/2`,
 `plot_rmse_by_num_trees/1`, `plot_cov_importance_test/2` and `plot_var_selection_by_permute/2`. In Livebook, `Kino.Image.new(png, :png)` shows a figure.
 
+## Is the model any good? The checks
+
+The checks of R's bartMachine 2.4 say whether a model can be trusted beyond its errors. Each takes the model, the data that it was fitted to, and a map of options:
+`check_calibration/3` (are the prediction intervals, or the probabilities, right?), `log_predictive_density/3` (which of several models of the same data predicts
+best?), `check_posterior_predictive/3` (do simulated responses look like the real ones?), `check_systematic_error_regions/3` (where does the model err in one
+direction?), `check_extrapolation/4` (which new rows are unlike the training data?), `check_survival_predictions/3` and `check_causal_assumptions/3`.
+
+```erlang
+{ok, Calibration} = bartmachine:check_calibration(Model, X, #{k_folds => 3, seed => 1}),   % each fold is predicted by a model of the others
+bartmachine:print(Calibration),                                                            % what R prints; a small p-value speaks against the calibration
+#{table := #{p_value := _}, coverage := #{level := _}, figure := _} = Calibration,         % tables are maps of columns
+Statistics = [mean, {largest, fun lists:max/1}],                                           % R's, and a function of your own
+{ok, Simulated} = bartmachine:check_posterior_predictive(Model, X, #{statistics => Statistics, num_draws => 100, seed => 1}),
+#{table := #{statistic := [<<"mean">>, <<"largest">>]}} = Simulated.
+```
+
+With the options `new_data` and `new_y` the checks are of new data, and the training data may be `undefined`, as for a model from a file, which has none.
+
 ## Saving, and sharing with other languages
 
 ```erlang
@@ -248,11 +266,12 @@ binary. The file has the names of the two classes of a classification model. Two
 bartMachine 2.2, for programs that read only that, without names of classes (give them to `set_classes/3` after loading). `bart_machine_load/1` reads all of them, and a model file of any kind, the models of the next two
 sections included, and `kind_of/1` names the kind of a binary.
 
-## Causal effects, survival and hurdle models
+## Causal effects, survival, hurdle models and counts
 
-The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
-`bart_machine_hurdle()` are built from the same forests: `bart_machine_causal/4`, `bart_machine_survival/4`, `bart_machine_competing_risks/4`, `bart_machine_recurrent/4` and
-`bart_machine_hurdle/3`. Each takes the covariates as a table, its responses and one map of options: those of `default_options/0` for every forest it builds
+The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`,
+`bart_machine_hurdle()` and `bart_machine_count()` are built from the same forests: `bart_machine_causal/4`, `bart_machine_survival/4`, `bart_machine_competing_risks/4`, `bart_machine_recurrent/4`,
+`bart_machine_hurdle/3` and `bart_machine_count/3` (Poisson or negative binomial counts with exposures: `#{family => negative_binomial, exposure => Years}`, and
+`predict(Model, New, #{exposure => 10})` for a new count over 10 years). Each takes the covariates as a table, its responses and one map of options: those of `default_options/0` for every forest it builds
 and those of `default_wrapper_options/0` for its own. Results are maps from R's names to lists (a matrix is a list of rows). The test
 `bartmachine_guide_tests:models_test_/0` runs this code.
 
@@ -288,7 +307,7 @@ schedulers and end when the caller dies, as every fit does.
 ## Three or more classes
 
 `bart_machine/3` with more than two classes gives a multiclass model, as R's `bartMachine()` does: the multinomial probit with independent utilities unless
-the option `multiclass_method` says otherwise (`probit`, `sequential`; see `default_multiclass_options/0` and `bart_machine_multiclass/3`). The file holds the class
+the option `multiclass_method` says otherwise (`probit`, `logit`, `sequential`; see `default_multiclass_options/0` and `bart_machine_multiclass/3`). The file holds the class
 labels.
 
 ```erlang

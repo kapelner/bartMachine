@@ -42,6 +42,7 @@ endif()
 file(GLOB CORE_SOURCES CONFIGURE_DEPENDS ${BART_SRC}/bart_*.cpp)
 add_library(core STATIC ${CORE_SOURCES})
 target_link_libraries(core PUBLIC settings ${CMAKE_DL_LIBS})  # dlopen: bart_gpu.cpp
+find_package(Threads REQUIRED)  # bart_background.h, in a test only
 
 # the C interface, from its own directory
 set(BART_CORE_TARGET core)
@@ -59,9 +60,9 @@ target_link_libraries(bench_kernels PRIVATE core)
 add_library(catch2 STATIC third_party/catch2/catch_amalgamated.cpp)
 target_include_directories(catch2 SYSTEM PUBLIC third_party/catch2)
 include(CTest)
-foreach(test math elementary rng kernels data forest chain model refits search preprocess summaries diagnostics wrappers augment quantile dpm model_file multinomial kinds heteroskedasticity independence ordinal log_linear soft)
+foreach(test math elementary rng kernels data forest chain model refits search preprocess summaries diagnostics wrappers augment quantile dpm model_file multinomial kinds heteroskedasticity independence ordinal log_linear soft checks_of_models background)
   add_executable(test_${test} test_${test}.cpp)
-  target_link_libraries(test_${test} PRIVATE core catch2)
+  target_link_libraries(test_${test} PRIVATE core catch2 Threads::Threads)
   target_compile_definitions(test_${test} PRIVATE BART_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")
   add_test(NAME ${test} COMMAND test_${test})
   # the OpenMP library is not instrumented, so what it does inside looks like races to ThreadSanitizer; races in the engine are
@@ -123,6 +124,15 @@ if(UNIX)
   target_link_libraries(test_c_nodes PRIVATE m)
 endif()
 add_test(NAME c_nodes COMMAND test_c_nodes ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+# models built in the background through the C interface
+add_executable(test_c_background test_c_background.c)
+set_target_properties(test_c_background PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF LINKER_LANGUAGE CXX)
+target_compile_options(test_c_background PRIVATE -Wall -Wextra -pedantic)
+target_link_libraries(test_c_background PRIVATE bart)
+if(UNIX)
+  target_link_libraries(test_c_background PRIVATE m)
+endif()
+add_test(NAME c_background COMMAND test_c_background)
 # every figure of the plots, drawn to files (also a test that each can be made)
 add_executable(plot_gallery plot_gallery.c)
 set_target_properties(plot_gallery PROPERTIES C_STANDARD 99 C_EXTENSIONS OFF LINKER_LANGUAGE CXX)
@@ -132,7 +142,7 @@ if(UNIX)
 endif()
 add_test(NAME plot_gallery COMMAND plot_gallery ${CMAKE_CURRENT_BINARY_DIR})
 # OpenMP's runtime is not instrumented: without this, ThreadSanitizer reports its internal mutexes as races (every C test that fits with threads)
-set_tests_properties(c_interface c_wrappers c_convergence c_nodes PROPERTIES ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=1")
+set_tests_properties(c_interface c_wrappers c_convergence c_nodes c_background PROPERTIES ENVIRONMENT "TSAN_OPTIONS=ignore_noninstrumented_modules=1")
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND AND NOT BART_SANITIZE)  # a sanitized library cannot be loaded by an ordinary Python
   add_test(NAME python COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_from_python.py $<TARGET_FILE:bart>)
@@ -144,12 +154,27 @@ if(Python3_FOUND AND NOT BART_SANITIZE)  # a sanitized library cannot be loaded 
   # the assumptions about the noise, the list of summary(), tidy() and glance(), against bindings/reference/checks
   add_test(NAME checks COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_checks.py $<TARGET_FILE:bart>
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # the checks of fitted models (calibration, replicated data, survival, causal assumptions, error regions, extrapolation), against bindings/reference/diagnostics
+  add_test(NAME checks_of_models_in_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_model_checks.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
   # linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise and Bayesian causal forests, against bindings/reference/extended
   add_test(NAME extended COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_extended.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # quantile models, against bindings/reference/quantile
+  add_test(NAME quantile_in_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_quantile.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # nonparametric errors, against bindings/reference/dpm
+  add_test(NAME nonparametric_errors COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_nonparametric_errors.py $<TARGET_FILE:bart>
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
   # the pictures of the trees (print_tree_illustrations), against bindings/reference/illustrations
   add_test(NAME illustrations COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_illustrations.py $<TARGET_FILE:bart>
            ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # counts and multinomial logistic classification with log-linear BART, against bindings/reference/log_linear
+  add_test(NAME log_linear_in_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_log_linear.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
+  # quantile, nonparametric errors, counts and multinomial logit together: what excludes what, and the default of k
+  add_test(NAME combinations COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_combinations.py $<TARGET_FILE:bart>
+    ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)
   # cross-validation, tests, importance, selection and partial dependence of ordinal models, against bindings/reference/ordinal
   add_test(NAME ordinal_in_c COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/test_ordinal.py $<TARGET_FILE:bart>
     ${CMAKE_CURRENT_SOURCE_DIR}/../bindings/reference)

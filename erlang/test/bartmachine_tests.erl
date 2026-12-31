@@ -165,7 +165,7 @@ message({error, {invalid, Message}}) -> Message.
 has(Result, Part) -> ?assertNotEqual(nomatch, binary:match(message(Result), Part)).
 
 defaults_test() ->
-    #{num_trees := 50, k := 2.0, alpha := 0.95, seed := undefined, sig_sq_est := undefined, s_sq_y := ols, num_threads := Threads} = bartmachine:default_options(),
+    #{num_trees := 50, k := undefined, alpha := 0.95, seed := undefined, sig_sq_est := undefined, s_sq_y := ols, num_threads := Threads} = bartmachine:default_options(),
     ?assert(Threads >= 1),
     ?assert(length(binary:split(bartmachine:engine_version(), <<".">>, [global])) >= 3).
 

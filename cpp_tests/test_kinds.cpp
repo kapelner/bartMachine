@@ -150,6 +150,21 @@ TEST_CASE("models with additions read back from the model file to the same bytes
   s.forests.emplace_back("model", stored(spec, m.result, m.result.forest, d.p, false));
   bart::store_augmented_fit(m.fit, s);
   CHECK_THROWS(bart::serialize_model(s));
+  // its prior is stored where it is not the default, and only of such a model
+  s.forests.emplace_back("variance", stored(spec, m.result, m.result.second_forest, d.p, true));
+  s.numbers["variance_prior_sd"] = {0.5};
+  CHECK(reread(s).numbers.at("variance_prior_sd") == std::vector<double>{0.5});
+  s.numbers["variance_prior_sd"] = {0};
+  CHECK_THROWS(bart::serialize_model(s));
+  bart::StoredModel plain;
+  plain.kind = cases[0].kind;
+  const bart::AugmentedModel linear = bart::build_augmented_model(spec, cases[0].a, x, d.y, nullptr, 1, nullptr);
+  plain.columns = COLUMNS;
+  plain.forests.emplace_back("model", stored(spec, linear.result, linear.result.forest, d.p, false));
+  bart::store_augmented_fit(linear.fit, plain);
+  CHECK_NOTHROW(bart::serialize_model(plain));
+  plain.numbers["variance_prior_sd"] = {0.5};
+  CHECK_THROWS(bart::serialize_model(plain));
 }
 
 TEST_CASE("Bayesian causal forests: the file keeps both forests, and the causal summaries are those of mu and mu + b") {

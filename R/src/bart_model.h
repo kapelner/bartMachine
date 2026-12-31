@@ -8,6 +8,7 @@
 #include "bart_dpm.h"
 #include "bart_forest.h"
 
+#include <algorithm>
 #include <atomic>
 #include <functional>
 
@@ -23,6 +24,8 @@ class Job {
   virtual bool advance() = 0;
   // How far it is, for messages
   virtual int progress() const { return 0; }
+  // For run_chains(): ends the chain that the job runs after this iteration, with at most num_kept samples, as Chain::end_at does
+  virtual void end_at(int iteration, int num_kept);
 };
 
 // Runs jobs 0, ..., num_jobs - 1, at most num_threads at a time. The threads stop together about every 0.1 seconds;
@@ -34,10 +37,16 @@ void run_jobs(int num_jobs, int num_threads, const std::string& noun,
               const std::function<std::unique_ptr<Job>(int)>& make_job,
               const std::function<void(const std::vector<int>&)>& between_slices, int jobs_per_thing = 1);
 
+// As run_jobs(), but all jobs advance together, even if there are more of them than threads: between_slices is called when they all have the same progress
+// or are done, or after about 0.1 seconds, when they are on their way to the next common progress.
+void run_jobs_in_step(int num_jobs, int num_threads, const std::string& noun, const std::function<std::unique_ptr<Job>(int)>& make_job,
+                      const std::function<void(const std::vector<int>&)>& between_slices, int jobs_per_thing = 1);
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Models
 
 struct Augmentation;  // bart_augment.h
+class Watch;          // bart_watch.h
 
 struct ModelSpec {
   Settings settings;
@@ -46,6 +55,7 @@ struct ModelSpec {
   bool has_seed = false;
   std::int32_t seed = 0;
   std::shared_ptr<const Augmentation> augmentation;  // the additions to the sampler (bart_augment.h); null: none
+  std::shared_ptr<Watch> watch;  // shows the draws to other threads while build_model() makes them, of this one model only; null: nobody looks
 
   // every chain runs num_iterations() iterations and keeps samples_per_chain() samples (the last chain perhaps fewer)
   int samples_per_chain() const { return (num_samples - 1) / num_chains + 1; }
@@ -54,6 +64,38 @@ struct ModelSpec {
   // the iteration of kept sample j of a chain
   int kept_iteration(int j) const { return settings.num_burn_in + (j + 1) * settings.thin - 1; }
 };
+
+// Where the chains of a model end that is stopped early (see build_model)
+struct EarlyEnd {
+  std::vector<int> ends;    // the last iteration of every chain, 0 for those left out
+  std::vector<int> chains;  // the others, in their order
+  int num_kept = 0;         // the samples of each (the last perhaps has fewer)
+  ModelSpec built;          // of the model as it will be; num_samples 0: no chain was past its burn-in
+};
+// iterations: how many each chain has completed (-1: not started)
+EarlyEnd early_end(const ModelSpec& spec, const std::vector<int>& iterations);
+
+// Runs the chains of a model, jobs with end_at(), and ends them early once stop (which may be null) is true. The result says which chains count: all of
+// them if nobody stopped them. What a chain has beyond the iterations of result.built is to be ignored. several_forests: a chain updates several forests in turn,
+// so that some of them can be past the iteration that it is in, with one more kept sample; the end is then late enough for them.
+EarlyEnd run_chains(const ModelSpec& spec, int num_threads, const std::function<std::unique_ptr<Job>(int)>& make_chain,
+                    const std::function<void(const std::vector<int>&)>& between_slices, const std::atomic<bool>* stop, bool several_forests = false);
+
+// built, unless it is null, becomes what was asked for with the num_chains and num_samples that the model has
+void tell_built(ModelSpec* built, const ModelSpec& asked_for, const EarlyEnd& end);
+
+// The first rows of a column-major matrix: what a stopped chain has by iteration, without the iterations it did not do
+template <class T>
+void keep_rows(std::vector<T>& values, std::size_t rows, std::size_t num_columns = 1) {
+  const std::size_t all = values.size() / num_columns;
+  if (rows >= all) {
+    return;
+  }
+  for (std::size_t j = 1; j < num_columns; j++) {
+    std::copy_n(values.begin() + static_cast<std::ptrdiff_t>(j * all), rows, values.begin() + static_cast<std::ptrdiff_t>(j * rows));
+  }
+  values.resize(rows * num_columns);
+}
 
 struct ModelResult {
   ForestArrays forest;
@@ -73,9 +115,14 @@ struct ModelResult {
   ForestView view(const ModelSpec& spec, int p) const;
 };
 
-// Builds a model, its chains in parallel
+// Builds a model, its chains in parallel.
+// Once stop is true, the chains end early, after the same number of kept samples m each, and the last ones that are less than half as far as the furthest one are
+// left out: the model is then the one that these chains give with m kept samples each. m is the smallest number that no chain is past, so those behind
+// first catch up. built, if given, becomes spec with the num_chains and num_samples that the model has; num_samples is 0, and the result empty, if
+// no chain was past its burn-in.
 ModelResult build_model(const ModelSpec& spec, std::shared_ptr<const Predictors> x, std::vector<double> y, bool in_sample,
-                        int num_threads, const std::function<void(const std::vector<int>&)>& between_slices);
+                        int num_threads, const std::function<void(const std::vector<int>&)>& between_slices,
+                        const std::atomic<bool>* stop = nullptr, ModelSpec* built = nullptr);
 
 class LeastSquares;
 
@@ -121,6 +168,13 @@ struct Build {
 // those that have started are completed, so all before them are done too.
 void run_builds(int num_builds, int num_chains, int num_threads, const std::string& noun, const std::function<Build(int)>& plan,
                 const std::function<void(int)>& between_slices, const std::atomic<bool>* stop = nullptr);
+
+// Builds models that belong together, as the draws of all are combined: the same num_chains, num_samples, burn-in and thin. Their chains advance
+// together, so that once stop is true all models end with the same number of samples of every chain (no chain is left out), each of them the model that a
+// shorter run gives; built becomes the first one's spec with that num_samples (0: they were in their burn-in, and the results are empty). Else the
+// results are those of build_model(). between_slices gets the iterations of the chains of the first model, then of the second, ...
+std::vector<ModelResult> build_together(std::vector<Build> builds, int num_threads, const std::string& noun,
+                                        const std::function<void(const std::vector<int>&)>& between_slices, const std::atomic<bool>* stop, ModelSpec* built);
 
 // The seeds of build b of a run: one for its own draws (permutations, rows held out), one for its model. They come from the
 // model's seed, if it has one, so the results do not depend on the number of threads.

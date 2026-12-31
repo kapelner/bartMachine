@@ -57,18 +57,20 @@ pip install ./python
 | `split_probabilities`, `split_concentrations` | the split probabilities of the sparse prior and the draws of their concentration |
 | `summary()`, `print(model)` | R's `summary()` / `print()` of a model, line for line (`repr` stays one line) |
 | `regression_errors`, `classification_errors`, `predict_bart_machine_arr`, `bart_machine_arr` | R's errors, the average of several models, R's `bartMachineArr` |
+| `wait=False` of the functions that fit, `BartMachineBuild` with `bart_machine_progress`, `bart_machine_stop`, `bart_machine_wait` | models built in the background (below) |
 | `bart_machine_cv` | R's `bartMachineCV()`: the model with the best hyperparameters, over a grid or by a random, halving or Bayesian search |
 | `var_selection_by_permute_cv` | which rule of variable selection predicts best, and what it selects |
 | `k_fold_cv`, `cov_importance_test` (with `stop_alpha`), `linearity_test`, `var_selection_by_permute`, `investigate_var_importance`, `interaction_investigator`, `rmse_by_num_trees` | many models |
 | `bart_machine_convergence_diagnostics` | the diagnostics of the chains, printed as R prints it |
 | `check_assumption_homoskedasticity`, `check_assumption_independence`, `check_assumption_error_normality` | R's `check_assumption_*()`: tests of the assumptions about the noise; the first and the last also draw R's plot (`plot=False`: not) |
+| `check_calibration`, `log_predictive_density`, `check_posterior_predictive`, `check_survival_predictions`, `check_causal_assumptions`, `check_systematic_error_regions`, `check_extrapolation` | R's checks of fitted models, methods of every kind of model: tables, R's text (`print`) and R's plots, in a `ModelCheck` |
 | `summary_values`, `tidy`, `glance`, `CausalModel.tidy`, `CausalModel.augment`, `bart_machine_build_info` | the numbers of R's `summary()`, and R's `tidy()`, `glance()`, `augment()` |
 | `leaves`, `node_prediction_training_data_indices`, `get_projection_weights`, `extract_raw_node_data`, `dummify_data`, `ols_residuals` | the nodes of the trees and the data the trees see (R's functions of these names) |
 | `plot_...` methods, `bartmachine.plots`, `Figure` | the plots of the R package, with matplotlib or as PNG files without it |
 | `print_tree_illustrations=True` of the functions that fit | the trees of the new model as PNG files in the working directory, one per posterior sample |
 | `bartmachine.sklearn.BartRegressor`, `BartClassifier` | estimators for scikit-learn |
 | `bart_machine_multiclass`, `MulticlassModel` | three or more classes (`bart_machine` makes one when y has more than two) |
-| `bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` | the models built on the fits (below) |
+| `bart_machine_causal`, `bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle`, `bart_machine_count` | the models built on the fits (below) |
 | `bart_machine_extended`, `bart_machine_ordinal`, `ExtendedModel` | a linear part, random intercepts, censored and ordinal responses, noise that varies (below; `bart_machine` makes them too) |
 | `bart_machine_bcf`, `BcfModel` | Bayesian causal forests, R's `bart_machine_bcf()` (below) |
 
@@ -83,11 +85,27 @@ Ctrl+C stops every long call, models can be pickled, and the package has type hi
 at every point of a grid: the out-of-fold predictions, their errors under R's names, the folds and the best point.
 
 ```python
-cv = bartmachine.bart_machine_cv(X, y, k_cvs=[2, 3, 5], num_trees_cvs=[50, 200], seed=1, num_chains=4)   # also nu_q_cvs, alpha_cvs, num_cuts_cvs
+cv = bartmachine.bart_machine_cv(X, y, k_cvs=[2, 3, 5], num_trees_cvs=[50, 200], seed=1, num_chains=4)   # also nu_q_cvs, alpha_cvs, num_cuts_cvs, sample_k_cvs, sparse_cvs, heteroskedastic_cvs
 cv.model.predict(X_new)                                                    # a model like any other
 pd.DataFrame(cv.cv_stats)                                                  # the settings tried, best first
 bartmachine.bart_machine_cv(X, y, search="halving", search_budget=8, seed=1).cv_trials   # or "random", "bayesopt": a search between the values
 ```
+
+### Building in the background
+
+With `wait=False`, `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` return a `BartMachineBuild` at once and the chains run in the background, on threads of the
+engine, while Python is free. Its `bart_machine_wait` returns the model, which with a `seed` is the one that `wait=True` gives.
+
+```python
+build = bartmachine.bart_machine(X, y, num_samples=100_000, seed=1, num_chains=4, wait=False)
+build.bart_machine_progress().progress                                     # also iterations, num_samples_completed, time_remaining_estimate; print(build)
+build.bart_machine_stop()                                                  # enough: use the draws that there are
+model = build.bart_machine_wait()
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its `num_samples` and chains gives. Stopped in the burn-in, it has
+none, and `bart_machine_wait` raises. A build ends when nothing refers to it any more. Not for three or more unordered classes, cross-validation, causal forests and the models
+built on the fits. Unlike a stop, a `progress` function that returns `False` gives a fit up.
 
 ### Messages
 
@@ -99,7 +117,7 @@ Of the next sections, only the models of more than two classes print something w
 ### More than two classes
 
 A response with three or more classes makes a `MulticlassModel`, as R's `bartMachine()` does: `multiclass_method` `"probit_independent"` (the default),
-`"sequential"` (with `class_order`) or `"probit"` (with `reference_class`). `predict` gives rows x classes of probabilities, `bart_machine_get_posterior` and
+`"sequential"` (with `class_order`), `"probit"` (with `reference_class`) or `"logit"` (multinomial logistic regression, Murray 2021). `predict` gives rows x classes of probabilities, `bart_machine_get_posterior` and
 `calc_credible_intervals` their draws and intervals, `predict_class` the most probable class. The file holds the labels of the classes. `investigate_var_importance()`
 is the share of every feature in the splits of each forest, `pd_plot` gives and draws the probability of every class along a
 feature, and `cov_importance_test` takes such a response too (its fits are Brier scores).
@@ -113,10 +131,10 @@ model.pd_plot(X, "x1", [0.1, 0.5, 0.9])                      # a panel per class
 bartmachine.cov_importance_test(X, species, "x1", num_permutations=20, seed=1).p_value
 ```
 
-### Causal effects, survival, recurrent events and hurdle models
+### Causal effects, survival, recurrent events, hurdle models and counts
 
-The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
-`bart_machine_hurdle()`, computed by the same engine: the files they save are those of R's `bart_machine_save()`, in both directions. Each takes
+The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`,
+`bart_machine_hurdle()` and `bart_machine_count()`, computed by the same engine: the files they save are those of R's `bart_machine_save()`, in both directions. Each takes
 the covariates as `bart_machine` does, every option of `bart_machine` and options of its own; results are dicts of NumPy arrays under R's names.
 
 ```python
@@ -130,6 +148,9 @@ survival.bart_machine_hazard_ratio(X_new.assign(dose=1), X_new.assign(dose=0))["
 
 hurdle = bartmachine.bart_machine_hurdle(X, amount, seed=1, num_chains=4)
 hurdle.bart_machine_save("hurdle.bart"); bartmachine.bart_machine_load("hurdle.bart").predict(X_new)["prob_zero"]
+
+counts = bartmachine.bart_machine_count(X, claims, exposure=years, family="negative_binomial", seed=1, num_chains=4)
+counts.predict(X_new, exposure=10)                                         # mean, lower, upper, pi_lower, pi_upper, prob_zero of a new count
 ```
 
 `bart_machine_competing_risks` takes event codes 1, 2, ... (0: censored); `bart_machine_recurrent(X, event_times, end_time)` takes each subject's event times. No
@@ -162,6 +183,27 @@ models. They compare models by the ranked probability score, `loss_function="rps
 
 `model.bart_machine_convergence_diagnostics(X)` checks the chains as R does, f(x) with the linear part and the intercepts. `model.trees` is the forest as a `BartMachine`, for what is
 asked about trees (split counts, inclusion proportions).
+
+### A quantile instead of the mean
+
+`quantile=0.9` models the 0.9 quantile of y instead of its mean (quantile BART), alone or with `linear_covariates` and `random_intercepts`; `k` is then 5 unless you give it. There
+are credible but no prediction intervals: for an interval of a new y, fit a model for each end. `bart_predict_for_test_data` and `k_fold_cv` give the check loss.
+
+```python
+model = bartmachine.bart_machine(X, y, quantile=0.9, seed=1, num_chains=4)
+model.predict(X_new)                                                       # mean: the quantile; lower, upper
+```
+
+### Errors that are not normal
+
+`nonparametric_errors=True` models the errors of a regression by a Dirichlet-process mixture of normals, so they may be skewed, have several modes or heavy tails, with
+the same distribution at every x. The prediction intervals are those of the mixture. It goes with `linear_covariates` only; `error_prior` sets R's parts of the prior.
+
+```python
+model = bartmachine.bart_machine(X, y, nonparametric_errors=True, seed=1, num_chains=4)  # error_prior={"nu": 3, "q": 0.9}
+model.predict(X_new)                                                       # mean: E(y | x); prediction_lower, prediction_upper
+errors = model.get_error_density()                                         # grid, density, intervals, num_clusters, ...
+```
 
 ### Bayesian causal forests
 

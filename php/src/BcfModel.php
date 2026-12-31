@@ -16,6 +16,8 @@ use FFI\CData;
  */
 final class BcfModel
 {
+    use ModelChecks;
+
     private ?CData $model;
     private readonly FFI $ffi;
     /** ModelKind::Bcf */
@@ -195,6 +197,12 @@ final class BcfModel
     {
         $this->model = null; // it is the other object's
         throw new \LogicException('a model cannot be cloned: use unserialize(serialize($model))');
+    }
+
+    /** @return array{int, CData, ?list<string>} for ModelChecks: BART_OF_BCF of bart.h, the model and the labels by their codes */
+    private function checked(): array
+    {
+        return [4, $this->handle(), null];
     }
 
     private function handle(): CData

@@ -1,9 +1,9 @@
 # Changes
 
-## 2.3.1 (unreleased)
+## 2.4.0 (unreleased)
 
-The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor: a 2.3.x package
-holds the engine of 2.3 and gives the same results for a seed; the patch number is the package's own.
+The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor: a 2.4.x package
+holds the engine of 2.4 and gives the same results for a seed; the patch number is the package's own.
 
 It has models for regression and classification with every option of the engine, predictions, posterior draws, credible and prediction
 intervals, partial dependence, what is in a model (sigma^2, split and interaction counts, tree shapes, the record of the sampler, convergence),
@@ -15,6 +15,28 @@ engine is compiled a file per source (`vendor_engine.py`), as two of its sources
 
 Added since the first draft:
 
+- Models built in the background, R's `bartMachine(wait = FALSE)`: `BartMachineNoWait`, `BartMachineExtendedNoWait` and `BartMachineOrdinalNoWait` return a `BartMachineBuild` at
+  once. Its `BartMachineProgress` tells how far it is, `BartMachineStop` ends it early with the draws that there are, and `BartMachineWait` returns the model.
+- R's checks of fitted models: `CheckCalibration`, `LogPredictiveDensity`, `CheckPosteriorPredictive` (with functions of yours, `Statistic`), `CheckSurvivalPredictions`,
+  `CheckCausalAssumptions`, `CheckSystematicErrorRegions` and `CheckExtrapolation`, methods of the kinds of model that each is for, with a struct of options each
+  (`DefaultCalibrationOptions`, ...). The results have R's tables, print as R prints them (`Text(digits)` for other digits) and have R's figures, which
+  `PlotCheckCalibration` and its relatives draw again.
+- Quantile BART, as in R: the option `Quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
+  covariates and random intercepts. `K` is then 5 unless it is given. The errors, also of `BartPredictForTestData` and `KFoldCv`, are the check loss, the pseudo-R^1 and the share of
+  the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.
+- Cross-validation of the noise of a regression, as R's `loss_function = "log_density"` and `heteroskedastic_cvs`: `RMSELoss` and `LogDensityLoss` (minus the mean log
+  predictive density of the held-out responses; `LogDensity` and `PointwiseLogDensity` of `CrossValidation`), `HeteroskedasticCVs`, `Heteroskedastic` and `NumVarianceTrees` of
+  `CVOptions`, and `KFoldCvExtended`. A heteroskedastic model that `BartMachineCV` chooses is `CVFit.Extended`, and `CVFit.Model` is then nil.
+- `VariancePriorSD` of `ExtendedOptions` and `CVOptions`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
+- `K` in the default options is now NaN, "not given": the engine then takes 2, or 5 with a quantile, so models without one are the same as before. Code that reads it as a number has to
+  allow for that.
+- `Options.NonparametricErrors` and `Options.ErrorPrior`, as in R: the errors of a regression are a Dirichlet-process mixture of normals instead of normal, for
+  `BartMachineExtended`. The prediction intervals of the `ExtendedModel` (`HasNonparametricErrors`) are those of the mixture, `GetErrorDensity` gives its density, and its
+  file has a kind of its own (38, `KindNonparametricErrors`).
+- `BartMachineCount` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `Logit`: multinomial logistic
+  regression. Model files of both, as R's.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `Summary(HeldOutData{...})` and `SummaryValues(..., HeldOutData{...})`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.

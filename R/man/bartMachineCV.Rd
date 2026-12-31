@@ -26,7 +26,10 @@ bartMachineCV(
   search_budget = NULL,
   cv_chain_share = 1,
   share_models = TRUE,
-  num_cuts_cvs = list(NULL)
+  num_cuts_cvs = list(NULL),
+  sample_k_cvs = NULL,
+  sparse_cvs = NULL,
+  wait = TRUE
 )
 
 build_bart_machine_cv(
@@ -50,7 +53,11 @@ build_bart_machine_cv(
   search_budget = NULL,
   cv_chain_share = 1,
   share_models = TRUE,
-  num_cuts_cvs = list(NULL)
+  num_cuts_cvs = list(NULL),
+  sample_k_cvs = NULL,
+  sparse_cvs = NULL,
+  heteroskedastic_cvs = NULL,
+  wait = TRUE
 )
 }
 \arguments{
@@ -65,13 +72,14 @@ build_bart_machine_cv(
 \item{num_trees_cvs}{Vector of sizes for the sum-of-trees models to cross-validate over.}
 
 \item{k_cvs}{Vector of choices for the hyperparameter \code{k} to cross-validate over. If \code{NULL} (the default), then it is \code{c(2, 3, 5)} for regression and \code{c(0.5, 1, 2)} for classification: for classification, \code{k} smaller than the default 2 often gives a lower Brier score, and larger values rarely help.
-For regression the choice is by the out-of-fold RMSE of the posterior mean, which does not see the intervals:
+For regression the choice is by default by the out-of-fold RMSE of the posterior mean, which does not see the intervals:
 a large \code{k} (5) shrinks \eqn{f(x)} towards the mean and puts the rest into \eqn{\sigma}, so when it is
 chosen the credible intervals for \eqn{f(x)} can under-cover (about 0.90 instead of 0.95 in the package's
 simulations) while the prediction intervals for new \eqn{y} stay calibrated. The chosen \code{k} is in the
 returned model and its \code{cv_stats}; use \code{k_cvs = c(2, 3)} when intervals for \eqn{f(x)} matter.
 With \code{sample_k = TRUE} (passed on to \code{\link{bartMachine}}), \code{k} is not cross-validated unless \code{k_cvs} is given. Since version 2.3.0
-that is the default for classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}.}
+that is the default for binary classification, so there the grid of \code{k} is used only with \code{sample_k = FALSE} or a given \code{k_cvs}. Multiclass models
+keep \code{k} fixed by default, so theirs is always used.}
 
 \item{nu_q_cvs}{Only for regression. List of vectors containing (\code{nu}, \code{q}) ordered pair choices to cross-validate over. If \code{NULL}, then it defaults to the three values \code{list(c(3, 0.9), c(3, 0.99), c(10, 0.75))}.}
 
@@ -83,12 +91,13 @@ that is the default for classification, so there the grid of \code{k} is used on
 
 \item{verbose}{Prints information about progress of the algorithm to the screen. The default is \code{getOption("bartMachine.verbose", TRUE)}, so \code{options(bartMachine.verbose = FALSE)} silences it for the session (see Quiet mode in \code{\link{bartMachine}}).}
 
-\item{loss_function}{Only for classification: the out-of-fold loss minimized to choose the hyperparameters. One of
+\item{loss_function}{The out-of-fold loss minimized to choose the hyperparameters. For regression \code{"rmse"} (the default) or \code{"log_density"}, minus the
+mean log predictive density of the held-out responses; see the section on the log density. For classification one of
 \code{"Brier"} (the default; the Brier score, the mean squared error of the predicted probabilities),
 \code{"Log"} (the log loss, the mean negative log-likelihood of the observed classes) or \code{"misclassification"}
 (the misclassification rate at \code{prob_rule_class}, as in versions before 1.4.5). Brier and log loss score the
 predicted probabilities themselves and rarely tie, while the misclassification rate ignores how far the probabilities
-are from the threshold. Regression always uses the out-of-fold RMSE. For ordinal models (an ordered factor with three or more levels) there
+are from the threshold. For regression these three count as not given. For ordinal models (an ordered factor with three or more levels) there
 is also \code{"RPS"}, the ranked probability score (Epstein 1969), which is their default when \code{loss_function} is not given: the sum over the cutpoints of the Brier scores
 of \eqn{P(y \le k)}{P(y <= k)}. It is a proper score that counts a probability more the farther its level is from the one observed, and with two
 levels it is the binary Brier score. \code{"Brier"} and \code{"Log"} are then the multiclass scores, which ignore the order.}
@@ -138,12 +147,33 @@ other data sets. As
 search with its whole \code{search_budget}) is run once per value, on the same folds. A tie in the out-of-fold error goes to the
 earlier value. If \code{num_cuts_cvs} is \code{NULL} or not given and \code{num_cuts} is given through \code{\dots}, that
 \code{num_cuts} is used by every model (as before \code{num_cuts_cvs} existed); giving both is an error.}
+
+\item{sample_k_cvs}{Optional: \code{c(FALSE, TRUE)} compares models whose \code{k} is drawn along with the trees (\code{sample_k = TRUE}, see \code{\link{bartMachine}})
+with those of the fixed values in \code{k_cvs}. A drawn \code{k} is one more setting for each combination of the others, not one per value of \code{k_cvs}, as
+\code{k} is then only where the draws start (2). Default is \code{NULL}: \code{sample_k} is not cross-validated. One value is the same as giving \code{sample_k}
+through \code{\dots}; giving both is an error. Not for multiclass models.}
+
+\item{sparse_cvs}{Optional: \code{c(TRUE, FALSE)} compares models with and without the sparse prior on the split probabilities (\code{sparse}, see
+\code{\link{bartMachine}}), which doubles the grid. Default is \code{NULL}: every model has the default of \code{sparse}, or the one given through \code{\dots};
+giving both is an error. As with \code{num_cuts_cvs}, a \code{search} is run with its whole budget for each combination of \code{num_cuts}, \code{sample_k} and
+\code{sparse}, and a tie goes to the earlier value. Not for multiclass models.}
+
+\item{wait}{If \code{FALSE}, the function returns at once, and the cross-validation and then the model with the best setting run in the background: see
+\code{\link{bart_machine_progress}}.}
+
+\item{heteroskedastic_cvs}{Only for regression, and optional: \code{c(FALSE, TRUE)} compares models with a constant variance of the noise with those of
+\code{heteroskedastic = TRUE} (see \code{\link{bartMachine}}), whose variance depends on the predictors. The latter have no prior on \eqn{\sigma^2}, so they are tried
+with the first pair of \code{nu_q_cvs} only, and the values in \code{cv_stats} mean nothing for them. If \code{loss_function} is not given it is then
+\code{"log_density"}, as the RMSE cannot tell whether the variance is modelled well. Default is \code{NULL}: \code{heteroskedastic} is not cross-validated. One value is
+the same as giving \code{heteroskedastic} through \code{\dots}; giving both is an error. \code{num_variance_trees} and \code{variance_prior_sd} in \code{\dots} are used by
+the heteroskedastic models.}
 }
 \value{
 Returns an object of class ``bartMachine'' with the set of hyperparameters chosen via cross-validation. We also return a matrix ``cv_stats''
-which contains the out-of-sample error (RMSE for regression, the \code{loss_function} for classification) for each hyperparameter set tried
+which contains the out-of-sample error (the RMSE or the negated log density for regression, the \code{loss_function} for classification) for each hyperparameter set tried
 (its column \code{alpha} is the tree prior's \code{alpha} of that set; when \code{num_cuts_cvs} is not the default, a last column
-\code{num_cuts} gives the set's \code{num_cuts}, \code{NA} for the nodes' distinct values; \code{cv_trials} then has it too),
+\code{num_cuts} gives the set's \code{num_cuts}, \code{NA} for the nodes' distinct values, and with two values of \code{sample_k_cvs}, \code{sparse_cvs} or \code{heteroskedastic_cvs}
+columns \code{sample_k}, \code{sparse} and \code{heteroskedastic}, 1 or 0, follow; \code{cv_trials} then has them too),
 ``cv_trials'' (for a \code{search} other than \code{"grid"} only), a data frame with every trial in the order in which they were made: the hyperparameters, the
 \code{share} of the chain length that was used, the error and the round,
 ``cv_loss_function'' which names that error, and ``folds'' which gives the fold in which each observation fell across the k-folds.
@@ -164,6 +194,24 @@ defaults of \code{\link{bartMachine}}, without cross-validation, it was 8.8\% an
 gained at most 0.3 points, and no other grid of the same size did better on problems that were not used to choose it. What limits the
 choice is the noise of the out-of-fold error: for regression, two splits of one data set chose the same point in 17\% of the cases.
 For classification, \code{k} above 2 made the credible intervals for \eqn{f(x)} too narrow; for regression see \code{k_cvs}.
+}
+
+\section{The log density as the loss}{
+
+The RMSE judges the predicted mean only. With \code{loss_function = "log_density"} a setting is judged by the mean of
+\eqn{\log p(y_i \mid x_i)}{log p(y_i | x_i)} over the observations, where \eqn{p} is the posterior predictive density of the model of the other folds, averaged over its draws. It
+rewards a predictive distribution that is neither too narrow nor too wide where the response turns out to be, so it also sees \code{nu}, \code{q} and whether the noise
+varies. It is the number of \code{\link{log_predictive_density}} for the same folds, seed and settings, but for pairs of \code{nu} and \code{q} that share
+models (\code{share_models}), and is always on the scale of \code{y}, also with \code{response_transform = "log"}. The larger the density the better, so \code{oos_error} in
+\code{cv_stats} is its negative, which can have any sign and changes by a constant with the units of \code{y}. \code{"\% diff with lowest"} therefore compares the exponentials
+of these numbers: 2 means that the best setting gives the held-out responses a density that is 2\% higher (as a geometric mean).
+It cannot see credible intervals for \eqn{f(x)} that are too narrow, for which see \code{k_cvs}: no score of \eqn{y} does.
+
+In a study on 29 simulated and real problems (\code{calibration/cv_log_density} in the package's repository) among models with a constant variance it chose no better ones than the
+RMSE. With \code{heteroskedastic_cvs = c(FALSE, TRUE)} it took the heteroskedastic model nearly always where the noise varied clearly and in 1\% of the cases where it was constant, and the
+prediction intervals covered better where the noise was high. The predicted mean can get worse or better: where a small group of rows has responses far from
+the rest, the heteroskedastic model can explain them by a large noise variance instead of a jump of the mean, and then gives them little weight. At the same settings its held-out RMSE was
+about 20\% to 25\% higher on 2 of 10 real data sets and 29\% lower on another: compare the RMSE of both kinds of model, for example with \code{\link{k_fold_cv}}, when the mean matters.
 }
 
 \section{Ordinal models}{

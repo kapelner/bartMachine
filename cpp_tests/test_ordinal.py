@@ -89,6 +89,11 @@ def compare(name, e):
     tuned("none", name + ".cv_random")
     cv.search, cv.search_budget, cv.loss, cv.cv_chain_share = 0, 0, 1, 0.5
     tuned("cv_more")
+    cv.loss, cv.cv_chain_share, cv.alpha_cvs, cv.num_cuts_cvs = 3, 1, None, None
+    cv.sparse_cvs, cv.num_sparse_cvs = array(i32, [1, 0]), 2
+    if name != "cloglog":
+        cv.sample_k_cvs, cv.num_sample_k_cvs = array(i32, [0, 1]), 2
+    tuned("cv_flags", name + ".cv_flags")
 
     def test(what, tested, num_permutations=5, stop_alpha=math.nan):
         stop, fit, p, done, permuted = i32(), f64(), f64(), i32(), (f64 * num_permutations)()

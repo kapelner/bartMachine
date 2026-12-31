@@ -63,11 +63,11 @@ assumes it ran cleanly there: 0 errors, 0 warnings, and every note explained in 
 
 ### The package and the sources of this file
 
-Notes for the maintainer. Package: `R/` in kapelner/bartMachine, version in `R/DESCRIPTION` (2.3.0 now; it is the one
+Notes for the maintainer. Package: `R/` in kapelner/bartMachine, version in `R/DESCRIPTION` (2.4.0 now; it is the one
 place the version is written, `scripts/sync_version.py` copies it). This is drawn from the repository's own release tools and
 `CONTRIBUTING.md`. CRAN's rules are summarized from its policies and its submission page, not re-read for this file: read
 <https://cran.r-project.org/web/packages/policies.html> and <https://cran.r-project.org/submit.html> before a submission. Open items of the
-release are in ROADMAP.md, "CRAN release of 2.3.0 or later".
+release are in ROADMAP.md, "CRAN release of 2.4.0".
 
 ### Before the run: the release commit
 

@@ -25,6 +25,51 @@ pub enum ResponseTransform {
     Log,
 }
 
+/// The prior of nonparametric errors (R's `error_prior`), a Dirichlet-process mixture of normals. A part that is `None` is not given and has the value of George et al. (2019).
+/// `nu` and `q` of the [`Options`] are not used with these errors.
+///
+/// ```
+/// use bartmachine::ErrorPrior;
+/// let prior = ErrorPrior::new().nu(3.0).q(0.9);
+/// assert_eq!((prior.nu, prior.max_clusters), (Some(3.0), None));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
+pub struct ErrorPrior {
+    /// The degrees of freedom of the prior of the variance of a cluster (10); above 2
+    pub nu: Option<f64>,
+    /// The probability that this variance is below the estimate of sigma^2 from the data (0.95)
+    pub q: Option<f64>,
+    /// The scale of the means of the clusters is the largest residual of the linear regression divided by this (10)
+    pub mean_scale: Option<f64>,
+    /// The prior of the concentration reaches up to the value with which about so many clusters are the most likely number (a tenth of the number of rows, rounded
+    /// down, at least 2)
+    pub max_clusters: Option<usize>,
+    /// The power of that prior (0.5)
+    pub power: Option<f64>,
+    /// A fixed concentration (not given: it is sampled)
+    pub concentration: Option<f64>,
+}
+
+macro_rules! parts {
+    ($($name:ident: $type:ty),* $(,)?) => {$(
+        #[doc = concat!("Gives [`", stringify!($name), "`](ErrorPrior#structfield.", stringify!($name), ").")]
+        #[must_use]
+        pub fn $name(mut self, $name: $type) -> Self {
+            self.$name = Some($name);
+            self
+        }
+    )*};
+}
+
+impl ErrorPrior {
+    /// None of the parts
+    pub fn new() -> Self {
+        ErrorPrior::default()
+    }
+    parts!(nu: f64, q: f64, mean_scale: f64, max_clusters: usize, power: f64, concentration: f64);
+}
+
 /// The settings of a model. The defaults are the engine's.
 ///
 /// The names are those of the R package bartMachine, [whose help](https://kapelner.github.io/bartMachine/reference/bartMachine.html) says more
@@ -51,8 +96,9 @@ pub struct Options {
     pub alpha: f64,
     /// See `alpha`.
     pub beta: f64,
-    /// How strongly the leaves are shrunk towards the middle: more for a larger `k`
-    pub k: f64,
+    /// How strongly the leaves are shrunk towards the middle: more for a larger `k`. `None`, the engine's default: 5 with a
+    /// [`quantile`](Options#structfield.quantile), else 2
+    pub k: Option<f64>,
     /// The quantile of the prior of the error variance at which its estimate lies (regression)
     pub q: f64,
     /// The degrees of freedom of the prior of the error variance (regression)
@@ -102,6 +148,16 @@ pub struct Options {
     /// needs none of its parts, [`bart_machine_extended_cv`](Options::bart_machine_extended_cv) and [`k_fold_cv`](Options::k_fold_cv), whose errors are on the
     /// scale of the response. All other functions refuse it: give them the logarithm as the response.
     pub response_transform: ResponseTransform,
+    /// A probability strictly between 0 and 1: a regression of that quantile of the response instead of its mean, such as 0.5 for the median (quantile BART); `None`:
+    /// the mean. For [`bart_machine_extended`](Options::bart_machine_extended), which then needs none of its parts, and [`k_fold_cv`](Options::k_fold_cv), whose errors are
+    /// then [`QuantileErrors`](crate::QuantileErrors). All other functions refuse it. Not to be confused with `q`.
+    pub quantile: Option<f64>,
+    /// R's `nonparametric_errors`: the errors of a regression are not assumed normal. Their distribution, the same at every x, is a Dirichlet-process mixture of normals,
+    /// estimated with the trees. For [`bart_machine_extended`](Options::bart_machine_extended), with linear covariates or without; all other functions refuse it. See
+    /// [`ExtendedModel::get_error_density`](crate::ExtendedModel::get_error_density).
+    pub nonparametric_errors: bool,
+    /// The prior of nonparametric errors, only with [`nonparametric_errors`](Options#structfield.nonparametric_errors)
+    pub error_prior: ErrorPrior,
     /// Print what R prints with `verbose = TRUE`: the messages of fitting a [`Model`](crate::Model) or a [`MulticlassModel`](crate::MulticlassModel)
     /// ([`Options::fit_messages`]) and of [`Options::bart_machine_cv`] to the standard output, and R's warnings to the standard error: when variables cannot be
     /// selected with so few permutations, and, by predictions of the models made with it, of features of new data that the training data did not have,
@@ -136,7 +192,7 @@ impl Options {
             num_samples: size(o.num_samples),
             alpha: o.alpha,
             beta: o.beta,
-            k: o.k,
+            k: Some(o.k).filter(|v| !v.is_nan()),
             q: o.q,
             nu: o.nu,
             mh_prob_steps: o.mh_prob_steps,
@@ -159,6 +215,9 @@ impl Options {
             num_threads: all_threads(),
             keep_leaf_y_avg: o.keep_leaf_y_avg != 0,
             response_transform: if o.response_transform == ffi::BART_TRANSFORM_LOG { ResponseTransform::Log } else { ResponseTransform::None },
+            quantile: Some(o.quantile).filter(|v| !v.is_nan()),
+            nonparametric_errors: o.nonparametric_errors != 0,
+            error_prior: ErrorPrior::default(),
             verbose: false,
             print_tree_illustrations: false,
         }
@@ -193,16 +252,28 @@ impl Options {
     }
 
     setters!(
-        num_trees: usize, num_burn_in: usize, num_samples: usize, alpha: f64, beta: f64, k: f64, q: f64, nu: f64, mh_prob_steps: [f64; 3],
+        num_trees: usize, num_burn_in: usize, num_samples: usize, alpha: f64, beta: f64, q: f64, nu: f64, mh_prob_steps: [f64; 3],
         num_chains: usize, thin: usize, num_cuts: usize, dispersed_starts: bool, change_any_node: bool,
         num_warm_start: usize, factor_orders: usize, use_missing_data: bool, missing_indicators: bool, s_sq_y: VarianceEstimate, num_threads: usize,
-        keep_leaf_y_avg: bool, response_transform: ResponseTransform, verbose: bool, print_tree_illustrations: bool,
+        keep_leaf_y_avg: bool, response_transform: ResponseTransform, nonparametric_errors: bool, error_prior: ErrorPrior, verbose: bool, print_tree_illustrations: bool,
     );
 
     /// Sets [`sig_sq_est`](Options#structfield.sig_sq_est).
     #[must_use]
     pub fn sig_sq_est(mut self, sig_sq_est: f64) -> Self {
         self.sig_sq_est = Some(sig_sq_est);
+        self
+    }
+    /// Sets [`k`](Options#structfield.k).
+    #[must_use]
+    pub fn k(mut self, k: f64) -> Self {
+        self.k = Some(k);
+        self
+    }
+    /// Sets [`quantile`](Options#structfield.quantile).
+    #[must_use]
+    pub fn quantile(mut self, quantile: f64) -> Self {
+        self.quantile = Some(quantile);
         self
     }
     /// Sets [`sample_k`](Options#structfield.sample_k) to `Some(sample_k)`.
@@ -266,7 +337,7 @@ impl<'o> RawOptions<'o> {
         c.num_samples = int("num_samples", o.num_samples)?;
         c.alpha = o.alpha;
         c.beta = o.beta;
-        c.k = o.k;
+        c.k = o.k.unwrap_or(f64::NAN);
         c.q = o.q;
         c.nu = o.nu;
         c.mh_prob_steps = o.mh_prob_steps;
@@ -301,6 +372,27 @@ impl<'o> RawOptions<'o> {
             ResponseTransform::None => ffi::BART_TRANSFORM_NONE,
             ResponseTransform::Log => ffi::BART_TRANSFORM_LOG,
         };
+        c.quantile = match o.quantile {
+            Some(v) if v.is_nan() => return invalid("quantile must be strictly between 0 and 1."), // NaN is C's "none"
+            v => v.unwrap_or(f64::NAN),
+        };
+        c.nonparametric_errors = o.nonparametric_errors.into();
+        let prior = &o.error_prior;
+        for (to, part) in [
+            (&mut c.error_prior_nu, prior.nu),
+            (&mut c.error_prior_q, prior.q),
+            (&mut c.error_prior_mean_scale, prior.mean_scale),
+            (&mut c.error_prior_max_clusters, prior.max_clusters.map(|v| v as f64)),
+            (&mut c.error_prior_power, prior.power),
+            (&mut c.error_prior_concentration, prior.concentration),
+        ] {
+            if let Some(v) = part {
+                if !v.is_finite() {
+                    return invalid("the parts of error_prior must be finite numbers");
+                }
+                *to = v;
+            }
+        }
         c.has_seed = o.seed.is_some().into();
         c.seed = o.seed.unwrap_or(0);
         if let Some(weights) = &o.cov_prior_vec {

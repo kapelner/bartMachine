@@ -3,6 +3,7 @@
 
 #include "bart_core.h"
 
+#include "bart_checks.h"
 #include "bart_rng.h"
 
 #include <map>
@@ -53,6 +54,8 @@ struct ErrorDraws {
   double new_cluster_variance() const { return lambda * nu / (nu - 2) * (1 + 1 / kappa); }
   double new_cluster_scale() const { return std::sqrt(lambda * (1 + 1 / kappa)); }
   std::vector<double> means() const;  // of the errors, one per sample
+  // the same of one sample, whose clusters begin at number `first` of clusters, which moves on to those of the next sample
+  double mean_of(std::size_t sample, std::size_t& first) const;
 };
 // The numbers of the model file ("error_base": nu, lambda, kappa, N; "error_concentration"; "error_num_clusters"; "error_clusters") and back. The way
 // back checks everything, so that a damaged file cannot make anything read outside of its memory; without any of the names the errors are normal
@@ -110,10 +113,18 @@ class ErrorMixture {
 
 // P(T <= t) for Student's t distribution
 double student_t_cdf(double t, double nu);
+// Its p quantile, 0 < p < 1, by bisection to the precision of a double
+double student_t_quantile(double p, double nu);
 
 // Central intervals of level conf for the response at n rows: the quantiles of the equal mixture over the samples s of means[i, s] (n x num_samples, column-
 // major, on the scale of the response: E(y | x)) plus an error of sample s, whose mean is 0. n x 2 (column-major). range: that of the response
 std::vector<double> error_mixture_intervals(const ErrorDraws& errors, const std::vector<double>& means, int n, double range, double conf, int num_cores);
+
+// The distribution function and the log density of the same mixture at the response y of every row (bart_checks.h)
+PredictiveScores error_mixture_scores(const ErrorDraws& errors, const std::vector<double>& means, const std::vector<double>& y, double range, int num_cores);
+
+// n x min(R, num_samples) new responses, from evenly spaced samples (spaced_draws): means plus an error of the sample's distribution, drawn one after the other
+std::vector<double> error_mixture_replicates(const ErrorDraws& errors, const std::vector<double>& means, int n, double range, int R, std::int32_t seed);
 
 // The density of the errors, on the scale of the response, at the points of a grid (empty: 201 points between the 0.001 and the 0.999 quantile)
 struct ErrorDensity {

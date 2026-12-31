@@ -266,7 +266,7 @@ final class MulticlassTest extends TestCase
         $refused(fn () => Bart::bartMachineMulticlass(self::table(0, $n), array_slice(self::$data['y'], 0, 10), self::$options));
         $refused(fn () => Bart::bartMachineMulticlass(self::table(0, $n), array_map(static fn ($v) => $v === 'hi' ? 'a' : 'b', self::$data['y']), self::$options));
         $refused(fn () => Bart::bartMachineMulticlass(self::table(0, $n), self::$data['y'], self::$options, new MulticlassOptions(referenceClass: 'none')));
-        $refused(fn () => new MulticlassOptions(multiclassMethod: 'logit'));
+        $refused(fn () => new MulticlassOptions(multiclassMethod: 'softmax'));
         $refused(fn () => Bart::bartMachineMulticlass(self::table(0, $n), self::$data['y'], self::$options->with(numTrees: 0)));
         $refused(fn () => MulticlassModel::fromBytes(file_get_contents(dirname(self::$dir) . '/regression/model.bart')));
         $refused(fn () => Model::fromBytes(file_get_contents(self::$dir . '/probit.bart')));

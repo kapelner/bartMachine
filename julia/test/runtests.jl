@@ -135,13 +135,13 @@ end
 
 @testset "the options are those of the library" begin
     o = default_options()
-    @test (o.num_trees, o.k, o.alpha, o.seed, o.sig_sq_est, o.s_sq_y) == (50, 2.0, 0.95, nothing, nothing, :ols)
+    @test (o.num_trees, o.k, o.alpha, o.seed, o.sig_sq_est, o.s_sq_y) == (50, nothing, 0.95, nothing, nothing, :ols)
     @test count(==('.'), engine_version()) >= 2
     # a library that is asked for more bytes than it has tells its own size
     buffer = zeros(UInt8, 1024)
     ccall(BartMachine.sym(:bart_options_default), Cvoid, (Ptr{UInt8}, Csize_t), buffer, length(buffer))
     @test reinterpret(Csize_t, buffer[1:sizeof(Csize_t)])[1] == sizeof(BartMachine.COptions)
-    @test fieldoffset(BartMachine.COptions, fieldcount(BartMachine.COptions)) + sizeof(Int32) == sizeof(BartMachine.COptions)  # response_transform, the last, ends the struct
+    @test fieldoffset(BartMachine.COptions, fieldcount(BartMachine.COptions)) + sizeof(Cdouble) == sizeof(BartMachine.COptions)  # error_prior_concentration, the last, ends the struct
 end
 
 @testset "a model and what is in it" begin
@@ -189,7 +189,7 @@ end
     end
     @test Set(keys(default_options())) == Set([keys(SMALL)..., :alpha, :beta, :k, :q, :nu, :mh_prob_steps, :thin, :num_cuts, :dispersed_starts, :change_any_node,
         :sample_k, :sparse, :num_warm_start, :factor_orders, :s_sq_y, :sig_sq_est, :use_missing_data, :missing_indicators, :cov_prior_vec, :interaction_constraints,
-        :keep_leaf_y_avg, :response_transform])
+        :keep_leaf_y_avg, :response_transform, :quantile, :nonparametric_errors, :error_prior])
     # keep_leaf_y_avg changes no draw, and the file never holds the averages
     @test default_options().keep_leaf_y_avg === false && bytes(bart_machine(X, Y; SMALL..., keep_leaf_y_avg = true)) == usual
     pairs = interaction_counts(bart_machine(X, Y; SMALL..., interaction_constraints = groups))
@@ -573,6 +573,13 @@ end
         end
     end
     @test length(description(last(figures)[2])["panels"]) == 2
+    # the variables that were not selected are open marks for Plots.jl too
+    let figure = last(figures)[2]
+        layers = [layer for panel in description(figure)["panels"] for layer in panel["layers"]]
+        series = RecipesBase.apply_recipe(Dict{Symbol, Any}(), figure)
+        marked = [(l["shapes"], s.plotattributes[:markercolor]) for (l, s) in zip(layers, series) if !isempty(something(get(l, "shapes", nothing), []))]
+        @test !isempty(marked) && all(((shapes, colors),) -> [c in ("#FFFFFF", "#EBEBEB") for c in colors] == [s == "open_circle" for s in shapes], marked)
+    end
     # the reader of the descriptions
     @test BartMachine.parse_json("{\"a\": [1, -2.5e3, null, true, false, \"x\\n\\u00e9\\\"\"], \"b\": {}, \"c\": []}") ==
         Dict("a" => Any[1.0, -2500.0, nothing, true, false, "x\né\""], "b" => Dict{String, Any}(), "c" => Any[])
@@ -584,9 +591,14 @@ include("multiclass.jl")
 include("reduce.jl")
 include("nodes.jl")
 include("studies.jl")
+include("log_linear.jl")
 include("extended.jl")
+include("quantile.jl")
+include("nonparametric_errors.jl")
 include("ordinal.jl")
+include("background.jl")
 include("checks.jl")
+include("model_checks.jl")
 include("mlj.jl")
 
 @testset "Ctrl+C" begin

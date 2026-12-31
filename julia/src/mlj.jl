@@ -35,7 +35,7 @@ const MLJ_REGRESSION = (
     (:sig_sq_est, Union{Nothing, Float64}, "nothing", "an estimate of the variance of the errors to use instead"),
 )
 const MLJ_MULTICLASS = (
-    (:multiclass_method, Symbol, ":probit_independent", "`:probit_independent`, `:probit` (correlated utilities) or `:sequential` (K - 1 binary models)"),
+    (:multiclass_method, Symbol, ":probit_independent", "`:probit_independent`, `:probit` (correlated utilities), `:logit` (multinomial logistic) or `:sequential` (K - 1 binary models)"),
     (:class_order, Union{Nothing, Vector}, "nothing", "sequential: the classes in the order of the binary models; `nothing`: sorted by their texts"),
     (:reference_class, Any, "nothing", "probit: the class whose utility is 0; `nothing`: the last when they are sorted by their texts"),
     (:gamma_variance, Float64, "0.25", "`:probit`: the prior of the covariance of the utilities"),
@@ -43,8 +43,9 @@ const MLJ_MULTICLASS = (
     (:phi_scale, Union{Nothing, Float64}, "nothing", "`:probit`: the prior of the covariance; `nothing`: the engine's default"),
     (:num_mc, Int, "500", "probit: the normal vectors of the simulated probabilities of predictions"),
 )
-# The options that the types do not have: regression of log(y) is a model of another kind (BartExtendedModel), and a classification has no variance of the errors
-const MLJ_LEFT_OUT = (BartRegressor = (:response_transform,), BartClassifier = (:response_transform, first.(MLJ_REGRESSION)...))
+# The options that the types do not have: regression of log(y), of a quantile or with nonparametric errors is a model of another kind (BartExtendedModel), and a classification has no variance of the errors
+const MLJ_LEFT_OUT = (BartRegressor = (:response_transform, :quantile, :nonparametric_errors, :error_prior),
+                      BartClassifier = (:response_transform, :quantile, :nonparametric_errors, :error_prior, first.(MLJ_REGRESSION)...))
 
 for (name, hyperparameters) in ((:BartRegressor, (MLJ_SHARED..., MLJ_REGRESSION...)), (:BartClassifier, (MLJ_SHARED..., MLJ_MULTICLASS...)))
     @eval begin
@@ -56,8 +57,9 @@ for (name, hyperparameters) in ((:BartRegressor, (MLJ_SHARED..., MLJ_REGRESSION.
 end
 const MljModel = Union{BartRegressor, BartClassifier}
 
-mlj_defaults(::Type{BartRegressor}) = default_options()
-mlj_defaults(::Type{BartClassifier}) = merge(default_options(), default_multiclass_options())
+# k is a number here, so that it can be tuned: the engine's default without a quantile
+mlj_defaults(::Type{BartRegressor}) = merge(default_options(), (; k = 2.0))
+mlj_defaults(::Type{BartClassifier}) = merge(default_options(), (; k = 2.0), default_multiclass_options())
 
 function mlj_model(T; options...)
     for name in keys(options)
@@ -76,7 +78,7 @@ const MLJ_RULES = (
     alpha = (v -> 0 <= v <= 1, "between 0 and 1"), beta = (v -> 0 <= v < Inf, "at least 0"), k = (v -> 0 < v < Inf, "positive"),
     q = (v -> 0 < v < 1, "between 0 and 1"), nu = (v -> 0 < v < Inf, "positive"), num_chains = (v -> v >= 0, "at least 0"), thin = (v -> v >= 1, "at least 1"),
     num_cuts = (v -> 0 <= v <= 1_000_000, "between 0 and 1000000"), num_warm_start = (v -> v >= 0, "at least 0"), factor_orders = (v -> v >= 0, "at least 0"),
-    s_sq_y = (in((:ols, :variance)), ":ols or :variance"), multiclass_method = (in((:sequential, :probit_independent, :probit)), ":probit_independent, :probit or :sequential"),
+    s_sq_y = (in((:ols, :variance)), ":ols or :variance"), multiclass_method = (in((:sequential, :probit_independent, :probit, :logit)), ":probit_independent, :probit, :logit or :sequential"),
     num_mc = (v -> v >= 1, "at least 1"),
 )
 function MMI.clean!(model::MljModel)
@@ -254,7 +256,7 @@ fit: a chain cannot be continued.
 
 # Hyperparameters
 
-They are the options of [`default_options`](@ref), without `response_transform`.
+They are the options of [`default_options`](@ref), without `response_transform`, `quantile`, `nonparametric_errors` and `error_prior`.
 
 $(mlj_list((MLJ_SHARED..., MLJ_REGRESSION...)))
 
@@ -338,7 +340,7 @@ fit: a chain cannot be continued.
 
 # Hyperparameters
 
-They are the options of [`default_options`](@ref), without `response_transform` and those of the variance of the errors.
+They are the options of [`default_options`](@ref), without `response_transform`, `quantile`, `nonparametric_errors`, `error_prior` and those of the variance of the errors.
 
 $(mlj_list(MLJ_SHARED))
 

@@ -1,0 +1,75 @@
+31 problems, 186 replicates or splits, 8520 points fitted
+
+== regression 
+Loss in %, difference to today's grid in points (standard errors over 21 problems), and by the rule above
+
+| grid | settings | CV time | loss | difference | error ratio | worst problem | best problem | coverage of f, change | worst problem | coverage of y | rule |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| no cross-validation (k 2, 200 trees) | 1 | 0.1x | 11.33 (4.14) | 3.52 (1.57) | 1.0311 | 1.245 sim-highdim-250-regression | 0.958 real-r_cpu | +0.45 | -0.57 | 0.945 | fails 1, 2 |
+| today: k 2, 3, 5 | 18 | 1.0x | 7.81 (4.03) | 0.00 (0.00) | 1.0000 | 1.000 real-r_ankara | 1.000 real-r_ankara | +0.00 | +0.00 | 0.947 |  |
+| k drawn only | 6 | 0.3x | 10.34 (4.77) | 2.53 (1.43) | 1.0179 | 1.239 real-r_forestfires | 0.976 real-r_boston | +0.57 | -0.70 | 0.947 | fails 1, 2 |
+| + k drawn | 24 | 1.3x | 7.66 (4.02) | -0.15 (0.10) | 0.9988 | 1.008 sim-friedman-250-regression | 0.989 sim-hetero-250-regression | +0.08 | -0.42 | 0.947 | fails 1 |
+| + k 7 | 24 | 1.4x | 7.60 (3.87) | -0.21 (0.17) | 0.9985 | 1.001 sim-friedman-1000-regression | 0.979 real-r_cpu | -0.07 | -0.35 | 0.946 | fails 1 |
+| + k 7, k drawn | 30 | 1.7x | 7.45 (3.87) | -0.36 (0.19) | 0.9974 | 1.008 sim-friedman-250-regression | 0.979 real-r_cpu | +0.01 | -0.42 | 0.947 | fails 1 |
+| + not sparse | 36 | 1.9x | 7.84 (4.16) | 0.03 (0.22) | 0.9995 | 1.011 real-r_cpu | 0.973 real-r_boston | -0.02 | -0.18 | 0.947 | fails 1 |
+| k drawn only, + not sparse | 12 | 0.6x | 10.64 (4.85) | 2.83 (1.65) | 1.0202 | 1.283 real-r_forestfires | 0.983 real-r_triazine | +0.62 | -0.70 | 0.947 | fails 1, 2 |
+| + k drawn, not sparse | 48 | 2.6x | 7.73 (4.15) | -0.08 (0.24) | 0.9987 | 1.011 real-r_cpu | 0.970 real-r_boston | +0.07 | -0.42 | 0.947 | fails 1 |
+| all | 60 | 3.3x | 7.30 (3.82) | -0.51 (0.27) | 0.9960 | 1.008 sim-friedman-250-regression | 0.970 real-r_boston | -0.01 | -0.42 | 0.947 | fails 1 |
+
+Of all points cross-validation picks a drawn k in 17% of the runs and no sparse prior in 18%. The best point on held-out data has them in 31% and 18%.
+
+Held-out error of the pick divided by that of today's grid, by problem
+
+| problem |no cross-validation (k 2, 200 trees) | k drawn only | + k drawn | + k 7 | + k 7, k drawn | + not sparse | k drawn only, + not sparse | + k drawn, not sparse | all|
+|---|---|---|---|---|---|---|---|---|---|
+| real-r_ankara | 1.029 | 1.010 | 1.000 | 0.998 | 0.998 | 1.007 | 1.010 | 1.007 | 0.997 |
+| real-r_baseballsalary | 0.990 | 1.013 | 1.000 | 1.000 | 1.000 | 1.006 | 1.015 | 1.006 | 1.006 |
+| real-r_boston | 0.960 | 0.976 | 0.997 | 1.000 | 0.997 | 0.973 | 0.994 | 0.970 | 0.970 |
+| real-r_concretedata | 0.999 | 1.001 | 1.003 | 1.000 | 1.003 | 0.994 | 1.004 | 0.995 | 0.995 |
+| real-r_cpu | 0.958 | 1.029 | 1.000 | 0.979 | 0.979 | 1.011 | 1.029 | 1.011 | 0.971 |
+| real-r_forestfires | 1.154 | 1.239 | 1.000 | 1.000 | 1.000 | 1.000 | 1.283 | 1.000 | 1.000 |
+| real-r_ozone | 0.988 | 0.990 | 0.993 | 1.000 | 0.993 | 0.993 | 0.992 | 0.994 | 0.994 |
+| real-r_parkinsonstotal | 0.998 | 0.997 | 1.000 | 1.000 | 1.000 | 1.000 | 0.997 | 1.000 | 1.000 |
+| real-r_triazine | 1.019 | 0.995 | 0.994 | 1.000 | 0.994 | 0.999 | 0.983 | 0.994 | 0.994 |
+| real-r_wine_red | 0.997 | 1.003 | 1.000 | 1.000 | 1.000 | 1.002 | 1.002 | 1.002 | 1.002 |
+| sim-friedman-1000-regression | 1.026 | 1.008 | 1.000 | 1.001 | 1.001 | 1.000 | 1.008 | 1.000 | 1.001 |
+| sim-friedman-250-regression | 1.050 | 1.026 | 1.008 | 1.000 | 1.008 | 1.000 | 1.026 | 1.008 | 1.008 |
+| sim-hetero-1000-regression | 1.028 | 1.015 | 1.000 | 1.000 | 1.000 | 1.000 | 1.015 | 1.000 | 1.000 |
+| sim-hetero-250-regression | 1.024 | 0.993 | 0.989 | 1.000 | 0.989 | 1.000 | 0.993 | 0.989 | 0.989 |
+| sim-highdim-250-regression | 1.245 | 1.070 | 0.993 | 1.000 | 0.993 | 1.000 | 1.070 | 0.993 | 0.993 |
+| sim-linear-1000-regression | 1.032 | 1.000 | 0.999 | 0.993 | 0.993 | 1.000 | 1.000 | 0.999 | 0.993 |
+| sim-linear-250-regression | 1.092 | 1.023 | 1.000 | 1.000 | 1.000 | 1.000 | 1.023 | 1.000 | 1.000 |
+| sim-sparse-1000-regression | 1.017 | 1.002 | 1.000 | 1.000 | 1.000 | 1.000 | 1.002 | 1.000 | 1.000 |
+| sim-sparse-250-regression | 1.013 | 1.001 | 1.000 | 1.000 | 1.000 | 1.000 | 1.001 | 1.000 | 1.000 |
+| sim-step-1000-regression | 1.023 | 1.007 | 0.999 | 0.999 | 0.997 | 1.000 | 1.006 | 0.999 | 0.997 |
+| sim-step-250-regression | 1.048 | 1.004 | 1.000 | 1.000 | 1.000 | 1.007 | 1.003 | 1.007 | 1.007 |
+
+== classification 
+Loss in %, difference to today's grid in points (standard errors over 10 problems), and by the rule above
+
+| grid | settings | CV time | loss | difference | error ratio | worst problem | best problem | coverage of f, change | worst problem | coverage of y | rule |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| no cross-validation (k drawn, 200 trees) | 1 | 0.8x | 2.35 (0.68) | -0.05 (0.67) | 1.0001 | 1.031 sim-step-250-classification | 0.964 real-c_breastcancer | +0.17 | -0.10 |  | fails 1, 2 |
+| today: k drawn | 2 | 1.0x | 2.39 (1.20) | 0.00 (0.00) | 1.0000 | 1.000 real-c_breastcancer | 1.000 real-c_breastcancer | +0.00 | +0.00 |  |  |
+| k 0.5, 1, 2 | 6 | 2.5x | 1.82 (0.91) | -0.57 (0.56) | 0.9950 | 1.007 sim-linear-250-classification | 0.952 real-c_ionosphere | -0.14 | -0.55 |  | fails 1 |
+| + k 0.5, 1, 2 | 8 | 3.5x | 1.80 (0.85) | -0.60 (0.48) | 0.9947 | 1.008 sim-linear-250-classification | 0.961 real-c_ionosphere | -0.14 | -0.68 |  | fails 1 |
+| + not sparse | 4 | 1.9x | 1.74 (0.68) | -0.66 (0.59) | 0.9942 | 1.005 sim-step-250-classification | 0.952 real-c_breastcancer | +0.01 | -0.15 |  | fails 1 |
+| all | 16 | 6.7x | 2.67 (1.20) | 0.27 (0.39) | 1.0024 | 1.020 sim-linear-250-classification | 0.982 real-c_breastcancer | -0.07 | -0.58 |  | fails 1 |
+
+Of all points cross-validation picks a drawn k in 28% of the runs and no sparse prior in 27%. The best point on held-out data has them in 47% and 17%.
+
+Held-out error of the pick divided by that of today's grid, by problem
+
+| problem |no cross-validation (k drawn, 200 trees) | k 0.5, 1, 2 | + k 0.5, 1, 2 | + not sparse | all|
+|---|---|---|---|---|---|
+| real-c_breastcancer | 0.964 | 0.995 | 0.986 | 0.952 | 0.982 |
+| real-c_ionosphere | 0.973 | 0.952 | 0.961 | 0.980 | 1.015 |
+| sim-friedman-1000-classification | 1.002 | 0.994 | 0.999 | 1.000 | 0.999 |
+| sim-friedman-250-classification | 1.002 | 1.001 | 1.001 | 1.003 | 1.014 |
+| sim-linear-1000-classification | 1.000 | 1.007 | 1.001 | 1.000 | 1.001 |
+| sim-linear-250-classification | 1.002 | 1.007 | 1.008 | 1.004 | 1.020 |
+| sim-sparse-1000-classification | 1.001 | 1.001 | 1.001 | 1.000 | 1.001 |
+| sim-sparse-250-classification | 1.018 | 1.000 | 0.997 | 1.000 | 0.997 |
+| sim-step-1000-classification | 1.011 | 0.993 | 0.995 | 1.000 | 0.995 |
+| sim-step-250-classification | 1.031 | 1.000 | 1.001 | 1.005 | 1.002 |
+

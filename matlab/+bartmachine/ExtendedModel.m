@@ -1,17 +1,23 @@
-classdef ExtendedModel < handle
+classdef ExtendedModel < bartmachine.CheckedModel
     %bartmachine.ExtendedModel A model whose sampler does more than the trees: a linear part, random intercepts, a censored or ordinal response,
-    %   heteroskedastic noise (R: bartMachine with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, or an ordered factor).
+    %   heteroskedastic noise, nonparametric errors (R: bartMachine with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic,
+    %   nonparametric_errors, or an ordered factor).
     %   Made by bartmachine.bartMachineExtended, bartmachine.bartMachineOrdinal, bartmachine.bartMachineLoad and bartmachine.fromBytes. New data are as for bartmachine.BartModel,
     %   but columns are always found by name (those of a matrix are x1, x2, ...), and must include those that the trees do not split on. A model is a
     %   handle; DELETE gives its memory back.
     %
     %   ExtendedModel properties:
-    %     Kind             - 'log_response', 'ordinal', 'heteroskedastic', 'random_intercepts', 'linear_part' or 'censored': the first that applies
+    %     Kind             - 'quantile', 'log_response', 'ordinal', 'nonparametric_errors', 'heteroskedastic', 'random_intercepts',
+    %                        'linear_part' or 'censored': the first that applies
     %     Classes          - of an ordinal response the levels, from the lowest; of a classification the two classes, that whose probability is
     %                        predicted last; [] for a regression. The file holds them, as texts
     %     Classification, Ordinal, Censored, Heteroskedastic - what the model is
     %     LogResponse      - whether it is a model of log(y) ('ResponseTransform', 'log'): the predictions, their draws and the intervals are on the scale of y;
     %                        sd_mean, sd_draws, the linear part, treeModel, in_sample_mean and the summary are on that of log(y)
+    %     Quantile         - the probability of the quantile of y that the model is of ('Quantile'), [] for the others: the predictions, their draws and the credible
+    %                        intervals are of that quantile. sigma^2 of treeModel is the variance of the working (asymmetric Laplace) errors, not of the noise
+    %     NonparametricErrors - whether the errors are a Dirichlet-process mixture of normals: mean of predict is then E(y | x), in every draw f(x) plus the mean of
+    %                        the errors; the prediction intervals are quantiles of the mixture; the variance of the errors is where sigma^2 is for normal errors
     %     LinearCovariates - the names of the columns that enter linearly
     %     RandomIntercepts - the name of the column of the groups ('': none), and Groups
     %     NumSamples       - the number of posterior draws
@@ -19,15 +25,18 @@ classdef ExtendedModel < handle
     %   ExtendedModel methods:
     %     predict                   - the response, its intervals and draws, the standard deviation of the noise, the probabilities of the levels
     %     predictClass              - the class of each row
+    %     bartPredictForTestData    - of a quantile model: the predictions for rows whose response is known, and their errors
     %     bartMachineGetSdPosterior - heteroskedastic: the draws of the standard deviation of the noise
     %     bartMachineConvergenceDiagnostics - R's bart_machine_convergence_diagnostics() of the whole model
     %     getLinearPart             - the draws of the coefficients, the intercepts and their variance (R's get_linear_part)
     %     getCutpoints              - ordinal: the draws of the cut points of the latent variable (R's get_cutpoints)
+    %     getErrorDensity           - nonparametric errors: their density and its intervals (R's get_error_density)
     %     pdPlot                    - ordinal: the partial dependence of the probabilities of the levels (R's pd_plot)
     %     bartMachineAftSurvival    - censored: survival curves (R's bart_machine_aft_survival)
     %     treeModel                 - the trees as a bartmachine.BartModel, for what is asked about trees
     %     summary                   - R's summary() text of the model (disp shows it)
     %     fitResults                - what only fitting gives (empty after loading)
+    %     checkCalibration, logPredictiveDensity, ... - R's checks of a fitted model, for the models that they take: help bartmachine.CheckedModel
     %     toBytes, bartMachineSave  - the model for a file, which R and every language read
 
     properties (SetAccess = private)
@@ -38,6 +47,8 @@ classdef ExtendedModel < handle
         Censored
         Heteroskedastic
         LogResponse
+        Quantile
+        NonparametricErrors
         LinearCovariates
         RandomIntercepts
         Groups
@@ -58,6 +69,9 @@ classdef ExtendedModel < handle
             obj.Censored = info.censored;
             obj.Heteroskedastic = info.heteroskedastic;
             obj.LogResponse = info.log_response;
+            obj.Quantile = [];
+            if ~isnan(info.quantile), obj.Quantile = info.quantile; end
+            obj.NonparametricErrors = info.nonparametric_errors;
             obj.NumSamples = info.num_samples;
             obj.LinearCovariates = bartmachine.internal.utf8text(info.linear_covariates);
             obj.RandomIntercepts = bartmachine.internal.utf8text(info.random_intercepts);
@@ -83,7 +97,8 @@ classdef ExtendedModel < handle
             %PREDICT What the model predicts at the rows of X, a struct:
             %     mean, lower, upper   the response, the probability of Classes(2) or the latent mean of an ordinal model, and its credible interval
             %     prediction_lower, prediction_upper, sd_mean   regression: the interval of a new response, and the posterior mean of the standard deviation
-            %                          of the noise
+            %                          of the noise; a model of a quantile has none of these: for an interval that contains a new response with probability
+            %                          0.9, fit two models, with 'Quantile' 0.05 and 0.95, and take the predictions of both
             %     class_probs, class   ordinal: rows x levels, and the most probable level by its number in Classes, from 1
             %     draws, sd_draws, class_draws   with 'KeepDraws', true: rows x draws, and for an ordinal model rows x draws x levels
             %   'ConfLevel' is 0.95 by default. 'NumThreads'; 'Verbose', true warns of columns and levels that the training data did not have. A group that
@@ -102,6 +117,24 @@ classdef ExtendedModel < handle
             r = obj.predict(X, 'NumThreads', call.NumThreads, 'Verbose', call.Verbose);
             if obj.Ordinal, which = r.class; else, which = 1 + (r.mean > call.ProbRuleClass); end
             labels = reshape(obj.Classes(which), [], 1);
+        end
+
+        function r = bartPredictForTestData(obj, X, y, varargin)
+            %BARTPREDICTFORTESTDATA Of a quantile model: the predictions at the rows of X, whose responses y are known, and their errors (R: bart_predict_for_test_data).
+            %   r = BARTPREDICTFORTESTDATA(model, X, y) has r.YHat, the predicted quantiles, r.e = y - r.YHat, r.check_loss, the mean check loss, r.PseudoR1, 1 minus its
+            %   ratio to that of the sample quantile of y, and r.share_below, the share of the responses at most their predictions. The errors of the other models
+            %   are those of summaryValues with 'NewData' and 'NewY'. 'NumThreads', 'Verbose' as in predict.
+            call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Verbose', false));
+            if isempty(obj.Quantile)
+                bartmachine.internal.fail('bartPredictForTestData is for quantile models here: summaryValues(model, ''NewData'', X, ''NewY'', y) has the errors of the others');
+            end
+            p = obj.predict(X, 'NumThreads', call.NumThreads, 'Verbose', call.Verbose);
+            r = struct('YHat', p.mean);
+            r.e = double(y(:)) - r.YHat;
+            v = bartmachine.internal.bartmex('quantile_errors', double(y(:)), r.YHat, obj.Quantile);
+            r.check_loss = v(1);
+            r.PseudoR1 = v(2);
+            r.share_below = v(3);
         end
 
         function draws = bartMachineGetSdPosterior(obj, X, varargin)
@@ -134,6 +167,16 @@ classdef ExtendedModel < handle
             %GETCUTPOINTS Ordinal: the draws of the cut points of the latent variable, draws x (levels - 1).
             r = bartmachine.internal.bartmex('xcutpoints', obj.Id);
             c = r.cutpoints;
+        end
+
+        function r = getErrorDensity(obj, varargin)
+            %GETERRORDENSITY R's get_error_density() of a model with 'NonparametricErrors', true: the density of the errors y - E(y | x), on the scale of the response.
+            %   A struct: grid; density, its posterior mean, which is the predictive density of an error; intervals (points x 2), its credible intervals;
+            %   density_posterior_samples (points x draws); and by draw num_clusters, the number of clusters of the training rows, and concentration.
+            %     'Grid'       the errors at which it is wanted; by default 201 equally spaced points between the 0.001 and the 0.999 quantile of an error
+            %     'ConfLevel'  of the credible intervals (0.95), and 'NumThreads'
+            call = bartmachine.internal.ownOptions(varargin, struct('Grid', [], 'ConfLevel', 0.95, 'NumThreads', []));
+            r = bartmachine.internal.bartmex('xerror_density', obj.Id, double(call.Grid(:)), double(call.ConfLevel), call.NumThreads);
         end
 
         function [pd, fig, ax] = pdPlot(obj, X, j, values, varargin)
@@ -181,6 +224,9 @@ classdef ExtendedModel < handle
             call = bartmachine.internal.ownOptions(varargin, struct('NumThreads', [], 'Intervals', 'none', 'ConfLevel', 0.95, 'InSample', true));
             if obj.Ordinal || obj.Classification, bartmachine.internal.fail('the plot of y against its fit is for regression models'); end
             kind = bartmachine.internal.choice(call.Intervals, {'none', 'credible', 'prediction'}, 'Intervals');
+            if kind == 2 && ~isempty(obj.Quantile)
+                bartmachine.internal.fail('plotYVsYhat does not support prediction intervals of quantile models: fit two models, one for each end');
+            end
             r = obj.predict(X, 'ConfLevel', call.ConfLevel, 'NumThreads', call.NumThreads);
             ends = zeros(0, 2);
             if kind == 1, ends = [r.lower(:), r.upper(:)]; elseif kind == 2, ends = [r.prediction_lower(:), r.prediction_upper(:)]; end
@@ -199,7 +245,8 @@ classdef ExtendedModel < handle
         function text = summary(obj, varargin)
             %SUMMARY R's summary() (and print()) of the model, line for line: a char array. disp(model), and typing the model's name, show it.
             %   With 'NewData' and 'NewY' also the held-out errors, as summary of a bartmachine.BartModel: on the scale of y for a model of log(y); of an ordinal model
-            %   the share misclassified and the multiclass Brier score. They are an error for a censored model.
+            %   the share misclassified and the multiclass Brier score. They are an error for a censored model and for a quantile model,
+            %   whose errors bartPredictForTestData gives.
             call = bartmachine.internal.ownOptions(varargin, struct('NewData', [], 'NewY', [], 'NumThreads', []));
             errors = bartmachine.internal.heldOut(obj, call, 'xheld_out', obj.Id, []);
             text = bartmachine.internal.withHeldOut(bartmachine.internal.utf8text(bartmachine.internal.bartmex('xsummary', obj.Id)), errors);
@@ -235,7 +282,8 @@ classdef ExtendedModel < handle
         end
 
         function r = fitResults(obj)
-            %FITRESULTS What only fitting gives (empty after loading): in_sample_mean and, ordinal, class_probs, class (from 1), misclassification_error.
+            %FITRESULTS What only fitting gives (empty after loading): in_sample_mean and, ordinal, class_probs, class (from 1), misclassification_error;
+            %   of a quantile model check_loss, PseudoR1 and share_below.
             r = classesFromOne(bartmachine.internal.bartmex('xfit_results', obj.Id));
         end
 

@@ -51,7 +51,7 @@ def test_in_tools_of_scikit_learn(data):
     classifier = clone(BartClassifier(**SMALL)).fit(X, labels)
     assert classifier.classes_.tolist() == ["no", "yes"] and classifier.score(X, labels) > 0.85
     assert BartRegressor(**SMALL).fit(X, y).calc_prediction_intervals(X, conf_level=0.9).shape == (len(X), 2)
-    assert bartmachine.default_options().keys() - {"seed", "keep_leaf_y_avg", "response_transform"} == BartRegressor().get_params().keys() - {"random_state", "n_jobs"}
+    assert bartmachine.default_options().keys() - {"seed", "keep_leaf_y_avg", "response_transform", "quantile", "nonparametric_errors", "error_prior"} == BartRegressor().get_params().keys() - {"random_state", "n_jobs"}
 
 
 def test_factor_orders_importances():
@@ -59,3 +59,16 @@ def test_factor_orders_importances():
     X = pd.DataFrame({"a": rng.uniform(size=60), "f": [f"l{i % 6}" for i in range(60)]})
     r = BartRegressor(factor_orders=4, **SMALL).fit(X, X["a"])
     assert r.feature_importances_.shape == (2,) and r.feature_importances_.sum() == pytest.approx(1)
+
+
+def test_the_checks_of_the_model(data):
+    X, y = data
+    r = BartRegressor(**SMALL).fit(X, y)
+    given = dict(seed=1, k_folds=3, plot=False)
+    for name in ("check_calibration", "check_posterior_predictive", "check_systematic_error_regions"):
+        assert str(getattr(r, name)(X, **given)) == str(getattr(r.model_, name)(X, **given))
+    assert str(r.log_predictive_density(X, seed=1)) == str(r.model_.log_predictive_density(X, seed=1))
+    assert str(r.check_extrapolation(X, X + 1, plot=False)) == str(r.model_.check_extrapolation(X, X + 1, plot=False))
+    labels = np.where(y > y.mean(), "yes", "no")
+    c = BartClassifier(**SMALL).fit(X, labels)
+    assert set(c.check_calibration(new_data=X, new_y=labels, plot=False).table["level"]) == {"yes"} and not hasattr(c, "check_posterior_predictive")

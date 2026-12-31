@@ -101,8 +101,10 @@ d = data();
 o = [options(name, 2), {'NumTreesCvs', [5 10], 'KFolds', 3}];
 if ~strcmp(name, 'cloglog'), o = [o, {'KCvs', [1 2]}]; end
 more = {'AlphaCvs', [0.95 0.5], 'NumCutsCvs', [0 20]};
+flags = {'SparseCvs', [true false]};
+if ~strcmp(name, 'cloglog'), flags = [flags, {'SampleKCvs', [false true]}]; end
 cases = {'cv', {}; 'cv_more', [more, {'CvChainShare', 0.5, 'LossFunction', 'log'}]; 'random', {'Search', 'random', 'SearchBudget', 4}; ...
-         'halving', {'Search', 'halving', 'SearchBudget', 4}; 'bayesopt', {'Search', 'bayesopt', 'SearchBudget', 4}};
+         'halving', {'Search', 'halving', 'SearchBudget', 4}; 'bayesopt', {'Search', 'bayesopt', 'SearchBudget', 4}; 'cv_flags', flags};
 nine = struct('x1', d.X.x1(1:9), 'x2', d.X.x2(1:9), 'g', {d.X.g(1:9)});
 for i = 1:size(cases, 1)
     [model, cv] = bartmachine.bartMachineCV(d.X, d.level, o{:}, cases{i, 2}{:});
@@ -114,10 +116,11 @@ for i = 1:size(cases, 1)
         same(name, [cases{i, 1} '.' what{1}], cv.CvStats.(what{1}));
         if ~isempty(cv.CvTrials) && ~strcmp(what{1}, 'percent_diff'), same(name, [cases{i, 1} '.trial_' what{1}], cv.CvTrials.(what{1})); end
     end
-    assert(isempty(cv.CvTrials) == (i <= 2));
+    assert(isempty(cv.CvTrials) == ~any(strcmp('Search', cases{i, 2}(1:2:end))));
 end
 printed(name, 'cv', o);
 printed(name, 'cv_random', [o, more, {'Search', 'random', 'SearchBudget', 3}]);
+printed(name, 'cv_flags', [o, flags]);
 end
 
 function printed(name, what, o)

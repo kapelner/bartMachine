@@ -44,7 +44,7 @@ const labels = X.map((r) => (r.x1 + 0.2 * normal() > 0.5 ? "high" : "low"));
 const classifier = await bart.bartMachine(xTrain, labels.slice(0, 150), { positiveClass: "high", seed: 1 });   // probabilities of "high"
 const pHigh = await classifier.predict(xTest);
 assert(Array.from(pHigh).every((p) => p >= 0 && p <= 1));
-const level = X.map((r) => (r.x1 < 1 / 3 ? "low" : r.x1 < 2 / 3 ? "mid" : "high"));                   // three classes: multiclass
+const level = X.map((r) => (r.x1 < 1 / 3 ? "low" : r.x1 < 2 / 3 ? "mid" : "high"));                   // three classes: multiclass (multiclassMethod: "logit": logistic)
 const multi = await bart.bartMachine(xTrain, level.slice(0, 150), { numTrees: 20, seed: 1 });
 assert((await multi.predict(xTest)).toArrays().every((row) => Math.abs(row.reduce((a, b) => a + b) - 1) < 1e-9));
 console.log(multi.investigateVarImportance().mean);                             // which features split; .figure() draws it
@@ -102,6 +102,20 @@ console.table((await chains.checkAssumptionHomoskedasticity(xTrain, { numPermuta
 console.table((await chains.checkAssumptionIndependence({ groups: xTrain.map((r) => r.g), bartPermutations: 19, seed: 1 })).table);    // also order and coordinates
 console.table(chains.checkAssumptionErrorNormality().table);
 console.log(chains.summaryValues().rmse, chains.glance()["r.squared"], chains.tidy()[0]);
+```
+
+Is the model right? R's checks of fitted models, of any kind of model; they predict out of fold, or new data (`{ newData, newY }`, with `null` for the training data):
+
+```javascript
+const calibration = await chains.checkCalibration(xTrain, { kFolds: 3, seed: 1 });   // small p-values speak against the predictive distributions
+console.log(String(calibration));                                                  // R's text; .table has the numbers, .figure R's plot
+const largest = (values) => Math.max(...values);                                    // a statistic of your own
+console.table((await chains.checkPosteriorPredictive(xTrain, { statistics: ["variance", { largest }], seed: 1 })).table);
+console.table((await chains.checkSystematicErrorRegions(xTrain, { kFolds: 3, seed: 1 })).table);   // where the predictions are too low or too high
+const unlike = (await chains.checkExtrapolation(xTrain, xTest)).table.filter((row) => row.flagged);     // new rows unlike the training data
+console.log(unlike.length, (await chains.logPredictiveDensity(null, { newData: xTest, newY: yTest })).table[0].mean);
+// checkSurvivalPredictions() and checkCausalAssumptions() are for those models
+assert(calibration.table.every((row) => row.p_value >= 0) && calibration.figure.png().length > 0);
 ```
 
 ## 6. Partial dependence
@@ -179,11 +193,15 @@ const ep = await grouped.predict(xTest);                           // mean, lowe
 assert(ep.prediction_lower.every((v, i) => v <= ep.lower[i]));
 const noisy = await bart.bartMachineExtended(xTrain, yTrain, { heteroskedastic: true, seed: 1, numTrees: 50 });
 assert.equal((await noisy.bartMachineGetSdPosterior(xTest)).rows, xTest.length);          // draws of the noise's standard deviation, rows x draws
+const free = await bart.bartMachine(xTrain, yTrain, { nonparametricErrors: true, seed: 1, numTrees: 50 }); // errors of any distribution, the same at every x
+assert.equal((await free.getErrorDensity()).density.length, 201);                        // their density at grid; the prediction intervals are of the same mixture
 const aft = await bart.bartMachineExtended(X, obsTime.map(Math.log), { censored: event.map((e) => e === 0), seed: 1, numTrees: 50 });   // accelerated failure time
 assert.equal((await aft.bartMachineAftSurvival(xTest, [5, 10, 20])).survival_mean.rows, 3);                                                 // times x rows
 const ordered = await bart.bartMachineOrdinal(xTrain, level.slice(0, 150), ["low", "mid", "high"], { seed: 1, numTrees: 50 });           // from the lowest level
 assert.equal((await ordered.predict(xTest)).class_probs.columns, 3);
 console.log(await ordered.predictClass(xTest.slice(0, 5)), ordered.getCutpoints().columns);
+const q90 = await bart.bartMachine(xTrain, yTrain, { quantile: 0.9, seed: 1, numTrees: 50 });   // the 0.9 quantile of y instead of its mean; k is 5 by default here
+assert((await q90.bartPredictForTestData(xTest, yTest)).check_loss > 0);                       // instead of rmse; no prediction intervals
 ```
 
 ## 13. A Bayesian causal forest
@@ -192,4 +210,14 @@ console.log(await ordered.predictClass(xTest.slice(0, 5)), ordered.getCutpoints(
 const forest = await bart.bartMachineBcf(X, z, yObs, { seed: 1, numTrees: 50, numEffectTrees: 20, numBurnIn: 250 });   // defaults: 200, 50, 500
 console.log(forest.estimates());                                                                                // ATE, ATT, ATC
 assert.equal((await forest.bcfEffects(xTest)).cate_mean.length, xTest.length);
+```
+
+## 14. Counts: Poisson and negative binomial models
+
+```javascript
+const years = X.map(() => 1 + 3 * uniform());             // the exposure of each row: the time, or the population, that its count is of
+const claims = X.map((r, i) => Math.floor(years[i] * Math.exp(r.x1 + r.x2) + uniform()));
+const counts = await bart.bartMachineCount(xTrain, claims.slice(0, 150), { exposure: years.slice(0, 150), family: "negative_binomial", seed: 1, numTrees: 50 });
+const c = await counts.predict(xTest, { exposure: 10 });  // of a new count over 10 years: mean, lower, upper, pi_lower, pi_upper, prob_zero
+assert(Array.from(c.mean).every((m, i) => c.pi_lower[i] <= m && m <= c.pi_upper[i]));
 ```

@@ -4,7 +4,6 @@ summary_mixed.num_trees 10
 summary_mixed.num_burn_in 50
 summary_mixed.num_samples 100
 summary_mixed.num_chains 2
-summary_mixed.num_cores 2
 summary_mixed.thin 1
 summary_mixed.use_missing_data 0
 summary_mixed.rhat 1.2526578324177078
@@ -30,7 +29,6 @@ summary_mixed_class.num_trees 10
 summary_mixed_class.num_burn_in 50
 summary_mixed_class.num_samples 100
 summary_mixed_class.num_chains 2
-summary_mixed_class.num_cores 2
 summary_mixed_class.thin 1
 summary_mixed_class.use_missing_data 0
 summary_mixed_class.k 2.9263353139494495 2.0479109809456375 4.2308104644447964
@@ -46,7 +44,6 @@ summary_censored.num_trees 10
 summary_censored.num_burn_in 50
 summary_censored.num_samples 100
 summary_censored.num_chains 2
-summary_censored.num_cores 2
 summary_censored.thin 1
 summary_censored.use_missing_data 0
 summary_censored.rhat 1.2776527512685276
@@ -69,7 +66,6 @@ summary_ordinal.num_trees 10
 summary_ordinal.num_burn_in 50
 summary_ordinal.num_samples 100
 summary_ordinal.num_chains 2
-summary_ordinal.num_cores 2
 summary_ordinal.thin 1
 summary_ordinal.use_missing_data 0
 summary_ordinal.misclassification_error 0.38750000000000001
@@ -82,7 +78,6 @@ summary_heteroskedastic.num_trees 10
 summary_heteroskedastic.num_burn_in 50
 summary_heteroskedastic.num_samples 100
 summary_heteroskedastic.num_chains 2
-summary_heteroskedastic.num_cores 2
 summary_heteroskedastic.thin 1
 summary_heteroskedastic.use_missing_data 0
 summary_heteroskedastic.rhat 1.8123922850195864

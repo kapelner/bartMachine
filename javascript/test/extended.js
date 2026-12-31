@@ -35,7 +35,7 @@ const TEXTS = {};
 }
 // The last text of the file has lost the blank lines at its end above
 const trimmed = (lines) => lines.join("\n").replace(/\n+$/, "");
-const sameText = (name, text) => assert.equal(trimmed(text.replace(/built in [0-9.e-]+ secs/, "built in <time> secs").split("\n")), trimmed(TEXTS[name]));
+const sameText = (name, text) => assert.equal(trimmed(text.replace(/built in [0-9.e-]+ secs on [0-9]+ cores?,/, "built in <time> secs on 2 cores,").split("\n")), trimmed(TEXTS[name]));
 
 export const models = (bart) => ({
   mixed: ["random_intercepts", (o) => bart.bartMachineExtended(X, Y, { linearCovariates: "x2", randomIntercepts: "g", ...o })],
@@ -45,12 +45,25 @@ export const models = (bart) => ({
   ordinal: ["ordinal", (o) => bart.bartMachineOrdinal(X, LEVEL, LEVELS, { linearCovariates: ["x2"], ...o })],
   ordinal_cloglog: ["ordinal", (o) => bart.bartMachineOrdinal(X, LEVEL, LEVELS, { ordinalLink: "cloglog", ...o })],
   heteroskedastic: ["heteroskedastic", (o) => bart.bartMachineExtended(X, Y, { heteroskedastic: true, numVarianceTrees: 5, ...o })],
+  heteroskedastic_prior: ["heteroskedastic", (o) => bart.bartMachineExtended(X, Y, { heteroskedastic: true, numVarianceTrees: 5, variancePriorSd: 0.5, ...o })],
   of_log: ["log_response", (o) => bart.bartMachine(X, numbers("time"), { responseTransform: "log", ...o })],
   of_log_mixed: ["log_response", (o) => bart.bartMachineExtended(X, numbers("time"),
     { responseTransform: "log", linearCovariates: "x2", randomIntercepts: "g", heteroskedastic: true, numVarianceTrees: 5, ...o })],
 });
 
 export function extendedSuite(name, bart, { threaded }) {
+  test(`${name}: the prior of the variance forest`, async () => {
+    const fit = (variancePriorSd) => bart.bartMachineExtended(X, Y, { heteroskedastic: true, numVarianceTrees: 5, ...OPTIONS, variancePriorSd });
+    const same = await fit(1.5), other = await fit(0.5);
+    assert.ok(Buffer.from(same.toBytes()).equals(readFileSync(join(FOLDER, "heteroskedastic.bart"))));
+    assert.deepEqual([same.summaryValues().variance_prior_sd, other.summaryValues().variance_prior_sd], [undefined, 0.5]);
+    for (const wrong of [0, 0.001, 11, NaN]) await refused(fit(wrong), /between 0.01 and 10/);
+    const few = { numBurnIn: 5, numSamples: 10, numChains: 1, seed: 1, variancePriorSd: 0.5 };
+    await refused(bart.bartMachineExtended(X, Y, { randomIntercepts: "g", ...few }), /needs heteroskedastic/);
+    await refused(bart.kFoldCv(X, Y, {}, few), /needs heteroskedastic/);
+    await refused(bart.bartMachineCV(X, Y, { numTreesCvs: [5], kCvs: [2], ...few }), /needs heteroskedastic/);
+  });
+
   describe(`${name}: the models whose sampler does more than the trees are R's`, () => {
     for (const [model, [kind, fit]] of Object.entries(models(bart))) {
       test(model, async () => {
@@ -71,7 +84,7 @@ export function extendedSuite(name, bart, { threaded }) {
             }
           };
           assert.deepEqual([m.kind, m.numSamples, m.censored, m.heteroskedastic, m.logResponse],
-            [kind, 100, ["censored", "interval"].includes(model), ["heteroskedastic", "of_log_mixed"].includes(model), model.startsWith("of_log")]);
+            [kind, 100, ["censored", "interval"].includes(model), ["heteroskedastic", "heteroskedastic_prior", "of_log_mixed"].includes(model), model.startsWith("of_log")]);
           assert.deepEqual(m.columns.map((c) => c.name).sort(), ["g", "x1", "x2"]);
           const all = await m.predict(fresh, { keepDraws: true, numThreads: 2 });
           check("", all);
@@ -163,6 +176,17 @@ export function extendedSuite(name, bart, { threaded }) {
       same(["k", "nu", "q", "num_trees", "oos_error", "alpha"].flatMap((key) => Array.from(tuned.cvStats[key])), want["tuned.stats"], "tuned.stats");
       assert.ok(tuned.model instanceof bart.ExtendedModel && tuned.model.logResponse);
       same((await tuned.model.predict(first(X, 9))).mean, want["tuned.mean"], "tuned.mean");
+
+      const forest = { numVarianceTrees: 5, ...folds };
+      const varying = await bart.kFoldCv(X, time, {}, { heteroskedastic: true, lossFunction: "log_density", ...forest, ...OPTIONS });
+      same(varying.predictions, want["cv_hetero.y_hat"], "cv_hetero.y_hat");
+      same(varying.pointwiseLogDensity, want["cv_hetero.pointwise_log_density"], "cv_hetero.pointwise_log_density");
+      for (const [key, values] of Object.entries(varying.errors)) same(values, want[`cv_hetero.${key}`], `cv_hetero.${key}`);
+      const either = await bart.bartMachineCV(X, time, { numTreesCvs: [5, 10], kCvs: [2, 3], nuQCvs: [[3, 0.9]], heteroskedasticCvs: [false, true], ...forest, ...others });
+      const columns = ["k", "nu", "q", "num_trees", "oos_error", "alpha", "heteroskedastic"];
+      same(columns.flatMap((key) => Array.from(either.cvStats[key])), want["tuned_hetero.stats"], "tuned_hetero.stats");
+      assert.ok(either.model.logResponse && either.model.heteroskedastic === (either.cvStats.heteroskedastic[0] === 1));
+      same((await either.model.predict(first(X, 9))).mean, want["tuned_hetero.mean"], "tuned_hetero.mean");
 
       const model = await bart.bartMachine(X, time, { ...log, ...OPTIONS }), ofLog = await bart.bartMachine(X, time.map(Math.log), OPTIONS);
       const f = await ofLog.bartMachineGetPosterior(X), sigsqs = ofLog.getSigsqs(), S = sigsqs.length;

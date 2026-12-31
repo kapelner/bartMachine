@@ -10,10 +10,12 @@ namespace Kapelner\BartMachine;
 final class CvFit
 {
     /**
-     * @param Model|MulticlassModel|ExtendedModel $model the model, one like any other
+     * @param Model|MulticlassModel|ExtendedModel $model the model, one like any other; an ExtendedModel if it is of an ordinal response or of log(y), or if the chosen
+     *     setting is heteroskedastic
      * @param Results $cvStats the settings tried, the chosen one first and the others in the order of their errors (R's cv_stats), an array per
-     *     column: k, nu, q, num_trees, oos_error, percent_diff (from the lowest error), alpha, num_cuts (NAN: the values of the data) and share (of
-     *     the length of the chains that the error is from; only settings with 1 are chosen). Of a MulticlassModel: k, num_trees, alpha,
+     *     column: k, nu, q, num_trees, oos_error, percent_diff (from the lowest error; for "log_density", whose errors can have any sign, that of their
+     *     exponentials), alpha, num_cuts (NAN: the values of the data) and share (of the length of the chains that the error is from; only settings with 1 are chosen), and with
+     *     two values of sampleKCvs, sparseCvs or heteroskedasticCvs also sample_k, sparse or heteroskedastic (1 or 0). Of a MulticlassModel: k, num_trees, alpha,
      *     brier_score, log_loss, misclassification_error, oos_error, percent_diff
      * @param list<int> $folds the fold of every row, from 0
      * @param ?Results $cvTrials what a search tried, in its order (R's cv_trials): k, nu, q, alpha, num_trees, share, oos_error, round (the first

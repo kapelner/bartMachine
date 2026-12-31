@@ -97,7 +97,7 @@ fn additions(name: &str) -> ExtendedOptions {
     }
 }
 
-/// The settings of the reference `cv`, `cv_more`, `random`, `halving`, `bayesopt` or `cv_random` (that of the messages)
+/// The settings of the reference `cv`, `cv_more`, `random`, `halving`, `bayesopt`, `cv_flags` or `cv_random` (that of the messages)
 fn tuning(name: &str, what: &str) -> CvOptions {
     let mut cv = CvOptions::new().num_trees_cvs([5, 10]).folds(Folds::KFolds(3));
     if name != "cloglog" {
@@ -109,6 +109,8 @@ fn tuning(name: &str, what: &str) -> CvOptions {
     match what {
         "cv_more" => cv.cv_chain_share(0.5).loss_function(Loss::Log),
         "cv_random" => cv.search(Search::Random).search_budget(3),
+        "cv_flags" if name == "cloglog" => cv.sparse_cvs([true, false]),
+        "cv_flags" => cv.sparse_cvs([true, false]).sample_k_cvs([false, true]),
         "random" => cv.search(Search::Random).search_budget(4),
         "halving" => cv.search(Search::Halving).search_budget(4),
         "bayesopt" => cv.search(Search::Bayesopt).search_budget(4),
@@ -140,7 +142,7 @@ fn check(name: &'static str) {
     want.same("k_fold.phat", r.probabilities[1].as_slice());
     assert_eq!((r.points.len(), &r.oos_error), (2, &r.log_loss));
 
-    for what in ["cv", "cv_more", "random", "halving", "bayesopt"] {
+    for what in ["cv", "cv_more", "random", "halving", "bayesopt", "cv_flags"] {
         let fit = small(2).bart_machine_ordinal_cv(&x, &y, &LEVELS, &e, &tuning(name, what)).unwrap();
         assert_eq!(fit.model.classes(), LEVELS);
         want.same(&format!("{what}.prediction"), &fit.model.predict(&nine, 0.95, false).unwrap()["class_probs"].values);

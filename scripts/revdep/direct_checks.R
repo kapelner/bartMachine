@@ -226,6 +226,7 @@ if (have("bartXViz")) {
 			fx = num_part("pred", v$fx, mu_test[1:10]),
 			mean_shapley = num_part("info", sapply(v$phis, function(phi) mean(rowMeans(phi))))
 		))
+	set.seed(SEED) #the same data for both versions, as for evalITR below
 	survey = data.frame(
 		state = factor(sample(c("A", "B", "C"), n_train, replace = TRUE)),
 		age = factor(sample(c("young", "middle", "old"), n_train, replace = TRUE)),
@@ -265,6 +266,7 @@ if (have("condvis2")) {
 ## "bart" option in estimate_itr() is commented out in evalITR 1.1.0, so the internal function is called directly.
 if (have("evalITR")) {
 	n_itr = 120
+	set.seed(SEED) #the same data for both versions: bartMachine 1.4.4 draws from R's generator, later versions do not
 	itr = data.frame(T = rbinom(n_itr, 1, 0.5), x1 = runif(n_itr), x2 = runif(n_itr), x3 = rnorm(n_itr))
 	itr$Y = itr$x1 + itr$T * (itr$x2 - 0.5) + rnorm(n_itr, sd = 0.3)
 	itr = itr[, c("Y", "T", "x1", "x2", "x3")]
@@ -281,6 +283,7 @@ if (have("evalITR")) {
 
 	#a binary outcome becomes a factor with levels 1, 0 there, and predict() gives P(Y = 1): the effect is a difference in probability
 	n_bin = 400
+	set.seed(SEED)
 	itr_bin = data.frame(T = rbinom(n_bin, 1, 0.5), x1 = runif(n_bin), x2 = runif(n_bin), x3 = rnorm(n_bin))
 	logit_control = itr_bin$x1 - 0.5
 	logit_effect = 6 * (itr_bin$x2 - 0.5)

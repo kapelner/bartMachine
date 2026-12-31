@@ -14,7 +14,7 @@ model = kept;
 end
 
 function versionsAndDefaults()
-% the toolbox's major.minor is the engine's (2.3.x holds the engine of 2.3); the patch number is the toolbox's own
+% the toolbox's major.minor is the engine's (2.4.x holds the engine of 2.4); the patch number is the toolbox's own
 toolbox = regexp(bartmachine.version(), '^\d+\.\d+', 'match', 'once');
 engine = regexp(bartmachine.engineVersion(), '^\d+\.\d+', 'match', 'once');
 assert(strcmp(toolbox, engine));
@@ -107,7 +107,7 @@ model = bartmachine.bartMachine(levels, y, options{:}, 'FactorOrders', 3);
 assert(isequal(model.Features, {'x', 'f_order_1', 'f_order_2', 'f_order_3'}));
 model = bartmachine.bartMachine(X, y, options{:}, 'KeepLeafYAvg', true);
 assert(isequal(model.toBytes(), base), 'KeepLeafYAvg changes no draw and is not in the file');
-assert(isequal(sort([names, {'UseMissingData', 'MissingIndicators', 'FactorOrders', 'KeepLeafYAvg', 'ResponseTransform'}]), sort(fieldnames(bartmachine.defaultOptions())')));
+assert(isequal(sort([names, {'UseMissingData', 'MissingIndicators', 'FactorOrders', 'KeepLeafYAvg', 'ResponseTransform', 'Quantile', 'NonparametricErrors', 'ErrorPrior'}]), sort(fieldnames(bartmachine.defaultOptions())')));
 end
 
 function missingValuesAndLevelsOfNewData()

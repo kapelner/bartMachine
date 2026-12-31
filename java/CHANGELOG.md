@@ -1,19 +1,42 @@
 # Changelog
 
-The versions of this package follow the engine's major.minor: 2.3.x runs the engine of bartMachine 2.3, gives the same results for a seed as every
-other package of 2.3, and reads and writes its model file. The patch number is this package's own. `Bart.engineVersion()` gives the engine's full
+The versions of this package follow the engine's major.minor: 2.4.x runs the engine of bartMachine 2.4, gives the same results for a seed as every
+other package of 2.4, and reads and writes its model file. The patch number is this package's own. `Bart.engineVersion()` gives the engine's full
 version.
 
-## 2.3.1 (unreleased)
+## 2.4.0 (unreleased)
 
-The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
+The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor.
 
+- Models built in the background, R's `bartMachine(wait = FALSE)`: `Bart.bartMachineNoWait`, `bartMachineExtendedNoWait` and `bartMachineOrdinalNoWait` return a
+  `BartMachineBuild` at once. Its `bartMachineProgress` tells how far it is, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` returns the model.
+- Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
+  covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bartPredictForTestData` and `kFoldCv`, are the check loss, the pseudo-R^1 and the share of
+  the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.
+- Cross-validation of the noise of a regression, as R's `loss_function = "log_density"` and `heteroskedastic_cvs`: `CvOptions.Loss.RMSE` and `LOG_DENSITY` (minus the mean log
+  predictive density of the held-out responses; `CrossValidation.logDensity()` and `pointwiseLogDensity()`), `heteroskedasticCvs`, `heteroskedastic` and `numVarianceTrees` of
+  `CvOptions`, and forms of `Bart.kFoldCv` with `ExtendedOptions` for a numeric response. A heteroskedastic model that `Bart.bartMachineCV` chooses is `CvFit.extended()`, and
+  `CvFit.model()` is then null; `Bart.bartMachineClassesCV` has either kind as `model()`.
+- `variancePriorSd` of the builders of `ExtendedOptions` and `CvOptions`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
+- `BartOptions.k()` is now an `OptionalDouble`, empty unless it is given: the engine then takes 2, or 5 with a quantile, so models without one are the same as before. Code that reads it as a number has to
+  allow for that.
+- Nonparametric errors, as R's `nonparametric_errors` and `error_prior`: `BartOptions.Builder.nonparametricErrors(true)` and `errorPrior(ErrorPrior)` for `Bart.bartMachineExtended`. The
+  errors of a regression are a Dirichlet-process mixture of normals instead of normal; the prediction intervals of the `ExtendedModel` (`hasNonparametricErrors()`) are
+  those of the mixture, `getErrorDensity()` gives its density, and its file has a kind of its own (38).
+- `Bart.bartMachineCount` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `LOGIT`: multinomial logistic
+  regression. Model files of both, as R's.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary(HeldOutData)` and `summaryValues(HeldOutData)`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
 - `RunOptions.withPrintTreeIllustrations(true)`, for `bartMachine`, `bartMachineExtended`, `bartMachineOrdinal`, `bartMachineCV` and `bartMachineExtendedCV`: R's option of
   this name, off by default, which draws the trees of the new model to PNG files in the working directory, a file per posterior sample (`BART_sample_00001.png`,
   ...), with R's nodes, rules and values.
+- R's checks of fitted models, as methods of every `SavedModel` with `CheckOptions`: `checkCalibration` (`check_calibration()`), `logPredictiveDensity`
+  (`log_predictive_density()`), `checkPosteriorPredictive` (`check_posterior_predictive()`, also with your own statistics), `checkSurvivalPredictions`
+  (`check_survival_predictions()`), `checkCausalAssumptions` (`check_causal_assumptions()`), `checkSystematicErrorRegions` (`check_systematic_error_regions()`) and
+  `checkExtrapolation` (`check_extrapolation()`). Their result, `ModelCheck`, has R's tables and arrays, the text that R prints and R's plots.
 - The checks of R's assumptions about the noise: `checkAssumptionHomoskedasticity` (`check_assumption_homoskedasticity()`), `checkAssumptionIndependence`
   (`check_assumption_independence()`) and `checkAssumptionErrorNormality` (`check_assumption_error_normality()`), whose results are
   `AssumptionChecks`. Those of normality and homoskedasticity have R's plot as `figure` unless `plot` is false.

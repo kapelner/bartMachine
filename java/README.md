@@ -21,10 +21,10 @@ try (BartModel model = Bart.bartMachine(x, Response.numeric(y), options)) {
 The functions and their arguments have R's names, with capitals instead of underscores: `Bart.bartMachine` is `bartMachine()`, `model.calcCredibleIntervals`
 is `calc_credible_intervals()`, `Bart.varSelectionByPermute` is `var_selection_by_permute()`.
 
-## Causal effects, survival, competing risks, recurrent events, hurdle models
+## Causal effects, survival, competing risks, recurrent events, hurdle models, counts
 
 `WrapperModel` has the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`, `bart_machine_survival()`,
-`bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`. Their results are `Results`, arrays by R's names;
+`bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`. Their results are `Results`, arrays by R's names;
 the files they save are read by R and every other package, and `Bart.bartMachineLoad` reads a file of any kind.
 
 ```java
@@ -35,6 +35,9 @@ causal.bartMachineSave(Path.of("causal.bart"));
 if (Bart.bartMachineLoad(Path.of("causal.bart")) instanceof WrapperModel loaded) {
     System.out.println(loaded.kind());                                // CAUSAL
 }
+WrapperModel counts = Bart.bartMachineCount(x, claims, options,
+        WrapperOptions.builder().family(WrapperOptions.CountFamily.NEGATIVE_BINOMIAL).exposure(years).build(), RunOptions.defaults());
+double[] upper = counts.predictCount(newData, new double[] {10}, 0.95, false, 4).get("pi_upper");   // of a new count over 10 years
 ```
 
 A response of three or more classes makes a `MulticlassModel` (`Bart.bartMachineClasses` or `Bart.bartMachineMulticlass`), as in R's `bartMachine()`, whose file
@@ -45,13 +48,15 @@ class, `investigateVarImportance` by forest, and `MulticlassModel.covImportanceT
   plots, saving models, the models built on the fits, threads. Its code is run and its outputs are real.
 - [The vignette](docs/vignette.md): the counterpart of the R package's vignette, every example of R's article with the same data, seeds and
   numbers, in Java (`python3 docs/run_vignette.py` runs it and compares its numbers with R's).
-- The API documentation is the Javadoc: `mvn verify` makes `target/bartmachine-2.3.1-javadoc.jar` (and its pages under `target/`).
+- The API documentation is the Javadoc: `mvn verify` makes `target/bartmachine-2.4.0-javadoc.jar` (and its pages under `target/`).
 - [TESTED.md](TESTED.md): what was tested, where, and what was not.
 
 ## Linear parts, random intercepts, censored and ordinal responses, heteroskedastic noise, causal forests
 
-`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor
+`ExtendedModel` has R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` (`getErrorDensity()`), or an ordered factor
 as the response; `BcfModel` is a Bayesian causal forest, R's `bart_machine_bcf()`. Their results are `Results`, and `Bart.bartMachineLoad` reads their files too.
+Only `Bart.bartMachineExtended` takes nonparametric errors (`BartOptions.Builder.nonparametricErrors`): `Bart.bartMachine` and all other functions refuse them.
+A quantile of the response instead of its mean (`BartOptions.Builder.quantile`) is for `Bart.bartMachineExtended` and `Bart.kFoldCv`, whose errors are then the check loss; it has credible but no prediction intervals.
 
 ```java
 ExtendedOptions parts = ExtendedOptions.builder().linearCovariates("age").randomIntercepts("clinic").build();
@@ -69,6 +74,22 @@ What R does with many ordinal models takes the same labels: `Bart.kFoldCv`, `bar
 `varSelectionByPermute` and `varSelectionByPermuteCv` have forms with the labels and the `ExtendedOptions`, and `ExtendedModel.pdPlot` gives the partial dependence of every
 label's probability. They compare models by the ranked probability score (`Loss.RPS`), which is aware of the order of the labels.
 
+## Building in the background
+
+R's `bartMachine(wait = FALSE)` is `Bart.bartMachineNoWait` (and `bartMachineExtendedNoWait`, `bartMachineOrdinalNoWait`), as it returns another type: a `BartMachineBuild`, at once, while
+threads of the engine build the model.
+
+```java
+try (BartMachineBuild<BartModel> build = Bart.bartMachineNoWait(x, Response.numeric(y), options, RunOptions.defaults())) {
+    double share = build.bartMachineProgress().progress();     // also numSamplesCompleted(), timeRemainingEstimate(); System.out.println(build)
+    build.bartMachineStop();                                   // enough: use the draws that there are
+    BartModel model = build.bartMachineWait();                 // interrupting the thread ends the waiting, not the build
+}
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`bartMachineWait` throws. Closing a build gives it up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+
 ## Cross-validation as in R, and R's messages
 
 `Bart.bartMachineClassesCV` is R's `bartMachineCV()`: it tries settings by cross-validation and builds the model of all rows with the best one.
@@ -80,6 +101,11 @@ try (CvFit<BartModel> tuned = Bart.bartMachineCV(x, Response.numeric(y), options
     double[] mean = tuned.model().predict(newData);
 }
 ```
+
+`CvOptions` also has `alphaCvs`, `numCutsCvs`, `sampleKCvs`, `sparseCvs` and `heteroskedasticCvs`. For regression the RMSE decides or, with
+`lossFunction(Loss.LOG_DENSITY)`, minus the mean log predictive density of the held-out responses, which judges the noise too, not only the mean.
+`heteroskedasticCvs(false, true)` compares models with a constant variance of the noise with heteroskedastic ones, by that density unless another loss is given. If a
+heteroskedastic model is chosen, it is `tuned.extended()`, an `ExtendedModel`, and `tuned.model()` is null; `Bart.bartMachineClassesCV` gives either kind as its `model()`.
 
 `Bart.kFoldCv` is `k_fold_cv()` at every point of a grid (for two classes the Brier score decides, as in R), and `Bart.varSelectionByPermuteCv` is
 `var_selection_by_permute_cv()`. `RunOptions.withVerbose(true)` prints R's messages and warnings; without it nothing is printed.
@@ -104,13 +130,41 @@ List<FeatureUse> use = model.tidy();                                // how much 
 `summaryValues()` is the list that R's `summary()` returns; a causal `WrapperModel` has R's `tidy` and `augment`.
 `bartPredictForTestData(newData, newY)` gives the predictions of new data and their errors in one call.
 
+## Checks of a fitted model
+
+R's seven checks of 2.4.0 are methods of every kind of model (`SavedModel`), which refuse, with R's reason, the kinds they are not for. Except for `checkExtrapolation` they
+predict each fold of the training data by a model of the others, or new data that you give, and all return a `ModelCheck`.
+
+```java
+CheckOptions options = CheckOptions.builder().kFolds(5).seed(1).build();                    // R's arguments; what is not set has R's default
+try (ModelCheck check = model.checkCalibration(x, options, RunOptions.defaults())) {        // x: the data the model was fitted to
+    System.out.print(check);                                                                 // what R prints; check.text(5) with 5 digits
+    double[] p = check.table().numbers("p_value");                                           // R's tables and arrays by name
+    check.figure().savePng(Path.of("calibration.png"), 800, 700);                            // R's plot, unless plot is false
+}
+```
+
+| Method | Question |
+|---|---|
+| `checkCalibration` | Are the predictive distributions, or the probabilities of the classes, right? |
+| `logPredictiveDensity` | How likely are new responses? To compare models with |
+| `checkPosteriorPredictive` | Are statistics of the responses, also your own (`statistic("name", y -> ...)`), like those of simulated ones? |
+| `checkSurvivalPredictions` | How good are predicted survival curves? |
+| `checkCausalAssumptions` | Do the propensity scores overlap, are the covariates balanced, how strong would a hidden confounder have to be? |
+| `checkSystematicErrorRegions` | Where are the predictions wrong on average? |
+| `checkExtrapolation` | Which new rows are unlike the training data? |
+
+A model loaded from a file has no training data: give null for them and new data, `newData` with `newY` (`checkSurvivalPredictions`: `newTime` and `newEvent`).
+The other three checks need a model that was fitted in this program.
+
 ## Indexing
 
 Every index this package takes or returns counts from 0, as Java's arrays do: rows (the rows checked by `bartMachineConvergenceDiagnostics`, its `row`,
 `rows` and `chains_f`), folds (0 to k - 1), posterior draws, trees, nodes, daughters, features
 (`extractRawNodeData`'s `tree`, `node`, `left`, `split_feature`; the leaves of `leaves`) and points of a grid. The depth of a node is a count, 0 at
 the root. `record_time` of the person-time records (`WrapperModel.fitResults()`, `WrapperModel.predictRecurrent`) is the position in the grid of
-times from 0, as every other index. R's printed texts (`ConvergenceDiagnostics.text()`) keep R's row numbers, from 1. Event types are codes
+times from 0, as every other index. `nearest` of `checkExtrapolation` is an index of a training row, from 0; the folds and the regions of a `ModelCheck` are numbers as
+R prints them, from 1. R's printed texts (`ConvergenceDiagnostics.text()`) keep R's row numbers, from 1. Event types are codes
 (1, 2, ...), not indexes.
 
 ## Requirements
@@ -126,11 +180,11 @@ times from 0, as every other index. R's printed texts (`ConvergenceDiagnostics.t
 <dependency>
   <groupId>io.github.kapelner</groupId>
   <artifactId>bartmachine</artifactId>
-  <version>2.3.1</version>
+  <version>2.4.0</version>
 </dependency>
 ```
 
-Version 2.3.1 is not on Maven Central yet. Until it is, build it here (below) and `mvn install`.
+Version 2.4.0 is not on Maven Central yet. Until it is, build it here (below) and `mvn install`.
 
 ## The native library
 

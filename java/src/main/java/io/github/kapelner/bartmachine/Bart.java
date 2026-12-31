@@ -211,6 +211,18 @@ public final class Bart {
         }
     }
 
+    static QuantileErrors quantileErrors(double[] y, double[] prediction, double quantile) {
+        checkLengths(y, prediction);
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment ys = arena.allocateFrom(JAVA_DOUBLE, y.length == 0 ? new double[1] : y);
+            MemorySegment ps = arena.allocateFrom(JAVA_DOUBLE, prediction.length == 0 ? new double[1] : prediction);
+            MemorySegment out = arena.allocate(JAVA_DOUBLE, 3);
+            int n = y.length;
+            Native.call(() -> (int) Native.QUANTILE_ERRORS.invokeExact(ys, ps, n, quantile, out));
+            return new QuantileErrors(out.getAtIndex(JAVA_DOUBLE, 0), out.getAtIndex(JAVA_DOUBLE, 1), out.getAtIndex(JAVA_DOUBLE, 2));
+        }
+    }
+
     /**
      * The errors of predicted probabilities of a binary response, computed by the engine as R's {@code summary()} (in sample) and
      * {@code k_fold_cv()} (out of fold) compute them.
@@ -266,7 +278,54 @@ public final class Bart {
     }
 
     /**
-     * R's {@code bartMachineCV()}: tries settings by cross-validation and builds the model of all rows with the best one.
+     * {@link #bartMachine} in the background (R's {@code bartMachine(wait = FALSE)}): returns at once, while threads of the engine build the model. It has a name of its own as it
+     * returns another type. There is none for three or more classes, cross-validation, causal forests and the models built on the fits.
+     *
+     * @param data the predictors, which the engine copies
+     * @param response what to predict, one value per row
+     * @param options the settings
+     * @param run the number of threads; a progress function is refused: ask {@link BartMachineBuild#bartMachineProgress}
+     * @return the build; its {@link BartMachineBuild#bartMachineWait} returns the model
+     */
+    public static BartMachineBuild<BartModel> bartMachineNoWait(DataTable data, Response response, BartOptions options, RunOptions run) {
+        return BartModel.start(data, response, options, run);
+    }
+
+    /**
+     * {@link #bartMachineExtended} in the background, as {@link #bartMachineNoWait}.
+     *
+     * @param data the predictors, with the linear covariates and the groups among them
+     * @param response numbers or two classes, one value per row
+     * @param options the settings of the trees and the sampler
+     * @param extendedOptions the parts
+     * @param run the number of threads
+     * @return the build
+     */
+    public static BartMachineBuild<ExtendedModel> bartMachineExtendedNoWait(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions,
+            RunOptions run) {
+        return ExtendedModel.start(data, response, options, extendedOptions, run);
+    }
+
+    /**
+     * {@link #bartMachineOrdinal} in the background, as {@link #bartMachineNoWait}.
+     *
+     * @param data the predictors
+     * @param response the label of every row
+     * @param labels the labels from the lowest to the highest, at least three, each of which occurs
+     * @param options the settings of the trees and the sampler
+     * @param extendedOptions the link, and a linear part or random intercepts, if any
+     * @param run the number of threads
+     * @return the build
+     */
+    public static BartMachineBuild<ExtendedModel> bartMachineOrdinalNoWait(DataTable data, String[] response, List<String> labels, BartOptions options,
+            ExtendedOptions extendedOptions, RunOptions run) {
+        return ExtendedModel.startOrdinal(data, response, labels, options, extendedOptions, run);
+    }
+
+    /**
+     * R's {@code bartMachineCV()}: tries settings by cross-validation and builds the model of all rows with the best one. Where the options have
+     * heteroskedastic models to try ({@link CvOptions.Builder#heteroskedasticCvs} or {@link CvOptions.Builder#heteroskedastic}) and one of them is chosen,
+     * {@link CvFit#model} is null and {@link CvFit#extended} has the model, as also with {@link BartOptions.ResponseTransform#LOG}.
      *
      * @param data the predictors
      * @param response numbers or two classes, one value per row
@@ -313,8 +372,9 @@ public final class Bart {
     }
 
     /**
-     * {@link #bartMachineCV} of a model of log(y): the options must have {@link BartOptions.ResponseTransform#LOG}. The errors of the settings are those of log(y), as in R;
-     * the predictions of the model are on the scale of y. The parts of {@link ExtendedOptions} are not cross-validated.
+     * {@link #bartMachineCV} of a model of log(y): the options must have {@link BartOptions.ResponseTransform#LOG}, unless all models to try are heteroskedastic
+     * ({@link CvOptions.Builder#heteroskedastic}). The errors of the settings are those of log(y), as in R, but {@link CvOptions.Loss#LOG_DENSITY} is of the density of y;
+     * the predictions of the model are on the scale of y. The other parts of {@link ExtendedOptions} are not cross-validated.
      *
      * @param data the predictors
      * @param response numbers above 0, one per row
@@ -329,7 +389,7 @@ public final class Bart {
 
     /**
      * Builds a model of numbers or two classes with at least one of the parts of {@link ExtendedOptions}, or with {@link BartOptions.ResponseTransform#LOG}, which
-     * combines with all of them but censoring.
+     * combines with all of them but censoring, or with {@link BartOptions.Builder#nonparametricErrors}, which combines with linear covariates only.
      *
      * @param data the predictors, with the linear covariates and the groups among them
      * @param response numbers or two classes, one value per row
@@ -440,6 +500,22 @@ public final class Bart {
     }
 
     /**
+     * Poisson or negative binomial regression of counts with log-linear BART (Murray 2021; R's {@code bart_machine_count()}): the logarithm of the rate is
+     * a sum of trees, and the mean of a row is its exposure times its rate.
+     *
+     * @param covariates the covariates
+     * @param y the counts: whole numbers, not negative and not all 0
+     * @param options the settings of the fit, but {@code sampleK(true)}, {@code numWarmStart}, {@code dispersedStarts} and those of the error variance ({@code q},
+     *     {@code nu}, {@code varianceEstimate}, {@code sigSqEst}), which a count model does not have
+     * @param wrapperOptions {@code family}, {@code exposure}, {@code priorSd}, {@code dispersionPrior} and {@code confLevel}
+     * @param run the number of threads and the progress function
+     * @return the model, which predicts by {@link WrapperModel#predictCount(DataTable, double[], double, boolean, int)}
+     */
+    public static WrapperModel bartMachineCount(DataTable covariates, double[] y, BartOptions options, WrapperOptions wrapperOptions, RunOptions run) {
+        return WrapperModel.fitCount(covariates, y, options, wrapperOptions, run);
+    }
+
+    /**
      * Builds a Bayesian causal forest, R's {@code bart_machine_bcf()}.
      *
      * @param covariates the covariates, without missing values and without a column named {@code propensity}
@@ -492,8 +568,8 @@ public final class Bart {
     public static SavedModel fromBytes(byte[] bytes) {
         return switch (kindOf(bytes)) {
             case REGRESSION, CLASSIFICATION -> BartModel.fromBytes(bytes);
-            case MULTICLASS_SEQUENTIAL, MULTICLASS_PROBIT_INDEPENDENT, MULTICLASS_PROBIT -> MulticlassModel.fromBytes(bytes);
-            case LINEAR_PART, RANDOM_INTERCEPTS, ORDINAL, HETEROSKEDASTIC, CENSORED, LOG_RESPONSE -> ExtendedModel.fromBytes(bytes);
+            case MULTICLASS_SEQUENTIAL, MULTICLASS_PROBIT_INDEPENDENT, MULTICLASS_PROBIT, MULTICLASS_LOGIT -> MulticlassModel.fromBytes(bytes);
+            case LINEAR_PART, RANDOM_INTERCEPTS, ORDINAL, HETEROSKEDASTIC, CENSORED, LOG_RESPONSE, QUANTILE, NONPARAMETRIC_ERRORS -> ExtendedModel.fromBytes(bytes);
             case BCF -> BcfModel.fromBytes(bytes);
             default -> WrapperModel.fromBytes(bytes);
         };
@@ -549,32 +625,34 @@ public final class Bart {
     }
 
     /**
-     * The same with random folds and, for classification, another error that decides.
+     * The same with random folds and another error that decides.
      *
      * @param data the predictors
      * @param response what to predict
      * @param options the settings that the grid does not change
      * @param grid the settings to compare
      * @param kFolds the number of folds, such as 5
-     * @param lossFunction the error that {@link CrossValidation#oosError} has and {@link CrossValidation#best} minimizes; ignored for regression
+     * @param lossFunction the error that {@link CrossValidation#oosError} has and {@link CrossValidation#best} minimizes; for regression
+     *     {@link CvOptions.Loss#RMSE} or {@link CvOptions.Loss#LOG_DENSITY}, with which the folds' models have other seeds, as in R
      * @param probRuleClass the probability above which the positive class is predicted, such as 0.5
      * @param run the number of threads and the progress function
      * @return the predictions and their errors
      */
     public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, Grid grid, int kFolds, CvOptions.Loss lossFunction,
             double probRuleClass, RunOptions run) {
-        return runFolds(data, response, options, grid, null, kFolds, lossFunction, probRuleClass, run);
+        return runFolds(data, response, options, null, grid, null, kFolds, lossFunction, probRuleClass, run);
     }
 
     /**
-     * The same with given folds and, for classification, another error that decides.
+     * The same with given folds and another error that decides.
      *
      * @param data the predictors
      * @param response what to predict
      * @param options the settings that the grid does not change
      * @param grid the settings to compare
      * @param foldsVec the fold of every row, from 0 to the number of folds - 1
-     * @param lossFunction the error that {@link CrossValidation#oosError} has and {@link CrossValidation#best} minimizes; ignored for regression
+     * @param lossFunction the error that {@link CrossValidation#oosError} has and {@link CrossValidation#best} minimizes; for regression
+     *     {@link CvOptions.Loss#RMSE} or {@link CvOptions.Loss#LOG_DENSITY}, with which the folds' models have other seeds, as in R
      * @param probRuleClass the probability above which the positive class is predicted, such as 0.5
      * @param run the number of threads and the progress function
      * @return the predictions and their errors
@@ -582,19 +660,66 @@ public final class Bart {
     public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, Grid grid, int[] foldsVec, CvOptions.Loss lossFunction,
             double probRuleClass, RunOptions run) {
         int[] fromOne = foldsFromOne(foldsVec, data.rows());
-        return runFolds(data, response, options, grid, fromOne, numFolds(fromOne), lossFunction, probRuleClass, run);
+        return runFolds(data, response, options, null, grid, fromOne, numFolds(fromOne), lossFunction, probRuleClass, run);
     }
 
-    /** The folds are numbered from 1. */
-    private static CrossValidation runFolds(DataTable data, Response response, BartOptions options, Grid grid, int[] folds, int numFolds,
-            CvOptions.Loss loss, double probRuleClass, RunOptions run) {
+    /**
+     * The same, with random folds, for a regression whose noise has a standard deviation that depends on the predictors
+     * ({@link ExtendedOptions.Builder#heteroskedastic(boolean)}), on which nu and q have no effect. The other parts are not cross-validated.
+     *
+     * @param data the predictors
+     * @param response numbers, one per row
+     * @param options the settings that the grid does not change
+     * @param extendedOptions {@code heteroskedastic}, {@code numVarianceTrees} and {@code variancePriorSd}
+     * @param grid the settings to compare
+     * @param kFolds the number of folds, such as 5
+     * @param lossFunction {@link CvOptions.Loss#RMSE} or {@link CvOptions.Loss#LOG_DENSITY}
+     * @param run the number of threads and the progress function
+     * @return the predictions and their errors
+     */
+    public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int kFolds,
+            CvOptions.Loss lossFunction, RunOptions run) {
+        return runFolds(data, response, options, extendedOptions, grid, null, kFolds, lossFunction, 0.5, run);
+    }
+
+    /**
+     * The same with given folds.
+     *
+     * @param data the predictors
+     * @param response numbers, one per row
+     * @param options the settings that the grid does not change
+     * @param extendedOptions {@code heteroskedastic}, {@code numVarianceTrees} and {@code variancePriorSd}
+     * @param grid the settings to compare
+     * @param foldsVec the fold of every row, from 0 to the number of folds - 1
+     * @param lossFunction {@link CvOptions.Loss#RMSE} or {@link CvOptions.Loss#LOG_DENSITY}
+     * @param run the number of threads and the progress function
+     * @return the predictions and their errors
+     */
+    public static CrossValidation kFoldCv(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int[] foldsVec,
+            CvOptions.Loss lossFunction, RunOptions run) {
+        int[] fromOne = foldsFromOne(foldsVec, data.rows());
+        return runFolds(data, response, options, extendedOptions, grid, fromOne, numFolds(fromOne), lossFunction, 0.5, run);
+    }
+
+    /** The folds are numbered from 1; extendedOptions is null for plain models. */
+    private static CrossValidation runFolds(DataTable data, Response response, BartOptions options, ExtendedOptions extendedOptions, Grid grid, int[] folds,
+            int numFolds, CvOptions.Loss loss, double probRuleClass, RunOptions run) {
+        if (extendedOptions != null && response.isClassification()) {
+            throw new IllegalArgumentException("heteroskedastic needs a numeric response");
+        }
         CrossValidation[] result = new CrossValidation[1];
         call(data, response, options, run, (table, y, o, progress, stub, arena) -> {
             MemorySegment g = grid.forCall(arena);
             MemorySegment fold = folds == null ? MemorySegment.NULL : arena.allocateFrom(JAVA_INT, folds);
             MemorySegment out = arena.allocate(ADDRESS);
-            Native.call(() -> (int) Native.K_FOLD_CV.invokeExact(table, y, o, g, fold, numFolds, loss.ordinal(), probRuleClass, run.numThreads(), stub,
-                    MemorySegment.NULL, out), progress);
+            if (extendedOptions != null) {
+                MemorySegment e = extendedOptions.forCall(response.values(), data.rows(), arena);
+                Native.call(() -> (int) Native.REGRESSION_K_FOLD_CV.invokeExact(table, y, o, e, g, fold, numFolds, loss.ordinal(), run.numThreads(), stub,
+                        MemorySegment.NULL, out), progress);
+            } else {
+                Native.call(() -> (int) Native.K_FOLD_CV.invokeExact(table, y, o, g, fold, numFolds, loss.ordinal(), probRuleClass, run.numThreads(), stub,
+                        MemorySegment.NULL, out), progress);
+            }
             result[0] = CrossValidation.of(Results.take(out.get(ADDRESS, 0)), response);
         });
         return result[0];
@@ -621,7 +746,8 @@ public final class Bart {
 
     /**
      * R's {@code bartMachineCV()}: tries settings by cross-validation and builds the model of all rows with the best one: a {@link BartModel} for
-     * numbers or two classes, a {@link MulticlassModel} (with the default method) for three or more classes. {@link Bart#bartMachineCV} and
+     * numbers or two classes, an {@link ExtendedModel} if a heteroskedastic one is chosen, a {@link MulticlassModel} (with the default method) for three or
+     * more classes. {@link Bart#bartMachineCV} and
      * {@link Bart#bartMachineMulticlassCV} do the same for one kind.
      *
      * @param data the predictors
@@ -632,8 +758,11 @@ public final class Bart {
      * @return the model and what the cross-validation found; close it, or its model
      */
     public static CvFit<? extends SavedModel> bartMachineClassesCV(DataTable data, Response response, BartOptions options, CvOptions cvOptions, RunOptions run) {
-        return response.isMulticlass() ? Bart.bartMachineMulticlassCV(data, response, options, MulticlassOptions.defaults(), cvOptions, run)
-                : Bart.bartMachineCV(data, response, options, cvOptions, run);
+        if (response.isMulticlass()) {
+            return Bart.bartMachineMulticlassCV(data, response, options, MulticlassOptions.defaults(), cvOptions, run);
+        }
+        CvFit<BartModel> fit = Bart.bartMachineCV(data, response, options, cvOptions, run);
+        return fit.extended() == null ? fit : fit.ofExtended();
     }
 
     /**

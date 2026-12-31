@@ -3,7 +3,7 @@
   "name": "bartmachine",
   "display_name": "bartMachine",
   "version": "0.2.0",
-  "description": "Bayesian additive regression trees: predictions with intervals, causal effects, survival and hurdle models",
+  "description": "Bayesian additive regression trees: predictions with intervals, causal effects, survival, hurdle and count models",
   "long_description": "Fits BART models to your data and answers with uncertainty: regression and classification with credible and prediction intervals, causal effects of a treatment, survival and competing risks, recurrent events, zero-inflated responses, variable importance and selection, cross-validation. Everything runs on your computer.",
   "author": { "name": "Adam Kapelner", "url": "https://github.com/kapelner/bartMachine" },
   "repository": { "type": "git", "url": "https://github.com/kapelner/bartMachine" },

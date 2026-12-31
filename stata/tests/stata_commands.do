@@ -15,7 +15,7 @@ matrix list e(inclusion)
 log using replay.txt, text replace name(replay)
 bart_machine
 log close replay
-python: text = open("replay.txt").read(); h.check("bartMachine v2.3.1 for regression" in text and "n = 74 and p = 6" in text, "the replay shows R's summary")
+python: text = open("replay.txt").read(); h.check("bartMachine v2.4.0 for regression" in text and "n = 74 and p = 6" in text, "the replay shows R's summary")
 
 * ---- predict: every kind, equal to the Python package's numbers
 predict yhat
@@ -122,7 +122,7 @@ matrix list r(counts)
 log using cls_replay.txt, text replace name(replay)
 bart_machine, prob_rule_class(0.7)
 log close replay
-python: text = open("cls_replay.txt").read(); h.check("bartMachine v2.3.1 for classification" in text and "confusion matrix:" in text and "predicted Foreign" in text, "the classification summary names the classes by their value labels")
+python: text = open("cls_replay.txt").read(); h.check("bartMachine v2.4.0 for classification" in text and "confusion matrix:" in text and "predicted Foreign" in text, "the classification summary names the classes by their value labels")
 k_fold_cv, k_cvs(1 2) k_folds(2)
 assert "`r(loss)'" == "brier"
 matrix list r(confusion)
@@ -139,5 +139,27 @@ predict qhat, class
 bart_machine price mpg weight i.rep78, use_missing_data missing_indicators `small' name(withmissing)
 predict ymiss
 assert ymiss < .
+
+* ---- built in the background: the data may go meanwhile, and a stopped model is the current one
+bart_machine price mpg weight, `small' name(waited)
+scalar whole = e(sigsq_mean)
+bart_machine price mpg weight, `small' name(built) nowait
+assert "`e(cmd)'" == ""
+bart_machine_wait, name(built)
+assert e(sigsq_mean) == whole & e(num_samples) == 40 & "`e(model_name)'" == "built" & "`e(has_esample)'" == "0"
+check_calibration, k_folds(2) seed(1) threads($BM_THREADS) nolog noplot
+assert r(N) == _N
+bart_machine price mpg weight, num_trees(10) num_burn_in(20) num_samples(2000000) num_chains(2) seed(3) threads($BM_THREADS) name(early) nowait
+preserve
+clear
+sleep 500
+bart_machine_progress, name(early)
+assert r(done) == 0 & r(progress) > 0 & r(progress) < 1 & r(num_samples) == 2000000 & rowsof(r(iterations)) == 2
+bart_machine_stop, name(early)
+bart_machine_wait, name(early)
+assert e(num_samples) > 0 & e(num_samples) < 2000000
+restore
+predict yearly
+assert yearly < .
 
 bartmachine_drop _all

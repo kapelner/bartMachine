@@ -44,7 +44,7 @@ cleanly on the release commit (version in `src/bartmachine.app.src`, a line in `
 5. Check the package page <https://hex.pm/packages/bartmachine> and the documentation <https://hexdocs.pm/bartmachine>.
 
 6. Check the install from a new project: `rebar3 new lib try && cd try`, `{deps, [bartmachine]}.` in its `rebar.config`, `rebar3 shell`; and
-   from Elixir: `mix new try`, `{:bartmachine, "~> 2.3"}`, `iex -S mix`. A mistake found here can still be replaced within 60 minutes (24 hours
+   from Elixir: `mix new try`, `{:bartmachine, "~> 2.4"}`, `iex -S mix`. A mistake found here can still be replaced within 60 minutes (24 hours
    after the very first release): see "Later releases".
 7. Announce (see "Announcing").
 
@@ -61,7 +61,7 @@ cleanly on the release commit (version in `src/bartmachine.app.src`, a line in `
 ### The package
 
 The application is in `erlang/`. It is a NIF that is compiled on the user's machine (`c_src/Makefile`, run by a rebar3 hook), so there are **no
-prebuilt binaries**: users need `make` and a C++17 compiler. Elixir users get it from the same package (`{:bartmachine, "~> 2.3"}`).
+prebuilt binaries**: users need `make` and a C++17 compiler. Elixir users get it from the same package (`{:bartmachine, "~> 2.4"}`).
 
 Checked on 2026-12-18: `https://hex.pm/api/packages/bartmachine` answers 404, so the name is free. Hex has no reservations; the first publish
 takes it.
@@ -102,14 +102,14 @@ Nobody reviews a package. Hex checks the metadata and that the version is new.
 
 ### Later releases, and withdrawing one
 
-- Versions follow the engine: 2.3.x holds the engine of bartMachine 2.3 (DESCRIPTION's major.minor), and the patch number is the package's own.
-  Elixir's `~> 2.3` allows 2.3 and later 2.x; a new engine raises the minor number of every package.
+- Versions follow the engine: 2.4.x holds the engine of bartMachine 2.4 (DESCRIPTION's major.minor), and the patch number is the package's own.
+  Elixir's `~> 2.4` allows 2.4 and later 2.x; a new engine raises the minor number of every package.
 - A published version can be **replaced or reverted only for 60 minutes** after publishing, or for 24 hours after the package's very first
-  release: `rebar3 hex publish --replace`, `rebar3 hex publish --revert 2.3.1` (reverting the only version deletes the package).
+  release: `rebar3 hex publish --replace`, `rebar3 hex publish --revert 2.4.0` (reverting the only version deletes the package).
   (<https://hex.pm/docs/faq>)
-- After that the repository is immutable. A bad version is **retired**: `rebar3 hex retire bartmachine 2.3.1 invalid --message "predictions wrong
+- After that the repository is immutable. A bad version is **retired**: `rebar3 hex retire bartmachine 2.4.0 invalid --message "predictions wrong
   for ..."` (reasons: `renamed`, `deprecated`, `security`, `invalid`, `other`); it stays downloadable, users get a warning, and the web page marks
-  it. `rebar3 hex retire bartmachine 2.3.1 --unretire` undoes it. (The command's exact arguments are from the rebar3_hex documentation as I remember
+  it. `rebar3 hex retire bartmachine 2.4.0 --unretire` undoes it. (The command's exact arguments are from the rebar3_hex documentation as I remember
   it; check `rebar3 help hex retire`.)
 - A second owner: `rebar3 hex owner add bartmachine other@example.com`.
 

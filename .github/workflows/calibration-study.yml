@@ -25,6 +25,9 @@
 # OpenML-CTR23, PMLB and the bartMachineCV shards); its report opens a pull request with calibration/REPORT.md. Multiclass
 # classification and the models of 2.3.0 are a separate workflow, calibration-extended.yml, with its own gate, report and
 # pull request; the two never wait for each other. The steps of both are in calibration-stage.yml.
+#
+# The python job compares the BART packages of Python, bartz and pymc-bart, with bartMachine's own Python package, in Python
+# (calibration-python.yml, calibration/python_bakeoff/): reported only, in calibration/REPORT-python.md, with a pull request of its own.
 on:
   schedule:
     # 1st of each month, 03:07 UTC
@@ -98,3 +101,12 @@ jobs:
           "bench-missing-cv",
           "bench-letters-cv"
         ]
+
+  python:
+    uses: ./.github/workflows/calibration-python.yml
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      # 10 replicates, as many as the other R packages get (run_study.R, --competitor-reps), whatever inputs.reps is
+      reps: '10'

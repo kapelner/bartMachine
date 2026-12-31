@@ -67,7 +67,7 @@ and imports the wheel in a fresh virtual environment. Neither file is uploaded: 
 
 ### The package and the sources of this file
 
-Package: `python/` in kapelner/bartMachine, distribution `bartmachine` 2.3.0 (pybind11, scikit-build-core, C++17, OpenMP). Everything here was
+Package: `python/` in kapelner/bartMachine, distribution `bartmachine` 2.4.0 (pybind11, scikit-build-core, C++17, OpenMP). Everything here was
 checked against the linked pages on 2026-12-18 unless a sentence is marked "(not checked)" or "(could not verify: ...)". Registry rules change:
 re-read the linked page before you rely on a step. The wheels are built by `.github/workflows/release-python.yml` (not run on GitHub yet).
 (`README.md` and `CHANGELOG.md` exist since 2026-12-18.)
@@ -226,7 +226,7 @@ by hand it is `pipx run twine upload --repository testpypi dist/*`.
 - Use `--no-deps` when installing from it: TestPyPI may lack numpy or hold an unrelated package of that name. Do not use `--extra-index-url` to
   mix the two indexes.
 - A file name can be uploaded only once on TestPyPI too (not checked for TestPyPI; on PyPI see "Later releases" below). For a second trial use a
-  version such as `2.3.0rc2`. The same holds for a `workflow_dispatch` run with `testpypi` ticked: after it, the tag's run of the same version
+  version such as `2.4.0rc2`. The same holds for a `workflow_dispatch` run with `testpypi` ticked: after it, the tag's run of the same version
   cannot upload to TestPyPI again (that it then fails, and holds back the `pypi` job, is what the workflow's `needs` implies: not tried).
 
 ### Review and automated checks
@@ -267,8 +267,8 @@ Afterwards a project or release can be quarantined by the administrators on susp
 ### Later releases and withdrawing a bad one
 
 - Every release needs a new version number. A file name that was once uploaded cannot be uploaded again, also after deletion: "Deleted files
-  cannot be re-uploaded" ([troubleshooting](https://docs.pypi.org/project-management/troubleshooting/)). So a wrong 2.3.0 is replaced by 2.3.1,
-  never by a new 2.3.0.
+  cannot be re-uploaded" ([troubleshooting](https://docs.pypi.org/project-management/troubleshooting/)). So a wrong 2.4.0 is replaced by 2.4.1,
+  never by a new 2.4.0.
 - Keep `python/CHANGELOG.md`; `pyproject.toml` links to it. Make the new release commit, run the script again, and repeat the steps from step 5.
 - Bad release: **yank** it. On the project's release page click "Options" next to the release, then "Yank", and give a reason. Installers then
   ignore it unless a user pins exactly that version with `==`; the files stay, and the reason is shown

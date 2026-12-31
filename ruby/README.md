@@ -48,6 +48,7 @@ The functions have the names of R's, with R's arguments.
 | `BartMachine.k_fold_cv`, `.var_selection_by_permute_cv`, `.cov_importance_test`, `.var_selection_by_permute`, `.investigate_var_importance`, `.interaction_investigator`, `.rmse_by_num_trees` | many models |
 | `Model#bart_machine_convergence_diagnostics`, `BartMachine.linearity_test`, `.ols_residuals`, `.dummify_data` | R's convergence diagnostics (`puts` prints R's text), linearity test and model matrix |
 | `Model#check_assumption_homoskedasticity`, `#check_assumption_independence`, `#check_assumption_error_normality` | R's tests of the assumptions about the noise; the first and the last also have R's plot, `figure` |
+| `#check_calibration`, `#check_posterior_predictive`, `#log_predictive_density`, `#check_systematic_error_regions`, `#check_extrapolation`, `#check_survival_predictions`, `#check_causal_assumptions` of every kind of model | R's checks of fitted models: `puts check` prints R's text, `check.table` has the numbers, `figure` or `figures` R's plots |
 | `Model#summary_values`, `#tidy`, `#glance`, `CausalModel#tidy`, `#augment`, `BartMachine.bart_machine_build_info` | the numbers of R's `summary()`, and R's `tidy()`, `glance()` and `augment()` |
 | `Model#leaves`, `#node_prediction_training_data_indices`, `#get_projection_weights`, `#extract_raw_node_data` | the nodes of the trees and the training rows they hold |
 | `BartMachine::Plots`, and `figure` of the results | the plots of the R package, as PNG files or pixels |
@@ -55,7 +56,24 @@ The functions have the names of R's, with R's arguments.
 | `BartMachine.bart_machine_multiclass`, `MulticlassModel` | three or more classes (`bart_machine` makes one when y has more than two) |
 | `BartMachine.bart_machine_extended`, `.bart_machine_ordinal`, `ExtendedModel` | a linear part, random intercepts, censored and ordinal responses, unequal noise (below) |
 | `BartMachine.bart_machine_bcf`, `BcfModel` | Bayesian causal forests |
-| `BartMachine.bart_machine_causal`, `.bart_machine_survival`, `.bart_machine_competing_risks`, `.bart_machine_recurrent`, `.bart_machine_hurdle` | the models built on the fits (below) |
+| `BartMachine.bart_machine_causal`, `.bart_machine_survival`, `.bart_machine_competing_risks`, `.bart_machine_recurrent`, `.bart_machine_hurdle`, `.bart_machine_count` | the models built on the fits (below) |
+
+### Building in the background
+
+With `wait: false`, R's `wait = FALSE`, `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` return a `BartMachineBuild` at once, and the chains run in the background, on
+threads of the engine:
+
+```ruby
+build = BartMachine.bart_machine(x, y, num_samples: 100_000, seed: 1, num_chains: 4, wait: false)
+build.bart_machine_progress.progress                          # also num_samples_completed, time_remaining_estimate; puts build
+build.bart_machine_stop                                       # enough: use the draws that there are
+model = build.bart_machine_wait                               # other Ruby threads run meanwhile
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`bart_machine_wait` raises. Not for more than two unordered classes, cross-validation, causal forests and the models built on the fits.
+
+### Stopping, errors and files
 
 Ctrl+C, `Timeout` and `Thread#raise` stop every long call, and other Ruby threads run during it. Errors of the engine are `ArgumentError` with
 its message; a `progress` function that returns `false` raises `BartMachine::Interrupted`.
@@ -65,7 +83,7 @@ its message; a `progress` function that returns `false` raises `BartMachine::Int
 ### Tuning, and R's messages
 
 ```ruby
-tuned = BartMachine.bart_machine_cv(x, y, num_trees_cvs: [50, 200], k_cvs: [2, 3, 5], seed: 1, verbose: true)   # also search: "random", "halving", "bayesopt"
+tuned = BartMachine.bart_machine_cv(x, y, num_trees_cvs: [50, 200], k_cvs: [2, 3, 5], seed: 1, verbose: true)   # also search: "random", "halving", "bayesopt"; sample_k_cvs, sparse_cvs, heteroskedastic_cvs
 tuned.model.predict(x_new)                                    # a model of all rows, like any other
 tuned.cv_stats                                                # the settings tried, best first, with their errors
 
@@ -73,13 +91,17 @@ cv = BartMachine.k_fold_cv(x, y, { k: [2, 3, 5] }, seed: 1)
 cv.errors["rmse"]                                             # R's errors of the out-of-fold predictions; cv.best is the best point's number
 ```
 
+For regression, `loss_function: "log_density"` of both chooses by minus the mean log predictive density of the held-out responses, on the scale of y, which judges the whole predictive
+distribution, not only its mean; `cv.errors["log_density"]` and `cv.pointwise_log_density` have the densities. `heteroskedastic_cvs: [false, true]` compares models with a constant
+variance of the noise with heteroskedastic ones, by that loss unless another is given, and `tuned.model` is an `ExtendedModel` if the latter win.
+
 `verbose: true` (off by default) prints what R prints before a model is built, or of the settings that `bart_machine_cv` tries, to `$stdout`; the predictions and
 the variable selection then give R's warnings with `warn`: of columns and levels that the training data did not have, and of too few permutations.
 
 ### More than two classes
 
 A response with three or more classes makes a `BartMachine::MulticlassModel`, as R's `bartMachine()` does: `multiclass_method:` `"probit_independent"` (the
-default), `"sequential"` (with `class_order:`) or `"probit"` (with `reference_class:`). `predict` gives a row of class probabilities per row,
+default), `"sequential"` (with `class_order:`), `"probit"` (with `reference_class:`) or `"logit"` (multinomial logistic regression). `predict` gives a row of class probabilities per row,
 `bart_machine_get_posterior` and `calc_credible_intervals` their draws and intervals, `predict_class` the most probable class. The file holds the labels of the classes.
 `investigate_var_importance` is the share of every feature in the splits of each forest, `pd_plot` the probability of every
 class along a feature, and `BartMachine.cov_importance_test` takes such a response too (its fits are Brier scores).
@@ -93,10 +115,10 @@ model.pd_plot(x, "x1", [0.1, 0.5, 0.9]).figure.save("pd.png")  # a panel per cla
 BartMachine.cov_importance_test(x, species, "x1", num_permutations: 20, seed: 1).p_value
 ```
 
-### Causal effects, survival, recurrent events and hurdle models
+### Causal effects, survival, recurrent events, hurdle models and counts
 
-The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and
-`bart_machine_hurdle()`, computed by the same engine: the files they save are those of R's `bart_machine_save()`, in both directions. Each takes
+The models of R's `bart_machine_causal()`, `bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`,
+`bart_machine_hurdle()` and `bart_machine_count()`, computed by the same engine: the files they save are those of R's `bart_machine_save()`, in both directions. Each takes
 the covariates as `bart_machine` does, every option of `bart_machine` and options of its own; results are Hashes under R's names (a matrix is an Array of rows).
 
 ```ruby
@@ -111,6 +133,9 @@ survival.bart_machine_hazard_ratio(x_treated, x_control)["mean"]
 hurdle = BartMachine.bart_machine_hurdle(x, amount, seed: 1, num_chains: 4)
 hurdle.bart_machine_save("hurdle.bart")
 BartMachine.bart_machine_load("hurdle.bart").predict(x_new)["prob_zero"]
+
+counts = BartMachine.bart_machine_count(x, claims, exposure: years, family: "negative_binomial", seed: 1, num_chains: 4)
+counts.predict(x_new, exposure: 10)                                      # mean, lower, upper, pi_lower, pi_upper, prob_zero of a new count
 ```
 
 `bart_machine_competing_risks` takes event codes 1, 2, ... (0: censored); `bart_machine_recurrent(x, event_times, end_time)` takes each subject's event times. No
@@ -118,13 +143,15 @@ plots are offered for these models yet. The guide has a section on them.
 
 ### More than trees: linear parts, groups, censored and ordinal responses, unequal noise, causal forests
 
-R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic` or an ordered factor, and `bart_machine_bcf()`:
+R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` / `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors` or an ordered factor, and `bart_machine_bcf()`:
 
 ```ruby
 mixed = BartMachine.bart_machine_extended(x, y, linear_covariates: ["dose"], random_intercepts: "clinic", seed: 1, num_chains: 4)
 mixed.predict(x_new)["mean"]                                             # also lower, upper, prediction_lower, prediction_upper, sd_mean
 mixed.get_linear_part["beta"]                                                # the draws of the slopes; mixed.trees is the model of the trees
 puts mixed.bart_machine_convergence_diagnostics(x)                           # R's text; f(x) has the linear part and the intercepts
+
+q90 = BartMachine.bart_machine(x, y, quantile: 0.9, seed: 1, num_chains: 4)       # the 0.9 quantile of y instead of its mean; no prediction intervals
 
 aft = BartMachine.bart_machine_extended(x, log_time, censored: lost, seed: 1, num_chains: 4)
 aft.bart_machine_aft_survival(x_new, [1, 2, 5])["survival_mean"]                      # a row per time
@@ -149,7 +176,8 @@ Indexes are from 0, as Ruby's: every index the gem takes or returns (posterior s
 number, rows, chains, the folds of `k_fold_cv`). In `extract_raw_node_data` the first tree is 0, the root is node 0 and `split_feature` counts the
 columns of `features` from 0; `leaves` gives the same node numbers. `bart_machine_convergence_diagnostics` takes and returns rows (and `chains_f`) from 0,
 while its printed text numbers rows from 1, as R's does. `depth` is not an index: it counts from 0 at the root. Event codes (1, 2, ... for the
-types of event) are labels, not indexes. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
+types of event) are labels, not indexes. So are the numbers of folds and regions in the results of the checks of fitted models, from 1 as in R; "nearest" of
+`check_extrapolation` is an index of a row, from 0. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
 `times[record_time]` is the time of a record.
 
 ## For AI coding agents

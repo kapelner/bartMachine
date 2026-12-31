@@ -172,3 +172,78 @@ test_that("posteriors that are too large to keep are not cached, and the means a
   expect_identical(rowMeans(bart_machine_get_posterior(m, X)$y_hat_posterior_samples) - y_hat < 1e-12, rep(TRUE, nrow(X)))
   expect_equal(cached_entries(m), 0)
 })
+
+# what is kept of large data: MAX_KEPT_ROWS is 5 here, and the 9 rows are the large data
+large_fit <- function(..., response = NULL) {
+  d <- cache_data()
+  bartMachine(d$X, if (is.null(response)) d$y else response(d$y), num_trees = 5, num_burn_in = 10, num_samples = 20, seed = BART_TESTS$seed, verbose = FALSE, ...)
+}
+nothing_kept <- function() length(ls(pred_cache(), all.names = TRUE)) == 0 && bartMachine:::bart_unpacked_trees_cpp(FALSE)[["models"]] == 0
+
+test_that("keep_in_memory = FALSE leaves nothing in memory, and does not change the predictions", {
+  m <- cache_fit()
+  m_class <- cache_fit(TRUE)
+  X <- new_rows()
+  mean_scratch <- from_scratch(m, X)$mean # before the call that is checked, as it fills the cache itself
+  expect_identical(predict(m, X, verbose = FALSE, keep_in_memory = FALSE), mean_scratch)
+  expect_true(nothing_kept())
+  scratch <- from_scratch(m_class, X, classification = TRUE)
+  expect_identical(predict(m_class, X, verbose = FALSE, keep_in_memory = FALSE), scratch$mean)
+  expect_identical(predict(m_class, X, type = "class", verbose = FALSE, keep_in_memory = FALSE), scratch$class)
+  expect_true(nothing_kept())
+  # what an earlier call kept is used, and then forgotten too
+  y_hat <- predict(m, X, verbose = FALSE)
+  expect_false(nothing_kept())
+  expect_identical(predict(m, X, verbose = FALSE, keep_in_memory = FALSE), y_hat)
+  expect_true(nothing_kept())
+  # also when the prediction fails
+  predict(m, X, verbose = FALSE)
+  expect_error(predict(m, X[0, ], verbose = FALSE, keep_in_memory = FALSE), "no rows")
+  expect_true(nothing_kept())
+  expect_error(predict(m, X, keep_in_memory = NA))
+})
+
+test_that("the default keeps up to 10,000 rows", {
+  expect_identical(bartMachine:::MAX_KEPT_ROWS, 10000)
+  expect_identical(deparse(formals(bartMachine:::predict.bartMachine)$keep_in_memory), "nrow(new_data) <= 10000")
+  m <- large_fit()
+  X <- new_rows()[rep(1:9, length.out = 10001), ]
+  predict(m, X[1:10000, ])
+  expect_equal(nrow(pred_cache()$processed_data), 10000)
+  y_hat <- predict(m, X)
+  expect_true(nothing_kept())
+  expect_identical(y_hat[1:9], predict(m, new_rows()))
+})
+
+test_that("every function that predicts forgets large data, unless predict() was asked to keep them", {
+  testthat::local_mocked_bindings(MAX_KEPT_ROWS = 5, .package = "bartMachine")
+  X <- new_rows()
+  m <- cache_fit()
+  three <- large_fit(response = function(y) cut(y, 3, labels = c("a", "b", "c")))
+  sd_model <- large_fit(heteroskedastic = TRUE)
+  arr <- bartMachineArr(m, R = 2)
+  calls <- list(
+    credible = function() calc_credible_intervals(m, X), prediction = function() calc_prediction_intervals(m, X), posterior = function() bart_machine_get_posterior(m, X),
+    multiclass = function() calc_credible_intervals(three, X), sd = function() bart_machine_get_sd_posterior(sd_model, X), array = function() predict_bartMachineArr(arr, X),
+    nodes = function() node_prediction_training_data_indices(m, X), weights = function() get_projection_weights(m, X)
+  )
+  results <- list()
+  for (name in names(calls)) {
+    results[[name]] <- calls[[name]]()
+    expect_true(nothing_kept(), info = name)
+  }
+  # kept on request: the others use it and leave it, also predict() without the argument
+  y_hat <- predict(m, X, verbose = FALSE, keep_in_memory = TRUE)
+  expect_equal(nrow(pred_cache()$processed_data), 9)
+  expect_identical(calls$credible(), results$credible)
+  expect_equal(cached_entries(m), 9 * 50)
+  expect_identical(calls$prediction(), results$prediction)
+  expect_identical(predict(m, X, verbose = FALSE), y_hat)
+  expect_equal(cached_entries(m), 9 * 50)
+  # until other data are predicted; that request does not hold for the next large data
+  calc_credible_intervals(m, X[1:3, ])
+  expect_equal(nrow(pred_cache()$processed_data), 3)
+  calls$credible()
+  expect_true(nothing_kept())
+  bartMachine:::clear_prediction_cache()
+})

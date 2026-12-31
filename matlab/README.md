@@ -44,7 +44,7 @@ The two files are one toolbox to MATLAB, so it never has both. To change from on
 **Octave:** install the Octave package of a release with `pkg`, which compiles the MEX file (a C++17 compiler is needed), then load it:
 
 ```octave
-pkg install "https://github.com/kapelner/bartMachine/releases/download/matlab-v2.3.1/bartmachine-2.3.1.tar.gz"
+pkg install "https://github.com/kapelner/bartMachine/releases/download/matlab-v2.4.0/bartmachine-2.4.0.tar.gz"
 pkg load bartmachine
 ```
 
@@ -83,10 +83,10 @@ pairs in the manner of MathWorks' functions, such as `'NumTrees', 100`; names ar
 ## More than two classes, and the models built on the fits
 
 A response with three or more classes makes a `bartmachine.MulticlassModel`, as R's `bartMachine` does (`'MulticlassMethod'`: `'probit_independent'`, the
-default, `'sequential'` with `'ClassOrder'`, `'probit'` with `'ReferenceClass'`); `predict` gives rows x classes of probabilities, and the file holds
+default, `'sequential'` with `'ClassOrder'`, `'probit'` with `'ReferenceClass'`, `'logit'`, multinomial logistic regression); `predict` gives rows x classes of probabilities, and the file holds
 the labels. Its `pdPlot` and `investigateVarImportance`, and `bartmachine.covImportanceTest` of such a response, are R's `pd_plot()`,
-`investigate_var_importance()` and `cov_importance_test()` of these models. `bartmachine.bartMachineCausal`, `bartMachineSurvival`, `bartMachineCompetingRisks`, `bartMachineRecurrent` and `bartMachineHurdle` are R's `bart_machine_causal`,
-`bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent` and `bart_machine_hurdle`, computed by the same engine; they return
+`investigate_var_importance()` and `cov_importance_test()` of these models. `bartmachine.bartMachineCausal`, `bartMachineSurvival`, `bartMachineCompetingRisks`, `bartMachineRecurrent`, `bartMachineHurdle` and `bartMachineCount` are R's `bart_machine_causal`,
+`bart_machine_survival`, `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` and `bart_machine_count`, computed by the same engine; they return
 a `bartmachine.WrapperModel`, whose `predict` gives a struct of results under R's names. `bartmachine.bartMachineLoad` returns the class of a file's kind.
 `toBytes(model, 1)` and `bartMachineSave(model, path, 'Version', 1)` write the layout of bartMachine 2.2.
 
@@ -94,6 +94,8 @@ a `bartmachine.WrapperModel`, whose `predict` gives a struct of results under R'
 causal = bartmachine.bartMachineCausal(X, treatment, y, 'Seed', 1, 'NumChains', 4);
 s = summaryValues(causal);        % s.estimates: ATE, ATT, ATC by estimate, sd, lower, upper
 r = predict(causal, Xnew);        % r.cate_mean, r.cate_lower, ...
+counts = bartmachine.bartMachineCount(X, claims, 'Exposure', years, 'Family', 'negative_binomial', 'Seed', 1);
+r = predict(counts, Xnew, 'Exposure', 10);   % r.mean, r.pi_lower, r.pi_upper, r.prob_zero
 survival = bartmachine.bartMachineSurvival(X, time, event, 'NumTimePoints', 20, 'Seed', 1);
 curves = predict(survival, Xnew); % curves.survival_mean (times x rows), curves.rmst_mean, ...
 ```
@@ -117,9 +119,13 @@ w = getProjectionWeights(model, X, X(1:5, :));                  % 5 x 200: the w
 R's plot of the residuals (`'Plot', false`: no plot). `summaryValues(model)` has the numbers of R's `summary()`,
 `tidy(model)` and `glance(model)` are R's `tidy()` and `glance()`; a causal model also has `tidy` and `augment`.
 
+`checkCalibration(model, X)`, `logPredictiveDensity`, `checkPosteriorPredictive`, `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation(model, X, newData)`
+are R's checks of a fitted model (`check_calibration()` and so on), for every kind of model that R's take. `X` is the training data, not needed with `'NewData'` and `'NewY'`. Each gives a `bartmachine.ModelCheck`: R's
+tables as properties, R's text when it is shown, R's figures (`plot(check)`). `help bartmachine.CheckedModel` has the options.
+
 ## Linear parts, random intercepts, censored and ordinal responses, causal forests
 
-`bartmachine.bartMachineExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, or `heteroskedastic`;
+`bartmachine.bartMachineExtended` is R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile` or `nonparametric_errors`;
 `bartmachine.bartMachineOrdinal` that with an ordered factor (`bartmachine.bartMachine` calls it for an ordinal categorical of more than two categories); both return a
 `bartmachine.ExtendedModel`. `bartmachine.bartMachineBcf` is `bart_machine_bcf()` and returns a `bartmachine.BcfModel`.
 `bartMachineConvergenceDiagnostics(model, X)` of an `ExtendedModel` checks the chains as R does, f(x) with the linear part and the intercepts.
@@ -127,6 +133,8 @@ R's plot of the residuals (`'Plot', false`: no plot). `summaryValues(model)` has
 ```matlab
 grouped = bartmachine.bartMachineExtended(X, y, 'LinearCovariates', 'age', 'RandomIntercepts', 'school');
 r = predict(grouped, Xnew);                           % r.mean, intervals, r.sd_mean; getLinearPart(grouped)
+q90 = bartmachine.bartMachine(X, y, 'Quantile', 0.9);  r = predict(q90, Xnew);   % the 0.9 quantile of y instead of its mean
+skewed = bartmachine.bartMachine(X, y, 'NonparametricErrors', true);  e = getErrorDensity(skewed);  plot(e.grid, e.density)   % errors that are not normal
 aft = bartmachine.bartMachineExtended(X, log(time), 'Censored', event == 0);  curves = bartMachineAftSurvival(aft, Xnew, [1 2 5]);
 ordered = bartmachine.bartMachineOrdinal(X, grade, 'Levels', {'low', 'mid', 'high'});     % predict gives class_probs
 tuned = bartmachine.bartMachineCV(X, grade, 'Levels', {'low', 'mid', 'high'});  pdPlot(tuned.model, X, 'age', [30 50 70]);
@@ -137,12 +145,27 @@ With `'Levels'` (or an ordinal categorical) `kFoldCv`, `bartMachineCV`, `covImpo
 `varSelectionByPermuteCv` do what R does with an ordered factor, also with `'LinearCovariates'` and `'RandomIntercepts'`. They compare models by the ranked probability score
 (`'LossFunction', 'rps'`), which is aware of the order of the levels.
 
+## Building in the background
+
+With `'Wait', false`, R's `wait = FALSE`, `bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` return a `bartmachine.BartMachineBuild` at once, while threads of the engine build the
+model:
+
+```matlab
+build = bartmachine.bartMachine(X, y, 'NumSamples', 100000, 'Seed', 1, 'NumChains', 4, 'Wait', false);
+p = bartMachineProgress(build);  p.Progress          % also NumSamplesCompleted, TimeRemainingEstimate; build shows R's text
+bartMachineStop(build);                              % enough: use the draws that there are
+model = bartMachineWait(build);
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its samples and chains gives. Stopped in the burn-in there is none, and
+`bartMachineWait` is an error. Clearing the build gives it up. Not for three or more unordered classes, cross-validation, causal forests and the models built on the fits.
+
 ## Tuning, selection and messages, as in R
 
 | R | Here |
 |---|---|
 | `k_fold_cv()` | `bartmachine.kFoldCv(X, y, grid, 'KFolds', 5, 'LossFunction', 'brier')`: out-of-fold predictions, R's errors, `Folds` and `Best` |
-| `bartMachineCV()` | `[model, cv] = bartmachine.bartMachineCV(X, y, 'NumTreesCvs', ..., 'Search', 'bayesopt', 'SearchBudget', 10)`: `cv.CvStats`, `cv.Folds`, `cv.CvTrials` |
+| `bartMachineCV()` | `[model, cv] = bartmachine.bartMachineCV(X, y, 'NumTreesCvs', ..., 'Search', 'bayesopt', 'SearchBudget', 10)`, also with `'SampleKCvs'`, `'SparseCvs'`, `'HeteroskedasticCvs'`: `cv.CvStats`, `cv.Folds`, `cv.CvTrials` |
 | `var_selection_by_permute_cv()` | `bartmachine.varSelectionByPermuteCv(X, y, 'KFolds', 5)`: `BestMethod`, `ImportantVars`, `ErrorByMethod`, `Folds` |
 | `get_var_counts_over_chain(type = "trees")` | `getVarCountsOverChain(model, 'Type', 'trees')`, `getVarPropsOverChain(model, 'Type', 'trees')` |
 | `bart_predict_for_test_data()` | `bartPredictForTestData(model, Xnew, ynew)`: the predictions with their errors |

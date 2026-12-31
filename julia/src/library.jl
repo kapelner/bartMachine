@@ -167,6 +167,14 @@ function regression_errors(y::AbstractVector{<:Real}, prediction::AbstractVector
     return (; L1 = out[1], L2 = out[2], rmse = out[3], pseudo_rsq = out[4])
 end
 
+# The errors of a model of a quantile, as R's
+function quantile_errors(y::AbstractVector{<:Real}, prediction::AbstractVector{<:Real}, quantile::Real)
+    length(y) == length(prediction) || throw(ArgumentError("there are $(length(y)) responses and $(length(prediction)) predictions"))
+    a, b, out = Float64.(y), Float64.(prediction), zeros(3)
+    engine((_, _) -> ccall(sym(:bart_quantile_errors), Int32, (Ptr{Float64}, Ptr{Float64}, Int32, Cdouble, Ptr{Float64}), a, b, int32(:rows, length(a)), quantile, out))
+    return (; check_loss = out[1], pseudo_r1 = out[2], share_below = out[3])
+end
+
 """
     classification_errors(y, prob; prob_rule_class = 0.5)
 

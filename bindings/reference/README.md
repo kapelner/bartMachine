@@ -123,6 +123,20 @@ and loaded (with 2 threads; the build time masked). `censored_response.txt` hold
 `extended/convergence.txt` and `extended/convergence_messages.txt`, written by `make_convergence_reference.R`, hold R's `bart_machine_convergence_diagnostics()` of these models and its
 `print()`, for `bart_extended_convergence_diagnostics()`: f(x) is that of the whole model, with the linear part and the random intercepts. The header of the script lists the cases.
 
+## Quantile models (`quantile/`)
+
+Written by `make_quantile_reference.R`, whose header lists the models and results, in the format of `extended/`: `upper` (`quantile = 0.8` without a `k`, which is 5 then), `upper_k2` (the same
+with `k = 2`) and `mixed` (`quantile = 0.3` with a linear covariate and random intercepts), each as model file (`<name>.bart`, kind 37) and numbers (`<name>.txt`); `cv.txt`, `k_fold_cv()` with
+the settings of the first two; and `messages.txt`, what R prints of them fitted and loaded (the build time masked) and of their convergence diagnostics. Every number is compared with `==`.
+`cpp_tests/test_quantile.py` does it through the C interface.
+
+## Nonparametric errors (`dpm/`)
+
+Written by `make_dpm_reference.R`, whose header lists the models and results, in the format of `nodes/`: four regressions with `nonparametric_errors = TRUE`, each with its model file
+(`<name>.bart`, kind 38), the numbers that R gives of it (`<name>.txt`: predictions, the intervals of the mixture, `get_error_density()`, `summary()`, the held-out errors, the
+convergence diagnostics) and in `messages.txt` what R prints of it fitted and loaded (with 2 threads; the build time masked). A binding that fits the same model saves the same bytes and
+gives the same numbers, with `==`. `cpp_tests/test_nonparametric_errors.py` does it through the C interface and shows the arguments of every model.
+
 ## The trees drawn to files (`illustrations/`)
 
 `layouts.txt`, written by `make_illustrations_reference.R` (its header has the format and the models): what R's `bartMachine(print_tree_illustrations = TRUE)` draws, a line
@@ -145,3 +159,20 @@ proportions, `cov_importance_test()` and `pd_plot()` of the three multiclass met
 `wrappers/causal.bart` at two levels, and of a causal forest that leaves flagged units out; the lines `errors...` of the first four the held-out errors of `summary(model, new_data = X, new_y = rev(y))`; `messages.txt` what R prints before it fits the models of `extended/`. The time to build is left out. Every number is compared with
 `==`, but the Shapiro-Wilk and t-tests, which R computes with its own `shapiro.test()` and `t.test()`, to 1e-9. `cpp_tests/test_checks.py` does it through the C interface and
 shows the arguments of every case.
+
+## Counts and multinomial logistic classification (`log_linear/`)
+
+Written by `make_log_linear_reference.R`, whose header lists the models and results, in the format of `nodes/`: the model files of three count models (Poisson and negative binomial with
+exposures, Poisson with missing values, `poisson.bart`, `negative_binomial.bart`, `poisson_missing.bart`) and of `bartMachine(multiclass_method = "logit")` (`logit.bart`, of the data of
+`multiclass/`), what R gives for each (`<name>.txt`: predictions with and without exposures, `summary()`, for logit also the importance, the covariate test, partial dependence, the held-out
+errors, the convergence diagnostics and `bartMachineCV()`), and what R prints (`messages.txt`). `data.csv` holds the counts and the exposures. `cpp_tests/test_log_linear.py` compares them
+through the C interface. Every number is compared with `==`, and every saved file byte for byte.
+
+## The checks of models (`diagnostics/`)
+
+Written by `make_diagnostics_reference.R`, whose header lists every model and result, in the format of `nodes/`: `calibration.txt` (`check_calibration()`), `density.txt`
+(`log_predictive_density()`), `predictive.txt` (`check_posterior_predictive()`), `survival.txt` (`check_survival_predictions()`), `causal.txt` (`check_causal_assumptions()`), `regions.txt`
+(`check_systematic_error_regions()`) and `extrapolation.txt` (`check_extrapolation()`), of every kind of model that they take, out of fold and with new data; `texts.txt` has the names of the
+regions and of the predictors out of range. `more_<name>.txt` have the combinations that these leave out (parts of extended models together, missing values, exposures and new data of every kind, all multiclass
+methods, `folds_vec`, leave-one-out, a user's statistics, Bayesian causal forests), and `printed.txt` what R prints of some of the results. `cpp_tests/test_model_checks.py` compares all of it with the C interface with `==`, but
+the models with soft splits, which only R has. The SHA-256 of the files are in `SHA256SUMS`.

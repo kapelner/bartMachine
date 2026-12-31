@@ -47,6 +47,10 @@ BART_API bart_status bart_reduce(const double* x, int32_t n, int32_t m, int32_t 
 BART_API bart_status bart_regression_errors(const double* y, const double* prediction, int32_t n, double* out);
 BART_API bart_status bart_classification_errors(const double* y, const double* prob, int32_t n, double prob_rule, int32_t* counts, double* out);
 
+/* The errors of a quantile model (added in 2.4.0), as R's: out = {the mean check loss of prediction for y, Koenker and Machado's pseudo R^1 (1 minus the ratio of the
+ * check loss to that of the sample quantile of y; NaN if y is constant), the share of the y at most their prediction, about quantile for a good model} */
+BART_API bart_status bart_quantile_errors(const double* y, const double* prediction, int32_t n, double quantile, double out[3]);
+
 /* ---- Data -------------------------------------------------------------------------------------------------------------------- */
 
 /* A table is put together column by column. The numbers of a column stay the caller's: they are not copied and must stay where they are until the
@@ -72,7 +76,9 @@ typedef struct {
   int32_t classification; /* 1: the response is 1 for the class whose probability is predicted and 0 for the other */
   int32_t num_trees, num_burn_in;
   int32_t num_samples; /* in all chains together; 0 (default): 1500 for binary classification with a sampled k (sample_k), else 1000 */
-  double alpha, beta, k, q, nu;
+  double alpha, beta;
+  double k; /* NaN (default): 5 for a quantile model (quantile), else 2 */
+  double q, nu;
   double mh_prob_steps[3];
   int32_t num_chains; /* 0: one per thread */
   int32_t thin;
@@ -98,6 +104,14 @@ typedef struct {
                               model file never holds them. 0 (default). */
   int32_t response_transform; /* BART_TRANSFORM_NONE (0, default) or, as R's response_transform = "log", BART_TRANSFORM_LOG: a regression of log(y), y > 0,
                                  that predicts on the scale of y. For bart_fit_extended(), bart_fit_extended_cv() and bart_k_fold_cv(); an error elsewhere */
+  /* added in 2.4.0 */
+  double quantile; /* NaN (default): none; or, as R's quantile, a probability strictly between 0 and 1: a regression whose predictions are of that quantile of y, not
+                      of its mean (quantile BART). For bart_fit_extended() and bart_k_fold_cv(); an error elsewhere */
+  int32_t nonparametric_errors; /* 1: the errors of a regression are a Dirichlet-process mixture of normals, estimated with the trees, instead of normal (0,
+                                   default). For bart_fit_extended(), with linear covariates or without; an error elsewhere */
+  /* with nonparametric_errors: the parts of R's error_prior. NaN (default): not given, which is as nu 10, q 0.95, mean_scale 10, max_clusters a tenth of the
+   * number of rows (rounded down, at least 2), power 0.5, and a concentration that is sampled (else it is fixed at the value) */
+  double error_prior_nu, error_prior_q, error_prior_mean_scale, error_prior_max_clusters, error_prior_power, error_prior_concentration;
 } bart_options;
 
 BART_API void bart_options_default(bart_options* options, size_t size);
@@ -225,7 +239,7 @@ BART_API int32_t bart_num_rows(const bart_model* model);
 /* ---- Many models --------------------------------------------------------------------------------------------------------------- */
 
 /* Out-of-fold predictions at every point of a grid. fold: 1, ..., num_folds for every row, or NULL for random folds. Every array of the grid
- * has num_points elements or is NULL, which means the value in options. out: num_rows x num_points. */
+ * has num_points elements or is NULL, which means the value in options, as does a k that is NaN. out: num_rows x num_points. */
 typedef struct {
   int32_t num_points;
   const double *k, *q, *nu, *alpha;
@@ -355,6 +369,7 @@ BART_API bart_status bart_shapiro_wilk(const double* x, int32_t n, double* w, do
 #define BART_KIND_COMPETING_RISKS 12
 #define BART_KIND_RECURRENT 13
 #define BART_KIND_HURDLE 14
+#define BART_KIND_COUNT 15 /* since 2.4.0 */
 
 #define BART_PROPENSITY_NONE 0
 #define BART_PROPENSITY_ESTIMATED 1
@@ -393,6 +408,11 @@ typedef struct {
   int32_t num_time_points; /* 0: every distinct time */
   /* hurdle */
   int32_t log_transform; /* 1 (default): the positive part on the log scale */
+  /* counts (since 2.4.0) */
+  int32_t negative_binomial;  /* 0 (default): Poisson; 1: the variance is mean + mean^2 / kappa */
+  const double* exposure;     /* NULL: 1 each; or a positive number per row, which multiplies the row's mean */
+  double prior_sd;            /* the prior standard deviation of the logarithm of the rate; NaN: from the counts and k */
+  double dispersion_prior[2]; /* negative binomial: kappa / (1 + kappa) ~ Beta(a, b): 5, 3 */
 } bart_wrapper_options;
 BART_API void bart_wrapper_options_default(bart_wrapper_options* options, size_t size);
 
@@ -413,6 +433,11 @@ BART_API bart_status bart_fit_recurrent(const bart_table* covariates, const int3
 BART_API bart_status bart_fit_hurdle(const bart_table* covariates, const double* y, const bart_options* options,
                                      const bart_wrapper_options* wrapper_options, int32_t num_threads, bart_progress progress, void* user,
                                      bart_wrapper** out);
+/* Counts (since 2.4.0; R's bart_machine_count()): log-linear BART (Murray 2021). y: whole numbers, not negative and not all 0. The options sample_k = 1,
+ * num_warm_start and dispersed_starts are BART_INVALID, and so are q, nu, s_sq_y and sig_sq_est other than their defaults (there is no error variance). */
+BART_API bart_status bart_fit_count(const bart_table* covariates, const double* y, const bart_options* options,
+                                    const bart_wrapper_options* wrapper_options, int32_t num_threads, bart_progress progress, void* user,
+                                    bart_wrapper** out);
 BART_API void bart_wrapper_free(bart_wrapper* model);
 
 BART_API bart_status bart_wrapper_save(const bart_wrapper* model, const char* path);
@@ -422,12 +447,12 @@ BART_API bart_status bart_wrapper_deserialize(const unsigned char* buffer, size_
 /* The kind of model (BART_KIND_...) in a model file, to choose between bart_load() and bart_wrapper_load() */
 BART_API bart_status bart_kind_of(const unsigned char* buffer, size_t size, int32_t* kind);
 BART_API bart_status bart_kind_of_file(const char* path, int32_t* kind);
-BART_API const char* bart_kind_name(int32_t kind); /* "regression", ..., "recurrent", "hurdle", "multiclass_sequential", ...; "unknown" */
+BART_API const char* bart_kind_name(int32_t kind); /* "regression", ..., "recurrent", "hurdle", "count", "multiclass_sequential", ...; "unknown" */
 
 BART_API int32_t bart_wrapper_kind(const bart_wrapper* model);
 BART_API int32_t bart_wrapper_use_missing_data(const bart_wrapper* model);
 BART_API int32_t bart_wrapper_num_samples(const bart_wrapper* model);
-/* The forests by role ("outcome", "propensity"; "event_1", ...; "intensity"; "zero", "positive") */
+/* The forests by role ("outcome", "propensity"; "event_1", ...; "intensity" (recurrent events and counts); "zero", "positive") */
 BART_API int32_t bart_wrapper_num_roles(const bart_wrapper* model);
 BART_API const char* bart_wrapper_role(const bart_wrapper* model, int32_t role);
 BART_API int32_t bart_wrapper_num_trees(const bart_wrapper* model, int32_t role);
@@ -444,11 +469,12 @@ BART_API const char* bart_wrapper_event_level(const bart_wrapper* model); /* NUL
  * overlap_rule, overlap_cut, exclude_flagged, conf_level, ate_draws, att_draws, atc_draws, estimates (3 x 4: ATE, ATT, ATC by mean, sd, lower,
  * upper), num_averaged, num_flagged, num_units, num_treated; survival and competing risks times, conf_level, num_subjects, num_records,
  * num_censored, event_counts; recurrent times, conf_level, num_subjects, num_records, num_events; hurdle log_transform, conf_level, num_rows,
- * num_zeros and seed (if any) */
+ * num_zeros and seed (if any); counts ln_base_rate, dispersion (kappa of every sample; Poisson: empty), prior_sd, dispersion_prior, conf_level, num_rows, and what
+ * else R's summary() has: base_rate, negative_binomial, num_trees, num_samples and, negative binomial, dispersion_mean, dispersion_lower, dispersion_upper */
 BART_API bart_status bart_wrapper_summary(const bart_wrapper* model, bart_results** out);
 /* What only fitting gives, at the training rows (none after loading): causal cate_draws (n x G), cate_mean, cate_sd, cate_lower, cate_upper,
  * mu_0, mu_1, sd_0, sd_1, sd_factual, sd_counterfactual, flagged, propensity (if any); survival record_subject (0-based), record_time (1-based
- * position in the grid), record_y; recurrent also record_num_previous, record_time_since */
+ * position in the grid), record_y; recurrent also record_num_previous, record_time_since; negative binomial counts dispersion_trace, kappa in every iteration ((iterations + 1) x chains) */
 BART_API bart_status bart_wrapper_fit_results(const bart_wrapper* model, bart_results** out);
 
 /* Causal: the effects at new rows (propensity_scores: the rows' if the model was given scores, else NULL): cate_draws, cate_mean, cate_sd,
@@ -476,29 +502,36 @@ BART_API bart_status bart_wrapper_recurrent(const bart_wrapper* model, const bar
  * (n x G). seed of the predictive draws: NULL for the model's, or a fresh one if it has none. */
 BART_API bart_status bart_wrapper_hurdle(const bart_wrapper* model, const bart_table* covariates, double conf_level, const int32_t* seed,
                                          int32_t keep_draws, int32_t num_threads, bart_results** out);
+/* Counts: mean, sd, lower, upper of the expected count, pi_lower, pi_upper (the prediction interval of a new count, whole numbers, from its exact posterior
+ * predictive distribution), prob_zero, and with keep_draws mean_draws (n x G). exposure: a positive number per row, or NULL for 1 each (the rates). */
+BART_API bart_status bart_wrapper_count(const bart_wrapper* model, const bart_table* covariates, const double* exposure, double conf_level,
+                                        int32_t keep_draws, int32_t num_threads, bart_results** out);
 /* R's print() of the model (and summary() of a causal one), line for line: print.bartMachineCausal, print.bartMachineSurvival (survival,
- * competing risks, recurrent events) or print.bartMachineHurdle. buffer, size: as bart_figure_json(). */
+ * competing risks, recurrent events), print.bartMachineHurdle or print.bartMachineCount. buffer, size: as bart_figure_json(). */
 BART_API bart_status bart_wrapper_summary_text(const bart_wrapper* model, char* buffer, size_t* size);
 
 /* ---- Multiclass classification (bartMachine 2.3.0): a response of K >= 3 classes -----------------------------------------------------------
- * As R's bartMachine() with a factor of more than two levels. Three methods: K - 1 sequential binary probit models, the multinomial probit with
- * independent utilities (R's default), or with correlated utilities and their covariance. Saved as kinds 20-22 of version 3 of the model file,
+ * As R's bartMachine() with a factor of more than two levels. Four methods: K - 1 sequential binary probit models, the multinomial probit with
+ * independent utilities (R's default), or with correlated utilities and their covariance, and (since 2.4.0) multinomial logistic regression (Murray 2021), which
+ * takes no sample_k = 1, num_warm_start or dispersed_starts. Saved as kinds 20-23 of version 3 of the model file,
  * with the class labels, which R's bart_machine_load() reads. */
 
 #define BART_KIND_MULTICLASS_SEQUENTIAL 20
 #define BART_KIND_MULTICLASS_PROBIT_INDEPENDENT 21
 #define BART_KIND_MULTICLASS_PROBIT 22
+#define BART_KIND_MULTICLASS_LOGIT 23
 
 #define BART_MULTICLASS_SEQUENTIAL 0
 #define BART_MULTICLASS_PROBIT_INDEPENDENT 1
 #define BART_MULTICLASS_PROBIT 2
+#define BART_MULTICLASS_LOGIT 3
 
 typedef struct bart_multiclass bart_multiclass;
 
 /* Set every member with bart_multiclass_options_default(). */
 typedef struct {
   size_t size;
-  int32_t method;              /* BART_MULTICLASS_PROBIT_INDEPENDENT (default), _SEQUENTIAL or _PROBIT */
+  int32_t method;              /* BART_MULTICLASS_PROBIT_INDEPENDENT (default), _SEQUENTIAL, _PROBIT or _LOGIT */
   const int32_t* class_order;  /* sequential: the class codes in the order of the binary models (num_class_order: all K or all but the last); NULL:
                                   0, ..., K - 1 */
   int32_t num_class_order;
@@ -527,7 +560,7 @@ BART_API const char* bart_multiclass_class_label(const bart_multiclass* model, i
 BART_API int32_t bart_multiclass_num_samples(const bart_multiclass* model);
 BART_API int32_t bart_multiclass_num_trees(const bart_multiclass* model); /* of every forest */
 /* The class of every forest and then the last class (out: NULL, or room for num_classes); returns how many. Sequential: the order of the binary
- * models; probit: the classes of the utilities, then the reference class; probit_independent: the class of every forest. */
+ * models; probit: the classes of the utilities, then the reference class; probit_independent and logit: the class of every forest. */
 BART_API int32_t bart_multiclass_class_order(const bart_multiclass* model, int32_t* out);
 BART_API int32_t bart_multiclass_reference_class(const bart_multiclass* model); /* probit; else -1 */
 BART_API int32_t bart_multiclass_num_columns(const bart_multiclass* model);
@@ -569,7 +602,7 @@ BART_API bart_status bart_multiclass_summary(const bart_multiclass* model, char*
  * max_rhat, converged (1, 0; NaN when no R-hat could be computed), num_chains, draws_per_chain, thin, draws_per_chain_f, chains_f (the
  * chains used for f(x), from 1), rows, rhat_threshold, geweke_frac (2 numbers), geweke_z_threshold, dispersed_starts, classification; and, only
  * for a model with a censored response, censored (1), and for a model that R's k_fold_cv() refuses (a linear part, random intercepts, a censored
- * response or heteroskedastic noise, but for an ordinal model), k_fold_cv (0).
+ * response or nonparametric errors, but for an ordinal model), k_fold_cv (0).
  * A statistic is NaN (R's NA) when a chain has fewer than 4 draws or a quantity does not vary. */
 BART_API bart_status bart_convergence_diagnostics(const bart_model* model, const bart_table* training, int32_t num_rows, const int32_t* rows,
                                                   double rhat_threshold, double geweke_frac1, double geweke_frac2, double geweke_z_threshold,
@@ -662,19 +695,23 @@ BART_API bart_status bart_multiclass_fit_messages(int32_t num_classes, const bar
 
 /* ---- Cross-validation as in R (added in 2.3.0): k_fold_cv(), bartMachineCV() and var_selection_by_permute_cv() --------------------------- */
 
-/* The error that a choice among classification models minimizes (R's loss_function); for regression it is always the RMSE. BART_LOSS_RPS, the ranked probability score,
- * is for ordinal models only, whose default it is in R */
-enum { BART_LOSS_BRIER = 0, BART_LOSS_LOG = 1, BART_LOSS_MISCLASSIFICATION = 2, BART_LOSS_RPS = 3 };
+/* The error that a choice among settings minimizes (R's loss_function). For classification one of the first three; BART_LOSS_RPS, the ranked probability score,
+ * is for ordinal models only (bart_ordinal_k_fold_cv(), bart_fit_ordinal_cv()), whose default it is in R. Added in 2.4.0: BART_LOSS_RMSE and
+ * BART_LOSS_LOG_DENSITY, minus the mean log predictive density of the held-out responses, are for regression. There the first three, among them the default of
+ * bart_cv_options_default(), mean none given: the RMSE or, where heteroskedastic models are compared with others, the log density */
+enum { BART_LOSS_BRIER = 0, BART_LOSS_LOG = 1, BART_LOSS_MISCLASSIFICATION = 2, BART_LOSS_RPS = 3, BART_LOSS_RMSE = 4, BART_LOSS_LOG_DENSITY = 5 };
 enum { BART_SEARCH_GRID = 0, BART_SEARCH_RANDOM = 1, BART_SEARCH_HALVING = 2, BART_SEARCH_BAYESOPT = 3 };
 
 /* R's k_fold_cv() at each of the P points of a grid (NULL: the one point of options). With response_transform the predictions and errors are on the scale of y. fold and num_folds as for bart_cross_validate(), from which it
  * differs in that, as in R, a fold's model of a regression has one chain unless options->num_chains is set. prob_rule: the probability above which the
  * class coded 1 is predicted (0.5 in R). The results: folds (num_rows; from 1), y_hat (num_rows x P; for classification, probabilities), k, nu, q,
  * alpha, num_trees (P each), and by point
- *   regression      L1_err, L2_err, rmse, PseudoRsq
+ *   regression      L1_err, L2_err, rmse, PseudoRsq; of a quantile instead check_loss, PseudoR1, share_below (those of bart_quantile_errors()), and oos_error is
+ *                   the check loss. With BART_LOSS_LOG_DENSITY also log_density, the mean log predictive density of the responses on the scale of y, and
+ *                   pointwise_log_density (num_rows x P), that of each; as in R, the folds' models then have other seeds than with the other losses
  *   classification  confusion_matrix (3 x 3P: the points' matrices side by side; actual classes in rows, predicted in columns, the class coded 1 first,
  *                   the shares of errors in the margins), misclassification_error (both rounded to 3 decimals as in R), brier_score, log_loss
- * and oos_error (P): the RMSE or the error that loss names; best: the point (from 0) with the smallest, the first of ties (NaN: none is defined). */
+ * and oos_error (P): the RMSE or the error that loss names (minus log_density); best: the point (from 0) with the smallest, the first of ties (NaN: none is defined). */
 BART_API bart_status bart_k_fold_cv(const bart_table* data, const double* y, const bart_options* options, const bart_grid* grid, const int32_t* fold,
                                     int32_t num_folds, int32_t loss, double prob_rule, int32_t num_threads, bart_progress progress, void* user,
                                     bart_results** out);
@@ -702,21 +739,31 @@ typedef struct {
   double prob_rule;             /* 0.5 */
   double cv_chain_share;        /* 1: the share of the burn-in and the samples that the folds' models have */
   int32_t share_models;         /* 1: settings that differ in (nu, q) only share their models where that is accurate */
+  /* added in 2.4.0. 0 and 1 compare both values of the option; one value is the same as setting the option, NULL (the default) leaves it as it is. Not for
+   * multiclass models. A drawn k (sample_k 1) is one more setting for each combination of the others, whatever k_cvs is */
+  const int32_t* sample_k_cvs;
+  int32_t num_sample_k_cvs;
+  const int32_t* sparse_cvs;
+  int32_t num_sparse_cvs;
+  /* likewise, for bart_fit_regression_cv() (bart_fit_cv() takes no 1). nu and q have no effect on a heteroskedastic model, so only the first pair is tried */
+  const int32_t* heteroskedastic_cvs;
+  int32_t num_heteroskedastic_cvs;
 } bart_cv_options;
 BART_API void bart_cv_options_default(bart_cv_options* options, size_t size);
 
 /* R's bartMachineCV(): tries the settings by cross-validation and builds the model of all rows with the best one. cv_options may be NULL for the
  * defaults. stats (may be NULL): the settings tried in the order of their errors, the chosen one first (R's cv_stats): k, nu, q, num_trees,
- * oos_error, percent_diff (R's "% diff with lowest"), alpha, num_cuts (NaN: the values of the data), share (of the length of the chains that the error is
+ * oos_error, percent_diff (R's "% diff with lowest"; with BART_LOSS_LOG_DENSITY, whose errors can have any sign, that of their exponentials), alpha, num_cuts (NaN: the values of the data), share (of the length of the chains that the error is
  * from; only settings with 1 are chosen); folds; and of a search its trials in their order (R's cv_trials): trial_k, trial_nu, trial_q, trial_alpha,
- * trial_num_trees, trial_share, trial_oos_error, trial_round, trial_num_cuts. */
+ * trial_num_trees, trial_share, trial_oos_error, trial_round, trial_num_cuts. With two values of sample_k_cvs or sparse_cvs also sample_k or sparse (1 or 0),
+ * and of a search trial_sample_k or trial_sparse; bart_fit_regression_cv() likewise has heteroskedastic and trial_heteroskedastic. */
 BART_API bart_status bart_fit_cv(const bart_table* data, const double* y, const bart_options* options, const bart_cv_options* cv_options,
                                  int32_t num_threads, bart_progress progress, void* user, bart_model** out, bart_results** stats);
 /* What bartMachineCV(verbose = TRUE) prints of the settings: before it tries them (stats NULL), or of the one it chose */
 BART_API bart_status bart_cv_messages(const bart_options* options, const bart_cv_options* cv_options, const bart_results* stats, char* buffer,
                                       size_t* size);
 /* The same for a multiclass model: a grid of num_trees, k and alpha only. The folds' models have the options of the model that is then built, so k is
- * fixed unless options->sample_k is 1. stats: k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error, percent_diff; folds. */
+ * fixed unless options->sample_k is 1. Without k_cvs it is 0.5, 1 and 2, but 1, 2 and 3.5 for BART_MULTICLASS_LOGIT. stats: k, num_trees, alpha, brier_score, log_loss, misclassification_error, oos_error, percent_diff; folds. */
 BART_API bart_status bart_fit_multiclass_cv(const bart_table* data, const int32_t* y, const char* const* class_labels, int32_t num_classes,
                                             const bart_options* options, const bart_multiclass_options* multiclass_options,
                                             const bart_cv_options* cv_options, int32_t num_threads, bart_progress progress, void* user,
@@ -762,8 +809,8 @@ BART_API bart_status bart_multiclass_convergence_text(const bart_multiclass* mod
                                                       char* buffer, size_t* size);
 
 /* ---- Models whose sampler does more than the trees (added in 2.3.0): a linear part, random intercepts, censored and ordinal responses,
- * heteroskedastic noise: R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic, or an ordered factor of
- * three or more levels as the response. Saved as version 3 of the model file, which R reads. The parts can be combined, but censoring and
+ * heteroskedastic noise, nonparametric errors: R's bartMachine() with linear_covariates, random_intercepts, censored or y_upper, heteroskedastic,
+ * nonparametric_errors, or an ordered factor of three or more levels as the response. Saved as version 3 of the model file, which R reads. The parts can be combined, but censoring and
  * heteroskedastic noise need a regression, and the cloglog link takes neither a linear part nor random intercepts. */
 
 #define BART_KIND_LINEAR_PART 30
@@ -773,6 +820,8 @@ BART_API bart_status bart_multiclass_convergence_text(const bart_multiclass* mod
 #define BART_KIND_BCF 34
 #define BART_KIND_CENSORED 35
 #define BART_KIND_LOG_RESPONSE 36
+#define BART_KIND_QUANTILE 37 /* added in 2.4.0 */
+#define BART_KIND_NONPARAMETRIC_ERRORS 38 /* added in 2.4.0 */
 
 typedef struct bart_extended bart_extended;
 
@@ -788,6 +837,9 @@ typedef struct {
   int32_t num_variance_trees;           /* 50: of its forest */
   int32_t ordinal_link;                 /* 0: probit, 1: cumulative cloglog */
   double prob_rule;                     /* 0.5: classification, for the confusion matrix of the summary */
+  double variance_prior_sd;             /* 1.5; heteroskedastic models (added in 2.4.0): the prior standard deviation of log s^2(x), from 0.01 to 10, for any
+                                           number of variance trees. s(x) is a priori within a factor of exp(variance_prior_sd) of the prior estimate of sigma
+                                           with a probability of about 95%. Another value than 1.5 is an error if no model is heteroskedastic */
 } bart_extended_options;
 BART_API void bart_extended_options_default(bart_extended_options* options, size_t size);
 
@@ -800,16 +852,29 @@ BART_API bart_status bart_fit_extended(const bart_table* data, const double* y, 
 BART_API bart_status bart_fit_ordinal(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
                                       const bart_options* options, const bart_extended_options* extended_options, int32_t num_threads,
                                       bart_progress progress, void* user, bart_extended** out);
-/* bart_fit_cv() for options with response_transform BART_TRANSFORM_LOG. The errors in stats are on the logarithmic scale, as in R */
+/* bart_fit_cv() for options with response_transform BART_TRANSFORM_LOG. The errors in stats are on the logarithmic scale, as in R, but for
+ * BART_LOSS_LOG_DENSITY, which is of the density of y */
 BART_API bart_status bart_fit_extended_cv(const bart_table* data, const double* y, const bart_options* options, const bart_cv_options* cv_options,
                                           int32_t num_threads, bart_progress progress, void* user, bart_extended** out, bart_results** stats);
+/* Added in 2.4.0: R's bartMachineCV() of a regression whose models may be heteroskedastic: heteroskedastic_cvs of cv_options compares them with others, and
+ * heteroskedastic = 1 in extended_options (with num_variance_trees and variance_prior_sd; may be NULL; no other part is cross-validated) or one value, 1, of heteroskedastic_cvs
+ * tries only them. The chosen model is of one of two kinds, so one of *model and *extended is set and the other NULL: *extended for a heteroskedastic model or one
+ * of log(y) (response_transform), else *model, the same as that of bart_fit_cv(). stats as there. bart_cv_messages() gives the messages: give it
+ * the one value 1 in heteroskedastic_cvs where extended_options has heteroskedastic = 1 */
+BART_API bart_status bart_fit_regression_cv(const bart_table* data, const double* y, const bart_options* options, const bart_extended_options* extended_options,
+                                            const bart_cv_options* cv_options, int32_t num_threads, bart_progress progress, void* user, bart_model** model,
+                                            bart_extended** extended, bart_results** stats);
+/* Added in 2.4.0: bart_k_fold_cv() of a regression that extended_options may make heteroskedastic, on which nu and q have no effect */
+BART_API bart_status bart_regression_k_fold_cv(const bart_table* data, const double* y, const bart_options* options, const bart_extended_options* extended_options,
+                                               const bart_grid* grid, const int32_t* fold, int32_t num_folds, int32_t loss, int32_t num_threads,
+                                               bart_progress progress, void* user, bart_results** out);
 BART_API void bart_extended_free(bart_extended* model);
 BART_API bart_status bart_extended_save(const bart_extended* model, const char* path);
 BART_API bart_status bart_extended_load(const char* path, bart_extended** out);
 BART_API bart_status bart_extended_serialize(const bart_extended* model, unsigned char* buffer, size_t* size); /* as bart_serialize() */
 BART_API bart_status bart_extended_deserialize(const unsigned char* buffer, size_t size, bart_extended** out);
 
-BART_API int32_t bart_extended_kind(const bart_extended* model); /* BART_KIND_...: the first that applies of 36, 32, 33, 31, 30, 35 */
+BART_API int32_t bart_extended_kind(const bart_extended* model); /* BART_KIND_...: the first that applies of 37, 36, 32, 38, 33, 31, 30, 35 */
 BART_API int32_t bart_extended_is_classification(const bart_extended* model); /* 1 for two classes, 0 for regression and ordinal */
 BART_API int32_t bart_extended_is_censored(const bart_extended* model);
 BART_API int32_t bart_extended_is_heteroskedastic(const bart_extended* model);
@@ -817,6 +882,14 @@ BART_API int32_t bart_extended_is_heteroskedastic(const bart_extended* model);
  * new y, on the scale of y. All else is on the logarithmic scale: sd_mean and sd_draws, bart_extended_linear_part(), bart_extended_trees() with its sigma^2 and
  * residuals, in_sample_mean and the summary. It needs none of the other parts */
 BART_API int32_t bart_extended_is_log_response(const bart_extended* model);
+/* The quantile that the model is of (added in 2.4.0); NaN: none. mean, lower, upper and draws of bart_extended_predict() are of that quantile of y, and there are no
+ * prediction_lower, prediction_upper, sd_mean and sd_draws: for an interval that contains a new y, fit a model for each end. sigma^2 is the variance of the working
+ * (asymmetric Laplace) errors, not that of the noise. A quantile model may have linear covariates and random intercepts, and needs neither */
+BART_API double bart_extended_quantile(const bart_extended* model);
+BART_API double bart_extended_prior_k(const bart_extended* model); /* the k of a quantile model, also of a loaded one; else NaN */
+/* 1 for a model with nonparametric_errors (added in 2.4.0): the mean of bart_extended_predict() is E(y | x), f(x) plus the mean of the errors in every draw, the
+ * intervals of a new response are of the mixture itself, and the variance of the errors is where sigma^2 is for normal errors */
+BART_API int32_t bart_extended_has_nonparametric_errors(const bart_extended* model);
 BART_API int32_t bart_extended_num_samples(const bart_extended* model);
 /* The labels of an ordinal model, from the lowest, or of a classification (that coded 1 first); 0 for regression */
 BART_API int32_t bart_extended_num_labels(const bart_extended* model);
@@ -832,7 +905,7 @@ BART_API bart_status bart_extended_trees(const bart_extended* model, bart_model*
 
 /* At the rows of data, which must have every column of the training data. A group that the training data did not have has the intercept 0 and the variance of the
  * intercepts as further noise. The results: mean (n; the response, the probability of the class coded 1, or the latent mean of an ordinal
- * model), lower and upper (its central credible interval); regression: prediction_lower and prediction_upper (the interval of a new response), sd_mean (the
+ * model), lower and upper (its central credible interval); regression, but of a quantile: prediction_lower and prediction_upper (the interval of a new response), sd_mean (the
  * posterior mean of the standard deviation of the noise); ordinal: class_probs (n x K) and class (n: the most probable level, from 0). With keep_draws also draws
  * (n x num_samples), sd_draws (regression, n x num_samples) and class_draws (ordinal, n x (num_samples * K), level after level). */
 BART_API bart_status bart_extended_predict(const bart_extended* model, const bart_table* data, double conf_level, int32_t keep_draws,
@@ -849,6 +922,11 @@ BART_API bart_status bart_extended_convergence_diagnostics(const bart_extended* 
 BART_API bart_status bart_extended_linear_part(const bart_extended* model, bart_results** out);
 /* R's get_cutpoints(): cutpoints (num_samples x (K - 1)) */
 BART_API bart_status bart_extended_cutpoints(const bart_extended* model, bart_results** out);
+/* R's get_error_density() of a model with nonparametric_errors (added in 2.4.0): the density of the errors y - E(y | x) at the num_points points of grid or, if it
+ * is NULL, at 201 points between the 0.001 and the 0.999 quantile. The results: grid (G), density (G; its posterior mean, the predictive density of an error),
+ * intervals (G x 2; central credible intervals of level conf_level), density_posterior_samples (G x num_samples), num_clusters and concentration (num_samples) */
+BART_API bart_status bart_extended_error_density(const bart_extended* model, const double* grid, int32_t num_points, double conf_level, int32_t num_threads,
+                                                 bart_results** out);
 /* R's bart_machine_aft_survival() of a censored model of the time (log_scale 0) or of its logarithm (1), at num_times increasing times; horizon: NaN for the
  * last. The results have the names of bart_wrapper_event_curves(): times, survival_mean, _lower, _upper (num_times x n), median_estimate, _lower, _upper (n),
  * rmst_mean, _sd, _lower, _upper (n), average_rmst_mean, ..., rmst_horizon, average_survival_mean, _lower, _upper (num_times); with keep_draws median
@@ -856,7 +934,8 @@ BART_API bart_status bart_extended_cutpoints(const bart_extended* model, bart_re
 BART_API bart_status bart_extended_aft_survival(const bart_extended* model, const bart_table* data, const double* times, int32_t num_times,
                                                 int32_t log_scale, double horizon, double conf_level, int32_t keep_draws, int32_t num_threads,
                                                 bart_results** out);
-/* What only fitting gives (none after loading): in_sample_mean (n); ordinal also class_probs, class, misclassification_error */
+/* What only fitting gives (none after loading): in_sample_mean (n); ordinal also class_probs, class, misclassification_error; of a quantile model also check_loss,
+ * PseudoR1 and share_below */
 BART_API bart_status bart_extended_fit_results(const bart_extended* model, bart_results** out);
 /* R's summary() (and print()), and the warning about features of new data; buffer, size: as bart_figure_json() */
 BART_API bart_status bart_extended_summary(const bart_extended* model, char* buffer, size_t* size);
@@ -974,12 +1053,13 @@ BART_API bart_status bart_bcf_new_data_warning(const bart_bcf* model, const bart
  * num_burn_in, num_samples, num_chains, num_cores, thin, time_to_build (seconds), use_missing_data (1 or 0) and rhat (that of the line of the summary, R's
  * rhat_of = "f(x)": the largest split R-hat of f(x) at the 50 training rows that bart_convergence_diagnostics() checks with num_rows 50, for which a fitted
  * model keeps these rows; of a bart_extended the whole f(x), as bart_extended_convergence_diagnostics() has it; NaN: too few draws or a loaded model); k (3 numbers:
- * posterior mean and 95% interval) if it was sampled. Regression:
- * sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val. Classification: confusion_matrix (3 x 3: actual classes in
+ * posterior mean and 95% interval) if it was sampled; variance_prior_sd of a heteroskedastic model that has another than the default 1.5. Regression:
+ * sig_sq_est, sigsq_mean, L1_err, L2_err, rmse, PseudoRsq, normality_p_val, zero_mean_p_val; of a quantile model quantile, prior_k (its k), check_loss, PseudoR1
+ * and share_below in the place of all from L1_err on; with nonparametric errors num_clusters_mean after sigsq_mean, and no normality_p_val. Classification: confusion_matrix (3 x 3: actual classes in
  * rows, predicted in columns, the class coded 1 first, the shares of errors in the margins), misclassification_error (both rounded to 3 decimals as in R).
  * Of a loaded model n, num_burn_in, num_cores and time_to_build are NaN, and k, sig_sq_est and what is in sample are not there. prob_rule: 0.5 in R.
  * R's glance() is made of these: nobs = n, num_predictors = p, num_trees, num_samples, num_chains, rhat and, regression, sigma = sqrt(sigsq_mean), rmse,
- * r.squared = PseudoRsq, or, classification and ordinal, misclassification_error (missing where they are not there). R's tidy() is made of
+ * r.squared = PseudoRsq (of a quantile model these three are missing, and quantile, check_loss and pseudo.r1 = PseudoR1 follow), or, classification and ordinal, misclassification_error (missing where they are not there). R's tidy() is made of
  * bart_inclusion_shares() and the sums over the samples of bart_inclusion_counts(): a row per feature (term, inclusion_proportion, count) by
  * decreasing share, ties in the order of the features. */
 BART_API bart_status bart_summary_values(const bart_model* model, double prob_rule, bart_results** out);
@@ -992,7 +1072,7 @@ BART_API bart_status bart_multiclass_summary_values(const bart_multiclass* model
  * of the training data; y: one response per row, none missing: a number, 1 or 0 of a classification, the level from 0 of an ordinal model, the class from 0 of
  * a multiclass one. The results, each one number: held_out_n (the rows) and, regression, held_out_rmse and held_out_coverage (the share of y within the 95%
  * prediction interval), both on the scale of y also for a model of log(y); otherwise held_out_misclassification_error and held_out_brier_score (ordinal and
- * multiclass: the multiclass Brier score), not rounded. A model with a censored response is BART_INVALID. R's list has them after those of bart_summary_values(). */
+ * multiclass: the multiclass Brier score), not rounded. A model with a censored response, or of a quantile (see bart_quantile_errors()), is BART_INVALID. R's list has them after those of bart_summary_values(). */
 BART_API bart_status bart_held_out_errors(const bart_model* model, const bart_table* data, const double* y, double prob_rule, int32_t num_threads,
                                           bart_results** out);
 BART_API bart_status bart_extended_held_out_errors(const bart_extended* model, const bart_table* data, const double* y, int32_t num_threads, bart_results** out);
@@ -1085,6 +1165,147 @@ BART_API bart_status bart_plot_multiclass_var_importance(const char* const* feat
                                                          bart_figure** out);
 BART_API bart_status bart_plot_multiclass_permutation_test(double fit, const double* permuted_fits, int32_t num_permutations, double p_value,
                                                            const char* title, bart_figure** out);
+
+/* ---- Models that are built in the background (added in 2.4.0) --------------------------------------------------------------------- */
+
+/* R's bartMachine(wait = FALSE), bart_machine_progress(), bart_machine_stop() and bart_machine_wait(). The functions that start a build take the arguments of bart_fit(),
+ * bart_fit_extended() and bart_fit_ordinal(), check them (a wrong one is an error there), copy all of them, and return while a thread of the library's own builds the model:
+ * the caller's memory, the table included, may be gone then. That thread calls nothing of the caller's, neither a function of bart_set_interrupt() nor a flag of
+ * bart_set_stop(). With a seed the model is that of the function without _start, bit for bit. The other kinds of model cannot be built in the background.
+ *
+ * A stopped build is not given up, as a fit is that a progress function or a flag ends: its model has the draws that were made after the burn-in, the same number from
+ * every chain (the last ones that are less than half as far as the furthest one are left out), and is the model that a run with its bart_num_samples() and chains gives.
+ *
+ * A build may be used by several threads at once, but not in a fork of the process that began it (BART_FAILED). */
+typedef struct bart_build bart_build;
+
+BART_API int32_t bart_build_supported(void); /* 0 where the library has no threads (some builds for WebAssembly), where starting a build is BART_FAILED; else 1 */
+BART_API bart_status bart_fit_start(const bart_table* data, const double* y, const bart_options* options, int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_extended_start(const bart_table* data, const double* y, const char* const* labels, const bart_options* options,
+                                             const bart_extended_options* extended_options, int32_t num_threads, bart_build** out);
+BART_API bart_status bart_fit_ordinal_start(const bart_table* data, const int32_t* level, const char* const* labels, int32_t num_labels,
+                                            const bart_options* options, const bart_extended_options* extended_options, int32_t num_threads, bart_build** out);
+/* Frees the build and gives it up if it still runs. It returns at once, so that a garbage collector may call it: the thread ends by itself, within about 0.1 seconds or an
+ * iteration of the sampler, and the end of the program waits for it. Models taken from the build stay. */
+BART_API void bart_build_free(bart_build* build);
+
+/* How far it is, a named number each, as R's bart_machine_progress(): iterations (num_chains of them: what every chain has done, burn-in included), num_iterations (what each
+ * will do), num_samples_completed (the draws after the burn-in so far, of all chains), num_samples (asked for), progress (the share of the iterations that is done), done (1
+ * once nothing runs any more), stopped (1 if bart_build_stop() ended it), failed (1 if it ended by an error, which bart_build_model() gives), time_elapsed_in_min and
+ * time_remaining_estimate (minutes; NaN before the first iteration, after a stop and when done). Later versions may add names: read them by name. */
+BART_API bart_status bart_build_progress(const bart_build* build, bart_results** out);
+/* What R prints of it: one or two lines and, with whole 1 (R's print()), one before them that says what this is. progress: of bart_build_progress(). buffer,
+ * size: as bart_figure_json() */
+BART_API bart_status bart_build_text(const bart_results* progress, int32_t whole, char* buffer, size_t* size);
+/* Asks the chains to end early, and returns at once. was_running (may be NULL): 0 if there was nothing to stop, as the build had ended */
+BART_API bart_status bart_build_stop(bart_build* build, int32_t* was_running);
+BART_API const char* bart_build_stop_text(int32_t was_running); /* what R prints then */
+/* Waits until the build is done, but not longer than this many seconds (negative: as long as it takes). done (may be NULL): whether it is. The function or flag of
+ * bart_set_interrupt() or bart_set_stop() of the calling thread ends the waiting with BART_INTERRUPTED; the build goes on. */
+BART_API bart_status bart_build_wait(const bart_build* build, double seconds, int32_t* done);
+/* The model of a build that is done, to be freed as any other; every call gives the same one. BART_FAILED if the build is not done, if it failed, and if it was stopped
+ * before the burn-in was over, as there are no draws then. bart_build_model() is for bart_fit_start(), bart_build_extended() for the other two. */
+BART_API int32_t bart_build_is_extended(const bart_build* build);
+BART_API bart_status bart_build_model(const bart_build* build, bart_model** out);
+BART_API bart_status bart_build_extended(const bart_build* build, bart_extended** out);
+
+/* ---- Checks of fitted models (added in 2.4.0): R's check_calibration(), log_predictive_density(), check_posterior_predictive(), check_survival_predictions(),
+ * check_causal_assumptions(), check_systematic_error_regions() and check_extrapolation(). bindings/CONTRACT.md, "The checks of models", says what a language makes of them.
+ *
+ * The first two arguments are a model of any kind and what it is a pointer to. training: the table that the model was fitted to, as for the fit, which a model
+ * does not keep; NULL is possible where only new data are predicted. A loaded model has neither its response nor its settings: what needs the training data is BART_INVALID then.
+ *
+ * Results: a name with a point, "<table>.<column>", is a column of a table (of a data frame in R), whose columns follow each other in R's order; all others are vectors
+ * and matrices. A column of texts has bart_results_num_texts() > 0, its texts in bart_results_text(), and no numbers (its length is 0). NaN is R's NA or NaN. Rows, folds and regions count
+ * from 1. All results have the text "check", the name of R's function, and all but two (log density, extrapolation) conf_level. bart_check_text(), bart_plot_check() read such results. */
+enum { BART_OF_MODEL = 0, BART_OF_EXTENDED = 1, BART_OF_MULTICLASS = 2, BART_OF_WRAPPER = 3, BART_OF_BCF = 4 }; /* bart_model, bart_extended, bart_multiclass, bart_wrapper, bart_bcf */
+
+/* 0: result i is of numbers. A text is UTF-8 in the results' memory; NULL if there is none */
+BART_API int64_t bart_results_num_texts(const bart_results* results, int32_t i);
+BART_API const char* bart_results_text(const bart_results* results, int32_t i, int64_t j);
+
+/* The arguments of all the checks; each reads those that R's function has, and ignores the others. Set every member with bart_check_options_default(): R's defaults.
+ * NULL, or a length of 0, is R's NULL. The lengths are checked, with R's messages. */
+typedef struct {
+  size_t size;
+  /* Data that the model was not fitted to; NULL: each fold of the training data is predicted by a model of the others */
+  const bart_table* new_data;
+  const double* new_y; /* the response; of a classification 1 (the class whose probability is predicted) or 0; of an ordinal or multiclass model the levels from 0 */
+  int32_t num_new_y;
+  const double* new_exposure; /* count models; one number: that of every row */
+  int32_t num_new_exposure;
+  const double* new_y_upper; /* models with censoring: the upper ends, infinite for a right-censored response; NULL: all observed */
+  int32_t num_new_y_upper;
+  const double* new_time; /* survival */
+  int32_t num_new_time;
+  const int32_t* new_event;
+  int32_t num_new_event;
+  double k_folds;           /* 5; infinite: leave-one-out */
+  const int32_t* folds_vec; /* any numbers, one per training row, in the place of random folds */
+  int32_t num_folds_vec;
+  double conf_level; /* NaN: R's default, 0.95 or (causal) that of the model */
+  int32_t has_seed;  /* 0: a fresh seed */
+  int32_t seed;
+  int32_t num_bins; /* calibration: 10 */
+  /* posterior predictive: names of "mean", "variance", "skewness", "min", "max" and "share_zeros", and NULL (or "") for a function of the user's, see below. NULL: R's choice */
+  const char* const* statistics;
+  const char* const* statistic_names; /* NULL, or a name that the user gave, or NULL, for each */
+  int32_t num_statistics;
+  int32_t out_of_fold; /* 0: predictions = "in_sample", 1: "out_of_fold" */
+  int32_t num_draws;   /* 1000 */
+  const double* times; /* survival: increasing; NULL: chosen from the data */
+  int32_t num_times;
+  int32_t num_groups;       /* 3 */
+  int32_t log_scale;        /* 1: a model with censored responses is of the logarithm of the time */
+  int32_t estimand;         /* causal: 0 ATE, 1 ATT, 2 ATC */
+  int32_t model_propensity; /* 1: propensity = "model" */
+  const double* propensity; /* the scores, one per training row; NULL and model_propensity 0: estimated out of fold, or those given to the model */
+  int32_t num_propensity;
+  const bart_table* search_in; /* error regions: other columns to search in, a row per record */
+  int32_t max_depth;           /* 2 */
+  int32_t min_size;            /* 0: the larger of 10 and 5% of the records */
+  int32_t num_sign_flips;      /* 199 */
+} bart_check_options;
+BART_API void bart_check_options_default(bart_check_options* options, size_t size);
+
+/* Models of bart_fit(), bart_fit_extended(), bart_fit_ordinal(), bart_fit_multiclass(), bart_fit_hurdle() and bart_fit_count(). table: level (classes only), test, statistic, df, p_value, n.
+ * Classes: bins: level, predicted, observed, lower, upper, n; calibration_error (per level of shown_levels: one of a classification, else all); p_hat (records x levels);
+ * levels. Others: pit; histogram: from, to, density, lower, upper; coverage: level, coverage, lower, upper. Without new data folds. */
+BART_API bart_status bart_check_calibration(int32_t model_type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                                            bart_progress progress, void* user, bart_results** out);
+/* The same models. table: log_density, se, mean, n (one row); pointwise, folds */
+BART_API bart_status bart_log_predictive_density(int32_t model_type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                                                 bart_progress progress, void* user, bart_results** out);
+/* Regressions, counts and hurdle models. table: statistic, observed, mean, lower, upper, p_value, num_draws; replicated (sets x statistics).
+ * With a statistic that is NULL the results are not finished: they have y (the responses), replicates (records x sets, the simulated responses), is_function and statistics (the names
+ * of all). Apply each of the user's functions, in their order, to y and to every column of replicates, and give the values to bart_finish_posterior_predictive():
+ * observed (num_functions) and replicated (sets x num_functions). It makes the results as above, those of the built-in statistics included. */
+BART_API bart_status bart_check_posterior_predictive(int32_t model_type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                                                     bart_progress progress, void* user, bart_results** out);
+BART_API bart_status bart_finish_posterior_predictive(const bart_results* unfinished, const double* observed, const double* replicated, int32_t num_functions,
+                                                      bart_results** out);
+/* Survival models of bart_fit_events() (one type of event), and regressions of times with right-censored ones (y_upper). title (a text); summary: measure, estimate, lower, upper; risk_groups:
+ * group, n, observed, expected, statistic, p_value; brier: time, brier, brier_km, scaled_brier; curves: group, time, predicted, observed, lower, upper, at_risk; survival (subjects x times); folds */
+BART_API bart_status bart_check_survival_predictions(int32_t model_type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                                                     bart_progress progress, void* user, bart_results** out);
+/* Models of bart_fit_causal() and bart_fit_bcf() (R's bart_machine_causal(method = "bcf")); training: the covariates. title; overlap: arm, n, effective_n, min, median, max, outside, flagged; balance: covariate,
+ * mean_treated, mean_control, difference, weighted_difference, variance_ratio, weighted_variance_ratio; sensitivity: estimand, estimate, lower, upper, bias_estimate, bias_interval,
+ * strength_estimate, strength_interval; benchmarks: covariate, difference, effect, bias; propensity, weights, treatment (per unit), sd_y, propensity_source and estimand (texts) */
+BART_API bart_status bart_check_causal_assumptions(int32_t model_type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                                                   bart_progress progress, void* user, bart_results** out);
+/* Regressions, classifications, counts and hurdle models. table: region, n, mean_error, lower, upper, statistic, p_value, share_of_mse; errors, region_of_record (per record); folds */
+BART_API bart_status bart_check_systematic_error_regions(int32_t model_type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                                                         bart_progress progress, void* user, bart_results** out);
+/* Models of bart_fit(), bart_fit_extended(), bart_fit_ordinal() and bart_fit_multiclass(), with new_data. table: dissimilarity, flagged (1, 0, NaN), nearest, outside (names, ", " between them); threshold,
+ * training (the index of training rows), weights (per feature), features (their names) */
+BART_API bart_status bart_check_extrapolation(int32_t model_type, const void* model, const bart_table* training, const bart_check_options* options, int32_t num_threads,
+                                              bart_results** out);
+/* What R prints of such results: print.bartMachine_check() for survival and causal ones, else print() of the data frame. digits: 0 for R's default (3, or 7) */
+BART_API bart_status bart_check_text(const bart_results* check, int32_t digits, char* buffer, size_t* size);
+/* The figures that R draws of them, which: from 0. One; two of survival (Brier score, risk groups); three of causal effects (overlap, balance, sensitivity); none of the
+ * log predictive density. bart_num_check_figures(): -1 if these are not finished results of a check */
+BART_API int32_t bart_num_check_figures(const bart_results* check);
+BART_API bart_status bart_plot_check(const bart_results* check, int32_t which, bart_figure** out);
 
 #ifdef __cplusplus
 }

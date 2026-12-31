@@ -4,6 +4,7 @@
 #include "bart_internal.hpp"
 #include "bart_wrapper_models.hpp"
 
+#include "bart_augment.h"
 #include "bart_model_file.h"
 #include "bart_multiclass.h"
 #include "bart_options.h"
@@ -110,6 +111,8 @@ std::vector<TrainingColumn> training_columns(const WrapperTable& t) {
 void wrapper_options(const WrapperFitOptions& o, const WrapperTable& t, int A, WrapperOptions& out) {
   wrapper_require(!o.classification, "the wrappers choose the kind of each of their models: classification must be false");
   wrapper_require(!o.log_response, "response_transform = \"log\" is not possible for this kind of model; a hurdle model has log_transform");
+  wrapper_require(std::isnan(o.quantile), "quantile is not possible for this kind of model");
+  internal::refuse_nonparametric_errors(o);
   wrapper_require(o.factor_orders == 0, "the wrappers do not take factor_orders");
   wrapper_require(o.conf_level > 0 && o.conf_level < 1, "conf_level must be between 0 and 1");
   static_cast<Options&>(out) = o;
@@ -130,6 +133,18 @@ void wrapper_options(const WrapperFitOptions& o, const WrapperTable& t, int A, W
     out.predictor_weights.insert(out.predictor_weights.end(), o.added_weights.begin(), o.added_weights.end());
   }
 }
+
+// R's stop_log_linear_settings(): the settings that the log-linear models (counts, multiclass_method = "logit") do not have
+void refuse_log_linear_settings(const Options& o, const std::string& what) {
+  std::string used;
+  const auto add = [&](bool is_used, const char* name) { used += is_used ? (used.empty() ? "" : ", ") + std::string(name) : ""; };
+  add(o.sample_k == 1, "sample_k");
+  add(o.num_warm_start > 0, "num_warm_start");
+  add(o.dispersed_starts, "dispersed_starts");
+  wrapper_require(used.empty(), what + " does not support " + used + ".");
+}
+
+const char* const MULTICLASS_METHOD_NAMES[] = {"sequential", "probit_independent", "probit", "logit"};
 
 // The progress of a wrapper that fits num_models models one after another, from the iterations of the chains of the current one. small_models: they may be done in
 // one slice each, so a report that is not above the last one is of the next model.
@@ -160,6 +175,13 @@ BetweenSlices progress_of(const ShareDone& progress, int num_models, const Optio
       throw Interrupted();
     }
   };
+}
+
+// exposures of a count model: positive numbers, one per row (null: 1 each)
+void check_exposure(const double* exposure, int n) {
+  for (int i = 0; exposure != nullptr && i < n; i++) {
+    wrapper_require(std::isfinite(exposure[i]) && exposure[i] > 0, "exposure must be positive.");
+  }
 }
 
 NamedArray vec(const std::string& name, std::vector<double> v) {
@@ -365,6 +387,7 @@ std::string text_table(const std::vector<std::string>& row_names, const std::vec
 }
 }  // namespace
 
+std::vector<std::string> internal::r_format(const std::vector<double>& x, int digits) { return text_format(x, digits); }
 std::string internal::r_signif(double x, int digits) { return text_number(text_signif(x, digits), 15); }
 
 struct WrapperModel::Data {
@@ -373,6 +396,16 @@ struct WrapperModel::Data {
   std::vector<std::string> features;  // of the covariates
   std::string event_level;
   Results fit_results;
+  // for models of parts of the training data (check_subject()), only in the program that built the model: its options and responses
+  struct Fitted {
+    CountOptions count;
+    HurdleOptions hurdle;
+    EventOptions events;
+    std::vector<double> y;  // or the times
+    std::vector<int> event;
+    internal::CausalSubject causal;  // but for the propensity scores and the draws
+  };
+  std::shared_ptr<const Fitted> fitted;
 
   int kind() const { return static_cast<int>(stored.kind); }
   void check_kind(std::initializer_list<int> kinds, const char* what) const {
@@ -395,6 +428,16 @@ struct WrapperModel::Data {
     const auto found = stored.numbers.find(name);
     wrapper_require(found != stored.numbers.end(), std::string("the model has no \"") + name + "\"");
     return found->second;
+  }
+  // counts: the overall rate, and the posterior of the dispersion as R summarizes it
+  double base_rate() const {
+    double out = numbers("ln_base_rate").at(0);
+    exp_in_place(&out, 1);
+    return out;
+  }
+  DrawSummary dispersion_summary() const {
+    const std::vector<double>& draws = numbers("dispersion");
+    return summarize_rows(draws, 1, static_cast<int>(draws.size()), numbers("conf_level").at(0));
   }
   // after the forests and numbers are set
   void finish(const WrapperTable& t) {
@@ -463,6 +506,23 @@ WrapperModel WrapperModel::fit_causal(const Table& covariates, const double* tre
   if (!f.propensity.empty()) {
     r.push_back(vec("propensity", f.propensity));
   }
+  Data::Fitted fitted;
+  internal::CausalSubject& c = fitted.causal;
+  c.has_fit = true;
+  c.treatment.assign(treatment, treatment + t.n);
+  c.y.assign(y, y + t.n);
+  c.propensity_given = options.propensity == Propensity::given;
+  c.conf_level = options.conf_level;
+  FitOptions& p = c.propensity_options;  // as check_causal_assumptions() in R, which takes these from the model and leaves the others at the defaults
+  p.num_trees = options.num_trees;
+  p.num_burn_in = options.num_burn_in;
+  p.num_samples = f.outcome.spec.num_samples;
+  p.alpha = options.alpha;
+  p.beta = options.beta;
+  p.k = options.k;
+  p.use_missing_data = options.use_missing_data;
+  p.missing_indicators = options.missing_indicators;
+  d.fitted = std::make_shared<const Data::Fitted>(std::move(fitted));
   return WrapperModel(shared);
 }
 
@@ -505,6 +565,11 @@ WrapperModel WrapperModel::fit_events(const Table& covariates, const double* tim
                {"num_records", {static_cast<double>(f.records.y.size())}}, {"num_censored", {censored}}, {"event_counts", counts}};
   d.finish(t);
   add_records(d.fit_results, f.records, false);
+  Data::Fitted fitted;
+  fitted.events = o;
+  fitted.y.assign(time, time + t.n);
+  fitted.event = events;
+  d.fitted = std::make_shared<const Data::Fitted>(std::move(fitted));
   return WrapperModel(shared);
 }
 
@@ -576,18 +641,71 @@ WrapperModel WrapperModel::fit_hurdle(const Table& covariates, const double* y, 
     s.numbers["seed"] = {static_cast<double>(o.seed)};
   }
   d.finish(t);
+  Data::Fitted fitted;
+  fitted.hurdle = o;
+  fitted.y.assign(y, y + t.n);
+  d.fitted = std::make_shared<const Data::Fitted>(std::move(fitted));
   return WrapperModel(shared);
 }
 
-namespace {
+WrapperModel WrapperModel::fit_count(const Table& covariates, const double* y, const CountFitOptions& options, int num_threads,
+                                     const ShareDone& progress) {
+  const WrapperTable t(covariates);
+  wrapper_require(y != nullptr, "there is no response");
+  // R refuses these arguments whenever they are given; here only another value than the default can be told apart
+  const Options defaults;
+  std::string no_effect;
+  int num_no_effect = 0;
+  const auto refuse = [&](bool given, const char* name) {
+    no_effect += given ? (no_effect.empty() ? "" : ", ") + std::string(name) : "";
+    num_no_effect += given;
+  };
+  refuse(options.q != defaults.q, "q");
+  refuse(options.nu != defaults.nu, "nu");
+  refuse(options.prior_variance.from == PriorVariance::From::variance, "s_sq_y");
+  refuse(options.prior_variance.from == PriorVariance::From::given, "sig_sq_est");
+  wrapper_require(no_effect.empty(), no_effect + (num_no_effect > 1 ? " are" : " is") + " for the error variance of a regression, which a count model does not have.");
+  refuse_log_linear_settings(options, "A count model");
+  for (int i = 0; i < t.n; i++) {
+    wrapper_require(std::isfinite(y[i]) && y[i] >= 0, "y must have finite numbers that are not negative: it is a response of counts.");
+    wrapper_require(y[i] == std::floor(y[i]), "y must have whole numbers: it is a response of counts.");
+  }
+  wrapper_require(std::any_of(y, y + t.n, [](double v) { return v != 0; }), "All counts are 0, so there is nothing to model.");
+  wrapper_require(options.exposure.empty() || options.exposure.size() == static_cast<std::size_t>(t.n), "exposure must have one number per row");
+  wrapper_require(std::isnan(options.prior_sd) || (options.prior_sd > 0 && std::isfinite(options.prior_sd)), "prior_sd must be a positive number");
+  wrapper_require(options.dispersion_prior_a > 0 && std::isfinite(options.dispersion_prior_a) && options.dispersion_prior_b > 0 &&
+                      std::isfinite(options.dispersion_prior_b), "dispersion_prior must be two positive numbers");
+  check_exposure(options.exposure.empty() ? nullptr : options.exposure.data(), t.n);
+  CountOptions o;
+  wrapper_options(options, t, 0, o);
+  o.negative_binomial = options.negative_binomial;
+  o.exposure = options.exposure;
+  o.prior_sd = options.prior_sd;
+  o.dispersion_a = options.dispersion_prior_a;
+  o.dispersion_b = options.dispersion_prior_b;
+  CountFit f = bart::fit_count(t.columns, t.n, y, o, num_threads, progress_of(progress, 1, o));
 
-// The log-linear models (bart_log_linear.h), which only R fits and reads so far
-void refuse_log_linear(ModelKind kind) {
-  wrapper_require(kind != ModelKind::count && kind != ModelKind::multiclass_logit,
-                  "the file holds a " + kind_name(static_cast<int>(kind)) + " model, which only the R package reads so far");
+  const auto shared = std::make_shared<Data>();
+  Data& d = *shared;
+  d.features = f.features;
+  StoredModel& s = d.stored;
+  s.kind = ModelKind::count;
+  s.use_missing_data = o.use_missing_data;
+  s.missing_indicators = o.missing_indicators;
+  s.forests.emplace_back("intensity", stored_forest(f.model, f.features));
+  s.numbers = {{"ln_base_rate", {f.ln_base_rate}}, {"dispersion", f.dispersion}, {"prior_sd", {f.prior_sd}},
+               {"dispersion_prior", {o.dispersion_a, o.dispersion_b}}, {"conf_level", {options.conf_level}}, {"num_rows", {static_cast<double>(t.n)}}};
+  d.finish(t);
+  if (o.negative_binomial) {
+    d.fit_results.push_back(mat("dispersion_trace", f.dispersion_trace, f.model.spec.num_iterations() + 1));
+  }
+  Data::Fitted fitted;
+  fitted.count = o;
+  fitted.count.prior_sd = f.prior_sd;  // as R's checks: the folds have that of the whole data
+  fitted.y.assign(y, y + t.n);
+  d.fitted = std::make_shared<const Data::Fitted>(std::move(fitted));
+  return WrapperModel(shared);
 }
-
-}  // namespace
 
 std::vector<unsigned char> WrapperModel::serialize() const { return serialize_model(data_->stored); }
 
@@ -601,7 +719,6 @@ WrapperModel WrapperModel::deserialize(const unsigned char* bytes, std::size_t s
   wrapper_require(d.kind() < KIND_LINEAR_PART, "the file holds a " + kind_name(d.kind()) + " model: load it as an " +
                                                    (d.kind() == KIND_BCF ? "BcfModel" : "ExtendedModel"));
   wrapper_require(!is_multiclass_kind(d.stored.kind), "the file holds a " + kind_name(d.kind()) + " model: load it as a Multiclass model");
-  refuse_log_linear(d.stored.kind);
   for (const StoredColumn& c : d.stored.columns) {
     d.columns.push_back({c.name, c.is_factor, c.levels});
   }
@@ -612,7 +729,7 @@ WrapperModel WrapperModel::deserialize(const unsigned char* bytes, std::size_t s
     // the features of the covariates: those of the first forest without the columns the wrapper adds
     const std::size_t added = d.kind() == KIND_CAUSAL ? (count_of(d.stored.numbers, "propensity_mode") > 0 ? 2 : 1)
                               : d.kind() == KIND_RECURRENT ? 3
-                              : d.kind() == KIND_HURDLE    ? 0
+                              : d.kind() == KIND_HURDLE || d.kind() == KIND_COUNT ? 0
                                                            : 1;
     const std::vector<std::string>& all = d.stored.forests.front().second.features;
     d.features.assign(all.begin(), all.end() - static_cast<std::ptrdiff_t>(std::min(added, all.size())));
@@ -649,6 +766,20 @@ Results WrapperModel::summary() const {
       out.push_back(mat(entry.first, entry.second, 3));
     } else {
       out.push_back(vec(entry.first, entry.second));
+    }
+  }
+  if (data_->kind() == KIND_COUNT) {
+    const StoredForest& f = data_->stored.forests.front().second;
+    const std::vector<double>& dispersion = data_->numbers("dispersion");
+    out.push_back(number("base_rate", data_->base_rate()));
+    out.push_back(number("negative_binomial", dispersion.empty() ? 0 : 1));
+    out.push_back(number("num_trees", f.num_trees));
+    out.push_back(number("num_samples", f.num_samples));
+    if (!dispersion.empty()) {
+      const DrawSummary s = data_->dispersion_summary();
+      out.push_back(number("dispersion_mean", s.mean[0]));
+      out.push_back(number("dispersion_lower", s.lower[0]));
+      out.push_back(number("dispersion_upper", s.upper[0]));
     }
   }
   return out;
@@ -709,6 +840,18 @@ std::string WrapperModel::summary_text() const {
     out += "zero part: probit BART on all rows; positive part: BART regression on " + integer(rows - zeros) + " rows, posterior mean of sigma^2 " +
            text_number(text_signif(mean, 4)) + "\n";
     out += "each with " + std::to_string(first.num_trees) + " trees and " + std::to_string(first.num_samples) + " posterior samples\n";
+  } else if (d.kind() == KIND_COUNT) {
+    const bool poisson = d.numbers("dispersion").empty();
+    out += std::string("bartMachine count model (") + (poisson ? "Poisson" : "negative binomial") + "): n = " + integer(number("num_rows")) + ", overall rate " +
+           text_number(text_signif(d.base_rate(), 4)) + "\n";
+    out += "log(rate): " + std::to_string(first.num_trees) + " trees, prior sd " + text_number(text_signif(number("prior_sd"), 3)) + ", " +
+           std::to_string(first.num_samples) + " posterior samples\n";
+    if (!poisson) {
+      const DrawSummary s = d.dispersion_summary();
+      out += "dispersion kappa (variance = mean + mean^2 / kappa): posterior mean " + text_number(text_signif(s.mean[0], 3)) + ", " +
+             text_number(text_round(100 * number("conf_level"), 0)) + "% interval " + text_number(text_signif(s.lower[0], 3)) + " to " +
+             text_number(text_signif(s.upper[0], 3)) + "\n";
+    }
   } else {
     wrapper_require(false, "the model has a kind without a summary");
   }
@@ -866,6 +1009,29 @@ Results WrapperModel::hurdle(const Table& covariates, double conf_level, const s
   return r;
 }
 
+Results WrapperModel::count(const Table& covariates, const double* exposure, double conf_level, bool keep_draws, int num_threads) const {
+  const Data& d = *data_;
+  d.check_kind({KIND_COUNT}, "count");
+  wrapper_require(conf_level > 0 && conf_level < 1, "conf_level must be between 0 and 1");
+  const auto t = d.table(covariates);
+  check_exposure(exposure, t->n);
+  const std::vector<double>& dispersion = d.numbers("dispersion");
+  const CountPrediction p = count_at(view_of(d.stored.forest("intensity")), d.numbers("ln_base_rate").at(0), dispersion.empty() ? nullptr : dispersion.data(),
+                                     d.features, t->columns, t->n, exposure, conf_level, keep_draws, num_threads);
+  Results r;
+  r.push_back(vec("mean", p.mean.mean));
+  r.push_back(vec("sd", p.mean.sd));
+  r.push_back(vec("lower", p.mean.lower));
+  r.push_back(vec("upper", p.mean.upper));
+  r.push_back(vec("pi_lower", p.pi_lower));
+  r.push_back(vec("pi_upper", p.pi_upper));
+  r.push_back(vec("prob_zero", p.prob_zero));
+  if (keep_draws) {
+    r.push_back(mat("mean_draws", p.mean_draws, t->n));
+  }
+  return r;
+}
+
 int model_kind_of(const unsigned char* bytes, std::size_t size) {
   wrapper_require(bytes != nullptr, "this is not a file of a bartMachine model");
   const int version = model_file_version(bytes, size);
@@ -887,8 +1053,8 @@ std::string kind_name(int kind) {
     case KIND_MULTICLASS_SEQUENTIAL: return "multiclass_sequential";
     case KIND_MULTICLASS_PROBIT_INDEPENDENT: return "multiclass_probit_independent";
     case KIND_MULTICLASS_PROBIT: return "multiclass_probit";
-    case static_cast<int>(ModelKind::multiclass_logit): return "multiclass_logit";
-    case static_cast<int>(ModelKind::count): return "count";
+    case KIND_MULTICLASS_LOGIT: return "multiclass_logit";
+    case KIND_COUNT: return "count";
     case KIND_LINEAR_PART: return "linear_part";
     case KIND_RANDOM_INTERCEPTS: return "random_intercepts";
     case KIND_ORDINAL: return "ordinal";
@@ -896,6 +1062,8 @@ std::string kind_name(int kind) {
     case KIND_BCF: return "bcf";
     case KIND_CENSORED: return "censored";
     case KIND_LOG_RESPONSE: return "log_response";
+    case KIND_QUANTILE: return "quantile";
+    case KIND_NONPARAMETRIC_ERRORS: return "nonparametric_errors";
     default: return "unknown";
   }
 }
@@ -923,6 +1091,9 @@ struct Multiclass::Data {
   int num_iterations = 0, thin = 1;
   bool dispersed_starts = false;
   double build_seconds = NaN;
+  // for models of parts of the training data (check_subject())
+  MulticlassFitOptions options;
+  std::vector<std::int32_t> classes;
 
   std::vector<double> encode(const Table& data) const {
     const WrapperTable t(data, &columns);
@@ -952,6 +1123,11 @@ MulticlassProblem::MulticlassProblem(const Table& data, const std::int32_t* y, c
     : table(data) {
   wrapper_require(!options.classification, "a multiclass model sets classification itself: it must be false");
   wrapper_require(!options.log_response, "response_transform = \"log\" is for regression: y must be numeric");
+  wrapper_require(std::isnan(options.quantile), "quantile is for regression: y must be numeric.");
+  internal::refuse_nonparametric_errors(options);
+  if (options.method == MulticlassType::logit) {
+    refuse_log_linear_settings(options, "multiclass_method = \"logit\"");
+  }
   K = static_cast<int>(class_labels.size());
   wrapper_require(K >= 3, "a multiclass model needs at least 3 classes (use classification for 2)");
   wrapper_require(y != nullptr, "there is no response");
@@ -1052,6 +1228,8 @@ Multiclass Multiclass::fit(const Table& data, const std::int32_t* y, const std::
     r.push_back(mat("sigma22", d.model.sigma22, spec.model.num_iterations() + 1));
   }
   d.num_rows = t.n;
+  d.options = options;
+  d.classes.assign(y, y + t.n);
   d.num_burn_in = spec.model.settings.num_burn_in;
   d.num_iterations = spec.model.num_iterations();
   d.thin = spec.model.settings.thin;
@@ -1133,7 +1311,6 @@ Multiclass Multiclass::deserialize(const unsigned char* bytes, std::size_t size)
   wrapper_require(bytes != nullptr, "this is not a file of a bartMachine model");
   const StoredModel stored = deserialize_model(bytes, size);
   wrapper_require(is_multiclass_kind(stored.kind), "the file holds a " + kind_name(static_cast<int>(stored.kind)) + " model, not a multiclass one");
-  refuse_log_linear(stored.kind);
   const auto shared = std::make_shared<Data>();
   Data& d = *shared;
   d.model = multiclass_of_stored(stored, &d.info);
@@ -1240,9 +1417,8 @@ std::string Multiclass::summary(const std::string& version) const {
   const Data& d = *data_;
   const std::vector<std::string>& labels = d.info.class_labels;
   const int K = num_classes();
-  static const char* const methods[] = {"sequential", "probit_independent", "probit"};
   std::string out = "bartMachine v" + version + " for multiclass classification (" + std::to_string(K) + " classes, method \"" +
-                    methods[static_cast<int>(d.model.method)] + "\")\n\n";
+                    MULTICLASS_METHOD_NAMES[static_cast<int>(d.model.method)] + "\")\n\n";
   if (d.model.method == MulticlassMethod::sequential) {
     std::string order;
     for (int c : class_order()) {
@@ -1370,15 +1546,29 @@ std::string Multiclass::convergence_text(const Results& diagnostics, int max_row
 }
 
 std::string multiclass_fit_messages(int num_classes, const MulticlassFitOptions& options) {
-  static const char* const names[] = {"sequential", "probit_independent", "probit"};
-  return "bartMachine building a multiclass model of " + std::to_string(num_classes) + " classes with method \"" + names[static_cast<int>(options.method)] + "\"...\n";
+  return "bartMachine building a multiclass model of " + std::to_string(num_classes) + " classes with method \"" + MULTICLASS_METHOD_NAMES[static_cast<int>(options.method)] + "\"...\n";
 }
+
+namespace {
+
+// The settings that bartMachineCV() tries for a multiclass model
+internal::CvGrid multiclass_cv_grid(const MulticlassFitOptions& options, CvOptions cv) {
+  if (options.method == MulticlassType::logit) {
+    refuse_log_linear_settings(options, "multiclass_method = \"logit\"");
+    if (cv.k_cvs.empty()) {
+      cv.k_cvs = {1, 2, 3.5};  // about the prior standard deviations that Murray (2021) cross-validates over
+    }
+  }
+  return internal::cv_grid(cv, options, true, options.sample_k == 1, true);
+}
+
+}  // namespace
 
 MulticlassCvModel fit_multiclass_cv(const Table& data, const std::int32_t* y, const std::vector<std::string>& class_labels,
                                     const MulticlassFitOptions& options, const CvOptions& cv, int num_threads, const ShareDone& progress) {
   wrapper_require(cv.search == CvSearch::grid && cv.search_budget == 0, "Multiclass models are cross-validated on a grid only (search = \"grid\").");
   wrapper_require(cv.cv_chain_share == 1, "cv_chain_share is not available for multiclass models");
-  const internal::CvGrid grid = internal::cv_grid(cv, options, true, options.sample_k == 1, true);
+  const internal::CvGrid grid = multiclass_cv_grid(options, cv);
   const std::vector<int> folds = internal::cv_folds(cv, data.num_rows, options);
   std::vector<ModelSpec> settings;
   for (std::size_t g = 0; g < grid.size(); g++) {
@@ -1439,14 +1629,186 @@ MulticlassCvModel fit_multiclass_cv(const Table& data, const std::int32_t* y, co
 }
 
 std::string multiclass_cv_message(const MulticlassFitOptions& options, const CvOptions& cv, const Results* stats) {
-  const internal::CvGrid grid = internal::cv_grid(cv, options, true, options.sample_k == 1, true);
-  static const char* const names[] = {"sequential", "probit_independent", "probit"};
+  const internal::CvGrid grid = multiclass_cv_grid(options, cv);
   if (stats == nullptr) {
-    return "  bartMachine CV (multiclass, " + std::string(names[static_cast<int>(options.method)]) + "): " + std::to_string(grid.size()) + " settings x " +
+    return "  bartMachine CV (multiclass, " + std::string(MULTICLASS_METHOD_NAMES[static_cast<int>(options.method)]) + "): " + std::to_string(grid.size()) + " settings x " +
            std::to_string(cv.num_folds) + " folds\n";
   }
   const auto first = [&](const char* name) { return internal::r_number(find(*stats, name).values.at(0)); };
   return "  bartMachine CV win: k: " + first("k") + " m: " + first("num_trees") + (grid.show_alpha ? " alpha: " + first("alpha") : "") + "\n";
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// What the checks of bart_model_checks.cpp ask of a model (its functions hold the model)
+
+static Progress folds_done(const ShareDone& progress, int num_folds) {
+  return [progress, num_folds](int done) {
+    if (progress && !progress(std::min(1.0, static_cast<double>(done) / num_folds))) {
+      throw Interrupted();
+    }
+  };
+}
+
+internal::CheckSubject WrapperModel::check_subject() const {
+  using internal::CheckSubject;
+  const std::shared_ptr<const Data> shared = data_;
+  const Data& d = *shared;
+  CheckSubject s;
+  s.use_missing_data = d.stored.use_missing_data;
+  s.has_fit = d.fitted != nullptr;
+  if (s.has_fit) {
+    s.y = d.fitted->y;
+    s.event = d.fitted->event;
+    s.num_rows = static_cast<int>(s.y.size());
+  }
+  const int kind = this->kind();
+  s.r_class = kind == KIND_CAUSAL ? "bartMachineCausal" : kind == KIND_COUNT ? "bartMachineCount" : kind == KIND_HURDLE ? "bartMachineHurdle" : "bartMachineSurvival";
+  if (kind == KIND_CAUSAL) {
+    return s;
+  }
+  s.kind = kind == KIND_COUNT ? CheckSubject::Kind::count : kind == KIND_HURDLE ? CheckSubject::Kind::hurdle : CheckSubject::Kind::survival;
+  s.design = [shared](const Table& data) {
+    internal::PlainMatrix m = internal::plain_matrix(data, shared->columns);
+    return CheckSubject::Design{std::move(m.x), std::move(m.names)};
+  };
+  const auto training_table = [shared](const Table& training) {
+    auto t = shared->table(training);
+    wrapper_require(t->n == static_cast<int>(shared->fitted->y.size()), "the training data must have the rows the model was fitted to");
+    return t;
+  };
+  if (kind == KIND_COUNT) {
+    s.negative_binomial = !d.numbers("dispersion").empty();
+    const auto means = [model = *this](const Table& data, const double* exposure, int num_threads) { return model.count(data, exposure, 0.95, true, num_threads); };
+    s.at_new = [shared, means](const Table& data, const std::vector<double>& y, const std::vector<double>&, const double* exposure, int num_threads) {
+      const Results r = means(data, exposure, num_threads);
+      const NamedArray* draws = &find(r, "mean_draws");
+      CheckSubject::AtNew out;
+      out.mean = find(r, "mean").values;
+      out.scores = count_scores(draws->values, shared->numbers("dispersion"), y, draws->dim[1], num_threads);
+      return out;
+    };
+    s.replicates = [shared, means](const Table& training, int num_draws, std::int32_t seed, int num_threads) {
+      const std::vector<double>& exposure = shared->fitted->count.exposure;
+      const Results r = means(training, exposure.empty() ? nullptr : exposure.data(), num_threads);
+      const NamedArray* draws = &find(r, "mean_draws");
+      return count_replicates(draws->values, shared->numbers("dispersion"), draws->dim[0], draws->dim[1], num_draws, seed);
+    };
+    s.held_out = [shared, training_table](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+      const auto t = training_table(training);
+      return held_out_counts(t->columns, t->n, shared->fitted->y.data(), shared->fitted->count, o, num_threads, folds_done(progress, o.num_folds));
+    };
+  } else if (kind == KIND_HURDLE) {
+    s.at_new = [shared, model = *this](const Table& data, const std::vector<double>& y, const std::vector<double>&, const double*, int num_threads) {
+      const auto t = shared->table(data);
+      const std::int32_t seed = 0;  // of the predictive draws, which are not used
+      CheckSubject::AtNew out;
+      out.mean = find(model.hurdle(data, 0.95, &seed, false, num_threads), "mean").values;
+      out.scores = hurdle_scores_at(view_of(shared->stored.forest("zero")), view_of(shared->stored.forest("positive")),
+                                    count_of(shared->stored.numbers, "log_transform") == 1, shared->features, t->columns, t->n, y, num_threads);
+      return out;
+    };
+    s.replicates = [model = *this](const Table& training, int num_draws, std::int32_t seed, int num_threads) {
+      const Results r = model.hurdle(training, 0.95, &seed, true, num_threads);
+      const NamedArray* draws = &find(r, "predictive_draws");
+      return some_draws(draws->values, draws->dim[0], draws->dim[1], num_draws);
+    };
+    s.held_out = [shared, training_table](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+      const auto t = training_table(training);
+      return held_out_hurdle(t->columns, t->n, shared->fitted->y.data(), shared->fitted->hurdle, o, num_threads, folds_done(progress, o.num_folds));
+    };
+  } else {
+    s.one_event = kind == KIND_SURVIVAL;
+    if (s.one_event) {
+      s.grid = d.numbers("times");
+      s.held_out = [shared, training_table, grid = s.grid](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+        const auto t = training_table(training);
+        return held_out_survival(t->columns, t->n, shared->fitted->y.data(), shared->fitted->event.data(), shared->fitted->events, grid, o, num_threads,
+                                 folds_done(progress, o.num_folds));
+      };
+      s.survival_at = [model = *this, grid = s.grid](const Table& data, const std::vector<double>& time, const std::vector<double>& times, bool, int num_threads) {
+        const std::vector<double> curves = find(model.event_curves(data, NaN, 0.95, num_threads), "survival_mean").values;
+        const std::size_t K = grid.size(), n = static_cast<std::size_t>(data.num_rows);
+        std::vector<double> by_row(curves.size());  // n x K
+        for (std::size_t i = 0; i < n; i++) {
+          for (std::size_t j = 0; j < K; j++) {
+            by_row[j * n + i] = curves[i * K + j];
+          }
+        }
+        return discrete_survival(by_row, grid, time, times);
+      };
+    }
+  }
+  return s;
+}
+
+internal::CausalSubject WrapperModel::causal_subject() const {
+  const Data& d = *data_;
+  wrapper_require(kind() == KIND_CAUSAL, "check_causal_assumptions() is for models of bart_machine_causal(); this object has the class \"" + check_subject().r_class + "\".");
+  internal::CausalSubject s;
+  if (d.fitted != nullptr) {
+    s = d.fitted->causal;
+    for (const NamedArray& a : d.fit_results) {
+      if (a.name == "propensity") {
+        s.propensity = a.values;
+      } else if (a.name == "flagged") {
+        s.flagged = a.values;
+      }
+    }
+  }
+  s.columns = d.columns;
+  s.effect_draws = {d.numbers("ate_draws"), d.numbers("att_draws"), d.numbers("atc_draws")};
+  return s;
+}
+
+internal::CheckSubject Multiclass::check_subject() const {
+  using internal::CheckSubject;
+  const std::shared_ptr<const Data> shared = data_;
+  const Data& d = *shared;
+  CheckSubject s;
+  s.kind = CheckSubject::Kind::classes;
+  s.pred_type = "multiclass";
+  s.levels = d.info.class_labels;
+  s.use_missing_data = d.info.use_missing_data;
+  s.has_fit = !d.classes.empty();
+  s.num_rows = d.num_rows;
+  s.y.assign(d.classes.begin(), d.classes.end());
+  s.num_features = static_cast<int>(d.info.features.size());
+  s.feature_shares = find(inclusion(false), "mean").values;
+  for (const TrainingColumn& c : d.columns) {
+    if (!c.is_factor) {
+      s.numeric_columns.push_back(c.name);
+    }
+  }
+  s.design = [shared](const Table& data) { return CheckSubject::Design{shared->encode(data), shared->info.features}; };
+  s.at_new = [model = *this](const Table& data, const std::vector<double>&, const std::vector<double>&, const double*, int num_threads) {
+    CheckSubject::AtNew out;
+    out.probabilities.resize(static_cast<std::size_t>(data.num_rows) * model.num_classes());
+    model.probabilities(data, num_threads, out.probabilities.data());
+    return out;
+  };
+  s.held_out_probabilities = [shared](const Table& training, const HeldOutOptions& o, int num_threads, const ShareDone& progress) {
+    const Data& m = *shared;
+    wrapper_require(training.num_rows == m.num_rows, "the training data must have the rows the model was fitted to");
+    MulticlassFitOptions options = m.options;
+    options.num_chains = std::max(1, options.num_chains);  // so that the result does not depend on the number of threads
+    options.has_seed = true;
+    options.seed = o.seed;
+    const MulticlassProblem problem(training, m.classes.data(), m.info.class_labels, options, num_threads);
+    double reported = 0;
+    const double per_chain = problem.spec.model.num_iterations();
+    return multiclass_held_out(problem.spec, problem.matrix.x.data(), problem.table.n, static_cast<int>(problem.matrix.names.size()), problem.classes, o.fold,
+                               m.info.num_mc, num_threads, [&](const std::vector<int>& iterations) {
+                                 double done = 0;
+                                 for (const int i : iterations) {
+                                   done += std::max(i, 0);
+                                 }
+                                 reported = std::max(reported, std::min(1.0, done / (per_chain * static_cast<double>(std::max<std::size_t>(1, iterations.size())))));
+                                 if (progress && !progress(reported)) {
+                                   throw Interrupted();
+                                 }
+                               });
+  };
+  return s;
 }
 
 }  // namespace bart

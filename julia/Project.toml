@@ -1,7 +1,7 @@
 name = "BartMachine"
 uuid = "05a4ff2c-a511-4810-841e-f8c40fa58250"
 authors = ["Adam Kapelner <kapelner@qc.cuny.edu>"]
-version = "2.3.1"
+version = "2.4.0"
 
 [deps]
 Libdl = "8f399da3-3557-5675-b5ff-fb832c97cbdb"
@@ -32,7 +32,7 @@ MLJTestInterface = "0.2"
 RecipesBase = "1"
 StatsAPI = "1"
 Tables = "1"
-bartmachine_jll = "2.3"
+bartmachine_jll = "2.4"
 julia = "1.10"
 
 [extras]

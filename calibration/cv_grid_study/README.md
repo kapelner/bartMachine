@@ -71,3 +71,23 @@ library at commit 80fe789 with uncommitted edits, 2026-12-18). `num_cuts_analyze
 * Coverage is unchanged.
 
 Decision (maintainer, 2026-12-18): **the default stays `num_cuts_cvs = list(NULL)`**. The gain is concentrated in two problems and within one standard error, eight regression problems lose 0.5-3%, and CV takes twice the time, the same pattern for which alpha = 0.3 was kept out of the grid. `list(NULL, 100)` remains an option for skewed predictors.
+
+## A drawn k, no sparse prior or k = 7 in the default grid? (2.4.0)
+
+Question: should bartMachineCV's default grid also compare a drawn k (`sample_k_cvs = c(FALSE, TRUE)`), models without the sparse prior (`sparse_cvs = c(TRUE, FALSE)`)
+or, for regression, k = 7? `sample_k_sparse.R` fitted all combinations on the 31 problems of `run.R`, 6 replicates or splits each (8,520 points, 5 folds and a final model
+of 4 chains; on GitHub, `.github/workflows/cv-grid-study.yml`, run 52551662773, 2026-12-29). `sample_k_sparse_analyze.R` replays bartMachineCV; its output is in
+`results_sample_k_sparse.txt`. The rule for a change was fixed in that script before the study was run: a loss smaller by more than two standard errors and by at least half a point, no
+problem more than 3% worse, and no loss of coverage of f.
+
+| Added to today's grid | CV time | Regression: loss, difference in points | Classification: loss, difference in points |
+|---|---|---|---|
+| Nothing (k 2, 3, 5; for classification k drawn) | 1x | 7.81 | 2.39 |
+| k drawn (classification: k 0.5, 1, 2) | 1.3x (3.5x) | -0.15 (0.10) | -0.60 (0.48) |
+| k 7 | 1.4x | -0.21 (0.17) | |
+| No sparse prior | 1.9x | +0.03 (0.22) | -0.66 (0.59) |
+| All | 3.3x (6.7x) | -0.51 (0.27) | +0.27 (0.39) |
+| Only a drawn k instead | 0.3x | +2.53 (1.43), forest fires 24% worse | |
+
+**No grid passes, so the default stays.** The largest gain for regression, half a point, costs 3.3 times the work and is within two standard errors. The coverage of f hardly changes. Without
+cross-validation the loss for regression is 11.3 (k 2, 200 trees). The arguments remain for data where one of them is expected to matter.

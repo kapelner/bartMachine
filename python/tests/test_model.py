@@ -20,7 +20,7 @@ def model(data):
 
 
 def test_versions_and_defaults():
-    # the package's major.minor is the engine's (2.3.x holds the engine of 2.3); the patch number is the package's own
+    # the package's major.minor is the engine's (2.4.x holds the engine of 2.4); the patch number is the package's own
     assert bartmachine.__version__.split(".")[:2] == bartmachine.engine_version().split(".")[:2]
     assert bartmachine.engine_version().count(".") == 2
     defaults = bartmachine.default_options()
@@ -87,7 +87,7 @@ def test_every_option_is_used(data):
     assert plain.features == ["x1", "x2", "x3"]
     levels = {"x": X[:, 0], "f": [f"level {i % 7}" for i in range(80)]}
     assert bartmachine.bart_machine(levels, y, factor_orders=3, **SMALL).features == ["x", "f_order_1", "f_order_2", "f_order_3"]
-    assert set(changes) | {"use_missing_data", "missing_indicators", "factor_orders", "keep_leaf_y_avg", "response_transform"} == set(bartmachine.default_options())
+    assert set(changes) | {"use_missing_data", "missing_indicators", "factor_orders", "keep_leaf_y_avg", "response_transform", "quantile", "nonparametric_errors", "error_prior"} == set(bartmachine.default_options())
 
 
 def test_interaction_constraints_hold(data):

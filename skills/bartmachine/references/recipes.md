@@ -1,4 +1,4 @@
-# bartMachine recipes (2.1.0 and later; recipes 10-13, quiet mode, summary()'s list and tidy()/glance() need 2.3.0)
+# bartMachine recipes (2.1.0 and later; recipes 10-13, quiet mode, summary()'s list and tidy()/glance() need 2.3.0, recipes 14-16 and multiclass_method = "logit" 2.4.0)
 
 Each block runs as written, in order, in one R session. `scripts/dev/check_skill_recipes.R` runs them all, so they can't go
 out of date without someone noticing. The data are small so that each block takes seconds. Real analyses use the defaults
@@ -28,13 +28,24 @@ ci <- calc_credible_intervals(fit, X[test, ], conf_level = 0.95)    # for f(x): 
 pi <- calc_prediction_intervals(fit, X[test, ], conf_level = 0.95)  # for a new y: columns pi_lower, pi_upper
 sqrt(mean((yhat - y[test])^2))               # test RMSE
 mean(y[test] >= pi[, "pi_lower"] & y[test] <= pi[, "pi_upper"])   # coverage of the prediction intervals
-s <- summary(fit, verbose = FALSE)            # 2.3.0: the printed numbers as a list (rmse, PseudoRsq, sigsq_mean, rhat of f(x), ...)
+s <- summary(fit, verbose = FALSE)            # 2.3.0: the printed numbers as a list (rmse, PseudoRsq, sigsq_mean, rhat of f(x), ...; 2.4.0: sampling_error of the mean prediction)
 if (packageVersion("bartMachine") >= "2.3.0" && requireNamespace("generics", quietly = TRUE)) {
   print(generics::glance(fit))                # one row: size, fit, R-hat (broom style)
   print(head(generics::tidy(fit)))            # a row per predictor: share of the splits
 }
 if (packageVersion("bartMachine") >= "2.3.0") {
   print(check_assumption_homoskedasticity(fit, num_permutations = 19, seed = 1))   # Breusch-Pagan, White, BART: a small p_value -> heteroskedastic = TRUE
+}
+```
+
+When the residuals are far from normal but alike everywhere (`check_assumption_error_normality(fit)`: skewed, several modes, heavy tails), estimate their distribution too (2.3.0):
+
+```r
+if (packageVersion("bartMachine") >= "2.3.0") {
+  free <- bartMachine(X[train, ], y[train], nonparametric_errors = TRUE, num_trees = 50, seed = 1, verbose = FALSE)
+  head(calc_prediction_intervals(free, X[test, ]))       # quantiles of the estimated mixture, not of a normal
+  errors <- get_error_density(free)                      # grid, density, intervals, num_clusters
+  mean(errors$num_clusters)
 }
 ```
 
@@ -48,6 +59,7 @@ classes <- predict(fit_class, X[test, ], type = "class")  # with the threshold p
 mean(classes == y_class[test])
 
 # more than two classes (2.3.0): a factor with K levels gives an n x K matrix of class probabilities
+# (multiclass_method = "logit", 2.4.0: multinomial logistic regression)
 y_three <- cut(y, quantile(y, c(0, 1/3, 2/3, 1)), include.lowest = TRUE, labels = c("low", "mid", "high"))
 fit_multi <- bartMachine(X[train, ], y_three[train], multiclass_method = "sequential", num_trees = 50, seed = 1, verbose = FALSE)
 p_multi <- predict(fit_multi, X[test, ])                  # n x 3, rows sum to 1, columns named by the levels
@@ -184,4 +196,52 @@ y_hurdle <- ifelse(runif(n) < pnorm(2 * X$x1 - 1), exp(1 + X$x2 + rnorm(n, sd = 
 hurdle <- bart_machine_hurdle(X[train, ], y_hurdle[train], num_trees = 50, seed = 1)
 hp <- predict(hurdle, X[test, ])
 head(hp$summary)                                          # y_hat, ci_*, pi_*, prob_zero, positive_mean per row
+```
+
+## 14. A quantile of y instead of its mean (2.4.0)
+
+```r
+q90 <- bartMachine(X[train, ], y[train], quantile = 0.9, seed = 1, num_chains = 2)      # k is 5 by default here, not 2
+upper <- predict(q90, X[test, ])                          # the 0.9 quantile of y at each row
+head(calc_credible_intervals(q90, X[test, ]))             # of the quantile; there are no prediction intervals
+bart_predict_for_test_data(q90, X[test, ], y[test])$check_loss      # the error of a quantile model, also of k_fold_cv(quantile = )
+q10 <- bartMachine(X[train, ], y[train], quantile = 0.1, seed = 1, num_chains = 2)
+mean(predict(q10, X[test, ]) <= y[test] & y[test] <= upper)         # two models give an interval for a new y. It aims at 0.8 but covers less with
+                                                                    # few rows, as here (about 0.6): check it on held-out rows
+```
+
+## 15. Counts: Poisson and negative binomial models (2.4.0)
+
+```r
+years <- runif(n, 1, 4)                                   # the exposure of each row: the time, or the population, that its count is of
+claims <- rpois(n, years * exp(X$x1 + X$x2))
+counts <- bart_machine_count(X[train, ], claims[train], exposure = years[train], family = "negative_binomial", num_trees = 50, seed = 1)
+summary(counts)                                           # the overall rate, and kappa: the variance is mean + mean^2 / kappa (family = "poisson", the default: the mean)
+cp <- predict(counts, X[test, ], exposure = 10)           # of a new count over 10 years; without exposure, 1: the rates
+head(cp$summary)                                          # y_hat, ci_* (of the expected count), pi_* (of the count), prob_zero per row
+```
+
+## 16. Checking a model before its numbers are reported (2.4.0)
+
+Each check judges the model by rows it did not see: 5 folds of the training data, for which it is refitted (each check takes about 5 fits), or
+`new_data` with `new_y`. Small p-values speak against the model; the plots (`plot = TRUE`, the default) show how much it matters.
+
+```r
+fit <- bartMachine(X[train, ], y[train], seed = 1)
+calibration <- check_calibration(fit, seed = 1, plot = FALSE)     # do prediction intervals (of classes: the probabilities) contain the share that they state?
+calibration                                               # spread: positive for intervals that are too narrow, negative for too wide
+subset(attr(calibration, "coverage"), level %in% c(0.5, 0.8, 0.95))   # the coverage of the central intervals, with an interval of its own
+check_calibration(fit, new_data = X[test, ], new_y = y[test], seed = 1, plot = FALSE)      # with held-out rows nothing is refitted
+regions <- check_systematic_error_regions(fit, seed = 1, plot = FALSE)   # where are the predictions too low (mean_error > 0) or too high?
+regions
+beyond <- check_extrapolation(fit, new_data = transform(X[test, ], x1 = x1 + 1), plot = FALSE)   # which new rows are unlike the training data?
+table(beyond$flagged)                                     # do not trust the predictions of the flagged ones
+poisson <- bart_machine_count(X[train, ], claims[train], exposure = years[train], num_trees = 50, seed = 1)
+check_posterior_predictive(poisson, seed = 1, plot = FALSE)       # do simulated counts have the zeros, the variance and the largest value of the data?
+a <- log_predictive_density(counts, seed = 1)             # which of two models of the same response predicts better? Larger is better; the same seed: the same folds
+b <- log_predictive_density(poisson, seed = 1)
+difference <- attr(a, "pointwise") - attr(b, "pointwise")
+c(difference = sum(difference), se = sqrt(length(difference)) * sd(difference))    # within about 2 se of 0: no difference to speak of
+check_survival_predictions(surv, seed = 1, plot = FALSE)  # concordance, Brier score against that of Kaplan-Meier, observed and expected events by risk group
+check_causal_assumptions(causal, seed = 1, plot = FALSE)  # overlap, balance of the covariates, and how strong a confounder would explain the effect away
 ```

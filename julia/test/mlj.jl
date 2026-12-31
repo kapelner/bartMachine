@@ -15,7 +15,8 @@ end
 
 @testset "MLJ: hyperparameters" begin
     all_of(names...) = Set(Iterators.flatten(names))
-    for (T, defaults) in ((BartRegressor, default_options()), (BartClassifier, merge(default_options(), default_multiclass_options())))
+    options = merge(default_options(), (; k = 2.0))  # without a quantile, which the types do not have, k is 2
+    for (T, defaults) in ((BartRegressor, options), (BartClassifier, merge(options, default_multiclass_options())))
         left_out = BartMachine.MLJ_LEFT_OUT[nameof(T)]
         # every option of the package is a hyperparameter, or left out on purpose
         @test all_of(fieldnames(T), left_out) == Set(keys(defaults)) && isdisjoint(fieldnames(T), left_out)
@@ -38,7 +39,7 @@ end
 
 @testset "MLJ: clean!" begin
     outside = (num_trees = 0, num_burn_in = -1, num_samples = -1, alpha = 1.5, beta = -1.0, k = 0.0, q = 1.0, nu = 0.0, num_chains = -1, thin = 0, num_cuts = 1_000_001,
-        num_warm_start = -1, factor_orders = -1, s_sq_y = :mean, multiclass_method = :logit, num_mc = 0)
+        num_warm_start = -1, factor_orders = -1, s_sq_y = :mean, multiclass_method = :softmax, num_mc = 0)
     at_the_edge = (num_trees = 1, num_burn_in = 0, alpha = 1.0, beta = 0.0, thin = 1, num_mc = 1)
     @test keys(outside) == keys(BartMachine.MLJ_RULES)
     labels = [y > 4 ? "high" : y > 2 ? "mid" : "low" for y in Y]

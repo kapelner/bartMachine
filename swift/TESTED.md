@@ -17,6 +17,13 @@ and random intercepts, and with the cloglog link; every number with `==`. Also r
 
 ## Run, and passed
 
+**The checks of fitted models (2026-12-30).** `scripts/dev/run test-lang swift` on branch `diagnostics-typed`: **ok**, 102 tests, 0 failures, and the program of
+`skills/bartmachine/references/recipes_swift.md` ran to its end. New: `ModelChecksTests.swift` compares the seven checks with `bindings/reference/diagnostics` (what R gives), every number
+with `==`, and R's texts and refusals: calibration and log predictive density of 19 models at the folds and at new data, posterior predictive checks with R's statistics and with the user's own
+functions, survival, causal, error-region and extrapolation checks. Also loaded models (new data work, the rest is refused), calls stopped by the progress function and by the stop flag, one thread against two, and that
+the figures are drawn (a calibration figure was also looked at). The package sorts the labels of unordered classes, so these tests call the levels `Low`, `Mid` and `high`, which sort in the
+order of R's factor. The guide's blocks ran, and its outputs are what they printed. The vignette was not run.
+
 **The trees drawn to files (2026-12-23).** `RunOptions.printTreeIllustrations`, `scripts/dev/run test-lang swift` (all tests passed): `PlotsTests` checks the names of the files in the working directory and that the header of each has the width and height of R's file (`bindings/reference/illustrations`), R's message with verbose, that
 the model has the same bytes with it on and off and that nothing is written by default, a heteroskedastic, an ordinal and a cross-validated model, and the refusals (three or more classes, models built
 on the fits, arrays of models). The places and labels of the nodes are compared with R's in `cpp_tests/test_illustrations.py`, once for all languages.

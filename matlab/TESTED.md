@@ -1,6 +1,17 @@
 # What was tested
 
-Nothing here is called tested that was not run. Last run: 2026-12-24.
+Nothing here is called tested that was not run. Last run: 2026-12-30.
+
+## The checks of fitted models, 2026-12-30
+
+`scripts/dev/run test-lang matlab` (branch `diagnostics-numeric`, Octave 11.1.0; **not MATLAB**): **ok**, 178 tests, 0 failed, and the program of the recipes ran. `testModelChecks.m` compares every number, text
+and refusal of `bindings/reference/diagnostics` for the seven functions and each kind of model (`isequaln`), one thread against two, statistics of the user's own, models from files, stopped calls, and that
+every key of the reference was compared.
+
+The ten figures were drawn in Octave with gnuplot, its only graphics here (`BARTMACHINE_FIGURES=<folder>` makes the test save them), and compared by eye with the pictures of the shared renderer. That found, and
+corrected, titles and labels of which only the first line was drawn, labels cut off or with subscripts for underscores, and small texts on their marks; the first and the underscores also concerned older figures. What stays, with
+gnuplot: ribbons are not transparent and lie below the bars, titles are centered, and `print -dpng` leaves out the gray background and draws some thin colored lines black (gnuplot's own PNG has both right).
+MATLAB's and Qt's drawing was not seen.
 
 ## Many ordinal models, 2026-12-24
 

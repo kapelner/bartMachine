@@ -34,15 +34,17 @@ multi = bart_machine(X, labels)                     # three or more classes: a B
 predict(multi, X_new)                               # the probability of every class
 ```
 
-Also `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle` and `bart_machine_multiclass(X, y; multiclass_method = :sequential, ...)`. `bytes(model; version = 1)`
+Also `bart_machine_competing_risks`, `bart_machine_recurrent`, `bart_machine_hurdle`, `bart_machine_count(X, y; family = :negative_binomial, exposure = years)` and `bart_machine_multiclass(X, y; multiclass_method = :sequential, ...)` (or `:logit`, ...). `bytes(model; version = 1)`
 gives a plain model as bartMachine 2.2 wrote it.
 
-Models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`
+Models whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, `quantile`, `nonparametric_errors`
 or an ordered factor, and Bayesian causal forests (`bart_machine_bcf()`):
 
 ```julia
 grouped = bart_machine_extended(X, y; linear_covariates = ["age"], random_intercepts = "school")
 extended_predictions(grouped, X_new)                  # mean, intervals, the standard deviation of the noise; get_linear_part(grouped)
+predict(bart_machine(X, y; quantile = 0.9), X_new)     # the 0.9 quantile of y instead of its mean; no prediction intervals
+skewed = bart_machine(X, y; nonparametric_errors = true); get_error_density(skewed).density   # errors that are not normal
 aft = bart_machine_extended(X, log.(time); censored = event .== 0); bart_machine_aft_survival(aft, X_new, [1, 2, 5])
 class_probabilities(bart_machine_ordinal(X, grade, ["low", "mid", "high"]), X_new)
 tuned = bart_machine_cv(X, grade; levels = ["low", "mid", "high"]).model; pd_plot(tuned, X, "age", [30, 50, 70])
@@ -53,6 +55,20 @@ forest = bart_machine_bcf(X, treatment, y); bcf_effects(forest, X_new).cate_mean
 The functions have the names of R's, with R's arguments. With `levels`, those of an ordinal response from the lowest to the highest, `k_fold_cv`, `bart_machine_cv`,
 `cov_importance_test`, `investigate_var_importance`, `interaction_investigator`, `var_selection_by_permute` and `var_selection_by_permute_cv` do what R does with an ordered factor,
 also with `linear_covariates` and `random_intercepts`; they compare models by the ranked probability score (`loss_function = :rps`).
+
+## Building in the background
+
+With `wait = false`, as R's `wait = FALSE`, `bart_machine`, `bart_machine_extended` and `bart_machine_ordinal` return at once, and the chains run in the background on threads of the engine:
+
+```julia
+build = bart_machine(X, y; num_samples = 100_000, seed = 1, num_chains = 4, wait = false)
+bart_machine_progress(build).progress       # also iterations, num_samples_completed, time_remaining_estimate; print(build)
+bart_machine_stop(build)                    # enough: use the draws that there are
+model = bart_machine_wait(build)            # Julia's other tasks run meanwhile
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its `num_samples` and chains gives. Stopped in the burn-in there is
+none, and `bart_machine_wait` throws. Not for more than two unordered classes, cross-validation, causal forests and the models built on the fits.
 
 ## MLJ
 
@@ -74,13 +90,16 @@ The page MLJ of the manual shows cross-validation, tuning with `TunedModel`, cla
 
 | R | Here |
 |---|---|
-| `k_fold_cv()` | `k_fold_cv(X, y; grid, k_folds, folds_vec, loss_function, prob_rule_class)`: out-of-fold predictions, R's errors, the folds and `best` |
+| `k_fold_cv()` | `k_fold_cv(X, y; grid, k_folds, folds_vec, loss_function, prob_rule_class, heteroskedastic, num_variance_trees, variance_prior_sd)`: out-of-fold predictions, R's errors, the folds and `best` |
 | `bartMachineCV()` | `bart_machine_cv(X, y; num_trees_cvs, k_cvs, nu_q_cvs, ..., search = :bayesopt, search_budget)`: `model`, `cv_stats`, `folds`, `cv_trials` |
 | `var_selection_by_permute_cv()` | `var_selection_by_permute_cv(X, y; k_folds)`: `best_method`, `important_vars_cv`, `error_by_method`, `folds` |
 | `get_var_counts_over_chain(type = "trees")` | `get_var_counts_over_chain(model; type = :trees)`, `get_var_props_over_chain(model; type = :trees)` |
 | `fit$split_probs`, `fit$split_concentrations` | `split_probabilities(model)`, `split_concentrations(model)` |
 | `get_projection_weights(regression_kludge = TRUE)` | `get_projection_weights(model, X, X_new; regression_kludge = true, y)` |
 | `check_assumption_*()` | `check_assumption_homoskedasticity(model, X)`, `check_assumption_independence(model; order, groups, coordinates)`, `check_assumption_error_normality(model)`: a `table` with a row per test, and R's plot as `figure` (not for independence) |
+| `check_calibration()`, `log_predictive_density()`, `check_posterior_predictive()`, `check_survival_predictions()`, `check_causal_assumptions()`, `check_systematic_error_regions()` | the same names: `check_calibration(model, X)`, or `check_calibration(model; new_data, new_y)`: a `BartCheck` with R's tables, text and plots; `statistics` of `check_posterior_predictive` can be your own functions |
+| `check_extrapolation(model, new_data)` | `check_extrapolation(model, X, new_data)` |
+| `print(check, digits = )` | `summary(check; digits)`; the REPL shows it |
 | `summary()`'s list, `tidy()`, `glance()`, `augment()` | `summary_values(model)`, `tidy(model)`, `glance(model)`, `augment(causal, X, treatment)` |
 | `verbose = TRUE` | `verbose = true` prints R's messages; R's warnings, such as unknown features of new data, are Julia's (`@warn`). Off by default |
 | `print_tree_illustrations = TRUE` | `print_tree_illustrations = true` draws the trees of a new model to PNG files in the working directory, one per posterior sample. Off by default |

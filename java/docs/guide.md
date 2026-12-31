@@ -20,7 +20,7 @@ Java 22 or later. With Maven:
 <dependency>
   <groupId>io.github.kapelner</groupId>
   <artifactId>bartmachine</artifactId>
-  <version>2.3.1</version>
+  <version>2.4.0</version>
 </dependency>
 ```
 
@@ -33,7 +33,7 @@ System.out.println("engine " + Bart.engineVersion());
 ```
 
 ```text
-engine 2.3.1
+engine 2.4.0
 ```
 
 ## A regression
@@ -296,7 +296,7 @@ System.out.println("global max: " + selection.globalMax());
 ```
 
 ```text
-local:      [x1, x2, x4]
+local:      [x1, x2, x3, x4]
 global SE:  [x1, x2, x4]
 global max: [x1, x2, x4]
 ```
@@ -325,7 +325,7 @@ Grid grid = Grid.builder().k(2, 3, 5).numTrees(20, 50).build();
 CrossValidation cv = Bart.kFoldCv(x, Response.numeric(yTrain), options, grid, 5, run);
 for (int g = 0; g < grid.size(); g++) {
     BartOptions at = grid.at(g, options);
-    System.out.printf("k = %.0f, %2d trees: RMSE %.3f%s%n", at.k(), at.numTrees(), cv.errors()[g], g == cv.best() ? "  <- best" : "");
+    System.out.printf("k = %.0f, %2d trees: RMSE %.3f%s%n", at.k().getAsDouble(), at.numTrees(), cv.errors()[g], g == cv.best() ? "  <- best" : "");
 }
 try (BartModel best = Bart.bartMachine(x, Response.numeric(yTrain), grid.at(cv.best(), options))) {
     System.out.println(best);
@@ -368,8 +368,36 @@ Now building bartMachine for regression...
 RMSE 1.528 with 50 trees
 ```
 
-For classification the Brier score chooses, as in R, unless `lossFunction` names another error. `Bart.varSelectionByPermuteCv` chooses among the three rules
+For classification the Brier score chooses, as in R, unless `lossFunction` names another error. For regression the RMSE does, or `Loss.LOG_DENSITY`,
+minus the mean log predictive density of the held-out responses on the scale of y, which judges the whole predictive distribution, not only the mean.
+`heteroskedasticCvs(false, true)` also tries models whose noise depends on the predictors, by that density unless another loss is given; if one of them is
+chosen, `tuned.extended()` has it and `tuned.model()` is null. `Bart.varSelectionByPermuteCv` chooses among the three rules
 of variable selection by cross-validation.
+
+## Checking a fitted model
+
+The RMSE says how large the errors are, not whether the intervals and probabilities are right. The checks of R 2.4.0 answer that and more, for every kind of model they make sense for.
+`checkCalibration` predicts each fold of the training data by a model of the others, and tests whether the responses are spread as the predictive distributions say: large p-values and a
+flat histogram speak for the model. The README lists all seven checks.
+
+```java
+CheckOptions outOfFold = CheckOptions.builder().kFolds(5).seed(1).build();
+try (ModelCheck check = model.checkCalibration(x, outOfFold, run)) {
+    System.out.print(check);
+    double[] inside = check.coverage().numbers("coverage");         // of the intervals of 1%, 2%, ..., 99%
+    System.out.printf("%.3f of the responses are in their 95%% intervals%n", inside[94]);
+    check.figure().savePng(Files.createTempFile("calibration", ".png"), 800, 700);  // the histogram and the coverage
+}
+```
+
+```text
+      test  statistic df    p_value   n
+1 location -0.3303785 NA 0.74111397 200
+2   spread -2.2368574 NA 0.02529566 200
+3 skewness -0.5150721 NA 0.60650262 200
+4  omnibus  5.3779804  3 0.14612165 200
+0.945 of the responses are in their 95% intervals
+```
 
 ## Partial dependence
 
@@ -451,11 +479,11 @@ try (BartModel loaded = BartModel.fromBytes(bytes)) {
 ClassLabels[negative=low, positive=high] -> low
 ```
 
-## The models built on the fits: causal effects, survival, recurrent events, hurdle
+## The models built on the fits: causal effects, survival, recurrent events, hurdle, counts
 
 `WrapperModel` holds the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`,
-`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`:
-`Bart.bartMachineCausal`, `bartMachineSurvival`, `bartMachineCompetingRisks`, `bartMachineRecurrent` and `bartMachineHurdle`. Each takes the covariates as a `DataTable`, its responses, the
+`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`:
+`Bart.bartMachineCausal`, `bartMachineSurvival`, `bartMachineCompetingRisks`, `bartMachineRecurrent`, `bartMachineHurdle` and `bartMachineCount`. Each takes the covariates as a `DataTable`, its responses, the
 `BartOptions` of its fits and a `WrapperOptions` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle
 model, ...; the defaults are the engine's). Results are `Results`: arrays of numbers by R's names, vectors as `double[]` and matrices as
 `Matrix`; `bart.h` lists every name. `summaryValues()` is what R's `print()` and `$estimates` show and `summary()` the text of
@@ -525,8 +553,10 @@ S(t) at the last of 10 times: 0.167 and 0.047; RMST 1.747 and 0.885
 hazard ratio of w1 = 0.9 to 0.1, over all times: 1.665
 ```
 
-`bartMachineRecurrent` takes the event times of every subject as a `double[][]`, `bartMachineCompetingRisks` event codes 1, 2, ... (0 for censoring), and
-`bartMachineHurdle` a response with many zeros. These models are saved as version 3 of the model file, which R's `bart_machine_load()` and every
+`bartMachineRecurrent` takes the event times of every subject as a `double[][]`, `bartMachineCompetingRisks` event codes 1, 2, ... (0 for censoring),
+`bartMachineHurdle` a response with many zeros, and `bartMachineCount` counts, Poisson or negative binomial, with the exposures of the rows
+(`WrapperOptions.Builder.family` and `exposure`); `predictCount` gives the expected count, the prediction interval of a new count and the probability that it is 0.
+These models are saved as version 3 of the model file, which R's `bart_machine_load()` and every
 other package read. `Bart.bartMachineLoad` reads a file of any kind and returns a `SavedModel`, whose five classes a `switch` tells apart.
 
 ```java
@@ -555,7 +585,7 @@ CATE at w1 = 0.9 again: 1.989
 
 A response of more than two classes makes a `MulticlassModel`, as a factor of more than two levels does in R's `bartMachine()`:
 `Bart.bartMachineClasses` makes one, and so does `Bart.bartMachineMulticlass`, which also takes a `MulticlassOptions` (the method: `PROBIT_INDEPENDENT`, R's
-default, `SEQUENTIAL` or `PROBIT`, and its settings). The file of such a model holds its class labels.
+default, `SEQUENTIAL`, `PROBIT` or `LOGIT`, multinomial logistic regression, and its settings). The file of such a model holds its class labels.
 
 ```java
 String[] labels = new String[nc];

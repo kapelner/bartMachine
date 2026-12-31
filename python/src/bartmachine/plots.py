@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 __all__ = ["PD_QUANTILES", "Figure", "plot_convergence_diagnostics", "plot_y_vs_yhat", "sigsqs_histogram"]
 
 MM = 72 / 25.4  # points per millimeter: the sizes of the description are ggplot2's, in mm
-_MARKERS: dict[str, Any] = {"circle": "o", "open_circle": "o", "cross": "x", "star": (8, 2, 0)}
+_MARKERS: dict[str, Any] = {"circle": "o", "open_circle": "o", "cross": "x", "star": (8, 2, 0), "none": "none"}
 
 
 class Figure:
@@ -35,7 +35,9 @@ class Figure:
     It needs no plotting library: :meth:`png` and :meth:`pixels` are rendered by the engine, and Jupyter shows a figure by itself. :meth:`draw` draws it
     with matplotlib, for a figure that can be changed and combined with others."""
 
-    def __init__(self, parts: Sequence[_core.Figure], columns: int = 1) -> None:
+    def __init__(self, parts: Sequence[_core.Figure], columns: int = 1, height: int = 600) -> None:
+        """height: the pixels of :meth:`png`, and what follows from them for :meth:`draw`, unless other sizes are given there"""
+        self._height = height
         self._parts = list(parts)
         self._columns = max(1, min(columns, len(self._parts)))
 
@@ -52,8 +54,10 @@ class Figure:
     def to_json(self) -> str:
         return json.dumps(self.description)
 
-    def pixels(self, width: int = 800, height: int = 600, scale: float = 1.0) -> NDArray[np.uint8]:
-        """The figure as height x width x 4 numbers (red, green, blue, alpha), rendered by the engine. scale enlarges texts, marks and lines."""
+    def pixels(self, width: int = 800, height: int | None = None, scale: float = 1.0) -> NDArray[np.uint8]:
+        """The figure as height x width x 4 numbers (red, green, blue, alpha), rendered by the engine. scale enlarges texts, marks and lines. The height is 600
+        by default, and more for the checks of models with several panels."""
+        height = self._height if height is None else height
         rows = math.ceil(len(self._parts) / self._columns)
         w, h = width // self._columns, height // rows
         out = np.full((h * rows, w * self._columns, 4), 255, dtype=np.uint8)
@@ -62,7 +66,7 @@ class Figure:
             out[r * h : (r + 1) * h, c * w : (c + 1) * w] = part.render(w, h, scale)
         return out
 
-    def png(self, width: int = 800, height: int = 600, scale: float = 1.0) -> bytes:
+    def png(self, width: int = 800, height: int | None = None, scale: float = 1.0) -> bytes:
         """A PNG file of :meth:`pixels`."""
         pixels = self.pixels(width, height, scale)
         rows = np.concatenate([np.zeros((pixels.shape[0], 1), dtype=np.uint8), pixels.reshape(pixels.shape[0], -1)], axis=1)  # a filter byte per row: none
@@ -73,7 +77,7 @@ class Figure:
         header = struct.pack(">IIBBBBB", pixels.shape[1], pixels.shape[0], 8, 6, 0, 0, 0)  # 8 bits per channel, RGBA
         return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows.tobytes(), 9)) + chunk(b"IEND", b"")
 
-    def save(self, path: str | os.PathLike[str], width: int = 800, height: int = 600, scale: float = 1.0) -> None:
+    def save(self, path: str | os.PathLike[str], width: int = 800, height: int | None = None, scale: float = 1.0) -> None:
         """Writes :meth:`png` to a file."""
         Path(path).write_bytes(self.png(width, height, scale))
 
@@ -94,13 +98,18 @@ class Figure:
             _draw_panel(ax, panels[0][1])
             return ax.figure
         rows = math.ceil(len(self._parts) / self._columns)
-        figure = plt.figure(figsize=figsize or (6.5 * self._columns, 4.8 * rows), layout="constrained")
+        figure = plt.figure(figsize=figsize or (6.5 * self._columns, 4.8 * rows * self._height / 600), layout="constrained")
         cells = figure.subfigures(rows, self._columns, squeeze=False) if len(self._parts) > 1 else np.array([[figure]])
         for i, part in enumerate(self.description):
             cell = cells[divmod(i, self._columns)]
             for axes, panel in zip(np.atleast_1d(cell.subplots(len(part["panels"]), 1)), part["panels"]):
                 _draw_panel(axes, panel)
         return figure
+
+
+def height_of(part: _core.Figure) -> int:
+    """The pixels that a figure of the checks of models needs: about 230 per panel"""
+    return max(600, 230 * len(json.loads(part.to_json())["panels"]))
 
 
 def _numbers(values: Sequence[float | None]) -> NDArray[np.float64]:
@@ -119,7 +128,8 @@ def _draw_panel(ax: Any, panel: dict[str, Any]) -> None:
     if minimal:
         ax.tick_params(length=0)
     to_edge = []  # segments that go on to the edge of the panel, drawn when the limits are known
-    for layer in panel["layers"]:
+    for depth, layer in enumerate(panel["layers"]):
+        before, order = set(ax.get_children()), 2 + depth / 1000  # each layer above those before it; matplotlib puts every line above every point
         kind, color, width = layer["type"], layer["color"], MM * layer["size"]
         style = "--" if layer["dashed"] else "-"
         x, y = _numbers(layer["x"]), _numbers(layer["y"])
@@ -149,7 +159,7 @@ def _draw_panel(ax: Any, panel: dict[str, Any]) -> None:
         elif kind == "segments":
             for a, b, c, d in zip(x, y, x_end, layer["y_end"]):
                 if d is None or not math.isfinite(d):
-                    to_edge.append((a, b, c, color, width))
+                    to_edge.append((a, b, c, color, width, order))
                 else:
                     ax.plot([a, c], [b, d], color=color, linewidth=width)
         elif kind == "bars":
@@ -160,8 +170,15 @@ def _draw_panel(ax: Any, panel: dict[str, Any]) -> None:
             ax.hlines(np.concatenate([y, y_end]), np.tile(x - half, 2), np.tile(x + half, 2), color=color, linewidth=width)
         elif kind == "ribbon":
             ax.fill_between(x, y, y_end, color=layer["fill"], alpha=layer["alpha"], linewidth=0)
+        elif kind == "texts":
+            for a, b, label in zip(x, y, layer["labels"]):
+                if math.isfinite(a) and math.isfinite(b):
+                    ax.annotate(label, (a, b), xytext=(0, 3), textcoords="offset points", ha="center", va="bottom", color=color, fontsize="x-small", clip_on=True)
         else:
             raise ValueError(f"this version does not know the layer {kind!r}: update bartmachine")
+        for artist in ax.get_children():
+            if artist not in before:
+                artist.set_zorder(order)
     # ggplot2 leaves 5% of the range on either side of the limits, given or from the data
     ax.margins(0.05)
     for limits, get, set_ in ((panel["x_limits"], ax.get_xlim, ax.set_xlim), (panel["y_limits"], ax.get_ylim, ax.set_ylim)):
@@ -171,14 +188,23 @@ def _draw_panel(ax: Any, panel: dict[str, Any]) -> None:
             set_(low - pad, high + pad)
         elif low is not None or high is not None:
             shown = get()
-            set_(shown[0] if low is None else low, shown[1] if high is None else high)
+            margin = 0.05 * (shown[1] - shown[0]) / 1.1  # of the data, which are inside it
+            low, high = shown[0] + margin if low is None else low, shown[1] - margin if high is None else high
+            pad = 0.05 * (high - low)
+            set_(low - pad, high + pad)
     if panel["categories"]:
         count = len(panel["categories"])
         ax.set_xticks(range(1, count + 1), panel["categories"], rotation=90)
         ax.set_xlim(0.4, count + 0.6)
+    y_categories = panel.get("y_categories", [])
+    if y_categories:
+        ax.set_yticks(range(1, len(y_categories) + 1), y_categories)
+        ax.set_ylim(0.4, len(y_categories) + 0.6)
+    if panel.get("y_absolute", False):
+        ax.yaxis.set_major_formatter(lambda value, _: f"{abs(value):g}")
     bottom, top = ax.get_ylim()
-    for a, b, c, color, width in to_edge:
-        ax.plot([a, c], [b, top], color=color, linewidth=width)
+    for a, b, c, color, width, order in to_edge:
+        ax.plot([a, c], [b, top], color=color, linewidth=width, zorder=order)
     ax.set_ylim(bottom, top)
     title = panel["title"] + ("\n" + panel["subtitle"] if panel["subtitle"] else "")
     ax.set_title(title, loc="left", fontsize="medium")
@@ -188,7 +214,7 @@ def _draw_panel(ax: Any, panel: dict[str, Any]) -> None:
     if legend:
         keys = [
             Line2D([], [], color=e["color"], marker=_MARKERS[e["shape"]], markerfacecolor="none" if e["shape"] == "open_circle" else e["color"],
-                   linestyle="-" if legend["lines"] else "none", label=e["label"])
+                   linestyle=("--" if e.get("dashed", False) else "-") if legend["lines"] else "none", label=e["label"])
             for e in legend["entries"]
         ]
         ax.legend(handles=keys, title=legend["title"] or None, loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False)
@@ -238,6 +264,8 @@ def plot_y_vs_yhat(
 
     if isinstance(model, ExtendedModel):  # its predictions hold everything
         given = model.predict(X, conf_level=conf_level, num_threads=num_threads)
+        if intervals == "prediction" and model.quantile is not None:
+            raise ValueError("plot_y_vs_yhat does not support prediction intervals of quantile models: fit two models, one for each end")
         if intervals is not None:
             names = ("lower", "upper") if intervals == "credible" else ("prediction_lower", "prediction_upper")
             ends = np.column_stack([given[name] for name in names])

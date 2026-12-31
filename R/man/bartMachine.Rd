@@ -50,6 +50,7 @@ bartMachine(
   y_upper = NULL,
   heteroskedastic = FALSE,
   num_variance_trees = 50L,
+  variance_prior_sd = 1.5,
   ordinal_link = "probit",
   multiclass_method = "probit_independent",
   class_order = NULL,
@@ -60,6 +61,7 @@ bartMachine(
   nonparametric_errors = FALSE,
   error_prior = NULL,
   soft_splits = FALSE,
+  wait = TRUE,
   ...,
   num_iterations_after_burn_in
 )
@@ -109,6 +111,7 @@ build_bart_machine(
   y_upper = NULL,
   heteroskedastic = FALSE,
   num_variance_trees = 50L,
+  variance_prior_sd = 1.5,
   ordinal_link = "probit",
   multiclass_method = "probit_independent",
   class_order = NULL,
@@ -119,6 +122,7 @@ build_bart_machine(
   nonparametric_errors = FALSE,
   error_prior = NULL,
   soft_splits = FALSE,
+  wait = TRUE,
   ...
 )
 }
@@ -224,7 +228,7 @@ cores, at most one chain per core at a time. Each chain has its own burn-in of \
 burn-in and samples depend only on \code{num_chains} and its index, so with a \code{seed} and \code{num_chains} the model
 is the same for any number of cores. More chains than cores take longer (every chain repeats the burn-in), fewer chains than
 cores leave cores idle during model construction. For large training sets, see the section
-``Number of chains for large training sets'' below.}
+``Number of chains'' below.}
 
 \item{dispersed_starts}{If \code{TRUE}, each MCMC (Gibbs) chain starts from trees drawn from the tree prior instead of from
 stumps, so that the chains start in different places. Each starting tree grows from its root: a node at depth \eqn{d} splits
@@ -330,6 +334,13 @@ posterior is returned by \code{\link{bart_machine_get_sd_posterior}}. Regression
 
 \item{num_variance_trees}{The number of trees of the variance forest with \code{heteroskedastic = TRUE}. Default 50.}
 
+\item{variance_prior_sd}{For \code{heteroskedastic = TRUE} only: how much the standard deviation \eqn{s(x)} of the noise may vary a priori. It is the prior standard
+deviation of \eqn{\log s^2(x)}{log s^2(x)}, whatever the number of variance trees, so that before seeing the data \eqn{s(x)} lies with a probability of about 95\% within a
+factor of \code{exp(variance_prior_sd)} of the prior estimate of \eqn{\sigma}, above or below: 4.5 for the default 1.5, 2.1 for 0.75 and 1.35 for 0.3. A smaller value
+pulls \eqn{s(x)} towards a constant. That can predict the mean better where a small group of rows has responses far from the rest, which the model may otherwise take for
+noise, but the intervals follow a noise that does vary less well. In a study on 78 problems (\code{calibration/variance_prior_sd} in the package's repository) the held-out RMSE at
+0.75 was 5\% lower than at 1.5 on average, and the 95\% prediction intervals covered 92.8\% instead of 94\% where the noise was highest. From 0.01 to 10.}
+
 \item{ordinal_link}{The link of an ordinal model (an ordered factor \code{y} with three or more levels): \code{"probit"} (the default) or
 \code{"cloglog"}, the cumulative complementary log-log model \eqn{P(y \le k) = 1 - \exp(-\exp(c_k - f(x)))} (since 2.3.0), sampled with latent
 exponential times and gamma leaves on the rates (Alam & Linero 2025). Its class-probability intervals are calibrated when the data
@@ -388,6 +399,9 @@ bandwidth) that every tree learns. The fitted function is then smooth. Only \cod
 \code{\link{bart_machine_get_posterior}}, \code{\link{calc_credible_intervals}}, \code{\link{calc_prediction_intervals}},
 \code{\link{bart_predict_for_test_data}}, \code{\link{get_sigsqs}}, \code{print} and \code{summary} work with such a model; other functions, and settings
 that soft splits do not support, stop with an error. Default is \code{FALSE}.}
+
+\item{wait}{If \code{TRUE}, the default, the function returns the model once it is built. If \code{FALSE}, it returns at once and the model is built in the background:
+see \code{\link{bart_machine_progress}} for how to follow it, stop it early and get the model.}
 
 \item{\dots}{Only accepts the names that arguments had before version 2.1.0, with a warning; they become errors in 4.0.0. Anything else is an error.}
 
@@ -471,7 +485,7 @@ diagnostics show the variance of the errors where they show \eqn{\sigma^2} for n
 the number of clusters.
 }
 
-\section{Number of chains for large training sets}{
+\section{Number of chains}{
 
 The BART sampler can take many iterations to reach the region of high posterior probability, and Tan et al. (2024)
 show, for a slightly modified version of the sampler, that the number of iterations it needs grows with the
@@ -487,7 +501,17 @@ By default there is one chain per core, so a machine with one or two cores runs 
 \code{num_chains} also makes the model the same for any number of cores when a \code{seed} is set. The cost is
 burn-in: every chain repeats the \code{num_burn_in} burn-in iterations, and chains beyond the number of cores
 (see \code{\link{set_bart_machine_num_cores}}) run after the first ones finish, so more chains than cores take
-longer to build. To compare the chains, see
+longer to build.
+
+\bold{Recommendation:} for regression, give \code{num_chains = 4} or more instead of running a single chain, which is the default on one core. In the package's own study
+(\code{calibration/num_chains} in the repository), with the default burn-in and the same 1,000 draws in all, 4 chains had 5\% less error of prediction than one chain on 35 real data sets, and 8 chains 7\%.
+The 95\% prediction intervals covered 0.954 and 0.958 instead of 0.928, and the predictions varied about a third and a half less from seed to seed. On one core this took
+1.3 to 1.6 and 1.9 to 2.3 times as long.
+
+More chains are not always better. For classification they gained nothing on 42 real data sets. Where there is almost no noise, 250 iterations of burn-in can be far too few, and then one long chain is better than
+several short ones (on one data set 8 chains had a 36\% higher error than one chain, and one longer chain a 29\% lower one). And many short chains make the credible intervals for \eqn{f(x)} too wide.
+
+To compare the chains, see
 \code{\link{plot_convergence_diagnostics}} and \code{\link{bart_machine_convergence_diagnostics}}. The defaults are
 unchanged.
 }

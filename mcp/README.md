@@ -15,12 +15,13 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 
 | Tool | What it does |
 |---|---|
-| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, a linear part, random intercepts and models of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass and ordinal included |
+| `fit_model` | Fits a regression, binary, multiclass (`multiclass_method`) or ordinal (`ordered_levels`) model on inline data or a CSV file, and returns a `model_id` and a summary. Also censored regression (`censored_column`, `upper_column`), heteroskedastic noise, errors that are not normal (`nonparametric_errors`, with `error_prior`), a linear part, random intercepts and models of a quantile of y (`quantile`, see below) and of log(y) (`response_transform: "log"`, see below). With `tune: true` the settings are chosen by cross-validation, multiclass and ordinal included |
 | `fit_causal` | Effect of a binary treatment: ATE, ATT and ATC with credible intervals and overlap flags (`bart_machine_causal`), as an S-learner or a Bayesian causal forest (`method: "bcf"`) |
 | `fit_survival` | Discrete-time survival, or competing risks when the event column has several types of event |
 | `fit_recurrent` | Recurrent events: each row's event times (`event_times`, or a `;`-separated column) and end of follow-up |
 | `fit_hurdle` | Two-part model of a non-negative response with many zeros |
-| `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival, and censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle). Can write a CSV file |
+| `fit_count` | Counts, Poisson or negative binomial (`family`), with exposures (`exposure_column`) |
+| `predict` | Predictions for every kind of model: credible or prediction intervals (regression), probabilities or classes, effects at new rows (causal), survival curves, median survival and RMST (survival, and censored regression with `times`), expected events (recurrent), E(y), P(y = 0) and intervals (hurdle, and counts with their exposures in `exposure_column`). Can write a CSV file |
 | `hazard_ratio` | Hazard ratio of two groups of rows under a survival or competing-risks model |
 | `summarize_model` | Kind, settings, training fit or estimates, and the printed summary as text |
 | `variable_importance` | Inclusion proportions per predictor |
@@ -30,10 +31,33 @@ The packages for Python and JavaScript are not published yet (see "Publishing"):
 | `check_assumption_homoskedasticity` | Tests of whether the residuals' variance changes with the predictors or the fit: Breusch-Pagan (Koenker), White's special form and a permutation test with BART |
 | `check_assumption_independence` | Tests of whether the noise is independent along an order (Ljung–Box, Durbin–Watson), within groups (an intraclass-correlation permutation test) or in space (Moran's I), each also with a BART permutation test |
 | `error_assumptions` | Normality p-value of the residuals and their spread by decile of the fitted values (`check_assumption_error_normality`) |
+| `error_density` | The density of the errors of a model fitted with `nonparametric_errors`, with credible intervals, and the number of clusters of the mixture (`get_error_density`) |
+| `check_calibration` | Whether probabilities, or prediction intervals of every level, mean what they say, on rows the model did not see (out of fold, or the rows given) |
+| `log_predictive_density` | The log density that a model gives to responses it did not see; with `compare_with` its difference from that of a second model, with a standard error |
+| `check_posterior_predictive` | Whether responses simulated from a model have the variance, the extremes or the zeros of the observed ones |
+| `check_survival_predictions` | Concordance, the Brier score against that of the Kaplan-Meier curve, and observed against expected events by risk group |
+| `check_causal_assumptions` | Overlap, balance of the covariates and sensitivity to an unmeasured confounder of a model of `fit_causal` |
+| `check_systematic_error_regions` | Regions of the predictors where a model predicts too low or too high on average |
+| `check_extrapolation` | New rows that are unlike the training data, whose predictions are extrapolations |
 | `convergence_diagnostics` | R-hat, effective sample sizes and Geweke's z of sigma^2, k, the number of leaves and f(x) at training rows (for models fit with `num_chains` >= 2; f(x) with the linear part and the random intercepts, if the model has them) |
 | `partial_dependence` | The average prediction across quantiles of one predictor, with a band; of an ordinal model the average probability of every level, and the latent mean |
-| `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y; with `ordered_levels` that of an ordinal model, also with a linear part and random intercepts |
+| `cross_validate` | k-fold out-of-sample error; with `response_transform: "log"` that of a model of log(y), on the scale of y; with `quantile` the check loss of a quantile model; with `heteroskedastic` that of a model of varying noise, and with `log_density` the mean log predictive density too; with `ordered_levels` that of an ordinal model, also with a linear part and random intercepts |
 | `save_model`, `load_model`, `list_models` | Keep models between sessions, by default in the engine's model file, which every language of bartMachine reads |
+
+### Checks of a model
+
+There is a tool per check, under R's name, instead of one tool with a `check` argument: each check answers a question of its own for some kinds of models, and takes arguments that the others
+do not have, so an agent finds the right one by its description and cannot give it an argument that means nothing there. They have few of the options of R's functions. `check_calibration`,
+`log_predictive_density`, `check_survival_predictions` and `check_systematic_error_regions` judge a model by 5 folds of its training data, which takes about 5 fits, or by rows given in `data`; a loaded
+model can only be judged by such rows. `check_extrapolation` lists only the rows that are flagged or outside a range.
+
+### Quantile models
+
+`fit_model` with `quantile`, a probability strictly between 0 and 1, models that quantile of y given the predictors instead of its mean (0.5: the median), alone or
+with `linear_covariates` and `random_intercepts`. `k` is then 5 by default. Its error is the check loss, also that of `cross_validate` with `quantile`, which compares only
+with that of the same quantile. `predict` gives the quantile and its credible intervals; there are no prediction intervals: for an interval that contains a new y with
+probability 0.9, fit two models, with 0.05 and 0.95. The tools about the mean of y or normal noise (`variable_importance`, `variable_selection`, `importance_test`,
+`error_assumptions`, the two `check_assumption_` tools and `partial_dependence`) refuse a quantile model, as R does.
 
 ### Models of log(y)
 
@@ -47,7 +71,8 @@ multiplicative and loses when they are additive: compare the two with `cross_val
 | `summarize_model` with `plot: true` | the plot: y; the numbers: log(y) |
 | the summaries of `fit_model`, `load_model` and `list_models` (training RMSE and pseudo-R^2, sigma) | log(y) |
 | `error_assumptions`, `check_assumption_homoskedasticity`, `check_assumption_independence` | log(y): the noise is that of log(y) |
-| `variable_importance`, `variable_selection`, `importance_test`, `convergence_diagnostics`, `partial_dependence` | log(y) |
+| `variable_importance`, `variable_selection`, `importance_test`, `convergence_diagnostics`, `partial_dependence`, `check_systematic_error_regions` | log(y) |
+| `check_posterior_predictive`, `log_predictive_density` | y |
 | `fit_model` with `tune: true` | the errors that choose the settings: log(y) |
 
 An answer about log(y) says so in `scale`. A response with values of 0 or below, classes and censoring are refused. With a linear part, random
@@ -66,6 +91,11 @@ same numbers as without. The default is false: images cost the client many more 
 | `importance_test`, `linearity_test` | histogram of the statistic under permutation, with the observed one |
 | `error_assumptions` | normal QQ plot of the residuals, and residuals against fitted values |
 | `check_assumption_homoskedasticity` | residuals against fitted values |
+| `check_calibration` | observed against predicted shares (a panel per class), or the histogram of the responses' places in their predictive distributions and the coverage of the intervals |
+| `check_posterior_predictive` | histograms of the simulated statistics, with the observed values |
+| `check_survival_predictions` | the Brier score over time, and predicted against Kaplan-Meier curves by risk group |
+| `check_causal_assumptions` | overlap, balance and sensitivity |
+| `check_systematic_error_regions`, `check_extrapolation` | the mean errors of the regions; the dissimilarity of the new and the training rows |
 | `convergence_diagnostics` | sigma^2 (regression), acceptance rates, number of nodes and depth of the trees, by iteration |
 | `partial_dependence` | the partial dependence with its band (ordinal models: a panel per level) |
 

@@ -34,7 +34,7 @@ echo 'engine ', Bart::engineVersion(), "\n";
 ```
 
 ```text
-engine 2.3.1
+engine 2.4.0
 ```
 
 ## A regression
@@ -181,6 +181,32 @@ On data like these the level of sigma^2 also keeps falling as the chains run lon
 R's bartMachine just the same: it is the sampler's behaviour, not this package's. So check the diagnostics before you rely on intervals. The
 section "Length of the burn-in" of the help of R's `bartMachine()` has more about this.
 
+### Is the model right?
+
+R's checks of fitted models are methods of every class of models. They predict every row by a model of the other folds (`kFolds`), or predict new data. `checkCalibration()` asks whether the
+responses are where their predictive distributions have them; small p-values speak against it. `checkPosteriorPredictive()` compares statistics of the responses, also functions of yours, with
+those of responses that the model simulates. `checkSystematicErrorRegions()` looks for regions where the predictions are too low or too high on average, `checkExtrapolation()` for new rows
+that are unlike the training data, and `logPredictiveDensity()` compares models. `checkSurvivalPredictions()` and `checkCausalAssumptions()` are for models of survival and of causal effects.
+`echo` prints a check as R does; its tables are lists of rows, and `figure` is R's plot.
+
+```php
+echo $model->checkCalibration($x, seed: 1, numThreads: 4);
+$spread = static fn (array $y): float => max($y) - min($y);
+foreach ($model->checkPosteriorPredictive($x, ['skewness', 'spread' => $spread], seed: 1, numThreads: 4)->table as $row) {
+    printf("%s: %.2f, simulated %.2f to %.2f\n", $row['statistic'], $row['observed'], $row['lower'], $row['upper']);
+}
+```
+
+```text
+      test   statistic df   p_value   n
+1 location -0.06808145 NA 0.9457208 200
+2   spread -0.58396414 NA 0.5592444 200
+3 skewness  0.36635143 NA 0.7141029 200
+4  omnibus  0.47986257  3 0.9232927 200
+skewness: -0.18, simulated -0.31 to -0.03
+spread: 23.43, simulated 21.40 to 25.67
+```
+
 ## Classification
 
 A response with two classes makes a classification model. Its predictions are the probability of the second class in sorted order, or of
@@ -278,8 +304,8 @@ echo 'global max: ', implode(', ', $selection->globalMax), "\n";
 
 ```text
 local:      x1, x2, x3, x4
-global SE:  x1, x2, x4
-global max: x1, x2, x4
+global SE:  x1, x2, x3, x4
+global max: x1, x2, x3, x4
 ```
 
 `Bart::covImportanceTest()` tests whether a group of columns helps to predict the response at all, by comparing the fit of the model with the
@@ -420,11 +446,11 @@ low, high
 high and high
 ```
 
-## The models built on the fits: causal effects, survival, recurrent events, hurdle
+## The models built on the fits: causal effects, survival, recurrent events, hurdle, counts
 
 `WrapperModel` holds the models of bartMachine 2.3.0 that are built on BART fits, as R's `bart_machine_causal()`,
-`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()` and `bart_machine_hurdle()`: `Bart::bartMachineCausal()`,
-`Bart::bartMachineSurvival()`, `Bart::bartMachineCompetingRisks()`, `Bart::bartMachineRecurrent()` and `Bart::bartMachineHurdle()`. Each takes the covariates as a `DataTable`, its responses, the
+`bart_machine_survival()`, `bart_machine_competing_risks()`, `bart_machine_recurrent()`, `bart_machine_hurdle()` and `bart_machine_count()`: `Bart::bartMachineCausal()`,
+`Bart::bartMachineSurvival()`, `Bart::bartMachineCompetingRisks()`, `Bart::bartMachineRecurrent()`, `Bart::bartMachineHurdle()` and `Bart::bartMachineCount()`. Each takes the covariates as a `DataTable`, its responses, the
 `Options` of its fits and a `WrapperOptions` (the propensity score, the overlap rule, the grid of times, the log scale of a hurdle model,
 ...; the defaults are the engine's), and the threads, progress function and time limit of a plain fit. Results are `Results`: arrays by R's
 names, `$results['cate_mean']` a list of floats for a vector and a `Matrix` for a matrix; `bart.h` lists every name. `summaryValues()` is what R's
@@ -491,7 +517,8 @@ hazard ratio of w1 = 0.9 to 0.1, over all times: 1.386
 ```
 
 `Bart::bartMachineRecurrent()` takes the event times of every subject as an array of arrays, `Bart::bartMachineCompetingRisks()` event codes 1, 2, ... (0 for
-censoring), and `Bart::bartMachineHurdle()` a response with many zeros. These models are saved as version 3 of the model file, which R's
+censoring), `Bart::bartMachineHurdle()` a response with many zeros, and `Bart::bartMachineCount()` counts, Poisson or negative binomial, with the exposures of the
+rows (`family` and `exposure` of `WrapperOptions`); `predictCount()` gives the expected count, the prediction interval of a new count and the probability that it is 0. These models are saved as version 3 of the model file, which R's
 `bart_machine_load()` and every other package read; `serialize()` works too. `Bart::bartMachineLoad()` reads a file of any kind and returns a `Model`
 or a `WrapperModel`.
 
@@ -511,7 +538,7 @@ CATE at w1 = 0.9 again: 1.913
 
 A response of more than two classes makes a `MulticlassModel`, as a factor of more than two levels does in R's `bartMachine()`:
 `Bart::bartMachine()` makes one, and so does `Bart::bartMachineMulticlass()`, which also takes a `MulticlassOptions` (the method: `probit_independent`, R's
-default, `sequential` or `probit`, and its settings). The file of such a model holds its class labels.
+default, `sequential`, `probit` or `logit`, multinomial logistic regression, and its settings). The file of such a model holds its class labels.
 
 ```php
 $labels = array_map(static fn (float $a, float $b): string => $a + 0.5 * $b < 0.5 ? 'low' : ($a + 0.5 * $b < 0.9 ? 'mid' : 'high'), $w1, $w2);

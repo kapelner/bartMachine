@@ -41,7 +41,7 @@ console.log(bart.engineVersion());
 ```
 
 ```
-2.3.0
+2.4.0
 ```
 
 ## Data
@@ -80,7 +80,7 @@ console.log(model.summary()); // R's print(model): its summary, from the engine
 
 ```
 50 trees, 1000 draws, features x1 x2 x3 x4 x5 x6 x7 x8 x9 x10
-bartMachine v2.3.1 for regression
+bartMachine v2.4.0 for regression
 
 training data size: n = 200 and p = 10 
 built in 0.1 secs on 2 cores, 4 chains, 50 trees, 250 burn-in and 1000 post. samples 
@@ -135,10 +135,13 @@ console.log(bart.defaultOptions());
   keepLeafYAvg: false,
   sSqY: 'mse',
   responseTransform: 'none',
+  nonparametricErrors: false,
+  errorPrior: null,
   sigSqEst: null,
   seed: null,
   covPriorVec: null,
-  interactionConstraints: null
+  interactionConstraints: null,
+  quantile: null
 }
 ```
 
@@ -293,6 +296,42 @@ t_test_mean_zero 0.009 0.993
 
 ![Posterior of sigma^2](images/sigsqs.png)
 
+### Checking a fitted model
+
+R's checks of fitted models are methods of every kind of model, with R's numbers for the same seed. They predict each row by models of the other folds, or predict new data, and say in their
+error which kinds of model they are for.
+
+| Method | What it shows |
+|---|---|
+| `checkCalibration(x)` | whether predicted probabilities are the shares that occur, or the responses are where their predictive distributions have them |
+| `logPredictiveDensity(x)` | the log density of held-out responses, to compare models |
+| `checkPosteriorPredictive(x, { statistics })` | statistics of the responses, your own functions too, against those of responses that the model simulates |
+| `checkSystematicErrorRegions(x)` | regions of the predictors where the predictions are too low or too high on average |
+| `checkExtrapolation(x, newData)` | which new rows are unlike the training data |
+| `checkSurvivalPredictions(x)` | discrimination, Brier score and calibration of a survival model |
+| `checkCausalAssumptions(x)` | overlap, balance and sensitivity of a causal model |
+
+`x` is the training data, which a model does not keep; it can be null where `newData` are given with their response. The result has R's tables as arrays of records, R's text by `String()` (and
+`console.log`), and R's plot as `figure`, or `figures` of the last two.
+
+```js
+console.log(await model.checkCalibration(xTrain, { seed: 1, numThreads: 2 }));
+const spread = (values) => Math.max(...values) - Math.min(...values);
+const predictive = await model.checkPosteriorPredictive(xTrain, { statistics: ["skewness", { spread }], seed: 1, numThreads: 2 });
+for (const { statistic, observed, lower, upper } of predictive.table) console.log(statistic, observed.toFixed(2), "simulated:", lower.toFixed(2), "to", upper.toFixed(2));
+```
+
+```
+      test  statistic df   p_value   n
+1 location -0.7409567 NA 0.4587197 200
+2   spread -1.4004238 NA 0.1613865 200
+3 skewness -1.1498303 NA 0.2502138 200
+4  omnibus  3.8323134  3 0.2801499 200
+
+skewness -0.13 simulated: -0.26 to -0.04
+spread 22.69 simulated: 20.32 to 25.21
+```
+
 ## Classification
 
 A response with two labels makes a classification. Strings and booleans are labels; numbers are with `classification: true`. `predict` gives the
@@ -418,9 +457,9 @@ savePng(chosen.figure(), "selection.png", { width: 900, height: 700 });
 ```
 
 ```
-local:      x2 x1 x4 x3 
-global SE:  x2 x1 x4 
-global max: x2 x1 x4
+local:      x2 x1 x3 x4 
+global SE:  x2 x1 
+global max: x2 x1
 ```
 
 ![Variable selection](images/selection.png)
@@ -483,9 +522,13 @@ for (const [point, error] of errors.slice(0, 4)) console.log(JSON.stringify(poin
 
 `kFoldCv` does what R's `k_fold_cv()` does at every point: beside the predictions it gives the `folds`, the `errors` under R's names, the `oosError` by the
 chosen `lossFunction`, the `best` point (from 0) and, for classes, the confusion matrices. `bartMachineCV` is R's `bartMachineCV()`: it tries settings (`kCvs`, `numTreesCvs`,
-`nuQCvs`, `alphaCvs`, `numCutsCvs`) and builds the model of all rows with the best one. `const { model, cvStats } = await bart.bartMachineCV(x, y, { kCvs: [2, 3, 5],
+`nuQCvs`, `alphaCvs`, `numCutsCvs`, `sampleKCvs`, `sparseCvs`, `heteroskedasticCvs`) and builds the model of all rows with the best one. `const { model, cvStats } = await bart.bartMachineCV(x, y, { kCvs: [2, 3, 5],
 numTreesCvs: [50, 200], seed: 1 })` gives that model and the settings tried, best first; with `search: "random"`, `"halving"` or `"bayesopt"` it searches
 between the values with a `searchBudget`, and `cvTrials` has the trials. `varSelectionByPermuteCv` finds the rule of variable selection that predicts best.
+
+For a regression, `lossFunction: "log_density"` compares models by the mean log predictive density of the held-out responses, on the scale of y, which judges the whole predictive
+distribution and not only the mean as the RMSE does; `oosError` is its negative. `heteroskedastic: true` cross-validates models whose noise varies with the predictors, and
+`heteroskedasticCvs: [false, true]` of `bartMachineCV` compares both kinds, by that loss unless another is given. The model is an `ExtendedModel` if a heteroskedastic one is chosen.
 
 `rmseByNumTrees` compares numbers of trees on rows that are held out at random (R: `rmse_by_num_trees`):
 
@@ -546,7 +589,7 @@ console.log(v1.length, "bytes in version 1,", model.toBytes().length, "in versio
 
 A response with three or more classes makes a `MulticlassModel`, as R's `bartMachine()` does with a factor of more than two levels (or call
 `bartMachineMulticlass`). `multiclassMethod` is `"probit_independent"` (the default, as in R: a probit model per class, normalized), `"sequential"` (binary models one
-after the other, in `classOrder`) or `"probit"` (the multinomial probit, with a `referenceClass`). The file holds the labels of the classes, so a
+after the other, in `classOrder`), `"probit"` (the multinomial probit, with a `referenceClass`) or `"logit"` (multinomial logistic regression, Murray 2021). The file holds the labels of the classes, so a
 loaded model has them.
 
 ```js
@@ -590,10 +633,10 @@ console.log(several.fit.toFixed(3), several.pValue);
 0.133 0.1
 ```
 
-## Causal effects, survival, recurrent events and hurdle models
+## Causal effects, survival, recurrent events, hurdle models and counts
 
-Five models of bartMachine 2.3.0 are built on these fits, as in R: `bartMachineCausal`, `bartMachineSurvival`, `bartMachineCompetingRisks`,
-`bartMachineRecurrent` and `bartMachineHurdle`. Each takes the covariates as `bartMachine` does, its responses, every option of `bartMachine` (for each of its forests) and options
+Six models of bartMachine 2.3 are built on these fits, as in R: `bartMachineCausal`, `bartMachineSurvival`, `bartMachineCompetingRisks`,
+`bartMachineRecurrent`, `bartMachineHurdle` and `bartMachineCount`. Each takes the covariates as `bartMachine` does, its responses, every option of `bartMachine` (for each of its forests) and options
 of its own. Results are objects under the engine's names, which are R's where R has them: a `Float64Array` for a vector, a `Matrix` for a matrix.
 Saved models are files of version 3 of the format, which R's `bart_machine_load()` reads too, and `bartMachineLoad` and `fromBytes` return the right class for
 a file of any kind.
@@ -644,7 +687,9 @@ true true
 ```
 
 `bartMachineCompetingRisks` takes event codes 1, 2, ... (0: censored) and adds the cumulative incidence; `bartMachineRecurrent(x, eventTimes, endTime)` takes the
-times of each subject's events and the end of its follow-up, and its `predict` new histories. `summaryValues()` holds what the file stores besides the
+times of each subject's events and the end of its follow-up, and its `predict` new histories. `bartMachineCount(x, y, { family, exposure })` is Poisson or
+`"negative_binomial"` regression of counts (log-linear BART, Murray 2021): `predict(xNew, { exposure: 10 })` gives the expected count (`mean`, `lower`, `upper`), the prediction
+interval of a new count (`pi_lower`, `pi_upper`) and the probability that it is 0 (`prob_zero`). `summaryValues()` holds what the file stores besides the
 trees (for the causal model the estimates, for survival the grid and the counts), `summary()` is the text that R prints, `fitResults()` what only fitting gives at the training rows. No
 plots are offered for these models yet.
 
@@ -694,6 +739,18 @@ What R does with many ordinal models needs the option `levels`, the labels from 
 `ordinalLink`, `linearCovariates` and `randomIntercepts`. They compare models by the ranked probability score (`lossFunction: "rps"`), which is aware of the order of
 the levels. `pdPlot(x, j, values)` of an ordinal model gives the partial dependence of every level's probability (`averages`: values x draws x levels) and of the latent mean (`latent`).
 
+## A quantile instead of the mean
+
+`quantile: 0.9` of `bartMachine`, `bartMachineExtended` or `kFoldCv` (R's option) models the 0.9 quantile of y instead of its mean (quantile BART), alone or with linear covariates and
+random intercepts; `k` is then 5 unless it is given. There are credible but no prediction intervals: for an interval of a new y, fit a model for each end. The errors are the check loss.
+
+## Errors that are not normal
+
+`nonparametricErrors: true` of `bartMachine` or `bartMachineExtended` (R's option) models the errors of a regression by a Dirichlet-process mixture of normals, estimated with the
+trees: they may be skewed, have several modes or heavy tails, but their distribution is the same at every x. The model is an `ExtendedModel` whose predictions are E(y | x) and
+whose prediction intervals are quantiles of the mixture. `await model.getErrorDensity()` gives the estimated density of the errors (`grid`, `density`, `intervals`) and the number
+of clusters in every draw. It goes with `linearCovariates`, but with none of the other parts; `errorPrior` sets the parts of the prior, such as `{ nu: 3, q: 0.9 }`.
+
 ## Bayesian causal forests
 
 `bartMachineBcf` is R's `bart_machine_bcf()` (Hahn, Murray and Carvalho 2020): one forest for the response without treatment and another, with a stronger prior, for the
@@ -741,12 +798,32 @@ try {
 ```
 
 ```
-0.09 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
+0.08 s for 200 rows, 10 columns, 50 trees, 4 chains of 250 + 250 iterations on 2 threads; 1 reports
 stopped: TimeoutError
 stopped: BartError INTERRUPTED
 ```
 
 More chains than threads take longer, since every chain repeats the burn-in; fewer leave processors idle.
+
+### Building in the background
+
+With `wait: false`, R's `wait = FALSE`, `bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` give a `BartMachineBuild` as soon as the data are prepared, and the model is built in
+the background, on threads of the engine. Unlike `onProgress` returning `false`, which gives a fit up, `bartMachineStop` keeps the draws that there are:
+
+```js
+const build = await bart.bartMachine(xTrain, yTrain, { numSamples: 1_000_000, numChains: 2, seed: 1, wait: false });
+while (build.bartMachineProgress().numSamplesCompleted < 1000) await new Promise((resolve) => setTimeout(resolve, 10));
+const shortened = await build.bartMachineStop().bartMachineWait();
+console.log(shortened.numSamples >= 1000, build.bartMachineProgress().stopped);
+```
+
+```
+true true
+```
+
+A stopped model has the draws made after the burn-in, the same number from every chain: it is the model that a run with its `numSamples` and chains gives. Stopped in the burn-in there is none,
+and `bartMachineWait` rejects. `bartMachineWait` resolves without holding a thread meanwhile; its `signal` ends the waiting, not the build. Not for three or more unordered classes,
+cross-validation, causal forests and the models built on the fits, and in Node only: see below.
 
 ### In the browser
 
@@ -754,6 +831,7 @@ The WebAssembly build has the same functions and gives the same numbers, with th
 
 - It has one thread (threads of WebAssembly need a page that is served with cross-origin isolation headers), so `numThreads` has no effect; with a
   seed, `numChains` still decides the model.
+- For the same reason `wait: false` is an error: there is no thread to build a model on in the background. A Web Worker does it (next point), but ending it gives the draws up.
 - A call works on the thread that makes it and blocks it until it is done. Call from a Web Worker to keep a page alive; ending that worker is also
   how a fit is stopped from outside. An `AbortSignal` is only looked at when the engine reports its progress, so it stops a fit only if the signal
   was aborted before, or by `onProgress` itself.
@@ -792,7 +870,8 @@ Indexes are from 0, as JavaScript's: every index the package takes or returns (p
 number, rows, chains, folds, the `best` point of `kFoldCv`). In `extractRawNodeData` the first tree is 0, the root is node 0 and `split_feature` counts the
 columns of `features` from 0; `leaves` gives the same node numbers. `bartMachineConvergenceDiagnostics` takes and returns rows (and `chains_f`) from 0,
 while its printed text numbers rows from 1, as R's does. `depth` is not an index: it counts from 0 at the root. Event codes (1, 2, ... for the
-types of event) are labels, not indexes. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
+types of event) are labels, not indexes. So are the numbers of folds and regions in the results of the checks of fitted models, from 1 as in R; `nearest` of
+`checkExtrapolation` is an index of a row, from 0. `record_time` of the person-time records is from 0 too: the position in the grid `times`, so
 `times[record_time]` is the time of a record. `class` of an ordinal model's predictions is from 0, the position in `classes`.
 
 ## For AI coding agents

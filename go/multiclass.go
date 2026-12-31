@@ -19,6 +19,7 @@ const (
 	KindMulticlassSequential        Kind = C.BART_KIND_MULTICLASS_SEQUENTIAL
 	KindMulticlassProbitIndependent Kind = C.BART_KIND_MULTICLASS_PROBIT_INDEPENDENT
 	KindMulticlassProbit            Kind = C.BART_KIND_MULTICLASS_PROBIT
+	KindMulticlassLogit             Kind = C.BART_KIND_MULTICLASS_LOGIT
 )
 
 // A MulticlassMethod is how a multiclass model is built.
@@ -31,6 +32,8 @@ const (
 	ProbitIndependent MulticlassMethod = C.BART_MULTICLASS_PROBIT_INDEPENDENT
 	// Probit: the multinomial probit with correlated utilities and their covariance
 	Probit MulticlassMethod = C.BART_MULTICLASS_PROBIT
+	// Logit: multinomial logistic regression (Murray 2021), without Options.SampleK true, NumWarmStart and DispersedStarts
+	Logit MulticlassMethod = C.BART_MULTICLASS_LOGIT
 )
 
 // MulticlassOptions are the settings of multiclass classification, besides the Options. Start from DefaultMulticlassOptions; nil means the

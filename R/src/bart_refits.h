@@ -3,6 +3,7 @@
 
 #include "bart_core.h"
 
+#include "bart_augment.h"
 #include "bart_model.h"
 #include "bart_search.h"
 
@@ -75,13 +76,21 @@ double reweight_sigsq_prior(const std::vector<double>& sigsqs, const SigsqPrior&
 // quantile share one model per fold, whose draws are reweighted, unless the effective share of the draws is below least_share or their effective number below
 // LEAST_EFFECTIVE_DRAWS: then they get a model of their own. (least_share above 1: every point gets its own models; 0: they always share.)
 constexpr double LEAST_SHARE = 0.25, LEAST_EFFECTIVE_DRAWS = 100;
+// More about the models of a regression
+struct CvNoise {
+  int variance_trees = 0;     // above 0: heteroskedastic models (Augmentation::variance_trees), on which nu and the quantile have no effect; they share none
+  bool log_response = false;  // the response is log(y), and the density that of y
+  double variance_prior_sd = DEFAULT_VARIANCE_PRIOR_SD;  // of the heteroskedastic models (Augmentation::variance_prior_sd)
+};
+// ln_density (regression; may be null): like the result, the log predictive densities of the responses. They are those of held_out() (bart_held_out.h) with the seed
+// of spec, to the bit where a point has its own models: with ln_density the models of the folds have its seeds, refit_seed(seed, fold), which are not those without.
 std::vector<double> cross_validate(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& fold, int num_folds,
                                    const std::vector<GridPoint>& grid, int num_threads, const Progress& between_slices,
-                                   double least_share = LEAST_SHARE);
+                                   double least_share = LEAST_SHARE, const CvNoise& noise = CvNoise(), std::vector<double>* ln_density = nullptr);
 
-// What is minimized by cross-validation: the RMSE for regression, the others for classification
-enum class Loss { rmse, brier, log, misclassified };
-// Of predictions of y (probabilities of the first class for classification)
+// What is minimized by cross-validation: for regression the RMSE or the negated mean log predictive density, the others for classification
+enum class Loss { rmse, brier, log, misclassified, log_density };
+// Of predictions of y (probabilities of the first class for classification); not for log_density, which is minus the mean of log_score() (bart_checks.h)
 double loss_of(Loss loss, const double* y, const double* prediction, int n, double prob_rule);
 
 struct HyperparameterRanges {
@@ -91,7 +100,8 @@ struct HyperparameterRanges {
 // share of the chain length is that of the burn-in and of the kept draws. Every trial has the same folds and seeds, as in cross_validate.
 std::vector<Trial> search_hyperparameters(const ModelSpec& spec, const TrainingData& data, const std::vector<int>& fold, int num_folds,
                                           const HyperparameterRanges& ranges, SearchMethod method, int budget, Loss loss, double prob_rule,
-                                          std::int32_t seed, int num_threads, const Progress& between_slices, double least_share = LEAST_SHARE);
+                                          std::int32_t seed, int num_threads, const Progress& between_slices, double least_share = LEAST_SHARE,
+                                          const CvNoise& noise = CvNoise());
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Variable selection (Bleich, Kapelner, George and Jensen 2014)
@@ -120,6 +130,28 @@ struct SelectionCvSettings {
 // num_folds x 3: the out-of-fold squared error, or number of records misclassified, of the predictors that each rule chose
 std::vector<double> cross_validate_selection(const SelectionCvSettings& s, const TrainingData& data, const std::vector<int>& fold,
                                              int num_folds, int num_threads, const Progress& between_slices);
+
+// Cross-validations and the choice of the best setting among all of them, for a build that goes on with it without the caller (R's bartMachineCV(wait = FALSE))
+struct Candidate {
+  GridPoint point;
+  double error = NaN;  // out of fold
+  double share = 1;    // of the full length of the chains that it was estimated with
+  int round = 0;       // of a search
+};
+struct CrossValidation {
+  std::function<std::vector<Candidate>(const Progress&)> evaluate;
+  std::function<double(int)> share_done;  // from the number of models that are done
+  double work = 1;                        // relative to the others
+};
+struct Choice {
+  int cross_validation = -1;  // -1: no error is defined
+  Candidate best;
+};
+// report gets the share of all the work, and may throw to stop. The best candidate has the smallest error of those of full length; of equal ones, that of the
+// earliest round and then the first
+Choice cross_validate_and_choose(const std::vector<CrossValidation>& all, const std::function<void(double)>& report);
+// How many models cross_validate() builds for this grid, unless some of the shared ones have to be fitted again
+int num_models_of_grid(const std::vector<GridPoint>& grid, int num_folds, bool classification, double least_share);
 
 // Shared with the models of ordinal responses (bart_ordinal.cpp)
 namespace refits_detail {

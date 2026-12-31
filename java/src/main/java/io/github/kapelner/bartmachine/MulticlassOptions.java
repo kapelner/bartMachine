@@ -18,7 +18,9 @@ public final class MulticlassOptions {
         /** The multinomial probit with independent utilities (R's default). */
         PROBIT_INDEPENDENT,
         /** The multinomial probit with correlated utilities and their covariance. */
-        PROBIT
+        PROBIT,
+        /** Multinomial logistic regression (Murray 2021), which takes no drawn {@code k}, warm start or dispersed starts. */
+        LOGIT
     }
 
     private static final long SIZE = Native.MULTICLASS_OPTIONS.byteSize();

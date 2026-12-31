@@ -26,6 +26,9 @@ public struct ExtendedOptions: Sendable {
     public var heteroskedastic: Bool
     /// The number of trees of the forest of the variance.
     public var numVarianceTrees: Int
+    /// How much the standard deviation s(x) of the noise may vary a priori: the prior standard deviation of log s^2(x), from 0.01 to 10 (1.5). With a probability of about
+    /// 95% s(x) is a priori within a factor of exp(variancePriorSd) of the prior estimate of sigma: 4.5 for 1.5, 2.1 for 0.75. Heteroskedastic models only.
+    public var variancePriorSd: Double
     /// The link of an ordinal model.
     public var ordinalLink: OrdinalLink
     /// The probability above which the confusion matrix of ``ExtendedModel/summary()`` predicts the positive class. Classification only.
@@ -42,6 +45,7 @@ public struct ExtendedOptions: Sendable {
         let e = Self.defaults()
         heteroskedastic = e.heteroskedastic != 0
         numVarianceTrees = Int(e.num_variance_trees)
+        variancePriorSd = e.variance_prior_sd
         ordinalLink = OrdinalLink(rawValue: e.ordinal_link) ?? .probit
         probRuleClass = e.prob_rule
     }
@@ -63,6 +67,7 @@ public struct ExtendedOptions: Sendable {
         e.num_variance_trees = Int32(clamping: numVarianceTrees)
         e.ordinal_link = ordinalLink.rawValue
         e.prob_rule = probRuleClass
+        e.variance_prior_sd = variancePriorSd
         let count = linearCovariates.count, hasGroups = randomIntercepts != nil, hasUpper = upper != nil
         return try withCStrings(linearCovariates + (randomIntercepts.map { [$0] } ?? [])) { names in
             try ((upper ?? []) + [0]).withUnsafeBufferPointer { ends in
@@ -77,7 +82,7 @@ public struct ExtendedOptions: Sendable {
 }
 
 /// A model whose sampler does more than the trees, as R's `bartMachine()` with `linear_covariates`, `random_intercepts`, `censored` or `y_upper`,
-/// `heteroskedastic`, or an ordered factor of three or more levels as the response: see ``ExtendedOptions``. Several threads and tasks can use it at
+/// `heteroskedastic`, `nonparametric_errors`, or an ordered factor of three or more levels as the response: see ``ExtendedOptions``. Several threads and tasks can use it at
 /// once; its memory is freed with the object.
 ///
 /// Results are ``Results``, listed in `bindings/c/bart.h` at `bart_extended_predict()` and the functions after it. The model is saved as version 3 of the
@@ -85,7 +90,7 @@ public struct ExtendedOptions: Sendable {
 public final class ExtendedModel: @unchecked Sendable {
     let model: OpaquePointer
 
-    /// Which kind of model it is, the first that applies of log response, ordinal, heteroskedastic, with random intercepts, with a linear part, censored.
+    /// Which kind of model it is, the first that applies of quantile, log response, ordinal, with nonparametric errors, heteroskedastic, with random intercepts, with a linear part, censored.
     public let kind: ModelKind
     /// Whether the model is one of two classes; `false` for regression and ordinal models.
     public let isClassification: Bool
@@ -97,6 +102,12 @@ public final class ExtendedModel: @unchecked Sendable {
     /// scale of the response; the standard deviation of the noise, the linear part, ``trees()``, the fitted values of ``fitResults()`` and the summary are
     /// on that of its logarithm.
     public let isLogResponse: Bool
+    /// The probability of the quantile of the response that the model is of (``BartOptions/quantile``), or `nil`. The predictions, their draws and the credible intervals are then
+    /// of that quantile, and the sigma^2 of ``trees()`` is the variance of the working (asymmetric Laplace) errors, not that of the noise.
+    public let quantile: Double?
+    /// Whether the errors are a Dirichlet-process mixture of normals (``BartOptions/nonparametricErrors``). `mean` of the predictions is then E(y | x), in every draw f(x)
+    /// plus the mean of the errors; the prediction intervals are quantiles of the mixture; and the variance of the errors is where sigma^2 is for normal errors.
+    public let hasNonparametricErrors: Bool
     /// The number of posterior draws.
     public let numDraws: Int
     /// The labels of an ordinal model from the lowest, or of two classes, that whose probability is predicted first; none for regression.
@@ -119,6 +130,9 @@ public final class ExtendedModel: @unchecked Sendable {
         isCensored = bart_extended_is_censored(model) != 0
         isHeteroskedastic = bart_extended_is_heteroskedastic(model) != 0
         isLogResponse = bart_extended_is_log_response(model) != 0
+        let of = bart_extended_quantile(model)
+        quantile = of.isNaN ? nil : of
+        hasNonparametricErrors = bart_extended_has_nonparametric_errors(model) != 0
         numDraws = Int(bart_extended_num_samples(model))
         labels = (0..<bart_extended_num_labels(model)).map { String(cString: bart_extended_label(model, $0)) }
         linearCovariates = (0..<bart_extended_num_linear_covariates(model)).map { String(cString: bart_extended_linear_covariate(model, $0)) }
@@ -168,7 +182,8 @@ public final class ExtendedModel: @unchecked Sendable {
 
     /// Predictions at rows of data: `mean` (the response, the probability of the positive class, or the latent mean of an ordinal model), `lower` and `upper`
     /// (its credible interval); regression: `prediction_lower`, `prediction_upper` (the interval of a new response) and `sd_mean` (the standard deviation of
-    /// the noise); ordinal: `class_probs` (rows x labels) and `class` (the place of the most probable label in ``labels``, from 0). With `keepDraws` also
+    /// the noise), but not of a ``quantile``: for an interval that contains a new response with probability 0.9, build two models, of the quantiles 0.05 and 0.95, and take
+    /// the predictions of both; ordinal: `class_probs` (rows x labels) and `class` (the place of the most probable label in ``labels``, from 0). With `keepDraws` also
     /// `draws` (rows x draws), `sd_draws`, `class_draws` (rows x (draws * labels), label after label). A group that the training data did not have has the
     /// intercept 0 and the variance of the intercepts as further noise.
     /// - Parameters:
@@ -182,6 +197,24 @@ public final class ExtendedModel: @unchecked Sendable {
                         verbose: Bool = false) throws -> Results {
         let n = try RunOptions(threads: threads).threadCount()
         return try take(data, stop, verbose) { bart_extended_predict(model, $0, confLevel, keepDraws ? 1 : 0, n, &$1) }
+    }
+
+    /// R's `bart_predict_for_test_data()` of a model of a ``quantile``: the predicted quantiles of rows whose response is known, and their errors. Those of the other models are in
+    /// ``summaryValues(test:threads:)``.
+    /// - Parameters:
+    ///   - newData: new data
+    ///   - newY: the responses, one per row
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    ///   - verbose: whether to print to the standard error R's warning about columns and levels that the training data did not have
+    public func bartPredictForTestData(_ newData: DataTable, _ newY: [Double], threads: Int? = nil, verbose: Bool = false) throws -> QuantileTestPredictions {
+        guard let quantile else {
+            throw BartError.invalidArgument("bartPredictForTestData is for quantile models here: summaryValues(test:) has the errors of the others")
+        }
+        guard newY.count == newData.rowCount else { throw BartError.invalidArgument("there are \(newY.count) responses and \(newData.rowCount) rows") }
+        let yHat = try predict(newData, threads: threads, verbose: verbose).vector("mean")
+        var out = [Double](repeating: 0, count: 3)
+        try check(bart_quantile_errors(newY + [0], yHat + [0], Int32(newY.count), quantile, &out))
+        return QuantileTestPredictions(yHat: yHat, e: zip(newY, yHat).map { $0 - $1 }, errors: QuantileErrors(checkLoss: out[0], pseudoR1: out[1], shareBelow: out[2]))
     }
 
     /// R's `bart_machine_get_sd_posterior()`: the posterior draws of the standard deviation of the noise at every row, a row per row and a column per draw;
@@ -241,6 +274,20 @@ public final class ExtendedModel: @unchecked Sendable {
         try take { bart_extended_cutpoints(model, &$0) }.matrix("cutpoints")
     }
 
+    /// R's `get_error_density()` of a model with nonparametric errors: the density of the errors y - E(y | x), on the scale of the response. The results: `grid`; `density`,
+    /// its posterior mean, which is the predictive density of an error; `intervals` (points x 2), its credible intervals; `density_posterior_samples` (points x draws);
+    /// and by draw `num_clusters`, the number of clusters of the training rows, and `concentration`.
+    /// - Parameters:
+    ///   - grid: the errors at which the density is wanted; `nil`: 201 equally spaced points between the 0.001 and the 0.999 quantile of an error
+    ///   - confLevel: the probability of the credible intervals
+    ///   - threads: the most threads the engine uses; `nil`: one per processor
+    public func getErrorDensity(grid: [Double]? = nil, confLevel: Double = 0.95, threads: Int? = nil) throws -> Results {
+        if let grid, grid.isEmpty { throw BartError.invalidArgument("the grid must have a point") }
+        let n = try RunOptions(threads: threads).threadCount()
+        guard let grid else { return try take { bart_extended_error_density(model, nil, 0, confLevel, n, &$0) } }
+        return try take { bart_extended_error_density(model, grid, Int32(grid.count), confLevel, n, &$0) }
+    }
+
     /// R's `bart_machine_aft_survival()`: survival curves of a censored model of a time or of its logarithm (an accelerated failure time model), with the
     /// names of the curves of a ``WrapperModel``: `survival_mean` (times x rows), `median_estimate`, `rmst_mean`, ...
     /// - Parameters:
@@ -261,7 +308,8 @@ public final class ExtendedModel: @unchecked Sendable {
         }
     }
 
-    /// What only fitting gives (none after loading): `in_sample_mean`; ordinal also `class_probs`, `class` (from 0) and `misclassification_error`.
+    /// What only fitting gives (none after loading): `in_sample_mean`; ordinal also `class_probs`, `class` (from 0) and `misclassification_error`; of a
+    /// quantile `check_loss`, `PseudoR1` and `share_below`.
     public func fitResults() throws -> Results {
         try take { bart_extended_fit_results(model, &$0) }
     }
@@ -293,6 +341,16 @@ extension ExtendedModel: CustomStringConvertible {
     }
 }
 
+/// The result of ``ExtendedModel/bartPredictForTestData(_:_:threads:verbose:)``: the predictions of a quantile for rows with a known response, and R's errors of them.
+public struct QuantileTestPredictions: Sendable {
+    /// The predicted quantiles (R's `y_hat`).
+    public let yHat: [Double]
+    /// The response less its prediction.
+    public let e: [Double]
+    /// The errors.
+    public let errors: QuantileErrors
+}
+
 /// The content of a model file by a call that writes it into a buffer or, without one, its size.
 func bytesOf(_ call: (UnsafeMutablePointer<UInt8>?, UnsafeMutablePointer<Int>) -> bart_status) throws -> Data {
     var size = 0
@@ -315,7 +373,8 @@ func deserialized(_ data: Data, _ call: (UnsafePointer<UInt8>, Int, inout Opaque
 
 extension Bart {
     /// Builds a model of numbers or two classes with at least one of the parts of ``ExtendedOptions``, or with ``BartOptions/responseTransform``, which
-    /// combines with all of them but censoring.
+    /// combines with all of them but censoring, or with ``BartOptions/quantile``, which combines with linear covariates and random intercepts, or with
+    /// ``BartOptions/nonparametricErrors``, which combines with linear covariates only.
     /// - Parameters:
     ///   - data: the predictors, with the linear covariates and the groups among them
     ///   - response: numbers or two classes, one value per row
@@ -339,16 +398,29 @@ extension Bart {
         return built
     }
 
-    /// ``bartMachineCV(_:_:options:cvOptions:run:)`` of a model of the logarithm of the response, which needs ``BartOptions/responseTransform``. As in R the errors
-    /// in ``CvFit/cvStats`` are on the logarithmic scale.
+    /// ``bartMachineCV(_:_:options:cvOptions:run:)`` of a model of the logarithm of the response, which needs ``BartOptions/responseTransform``, or of
+    /// models that are all heteroskedastic. As in R the errors in ``CvFit/cvStats`` are on the logarithmic scale of such a response, but
+    /// ``CvOptions/Loss/logDensity`` is of the density of the response itself.
     /// - Parameters:
     ///   - data: the predictors
-    ///   - response: numbers above 0, one per row
+    ///   - response: numbers, above 0 for a model of their logarithm, one per row
     ///   - options: the settings that the cross-validation does not choose
-    ///   - cvOptions: the settings to try, the folds and the search
+    ///   - extendedOptions: as for ``bartMachineClassesCV(_:_:options:extendedOptions:cvOptions:run:)``
+    ///   - cvOptions: the settings to try, the folds, the loss and the search
     ///   - run: the number of threads, the progress function and the flag that stops the call
-    public static func bartMachineExtendedCV(_ data: DataTable, _ response: Response, options: BartOptions, cvOptions: CvOptions = CvOptions(),
-                                             run: RunOptions = RunOptions()) throws -> CvFit<ExtendedModel> {
+    public static func bartMachineExtendedCV(_ data: DataTable, _ response: Response, options: BartOptions, extendedOptions: ExtendedOptions? = nil,
+                                             cvOptions: CvOptions = CvOptions(), run: RunOptions = RunOptions()) throws -> CvFit<ExtendedModel> {
+        if response.classLabels != nil || response.allClasses != nil {
+            try refuseHeteroskedastic(extendedOptions)
+        } else if extendedOptions != nil || cvOptions.triesHeteroskedastic {
+            let all = extendedOptions?.heteroskedastic == true || cvOptions.heteroskedasticCvs == [true]
+            guard options.responseTransform == .log || all else {
+                throw BartError.invalidArgument("without responseTransform = .log the chosen model can be a BartModel: use Bart.bartMachineClassesCV()")
+            }
+            let fit = try regressionCrossValidated(data, response, options, extendedOptions ?? ExtendedOptions(), cvOptions, run)
+            guard case .extended(let model) = fit.model else { throw BartError.invalidArgument("the chosen model is no ExtendedModel") }
+            return fit.with(model)
+        }
         let fit = try crossValidated(data, response, options, cvOptions, run, fit: { bart_fit_extended_cv($0, $1, $2, $3, $4, $5, $6, &$7, &$8) }, model: ExtendedModel.init)
         if run.printTreeIllustrations { _ = try fit.model.trees().illustrated(run) }
         return fit

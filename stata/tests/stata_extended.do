@@ -16,6 +16,18 @@ label values level levels
 generate score = 0.3 + 0.4 * x1
 save extended_data, replace
 
+* ---- nonparametric errors, against bindings/reference/dpm
+log using "fit_dpm.txt", text replace name(said)
+bart_machine y x1 x2 g, nonparametric_errors `options'
+log close said
+python: h.lines_in_log("fit_dpm.txt", "plain.fit", "dpm")
+bart_machine_save using "dpm.bart", replace
+python: h.same_bytes("dpm.bart", "dpm/plain.bart")
+get_error_density using errors, replace level(95)
+python: h.csv_equals("errors.csv", "grid", "dpm/plain.txt", "density.grid")
+python: h.csv_equals("errors.csv", "density", "dpm/plain.txt", "density.density")
+python: h.csv_equals("errors.csv", "ci_lower_bd ci_upper_bd", "dpm/plain.txt", "density.intervals")
+
 * ---- linear part, random intercepts, censored, ordinal and heteroskedastic models
 local mixed y x1 x2 g, linear_covariates(x2) random_intercepts(g)
 local mixed_class event x1 x2 g, classification random_intercepts(g)
@@ -24,9 +36,10 @@ local interval y x1 x2 g, linear_covariates(x2) y_upper(upper)
 local ordinal level x1 x2 g, ordinal linear_covariates(x2)
 local ordinal_cloglog level x1 x2 g, ordinal ordinal_link(cloglog)
 local heteroskedastic y x1 x2 g, heteroskedastic num_variance_trees(5)
+local heteroskedastic_prior y x1 x2 g, heteroskedastic num_variance_trees(5) variance_prior_sd(0.5)
 local of_log time x1 x2 g, response_transform(log)
 local of_log_mixed time x1 x2 g, response_transform(log) linear_covariates(x2) random_intercepts(g) heteroskedastic num_variance_trees(5)
-foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog heteroskedastic of_log of_log_mixed {
+foreach name in mixed mixed_class censored interval ordinal ordinal_cloglog heteroskedastic heteroskedastic_prior of_log of_log_mixed {
     use extended_data, clear
     log using "fit_`name'.txt", text replace name(said)
     bart_machine ``name'' `options'

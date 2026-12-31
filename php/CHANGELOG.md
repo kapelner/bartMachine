@@ -1,13 +1,29 @@
 # Changelog
 
-The versions of this package follow the engine's major.minor: 2.3.x runs the engine of bartMachine 2.3, gives the same results for a seed as every
-other package of 2.3, and reads and writes its model file. The patch number is this package's own. `Bart::engineVersion()` gives the engine's full
+The versions of this package follow the engine's major.minor: 2.4.x runs the engine of bartMachine 2.4, gives the same results for a seed as every
+other package of 2.4, and reads and writes its model file. The patch number is this package's own. `Bart::engineVersion()` gives the engine's full
 version.
 
-## 2.3.1 (unreleased)
+## 2.4.0 (unreleased)
 
-The first release, with the engine of bartMachine 2.3 and its model file. Versions follow the engine's major.minor.
+The first release, with the engine of bartMachine 2.4 and its model file. Versions follow the engine's major.minor.
 
+- Models built in the background, as in R: `wait: false` of `Bart::bartMachine`, `bartMachineExtended` and `bartMachineOrdinal` returns a `BartMachineBuild` at once. Its
+  `bartMachineProgress` tells how far it is, `bartMachineStop` ends it early with the draws that there are, and `bartMachineWait` returns the model.
+- R's checks of fitted models, as methods of every class of models (the trait `ModelChecks`): `checkCalibration`, `logPredictiveDensity`, `checkPosteriorPredictive` (its `statistics` may be
+  functions), `checkSurvivalPredictions`, `checkCausalAssumptions`, `checkSystematicErrorRegions` and `checkExtrapolation`. A `ModelCheck` has R's tables as lists of rows, R's text (`echo $check`,
+  `text($digits)`) and R's plots (`figure` or `figures`, and `plot()`).
+- Quantile BART, as in R: the option `quantile`, a probability strictly between 0 and 1, makes a regression of that quantile of the response instead of its mean, alone or with linear
+  covariates and random intercepts. `k` is then 5 unless it is given. The errors, also of `bartPredictForTestData` and `kFoldCv`, are the check loss, the pseudo-R^1 and the share of
+  the responses at most their predictions (`QuantileErrors`); there are credible but no prediction intervals.
+- `Options::$k` is now a `?float`, `null` unless it is given: the engine then takes 2, or 5 with a quantile, so models without one are the same as before. Code that reads it as a number has to
+  allow for that.
+- Nonparametric errors, as R's `nonparametric_errors` and `error_prior`: `nonparametricErrors: true` and `errorPrior: new ErrorPrior(...)` of `Options`, for
+  `Bart::bartMachineExtended`. The errors of a regression are a Dirichlet-process mixture of normals instead of normal; the prediction intervals of the `ExtendedModel`
+  (`$hasNonparametricErrors`) are those of the mixture, `getErrorDensity()` gives its density, and its file has a kind of its own (38).
+- `Bart::bartMachineCount()` (R's `bart_machine_count()`): Poisson and negative binomial regression of counts with log-linear BART (Murray 2021), with exposures; its predictions have the
+  expected count with its interval, the exact prediction interval of a new count and the probability of a zero. The multiclass method `'logit'`: multinomial logistic
+  regression. Model files of both, as R's.
 - `rhat` of the summary's text and numbers and of glance is, as in R, the largest split R-hat of f(x) at 50 training rows (`f(x)`, the whole one with a linear part or random intercepts); NaN
   (missing) for a model from a file. `summary(newData: ..., newY: ...)` and `summaryValues(newData: ..., newY: ...)`: also the errors at test data (RMSE and
   coverage of the 95% prediction intervals, or the share misclassified and the Brier score), R's `summary(new_data = , new_y = )`.
@@ -33,6 +49,8 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
   `random_intercepts`, `censored` or `y_upper`, `heteroskedastic`, or an ordered factor as the response (`Bart::bartMachineOrdinal`, with the probit or cloglog link):
   predictions with intervals and draws, `getLinearPart`, `getCutpoints`, `bartMachineAftSurvival` (`bart_machine_aft_survival()`),
   `bartMachineGetSdPosterior` (`bart_machine_get_sd_posterior()`), `trees`, `predictClass`, R's `summary`.
+- `$variancePriorSd` of `ExtendedOptions`, as R's `variance_prior_sd`: how much the standard deviation s(x) of heteroskedastic noise may vary a priori, the prior standard deviation of
+  log s²(x) (1.5). With a probability of about 95% s(x) is a priori within a factor of its exponential of the prior estimate of sigma. The default changes nothing.
 - `ResponseTransform::Log` as `Options::$responseTransform` (R's `response_transform`): `Bart::bartMachineExtended` fits a model of log(y), y > 0, that predicts on the scale of y
   (`ExtendedModel::$isLogResponse`, `ModelKind::LogResponse`), `Bart::kFoldCv` gives errors on that scale, and `Bart::bartMachineExtendedCV` is `bartMachineCV` for such a model.
 - `BcfModel` and `BcfOptions`: Bayesian causal forests, R's `bart_machine_bcf()`, with given or estimated propensity scores: `summaryValues`, `fitResults`,
@@ -40,6 +58,9 @@ The first release, with the engine of bartMachine 2.3 and its model file. Versio
 - Both are saved in the model file that R reads, and `Bart::bartMachineLoad` recognizes them (`ModelKind` has six new kinds).
 - `Bart::bartMachineCV` with `verbose` also prints the messages of the model it builds, after the chosen setting, as R does.
   The functions that fit a `WrapperModel` take `$verbose` like the others; as in R, they print nothing.
+- The losses `'rmse'` (the default) and `'log_density'` for regressions in `Bart::kFoldCv` and `Bart::bartMachineCV`: the latter is minus the mean log predictive density of the
+  held-out responses (`CrossValidation::$logDensity`, `$pointwiseLogDensity`). Both cross-validate heteroskedastic models, with `$heteroskedastic` and `$numVarianceTrees` of their
+  `extendedOptions`, and `CvOptions::$heteroskedasticCvs` compares them with the others; the model of the `CvFit` is then an `ExtendedModel` if a heteroskedastic setting is chosen.
 - **`Bart::kFoldCv()` is R's `k_fold_cv()` now, and its default loss for classification is the Brier score**, as in R: `$best` and `$errors` were by
   the misclassification error, which `lossFunction: 'misclassification'` still gives. The engine computes the errors and the best point: `$l1Err`, `$l2Err`, `$rmse`,
   `$pseudoRsq`, or `$confusionMatrix` (`ConfusionMatrix`), `$misclassificationError`, `$brierScore`, `$logLoss`; `$oosError` (`$errors` is the same),

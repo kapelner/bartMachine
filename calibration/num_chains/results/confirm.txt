@@ -1,0 +1,14 @@
+ctr23_361236 c4 16 1.205 se 0.206 mean error 557.7 656 
+ctr23_361236 c8 16 1.36 se 0.208 mean error 557.7 738.4 
+ctr23_361236 c16 16 1.432 se 0.243 mean error 557.7 777.5 
+ctr23_361236 L1 16 0.8 se 0.152 mean error 557.7 457.2 
+ctr23_361236 B1 16 0.776 se 0.142 mean error 557.7 445.8 
+ctr23_361236 L2 16 0.858 se 0.154 mean error 557.7 474.9 
+ctr23_361236 L4 16 1.027 se 0.178 mean error 557.7 561.2 
+pmlb_irish c4 16 1.501 se 0.327 mean error 0.0129 0.01947 
+pmlb_irish c8 16 1.594 se 0.262 mean error 0.0129 0.02086 
+pmlb_irish c16 16 1.541 se 0.208 mean error 0.0129 0.01953 
+pmlb_irish L1 16 0.844 se 0.133 mean error 0.0129 0.01087 
+pmlb_irish B1 16 0.734 se 0.129 mean error 0.0129 0.009529 
+pmlb_irish L2 16 0.97 se 0.172 mean error 0.0129 0.01272 
+pmlb_irish L4 16 1.129 se 0.161 mean error 0.0129 0.01465 
