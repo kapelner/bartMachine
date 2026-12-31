@@ -205,7 +205,7 @@ def test_one_look_at_a_running_build(plt, capsys):
     assert not now.done and now.draws["iteration"].max() >= 20 and len(plt.get_fignums()) == 1
     assert "draws after the burn-in" in capsys.readouterr().out
     assert build.bart_machine_progress().draws is None
-    build.bart_machine_stop()
+    build = fit(wait=False)  # not the long one: after a stop the convergence is that of all its draws, which takes long
     model = build.bart_machine_wait()
     last = build.bart_machine_watch(None)
     np.testing.assert_array_equal(last.draws["sigsq"], model.sigsq_record().T.ravel())

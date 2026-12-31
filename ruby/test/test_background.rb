@@ -101,8 +101,9 @@ class TestBackground < Minitest::Test
     assert_raises(Timeout::Error) { Timeout.timeout(0.3) { build.bart_machine_watch(time_delay_in_seconds: 60) } }
     now = build.bart_machine_progress
     assert !now.done && !now.stopped # and not the build
-    model = build.bart_machine_stop.bart_machine_wait
-    assert_equal model.sigsq_record.transpose.flatten, build.bart_machine_watch(time_delay_in_seconds: nil).draws["sigsq"]
+    small = fit(wait: false) # not the long one: after a stop the convergence is that of all its draws, which takes long
+    model = small.bart_machine_wait
+    assert_equal model.sigsq_record.transpose.flatten, small.bart_machine_watch(time_delay_in_seconds: nil).draws["sigsq"]
     [0, 0.05, -1, Float::NAN, Float::INFINITY, "5"].each do |wrong|
       assert_match(/time_delay_in_seconds/, assert_raises(ArgumentError) { build.bart_machine_watch(time_delay_in_seconds: wrong) }.message)
     end

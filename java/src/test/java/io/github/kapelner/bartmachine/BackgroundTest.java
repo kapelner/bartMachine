@@ -221,7 +221,9 @@ class BackgroundTest {
             for (double wrong : new double[] {0, 0.05, -1, Double.NaN, Double.POSITIVE_INFINITY}) {
                 assertThrows(IllegalArgumentException.class, () -> build.bartMachineWatch(wrong, null));
             }
-            build.bartMachineStop();
+        }
+        // not the long one: after a stop the convergence is that of all its draws, which takes long
+        try (BartMachineBuild<BartModel> build = Bart.bartMachineNoWait(X, Response.numeric(Y), options(), TWO)) {
             try (BartModel model = build.bartMachineWait()) {
                 assertArrayEquals(model.sigsqRecord().toArray(), build.bartMachineWatch(null, null).draws().orElseThrow().sigsq());
             }

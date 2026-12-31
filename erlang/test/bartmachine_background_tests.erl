@@ -153,10 +153,11 @@ watching_a_build_that_runs_test_() ->
            ?assertMatch({ok, #{done := false, stopped := false}}, bartmachine:bart_machine_progress(Build)),  % the build goes on
            [has(bartmachine:bart_machine_watch(Build, #{time_delay_in_seconds => Wrong}), invalid, "time_delay_in_seconds") || Wrong <- [0, 0.05, -1, infinity]],
            has(bartmachine:bart_machine_watch(Build, #{on_plot => 5}), invalid, "on_plot"),
-           ok = bartmachine:bart_machine_stop(Build),
-           {ok, Model} = bartmachine:bart_machine_wait(Build),
+           %% not the long one: after a stop the convergence is that of all its draws, which takes long
+           {ok, Small} = fit(#{wait => false}),
+           {ok, Model} = bartmachine:bart_machine_wait(Small),
            {ok, Record} = bartmachine:sigsq_record(Model),
-           {ok, #{draws := #{sigsq := Sigsq}}} = bartmachine:bart_machine_watch(Build, #{time_delay_in_seconds => undefined}),
+           {ok, #{draws := #{sigsq := Sigsq}}} = bartmachine:bart_machine_watch(Small, #{time_delay_in_seconds => undefined}),
            ?assertEqual(lists:append(Record), Sigsq),
            has(bartmachine:bart_machine_watch(Model), invalid, "wait => false"),
            {ok, Several} = bartmachine:bart_machine(x(), levels(), (options())#{wait => false}),  % of three classes, so of several forests

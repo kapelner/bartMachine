@@ -108,7 +108,8 @@ export function backgroundSuite(name, bart) {
       await assert.rejects(build.bartMachineWatch({ signal: AbortSignal.timeout(200) }), { name: "TimeoutError" });
       const after = build.bartMachineProgress();
       assert.ok(!after.done && !after.stopped); // and not the build
-      const model = await build.bartMachineStop().bartMachineWait(), { draws } = await build.bartMachineWatch(once);
+      const small = await fit({ wait: false }); // not the long one: after a stop the convergence is that of all its draws, which takes long
+      const model = await small.bartMachineWait(), { draws } = await small.bartMachineWatch(once);
       assert.deepEqual(Array.from(draws.sigsq), Array.from(model.samplerRecord().sigsqs.data));
       for (const wrong of [0, 0.05, -1, Infinity, NaN, "5"]) await refused(build.bartMachineWatch({ timeDelayInSeconds: wrong }), "timeDelayInSeconds");
       await assert.rejects(build.bartMachineWatch({ onPlot: 5 }), TypeError);

@@ -135,7 +135,9 @@ assert(~isfield(bartMachineProgress(build), 'Draws'));
 assert(~isempty(strfind(evalc('bartMachineWatch(build, ''Once'', true, ''Verbose'', true);'), 'draws after the burn-in')));
 p = bartMachineProgress(build);
 assert(~p.Done && ~p.Stopped);
-bartMachineStop(build);
+delete(build);
+% not the long one: after a stop the convergence is that of all its draws, which takes long
+build = bartmachine.bartMachine(X, y, options{:}, 'Wait', false);
 model = bartMachineWait(build);
 p = bartMachineWatch(build, 'Once', true);
 record = samplerRecord(model);

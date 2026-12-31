@@ -119,7 +119,8 @@ end
     @test calls[] == 4
     @test_throws "enough" bart_machine_watch(_ -> error("enough"), build)
     @test !bart_machine_progress(build).done && !bart_machine_progress(build).stopped  # and not the build
-    bart_machine_stop(build)
+    close(build)
+    build = bg_fit(; wait = false)  # not the long one: after a stop the convergence is that of all its draws, which takes long
     model = bart_machine_wait(build)
     @test bart_machine_watch(build; time_delay_in_seconds = nothing).draws.sigsq == vec(sigsq_record(model))
     for wrong in (0, 0.05, -1, Inf, NaN)

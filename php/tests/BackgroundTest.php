@@ -179,8 +179,9 @@ final class BackgroundTest extends TestCase
         }
         $now = $build->bartMachineProgress();
         self::assertTrue(!$now->done && !$now->stopped); // the build goes on
-        $model = $build->bartMachineStop()->bartMachineWait();
-        self::assertTrue($model->sigsqRecord()->bytes() === pack('d*', ...$build->bartMachineWatch(null)->draws['sigsq']));
+        $small = Bart::bartMachine(self::$x, self::$y, self::$options, wait: false); // not the long one: after a stop the convergence is that of all its draws, which takes long
+        $model = $small->bartMachineWait();
+        self::assertTrue($model->sigsqRecord()->bytes() === pack('d*', ...$small->bartMachineWatch(null)->draws['sigsq']));
     }
 
     public function testWaitingClosingAndRefusals(): void

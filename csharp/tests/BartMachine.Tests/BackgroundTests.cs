@@ -182,11 +182,12 @@ public class BackgroundTests
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => build.BartMachineWatch(wrong));
         }
-        build.BartMachineStop();
-        using (BartModel model = build.BartMachineWait())
+        // not the long one: after a stop the convergence is that of all its draws, which takes long
+        using var small = Bart.BartMachineNoWait(X(), Y, Options, 2);
+        using (BartModel model = small.BartMachineWait())
         {
             double[,] record = model.SigsqRecord();
-            double[] sigsq = build.BartMachineWatch(null).Draws!.Sigsq!;
+            double[] sigsq = small.BartMachineWatch(null).Draws!.Sigsq!;
             Assert.Equal(record.Length, sigsq.Length);
             Assert.Equal((record[0, 0], record[7, 0], record[record.GetLength(0) - 1, record.GetLength(1) - 1]), (sigsq[0], sigsq[7], sigsq[^1]));
         }

@@ -172,9 +172,10 @@ final class BackgroundTests: XCTestCase {
         for wrong in [0, 0.05, -1, .nan, .infinity] {
             XCTAssertThrowsError(try build.bartMachineWatch(timeDelayInSeconds: wrong)) { XCTAssertTrue("\($0)".contains("timeDelayInSeconds"), "\($0)") }
         }
-        try build.bartMachineStop()
-        let model = try build.bartMachineWait()
-        XCTAssertEqual(try build.bartMachineWatch(timeDelayInSeconds: nil).draws.sigsq, try model.sigsqRecord().values)
+        // not the long one: after a stop the convergence is that of all its draws, which takes long
+        let small = try Bart.bartMachineNoWait(x, .numeric(y), options: options(), run: two)
+        let model = try small.bartMachineWait()
+        XCTAssertEqual(try small.bartMachineWatch(timeDelayInSeconds: nil).draws.sigsq, try model.sigsqRecord().values)
         let several = try Bart.bartMachineMulticlassNoWait(x, .classes(ordinal), options: options(), run: two)
         XCTAssertThrowsError(try several.bartMachineWatch(timeDelayInSeconds: nil)) {
             XCTAssertTrue("\($0)".contains("There is nothing to plot: this kind of model does not show its draws while it is built."), "\($0)")
